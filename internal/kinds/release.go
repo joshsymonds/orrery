@@ -312,9 +312,16 @@ func currentCandidate(run store.NodeRun, rows Rows) (string, bool) {
 // CandidateStale distinguishes a new selection of the same head after its
 // target moved. Historical candidates have no selection generation.
 func CandidateStale(attempt int64, candidate store.ReleaseRun, runs []store.ReleaseRun) bool {
-	if candidate.Attempt == attempt && candidate.Evidence != "" {
+	// A resume clears the node, but cannot restore a withdrawn selection.
+	// Compare its generation at preparation, just as ReleaseProofSelection does.
+	if candidate.Evidence != "" {
 		generation, _, _ := strings.Cut(candidate.Evidence, " ")
-		return generation != strconv.FormatInt(store.ReleaseGeneration(runs, attempt), 10)
+		if generation != strconv.FormatInt(store.ReleaseGeneration(runs, candidate.Attempt), 10) {
+			return true
+		}
+		if candidate.Attempt == attempt {
+			return false
+		}
 	}
 	head := candidate.Head
 	_, stale := firstMatch(runs, func(r store.ReleaseRun) bool {

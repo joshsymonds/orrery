@@ -76,26 +76,14 @@ func TestShipperResumeDoesNotTakeNeighboursTarget(t *testing.T) {
 			if w.flowOf(releaseSecondEpic).Epic.Phase != "released" {
 				t.Fatalf("neighbour failed: %s", w.logs)
 			}
+			chooseShipment(t, w, 2, runEpic)
 			if !pushed {
 				calls := w.fakes.steps.calls
-				if len(calls) < 3 {
-					t.Fatalf("no review or fresh choice: %s", w.logs)
+				if len(calls) != 4 || !calls[3].ReadOnly || calls[3].Revision != tip || calls[3].ID == review.ID {
+					t.Fatalf("missing fresh review before resumed push: %s", w.logs)
 				}
-				if calls[2].Role != "shipper" {
-					w.endStep(calls[2].ID, "done", "done", map[string]any{"status": "done"})
-					w.pass()
-				}
-			}
-			calls := w.fakes.steps.calls
-			if calls[len(calls)-1].Role == "shipper" && len(calls) > 2 {
-				chooseShipment(t, w, len(calls)-1, runEpic)
-			}
-			if !pushed {
-				calls = w.fakes.steps.calls
-				if calls[len(calls)-1].Role != "shipper" && len(w.fakes.checks.calls) == next+2 {
-					w.endStep(calls[len(calls)-1].ID, "done", "done", map[string]any{"status": "done"})
-					w.pass()
-				}
+				w.endStep(calls[3].ID, "done", "done", map[string]any{"status": "done"})
+				w.pass()
 				carryPush(t, w, next+2, tip, 0)
 				next++
 			}

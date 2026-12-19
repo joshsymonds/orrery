@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -148,7 +149,9 @@ func (r *Runner) prepareShipment(
 		}
 		results[e.ID] = string(data)
 	}
-	if err = r.store.PrepareShipment(ctx, d, results, at); err != nil {
+	if err = r.store.PrepareShipment(ctx, d, results, at); errors.Is(err, proof.ErrStale) {
+		return r.reopenShipment(ctx, d, "", "Group changed during preparation.", at)
+	} else if err != nil {
 		return fmt.Errorf("record group candidate: %w", err)
 	}
 	return nil

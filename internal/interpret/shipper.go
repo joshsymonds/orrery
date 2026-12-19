@@ -98,8 +98,8 @@ func (r *Runner) selectShipment(ctx context.Context, epic store.ChangeRow, act A
 		}
 	}
 	for _, e := range queue {
-		if e.Phase == store.PhaseReleasing && e.Last.State == store.ShippingSelected {
-			return r.resumeShipping(ctx, epic, queue, e.Last, at)
+		if e.Last.State == store.ShippingSelected {
+			return r.resumeShipping(ctx, epic, act, queue, e.Last, at)
 		}
 	}
 	ready := shippingReady(queue)
@@ -232,6 +232,14 @@ Now %s (Unix %d). Current Git targets by Change:
 		return contextErr
 	}
 	for _, e := range queue {
+		if e.Published > 0 {
+			fmt.Fprintf(
+				&b,
+				"%s has published through step %d. Select it alone to continue the same candidate.\n",
+				e.ID,
+				e.Published,
+			)
+		}
 		var targets []string
 		for _, step := range e.Steps {
 			if !slices.Contains(targets, step.Target) {
@@ -293,26 +301,6 @@ func shippingMandate(queue []store.ShippingEntry, members []string) string {
 		fmt.Fprintf(&b, "%q %q %q\n", id, d.Text, d.Until)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.String())))
-}
-
-func (r *Runner) resumeShipping(
-	ctx context.Context,
-	epic store.ChangeRow,
-	queue []store.ShippingEntry,
-	d store.Shipping,
-	at time.Time,
-) (bool, error) {
-	if len(d.Members) == 0 || d.Members[0] != epic.ID {
-		return false, nil
-	}
-	members, err := store.SelectedShipping(queue, d)
-	if err != nil {
-		return false, fmt.Errorf("read selected Changes: %w", err)
-	}
-	if len(members) > 1 {
-		return false, r.prepareShipment(ctx, epic, d, members, at)
-	}
-	return true, nil
 }
 
 func (r *Runner) shipperJudgment(

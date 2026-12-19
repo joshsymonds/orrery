@@ -11,10 +11,11 @@ func chooseShipment(t *testing.T, w *releaseWorld, index int, members ...string)
 	calls := w.fakes.steps.calls
 	if len(calls) != index+1 || calls[index].Role != "shipper" {
 		t.Fatalf(
-			"expected Shipper call %d, got %d starts, phase %s: %s",
+			"expected Shipper call %d, got %d starts, phase %s: %s %s",
 			index+1,
 			len(calls),
 			w.flowOf(runEpic).Epic.Phase,
+			w.flowOf(runEpic).Epic.Parked,
 			w.logs,
 		)
 	}

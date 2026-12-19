@@ -89,6 +89,7 @@ type ShippingEntry struct {
 	Mark         int64             `json:"mark"`
 	Since        int64             `json:"since"`
 	Decisions    int64             `json:"decisions"`
+	Published    int64             `json:"published,omitempty"`
 	Blocked      bool              `json:"blocked"`
 	Steps        []EpicReleaseStep `json:"steps"`
 	Last         Shipping          `json:"last"`
@@ -127,6 +128,8 @@ func (e ShippingEntry) Conflicts(other ShippingEntry) bool {
 const shippingRows = `
 SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce(n.path,''),coalesce(n.attempt,0),coalesce(n.mark,0),
+ coalesce((SELECT max(r.position) FROM epic_release_runs r WHERE r.epic=e.id AND r.part='release' AND r.passed
+ AND r.attempt>coalesce((SELECT max(rr.attempt) FROM epic_release_runs rr WHERE rr.epic=e.id AND rr.part='replan'),-1)),0),
  e.paused<>0 OR e.parked<>'' OR e.superseded_by<>'' OR h.epic IS NOT NULL OR
  EXISTS(SELECT FROM epic_release_runs r WHERE r.epic=e.id AND r.part='stop' AND r.attempt=n.attempt),
  coalesce(h.predecessors,''),coalesce(c.contract,''),coalesce(c.revision,0),coalesce(c.version,0),
@@ -170,6 +173,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 			&e.Path,
 			&e.Attempt,
 			&e.Mark,
+			&e.Published,
 			&e.Blocked,
 			&e.Dependencies,
 			&e.Contract,
@@ -254,7 +258,7 @@ func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEn
 			return proof.ErrStale
 		}
 		for i, e := range queue {
-			if e.Last.ID != seen[i].Last.ID || e.Phase == PhaseReleasing && e.Last.State == ShippingSelected {
+			if e.Last.ID != seen[i].Last.ID || e.Last.State == ShippingSelected {
 				return proof.ErrStale
 			}
 		}
@@ -291,6 +295,9 @@ func validateShipping(queue []ShippingEntry, d Shipping, at time.Time) error {
 		)
 		if i < 0 || seen[id] {
 			return fmt.Errorf("invalid Shipper member %q", id)
+		}
+		if len(d.Members) > 1 && queue[i].Published > 0 {
+			return fmt.Errorf("%s has published through step %d and must resume alone", id, queue[i].Published)
 		}
 		seen[id] = true
 	}
