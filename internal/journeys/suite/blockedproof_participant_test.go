@@ -7,36 +7,29 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"google.golang.org/protobuf/encoding/prototext"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
-	"github.com/joshsymonds/orrery/internal/journeys/peer"
-	"github.com/joshsymonds/orrery/internal/journeys/workflow"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
-// How the case blocks a proof and replays its recovery. The first plan is workflow.Planner's with blockedFlag added to
-// its task's capture: a real go test flag, so the gatherer's capture and every judge read ordinary -v output, but one
-// the project's reviewed reporter refuses in a claim capture (proofreport's untrusted). The red claim run therefore
-// reports its member UNAVAILABLE, which leaves it unresolved, and the run asks its verifier to recover. Until the actor
-// has restarted the controller the verifier holds every recovery judgment; afterwards it answers cancel. The planner
-// answers the proof-recovery trigger with change_approach on T1, restoring the capture workflow.Planner plans, and the
-// delivery goes on as the standard one does.
+// The claim reporter needs a reference output from the candidate checkout.
+// It can run the usual test only once that input arrives on the private target.
+// The independent named-test recipe still measures the original candidate.
 const (
-	// blockedFlag is a go test flag the greeting reporter refuses in a claim capture.
-	blockedFlag = "-failfast"
+	blockedReporter  = "scripts/proofreport/main.go"
+	blockedMissing   = "missing greeting reference"
+	blockedReference = "greeting.want"
 	// blockedAsk starts the instruction ProofModel.Decide gives a recovery judgment.
 	blockedAsk = "Choose one action. resume observes the same attempt again."
 	// blockedCause is the interruption runDriver.settle names when members stay unresolved.
 	blockedCause = "unresolved members"
 	// blockedUnavailable is how a recovery request's history shows a member the reporter did not measure.
-	blockedUnavailable = "=OUTCOME_UNAVAILABLE"
+	blockedUnavailable = "accepted-claim=OUTCOME_UNAVAILABLE"
 	// blockedNodeName is the controller's node, stopped and started around the daemon as the restart journey does.
 	blockedNodeName = "node"
 )
@@ -47,39 +40,116 @@ var blockedTrigger = regexp.MustCompile(
 	`(?m)^- proof-recovery/\S+: Proof attempt (\S+) retired with unresolved members`,
 )
 
-// blockedRun is the case's participant and actor over one delivery. restarted is set once the first daemon has
-// exited, handed holds the attempt of the one handoff, and recovered is set at the first gather of the corrected item.
+// Use the project's normal unavailable result. Discovery and the real command
+// still run through the reviewed reporter, with the reference in the Git tree.
+func blockedProject(files map[string]string) error {
+	const capture = `if problem := untrusted(c.Argv); problem != "" {`
+	src := files[blockedReporter]
+	if strings.Count(src, capture) != 1 {
+		return errors.New("blockedproof: expected one claim capture")
+	}
+	guard := fmt.Sprintf(`if ref, err := os.ReadFile(filepath.Join(req.Root, %q)); err != nil || string(ref) != %q {
+        detail = %q
+    } else `, blockedReference, "hello\n", blockedMissing)
+	files[blockedReporter] = strings.Replace(src, capture, guard+capture, 1)
+	return nil
+}
+
 type blockedRun struct {
 	d                    *delivery
 	restarted, recovered atomic.Bool
 	handed               atomic.Pointer[string]
+	candidate            atomic.Pointer[string]
 }
 
 func (b *blockedRun) play(ctx context.Context, t *turn) (string, error) {
 	switch {
 	case t.role == "verifier" && strings.Contains(t.Prompt, blockedAsk):
 		return b.judge(t)
-	case t.role == "director" && strings.Contains(t.Prompt, "blocked since ") &&
-		strings.Contains(t.Prompt, "(T1)") &&
-		strings.Contains(t.Prompt, "task-baseline missing accepted-claim: proof progress missing"):
-		// The planner has the capture handoff. Do not submit a second repair.
-		return "", nil
-	case t.role != "planner":
-		return b.d.standard(ctx, t)
-	case t.Policy != nil && strings.Contains(string(t.Policy.Schema), `"note"`) &&
-		strings.Contains(t.Prompt, "evidence_capture"):
-		return b.gather(ctx, t)
-	case blockedTrigger.MatchString(t.Prompt):
-		return b.replan(t)
-	case !b.d.planned.Swap(true):
-		design, err := blockedDesigned()
+	case t.role == "planner" && b.d.planned.Load():
+		return b.replan(ctx, t)
+	case t.role == "director" && failureNotice(t.Prompt) && strings.Contains(t.Prompt, "release proof"):
+		return "Publication is blocked. The planner must restore the missing reference and recheck the candidate.", nil
+	case t.role == "director" && failureNotice(t.Prompt) && b.recovered.Load() && strings.Contains(t.Prompt, "release resumed at step 1,"):
+		return "The release has resumed. I will check the combined delivery after publication.", nil
+	case t.role == "integrator":
+		events := t.rec.Snapshot()
+		prior := b.candidate.Load()
+		moved := movedHead(events, "target-advanced")
+		if prior == nil || moved == "" || !b.recovered.Load() {
+			return "", errors.New("blockedproof: merge without recovery")
+		}
+		return blockedNeighbor().mergeInto(t, *prior, moved, *prior+" 0")
+	case t.role == "verifier" && b.recovered.Load():
+		events := t.rec.Snapshot()
+		prior := b.candidate.Load()
+		merged := movedHead(events, "merge-commit")
+		if prior == nil || merged == "" || merged == *prior ||
+			!observedGateResults(mergeGateDir, *prior+" 0", merged+" 0") {
+			return "", errors.New("blockedproof: missing independent gate on corrected merge")
+		}
+		moveFact(t, "merge-checked", merged)
+		return b.d.reviewNeighbor(ctx, t, *prior, movedHead(events, "target-advanced"), merged, blockedNeighbor())
+	case t.role == "director" && strings.Contains(t.Prompt, combinedPrompt):
+		events := t.rec.Snapshot()
+		head, err := blockedApproval(events)
 		if err != nil {
 			return "", err
 		}
-		t.Structured = design.plan
-		return string(design.plan), nil
+		if err = released.Published(ctx, findingHome, head); err != nil {
+			return "", err
+		}
+		if err = b.d.checkMetrics(t); err != nil {
+			return "", err
+		}
+		return b.d.ordinaryFulfill(ctx, t)
 	}
 	return b.d.standard(ctx, t)
+}
+
+func blockedNeighbor() neighborChange {
+	return neighborChange{file: blockedReference, content: "hello\n"}
+}
+
+// Cancellation releases the named test from the review group. Its verdict
+// on the original candidate cannot stand in for either merged obligation.
+func blockedApproval(events []journeys.Event) (string, error) {
+	var reviews []journeys.Event
+	var order []string
+	for _, e := range events {
+		switch e.Name {
+		case ordinaryReviewEvent:
+			reviews = append(reviews, e)
+			order = append(order, e.Name)
+		case "blocked-candidate", "merge-checked":
+			order = append(order, e.Name)
+		}
+	}
+	if !slices.Equal(order, []string{"blocked-candidate", ordinaryReviewEvent, "merge-checked", ordinaryReviewEvent}) {
+		return "", errors.New("blockedproof: expected one initial review and a fresh review after the merge gate")
+	}
+	first, last := reviews[0], reviews[1]
+	var before, after ordinaryReviewed
+	prior := movedHead(events, "blocked-candidate")
+	if first.Source != "reviewer" || first.Role != "verifier" || first.Kind != journeys.Proof ||
+		first.Outcome != ordinaryApproved || first.Attempt == "" || prior == "" ||
+		json.Unmarshal(first.Data, &before) != nil || before.Candidate != prior || len(before.Blocking) != 0 ||
+		!slices.Equal(
+			before.Claims,
+			[]string{"greeting-test"},
+		) || len(before.Observations) != 1 || before.Observations[0] == "" {
+		return "", errors.New("blockedproof: expected only the named test to have evidence at the blocked release")
+	}
+	if last.Attempt == "" || first.Attempt == last.Attempt || json.Unmarshal(last.Data, &after) != nil ||
+		len(after.Observations) != 2 || slices.Contains(after.Observations, before.Observations[0]) ||
+		after.Observations[0] == after.Observations[1] || slices.Contains(after.Observations, "") {
+		return "", errors.New("blockedproof: corrected release needs a fresh process and both observations")
+	}
+	head, err := approvedCandidate(reviews[1:])
+	if err != nil || head == before.Candidate || head != movedHead(events, "merge-checked") {
+		return "", errors.New("blockedproof: corrected merge lacks approval")
+	}
+	return head, nil
 }
 
 // judge rules on a recovery request from what it shows: a member the reporter did not measure, which no rerun of the
@@ -89,7 +159,8 @@ func (b *blockedRun) judge(t *turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if cause != blockedCause || !strings.Contains(t.Prompt, blockedUnavailable) {
+	if cause != blockedCause || !strings.Contains(t.Prompt, blockedUnavailable) ||
+		!strings.Contains(t.Prompt, blockedMissing) {
 		return "", fmt.Errorf("blockedproof: recovery %s is for %q, not a member the reporter did not measure",
 			r.Request, cause)
 	}
@@ -102,7 +173,11 @@ func (b *blockedRun) judge(t *turn) (string, error) {
 		Attempt: t.Attempt, Outcome: blockedHeld, Data: data,
 	}
 	if !b.restarted.Load() {
-		t.rec.Emit(e)
+		if !b.candidate.CompareAndSwap(nil, &r.Candidate) {
+			return "", errors.New("blockedproof: repeated held recovery")
+		}
+		moveFact(t, "blocked-candidate", r.Candidate)
+		t.afterHold = func() { t.rec.Emit(e) }
 		t.Hold = true
 		return "", nil
 	}
@@ -111,9 +186,7 @@ func (b *blockedRun) judge(t *turn) (string, error) {
 		"action":        blockedCancel,
 		"uncertainties": []string{},
 		"reason": fmt.Sprintf(
-			"Attempt %s left its claim member unavailable: the project's reporter refuses the task's "+
-				"capture, so resume, lost or replace would measure the same refusal. Cancel and return the task to its "+
-				"planner to correct the capture.",
+			"Attempt %s lacks the greeting reference. Cancel and return to planning to obtain greeting.want before retrying.",
 			r.Attempt,
 		),
 	})
@@ -145,192 +218,80 @@ func blockedRequest(prompt string) (blockedRuling, string, error) {
 	if recovery == nil {
 		return blockedRuling{}, "", errors.New("blockedproof: the request is not a recovery")
 	}
-	return blockedRuling{Request: rec.GetId(), Attempt: recovery.GetAttemptId()}, recovery.GetInterruption(), nil
+	receiver := rec.GetRequest().GetReceiver()
+	candidate := receiver.GetScope().GetCandidate()
+	if receiver.GetPhase() != "claim" || receiver.GetObligation() != "accepted-claim" || receiver.GetTask() != "" ||
+		!findingCommitID.MatchString(candidate) || rec.GetId() == "" || recovery.GetAttemptId() == "" {
+		return blockedRuling{}, "", errors.New("blockedproof: expected an identified release claim")
+	}
+	return blockedRuling{
+		Request:   rec.GetId(),
+		Attempt:   recovery.GetAttemptId(),
+		Candidate: candidate,
+	}, recovery.GetInterruption(), nil
 }
 
-// gather captures a brief's evidence. A brief of the planned capture is the standard gatherer's, and the first one after
-// the handoff is the planner's recovery carried out. A brief of the blocked capture is read as workflow.Capture reads
-// the planned one and captured with its own argv.
-func (b *blockedRun) gather(ctx context.Context, t *turn) (string, error) {
-	if _, err := workflow.Capture(t.Prompt); err == nil {
-		attempt := b.handed.Load()
-		if attempt == nil || b.recovered.Swap(true) {
-			return b.d.standard(ctx, t)
-		}
-		out, captureErr := t.capture(&b.d.captured)
-		e := journeys.Event{
-			Source: blockedSource, Kind: journeys.Protocol, Name: blockedRecovery, Phase: "end", Role: t.role,
-			Attempt: t.Attempt, Outcome: "ok", Data: []byte(*attempt),
-		}
-		if captureErr != nil {
-			e.Outcome = "failed"
-		}
-		t.rec.Emit(e)
-		return out, captureErr
-	}
-	design, err := blockedDesigned()
-	if err != nil {
-		return "", err
-	}
-	plan, err := workflow.Capture(
-		strings.ReplaceAll(t.Prompt, blockedArgvText(design.capture), blockedArgvText(design.item.Capture)),
-	)
-	if err != nil {
-		return "", fmt.Errorf("blockedproof: %w", err)
-	}
-	plan.Argv = design.capture
-	return t.captureAs(&b.d.captured, plan)
-}
-
-// blockedArgvText is an argv as the gatherer's prompt writes it (enginehost argvText).
-func blockedArgvText(argv []string) string {
-	quoted := make([]string, len(argv))
-	for i, arg := range argv {
-		quoted[i] = strconv.Quote(arg)
-	}
-	return "[" + strings.Join(quoted, ",") + "]"
-}
-
-// captureAs submits plan as turn.capture submits the one workflow.Capture reads, for a capture it does not accept.
-func (t *turn) captureAs(captured *sync.Map, plan workflow.CapturePlan) (string, error) {
-	if _, duplicate := captured.LoadOrStore(plan.Brief, true); duplicate {
-		return "", errors.New("repeated brief")
-	}
-	tool := "evidence_capture"
-	input := map[string]any{
-		"briefs": []string{plan.Brief}, "commit": plan.Commit, "argv": plan.Argv, "cores": 3, "memory": 800000000,
-	}
-	if plan.Previous != "" {
-		tool = "evidence_attach"
-		input = map[string]any{"briefs": []string{plan.Brief}, "capture": plan.Previous}
-	}
-	body, err := json.Marshal(input)
-	if err != nil {
-		return "", err
-	}
-	out, err := t.call(body, "/bin/orrery", "tool", tool)
-	if err != nil {
-		return "", err
-	}
-	t.Calls = []peer.ToolCall{{Name: "mcp__orrery__" + tool, Input: body, Output: string(out)}}
-	t.rec.Emit(journeys.Event{Source: "gatherer", Kind: journeys.Proof, Name: tool, Outcome: "ok"})
-	t.Structured = []byte(`{"status":"done","note":"Submitted TestGreeting evidence at the requested revision."}`)
-	return string(t.Structured), nil
-}
-
-// replan is the planner's turn on the handoff: it records the handoff, then changes T1's approach back to the planned
-// capture. A second handoff, or one naming no single attempt, fails the turn.
-func (b *blockedRun) replan(t *turn) (string, error) {
+// Retirement and stopping the release are separate writes. If the handoff
+// arrives first, acknowledge it and wait for the release park before resuming.
+func (b *blockedRun) replan(ctx context.Context, t *turn) (string, error) {
 	matches := blockedTrigger.FindAllStringSubmatch(t.Prompt, -1)
-	attempts := make([]string, 0, len(matches))
-	for _, m := range matches {
-		attempts = append(attempts, m[1])
+	if len(matches) > 0 {
+		attempt := matches[0][1]
+		if len(matches) != 1 || !b.handed.CompareAndSwap(nil, &attempt) {
+			return "", errors.New("blockedproof: repeated handoff")
+		}
+		t.rec.Emit(
+			journeys.Event{
+				Source:  blockedSource,
+				Kind:    journeys.Protocol,
+				Name:    blockedHandoff,
+				Phase:   "end",
+				Role:    t.role,
+				Attempt: t.Attempt,
+				Outcome: "ok",
+				Data:    []byte(attempt),
+			},
+		)
 	}
-	attempt := strings.Join(attempts, " ")
-	t.rec.Emit(journeys.Event{
-		Source: blockedSource, Kind: journeys.Protocol, Name: blockedHandoff, Phase: "end", Role: t.role,
-		Attempt: t.Attempt, Outcome: "ok", Data: []byte(attempt),
-	})
-	if len(attempts) != 1 || !b.handed.CompareAndSwap(nil, &attempt) {
-		return "", fmt.Errorf("blockedproof: an unexpected proof handoff of %q", attempt)
+	attempt := b.handed.Load()
+	if attempt == nil || b.recovered.Load() {
+		return "", errors.New("blockedproof: unexpected planner turn")
 	}
-	if !strings.Contains(t.Prompt, "T1 [") {
-		return "", errors.New("blockedproof: the handoff shows no task T1")
+	actions := []map[string]string{}
+	why := "Claim attempt " + *attempt + " needs greeting.want before publication."
+	if strings.Contains(t.Prompt, "Class: release_step") {
+		if err := b.d.noPublication(ctx); err != nil {
+			return "", err
+		}
+		rev, pushErr := blockedNeighbor().advanceDestination(ctx, *b.d.initial.Load())
+		if pushErr != nil {
+			return "", pushErr
+		}
+		moveFact(t, "target-advanced", rev)
+		why += " The reference arrived on main at " + rev + ". Resume with the checked merge."
+		actions = append(actions, map[string]string{"kind": "resume_release", "args": "{}", "reason": why})
+		b.d.inspected.Store(false)
+		b.recovered.Store(true)
+		t.rec.Emit(
+			journeys.Event{
+				Source:  blockedSource,
+				Kind:    journeys.Protocol,
+				Name:    blockedRecovery,
+				Phase:   "end",
+				Role:    t.role,
+				Attempt: t.Attempt,
+				Outcome: "ok",
+				Data:    []byte(*attempt),
+			},
+		)
 	}
-	design, err := blockedDesigned()
-	if err != nil {
-		return "", err
-	}
-	args, err := json.Marshal(map[string]any{"task": 1, "deliverable": design.deliverable, "item": design.item})
-	if err != nil {
-		return "", fmt.Errorf("blockedproof: encode the change of approach: %w", err)
-	}
-	why := fmt.Sprintf("Proof attempt %s was retired because the project's reporter refuses %s in a claim capture; "+
-		"T1 keeps its deliverable and captures TestGreeting with the plain go test the reporter runs.", attempt,
-		blockedFlag)
+	var err error
 	t.Structured, err = json.Marshal(map[string]any{
-		"status":    "done",
-		"decisions": []string{why},
-		"tasks":     []any{},
-		"outline":   "T1 makes greeting() return hello, proven by TestGreeting under a capture the reporter runs.",
-		"questions": []any{},
-		"actions": []map[string]string{
-			{"kind": "change_approach", "args": string(args), "reason": why},
-		},
-		"question_calls": "",
-		"outcome":        "complete",
-		"unresolvable":   "",
+		"status": "done", "decisions": []string{why}, "tasks": []any{}, "outline": why,
+		"questions": []any{}, "actions": actions, "question_calls": "", "outcome": "complete",
+		"verification": "", "unresolvable": "",
 	})
-	if err != nil {
-		return "", fmt.Errorf("blockedproof: encode the replan: %w", err)
-	}
-	return string(t.Structured), nil
-}
-
-// blockedDesign is the first plan, workflow.Planner's with its task's capture blocked, beside the task's deliverable
-// and evidence item as workflow.Planner plans them.
-type blockedDesign struct {
-	plan        []byte
-	deliverable string
-	item        evidence.Item
-	capture     []string
-}
-
-// blockedDesigned derives the blocked plan from workflow.Planner's return, changing only its task's primary capture.
-func blockedDesigned() (blockedDesign, error) {
-	var d blockedDesign
-	raw, err := workflow.Planner()
-	if err != nil {
-		return d, err
-	}
-	var plan, slice map[string]json.RawMessage
-	var tasks []map[string]json.RawMessage
-	var text string
-	if err = json.Unmarshal(raw, &plan); err != nil {
-		return d, fmt.Errorf("blockedproof: read the plan: %w", err)
-	}
-	if err = json.Unmarshal(plan["tasks"], &tasks); err != nil {
-		return d, fmt.Errorf("blockedproof: read the tasks: %w", err)
-	}
-	if len(tasks) != 1 {
-		return d, fmt.Errorf("blockedproof: the plan has %d tasks, want 1", len(tasks))
-	}
-	if err = json.Unmarshal(tasks[0]["deliverable"], &d.deliverable); err != nil {
-		return d, fmt.Errorf("blockedproof: read the deliverable: %w", err)
-	}
-	if err = json.Unmarshal(tasks[0]["evidence"], &text); err != nil {
-		return d, fmt.Errorf("blockedproof: read the evidence: %w", err)
-	}
-	if err = json.Unmarshal([]byte(text), &slice); err != nil {
-		return d, fmt.Errorf("blockedproof: read the evidence slice: %w", err)
-	}
-	if err = json.Unmarshal(slice["primary"], &d.item); err != nil {
-		return d, fmt.Errorf("blockedproof: read the primary item: %w", err)
-	}
-	verbose := slices.Index(d.item.Capture, "-v")
-	if verbose < 0 {
-		return d, errors.New("blockedproof: the planned capture is not verbose")
-	}
-	d.capture = slices.Insert(slices.Clone(d.item.Capture), verbose+1, blockedFlag)
-	blocked := d.item
-	blocked.Capture = d.capture
-	if slice["primary"], err = json.Marshal(blocked); err != nil {
-		return d, fmt.Errorf("blockedproof: encode the blocked item: %w", err)
-	}
-	encoded, err := json.Marshal(slice)
-	if err != nil {
-		return d, fmt.Errorf("blockedproof: encode the evidence slice: %w", err)
-	}
-	if tasks[0]["evidence"], err = json.Marshal(string(encoded)); err != nil {
-		return d, fmt.Errorf("blockedproof: encode the evidence: %w", err)
-	}
-	if plan["tasks"], err = json.Marshal(tasks); err != nil {
-		return d, fmt.Errorf("blockedproof: encode the task: %w", err)
-	}
-	if d.plan, err = json.Marshal(plan); err != nil {
-		return d, fmt.Errorf("blockedproof: encode the plan: %w", err)
-	}
-	return d, nil
+	return string(t.Structured), err
 }
 
 // restart is the actor after the owner's Begin. It waits for the held recovery judgment, restarts the controller as
@@ -338,7 +299,7 @@ func blockedDesigned() (blockedDesign, error) {
 func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 	e, err := rec.Await(ctx, func(e journeys.Event) bool {
 		return e.Source == blockedSource && e.Name == blockedJudgment ||
-			e.Source == "director" && e.Name == "fulfilled" ||
+			e.Source == "director" && e.Name == "combined" ||
 			e.Name == "turn" && e.Phase == "end" && e.Outcome != "ok"
 	})
 	if err != nil {
@@ -351,6 +312,9 @@ func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 		if err := b.d.rt.Stop(ctx, name); err != nil {
 			return err
 		}
+	}
+	if err := b.d.noPublication(ctx); err != nil {
+		return err
 	}
 	b.restarted.Store(true)
 	for _, name := range []string{blockedDaemonName, blockedNodeName} {

@@ -1,10 +1,18 @@
 package suite
 
 import (
+	"fmt"
+	"go/parser"
+	"go/token"
 	"slices"
+	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/prototext"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
 )
 
@@ -164,6 +172,20 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 		{"never restarted", blockedReplayedCheck, drop(daemonAt("exit", 0), 3)},
 		{"replayed before the daemon was ready", blockedReplayedCheck, move(judged(1), daemonAt("ready", 1))},
 		{"another request judged after the restart", blockedReplayedCheck, rule(1, blockedCancel, other)},
+		{
+			"same request on a different attempt",
+			blockedReplayedCheck,
+			rule(0, blockedHeld, blockedRuling{Request: blockedRequestID, Attempt: other.Attempt}),
+		},
+		{
+			"same request on another candidate",
+			blockedReplayedCheck,
+			rule(
+				1,
+				blockedCancel,
+				blockedRuling{Request: blockedRequestID, Attempt: blockedAttemptID, Candidate: strings.Repeat("b", 40)},
+			),
+		},
 		{"replay answered resume", blockedReplayedCheck, rule(1, "resume", wanted)},
 		{"request judged a third time", blockedReplayedCheck, after(judged(1), nil)},
 		{"no handoff", blockedHandoffCheck, drop(is(blockedHandoff), 1)},
@@ -172,6 +194,11 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 		{"handed off after the recovery", blockedHandoffCheck, move(is(blockedHandoff), is("publication"))},
 		{"handoff of another attempt", blockedHandoffCheck,
 			set(is(blockedHandoff), func(e *journeys.Event) { e.Data = []byte(other.Attempt) })},
+		{
+			"recovery of another attempt",
+			blockedRecoveredCheck,
+			set(is(blockedRecovery), func(e *journeys.Event) { e.Data = []byte(other.Attempt) }),
+		},
 		{"recovery failed", blockedRecoveredCheck,
 			set(is(blockedRecovery), func(e *journeys.Event) { e.Outcome = "failed" })},
 		{"no recovery", blockedRecoveredCheck, drop(is(blockedRecovery), 1)},
@@ -191,7 +218,11 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 // own and the stale inspection its replaced attempt makes possible (R7).
 func TestBlockedproofCaseRunsInTheRepairAndRecoveryGroups(t *testing.T) {
 	t.Parallel()
-	want := slices.Concat(newDelivery().scenario().Required, blockedproofRequired(), []string{inspectionStaleCheck})
+	want := slices.Concat(
+		newDelivery().scenario().Required,
+		blockedproofRequired(),
+		[]string{inspectionStaleCheck, "corrected-approval", "go-test-invocations"},
+	)
 	for _, pack := range []string{"repair", "recovery"} {
 		got, err := registry.Pack([]journeys.Scenario{blockedproofCase()}, pack)
 		if err != nil || len(got) != 1 {
@@ -233,5 +264,121 @@ func TestBlockedproofCaseRequiresAStaleInspection(t *testing.T) {
 			})
 			inspectionFails(t, required, checks, c.fails)
 		})
+	}
+}
+
+// A verifier must see the unavailable claim on the very candidate the
+// controller is trying to publish. A task receipt cannot retire it.
+func TestBlockedproofRecoveryRequiresReleaseClaim(t *testing.T) {
+	t.Parallel()
+	rec := &v1.ProofRecord{Id: blockedRequestID, Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+		Receiver: &v1.ProofRecord_Consumer{
+			Phase:      "claim",
+			Obligation: "accepted-claim",
+			Scope:      &v1.ProofRecord_Scope{Candidate: strings.Repeat("a", 40)},
+		},
+		Operation: &v1.ProofRecord_Request_Recovery{
+			Recovery: &v1.ProofRecord_Recovery{AttemptId: blockedAttemptID, Interruption: blockedCause},
+		},
+	}}}
+	prompt := func() string {
+		raw, err := prototext.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("Request %s\nCitations []\nEvidence null", raw)
+	}
+	if got, cause, err := blockedRequest(
+		prompt(),
+	); err != nil || cause != blockedCause || got.Request != blockedRequestID ||
+		got.Attempt != blockedAttemptID {
+		t.Fatalf("release recovery = %+v, %q, %v", got, cause, err)
+	}
+	receiver := rec.GetRequest().GetReceiver()
+	for _, mutate := range []func(){func() { receiver.Task = "T1" }, func() { receiver.Task = ""; receiver.Phase = "check" }, func() { receiver.Phase = "claim"; receiver.Scope = nil }} {
+		mutate()
+		if _, _, err := blockedRequest(prompt()); err == nil {
+			t.Errorf("accepted recovery for %v", receiver)
+		}
+	}
+}
+
+func TestBlockedproofReporterRequiresTheReference(t *testing.T) {
+	t.Parallel()
+	files := project.Files()
+	if err := blockedProject(files); err != nil {
+		t.Fatal(err)
+	}
+	src := files[blockedReporter]
+	if _, err := parser.ParseFile(token.NewFileSet(), blockedReporter, src, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := files[blockedReference]; present || !strings.Contains(src, blockedMissing) ||
+		!strings.Contains(src, blockedReference) {
+		t.Fatal("reporter needs an input that only arrives during recovery")
+	}
+}
+
+func TestBlockedproofCorrectedApproval(t *testing.T) {
+	t.Parallel()
+	previous, merged := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	prior := wakeReview("first", previous, "previous")
+	prior.Data = routeJSON(
+		t,
+		ordinaryReviewed{Candidate: previous, Claims: []string{"greeting-test"}, Observations: []string{"previous1"}},
+	)
+	trace := []journeys.Event{
+		wakeFact("blocked-candidate", previous),
+		prior,
+		wakeFact("merge-checked", merged),
+		wakeReview("second", merged, "fresh"),
+	}
+	if got, err := blockedApproval(trace); err != nil || got != merged {
+		t.Fatalf("approved %q, %v", got, err)
+	}
+	for name, wrong := range map[string]journeys.Event{
+		"reused process":           wakeReview("first", merged, "fresh"),
+		"stale evidence":           wakeReview("second", merged, "previous"),
+		"stale candidate":          wakeReview("second", previous, "fresh"),
+		"approval before the gate": wakeReview("second", merged, "fresh"),
+	} {
+		ev := slices.Clone(trace)
+		ev[3] = wrong
+		if name == "approval before the gate" {
+			ev[2], ev[3] = ev[3], ev[2]
+		}
+		if _, err := blockedApproval(ev); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+// The unavailable claim never executes go test. Only the named test runs
+// on the blocked candidate, followed by both proofs at release and fulfillment.
+func TestBlockedproofCountsPhysicalCommands(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		sc             journeys.Scenario
+		recipes, gates int
+	}{{blockedproofCase(), 5, 2}, {proofRestartCase(), 4, 1}} {
+		var events []journeys.Event
+		for kind, n := range map[string]int{"direct": 3, "recipe": tc.recipes, "gate": tc.gates, "checkout": 1} {
+			for range n {
+				events = append(events, journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})
+			}
+		}
+		passes := func() bool {
+			return slices.ContainsFunc(
+				tc.sc.Verdict(events),
+				func(c journeys.Check) bool { return c.Name == "go-test-invocations" && c.Pass },
+			)
+		}
+		if !passes() {
+			t.Errorf("%s missing command counts", tc.sc.Name)
+		}
+		events = append(events, journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: "recipe"})
+		if passes() {
+			t.Errorf("%s repeated a recipe", tc.sc.Name)
+		}
 	}
 }

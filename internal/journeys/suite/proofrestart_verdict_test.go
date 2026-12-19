@@ -18,8 +18,12 @@ const (
 // restartClaim is the held receiver's release assessment citing observation.
 func restartClaim(observation string) restartAssessed {
 	return restartAssessed{
-		Phase: "check", Request: "applicability-7c1e", Receiver: "release/greeting-test", Candidate: strings.Repeat("c", 40),
-		Expectation: "release/greeting-test/expectation", Observation: observation,
+		Phase:       "check",
+		Request:     "applicability-7c1e",
+		Receiver:    "release/greeting-test",
+		Candidate:   strings.Repeat("c", 40),
+		Expectation: "release/greeting-test/expectation",
+		Observation: observation,
 	}
 }
 
@@ -47,15 +51,32 @@ func restartTrace(t *testing.T) []journeys.Event {
 	sibling.Phase = "claim"
 	sibling.Request, sibling.Receiver, sibling.Expectation = "applicability-11a0", "claims/R1", "claims/R1/primary"
 	return []journeys.Event{
-		blockedDaemon("start"), blockedDaemon("ready"),
+		blockedDaemon("start"),
+		blockedDaemon("ready"),
 		restartAssessedEvent(t, restartHeld, "process-1", restartClaim(restartObservationID)),
 		restartAssessedEvent(t, restartHeld, "process-1", sibling),
-		blockedDaemon("exit"), blockedDaemon("start"), blockedDaemon("ready"),
+		blockedDaemon("exit"),
+		blockedDaemon("start"),
+		blockedDaemon("ready"),
 		restartAssessedEvent(t, "resumed", "process-3", restartClaim(restartObservationID)),
 		restartAssessedEvent(t, "resumed", "process-3", sibling),
-		{Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Phase: "end",
-			Role: "verifier", Attempt: "process-3", Outcome: ordinaryApproved,
-			Data: routeJSON(t, ordinaryReviewed{Candidate: sibling.Candidate, Claims: ordinaryObligations(), Observations: []string{restartObservationID, sibling.Observation}})},
+		{
+			Source:  "reviewer",
+			Kind:    journeys.Proof,
+			Name:    ordinaryReviewEvent,
+			Phase:   "end",
+			Role:    "verifier",
+			Attempt: "process-3",
+			Outcome: ordinaryApproved,
+			Data: routeJSON(
+				t,
+				ordinaryReviewed{
+					Candidate:    sibling.Candidate,
+					Claims:       ordinaryObligations(),
+					Observations: []string{restartObservationID, sibling.Observation},
+				},
+			),
+		},
 		{Source: "director", Kind: journeys.Protocol, Name: "combined"},
 		restartPublication(t, 4),
 	}
@@ -186,15 +207,19 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 		{"extra daemon start", restartReplayedCheck, again(daemon("ready", 1), func(*journeys.Event) {})},
 		{"never restarted", restartReplayedCheck, drop(daemon("exit", 0), 3)},
 		{"replayed before the daemon was ready", restartReplayedCheck, move(replay, daemon("ready", 1))},
-		{"replayed in the held process", restartReplayedCheck, func(t *testing.T, ev []journeys.Event) []journeys.Event {
-			t.Helper()
-			for i := range ev {
-				if ev[i].Attempt == "process-3" {
-					ev[i].Attempt = "process-1"
+		{
+			"replayed in the held process",
+			restartReplayedCheck,
+			func(t *testing.T, ev []journeys.Event) []journeys.Event {
+				t.Helper()
+				for i := range ev {
+					if ev[i].Attempt == "process-3" {
+						ev[i].Attempt = "process-1"
+					}
 				}
-			}
-			return ev
-		}},
+				return ev
+			},
+		},
 		{"replay failed", restartReplayedCheck, set(replay, func(e *journeys.Event) { e.Outcome = "failed" })},
 		{"judged before it was held", restartReplayedCheck, early},
 		{"assessed a third time", restartReplayedCheck, again(replay, func(*journeys.Event) {})},
@@ -202,8 +227,16 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 			data(replay, restartClaim(restartOtherID))},
 		{"a physical proof ran again", restartOnceCheck, runs(5)},
 		{"approval missing", restartFulfilledCheck, drop(named(ordinaryReviewEvent), 1)},
-		{"approval from another process", restartFulfilledCheck, set(named(ordinaryReviewEvent), func(e *journeys.Event) { e.Attempt = "other" })},
-		{"approval omits evidence", restartFulfilledCheck, set(named(ordinaryReviewEvent), func(e *journeys.Event) { e.Data = []byte("{}") })},
+		{
+			"approval from another process",
+			restartFulfilledCheck,
+			set(named(ordinaryReviewEvent), func(e *journeys.Event) { e.Attempt = "other" }),
+		},
+		{
+			"approval omits evidence",
+			restartFulfilledCheck,
+			set(named(ordinaryReviewEvent), func(e *journeys.Event) { e.Data = []byte("{}") }),
+		},
 		{"approval before both claims", restartFulfilledCheck, move(named(ordinaryReviewEvent), assessment(3))},
 		{"duplicate approval", restartFulfilledCheck, again(named(ordinaryReviewEvent), func(*journeys.Event) {})},
 		{"extra publication", restartOnceCheck, again(named("publication"), func(*journeys.Event) {})},
@@ -225,7 +258,7 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 // and is selected by name through the normal selector.
 func TestProofRestartCaseIsRegistered(t *testing.T) {
 	t.Parallel()
-	want := slices.Concat(ordinaryRestart().Required, proofRestartRequired())
+	want := append(slices.Concat(ordinaryRestart().Required, proofRestartRequired()), "go-test-invocations")
 	for _, pack := range []string{"proof", "recovery", "case-" + restartName} {
 		got, err := selectCases(pack, true)
 		if err != nil {
