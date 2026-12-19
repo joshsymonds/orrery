@@ -66,7 +66,8 @@ func integrateKillTaskCommit(t *testing.T, repo string) string {
 func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate, workflow string, review ...reviewers.Reviewer) {
 	t.Helper()
 	ctx := t.Context()
-	stepReadoptWrite(t, filepath.Join(r.repo, "check-feature"), "grep -Fx 'the accepted task' feature.txt\n")
+	stepReadoptWrite(t, filepath.Join(r.repo, "check-feature"),
+		"test -f feature.txt || { echo 'missing feature.txt'; exit 1; }\ngrep -Fx 'the accepted task' feature.txt\n")
 	stepReadoptGit(t, r.repo, "add", "check-feature")
 	stepReadoptGit(t, r.repo, "commit", "-qm", "test for the integrated feature")
 	r.base = stepReadoptGit(t, r.repo, "rev-parse", "HEAD")
@@ -111,7 +112,7 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate, workflow 
 		t.Fatalf("claim turn: %v", err)
 	}
 	selection := fmt.Sprintf(`{"gates":[{"gate":%q,"run":true,"reason":"check the integrated candidate"}],
-		"reproductions":[{"requirement":"R1","run":false,"reason":"New feature with no prior defect to reproduce"}]}`, gate.Name)
+		"reproductions":[{"requirement":"R1","run":true,"reason":"show that the base lacks feature.txt"}]}`, gate.Name)
 	spec, err := json.Marshal(item)
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +326,9 @@ func checkGateReadoption(t *testing.T, clearInbox bool) {
 	if len(pinned) != 1 {
 		t.Fatalf("candidate refs before the kill = %d, want 1", len(pinned))
 	}
-	doneID := integrateKillCheckID(r.integrateRun(t))
+	run := r.integrateRun(t)
+	doneID := integrateKillCheckID(run)
+	reproID := store.NodeWorkID(run.ID, run.Attempt, "repro R1")
 
 	killOrreryd(t, daemon)
 	if clearInbox {
@@ -366,8 +369,26 @@ func checkGateReadoption(t *testing.T, clearInbox bool) {
 		t.Fatalf("gate lines after the gate ended = %d, want 1", n)
 	}
 	checks := r.checkRows(t)
-	if len(checks) != 1 || checks[0].Revision != pinned[0] || checks[0].NotRun != "" || checks[0].Exit != 0 {
-		t.Fatalf("node checks after the gate ended = %+v, want the one passed check at candidate %s", checks, pinned[0])
+	if len(checks) != 2 {
+		t.Fatalf("node checks after integration = %+v, want one Done gate and one reproduction", checks)
+	}
+	for _, check := range checks {
+		if check.State != store.NodeEnded || check.NotRun != "" || check.TimedOut != 0 || check.Stopped != "" {
+			t.Fatalf("incomplete integration check: %+v", check)
+		}
+		switch check.ID {
+		case doneID:
+			if check.Revision != pinned[0] || check.Exit != 0 {
+				t.Fatalf("Done gate = %+v, want passed at candidate %s", check, pinned[0])
+			}
+		case reproID:
+			if check.Revision == "" || check.Revision == pinned[0] || check.Exit != 1 ||
+				check.Stdout != "missing feature.txt\n" {
+				t.Fatalf("R1 reproduction = %+v, want the missing feature on the base", check)
+			}
+		default:
+			t.Fatalf("unexpected integration check: %+v", check)
+		}
 	}
 	if got := r.pinnedCandidates(t); len(got) != 1 || got[0] != pinned[0] {
 		t.Fatalf("candidate refs after the batch = %v, want only %s", got, pinned[0])
