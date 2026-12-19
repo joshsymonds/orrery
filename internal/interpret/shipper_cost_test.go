@@ -45,8 +45,8 @@ func TestShipperSharedOriginWake(t *testing.T) {
 	head := mergeOriginCommit(t, origin, "interface")
 	wake()
 	calls := w.fakes.steps.calls
-	if len(calls) != 2 || !strings.Contains(calls[1].Prompt, head) {
-		t.Fatalf("missed movement on the next wake: %s", w.logs)
+	if len(calls) != 2 || strings.Count(calls[1].Prompt, head) != 1 {
+		t.Fatalf("expected one copy of the current head on the next wake: %s", w.logs)
 	}
 	// A checkout can leave the shared target during judgment. Its registered
 	// destination alone is no longer enough to reuse the other's observation.
@@ -62,5 +62,44 @@ func TestShipperSharedOriginWake(t *testing.T) {
 	if len(calls) != 3 || !strings.Contains(calls[2].Prompt, newHead) ||
 		!strings.Contains(calls[2].Prompt, head) || len(w.fakes.checks.calls) != 0 {
 		t.Fatalf("lost one of the live targets or accepted a stale answer: %s", w.logs)
+	}
+}
+
+func TestShipperQueueIndex(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	epic := w.flowOf(runEpic).Epic
+	step := pushMainStep()
+	render := func(detail string) string {
+		t.Helper()
+		epic.Decisions = []store.EpicDecision{{ID: "DL1", Text: detail, Maker: store.Maker{By: store.MakerOwner}}}
+		epic.Turns = []store.EpicTurn{{Seq: 1, Decisions: []string{detail}}}
+		step.Target = detail
+		queue := []store.ShippingEntry{
+			{ID: runEpic, Phase: store.PhaseReleasing, Path: "release", Repository: w.repo,
+				Host: "builder", Title: "API " + detail, Steps: []store.EpicReleaseStep{step}, Published: 1,
+				Last: store.Shipping{Reason: "resume tag"}},
+			{ID: releaseSecondEpic, Phase: "building", Repository: w.repo, Title: "Client " + detail,
+				Contract: "mobile", Version: 3, Plan: 2, Dependencies: detail, Blocked: true},
+		}
+		err := w.runner.startShipper(t.Context(), epic, Action{Path: releaseNodePath}, runClock(), queue,
+			"prioritize the API", store.Shipping{ID: "index-" + detail[:1]}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := w.fakes.steps.calls
+		return calls[len(calls)-1].Prompt
+	}
+	short := render(strings.Repeat("a", failureLineMax+1))
+	long := render(strings.Repeat("b", failureLineMax*100))
+	if len(long) != len(short) {
+		t.Errorf("unbounded detail in the queue index: %d bytes grew to %d", len(short), len(long))
+	}
+	for _, fact := range []string{"Choose what to ship", "\n" + runEpic + " ready=true", "\n" + releaseSecondEpic + " ready=false",
+		"API", "Client", "builder", "mobile", "published through step 1", "resume tag", "prioritize the API",
+		"change_get", "contract", "tasks", "decisions", "turns", "plan_get", "dependencies", "offset"} {
+		if !strings.Contains(long, fact) {
+			t.Errorf("missing %q", fact)
+		}
 	}
 }

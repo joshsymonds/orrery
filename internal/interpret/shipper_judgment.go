@@ -62,7 +62,7 @@ func (r *Runner) shipperJudgment(
 		}
 	}
 	d.ID = j.ID
-	return false, r.startShipper(ctx, epic, act, at, queue, instructions, *d, observations)
+	return false, r.startShipper(ctx, epic, act, at, queue, instructions, *d, shippingHeadIndex(queue, targets))
 }
 
 func waitingForShipping(last, current store.Shipping, at time.Time) bool {
@@ -129,6 +129,27 @@ func shippingObservations(queue []store.ShippingEntry, targets map[string]store.
 		}
 	}
 	return summary.String()
+}
+
+// Group identical observations for display only. The wait and offer above
+// still bind each Change to its own branch and head in journal order.
+func shippingHeadIndex(queue []store.ShippingEntry, targets map[string]store.Shipping) string {
+	var heads []string
+	ids := make(map[string][]string)
+	for _, e := range queue {
+		if t, ok := targets[e.ID]; ok {
+			head := t.Branch + " at " + t.Origin
+			if ids[head] == nil {
+				heads = append(heads, head)
+			}
+			ids[head] = append(ids[head], e.ID)
+		}
+	}
+	var b strings.Builder
+	for _, head := range heads {
+		fmt.Fprintf(&b, "%s %s\n", strings.Join(ids[head], ", "), head)
+	}
+	return b.String()
 }
 
 // A new arrival can wait for the next group. The offered contributions,

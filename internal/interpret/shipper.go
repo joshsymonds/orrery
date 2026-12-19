@@ -242,7 +242,7 @@ func (r *Runner) startShipper(
 		`Choose what to ship now under standing release authority. Owner (11 December 2026) “Creating epics in parallel with interfaces and structures first, and then everything fanning out afterwards.” Owner (17 December 2026) “We should only test deltas that we believe might have shifted.”
 Interfaces can unblock other Designs. Weigh age, dependencies, urgency, approaching work, fleet skew, risk and the cost of waiting. Avoid starving older work. Inspect history read-only as needed. Respect holds, required checks and independent review of interactions. Verify each deployment. A queued update does not establish a running build.
 Return distinct ready Change IDs in members, publisher first, with reconsider 0. Bundle only matching effects labels (identical typed steps on one checkout). Explain the choice and timing. To wait, return empty members, a future Unix reconsider time and the reason and awaited event. New ready work, changed instructions or a moved target reopen a wait.
-Now %s (Unix %d). Current Git targets by Change:
+Now %s (Unix %d). Observed Git heads by Change:
 %sShipping instructions:
 %s
 `,
@@ -257,49 +257,13 @@ Now %s (Unix %d). Current Git targets by Change:
 	if contextErr := r.describeShippingContext(ctx, queue, &b); contextErr != nil {
 		return contextErr
 	}
-	for _, e := range queue {
-		if e.Published > 0 {
-			fmt.Fprintf(
-				&b,
-				"%s has published through step %d. Select it alone to continue the same candidate.\n",
-				e.ID,
-				e.Published,
-			)
-		} else if e.Prepared {
-			fmt.Fprintf(&b, "%s has an existing candidate. Select it alone to continue.\n", e.ID)
-		}
-		var targets []string
-		for _, step := range e.Steps {
-			if !slices.Contains(targets, step.Target) {
-				targets = append(targets, step.Target)
-			}
-		}
-		fmt.Fprintf(
-			&b,
-			"%s %q contract %s v%d plan %d, %s since %d, ready=%t, effects=%s, tip %s on %s checkout %q, destinations %q, dependencies %q. Previous decision %q\n",
-			e.ID,
-			e.Title,
-			e.Contract,
-			e.Version,
-			e.Plan,
-			e.Phase,
-			e.Since,
-			e.Ready(),
-			shippingEffects(e, queue),
-			e.Tip,
-			e.Host,
-			e.Repository,
-			targets,
-			e.Dependencies,
-			firstLine(e.Last.Reason),
-		)
-	}
+	writeShippingIndex(&b, queue)
 	_, err = r.steps.Start(
 		ctx,
 		enginehost.StepStart{
 			ID:          d.ID,
 			Agent:       role.Name,
-			Prompt:      withDecisions(b.String(), epic),
+			Prompt:      b.String(),
 			Schema:      shipperSchema,
 			Workspace:   epic.Repository,
 			Revision:    epic.StoredBase,
@@ -317,6 +281,42 @@ Now %s (Unix %d). Current Git targets by Change:
 		return fmt.Errorf("start Shipper: %w", err)
 	}
 	return nil
+}
+
+// Keep every Change addressable. The step tools page the underlying records.
+// Active shipping instructions and facts specific to this offer stay inline.
+func writeShippingIndex(b *strings.Builder, queue []store.ShippingEntry) {
+	b.WriteString(
+		`Queue previews. Before relying on them, read change_get by id, part contract for title, checkout, release steps and destinations, tasks for the tip, decisions and turns for history (decision or turn for full text). Only the shipping instructions above are active. Use plan_get by change, part change with key set to the same ID for dependencies and rationale. Follow each offset.
+`,
+	)
+	for _, e := range queue {
+		fmt.Fprintf(b, "%s ready=%t %s since %d %q", e.ID, e.Ready(), e.Phase, e.Since, firstLine(e.Title))
+		if e.Ready() {
+			fmt.Fprintf(b, " effects=%s", shippingEffects(e, queue))
+		}
+		if e.Blocked {
+			b.WriteString(" blocked")
+		}
+		if e.Host != "" {
+			fmt.Fprintf(b, " host=%q", e.Host)
+		}
+		if e.Contract != "" {
+			fmt.Fprintf(b, " contract=%s v%d plan=%d", e.Contract, e.Version, e.Plan)
+		}
+		if e.Dependencies != "" {
+			fmt.Fprintf(b, " after=%q", firstLine(e.Dependencies))
+		}
+		if e.Published > 0 {
+			fmt.Fprintf(b, " published through step %d. Select alone to continue the same candidate.", e.Published)
+		} else if e.Prepared {
+			b.WriteString(" Existing candidate. Select alone to continue.")
+		}
+		if e.Last.Reason != "" {
+			fmt.Fprintf(b, " Previous decision %q", firstLine(e.Last.Reason))
+		}
+		b.WriteByte('\n')
+	}
 }
 
 // The queue transaction validates the full input at selection. Once selected,
