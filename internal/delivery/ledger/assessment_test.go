@@ -101,11 +101,11 @@ func TestSharedObservation(t *testing.T) {
 		obs = runGreeting(ctx, t, obs, capturePath)
 		return obs, nil
 	}
-	requireOK(t, delivery.Collect(ctx, retained{l, capturePath}, text, capture))
+	requireOK(t, delivery.Collect(ctx, retained{l, capturePath,obs.Attempt}, text, owner(obs), capture))
 	requireOK(t, db.Close())
 
 	l = ledger.New(connect(t, path))
-	requireOK(t, delivery.Collect(ctx, retained{l, capturePath}, status, capture))
+	requireOK(t, delivery.Collect(ctx, retained{l, capturePath,obs.Attempt}, status, owner(obs), capture))
 	calls := 0
 	judge := func(_ context.Context, got delivery.Capture, claims []delivery.Claim) (map[string]delivery.Decision, error) {
 		calls++
@@ -127,7 +127,7 @@ func TestSharedObservation(t *testing.T) {
 		}, nil
 	}
 	for range 2 {
-		requireOK(t, delivery.Review(ctx, retained{l, capturePath}, "reviewer", []delivery.Claim{text, status}, judge))
+		requireOK(t, delivery.Review(ctx, retained{l, capturePath,obs.Attempt}, "reviewer", []delivery.Claim{text, status}, judge))
 	}
 	if calls != 1 || launches != 1 {
 		t.Fatalf("got %d review calls and %d launches, want one each", calls, launches)
@@ -154,6 +154,7 @@ func TestMovedTarget(t *testing.T) {
 	ctx := t.Context()
 	l := ledger.New(db)
 	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	requireOK(t, l.Start(ctx, text, 1, owner(obs)))
 	requireOK(t, l.Record(ctx, obs))
 	next := text
 	next.Target = "main-2"

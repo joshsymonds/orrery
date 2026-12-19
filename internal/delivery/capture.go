@@ -32,7 +32,7 @@ func verified(ctx context.Context, source Evidence, obs Observation) (Capture, e
 		return Capture{}, fmt.Errorf("read retained attempt %q: %w", obs.Attempt, err)
 	}
 	if Digest(content) != obs.Artifact {
-		return Capture{}, fmt.Errorf("capture of attempt %q differs from receipt: %w", obs.Attempt, ErrStale)
+		return Capture{}, fmt.Errorf("capture of attempt %q differs from receipt: %w", obs.Attempt, ErrCorrupt)
 	}
 	return Capture{Observation: obs, Content: content}, nil
 }

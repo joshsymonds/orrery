@@ -19,6 +19,7 @@ func TestImmutableEvidence(t *testing.T) {
 	if err := l.Record(ctx, invalid); !errors.Is(err, delivery.ErrInvalid) {
 		t.Fatalf("accepted a path as a capture digest: %v", err)
 	}
+	requireOK(t, l.Start(ctx, text, 1, owner(obs)))
 	requireOK(t, l.Record(ctx, obs))
 	requireOK(t, l.Record(ctx, obs))
 	forged := obs
@@ -67,6 +68,7 @@ func TestMeasurementBoundary(t *testing.T) {
 	_, db, obs, text, _ := fixture(t)
 	l := ledger.New(db)
 	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	requireOK(t, l.Start(ctx, text, 1, owner(obs)))
 	requireOK(t, l.Record(ctx, obs))
 	for id, alter := range map[string]func(*delivery.Measurement){
 		"candidate": func(m *delivery.Measurement) { m.Candidate = "other" },
@@ -93,6 +95,7 @@ func TestCompetingClaimChanges(t *testing.T) {
 	ctx := t.Context()
 	one, two := ledger.New(db), ledger.New(connect(t, path))
 	requireOK(t, one.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	requireOK(t, one.Start(ctx, text, 1, owner(obs)))
 	requireOK(t, one.Record(ctx, obs))
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -129,6 +132,7 @@ func TestAuthorship(t *testing.T) {
 	l := ledger.New(db)
 	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	obs.Producer = "reviewer"
+	requireOK(t, l.Start(ctx, text, 1, owner(obs)))
 	requireOK(t, l.Record(ctx, obs))
 	d := delivery.Decision{Attempt: obs.Attempt, Reviewer: "engineer", Verdict: delivery.Supported, Reason: "exit 0"}
 	if err := l.Decide(ctx, text.Delivery, text.ID, 1, d); err == nil {
@@ -143,6 +147,7 @@ func TestRebind(t *testing.T) {
 	_, db, obs, text, _ := fixture(t)
 	l := ledger.New(db)
 	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	requireOK(t, l.Start(ctx, text, 1, owner(obs)))
 	requireOK(t, l.Record(ctx, obs))
 	d := delivery.Decision{Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Refuted, Reason: "mismatch"}
 	requireOK(t, l.Decide(ctx, text.Delivery, text.ID, 1, d))
@@ -157,23 +162,30 @@ func TestRebind(t *testing.T) {
 
 func TestConcurrentCapture(t *testing.T) {
 	ctx := t.Context()
-	path, db, obs, text, _ := fixture(t)
-	l := ledger.New(db)
-	peer := ledger.New(connect(t, path))
-	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
-	err := delivery.Collect(
-		ctx,
-		labelCapture{l},
-		text,
-		func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
-			requireOK(t, peer.Record(ctx, obs))
-			late := obs
-			late.Attempt = "later"
-			return late, nil
-		},
-	)
-	requireOK(t, err)
-	if got := read(t, l, text, 0); got.Observation == nil || *got.Observation != obs {
+	path, db, obs, text, sibling := fixture(t)
+	l := labelCapture{ledger.New(db)}
+	peer := labelCapture{ledger.New(connect(t, path))}
+	requireOK(t, l.Bind(ctx, text, pin(0)))
+	requireOK(t, peer.Bind(ctx, sibling, pin(0)))
+	other := obs
+	other.Attempt = "competing"
+	other.Artifact = delivery.Digest("failed")
+	measure := func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
+		err := delivery.Collect(ctx, peer, sibling, owner(other),
+			func(context.Context, delivery.Measurement)(delivery.Observation,error){
+				t.Fatal("competing command launched")
+				return other,nil
+			})
+		if !errors.Is(err,delivery.ErrStarted) {
+			t.Fatalf("competing collection: %v",err)
+		}
+		return obs,nil
+	}
+	requireOK(t, delivery.Collect(ctx,l,text,owner(obs),measure))
+	if err := peer.Record(ctx, other); !errors.Is(err,delivery.ErrStale) {
+		t.Fatalf("silent conflicting result: %v",err)
+	}
+	if got := read(t,l,text,0); got.Observation==nil || *got.Observation!=obs {
 		t.Fatal("displaced first capture")
 	}
 }

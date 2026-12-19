@@ -83,7 +83,7 @@ func (p proofWorld) handoff(
 		}
 		return delivery.Observation{}, delivery.ErrMissing
 	}
-	if err = delivery.Collect(ctx, e, source, retain); err != nil {
+	if err = delivery.Collect(ctx, e, source, delivery.Attempt{ID:run.AttemptID, Producer:"integration-runner"}, retain); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
@@ -127,7 +127,7 @@ func (p proofWorld) handoff(
 	if err = e.Bind(ctx, dest, edit); err != nil {
 		t.Fatal(err)
 	}
-	if err = delivery.Collect(ctx, e, dest, retain); err != nil {
+	if err = delivery.Collect(ctx, e, dest, delivery.Attempt{ID:"second", Producer:"publication-runner"}, retain); err != nil {
 		t.Fatal(err)
 	}
 	a, _, err := delivery.Current(ctx, e, dest)
@@ -192,6 +192,20 @@ func namedPass(content string) bool {
 func challengeMeasurement(t *testing.T, auth proof.RunAuthority, run proof.RecipeRequest, key delivery.Measurement) {
 	t.Helper()
 	next := run
+	next.Candidate = "another"
+	if _, err := delivery.CheckMeasurement(key.Delivery, auth, next); err == nil {
+		t.Error("accepted candidate other than the discovered commit")
+	}
+	next = run
+	next.Manifest = proto.CloneOf(run.Manifest)
+	next.Manifest.Toolchain = next.Manifest.Toolchain[1:]
+	var err error
+	next.Manifest.Digest,err=proof.ManifestDigest(next.Manifest)
+	if err != nil { t.Fatal(err) }
+	if _,err=delivery.CheckMeasurement(key.Delivery,auth,next);err==nil{
+		t.Error("accepted missing declared toolchain")
+	}
+	next = run
 	next.AttemptID = "another-stage"
 	if got, err := delivery.CheckMeasurement(key.Delivery, auth, next); err != nil || got != key {
 		t.Fatalf("attempt changed the measurement: %v", err)

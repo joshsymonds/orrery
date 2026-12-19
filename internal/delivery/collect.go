@@ -2,9 +2,20 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"fmt"
 )
+
+// Attempt identifies the command authorized to produce one measurement.
+type Attempt struct {
+	ID string
+	Producer string
+}
+
+// Collector persists the exclusive command identity before running it.
+type Collector interface {
+	Evidence
+	Start(context.Context, Claim, int64, Attempt) error
+}
 
 // Collect is called by the owner of a measurement. The host owns admission,
 // live authorization, and capture. A completed observation confers no credit.
@@ -12,8 +23,9 @@ import (
 // other compatible claims. Review checks the current revision before use.
 func Collect(
 	ctx context.Context,
-	l Evidence,
+	l Collector,
 	claim Claim,
+	attempt Attempt,
 	measure func(context.Context, Measurement) (Observation, error),
 ) error {
 	if l == nil || measure == nil || !claim.ValidAssignment() {
@@ -33,37 +45,34 @@ func Collect(
 		_, err = verified(ctx, l, *a.Observation)
 		return err
 	}
+	if a.Started != nil {
+		return fmt.Errorf("attempt %q: %w", a.Started.ID, ErrStarted)
+	}
+	if err = l.Start(ctx, claim, a.Revision, attempt); err != nil {
+		return fmt.Errorf("start %s: %w", claim.Recipe, err)
+	}
 	obs, err := measure(ctx, claim.Measurement)
 	if err != nil {
 		return fmt.Errorf("measure %s: %w", claim.Recipe, err)
 	}
-	if obs.Measurement != claim.Measurement {
+	if obs.Measurement != claim.Measurement || obs.Attempt != attempt.ID || obs.Producer != attempt.Producer {
 		return ErrStale
 	}
-	if _, err = verified(ctx, l, obs); err != nil {
-		return err
-	}
-	return retain(ctx, l, claim, obs)
+	return Complete(ctx, l, obs)
 }
 
-// Another admitted attempt may have completed first. A different capture
-// must never replace an immutable observation.
-func retain(ctx context.Context, l Evidence, claim Claim, obs Observation) error {
-	err := l.Record(ctx, obs)
-	if err == nil {
-		return nil
+// Complete can finish a recovered command without re-launching it. The
+// ledger accepts only the original attempt, producer and measurement.
+// A conflict is visible to the caller, even if another result is present.
+func Complete(ctx context.Context, l Evidence, obs Observation) error {
+	if l == nil {
+		return ErrInvalid
 	}
-	if !errors.Is(err, ErrStale) {
+	if _, err := verified(ctx, l, obs); err != nil {
+		return err
+	}
+	if err := l.Record(ctx, obs); err != nil {
 		return fmt.Errorf("record observation: %w", err)
 	}
-	current, readErr := l.Read(ctx, claim.Delivery, claim.ID, 0)
-	if readErr != nil {
-		return errors.Join(err, readErr)
-	}
-	if current.Claim.Equal(claim) && !current.Withdrawn && current.Observation != nil &&
-		current.Observation.Measurement == claim.Measurement && current.Observation.Attempt != obs.Attempt {
-		_, checkErr := verified(ctx, l, *current.Observation)
-		return checkErr
-	}
-	return fmt.Errorf("conflicting observation: %w", err)
+	return nil
 }

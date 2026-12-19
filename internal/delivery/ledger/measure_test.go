@@ -40,6 +40,9 @@ func TestMeasureAssessment(t *testing.T) {
 		if err := l.Bind(ctx, c, delivery.Edit{Previous: previous, Actor: "planner", Reason: "pin target"}); err != nil {
 			t.Fatal(err)
 		}
+		if err := l.Start(ctx, c, previous+1, delivery.Attempt{ID:attempt,Producer:"writer"});err!=nil{
+			t.Fatal(err)
+		}
 		if err := l.Record(ctx, delivery.Observation{
 			Measurement: c.Measurement, Attempt: attempt, Producer: "writer", Artifact: delivery.Digest("capture"),
 		}); err != nil {
@@ -66,7 +69,7 @@ func TestMeasureAssessment(t *testing.T) {
 
 func reportRead(ctx context.Context, t *testing.T, db *sql.DB, c delivery.Claim) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, "ANALYZE delivery.candidates, delivery.claims, delivery.observations, delivery.decisions"); err != nil {
+	if _, err := db.ExecContext(ctx, "ANALYZE delivery.attempts, delivery.candidates, delivery.claims, delivery.observations, delivery.decisions"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.QueryContext(

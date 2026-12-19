@@ -155,9 +155,9 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 	}
 	fields := []any{m.Delivery, m.Candidate, m.Recipe, m.Inputs, m.Sample, o.Attempt, o.Producer, o.Artifact}
 	return l.write(ctx, action, func(tx *sql.Tx) error {
-		added, err := tx.ExecContext(ctx, `INSERT INTO delivery.observations
-			(delivery, candidate, recipe, inputs, sample, attempt, producer, artifact)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, fields...)
+		added, err := tx.ExecContext(ctx, `INSERT INTO delivery.observations (delivery, attempt, artifact)
+			SELECT delivery, attempt, $8 FROM delivery.attempts
+			WHERE delivery=$1 AND candidate=$2 AND recipe=$3 AND inputs=$4 AND sample=$5 AND attempt=$6 AND producer=$7 ON CONFLICT DO NOTHING`, fields...)
 		if err != nil {
 			return fmt.Errorf("insert observation: %w", err)
 		}
@@ -169,7 +169,7 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 			return nil
 		}
 		var same bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM delivery.observations
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM delivery.observations JOIN delivery.attempts USING (delivery,attempt)
 			WHERE delivery = $1 AND candidate = $2 AND recipe = $3 AND inputs = $4 AND sample = $5
 			AND attempt = $6 AND producer = $7 AND artifact = $8)`, fields...).Scan(&same)
 		if err != nil {
@@ -186,15 +186,16 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 // Target moves point directly to the original decision rows.
 const readAssessment = `SELECT c.revision,c.candidate,c.recipe,c.inputs,c.sample,
     c.agreement,c.assertion,c.target,to_jsonb(p.authors),to_jsonb(c.reviewers),c.withdrawn,c.actor,c.reason,c.changed_at,
-    c.decision_revision,o.observed_at,coalesce(o.attempt,''),coalesce(o.producer,''),coalesce(o.artifact,''),
+    c.decision_revision,o.observed_at,coalesce(w.attempt,''),coalesce(w.producer,''),coalesce(o.artifact,''),
     COALESCE((SELECT jsonb_object_agg(d.reviewer,jsonb_build_object(
       'attempt',d.attempt,'reviewer',d.reviewer,'verdict',d.verdict,'reason',d.reason,'decidedAt',d.decided_at))
       FROM delivery.decisions d WHERE (d.delivery,d.id,d.revision)=(c.delivery,c.id,c.decision_revision)),'{}')
 FROM (SELECT * FROM delivery.claims WHERE delivery=$1 AND id=$2 AND revision<=$3
     ORDER BY revision DESC LIMIT 1) c
 JOIN delivery.candidates p USING (delivery,candidate)
-LEFT JOIN delivery.observations o ON (o.delivery,o.candidate,o.recipe,o.inputs,o.sample)
-    =(c.delivery,c.candidate,c.recipe,c.inputs,c.sample)`
+LEFT JOIN delivery.attempts w ON (w.delivery,w.candidate,w.recipe,w.inputs,w.sample)
+    =(c.delivery,c.candidate,c.recipe,c.inputs,c.sample)
+LEFT JOIN delivery.observations o ON (o.delivery,o.attempt)=(w.delivery,w.attempt)`
 
 // Read returns the requested revision, or the current one for revision zero.
 func (l *Ledger) Read(ctx context.Context, deliveryID, id string, revision int64) (delivery.Assessment, error) {
@@ -227,6 +228,9 @@ func read(ctx context.Context, db querier, deliveryID, id string, revision int64
 		return delivery.Assessment{}, fmt.Errorf("read claim %s: %w", id, err)
 	}
 	if o.Attempt != "" {
+		a.Started = &delivery.Attempt{ID:o.Attempt, Producer:o.Producer}
+	}
+	if o.Artifact != "" {
 		o.Measurement = c.Measurement
 		a.Observation = &o
 	}

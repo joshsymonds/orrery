@@ -17,9 +17,13 @@ import (
 type retained struct {
 	*ledger.Ledger
 	path string
+	attempt string
 }
 
-func (r retained) ReadCapture(ctx context.Context, _ delivery.Observation) (string, error) {
+func (r retained) ReadCapture(ctx context.Context, obs delivery.Observation) (string, error) {
+	if obs.Attempt != r.attempt {
+		return "", delivery.ErrMissing
+	}
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("read capture: %w", err)
 	}
@@ -36,12 +40,13 @@ func (r retained) ReadCapture(ctx context.Context, _ delivery.Observation) (stri
 func TestRetainedCapture(t *testing.T) {
 	ctx := t.Context()
 	_, db, obs, claim, _ := fixture(t)
-	r := retained{ledger.New(db), filepath.Join(t.TempDir(), "retained")}
+	r := retained{ledger.New(db), filepath.Join(t.TempDir(), "retained"), obs.Attempt}
 	requireOK(t, r.Bind(ctx, claim, delivery.Edit{Actor: "planner", Reason: "record claim"}))
 	const original = "exit 0\nhello\n"
 	restore := func() { requireOK(t, os.WriteFile(r.path, []byte(original), 0600)) }
 	obs.Artifact = delivery.Digest(original)
 	restore()
+	requireOK(t, r.Start(ctx, claim, 1, owner(obs)))
 	requireOK(t, r.Record(ctx, obs))
 	calls := 0
 	var remove bool
@@ -64,7 +69,7 @@ func TestRetainedCapture(t *testing.T) {
 	}
 	review := func() error { return delivery.Review(ctx, r, "reviewer", []delivery.Claim{claim}, judge) }
 	requireOK(t, os.WriteFile(r.path, []byte("exit 0\nother\n"), 0600))
-	if err := review(); !errors.Is(err, delivery.ErrStale) || calls != 0 {
+	if err := review(); !errors.Is(err, delivery.ErrCorrupt) || calls != 0 {
 		t.Fatalf("reviewed changed output: %v, calls %d", err, calls)
 	}
 	restore()
@@ -88,11 +93,32 @@ func TestRetainedCapture(t *testing.T) {
 	if content.Content != original || a.Decisions["reviewer"].Verdict != delivery.Supported {
 		t.Fatalf("lost original proof: %+v", a)
 	}
+	requireOK(t, os.Remove(r.path))
+	next := claim.Clone()
+	next.Sample = "replacement"
+	requireOK(t, r.Bind(ctx, next, delivery.Edit{Previous:1,Actor:"planner",Reason:"capture lost"}))
+	r.attempt = "new-run"
+	r.path = filepath.Join(t.TempDir(),"replacement")
+	fresh := obs
+	fresh.Sample, fresh.Attempt = next.Sample, r.attempt
+	requireOK(t, delivery.Collect(ctx, r, next, owner(fresh), func(context.Context,delivery.Measurement)(delivery.Observation,error){
+		restore()
+		return fresh,nil
+	}))
+	if got:=read(t,r,next,0); got.Observation==nil || *got.Observation!=fresh || len(got.Decisions)!=0 {
+		t.Fatalf("replacement sample: %+v",got)
+	}
+	if old:=read(t,r,claim,1); old.Observation==nil || *old.Observation!=obs || len(old.Decisions)!=1 {
+		t.Fatal("lost original sample history")
+	}
 }
 
 type labelCapture struct{ *ledger.Ledger }
 
-func (labelCapture) ReadCapture(context.Context, delivery.Observation) (string, error) {
+func (labelCapture) ReadCapture(_ context.Context, obs delivery.Observation) (string, error) {
+	if obs.Attempt != "run-1" {
+		return "", delivery.ErrMissing
+	}
 	return "capture-1", nil
 }
 
@@ -104,6 +130,7 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	c.Authors = []string{"engineer", "integrator"}
 	c.Reviewers = []string{"conformance", "quality"}
 	requireOK(t, l.Bind(ctx, c, delivery.Edit{Actor: "director", Reason: "initial"}))
+	requireOK(t, l.Start(ctx, c, 1, owner(obs)))
 	requireOK(t, l.Record(ctx, obs))
 	next := c.Clone()
 	next.Target = "main-2"

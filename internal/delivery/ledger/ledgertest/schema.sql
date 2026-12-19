@@ -28,7 +28,7 @@ CREATE TABLE delivery.candidates (
     PRIMARY KEY (delivery, candidate)
 );
 
-CREATE TABLE delivery.observations (
+CREATE TABLE delivery.attempts (
     delivery TEXT NOT NULL CHECK (delivery <> '' AND delivery !~ '^\s|\s$'),
     candidate TEXT NOT NULL CHECK (candidate <> '' AND candidate !~ '^\s|\s$'),
     recipe TEXT NOT NULL CHECK (recipe <> '' AND recipe !~ '^\s|\s$'),
@@ -36,11 +36,19 @@ CREATE TABLE delivery.observations (
     sample TEXT NOT NULL CHECK (sample <> '' AND sample !~ '^\s|\s$'),
     attempt TEXT NOT NULL CHECK (attempt <> '' AND attempt !~ '^\s|\s$'),
     producer TEXT NOT NULL CHECK (producer <> '' AND producer !~ '^\s|\s$'),
-    artifact TEXT NOT NULL CHECK (artifact ~ '^[0-9a-f]{64}$'),
-    observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (delivery, candidate, recipe, inputs, sample),
     -- An attempt identifies one measurement and cannot be reused for another.
     UNIQUE (delivery, attempt)
+);
+
+CREATE TABLE delivery.observations (
+    delivery TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    artifact TEXT NOT NULL CHECK (artifact ~ '^[0-9a-f]{64}$'),
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (delivery, attempt),
+    FOREIGN KEY (delivery, attempt) REFERENCES delivery.attempts (delivery, attempt)
 );
 
 CREATE TABLE delivery.claims (
@@ -138,7 +146,7 @@ CREATE FUNCTION delivery.check_finding() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NOT EXISTS (
         SELECT FROM delivery.claims c
-        JOIN delivery.observations o ON (o.delivery, o.candidate, o.recipe, o.inputs, o.sample)
+        JOIN delivery.attempts o ON (o.delivery, o.candidate, o.recipe, o.inputs, o.sample)
             = (c.delivery, c.candidate, c.recipe, c.inputs, c.sample)
         WHERE c.delivery = NEW.delivery AND c.id = NEW.id AND c.revision = NEW.revision
             AND c.decision_revision = c.revision AND NOT c.withdrawn
@@ -167,6 +175,8 @@ BEGIN
 END
 $$;
 
+CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON delivery.attempts
+    FOR EACH STATEMENT EXECUTE FUNCTION delivery.refuse_change();
 CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON delivery.candidates
     FOR EACH STATEMENT EXECUTE FUNCTION delivery.refuse_change();
 CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON delivery.observations
@@ -177,6 +187,8 @@ CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON delivery.decisio
     FOR EACH STATEMENT EXECUTE FUNCTION delivery.refuse_change();
 
 -- Only the store's guarded writer may change the ledger.
+CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON delivery.attempts
+    FOR EACH STATEMENT EXECUTE FUNCTION orrery_internal.require_write();
 CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON delivery.candidates
     FOR EACH STATEMENT EXECUTE FUNCTION orrery_internal.require_write();
 CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON delivery.observations

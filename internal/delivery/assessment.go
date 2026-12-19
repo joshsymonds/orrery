@@ -15,6 +15,8 @@ var (
 	ErrInvalid = errors.New("incomplete delivery evidence")
 	ErrStale   = errors.New("delivery evidence changed")
 	ErrMissing = errors.New("delivery evidence unavailable")
+	ErrStarted = errors.New("reconcile the recorded attempt before further work")
+	ErrCorrupt = errors.New("delivery capture differs from its digest")
 )
 
 // Measurement names one compatible sample within a delivery. The controller
@@ -135,7 +137,8 @@ type Finding struct {
 }
 
 // Assessment binds an independently revisable claim to its evidence.
-// A nil observation needs measurement. Each missing reviewer still owes a judgment.
+// A start without an observation needs reconciliation, never an implicit
+// retry. Each missing reviewer still owes a judgment.
 // Withdrawal retains the previous revision for inspection.
 type Assessment struct {
 	Claim            Claim
@@ -146,6 +149,7 @@ type Assessment struct {
 	ChangedAt        time.Time
 	ObservedAt       *time.Time
 	DecisionRevision int64
+	Started          *Attempt
 	Observation      *Observation
 	Decisions        map[string]Finding
 }

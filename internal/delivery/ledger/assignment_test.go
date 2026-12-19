@@ -27,6 +27,7 @@ func assigned(t *testing.T) (string, *sql.DB, *ledger.Ledger, delivery.Observati
 	text.Reviewers = []string{"second", "reviewer"}
 	l := ledger.New(db)
 	requireOK(t, l.Bind(t.Context(), text, pin(0)))
+	requireOK(t, l.Start(t.Context(), text, 1, owner(obs)))
 	requireOK(t, l.Record(t.Context(), obs))
 	return path, db, l, obs, text
 }
