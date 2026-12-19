@@ -124,7 +124,7 @@ func (r *Runner) releaseBarrier(
 			_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
 		}
 		if err == nil && position > 0 {
-			_, err = r.shippingOwners(ctx, epic.ID)
+			err = r.currentPublisher(ctx, epic, position)
 		}
 	}
 	if ctx.Err() != nil {
@@ -214,8 +214,8 @@ func (r *Runner) checkReleaseLaunch(
 	if err != nil {
 		return "", err
 	}
-	if _, err = r.shippingOwners(ctx, flow.Epic.ID); err != nil {
-		return "", err
+	if publishErr := r.currentPublisher(ctx, flow.Epic, position); publishErr != nil {
+		return "", publishErr
 	}
 	if step.Kind == releasestep.KindPushMain {
 		return expected, nil

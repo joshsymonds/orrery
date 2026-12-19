@@ -274,10 +274,7 @@ func mergeGateChoices(
 		return nil, proof.ErrStale
 	}
 	if result.Shipment != "" {
-		d, readErr := store.LastShipping(flow.Releases)
-		if readErr != nil || d.ID != result.Shipment || d.State != store.ShippingSelected || len(d.Members) < 2 ||
-			!slices.Contains(d.Members, flow.Epic.ID) || result.Combined != head || d.Origin != result.Origin ||
-			d.Branch != result.Branch || !mergePrepared(run, spec) {
+		if !shipmentMerge(flow, run, spec, result, head) {
 			return nil, proof.ErrStale
 		}
 		selected, _ := kinds.SettleGates(done, nil)
@@ -302,4 +299,19 @@ func mergeGateChoices(
 	}
 	selected, _ := kinds.SettleGates(done, ret.Gates)
 	return selected, nil
+}
+
+func shipmentMerge(
+	flow store.EpicFlow,
+	run store.NodeRun,
+	spec proof.ActivationSpec,
+	result kinds.ReleaseResult,
+	head string,
+) bool {
+	d, err := store.LastShipping(flow.Releases)
+	return err == nil && d.ID == result.Shipment && d.State == store.ShippingSelected && len(d.Members) > 1 &&
+		slices.Contains(
+			d.Members,
+			flow.Epic.ID,
+		) && result.Combined == head && d.Origin == result.Origin && d.Branch == result.Branch && mergePrepared(run, spec)
 }

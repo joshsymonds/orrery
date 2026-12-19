@@ -448,16 +448,16 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	if err != nil {
 		return fmt.Errorf("read epic %s: %w", epic.ID, err)
 	}
-	if prepared, parseErr := kinds.ParseReleaseResult(act.Run.Result); parseErr == nil && prepared.Shipment != "" {
-		return r.checkShipment(ctx, flow, act.Run, prepared, position, at)
+	result, err := kinds.ParseReleaseResult(act.Run.Result)
+	if err != nil {
+		return fmt.Errorf("read result of node %s: %w", act.Path, err)
+	}
+	if result.Shipment != "" {
+		return r.checkShipment(ctx, flow, act.Run, result, position, at)
 	}
 	row, err := stepIn(flow, act.IDs[0])
 	if err != nil {
 		return err
-	}
-	result, err := kinds.ParseReleaseResult(act.Run.Result)
-	if err != nil {
-		return fmt.Errorf("read result of node %s: %w", act.Path, err)
 	}
 	merge := releaseMerge(epic.Repository, row.Workspace, result)
 	ret, decodeErr := parseIntegratorReturn([]byte(row.Result))

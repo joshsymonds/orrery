@@ -29,9 +29,8 @@ func SelectedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error
 			return nil, proof.ErrStale
 		}
 		e := queue[i]
-		if !e.Ready() || e.Repository != d.Target || e.Last.ID != d.ID || e.Last.State != ShippingSelected ||
-			!slices.Equal(e.Last.Members, d.Members) || d.Bindings[id] != e.binding() {
-			return nil, fmt.Errorf("Shipper contribution %s changed or held: %w", id, proof.ErrStale)
+		if !e.selectedBy(d) {
+			return nil, fmt.Errorf("shipping contribution %s changed or held: %w", id, proof.ErrStale)
 		}
 		members = append(members, e)
 	}
@@ -102,8 +101,8 @@ func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason str
 				}
 				continue
 			}
-			if err = withdrawCandidate(ctx, q, e, n, head, reason, at); err != nil {
-				return err
+			if clearErr := withdrawCandidate(ctx, q, e, n, head, reason, at); clearErr != nil {
+				return clearErr
 			}
 		}
 		d.State, d.Reason = ShippingReturned, reason
@@ -136,8 +135,8 @@ func (s *Store) RecordShipmentStep(ctx context.Context, d Shipping, run ReleaseR
 			}
 			rec := run
 			rec.Attempt = n.Attempt
-			if err = recordRelease(ctx, q, id, rec); err != nil {
-				return err
+			if recordErr := recordRelease(ctx, q, id, rec); recordErr != nil {
+				return recordErr
 			}
 		}
 		return nil
@@ -179,4 +178,12 @@ func withdrawCandidate(
 		e.ID,
 		ReleaseRun{Part: ReleasePartVerify, Attempt: n.Attempt, Head: head, Reason: reason, At: at},
 	)
+}
+
+func (e ShippingEntry) selectedBy(d Shipping) bool {
+	return e.Ready() && e.Repository == d.Target && e.Last.ID == d.ID && e.Last.State == ShippingSelected &&
+		slices.Equal(
+			e.Last.Members,
+			d.Members,
+		) && d.Destination == e.Last.Destination && d.Bindings[e.ID] == e.binding()
 }

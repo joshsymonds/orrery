@@ -56,20 +56,7 @@ func integratorAction(run store.NodeRun, rows Rows) Action {
 		return r.Part == store.ReleasePartIntegrator && r.Attempt == run.Attempt && r.Position == position
 	})
 	if !ok {
-		if result, err := ParseReleaseResult(run.Result); err == nil && result.Shipment != "" {
-			if ownerStopped(rows, run.Attempt) {
-				return Action{Kind: ActStop, Output: "the owner stopped the release"}
-			}
-			if rows.Epic.Paused || rows.Epic.Parked != "" {
-				return Action{Kind: ActNone}
-			}
-			return Action{
-				Kind:  ActRecord,
-				IDs:   []string{id},
-				Items: []string{store.ReleasePartIntegrator, strconv.FormatInt(position, 10)},
-			}
-		}
-		return integratorStart(rows, run.Attempt, id, position)
+		return integratorStart(rows, run, id, position)
 	}
 	if !recorded.Passed {
 		if act := replanAction(run, rows); act.Kind == ActReplan {
@@ -84,18 +71,21 @@ func integratorAction(run store.NodeRun, rows Rows) Action {
 // which has no release run. It records the step once its end is stored, and waits while it runs. With no step, it
 // stops the release when the owner stopped it at the run's attempt, waits while the epic is paused or parked, and
 // starts the round otherwise, with its position as its item.
-func integratorStart(rows Rows, attempt int64, id string, position int64) Action {
+func integratorStart(rows Rows, run store.NodeRun, id string, position int64) Action {
 	item := strconv.FormatInt(position, 10)
 	if row, found := firstMatch(rows.Steps, func(s store.StepRow) bool { return s.ID == id }); found {
 		return recordAction(row, []string{store.ReleasePartIntegrator, item})
 	}
-	if ownerStopped(rows, attempt) {
+	if ownerStopped(rows, run.Attempt) {
 		return Action{
 			Kind: ActStop, Output: "the release integrator did not start: the owner stopped the release",
 		}
 	}
 	if rows.Epic.Paused || rows.Epic.Parked != "" {
 		return Action{Kind: ActNone}
+	}
+	if result, err := ParseReleaseResult(run.Result); err == nil && result.Shipment != "" {
+		return Action{Kind: ActRecord, IDs: []string{id}, Items: []string{store.ReleasePartIntegrator, item}}
 	}
 	return Action{Kind: ActIntegrator, IDs: []string{id}, Items: []string{item}}
 }
