@@ -15,6 +15,8 @@ let
     pathsToLink = [ "/bin" "/share/postgresql" "/share/git-core" "/libexec/git-core" ];
     postBuild = ''
       ln -s ${pkgs.postgresql_18}/lib "$out/lib"
+      # Private Git tag signing uses a disposable key created inside the sandbox.
+      ln -s ${pkgs.openssh}/bin/ssh-keygen "$out/bin/ssh-keygen"
     '';
   };
   journeyClosure = pkgs.closureInfo {
