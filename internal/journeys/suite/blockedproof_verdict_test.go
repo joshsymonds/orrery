@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
 // The identities of a trace: the recovery request the verifier is asked twice and the attempt it retires.
@@ -404,5 +405,50 @@ func TestBlockedproofDirectorRejectsRepeatedNotices(t *testing.T) {
 			t.Errorf("Director accepted repeated %q", detail)
 		}
 		b.recovered.Store(true)
+	}
+}
+
+// Keeping the total fixed must not let a second claim discovery replace
+// the named test's interrupted input check.
+func TestBlockedproofRechecksOnlyTheInterruptedReview(t *testing.T) {
+	t.Parallel()
+	var launches []gateLaunch
+	for recipe, n := range map[string]int{"greeting": 15, "claims": 14} {
+		for range n {
+			launches = append(launches, gateLaunch{Script: gateProofScript, Action: gateDiscover, Recipe: recipe})
+		}
+		for range 3 {
+			launches = append(launches, gateLaunch{Script: gateProofScript, Action: gateRun, Recipe: recipe})
+		}
+	}
+	counts := released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 6, Gates: 2}
+	measured := func() bool {
+		facts := gateObserved(gateFactsEvent)
+		facts.Outcome, facts.Data = "ok", routeJSON(t, launches)
+		return blockedProofWork(
+			[]journeys.Event{
+				facts,
+				{
+					Source:  "observer",
+					Kind:    journeys.Proof,
+					Name:    "publication",
+					Outcome: "ok",
+					Data:    routeJSON(t, counts),
+				},
+			},
+		)
+	}
+	if !measured() {
+		t.Fatal("missing post-restart review")
+	}
+	for i, l := range launches {
+		if l.Recipe != "greeting" {
+			continue
+		}
+		launches[i].Recipe = "claims"
+		if measured() {
+			t.Fatalf("accepted swapped %s", l.Action)
+		}
+		launches[i] = l
 	}
 }

@@ -2,6 +2,7 @@ package suite
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 
@@ -223,10 +224,28 @@ func blockedWork(events []journeys.Event) bool {
 	return ordinaryAssessmentWork(events) && repairWork(events, budget)
 }
 
-// A moving release normally discovers inputs 28 times. Reopening the
-// unavailable claim after restart adds one discovery. The unavailable
-// invocation still ran the reporter, but launched no underlying Go test.
+// The interrupted review rechecks the named test once after restart.
+// The unavailable claim still ran its reporter, but launched no Go test.
 func blockedProofWork(events []journeys.Event) bool {
+	var launches []gateLaunch
+	if !gateRead(events, gateFactsEvent, &launches) {
+		return false
+	}
+	discoveries, runs := map[string]int{}, map[string]int{}
+	for _, l := range gateEvery(launches, gateProofScript, "") {
+		switch l.Action {
+		case gateDiscover:
+			discoveries[l.Recipe]++
+		case gateRun:
+			runs[l.Recipe]++
+		default:
+			return false
+		}
+	}
+	if !maps.Equal(discoveries, map[string]int{"greeting": 15, "claims": 14}) ||
+		!maps.Equal(runs, map[string]int{"greeting": 3, "claims": 3}) {
+		return false
+	}
 	seen := false
 	for _, e := range events {
 		if e.Name != "publication" {
