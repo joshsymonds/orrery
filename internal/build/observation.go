@@ -54,6 +54,13 @@ func waitingFor(v View, a Action) string {
 		return "outstanding proof handed to planner"
 	case approachAwaited(v):
 		return "planner approach"
+	default:
+		return waitingOnUnit(v)
+	}
+}
+
+func waitingOnUnit(v View) string {
+	switch {
 	case v.Step != nil && v.Step.End == "":
 		return "step " + v.Step.ID
 	case v.Run != nil && v.Run.Ended.IsZero():

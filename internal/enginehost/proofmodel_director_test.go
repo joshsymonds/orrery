@@ -39,7 +39,7 @@ func TestPrepareAssessmentAsksTheVerifierQuestionWithoutAStep(t *testing.T) {
 	if !proto.Equal(got.Request, f.judgment.Request) || got.Request == f.judgment.Request {
 		t.Fatalf("outstanding request is not an independent copy: %v", got.Request)
 	}
-	var ids []string
+	ids := make([]string, 0, len(f.judgment.Citations))
 	for _, c := range f.judgment.Citations {
 		ids = append(ids, c.GetId())
 	}

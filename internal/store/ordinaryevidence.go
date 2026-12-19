@@ -155,7 +155,10 @@ func writeOrdinaryTask(text *strings.Builder, epic ChangeRow, task ChangeTask, c
 			fmt.Fprintf(text, "Proof %d\n", pos+1)
 		}
 		fmt.Fprintf(text, "Claim: %s\n", item.Conclusion)
-		command, _ := json.Marshal(item.Capture)
+		command, err := json.Marshal(item.Capture)
+		if err != nil {
+			return append(missing, fmt.Sprintf("T%d capture: %v", task.Seq, err))
+		}
 		fmt.Fprintf(text, "Command: %s (limit %ds)\n", command, item.Limit)
 		if item.AfterRelease {
 			text.WriteString("Due after release: no receipt is claimed before it.\n")
@@ -183,7 +186,8 @@ func writeLegacyRuns(text *strings.Builder, task ChangeTask) []string {
 		item       evidence.Item
 		red, green *EvidenceRun
 	}
-	proofs := []proofRuns{{item: task.Evidence, red: task.Red, green: task.Green}}
+	proofs := make([]proofRuns, 1, len(task.AdditionalEvidence)+1)
+	proofs[0] = proofRuns{item: task.Evidence, red: task.Red, green: task.Green}
 	for i, item := range task.AdditionalEvidence {
 		proof := proofRuns{item: item}
 		if i < len(task.AdditionalRuns) {
@@ -206,7 +210,10 @@ func writeLegacyRuns(text *strings.Builder, task ChangeTask) []string {
 			run  *EvidenceRun
 		}{{evidence.PhaseRed, proof.red}, {evidence.PhaseGreen, proof.green}} {
 			if phase.run == nil {
-				missing = append(missing, fmt.Sprintf("T%d proof %d has no %s evidence run", task.Seq, pos+1, phase.name))
+				missing = append(
+					missing,
+					fmt.Sprintf("T%d proof %d has no %s evidence run", task.Seq, pos+1, phase.name),
+				)
 				continue
 			}
 			run := phase.run
@@ -230,7 +237,7 @@ func writeReceipt(text *strings.Builder, phase string, check NodeCheck) {
 		fmt.Fprintf(text, "key lines:\n%s\n", strings.Join(check.KeyLines, "\n"))
 	}
 	for _, stream := range []struct{ name, tail string }{
-		{"stdout", failtext.Tail(check.Stdout)}, {"stderr", failtext.Tail(check.Stderr)},
+		{"stdout", failtext.Tail(check.Stdout)}, {errorStreamName, failtext.Tail(check.Stderr)},
 	} {
 		if stream.tail != "" {
 			fmt.Fprintf(text, "%s ends:\n%s\n", stream.name, stream.tail)
@@ -241,7 +248,10 @@ func writeReceipt(text *strings.Builder, phase string, check NodeCheck) {
 // orNone returns value, or "none" when it is empty.
 func orNone(value string) string {
 	if value == "" {
-		return "none"
+		return missingReceiptValue
 	}
 	return value
 }
+
+const errorStreamName = "stderr"
+const missingReceiptValue = "none"

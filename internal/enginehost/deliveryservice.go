@@ -231,7 +231,7 @@ func (s *deliveryService) authority(
 		}
 		return actor, session, directorErr
 	}
-	if msg.GetAction() == deliveryJudge || msg.GetAction() == deliveryAssess {
+	if isDeliveryJudgment(msg.GetAction()) {
 		return "", "", refuseEpic(connect.CodePermissionDenied,
 			"only the Design's working Director can judge or assess delivery")
 	}
@@ -246,7 +246,7 @@ func (s *deliveryService) publicAuthority(
 	header http.Header,
 	msg *v1.DeliveryDecideRequest,
 ) (string, string, error) {
-	if msg.GetAction() == deliveryJudge || msg.GetAction() == deliveryAssess {
+	if isDeliveryJudgment(msg.GetAction()) {
 		return "", "", refuseEpic(connect.CodePermissionDenied,
 			"only the Design's working Director can judge or assess delivery")
 	}
@@ -300,7 +300,7 @@ func (s *deliveryService) directorAuthority(
 	if maker.By != store.MakerConversation {
 		return "", refuseEpic(connect.CodePermissionDenied, "only a conversation can act as the design's Director")
 	}
-	if msg.GetAction() == deliveryJudge || msg.GetAction() == deliveryAssess {
+	if isDeliveryJudgment(msg.GetAction()) {
 		if current.GetAcceptedPlan() == 0 {
 			return "", refuseEpic(connect.CodePermissionDenied, "the Director judges the delivered work after begin")
 		}
@@ -421,4 +421,8 @@ func deliveryError(err error) error {
 	default:
 		return refuseEpic(connect.CodeInvalidArgument, err.Error())
 	}
+}
+
+func isDeliveryJudgment(action string) bool {
+	return action == deliveryJudge || action == deliveryAssess
 }

@@ -206,8 +206,8 @@ func newPass(rows kinds.Rows, reg map[string]kinds.Kind, flow workflow.Workflow)
 	for _, run := range rows.Runs {
 		byPath[run.Path] = run
 	}
-	plan, _ := reg[kindPlan].(kinds.Plan)
-	return pass{rows: rows, reg: reg, byPath: byPath, flow: flow, ordinary: plan.Ordinary}
+	plan, isPlan := reg[kindPlan].(kinds.Plan)
+	return pass{rows: rows, reg: reg, byPath: byPath, flow: flow, ordinary: isPlan && plan.Ordinary}
 }
 
 // scope is where a list of nodes sits: each node's path starts with prefix, its node runs are in round, and the list

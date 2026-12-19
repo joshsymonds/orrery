@@ -49,6 +49,13 @@ func (r *Runner) carryOut(ctx context.Context, epic store.ChangeRow, view View, 
 		return r.snapshotRefs(ctx, epic, view)
 	case ActRefs:
 		return r.checkRefs(ctx, epic, view, action)
+	default:
+		return r.carryBuildUnit(ctx, epic, view, action)
+	}
+}
+
+func (r *Runner) carryBuildUnit(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
+	switch action.Kind {
 	case ActStartRun:
 		return r.startRun(ctx, epic, view, action)
 	case ActStartStep:

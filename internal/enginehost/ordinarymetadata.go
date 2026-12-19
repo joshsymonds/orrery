@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -31,21 +32,14 @@ type OrdinaryChanges interface {
 	OrdinaryDeliveryMember(ctx context.Context, epic string) (bool, error)
 }
 
-// ordinaryConversationsOf returns facts, or the store's own when facts is nil and the store reads them.
-func ordinaryConversationsOf(facts OrdinaryConversations, st any) OrdinaryConversations {
-	if facts == nil {
-		facts, _ = st.(OrdinaryConversations)
+// Use the store's delivery projection when the host supplies it.
+func useOrdinaryFacts[T any](target *T, st any) {
+	if facts, ok := st.(T); ok {
+		*target = facts
 	}
-	return facts
 }
 
-// ordinaryChangesOf returns facts, or the store's own when facts is nil and the store reads them.
-func ordinaryChangesOf(facts OrdinaryChanges, st any) OrdinaryChanges {
-	if facts == nil {
-		facts, _ = st.(OrdinaryChanges)
-	}
-	return facts
-}
+const assistantTurn = "assistant"
 
 // metadataLineRunes is the length of a title or headline written from a participant's words, the length a stored title
 // may have.
@@ -130,7 +124,7 @@ func (h *SessionHeadlines) ordinaryHeadline(ctx context.Context, row store.Headl
 // latestReply returns the newest non-blank assistant text of turns, trimmed, or "" when there is none.
 func latestReply(turns []store.RecentTurn) string {
 	for i := len(turns) - 1; i >= 0; i-- {
-		if text := strings.TrimSpace(turns[i].Text); turns[i].Role == "assistant" && text != "" {
+		if text := strings.TrimSpace(turns[i].Text); turns[i].Role == assistantTurn && text != "" {
 			return text
 		}
 	}
@@ -204,15 +198,25 @@ func (e *EpicSummaries) ordinarySummary(ctx context.Context, row store.ChangeRow
 // ordinaryWhy returns the why of a Change of the private ordinary delivery, stated from its outcome, and whether id is
 // such a Change. A failed read is returned.
 func (e *EpicReports) ordinaryWhy(
-	ctx context.Context, id string, flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement,
+	ctx context.Context, id string, flow store.EpicFlow, shipped, notShipped *[]store.ChangeRequirement,
 ) (string, bool, error) {
 	if e.cfg.Ordinary == nil {
 		return "", false, nil
 	}
 	member, err := e.cfg.Ordinary.OrdinaryDeliveryMember(ctx, id)
-	if err != nil || !member {
-		return "", false, err
+	if err != nil {
+		return "", false, fmt.Errorf("delivery membership: %w", err)
 	}
+	if !member {
+		return "", false, nil
+	}
+	if flow.Epic.ProofStages != nil {
+		*shipped, *notShipped = publishedRequirements(flow)
+	}
+	return reportOutcome(flow, *shipped, *notShipped), true, nil
+}
+
+func reportOutcome(flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement) string {
 	parts := []string{fmt.Sprintf("Ended %s.", flow.Epic.Phase)}
 	if len(shipped) > 0 {
 		parts = append(parts, "Shipped "+strings.Join(requirementIDs(shipped), ", ")+".")
@@ -226,5 +230,28 @@ func (e *EpicReports) ordinaryWhy(
 	if decided := kinds.Decided(flow.Review); len(decided) > 0 {
 		parts = append(parts, "Closed by decision: "+strings.Join(decided, "; ")+".")
 	}
-	return strings.Join(parts, " "), true, nil
+	return strings.Join(parts, " ")
+}
+
+// Published claims use the recorded outcome of the required release
+// steps and the contributing tasks. No Task evidence run is synthesized.
+// The report describes shipment. Fulfillment remains the Director's call.
+func publishedRequirements(flow store.EpicFlow) (shipped, pending []store.ChangeRequirement) {
+	steps := store.ReleaseProofs(flow)
+	if !store.ShippedPhase(flow.Epic.Phase) || len(steps) == 0 ||
+		slices.ContainsFunc(steps, func(step store.ReleaseProof) bool {
+			return step.State != store.ReleasePassed
+		}) {
+		return nil, flow.Epic.Requirements
+	}
+	for _, req := range flow.Epic.Requirements {
+		if slices.ContainsFunc(flow.Epic.Tasks, func(task store.ChangeTask) bool {
+			return task.Status == "done" && slices.Contains(task.Requirements, req.ID)
+		}) {
+			shipped = append(shipped, req)
+		} else {
+			pending = append(pending, req)
+		}
+	}
+	return shipped, pending
 }

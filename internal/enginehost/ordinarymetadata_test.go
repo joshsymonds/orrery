@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -248,6 +249,7 @@ func TestOrdinaryChangeReportStatesItsOutcome(t *testing.T) {
 		Epic: store.ChangeRow{ID: "repo/greeting", Phase: "released", Requirements: []store.ChangeRequirement{
 			{ID: "R1", Text: "Greets by name"}, {ID: "R2", Text: "Greets in French"},
 		}},
+		Review:   store.Review{Frozen: "head"},
 		Evidence: []store.EvidenceRun{{Item: "R1", Passed: true, Phase: evidence.PhaseGreen}},
 	}
 	st := newOrdinaryEpicStore(flow)
@@ -266,5 +268,32 @@ func TestOrdinaryChangeReportStatesItsOutcome(t *testing.T) {
 	}
 	if n := haiku.calls(); n != 0 {
 		t.Fatalf("report calls = %d, want none", n)
+	}
+}
+
+func TestOrdinaryReportUsesPublishedClaims(t *testing.T) {
+	t.Parallel()
+	for _, published := range []bool{true, false} {
+		flow := store.EpicFlow{
+			Epic: store.ChangeRow{ID: "greeting", Phase: "released", ProofStages: new(proof.StagePin),
+				Requirements: []store.ChangeRequirement{{ID: "R1"}},
+				Tasks:        []store.ChangeTask{{Seq: 1, Status: "done", Requirements: []string{"R1"}}},
+				ReleaseSteps: []store.EpicReleaseStep{{Step: "publish"}}},
+			Review:   store.Review{Frozen: "head"},
+			Releases: []store.ReleaseRun{{Part: store.ReleasePartStep, Position: 1, Attempt: 1, Passed: published}},
+		}
+		st := newOrdinaryEpicStore(flow)
+		reports := NewEpicReports(
+			EpicReportsConfig{
+				Store:    st,
+				Haiku:    &titleFakeHaiku{err: errNoModelCall},
+				Ordinary: &ordinaryFacts{members: map[string]bool{"greeting": true}},
+			},
+		)
+		reports.report(t.Context(), "greeting", epicEnding(flow.Epic))
+		report := st.reports["greeting"]
+		if (len(report.Shipped) == 1) != published || (len(report.NotShipped) == 1) == published {
+			t.Errorf("publication %t: %+v", published, report)
+		}
 	}
 }

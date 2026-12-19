@@ -88,7 +88,9 @@ func NewSessionHeadlines(cfg SessionHeadlinesConfig) *SessionHeadlines {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	cfg.Ordinary = ordinaryConversationsOf(cfg.Ordinary, cfg.Store)
+	if cfg.Ordinary == nil {
+		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
+	}
 	return &SessionHeadlines{
 		cfg: cfg, held: make(map[string]time.Time), wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,
 		deadlines: make(map[string]func() bool),

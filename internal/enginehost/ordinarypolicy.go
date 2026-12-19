@@ -42,7 +42,7 @@ func ordinaryBindings(bindings []proof.StageBinding) (proof.StageBinding, proof.
 	var release, fulfillment proof.StageBinding
 	for _, b := range bindings {
 		if b.Gate != "" || len(b.Checks) != 0 || !b.Scope.Required ||
-			!slices.Contains(b.Scope.Phases, "claim") || !slices.Contains(b.Scope.Phases, "check") {
+			!slices.Contains(b.Scope.Phases, "claim") || !slices.Contains(b.Scope.Phases, checkPart) {
 			return release, fulfillment, false
 		}
 		switch {
@@ -78,7 +78,7 @@ func ordinaryObligations(obligations []proof.Obligation, release, fulfillment pr
 		}
 	}
 	for _, b := range []proof.StageBinding{release, fulfillment} {
-		if !seen[judged{b.Stage, "claim"}] || !seen[judged{b.Stage, "check"}] {
+		if !seen[judged{b.Stage, "claim"}] || !seen[judged{b.Stage, checkPart}] {
 			return false
 		}
 	}

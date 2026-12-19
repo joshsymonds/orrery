@@ -52,7 +52,9 @@ func NewSessionClosures(cfg SessionClosuresConfig) *SessionClosures {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	cfg.Ordinary = ordinaryConversationsOf(cfg.Ordinary, cfg.Store)
+	if cfg.Ordinary == nil {
+		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
+	}
 	return &SessionClosures{cfg: cfg, wakes: newHousekeepWake(nil)}
 }
 

@@ -49,7 +49,7 @@ func OrdinaryBrief(
 		},
 		declaredLines(task.GateChanges),
 		ordinaryProofLines(task, reds),
-		[]string{"Requirements:"},
+		[]string{requirementsHeading},
 		requirementLines(epic.Requirements, task.Requirements),
 		[]string{"Must Not Ship:"},
 		bullets(epic.Exclusions),

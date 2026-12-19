@@ -64,7 +64,7 @@ func NewEpicReports(cfg EpicReportsConfig) *EpicReports {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 	if cfg.Ordinary == nil {
-		cfg.Ordinary, _ = cfg.Store.(OrdinaryChanges)
+		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
 	}
 	return &EpicReports{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[store.EpicReport]{},
@@ -175,7 +175,7 @@ func (e *EpicReports) report(ctx context.Context, id, ending string) {
 		return
 	}
 	shipped, notShipped := requirementSplit(flow.Epic.Requirements, flow.Evidence)
-	why, ordinary, err := e.ordinaryWhy(ctx, id, flow, shipped, notShipped)
+	why, ordinary, err := e.ordinaryWhy(ctx, id, flow, &shipped, &notShipped)
 	if err != nil {
 		e.cfg.Logger.ErrorContext(ctx, "read the delivery of an epic report", "epic", id, "error", err)
 		e.wakes.keep(id)

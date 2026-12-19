@@ -133,7 +133,6 @@ func TestOrdinaryEvidence(t *testing.T) {
 // candidate, or without a red receipt at its base, and a task still open, each fail the read with what is missing.
 func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	cases := []struct {
 		name  string
 		setup func(t *testing.T, s *Store)
@@ -142,6 +141,7 @@ func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 		{
 			name: "no green receipt",
 			setup: func(t *testing.T, s *Store) {
+				t.Helper()
 				endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
 				deliverOrdinaryTask(t, s)
 			},
@@ -150,8 +150,18 @@ func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 		{
 			name: "a failing green receipt",
 			setup: func(t *testing.T, s *Store) {
+				t.Helper()
 				endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
-				endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, ordinaryCandidate, 1, ordinaryFailOut, 10)
+				endedOrdinaryCheck(
+					t,
+					s,
+					ordinaryGreenID,
+					evidence.PhaseGreen,
+					ordinaryCandidate,
+					1,
+					ordinaryFailOut,
+					10,
+				)
 				deliverOrdinaryTask(t, s)
 			},
 			want: "T1 has no passing green receipt at " + ordinaryCandidate,
@@ -159,6 +169,7 @@ func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 		{
 			name: "a green receipt at another commit",
 			setup: func(t *testing.T, s *Store) {
+				t.Helper()
 				endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
 				endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, buildBase, 0, ordinaryPassOut, 10)
 				deliverOrdinaryTask(t, s)
@@ -168,7 +179,17 @@ func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 		{
 			name: "no red receipt",
 			setup: func(t *testing.T, s *Store) {
-				endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, ordinaryCandidate, 0, ordinaryPassOut, 10)
+				t.Helper()
+				endedOrdinaryCheck(
+					t,
+					s,
+					ordinaryGreenID,
+					evidence.PhaseGreen,
+					ordinaryCandidate,
+					0,
+					ordinaryPassOut,
+					10,
+				)
 				deliverOrdinaryTask(t, s)
 			},
 			want: "T1 has no red receipt at " + buildBase,
@@ -184,7 +205,7 @@ func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 			t.Parallel()
 			s := plannedOrdinaryEpic(t)
 			tc.setup(t, s)
-			text, err := s.OrdinaryEvidence(ctx, ordinaryEpic)
+			text, err := s.OrdinaryEvidence(t.Context(), ordinaryEpic)
 			if err == nil {
 				t.Fatalf("OrdinaryEvidence = %q with no error, want one naming %q", text, tc.want)
 			}

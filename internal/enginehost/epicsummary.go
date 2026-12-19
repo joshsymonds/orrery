@@ -60,7 +60,9 @@ func NewEpicSummaries(cfg EpicSummariesConfig) *EpicSummaries {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	cfg.Ordinary = ordinaryChangesOf(cfg.Ordinary, cfg.Store)
+	if cfg.Ordinary == nil {
+		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
+	}
 	return &EpicSummaries{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[string]{},
 		wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,

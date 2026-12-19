@@ -73,7 +73,7 @@ func (m ProofModel) AnswerAssessment(
 	if err = json.Unmarshal(raw, &answer); err != nil {
 		return nil, nil, fmt.Errorf("%w: %s", proof.ErrInvalid, err.Error())
 	}
-	if answer.Status != "done" || strings.TrimSpace(answer.Reason) == "" {
+	if answer.Status != verdictDone || strings.TrimSpace(answer.Reason) == "" {
 		return nil, nil, fmt.Errorf("%w: give status done and a non-empty reason", proof.ErrInvalid)
 	}
 	return answer.assessment(j, expectation)

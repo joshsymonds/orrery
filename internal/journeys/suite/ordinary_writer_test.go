@@ -14,14 +14,14 @@ import (
 )
 
 // ordinaryCaptureLine is how the ordinary brief names ordinaryCapture (build.OrdinaryBrief, shell words).
-var ordinaryCaptureLine = "Capture: /usr/bin/env go test -count=1 -v -run '^" + workflow.TestName + "$' ."
+const ordinaryCaptureLine = "Capture: /usr/bin/env go test -count=1 -v -run '^" + workflow.TestName + "$' ."
 
 var (
 	ordinaryTaskBase = regexp.MustCompile(`whose task base is ([0-9a-f]{40})\.`)
 	ordinaryReceipt  = regexp.MustCompile(`(?m)^Baseline receipt ([0-9a-f]{32}) at ([0-9a-f]{40}): exit (\d+)$`)
 )
 
-var ordinaryFailLine = "--- FAIL: " + workflow.TestName
+const ordinaryFailLine = "--- FAIL: " + workflow.TestName
 
 // ordinaryWriterBrief is what the writer reads of its prompt: the task base and the engine's baseline receipt at it.
 type ordinaryWriterBrief struct {

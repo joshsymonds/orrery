@@ -51,7 +51,7 @@ func (d *delivery) ordinaryFulfill(ctx context.Context, t *turn) (string, error)
 			break
 		}
 		for _, e := range entries {
-			if err = answerAssessment(ctx, t, e); err != nil {
+			if err := answerAssessment(ctx, t, e); err != nil {
 				return "", err
 			}
 			assessed = append(assessed, e.GetConsumer().GetObligation())

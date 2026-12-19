@@ -61,7 +61,9 @@ func NewSessionTitles(cfg SessionTitlesConfig) *SessionTitles {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	cfg.Ordinary = ordinaryConversationsOf(cfg.Ordinary, cfg.Store)
+	if cfg.Ordinary == nil {
+		useOrdinaryFacts(&cfg.Ordinary, cfg.Store)
+	}
 	return &SessionTitles{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[string]{},
 		wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,
