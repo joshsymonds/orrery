@@ -68,7 +68,7 @@ func TestJudgeCarryRegressionNamesReason(t *testing.T) {
 // holds without one does, so take main advances with R1 green.
 func TestJudgeCarryHoldsWithReasonProceeds(t *testing.T) {
 	t.Parallel()
-	held := greenCapture("capture R1", true)
+	held := greenCapture("capture R1")
 	held.JudgeReason = "the output shows TestX passing"
 	rows := restingRows(gatesPassed(), held)
 	checkDecisions(t, TakeMain{}, []decideCase{{

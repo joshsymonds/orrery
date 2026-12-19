@@ -41,7 +41,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 			t.Fatalf("release %s: %v", passStageFrom, err)
 		}
 		awaitPassWiring(t, rig, "the held epic's cost run to pass",
-			func() bool { return passedRun(rig.state(t, passStageHeld).runs, passCostPath) })
+			func() bool { return passedCost(rig.state(t, passStageHeld).runs) })
 		rig.assertStageQuiet(t)
 	})
 
@@ -49,7 +49,7 @@ func TestPassNoHostCallStages(t *testing.T) {
 		t.Parallel()
 		rig := startStageRig(t, seedPassRedCost, passStageRedCost)
 		awaitPassWiring(t, rig, "the red_and_cost epic's cost run to pass",
-			func() bool { return passedRun(rig.state(t, passStageRedCost).runs, passCostPath) })
+			func() bool { return passedCost(rig.state(t, passStageRedCost).runs) })
 		rig.assertStageQuiet(t)
 	})
 

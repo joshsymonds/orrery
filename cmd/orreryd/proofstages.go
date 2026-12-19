@@ -212,15 +212,7 @@ func (p *productionStages) ResolveTaskProof(
 	var plan enginehost.TaskProofPlan
 	plan.Binding = taskStageBinding(policy, req)
 	if plan.Binding.Stage == "" {
-		// A project may reserve assessment for the integrated candidate. The
-		// engine still records the actual red and green command receipts. Once
-		// any task evidence boundary is bound, missing siblings are an error.
-		if (req.Stage == enginehost.TaskBaseline || req.Stage == enginehost.TaskCandidate) &&
-			req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 && !enginehost.HasTaskEvidence(policy.Bindings) {
-			return &enginehost.TaskProofPlan{Unbound: true}, nil
-		}
-		if req.Stage == enginehost.TaskGate &&
-			!slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate }) {
+		if unboundTask(policy, req) {
 			return &enginehost.TaskProofPlan{Unbound: true}, nil
 		}
 		return nil, proof.ErrUnavailable
@@ -1319,6 +1311,20 @@ func (p *productionStages) bindWriterUpgrade(
 		epic.ProofStages = &epic.WriterUpgrade.Policy
 	}
 	return nil
+}
+
+// A project may reserve assessment for the integrated candidate. The
+// engine still records the red and green command receipts. Once any task
+// evidence boundary is bound, missing siblings are an error.
+func unboundTask(policy proof.StagePolicy, req enginehost.TaskProofRequest) bool {
+	switch req.Stage {
+	case enginehost.TaskBaseline, enginehost.TaskCandidate:
+		return req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 &&
+			!enginehost.HasTaskEvidence(policy.Bindings)
+	case enginehost.TaskGate:
+		return !slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate })
+	}
+	return false
 }
 
 func taskStageBinding(policy proof.StagePolicy, req enginehost.TaskProofRequest) proof.StageBinding {

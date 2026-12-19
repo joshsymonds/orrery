@@ -155,7 +155,7 @@ func TestEarlierReleaseClaimRejectsChangedDelivery(t *testing.T) {
 	p := newProofWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
 	later := p.branch(t, "later", p.fixed, map[string]string{notesFile: notes}, "later notes")
-	req := p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{claim("claim", namedTest)}, nil)
+	req := p.claimRequest(t, p.fixed, []proof.RecipeClaim{claim(namedTest)}, nil)
 	req.Delivery, req.LocalChange = p.sequence(later), earlierChange
 	// Plan order need not be release order. Both bases resolve at
 	// acceptance, before the first Change ships.
@@ -278,8 +278,8 @@ func TestClaimsAtFulfillmentMeasureTheDelivery(t *testing.T) {
 	p := newProofWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
 	peer, combined := p.contributions(t)
-	c := claim("claim", namedTest)
-	req := p.claimRequest(t, combined, "claim", []proof.RecipeClaim{c}, nil)
+	c := claim(namedTest)
+	req := p.claimRequest(t, combined, []proof.RecipeClaim{c}, nil)
 	req.Delivery, req.LocalChange = p.delivery(peer, combined), localChange
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	if gaps := run.Manifest.Coverage.Gaps; len(gaps) != 0 {

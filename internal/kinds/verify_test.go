@@ -172,7 +172,7 @@ func TestIntegrateSkippedGates(t *testing.T) {
 			"a green batch advances with the choice's lines",
 			batchNode(testRev, skipFirst, true),
 			Rows{Epic: epic, Checks: []store.NodeCheck{passedCheck("done 2")}, Evidence: []store.EvidenceRun{
-				greenCapture("capture R1", true), greenCapture("capture R2", true),
+				greenCapture("capture R1"), greenCapture("capture R2"),
 			}},
 			Action{
 				Kind:   ActAdvance,
@@ -237,7 +237,7 @@ func TestBatchReproductionSelection(t *testing.T) {
 func TestBatchReproductionDefaultsToRun(t *testing.T) {
 	t.Parallel()
 	rows := Rows{Epic: reproEpic(), Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-		greenCapture("capture R1", true), greenCapture("capture R2", true), greenCapture("capture R3", true),
+		greenCapture("capture R1"), greenCapture("capture R2"), greenCapture("capture R3"),
 	}}
 	node := batchNode(testRev, unverifiedOne, false)
 	for _, tail := range []string{

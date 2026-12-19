@@ -220,7 +220,7 @@ func TestOrdinaryDeliveryTurnEndRaisesAnUnjudgedSettlementAcrossARestart(t *test
 	s = reopenOrdinary(t, s)
 	settled := func() {
 		t.Helper()
-		if readyErr := s.FulfillmentReady(ctx, currentGraph(t, s), steerTellAt()); readyErr != nil {
+		if readyErr := s.FulfillmentReady(t.Context(), currentGraph(t, s), steerTellAt()); readyErr != nil {
 			t.Fatal(readyErr)
 		}
 	}

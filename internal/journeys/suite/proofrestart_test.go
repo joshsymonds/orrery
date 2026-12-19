@@ -73,7 +73,7 @@ func proofRestartCase() journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return slices.Concat(delivered(events), proofRestartChecks(events))
 	}
-	return countTests(sc, 3, 4)
+	return countTests(sc, 4)
 }
 
 // restartSeen is one assessment of a trace at its position. An assessment whose data does not decode names nothing.

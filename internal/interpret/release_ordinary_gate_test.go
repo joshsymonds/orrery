@@ -18,7 +18,10 @@ type mergeLedger struct {
 	spec proof.ActivationSpec
 }
 
-func (l *mergeLedger) MergeAgreement(_ context.Context, epic store.ChangeRow) (proof.ActivationSpec, error) {
+func (l *mergeLedger) MergeAgreement(ctx context.Context, epic store.ChangeRow) (proof.ActivationSpec, error) {
+	if err := ctx.Err(); err != nil {
+		return proof.ActivationSpec{}, err
+	}
 	spec := l.spec
 	spec.ExecutionBase = epic.StoredBase
 	return spec, nil

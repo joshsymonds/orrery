@@ -561,7 +561,7 @@ func TestProposeIntegrationRetainsProjectReviewerInBothScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []*enginev1.EpicContract{agreement, spec} {
-		var disabled []string
+		disabled := make([]string, 0, len(c.GetReviewers()))
 		for _, r := range c.GetReviewers() {
 			if r.Enabled == nil || r.GetEnabled() {
 				t.Errorf("unexpected reviewer override %v", r)

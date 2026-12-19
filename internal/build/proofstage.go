@@ -78,30 +78,9 @@ func (r *Runner) readTaskProof(ctx context.Context, view *View, id string) error
 	if req.Item.AfterRelease || unitStopped(*view) || view.Task.Build.Held != "" {
 		return nil
 	}
-	if check := view.ordinaryCheck; check != nil {
-		if req.Stage == enginehost.TaskCandidate {
-			reds, readErr := r.ordinaryBaseline(ctx, req.Change, view.Task)
-			if readErr != nil {
-				return readErr
-			}
-			red := reds[view.Task.Build.ProofPos]
-			if red.ID == "" || red.TimedOut {
-				return fmt.Errorf("candidate %s missing baseline: %w", id, proof.ErrMissingProgress)
-			}
-			req.Baseline = red.ID
-		}
-	} else {
-		run := view.Run
-		if run == nil || run.Ended.IsZero() {
-			return nil
-		}
-		if !currentProofRun(run, req, view.Task.Build.Stage) {
-			return fmt.Errorf("task proof run %s: %w", id, proof.ErrStale)
-		}
-		if store.EnvironmentExited(run.Exit, run.TimedOut) ||
-			(req.Stage == enginehost.TaskCandidate && (run.NotCaptured != "" || (run.Verdict != "" && !run.Passed))) {
-			return nil
-		}
+	ready, err := r.taskProofReady(ctx, view, &req)
+	if err != nil || !ready {
+		return err
 	}
 	err = r.assessTaskProof(ctx, view, req, plan)
 	if errors.Is(err, proof.ErrOutstanding) && ctx.Err() == nil {
@@ -110,6 +89,38 @@ func (r *Runner) readTaskProof(ctx context.Context, view *View, id string) error
 		return nil
 	}
 	return err
+}
+
+// taskProofReady checks that the active slot has an assessable receipt and
+// attaches the matching baseline before asking for candidate assessment.
+func (r *Runner) taskProofReady(ctx context.Context, view *View, req *enginehost.TaskProofRequest) (bool, error) {
+	if view.ordinaryCheck == nil {
+		run := view.Run
+		if run == nil || run.Ended.IsZero() {
+			return false, nil
+		}
+		if !currentProofRun(run, *req, view.Task.Build.Stage) {
+			return false, fmt.Errorf("task proof run %s: %w", req.Run, proof.ErrStale)
+		}
+		if store.EnvironmentExited(run.Exit, run.TimedOut) {
+			return false, nil
+		}
+		return req.Stage != enginehost.TaskCandidate ||
+			(run.NotCaptured == "" && (run.Verdict == "" || run.Passed)), nil
+	}
+	if req.Stage != enginehost.TaskCandidate {
+		return true, nil
+	}
+	reds, err := r.ordinaryBaseline(ctx, req.Change, view.Task)
+	if err != nil {
+		return false, err
+	}
+	pos := view.Task.Build.ProofPos
+	if pos < 0 || pos >= int64(len(reds)) || reds[pos].ID == "" || reds[pos].TimedOut {
+		return false, fmt.Errorf("candidate %s missing baseline: %w", req.Run, proof.ErrMissingProgress)
+	}
+	req.Baseline = reds[pos].ID
+	return true, nil
 }
 
 func (r *Runner) assessTaskProof(

@@ -56,7 +56,8 @@ func amendmentReproductionThatExitsZeroWaitsForItsJudge(images *worldImages) fun
 		start := w.fakes.steps.calls[started]
 		id := store.AmendmentJudgeID(stored, 0)
 		gate := enginehost.ReproJudgeGate(item.Judge)
-		if start.Role != "epic-repro-judge" || start.ID != id || !start.ReadOnly || start.Revision != candidate || start.Task != "amendment A1" ||
+		if start.Role != "epic-repro-judge" || start.ID != id || !start.ReadOnly || start.Revision != candidate ||
+			start.Task != "amendment A1" ||
 			start.Workspace != w.repo ||
 			!reflect.DeepEqual(start.AgentGate, &gate) {
 			t.Errorf("judge start = %+v, want read-only %s at %s labeled amendment A1 under gate %+v", start, id,

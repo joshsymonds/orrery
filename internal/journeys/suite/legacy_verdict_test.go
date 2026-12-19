@@ -198,7 +198,7 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 		{"no settled conversation", restricted, "refused", dropEvents("conversation-item")},
 		{"duplicate pause notice", restricted, "refused", func(t *testing.T, events []journeys.Event) []journeys.Event {
 			t.Helper()
-			return append(events, wakeConversation(t, "prompt", "the owner paused the epic.")...)
+			return slices.Concat(events, wakeConversation(t, "prompt", "the owner paused the epic."))
 		}},
 		{"pause not acknowledged", restricted, "refused", dropEvents("restricted-on-hold")},
 		{"publication not checked", restricted, "refused", dropEvents("publication-blocked")},
@@ -243,7 +243,7 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 			{Source: "director", Kind: journeys.Protocol, Name: "restricted-on-hold", Phase: "end"},
 			{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"},
 		}
-		return append(events, wakeConversation(
+		return slices.Concat(events, wakeConversation(
 			t,
 			"prompt",
 			director.Prompt,
@@ -253,7 +253,7 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 			`<orrery-event kind="action" id="epic:`+director.ChangeID+`:A1">the owner paused the epic.</orrery-event>`,
 			"reply",
 			"The review is paused with the tool restriction intact.",
-		)...)
+		))
 	}
 	read.End, read.Results = "returned", `[{"result":"holds","evidence":`+string(routeJSON(t, legacyEvidence))+`}]`
 	turn := legacyTurn{

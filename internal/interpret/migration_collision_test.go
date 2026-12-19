@@ -123,7 +123,8 @@ func reviewRenumberedMigration(w *releaseWorld, tip, origin, moved string, ret m
 		}
 	}
 	review := w.started(w.reviewID())
-	if !review.ReadOnly || review.Revision != moved || review.AgentGate == nil || review.AgentGate.Name != releaseReviewerName ||
+	if !review.ReadOnly || review.Revision != moved || review.AgentGate == nil ||
+		review.AgentGate.Name != releaseReviewerName ||
 		!strings.Contains(review.Prompt, origin+".."+moved) ||
 		!strings.Contains(review.Prompt, "Preserve both migrations") ||
 		!strings.Contains(review.Prompt, "lint on "+moved) ||

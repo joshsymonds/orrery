@@ -249,8 +249,9 @@ const lintChoiceLine = "verification ran Done gate lint: check the candidate"
 
 func allDoneGates(t *testing.T, s *store.Store) string {
 	t.Helper()
-	gates := []kinds.GateChoice{}
-	for _, name := range epicOf(t, s).DoneGates {
+	names := epicOf(t, s).DoneGates
+	gates := make([]kinds.GateChoice, 0, len(names))
+	for _, name := range names {
 		gates = append(gates, kinds.GateChoice{Gate: name, Run: true, Reason: "check the candidate"})
 	}
 	data, err := json.Marshal(map[string]any{"gates": gates})

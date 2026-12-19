@@ -25,7 +25,8 @@ func verifyTargetOf(act Action) (verifyTarget, error) {
 	if len(act.Items) == 0 {
 		return verifyTarget{}, nil
 	}
-	if len(act.Items) != 2 {
+	const roundFields = 2
+	if len(act.Items) != roundFields {
 		return verifyTarget{}, fmt.Errorf("invalid verification target for node %s: %q", act.Path, act.Items)
 	}
 	seq, err := strconv.ParseInt(act.Items[0], 10, 64)

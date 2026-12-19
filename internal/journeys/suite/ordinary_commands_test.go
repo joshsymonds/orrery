@@ -14,8 +14,8 @@ import (
 
 // countTests checks the test processes beneath captures, recipe wrappers,
 // gates and the fresh checkout observer. Each entry counts one go test.
-func countTests(sc journeys.Scenario, captures, recipes int) journeys.Scenario {
-	return countGoWork(sc, map[string]int{"direct": captures, "recipe": recipes, "gate": 1, "checkout": 1})
+func countTests(sc journeys.Scenario, recipes int) journeys.Scenario {
+	return countGoWork(sc, map[string]int{"direct": 3, "recipe": recipes, "gate": 1, "checkout": 1})
 }
 
 func countGoWork(sc journeys.Scenario, want map[string]int) journeys.Scenario {

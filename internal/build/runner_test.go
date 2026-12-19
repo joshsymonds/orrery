@@ -251,10 +251,10 @@ func (f *passFixture) recordCheck(task store.ChangeTask, end store.NodeCheckEnd)
 	return check.ID
 }
 
-func (f *passFixture) baseline(task store.ChangeTask, base string) string {
+func (f *passFixture) baseline(task store.ChangeTask, base string) {
 	f.t.Helper()
 	task.Build = store.TaskBuild{Stage: StageRed, Base: base}
-	return f.recordCheck(task, store.NodeCheckEnd{Exit: 1})
+	f.recordCheck(task, store.NodeCheckEnd{Exit: 1})
 }
 
 func (f *passFixture) receipts() []store.NodeCheck {

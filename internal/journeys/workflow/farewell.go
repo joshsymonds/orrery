@@ -66,6 +66,7 @@ func TestFarewell(t *testing.T) {
 // The agreement, reproduction and published checkout run the committed test.
 const FarewellOverlay = `{"Replace":{"farewell_test.go":"farewell.witness"}}`
 
+// FarewellCapture names the command used for the second delivery.
 func FarewellCapture() []string {
 	return []string{
 		"/usr/bin/env",
@@ -123,9 +124,13 @@ func FarewellPlanner() ([]byte, error) {
 	}
 	verification, err := json.Marshal(map[string]any{
 		"gates": []any{
-			map[string]any{"gate": Gate, "run": true, "reason": "Check both the greeting and farewell in the package."},
+			map[string]any{
+				"gate":    Gate,
+				"run":     true,
+				keyReason: "Check both the greeting and farewell in the package.",
+			},
 		},
-		"reproductions": []any{map[string]any{"requirement": FarewellRequirement, "run": true, "reason": redAtBase}},
+		"reproductions": []any{map[string]any{"requirement": FarewellRequirement, "run": true, keyReason: redAtBase}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode farewell verification: %w", err)
@@ -164,7 +169,7 @@ func WriteFarewell(call Call) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	greet, said, _, err := farewellAt(call, base)
+	greet, said, err := farewellAt(call, base)
 	if err != nil {
 		return nil, fmt.Errorf("workflow: read the farewell at %s: %w", base, err)
 	}
@@ -204,7 +209,7 @@ func ReviewFarewell(call Call, base, commit string) (string, bool, error) {
 		return "", false, err
 	}
 	changed := strings.Split(names, "\n")
-	greet, said, _, readErr := farewellAt(call, commit)
+	greet, said, readErr := farewellAt(call, commit)
 	if readErr != nil {
 		return "", false, readErr
 	}
@@ -217,7 +222,7 @@ func ReviewFarewell(call Call, base, commit string) (string, bool, error) {
 		return "", false, err
 	}
 	// A literal answer would accidentally pass on this particular greeting.
-	other, _, otherErr := farewellOf(source, before)
+	other, otherErr := farewellOf(source, before)
 	holds := slices.Equal(changed, []string{FarewellFile, FarewellTestFile}) && greet == hello && said == goodbye &&
 		otherErr == nil && other == before+", goodbye" && string(witness) == FarewellWitness
 	return fmt.Sprintf(
@@ -230,24 +235,24 @@ func ReviewFarewell(call Call, base, commit string) (string, bool, error) {
 	), holds, nil
 }
 
-// farewellAt returns what greeting() and farewell() return at rev, and the line of farewell's return.
-func farewellAt(call Call, rev string) (greet, said string, line int, err error) {
+// farewellAt returns what greeting() and farewell() return at rev.
+func farewellAt(call Call, rev string) (greet, said string, err error) {
 	src, err := show(call, rev)
 	if err != nil {
-		return "", "", 0, err
+		return "", "", err
 	}
 	if greet, _, err = greetingOf(src); err != nil {
-		return "", "", 0, fmt.Errorf("greeting(): %w", err)
+		return "", "", fmt.Errorf("greeting(): %w", err)
 	}
 	src, err = fileAt(call, rev, FarewellFile)
 	if err != nil {
-		return "", "", 0, err
+		return "", "", err
 	}
-	said, line, err = farewellOf(src, greet)
+	said, err = farewellOf(src, greet)
 	if err != nil {
-		return "", "", 0, fmt.Errorf("farewell(): %w", err)
+		return "", "", fmt.Errorf("farewell(): %w", err)
 	}
-	return greet, said, line, nil
+	return greet, said, nil
 }
 
 // fileAt returns name as rev holds it, or empty source when rev lacks it.
@@ -266,17 +271,17 @@ func fileAt(call Call, rev, name string) ([]byte, error) {
 	return out, nil
 }
 
-// farewellOf returns the value farewell() returns in src, a FarewellFile in which greeting() returns greet, and the
-// line of its return. farewell must take nothing and have a body of one return of string constants and greeting()
+// farewellOf returns the value farewell() returns in src, a FarewellFile in which greeting() returns greet.
+// farewell must take nothing and have a body of one return of string constants and greeting()
 // calls joined by +.
-func farewellOf(src []byte, greet string) (string, int, error) {
+func farewellOf(src []byte, greet string) (string, error) {
 	if len(src) == 0 {
-		return "", 0, errors.New("the file is absent")
+		return "", errors.New("the file is absent")
 	}
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, FarewellFile, src, parser.SkipObjectResolution)
 	if err != nil {
-		return "", 0, fmt.Errorf("parse: %w", err)
+		return "", fmt.Errorf("parse: %w", err)
 	}
 	var fn *ast.FuncDecl
 	for _, decl := range file.Decls {
@@ -286,20 +291,20 @@ func farewellOf(src []byte, greet string) (string, int, error) {
 		}
 	}
 	if fn == nil {
-		return "", 0, errors.New("no func farewell")
+		return "", errors.New("no func farewell")
 	}
 	if fn.Type.Params.NumFields() != 0 || fn.Body == nil || len(fn.Body.List) != 1 {
-		return "", 0, errors.New("farewell takes arguments or its body is not one statement")
+		return "", errors.New("farewell takes arguments or its body is not one statement")
 	}
 	ret, isReturn := fn.Body.List[0].(*ast.ReturnStmt)
 	if !isReturn || len(ret.Results) != 1 {
-		return "", 0, errors.New("farewell's body is not one return of one value")
+		return "", errors.New("farewell's body is not one return of one value")
 	}
 	value, err := evaluate(ret.Results[0], greet)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
-	return value, fset.Position(ret.Pos()).Line, nil
+	return value, nil
 }
 
 // evaluate returns the value of expr, a string constant, a call of greeting(), which returns greet, or a sum of those.

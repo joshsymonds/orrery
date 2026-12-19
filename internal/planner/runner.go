@@ -842,7 +842,10 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, result st
 		err = r.retry(ctx, "read verification inputs of "+epic, func() error {
 			var readErr error
 			row, readErr = r.store.Epic(ctx, epic)
-			return readErr
+			if readErr != nil {
+				return fmt.Errorf("read verification inputs: %w", readErr)
+			}
+			return nil
 		})
 		if err != nil || ctx.Err() != nil {
 			return err

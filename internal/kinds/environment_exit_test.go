@@ -337,14 +337,14 @@ func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 			"capture that exits 75 reruns",
 			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				environmentCapture("capture R1", "slot"), greenCapture("capture R2", true),
+				environmentCapture("capture R1", "slot"), greenCapture("capture R2"),
 			}},
 			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun")}, Items: []string{"R1"}},
 		},
 		{
 			"a fifth exit of 75 that differs from every earlier one reruns",
 			checkedMerge(),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: append(five, greenCapture("capture R2", true))},
+			Rows{Epic: epic, Checks: gatesPassed(), Evidence: append(five, greenCapture("capture R2"))},
 			Action{
 				Kind: ActCapture, IDs: []string{workID(runWork("capture R1", 5))}, Items: []string{"R1"},
 			},
@@ -354,7 +354,7 @@ func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", "slot"), runningCapture("capture R1 rerun"),
-				greenCapture("capture R2", true),
+				greenCapture("capture R2"),
 			}},
 			Action{Kind: ActNone},
 		},
@@ -363,7 +363,7 @@ func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", noSlotAt), environmentCapture("capture R1 rerun", noSlotAgain),
-				greenCapture("capture R2", true),
+				greenCapture("capture R2"),
 			}},
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated("capture R1")},
 		},
@@ -372,7 +372,7 @@ func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", noSlotAt), environmentCapture("capture R1 rerun", lostBox),
-				environmentCapture("capture R1 rerun rerun", noSlotAgain), greenCapture("capture R2", true),
+				environmentCapture("capture R1 rerun rerun", noSlotAgain), greenCapture("capture R2"),
 			}},
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated("capture R1")},
 		},
@@ -381,8 +381,8 @@ func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", "slot"),
-				greenCapture("capture R1 rerun", true),
-				greenCapture("capture R2", true),
+				greenCapture("capture R1 rerun"),
+				greenCapture("capture R2"),
 			}},
 			Action{Kind: ActAdvance, Output: mergedLine + "R1 green\nR2 not yet green\nR3 not yet green"},
 		},
@@ -391,7 +391,7 @@ func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				failedCapture("capture R1"),
-				greenCapture("capture R2", true),
+				greenCapture("capture R2"),
 			}},
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 regressed from green at the stored base base-1"},
 		},

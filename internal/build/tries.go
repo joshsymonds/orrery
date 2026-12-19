@@ -30,7 +30,7 @@ type failureFacts struct {
 	Tests    []string `json:"tests"`
 	Capture  string   `json:"capture"`
 	Exit     int      `json:"exit"`
-	TimedOut bool     `json:"timed_out,omitempty"`
+	TimedOut bool     `json:"timedOut,omitempty"`
 	Proof    int64    `json:"proof,omitempty"`
 }
 

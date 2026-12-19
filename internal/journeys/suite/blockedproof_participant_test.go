@@ -96,10 +96,10 @@ func (b *blockedRun) play(ctx context.Context, t *turn) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err = released.Published(ctx, findingHome, head); err != nil {
+		if err := released.Published(ctx, findingHome, head); err != nil {
 			return "", err
 		}
-		if err = b.d.checkMetrics(t); err != nil {
+		if err := b.d.checkMetrics(t); err != nil {
 			return "", err
 		}
 		return b.d.ordinaryFulfill(ctx, t)

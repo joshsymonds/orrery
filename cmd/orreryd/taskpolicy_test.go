@@ -15,7 +15,13 @@ func TestCaptureWithReleaseAndFulfillmentPolicy(t *testing.T) {
 	p, pin, stages, _ := productionFixtureFiles(t, files[proof.StagePolicyPath], files[proof.DeclarationPath])
 	p.host.stopFlow()
 	<-p.host.flowDone
-	row := activationDelivery(t, p, pin, stages, []store.EpicGate{{Name: "check", Argv: []string{"/bin/true"}, Limit: 60}})
+	row := activationDelivery(
+		t,
+		p,
+		pin,
+		stages,
+		[]store.EpicGate{{Name: "check", Argv: []string{"/bin/true"}, Limit: 60}},
+	)
 	for _, stage := range []string{enginehost.TaskBaseline, enginehost.TaskCandidate} {
 		req := enginehost.TaskProofRequest{
 			Change: row.ID, Stage: stage, Slot: new(uint32),

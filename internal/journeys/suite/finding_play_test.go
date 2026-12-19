@@ -348,7 +348,7 @@ func (f *findingPlay) verify(t *turn) (string, error) {
 	f.mu.Lock()
 	seeded := f.seeded
 	f.mu.Unlock()
-	if m == nil || m[1] != seeded.Base || m[2] != seeded.Commit ||
+	if len(m) < 2 || m[1] != seeded.Base || m[2] != seeded.Commit ||
 		!strings.Contains(t.Prompt, "\nFinding "+findingPrintsBefore+": ") {
 		return "", errors.New("finding: the verifier did not receive the seeded finding and range")
 	}

@@ -8,7 +8,7 @@ import (
 // mandatory execution of all gates that are absent from the record.
 func withPlanner(result string, rounds ...[2]int64) string {
 	choice := Verification{Step: PlannedSource(plannedTurn()), Turn: 1, Deferred: DeferredToRelease}
-	var recorded []RoundVerification
+	recorded := make([]RoundVerification, 0, len(rounds))
 	for _, round := range rounds {
 		recorded = append(recorded, RoundVerification{Task: round[0], Round: round[1], Verification: choice})
 	}

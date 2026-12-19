@@ -126,7 +126,7 @@ func TestTakeMainCaptureRetries(t *testing.T) {
 		{
 			"a passed retry preserves green",
 			node,
-			restingRows(gatesPassed(), lost, greenCapture("capture R1 rerun", true)),
+			restingRows(gatesPassed(), lost, greenCapture("capture R1 rerun")),
 			Action{Kind: ActAdvance, Output: mergedLine + "R1 green\nR2 not yet green\nR3 not yet green"},
 		},
 	})

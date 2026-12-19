@@ -462,10 +462,11 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 		Part: store.ReleasePartIntegrator, Position: position, Attempt: act.Run.Attempt, Step: integratorStepName,
 		Start: merge.tip, End: row.End, Evidence: ret.Evidence, At: at,
 	}
+	assignmentMatches := row.Schema == OrdinaryIntegratorSchema
 	replan := false
 	var reviews []store.ReleaseRun
 	switch {
-	case row.Schema != OrdinaryIntegratorSchema:
+	case !assignmentMatches:
 		run.Reason = "Release stopped because the stored merge assignment changed. The merge has no verified checks."
 	case row.End == releaseDone && decodeErr == nil:
 		facts := r.integratorFactsOf(ctx, epic, flow, act.Run, result)
@@ -480,10 +481,18 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	default:
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
 	}
-	if !run.Passed && row.Schema == OrdinaryIntegratorSchema && decodeErr == nil {
-		run.Reason = withLines(run.Reason, givenGateLines(ret))
+	if !run.Passed {
+		run.Reason = withLines(run.Reason, failedAssignmentLines(assignmentMatches, decodeErr, ret))
 	}
 	return r.saveIntegratorRound(ctx, epic.ID, run, replan, reviews)
+}
+
+// Only an intact return for this assignment can explain a failed merge's gate choices.
+func failedAssignmentLines(matches bool, decodeErr error, ret integratorReturn) []string {
+	if !matches || decodeErr != nil {
+		return nil
+	}
+	return givenGateLines(ret)
 }
 
 func (r *Runner) saveIntegratorRound(

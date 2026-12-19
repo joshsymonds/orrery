@@ -40,7 +40,10 @@ func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error 
 	}
 	baseline, witness, candidate := taskEvidenceBindings(bindings)
 	if baseline != witness || witness != candidate {
-		return fmt.Errorf("task evidence requires baseline, isolated witness and candidate bindings together: %w", proof.ErrInvalid)
+		return fmt.Errorf(
+			"task evidence requires baseline, isolated witness and candidate bindings together: %w",
+			proof.ErrInvalid,
+		)
 	}
 	release, fulfillment, ok := ordinaryBindings(bindings)
 	if !ok || len(row.Requirements) == 0 || row.ProofPin == nil ||
@@ -81,15 +84,20 @@ func HasTaskEvidence(bindings []proof.StageBinding) bool {
 	return baseline || witness || candidate
 }
 
+const (
+	integrateBinding = "integrate"
+	taskBinding      = "task"
+)
+
 // ordinaryBindings returns the one required release binding due before publication and the one required
 // fulfillment binding, each selecting both claims and checks. Task and composition bindings keep their own gates.
 func ordinaryBindings(bindings []proof.StageBinding) (proof.StageBinding, proof.StageBinding, bool) {
 	var release, fulfillment proof.StageBinding
 	for _, b := range bindings {
 		switch b.Stage {
-		case TaskGate, TaskBaseline, TaskWitness, TaskCandidate, "integrate", "round", "take_main":
+		case TaskGate, TaskBaseline, TaskWitness, TaskCandidate, integrateBinding, "round", "take_main":
 			continue
-		case "task", "green", "integration", "conflict":
+		case taskBinding, "green", "integration", "conflict":
 			// An older name must match a live binding with the same required work.
 			if !equivalentBinding(b, bindings) {
 				return release, fulfillment, false
@@ -113,7 +121,7 @@ func ordinaryBindings(bindings []proof.StageBinding) (proof.StageBinding, proof.
 }
 
 func equivalentBinding(b proof.StageBinding, bindings []proof.StageBinding) bool {
-	stage := map[string]string{"task": TaskGate, "green": TaskGate, "integration": "integrate", "conflict": "round"}[b.Stage]
+	stage := map[string]string{taskBinding: TaskGate, "green": TaskGate, "integration": integrateBinding, "conflict": "round"}[b.Stage]
 	return slices.ContainsFunc(bindings, func(live proof.StageBinding) bool {
 		return live.Stage == stage && live.Gate == b.Gate && reflect.DeepEqual(live.Scope, b.Scope) &&
 			reflect.DeepEqual(live.Checks, b.Checks)

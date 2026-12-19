@@ -139,8 +139,11 @@ func TestLoadBuiltInEpic(t *testing.T) {
 		{ID: "release", Kind: "release"},
 	}
 	if !reflect.DeepEqual(stripOrigin(got.Workflow.Nodes), want) {
-		t.Fatalf("nodes = %+v, want cost at base, plan holding build and integrate, review, the correct loop, conclude "+
-			"and release", got.Workflow.Nodes)
+		t.Fatalf(
+			"nodes = %+v, want cost at base, plan holding build and integrate, review, the correct loop, conclude "+
+				"and release",
+			got.Workflow.Nodes,
+		)
 	}
 	checkPin(t, got, "built-in epic")
 }

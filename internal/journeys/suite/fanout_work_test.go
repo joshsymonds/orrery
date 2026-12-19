@@ -219,7 +219,7 @@ var fanoutTaskBrief = regexp.MustCompile(
 func fanoutBaseline(prompt, head string) (string, error) {
 	task := fanoutTaskBrief.FindStringSubmatch(prompt)
 	receipt := ordinaryReceipt.FindStringSubmatch(prompt)
-	if task == nil || task[2] != head || receipt == nil || receipt[2] != head || receipt[3] != "1" {
+	if len(task) < 3 || task[2] != head || receipt == nil || receipt[2] != head || receipt[3] != "1" {
 		return "", errors.New("missing failing fan-out receipt at the task base")
 	}
 	test := fanoutTests()[slices.Index([]string{fanoutInterface, fanoutFormal, fanoutBrief}, task[1])]

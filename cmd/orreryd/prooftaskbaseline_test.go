@@ -736,7 +736,8 @@ admit_limit = 60
 		t.Fatalf("bound candidate %s: %+v task %+v launches %d", green.ID, report, task.Build, b.launches)
 	}
 	if len(stages.specs) != 3 || stages.specs[0].TaskStage != enginehost.TaskBaseline || stages.specs[0].EvidenceRun != red.ID ||
-		stages.specs[1].TaskStage != enginehost.TaskWitness || stages.specs[1].EvidenceRun != green.ID || stages.specs[1].Solution != head ||
+		stages.specs[1].TaskStage != enginehost.TaskWitness || stages.specs[1].EvidenceRun != green.ID ||
+		stages.specs[1].Solution != head ||
 		stages.specs[2].TaskStage != enginehost.TaskCandidate ||
 		stages.specs[2].EvidenceRun != green.ID ||
 		stages.specs[2].Witness == "" ||

@@ -9,7 +9,8 @@ import (
 )
 
 // afterReleaseItem returns an evidence item marked read after release: a capture, which the mark may name, with conclusion.
-func afterReleaseItem(conclusion string) evidence.Item {
+func afterReleaseItem() evidence.Item {
+	const conclusion = "the release lands"
 	item := evidenceItem(conclusion)
 	item.Kind = evidence.KindCapture
 	item.AfterRelease = true
@@ -19,7 +20,7 @@ func afterReleaseItem(conclusion string) evidence.Item {
 func TestAfterReleaseMarkLeftOutOfUnbuilt(t *testing.T) {
 	t.Parallel()
 	plain := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	marked := store.ChangeRequirement{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")}
+	marked := store.ChangeRequirement{ID: "R2", Text: "the release lands", Item: afterReleaseItem()}
 	cases := []struct {
 		name         string
 		requirements []store.ChangeRequirement

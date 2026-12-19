@@ -53,7 +53,7 @@ func TestAfterReleaseNotBeforeScope(t *testing.T) {
 func TestAfterReleaseNotBeforeEvidenceNode(t *testing.T) {
 	t.Parallel()
 	plain := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	marked := store.ChangeRequirement{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")}
+	marked := store.ChangeRequirement{ID: "R2", Text: "the release lands", Item: afterReleaseItem()}
 	cases := []decideCase{
 		{
 			"a node not at base starts a run for an unmarked Requirement only",
@@ -82,7 +82,7 @@ func TestAfterReleaseNotBeforeReleaseCandidate(t *testing.T) {
 	epic := releasingEpic(releaseStep("tag the release", "delete the tag"))
 	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
-		{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")},
+		{ID: "R2", Text: "the release lands", Item: afterReleaseItem()},
 	}
 	cases := []decideCase{
 		{
@@ -130,7 +130,7 @@ func notBeforeScopeEpic() store.ChangeRow {
 	epic := integrateEpic()
 	epic.Requirements = []store.ChangeRequirement{
 		{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
-		{ID: "R2", Text: "the release lands", Item: afterReleaseItem("the release lands")},
+		{ID: "R2", Text: "the release lands", Item: afterReleaseItem()},
 		{ID: "R4", Text: "lint is clean", Item: evidenceItem("lint is clean")},
 	}
 	epic.Tasks = []store.ChangeTask{

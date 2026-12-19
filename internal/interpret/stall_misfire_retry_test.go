@@ -37,7 +37,12 @@ func TestEpicStallMisfireRetriedNodeCarriedOutAfterTheWalk(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	// This case explicitly requests an evidence node for the retried capture.
-	flow := strings.Replace(builtinPin(t).Text, "nodes:\n", "nodes:\n  - id: red\n    kind: evidence\n    at: base\n", 1)
+	flow := strings.Replace(
+		builtinPin(t).Text,
+		"nodes:\n",
+		"nodes:\n  - id: red\n    kind: evidence\n    at: base\n",
+		1,
+	)
 	w := newIntegrateWorld(t, pinnedTo(flowPin(t, flow)), viaRunnerPass())
 	planner, ok := w.runner.planner.(*fakePlanner)
 	if !ok {

@@ -67,7 +67,9 @@ func newDeliveryFixture(t *testing.T, blocked bool) deliveryFixture {
 	if err = st.ProposeContractInDesign(ctx, deliveryDesign, epicServiceID, version); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(ServeConfig{Delivery: st, Contracts: cfg, Epics: st, Host: "controller", ProofStages: archiveService{}})
+	handler := NewHandler(
+		ServeConfig{Delivery: st, Contracts: cfg, Epics: st, Host: "controller", ProofStages: archiveService{}},
+	)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	client := orreryv1connect.NewDeliveryClient(server.Client(), server.URL)

@@ -350,7 +350,13 @@ func TestFulfillmentAssessmentCommit(t *testing.T) {
 			runs.Ledger = probe
 			first := &proofStepScript{results: map[string]string{}}
 			judge := f.useDirector(t, first)
-			if err := f.collectAnswers(t, judge, 2, f.peer); !errors.Is(err, proof.ErrUnavailable) || probe.writes.Load() != 2 ||
+			if err := f.collectAnswers(
+				t,
+				judge,
+				2,
+				f.peer,
+			); !errors.Is(err, proof.ErrUnavailable) ||
+				probe.writes.Load() != 2 ||
 				first.starts != (proofStepCounts{}) ||
 				f.placement.launches != 2 {
 				t.Fatalf(

@@ -81,7 +81,8 @@ func TestPassTasksCreatesBranchAndMovesOnlyNamedTask(t *testing.T) {
 		t.Errorf("epic Branch = %q, want %q", got, branchCreated)
 	}
 	task := f.epic().Tasks[1]
-	if got := f.lastCheck(); len(f.checks.runs) != 1 || got.ID != ordinaryCheckID(passEpic, task, 0) || got.Revision != f.base ||
+	if got := f.lastCheck(); len(f.checks.runs) != 1 || got.ID != ordinaryCheckID(passEpic, task, 0) ||
+		got.Revision != f.base ||
 		got.Path != store.OrdinaryReceiptPath(2, 0, StageRed, 0) ||
 		got.Epic != passEpic {
 		t.Fatalf("check %+v, want one T2 capture at the base", got)

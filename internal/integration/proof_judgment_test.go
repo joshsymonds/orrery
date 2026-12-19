@@ -393,7 +393,8 @@ func judgmentBatch(t *testing.T, name string) {
 				t.Fatal(act)
 			}
 		case name == "mandatory_capture":
-			if act.Kind != kinds.ActAdvance || v.Deferred != kinds.DeferredToRelease || !strings.Contains(act.Output, "the release proves R1") {
+			if act.Kind != kinds.ActAdvance || v.Deferred != kinds.DeferredToRelease ||
+				!strings.Contains(act.Output, "the release proves R1") {
 				t.Fatal(act)
 			}
 		case name == "skip_without_credit":

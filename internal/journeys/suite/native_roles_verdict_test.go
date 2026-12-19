@@ -132,8 +132,7 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 	}
 	for _, x := range []nativeRoleTurn{writer, verifier} {
 		events = append(events, journeys.Event{Source: "peer", Kind: journeys.Process, Name: "model", Phase: "start",
-			Attempt: x.Attempt, Harness: "codex"})
-		events = append(events, journeys.Event{
+			Attempt: x.Attempt, Harness: "codex"}, journeys.Event{
 			Source: "peer", Kind: journeys.Protocol, Name: nativeRolesTurnEvent, Phase: "end", Attempt: x.Attempt,
 			Harness: x.Harness, Model: x.Model, Data: routeJSON(t, x),
 		})

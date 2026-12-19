@@ -573,10 +573,10 @@ func (rig *passRig) hostEnded(t *testing.T, epic string, seq int64) string {
 	return rig.callOutcome(t, epic, seq)
 }
 
-// passedRun reports whether the node run at path of runs ended passed.
-func passedRun(runs []store.NodeRun, path string) bool {
+// passedCost reports whether the initial measurement passed.
+func passedCost(runs []store.NodeRun) bool {
 	for _, run := range runs {
-		if run.Path == path && run.State == store.NodeEnded && run.Outcome == "passed" {
+		if run.Path == passCostPath && run.State == store.NodeEnded && run.Outcome == "passed" {
 			return true
 		}
 	}
@@ -604,7 +604,7 @@ func TestPassNoHostCallWired(t *testing.T) {
 		advanced := 0
 		for _, id := range rig.controllers {
 			s := rig.state(t, id)
-			if s.row.Parked != "" && passedRun(s.runs, "cost") {
+			if s.row.Parked != "" && passedCost(s.runs) {
 				advanced++
 			}
 		}
@@ -699,5 +699,5 @@ func (rig *passRig) runsOn(t *testing.T, host string, call store.HostCall) {
 		t.Errorf("host call %d of %s ended %q, want done", call.Seq, epic, outcome)
 	}
 	what := fmt.Sprintf("the cost run of %s to pass", epic)
-	awaitPassWiring(t, rig, what, func() bool { return passedRun(rig.state(t, epic).runs, "cost") })
+	awaitPassWiring(t, rig, what, func() bool { return passedCost(rig.state(t, epic).runs) })
 }

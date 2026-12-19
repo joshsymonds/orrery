@@ -91,14 +91,10 @@ func lostCheck(part string) store.NodeCheck {
 	return store.NodeCheck{ID: workID(part), State: store.NodeEnded, NotRun: store.LostAtRestart}
 }
 
-// greenCapture returns an ended green capture of the work part of the test run that passed or not.
-func greenCapture(part string, passed bool) store.EvidenceRun {
-	verdict := evidence.VerdictFails
-	if passed {
-		verdict = evidence.VerdictHolds
-	}
+// greenCapture returns an ended green capture of the work part of the test run that passed.
+func greenCapture(part string) store.EvidenceRun {
 	return store.EvidenceRun{
-		ID: workID(part), Phase: evidence.PhaseGreen, State: runEnded, Verdict: verdict, Passed: passed,
+		ID: workID(part), Phase: evidence.PhaseGreen, State: runEnded, Verdict: evidence.VerdictHolds, Passed: true,
 	}
 }
 
@@ -282,7 +278,7 @@ func TestIntegrateBatch(t *testing.T) {
 			"advance lists deferred proof and the left-out lines",
 			batchNode(testRev, composedLeftOut(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				greenCapture("capture R1", true), greenCapture("capture R2", true),
+				greenCapture("capture R1"), greenCapture("capture R2"),
 			}},
 			Action{
 				Kind:   ActAdvance,
@@ -293,7 +289,7 @@ func TestIntegrateBatch(t *testing.T) {
 			"gates passed with refs not checked gives refs",
 			batchNode(testRev, composedOne(), false),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				greenCapture("capture R1", true), greenCapture("capture R2", true),
+				greenCapture("capture R1"), greenCapture("capture R2"),
 			}},
 			Action{Kind: ActRefs},
 		},

@@ -158,7 +158,7 @@ func TestPassNoHostCallCostFailureModule(t *testing.T) {
 	t.Parallel()
 	rig := startPassCostRig(t)
 	awaitPassWiring(t, rig, "the cost run of "+passCostEpic+" to pass",
-		func() bool { return passedRun(rig.state(t, passCostEpic).runs, passCostPath) })
+		func() bool { return passedCost(rig.state(t, passCostEpic).runs) })
 	awaitPassWiring(t, rig, "the failure ledger to record the cost run's occurrence",
 		func() bool { return len(passCostOccurrences(t, rig.st, passCostEpic)) > 0 })
 

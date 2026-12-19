@@ -10,7 +10,7 @@ func TestNotYetGreenNamesTheJudgesReason(t *testing.T) {
 	t.Parallel()
 	rows := Rows{
 		Epic: integrateEpic(), Checks: gatesPassed(),
-		Evidence: []store.EvidenceRun{judgedFailing(workID("capture R1")), greenCapture("capture R2", true)},
+		Evidence: []store.EvidenceRun{judgedFailing(workID("capture R1")), greenCapture("capture R2")},
 	}
 	lines := requirementLines(
 		checkedMerge().Run,

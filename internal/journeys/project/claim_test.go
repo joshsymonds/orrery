@@ -91,7 +91,8 @@ func (c config) claimsDeclared(t *testing.T) (proof.Recipe, proof.Obligation) {
 
 // claim is an accepted claim as orreryd's taskClaim and SolutionClaims build it: the writer's capture runs the named
 // Go tests verbosely in the project's package, and each named test is a structured witness.
-func claim(phase string, tests ...string) proof.RecipeClaim {
+func claim(tests ...string) proof.RecipeClaim {
+	const phase = "claim"
 	const conclusion = "greeting() returns hello"
 	return proof.RecipeClaim{
 		Agreement:   &v1.ProofRecord_Agreement{Contract: "journey-greeting", Version: 1, Plan: 1},
@@ -116,11 +117,12 @@ func claim(phase string, tests ...string) proof.RecipeClaim {
 // every witness of its obligations in that phase, the claims and any overlay orreryd applies first.
 func (p proofWorld) claimRequest(
 	t *testing.T,
-	candidate, phase string,
+	candidate string,
 	claims []proof.RecipeClaim,
 	overlay []*v1.ProofRecord_Overlay,
 ) proof.RecipeRequest {
 	t.Helper()
+	const phase = "claim"
 	recipe, _ := p.c.claimsDeclared(t)
 	manifest := &v1.ProofRecord_Manifest{
 		DeclarationSha256: p.c.pin.SHA256,
@@ -386,9 +388,9 @@ func TestClaimsDiscoveryMeasuresTheAcceptedClaims(t *testing.T) {
 	t.Parallel()
 	p := newClaimWorld(t)
 	recipe, obligation := p.c.claimsDeclared(t)
-	claims := []proof.RecipeClaim{claim("claim", namedTest)}
+	claims := []proof.RecipeClaim{claim(namedTest)}
 	prior := p.effects(t)
-	dir, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, "claim", claims, nil), p.c.env, nil)
+	dir, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, claims, nil), p.c.env, nil)
 	p.launched(t, prior, recipe.Discovery[0].Argv, dir)
 	m := run.Manifest
 	if len(m.Coverage.Gaps) != 0 {
@@ -413,9 +415,9 @@ func TestClaimsProveTheNamedTestAfterTheFix(t *testing.T) {
 	t.Parallel()
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
-	c := claim("claim", namedTest)
+	c := claim(namedTest)
 	c.Argv = append([]string{"/usr/bin/env"}, c.Argv...)
-	_, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{c}, nil), p.c.env, nil)
+	_, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, []proof.RecipeClaim{c}, nil), p.c.env, nil)
 	prior := p.effects(t)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
 	p.launched(t, prior, recipe.Argv, dir)
@@ -443,8 +445,8 @@ func TestClaimsMeasureTheDefectUnderTheWitnessOverlay(t *testing.T) {
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
 	overlay, apply := p.witnessOverlay(t)
-	c := claim("claim", solutionTest)
-	_, run := p.choose(t, recipe, p.claimRequest(t, p.base, "claim", []proof.RecipeClaim{c}, overlay), p.c.env, apply)
+	c := claim(solutionTest)
+	_, run := p.choose(t, recipe, p.claimRequest(t, p.base, []proof.RecipeClaim{c}, overlay), p.c.env, apply)
 	if m := run.Manifest; !sameOverlays(m.ActualOverlays, overlay) || len(m.Coverage.Gaps) != 0 {
 		t.Fatalf("discovery measured overlays %v with gaps %q, want exactly %v", m.ActualOverlays, m.Coverage.Gaps,
 			overlay)
@@ -474,7 +476,7 @@ func TestClaimsDiscoveryReportsAnUnappliedOverlay(t *testing.T) {
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
 	overlay, _ := p.witnessOverlay(t)
-	req := p.claimRequest(t, p.base, "claim", []proof.RecipeClaim{claim("claim", solutionTest)}, overlay)
+	req := p.claimRequest(t, p.base, []proof.RecipeClaim{claim(solutionTest)}, overlay)
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	if m := run.Manifest; len(m.ActualOverlays) != 0 || len(m.Coverage.Gaps) == 0 {
 		t.Errorf("discovery measured overlays %v with gaps %q on an unchanged checkout", m.ActualOverlays,
@@ -487,7 +489,7 @@ func TestClaimsRejectAnAbsentNamedTest(t *testing.T) {
 	t.Parallel()
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
-	req := p.claimRequest(t, p.renamed, "claim", []proof.RecipeClaim{claim("claim", namedTest)}, nil)
+	req := p.claimRequest(t, p.renamed, []proof.RecipeClaim{claim(namedTest)}, nil)
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	obs, _ := p.observe(t, recipe, run, p.c.env, nil)
 	if m := member(obs, acceptedClaim); m == nil || m.State == v1.ProofRecord_OUTCOME_SUCCEEDED ||
@@ -507,10 +509,10 @@ func TestClaimsRunOnlyTrustedCommands(t *testing.T) {
 		{"bash", "-c", "scripts/check"},
 		{"go", "test", "-v", "-count=1", "-exec", "scripts/check", "-run", "^" + namedTest + "$", "."},
 	} {
-		c := claim("claim", namedTest)
+		c := claim(namedTest)
 		c.Argv = argv
 		prior := p.effects(t)
-		_, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{c}, nil), p.c.env, nil)
+		_, run := p.choose(t, recipe, p.claimRequest(t, p.fixed, []proof.RecipeClaim{c}, nil), p.c.env, nil)
 		obs, _ := p.observe(t, recipe, run, p.c.env, nil)
 		if m := member(obs, acceptedClaim); m == nil || m.State == v1.ProofRecord_OUTCOME_SUCCEEDED ||
 			strings.TrimSpace(m.Reason) == "" {
@@ -529,10 +531,10 @@ func TestClaimsAggregateUnderOneMember(t *testing.T) {
 	t.Parallel()
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
-	first, second := claim("claim", namedTest), claim("claim", namedTest)
+	first, second := claim(namedTest), claim(namedTest)
 	second.Requirement = "R2"
 	second.Argv = append([]string{"/usr/bin/env"}, second.Argv...)
-	req := p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{first, second}, nil)
+	req := p.claimRequest(t, p.fixed, []proof.RecipeClaim{first, second}, nil)
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
 	if len(obs.Members) != 1 || !slices.Equal(obs.Coverage.Members, []string{acceptedClaim}) {
@@ -563,12 +565,12 @@ func TestClaimsRefuseRequestsTheyCannotAnswer(t *testing.T) {
 	greeting, _, _ := p.c.named(t)
 	elsewhere, elsewhereHead := p.checkout(t, map[string]string{notesFile: "Elsewhere.\n"})
 	request := func(change func(*proof.RecipeClaim)) proof.RecipeRequest {
-		c := claim("claim", namedTest)
+		c := claim(namedTest)
 		change(&c)
-		return p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{c}, nil)
+		return p.claimRequest(t, p.fixed, []proof.RecipeClaim{c}, nil)
 	}
 	onGreeting := p.request(t, p.fixed)
-	onGreeting.Claims = []proof.RecipeClaim{claim("claim", namedTest)}
+	onGreeting.Claims = []proof.RecipeClaim{claim(namedTest)}
 	without := request(func(*proof.RecipeClaim) {})
 	without.Claims = nil
 	external := request(func(*proof.RecipeClaim) {})
@@ -611,10 +613,10 @@ func TestClaimsShareOnlyTheCommandWithinOneBatch(t *testing.T) {
 	t.Parallel()
 	p := newClaimWorld(t)
 	recipe, _ := p.c.claimsDeclared(t)
-	first, second := claim("claim", namedTest), claim("claim", namedTest)
+	first, second := claim(namedTest), claim(namedTest)
 	second.Requirement = "R2"
 	second.Witnesses = []string{"TestAbsent"}
-	req := p.claimRequest(t, p.fixed, "claim", []proof.RecipeClaim{first, second}, nil)
+	req := p.claimRequest(t, p.fixed, []proof.RecipeClaim{first, second}, nil)
 	_, run := p.choose(t, recipe, req, p.c.env, nil)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
 	m := member(obs, acceptedClaim)

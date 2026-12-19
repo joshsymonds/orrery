@@ -41,7 +41,7 @@ func TestOwnerDeliveryTranscript(t *testing.T) {
 		{Kind: "reply"},
 		{Kind: "prompt", Text: `<orrery-event kind="step_end" id="step:abc">verdict</orrery-event>`},
 	} {
-		if ownerTranscript(append(valid, item)) {
+		if ownerTranscript(append(slices.Clone(valid), item)) {
 			t.Errorf("accepted unexpected %s", item.Kind)
 		}
 	}

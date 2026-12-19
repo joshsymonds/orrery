@@ -35,7 +35,7 @@ func (j *jointPlay) participant(ctx context.Context, t *turn) (string, error) {
 	case "planner":
 		raw, err = j.later.plan()
 	case "implementer":
-		if err = j.holdLaterWriter(ctx, t.rec); err != nil {
+		if err := j.holdLaterWriter(ctx, t.rec); err != nil {
 			return "", err
 		}
 		if !farewellBaseline(t.Prompt, first) {
@@ -47,7 +47,7 @@ func (j *jointPlay) participant(ctx context.Context, t *turn) (string, error) {
 		}
 		raw, err = workflow.WriteFarewell(t.call)
 	case "verifier":
-		if err = released.Published(ctx, findingHome, first); err != nil {
+		if err := released.Published(ctx, findingHome, first); err != nil {
 			return "", err
 		}
 		p, parseErr := parseOrdinaryReview(t.Prompt)
