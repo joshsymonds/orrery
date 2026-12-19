@@ -17,6 +17,7 @@ func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.Shippin
 	if err != nil {
 		return nil, fmt.Errorf("read publication owners: %w", err)
 	}
+	r.watchShipping(id, queue)
 	i := slices.IndexFunc(queue, func(e store.ShippingEntry) bool { return e.ID == id })
 	if i < 0 {
 		return nil, proof.ErrStale
@@ -71,9 +72,7 @@ func (r *Runner) checkPeer(
 	if a.Epic.ProofStages == nil || !sameReleaseSteps(peer.Steps, a.Epic.ReleaseSteps) || !releaseActive(a.Epic) {
 		return proof.ErrStale
 	}
-	if a.Run.Revision == "" || !slices.ContainsFunc(a.Releases, func(run store.ReleaseRun) bool {
-		return run.Part == store.ReleasePartCandidate && run.Head == start && run.Passed
-	}) || !kinds.ReleaseReviewsHeld(a.Run, a.Epic, a.Releases, start) {
+	if a.Run.Revision == "" || position == 1 && !kinds.ReleaseReviewsHeld(a.Run, a.Epic, a.Releases, start) {
 		return proof.ErrCheckRunning
 	}
 	sel, err := a.ReleaseSelection(peer.Path, a.Run.Attempt, a.Run.Round, a.Run.Mark)
@@ -110,3 +109,11 @@ func (r *Runner) recordPublication(ctx context.Context, id string, run store.Rel
 }
 
 var errShippingDirection = fmt.Errorf("release instructions changed: %w", proof.ErrStale)
+
+func (r *Runner) currentPublisher(ctx context.Context, epic store.ChangeRow, position int64) error {
+	owners, err := r.shippingOwners(ctx, epic.ID)
+	if err != nil {
+		return err
+	}
+	return r.checkShippingDestination(ctx, epic, position, owners[0].Last)
+}

@@ -125,7 +125,7 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 				t.Fatal(log)
 			}
 			flow := w.flowOf(runEpic)
-			if len(flow.Releases) != 0 || len(flow.Checks) != 1 {
+			if !onlyShipping(flow.Releases) || len(flow.Checks) != 1 {
 				t.Fatalf(
 					"integrator claimed lint passed, want pending engine check before credit, got releases=%+v checks=%+v",
 					flow.Releases,
@@ -250,7 +250,7 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	runner := New(cfg)
 	runner.proofStages = enginehost.NewProofStages(ledger)
 	runner.passSettled(t.Context())
-	if len(fakes.checks.calls) != 0 || len(w.flowOf(runEpic).Releases) != 0 {
+	if len(fakes.checks.calls) != 0 || !onlyShipping(w.flowOf(runEpic).Releases) {
 		t.Fatal("restart resubmitted or credited a pending gate")
 	}
 	if err = db.SetNodeCheckGrant(t.Context(), c.ID, "grant", "holder"); err != nil {
@@ -484,4 +484,8 @@ func TestMergeGateEvidenceAfterReleaseResume(t *testing.T) {
 			}
 		}
 	}
+}
+
+func onlyShipping(runs []store.ReleaseRun) bool {
+	return !slices.ContainsFunc(runs, func(r store.ReleaseRun) bool { return r.Part != store.ReleasePartShipping })
 }

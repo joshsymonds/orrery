@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -346,5 +349,141 @@ func TestShipperWaitDeadlineAndInstructions(t *testing.T) {
 				t.Fatalf("no fresh choice %+v", calls)
 			}
 		})
+	}
+}
+
+func TestShipperSerializesSeparateCheckouts(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"shared origin", "shared deployment", "independent"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			w := newReleaseWorld(t, nil)
+			origin := mergeRemote(t, w.repo)
+			nodeEpicBranch(t, w.repo, "one")
+			first, second := pushMainStep(), pushMainStep()
+			if mode == "shared deployment" {
+				first = sourceCommand("deploy")
+				second = first
+			}
+			w.createEpic(runEpic, store.PhaseClean, first)
+			w.pass()
+			if len(w.fakes.checks.calls) != 1 {
+				t.Fatalf("no first effect %s", w.logs)
+			}
+			w.repo = mergeRepo(t)
+			if mode == "shared origin" {
+				nodeGit(t, w.repo, "remote", "add", "origin", origin)
+			} else {
+				mergeRemote(t, w.repo)
+			}
+			nodeEpicBranch(t, w.repo, "two")
+			nodeGit(t, w.repo, "branch", "-m", nodeBranchName, releaseSecondBranch)
+			w.createEpic(releaseSecondEpic, store.PhaseClean, second)
+			log := w.pass()
+			if mode == "independent" {
+				if len(w.fakes.checks.calls) != 2 {
+					t.Fatalf("independent target blocked: %s", log)
+				}
+			} else if len(w.fakes.checks.calls) != 1 || w.flowOf(releaseSecondEpic).Runs[0].Result != "" {
+				t.Fatalf("overlapped publication: %s %+v", log, w.fakes.checks.calls)
+			}
+		})
+	}
+}
+
+func TestShipperDoesNotDriveUnrelatedReleases(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, nil, pushMainStep())
+	w.pass()
+	w.repo = mergeRepo(t)
+	w.createEpic(releaseSecondEpic, store.PhaseClean, tagStep())
+	if got := w.runner.openWoken(
+		t.Context(),
+		[]string{releaseSecondEpic},
+	); len(got) != 1 ||
+		got[0].ID != releaseSecondEpic {
+		t.Fatalf("unrelated release woke on another checkout")
+	}
+}
+
+func TestShipperDestinationSwapBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, nil, pushMainStep())
+	w.pass()
+	other := t.TempDir()
+	nodeGit(t, w.repo, "clone", "--bare", w.repo, other)
+	nodeGit(t, other, "symbolic-ref", "HEAD", "refs/heads/main")
+	nodeGit(t, w.repo, "remote", "set-url", "origin", other)
+	if _, err := w.runner.releaseLaunch(t.Context(), w.fakes.checks.calls[0]); err == nil {
+		t.Fatal("same commit on a different destination accepted")
+	}
+}
+
+func TestShipperSelectsAnotherCheckout(t *testing.T) {
+	t.Parallel()
+	w := newReleaseWorld(t, nil)
+	paths := make(map[string]string)
+	for _, id := range []string{runEpic, releaseSecondEpic} {
+		if id == releaseSecondEpic {
+			w.repo = mergeRepo(t)
+		}
+		paths[id] = w.repo
+		mergeRemote(t, w.repo)
+		nodeEpicBranch(t, w.repo, "file")
+		if id == releaseSecondEpic {
+			nodeGit(t, w.repo, "branch", "-m", nodeBranchName, releaseSecondBranch)
+		}
+		w.createEpic(id, store.PhaseClean, sourceCommand("deploy"))
+	}
+	log := w.pass()
+	if len(w.fakes.steps.calls) != 1 {
+		t.Fatalf("want one decision: %s", log)
+	}
+	call := w.fakes.steps.calls[0]
+	other := runEpic
+	if call.Epic == runEpic {
+		other = releaseSecondEpic
+	}
+	w.endStep(
+		call.ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": []string{other}, "reason": "unblock critical dependency"},
+	)
+	log = w.pass()
+	if len(w.fakes.checks.calls) != 1 || w.fakes.checks.calls[0].Epic != other {
+		t.Fatalf("not dispatched to chosen checkout %s: %s %+v", paths[other], log, w.flowOf(call.Epic).Releases)
+	}
+}
+
+func TestShipperRecentReleaseAndFleet(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	for host, build := range map[string]string{"a": "prior-running", "b": "current-running"} {
+		raw, err := proto.Marshal(&fleetv1.Heartbeat{Build: build})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = w.s.SaveHostReport(t.Context(), host, runClock(), raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const earlier = "orrery-1a2b3c4/earlier"
+	w.createEpic(earlier, "released", pushMainStep())
+	execStoreFile(
+		t,
+		w.path,
+		"UPDATE epics SET release_tag='v1.3.5',landing=$1 WHERE id=$2",
+		runClock().Unix()-50,
+		earlier,
+	)
+	log := w.pass()
+	if len(w.fakes.steps.calls) != 1 {
+		t.Fatalf("want one fresh decision %s", log)
+	}
+	for _, fact := range []string{"prior-running", "current-running", "v1.3.5", earlier} {
+		if !strings.Contains(w.fakes.steps.calls[0].Prompt, fact) {
+			t.Fatalf("missing %q", fact)
+		}
 	}
 }

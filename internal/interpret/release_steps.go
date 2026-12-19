@@ -269,19 +269,8 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.ChangeRow, act
 	if len(d.Members) > 1 && d.Members[0] != epic.ID {
 		return nil
 	}
-	start := act.Items[1]
 	if position == 1 {
-		flow, readErr := r.store.ReleaseAuthority(ctx, epic.ID, act.Path, false)
-		if readErr != nil {
-			return fmt.Errorf("read interrupted publication: %w", readErr)
-		}
-		if store.ReleaseStepRunID(act.Run, flow.Releases, 1, 0) != act.IDs[0] {
-			if handled, reconcileErr := r.reconcilePush(ctx, epic, act, at); handled || reconcileErr != nil {
-				return reconcileErr
-			}
-		}
-		current, verifyErr := r.verifyCandidate(ctx, epic, act, start, at)
-		if verifyErr != nil || !current {
+		if ready, verifyErr := r.firstPublication(ctx, epic, act, d, at); verifyErr != nil || !ready {
 			return verifyErr
 		}
 	}
@@ -606,23 +595,9 @@ func (r *Runner) recordKindStep(
 		return fmt.Errorf("read the check of release step %d of epic %s: %w", position, epic.ID, err)
 	}
 	reason := kindStepReason(check)
-	if position == 1 && check.NotRun != "" && check.NotRun != store.LostAtRestart {
-		if _, ownersErr := r.shippingOwners(ctx, epic.ID); errors.Is(ownersErr, errShippingDirection) {
-			return r.reconsiderShipping(ctx, epic.ID, start, at)
-		}
-	}
 	if position == 1 && reason != "" {
-		if check.NotRun == "" {
-			if handled, reconcileErr := r.reconcilePush(ctx, epic, act, at); handled || reconcileErr != nil {
-				return reconcileErr
-			}
-		}
-		host, hostErr := r.hostOf(epic)
-		if hostErr != nil {
-			return hostErr
-		}
-		var stale bool
-		if reason, stale, err = r.staleFirstStep(ctx, host, epic, act, start, reason, at); err != nil || stale {
+		var handled bool
+		if reason, handled, err = r.failedPublication(ctx, epic, act, check, reason, at); err != nil || handled {
 			return err
 		}
 	}

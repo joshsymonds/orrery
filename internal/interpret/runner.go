@@ -83,6 +83,7 @@ type Store interface {
 	PrepareShipment(context.Context, store.Shipping, map[string]string, time.Time) error
 	ReturnShipment(context.Context, store.Shipping, string, string, time.Time) error
 	RecordShipmentStep(context.Context, store.Shipping, store.ReleaseRun) error
+	ShippingContext(context.Context, []string) ([]store.ShippingLanding, []store.HostReport, error)
 	ShippingQueue(context.Context, string, time.Time) ([]store.ShippingEntry, error)
 	DecideShipping(context.Context, string, []store.ShippingEntry, store.Shipping, time.Time) error
 	Shipping(context.Context, string) (store.Shipping, error)
@@ -340,6 +341,7 @@ type Runner struct {
 	cancels        map[string]context.CancelCauseFunc
 	stopped        bool
 	shippingTimers map[string]string
+	shippingPeers  map[string][]string
 
 	// heldMu guards heldPending, the Changes with a read retry armed (armReadRetry) that has not fired yet. The timer that
 	// clears an epic's mark runs on its own goroutine.
@@ -576,12 +578,8 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.ChangeRo
 			open = append(open, epic)
 		}
 	}
-	// A peer can complete, unblock a wait or withdraw authority without
-	// writing the waiting Change. Reconsider open releases on these wakes.
-	for _, epic := range epics {
-		if epic.Phase == store.PhaseReleasing && !slices.Contains(woken, epic.ID) {
-			open = append(open, epic)
-		}
+	for _, id := range r.shippingWakes(woken, byID) {
+		open = append(open, byID[id])
 	}
 	return open
 }

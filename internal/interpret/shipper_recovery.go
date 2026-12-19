@@ -85,3 +85,68 @@ func (r *Runner) reconsiderShipping(ctx context.Context, id, head string, at tim
 	}
 	return r.reopenShipment(ctx, d, head, errShippingDirection.Error(), at)
 }
+
+func (r *Runner) firstPublication(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	d store.Shipping,
+	at time.Time,
+) (bool, error) {
+	flow, err := r.store.ReleaseAuthority(ctx, epic.ID, act.Path, false)
+	if err != nil {
+		return false, fmt.Errorf("read interrupted publication: %w", err)
+	}
+	if store.ReleaseStepRunID(act.Run, flow.Releases, 1, 0) != act.IDs[0] {
+		if handled, reconcileErr := r.reconcilePush(ctx, epic, act, at); handled || reconcileErr != nil {
+			return false, reconcileErr
+		}
+	}
+	if changed, changeErr := r.changedMandate(ctx, d, act.Items[1], at); changed || changeErr != nil {
+		return false, changeErr
+	}
+	return r.verifyCandidate(ctx, epic, act, act.Items[1], at)
+}
+
+func (r *Runner) changedMandate(ctx context.Context, d store.Shipping, head string, at time.Time) (bool, error) {
+	if d.State != store.ShippingSelected || len(d.Members) == 0 {
+		return false, nil
+	}
+	queue, err := r.store.ShippingQueue(ctx, d.Members[0], at)
+	mandate := shippingMandate(queue, d.Members)
+	if err != nil {
+		return false, err
+	}
+	if d.State == store.ShippingSelected && d.Mandate != mandate {
+		return true, r.reopenShipment(ctx, d, head, "Owner instructions changed before publication.", at)
+	}
+	return false, nil
+}
+
+func (r *Runner) failedPublication(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	check store.NodeCheck,
+	reason string,
+	at time.Time,
+) (string, bool, error) {
+	if check.NotRun == "" {
+		if handled, err := r.reconcilePush(ctx, epic, act, at); handled || err != nil {
+			return reason, handled, err
+		}
+	} else {
+		d, err := r.store.Shipping(ctx, epic.ID)
+		if err != nil {
+			return reason, false, fmt.Errorf("read failed publication: %w", err)
+		}
+		if changed, changeErr := r.changedMandate(ctx, d, act.Items[1], at); changed || changeErr != nil {
+			return reason, changed, changeErr
+		}
+	}
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return reason, false, err
+	}
+	return r.staleFirstStep(ctx, host, epic, act, act.Items[1], reason, at)
+}

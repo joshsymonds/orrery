@@ -18,18 +18,27 @@ import (
 // notifications. They do not count as successful steps, reviews or landings.
 const (
 	ReleasePartShipping = "shipping"
+	ShippingReady       = "ready"
 	ShippingSelected    = "selected"
 	ShippingWaiting     = "waiting"
 	ShippingReturned    = "returned"
 )
 
+// Shipping is the durable decision for one release group or wait.
 type Shipping struct {
-	Mandate                             string
-	Bindings                            map[string]string
-	ID, Target, Reason, State           string
-	Members                             []string
-	Reconsider                          time.Time
-	Input, Instructions, Origin, Branch string
+	ID           string            `json:"id,omitempty"`
+	Target       string            `json:"target,omitempty"`
+	Destination  string            `json:"destination,omitempty"`
+	Reason       string            `json:"reason,omitempty"`
+	State        string            `json:"state,omitempty"`
+	Members      []string          `json:"members,omitempty"`
+	Reconsider   time.Time         `json:"reconsider,omitempty"`
+	Input        string            `json:"input,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
+	Mandate      string            `json:"mandate,omitempty"`
+	Bindings     map[string]string `json:"bindings,omitempty"`
+	Origin       string            `json:"origin,omitempty"`
+	Branch       string            `json:"branch,omitempty"`
 }
 
 // Shipping returns the last decision, including after the Change lands.
@@ -41,9 +50,11 @@ func (s *Store) Shipping(ctx context.Context, id string) (Shipping, error) {
 	return LastShipping(runs)
 }
 
+// LastShipping returns the latest Shipper event in release history.
 func LastShipping(runs []ReleaseRun) (Shipping, error) {
+	since := LastReplan(runs)
 	for _, r := range slices.Backward(runs) {
-		if r.Part == ReleasePartShipping {
+		if r.Part == ReleasePartShipping && r.Attempt > since {
 			return decodeShipping(r.Evidence)
 		}
 	}
@@ -63,25 +74,39 @@ func decodeShipping(raw string) (Shipping, error) {
 // ShippingEntry describes the inputs to a decision. Only release nodes that
 // reached the clean handoff can contribute. Earlier phases inform timing.
 type ShippingEntry struct {
-	ID, Repository, Host, Title, Phase, Tip, Path, Contract, Dependencies string
-	Plan, Version, Attempt, Mark, Since, Decisions                        int64
-	Blocked                                                               bool
-	Steps                                                                 []EpicReleaseStep
-	Last                                                                  Shipping
-	DirectionBy                                                           string
-	DirectionAt                                                           int64
-	Direction                                                             ShippingDirection
+	ID           string            `json:"id"`
+	Repository   string            `json:"repository"`
+	Host         string            `json:"host"`
+	Title        string            `json:"title"`
+	Phase        string            `json:"phase"`
+	Tip          string            `json:"tip"`
+	Path         string            `json:"path"`
+	Contract     string            `json:"contract"`
+	Dependencies string            `json:"dependencies"`
+	Plan         int64             `json:"plan"`
+	Version      int64             `json:"version"`
+	Attempt      int64             `json:"attempt"`
+	Mark         int64             `json:"mark"`
+	Since        int64             `json:"since"`
+	Decisions    int64             `json:"decisions"`
+	Blocked      bool              `json:"blocked"`
+	Steps        []EpicReleaseStep `json:"steps"`
+	Last         Shipping          `json:"last"`
+	Direction    ShippingDirection `json:"direction"`
+	DirectionAt  int64             `json:"directionAt"`
+	DirectionBy  string            `json:"directionBy"`
 }
 
+// Ready reports whether the release node is active and unheld.
 func (e ShippingEntry) Ready() bool {
 	return e.Phase == PhaseReleasing && e.Path != "" && !e.Blocked
 }
 
-// In addition to the repository, a project can name the same deployment
+// Conflicts checks for a shared checkout, Git origin or deployment
 // destination in different repositories. Branches and tag names are local
 // to a repository.
 func (e ShippingEntry) Conflicts(other ShippingEntry) bool {
-	if e.Repository == other.Repository {
+	if e.Repository == other.Repository || e.Last.Destination != "" && e.Last.Destination == other.Last.Destination {
 		return true
 	}
 	for _, a := range e.Steps {
@@ -107,6 +132,7 @@ SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce(h.predecessors,''),coalesce(c.contract,''),coalesce(c.revision,0),coalesce(c.version,0),
  coalesce((SELECT max(seq) FROM epic_decisions WHERE epic=e.id),0),
  coalesce((SELECT evidence FROM epic_release_runs WHERE epic=e.id AND part='shipping'
+ AND attempt>coalesce((SELECT max(rr.attempt) FROM epic_release_runs rr WHERE rr.epic=e.id AND rr.part='replan'),-1)
  ORDER BY attempt DESC,position DESC LIMIT 1),''),
  coalesce(direction.text,''),coalesce(direction.maker,''),coalesce(direction.maker_session,''),coalesce(direction.time,0),
  (SELECT json_agg(json_build_object('step',step,'target',target,'undo',undo,'kind',kind,
@@ -122,13 +148,13 @@ WHERE e.phase NOT IN ('released','done','closed_superseded','closed_shipped','cl
 AND EXISTS(SELECT FROM epic_release_steps WHERE epic=e.id)
 ORDER BY e.phase_at,e.id`
 
-func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) ([]ShippingEntry, error) {
+func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []ShippingEntry, err error) {
 	rows, err := db.QueryContext(ctx, shippingRows)
 	if err != nil {
 		return nil, fmt.Errorf("list publication queue: %w", err)
 	}
-	defer rows.Close()
-	var all []ShippingEntry
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
 	for rows.Next() {
 		var e ShippingEntry
 		var raw, instruction, steps string
@@ -191,6 +217,7 @@ func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string, at time.Time
 	return slices.DeleteFunc(all, func(e ShippingEntry) bool { return !own.Conflicts(e) }), nil
 }
 
+// ShippingQueue returns the conflicting publication and deployment work.
 func (s *Store) ShippingQueue(ctx context.Context, id string, at time.Time) ([]ShippingEntry, error) {
 	var queue []ShippingEntry
 	err := readEngineDBTx(ctx, s.read, func(db sqlcgen.DBTX) error {
@@ -201,24 +228,29 @@ func (s *Store) ShippingQueue(ctx context.Context, id string, at time.Time) ([]S
 	return queue, err
 }
 
+// ShippingInput identifies the facts visible to one selection.
 func ShippingInput(queue []ShippingEntry) string {
 	// A wait must not invalidate itself. Sequence the next model start by
 	// the decision ID separately, so an elapsed deadline cannot replay it.
 	facts := slices.Clone(queue)
 	for i := range facts {
-		facts[i].Last = Shipping{}
+		facts[i].Last = Shipping{Destination: facts[i].Last.Destination}
 	}
-	raw, _ := json.Marshal(facts)
+	raw, err := json.Marshal([]any{"shipping-input-v1", facts})
+	if err != nil {
+		return ""
+	}
 	return proofHash(raw)
 }
 
+// DecideShipping stores a decision only if its observed queue is still current.
 func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEntry, d Shipping, at time.Time) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		queue, err := shippingQueue(ctx, db, id, at)
 		if err != nil {
 			return err
 		}
-		if d.Input != ShippingInput(queue) || len(queue) != len(seen) {
+		if d.Input == "" || d.Input != ShippingInput(queue) || len(queue) != len(seen) {
 			return proof.ErrStale
 		}
 		for i, e := range queue {
@@ -226,8 +258,8 @@ func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEn
 				return proof.ErrStale
 			}
 		}
-		if err = validateShipping(queue, d, at); err != nil {
-			return err
+		if validationErr := validateShipping(queue, d, at); validationErr != nil {
+			return validationErr
 		}
 		d.Bindings = make(map[string]string)
 		for _, entry := range queue {
@@ -241,7 +273,7 @@ func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEn
 
 func validateShipping(queue []ShippingEntry, d Shipping, at time.Time) error {
 	if d.ID == "" || strings.TrimSpace(d.Reason) == "" {
-		return errors.New("Shipper decision needs identity and reason")
+		return errors.New("shipping decision needs identity and reason")
 	}
 	if d.State == ShippingWaiting && d.Reconsider.After(at) && len(d.Members) == 0 {
 		return nil
@@ -253,7 +285,9 @@ func validateShipping(queue []ShippingEntry, d Shipping, at time.Time) error {
 	for _, id := range d.Members {
 		i := slices.IndexFunc(
 			queue,
-			func(e ShippingEntry) bool { return e.ID == id && e.Ready() && e.Repository == d.Target },
+			func(e ShippingEntry) bool {
+				return e.ID == id && e.Ready() && e.Repository == d.Target && e.Last.Destination == d.Destination
+			},
 		)
 		if i < 0 || seen[id] {
 			return fmt.Errorf("invalid Shipper member %q", id)
@@ -264,13 +298,14 @@ func validateShipping(queue []ShippingEntry, d Shipping, at time.Time) error {
 }
 
 func writeShipping(ctx context.Context, q *sqlcgen.Queries, queue []ShippingEntry, d Shipping, at time.Time) error {
-	data, err := json.Marshal(d)
-	if err != nil {
-		return fmt.Errorf("encode shipping decision: %w", err)
-	}
 	for _, e := range queue {
 		if !e.Ready() || len(d.Members) > 0 && !slices.Contains(d.Members, e.ID) {
 			continue
+		}
+		d.Destination = e.Last.Destination
+		data, err := json.Marshal(d)
+		if err != nil {
+			return fmt.Errorf("encode shipping decision: %w", err)
 		}
 		run := ReleaseRun{
 			Part:     ReleasePartShipping,
@@ -282,8 +317,8 @@ func writeShipping(ctx context.Context, q *sqlcgen.Queries, queue []ShippingEntr
 			Attempt:  e.Attempt,
 			At:       at,
 		}
-		if err = appendRelease(ctx, q, e.ID, run); err != nil {
-			return err
+		if appendErr := appendRelease(ctx, q, e.ID, run); appendErr != nil {
+			return appendErr
 		}
 	}
 	return nil
