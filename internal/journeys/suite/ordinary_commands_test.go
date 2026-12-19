@@ -84,7 +84,7 @@ if [[ ${1:-} == test ]]; then
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
         if is "${capture[@]}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=direct
-        elif is test -overlay=greeting-overlay.json "${capture[@]:1}"; then
+        elif is test -overlay=greeting-overlay.json "${capture[@]:1}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=greeting-capture
         elif is test "${farewell[@]}"; then
             kind=farewell-reproduction

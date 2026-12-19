@@ -22,6 +22,7 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 	member := []string{"test", "-count=1", "-json", "-run", "^(TestGreeting)$", "."}
 	capture := []string{"test", "-count=1", "-v", "-run", "^TestGreeting$", "."}
 	farewell := []string{"test", "-count=1", "-v", "-run", "^TestFarewell$", "."}
+	greetingOverlay := slices.Insert(slices.Clone(capture), 1, "-overlay=greeting-overlay.json")
 	overlay := slices.Insert(slices.Clone(farewell), 1, "-overlay=farewell-overlay.json")
 	gate := []string{"test", "-count=1", "./..."}
 	whole := []string{"test", "-count=1", "-json", "-exec", "./scripts/time-test", "./..."}
@@ -42,6 +43,15 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		{"recipe member", reviewed, "", member, "recipe"},
 		{"recipe claim capture", reviewed, "", capture, "recipe"},
 		{"direct capture", []string{"ORRERY_RUN_INFO=fixture"}, "", capture, "direct"},
+		{"greeting overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", greetingOverlay, "greeting-capture"},
+		{"unadmitted overlay", nil, "", greetingOverlay, "unknown"},
+		{
+			"reserved overlay",
+			[]string{"ORRERY_RUN_INFO=fixture", "ORRERY_GATE_HOLDER_ID=reserved"},
+			"",
+			greetingOverlay,
+			"unknown",
+		},
 		{"unadmitted capture", nil, "", capture, "unknown"},
 		{"empty capture run info", []string{"ORRERY_RUN_INFO="}, "", capture, "unknown"},
 		{

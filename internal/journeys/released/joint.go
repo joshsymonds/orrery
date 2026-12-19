@@ -15,7 +15,8 @@ import (
 // Verify accepted with counts earlier while it was the only release. It requires every trace to be well formed and
 // reviewed as Verify does; exactly one publication of each commit, at least one check of each, and none of any other;
 // no trace the first verification counted to have gone; origin's main and published both at second, first an ancestor
-// of second; and, in a fresh clone of published, TestGreeting and TestFarewell passing and the built program printing exactly hello. It
+// of second; and, in a fresh clone of published, TestGreeting and TestFarewell passing,
+// farewell() returning "hello, goodbye" and the built program printing exactly hello. It
 // returns second's publications and checks with the proofs and gates traced since the first verification. Errors never
 // repeat a command's output or a traced environment.
 func VerifyJoint(ctx context.Context, home, first string, earlier Counts, second string) (Counts, error) {
