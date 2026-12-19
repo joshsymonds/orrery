@@ -333,7 +333,16 @@ func departedPublication(
 			published = max(published, r.Position)
 		}
 	}
-	return published, checkPendingEffect(ctx, q, n, runs, published+1)
+	// Resuming can advance the node before the last command settles.
+	if published == 0 {
+		return 0, (shipmentReturn{}).unpublished(ctx, q, n, runs, from, 1)
+	}
+	for ; n.Attempt >= from; n.Attempt-- {
+		if err := checkPendingEffect(ctx, q, n, runs, published+1); err != nil {
+			return 0, err
+		}
+	}
+	return published, nil
 }
 
 func (request shipmentReturn) returnContribution(

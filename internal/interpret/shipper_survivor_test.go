@@ -116,12 +116,15 @@ func TestShipperSurvivorMissedFinalReceipt(t *testing.T) {
 }
 
 func TestShipperDepartedPublisherUnsettledEffect(t *testing.T) {
-	for _, effect := range []string{"push", "tag", "replan during tag"} {
-		t.Run(effect, func(t *testing.T) {
+	for _, tc := range []struct{ departure, effect string }{
+		{"close", "push"}, {"close", "tag"}, {"replan", "tag"},
+		{"resume then close", "push"}, {"resume then close", "tag"},
+	} {
+		t.Run(tc.departure+" during "+tc.effect, func(t *testing.T) {
 			var w *releaseWorld
 			var check store.NodeCheck
 			ctx := t.Context()
-			if effect == "push" {
+			if tc.effect == "push" {
 				world, _, first, second := shippingPair(t)
 				w = world
 				passShippingGates(t, w, []string{runEpic, releaseSecondEpic}, first, second)
@@ -138,13 +141,20 @@ func TestShipperDepartedPublisherUnsettledEffect(t *testing.T) {
 				t.Fatal(err)
 			}
 			owner := store.Maker{By: store.MakerOwner}
-			if effect == "replan during tag" {
+			if tc.departure != "close" {
 				n := w.flowOf(runEpic).Runs[0]
 				if err = w.s.StopRelease(ctx, runEpic, n.Path, n.Attempt, "interrupted", runClock()); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tc.departure == "replan" {
 				err = w.s.RetryEpic(ctx, runEpic, owner, runClock())
 			} else {
+				if tc.departure == "resume then close" {
+					if err = w.s.ReleaseEpic(ctx, runEpic, owner, runClock()); err != nil {
+						t.Fatal(err)
+					}
+				}
 				_, err = w.s.CloseEpic(ctx, runEpic, "shipped", "", store.CloserOwner, owner, runClock())
 			}
 			if err != nil {
@@ -156,7 +166,7 @@ func TestShipperDepartedPublisherUnsettledEffect(t *testing.T) {
 				}
 				err = w.s.ReturnShipment(ctx, d, check.Revision, "publisher left", runClock())
 				if !errors.Is(err, proof.ErrCheckRunning) {
-					t.Fatalf("%s %s must still fence the target: %v", state, effect, err)
+					t.Fatalf("%s %s must still fence the target: %v", state, tc.effect, err)
 				}
 				peer, err := w.s.Shipping(ctx, releaseSecondEpic)
 				if err != nil || peer.State != store.ShippingSelected || peer.ID != d.ID {
