@@ -377,8 +377,17 @@ func (w *crashWorld) endRows(t *testing.T) string {
 	}
 	epic.Revision = 0
 	runs, err := w.store.NodeChecks(ctx, crashEpic)
-	if err != nil || len(runs) != 2 {
-		t.Fatalf("want both capture receipts, got %+v: %v", runs, err)
+	if err != nil || len(epic.Tasks) != 1 || len(runs) != 2 {
+		t.Fatalf("want one task with both capture receipts, got turns %+v, tasks %+v, checks %+v: %v",
+			epic.Turns, epic.Tasks, runs, err)
+	}
+	task := epic.Tasks[0]
+	red := store.OrdinaryBaseline(runs, task)[0]
+	green := store.OrdinaryCandidate(runs, task)[0]
+	if red.ID == "" || red.Exit != 1 || red.TimedOut || green.ID == "" ||
+		w.starts[red.ID] != 1 || w.starts[green.ID] != 1 {
+		t.Fatalf("want one failed baseline at %s and one passing candidate at %s, got checks %+v, starts %v",
+			task.Build.Base, task.Build.Revision, runs, w.starts)
 	}
 	notices, err := w.store.Notices(ctx)
 	if err != nil {
