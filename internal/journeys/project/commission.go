@@ -26,7 +26,18 @@ func CommissionFiles(stages string) map[string]string {
 		`if [[ $scope == ./... ]]; then
     go test -count=1 -json -covermode=atomic -coverpkg=./... -coverprofile=test-artifacts/coverage -exec ./scripts/time-test "$scope" | tee "$report" || status=$?
     if ((status == 0)); then
-        awk 'NR==1 {if ($0 != "mode: atomic") exit 1; next} /\/cmd\/|\/internal\/gen\// {next} {total += $2; if ($3 > 0) hit += $2} END {if (!total || 100*hit < 80*total) exit 1}' test-artifacts/coverage
+        awk '
+            NR == 1 { atomic = ($0 == "mode: atomic"); next }
+            /\/cmd\/|\/internal\/gen\// { next }
+            { total += $2; if ($3 > 0) hit += $2 }
+            END {
+                if (!atomic || !total) { print "missing atomic coverage"; exit 1 }
+                if (100*hit < 80*total) {
+                    printf "coverage %d/%d statements below 80%%\n", hit, total
+                    exit 1
+                }
+            }
+        ' test-artifacts/coverage || status=$?
     fi
 else
     go test -count=1 -json -exec ./scripts/time-test "$scope" | tee "$report" || status=$?
@@ -83,7 +94,9 @@ limit = 120
 	}
 	// Like Orrery, the gate implementing a bound composition check uses
 	// default placement. The changed-package gate retains its declared floors.
-	f[config] += "\n[gates.check]" + strings.Replace(gates, "cores = 3\nmemory = \"768M\"\n", "", 1)
+	whole, changed, _ := strings.Cut(gates, "[gates.check_changed]")
+	f[config] += "\n[gates.check]" + strings.Replace(whole, "cores = 3\nmemory = \"768M\"\n", "", 1) +
+		"[gates.check_changed]" + changed
 	return f
 }
 
