@@ -7,6 +7,7 @@ import (
 	fleetpb "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 )
 
 func TestRemoteCaseRegistration(t *testing.T) {
@@ -21,8 +22,7 @@ func TestRemoteCaseRegistration(t *testing.T) {
 	}
 }
 
-// remoteTrace is one run in which the product did what is wanted. It carries a title model's process, which the
-// verdict must look past.
+// remoteTrace is one run in which the product did what is wanted.
 func remoteTrace() []journeys.Event {
 	fleet := func(id, name, phase string) journeys.Event {
 		return journeys.Event{
@@ -45,9 +45,9 @@ func remoteTrace() []journeys.Event {
 		fleetpb.FleetOutcome_FLEET_OUTCOME_SUCCEEDED.String(), "attempt-1")
 	attempt.Cause, attempt.Host = "wait", remoteWorker
 	return []journeys.Event{
-		{ID: "title", Source: "peer", Kind: journeys.Process, Name: "model", Phase: "start", Role: "title"},
 		fleet("cut-start", remoteCut, "start"),
 		fleet("cut-end", remoteCut, "end"),
+		firstReplyRow(remoteDirector, remoteDesignTitle, remoteProposal),
 		submit,
 		peer("board", remoteBoard, remoteWardenRole, "process-warden", string(grants.WaitCapacity), "c1"),
 		observed("away", remoteAway, ""),
@@ -91,6 +91,17 @@ func TestRemoteVerdictRejects(t *testing.T) {
 		name, fails string
 		edits       []fleetEdit
 	}{
+		{"prompt instead of design title", metadataCheck, []fleetEdit{func(events []journeys.Event) []journeys.Event {
+			for i, event := range events {
+				if event.Name == metadataCheck {
+					events[i] = firstReplyRow(remoteDirector, director.Prompt, remoteProposal)
+				}
+			}
+			return events
+		}}},
+		{"contract sent to closure judge", "contract-closure", []fleetEdit{func(events []journeys.Event) []journeys.Event {
+			return append(events, partitionModel("closure", "unexpected"))
+		}}},
 		{"cut another worker", "capacity-withdrawn", []fleetEdit{fleetChange("cut-start", host("worker-b"))}},
 		{"restored twice", "capacity-withdrawn", []fleetEdit{fleetRepeat("mend-end")}},
 		{"submitted from a worker", "submitted", []fleetEdit{fleetChange("submit", host(remoteWorker))}},

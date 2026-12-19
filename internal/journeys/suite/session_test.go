@@ -2,6 +2,7 @@ package suite
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os/exec"
 	"strings"
@@ -124,6 +125,62 @@ func session(harness string) journeys.Scenario {
 		Verdict: func(events []journeys.Event) []journeys.Check { return sessionChecks(events, harness, prompt) },
 		Cleanup: rt.close,
 	}
+}
+
+const metadataCheck = "session-metadata"
+
+type sessionRow struct {
+	ID, Label, Headline, Summary string
+}
+
+// ListHeadless exposes the stored headline and conversation summary. The
+// conversation stream carries the title but omits these two fields.
+func readSessionMetadata(ctx context.Context, client *device.Client, rec journeys.Recorder, id string) error {
+	list, err := client.Sessions.ListHeadless(ctx, connect.NewRequest(&v1.ListHeadlessRequest{}))
+	if err != nil {
+		return err
+	}
+	for _, s := range list.Msg.GetSessions() {
+		if s.GetId() == id {
+			rec.Emit(metadataEvent(sessionRow{s.GetId(), s.GetLabel(), s.GetHeadline(), s.GetConversationSummary()}))
+		}
+	}
+	return nil
+}
+
+func metadataEvent(row sessionRow) journeys.Event {
+	data, err := json.Marshal(row)
+	if err != nil {
+		panic(err)
+	}
+	return journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: metadataCheck, Phase: "end", Data: data}
+}
+
+// Each fixture reads its first headline before the next reply can replace it.
+func firstReplyRow(id, label, reply string) journeys.Event {
+	return metadataEvent(sessionRow{id, label, reply, reply})
+}
+
+// Count starts even when a process receives no prompt. The title and
+// headline must come from the conversation itself.
+func checkSessionMetadata(events []journeys.Event, id, title, reply string) journeys.Check {
+	check := journeys.Check{Name: metadataCheck}
+	var rows []sessionRow
+	for _, e := range events {
+		if e.Source == "peer" && e.Phase == "start" && (e.Kind == journeys.Process || e.Kind == journeys.Prompt) &&
+			(e.Role == "title" || e.Role == "headline") {
+			return check
+		}
+		if e.Source == "owner" && e.Kind == journeys.Protocol && e.Name == metadataCheck && e.Phase == "end" {
+			var row sessionRow
+			if json.Unmarshal(e.Data, &row) != nil {
+				return check
+			}
+			rows = append(rows, row)
+		}
+	}
+	check.Pass = len(rows) == 1 && rows[0] == (sessionRow{id, title, reply, reply})
+	return check
 }
 
 func watch(ctx context.Context, c *device.Client, rec journeys.Recorder) error {

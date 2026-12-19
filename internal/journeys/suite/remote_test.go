@@ -39,7 +39,7 @@ import (
 // the executing Change (stepmcp/stage_guide.md) and starts one writable step of it through step_start. Every tool is
 // called from inside the session's own process through t.call. No product state is written by the test.
 //
-// Vocabulary. The verdict reads these events and nothing else.
+// The verdict also checks the Director's session metadata and rejects a separate closure judgment.
 //
 //	source    kind      name                 phase       meaning
 //	fleet     Recovery  partition, restore   start, end  worker-a's link dropped and reopened; Host the
@@ -83,12 +83,12 @@ const (
 func remoteRequired() []string {
 	return []string{
 		"capacity-withdrawn", "submitted", "waited-for-capacity", "no-local-fallback", "held-until-restored",
-		"completed-once", "effect-once", "grant-accounted",
+		"completed-once", "effect-once", "grant-accounted", metadataCheck, "contract-closure",
 	}
 }
 
 // The private world's pieces for this case. The controller's own configuration, written before orreryd starts, is
-// the role file (Wardens, step and a held Codex evidence gatherer), the classes file (worker-a reachable from the controller)
+// the role file (Wardens, step and a held Codex planner), the classes file (worker-a reachable from the controller)
 // and the machine pool file (the gate pool a command run needs). The project's runner is committed by the Director
 // itself. It is the world's stand-in for ssh: it enters the user and UTS namespaces of the member node the broker
 // placed the run on, named by REMOTE_WORKER, and runs the command there. The effects file is the one place the command
@@ -98,7 +98,9 @@ const (
 	remoteEffectsFile  = "/work/remote-effects"
 	remoteClassesFile  = "/work/home/.config/orrery/classes.toml"
 	remotePoolsFile    = "/work/home/.config/orrery/pools.toml"
-	remoteAccepted     = "the owner accepted it at version 1."
+	remoteDesignTitle  = "Greeting says hello"
+	remoteProposal     = "Review the proposed agreement and plan."
+	remoteNoted        = "Noted."
 	remoteStepAsk      = "remote-only check: write this machine's name to the effects file through command_start."
 	remoteFleetWarden  = "You are the fleet warden"
 	remoteHostWarden   = "You are the warden of host "
@@ -226,8 +228,8 @@ type remoteRun struct {
 
 func (r *remoteRun) play(ctx context.Context, t *turn) (string, error) {
 	switch {
-	case t.role == "planner" && strings.HasPrefix(t.Prompt, "You are the evidence gatherer of epic "):
-		// Hold the unrelated red capture at its model boundary while the step runs.
+	case t.role == "planner" && strings.Contains(t.Prompt, "You are the planner for one Change."):
+		// Hold the unrelated planning turn at its model boundary while the step runs.
 		t.Hold = true
 		return "", nil
 	case t.Caller == remoteDirector:
@@ -249,15 +251,8 @@ func (r *remoteRun) director(ctx context.Context, t *turn) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
-	case r.proposed && !r.started && strings.Contains(t.Prompt, remoteAccepted):
+	case r.proposed && !r.started && strings.Contains(t.Prompt, remotePlacementWhy):
 		r.started = true
-		if _, err := remoteAwait(
-			ctx,
-			t.rec,
-			func(e journeys.Event) bool { return e.Name == "turn" && e.Phase == "start" && e.Role == "planner" },
-		); err != nil {
-			return "", err
-		}
 		return "The Change runs remote-only; its step is checking it.", r.restrict(t)
 	case !r.proposed && strings.Contains(t.Prompt, director.Prompt):
 		r.proposed = true
@@ -267,11 +262,11 @@ func (r *remoteRun) director(ctx context.Context, t *turn) (string, error) {
 		if err := director.Propose(ctx, t.call, r.rt.Repo, remoteOrigin, time.Now()); err != nil {
 			return "", err
 		}
-		return "Review the proposed agreement and plan.", nil
-	case r.proposed:
-		return "Noted.", nil
+		return remoteProposal, nil
+	case r.started && routeWake.MatchString(t.Prompt):
+		return remoteNoted, nil
 	}
-	return "", errors.New("director turn before the owner's request")
+	return "", errors.New("unexpected remote Director turn")
 }
 
 // remoteCommit writes the greeting project and its runner to the checkout at repo and publishes it to origin's main.
@@ -521,6 +516,21 @@ func (r *remoteRun) act(ctx context.Context, rec journeys.Recorder) error {
 	if err := owner.Begin(ctx, rt.client, rt.URL, proposed, rec); err != nil {
 		return err
 	}
+	// Acceptance starts planning without prompting the Director. The owner
+	// supplies the placement restriction once the Change is executing.
+	if _, err := remoteAwait(ctx, rec, func(e journeys.Event) bool {
+		return e.Source == "peer" && e.Kind == journeys.Prompt && e.Phase == "start" && e.Role == "planner"
+	}); err != nil {
+		return err
+	}
+	if err := readSessionMetadata(ctx, rt.client, rec, remoteDirector); err != nil {
+		return err
+	}
+	if _, err := rt.client.Control.Say(ctx, connect.NewRequest(&orreryv1.SayRequest{
+		Id: remoteDirector, Text: remotePlacementWhy, PromptId: remotePlacementID,
+	})); err != nil {
+		return err
+	}
 	submit, err := remoteAwait(ctx, rec, partitionIs("peer", journeys.Tool, remoteSubmit, "end"))
 	if err != nil {
 		return err
@@ -554,7 +564,10 @@ func (r *remoteRun) act(ctx context.Context, rec journeys.Recorder) error {
 	if err := remoteRead(rec, remoteEffects); err != nil {
 		return err
 	}
-	return remoteQuiet(ctx, rec, ended)
+	if err := remoteQuiet(ctx, rec, ended); err != nil {
+		return err
+	}
+	return rt.awaitReply(ctx, remoteDirector, remoteNoted, true)
 }
 
 // remoteAround records the fleet event name around act, the end only once act has succeeded.
@@ -602,12 +615,12 @@ func remoteRead(rec journeys.Recorder, name string) error {
 	return err
 }
 
-// remoteQuiet waits until the Director's turn that began after the step's end has ended, a closure judgment that
-// began after that turn has ended, and no peer exchange is open, so cleanup cuts no model call short.
+// remoteQuiet waits for the Director's response to the step end and every
+// open peer exchange. This session works a Contract, so closure calls no model.
 func remoteQuiet(ctx context.Context, rec journeys.Recorder, stepEnd journeys.Event) error {
-	var after, answered, closed bool
-	open, notice, closing := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	_, err := rec.Await(ctx, func(e journeys.Event) bool {
+	var after, answered bool
+	open, notice := map[string]bool{}, map[string]bool{}
+	_, err := remoteAwait(ctx, rec, func(e journeys.Event) bool {
 		if e.ID == stepEnd.ID {
 			after = true
 		}
@@ -617,13 +630,11 @@ func remoteQuiet(ctx context.Context, rec journeys.Recorder, stepEnd journeys.Ev
 		if e.Phase == "start" {
 			open[e.ID] = true
 			notice[e.ID] = after && e.Role == "director" && e.Name == "turn"
-			closing[e.ID] = answered && e.Role == "closure"
 			return false
 		}
 		delete(open, e.Cause)
 		answered = answered || notice[e.Cause]
-		closed = closed || closing[e.Cause]
-		return closed && len(open) == 0
+		return answered && len(open) == 0
 	})
 	return err
 }
@@ -653,6 +664,11 @@ func remoteChecks(events []journeys.Event) []journeys.Check {
 		{Name: "completed-once", Pass: v.completedOnce()},
 		{Name: "effect-once", Pass: v.effectOnce()},
 		{Name: "grant-accounted", Pass: v.grantAccounted()},
+		// The Director created the Design before the first turn ended.
+		checkSessionMetadata(events, remoteDirector, remoteDesignTitle, remoteProposal),
+		{Name: "contract-closure", Pass: !slices.ContainsFunc(events, func(e journeys.Event) bool {
+			return e.Source == "peer" && e.Phase == "start" && e.Role == "closure"
+		})},
 	}
 }
 
