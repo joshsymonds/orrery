@@ -73,7 +73,7 @@ func proofRestartCase() journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return slices.Concat(delivered(events), proofRestartChecks(events))
 	}
-	return sc
+	return countTests(sc, 3, 4)
 }
 
 // restartSeen is one assessment of a trace at its position. An assessment whose data does not decode names nothing.
@@ -123,14 +123,16 @@ func proofRestartChecks(events []journeys.Event) []journeys.Check {
 		holds[0].a.Observation != holds[1].a.Observation &&
 		(holds[0].a.Phase == "check" && holds[1].a.Phase == "claim" ||
 			holds[0].a.Phase == "claim" && holds[1].a.Phase == "check")
-	replayed := len(assessed) == 4 && len(holds) == 2 && len(ready) == 2 && assessed[2].e.Attempt == assessed[3].e.Attempt
+	replayed := len(assessed) == 4 && len(holds) == 2 && len(ready) == 2 &&
+		assessed[2].e.Attempt == assessed[3].e.Attempt
 	carried := len(holds) == 2
 	done := len(holds) == 2 && len(approvals) == 1 && len(fulfilled) == 1 && approvals[0] < fulfilled[0]
 	var review ordinaryReviewed
 	if done {
 		event := events[approvals[0]]
 		candidate, err := approvedCandidate(events)
-		done = err == nil && candidate == holds[0].a.Candidate && json.Unmarshal(event.Data, &review) == nil && len(review.Observations) == 2
+		done = err == nil && candidate == holds[0].a.Candidate && json.Unmarshal(event.Data, &review) == nil &&
+			len(review.Observations) == 2
 	}
 	for _, held := range holds {
 		heldOK = heldOK && held.a.complete() && held.e.Attempt != "" && held.a.Task == ""
@@ -138,7 +140,8 @@ func proofRestartChecks(events []journeys.Event) []journeys.Check {
 		replayed = replayed && ok
 		carried = carried && replay.at > held.at && held.a.Observation != "" &&
 			replay.a.Observation == held.a.Observation
-		done = done && replay.at > held.at && replay.at < approvals[0] && events[approvals[0]].Attempt == replay.e.Attempt &&
+		done = done && replay.at > held.at && replay.at < approvals[0] &&
+			events[approvals[0]].Attempt == replay.e.Attempt &&
 			slices.Contains(review.Observations, held.a.Observation)
 	}
 	// The replacement verifier refreshes one inventory per claim.

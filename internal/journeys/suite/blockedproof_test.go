@@ -2,6 +2,7 @@ package suite
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -16,8 +17,9 @@ import (
 // adds nothing. A recovery that was asked and never committed is replayed by a controller restart: ResumeStartup
 // drives every recoverable run again, which asks the same recovery request of a new verifier step.
 //
-// The case forces it through the plan alone (blockedproof_participant_test.go): the first plan's capture carries a go
-// test flag the project's reviewed reporter refuses, so the red claim run reports its member UNAVAILABLE.
+// The reviewed reporter requires a reference file missing from the first
+// release. The planner resumes only after a neighboring commit supplies
+// that input. The release must merge, gate and review the new candidate.
 //
 // The participants report what they saw as events of Source blockedSource, each with Phase end:
 //
@@ -61,8 +63,9 @@ const (
 
 // blockedRuling is the recovery request the verifier was asked: its record id and the proof attempt it judges.
 type blockedRuling struct {
-	Request string `json:"request"`
-	Attempt string `json:"attempt"`
+	Candidate string `json:"candidate"`
+	Request   string `json:"request"`
+	Attempt   string `json:"attempt"`
 }
 
 func blockedproofRequired() []string {
@@ -72,6 +75,14 @@ func blockedproofRequired() []string {
 func blockedproofCase() journeys.Scenario {
 	d := newDelivery()
 	b := &blockedRun{d: d}
+	// Inspect the merged receiver beside the superseded one, after restart.
+	d.inspected.Store(true)
+	d.configure = func() error {
+		if err := blockedProject(d.files); err != nil {
+			return err
+		}
+		return os.Mkdir(mergeGateDir, 0700)
+	}
 	d.participant = b.play
 	d.finish = b.restart
 	sc := d.scenario()
@@ -80,12 +91,19 @@ func blockedproofCase() journeys.Scenario {
 	sc.Smoke = false
 	sc.Sad = true
 	sc.Groups = []string{"repair", "recovery"}
-	sc.Required = slices.Concat(sc.Required, blockedproofRequired(), []string{inspectionStaleCheck})
+	sc.Required = slices.Concat(
+		sc.Required,
+		blockedproofRequired(),
+		[]string{inspectionStaleCheck, "corrected-approval"},
+	)
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		_, err := blockedApproval(events)
 		return slices.Concat(delivered(events), blockedproofChecks(events),
-			[]journeys.Check{inspectionStaleChecked(events)})
+			[]journeys.Check{inspectionStaleChecked(events), {Name: "corrected-approval", Pass: err == nil}})
 	}
-	return sc
+	// The original claim lacks its reference. Only its sibling runs, followed by
+	// two release measurements and two fulfillment measurements on the merge.
+	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 5, "gate": 2, "checkout": 1})
 }
 
 // blockedJudged is one recovery judgment of a trace: its position, its outcome and the request it names. A ruling
@@ -118,7 +136,7 @@ func blockedproofChecks(events []journeys.Event) []journeys.Check {
 			ready = append(ready, i)
 		case e.Source == "fixture" && e.Kind == journeys.Process && e.Name == blockedDaemonName && e.Phase == "exit":
 			exit = append(exit, i)
-		case e.Source == "observer" && e.Name == "publication":
+		case e.Source == "observer" && e.Kind == journeys.Proof && e.Name == "publication" && e.Outcome == "ok":
 			published = append(published, i)
 		}
 	}
@@ -139,14 +157,19 @@ func blockedproofChecks(events []journeys.Event) []journeys.Check {
 	}
 	held := first.at >= 0 && first.outcome == blockedHeld && first.ruling.Request != "" &&
 		first.ruling.Attempt != "" && len(ready) > 0 && ready[0] < first.at && (len(exit) == 0 || first.at < exit[0])
-	replayed := len(again) == 2 && again[1].outcome == blockedCancel && slices.ContainsFunc(exit, func(e int) bool {
-		return slices.ContainsFunc(ready, func(r int) bool { return e < r && r < again[1].at })
-	})
+	replayed := len(again) == 2 && again[1].outcome == blockedCancel &&
+		(first.ruling.Attempt == "" || first.ruling == again[1].ruling) &&
+		slices.ContainsFunc(exit, func(e int) bool {
+			return slices.ContainsFunc(ready, func(r int) bool { return e < r && r < again[1].at })
+		})
 	handed := len(handoffs) == 1 && last.at >= 0 && last.ruling.Attempt != "" && handoffAt[0] > last.at &&
-		string(handoffs[0].Data) == last.ruling.Attempt && !slices.ContainsFunc(recoveryAt, func(r int) bool {
+		handoffs[0].Outcome == "ok" && string(handoffs[0].Data) == last.ruling.Attempt && !slices.ContainsFunc(recoveryAt, func(r int) bool {
 		return r < handoffAt[0]
 	})
-	recovered := len(recoveries) == 1 && recoveries[0].Outcome == "ok" && last.at >= 0 && recoveryAt[0] > last.at &&
+	recovered := len(recoveries) == 1 && recoveries[0].Outcome == "ok" &&
+		string(recoveries[0].Data) == last.ruling.Attempt &&
+		last.at >= 0 &&
+		recoveryAt[0] > last.at &&
 		slices.ContainsFunc(published, func(p int) bool { return p > recoveryAt[0] }) &&
 		!slices.ContainsFunc(judged, func(j blockedJudged) bool { return j.at > recoveryAt[0] })
 	return []journeys.Check{
