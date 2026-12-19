@@ -24,7 +24,14 @@ func (l *captureLog) Record(_ context.Context, obs Observation) error {
 func TestCollect(t *testing.T) {
 	ctx := t.Context()
 	key := Measurement{Delivery: "cli", Candidate: "candidate", Recipe: "greet", Inputs: "manifest", Sample: "original"}
-	claim := Claim{Measurement: key, ID: "text", Agreement: "accepted", Assertion: "says hello", Target: "main"}
+	claim := Claim{
+		Author:      "engineer",
+		Measurement: key,
+		ID:          "text",
+		Agreement:   "accepted",
+		Assertion:   "says hello",
+		Target:      "main",
+	}
 	l := &captureLog{stored: Assessment{Claim: claim, Revision: 1}}
 	launches := 0
 	result := Observation{Measurement: key, Attempt: "one", Producer: "writer", Artifact: "capture"}
@@ -45,7 +52,7 @@ func TestCollect(t *testing.T) {
 	if launches != 2 || l.writes != 1 {
 		t.Fatalf("launches %d, writes %d", launches, l.writes)
 	}
-	l.stored.Withdrawn = "superseded"
+	l.stored.Withdrawn = true
 	if err := Collect(ctx, l, claim, measure); !errors.Is(err, ErrStale) || launches != 2 {
 		t.Fatalf("withdrawn claim: %v, launches %d", err, launches)
 	}

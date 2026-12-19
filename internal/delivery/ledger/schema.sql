@@ -1,8 +1,10 @@
+CREATE SCHEMA delivery;
+
 -- Delivery ledger for the replacement experiment. Install once on a freshly
 -- initialized disposable controller. The controller baseline does not include it.
 -- An observation is stored once per exact measurement. Claims keep every
 -- revision. A decision belongs to one claim revision and cites one attempt.
-CREATE TABLE ledger_observations (
+CREATE TABLE delivery.observations (
     delivery TEXT NOT NULL,
     candidate TEXT NOT NULL,
     recipe TEXT NOT NULL,
@@ -11,12 +13,13 @@ CREATE TABLE ledger_observations (
     attempt TEXT NOT NULL,
     producer TEXT NOT NULL,
     artifact TEXT NOT NULL,
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (delivery, candidate, recipe, inputs, sample),
     -- An attempt identifies one measurement and cannot be reused for another.
     UNIQUE (delivery, attempt)
 );
 
-CREATE TABLE ledger_claims (
+CREATE TABLE delivery.claims (
     delivery TEXT NOT NULL,
     id TEXT NOT NULL,
     revision BIGINT NOT NULL CHECK (revision > 0),
@@ -27,28 +30,32 @@ CREATE TABLE ledger_claims (
     agreement TEXT NOT NULL,
     assertion TEXT NOT NULL,
     target TEXT NOT NULL,
-    -- Blank while active, otherwise the reason it was withdrawn.
-    withdrawn TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    withdrawn BOOLEAN NOT NULL,
     PRIMARY KEY (delivery, id, revision)
 );
 
-CREATE TABLE ledger_decisions (
+CREATE TABLE delivery.decisions (
     delivery TEXT NOT NULL,
     id TEXT NOT NULL,
     revision BIGINT NOT NULL,
     attempt TEXT NOT NULL,
     reviewer TEXT NOT NULL,
+    decided_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     verdict TEXT NOT NULL CHECK (verdict IN ('supported', 'refuted', 'missing', 'contradictory')),
     reason TEXT NOT NULL,
     PRIMARY KEY (delivery, id, revision),
-    FOREIGN KEY (delivery, id, revision) REFERENCES ledger_claims,
-    FOREIGN KEY (delivery, attempt) REFERENCES ledger_observations (delivery, attempt)
+    FOREIGN KEY (delivery, id, revision) REFERENCES delivery.claims,
+    FOREIGN KEY (delivery, attempt) REFERENCES delivery.observations (delivery, attempt)
 );
 
 -- Only the store's guarded writer may change the ledger.
-CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON ledger_observations
+CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON delivery.observations
     FOR EACH STATEMENT EXECUTE FUNCTION orrery_internal.require_write();
-CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON ledger_claims
+CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON delivery.claims
     FOR EACH STATEMENT EXECUTE FUNCTION orrery_internal.require_write();
-CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON ledger_decisions
+CREATE TRIGGER guard_store_write BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON delivery.decisions
     FOR EACH STATEMENT EXECUTE FUNCTION orrery_internal.require_write();

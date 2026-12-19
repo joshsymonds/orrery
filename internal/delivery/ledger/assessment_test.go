@@ -44,6 +44,7 @@ func fixture(t *testing.T) (string, *sql.DB, delivery.Observation, delivery.Clai
 	}
 	obs := delivery.Observation{Measurement: m, Attempt: "run-1", Producer: "engineer", Artifact: "capture-1"}
 	text := delivery.Claim{
+		Author:      "engineer",
 		Measurement: m,
 		ID:          "text",
 		Agreement:   "contract-1",
@@ -88,8 +89,8 @@ func TestSharedObservation(t *testing.T) {
 	ctx := t.Context()
 	path, db, obs, text, status := fixture(t)
 	l := ledger.New(db)
-	requireOK(t, l.Bind(ctx, text, 0))
-	requireOK(t, l.Bind(ctx, status, 0))
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	requireOK(t, l.Bind(ctx, status, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	launches := 0
 	capture := func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
 		launches++
@@ -128,12 +129,18 @@ func TestSharedObservation(t *testing.T) {
 	if calls != 1 || launches != 1 {
 		t.Fatalf("got %d review calls and %d launches, want one each", calls, launches)
 	}
-	requireOK(t, l.Withdraw(ctx, text.Delivery, text.ID, 1, "wrong reference"))
+	requireOK(
+		t,
+		l.Withdraw(ctx, text.Delivery, text.ID, delivery.Edit{Previous: 1, Actor: "owner", Reason: "wrong reference"}),
+	)
 	old := read(t, l, text, 1)
 	other := read(t, l, status, 0)
 	withdrawn := read(t, l, text, 0)
+	if old.ObservedAt == nil || old.DecidedAt == nil || old.ChangedAt.IsZero() || old.ChangedBy != "planner" {
+		t.Fatalf("missing provenance: %+v", old)
+	}
 	if old.Decision == nil || old.Decision.Verdict != delivery.Refuted || other.Decision == nil ||
-		other.Decision.Verdict != delivery.Supported || withdrawn.Withdrawn != "wrong reference" || withdrawn.Decision != nil {
+		other.Decision.Verdict != delivery.Supported || !withdrawn.Withdrawn || withdrawn.Reason != "wrong reference" || withdrawn.ChangedBy != "owner" || withdrawn.Decision != nil {
 		t.Fatalf("withdrawal altered history or sibling: %+v %+v %+v", old, other, withdrawn)
 	}
 }
@@ -142,7 +149,7 @@ func TestMovedTarget(t *testing.T) {
 	path, db, obs, text, _ := fixture(t)
 	ctx := t.Context()
 	l := ledger.New(db)
-	requireOK(t, l.Bind(ctx, text, 0))
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	requireOK(t, l.Record(ctx, obs))
 	next := text
 	next.Target = "main-2"
@@ -153,7 +160,7 @@ func TestMovedTarget(t *testing.T) {
 		"reviewer",
 		[]delivery.Claim{text},
 		func(ctx context.Context, _ delivery.Observation, _ []delivery.Claim) (map[string]delivery.Decision, error) {
-			requireOK(t, other.Bind(ctx, next, 1))
+			requireOK(t, other.Bind(ctx, next, delivery.Edit{Previous: 1, Actor: "planner", Reason: "pin target"}))
 			return map[string]delivery.Decision{
 				text.ID: {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Supported, Reason: "hello"},
 			}, nil
@@ -167,7 +174,7 @@ func TestMovedTarget(t *testing.T) {
 		t.Fatalf("target moved: %+v", got)
 	}
 	next.Inputs = "manifest-2"
-	requireOK(t, l.Bind(ctx, next, 2))
+	requireOK(t, l.Bind(ctx, next, delivery.Edit{Previous: 2, Actor: "planner", Reason: "pin target"}))
 	if changed := read(t, l, next, 0); changed.Observation != nil || changed.Decision != nil {
 		t.Fatalf("stale credit: %+v", changed)
 	}

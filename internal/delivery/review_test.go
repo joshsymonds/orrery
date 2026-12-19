@@ -26,9 +26,9 @@ type fakeLedger struct {
 	decided []string
 }
 
-func (*fakeLedger) Bind(context.Context, delivery.Claim, int64) error { return errUnused }
+func (*fakeLedger) Bind(context.Context, delivery.Claim, delivery.Edit) error { return errUnused }
 
-func (*fakeLedger) Withdraw(context.Context, string, string, int64, string) error { return errUnused }
+func (*fakeLedger) Withdraw(context.Context, string, string, delivery.Edit) error { return errUnused }
 
 func (*fakeLedger) Record(context.Context, delivery.Observation) error { return errUnused }
 
@@ -63,6 +63,7 @@ func setup() (*fakeLedger, delivery.Observation, delivery.Claim, delivery.Claim)
 	}
 	obs := delivery.Observation{Measurement: m, Attempt: "run-1", Producer: "engineer", Artifact: "capture-1"}
 	text := delivery.Claim{
+		Author:      "engineer",
 		Measurement: m, ID: "text", Agreement: "contract-1", Assertion: "says hello", Target: "main-1",
 	}
 	exit := text
@@ -173,7 +174,7 @@ func TestReviewRefusesBeforeJudging(t *testing.T) {
 			return both(text, exit)
 		}, delivery.ErrStale},
 		{"withdrawn", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
-			f.edit(exit.ID, func(a *delivery.Assessment) { a.Revision, a.Withdrawn = 2, "wrong reference" })
+			f.edit(exit.ID, func(a *delivery.Assessment) { a.Revision, a.Withdrawn = 2, true })
 			return both(text, exit)
 		}, delivery.ErrStale},
 		{"missing observation", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
@@ -283,5 +284,39 @@ func TestReviewKeepsSiblingWhenClaimMovesDuringJudgment(t *testing.T) {
 	}
 	if !slices.Equal(f.decided, []string{"text", "exit"}) {
 		t.Fatalf("decisions %v", f.decided)
+	}
+}
+
+func TestReviewNamesBlockedClaim(t *testing.T) {
+	f, _, text, exit := setup()
+	f.edit(exit.ID, func(a *delivery.Assessment) { a.Withdrawn = true; a.Reason = "no longer required" })
+	err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, never(t))
+	var blocked *delivery.ClaimError
+	if !errors.As(err, &blocked) || blocked.ID != exit.ID || !errors.Is(err, delivery.ErrStale) {
+		t.Fatalf("missing affected claim: %v", err)
+	}
+}
+
+func TestReviewOwnCapture(t *testing.T) {
+	f, _, text, _ := setup()
+	f.edit(text.ID, func(a *delivery.Assessment) { a.Observation.Producer = "reviewer" })
+	if err := delivery.Review(
+		t.Context(),
+		f,
+		text.Author,
+		[]delivery.Claim{text},
+		never(t),
+	); !errors.Is(
+		err,
+		delivery.ErrInvalid,
+	) {
+		t.Fatalf("author allowed: %v", err)
+	}
+	err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text},
+		func(_ context.Context, o delivery.Observation, claims []delivery.Claim) (map[string]delivery.Decision, error) {
+			return verdicts(o, claims), nil
+		})
+	if err != nil || len(f.decided) != 1 {
+		t.Fatalf("reviewer prevented from checking own capture: %v", err)
 	}
 }

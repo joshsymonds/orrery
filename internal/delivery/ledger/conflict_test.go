@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -12,7 +13,7 @@ func TestImmutableEvidence(t *testing.T) {
 	ctx := t.Context()
 	_, db, obs, text, _ := fixture(t)
 	l := ledger.New(db)
-	requireOK(t, l.Bind(ctx, text, 0))
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	requireOK(t, l.Record(ctx, obs))
 	requireOK(t, l.Record(ctx, obs))
 	forged := obs
@@ -59,7 +60,7 @@ func TestMeasurementBoundary(t *testing.T) {
 	ctx := t.Context()
 	_, db, obs, text, _ := fixture(t)
 	l := ledger.New(db)
-	requireOK(t, l.Bind(ctx, text, 0))
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	requireOK(t, l.Record(ctx, obs))
 	for id, alter := range map[string]func(*delivery.Measurement){
 		"candidate": func(m *delivery.Measurement) { m.Candidate = "other" },
@@ -70,13 +71,13 @@ func TestMeasurementBoundary(t *testing.T) {
 		changed := text
 		changed.ID = id
 		alter(&changed.Measurement)
-		requireOK(t, l.Bind(ctx, changed, 0))
+		requireOK(t, l.Bind(ctx, changed, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 		if a := read(t, l, changed, 0); a.Observation != nil || a.Decision != nil {
 			t.Errorf("shared across %s", id)
 		}
 	}
 	text.Inputs = " "
-	if err := l.Bind(ctx, text, 1); err == nil {
+	if err := l.Bind(ctx, text, delivery.Edit{Previous: 1, Actor: "planner", Reason: "pin target"}); err == nil {
 		t.Fatal("accepted unknown measurement inputs")
 	}
 }
@@ -85,7 +86,7 @@ func TestCompetingClaimChanges(t *testing.T) {
 	path, db, obs, text, _ := fixture(t)
 	ctx := t.Context()
 	one, two := ledger.New(db), ledger.New(connect(t, path))
-	requireOK(t, one.Bind(ctx, text, 0))
+	requireOK(t, one.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
 	requireOK(t, one.Record(ctx, obs))
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -94,7 +95,7 @@ func TestCompetingClaimChanges(t *testing.T) {
 			next := text
 			next.Target = target
 			<-start
-			results <- l.Bind(ctx, next, 1)
+			results <- l.Bind(ctx, next, delivery.Edit{Previous: 1, Actor: "planner", Reason: "pin target"})
 		}()
 	}
 	close(start)
@@ -106,12 +107,91 @@ func TestCompetingClaimChanges(t *testing.T) {
 		t.Fatalf("competing claims need one winner and one stale result: %v, %v", a, b)
 	}
 	// Returning to the same target does not restore a superseded reviewer's authority.
-	requireOK(t, two.Bind(ctx, text, 2))
+	requireOK(t, two.Bind(ctx, text, delivery.Edit{Previous: 2, Actor: "planner", Reason: "pin target"}))
 	d := delivery.Decision{Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Supported, Reason: "matched"}
 	if err := one.Decide(ctx, text.Delivery, text.ID, 1, d); !errors.Is(err, delivery.ErrStale) {
 		t.Fatalf("revived the original review: %v", err)
 	}
 	if a := read(t, two, text, 0); a.Revision != 3 || a.Decision != nil {
 		t.Fatalf("unexpected revision: %+v", a)
+	}
+}
+
+func TestAuthorship(t *testing.T) {
+	ctx := t.Context()
+	_, db, obs, text, _ := fixture(t)
+	l := ledger.New(db)
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	obs.Producer = "reviewer"
+	requireOK(t, l.Record(ctx, obs))
+	d := delivery.Decision{Attempt: obs.Attempt, Reviewer: "engineer", Verdict: delivery.Supported, Reason: "exit 0"}
+	if err := l.Decide(ctx, text.Delivery, text.ID, 1, d); err == nil {
+		t.Error("writer approved candidate using reviewer evidence")
+	}
+	d.Reviewer = "reviewer"
+	requireOK(t, l.Decide(ctx, text.Delivery, text.ID, 1, d))
+}
+
+func TestRebind(t *testing.T) {
+	ctx := t.Context()
+	_, db, obs, text, _ := fixture(t)
+	l := ledger.New(db)
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	requireOK(t, l.Record(ctx, obs))
+	d := delivery.Decision{Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Refuted, Reason: "mismatch"}
+	requireOK(t, l.Decide(ctx, text.Delivery, text.ID, 1, d))
+	if err := l.Bind(ctx, text, delivery.Edit{Previous: 1, Actor: "planner", Reason: "pin target"}); err == nil {
+		t.Error("identical rebind hid a refutation")
+	}
+	a := read(t, l, text, 0)
+	if a.Revision != 1 || a.Decision == nil || *a.Decision != d {
+		t.Fatalf("lost verdict %+v", a)
+	}
+}
+
+func TestConcurrentCapture(t *testing.T) {
+	ctx := t.Context()
+	path, db, obs, text, _ := fixture(t)
+	l := ledger.New(db)
+	peer := ledger.New(connect(t, path))
+	requireOK(t, l.Bind(ctx, text, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}))
+	err := delivery.Collect(
+		ctx,
+		l,
+		text,
+		func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
+			requireOK(t, peer.Record(ctx, obs))
+			late := obs
+			late.Attempt = "later"
+			return late, nil
+		},
+	)
+	requireOK(t, err)
+	if got := read(t, l, text, 0); got.Observation == nil || *got.Observation != obs {
+		t.Fatal("displaced first capture")
+	}
+}
+
+func TestRevisionReplay(t *testing.T) {
+	_, db, _, text, _ := fixture(t)
+	l := ledger.New(db)
+	ctx := t.Context()
+	for range 2 {
+		requireOK(t, l.Bind(ctx, text, delivery.Edit{Actor: "planner", Reason: "initial scope"}))
+	}
+	for range 2 {
+		requireOK(
+			t,
+			l.Withdraw(
+				ctx,
+				text.Delivery,
+				text.ID,
+				delivery.Edit{Previous: 1, Actor: "owner", Reason: "scope narrowed"},
+			),
+		)
+	}
+	a := read(t, l, text, 0)
+	if a.Revision != 2 || !a.Withdrawn || a.ChangedBy != "owner" || a.Reason != "scope narrowed" {
+		t.Fatalf("wrong replay: %+v", a)
 	}
 }

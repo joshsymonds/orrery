@@ -7,6 +7,15 @@ import (
 	"strings"
 )
 
+// ClaimError identifies a recipient whose state prevents a group review.
+type ClaimError struct {
+	ID  string
+	Err error
+}
+
+func (e *ClaimError) Error() string { return fmt.Sprintf("claim %q: %v", e.ID, e.Err) }
+func (e *ClaimError) Unwrap() error { return e.Err }
+
 // pending is a claim awaiting judgment at the revision it was read.
 type pending struct {
 	claim    Claim
@@ -42,11 +51,12 @@ func Review(
 	if len(open) == 0 {
 		return nil
 	}
-	if reviewer == strings.TrimSpace(obs.Producer) {
-		return fmt.Errorf("%w: producer assigned to independent review", ErrInvalid)
-	}
+
 	asked := make([]Claim, len(open))
 	for i, p := range open {
+		if blank(p.claim.Author) || reviewer == strings.TrimSpace(p.claim.Author) {
+			return &ClaimError{ID: p.claim.ID, Err: fmt.Errorf("%w: author cannot review candidate", ErrInvalid)}
+		}
 		asked[i] = p.claim
 	}
 	got, err := judge(ctx, obs, asked)
@@ -93,11 +103,11 @@ func load(ctx context.Context, l Ledger, claims []Claim) ([]pending, Observation
 	for _, c := range claims {
 		a, err := l.Read(ctx, c.Delivery, c.ID, 0)
 		if err != nil {
-			return nil, Observation{}, fmt.Errorf("read claim %q: %w", c.ID, err)
+			return nil, Observation{}, &ClaimError{ID: c.ID, Err: err}
 		}
 		waiting, err := assess(c, a)
 		if err != nil {
-			return nil, Observation{}, err
+			return nil, Observation{}, &ClaimError{ID: c.ID, Err: err}
 		}
 		if !waiting {
 			continue
@@ -123,8 +133,8 @@ func assess(c Claim, a Assessment) (bool, error) {
 		return false, fmt.Errorf("%w: claim %q is not bound", ErrMissing, c.ID)
 	case a.Claim != c:
 		return false, fmt.Errorf("%w: claim %q changed at revision %d", ErrStale, c.ID, a.Revision)
-	case a.Withdrawn != "":
-		return false, fmt.Errorf("%w: claim %q was withdrawn: %s", ErrStale, c.ID, a.Withdrawn)
+	case a.Withdrawn:
+		return false, fmt.Errorf("%w: claim %q was withdrawn: %s", ErrStale, c.ID, a.Reason)
 	case a.Decision != nil:
 		return false, nil
 	case a.Observation == nil:
@@ -187,7 +197,7 @@ func commit(ctx context.Context, l Ledger, open []pending, decisions map[string]
 	var errs []error
 	for _, p := range open {
 		if err := l.Decide(ctx, p.claim.Delivery, p.claim.ID, p.revision, decisions[p.claim.ID]); err != nil {
-			errs = append(errs, fmt.Errorf("decide claim %q at revision %d: %w", p.claim.ID, p.revision, err))
+			errs = append(errs, &ClaimError{ID: p.claim.ID, Err: err})
 		}
 	}
 	return errors.Join(errs...)

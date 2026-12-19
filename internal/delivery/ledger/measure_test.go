@@ -38,13 +38,14 @@ func TestMeasureAssessment(t *testing.T) {
 		Sample:    "sample",
 	}
 	c := delivery.Claim{
+		Author:      "engineer",
 		Measurement: m,
 		ID:          "current",
 		Agreement:   "agreement",
 		Assertion:   "prints hello",
 		Target:      "target",
 	}
-	if err := l.Bind(ctx, c, 0); err != nil {
+	if err := l.Bind(ctx, c, delivery.Edit{Previous: 0, Actor: "planner", Reason: "pin target"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Record(
@@ -58,7 +59,11 @@ func TestMeasureAssessment(t *testing.T) {
 	other.ID = "unrelated"
 	for i := range 1024 {
 		other.Target = fmt.Sprintf("target-%d", i)
-		if err := l.Bind(ctx, other, int64(i)); err != nil {
+		if err := l.Bind(
+			ctx,
+			other,
+			delivery.Edit{Previous: int64(i), Actor: "planner", Reason: "pin target"},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,7 +72,7 @@ func TestMeasureAssessment(t *testing.T) {
 
 func reportRead(ctx context.Context, t *testing.T, db *sql.DB, c delivery.Claim) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, "ANALYZE ledger_claims"); err != nil {
+	if _, err := db.ExecContext(ctx, "ANALYZE delivery.claims"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.QueryContext(
