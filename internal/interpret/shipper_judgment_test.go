@@ -158,3 +158,23 @@ func TestShipperFinalRefusal(t *testing.T) {
 		t.Fatalf("lost final refusal: %s %q", flow.Epic.Phase, flow.Epic.Parked)
 	}
 }
+
+func TestShipperCorrectsGroupingAfterPush(t *testing.T) {
+	t.Parallel()
+	w, _, _, _ := shippingPair(t)
+	queue, err := w.s.ShippingQueue(t.Context(), runEpic, runClock())
+	if err != nil || len(queue) != 2 {
+		t.Fatalf("read ready contributions: %+v %v", queue, err)
+	}
+	members := []string{queue[0].ID, queue[1].ID}
+	if why := shippingMembers(members, queue); why != "" {
+		t.Fatalf("compatible contributions refused: %s", why)
+	}
+	queue[1].Published = 1
+	if why := shippingMembers(members, queue); !strings.Contains(why, queue[1].ID) {
+		t.Fatalf("group with partially published work needs a targeted correction, got %q", why)
+	}
+	if why := shippingMembers(members[1:], queue); why != "" {
+		t.Fatalf("solo continuation refused: %s", why)
+	}
+}
