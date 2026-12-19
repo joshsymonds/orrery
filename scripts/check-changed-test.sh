@@ -579,6 +579,10 @@ fi
 # file is valid Go in its package and is removed after its run.
 for f in cmd/orreryd/proofrelease.go cmd/orreryd/proofrelease_policy_test.go internal/ordinary/ordinary.go \
     internal/store/ordinarymerge.go internal/store/deliverywake.go internal/interpret/release_ordinary_gate.go \
+    internal/store/ordinaryevidence.go internal/store/queries/delivery_attention.sql \
+    internal/build/start.go internal/enginehost/ordinarypolicy.go internal/enginehost/epicservice.go \
+    internal/enginehost/proofstage.go internal/enginehost/proofmodel.go internal/planner/runner.go \
+    internal/planner/readopt.go internal/interpret/runner.go internal/interpret/verify.go \
     internal/interpret/decide.go internal/enginehost/nodecheck.go internal/kinds/verify.go; do
     mkdir -p "$(dirname "$repo/$f")"
     printf 'package %s\n' "$(basename "$(dirname "$f")" | sed 's/^orreryd$/main/')" >"$repo/$f"
@@ -595,10 +599,10 @@ rmdir "$repo/internal/ordinary"
 printf '\n// changed\n' >>"$repo/cmd/orreryd/main.go"
 run_check "" "$base_head"
 git checkout -q -- cmd/orreryd/main.go
-if [ "$rc" -eq 0 ] && ! contains "$out" "test-journeys prove"; then
-    pass "a change to another cmd/orreryd file runs no private delivery proof"
+if [ "$rc" -eq 0 ] && contains_line "$out" "test-journeys prove private-delivery-units"; then
+    pass "the session host selects the private delivery proof"
 else
-    fail "a change to another cmd/orreryd file ran a private delivery proof" "$out"
+    fail "the session host missed the private delivery proof" "$out"
 fi
 
 # This test covers the journeys recipes and the CI journeys step below, so a change to either file runs it.

@@ -123,6 +123,9 @@ for p in "${pkgs[@]}"; do
         case $p in
             ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant) ;;
             ./cmd/journey-eval) tests=(TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork) ;;
+            ./internal/enginehost) tests=(TestOrdinaryReservationDiscovery TestOrdinaryPolicy TestAssessmentEntryCarriesRequestAndCitationsOnce) ;;
+            ./internal/build) tests=(TestOrdinaryCheckID TestDecideOrdinary) ;;
+            ./internal/kinds) tests=(TestOrdinaryWitness TestOrdinaryIntegrate) ;;
             ./internal/ordinary) tests=(TestEnabledTagged) ;;
             ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}" "${FAKE_CLOSURE-TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure}") ;;
             ./internal/planner) tests=(TestOrdinaryDeliveryShippedChange) ;;
@@ -228,7 +231,9 @@ else
 fi
 
 run_journeys prove private-delivery
-if [[ $rc == 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake"; then
+if [[ $rc == 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake" \
+    && contains "$out" TestOrdinaryReservationDiscovery && contains "$out" TestOrdinaryCheckID \
+    && contains "$out" TestOrdinaryWitness && contains "$out" TestAssessmentEntryCarriesRequestAndCitationsOnce; then
     pass "private delivery selects the tagged controller tests"
 else
     fail "private delivery missed the tagged tests" "$out"
