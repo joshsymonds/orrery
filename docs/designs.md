@@ -2,7 +2,9 @@
 
 This guide covers current delivery. See [direction](direction.md) for the canonical delivery design, [blueprints](decisions/0001-blueprints.md) for the design decision and [progressive delivery](plans/delivery.md) for the implementation plan.
 
-A **Design** is what the owner wants. Its **contract** is the one versioned agreement about the result. Its **Plan** says how to deliver that agreement. A **Change** is a unit of execution with its own repository, workflow, tasks, evidence and release. One Design can require many Changes in several repositories.
+A **Design** is what the owner wants. Its **contract** is the one versioned agreement about the result. Its **Plan** says how to deliver that agreement. A **Change** is a unit of execution with its own repository, workflow, tasks, evidence and release record. One Design can require many Changes in several repositories.
+
+The [Shipper](decisions/0006-shipper.md) can publish compatible Changes together across Designs. Use `orrery change shipping ID` to inspect the group, reason and timing. For example, `orrery change shipping ID --instruction "Ship this interface as soon as it is ready"` asks for priority. Give `--until` a timestamp with a time zone to limit that instruction, or use `--clear` to withdraw it. These are directions for the next shipping decision. Use `orrery change pause ID` to stop work. Only a verified effect counts as delivered.
 
 For example, the owner wants to resume an interrupted upload from either client. R1 says how much uploaded data must survive and how to prove it. The Plan puts the shared resume protocol first. Web and Android can then work in parallel. A fourth Change can own R1 and prove a handoff between the clients, with the other three contributing. The owner sees the handoff, the acceptance test and the proposed graph together. Four releases alone would leave the handoff unproven.
 
