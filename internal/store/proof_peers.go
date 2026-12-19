@@ -431,24 +431,24 @@ func (s *Store) ReopenWithdrawnChecks(ctx context.Context, auth proof.RunAuthori
 			if last.Key != key || record.ActivationKey != key.Activation.Key() {
 				return proof.ErrIntegrity
 			}
-			if last.Disposition != proof.Settled {
-				continue
-			}
-			checkErr := g.verifyProgress(ctx, &last)
-			if checkErr == nil {
-				continue
-			}
-			if !errors.Is(checkErr, ErrStalePeerSource) {
-				return checkErr
-			}
-			next := proof.StageProgress{
-				Key: key, Obligation: last.Obligation, Revision: last.Revision + 1,
-				Disposition: proof.Outstanding, Explanation: checkErr.Error(),
-			}
-			if appendErr := g.appendProgress(ctx, last, next); appendErr != nil {
-				return appendErr
+			if reopenErr := g.reopenWithdrawnCheck(ctx, last); reopenErr != nil {
+				return reopenErr
 			}
 		}
 		return nil
+	})
+}
+
+func (g *proofGraph) reopenWithdrawnCheck(ctx context.Context, last proof.StageProgress) error {
+	if last.Disposition != proof.Settled {
+		return nil
+	}
+	err := g.verifyProgress(ctx, &last)
+	if !errors.Is(err, ErrStalePeerSource) {
+		return err
+	}
+	return g.appendProgress(ctx, last, proof.StageProgress{
+		Key: last.Key, Obligation: last.Obligation, Revision: last.Revision + 1,
+		Disposition: proof.Outstanding, Explanation: err.Error(),
 	})
 }
