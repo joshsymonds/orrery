@@ -31,6 +31,13 @@ func SelectedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error
 	}
 	for _, id := range d.Members {
 		i := slices.IndexFunc(queue, func(e ShippingEntry) bool { return e.ID == id })
+		// Only a recorded effect on the original publisher commits the
+		// group. A close removes the peer from the queue and a replan
+		// clears its selection. Holds retain it and still fence launches.
+		// Keep d intact so receipt attribution accounts for every peer.
+		if len(members) > 0 && members[0].Published > 0 && (i < 0 || queue[i].Last.ID != d.ID) {
+			continue
+		}
 		if i < 0 {
 			return nil, proof.ErrStale
 		}
