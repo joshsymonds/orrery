@@ -17,8 +17,9 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
 | `just journeys ordinary-restart` | Interrupt the reviewer and recover the same two observations in one replacement review |
 | `just journeys ordinary-move` | Advance private main during review, check the two-parent merge, review fresh evidence and publish once |
+| `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
-| `scripts/test-journeys prove private-delivery` | Run the private units and compare ordinary delivery, parsimony and both moving-target cases in a single build |
+| `scripts/test-journeys prove private-delivery` | Run the private units and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
 | `just journeys delivery-proof-restart` | Stop the node and controller during both integration judgments, then recover the captured proofs and fulfill |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
 | `just journeys` | All registered cases and isolation controls |

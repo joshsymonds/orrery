@@ -54,9 +54,10 @@ cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 == run && $2 == ./cmd/journey-eval ]]; then
-    [[ $# == 7 && $3 == "$(git rev-parse HEAD)" && $4 == "$ORRERY_JOURNEY_OUTPUT/ordinary-delivery.json" &&
+    [[ $# == 9 && $3 == "$(git rev-parse HEAD)" && $4 == "$ORRERY_JOURNEY_OUTPUT/ordinary-delivery.json" &&
         $5 == "$ORRERY_JOURNEY_OUTPUT/ordinary-parsimony.json" && $6 == "$ORRERY_JOURNEY_OUTPUT/ordinary-move.json" &&
-        $7 == "$ORRERY_JOURNEY_OUTPUT/ordinary-move-failure.json" ]] || exit 2
+        $7 == "$ORRERY_JOURNEY_OUTPUT/ordinary-move-failure.json" &&
+        $8 == "$ORRERY_JOURNEY_OUTPUT/ordinary-move-again.json" && $9 == "$ORRERY_JOURNEY_OUTPUT/ordinary-restart.json" ]] || exit 2
     [[ ${FAKE_AMBIGUITY-} != yes ]] || exit 1
     echo '{"verdict":"pass"}'
     exit 0
@@ -99,7 +100,7 @@ reports() {
     local names=("$proof-one")
     case $proof in
         case-*) names=("${proof#case-}") ;;
-        private-delivery) names=(ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure) ;;
+        private-delivery) names=(ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure ordinary-move-again ordinary-restart) ;;
     esac
     for name in "${names[@]}"; do
         [[ ${FAKE_OMIT-} != "$name" ]] || continue
@@ -291,7 +292,7 @@ else
     fail "private-delivery accepted ambiguous work or never checked it" "$out"
 fi
 
-# The four isolated worlds share the runner's compiled binaries.
+# The six isolated worlds share the runner's compiled binaries.
 run_journeys prove private-delivery
 want_order="private-delivery|orrery_private_delivery private-delivery|orrery_private_delivery private-delivery|untagged"
 if [[ $rc == 0 ]] && [[ $(order) == "$want_order" ]] && contains "$out" "TestReportIdentityAndVerdict" &&
@@ -300,7 +301,7 @@ if [[ $rc == 0 ]] && [[ $(order) == "$want_order" ]] && contains "$out" "TestRep
 else
     fail "unexpected private-delivery coverage or order: $(order)" "$out"
 fi
-for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure; do
+for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure ordinary-move-again ordinary-restart; do
     FAKE_FAIL_CASE=$name run_journeys prove private-delivery
     if [[ $rc != 0 ]] && contains "$out" "Report for $name failed"; then
         pass "private-delivery rejects a failing $name report"
@@ -314,7 +315,7 @@ for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-fai
         fail "private-delivery accepted incomplete selection without $name" "$out"
     fi
 done
-for drop in selected ordinary-move ordinary-move-failure ordinary-parsimony ordinary-delivery; do
+for drop in selected ordinary-move ordinary-move-failure ordinary-parsimony ordinary-delivery ordinary-move-again ordinary-restart; do
     FAKE_DROP=$drop run_journeys prove private-delivery
     if [[ $rc != 0 ]]; then
         pass "private-delivery rejects missing $drop"

@@ -53,7 +53,9 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		}
 	}
 	if explicit && proof == "private-delivery" {
-		return registry.Select(all, []string{"ordinary-delivery", parsimonyCase, ordinaryMoveCase, brokenMergeCase})
+		return registry.Select(all, []string{
+			"ordinary-delivery", parsimonyCase, ordinaryMoveCase, brokenMergeCase, moveAgainCase, ordinaryRestartCase,
+		})
 	}
 	if explicit {
 		return registry.Pack(all, proof)
@@ -137,7 +139,8 @@ func TestPrivateControllerSelection(t *testing.T) {
 
 // Keep production controls on the untagged daemon even in mixed runs.
 func privateController(name string) bool {
-	return name == "ordinary-delivery" || name == ordinaryMoveCase || name == moveAgainCase || name == brokenMergeCase ||
+	return name == "ordinary-delivery" || name == ordinaryMoveCase || name == moveAgainCase ||
+		name == brokenMergeCase ||
 		name == parsimonyCase ||
 		name == "ordinary-refusal" ||
 		name == ordinaryRestartCase ||
@@ -180,7 +183,14 @@ func TestPrivateControllerComparison(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(
 		names,
-		[]string{"ordinary-delivery", "ordinary-move", "ordinary-move-failure", "ordinary-parsimony"},
+		[]string{
+			"ordinary-delivery",
+			"ordinary-move",
+			"ordinary-move-again",
+			"ordinary-move-failure",
+			"ordinary-parsimony",
+			"ordinary-restart",
+		},
 	) {
 		t.Fatalf("unexpected private comparison %v", names)
 	}

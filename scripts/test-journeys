@@ -81,11 +81,11 @@ case $ORRERY_JOURNEY_PROOF in
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
       'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant' \
       -tags=orrery_private_delivery ./internal/interpret
-    # Share the compiled binaries across four isolated worlds. Check the selection as well as each result.
+    # Share the compiled binaries across six isolated worlds. Check the selection as well as each result.
     if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
       journeys
       reports=()
-      for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure; do
+      for name in ordinary-delivery ordinary-parsimony ordinary-move ordinary-move-failure ordinary-move-again ordinary-restart; do
         grep -qxF -- "$name" "$out/selected" || { echo "Journey $name was not selected" >&2; exit 1; }
         reports+=("$out/$name.json")
       done
