@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -247,8 +248,9 @@ func (d *delivery) reviewMerge(ctx context.Context, t *turn, moved string, event
 
 func (d *delivery) settleMerge(ctx context.Context, t *turn, broken bool, events []journeys.Event) (string, error) {
 	judge := strings.Contains(t.Prompt, "verify the combined delivered result.")
-	if broken && (!strings.Contains(t.Prompt, `kind="tell" id="epic:`+director.ChangeID+`:tell:`) ||
-		!strings.Contains(t.Prompt, "TestNeighbor") || !strings.Contains(t.Prompt, "stopped")) {
+	if broken &&
+		(strings.Contains(t.Prompt, `kind="release"`) || !strings.Contains(t.Prompt, `kind="tell" id="epic:`+director.ChangeID+`:tell:`) ||
+			!strings.Contains(t.Prompt, "TestNeighbor") || !strings.Contains(t.Prompt, "stopped")) {
 		return "", errors.New("expected one detailed release failure handoff")
 	}
 	if err := d.checkMetrics(t); err != nil {
@@ -417,25 +419,48 @@ func moveCommands(events []journeys.Event, broken bool) map[string]int {
 	return b
 }
 
-func mergeCheckArgs(data []byte) bool {
-	args := strings.Split(string(data), "\x00")
-	return len(args) >= 4 && args[0] == "env" && args[1] == "-C" && filepath.IsAbs(args[2]) &&
-		slices.Equal(
-			args[3:],
-			[]string{"/bin/orrery", "command", "run", "--limit", fmt.Sprint(gateLimitSeconds), "--", gateCheckScript},
-		)
+// Capture the worktree from the actual assignment, independently of
+// what the integrator says it checked.
+func mergeCheckArgs(events []journeys.Event, attempt string) []byte {
+	for _, e := range events {
+		if e.Source == "peer" && e.Kind == journeys.Prompt && e.Phase == "start" && e.Role == "integrator" &&
+			e.Attempt == attempt {
+			wt := moveWorktree.FindSubmatch(e.Data)
+			if wt == nil || !filepath.IsAbs(string(wt[1])) {
+				return nil
+			}
+			argv := []string{
+				"env",
+				"-C",
+				string(wt[1]),
+				"/bin/orrery",
+				"command",
+				"run",
+				"--limit",
+				fmt.Sprint(gateLimitSeconds),
+				"--",
+				gateCheckScript,
+			}
+			return []byte(strings.Join(argv, "\x00"))
+		}
+	}
+	return nil
 }
 
-// Match the admitted command between the merge and its reported result.
-// The peer records argv and exit independently of the integrator's answer.
+// Match one actual command between the commit and the corresponding
+// result. The peer records argv and exit independently of the answer.
 func mergeGateCommand(events []journeys.Event, broken bool) bool {
 	want, result := "ok", "merge-checked"
 	if broken {
 		want, result = "failed", "merge-failed"
 	}
-	var attempt, start string
-	passed := false
-	for _, e := range events {
+	head := movedHead(events, "merge-commit")
+	if head == "" || movedHead(events, result) != head {
+		return false
+	}
+	var attempt string
+	var commands []journeys.Event
+	for i, e := range events {
 		switch {
 		case e.Source == "observer" && e.Name == "merge-commit":
 			attempt = e.Attempt
@@ -443,16 +468,15 @@ func mergeGateCommand(events []journeys.Event, broken bool) bool {
 			if attempt == "" || e.Attempt != attempt {
 				return false
 			}
-			if e.Phase == "start" {
-				if start != "" || !mergeCheckArgs(e.Data) {
-					return false
-				}
-				start = e.ID
-			} else {
-				passed = start != "" && e.Phase == "end" && e.Cause == start && e.Outcome == want
-			}
+			commands = append(commands, e)
 		case e.Source == "observer" && e.Name == result:
-			return passed && e.Attempt == attempt
+			if len(commands) != 2 || e.Attempt != attempt {
+				return false
+			}
+			start, end := commands[0], commands[1]
+			argv := mergeCheckArgs(events[:i], attempt)
+			return argv != nil && bytes.Equal(start.Data, argv) && start.Phase == "start" && start.ID != "" &&
+				end.Phase == "end" && end.Cause == start.ID && end.Outcome == want
 		}
 	}
 	return false
@@ -577,5 +601,72 @@ func TestIntegratorReportCannotReplaceMergeCheck(t *testing.T) {
 	published := journeys.Event{Name: "publication", Data: summary}
 	if movementProof([]journeys.Event{attested, claim, fact, published}, false) {
 		t.Fatal("accepted the integrator's claim without an observed successful gate command")
+	}
+}
+
+func TestMergeGateMustMatchItsWorktreeAndRound(t *testing.T) {
+	t.Parallel()
+	prompt := journeys.Event{
+		Source:  "peer",
+		Kind:    journeys.Prompt,
+		Name:    "turn",
+		Role:    "integrator",
+		Attempt: "round",
+		Phase:   "start",
+		Data:    []byte("Worktree: /work/merge\n"),
+	}
+	head := strings.Repeat("a", 40)
+	commit := journeys.Event{
+		Source:  "observer",
+		Kind:    journeys.Proof,
+		Role:    "integrator",
+		Attempt: "round",
+		Name:    "merge-commit",
+		Data:    []byte(head),
+		Outcome: "ok",
+	}
+	claim := commit
+	claim.Name = "merge-checked"
+	args := []string{
+		"env",
+		"-C",
+		"/work/merge",
+		"/bin/orrery",
+		"command",
+		"run",
+		"--limit",
+		"437",
+		"--",
+		"scripts/check",
+	}
+	start := journeys.Event{
+		Source:  "peer",
+		Kind:    journeys.Command,
+		Role:    "integrator",
+		Attempt: "round",
+		ID:      "cmd",
+		Name:    "env",
+		Data:    []byte(strings.Join(args, "\x00")),
+		Phase:   "start",
+	}
+	end := start
+	end.ID, end.Cause, end.Phase, end.Outcome = "result", "cmd", "end", "ok"
+	valid := []journeys.Event{prompt, commit, start, end, claim}
+	if !mergeGateCommand(valid, false) {
+		t.Fatal("missing valid gate")
+	}
+	for name, mutate := range map[string]func([]journeys.Event){
+		"wrong worktree": func(e []journeys.Event) { e[0].Data = []byte("Worktree: /work/other\n") },
+		"wrong argv":     func(e []journeys.Event) { e[2].Data = []byte(strings.Join(args[:len(args)-1], "\x00")) },
+		"wrong round":    func(e []journeys.Event) { e[2].Attempt = "older" },
+		"failed exit":    func(e []journeys.Event) { e[3].Outcome = "failed" },
+		"different head": func(e []journeys.Event) { e[4].Data = []byte(strings.Repeat("b", 40)) },
+		"before commit":  func(e []journeys.Event) { e[1], e[2], e[3] = e[2], e[3], e[1] },
+	} {
+		e := slices.Clone(valid)
+		mutate(e)
+		if mergeGateCommand(e, false) {
+			t.Error(name)
+		}
 	}
 }

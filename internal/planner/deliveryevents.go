@@ -16,7 +16,7 @@ import (
 //   - the release or end of a delivery Change that shipped: the owner is told
 //     by its phase tell, and the Director is woken once to verify the combined
 //     delivered result when every Change has shipped.
-//   - the bare stopped phase while its detailed release failure is queued
+//   - the bare stopped phase with a corresponding detailed release failure
 //     for the steerer. The durable tell still wakes the Director, with the
 //     actual reason. An interruption before send leaves the tell pending.
 //
@@ -39,7 +39,7 @@ func (e *EpicCallerEvents) informationalContract(ctx context.Context, event stor
 
 // informationalPhase reports whether the phase event of entry only repeats information conveyed by a separate durable event.
 func (e *EpicCallerEvents) informationalPhase(ctx context.Context, entry store.EpicAttention) (bool, error) {
-	coveredStop := entry.Phase == store.PhaseStopped && entry.PendingReleaseStop
+	coveredStop := entry.Phase == store.PhaseStopped && entry.ReleaseStop != nil
 	if !store.ShippedPhase(entry.Phase) && !coveredStop {
 		return false, nil
 	}
@@ -66,11 +66,17 @@ func (e *EpicCallerEvents) sendPhase(
 	if err != nil {
 		return fmt.Errorf("read caller event mark of %s: %w", event, err)
 	}
-	if marked {
-		return nil
+	if !marked {
+		if err = e.sender.Finish(ctx, steerer, event); err != nil {
+			return fmt.Errorf("finish epic event %s of epic %s for caller %s: %w", event, entry.Epic, steerer.ID, err)
+		}
 	}
-	if err = e.sender.Finish(ctx, steerer, event); err != nil {
-		return fmt.Errorf("finish epic event %s of epic %s for caller %s: %w", event, entry.Epic, steerer.ID, err)
+	// Pending tells follow the normal ordered queue. A queued tell can
+	// subsequently lose its session mark on discard. Reconcile that
+	// exact event while the release remains stopped, even on restart.
+	if stop := entry.ReleaseStop; stop != nil && !stop.Pending && steerer.State != stoppedSessionState {
+		_, err = e.ensureTell(ctx, entry.Epic, steerer, stop.Tell)
+		return err
 	}
 	return nil
 }

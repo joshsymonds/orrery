@@ -29,21 +29,21 @@ const stateStopped = "stopped"
 // that are still due: limits their resumes met again with nothing showing the account usable, which the owner is told
 // of once.
 type EpicAttention struct {
-	Epic               string
-	Title              string
-	Phase              string
-	Parked             string
-	Paused             bool
-	FailedStep         int64
-	Open               []EpicQuestion
-	Tells              []EpicTell
-	LatestTell         time.Time
-	PendingReleaseStop bool
-	Latest             EpicTurn
-	LatestAsked        int
-	Heard              bool
-	Resumes            bool
-	Stuck              []DueResume
+	Epic        string
+	Title       string
+	Phase       string
+	Parked      string
+	Paused      bool
+	FailedStep  int64
+	Open        []EpicQuestion
+	Tells       []EpicTell
+	LatestTell  time.Time
+	ReleaseStop *ReleaseStopNotice
+	Latest      EpicTurn
+	LatestAsked int
+	Heard       bool
+	Resumes     bool
+	Stuck       []DueResume
 }
 
 // Attention returns one entry per epic with at least one turn or at least one untold tell, ordered by epic id. An epic
@@ -132,7 +132,7 @@ func attentionOf(
 		Stuck: mapInOrder(stuck, dueResumeOf),
 	}
 	entry.LatestTell = latestOwnerTell(tells, heard)
-	entry.PendingReleaseStop = pendingReleaseStop(head, tells)
+	entry.ReleaseStop = releaseStopNotice(head, tells)
 	if noEnded {
 		return entry, nil
 	}
@@ -151,16 +151,37 @@ func attentionOf(
 	return entry, nil
 }
 
+// ReleaseStopNotice identifies the detailed notice for the current release
+// failure. Queuing a notice and starting its prompt are separate operations.
+type ReleaseStopNotice struct {
+	Tell    SteererTell
+	Pending bool
+}
+
 // stopEpicRelease records the release_step park, detailed steerer tell and phase
 // together. Owner notification (Told) is independent of steerer delivery.
-func pendingReleaseStop(head sqlcgen.Epic, tells []sqlcgen.EpicTell) bool {
+// The newest matching tell wins even when retries share a one-second timestamp.
+func releaseStopNotice(head sqlcgen.Epic, tells []sqlcgen.EpicTell) *ReleaseStopNotice {
 	if head.Phase != PhaseStopped || ParkClass(head.ParkClass) != ParkClassReleaseStep || head.Parked == "" {
-		return false
+		return nil
 	}
-	return slices.ContainsFunc(tells, func(tell sqlcgen.EpicTell) bool {
-		return tell.At == head.PhaseAt && tell.Text == head.Parked && tell.Question == 0 &&
-			TellAudience(tell.Audience) == TellSteerer && tell.SteererDelivered == 0
-	})
+	for _, tell := range slices.Backward(tells) {
+		if tell.At == head.PhaseAt && tell.Text == head.Parked && tell.Question == 0 &&
+			TellAudience(tell.Audience) == TellSteerer {
+			return &ReleaseStopNotice{
+				Tell: SteererTell{
+					Epic:     head.ID,
+					Title:    head.Title,
+					Seq:      tell.Seq,
+					Text:     tell.Text,
+					At:       time.Unix(tell.At, 0),
+					Audience: TellSteerer,
+				},
+				Pending: tell.SteererDelivered == 0,
+			}
+		}
+	}
+	return nil
 }
 
 // latestOwnerTell returns the time of the newest of tells that the owner of an epic is told, which a steering session

@@ -283,13 +283,13 @@ func TestReleaseStopTellPendingForSteerer(t *testing.T) {
 		t.Fatalf("pending stop: %v %v", pending, err)
 	}
 	stop := pending[len(pending)-1]
-	if stop.Audience != TellSteerer || !attention().PendingReleaseStop {
+	if got := attention().ReleaseStop; stop.Audience != TellSteerer || got == nil || !got.Pending || got.Tell != stop {
 		t.Fatal("missing pending release stop")
 	}
 	if err := s.MarkTellDelivered(t.Context(), claimEpic, stop.Seq); err != nil {
 		t.Fatal(err)
 	}
-	if attention().PendingReleaseStop {
-		t.Fatal("already delivered stop cannot cover a new steerer")
+	if got := attention().ReleaseStop; got == nil || got.Pending || got.Tell != stop {
+		t.Fatal("retain the dispatched notice and its identity for discarded prompt recovery")
 	}
 }

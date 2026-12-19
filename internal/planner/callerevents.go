@@ -382,6 +382,21 @@ func (e *EpicCallerEvents) deliverTell(
 	if tell.Question != 0 || tell.Audience == store.TellNone {
 		return true, e.markTell(ctx, epic, tell.Seq)
 	}
+	sent, err := e.ensureTell(ctx, epic, steerer, tell)
+	if err != nil || !sent {
+		return false, err
+	}
+	return true, e.markTell(ctx, epic, tell.Seq)
+}
+
+// ensureTell consults the session mark, which is withdrawn if a queued
+// prompt is discarded. It never changes the global tell delivery bit.
+func (e *EpicCallerEvents) ensureTell(
+	ctx context.Context,
+	epic string,
+	steerer store.CallerSession,
+	tell store.SteererTell,
+) (bool, error) {
 	event := store.EpicTellEvent(epic, tell.Seq)
 	marked, err := e.store.CallerEventMarked(ctx, event, steerer.ID)
 	if err != nil {
@@ -396,7 +411,7 @@ func (e *EpicCallerEvents) deliverTell(
 			return false, nil
 		}
 	}
-	return true, e.markTell(ctx, epic, tell.Seq)
+	return true, nil
 }
 
 // markTell records that the steerer of epic has been sent, or need not be sent, its tell seq.

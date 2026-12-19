@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -111,39 +112,104 @@ func TestOrdinaryDeliveryOwnerAcceptFinishesUnpromptedAndOtherChangesStillReachT
 	}
 }
 
-// An interruption after acknowledging the phase and before sending its
-// detailed tell must leave an independent delivery for the next pass.
-func TestOrdinaryDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
+// A real release stop queues its park reason and its phase in one write.
+func stoppedDelivery(t *testing.T) (*store.Store, store.SteererTell) {
+	t.Helper()
+	ctx, at := t.Context(), claimedAt()
 	s := openRunnerStore(t)
 	plannedCallerEpic(t, s, "creator", store.PlannerTurnResult{Outcome: "wait"})
 	addCallerEngine(t, s, "creator", store.KindEngine)
 	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
-	deliver := &fakeCallerDeliver{}
-	events := func() *EpicCallerEvents {
-		return ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t)))
-	}
-	parkRoundStop(t, s, 1)
-	entry := store.EpicAttention{Epic: runnerEpicID, Phase: store.PhaseStopped, PendingReleaseStop: true}
-	if err := events().attend(ctx, entry); err != nil {
+	if err := s.EndEpic(ctx, runnerEpicID, store.PhaseClean, "clean", nil, at); err != nil {
 		t.Fatal(err)
 	}
-	requireMarked(t, s, store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped), "creator")
-	if len(deliver.delivered) != 0 {
-		t.Fatalf("redundant phase wake: %+v", deliver.delivered)
+	if err := s.StartRelease(ctx, runnerEpicID, at); err != nil {
+		t.Fatal(err)
+	}
+	run := store.NodeRun{Path: "release", ID: "id-release", Node: "release", Kind: "release", Attempt: 1}
+	if err := s.StartNodes(ctx, runnerEpicID, []store.NodeRun{run}, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StopRelease(ctx, runnerEpicID, run.Path, 1, "failed on merged tree", at); err != nil {
+		t.Fatal(err)
 	}
 	pending, err := s.UndeliveredTells(ctx)
-	if err != nil || len(pending) != 1 || pending[0].Text != chainRoundReason(1) {
+	if err != nil || len(pending) != 1 || pending[0].Text != "failed on merged tree" {
 		t.Fatalf("missing pending release reason: %+v, %v", pending, err)
 	}
-	if err := events().sendTells(ctx, runnerEpicID, pending); err != nil {
+	return s, pending[0]
+}
+
+func TestOrdinaryDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, tell := stoppedDelivery(t)
+	deliver := &fakeCallerDeliver{err: enginehost.ErrSessionBusy}
+	queue := func(ctx context.Context, req enginehost.DeliverRequest) error {
+		if err := deliver.deliver(ctx, req); err != nil {
+			return err
+		}
+		id := fmt.Sprintf("queued-%d", len(deliver.delivered))
+		return s.ApplyEngine(ctx, []store.EngineOp{
+			store.EnginePrompt{
+				ID:       req.ID,
+				Text:     req.Text,
+				PromptID: req.PromptID,
+				Sender:   store.PromptSenderEvent,
+				WriteID:  id,
+			},
+			store.EnginePromptState{ID: req.ID, WriteID: id, State: store.PromptQueued},
+		}, claimedAt())
+	}
+	pass := func() { passEpics(ctx, t, ordinaryEventsOver(s, callerSenderOver(s, queue, noWake(t)))) }
+	pass()
+	requireMarked(t, s, store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped), "creator")
+	deliver.err = nil
+	pass()
+	pass()
+	want := enginehost.DeliverRequest{
+		ID:       "creator",
+		Text:     tellText(runnerEpicID, tell),
+		PromptID: store.EpicTellEvent(runnerEpicID, tell.Seq),
+	}
+	if len(deliver.delivered) != 1 || !reflect.DeepEqual(deliver.delivered[0], want) {
+		t.Fatalf("lost or repeated stop: %+v", deliver.delivered)
+	}
+	// A queued prompt can be discarded after delivery but before a turn begins.
+	if err := s.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineUnstartedDiscard{ID: "creator"},
+	}, claimedAt()); err != nil {
 		t.Fatal(err)
 	}
-	if err := events().sendTells(ctx, runnerEpicID, pending); err != nil {
-		t.Fatal(err)
+	pass()
+	pass()
+	if len(deliver.delivered) != 2 || !reflect.DeepEqual(deliver.delivered[1], want) {
+		t.Fatalf("discarded prompt was not recovered once: %+v", deliver.delivered)
 	}
-	if len(deliver.delivered) != 1 || deliver.delivered[0].Text != tellText(runnerEpicID, pending[0]) {
-		t.Fatalf("lost or repeated reason: %+v", deliver.delivered)
+}
+
+func TestOrdinaryDeliveryStoppedChangeDefaultKeepsBothPrompts(t *testing.T) {
+	t.Parallel()
+	s, tell := stoppedDelivery(t)
+	deliver := &fakeCallerDeliver{}
+	for range 2 {
+		passEpics(t.Context(), t, callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
+	}
+	if len(deliver.delivered) != 2 ||
+		deliver.delivered[0].PromptID != store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped) ||
+		deliver.delivered[1].PromptID != store.EpicTellEvent(runnerEpicID, tell.Seq) {
+		t.Fatalf("unexpected default prompts: %+v", deliver.delivered)
+	}
+}
+
+// The Director handoff is an observation boundary. It must not consume
+// the independent planner trigger that can repair the failed merge.
+func TestOrdinaryDeliveryStoppedChangeLeavesPlannerRecovery(t *testing.T) {
+	t.Parallel()
+	s, _ := stoppedDelivery(t)
+	deliver := &fakeCallerDeliver{}
+	passEpics(t.Context(), t, ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
+	if _, err := s.ClaimTurn(t.Context(), runnerEpicID, claimedAt()); err != nil {
+		t.Fatalf("could not claim recovery after the handoff: %v", err)
 	}
 }
