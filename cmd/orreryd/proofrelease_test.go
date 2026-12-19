@@ -711,7 +711,6 @@ func TestReleaseReviewAfterWritingStep(t *testing.T) {
 		if _, err = r.live(t.Context(), spec); !errors.Is(err, proof.ErrStale) {
 			t.Fatalf("accepted unreported head after %s: %v", original, err)
 		}
-
 	}
 }
 

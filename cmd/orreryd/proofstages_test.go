@@ -992,7 +992,7 @@ func recordMergeReturn(t *testing.T, st *store.Store, row store.ChangeRow, origi
 		t.Fatal(err)
 	}
 	id := kinds.IntegratorStepID(flow.Run, flow.Releases)
-	var choices []string
+	choices := make([]string, 0, len(row.DoneGates))
 	for _, gate := range row.DoneGates {
 		choices = append(choices, fmt.Sprintf(`{"gate":%q,"run":true,"reason":"required"}`, gate))
 	}

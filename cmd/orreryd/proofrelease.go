@@ -144,9 +144,7 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 	if now.attempt, err = r.facts.EpicFlow(ctx, spec.Change); err != nil {
 		return now, fmt.Errorf("read integration witness: %w", err)
 	}
-	if now.selected.Head != now.selected.Candidate &&
-		(now.selected.Digest != spec.InputDigest || now.selected.Tip != spec.ExecutionBase ||
-			now.attempt.Epic.StoredBase != spec.ExecutionBase) {
+	if !now.currentPublication(spec) {
 		return now, proof.ErrStale
 	}
 	if now.attempt.Epic.StoredBase != now.selected.Candidate {
@@ -164,6 +162,13 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 		return now, err
 	}
 	return now, nil
+}
+
+// A writing step changes the review head without moving the integration.
+func (now *releaseLive) currentPublication(spec proof.ActivationSpec) bool {
+	return now.selected.Head == now.selected.Candidate ||
+		(now.selected.Digest == spec.InputDigest && now.selected.Tip == spec.ExecutionBase &&
+			now.attempt.Epic.StoredBase == spec.ExecutionBase)
 }
 
 // ReleaseSelection follows each successful step's observed HEAD. A step

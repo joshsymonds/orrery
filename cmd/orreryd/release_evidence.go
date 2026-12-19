@@ -32,17 +32,6 @@ func (p *productionStages) releaseReadHosts(member string, controller bool) (hos
 	return hostexec.Map{member: host}, nil
 }
 
-func (p *productionStages) releaseInventory(plan interpret.ReleasePlan) (proof.StageDiscovery, error) {
-	if !plan.ReadOnController {
-		return p.driver.NewInventory(), nil
-	}
-	hosts, err := p.releaseReadHosts(plan.Spec.Host, plan.ReadOnController)
-	if err != nil {
-		return nil, err
-	}
-	return p.newInventory(hosts), nil
-}
-
 // ReleaseEvidence retains each verdict's original receiver. Discovery belongs
 // to this inspection only. A later launch must measure its inputs again.
 func (p *productionStages) ReleaseEvidence(
@@ -58,9 +47,15 @@ func (p *productionStages) ReleaseEvidence(
 	if len(sources) == 0 {
 		return out, nil
 	}
-	discovery, err := p.releaseInventory(plan)
-	if err != nil {
-		return nil, err
+	var discovery proof.StageDiscovery
+	if plan.ReadOnController {
+		hosts, hostErr := p.releaseReadHosts(plan.Spec.Host, true)
+		if hostErr != nil {
+			return nil, hostErr
+		}
+		discovery = p.newInventory(hosts)
+	} else {
+		discovery = p.driver.NewInventory()
 	}
 	for _, source := range sources {
 		row, in := source.Progress, source.Inputs

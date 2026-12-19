@@ -82,7 +82,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	service.StageDecisions, service.StageScheduling = driver, driver
 }
 
-func (p *productionStages) newInventory(hosts hostexec.Hosts) proof.StageDiscovery {
+func (p *productionStages) newInventory(hosts hostexec.Hosts) *enginehost.RecipeInventory {
 	read := inventoryOwner(p.st.Epic)
 	return &enginehost.RecipeInventory{
 		Prepare: func(ctx context.Context, auth proof.RunAuthority, key proof.StageKey, in proof.InputRequest) (enginehost.ProjectRecipes, error) {

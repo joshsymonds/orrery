@@ -97,7 +97,6 @@ func checkSkewEvidence(t *testing.T, p *productionStages, row store.ChangeRow,
 }
 
 func TestReleaseMergeGateProtocolSkew(t *testing.T) {
-	t.Parallel()
 	ctx := t.Context()
 	p, pin, stages, _ := productionFixture(t)
 	p.host.stopFlow()
