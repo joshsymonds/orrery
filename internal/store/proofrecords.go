@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -113,6 +114,7 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
+	batchBlobs    map[proofBlob]struct{}
 	inventory     map[string]bool
 	owner         *stageOwner
 	policy        *proof.StagePin
@@ -272,6 +274,11 @@ func (g *proofGraph) stage(ctx context.Context) error {
 }
 
 func (g *proofGraph) validateBatch(ctx context.Context) error {
+	// All graph copies in this append share one set of content addresses.
+	// Resolve and authorize each reference independently, then verify the
+	// bytes once per distinct file, digest and size before persisting.
+	g.batchBlobs = make(map[proofBlob]struct{})
+	defer func() { g.batchBlobs = nil }()
 	for _, record := range g.in.Records {
 		for _, id := range record.SupersedesIds {
 			if g.owner != nil && !g.owner.owns(id) {
@@ -283,6 +290,12 @@ func (g *proofGraph) validateBatch(ctx context.Context) error {
 		}
 		if err := g.validate(ctx, record); err != nil {
 			return fmt.Errorf("%s %q: %w", proofArm(record), record.Id, err)
+		}
+	}
+	view := proofView{proofReadConfig: g.reads}
+	for blob := range g.batchBlobs {
+		if err := view.copyBlob(blob, io.Discard); err != nil {
+			return fmt.Errorf("verify proof output %q: %w", blob.name, err)
 		}
 	}
 	return nil

@@ -791,35 +791,40 @@ func (v *proofView) copyLinked(
 	if checkProofAccessErr := checkProofAccess(ctx, v.access, record.Scope, out); checkProofAccessErr != nil {
 		return checkProofAccessErr
 	}
-	return v.copyVerified(ctx, record, out, run, dst)
+	blob, err := v.outputBlob(ctx, record, out, run)
+	if err != nil {
+		return err
+	}
+	return v.copyBlob(blob, dst)
 }
 
-// copyVerified is copyLinked after the caller has authorized out. It checks the content alone: the output's run, its
-// blob's name, size and digest, and the bytes it copies.
-func (v *proofView) copyVerified(
+func (v *proofView) outputBlob(
 	ctx context.Context,
 	record *proof.Record,
 	out *proofOutput,
 	run *EvidenceRun,
-	dst io.Writer,
-) error {
+) (proofBlob, error) {
 	if run == nil {
 		loaded, err := taskRunOf(ctx, v.q, out.Run)
 		if err != nil {
-			return proofLookupError(err)
+			return proofBlob{}, proofLookupError(err)
 		}
 		run = &loaded
 	}
 	if run.Epic != record.Scope.Change || run.Revision != record.Scope.Candidate {
-		return proof.ErrIntegrity
+		return proofBlob{}, proof.ErrIntegrity
 	}
 	blob, err := resolveOutput(*run, out)
 	if err != nil {
-		return err
+		return proofBlob{}, err
 	}
 	if filepath.Base(blob.name) != blob.name || !strings.HasPrefix(blob.name, blob.hash) {
-		return proof.ErrIntegrity
+		return proofBlob{}, proof.ErrIntegrity
 	}
+	return blob, nil
+}
+
+func (v *proofView) copyBlob(blob proofBlob, dst io.Writer) error {
 	file, err := os.OpenInRoot(v.blobs, blob.name)
 	if err != nil {
 		return proof.ErrUnavailable

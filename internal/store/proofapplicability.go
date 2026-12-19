@@ -444,7 +444,15 @@ func (graph *proofGraph) verifyOutputs(ctx context.Context, record *proof.Record
 				return authErr
 			}
 		}
-		if copyErr := view.copyVerified(ctx, record, linked, run, io.Discard); copyErr != nil {
+		blob, err := view.outputBlob(ctx, record, linked, run)
+		if err != nil {
+			return err
+		}
+		if graph.batchBlobs != nil {
+			graph.batchBlobs[blob] = struct{}{}
+			continue
+		}
+		if copyErr := view.copyBlob(blob, io.Discard); copyErr != nil {
 			return copyErr
 		}
 	}

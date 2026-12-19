@@ -85,6 +85,34 @@ func TestProofJointWriteReadsEachOutputOnce(t *testing.T) {
 	policy := new(outputPolicy)
 	access := proof.Access{Principal: proof.Principal{Kind: "session", ID: "reader"}, Authorizer: policy}
 
+	// The final byte check must veto the whole write. Repairing the file
+	// then permits the very same batch to commit for the first time.
+	changed := filepath.Join(f.store.proofReads.blobs, blob(outputs[1]))
+	data, err := os.ReadFile(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upper := bytes.ToUpper(data)
+	if bytes.Equal(upper, data) {
+		t.Fatalf("blob %s has no letters to change: %q", changed, data)
+	}
+	if err = os.WriteFile(changed, upper, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.store.AppendAuthorizedProofs(
+		t.Context(),
+		new(traceAccess).access(),
+		in,
+	); !errors.Is(
+		err,
+		proof.ErrIntegrity,
+	) {
+		t.Fatalf("corrupt write: %v", err)
+	}
+	if err = os.WriteFile(changed, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	written := blobOpens(t, f.store, func() {
 		if _, err := f.store.AppendAuthorizedProofs(t.Context(), access, in); err != nil {
 			t.Fatal(err)
@@ -122,15 +150,6 @@ func TestProofJointWriteReadsEachOutputOnce(t *testing.T) {
 		}
 	}
 
-	changed := filepath.Join(f.store.proofReads.blobs, blob(outputs[1]))
-	data, err := os.ReadFile(changed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	upper := bytes.ToUpper(data)
-	if bytes.Equal(upper, data) {
-		t.Fatalf("blob %s has no letters to change: %q", changed, data)
-	}
 	if err = os.WriteFile(changed, upper, 0o600); err != nil {
 		t.Fatal(err)
 	}

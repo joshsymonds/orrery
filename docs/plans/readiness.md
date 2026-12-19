@@ -181,6 +181,12 @@ The [restart](../../internal/journeys/suite/proofrestart_participant_test.go) wa
 
 The [daemon tests](../../cmd/orreryd/fulfillment_wake_test.go) inject a write failure before commit and a lost acknowledgment after commit for two receivers. Before commit both judgments repeat. After commit neither repeats. Both keep the original two executions. Following Fable's review the coordinator now refreshes ownership for a refusal too, so a receiver detached during judgment cannot stall its siblings.
 
+### Evidence reads within one write
+
+The [Linux file-open test](../../internal/store/proofjointreads_linux_test.go) measured a six-record application and review with three outputs. Before the change each file opened six times. The same append now opens each file once, retaining all 18 per-output authorizations. The store resolves each reference against the run and candidate, then checks every distinct file, digest and size before persisting. A corrupt file blocks the append. A subsequent transaction checks the bytes again. The counts measure file opens only. Database queries, lock duration and provider costs were not measured by this test.
+
+The [prior observation test](../../cmd/orreryd/proofprior_discovery_test.go) uses two measurements and two additional receiving claims in PostgreSQL. Each new joint judgment of a prior observation needs two live discoveries around the model call, down from three. After an interrupted acknowledgment each restored result still needs one live check. Neither the judgment nor the command repeats on that replay. These claims use compatible evidence in the daemon fixture. The greeting Journey still needs all eleven executions.
+
 ### Next integration boundary
 
 Exercise the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Use the first compatible measurement to replace that coordination. No current greeting handoff is an exact match across all inputs. If selection changes, show the difference to the authorized reviewer. Preserve distinct test-first captures, mandatory checks and deployment checks. Keep existing Journey expectations until a measured end-to-end run explains each change.
