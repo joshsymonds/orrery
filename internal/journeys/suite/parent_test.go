@@ -93,7 +93,7 @@ func prepare(t *testing.T) runner {
 
 func TestPrivateControllerSelection(t *testing.T) {
 	t.Parallel()
-	cases, err := selectCases("", false)
+	cases, err := selectCases("all", true)
 	if err != nil {
 		t.Fatal(err)
 	}

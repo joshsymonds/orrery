@@ -77,6 +77,7 @@ func ordinaryRefusal() journeys.Scenario {
 	}
 	sc := d.scenario()
 	sc.Name = "ordinary-refusal"
+	sc.Sad = true
 	sc.Smoke = false
 	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return s == "publication" })
 	sc.Required = append(sc.Required, "publication-blocked")
