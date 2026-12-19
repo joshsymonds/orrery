@@ -35,9 +35,21 @@ func fixture(t *testing.T) (string, *sql.DB, delivery.Observation, delivery.Clai
 	pgtest.Seed(t, path)
 	db := connect(t, path)
 	requireOK(t, ledger.Install(t.Context(), db))
-	m := delivery.Measurement{Delivery: "greeting", Candidate: "commit-1", Recipe: "run-cli", Inputs: "manifest-1", Sample: "first"}
+	m := delivery.Measurement{
+		Delivery:  "greeting",
+		Candidate: "commit-1",
+		Recipe:    "run-cli",
+		Inputs:    "manifest-1",
+		Sample:    "first",
+	}
 	obs := delivery.Observation{Measurement: m, Attempt: "run-1", Producer: "engineer", Artifact: "capture-1"}
-	text := delivery.Claim{Measurement: m, ID: "text", Agreement: "contract-1", Assertion: "says hello", Target: "main-1"}
+	text := delivery.Claim{
+		Measurement: m,
+		ID:          "text",
+		Agreement:   "contract-1",
+		Assertion:   "says hello",
+		Target:      "main-1",
+	}
 	status := text
 	status.ID, status.Assertion = "exit", "exits successfully"
 	return path, db, obs, text, status
@@ -101,7 +113,12 @@ func TestSharedObservation(t *testing.T) {
 			t.Fatalf("unexpected capture %q", artifact)
 		}
 		return map[string]delivery.Decision{
-			text.ID:   {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Refuted, Reason: "stdout was before"},
+			text.ID: {
+				Attempt:  obs.Attempt,
+				Reviewer: "reviewer",
+				Verdict:  delivery.Refuted,
+				Reason:   "stdout was before",
+			},
 			status.ID: {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Supported, Reason: "exit 0"},
 		}, nil
 	}
@@ -130,10 +147,17 @@ func TestMovedTarget(t *testing.T) {
 	next := text
 	next.Target = "main-2"
 	other := ledger.New(connect(t, path))
-	err := delivery.Review(ctx, l, []delivery.Claim{text}, func(ctx context.Context, _ delivery.Observation, _ []delivery.Claim) (map[string]delivery.Decision, error) {
-		requireOK(t, other.Bind(ctx, next, 1))
-		return map[string]delivery.Decision{text.ID: {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Supported, Reason: "hello"}}, nil
-	})
+	err := delivery.Review(
+		ctx,
+		l,
+		[]delivery.Claim{text},
+		func(ctx context.Context, _ delivery.Observation, _ []delivery.Claim) (map[string]delivery.Decision, error) {
+			requireOK(t, other.Bind(ctx, next, 1))
+			return map[string]delivery.Decision{
+				text.ID: {Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Supported, Reason: "hello"},
+			}, nil
+		},
+	)
 	if !errors.Is(err, delivery.ErrStale) {
 		t.Fatalf("target moved during review: %v", err)
 	}

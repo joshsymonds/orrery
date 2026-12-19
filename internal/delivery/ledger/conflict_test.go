@@ -21,7 +21,12 @@ func TestImmutableEvidence(t *testing.T) {
 		t.Fatal("accepted replacement artifact")
 	}
 
-	issue := delivery.Decision{Attempt: obs.Attempt, Reviewer: "reviewer", Verdict: delivery.Refuted, Reason: "mismatch"}
+	issue := delivery.Decision{
+		Attempt:  obs.Attempt,
+		Reviewer: "reviewer",
+		Verdict:  delivery.Refuted,
+		Reason:   "mismatch",
+	}
 	decide := func(d delivery.Decision) error { return l.Decide(ctx, text.Delivery, text.ID, 1, d) }
 	wrong := issue
 	wrong.Attempt = "unrelated"
