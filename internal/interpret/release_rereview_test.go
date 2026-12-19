@@ -357,6 +357,17 @@ func TestEarlierReviewsFloor(t *testing.T) {
 	moved.Tip = "t2"
 	first := flow(false)
 	first.Releases = first.Releases[:2]
+	group := flow(false)
+	group.Releases = append(
+		group.Releases,
+		store.ReleaseRun{
+			Part:    store.ReleasePartIntegrator,
+			Step:    "Shipper clean merge",
+			Attempt: 1,
+			Head:    "c1",
+			Passed:  true,
+		},
+	)
 	specialist := flow(false)
 	specialist.Epic.Reviewers = slices.Clone(reviewersOf)
 	specialist.Epic.Reviewers[0].GateOutput = true
@@ -366,6 +377,7 @@ func TestEarlierReviewsFloor(t *testing.T) {
 		flow   store.EpicFlow
 		result kinds.ReleaseResult
 	}{
+		"dissolved group":                          {flow: group, result: clean},
 		"a renumber of a tip that holds origin":    {flow: flow(false), result: held},
 		"a merge that conflicts":                   {flow: flow(false), result: conflicted},
 		"a tip that moved":                         {flow: flow(false), result: moved},

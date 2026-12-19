@@ -172,7 +172,7 @@ func (r *Runner) checkShipment(
 	}
 	rec := store.ReleaseRun{
 		Part:     store.ReleasePartIntegrator,
-		Step:     "Shipper clean merge",
+		Step:     groupMergeStep,
 		Attempt:  node.Attempt,
 		Position: position,
 		Start:    result.Tip,
@@ -194,3 +194,5 @@ func (r *Runner) checkShipment(
 	}
 	return r.saveIntegratorRound(ctx, flow.Epic.ID, rec, false, nil)
 }
+
+const groupMergeStep = "Shipper clean merge"

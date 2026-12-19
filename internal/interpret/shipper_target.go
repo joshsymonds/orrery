@@ -132,6 +132,11 @@ func (r *Runner) shippingWakes(woken []string, byID map[string]store.ChangeRow) 
 		if !slices.Contains(woken, id) && slices.ContainsFunc(woken, func(key string) bool {
 			return slices.Contains(peers, key) || byID[key].Repository == byID[id].Repository
 		}) {
+			// An active drive is skipped by passEpics. Keep its wake for endDrive.
+			if _, driving := r.drives[id]; driving {
+				r.wakeLocked([]string{id})
+				continue
+			}
 			also = append(also, id)
 		}
 	}

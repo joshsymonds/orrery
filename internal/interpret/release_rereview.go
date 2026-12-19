@@ -53,6 +53,13 @@ func earlierReviews(flow store.EpicFlow, run store.NodeRun, result kinds.Release
 	if !ok || result.Origin == "" || !result.Behind || len(result.Conflicts) > 0 {
 		return nil
 	}
+	// A group review covered interactions with other contributions. A new
+	// checkout of this tip alone has a different review scope.
+	if slices.ContainsFunc(flow.Releases, func(r store.ReleaseRun) bool {
+		return r.Part == store.ReleasePartIntegrator && r.Step == groupMergeStep && r.Head == replaced && r.Passed
+	}) {
+		return nil
+	}
 	enabled := reviewers.ForStage(flow.Epic.Reviewers, reviewers.StageRelease)
 	count := int64(len(enabled))
 	var out []earlierReview
