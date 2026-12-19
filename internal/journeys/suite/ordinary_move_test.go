@@ -426,7 +426,7 @@ func mergeCheckArgs(events []journeys.Event, attempt string) []byte {
 		if e.Source == "peer" && e.Kind == journeys.Prompt && e.Phase == "start" && e.Role == "integrator" &&
 			e.Attempt == attempt {
 			wt := moveWorktree.FindSubmatch(e.Data)
-			if wt == nil || !filepath.IsAbs(string(wt[1])) {
+			if len(wt) != 2 || !filepath.IsAbs(string(wt[1])) {
 				return nil
 			}
 			argv := []string{
