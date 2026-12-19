@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -95,6 +96,38 @@ func reviewWorkStartRun(t *testing.T, s *store.Store, nodeKind string) store.Nod
 	return runAt(t, s, nodeKind)
 }
 
+// reviewWorkIntegration claims a batch with a planner selection for all the Change's Done gates.
+// Callers record the checks under this attempt before passing the batch.
+func reviewWorkIntegration(t *testing.T, s *store.Store, revision string) store.NodeRun {
+	t.Helper()
+	run := reviewWorkStartRun(t, s, kindIntegrate)
+	epic := epicOf(t, s)
+	var gates []kinds.DoneGate
+	for _, name := range epic.DoneGates {
+		gates = append(gates, kinds.DoneGate{Name: name})
+	}
+	choice := kinds.SettlePlannedVerification(
+		store.EpicTurn{Seq: 1, Step: "planner"}, allDoneGates(t, s), gates, kinds.VerifyScope{},
+	)
+	result, err := json.Marshal(batchResult{Base: epic.StoredBase, Candidate: revision, Verification: &choice})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ClaimBatch(t.Context(), runEpic, run.Path, run.Attempt, revision, "", string(result), nil); err != nil {
+		t.Fatalf("ClaimBatch: %v", err)
+	}
+	return runAt(t, s, run.Path)
+}
+
+// reviewWorkPassIntegration makes the passed attempt's revision current for review.
+func reviewWorkPassIntegration(t *testing.T, s *store.Store, run store.NodeRun) {
+	t.Helper()
+	end := store.BatchEnd{Path: run.Path, Attempt: run.Attempt, Outcome: outcomePassed, Over: run.Revision}
+	if err := s.EndBatch(t.Context(), runEpic, end, nil, runClock()); err != nil {
+		t.Fatalf("EndBatch: %v", err)
+	}
+}
+
 // reviewWorkFrozenRun starts the review run of the test epic and freezes its review at reviewWorkFrozen, and returns the
 // run as the store holds it, at that revision.
 func reviewWorkFrozenRun(t *testing.T, s *store.Store) store.NodeRun {
@@ -131,9 +164,10 @@ func TestReviewPrepareFreezesAtStoredBaseAndSetsReviewing(t *testing.T) {
 	ctx := context.Background()
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewWorkStored))
 	run := reviewWorkStartRun(t, s, reviewNodeKind)
 	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
-	epic := store.ChangeRow{ID: runEpic, Repository: runRepo, Base: runBase, StoredBase: reviewWorkStored}
+	epic := epicOf(t, s)
 	act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: reviewNodeKind, Run: run}
 	if err := runner.work(ctx, epic, act, runClock()); err != nil {
 		t.Fatalf("work: %v", err)
@@ -286,18 +320,17 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, path := openNodeStore(t)
+	s := openRunStore(t)
+	budget := rvReviewer("budget_watch", true, true, reviewers.StageEpic)
+	budget.GateOutput = true
 	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: runRepo, Base: runBase, Title: "Run the workflow", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), DoneGates: []string{"check"},
+		Reviewers: []reviewers.Reviewer{budget, rvReviewer("security", true, true, reviewers.StageEpic)},
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
-	execStoreFile(t, path, "UPDATE epics SET stored_base = $1 WHERE id = $2", reviewWorkFrozen, runEpic)
-	integrate := reviewWorkStartRun(t, s, "integrate")
-	if err := s.PrepareNode(ctx, runEpic, integrate.Path, integrate.Attempt, reviewWorkFrozen, ""); err != nil {
-		t.Fatalf("PrepareNode: %v", err)
-	}
+	integrate := reviewWorkIntegration(t, s, reviewWorkFrozen)
 	// The gate's first attempt exited 75 and its rerun passed; a check lost at a restart, and the reproduction the run
 	// ran at the epic's base, are not Done gate runs at the frozen revision.
 	stdout := "test-budget: internal/store 212 cpu-s > 160 (+33%)\n"
@@ -331,18 +364,7 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	if err := s.RecordGateTriage(ctx, runEpic, triage, runClock()); err != nil {
 		t.Fatal(err)
 	}
-	const selection = `{"verification":{"step":"planner","turn":1,"gates":[{"gate":"check","run":true,"reason":"budget"}]}}`
-	if err := s.RecordNodeResult(ctx, runEpic, integrate.Path, integrate.Attempt, selection); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.EndNodes(
-		ctx,
-		runEpic,
-		[]store.NodeEnd{{Path: integrate.Path, Outcome: "passed"}},
-		runClock(),
-	); err != nil {
-		t.Fatal(err)
-	}
+	reviewWorkPassIntegration(t, s, integrate)
 	run := reviewWorkFrozenRun(t, s)
 	fake := &reviewWorkReviewers{}
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
@@ -357,13 +379,7 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 			{ID: securityID, Part: "reviewer 2", Reviewer: "security"},
 		},
 	}
-	// The epic is given with its reviewers as the epic holds them, one of which sets gate_output.
-	budget := rvReviewer("budget_watch", true, true, reviewers.StageEpic)
-	budget.GateOutput = true
-	epic := store.ChangeRow{
-		ID: runEpic, Repository: runRepo, Base: runBase,
-		Reviewers: []reviewers.Reviewer{budget, rvReviewer("security", true, true, reviewers.StageEpic)},
-	}
+	epic := epicOf(t, s)
 	if err := runner.work(ctx, epic, act, runClock()); err != nil {
 		t.Fatalf("work: %v", err)
 	}
