@@ -660,6 +660,31 @@
     }
   },
   {
+    "name": "change_shipping",
+    "description": "Show the last Shipper decision for one Change. The owner or steering conversation can replace its instruction until cleared, superseded, expired or closed. Give until in RFC 3339. Use change_pause for a hard hold. An instruction cannot waive checks or release authority.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "clear": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "change_release",
     "description": "Release a change by id. A stopped release resumes at its first unfinished step. A change that ended with gaps is released on the caller's word, logged as a decision made by the caller. Returns a short acknowledgement, not the stored change: the change id, its phase and one line naming what changed. Refused unless the release is stopped or the change ended with gaps.",
     "inputSchema": {

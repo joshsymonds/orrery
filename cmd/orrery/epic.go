@@ -44,7 +44,7 @@ const epicGetForm = "get ID [--part PART] [--task T<n>] [--question Q<n>] [--dec
 const epicForms = epicGetForm + ", list, follow, " +
 	epicAnswerForm + ", " +
 	"pause ID, resume ID, stop ID, steer ID, " + epicKickForm + ", " + upgradeForm + ", " + epicTakeMainForm + ", " + epicRetryForm + ", " +
-	epicReleaseForm + ", " + epicCloseForm + ", " + epicAmendForm + ", " + epicLineageForm
+	epicReleaseForm + ", " + epicShippingForm + ", " + epicCloseForm + ", " + epicAmendForm + ", " + epicLineageForm
 
 // epicAnswerForm names the form of `orrery change answer`. --check and --max name the wait a choice that waits holds.
 const epicAnswerForm = "answer CHANGE --id ID [--question QN] [--choice C] [TEXT] [--check D] [--max D]"
@@ -151,6 +151,8 @@ func epicCommand(
 		return epicTakeMain(ctx, table, rest, stdout)
 	case "retry":
 		return epicRetry(ctx, table, rest, stdout)
+	case "shipping":
+		return epicShipping(ctx, table, rest, stdout)
 	case "release":
 		return epicRelease(ctx, table, rest, stdout)
 	case "close":
@@ -448,4 +450,30 @@ func epicUpgradeProof(ctx context.Context, table *stepmcp.Table, rest []string, 
 		map[string]string{"id": rest[0], "base": rest[1], "reason": rest[2]},
 		stdout,
 	)
+}
+
+const epicShippingForm = "shipping ID [--instruction TEXT [--until RFC3339] | --clear]"
+
+func epicShipping(ctx context.Context, table *stepmcp.Table, rest []string, stdout io.Writer) error {
+	if len(rest) == 0 || strings.HasPrefix(rest[0], "-") {
+		return epicForm(epicShippingForm)
+	}
+	args := struct {
+		ID          string `json:"id"`
+		Instruction string `json:"instruction,omitempty"`
+		Until       string `json:"until,omitempty"`
+		Clear       bool   `json:"clear,omitempty"`
+	}{ID: rest[0]}
+	flags := flag.NewFlagSet("change shipping", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&args.Instruction, "instruction", "", "direction for the Shipper")
+	flags.StringVar(&args.Until, "until", "", "expiry in RFC 3339")
+	flags.BoolVar(&args.Clear, "clear", false, "clear the current instruction")
+	if err := flags.Parse(rest[1:]); err != nil || flags.NArg() != 0 {
+		return epicFlagForm(epicShippingForm, err)
+	}
+	if (args.Clear && (args.Instruction != "" || args.Until != "")) || (!args.Clear && len(rest) > 1 && strings.TrimSpace(args.Instruction) == "") {
+		return epicForm(epicShippingForm)
+	}
+	return epicInvoke(ctx, table, "change_shipping", args, stdout)
 }

@@ -52,6 +52,9 @@ service Epics {
   // returns the stored epic.
   rpc ReleaseEpic(ReleaseEpicRequest) returns (ReleaseEpicResponse);
 
+  // ShippingEpic inspects the Shipper decision or changes this contribution's instructions.
+  rpc ShippingEpic(ShippingEpicRequest) returns (ShippingEpicResponse);
+
   // CloseEpic closes a stored epic as superseded, shipped by hand or abandoned. It ends the epic's running turn and stops
   // its running steps, answers its open questions, and returns the stored epic. A close by the planner routes the ending
   // report to the owner. It refuses superseded without the epic that replaces it.
@@ -2013,4 +2016,25 @@ message LeaveEvidenceRequest {
 message LeaveEvidenceResponse {
   // The evidence runs left unattached, as stored.
   repeated EvidenceRun runs = 1;
+}
+
+// With id alone the call only reads. Instructions are advisory and never lift a hold.
+message ShippingEpicRequest {
+  string id = 1;
+  string instruction = 2;
+  string until = 3;
+  bool clear = 4;
+}
+
+// Latest recorded decision and active instruction. Times use RFC 3339.
+message ShippingEpicResponse {
+  string id = 1;
+  string decision = 2;
+  string state = 3;
+  string target = 4;
+  string reason = 5;
+  repeated string members = 6;
+  string reconsider = 7;
+  string instruction = 8;
+  string until = 9;
 }

@@ -148,6 +148,10 @@ func (f *recordingEpics) EscalateEpic(
 	return respond(f, req.Msg, &v1.EscalateEpicResponse{})
 }
 
+func (f *recordingEpics) ShippingEpic(_ context.Context, req *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+	return respond(f, req.Msg, &v1.ShippingEpicResponse{Id: req.Msg.GetId(), Instruction: req.Msg.GetInstruction(), State: "waiting"})
+}
+
 func (f *recordingEpics) ReleaseEpic(
 	_ context.Context,
 	req *connect.Request[v1.ReleaseEpicRequest],
@@ -354,6 +358,18 @@ func epicVerbCases() []epicVerbCase {
 			args:  []string{"retry", epicTestID, "build"},
 			tool:  "change_retry",
 			input: `{"id":"demo-0a1b2c3/epic-login","node":"build"}`,
+		},
+		{
+			name:  "shipping",
+			args:  []string{"shipping", epicTestID, "--instruction", "ship alone", "--until", "2031-03-04T19:00:00Z"},
+			tool:  "change_shipping",
+			input: `{"id":"demo-0a1b2c3/epic-login","instruction":"ship alone","until":"2031-03-04T19:00:00Z"}`,
+		},
+		{
+			name: "shipping read", args: []string{"shipping", epicTestID}, tool: "change_shipping", input: `{"id":"demo-0a1b2c3/epic-login"}`,
+		},
+		{
+			name: "shipping clear", args: []string{"shipping", epicTestID, "--clear"}, tool: "change_shipping", input: `{"id":"demo-0a1b2c3/epic-login","clear":true}`,
 		},
 		{
 			name:  "release",

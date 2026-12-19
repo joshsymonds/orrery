@@ -386,3 +386,10 @@ func TestConnectionEndEndsADetachedCall(t *testing.T) {
 		})
 	}
 }
+
+func (d *heldDaemon) ShippingEpic(ctx context.Context, _ *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+	if err := d.hold(ctx, "ShippingEpic"); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.ShippingEpicResponse{}), nil
+}

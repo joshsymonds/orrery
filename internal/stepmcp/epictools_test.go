@@ -1236,3 +1236,7 @@ func TestCallEpicToolRefusesAnUnknownName(t *testing.T) {
 		t.Fatalf("Table.Call(no_such_tool) reached the service %d times, want none", n)
 	}
 }
+
+func (f *fakeEpics) ShippingEpic(_ context.Context, r *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+	return connect.NewResponse(&v1.ShippingEpicResponse{Id: r.Msg.GetId(), Instruction: r.Msg.GetInstruction()}), nil
+}

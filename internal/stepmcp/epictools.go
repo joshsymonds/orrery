@@ -120,7 +120,7 @@ type epicEscalateArgs struct {
 
 // epicInputs holds the input schema of each epic tool, by the arguments it takes.
 type epicInputs struct {
-	create, id, get, list, answer, follow, retry, kick, takeMain, upgrade, release, close, amend, escalate json.RawMessage
+	create, id, get, list, answer, follow, retry, kick, takeMain, upgrade, release, shipping, close, amend, escalate json.RawMessage
 }
 
 // epicToolInputs returns the input schemas of the epic tools.
@@ -155,6 +155,9 @@ func epicToolInputs() (epicInputs, error) {
 		return epicInputs{}, err
 	}
 	if in.takeMain, err = argumentSchema[epicTakeMainArgs](nil); err != nil {
+		return epicInputs{}, err
+	}
+	if in.shipping, err = argumentSchema[epicShippingArgs](nil); err != nil {
 		return epicInputs{}, err
 	}
 	if in.release, err = argumentSchema[epicReleaseArgs](nil); err != nil {
@@ -326,6 +329,22 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 		},
 		epicTakeMainTool(epics, in),
 		epicUpgradeProofTool(epics, in),
+		{
+			Name:        "change_shipping",
+			Description: "Show the last Shipper decision for one Change. The owner or steering conversation can replace its instruction until cleared, superseded, expired or closed. Give until in RFC 3339. Use change_pause for a hard hold. An instruction cannot waive checks or release authority.",
+			InputSchema: in.shipping,
+			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
+				var req v1.ShippingEpicRequest
+				if err := decodeProto(call.Arguments, &req); err != nil {
+					return ToolResult{}, err
+				}
+				reply, err := epics.ShippingEpic(ctx, connect.NewRequest(&req))
+				if err != nil {
+					return toolFailure(err), nil
+				}
+				return protoResult(reply.Msg)
+			},
+		},
 		{
 			Name: "change_release",
 			Description: "Release a change by id. A stopped release resumes at its first unfinished step. " +
@@ -669,4 +688,11 @@ func epicUpgradeProofTool(epics enginev1connect.EpicsClient, in epicInputs) Tool
 		InputSchema: in.upgrade,
 		Handler:     upgradeProofHandler(epics),
 	}
+}
+
+type epicShippingArgs struct {
+	ID          string `json:"id"`
+	Instruction string `json:"instruction,omitempty"`
+	Until       string `json:"until,omitempty"`
+	Clear       bool   `json:"clear,omitempty"`
 }

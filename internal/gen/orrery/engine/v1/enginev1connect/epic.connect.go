@@ -61,6 +61,8 @@ const (
 	EpicsFollowEpicsProcedure = "/orrery.engine.v1.Epics/FollowEpics"
 	// EpicsReleaseEpicProcedure is the fully-qualified name of the Epics's ReleaseEpic RPC.
 	EpicsReleaseEpicProcedure = "/orrery.engine.v1.Epics/ReleaseEpic"
+	// EpicsShippingEpicProcedure is the fully-qualified name of the Epics's ShippingEpic RPC.
+	EpicsShippingEpicProcedure = "/orrery.engine.v1.Epics/ShippingEpic"
 	// EpicsCloseEpicProcedure is the fully-qualified name of the Epics's CloseEpic RPC.
 	EpicsCloseEpicProcedure = "/orrery.engine.v1.Epics/CloseEpic"
 	// EpicsAmendEvidenceProcedure is the fully-qualified name of the Epics's AmendEvidence RPC.
@@ -130,6 +132,8 @@ type EpicsClient interface {
 	// that has not run. An epic that ended with gaps is released on the owner's word, logged as the owner's decision. It
 	// returns the stored epic.
 	ReleaseEpic(context.Context, *connect.Request[v1.ReleaseEpicRequest]) (*connect.Response[v1.ReleaseEpicResponse], error)
+	// ShippingEpic inspects the Shipper decision or changes this contribution's instructions.
+	ShippingEpic(context.Context, *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error)
 	// CloseEpic closes a stored epic as superseded, shipped by hand or abandoned. It ends the epic's running turn and stops
 	// its running steps, answers its open questions, and returns the stored epic. A close by the planner routes the ending
 	// report to the owner. It refuses superseded without the epic that replaces it.
@@ -250,6 +254,12 @@ func NewEpicsClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(epicsMethods.ByName("ReleaseEpic")),
 			connect.WithClientOptions(opts...),
 		),
+		shippingEpic: connect.NewClient[v1.ShippingEpicRequest, v1.ShippingEpicResponse](
+			httpClient,
+			baseURL+EpicsShippingEpicProcedure,
+			connect.WithSchema(epicsMethods.ByName("ShippingEpic")),
+			connect.WithClientOptions(opts...),
+		),
 		closeEpic: connect.NewClient[v1.CloseEpicRequest, v1.CloseEpicResponse](
 			httpClient,
 			baseURL+EpicsCloseEpicProcedure,
@@ -316,6 +326,7 @@ type epicsClient struct {
 	takeMainEpic     *connect.Client[v1.TakeMainEpicRequest, v1.TakeMainEpicResponse]
 	followEpics      *connect.Client[v1.FollowEpicsRequest, v1.FollowEpicsResponse]
 	releaseEpic      *connect.Client[v1.ReleaseEpicRequest, v1.ReleaseEpicResponse]
+	shippingEpic     *connect.Client[v1.ShippingEpicRequest, v1.ShippingEpicResponse]
 	closeEpic        *connect.Client[v1.CloseEpicRequest, v1.CloseEpicResponse]
 	amendEvidence    *connect.Client[v1.AmendEvidenceRequest, v1.AmendEvidenceResponse]
 	escalateEpic     *connect.Client[v1.EscalateEpicRequest, v1.EscalateEpicResponse]
@@ -389,6 +400,11 @@ func (c *epicsClient) FollowEpics(ctx context.Context, req *connect.Request[v1.F
 // ReleaseEpic calls orrery.engine.v1.Epics.ReleaseEpic.
 func (c *epicsClient) ReleaseEpic(ctx context.Context, req *connect.Request[v1.ReleaseEpicRequest]) (*connect.Response[v1.ReleaseEpicResponse], error) {
 	return c.releaseEpic.CallUnary(ctx, req)
+}
+
+// ShippingEpic calls orrery.engine.v1.Epics.ShippingEpic.
+func (c *epicsClient) ShippingEpic(ctx context.Context, req *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+	return c.shippingEpic.CallUnary(ctx, req)
 }
 
 // CloseEpic calls orrery.engine.v1.Epics.CloseEpic.
@@ -466,6 +482,8 @@ type EpicsHandler interface {
 	// that has not run. An epic that ended with gaps is released on the owner's word, logged as the owner's decision. It
 	// returns the stored epic.
 	ReleaseEpic(context.Context, *connect.Request[v1.ReleaseEpicRequest]) (*connect.Response[v1.ReleaseEpicResponse], error)
+	// ShippingEpic inspects the Shipper decision or changes this contribution's instructions.
+	ShippingEpic(context.Context, *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error)
 	// CloseEpic closes a stored epic as superseded, shipped by hand or abandoned. It ends the epic's running turn and stops
 	// its running steps, answers its open questions, and returns the stored epic. A close by the planner routes the ending
 	// report to the owner. It refuses superseded without the epic that replaces it.
@@ -582,6 +600,12 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(epicsMethods.ByName("ReleaseEpic")),
 		connect.WithHandlerOptions(opts...),
 	)
+	epicsShippingEpicHandler := connect.NewUnaryHandler(
+		EpicsShippingEpicProcedure,
+		svc.ShippingEpic,
+		connect.WithSchema(epicsMethods.ByName("ShippingEpic")),
+		connect.WithHandlerOptions(opts...),
+	)
 	epicsCloseEpicHandler := connect.NewUnaryHandler(
 		EpicsCloseEpicProcedure,
 		svc.CloseEpic,
@@ -658,6 +682,8 @@ func NewEpicsHandler(svc EpicsHandler, opts ...connect.HandlerOption) (string, h
 			epicsFollowEpicsHandler.ServeHTTP(w, r)
 		case EpicsReleaseEpicProcedure:
 			epicsReleaseEpicHandler.ServeHTTP(w, r)
+		case EpicsShippingEpicProcedure:
+			epicsShippingEpicHandler.ServeHTTP(w, r)
 		case EpicsCloseEpicProcedure:
 			epicsCloseEpicHandler.ServeHTTP(w, r)
 		case EpicsAmendEvidenceProcedure:
@@ -733,6 +759,10 @@ func (UnimplementedEpicsHandler) FollowEpics(context.Context, *connect.Request[v
 
 func (UnimplementedEpicsHandler) ReleaseEpic(context.Context, *connect.Request[v1.ReleaseEpicRequest]) (*connect.Response[v1.ReleaseEpicResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Epics.ReleaseEpic is not implemented"))
+}
+
+func (UnimplementedEpicsHandler) ShippingEpic(context.Context, *connect.Request[v1.ShippingEpicRequest]) (*connect.Response[v1.ShippingEpicResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Epics.ShippingEpic is not implemented"))
 }
 
 func (UnimplementedEpicsHandler) CloseEpic(context.Context, *connect.Request[v1.CloseEpicRequest]) (*connect.Response[v1.CloseEpicResponse], error) {

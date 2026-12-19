@@ -161,7 +161,7 @@ func toolHandler(connCtx context.Context, handler ToolHandler, detached bool) mc
 func mutatingTool(name string) bool {
 	switch name {
 	case "command_start", "step_start", "step_stop", "step_resume",
-		changeCreateTool, "change_answer", "change_pause", "change_resume", "change_stop", "change_retry", "change_kick", "change_release",
+		changeCreateTool, "change_answer", "change_pause", "change_resume", "change_stop", "change_retry", "change_kick", "change_release", "change_shipping",
 		"change_close", "change_amend", "change_escalate", "change_steer", "change_take_main",
 		"change_upgrade_proof",
 		"contract_propose", "contract_draft", "contract_revise", contractAcceptTool, "contract_set_aside",

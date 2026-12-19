@@ -380,6 +380,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"change_release",
 		"change_resume",
 		"change_retry",
+		"change_shipping",
 		"change_steer",
 		"change_stop",
 		"change_take_main",
