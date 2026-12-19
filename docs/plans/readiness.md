@@ -203,6 +203,14 @@ The experiment uses the existing PostgreSQL records for progress. The isolated a
 
 The [first joint comparison](../research/2026-12-19/readiness.md) measures the private controller at four, five and six starts with different duties. An admitted result for the exact merged candidate now precedes review. The specialist case uses the actual project rule text and measured gate output. The pack also runs the offline evaluator on the same reports. Fable's review led to changes in restart handling, placement, interrupted work, the Director handoff, test selection and work attribution.
 
+### Final integration and switch · 19 December 2026
+
+The owner requested the switch and an earlier merge after independent review.
+
+> No, we should switch Orrery. Let's be brave. Or rather, I don't really see a reason not to do it. I want to get a final review and merge this branch in before it becomes too distant to do so.
+
+Integrate the work with main now. Keep changes to shared code visible to the review, including the default controller. Four Astra leads own planner context, Director reads, repeated discovery and specialist evidence. Require reviewed counts and retained checks for the affected paths. The [compatibility check](../research/2026-12-19/merge.md) uses the repository’s real proof declarations. The switch must carry those obligations and existing work forward. Keep development and tests direct while resolving the incompatibility. Record the build and the result on each machine when switching.
+
 ### Next integration boundary
 
 [One competing push](../research/2026-12-19/private-delivery.md#main-moves-during-review) now costs one release integrator and one fresh reviewer. A failing merge preserves the other commit and stops before publication. The Director gets one detailed prompt. A discarded, unstarted prompt remains recoverable. The planner can still claim its recovery turn, which falls outside this measurement. The private project exercises the specialist in a real delivery. The ordinary greeting retains its smaller policy for comparison.
