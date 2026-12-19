@@ -20,12 +20,19 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/timeline"
 )
 
+const (
+	phaseStart    = "start"
+	phaseEnd      = "end"
+	outcomeFailed = "failed"
+)
+
 type work struct {
 	Starts         int `json:"starts"`
 	Prompts        int `json:"prompts"`
 	PromptBytes    int `json:"promptBytes"`
 	FailedPrompts  int `json:"failedPrompts"`
 	Commands       int `json:"commands"`
+	CommandReplies int `json:"commandReplies"`
 	CommandBytes   int `json:"commandBytes"`
 	FailedCommands int `json:"failedCommands"`
 }
@@ -43,6 +50,8 @@ type summary struct {
 	Total            work                `json:"total"`
 	GoTests          map[string]int      `json:"goTests"`
 	Proof            map[string]int      `json:"proof"`
+	AssessmentPages  int                 `json:"assessmentPages"`
+	AssessmentBytes  int                 `json:"assessmentBytes"`
 	OwnerAcceptances int                 `json:"ownerAcceptances"`
 	Interventions    int                 `json:"interventions"`
 	RecoveryEvents   int                 `json:"recoveryEvents"`
@@ -119,14 +128,14 @@ func measure(r timeline.Evidence) summary {
 
 func (s *summary) observe(e journeys.Event) {
 	switch {
+	case e.Kind == journeys.Protocol:
+		s.protocol(e)
 	case e.Kind == journeys.Proof:
 		s.Proof[e.Name]++
 	case e.Kind == journeys.Recovery:
 		s.RecoveryEvents++
 	case e.Kind == journeys.Intervention:
 		s.Interventions++
-	case e.Source == "owner" && e.Kind == journeys.Protocol && e.Name == "begin" && e.Outcome == "accepted":
-		s.OwnerAcceptances++
 	case e.Source == "go-tests" && e.Kind == journeys.Command:
 		s.GoTests[e.Name]++
 	case e.Source == "peer" && (e.Kind == journeys.Process || e.Kind == journeys.Prompt || e.Kind == journeys.Command):
@@ -142,10 +151,28 @@ func (s *summary) observe(e journeys.Event) {
 	}
 }
 
+func (s *summary) protocol(e journeys.Event) {
+	switch {
+	case e.Source == "owner" && e.Name == "begin" && e.Outcome == "accepted":
+		s.OwnerAcceptances++
+	case e.Source == "observer" && e.Name == "assessment-page":
+		a := s.Attempts[e.Attempt]
+		if a == nil || e.Role != "director" || a.Role != e.Role || e.Bytes <= 0 ||
+			e.Bytes > a.CommandBytes-a.pageBytes {
+			s.Ambiguity = append(s.Ambiguity, "unattributed assessment page at "+e.ID)
+			return
+		}
+		a.pageBytes += e.Bytes
+		s.AssessmentPages++
+		s.AssessmentBytes += e.Bytes
+	}
+}
+
 type attempt struct {
 	work
 	Role                    string `json:"role"`
 	launch, prompt, command journeys.Event
+	pageBytes               int
 }
 
 // A peer registers once before its turns. The fixture emits no process end.
@@ -156,7 +183,7 @@ func (s *summary) record(e journeys.Event) bool {
 	}
 	a := s.Attempts[e.Attempt]
 	if e.Kind == journeys.Process {
-		if a != nil || e.Name != "model" || e.Phase != "start" || e.Outcome != "" || e.Cause != "" {
+		if a != nil || e.Name != "model" || !isStart(e) || e.Bytes != 0 {
 			return false
 		}
 		s.Attempts[e.Attempt] = &attempt{Role: e.Role, launch: e}
@@ -165,23 +192,31 @@ func (s *summary) record(e journeys.Event) bool {
 	if a == nil || a.Role != e.Role || a.launch.Host != e.Host {
 		return false
 	}
+	return a.accept(e, s.Total)
+}
+
+func (a *attempt) accept(e journeys.Event, total work) bool {
 	if e.Kind == journeys.Prompt {
 		return a.command.ID == "" && e.Harness == a.launch.Harness &&
-			e.Bytes <= math.MaxInt-s.Total.PromptBytes && pair(&a.prompt, e)
+			e.Bytes <= math.MaxInt-total.PromptBytes && pair(&a.prompt, e)
 	}
-	return a.prompt.ID != "" && e.Bytes <= math.MaxInt-s.Total.CommandBytes && pair(&a.command, e)
+	return a.prompt.ID != "" && e.Bytes <= math.MaxInt-total.CommandBytes && pair(&a.command, e)
+}
+
+func isStart(e journeys.Event) bool {
+	return e.Phase == phaseStart && e.Cause == "" && e.Outcome == ""
 }
 
 func pair(open *journeys.Event, e journeys.Event) bool {
-	if e.Phase == "start" {
-		if open.ID != "" || e.Cause != "" || e.Outcome != "" || (e.Kind == journeys.Command && e.Bytes != 0) {
+	if isStart(e) {
+		if open.ID != "" || (e.Kind == journeys.Command && e.Bytes != 0) {
 			return false
 		}
 		*open = e
 		return true
 	}
-	if e.Phase != "end" || open.ID == "" || e.Cause != open.ID || e.Name != open.Name || open.Model != e.Model ||
-		(e.Outcome != "ok" && e.Outcome != "failed") || (e.Kind == journeys.Prompt && e.Bytes != 0) {
+	if e.Phase != phaseEnd || open.ID == "" || e.Cause != open.ID || e.Name != open.Name || open.Model != e.Model ||
+		(e.Outcome != "ok" && e.Outcome != outcomeFailed) || (e.Kind == journeys.Prompt && e.Bytes != 0) {
 		return false
 	}
 	*open = journeys.Event{}
@@ -197,6 +232,17 @@ func (s *summary) validate(r timeline.Evidence, expected, filename string) {
 	if r.Revision != expected || !fullRevision.MatchString(expected) {
 		s.Ambiguity = append(s.Ambiguity, "unexpected or invalid revision")
 	}
+	s.checkVerdict(r)
+	timing, err := timeline.Summarize(r.Events)
+	if len(r.Events) == 0 || err != nil || !reflect.DeepEqual(timing, r.Time) {
+		s.Ambiguity = append(s.Ambiguity, "missing or inconsistent timeline")
+	}
+	if r.Elapsed <= 0 || r.Elapsed < timing.Wall {
+		s.Ambiguity = append(s.Ambiguity, "invalid elapsed time")
+	}
+}
+
+func (s *summary) checkVerdict(r timeline.Evidence) {
 	if r.Passed != (strings.TrimSpace(r.Failure) == "") || (r.Passed && len(r.Checks) == 0) {
 		s.Ambiguity = append(s.Ambiguity, "inconsistent verdict")
 	}
@@ -205,13 +251,6 @@ func (s *summary) validate(r timeline.Evidence, expected, filename string) {
 			s.Ambiguity = append(s.Ambiguity, "invalid or contradictory check")
 		}
 		s.Checks[c.Name] = c.Pass
-	}
-	timing, err := timeline.Summarize(r.Events)
-	if len(r.Events) == 0 || err != nil || !reflect.DeepEqual(timing, r.Time) {
-		s.Ambiguity = append(s.Ambiguity, "missing or inconsistent timeline")
-	}
-	if r.Elapsed <= 0 || r.Elapsed < timing.Wall {
-		s.Ambiguity = append(s.Ambiguity, "invalid elapsed time")
 	}
 }
 
@@ -224,18 +263,19 @@ var (
 // Command replies include failed output. Assessment pages already occur within it.
 func (w *work) count(e journeys.Event) {
 	switch {
-	case e.Kind == journeys.Process && e.Name == "model" && e.Phase == "start":
+	case e.Kind == journeys.Process && e.Name == "model" && e.Phase == phaseStart:
 		w.Starts++
-	case e.Kind == journeys.Prompt && e.Phase == "start":
+	case e.Kind == journeys.Prompt && e.Phase == phaseStart:
 		w.Prompts++
 		w.PromptBytes += e.Bytes
-	case e.Kind == journeys.Prompt && e.Phase == "end" && e.Outcome == "failed":
+	case e.Kind == journeys.Prompt && e.Phase == phaseEnd && e.Outcome == outcomeFailed:
 		w.FailedPrompts++
-	case e.Kind == journeys.Command && e.Phase == "start":
+	case e.Kind == journeys.Command && e.Phase == phaseStart:
 		w.Commands++
-	case e.Kind == journeys.Command && e.Phase == "end":
+	case e.Kind == journeys.Command && e.Phase == phaseEnd:
+		w.CommandReplies++
 		w.CommandBytes += e.Bytes
-		if e.Outcome == "failed" {
+		if e.Outcome == outcomeFailed {
 			w.FailedCommands++
 		}
 	}

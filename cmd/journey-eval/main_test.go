@@ -253,3 +253,39 @@ func TestSeparateAttempts(t *testing.T) {
 		t.Fatalf("failed and subsequent starts not individually visible: %s", &out)
 	}
 }
+
+func TestAssessmentBytesArePartOfCommandOutput(t *testing.T) {
+	t.Parallel()
+	r := handoff(t)
+	r.Events[3].Outcome = "ok"
+	page := journeys.Event{
+		Source:  "observer",
+		Seq:     2,
+		ID:      "page",
+		Role:    "director",
+		Attempt: "process-1",
+		Kind:    journeys.Protocol,
+		Name:    "assessment-page",
+		Bytes:   194,
+		Outcome: "question",
+		Elapsed: r.Events[len(r.Events)-1].Elapsed,
+	}
+	r.Events = append(r.Events, page)
+	for _, attemptID := range []string{"process-1", "process-2"} {
+		r.Events[len(r.Events)-1].Attempt = attemptID
+		r.Time, _ = timeline.Summarize(r.Events)
+		var out bytes.Buffer
+		ok := run([]string{revision, save(t, r)}, &out)
+		var got struct {
+			AssessmentPages, AssessmentBytes int
+			Total                            struct{ CommandBytes, CommandReplies int }
+		}
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if ok != (attemptID == "process-1") || got.Total.CommandBytes != 194 || got.Total.CommandReplies != 1 ||
+			(ok && (got.AssessmentPages != 1 || got.AssessmentBytes != 194)) {
+			t.Errorf("incorrect reply attribution on %s: %s", attemptID, &out)
+		}
+	}
+}
