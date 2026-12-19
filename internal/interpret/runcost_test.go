@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -145,18 +144,6 @@ func runCostSeed(t *testing.T, s *store.Store, repo string) runCostSeeded {
 	return seeded
 }
 
-// runCostFreeze prepares the review of the test epic through the runner, which stores the epic's slowdowns and freezes its
-// review, and fails the test when the prepare does.
-func runCostFreeze(t *testing.T, s *store.Store) {
-	t.Helper()
-	run := reviewWorkStartRun(t, s, reviewNodeKind)
-	runner := reviewWorkRunner(s, &fakeSteps{store: s}, &reviewWorkReviewers{}, reviewWorkGetenv(t))
-	prepare := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: reviewNodeKind, Run: run}
-	if err := runner.work(context.Background(), epicOf(t, s), prepare, runClock()); err != nil {
-		t.Fatalf("prepare review: %v", err)
-	}
-}
-
 // runCostReview returns the review of the test epic as the store holds it.
 func runCostReview(t *testing.T, s *store.Store) store.Review {
 	t.Helper()
@@ -216,7 +203,7 @@ func TestRunCostSlowdownsListedAtReviewFreeze(t *testing.T) {
 	runCostSetup(t, s, repo, base, candidate)
 	seeded := runCostSeed(t, s, repo)
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	if frozen := runCostReview(t, s).Frozen; frozen != candidate {
 		t.Fatalf("review frozen at %s, want the candidate %s", frozen, candidate)
@@ -251,11 +238,15 @@ func TestRunCostSlowdownsListedAtReviewFreeze(t *testing.T) {
 func TestRunCostSlowdownsFloorsFromTheProjectFileAtBase(t *testing.T) {
 	t.Parallel()
 	s := openRunStore(t)
-	repo, base, candidate := runCostRepo(t, "[run_cost]\ntest_floor = 60\n")
+	repo, base, _ := runCostRepo(t, "[run_cost]\ntest_floor = 60\n")
+	// Reading the candidate's policy would incorrectly list the slowdown.
+	nodeWrite(t, repo, ".orrery/project.toml", "[run_cost]\ntest_floor = 5\n")
+	nodeGit(t, repo, "commit", "-q", "-am", "lower the test floor")
+	candidate := nodeGit(t, repo, "rev-parse", "HEAD")
 	runCostSetup(t, s, repo, base, candidate)
 	runCostSeed(t, s, repo)
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	if listed := runCostStored(t, s); len(listed) != 0 {
 		t.Errorf("stored slowdowns = %+v, want none: the project file's test_floor of 60s is over the 20s of TestSlow",
@@ -271,7 +262,7 @@ func TestRunCostSlowdownsNoneWithoutRecordedRuns(t *testing.T) {
 	s := openRunStore(t)
 	runCostSetup(t, s, runRepo, runBase, runBase)
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	review := runCostReview(t, s)
 	if review.Frozen != runBase {
@@ -294,7 +285,7 @@ func TestRunCostIgnoresUnrelatedMeasurementAtReviewFreeze(t *testing.T) {
 	runCostEnd(t, s, other, store.NodeCheckEnd{Stdout: "unrelated lint: clean\n"})
 	runCostRecord(t, s, runRepo, runEpic, "node check "+other.ID, 100, runCostPassed(60*time.Second))
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	if review := runCostReview(t, s); review.Frozen != runBase || review.Slowdowns != "" {
 		t.Fatalf(

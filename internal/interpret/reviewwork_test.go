@@ -128,6 +128,23 @@ func reviewWorkPassIntegration(t *testing.T, s *store.Store, run store.NodeRun) 
 	}
 }
 
+// reviewWorkPrepare freezes the current integration through the runner, including its cost measurements.
+func reviewWorkPrepare(t *testing.T, s *store.Store) store.NodeRun {
+	t.Helper()
+	run := reviewWorkStartRun(t, s, reviewNodeKind)
+	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
+	act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: reviewNodeKind, Run: run}
+	epic := epicOf(t, s)
+	if err := runner.work(t.Context(), epic, act, runClock()); err != nil {
+		t.Fatalf("prepare review: %v", err)
+	}
+	frozen := runAt(t, s, run.Path)
+	if frozen.Revision == "" || frozen.Revision != epic.StoredBase {
+		t.Fatalf("review revision %q, want current integration %q", frozen.Revision, epic.StoredBase)
+	}
+	return frozen
+}
+
 // reviewWorkFrozenRun starts the review run of the test epic and freezes its review at reviewWorkFrozen, and returns the
 // run as the store holds it, at that revision.
 func reviewWorkFrozenRun(t *testing.T, s *store.Store) store.NodeRun {
@@ -165,15 +182,8 @@ func TestReviewPrepareFreezesAtStoredBaseAndSetsReviewing(t *testing.T) {
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
 	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewWorkStored))
-	run := reviewWorkStartRun(t, s, reviewNodeKind)
-	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
-	epic := epicOf(t, s)
-	act := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: reviewNodeKind, Run: run}
-	if err := runner.work(ctx, epic, act, runClock()); err != nil {
-		t.Fatalf("work: %v", err)
-	}
-
-	if got := runAt(t, s, run.Path).Revision; got != reviewWorkStored {
+	run := reviewWorkPrepare(t, s)
+	if got := run.Revision; got != reviewWorkStored {
 		t.Errorf("review run revision = %q, want the stored base %q", got, reviewWorkStored)
 	}
 	review, err := s.EpicReview(ctx, runEpic)
@@ -253,7 +263,8 @@ func TestReviewStartStartsReviewerAndVerifierUnits(t *testing.T) {
 	ctx := context.Background()
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
-	run := reviewWorkFrozenRun(t, s)
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewWorkFrozen))
+	run := reviewWorkPrepare(t, s)
 	epic := epicOf(t, s)
 	reviewers := &reviewWorkReviewers{}
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
@@ -365,7 +376,7 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 		t.Fatal(err)
 	}
 	reviewWorkPassIntegration(t, s, integrate)
-	run := reviewWorkFrozenRun(t, s)
+	run := reviewWorkPrepare(t, s)
 	fake := &reviewWorkReviewers{}
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
 	runner := reviewWorkRunner(s, steps, fake, reviewWorkGetenv(t))
@@ -416,7 +427,8 @@ func TestReviewStartReturnsStartErrors(t *testing.T) {
 			ctx := context.Background()
 			s := openRunStore(t)
 			createRunEpic(t, s, store.EpicWorkflow{})
-			run := reviewWorkFrozenRun(t, s)
+			reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewWorkFrozen))
+			run := reviewWorkPrepare(t, s)
 			steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}, refuseFrom: tc.refuseFrom, err: tc.err}
 			runner := reviewWorkRunner(s, steps, &reviewWorkReviewers{}, reviewWorkGetenv(t))
 			finding := runnerLedger()[0]
@@ -516,8 +528,12 @@ func TestReviewStartReadsTheChangeFromTheEpicsBase(t *testing.T) {
 	ctx := context.Background()
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
-	run := reviewWorkFrozenRun(t, s)
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewWorkFrozen))
+	run := reviewWorkPrepare(t, s)
 	epic := epicOf(t, s)
+	if epic.StoredBase == epic.Base {
+		t.Fatalf("review requires a change over the original base %q", epic.Base)
+	}
 	reviewers := &reviewWorkReviewers{}
 	steps := &reviewWorkSteps{fakeSteps: fakeSteps{store: s}}
 	runner := reviewWorkRunner(s, steps, reviewers, reviewWorkGetenv(t))
