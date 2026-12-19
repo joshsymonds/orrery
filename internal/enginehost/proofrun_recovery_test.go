@@ -113,6 +113,11 @@ func (p *proofReplay) AppendAuthorizedProofs(
 	if p.filed[in.WriteID] != nil {
 		return proof.Receipt{}, proof.ErrConflict
 	}
+	// Inventory writes have no result. Count the declaration once under
+	// its write ID. An assessment can have a result for each request.
+	if in.Records[0].GetDeclaration() != nil {
+		p.filed[in.WriteID] = in.Records[0]
+	}
 	for _, record := range in.Records {
 		if record.GetResult() != nil {
 			p.filed[record.RequestId] = record
