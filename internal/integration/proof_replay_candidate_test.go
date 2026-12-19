@@ -35,7 +35,7 @@ func buildCutover(t *testing.T) cutoverBuild {
 			"go",
 			"build",
 			"-tags",
-			"sqlite_preupdate_hook,libsqlite3,proofreplay",
+			"proofreplay",
 			"-o",
 			path,
 			pkg,

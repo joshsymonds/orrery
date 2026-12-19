@@ -81,7 +81,7 @@ func newExecutionReplay(t *testing.T) *executionReplay {
 		"go",
 		"build",
 		"-tags",
-		"sqlite_preupdate_hook,libsqlite3,proofreplay",
+		"proofreplay",
 		"-o",
 		r.binary,
 		"../../cmd/orreryd",
