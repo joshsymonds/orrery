@@ -159,7 +159,7 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 		}
 		now.merge = &merge
 	}
-	if err = now.specialistEvidence(); err != nil {
+	if err := now.specialistEvidence(); err != nil {
 		return now, err
 	}
 	return now, nil
@@ -502,12 +502,14 @@ func releaseDuties(
 	duties := integratedDuties()
 	generated := reviewers.Generate(roster, exclusions)
 	joined := map[string]bool{}
+	for _, review := range covered {
+		joined[review.Name] = true
+	}
 	for _, rev := range slices.Concat(
 		reviewers.ForStage(generated, reviewers.StageEpic),
 		reviewers.ForStage(generated, reviewers.StageRelease),
 	) {
-		if joined[rev.Name] ||
-			slices.ContainsFunc(covered, func(c enginehost.ReleaseEpicReview) bool { return c.Name == rev.Name }) {
+		if joined[rev.Name] {
 			continue
 		}
 		joined[rev.Name] = true
