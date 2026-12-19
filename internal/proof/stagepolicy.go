@@ -156,6 +156,22 @@ type BoundCheck struct {
 	Limit int64    `toml:"limit"`
 }
 
+// PeerChecks returns every reviewed command implemented by this phase.
+// Two stages can share a measurement only under the same mapping. A stage
+// requiring its own sample never participates, even as a producer.
+func (binding StageBinding) PeerChecks(phase string) []BoundCheck {
+	if binding.Scope.Fresh || binding.Scope.Always || binding.Scope.AfterRelease {
+		return nil
+	}
+	var checks []BoundCheck
+	for _, check := range binding.Checks {
+		if check.Phase == phase {
+			checks = append(checks, check)
+		}
+	}
+	return checks
+}
+
 func (binding StageBinding) validateChecks() error {
 	seen := names{}
 	for _, check := range binding.Checks {

@@ -24,7 +24,6 @@ func peerStages(t *testing.T, n int) []*groupStage {
 }
 func compositionPeers(t *testing.T, n int, stage string) []*groupStage {
 	t.Helper()
-	ctx := t.Context()
 	data, policyErr := os.ReadFile("../../" + proof.StagePolicyPath)
 	if policyErr != nil {
 		t.Fatal(policyErr)
@@ -49,13 +48,23 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 		stage = store.TakeMainKind
 		policyText, decl = printPolicy, printCatalog
 	}
+	targets := make([]string, n)
+	for i := range targets {
+		targets[i] = stage
+	}
+	return projectPeers(t, policyText, decl, targets)
+}
+
+func projectPeers(t *testing.T, policyText, decl string, targets []string) []*groupStage {
+	t.Helper()
+	ctx := t.Context()
+	n := len(targets)
 	p, pin, stages, policy := productionFixtureFiles(t, policyText, decl)
 	peers := make([]string, n-1)
 	for i := range peers {
 		peers[i] = fmt.Sprintf("test-1234567/peer-%d", i)
 	}
 	first := activationDelivery(t, p, pin, stages, nil, peers...)
-	binding := policy.Bindings[slices.IndexFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage == stage })]
 	placement := &groupPlacement{productionStages: p, finish: true, peer: true}
 	if decl != "" {
 		placement.coverage = map[string][]string{"book": {"index", "print"}}
@@ -78,6 +87,8 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 	})
 	out := make([]*groupStage, 0, n)
 	for i, id := range append([]string{first.ID}, peers...) {
+		stage := targets[i]
+		binding := policy.Bindings[slices.IndexFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage == stage })]
 		row, readErr := p.st.Epic(ctx, id)
 		if readErr != nil {
 			t.Fatal(readErr)
@@ -94,6 +105,8 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 		}
 		if stage == store.TakeMainKind {
 			node.Path = "M2/take_main"
+		}
+		if slices.Contains(targets, store.TakeMainKind) {
 			node.Revision = "merged-origin"
 		}
 		if err := p.st.StartNodes(ctx, id, []store.NodeRun{node}, nil, routingNow()); err != nil {
@@ -103,7 +116,7 @@ checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just 
 		if agreementErr != nil {
 			t.Fatal(agreementErr)
 		}
-		if stage == store.TakeMainKind {
+		if node.Revision != row.StoredBase {
 			if err := p.st.ClaimBatch(ctx, id, node.Path, node.Attempt, node.Revision, "refs", "{}", nil); err != nil {
 				t.Fatal(err)
 			}
@@ -574,5 +587,71 @@ func TestCheckMeasurementRefusals(t *testing.T) {
 	in.Actual.Tree = "stale"
 	if proof.Measurement(in.Actual) != nil {
 		t.Fatal("accepted stale digest")
+	}
+}
+
+// Two Changes at the same provisional commit owe the same reviewed suite.
+// The sync and integration have different node, activation and review owners.
+func crossStagePeers(t *testing.T) []*groupStage {
+	t.Helper()
+	data, err := os.ReadFile("../../" + proof.StagePolicyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := strings.Replace(string(data), `stage = "integrate"
+scope = { required = true, phases = ["check-changed"`, `stage = "integrate"
+checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just check"], limit=1800 }]
+scope = { required = true, phases = ["check", "check-changed"`, 1)
+	return projectPeers(t, policy, "", []string{store.TakeMainKind, "integrate"})
+}
+
+func TestCrossStageChecks(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"completed", "concurrent", "recovering"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			peers := crossStagePeers(t)
+			a, b := peers[0], peers[1]
+			ctx := t.Context()
+			switch mode {
+			case "completed":
+				if err := runPeer(ctx, a); err != nil {
+					t.Fatal(err)
+				}
+				reopenReceiver(t, b)
+			case "concurrent":
+				done := make(chan error, len(peers))
+				for _, s := range peers {
+					go func() { done <- runPeer(ctx, s) }()
+				}
+				for range peers {
+					if err := <-done; err != nil {
+						t.Error(err)
+					}
+				}
+				verifyPeerResults(t, peers, 1)
+				return
+			case "recovering":
+				stopped, cancel := context.WithCancel(ctx)
+				defer cancel()
+				a.runs.Services.Executor = interruptedPeer{a.placement, cancel}
+				if err := runPeer(stopped, a); !errors.Is(err, context.Canceled) {
+					t.Fatalf("lost observation: %v", err)
+				}
+				reopenReceiver(t, b)
+				if err := runPeer(ctx, b); !errors.Is(err, proof.ErrCheckRunning) || b.placement.launches.Load() != 1 {
+					t.Fatalf("receiver bypassed admitted producer: %v launches=%d", err, b.placement.launches.Load())
+				}
+				reopenReceiver(t, a)
+				if err := a.runs.Resume(ctx, a.a); err != nil {
+					t.Fatal(err)
+				}
+				reopenReceiver(t, b)
+			}
+			if err := runPeer(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			verifyPeerResults(t, peers, 1)
+		})
 	}
 }
