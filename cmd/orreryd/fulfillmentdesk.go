@@ -18,9 +18,8 @@ import (
 )
 
 // fulfillmentDesk is where a fulfillment assessment waits for the Design's working Director to answer it in its own
-// conversation, instead of starting a verifier step. Only the private ordinary controller makes one. It holds nothing
-// durable: an assessment left unanswered when its pass ends is withdrawn, nothing is credited, and the next pass asks
-// again of the retained observation.
+// conversation. The desk withdraws unanswered assessments when the pass ends. The next pass asks again about
+// the retained observation without crediting the unanswered assessment.
 //
 // A read in progress looks again after every change, so a question posted while the Director reads needs nothing more.
 // A question no read can return, because none is in progress or the one in progress leaves without it, gets a durable
@@ -104,7 +103,7 @@ type collectionOutcome struct {
 	gap     string
 }
 
-// deskCollection is one pass's mark on the desk. A nil one, from a nil desk, marks nothing.
+// deskCollection is one pass's mark on the desk.
 type deskCollection struct {
 	desk  *fulfillmentDesk
 	pass  *deskPass
@@ -144,23 +143,16 @@ func (d *fulfillmentDesk) stirred() <-chan struct{} {
 }
 
 // Refresh wakes every waiting reader to read its delivered combination again, and every waiting question to check it
-// is still current. A nil desk does nothing.
+// is still current.
 func (d *fulfillmentDesk) Refresh() {
-	if d == nil {
-		return
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.notify()
 	d.stir()
 }
 
-// boot records that the collector's first pass has queued every delivery it found collecting. A nil desk does
-// nothing.
+// boot records that the collector's first pass has queued every delivery it found collecting.
 func (d *fulfillmentDesk) boot() {
-	if d == nil {
-		return
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.booted = true
@@ -238,11 +230,8 @@ func (d *fulfillmentDesk) waitsOnAnother(director, contract string) bool {
 }
 
 // expect queues a collection of contract that has not begun, so a read waits for it rather than hearing none is
-// running. The returned function ends the expectation. A nil desk queues nothing.
+// running. The returned function ends the expectation.
 func (d *fulfillmentDesk) expect(contract string) func() {
-	if d == nil {
-		return func() {}
-	}
 	d.mu.Lock()
 	pass := d.passOf(contract)
 	pass.queued++
@@ -258,11 +247,8 @@ func (d *fulfillmentDesk) expect(contract string) func() {
 	}
 }
 
-// collecting marks one pass over delivery's combination. A nil desk marks nothing.
+// collecting marks one pass over delivery's combination.
 func (d *fulfillmentDesk) collecting(delivery *v1.DeliveryRecord) *deskCollection {
-	if d == nil {
-		return nil
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	pass := d.passOf(delivery.GetContract())
@@ -274,9 +260,6 @@ func (d *fulfillmentDesk) collecting(delivery *v1.DeliveryRecord) *deskCollectio
 
 // asked reports whether a question was posted on the contract since the pass began.
 func (c *deskCollection) asked() bool {
-	if c == nil {
-		return false
-	}
 	c.desk.mu.Lock()
 	defer c.desk.mu.Unlock()
 	return c.pass.posts != c.posts
@@ -284,9 +267,6 @@ func (c *deskCollection) asked() bool {
 
 // end ends the pass with the snapshot it collected and how it ended. Only the first call counts.
 func (c *deskCollection) end(snapshot string, outcome collectionOutcome) {
-	if c == nil {
-		return
-	}
 	c.once.Do(func() {
 		c.desk.mu.Lock()
 		defer c.desk.mu.Unlock()

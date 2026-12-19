@@ -20,7 +20,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -44,8 +43,7 @@ type productionStages struct {
 	host      *sessionHost
 	hosts     hostexec.Hosts
 	getenv    func(string) string
-	// assessments addresses fulfillment assessments to the Design's working Director. Only the private ordinary
-	// controller has one.
+	// assessments addresses fulfillment assessments to the Design's working Director.
 	assessments *fulfillmentDesk
 }
 
@@ -68,12 +66,10 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 		getenv:             getenv,
 		StageCompletion:    st,
 		DeliveryInspection: st,
+		assessments:        newFulfillmentDesk(st, h.fleetNow),
+		discovery:          new(enginehost.RecipeDiscovery),
 	}
-	service.discovery = new(enginehost.RecipeDiscovery)
-	if ordinary.Enabled() {
-		service.assessments = newFulfillmentDesk(st, h.fleetNow)
-		service.assessments.logger = h.logger
-	}
+	service.assessments.logger = h.logger
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, &stageVerifier{service})
 	h.proofRuns.WakeChecks = h.flowWake.Wake
@@ -316,7 +312,7 @@ func (p *productionStages) ResolveRelease(
 	if !request.AfterRelease {
 		plan.Solutions = claimSolutions(epic)
 	}
-	if ordinary.Enabled() && selection.Head != epic.StoredBase {
+	if selection.Head != epic.StoredBase {
 		live, readErr := p.st.EpicFlow(ctx, epic.ID)
 		if readErr != nil {
 			return plan, fmt.Errorf("release gates: %w", readErr)
@@ -374,14 +370,18 @@ func (p *stageVerifier) AssessProof(
 	j proof.Judgment,
 	expectation *proof.Record,
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
-	if ordinary.Enabled() && j.Stage.Stage == fulfillmentStage {
-		return p.ordinaryFulfillment(ctx, j, expectation)
-	}
 	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
 	if err != nil {
 		return nil, nil, err
 	}
 	defer p.driver.Runs.LogProofTime(j.Request.Scope.Change, "judgment", j.Request.Id, time.Now())
+	if j.Stage.Stage == fulfillmentStage {
+		decision, verdicts, err := p.assessments.ask(ctx, m, j, expectation)
+		if err != nil {
+			return nil, nil, fmt.Errorf("assessment by the Director: %w", err)
+		}
+		return decision, verdicts, nil
+	}
 	decision, verdicts, err := m.AssessProof(ctx, j, expectation)
 	if err != nil {
 		return nil, nil, fmt.Errorf("proof assessment: %w", err)

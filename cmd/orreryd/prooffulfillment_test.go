@@ -454,6 +454,8 @@ func checkFulfillmentInventory(t *testing.T, shared bool) {
 	if !changes[fixture.owner.ID] || !changes[fixture.peer] {
 		t.Fatal("lost shipment", changes)
 	}
+	// For each Change the first measurement is mandatory. Only the second
+	// claim has an observation to consider reusing.
 	var inventories int
 	fixture.stages.driver.Inventory = func() proof.StageDiscovery {
 		inventories++
@@ -466,7 +468,7 @@ func checkFulfillmentInventory(t *testing.T, shared bool) {
 		}
 		fixture.verifyClaims(t, pass, shared)
 		t.Logf("%s: %d inventories, %d launches, %d selections", pass, inventories, f.launches, f.decisions)
-		if inventories != 2 || f.launches != want || f.decisions != 4 {
+		if inventories != 2 || f.launches != want || f.decisions != 2 {
 			t.Errorf("%s: want one inventory per Change, separate judgments, no settled redrive", pass)
 		}
 	}
@@ -482,7 +484,7 @@ func checkFulfillmentInventory(t *testing.T, shared bool) {
 	default:
 		t.Fatal("no wake for changed measurement")
 	}
-	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != want+1 || f.decisions != 5 {
+	if err := fixture.collector.collect(ctx, fixture.peer); err != nil || f.launches != want+1 || f.decisions != 2 {
 		t.Fatalf("want one replacement: %v, launches %d, selections %d", err, f.launches, f.decisions)
 	}
 	fixture.verifyClaims(t, "replaced", shared)
@@ -559,7 +561,7 @@ func (fixture *deliveryCase) interactionRuns(t *testing.T, change string) []stri
 func checkSharedAcceptance(t *testing.T) {
 	fixture := sharedDelivery(t)
 	f := fixture.placement
-	if err := fixture.collector.collect(t.Context()); err != nil || f.launches != 2 || f.decisions != 4 {
+	if err := fixture.collector.collect(t.Context()); err != nil || f.launches != 2 || f.decisions != 2 {
 		t.Fatalf("restart launches=%d selections=%d: %v", f.launches, f.decisions, err)
 	}
 	runs := make([]string, 0, 2)
@@ -634,12 +636,12 @@ func checkInterruptedReuse(t *testing.T, retire bool) {
 			t,
 			fixture.peer,
 		); len(ids) != 2 || ids[0] == ids[1] || f.launches != 4 ||
-			f.decisions != 6 {
+			f.decisions != 2 {
 			t.Fatalf("reselected after loss: %v, %d launches, %d selections", ids, f.launches, f.decisions)
 		}
 		return
 	}
-	if err := collector.collect(ctx); err != nil || f.launches != 2 || f.decisions != 4 {
+	if err := collector.collect(ctx); err != nil || f.launches != 2 || f.decisions != 2 {
 		t.Fatalf("resume launches=%d selections=%d: %v", f.launches, f.decisions, err)
 	}
 	if ids := fixture.interactionRuns(t, fixture.peer); len(ids) != 2 || ids[0] != ids[1] {

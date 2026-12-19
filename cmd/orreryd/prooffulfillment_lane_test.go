@@ -135,7 +135,6 @@ func TestCollectionRequeuesAfterAFailedRead(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newDeliveryCase(t, false, false)
-	f.stages.assessments = newFulfillmentDesk(&deskBell{}, deskNow)
 	f.placement.sources = f.inputs("producer")
 	f.ship(f.owner.ID, 1, "consumer")
 	f.ship(f.peer, 1, "producer")

@@ -132,7 +132,9 @@ func (l *priorCommits) AppendAuthorizedProofs(
 	return receipt, nil
 }
 
-func priorReviewCase(t *testing.T, interrupt bool) (*deliveryCase, *proofStepScript, *priorLog, *priorCommits) {
+func priorReviewCase(
+	t *testing.T, interrupt bool,
+) (*deliveryCase, *ordinaryJudge, *proofStepScript, *priorLog, *priorCommits) {
 	t.Helper()
 	f := newDeliveryCase(t, false, true)
 	f.placement.failAssertion = false
@@ -140,7 +142,7 @@ func priorReviewCase(t *testing.T, interrupt bool) (*deliveryCase, *proofStepScr
 	f.ship(f.owner.ID, 1, "consumer")
 	f.ship(f.peer, 1, "producer")
 	script := &proofStepScript{results: map[string]string{}, offerReuse: true}
-	f.useJudges(t, script)
+	judge := f.useDirector(t, script)
 	log := &priorLog{pass: 1, borrowed: map[string]bool{}}
 	runs := f.stages.host.proofRuns
 	app, ok := runs.Services.Application.(enginehost.ProofApplicability)
@@ -151,7 +153,7 @@ func priorReviewCase(t *testing.T, interrupt bool) (*deliveryCase, *proofStepScr
 	runs.Services.Application = app
 	ledger := &priorCommits{Store: f.st, log: log, interrupt: interrupt}
 	runs.Ledger = ledger
-	return f, script, log, ledger
+	return f, judge, script, log, ledger
 }
 
 // A borrowed receiver's joint assessment discovers live inputs before and
@@ -163,13 +165,13 @@ func TestPriorReviewDiscoveries(t *testing.T) {
 	t.Parallel()
 	t.Run("fresh", func(t *testing.T) {
 		t.Parallel()
-		f, script, log, _ := priorReviewCase(t, false)
-		if err := f.collector.collect(t.Context()); err != nil {
+		f, judge, script, log, _ := priorReviewCase(t, false)
+		if err := f.collectAnswers(t, judge, 4); err != nil {
 			t.Fatal(err)
 		}
 		borrowed := log.borrowedKeys(t)
 		if len(borrowed) != 2 || f.placement.launches != 2 ||
-			script.starts != (proofStepCounts{selection: 4, assessment: 4}) {
+			script.starts != (proofStepCounts{selection: 2}) {
 			t.Fatalf("want two measured and two borrowed receivers: borrowed %q, launches %d, starts %+v",
 				borrowed, f.placement.launches, script.starts)
 		}
@@ -186,8 +188,8 @@ func TestPriorReviewDiscoveries(t *testing.T) {
 
 	t.Run("replay", func(t *testing.T) {
 		t.Parallel()
-		f, script, log, ledger := priorReviewCase(t, true)
-		if err := f.collector.collect(t.Context()); !errors.Is(err, proof.ErrUnavailable) {
+		f, judge, script, log, ledger := priorReviewCase(t, true)
+		if err := f.collectAnswers(t, judge, 4); !errors.Is(err, proof.ErrUnavailable) {
 			t.Fatalf("want interrupted borrowed reviews, got %v", err)
 		}
 		borrowed := log.borrowedKeys(t)
@@ -203,9 +205,7 @@ func TestPriorReviewDiscoveries(t *testing.T) {
 		judged := script.starts
 		ledger.interrupt = false
 		log.next()
-		if err := f.collector.collect(t.Context()); err != nil {
-			t.Fatalf("replay: %v", err)
-		}
+		f.collectWithoutQuestions(t, judge)
 		if script.starts != judged || f.placement.launches != 2 {
 			t.Fatalf("replay judged or measured again: starts %+v, launches %d", script.starts, f.placement.launches)
 		}

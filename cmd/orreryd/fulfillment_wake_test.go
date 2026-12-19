@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -18,91 +19,52 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// End reviews through the real restart publication path. Other replies
-// complete synchronously and notify the same interpreter relay.
-type publishingJudge struct {
-	*proofStepScript
-	host        *sessionHost
-	st          *store.Store
-	interrupted map[string]bool
+// A failed wake cannot credit the measurements or schedule a collection loop.
+// An external retry must ask about the same observations.
+type failedAssessmentWake struct {
+	deskNotice
+	attempts int
 }
 
-func (j *publishingJudge) Start(ctx context.Context, step enginehost.StepStart) (string, error) {
-	id, err := j.proofStepScript.Start(ctx, step)
-	if err != nil {
-		return "", err
-	}
-	if j.interrupted == nil || !strings.Contains(step.Schema, `"assertion"`) {
-		j.host.stepEpicWake(step.Epic)
-		return id, nil
-	}
-	add := store.StepAdd{
-		ID:       id,
-		Epic:     step.Epic,
-		Agent:    step.Role,
-		ReadOnly: true,
-		Prompt:   step.Prompt,
-		Caller:   step.Caller,
-	}
-	if err = j.st.ApplyEngine(ctx, []store.EngineOp{add}, routingNow()); err != nil {
-		return "", fmt.Errorf("add review: %w", err)
-	}
-	if err = j.host.steps.Reconcile(ctx); err != nil {
-		return "", fmt.Errorf("interrupt review: %w", err)
-	}
-	j.interrupted[id] = true
-	return id, nil
-}
-
-func (j *publishingJudge) Subscribe(ctx context.Context, ids []string) (*enginehost.StepSubscription, error) {
-	if len(ids) == 1 && j.interrupted[ids[0]] {
-		return j.host.steps.Subscribe(ctx, ids)
-	}
-	return j.proofStepScript.Subscribe(ctx, ids)
+func (w *failedAssessmentWake) FulfillmentAssessments(context.Context, *v1.DeliveryRecord, time.Time) (string, error) {
+	w.attempts++
+	return "", proof.ErrUnavailable
 }
 
 func TestFulfillmentWake(t *testing.T) {
 	for _, interrupt := range []bool{true, false} {
 		t.Run(fmt.Sprintf("interrupted=%t", interrupt), func(t *testing.T) {
-			ctx := t.Context()
 			f := newDeliveryCase(t, false, false)
+			f.shipBoth(t)
 			h := f.stages.host
-			f.placement.sources = f.inputs("producer")
-			f.ship(f.owner.ID, 1, "consumer")
-			f.ship(f.peer, 1, "producer")
-			f.takeWake(t)
-			h.steps = enginehost.NewSteps(
-				enginehost.StepsConfig{Store: f.st, Writer: remoteGrantWriter(t, f.st), EpicWake: h.stepEpicWake},
-			)
-			t.Cleanup(h.steps.Close)
 			h.proofRuns.WakeChecks = h.flowWake.Wake
-			j := &publishingJudge{proofStepScript: &proofStepScript{results: map[string]string{}}, host: h, st: f.st}
+			script := &proofStepScript{results: map[string]string{}}
+			judge := f.useDirector(t, script)
 			if interrupt {
-				j.interrupted = map[string]bool{}
+				failed := &failedAssessmentWake{deskNotice: judge.bell}
+				judge.desk.notice = failed
+				err := f.collector.collect(t.Context(), f.peer)
+				if !errors.Is(err, proof.ErrUnavailable) || failed.attempts != 2 || f.placement.launches != 2 {
+					t.Fatalf("wakes %d, launches %d, collection %v", failed.attempts, f.placement.launches, err)
+				}
+				judge.desk.notice = judge.bell
+				if len(f.interactionRuns(t, f.peer))+len(f.interactionRuns(t, f.owner.ID)) != 0 {
+					t.Fatal("credited unanswered assessments")
+				}
+				select {
+				case queued := <-f.collector.wake:
+					t.Fatalf("failed assessment scheduled another collection for %v", queued)
+				default:
+				}
 			}
-			f.useJudges(t, j)
-			err := f.collector.collect(ctx, f.peer)
-			if interrupt && (!errors.Is(err, proof.ErrUnavailable) || len(j.interrupted) != 2) ||
-				!interrupt && err != nil {
-				t.Fatalf("interrupted %d, collection: %v", len(j.interrupted), err)
-			}
-			if j.starts.assessment != 2 || f.placement.launches != 2 {
-				t.Fatalf("starts %+v launches %d", j.starts, f.placement.launches)
+			if err := f.collectAnswers(t, judge, 2, f.peer); err != nil ||
+				script.starts != (proofStepCounts{}) || f.placement.launches != 2 {
+				t.Fatalf("collection %v, starts %+v launches %d", err, script.starts, f.placement.launches)
 			}
 			select {
 			case queued := <-f.collector.wake:
-				t.Fatalf("judge ends scheduled another collection for %v", queued)
+				t.Fatalf("answers scheduled another collection for %v", queued)
 			default:
-			}
-			if interrupt {
-				j.interrupted = nil
-				if err := f.collector.collect(
-					ctx,
-					f.peer,
-				); err != nil || j.starts.assessment != 4 ||
-					f.placement.launches != 2 {
-					t.Fatalf("external recovery: %v, starts %+v launches %d", err, j.starts, f.placement.launches)
-				}
 			}
 		})
 	}
@@ -311,17 +273,17 @@ func TestFulfillmentResumeMissingVerdicts(t *testing.T) {
 	runs := f.stages.host.proofRuns
 	runs.Ledger = unavailableVerdicts{f.st}
 	first := &proofStepScript{results: map[string]string{}}
-	f.useJudges(t, first)
-	if err := f.collector.collect(t.Context(), f.peer); !errors.Is(err, proof.ErrUnavailable) ||
-		first.starts != (proofStepCounts{selection: 2, assessment: 2}) || f.placement.launches != 2 {
+	judge := f.useDirector(t, first)
+	if err := f.collectAnswers(t, judge, 2, f.peer); !errors.Is(err, proof.ErrUnavailable) ||
+		first.starts != (proofStepCounts{}) || f.placement.launches != 2 {
 		t.Fatalf("interrupted: %v, starts %+v launches %d", err, first.starts, f.placement.launches)
 	}
 	runs.Ledger = f.st
 	next := &proofStepScript{results: map[string]string{}}
-	f.useJudges(t, next)
-	if err := f.collector.collect(t.Context(), f.peer); err != nil ||
-		next.starts != (proofStepCounts{review: 2}) || f.placement.launches != 2 {
-		t.Fatalf("recovered: %v, starts %+v launches %d", err, next.starts, f.placement.launches)
+	judge = f.useDirector(t, next)
+	f.collectWithoutQuestions(t, judge)
+	if next.starts != (proofStepCounts{review: 2}) || f.placement.launches != 2 {
+		t.Fatalf("recovered: starts %+v launches %d", next.starts, f.placement.launches)
 	}
 }
 
@@ -387,12 +349,9 @@ func TestFulfillmentAssessmentCommit(t *testing.T) {
 			probe := &interruptAssessment{Store: f.st, after: after}
 			runs.Ledger = probe
 			first := &proofStepScript{results: map[string]string{}}
-			f.useJudges(t, first)
-			if err := f.collector.collect(
-				t.Context(),
-				f.peer,
-			); !errors.Is(err, proof.ErrUnavailable) || probe.writes.Load() != 2 ||
-				first.starts != (proofStepCounts{selection: 2, assessment: 2}) ||
+			judge := f.useDirector(t, first)
+			if err := f.collectAnswers(t, judge, 2, f.peer); !errors.Is(err, proof.ErrUnavailable) || probe.writes.Load() != 2 ||
+				first.starts != (proofStepCounts{}) ||
 				f.placement.launches != 2 {
 				t.Fatalf(
 					"interrupted: %v, writes %d starts %+v launches %d",
@@ -404,34 +363,25 @@ func TestFulfillmentAssessmentCommit(t *testing.T) {
 			}
 			runs.Ledger = f.st
 			next := &proofStepScript{results: map[string]string{}}
-			f.useJudges(t, next)
-			var want proofStepCounts
-			if !after {
-				want.assessment = 2
+			judge = f.useDirector(t, next)
+			if after {
+				f.collectWithoutQuestions(t, judge)
+			} else if err := f.collectAnswers(t, judge, 2, f.peer); err != nil {
+				t.Fatal(err)
 			}
-			if err := f.collector.collect(
-				t.Context(),
-				f.peer,
-			); err != nil || next.starts != want ||
-				f.placement.launches != 2 {
-				t.Fatalf(
-					"recovered: %v, starts %+v, want %+v, launches %d",
-					err,
-					next.starts,
-					want,
-					f.placement.launches,
-				)
+			if next.starts != (proofStepCounts{}) || f.placement.launches != 2 {
+				t.Fatalf("recovered: starts %+v, launches %d", next.starts, f.placement.launches)
 			}
 		})
 	}
 }
 
-// Simulate the ownership store reporting a detach while the verifier is
+// Simulate the ownership store reporting a detach while the Director is
 // answering. The real proof ledger would still accept the stale answer,
 // so the test can observe a missed ownership refresh directly.
 type detachedRefusal struct {
 	proof.OwnershipStore
-	*fixtureJudge
+	*ordinaryJudge
 	request atomic.Pointer[proof.Record]
 	auth    atomic.Pointer[proof.RunAuthority]
 }
@@ -441,7 +391,7 @@ func (d *detachedRefusal) AssessProof(
 	j proof.Judgment,
 	exp *proof.Record,
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
-	answer, pair, err := d.fixtureJudge.AssessProof(ctx, j, exp)
+	answer, pair, err := d.ordinaryJudge.AssessProof(ctx, j, exp)
 	if err == nil && d.request.CompareAndSwap(nil, j.Request) {
 		missing := v1.ProofRecord_OUTCOME_MISSING
 		answer.State = missing
@@ -479,16 +429,16 @@ func TestFulfillmentDropsDetachedRefusal(t *testing.T) {
 	f.takeWake(t)
 	svc := &f.stages.host.proofRuns.Services
 	script := &proofStepScript{results: map[string]string{}}
-	d := &detachedRefusal{OwnershipStore: svc.Ownership, fixtureJudge: &fixtureJudge{f, script}}
+	d := &detachedRefusal{OwnershipStore: svc.Ownership, ordinaryJudge: f.useDirector(t, script)}
 	app, ok := svc.Application.(enginehost.ProofApplicability)
 	if !ok {
 		t.Fatalf("expected production applicability, got %T", svc.Application)
 	}
 	app.Model = d
 	svc.Ownership, svc.Model, svc.Application = d, d, app
-	err := f.collector.collect(t.Context(), f.peer)
+	err := f.collectAnswers(t, d.ordinaryJudge, 2, f.peer)
 	req, auth := d.request.Load(), d.auth.Load()
-	if req == nil || auth == nil || script.starts.assessment != 2 {
+	if req == nil || auth == nil || script.starts != (proofStepCounts{}) {
 		t.Fatalf("detached %t, starts %+v, collect %v", auth != nil, script.starts, err)
 	}
 	got, readErr := f.st.ProofDelivery(t.Context(), *auth, req.Scope.Change, req.Id)

@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -72,7 +73,8 @@ func productionFixtureFiles(
 	p := host.proofStages
 	verifier, installed := host.proofRuns.Services.Model.(*stageVerifier)
 	app, bound := host.proofRuns.Services.Application.(enginehost.ProofApplicability)
-	if p == nil || host.broker == nil || host.pools != host.broker || host.warden == nil ||
+	if p == nil || p.assessments == nil || p.assessments.notice != st ||
+		host.broker == nil || host.pools != host.broker || host.warden == nil ||
 		!host.captures.SupportsProofRuns(host.broker) ||
 		!installed || verifier == nil || verifier.productionStages != p || !bound || app.Model != verifier ||
 		host.proofRuns.Services.Resolver != p ||
@@ -744,7 +746,7 @@ func completeProductionProof(
 	p.host.proofRuns.Services.Executor = placement
 	driver := enginehost.ProofStageDriver{StageService: placement, Runs: runs}
 	err := driver.RunBinding(ctx, a, plan.Spec, b, *pin, "", []string{"whole-lint"}, nil)
-	if !errors.Is(err, proof.ErrUnavailable) || placement.decisions != 1 || placement.launches != 1 {
+	if !errors.Is(err, proof.ErrUnavailable) || placement.decisions != 0 || placement.launches != 1 {
 		t.Fatalf("controlled placement %d decisions %d launches: %v", placement.decisions, placement.launches, err)
 	}
 	authorities, err := p.st.StageRunAuthorities(ctx)
@@ -898,10 +900,14 @@ func TestProductionReleaseAuthority(t *testing.T) {
 	for _, name := range []string{"installed", "merged", "edited", "stale", "re-prepared"} {
 		t.Run(name, func(t *testing.T) {
 			p, pin, stages, policy := productionFixture(t)
+			p.host.stopFlow()
+			<-p.host.flowDone
 			row := activationChange(t, p, pin, stages)
 			tip, origin, head := row.Base, row.Base, row.StoredBase
 			if name != "installed" {
 				tip, origin, head = productionMerge(t, row.Repository, name == "edited")
+				row = releaseIntegratedTip(t, p.st, row.ID, tip)
+				recordMergeReturn(t, p.st, row, origin, head)
 			}
 			req := selectProductionHead(t, p, row, tip, origin, head)
 			var binding proof.StageBinding
@@ -924,6 +930,69 @@ func TestProductionReleaseAuthority(t *testing.T) {
 				activationRecovery(t, p, plan.Authority, plan, binding, pin)
 			}
 		})
+	}
+}
+
+// Move the integrated tip through the same batch and release transitions that
+// authorize a merge when the target moves.
+func releaseIntegratedTip(t *testing.T, st *store.Store, id, tip string) store.ChangeRow {
+	t.Helper()
+	ctx := t.Context()
+	if err := st.PrepareNode(ctx, id, "compose", 1, tip, ""); err != nil {
+		t.Fatal(err)
+	}
+	end := store.BatchEnd{Path: "compose", Attempt: 1, Outcome: "passed"}
+	if err := st.EndBatch(ctx, id, end, nil, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EndEpic(ctx, id, store.PhaseClean, "", nil, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StartRelease(ctx, id, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	row, err := st.Epic(ctx, id)
+	if err != nil || row.StoredBase != tip || row.Phase != store.PhaseReleasing {
+		t.Fatalf("release tip %q in %q: %v", row.StoredBase, row.Phase, err)
+	}
+	return row
+}
+
+// The fixture has no Done gates. Even an empty selection requires a completed
+// integrator step for this exact generation and commit.
+func recordMergeReturn(t *testing.T, st *store.Store, row store.ChangeRow, origin, head string) {
+	t.Helper()
+	ctx := t.Context()
+	prepared, err := json.Marshal(kinds.ReleaseResult{
+		Behind: true, Tip: row.StoredBase, Origin: origin, Branch: "refs/heads/main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.RecordNodeResult(ctx, row.ID, "publish", 1, string(prepared)); err != nil {
+		t.Fatal(err)
+	}
+	flow, err := st.ReleaseAuthority(ctx, row.ID, "publish", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := kinds.IntegratorStepID(flow.Run, flow.Releases)
+	result := fmt.Sprintf(`{"status":"done","commit":%q,"gates":[]}`, head)
+	if err = st.ApplyEngine(ctx, []store.EngineOp{
+		store.StepAdd{ID: id, Epic: row.ID, Task: "publish", Revision: row.StoredBase,
+			Schema: interpret.OrdinaryIntegratorSchema, DoneValue: "done"},
+		store.StepReturn{ID: id, Result: result},
+		store.StepEnd{ID: id, End: "done", Status: "done"},
+	}, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	gen := store.ReleaseGeneration(flow.Releases, flow.Run.Attempt)
+	if err = st.RecordIntegratorRound(ctx, row.ID, store.ReleaseRun{
+		Part: store.ReleasePartIntegrator, Position: store.ReleaseIntegratorPosition(gen), Attempt: 1,
+		Step: "release integrator", Start: row.StoredBase, Head: head, End: "done", Passed: true,
+		Commits: []string{head}, At: routingNow(),
+	}, false, nil); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -983,7 +1052,7 @@ func staleProductionRelease(
 		func(r *interpret.ReleaseRequest) { r.Origin = r.Tip },
 		func(r *interpret.ReleaseRequest) { r.Tip = r.Origin },
 		func(r *interpret.ReleaseRequest) { r.AgreementBase = r.Tip },
-		func(r *interpret.ReleaseRequest) { r.ExecutionBase = r.Tip },
+		func(r *interpret.ReleaseRequest) { r.ExecutionBase = r.Origin },
 		func(r *interpret.ReleaseRequest) { r.PolicyDigest = "changed" },
 		func(r *interpret.ReleaseRequest) { r.SelectionDigest = "changed" },
 		func(r *interpret.ReleaseRequest) { r.Attempt++ },
@@ -1036,7 +1105,8 @@ func reprepareProductionRelease(
 	); err != nil {
 		t.Fatal(err)
 	}
-	next := selectProductionHead(t, p, row, req.Tip, row.Base, req.Candidate)
+	recordMergeReturn(t, p.st, row, req.Origin, req.Candidate)
+	next := selectProductionHead(t, p, row, req.Tip, req.Origin, req.Candidate)
 	fresh, replacement := prepareProductionRelease(t, p, next, binding)
 	if rows, err := p.InspectDelivery(ctx, fresh.Authority, replacement.Activation); err != nil || len(rows) != 0 {
 		t.Fatalf("replacement inherited progress %v: %v", rows, err)
@@ -1070,9 +1140,12 @@ func reprepareProductionRelease(
 	if err := p.st.RecordRelease(ctx, row.ID, step); err != nil {
 		t.Fatal(err)
 	}
-	advanced, _ := prepareProductionRelease(t, p, productionRequest(t, p, row), binding)
-	if advanced.Spec.Candidate != step.Head || !advanced.Spec.Provisional {
+	advanced := productionRequest(t, p, row)
+	if advanced.Candidate != step.Head {
 		t.Fatalf("ignored step head %s", step.Head)
+	}
+	if _, err := p.ResolveRelease(ctx, advanced); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("release step inherited the merge evidence of a different commit: %v", err)
 	}
 	for _, old := range []proof.StageKey{key, replacement, laterKey} {
 		if _, err := p.InspectDelivery(ctx, plan.Authority, old.Activation); !errors.Is(err, proof.ErrStale) {
@@ -1248,22 +1321,20 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	}
 	beforeRestart, interrupt := context.WithCancel(ctx)
 	defer interrupt()
-	services := &b.driver.Runs.Services
-	selections := 0
-	services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
-		if j.Request.GetRequest().GetSelection() != nil {
-			selections++
-			if historyErr := writerSelectionHistory(ctx, b, plan.Authority.Access); historyErr != nil {
-				t.Error(historyErr)
-				return nil, historyErr
-			}
-			if selections == 1 {
-				interrupt()
-				return nil, ctx.Err()
-			}
+	// A lone mandatory gate needs no selection turn. Interrupt discovery
+	// after registration, before the first launch. Both attempts must
+	// still be able to inspect the baseline recorded at the moved base.
+	inventories := 0
+	b.driver.Inventory = func() proof.StageDiscovery {
+		inventories++
+		if historyErr := writerSelectionHistory(ctx, b, plan.Authority.Access); historyErr != nil {
+			t.Error(historyErr)
 		}
-		return b.activationPlacement.Decide(ctx, j)
-	})
+		if inventories == 1 {
+			interrupt()
+		}
+		return b.activationPlacement
+	}
 	// Enter through the live writer's actual binding. Registration survives
 	// interruption and must be usable by the restored loop.
 	plan, err = b.build.stages.TaskPlan(ctx, gate)
@@ -1292,8 +1363,9 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	t.Run("restored writer", func(t *testing.T) {
 		row := readoptWriter(t, b.host.steps, gate.Step, head)
 		if !enginehost.TaskGateProved(row, head) || enginehost.TaskGateProved(row, gate.Base) || b.launches != 2 ||
-			selections != 2 {
-			t.Fatalf("restored gate, launches %d, checks %+v reason %s", b.launches, row.Checks, row.Reason)
+			inventories != 2 || b.decisions != 0 {
+			t.Fatalf("restored gate, inventories %d, selections %d, launches %d, checks %+v reason %s",
+				inventories, b.decisions, b.launches, row.Checks, row.Reason)
 		}
 	})
 }

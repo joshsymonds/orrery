@@ -115,6 +115,25 @@ func planBuildWiringTask(t *testing.T, st *store.Store) {
 	if err := st.CompleteTurn(t.Context(), buildWiringEpic, 1, buildWiringPlan(), created); err != nil {
 		t.Fatalf("complete turn: %v", err)
 	}
+	// The two fixtures resume at implementation. Supply the failed baseline
+	// receipt the writer must see before it starts.
+	epic, err := st.Epic(t.Context(), buildWiringEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := epic.Tasks[0]
+	check := store.NodeCheck{
+		ID: store.NodeWorkID(epic.ID, 1, "red"), Epic: epic.ID,
+		Path:     store.OrdinaryReceiptPath(task.Seq, task.Generation, build.StageRed, 0),
+		Revision: epic.StoredBase, Argv: task.Evidence.Capture, Limit: task.Evidence.Limit,
+	}
+	if err = st.AddNodeCheck(t.Context(), check, created); err != nil {
+		t.Fatal(err)
+	}
+	failed := store.NodeCheckEnd{Exit: 1, Stdout: "wiring missing"}
+	if err = st.EndNodeCheck(t.Context(), check.ID, failed, created); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestSessionsHostRunsBuildAndParksWithoutRoleFile checks that a --sessions orreryd runs the build Runner over its store.

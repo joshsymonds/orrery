@@ -462,9 +462,6 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		wantLaunches = 2
 	}
 	want := proofStepCounts{selection: 1, assessment: 2}
-	if strings.HasPrefix(mode, "prior") {
-		want.selection = 2
-	}
 	for step := int64(1); step <= 5; step++ {
 		if mode == "inventory" && step == 2 {
 			if err = p.st.EndEpic(ctx, releasePeer, "done", "shipped", nil, routingNow()); err != nil {
@@ -482,8 +479,8 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 		// producer and its own approval throughout unchanged publication.
 		if (mode == "fresh" || mode == "discovery") && step > 1 ||
 			mode == "external" && step == 3 {
+			// A single mandatory replacement has no reuse or grouping choice.
 			wantLaunches++
-			want.selection++
 			want.assessment++
 		}
 		for _, drive := range []bool{true, false} {
@@ -498,9 +495,6 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 			if !drive && step == 3 && (mode == "withdrawn" || mode == "prior-withdrawn") {
 				stages.withdrawQueued(t, req, row)
 				wantLaunches++
-				if mode == "prior-withdrawn" {
-					want.selection++
-				}
 				want.selection++
 				want.assessment += 2
 			}
@@ -578,15 +572,19 @@ func TestFulfillmentVerifierWork(t *testing.T) {
 			fixture.ship(fixture.owner.ID, 1, "consumer")
 			fixture.ship(fixture.peer, 1, "producer")
 			script := &proofStepScript{results: make(map[string]string), offerReuse: reuse}
-			fixture.useJudges(t, script)
+			judge := fixture.useDirector(t, script)
 			want := 4
 			if reuse {
 				want = 2
 			}
 			for _, pass := range []string{"initial", "settled"} {
 				start := time.Now()
-				if err := fixture.collector.collect(t.Context()); err != nil {
-					t.Fatal(err)
+				if pass == "initial" {
+					if err := fixture.collectAnswers(t, judge, 4); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					fixture.collectWithoutQuestions(t, judge)
 				}
 				t.Logf(
 					"%s elapsed %s, cumulative launches %d, verifier starts %+v, prompt bytes %d, shared prefix %d bytes",
@@ -597,8 +595,8 @@ func TestFulfillmentVerifierWork(t *testing.T) {
 					script.promptBytes,
 					len(script.commonPrefix),
 				)
-				if script.starts != (proofStepCounts{selection: 4, assessment: 4}) || f.launches != want {
-					t.Fatalf("want 4 selections, 4 assessments and %d launches", want)
+				if script.starts != (proofStepCounts{selection: 2}) || f.launches != want {
+					t.Fatalf("want two reuse choices, no verifier assessments and %d launches", want)
 				}
 			}
 		})
@@ -626,25 +624,4 @@ func (m *fixtureJudge) judge(j proof.Judgment) enginehost.ProofModel {
 
 func (m *fixtureJudge) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 	return m.judge(j).Decide(ctx, j)
-}
-
-func (m *fixtureJudge) AssessProof(
-	ctx context.Context,
-	j proof.Judgment,
-	expectation *proof.Record,
-) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
-	return m.judge(j).AssessProof(ctx, j, expectation)
-}
-
-func (fixture *deliveryCase) useJudges(t *testing.T, steps enginehost.EvidenceSteps) {
-	t.Helper()
-	model := &fixtureJudge{fixture, steps}
-	svc := &fixture.stages.host.proofRuns.Services
-	svc.Model = model
-	app, ok := svc.Application.(enginehost.ProofApplicability)
-	if !ok {
-		t.Fatalf("expected production applicability, got %T", svc.Application)
-	}
-	app.Model = model
-	svc.Application = app
 }

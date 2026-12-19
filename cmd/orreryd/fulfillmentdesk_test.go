@@ -529,8 +529,6 @@ func TestDeskStirsWaitingQuestions(t *testing.T) {
 	if !deskWoken(stirred) {
 		t.Fatal("Refresh stirred no question")
 	}
-	var none *fulfillmentDesk
-	none.Refresh()
 }
 
 func TestDeskRejectsCanceledAnswer(t *testing.T) {

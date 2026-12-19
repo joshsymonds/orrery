@@ -95,9 +95,12 @@ func (f *baselineBuild) RunTask(
 		Revision: revision,
 		Phase:    phase,
 		Spec:     row.Tasks[0].RunItem(phase),
-		Source:   evidence.SourceCaptured,
+		Source:   evidence.SourceSupplied,
 		Retried:  retried,
 		Created:  routingNow(),
+	}
+	if len(run.Spec.Capture) != 0 {
+		run.Source = evidence.SourceCaptured
 	}
 	if err = f.st.AddEvidenceRun(ctx, run); err != nil {
 		return run, fmt.Errorf("start: %w", err)
@@ -158,9 +161,18 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	task := &plan.Tasks[0]
 	task.Requirements = nil
 	task.Contributes = []string{"R1"}
-	task.Evidence.Capture = []string{"/bin/true"}
+	// A supplied declaration needs a scoped judgment. The multi-proof case
+	// measures the command first, then reviews the file at a separate slot.
+	task.Evidence = evidence.Item{
+		Kind: evidence.KindSupplied, Supplied: []string{proof.DeclarationPath}, Limit: 60,
+		Conclusion: "The declaration covers the named test", Judge: "Read the declaration",
+	}
 	if setup.additionalProof {
 		task.AdditionalEvidence = []evidence.Item{task.Evidence}
+		task.Evidence = evidence.Item{
+			Kind: evidence.KindCapture, Capture: []string{"/bin/true"}, Limit: 60,
+			Conclusion: "The build runs", Judge: "Read the command output",
+		}
 	}
 	if err = p.st.CompleteTurn(ctx, row.ID, turn.Seq, plan, routingNow()); err != nil {
 		t.Fatal(err)
@@ -441,7 +453,7 @@ func (b *baselineFixture) takeAction(t *testing.T, turn int64, action store.Epic
 	}
 }
 
-// A planner can also revise the capture. Only the proposed item may run red
+// A planner can also revise the supplied proof. Only the proposed item may run red
 // while the previously applied version still governs the task.
 func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
 	ctx := t.Context()
