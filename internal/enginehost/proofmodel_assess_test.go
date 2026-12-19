@@ -444,13 +444,15 @@ func TestAssessProofFilesAttributionAndDoubts(t *testing.T) {
 	writes.host.Ledger = writes
 	d := runDriver{host: writes.host, auth: writes.auth}
 	owner := proof.Ownership{Receiver: pair.Receiver, Expectation: f.expectation}
-	if err := d.review(t.Context(), owner, obs, applied, pair); err != nil {
+	application := applicationRecords(f.judgment.Request, decision, applied, obs.Id, "")
+	pending := &pendingReview{records: application, pair: pair}
+	if err := d.review(t.Context(), owner, obs, applied, pending); err != nil {
 		t.Fatal(err)
 	}
-	if len(writes.records) != 3 {
+	if len(writes.records) != len(application)+3 {
 		t.Fatalf("review wrote %d records", len(writes.records))
 	}
-	req, result := writes.records[0], writes.records[2]
+	req, result := writes.records[len(application)], writes.records[len(application)+2]
 	if !strings.Contains(req.Reason, decision.Id) || req.GetRequest().GetReview().GetApplicabilityId() != applied.Id {
 		t.Errorf("missing joint judgment attribution: %v", req)
 	}

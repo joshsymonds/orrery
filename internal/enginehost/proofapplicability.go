@@ -30,7 +30,25 @@ func (p ProofApplicability) Apply(
 	auth proof.RunAuthority,
 	app proof.Application,
 ) (*proof.Record, proof.Receipt, error) {
-	var zero proof.Receipt
+	result, in, err := p.evaluate(ctx, auth, app)
+	if err != nil {
+		return nil, proof.Receipt{}, err
+	}
+	receipt, err := p.commit(ctx, auth, in)
+	if err != nil {
+		return nil, proof.Receipt{}, fmt.Errorf("apply proof: %w", err)
+	}
+	return result, receipt, nil
+}
+
+// evaluate brackets the responder with fresh discovery. Its output is
+// provisional until the authorized append validates the entire graph.
+func (p ProofApplicability) evaluate(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Append, error) {
+	var zero proof.Append
 	if p.Store == nil || p.Model == nil || p.Resolver == nil {
 		return nil, zero, proof.ErrUnavailable
 	}
@@ -60,11 +78,7 @@ func (p ProofApplicability) Apply(
 	}
 	result := applicationResult(req, decision, chain)
 	in.Records = applicationRecords(req, decision, result, chain.Observation.Id, app.Reassesses)
-	receipt, err := p.commit(ctx, auth, in)
-	if err != nil {
-		return nil, zero, fmt.Errorf("apply proof: %w", err)
-	}
-	return result, receipt, nil
+	return result, in, nil
 }
 
 func (p ProofApplicability) commit(

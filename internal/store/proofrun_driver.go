@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -24,17 +25,24 @@ func (s *Store) ProofPredecessor(ctx context.Context, change, write string) (int
 	return seq, nil
 }
 
-// ProofDelivery looks up only the receiving result of artifact particular write.
+// ProofDelivery resolves a request within its authorized write. A review
+// may be filed either separately or together with its application. Both
+// results have their own request IDs even when they share a write fence.
 func (s *Store) ProofDelivery(
 	ctx context.Context,
 	auth proof.RunAuthority,
 	change, write string,
 ) (*proof.Record, error) {
+	request := write
+	joint := write
 	if key := auth.Access.Stage.Key(); key != "" {
-		write = stageWritePrefix + key + "/" + write
+		prefix := stageWritePrefix + key + "/"
+		joint = prefix + strings.TrimSuffix(write, "/applied/review")
+		write = prefix + write
 	}
 	var data []byte
-	err := s.read.QueryRowContext(ctx, `SELECT record_pb FROM proof_records p JOIN proof_writes w ON w.seq=p.write_seq WHERE w.change_id=$1 AND w.write_id=$2 AND p.kind='result'`, change, write).
+	err := s.read.QueryRowContext(ctx, `SELECT p.record_pb FROM proof_records p JOIN proof_writes w ON w.seq=p.write_seq
+ WHERE w.change_id=$1 AND w.write_id IN ($2,$3) AND p.request_id=$4 AND p.kind='result'`, change, write, joint, request).
 		Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, sql.ErrNoRows

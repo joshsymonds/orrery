@@ -486,52 +486,22 @@ func (driver *runDriver) canAssessTogether(app ProofApplicability) bool {
 	return false
 }
 
-// Only combine judgments assigned to the same verifier on a bound stage.
-// Install the adapter on a private copy for this receiver. Apply supplies
-// the authorized evidence and checks the inputs on both sides of the call.
-// A durable application bypasses the responder, so after an interruption
-// review can recover the missing verdict alone.
+// pendingReview keeps the two answers from one model call together until
+// they can be validated and written in one transaction. No result here is
+// durable yet. A previously committed application has no pending answer.
+type pendingReview struct {
+	records []*proof.Record
+	pair    *v1.ProofRecord_Verdicts
+}
+
 func (driver *runDriver) assess(
 	ctx context.Context,
 	owner proof.Ownership,
 	req *proof.Record,
-) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
-	service := driver.host.Services.Application
-	app, installed := service.(ProofApplicability)
-	var pair *v1.ProofRecord_Verdicts
-	model, ok := driver.host.Services.Model.(observationAssessor)
-	if installed && ok && driver.canAssessTogether(app) {
-		app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
-			decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
-			if err != nil {
-				return nil, fmt.Errorf("assess observation: %w", err)
-			}
-			if decision.GetDecision().GetApplicability().GetApplicable() != proofIntact {
-				return decision, nil
-			}
-			if verdicts == nil {
-				return nil, proof.ErrInvalid
-			}
-			pair = proto.CloneOf(verdicts)
-			return decision, nil
-		})
-		service = app
-	}
-	applied, err := driver.apply(ctx, req, service)
-	if err != nil {
-		return nil, nil, err
-	}
-	return applied, pair, nil
-}
-
-func (driver *runDriver) apply(
-	ctx context.Context,
-	req *proof.Record,
-	service proof.ApplicationService,
-) (*proof.Record, error) {
+) (*proof.Record, *pendingReview, error) {
 	prior, err := driver.priorApplication(ctx, req)
 	if err != nil || prior.GetState() == proofIntact {
-		return prior, err
+		return prior, nil, err
 	}
 	var previous string
 	if driver.auth.Access.Stage.Stage == TaskBaseline && driver.auth.Access.Stage.Key() != "" {
@@ -539,33 +509,73 @@ func (driver *runDriver) apply(
 			previous = prior.Id
 		}
 		if requestErr := driver.baselineRequest(req, previous); requestErr != nil {
-			return nil, requestErr
+			return nil, nil, requestErr
 		}
 		prior, err = driver.priorApplication(ctx, req)
 	}
 	if err != nil || prior != nil {
-		return prior, err
+		return prior, nil, err
+	}
+
+	application := proof.Application{Judgment: proof.Judgment{Request: req}, Reassesses: previous}
+	service := driver.host.Services.Application
+	app, installed := service.(ProofApplicability)
+	model, ok := driver.host.Services.Model.(observationAssessor)
+	if installed && ok && driver.canAssessTogether(app) {
+		// The predecessor is only needed at commit, after model and discovery waits.
+		application.Write = proof.Append{Scope: req.Scope, Actor: req.Actor, Version: proof.Version, WriteID: req.Id}
+		return driver.jointAssessment(ctx, app, model, owner, application)
 	}
 	event, err := driver.event(ctx, req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	result, _, err := service.Apply(
-		ctx,
-		driver.auth,
-		proof.Application{Judgment: proof.Judgment{Request: req}, Write: event.Write, Reassesses: previous},
-	)
+	application.Write = event.Write
+	result, _, err := service.Apply(ctx, driver.auth, application)
 	if err != nil {
-		return nil, fmt.Errorf("apply report: %w", err)
+		return nil, nil, fmt.Errorf("apply report: %w", err)
 	}
-	return result, nil
+	return result, nil, nil
+}
+
+func (driver *runDriver) jointAssessment(ctx context.Context, app ProofApplicability, model observationAssessor,
+	owner proof.Ownership, application proof.Application) (*proof.Record, *pendingReview, error) {
+	var pair *v1.ProofRecord_Verdicts
+	app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
+		if err != nil {
+			return nil, fmt.Errorf("assess observation: %w", err)
+		}
+		if decision.GetDecision().GetApplicability().GetApplicable() != proofIntact {
+			return decision, nil
+		}
+		if verdicts == nil {
+			return nil, proof.ErrInvalid
+		}
+		pair = proto.CloneOf(verdicts)
+		return decision, nil
+	})
+
+	result, in, err := app.evaluate(ctx, driver.auth, application)
+	if err != nil {
+		return nil, nil, fmt.Errorf("assess report: %w", err)
+	}
+	if pair != nil {
+		return result, &pendingReview{records: in.Records, pair: pair}, nil
+	}
+	// Refused coverage has no review. Keep the reasons and outstanding
+	// obligations so a later reassessment can cite this refusal.
+	if _, err = app.commit(ctx, driver.auth, in); err != nil {
+		return nil, nil, fmt.Errorf("record coverage refusal: %w", err)
+	}
+	return result, nil, nil
 }
 
 func (driver *runDriver) review(
 	ctx context.Context,
 	owner proof.Ownership,
 	obs, applied *proof.Record,
-	assessed *v1.ProofRecord_Verdicts,
+	pending *pendingReview,
 ) error {
 	exp := owner.Expectation.GetExpectation()
 	req := driver.record(
@@ -573,19 +583,23 @@ func (driver *runDriver) review(
 		proofPriority+"Judge execution and assertion separately for this receiver. Cite the member, expectation and observation.",
 		owner.Receiver,
 	)
-	prior, err := driver.host.Ledger.ProofDelivery(ctx, driver.auth, req.Scope.Change, req.Id)
-	if !errors.Is(err, sql.ErrNoRows) && (err != nil || prior != nil) {
-		if err != nil {
-			return fmt.Errorf("read verdict: %w", err)
-		}
-		return driver.stageVerdict(ctx, owner, req.Id, applied.Id, prior)
-	}
-	// A joint verdict has already been bracketed by live input checks.
-	// fileReview still checks the committed application before filing it.
-	if assessed != nil {
+	var assessed *v1.ProofRecord_Verdicts
+	var records []*proof.Record
+	if pending != nil {
+		assessed = pending.pair
+		records = pending.records
 		req.Reason += " Answered together with applicability decision " + applied.GetResult().GetDecisionId() + "."
-	} else if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
-		return checkErr
+	} else {
+		prior, err := driver.host.Ledger.ProofDelivery(ctx, driver.auth, req.Scope.Change, req.Id)
+		if !errors.Is(err, sql.ErrNoRows) && (err != nil || prior != nil) {
+			if err != nil {
+				return fmt.Errorf("read verdict: %w", err)
+			}
+			return driver.stageVerdict(ctx, owner, req.Id, applied.Id, prior)
+		}
+		if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
+			return checkErr
+		}
 	}
 	review := &v1.ProofRecord_Review{
 		ObservationIds:  []string{obs.Id},
@@ -618,18 +632,24 @@ func (driver *runDriver) review(
 	}
 	result := driver.result(choice)
 	result.GetResult().Operation = &v1.ProofRecord_Result_Review{Review: pair}
-	return driver.fileReview(ctx, owner, req, choice, result)
+	return driver.fileReview(ctx, owner, req, choice, result, records)
 }
 
 func (driver *runDriver) fileReview(
 	ctx context.Context,
 	owner proof.Ownership,
 	req, choice, result *proof.Record,
+	records []*proof.Record,
 ) error {
 	// Inspect inputs outside the write lock. A concurrent detach can invalidate
 	// this application while the model is answering. Discard the answer only
 	// after the locked ownership refresh confirms that membership is gone.
-	checkErr := driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId)
+	// A separate reviewer must recheck the committed application after
+	// answering. A joint assessment just completed its post-model check.
+	var checkErr error
+	if len(records) == 0 {
+		checkErr = driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId)
+	}
 	defer driver.host.lockChange(req.Scope.Change)()
 	if driver.work.WorkID != "" {
 		// A detach may have committed while the model was reviewing.
@@ -646,7 +666,7 @@ func (driver *runDriver) fileReview(
 	if checkErr != nil {
 		return checkErr
 	}
-	event, err := driver.event(ctx, req, choice, result)
+	event, err := driver.event(ctx, append(records, req, choice, result)...)
 	if err != nil {
 		return err
 	}

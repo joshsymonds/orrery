@@ -278,14 +278,22 @@ func TestFulfillmentDependencyHold(t *testing.T) {
 	}
 }
 
-// Interrupt each receiver between its committed application and its verdict.
+// Reproduce the historical split write at the store boundary. A controller
+// upgraded after the first append must resume just the missing verdict.
 type unavailableVerdicts struct{ *store.Store }
 
 func (l unavailableVerdicts) AppendAuthorizedProofs(
 	ctx context.Context, access proof.Access, in proof.Append,
 ) (proof.Receipt, error) {
-	for _, rec := range in.Records {
+	for i, rec := range in.Records {
 		if rec.GetRequest().GetReview() != nil {
+			if i == 0 || in.Records[0].GetRequest().GetApplicability() == nil {
+				return proof.Receipt{}, errors.New("expected the complete joint assessment")
+			}
+			in.Records = in.Records[:i]
+			if _, err := l.Store.AppendAuthorizedProofs(ctx, access, in); err != nil {
+				return proof.Receipt{}, fmt.Errorf("commit legacy application: %w", err)
+			}
 			return proof.Receipt{}, proof.ErrUnavailable
 		}
 	}
