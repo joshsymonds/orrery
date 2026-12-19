@@ -1,43 +1,108 @@
 package suite
 
 import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
 )
 
-// ordinaryDelivery compares the same owner request against a separate, explicit decision trace.
+// ordinaryDelivery uses the same owner request, acceptance, inspection
+// challenge, independent publication observer and tool policy as proposal.
 func ordinaryDelivery() journeys.Scenario {
-	sc := proposal()
+	d := newDelivery()
+	d.ordinary = true
+	d.files = project.OrdinaryFiles()
+	d.propose = director.ProposeOrdinary
+	d.participant = d.ordinaryParticipant
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		judged := false
+		event, err := rec.Await(ctx, func(e journeys.Event) bool {
+			if e.Source == "director" && e.Name == "combined" {
+				judged = true
+			}
+			return e.Kind == journeys.Prompt && e.Phase == "end" && (e.Outcome != "ok" || judged && e.Role == "director")
+		})
+		if err != nil || event.Outcome != "ok" {
+			return errors.New("ordinary participant failed")
+		}
+		if err = d.rt.verifyPublication(ctx, rec); err != nil {
+			return err
+		}
+		if err = gateFacts(ctx, d.rt, rec); err != nil {
+			return err
+		}
+		return d.rt.readTranscript(ctx, rec)
+	}
+	sc := d.scenario()
 	sc.Name = "ordinary-delivery"
 	sc.Smoke = false
-	sc.Required = append(sc.Required, "ordinary-decisions")
+	sc.Required = slices.Concat(sc.Required, gateRequired(), policyRequired(), []string{"ordinary-decisions"})
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return append(check(events), journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)})
+		return append(slices.Concat(check(events), gateChecks(events), policyChecks(events)), journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)})
 	}
 	return sc
 }
 
+func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, error) {
+	if t.role == "director" && strings.Contains(t.Prompt, d.prompt) {
+		return d.direct(ctx, t)
+	}
+	if t.role == "verifier" {
+		if !d.inspected.Swap(true) {
+			if err := inspect(ctx, d.rt, t.rec, t); err != nil {
+				return "", err
+			}
+		}
+	}
+	reply, err := d.standard(ctx, t)
+	if err == nil && (t.role == "implementer" || t.role == "verifier") {
+		err = observeParticipant(t, reply)
+	}
+	return reply, err
+}
+
+// Record the actual process identities even for interrupted starts. Each
+// handoff consumes one successful answer to the preceding request.
 func ordinaryDecisions(events []journeys.Event) bool {
 	roles := []string{"director", "planner", "implementer", "verifier", "director"}
 	started := map[string]string{}
 	attempts := map[string]string{}
+	var pending string
 	var count int
 	for _, e := range events {
 		switch {
 		case e.Kind == journeys.Intervention || e.Kind == journeys.Recovery || e.Kind == journeys.Ruling:
 			return false
-		case e.Phase != "start":
-			continue
-		case e.Kind == journeys.Process && e.Name == "model":
+		case e.Kind == journeys.Process && e.Name == "model" && e.Phase == "start":
 			if e.Source != "peer" || e.Attempt == "" || e.Role == "" || started[e.Attempt] != "" || attempts[e.Role] != "" {
 				return false
 			}
 			started[e.Attempt], attempts[e.Role] = e.Role, e.Attempt
 		case e.Kind == journeys.Prompt:
-			if e.Source != "peer" || count >= len(roles) || e.Role != roles[count] || started[e.Attempt] != e.Role {
+			if e.Source != "peer" || e.Name != "turn" || count >= len(roles) || e.Role != roles[count] || started[e.Attempt] != e.Role {
 				return false
 			}
-			count++
+			switch e.Phase {
+			case "start":
+				if pending != "" || e.ID == "" {
+					return false
+				}
+				pending = e.ID
+			case "end":
+				if pending == "" || e.Cause != pending || e.Outcome != "ok" {
+					return false
+				}
+				pending = ""
+				count++
+			default:
+				return false
+			}
 		}
 	}
 	return count == len(roles) && len(started) == len(roles)-1

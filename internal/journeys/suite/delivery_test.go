@@ -89,6 +89,10 @@ func newDelivery() *delivery {
 // change the project inputs or supply a different scripted participant.
 func (d *delivery) scenario() journeys.Scenario {
 	rt := d.rt
+	notice := "accepted-notice"
+	if d.ordinary {
+		notice = "ordinary-acceptance"
+	}
 	return journeys.Scenario{
 		Name:   "delivery-proposal",
 		Smoke:  true,
@@ -99,7 +103,7 @@ func (d *delivery) scenario() journeys.Scenario {
 			"unregistered",
 			"stale",
 			"begin",
-			"accepted-notice",
+			notice,
 			"publication",
 		),
 		Setup: func(ctx context.Context, rec journeys.Recorder) error {
@@ -111,6 +115,9 @@ func (d *delivery) scenario() journeys.Scenario {
 					if err := d.configure(); err != nil {
 						return nil, err
 					}
+				}
+				if d.ordinary {
+					return fixture.StartOrdinaryProject(ctx, rec, d.files)
 				}
 				return fixture.StartProject(ctx, rec, d.files)
 			})
@@ -150,6 +157,13 @@ func (d *delivery) scenario() journeys.Scenario {
 			if beginErr := owner.Begin(ctx, rt.client, rt.URL, r, rec); beginErr != nil {
 				return beginErr
 			}
+			if d.ordinary {
+				accepted, readErr := owner.Read(ctx, rt.client, director.DesignID)
+				if readErr != nil || accepted.GetAcceptedPlan() != 1 || accepted.GetOwnerVersion() != 1 {
+					return errors.New("owner acceptance missing")
+				}
+				rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: notice})
+			}
 			if d.finish != nil {
 				return d.finish(ctx, rec)
 			}
@@ -172,8 +186,8 @@ func (d *delivery) scenario() journeys.Scenario {
 						},
 					)
 				}
-				if e.Name == "accepted-notice" {
-					checks = append(checks, journeys.Check{Name: e.Name, Pass: e.Source == "director"})
+				if e.Name == notice {
+					checks = append(checks, journeys.Check{Name: e.Name, Pass: d.ordinary && e.Source == "owner" || !d.ordinary && e.Source == "director"})
 				}
 				if result, ok := want[e.Name]; ok && e.Source == "owner" {
 					checks = append(checks, journeys.Check{Name: e.Name, Pass: e.Outcome == result})
@@ -349,6 +363,10 @@ func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) er
 	if err := awaitClosures(ctx, rec, 3); err != nil {
 		return err
 	}
+	return rt.verifyPublication(ctx, rec)
+}
+
+func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder) error {
 	r, err := owner.Read(ctx, rt.client, director.DesignID)
 	if err != nil {
 		return err
@@ -433,6 +451,7 @@ func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error
 }
 
 type delivery struct {
+	ordinary                           bool
 	prompt                             string
 	propose                            func(context.Context, director.Call, string, string, time.Time) error
 	files                              map[string]string
