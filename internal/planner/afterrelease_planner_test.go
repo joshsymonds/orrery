@@ -55,7 +55,7 @@ func afterReleaseReturn(t *testing.T, outcome string, tasks ...map[string]any) j
 	t.Helper()
 	value, err := json.Marshal(map[string]any{
 		"status": "done", "decisions": []string{}, "tasks": tasks,
-		"outline": "o", "questions": []string{}, "outcome": outcome,
+		"outline": "o", "questions": []string{}, "outcome": outcome, "verification": json.RawMessage(runnerSelection),
 	})
 	if err != nil {
 		t.Fatalf("json.Marshal(planner return) = %v", err)
@@ -94,17 +94,14 @@ func TestPlannerAfterReleasePromptListsAMarkedRequirementUnderItsOwnSection(t *t
 	}
 }
 
-// TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt: a return the plan check accepts, once the
-// planner stores it as planOf does, captures a marked Requirement nothing before release. A task that claims it or
-// contributes to it is composed in a batch that captures nothing for it, while the unmarked Requirement is still
-// captured. A complete return that leaves it unclaimed names no Requirement but the unmarked one as unbuilt.
+// A task may claim, contribute to or omit the after-release Requirement. Only R1 needs to land
+// in a passed batch. The release proves both Requirements.
 func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *testing.T) {
 	t.Parallel()
 	epic := store.ChangeRow{Requirements: []store.ChangeRequirement{
 		afterReleaseRequirement("R1", false), afterReleaseRequirement("R2", true),
 	}}
 	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
-	want := kinds.VerifyScope{Items: []string{"R1"}, Floor: []string{"R1"}, Fallback: []string{"R1"}}
 	cases := []struct {
 		name    string
 		outcome string
@@ -140,19 +137,30 @@ func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *
 				})
 			}
 			rows := kinds.Rows{Epic: store.ChangeRow{Requirements: epic.Requirements, Tasks: tasks}}
-			if tc.outcome == "complete" {
-				if got := kinds.Unbuilt(rows); len(got) != 1 || !strings.HasPrefix(got[0], "R1 is not green") {
-					t.Errorf("Unbuilt = %q, want only R1 named as not green", got)
-				}
-				return
+			want := []string{"R1 is claimed by no task a passed batch integrated"}
+			if got := kinds.IntegratedUnbuilt(rows); !reflect.DeepEqual(got, want) {
+				t.Errorf("before integration = %q, want %q", got, want)
 			}
 			entries := make([]string, 0, len(tasks))
-			for _, task := range tasks {
-				entries = append(entries, fmt.Sprintf(`{"task":%d}`, task.Seq))
+			for i := range tasks {
+				tasks[i].Status, tasks[i].Batch = "done", "plan/batch"
+				entries = append(entries, fmt.Sprintf(`{"task":%d}`, tasks[i].Seq))
 			}
-			batch := store.NodeRun{Result: `{"composed":[` + strings.Join(entries, ",") + `]}`}
-			if got := kinds.VerifyScopeOf(batch, rows, 0); !reflect.DeepEqual(got, want) {
-				t.Errorf("VerifyScopeOf = %+v, want %+v", got, want)
+			rows.Runs = []store.NodeRun{{
+				Kind: "integrate", Path: "plan/batch", State: store.NodeEnded, Outcome: "passed",
+				Result: `{"composed":[` + strings.Join(entries, ",") + `]}`,
+			}}
+			if ret.Verification == nil {
+				t.Fatal("the planner selection was lost")
+			}
+			scope := kinds.VerifyScopeOf(rows.Runs[0], rows, 0)
+			verified := kinds.SettlePlannedVerification(store.EpicTurn{Seq: 1}, *ret.Verification, nil, scope)
+			if verified.Deferred != kinds.DeferredToRelease || len(verified.Ignored) != 0 ||
+				len(verified.Reproductions) != 0 || verified.Unplanned != "" {
+				t.Errorf("want both capture proofs deferred to release, got %+v", verified)
+			}
+			if got := kinds.IntegratedUnbuilt(rows); len(got) != 0 {
+				t.Errorf("after the batch passed = %q, want no missing work", got)
 			}
 		})
 	}

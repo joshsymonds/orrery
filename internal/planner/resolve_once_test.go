@@ -28,7 +28,7 @@ func returnOfTasks(n int, gate, judge string) json.RawMessage {
 				`"gate":%q,"evidence":%q}`, i, i, i, gate, proof))
 	}
 	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[` + strings.Join(tasks, ",") +
-		`],"outline":"the parts","questions":[],"outcome":"work"}`)
+		`],"outline":"the parts","questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`)
 }
 
 // hostEpic returns an epic stored on the host remote, whose repository's project file defines the gate lint, with the

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -36,6 +37,14 @@ func TestReadoptCheckRestoresPlanCheckOfRunningTurnStep(t *testing.T) {
 	}
 	if check == nil {
 		t.Fatal("ReadoptCheck of the running turn's step = nil, want the plan check")
+	}
+	without := strings.Replace(validPlan, runnerSelection, `""`, 1)
+	if got := check(
+		t.Context(),
+		json.RawMessage(without),
+	); len(got) != 1 ||
+		!strings.Contains(got[0], "selects no verification") {
+		t.Errorf("readopted step accepted work without verification or refused it for the wrong reason: %q", got)
 	}
 	want := []string{`tasks[0] "Build it" requirements[0]: not a Requirement of the epic`}
 	if got := check(t.Context(), json.RawMessage(unknownRequirementPlan)); !reflect.DeepEqual(got, want) {
@@ -139,5 +148,53 @@ func TestReadoptCheckReturnsStoreErrors(t *testing.T) {
 				t.Errorf("ReadoptCheck with a store error returned a check, want nil")
 			}
 		})
+	}
+}
+
+// A restart between starting the step and recording its ID must preserve the
+// selection on the exact step that the recovered turn points integration to.
+func TestReadoptAndRecoverKeepTheCheckedSelection(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openRunnerStore(t)
+	epic := selectionEpic()
+	epic.ID, epic.Repository, epic.Phase = runnerEpicID, runnerRepo, "accepted"
+	epic.Created, epic.Changed = claimedAt(), claimedAt()
+	if err := s.CreateEpic(ctx, epic); err != nil {
+		t.Fatal(err)
+	}
+	claimTurnKilledBeforeRecord(t, s, runnerTurnStepID, "", "")
+	check, err := ReadoptCheck(s, testResolver{})(ctx, store.StepRow{ID: runnerTurnStepID})
+	if err != nil || check == nil {
+		t.Fatalf("readopt missing step check: %v", err)
+	}
+	if got := check(ctx, selectionReturn(t, true, `{"gates":[]}`)); len(got) != 1 ||
+		!strings.Contains(got[0], "Done gate check is not named") {
+		t.Fatalf("missing gate refusal = %q", got)
+	}
+	const selection = `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}]}`
+	result := selectionReturn(t, true, selection)
+	if got := check(ctx, result); len(got) != 0 {
+		t.Fatalf("corrected selection refused: %q", got)
+	}
+	if err = s.ApplyEngine(ctx, []store.EngineOp{
+		store.StepReturn{ID: runnerTurnStepID, Result: string(result)},
+		store.StepEnd{ID: runnerTurnStepID, End: "done"},
+	}, claimedAt()); err != nil {
+		t.Fatal(err)
+	}
+	restartedRunner(s, newFakeSteps()).Recover(ctx)
+	row := epicOf(t, s)
+	if len(row.Tasks) != 1 || len(row.Turns) != 1 || row.Turns[0].State != "succeeded" ||
+		row.Turns[0].Step != runnerTurnStepID {
+		t.Fatalf("recovered tasks %+v, turns %+v", row.Tasks, row.Turns)
+	}
+	step, err := s.Step(ctx, row.Turns[0].Step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Parse(json.RawMessage(step.Result))
+	if err != nil || got.Verification == nil || *got.Verification != selection {
+		t.Fatalf("recovered step lost its selection: %s, %v", step.Result, err)
 	}
 }

@@ -40,7 +40,7 @@ func TestCheckClosureEvidenceKind(t *testing.T) {
 			const plan = `{"status":"done","decisions":[],"tasks":[{"title":"T","deliverable":"d",` +
 				`"files":["internal/x/x_test.go"],"requirements":["R1"],"gate":"check",` +
 				`"evidence":"{\"writer\":\"feature\",\"writer_reason\":\"Correct tests\",` +
-				`\"primary\":{\"kind\":\"closure\",\"conclusion\":\"c\"}}"}],"outline":"o","questions":[],"outcome":"work"}`
+				`\"primary\":{\"kind\":\"closure\",\"conclusion\":\"c\"}}"}],"outline":"o","questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`
 			epic := store.ChangeRow{Phase: "accepted", Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 			check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 			got := check(t.Context(), json.RawMessage(plan))
@@ -59,7 +59,7 @@ func TestCheckClosureEvidenceKind(t *testing.T) {
 		const plan = `{"status":"done","decisions":[],"tasks":[{"title":"T","deliverable":"d",` +
 			`"files":["src/FooSpec.scala","android/app/src/test/X.kt"],"requirements":["R1"],"gate":"check",` +
 			`"evidence":"{\"writer\":\"feature\",\"writer_reason\":\"Correct tests\",` +
-			`\"primary\":{\"kind\":\"closure\",\"conclusion\":\"c\"}}"}],"outline":"o","questions":[],"outcome":"work"}`
+			`\"primary\":{\"kind\":\"closure\",\"conclusion\":\"c\"}}"}],"outline":"o","questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`
 		epic := store.ChangeRow{Phase: phaseCorrecting, Requirements: []store.ChangeRequirement{{ID: "R1"}}}
 		check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, false, nil)
 		if got := check(t.Context(), json.RawMessage(plan)); len(got) != 0 {

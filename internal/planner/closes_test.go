@@ -48,7 +48,7 @@ func closesPlan(t *testing.T, does, closes string) json.RawMessage {
 	if err != nil {
 		t.Fatalf("marshal choices: %v", err)
 	}
-	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[` +
+	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[` +
 		`{"label":"review-finding-scope","text":"Keep the edit?","choices":` + string(choices) + `,` +
 		`"recommended":"keep-fix","why":"w","catastrophe":"contract-cannot-hold","confidence":"high",` +
 		`"replaces":""}],"actions":[],"outcome":"wait"}`)

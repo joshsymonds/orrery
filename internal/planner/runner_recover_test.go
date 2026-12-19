@@ -92,8 +92,9 @@ func TestRecoveryStartsStepOfTurnWithNoStepAndKeepsItsTriggers(t *testing.T) {
 		turns := epicOf(t, s).Turns
 		return len(turns) == 1 && turns[0].Step == "step-1"
 	})
-	if got := steps.started()[0].Prompt; !strings.Contains(got, runnerWriterSection) {
-		t.Error("restarted step is missing writer guidance")
+	start := steps.started()[0]
+	if start.Schema != Schema || !strings.HasSuffix(start.Prompt, runnerWriterSection+selectionSection(epicOf(t, s))) {
+		t.Error("restarted step is missing the planner schema, writer guidance or verification selection")
 	}
 	if got := steps.started()[0].ID; got != runnerTurnStepID {
 		t.Errorf("step id = %q, want %q", got, runnerTurnStepID)
@@ -302,5 +303,34 @@ func TestRecoveryWaitsForOpenStepAndSettlesTurnWhenItEnds(t *testing.T) {
 	})
 	if n := len(epicOf(t, s).Turns); n != 1 {
 		t.Errorf("turns after the open step ended = %d, want 1", n)
+	}
+}
+
+// An ended step bypasses readoption. Its selection must still be checked before the turn can create work.
+func TestRecoveryRejectsUncheckedVerification(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, selection, want string }{
+		{"empty", `""`, "selects no verification"},
+		{"missing gates", `"{}"`, "lacks gates"},
+		{"unknown gate", `"{\"gates\":[{\"gate\":\"unknown\",\"run\":true,\"reason\":\"check it\"}]}"`, "gate unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := openRunnerStore(t)
+			createRunnerEpic(t, s)
+			result := strings.Replace(validPlan, runnerSelection, tc.selection, 1)
+			claimTurnKilledBeforeRecord(t, s, runnerTurnStepID, result, "done")
+			runner := restartedRunner(s, newFakeSteps())
+			runner.Recover(t.Context())
+			runner.WaitTurns()
+			row := epicOf(t, s)
+			if len(row.Tasks) != 0 || len(row.Questions) != 0 {
+				t.Fatalf("stored unchecked work: tasks %+v, questions %+v", row.Tasks, row.Questions)
+			}
+			if turn := row.Turns[0]; turn.State != "failed" || !strings.Contains(turn.Reason, "verification: ") ||
+				!strings.Contains(turn.Reason, tc.want) {
+				t.Errorf("want a failed turn explaining %q, got %+v", tc.want, turn)
+			}
+		})
 	}
 }

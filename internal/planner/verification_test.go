@@ -1,7 +1,6 @@
 package planner
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -12,8 +11,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// ordinaryEpic is an epic of the private ordinary delivery: one Done gate and one Requirement naming a test item.
-func ordinaryEpic() store.ChangeRow {
+// selectionEpic has one Done gate and one Requirement naming a test item.
+func selectionEpic() store.ChangeRow {
 	return store.ChangeRow{
 		DoneGates: []string{"check"},
 		Requirements: []store.ChangeRequirement{
@@ -25,12 +24,19 @@ func ordinaryEpic() store.ChangeRow {
 	}
 }
 
-// ordinaryReturn is a planner return proposing tasks, or none, with verification as its selection.
-func ordinaryReturn(t *testing.T, tasks bool, verification string) json.RawMessage {
+// selectionReturn is a planner return proposing tasks, or none, with verification as its selection.
+func selectionReturn(t *testing.T, tasks bool, verification string) json.RawMessage {
 	t.Helper()
-	ret := map[string]any{"status": "done", "outcome": "complete", "verification": verification, "tasks": []any{}}
+	ret := map[string]any{
+		"status": "done", "decisions": []string{}, "tasks": []any{}, "outline": "o", "questions": []any{},
+		"actions": []any{}, "question_calls": "", "outcome": "complete", "verification": verification,
+	}
 	if tasks {
-		ret["tasks"] = []any{map[string]any{"title": "T", "requirements": []string{"R1"}}}
+		ret["tasks"] = []any{map[string]any{
+			"title": "T", "deliverable": "d", "files": []string{"a.go"}, "requirements": []string{"R1"},
+			"contributes": []string{}, "test_changes": []string{}, "depends_on": "",
+			"gate": "check", "evidence": json.RawMessage(runnerProof),
+		}}
 	}
 	raw, err := json.Marshal(ret)
 	if err != nil {
@@ -39,22 +45,21 @@ func ordinaryReturn(t *testing.T, tasks bool, verification string) json.RawMessa
 	return raw
 }
 
-// TestOrdinarySchemaRequiresTheSelectionBeforeUnresolvable: the ordinary planner return carries verification as a
+// TestSchemaRequiresTheSelectionBeforeUnresolvable: the planner return carries verification as a
 // required string, so the model always emits it, placed so that unresolvable stays the only optional property, last.
-func TestOrdinarySchemaRequiresTheSelectionBeforeUnresolvable(t *testing.T) {
+func TestSchemaRequiresTheSelectionBeforeUnresolvable(t *testing.T) {
 	t.Parallel()
-	schema := OrdinarySchema()
 	var fields struct {
 		Properties json.RawMessage `json:"properties"`
 		Required   []string        `json:"required"`
 	}
-	if err := json.Unmarshal([]byte(schema), &fields); err != nil {
-		t.Fatalf("OrdinarySchema is not JSON: %v", err)
+	if err := json.Unmarshal([]byte(Schema), &fields); err != nil {
+		t.Fatalf("Schema is not JSON: %v", err)
 	}
 	if !slices.Contains(fields.Required, "verification") {
 		t.Errorf("required %q lacks verification", fields.Required)
 	}
-	names, values := orderedMembers(t, "ordinary.properties", fields.Properties)
+	names, values := orderedMembers(t, "schema.properties", fields.Properties)
 	at := slices.Index(names, "verification")
 	if at < 0 || at != len(names)-2 || names[len(names)-1] != "unresolvable" {
 		t.Errorf("properties %q, want verification just before unresolvable, last", names)
@@ -65,26 +70,12 @@ func TestOrdinarySchemaRequiresTheSelectionBeforeUnresolvable(t *testing.T) {
 			t.Errorf("verification is %s, want a string", values[at])
 		}
 	}
-	checkOptionalLast(t, "ordinary schema", json.RawMessage(schema))
-	if strings.Contains(Schema, "verification") {
-		t.Error("the public Schema names verification")
-	}
 }
 
-// TestStepContractHoldsTheOrdinaryReturnToItsSelection: an ordinary planner step is held to OrdinarySchema and its
-// return check refuses a return that proposes tasks with no selection or one the integrate run would not settle as
-// chosen, so the planner corrects it in its turn. The public step is held to Schema and its check alone.
-func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
+// A planner can correct an invalid selection before the turn ends.
+func TestReturnCheckHoldsThePlannerToItsSelection(t *testing.T) {
 	t.Parallel()
-	base := func(context.Context, json.RawMessage) []string { return nil }
-	schema, public := stepContract(false, ordinaryEpic(), base)
-	if schema != Schema || public(t.Context(), ordinaryReturn(t, true, "")) != nil {
-		t.Errorf("the public contract changed: schema %t", schema == Schema)
-	}
-	schema, check := stepContract(true, ordinaryEpic(), base)
-	if schema != OrdinarySchema() {
-		t.Error("the ordinary step is not held to OrdinarySchema")
-	}
+	check := returnCheck(t.Context(), selectionEpic(), store.Review{}, testResolver{}, false, nil)
 	chosen := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
 		`"reproductions":[{"requirement":"R1","run":true,"reason":"show the defect"}]}`
 	capturing := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
@@ -118,22 +109,30 @@ func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
 			"verification: the return does not decode: invalid character 'e' looking for beginning of value",
 		}},
 	} {
-		if got := check(t.Context(), ordinaryReturn(t, tc.tasks, tc.verification)); !reflect.DeepEqual(got, tc.want) {
+		if got := check(t.Context(), selectionReturn(t, tc.tasks, tc.verification)); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: refusals %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	if got := check(t.Context(), json.RawMessage(`{"tasks":[{"title":"T"}],"verification":true}`)); len(got) != 1 ||
-		!strings.HasPrefix(got[0], "verification: ") {
-		t.Errorf("a verification that is not a string: refusals %q, want one verification line", got)
+	for _, raw := range []string{`{"tasks":[]}`, `{"tasks":[],"verification":null}`, `{"tasks":[],"verification":true}`} {
+		if got := check(t.Context(), json.RawMessage(raw)); len(got) != 1 || !strings.Contains(got[0], "verification") {
+			t.Errorf("check(%s) = %q, want a single verification refusal", raw, got)
+		}
+	}
+	if got := check(
+		t.Context(),
+		json.RawMessage(`{`),
+	); len(got) != 1 ||
+		!strings.HasPrefix(got[0], "planner return: ") {
+		t.Errorf("malformed return = %q, want just the parse error", got)
 	}
 }
 
-// TestSelectionSectionNamesEachDoneGate: the ordinary prompt gives the planner the owner's dated words on judgment and
+// TestSelectionSectionNamesEachDoneGate: the prompt gives the planner the owner's dated words on judgment and
 // verification, tells it the selection is final and the plan closes on the batch's receipts with no second turn, what
 // the selection decides, and the epic's Done gates it must each name. It asks for no Requirement capture.
 func TestSelectionSectionNamesEachDoneGate(t *testing.T) {
 	t.Parallel()
-	section := selectionSection(true, ordinaryEpic())
+	section := selectionSection(selectionEpic())
 	for _, want := range []string{
 		"## Verification", "`verification`", "`check`", "release",
 		"\"Intelligence over deterministic decision making, with my priorities explicitly provided\" (11 December 2026)",
@@ -147,7 +146,26 @@ func TestSelectionSectionNamesEachDoneGate(t *testing.T) {
 			t.Errorf("section lacks %q:\n%s", want, section)
 		}
 	}
-	if public := selectionSection(false, ordinaryEpic()); public != "" {
-		t.Errorf("the public prompt gained %q", public)
+}
+
+func TestParseRetainsVerificationForPlanReaders(t *testing.T) {
+	t.Parallel()
+	const selection = `{"gates":[]}`
+	ret, err := Parse(selectionReturn(t, true, selection))
+	if err != nil || ret.Verification == nil || *ret.Verification != selection {
+		t.Fatalf("lost selection: %+v, %v", ret, err)
+	}
+	partial, err := Parse(json.RawMessage(`{"tasks":[{"title":"Read me"}]}`))
+	if err != nil || len(partial.Tasks) != 1 || partial.Tasks[0].Title != "Read me" || partial.Verification != nil {
+		t.Fatalf("cannot inspect a partial return: %+v, %v", partial, err)
+	}
+}
+
+func TestRoleIncludesVerificationInReturnInstructions(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{role, creationRole} {
+		if !strings.Contains(text, "verification: the required string described in the Verification section") {
+			t.Error("return instructions omit verification")
+		}
 	}
 }

@@ -25,18 +25,21 @@ func returnWithUnresolvable(t *testing.T, text string) Return {
 	if err != nil {
 		t.Fatalf("json.Marshal(%q) error = %v", text, err)
 	}
-	return gapReturnOf(t, `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[],`+
-		`"unresolvable":`+string(quoted)+`,"outcome":"wait"}`)
+	return gapReturnOf(
+		t,
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[],`+
+			`"unresolvable":`+string(quoted)+`,"outcome":"wait"}`,
+	)
 }
 
 // rerunOfTestParsimonyRaw is a planner return whose only action reruns the verdict of test_parsimony.
-const rerunOfTestParsimonyRaw = `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
+const rerunOfTestParsimonyRaw = `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
 	`"actions":[{"kind":"rerun_review","args":"{\"reviewer\":\"test_parsimony\"}","reason":"the cause is fixed"}],` +
 	`"outcome":"wait"}`
 
 func TestParseReadsRerunReviewAndUnresolvable(t *testing.T) {
 	t.Parallel()
-	raw := `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
+	raw := `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
 		`"actions":[{"kind":"rerun_review","args":"{\"reviewer\":\"test_parsimony\"}","reason":"the cause is fixed"}],` +
 		`"unresolvable":"[{\"gap\":\"reviewer:test_parsimony\",\"reason\":\"the fix needs the owner\",` +
 		`\"recommended\":\"release\"},{\"gap\":\"task:T2\",\"reason\":\"the contract conflicts\",` +
@@ -70,7 +73,7 @@ func TestParseReadsRerunReviewAndUnresolvable(t *testing.T) {
 
 func TestCheckRefusesRerunReviewWithoutReviewer(t *testing.T) {
 	t.Parallel()
-	raw := `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
+	raw := `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
 		`"actions":[{"kind":"rerun_review","args":"{}","reason":"the cause is fixed"}],"outcome":"wait"}`
 	checkLines(t, checkPlan(gapReturnOf(t, raw), nil), `actions[0] "rerun_review" reviewer: empty`)
 }

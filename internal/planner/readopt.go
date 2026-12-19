@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -53,7 +52,5 @@ func readoptTurnCheck(
 	if triggersErr != nil {
 		return nil, fmt.Errorf("read triggers of turn %d of epic %s: %w", turn.Seq, turn.Epic, triggersErr)
 	}
-	check := returnCheck(ctx, epic, review, resolve, waiting, givenGaps(triggers))
-	_, held := stepContract(ordinary.Enabled(), epic, withTaskParks(check, wokenTasks(epic.Tasks, triggers)))
-	return held, nil
+	return returnCheck(ctx, epic, review, resolve, waiting, triggers), nil
 }

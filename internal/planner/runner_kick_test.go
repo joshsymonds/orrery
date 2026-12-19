@@ -15,7 +15,7 @@ const kickedText = "Plan the sqlite store before the JSON one."
 
 // emptyPlan is a planner return with no tasks and no questions. It completes a turn, which consumes the triggers the
 // turn claimed.
-const emptyPlan = `{"status":"done","decisions":[],"tasks":[],"outline":"nothing new","questions":[],"outcome":"work"}`
+const emptyPlan = `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"nothing new","questions":[],"outcome":"work"}`
 
 // kickSteps is a Steps whose steps end as done as soon as they start, so each pass's turns settle before WaitTurns
 // returns. The first step ends with validPlan, and every later step with emptyPlan.

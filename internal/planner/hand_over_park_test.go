@@ -8,8 +8,10 @@ import (
 
 // handOverReturn is a planner return that waits, with the actions each a JSON object joined by commas.
 func handOverReturn(actions string) json.RawMessage {
-	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[` +
-		actions + `],"outcome":"wait"}`)
+	return json.RawMessage(
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[` +
+			actions + `],"outcome":"wait"}`,
+	)
 }
 
 // checkHandOverReturn returns the refusals Check gives raw, with no Requirement or task of the epic, and gates and judges

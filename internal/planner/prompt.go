@@ -23,7 +23,7 @@ import (
 var roleText string
 
 // Keep one source for both roles. Only paragraphs explicitly marked as recovery
-// instructions can be left out of the first private turn.
+// instructions can be left out of the creation turn.
 //
 //nolint:gochecknoglobals // Immutable renderings of the embedded role, shared by all turns.
 var role, creationRole = plannerRoles()
@@ -55,8 +55,7 @@ const (
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
 // failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
 // far origin's default branch is past the epic's base, as the turn read it, and a take main that has not ended
-// (originLines). Writers is the selection guidance for eligible writer profiles. The private
-// ordinary delivery asks for a verification selection in the same turn.
+// (originLines). Writers is the selection guidance for eligible writer profiles.
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -68,13 +67,12 @@ type Held struct {
 	KnownErr       error
 	Origin         []string
 	Writers        []string
-	ordinary       bool
 }
 
 // A turn claims all pending triggers together. Keep the full role for any other
 // wake, a reclaimed creation trigger, or work already present when the turn reads it.
 func (held Held) turnRole(epic store.ChangeRow, turn int64, triggers []store.EpicTrigger) string {
-	if held.ordinary && turn == 1 && len(triggers) == 1 && triggers[0].ID == "created" &&
+	if turn == 1 && len(triggers) == 1 && triggers[0].ID == "created" &&
 		epic.Parked == "" && len(epic.Tasks) == 0 && len(epic.Questions) == 0 && !held.Waiting {
 		return creationRole
 	}
@@ -148,7 +146,7 @@ func Prompt(
 	if len(held.Writers) > 0 {
 		WriteSection(&out, "Writer profiles", held.Writers)
 	}
-	out.WriteString(selectionSection(held.ordinary, epic))
+	out.WriteString(selectionSection(epic))
 	return out.String(), nil
 }
 

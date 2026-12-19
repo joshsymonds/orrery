@@ -16,7 +16,7 @@ import (
 const wakeTwoFilePlan = `{"status":"done","decisions":[],"tasks":[{"title":"Build it","deliverable":"the runner",` +
 	`"files":["internal/planner/runner.go","internal/planner/plan.go"],` +
 	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task",` +
-	`"questions":[],"outcome":"work"}`
+	`"questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`
 
 // wakeSplitReturn returns the planner return of a turn that answers the approach trigger of task 1 with a split: a
 // descendant on runner.go that claims R1, and one on plan.go that claims none.
@@ -31,7 +31,7 @@ func wakeSplitReturn(t *testing.T) string {
 			"kind": store.ActionSplit, "args": splitArgs(t, 1, []map[string]any{runnerPart, planPart}),
 			"reason": "the change is too wide for one task",
 		}},
-		"outcome": "work",
+		"outcome": "work", "verification": "",
 	})
 	if err != nil {
 		t.Fatalf("encode split return: %v", err)

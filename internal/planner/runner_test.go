@@ -92,13 +92,16 @@ const runnerProof = `"{\"writer\":\"feature\",\"writer_reason\":\"Shared work\",
 	`\"primary\":{\"capture\":[\"scripts/check\"],\"limit\":60,\"artifacts\":[],\"supplied\":[],` +
 	`\"conclusion\":\"the runner runs\",\"judge\":\"a judge\",\"kind\":\"capture\"},\"additional_evidence\":[]}"`
 
+// runnerSelection covers all Done gates on the runner fixture, which has only a task gate.
+const runnerSelection = `"{\"gates\":[]}"`
+
 // validPlan is a planner return that passes the check: one task on R1 that names a file no task owns, a gate, an
 // evidence item whose lists are empty, and the question storeQuestion.
 const validPlan = `{"status":"done","decisions":["use the store"],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
 	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task","questions":[` +
 	storeQuestion + `],` +
-	`"outcome":"work"}`
+	`"verification":` + runnerSelection + `,"outcome":"work"}`
 
 // badQuestionPlan is validPlan with its question declaring one choice, which the store refuses.
 const badQuestionPlan = `{"status":"done","decisions":["use the store"],` +
@@ -107,7 +110,7 @@ const badQuestionPlan = `{"status":"done","decisions":["use the store"],` +
 	`{"label":"which-store","text":"which store?","choices":[{"id":"sqlite","does":"Keep the store in SQLite."}],` +
 	`"recommended":"sqlite","why":"The tables already hold the epic.","catastrophe":"irreversible-step",` +
 	`"confidence":"high","replaces":""}],` +
-	`"outcome":"work"}`
+	`"verification":` + runnerSelection + `,"outcome":"work"}`
 
 // runnerEvidenceItem returns the evidence item validPlan's task stores and reads back as.
 func runnerEvidenceItem() evidence.Item {
@@ -122,13 +125,13 @@ func runnerEvidenceItem() evidence.Item {
 const unknownRequirementPlan = `{"status":"done","decisions":[],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
 	`"requirements":["R9"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task",` +
-	`"questions":[],"outcome":"work"}`
+	`"questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`
 
 // unknownGatePlan is validPlan with its task's gate named missing, which no gate defines.
 const unknownGatePlan = `{"status":"done","decisions":[],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
 	`"requirements":["R1"],"gate":"missing","evidence":` + runnerProof + `}],"outline":"one task",` +
-	`"questions":[],"outcome":"work"}`
+	`"questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`
 
 // fakeSteps is a Steps whose steps end when the test ends them. It records each start and each Stop. The first
 // stopFailures Stops fail, and a Stop that succeeds ends its step as stopped, as the engine's Stop does. The row a step
@@ -475,7 +478,13 @@ func TestRunnerClaimsOneTurnAndStartsReadOnlyPlannerStep(t *testing.T) {
 	if start.Epic != runnerEpicID {
 		t.Errorf("step Epic = %q, want %q", start.Epic, runnerEpicID)
 	}
-	if want := promptOf(t, epic, 1, triggers) + runnerWriterSection; start.Prompt != want {
+	want, err := Prompt(epic, 1, triggers, nil, nil, Held{
+		Writers: []string{"- feature (model, high): Keep related work together."},
+	}, store.ParkHistory{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start.Prompt != want {
 		t.Errorf("step Prompt differs from Prompt of the claimed turn:\n got %s\nwant %s", start.Prompt, want)
 	}
 	if start.ReturnCheck == nil {

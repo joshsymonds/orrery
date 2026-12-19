@@ -222,6 +222,8 @@ func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 		"None.",
 		"## Failed turns",
 		"- turn 1: planner return refused",
+		"## Verification",
+		"Name each Done gate once (`check`)",
 	)
 }
 
@@ -277,7 +279,7 @@ func TestPromptFirstTurnHasNoNewNotesOrFailureButListsEveryDecision(t *testing.T
 		"## New notes\nNone.\n",
 		"## Open questions",
 	)
-	if !strings.HasSuffix(prompt, "## Failed turns\nNone.\n") {
+	if !strings.HasSuffix(prompt, "## Failed turns\nNone.\n"+selectionSection(epic)) {
 		t.Fatalf("first turn's failed turns are not None.; prompt ends %q", prompt[len(prompt)-60:])
 	}
 }
@@ -302,7 +304,7 @@ func TestPromptSkipsFreeTurnWhenFindingLastTurn(t *testing.T) {
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt lacks %q: a free turn must not set the new notes", want)
 	}
-	if !strings.HasSuffix(prompt, "## Failed turns\n- turn 1: first failure\n") {
+	if !strings.HasSuffix(prompt, "## Failed turns\n- turn 1: first failure\n"+selectionSection(epic)) {
 		t.Fatalf("failed turns are not the failed turn before the free one; prompt ends %q", prompt[len(prompt)-60:])
 	}
 }

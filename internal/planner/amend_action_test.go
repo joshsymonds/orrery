@@ -210,7 +210,7 @@ func amendPlan(t *testing.T, item evidence.Item) string {
 	if err != nil {
 		t.Fatalf("encode args: %v", err)
 	}
-	return `{"status":"done","decisions":[],"tasks":[],"outline":"amend R1","questions":[],` +
+	return `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"amend R1","questions":[],` +
 		`"actions":[{"kind":"amend_evidence","args":` + string(encoded) + `,"reason":"the test moved"}],` +
 		`"outcome":"wait"}`
 }

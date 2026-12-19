@@ -71,7 +71,7 @@ const contributingPlan = `{"status":"done","decisions":[],"tasks":[` +
 	`"requirements":["R2"],"contributes":[],"gate":"check",` +
 	`"evidence":{"capture":["scripts/check"],"limit":60,"artifacts":[],"supplied":[],` +
 	`"conclusion":"the runner is tested","judge":"a judge","kind":"capture"}}],"outline":"two tasks",` +
-	`"questions":[],"outcome":"work"}`
+	`"questions":[],"verification":` + runnerSelection + `,"outcome":"work"}`
 
 func TestPlanOfCopiesContributes(t *testing.T) {
 	t.Parallel()

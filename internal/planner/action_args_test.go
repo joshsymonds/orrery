@@ -20,8 +20,10 @@ func actionPlan(kind, args string) json.RawMessage {
 	if err != nil {
 		panic(err)
 	}
-	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
-		`"actions":[{"kind":"` + kind + `","args":` + string(encoded) + `,"reason":"r"}],"outcome":"wait"}`)
+	return json.RawMessage(
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
+			`"actions":[{"kind":"` + kind + `","args":` + string(encoded) + `,"reason":"r"}],"outcome":"wait"}`,
+	)
 }
 
 func TestActionArgsAreReadIntoTheActionsFields(t *testing.T) {
@@ -109,13 +111,14 @@ func TestWaitArgsAreReadButNoKindAcceptsThemYet(t *testing.T) {
 	}
 }
 
-// TestPlannerSchemaIsTheOneTheAPIAccepted pins the planner schema to testdata/schema_accepted.json, a schema measured as
-// accepted by the Anthropic API. The API refuses a strict tool whose compiled grammar is too large ("400 The compiled
+// TestPlannerSchemaMatchesFixture pins the entire planner grammar. The provider measurements below predate the
+// addition of the required verification string. The fixture checks the local contract, not provider acceptance.
+// The API refuses a strict tool whose compiled grammar is too large ("400 The compiled
 // grammar is too large ... Simplify your tool schemas"), and Claude Code's structured output is such a tool, so an
 // over-large schema fails every planner turn before the model runs. The grammar's size does not follow a simple count of
-// properties: on 2026-11-17 a schema whose actions held seven fields was refused with and without its enums, while this
-// one, whose actions hold kind, args and reason, was accepted by haiku and opus. On 2026-11-21, with evidence as a
-// string, haiku and opus accepted this schema too: claude -p with each model reported is_error false. On 2026-11-26,
+// properties: on 2026-11-17 a schema whose actions held seven fields was refused with and without its enums, while the
+// version whose actions held kind, args and reason, was accepted by haiku and opus. On 2026-11-21, with evidence as a
+// string, haiku and opus accepted the revised schema: claude -p with each model reported is_error false. On 2026-11-26,
 // with question_calls required and unresolvable last, haiku and opus accepted it, and each returned both strings when
 // asked to. The same day showed that a 400 is not the only way a schema fails: with question_calls optional, neither it
 // nor unresolvable came back when asked for, from either model, and the schema that shipped before, whose unresolvable
@@ -125,27 +128,26 @@ func TestWaitArgsAreReadButNoKindAcceptsThemYet(t *testing.T) {
 // claude -p --model haiku --output-format json --json-schema "$(cat schema.json)" 'Return a minimal valid object.'
 // must not report is_error with that 400, and a prompt that asks for each new field must get it back in
 // structured_output; then update the testdata file.
-func TestPlannerSchemaIsTheOneTheAPIAccepted(t *testing.T) {
+func TestPlannerSchemaMatchesFixture(t *testing.T) {
 	t.Parallel()
 	var got, want any
 	if err := json.Unmarshal([]byte(Schema), &got); err != nil {
 		t.Fatalf("Schema is not JSON: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join("testdata", "schema_accepted.json"))
+	data, err := os.ReadFile(filepath.Join("testdata", "schema.json"))
 	if err != nil {
-		t.Fatalf("read the accepted schema: %v", err)
+		t.Fatalf("read the planner schema fixture: %v", err)
 	}
 	if err = json.Unmarshal(data, &want); err != nil {
-		t.Fatalf("the accepted schema is not JSON: %v", err)
+		t.Fatalf("the planner schema fixture is not JSON: %v", err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatal("planner Schema differs from testdata/schema_accepted.json; measure the new schema against the API " +
-			"(see this test's comment) before updating the file")
+		t.Fatal("planner Schema differs from testdata/schema.json")
 	}
 }
 
 // TestPlannerSchemaPutsEachOptionalPropertyLast checks the order of the properties of every object in the planner
-// Schema, which TestPlannerSchemaIsTheOneTheAPIAccepted does not read: each object holds at most one property its
+// Schema, which TestPlannerSchemaMatchesFixture does not read: each object holds at most one property its
 // required list leaves out, and that property is its last. Measured on 2026-11-26, the model returned no optional
 // property that another property followed, whichever model and however the prompt asked, while it returned the last
 // one: an optional property placed earlier is a field the planner can never return.

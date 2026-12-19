@@ -16,7 +16,7 @@ import (
 const settledPlan = `{"status":"done","decisions":[],` +
 	`"tasks":[{"title":"Build it","deliverable":"the runner","files":["internal/planner/runner.go"],` +
 	`"requirements":["R1"],"gate":"check","evidence":` + runnerProof + `}],"outline":"one task","questions":[],` +
-	`"outcome":"work"}`
+	`"verification":` + runnerSelection + `,"outcome":"work"}`
 
 // settledRows is what a settled turn leaves in the store: the runner epic as stored, and the triggers of each of its
 // turns, turn 0 included.
