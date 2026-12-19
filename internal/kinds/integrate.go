@@ -702,51 +702,9 @@ func outputOf(lines, leftOut []string) string {
 	return strings.Join(append(slices.Clone(lines), leftOut...), "\n")
 }
 
-// GreenAt reports the green runs of current evidence amendments at revision.
-func GreenAt(rows Rows, revision string) map[string]bool {
-	green := make(map[string]bool)
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		if amendedGreen(rows, requirement.ID, revision) {
-			green[requirement.ID] = true
-		}
-	}
-	return green
-}
-
 // failedRun reports whether run ended failed, as an integrate run whose checks did not all pass does.
 func failedRun(run store.NodeRun) bool {
 	return run.Outcome == outcomeFailed && run.State == store.NodeEnded
-}
-
-// amendment returns the latest evidence amendment of Requirement id that is capturing or applied, and whether there is
-// one whose new item the Requirement now holds. Its runs are the proof of that item that the amendment ran: its red at
-// the epic's base and, once the stored base had moved past the base, its green and reproduction at that stored base.
-func amendment(rows Rows, id string) (store.EvidenceAmendment, bool) {
-	i := slices.IndexFunc(rows.Epic.Requirements, func(requirement store.ChangeRequirement) bool {
-		return requirement.ID == id
-	})
-	if i < 0 {
-		return store.EvidenceAmendment{}, false
-	}
-	item := rows.Epic.Requirements[i].Item
-	for _, amended := range slices.Backward(rows.Epic.Amendments) {
-		applied := amended.State == store.AmendmentCapturing || amended.State == store.AmendmentApplied
-		if amended.Requirement != id || !applied {
-			continue
-		}
-		return amended, evidence.Current(item, amended.Item)
-	}
-	return store.EvidenceAmendment{}, false
-}
-
-// amendedGreen reports whether the amendment of Requirement id ran its green run at revision and that run passed.
-func amendedGreen(rows Rows, id, revision string) bool {
-	amended, ok := amendment(rows, id)
-	if !ok || amended.GreenRun == "" || amended.StoredBase != revision {
-		return false
-	}
-	green, found := evidenceByID(rows.Evidence, amended.GreenRun)
-	return found && green.Phase == evidence.PhaseGreen && green.Revision == revision && green.Passed
 }
 
 // MetAtBase returns the Requirements that an evidence node at base found met at the epic's base: each whose red run at
