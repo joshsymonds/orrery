@@ -25,6 +25,19 @@ for its exact witness. A miss leaves the check due. Claims, independent or
 fresh samples, always-run obligations and post-release evidence stay outside
 this lookup. A live reservation remains scoped to its stage.
 
+On an ordinary bound stage, when the same verifier owns both judgments, it
+[reads the observation once](../internal/enginehost/proofmodel.go) to judge
+applicability, execution and the receiving assertion. The host supplies the
+exact expectation and citations. A coverage gap leaves work outstanding.
+An applicable observation can still show a failure or contradiction.
+Unresolved verdicts block credit even when the measurement applies.
+
+The [coordinator](../internal/enginehost/proofrun_recovery.go) commits
+applicability first. It rechecks inputs and ownership before filing the
+verdicts. If interrupted between writes, it checks the saved application
+and asks for only the missing review. Task witness and candidate reviews
+keep their specialized reviewers.
+
 Recovery shows the observed exit code, timeout and truncation. Older observations
 without exit or timeout measurements display those fields as unreported.
 

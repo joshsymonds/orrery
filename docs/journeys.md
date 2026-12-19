@@ -42,6 +42,8 @@ The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must 
 
 **First 3A and 3B changes.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. At `aeb61ba89` the same greeting also avoided rediscovering the recipe on each of 11 local observations. That brings discovery calls to 81, with all 11 executions intact. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
 
+On the replacement branch the [greeting budget](../internal/journeys/suite/delivery_budget_test.go) requires 51 starts and 61 prompts. Nine of the 21 verifier prompts ask for applicability and verdicts together. The scripted verifier shares reads only within that prompt at its pinned snapshot. The fixture expects 169 participant commands, 72 discoveries, 11 physical proof runs and all five independent reviews. See the [comparison](plans/readiness.md#one-verifier-session-per-receiving-claim).
+
 **Phase 2 baseline.** On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
 
 | Role | Starts | Prompts | Prompt bytes |

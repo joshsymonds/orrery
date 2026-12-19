@@ -120,6 +120,24 @@ The [query probe](../../internal/delivery/ledger/measure_test.go) runs the same 
 
 Fable's independent review found that the capture producer could differ from the candidate author. The code now checks the author even when a reviewer collects more evidence. It records the actor, reason and time for each revision, plus observation and decision timestamps. A replayed edit leaves the revision unchanged. Rebinding identical content cannot clear a verdict. A stale claim discovered before review identifies the blocked recipient so the caller can resubmit the rest. If one moves during judgment, decisions for compatible siblings survive. A late capture recognizes a compatible winner without replacing it.
 
+### One verifier session per receiving claim
+
+On 18 December 2026 the private controller on Vermissian handled the greeting through combined fulfillment. At `8fcd59b5f` the stricter test failed only the work count. The first working tree run passed all 24 checks. Reproduce with `just journeys delivery-proposal` and compare the [private reports](../journeys.md).
+
+| Greeting | Before | Combined assessment |
+|---|---:|---:|
+| Model starts / prompts | 60 / 70 | 51 / 61 |
+| Prompt bytes | 579,571 | 507,804 |
+| Verifiers / independent reviewers | 30 / 5 | 21 / 5 |
+| Participant commands / verifier CLI calls | 187 / 117 | 169 / 99 |
+| Discoveries / physical executions | 81 / 11 | 72 / 11 |
+| Warden starts / owner interventions | 0 / 0 | 0 / 0 |
+| Elapsed seconds | 26.92 | 30.28 |
+
+Nine ordinary judgments shared the observation and manifest reads at one pinned snapshot. Each saved one verifier start, two scripted CLI reads and one pre-review discovery. [Applicability and verdicts](../proof-runs.md) remain distinct. The [interruption test](../../cmd/orreryd/fulfillment_wake_test.go) blocks two verdict writes after applicability commits. Recovery starts just two reviews with no new executions. Specialized task witness and candidate review stay separate. The offline run took longer in this pair. It establishes a work reduction only. Provider latency, cache use and billing are unmeasured.
+
+The four greeting test invocations had different manifests. Integration changed the candidate commit on the same tree. Release changed the comparison and selection base. Fulfillment included the ordered delivery. The matching test name alone cannot establish that those differences are irrelevant. Keep all four until the controller can present the differences, authorization, sampling requirement and retained evidence for an explicit reuse judgment. The experimental ledger remains isolated.
+
 ### Next integration boundary
 
 Move from this storage test to the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Replace that coordination for the first compatible greeting measurement. Bind the actual recipe, candidate, reviewed inventory, sampling requirements, producer and retained artifact. Resolve the assigned reviewer from live authority. Preserve distinct test-first captures and deployment checks. Missing identity, changed behavior or a required independent sample needs its own evidence.
