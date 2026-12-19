@@ -675,3 +675,36 @@ func TestReleaseReviewRejectsUnobservedMergeGate(t *testing.T) {
 		)
 	}
 }
+
+func TestReleaseReviewAfterWritingStep(t *testing.T) {
+	t.Parallel()
+	for _, merged := range []bool{false, true} {
+		facts, spec := newMergedRelease(t)
+		if !merged {
+			facts = newReleaseFacts()
+			spec.ExecutionBase = "tip"
+			facts.flow.Releases[0].Start = "tip"
+		}
+		original := facts.flow.Run.Revision
+		facts.flow.Releases = append(facts.flow.Releases, store.ReleaseRun{
+			Part: store.ReleasePartStep, Attempt: 1, Position: 1, Passed: true,
+			Start: original, Head: "published", Commits: []string{"published"},
+		})
+		facts.attempt.Releases = facts.flow.Releases
+		spec.Candidate = "published"
+		spec.InputDigest = selectionDigest(t, facts)
+		r := &releaseReview{stages: &productionStages{}, facts: facts}
+		now, err := r.live(t.Context(), spec)
+		if err != nil || (now.merge != nil) != merged {
+			t.Fatalf("review of published head after %s: %v", original, err)
+		}
+		summary := releaseBeforeAfter(spec.Candidate, now, "prior capture", "prior witness")
+		if !strings.Contains(summary, original) || !strings.Contains(summary, "published") {
+			t.Fatalf("missing attribution of earlier observations: %s", summary)
+		}
+		facts.flow.Releases[len(facts.flow.Releases)-1].Evidence = "changed after review began"
+		if _, err = r.live(t.Context(), spec); !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("accepted changed publication history for %s: %v", original, err)
+		}
+	}
+}

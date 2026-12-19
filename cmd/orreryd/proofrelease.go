@@ -144,7 +144,12 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 	if now.attempt, err = r.facts.EpicFlow(ctx, spec.Change); err != nil {
 		return now, fmt.Errorf("read integration witness: %w", err)
 	}
-	if now.attempt.Epic.StoredBase != spec.Candidate {
+	if now.selected.Head != now.selected.Candidate &&
+		(now.selected.Digest != spec.InputDigest || now.selected.Tip != spec.ExecutionBase ||
+			now.attempt.Epic.StoredBase != spec.ExecutionBase) {
+		return now, proof.ErrStale
+	}
+	if now.attempt.Epic.StoredBase != now.selected.Candidate {
 		merge, mergeErr := integratorCandidate(spec, now)
 		if mergeErr != nil {
 			return now, mergeErr
@@ -249,7 +254,7 @@ func integratorCandidate(spec proof.ActivationSpec, now releaseLive) (releaseMer
 	integrated, selected := now.attempt.Epic.StoredBase, now.selected
 	refuse := func(cause error, why string) (releaseMerge, error) {
 		return releaseMerge{}, fmt.Errorf("release candidate %s is not integrated head %s, and %s: %w",
-			spec.Candidate, integrated, why, cause)
+			selected.Candidate, integrated, why, cause)
 	}
 	switch {
 	case integrated == "" || spec.ExecutionBase != integrated:
@@ -268,13 +273,13 @@ func integratorCandidate(spec proof.ActivationSpec, now releaseLive) (releaseMer
 		))
 	}
 	runs := now.flow.Releases
-	if !integratorSelected(runs, spec.Attempt, spec.Candidate) {
+	if !integratorSelected(runs, spec.Attempt, selected.Candidate) {
 		return refuse(proof.ErrStale, fmt.Sprintf("the selected candidate is not attempt %d's integrator commit",
 			spec.Attempt))
 	}
 	generation := store.ReleaseGeneration(runs, spec.Attempt)
 	position := store.ReleaseIntegratorPosition(generation)
-	round, ok := integratorRound(runs, spec.Attempt, position, selected.Tip, spec.Candidate)
+	round, ok := integratorRound(runs, spec.Attempt, position, selected.Tip, selected.Candidate)
 	if !ok {
 		return refuse(proof.ErrStale, fmt.Sprintf(
 			"no single passed release integrator round %d of attempt %d, generation %d, made it from tip %s",
@@ -394,12 +399,20 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 // integrator made attributes them to the integration they ran on, then gives the choices, observed checks and
 // integrator account for the merge separately.
 func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness string) string {
+	var publication string
+	if now.selected.Head != now.selected.Candidate {
+		publication = fmt.Sprintf("Release steps advanced %s to %s. Review the published head %s. "+
+			"The earlier evidence and gate output below apply only to their original revisions.\n",
+			now.selected.Candidate, now.selected.Head, candidate)
+		candidate = now.selected.Candidate
+	}
 	original := evidence + "\n" + witness
 	m := now.merge
 	if m == nil {
-		return original
+		return publication + original
 	}
 	var b strings.Builder
+	b.WriteString(publication)
 	fmt.Fprintf(&b, "Original integration at %s. This evidence, its reproductions and the skips field were "+
 		"observed or chosen on that commit before origin moved, and none of them ran on release candidate %s:\n%s\n",
 		now.attempt.Epic.StoredBase, candidate, original)
