@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -286,6 +288,17 @@ func (request shipmentReturn) returnContribution(
 		if r.Part != ReleasePartCandidate || !r.Passed || r.Attempt <= since {
 			continue
 		}
+		// A failed destination check already cleared this generation.
+		// If the contribution also changed, retire its binding without
+		// withdrawing the same candidate twice or losing its review history.
+		if n.Result == "" && n.Revision == "" && r.Attempt == n.Attempt &&
+			alreadyWithdrawn(runs, r) {
+			d.State, d.Reason = ShippingReturned, request.reason
+			if len(d.Members) == 1 && d.Origin == "" {
+				d = Shipping{ID: d.ID, Target: d.Target, Destination: d.Destination, State: ShippingReady, Reason: request.reason}
+			}
+			return recordShipping(ctx, q, id, n.Attempt, d, request.at)
+		}
 		if request.head != "" && r.Head != request.head {
 			return proof.ErrStale
 		}
@@ -302,6 +315,13 @@ func (request shipmentReturn) returnContribution(
 	}
 	d.State, d.Reason = ShippingReturned, request.reason
 	return recordShipping(ctx, q, id, n.Attempt, d, request.at)
+}
+
+func alreadyWithdrawn(runs []ReleaseRun, candidate ReleaseRun) bool {
+	generation, _, ok := strings.Cut(candidate.Evidence, " ")
+	current := ReleaseGeneration(runs, candidate.Attempt)
+	head, replaced := ReplacedCandidate(runs, candidate.Attempt, current)
+	return ok && replaced && head == candidate.Head && generation == strconv.FormatInt(current-1, 10)
 }
 
 // A stopped solo publisher can yield its turn without giving up its
