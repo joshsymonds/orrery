@@ -132,8 +132,7 @@ func TestProductionProofActivation(t *testing.T) {
 		exerciseActivation(t, p, pin, stages, policy)
 	})
 	t.Run("missing service", func(t *testing.T) {
-		missing := *p
-		missing.host = &sessionHost{}
+		missing := &productionStages{st: p.st, host: &sessionHost{}, hosts: p.hosts, getenv: p.getenv}
 		if !errors.Is(missing.CheckStagePolicy(t.Context(), policy), proof.ErrUnavailable) {
 			t.Fatal("missing services accepted")
 		}

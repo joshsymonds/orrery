@@ -156,16 +156,21 @@ func reopenReceiver(t *testing.T, s *groupStage) {
 			t.Error(e)
 		}
 	})
-	p := *s.p
-	p.st, p.StageCompletion, p.DeliveryInspection = st, st, st
-	s.p = &p
-	s.placement.productionStages = &p
+	p := &productionStages{
+		st: st, StageCompletion: st, DeliveryInspection: st,
+		host: s.p.host, hosts: s.p.hosts, getenv: s.p.getenv,
+		discovery: new(enginehost.RecipeDiscovery),
+	}
+	s.p = p
+	s.placement.productionStages = p
 	s.a.Access = enginehost.ProofRunAccess(st, s.spec.Actor)
 	s.a.Access.Stage = s.key
 	runs := enginehost.NewProofCoordinator(st, p.host.captures, p.check, s.placement, s.placement)
 	runs.Services.Model = s.runs.Services.Model
 	runs.Services.Executor = s.placement
 	s.driver.Runs, s.runs = runs, runs
+	p.driver = s.driver
+	p.StageDecisions, p.StageScheduling = s.driver, s.driver
 }
 
 func TestCompletedPeerChecks(t *testing.T) {
