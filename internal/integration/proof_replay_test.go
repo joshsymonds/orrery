@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -247,9 +248,16 @@ func runBatch(
 	dir := req.Artifacts
 	result, calls := captureBatch(t, build, side, c, req)
 	obs := result.Observation
-	if obs.GetAttemptId() != req.AttemptID || obs.ManifestId != req.Manifest.Digest || len(obs.Members) != len(plan) {
-		t.Fatal("batch mismatch")
+	if obs.GetAttemptId() != req.AttemptID || obs.ManifestId != req.Manifest.Digest ||
+		len(
+			obs.Members,
+		) != 1 || obs.Members[0].Name != "accepted-claim" || obs.Members[0].Witness != "accepted-claim" ||
+		!slices.Equal(obs.GetCoverage().GetMembers(), []string{"accepted-claim"}) ||
+		len(obs.Members[0].Outputs) != len(plan)*len(claimOutputs) {
+		t.Fatal("batch mismatch", obs)
 	}
+	var state v1.ProofRecord_Outcome
+	var exit int64
 	var childWall, childCPU int64
 	for i, p := range plan {
 		a := readMeasurement(t, filepath.Join(dir, fmt.Sprint(i)), c, p, i)
@@ -257,10 +265,22 @@ func runBatch(
 		childCPU += a.UserNanos + a.SystemNanos
 		side.Journal = append(side.Journal, a)
 		o.Processes = append(o.Processes, a.ProcessMeasurement)
-		calls += reviewBatch(t, c, req, obs.Members[i], a, p, &o)
-		if c.ID == "partial" && slices.Equal(p.tests, []string{"TestCore"}) {
-			h.save(c, req, a, obs.Members[i])
+		member := measuredClaim(t, req, obs.Members[0], i, a)
+		if i == 0 {
+			state = member.State
+		} else if state != member.State {
+			state = v1.ProofRecord_OUTCOME_MIXED
 		}
+		if exit == 0 {
+			exit = a.ExitCode
+		}
+		calls += reviewBatch(t, c, req, member, a, p, &o)
+		if c.ID == "partial" && slices.Equal(p.tests, []string{"TestCore"}) {
+			h.save(c, req, a, member)
+		}
+	}
+	if obs.Integrity != state || obs.Members[0].State != state || obs.ExitCode == nil || int64(*obs.ExitCode) != exit {
+		t.Fatalf("batch disagrees with measured claims, want %s exit %d: %v", state, exit, obs)
 	}
 	parent := readTiming(t, dir)
 	parent.Candidate, parent.RunID, parent.Role, parent.WorkID, parent.Command = c.Candidate, req.AttemptID, "overhead", "daemon", "orreryd --proof-replay"
@@ -272,6 +292,54 @@ func runBatch(
 	admission, err := time.ParseDuration(strings.TrimSpace(replayRead(t, filepath.Join(dir, "admission"))) + "s")
 	traceCheck(t, err)
 	return o, calls + selections, retained, admission.Nanoseconds()
+}
+
+// The dispatcher emits one accepted-claim member with a group of artifacts per command.
+// Bind each group to its request and independent measurement before judging or retaining it.
+var claimOutputs = [...]string{"claim", "stdout", "stderr", "command"}
+
+func measuredClaim(
+	t *testing.T,
+	req proof.RecipeRequest,
+	batch *v1.ProofRecord_Member,
+	i int,
+	a replayAttempt,
+) *v1.ProofRecord_Member {
+	t.Helper()
+	claim := req.Claims[i]
+	outputs := batch.Outputs[i*len(claimOutputs) : (i+1)*len(claimOutputs)]
+	for j, out := range outputs {
+		if out.Kind != claimOutputs[j] || out.Run != req.AttemptID || out.Integrity != traceOK ||
+			!filepath.IsLocal(out.Name) {
+			t.Fatalf("claim %d expected %s, got %v", i, claimOutputs[j], out)
+		}
+		data := traceFile(t, filepath.Join(req.Artifacts, out.Name))
+		if traceHash(data) != out.Sha256 || out.Size == nil || int64(len(data)) != *out.Size {
+			t.Fatalf("claim %d damaged output %s", i, out.Name)
+		}
+		switch out.Kind {
+		case "claim":
+			if string(data) != traceJSON(t, claim) {
+				t.Fatalf("claim %d changed: %s", i, data)
+			}
+		case "command":
+			var command struct {
+				Argv []string
+				Exit *int64 `json:"exitCode"`
+			}
+			traceCheck(t, json.Unmarshal(data, &command))
+			if !slices.Equal(command.Argv, claim.Argv) || command.Exit == nil || *command.Exit != a.ExitCode {
+				t.Fatalf("claim %d invocation mismatch: %s", i, data)
+			}
+		}
+	}
+	state := traceOK
+	if a.ExitCode != 0 {
+		state = v1.ProofRecord_OUTCOME_FAILED
+	} else if !claim.Structured.SolutionReport(a.Output) {
+		state = traceMissing
+	}
+	return &v1.ProofRecord_Member{Name: batch.Name, Witness: batch.Witness, State: state, Outputs: outputs}
 }
 
 func discoverBatch(
