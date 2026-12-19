@@ -25,6 +25,14 @@ import (
 
 // TestMain builds orrery once for the package, because the sessions these tests launch run under orrery holder.
 func TestMain(m *testing.M) {
+	// The routing fixture's reviewed recipe runs this binary on the loopback agent.
+	if len(os.Args) == 3 && os.Args[1] == routingRecipe && (os.Args[2] == "discover" || os.Args[2] == "run") {
+		if err := routingReport(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(holdertest.Main(m))
 }
 
