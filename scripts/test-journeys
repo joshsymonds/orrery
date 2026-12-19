@@ -51,6 +51,14 @@ focused() {
   echo "Focused tests passed: $(sort -u <<<"$passed" | paste -sd, -)"
 }
 case $ORRERY_JOURNEY_PROOF in
+  private-delivery)
+    # Ordinary builds cannot exercise the isolated daemon switch or tagged
+    # store tests. Require a passing test from each of the four packages.
+    ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
+      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery' \
+      -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd
+    exit 0
+    ;;
   runtime)
     go test -count=1 ./internal/journeys ./internal/journeys/device ./internal/journeys/fixture \
       ./internal/journeys/observe ./internal/journeys/peer ./internal/journeys/registry \

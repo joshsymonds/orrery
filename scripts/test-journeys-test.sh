@@ -42,9 +42,10 @@ cat >"$fakes/go" <<'EOF'
 set -euo pipefail
 if [ "$1" != test ]; then exec "${FAKE_REAL_GO:?go is not on PATH}" "$@"; fi
 shift
-run='' mode=plain timeout='' pkgs=()
+run='' mode=plain timeout='' tag='' pkgs=()
 while [ "$#" -gt 0 ]; do
     case $1 in
+        -tags=*) tag=${1#-tags=} ;;
         -timeout=*) timeout=${1#-timeout=} ;;
         -run) run=$2; shift ;;
         -run=*) run=${1#-run=} ;;
@@ -85,6 +86,14 @@ suite_tests="TestJourneys TestRuntimeSelection TestRemainingNeedsTheReviewedSmok
 for p in "${pkgs[@]}"; do
     pkg=github.com/joshsymonds/orrery/${p#./}
     tests=(TestFake)
+    if [[ $tag == orrery_private_delivery && ${ORRERY_PRIVATE_DELIVERY-} == ordinary-v1 ]]; then
+        case $p in
+            ./internal/ordinary) tests=(TestEnabledTagged) ;;
+            ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}") ;;
+            ./internal/planner) tests=(TestOrdinaryDeliveryShippedChange) ;;
+            ./cmd/orreryd) tests=(TestOrdinaryFulfillmentAsksTheDirector TestCollectionWithoutDirectorDeskStaysSerial) ;;
+        esac
+    fi
     if [ "$p" = ./internal/journeys/suite ]; then read -ra tests <<<"${FAKE_TESTS-$suite_tests}"; fi
     ran=0
     [ "$mode" != json ] || event start
@@ -172,6 +181,19 @@ if [ "$rc" -ne 0 ]; then
     pass "prove runtime refuses a dirty tree whose reports name the bare HEAD"
 else
     fail "prove runtime accepted a dirty tree whose reports name the bare HEAD" "$out"
+fi
+
+run_journeys prove private-delivery
+if [[ $rc == 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake"; then
+    pass "private delivery selects the tagged controller tests"
+else
+    fail "private delivery missed the tagged tests" "$out"
+fi
+FAKE_STORE_TEST=TestFake run_journeys prove private-delivery
+if [[ $rc != 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake"; then
+    pass "private delivery rejects an omitted tagged store test"
+else
+    fail "private delivery accepted a missing tagged store test" "$out"
 fi
 
 # A required named focused test that did not run fails the proof, though go test exits 0 and every report is complete.
