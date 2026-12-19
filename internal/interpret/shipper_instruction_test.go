@@ -189,3 +189,55 @@ func TestShipperDiscardsDecisionOnClear(t *testing.T) {
 		t.Fatal("stale judgment was used after owner clear")
 	}
 }
+
+func TestShipperInstructionExpiresAfterPush(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before receipt", "after receipt"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			instructionExpiresAfterPush(t, when)
+		})
+	}
+}
+
+func instructionExpiresAfterPush(t *testing.T, when string) {
+	t.Helper()
+	w := newKindWorld(t, nil, pushMainStep(), tagKindStep())
+	w.runner.ending = w.s
+	now := runClock().UTC()
+	until := now.Add(time.Hour)
+	w.runner.now = func() time.Time { return now }
+	owner := store.Maker{By: store.MakerOwner}
+	if err := w.s.SetShippingInstruction(t.Context(), runEpic, "ship this first", until, owner, now); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	chooseShipment(t, w, 0, runEpic)
+	push := w.fakes.checks.calls[0]
+	if _, err := w.runner.releaseLaunch(t.Context(), push); err != nil {
+		t.Fatal(err)
+	}
+	nodeGit(t, w.repo, "push", "-q", "origin", push.Revision+":refs/heads/main")
+	w.endCheck(push.ID, 0, "pushed", "")
+	if when == "after receipt" {
+		w.pass()
+		queue, err := w.s.ShippingQueue(t.Context(), runEpic, now)
+		if err != nil || len(queue) != 1 || queue[0].Direction.Text != "" {
+			t.Fatalf("consumed instruction still affects subsequent selection: %v %+v", err, queue)
+		}
+	}
+	now = until
+	log := w.pass()
+	checks := w.fakes.checks.calls
+	if len(checks) != 2 || checks[1].Revision != push.Revision || checks[1].Argv[2] != tagKindStep().Kind {
+		t.Fatalf("expiry after the push stranded the release: %s %s", w.flowOf(runEpic).Epic.Parked, log)
+	}
+	if _, err := w.runner.releaseLaunch(t.Context(), checks[1]); err != nil {
+		t.Fatal(err)
+	}
+	w.endCheck(checks[1].ID, 0, "tagged", "")
+	w.pass()
+	if w.flowOf(runEpic).Epic.Phase != "released" || len(w.fakes.steps.calls) != 1 {
+		t.Fatal("expiry must not repeat the decision after publication")
+	}
+}

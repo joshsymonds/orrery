@@ -30,7 +30,9 @@ func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.Shippin
 	if members[0].ID != id || len(members) > 1 && !compatibleShipping(members) {
 		return nil, proof.ErrStale
 	}
-	if shippingMandate(members, d.Members) != d.Mandate {
+	// A priority instruction is consumed by publication. Its expiry
+	// cannot withdraw an effect that has already landed.
+	if members[0].Published == 0 && shippingMandate(members, d.Members) != d.Mandate {
 		return nil, errShippingDirection
 	}
 	return members, nil

@@ -234,7 +234,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 		if decodeErr := decodeShippingWork(&e, steps, judgment); decodeErr != nil {
 			return nil, decodeErr
 		}
-		if instruction != "" {
+		if instruction != "" && e.Published == 0 {
 			e.DirectionBy = maker.Phrase()
 			e.Direction, err = decodeDirection(instruction, e.ID, at)
 			if err != nil {
