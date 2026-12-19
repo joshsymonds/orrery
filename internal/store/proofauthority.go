@@ -329,6 +329,14 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 	if g.owner.ownsPendingGreen(consumer) {
 		return seq, g.owner.pendingGreen, nil
 	}
+	return g.persistedTaskSlot(ctx, consumer, seq)
+}
+
+func (g *proofGraph) persistedTaskSlot(
+	ctx context.Context,
+	consumer *proofConsumer,
+	seq int64,
+) (int64, *EvidenceRun, error) {
 	row, err := g.q.GetEpicTask(ctx, sqlcgen.GetEpicTaskParams{Epic: consumer.Scope.Change, Seq: seq})
 	if err != nil {
 		return 0, nil, proofLookupError(err)

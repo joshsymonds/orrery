@@ -674,7 +674,11 @@ func (b *baselineFixture) commandReceipt(t *testing.T, phase string, exit int) s
 		if c.Path != store.OrdinaryReceiptPath(1, 0, phase, 0) {
 			continue
 		}
-		check, err := b.cfg.Checks.(*enginehost.NodeChecks).Await(ctx, c.ID)
+		nodeChecks, ok := b.cfg.Checks.(*enginehost.NodeChecks)
+		if !ok {
+			t.Fatalf("expected real node checks, got %T", b.cfg.Checks)
+		}
+		check, err := nodeChecks.Await(ctx, c.ID)
 		if err != nil || check.State != store.NodeEnded || check.Exit != exit || check.NotRun != "" || check.TimedOut ||
 			check.Stopped != "" ||
 			check.Grant == "" ||
@@ -833,5 +837,9 @@ func (s *commandStages) ReviewTaskCommand(
 	_ proof.RunAuthority,
 	req *proof.Record,
 ) (*v1.ProofRecord_Verdicts, error) {
-	return activationJudgment(req).GetDecision().GetReview(), nil
+	review := activationJudgment(req).GetDecision().GetReview()
+	if review == nil {
+		return nil, proof.ErrInvalid
+	}
+	return review, nil
 }

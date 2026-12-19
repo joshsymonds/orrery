@@ -257,7 +257,7 @@ func (r *Runner) proveReleaseFrom(
 	if len(flow.Epic.ReleaseSteps) == 0 {
 		before := req
 		before.AfterRelease = false
-		if err = CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive); err != nil {
+		if err := CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive); err != nil {
 			return "", err
 		}
 	}
@@ -340,7 +340,7 @@ func (r *Runner) liveRelease(
 	if err != nil {
 		return "", err
 	}
-	if err = checkReleaseTip(ctx, host, flow.Epic, req.Tip); err != nil {
+	if err := checkReleaseTip(ctx, host, flow.Epic, req.Tip); err != nil {
 		return "", err
 	}
 	target, origin, err := r.fetchOrigin(ctx, host, flow.Epic, releaseRef(flow.Epic, "origin"))

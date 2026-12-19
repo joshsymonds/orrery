@@ -69,6 +69,5 @@ func retryFailedIntegrateDoneGateRerunsOnCandidateAndAdvancesBranch(images *worl
 		if chosen := recordedVerification(t, w, integrateBatch); chosen.Turn != 1 {
 			t.Errorf("rerun lost the planner selection: %+v", chosen)
 		}
-
 	}
 }

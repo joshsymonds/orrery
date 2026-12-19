@@ -27,10 +27,14 @@ func TestOrdinaryDeliveryHoldsCombinedWakeUntilCollectionIsReady(t *testing.T) {
 	proofRun(t, s, "joined", graphSecondID, "R7", rows[1].Base, runItem())
 	requireDesignEvents(t, s, nil)
 
-	if _, err := s.FulfillmentReady(ctx, currentGraph(t, s), "", steerTellAt()); err != nil {
-		t.Fatal(err)
+	event, readyErr := s.FulfillmentReady(ctx, currentGraph(t, s), "", steerTellAt())
+	if readyErr != nil {
+		t.Fatal(readyErr)
 	}
 	ready := requireDirectorWake(t, s, "writer", combinedResult)
+	if event != ready.ID {
+		t.Fatalf("settled event %q, got wake %q", event, ready.ID)
+	}
 	if _, err := s.FulfillmentReady(ctx, currentGraph(t, s), "", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}

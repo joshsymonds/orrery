@@ -102,7 +102,7 @@ func reviewWorkIntegration(t *testing.T, s *store.Store, revision string) store.
 	t.Helper()
 	run := reviewWorkStartRun(t, s, kindIntegrate)
 	epic := epicOf(t, s)
-	var gates []kinds.DoneGate
+	gates := make([]kinds.DoneGate, 0, len(epic.DoneGates))
 	for _, name := range epic.DoneGates {
 		gates = append(gates, kinds.DoneGate{Name: name})
 	}

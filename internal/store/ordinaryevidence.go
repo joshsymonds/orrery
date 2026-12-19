@@ -20,7 +20,7 @@ func OrdinaryReceiptPath(seq, generation int64, phase string, pos int64) string 
 	return fmt.Sprintf("T%d/ordinary/g%d/%s/%d", seq, generation, phase, pos)
 }
 
-func (b TaskBuild) captureRevision() string {
+func (b *TaskBuild) captureRevision() string {
 	if b.Stage == evidence.PhaseRed {
 		return b.Base
 	}

@@ -97,6 +97,7 @@ const (
 
 // captureLimit is the task evidence's limit in seconds: room for a cold go test of one tiny package.
 const keyReason = "reason"
+const keyRun = "run"
 const captureLimit = 300
 
 // The keys of the returns this package writes, as the production schemas spell them.
@@ -158,7 +159,7 @@ func GatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
 	}}, extra...)
 	verification, err := json.Marshal(map[string]any{
 		"gates":         gates,
-		"reproductions": []any{map[string]any{"requirement": Requirement, "run": true, keyReason: redAtBase}},
+		"reproductions": []any{map[string]any{"requirement": Requirement, keyRun: true, keyReason: redAtBase}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode verification: %w", err)

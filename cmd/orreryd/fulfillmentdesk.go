@@ -400,7 +400,10 @@ func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string)
 	err := d.writeAttention(pass, func() error {
 		var writeErr error
 		event, writeErr = d.notice.FulfillmentAssessments(ctx, delivery, d.now())
-		return writeErr
+		if writeErr != nil {
+			return fmt.Errorf("write assessment notice: %w", writeErr)
+		}
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("wake the Director for its assessments: %w", err)

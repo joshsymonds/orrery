@@ -126,11 +126,11 @@ func FarewellPlanner() ([]byte, error) {
 		"gates": []any{
 			map[string]any{
 				"gate":    Gate,
-				"run":     true,
+				keyRun:    true,
 				keyReason: "Check both the greeting and farewell in the package.",
 			},
 		},
-		"reproductions": []any{map[string]any{"requirement": FarewellRequirement, "run": true, keyReason: redAtBase}},
+		"reproductions": []any{map[string]any{"requirement": FarewellRequirement, keyRun: true, keyReason: redAtBase}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode farewell verification: %w", err)

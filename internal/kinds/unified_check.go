@@ -11,14 +11,25 @@ import (
 // Only a project gate in the same reviewed base can be implemented by a
 // composition binding. An explicit contract command always stays literal.
 func compositionChecks(epic store.ChangeRow, stage string) []string {
+	if needsLiteralOutput(epic) {
+		return nil
+	}
+	return composedNames(epic, stage)
+}
+
+func needsLiteralOutput(epic store.ChangeRow) bool {
 	// Composition settles the obligations but does not retain a Done gate's
 	// stdout or stderr. Keep a literal check when a reviewer needs that sample.
 	for _, reviewer := range epic.Reviewers {
 		if reviewer.Enabled && reviewer.GateOutput &&
 			(slices.Contains(reviewer.Stage, reviewers.StageEpic) || slices.Contains(reviewer.Stage, reviewers.StageRelease)) {
-			return nil
+			return true
 		}
 	}
+	return false
+}
+
+func composedNames(epic store.ChangeRow, stage string) []string {
 	pin := epic.ProofStages
 	if stage == "" || pin == nil || epic.ProofPin == nil || epic.Base != pin.Base ||
 		epic.Repository != pin.Repository ||

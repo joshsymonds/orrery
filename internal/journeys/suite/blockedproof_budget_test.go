@@ -67,6 +67,15 @@ func repairAttempts(events []journeys.Event) bool {
 			continue
 		}
 		switch e.Kind {
+		case journeys.Tool,
+			journeys.Protocol,
+			journeys.Proof,
+			journeys.Ruling,
+			journeys.Intervention,
+			journeys.Recovery,
+			journeys.Barrier,
+			journeys.Cleanup:
+			continue
 		case journeys.Process:
 			if e.Name != "model" || e.Attempt == "" || e.Role == "" || started[e.Attempt] != "" {
 				return false
