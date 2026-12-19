@@ -17,9 +17,9 @@ import (
 )
 
 // Schema is the JSON schema of the planner turn's return. It uses only the keywords the step schema check accepts. A
-// task's evidence and depends_on, and the return's unresolvable and question_calls, are strings the engine reads as
+// task's evidence and depends_on, and the return's verification, unresolvable and question_calls, are strings read as
 // JSON, as args is, because the API refuses a schema whose compiled grammar is too large: with evidence as an object, a
-// depends_on property is refused (TestPlannerSchemaIsTheOneTheAPIAccepted). An object holds at most one property it
+// depends_on property is refused (TestPlannerSchemaMatchesFixture). An object holds at most one property it
 // does not require, and that property comes last, since the model emits no optional property that another property
 // follows (TestPlannerSchemaPutsEachOptionalPropertyLast): question_calls is required, and is "" when no question is
 // open, and unresolvable is the return's last property.
@@ -96,16 +96,18 @@ const Schema = `{
 		},
 		"question_calls": {"type": "string"},
 		"outcome": {"type": "string", "enum": ["work", "wait", "complete"]},
+		"verification": {"type": "string"},
 		"unresolvable": {"type": "string"}
 	},
-	"required": ["status", "decisions", "tasks", "outline", "questions", "actions", "question_calls", "outcome"],
+	"required": ["status", "decisions", "tasks", "outline", "questions", "actions", "question_calls", "outcome", "verification"],
 	"additionalProperties": false
 }`
 
 // Return is the planner turn's return. Unresolvable is read by Parse from the key unresolvable, a JSON array written as a
 // string, as args is; UnresolvableError is why that string did not read as an array, and check.go refuses it.
 // QuestionCalls is read the same way from the key question_calls, and QuestionCallsError is why that string did not
-// read.
+// read. Verification is the selection as written. Parse also serves readers of partial returns, so a missing
+// selection is distinguished from the explicit empty string and refused at the turn boundary.
 type Return struct {
 	Status             string         `json:"status"`
 	Decisions          []string       `json:"decisions"`
@@ -118,6 +120,7 @@ type Return struct {
 	QuestionCalls      []QuestionCall `json:"-"`
 	QuestionCallsError string         `json:"-"`
 	Outcome            string         `json:"outcome"`
+	Verification       *string        `json:"verification"`
 }
 
 // QuestionCall is the planner's call on one open question a planner turn asked: the question as Q<n>, the call,
@@ -312,7 +315,7 @@ type Question struct {
 // Choice is one choice a question declares: its id, what choosing it does, and closes, the ids of the open ledger
 // findings that choosing it settles with no code change, separated by commas, or blank when it closes none. The closure
 // round closes each of them on that answer. closes is one string the engine splits (closesOf), as an action's args is,
-// so that the schema keeps the size the API compiles (TestPlannerSchemaIsTheOneTheAPIAccepted). waits is the wait spec
+// so that the schema keeps the size the API compiles (TestPlannerSchemaMatchesFixture). waits is the wait spec
 // choosing it holds the epic to, a JSON object written as a string, blank for none, and releases is true for a choice
 // that releases the epic. The store carries both on the choice.
 type Choice struct {

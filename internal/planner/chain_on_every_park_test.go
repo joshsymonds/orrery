@@ -125,7 +125,7 @@ func TestChainOnEveryParkInThePrompt(t *testing.T) {
 
 // parkReturn is a planner return that waits, with questions and actions, each a list of JSON objects joined by commas.
 func parkReturn(questions, actions string) string {
-	return `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[` + questions + `],"actions":[` +
+	return `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[` + questions + `],"actions":[` +
 		actions + `],"outcome":"wait"}`
 }
 

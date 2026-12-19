@@ -18,8 +18,10 @@ func callsReturn(outcome, calls string) json.RawMessage {
 	if err != nil {
 		panic(err)
 	}
-	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[],` +
-		`"question_calls":` + string(encoded) + `,"outcome":"` + outcome + `"}`)
+	return json.RawMessage(
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[],` +
+			`"question_calls":` + string(encoded) + `,"outcome":"` + outcome + `"}`,
+	)
 }
 
 // TestParseReadsTheQuestionCallsFromTheirString checks that Parse reads question_calls, a JSON array written as a
@@ -49,8 +51,10 @@ func TestParseReadsTheQuestionCallsFromTheirString(t *testing.T) {
 				text, ret.QuestionCalls, ret.QuestionCallsError, err)
 		}
 	}
-	raw := json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[],` +
-		`"question_calls":[],"outcome":"wait"}`)
+	raw := json.RawMessage(
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[],` +
+			`"question_calls":[],"outcome":"wait"}`,
+	)
 	if _, err = Parse(raw); err == nil || !strings.Contains(err.Error(), "question_calls") {
 		t.Errorf("Parse of a question_calls array = %v, want an error naming question_calls", err)
 	}

@@ -7,34 +7,34 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// A new Change has no failed task, review, park or release to recover. Only the private
-// delivery's creation turn can omit those instructions. The rest of its input, including
+// A new Change has no failed task, review, park or release to recover. Only its
+// creation turn can omit those instructions. The rest of its input, including
 // the tool guide, agreement and verification selection, must reach it unchanged.
-func TestOrdinaryCreationOmitsRecoveryGuidance(t *testing.T) {
+func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 	t.Parallel()
 	epic := promptSizeEpic()
 	epic.Phase = "accepted"
 	epic.Turns = []store.EpicTurn{{Seq: 1, State: "running"}}
 	created := []store.EpicTrigger{{ID: "created", Cause: "epic created", State: "claimed", Turn: 1}}
 	held := Held{Writers: []string{"feature: shared work"}}
-	public, err := Prompt(epic, 1, created, nil, nil, held, store.ParkHistory{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	held.ordinary = true
 	initial, err := Prompt(epic, 1, created, nil, nil, held, store.ParkHistory{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	held.Waiting = true
+	recovery, err := Prompt(epic, 1, created, nil, nil, held, store.ParkHistory{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	const reading = "\n## Reading the Change\n"
-	if strings.Contains(public, "<!-- recovery -->") || strings.Contains(initial, "<!-- recovery -->") {
+	if strings.Contains(recovery, "<!-- recovery -->") || strings.Contains(initial, "<!-- recovery -->") {
 		t.Fatal("role annotations reached the planner")
 	}
-	full, body, found := strings.Cut(public, reading)
-	if !found || !strings.HasSuffix(initial, reading+body+selectionSection(true, epic)) {
-		t.Fatal("ordinary planning lost or changed the turn context or verification selection")
+	full, body, found := strings.Cut(recovery, reading)
+	if !found || !strings.HasSuffix(initial, reading+body) || !strings.HasSuffix(initial, selectionSection(epic)) {
+		t.Fatal("creation lost or changed the turn context or verification selection")
 	}
-	t.Logf("ordinary creation omits %d role bytes", len(public)+len(selectionSection(true, epic))-len(initial))
+	t.Logf("creation omits %d role bytes", len(recovery)-len(initial))
 	for _, guidance := range []string{
 		"Each turn, call every open question",
 		"A failure carries the judge's reason",
@@ -66,12 +66,12 @@ func TestOrdinaryCreationOmitsRecoveryGuidance(t *testing.T) {
 		"a task never skips its own evidence test", "Only the owner can drop scope",
 	} {
 		if !strings.Contains(initial, guidance) {
-			t.Errorf("ordinary creation lost %q", guidance)
+			t.Errorf("creation lost %q", guidance)
 		}
 	}
 }
 
-func TestOrdinaryRecoveryKeepsFullRole(t *testing.T) {
+func TestRecoveryKeepsFullRole(t *testing.T) {
 	t.Parallel()
 	created := []store.EpicTrigger{{ID: "created"}}
 	for _, tc := range []struct {
@@ -91,12 +91,12 @@ func TestOrdinaryRecoveryKeepsFullRole(t *testing.T) {
 		{"existing work", 1, created, store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 1}}}, false},
 		{"standing wait", 1, created, store.ChangeRow{}, true},
 	} {
-		held := Held{ordinary: true, Waiting: tc.waiting}
+		held := Held{Waiting: tc.waiting}
 		prompt, err := Prompt(tc.epic, tc.turn, tc.triggers, nil, nil, held, store.ParkHistory{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(prompt, role) || !strings.HasSuffix(prompt, selectionSection(true, tc.epic)) {
+		if !strings.HasPrefix(prompt, role) || !strings.HasSuffix(prompt, selectionSection(tc.epic)) {
 			t.Errorf("%s: want full role and verification selection", tc.name)
 		}
 	}

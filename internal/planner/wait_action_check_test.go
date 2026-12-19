@@ -23,8 +23,10 @@ func waitActionReturn(t *testing.T, outcome string, args ...string) json.RawMess
 		}
 		actions = append(actions, `{"kind":"wait","args":`+string(encoded)+`,"reason":"the owner's call waits"}`)
 	}
-	return json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
-		`"actions":[` + strings.Join(actions, ",") + `],"outcome":"` + outcome + `"}`)
+	return json.RawMessage(
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
+			`"actions":[` + strings.Join(actions, ",") + `],"outcome":"` + outcome + `"}`,
+	)
 }
 
 // waitLines returns the refusals Check gives a planner return with outcome that holds one wait for each of args.
@@ -170,8 +172,10 @@ func TestWaitActionHoldsCheck(t *testing.T) {
 		const reason = "workflow node check failed: boom"
 		ctx := context.Background()
 		nodePark := store.ChangeRow{Parked: reason, ParkClass: store.ParkClassNode}
-		bare := json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
-			`"outcome":"wait"}`)
+		bare := json.RawMessage(
+			`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
+				`"outcome":"wait"}`,
+		)
 		want := []string{
 			"actions: the epic is parked (" + reason + "); " +
 				"return an action for the park, a wait, or a catastrophe question",
@@ -210,8 +214,10 @@ func TestReadoptCheckKeepsTheStandingWaitsPark(t *testing.T) {
 		t.Fatalf("ParkEpic: %v", err)
 	}
 	claimRunnerTurn(t, s)
-	bare := json.RawMessage(`{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
-		`"outcome":"wait"}`)
+	bare := json.RawMessage(
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
+			`"outcome":"wait"}`,
+	)
 	want := []string{
 		"actions: the epic is parked (" + reason + "); " +
 			"return an action for the park, a wait, or a catastrophe question",

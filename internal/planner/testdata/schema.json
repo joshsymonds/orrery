@@ -194,6 +194,9 @@
    },
    "type": "array"
   },
+  "verification": {
+   "type": "string"
+  },
   "unresolvable": {
    "type": "string"
   }
@@ -206,7 +209,8 @@
   "questions",
   "actions",
   "question_calls",
-  "outcome"
+  "outcome",
+  "verification"
  ],
  "type": "object"
 }

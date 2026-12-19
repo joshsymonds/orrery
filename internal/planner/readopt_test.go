@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -36,6 +37,14 @@ func TestReadoptCheckRestoresPlanCheckOfRunningTurnStep(t *testing.T) {
 	}
 	if check == nil {
 		t.Fatal("ReadoptCheck of the running turn's step = nil, want the plan check")
+	}
+	without := strings.Replace(validPlan, runnerSelection, `""`, 1)
+	if got := check(
+		t.Context(),
+		json.RawMessage(without),
+	); len(got) != 1 ||
+		!strings.Contains(got[0], "selects no verification") {
+		t.Errorf("readopted step accepted work without verification or refused it for the wrong reason: %q", got)
 	}
 	want := []string{`tasks[0] "Build it" requirements[0]: not a Requirement of the epic`}
 	if got := check(t.Context(), json.RawMessage(unknownRequirementPlan)); !reflect.DeepEqual(got, want) {

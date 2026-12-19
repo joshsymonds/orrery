@@ -10,9 +10,16 @@ import (
 // amend_evidence for a Requirement and by change_approach's item for a task, never by retrying it as written.
 func TestRoleSaysACaptureThatRanNoTestIsChangedNotRetried(t *testing.T) {
 	t.Parallel()
+	for _, stale := range []string{"not green at the stored base", "not yet green"} {
+		if strings.Contains(role, stale) {
+			t.Errorf("role expects integration to capture Requirement proof: %q", stale)
+		}
+	}
 	for _, want := range []string{
 		"a task's `green not met: exit <n>, verdict <v>: <reason>`",
-		"`R<n> is not green at the stored base <base>: its capture exited <n> and was judged <v>: <reason>`",
+		"`R<n> is claimed by no task a passed batch integrated`",
+		"`the reproduction of R<n> did not complete`",
+		"the independent reviewer needs its output",
 		"A failure whose judge reason shows that its capture ran no test",
 		"or not the tests its conclusion names, is not fixed by running that capture again",
 		"For a Requirement, propose an item whose capture runs the tests its conclusion names.",

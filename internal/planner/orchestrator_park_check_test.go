@@ -16,8 +16,8 @@ import (
 func TestOrchestratorParkTurnOfAPlannerParkNeedsAnActionOrQuestion(t *testing.T) {
 	t.Parallel()
 	const reason = "workflow node check failed: boom"
-	bare := `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"outcome":"wait"}`
-	withRetry := `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
+	bare := `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"outcome":"wait"}`
+	withRetry := `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
 		`"actions":[{"kind":"retry_epic","args":"",` +
 		`"reason":"the park is settled"}],"outcome":"wait"}`
 	nodePark := store.ChangeRow{Parked: reason, ParkClass: store.ParkClassNode}

@@ -27,7 +27,7 @@ func (s *stopMarkSteps) Stop(ctx context.Context, id string) error {
 }
 
 // closeActionPlan is a planner return with no task or question that closes its epic as abandoned.
-const closeActionPlan = `{"status":"done","decisions":[],"tasks":[],"outline":"close the epic","questions":[],` +
+const closeActionPlan = `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"close the epic","questions":[],` +
 	`"actions":[{"kind":"close_epic","args":"{\"close\":\"abandoned\"}",` +
 	`"reason":"the epic is no longer wanted"}],"outcome":"complete"}`
 

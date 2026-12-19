@@ -18,17 +18,17 @@ func gapCallTrigger(id, key string) store.EpicTrigger {
 // woke.
 func gapCallRefusals(raw string, triggers []store.EpicTrigger) []string {
 	check := returnCheck(
-		context.Background(), store.ChangeRow{}, store.Review{}, testResolver{}, false, givenGaps(triggers),
+		context.Background(), store.ChangeRow{}, store.Review{}, testResolver{}, false, triggers,
 	)
 	return check(context.Background(), json.RawMessage(raw))
 }
 
 // gapCallEmptyRaw is a planner return with no task, action, question or unresolvable entry.
-const gapCallEmptyRaw = `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[],` +
+const gapCallEmptyRaw = `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[],` +
 	`"unresolvable":"","outcome":"wait"}`
 
 // gapCallDeclaringRaw is a planner return with nothing in it but the declaration of test_parsimony's reviewer gap.
-const gapCallDeclaringRaw = `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[],` +
+const gapCallDeclaringRaw = `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[],` +
 	`"unresolvable":"[{\"gap\":\"reviewer:test_parsimony\",\"reason\":\"the fix needs the owner\",` +
 	`\"recommended\":\"correct\"}]","outcome":"wait"}`
 
@@ -106,7 +106,7 @@ func TestAnyGapTurnMayRerunReviewer(t *testing.T) {
 	t.Parallel()
 	triggers := []store.EpicTrigger{gapCallTrigger("gap:x", "reviewer:test_parsimony")}
 	check := returnCheck(
-		context.Background(), store.ChangeRow{}, store.Review{}, testResolver{}, true, givenGaps(triggers),
+		context.Background(), store.ChangeRow{}, store.Review{}, testResolver{}, true, triggers,
 	)
 	checkLines(t, check(t.Context(), json.RawMessage(rerunOfTestParsimonyRaw)))
 }

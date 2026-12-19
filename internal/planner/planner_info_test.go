@@ -16,7 +16,7 @@ func claimPlan(outcome string, requirements ...string) string {
 	claims, _ := json.Marshal(requirements)
 	return fmt.Sprintf(`{"status":"done","decisions":[],"tasks":[{"title":"Touch a","deliverable":"d",`+
 		`"files":["internal/a.go"],"requirements":%s,"gate":"check","evidence":%s}],`+
-		`"outline":"o","questions":[],"outcome":%q}`, claims, runnerProof, outcome)
+		`"outline":"o","questions":[],"verification":`+runnerSelection+`,"outcome":%q}`, claims, runnerProof, outcome)
 }
 
 func TestPlannerInfoAcceptsAReturnThatLeavesARequirementUnclaimed(t *testing.T) {
@@ -106,7 +106,7 @@ func TestPlannerInfoPromptReadsTheFailuresOfTheRunBeforeIt(t *testing.T) {
 		t.Fatalf("Prompt: %v", err)
 	}
 	const want = "\n## Failed turns\n- turn 3: second failure\n- turn 5: third failure\n"
-	if !strings.HasSuffix(prompt, want) {
+	if !strings.HasSuffix(prompt, want+selectionSection(epic)) {
 		t.Errorf("prompt does not end with %q: a succeeded turn ends the run, a free turn is skipped; prompt ends %q",
 			want, prompt[max(0, len(prompt)-120):])
 	}

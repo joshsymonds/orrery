@@ -20,7 +20,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -375,7 +374,6 @@ func (r *Runner) startStep(
 	if err != nil {
 		return "", err
 	}
-	held.ordinary = ordinary.Enabled()
 	held.At = r.now()
 	held.Gaps = gaps
 	held.Known, held.KnownErr = r.knownFailures(ctx, row, turn.Seq)
@@ -388,21 +386,18 @@ func (r *Runner) startStep(
 	if revision == "" {
 		revision = row.StoredBase
 	}
-	woken := wokenTasks(row.Tasks, triggers)
-	schema, check := stepContract(held.ordinary, row,
-		withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken))
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
 		ID:          turnStepID(epic, turn.Seq),
 		Agent:       agent,
 		Prompt:      prompt,
-		Schema:      schema,
+		Schema:      Schema,
 		Workspace:   row.Repository,
 		Revision:    revision,
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Role:        "planner",
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: check,
+		ReturnCheck: returnCheck(ctx, row, review, r.resolve, held.Waiting, triggers),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -837,10 +832,24 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, result st
 	if err != nil {
 		return r.failTurn(ctx, epic, seq, err.Error())
 	}
-	// The step may have finished under an older controller, before writer checks existed.
-	// Only new work in this return needs a choice; never revalidate the epic's existing tasks.
+	// Recovery can find a finished step without ever readopting it. Check its writer
+	// choices and verification before storing any of the work it proposes.
 	if refusal := sliceRefusal(ret, r.resolve); refusal != "" {
 		return r.failTurn(ctx, epic, seq, refusal)
+	}
+	var row store.ChangeRow
+	if ret.Verification != nil && strings.TrimSpace(*ret.Verification) != "" {
+		err = r.retry(ctx, "read verification inputs of "+epic, func() error {
+			var readErr error
+			row, readErr = r.store.Epic(ctx, epic)
+			return readErr
+		})
+		if err != nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	if refusals := checkSelection(ret, row); len(refusals) != 0 {
+		return r.failTurn(ctx, epic, seq, strings.Join(refusals, "\n"))
 	}
 	plan, at := planOf(ret), r.now()
 	err = r.retry(ctx, fmt.Sprintf("complete turn %d of epic %s", seq, epic), func() error {
@@ -1005,7 +1014,8 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 }
 
 // returnCheck returns the check a planner step's return runs for epic. waiting reports whether a standing wait holds
-// epic, which keeps its park. A return that does not parse is one line.
+// epic, which keeps its park. A return that does not parse is one line. The triggers determine the gaps and task
+// parks this turn must answer. The same check enforces the verification selection on launch and readoption.
 // Any other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
 // entry may name, and the gates and judges that resolve answers for epic, the writer checks and checkAmendKeeps against the
 // epic's Requirements, then those of checkClosureTasks against the epic's phase, then those of checkCloses against the
@@ -1025,8 +1035,10 @@ func returnCheck(
 	review store.Review,
 	resolve Resolver,
 	waiting bool,
-	gaps []string,
+	triggers []store.EpicTrigger,
 ) func(context.Context, json.RawMessage) []string {
+	gaps := givenGaps(triggers)
+	woken := wokenTasks(epic.Tasks, triggers)
 	requirements := make([]string, 0, len(epic.Requirements))
 	for _, requirement := range epic.Requirements {
 		requirements = append(requirements, requirement.ID)
@@ -1054,21 +1066,9 @@ func returnCheck(
 		refusals = append(refusals, checkCloses(ret, epic.Phase, open)...)
 		refusals = append(refusals, checkGapCall(ret, gaps)...)
 		refusals = append(refusals, checkQuestionCalls(ret, epic.Questions)...)
-		return append(refusals, checkPark(ret, park, waiting)...)
-	}
-}
-
-// withTaskParks returns check with the refusals of checkTaskParks added to each of its returns, for the tasks woken whose
-// task park the turn's triggers name. A return that does not parse is refused by check already, and gets no task line.
-func withTaskParks(check func(context.Context, json.RawMessage) []string,
-	woken []store.ChangeTask) func(context.Context, json.RawMessage) []string {
-	return func(ctx context.Context, value json.RawMessage) []string {
-		refusals := check(ctx, value)
-		ret, err := Parse(value)
-		if err != nil {
-			return refusals
-		}
-		return append(refusals, checkTaskParks(ret, woken)...)
+		refusals = append(refusals, checkPark(ret, park, waiting)...)
+		refusals = append(refusals, checkTaskParks(ret, woken)...)
+		return append(refusals, checkSelection(ret, epic)...)
 	}
 }
 

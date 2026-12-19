@@ -15,7 +15,7 @@ import (
 
 // waitReturn is a planner return that waits, with actions, a list of JSON objects joined by commas.
 func waitReturn(actions string) string {
-	return `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],"actions":[` + actions +
+	return `{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],"actions":[` + actions +
 		`],"outcome":"wait"}`
 }
 
