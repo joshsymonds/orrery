@@ -294,7 +294,11 @@ func reviewAtOrigin(ctx context.Context, t *turn, p ordinaryPrompt) ([]byte, err
 		return nil, err
 	}
 	all := slices.Concat(challenges, reviewed)
-	answer := ordinaryAnswer(p, rulings, ordinaryDuties(p.brief, all))
+	duties := ordinaryDuties(p.brief, all)
+	if duties == nil {
+		return nil, errors.New("ordinary review: challenge has no corresponding duty in the brief")
+	}
+	answer := ordinaryAnswer(p, rulings, duties)
 	data, err := json.Marshal(answer)
 	if err != nil {
 		return nil, fmt.Errorf("ordinary review: encode the return: %w", err)
@@ -506,7 +510,7 @@ func ordinaryDuties(b ordinaryBrief, challenges []ordinaryChallenge) []ordinaryC
 	out := slices.Clone(challenges)
 	for i := range out {
 		if !listed(out[i].Duty) {
-			out[i].Duty = b.Duties[0].Name
+			return nil
 		}
 	}
 	for _, d := range b.Duties {
@@ -673,8 +677,8 @@ func TestOrdinaryReviewAnswersEveryDuty(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := ordinaryDuties(p.brief, ordinaryTestChallenges(false))
-	if len(got) != 5 || slices.ContainsFunc(got, func(ch ordinaryChallenge) bool { return ch.Duty != "release" }) {
-		t.Fatalf("findings left under unlisted duties: %+v", got)
+	if got != nil {
+		t.Fatalf("assigned an unlisted duty to another reviewer: %+v", got)
 	}
 	none := strings.Replace(only, `"duties":[{"name":"release"}]`, `"duties":[]`, 1)
 	if _, err = parseOrdinaryReview(ordinaryTestPrompt(t, none, "accepted-claim")); err == nil {

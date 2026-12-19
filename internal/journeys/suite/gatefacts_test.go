@@ -281,14 +281,18 @@ func gateRequired() []string {
 //   - gateSizeCheck: every answered run is Granted and none is Warden, and at least one is a grants.KindCapture run
 //     submitted at exactly gateCores and gateMemory. Engine-started reproductions may submit no size of their own.
 func gateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindCapture), gateMemory)
+	return gateChecksFor(events, string(grants.KindCapture), gateMemory, false)
 }
 
 func ordinaryGateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindNodeCheck), 768<<20)
+	return gateChecksFor(events, string(grants.KindNodeCheck), 768<<20, false)
 }
 
-func gateChecksFor(events []journeys.Event, kind string, memory int64) []journeys.Check {
+func movementGateChecks(events []journeys.Event) []journeys.Check {
+	return gateChecksFor(events, string(grants.KindNodeCheck), 768<<20, true)
+}
+
+func gateChecksFor(events []journeys.Event, kind string, memory int64, merge bool) []journeys.Check {
 	var launches []gateLaunch
 	var sizes []gateSize
 	facts := gateRead(events, gateFactsEvent, &launches)
@@ -297,7 +301,13 @@ func gateChecksFor(events []journeys.Event, kind string, memory int64) []journey
 	checks, runs := gateEvery(launches, gateCheckScript, ""), gateEvery(launches, gateProofScript, gateRun)
 	discoveries, proofs := gateEvery(launches, gateProofScript, gateDiscover), gateEvery(launches, gateProofScript, "")
 
-	limit := facts && len(checks) > 0 && !slices.ContainsFunc(checks, func(l gateLaunch) bool {
+	// The integrator issues an admitted command under the reviewed environment.
+	// Its --limit is checked in mergeGateCommand. Only the node gate uses --gate-limit.
+	nodes := checks
+	if merge {
+		nodes = slices.DeleteFunc(slices.Clone(checks), func(l gateLaunch) bool { return l.Reviewed })
+	}
+	limit := facts && len(nodes) > 0 && !slices.ContainsFunc(nodes, func(l gateLaunch) bool {
 		return !l.Holder || l.Limit != gateLimitSeconds
 	})
 	// A named project proof inherits the check limit. Accepted claims
@@ -315,7 +325,7 @@ func gateChecksFor(events []journeys.Event, kind string, memory int64) []journey
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Granted || l.Reserved })
 	environment := facts && len(discoveries) > 0 && len(runs) > 0 &&
 		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
-		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
+		((merge && len(checks) == 2 && len(nodes) == 1) || (!merge && !slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })))
 	size := sized &&
 		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled }) &&
 		slices.ContainsFunc(sizes, func(s gateSize) bool {

@@ -87,7 +87,7 @@ func (t *turn) command(argv []string) func(bool, int) {
 		Role:    t.role, Host: t.Host,
 		Phase: "start",
 	}
-	if t.role == "verifier" {
+	if t.role == "verifier" || t.role == "integrator" {
 		// Private verdict input. Event.Data is excluded from the report.
 		e.Data = []byte(strings.Join(argv, "\x00"))
 	}

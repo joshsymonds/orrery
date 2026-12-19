@@ -300,7 +300,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 
 // releaseBeforeAfter is the retained evidence the review reads, with what each part was observed on. A candidate that
 // is the integrated head carries the integration's evidence and witness as they are. A candidate the release
-// integrator made attributes them to the integration they ran on, then gives the integrator's round as the only record
+// integrator made attributes them to the integration they ran on, then gives the integrator's own report
 // of checks on the candidate itself, so no gate of the integration reads as proof of the merge.
 func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness string) string {
 	original := evidence + "\n" + witness
@@ -320,8 +320,10 @@ func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness str
 	if len(m.result.Conflicts) > 0 {
 		made += ", resolving conflicts in " + strings.Join(m.result.Conflicts, ", ")
 	}
-	fmt.Fprintf(&b, "Release integrator round %d of attempt %d, generation %d, %s. Only the lines below record "+
-		"what was run or skipped on candidate %s; a gate the original integration ran is no proof of this commit:\n",
+	fmt.Fprintf(&b, "Release integrator round %d of attempt %d, generation %d, %s. The release integrator reports "+
+		"these checks and skips for %s. orreryd ran no Done gate on this merge. Treat this as the integrator's account "+
+		"and verify each mandatory result independently. Remember that a gate the original integration ran is no proof of this commit. "+
+		"Separate the original contribution from changes already on origin. Inspect the merge for interactions.\n",
 		m.round.Position, m.round.Attempt, m.generation, made, candidate)
 	if strings.TrimSpace(m.round.Reason) == "" {
 		b.WriteString("The round records no Done gate run or skipped on this commit.\n")

@@ -498,6 +498,8 @@ func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 	for what, at := range map[string]int{
 		"the integration's attribution": original, "its witness": observed, "the integrator's round": round,
 		"the round's gates": gates,
+		"unverified report": strings.Index(got, "orreryd ran no Done gate on this merge"),
+		"independent check": strings.Index(got, "verify each mandatory result independently"),
 		"the integrator's account": strings.Index(
 			got, "Integrator account: clean merge of moved; go test ./... passed"),
 		"that the integration's checks did not run on the merge": strings.Index(

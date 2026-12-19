@@ -167,8 +167,11 @@ func (n neighborChange) finishMerge(t *turn, origin string) (string, error) {
 		},
 		"evidence": "The merge only adds " + n.file + " to the reviewed greeting. " + result,
 	})
+	if err != nil {
+		return "", err
+	}
 	t.Structured = raw
-	return string(raw), err
+	return string(raw), observeParticipant(t, string(raw))
 }
 
 func (d *delivery) movingParticipant(n neighborChange, broken bool) script {
@@ -212,13 +215,18 @@ func (d *delivery) reviewMerge(ctx context.Context, t *turn, moved string, event
 		p.brief.AgreementBase != *d.initial.Load() {
 		return "", errors.New("missing merged candidate")
 	}
+	// The test observer can see the actual gate invocation and its exit.
+	// The integrator's text, even with the right commit, cannot replace it.
+	if !mergeGateCommand(events, false) {
+		return "", errors.New("merge gate was not observed passing")
+	}
 	// Verify both sides before judging the greeting against the new parent.
 	previous, err := approvedCandidate(events)
 	if err != nil {
 		return "", err
 	}
 	if !strings.Contains(p.brief.BeforeAfter, "Original integration at "+previous) ||
-		!strings.Contains(p.brief.BeforeAfter, "All Go tests passed on "+p.brief.Candidate) {
+		!strings.Contains(p.brief.BeforeAfter, "verify each mandatory result independently") {
 		return "", errors.New("the review did not distinguish the original and merged evidence")
 	}
 	added, err := fanoutGit(t, "diff", "--name-only", previous, p.brief.Candidate, "--")
@@ -239,6 +247,9 @@ func (d *delivery) reviewMerge(ctx context.Context, t *turn, moved string, event
 
 func (d *delivery) settleMerge(ctx context.Context, t *turn, broken bool, events []journeys.Event) (string, error) {
 	judge := strings.Contains(t.Prompt, "verify the combined delivered result.")
+	if err := d.checkMetrics(t); err != nil {
+		return "", err
+	}
 	if broken && movedHead(events, "merge-failed") != "" && !judge {
 		return "The merged behavior violates TestNeighbor. Resolve the conflict before publication.", nil
 	}
@@ -269,10 +280,10 @@ func ordinaryMove(broken bool) journeys.Scenario {
 	sc.Sad = true
 	sc.Smoke = false
 
-	sc.Required = append(sc.Required, "move-protected", "move-work", "move-proof")
+	sc.Required = append(slices.Concat(sc.Required, gateRequired()), "move-protected", "move-work", "move-proof")
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return append(check(events),
+		return append(slices.Concat(check(events), movementGateChecks(events)),
 			journeys.Check{Name: "move-protected", Pass: movementOutcome(events, broken)},
 			journeys.Check{Name: "move-work", Pass: withinDeliveryBudget(events, moveCommands(events, broken))},
 			journeys.Check{Name: "move-proof", Pass: movementProof(events, broken)})
@@ -387,32 +398,55 @@ func moveCommands(events []journeys.Event, broken bool) map[string]int {
 	b["integrator/env"] = 1
 	if broken {
 		delete(b, "director/combined")
-		b["director/orrery"] = 4
+		b["director/orrery"] = 5
 	} else {
 		b["start/verifier"]++
 		b["prompt/verifier"]++
 		b["verifier/git"] += 8
 		b["verifier/orrery"] += 17
-		b["director/orrery"]--
 	}
 	return b
 }
 
+// Match the admitted command between the merge and its reported result.
+// The peer records argv and exit independently of the integrator's answer.
+func mergeGateCommand(events []journeys.Event, broken bool) bool {
+	want, result := "ok", "merge-checked"
+	if broken {
+		want, result = "failed", "merge-failed"
+	}
+	var attempt, start string
+	passed := false
+	for _, e := range events {
+		switch {
+		case e.Source == "observer" && e.Name == "merge-commit":
+			attempt = e.Attempt
+		case e.Source == "peer" && e.Kind == journeys.Command && e.Role == "integrator" && e.Name == "env":
+			if attempt == "" || e.Attempt != attempt {
+				return false
+			}
+			if e.Phase == "start" {
+				args := strings.Split(string(e.Data), "\x00")
+				if start != "" || len(args) < 4 || !slices.Equal(args[:2], []string{"env", "-C"}) ||
+					!filepath.IsAbs(
+						args[2],
+					) || !slices.Equal(args[3:], []string{"/bin/orrery", "command", "run", "--limit", fmt.Sprint(gateLimitSeconds), "--", gateCheckScript}) {
+					return false
+				}
+				start = e.ID
+			} else {
+				passed = start != "" && e.Phase == "end" && e.Cause == start && e.Outcome == want
+			}
+		case e.Source == "observer" && e.Name == result:
+			return passed && e.Attempt == attempt
+		}
+	}
+	return false
+}
+
 func movementProof(events []journeys.Event, broken bool) bool {
 	var launches []gateLaunch
-	if !gateRead(events, gateFactsEvent, &launches) || len(gateEvery(launches, gateCheckScript, "")) != 2 {
-		return false
-	}
-	merge := 0
-	for _, g := range gateEvery(launches, gateCheckScript, "") {
-		if !g.Granted || g.Reserved {
-			return false
-		}
-		if g.Reviewed {
-			merge++
-		}
-	}
-	if merge != 1 {
+	if !mergeGateCommand(events, broken) || !gateRead(events, gateFactsEvent, &launches) {
 		return false
 	}
 	if broken {
@@ -467,5 +501,67 @@ func TestMergeNeedsIndependentObservations(t *testing.T) {
 		if independentMerge([]journeys.Event{first, gate, wrong}) {
 			t.Fatal("stale review transferred")
 		}
+	}
+}
+
+func TestMovementNeedsAdmittedProofs(t *testing.T) {
+	t.Parallel()
+	check := gateLaunch{Script: gateCheckScript, Granted: true, Holder: true, Limit: gateLimitSeconds}
+	merge := gateLaunch{Script: gateCheckScript, Granted: true, Reviewed: true}
+	run := gateLaunch{
+		Script:   gateProofScript,
+		Action:   gateRun,
+		Recipe:   "greeting",
+		Holder:   true,
+		Granted:  true,
+		Reviewed: true,
+		Limit:    gateLimitSeconds,
+	}
+	discover := gateLaunch{Script: gateProofScript, Action: gateDiscover, Reviewed: true}
+	launches := append([]gateLaunch{check, merge, run, run}, slices.Repeat([]gateLaunch{discover}, 10)...)
+	accept := func() bool {
+		e := gateObserved(gateFactsEvent)
+		e.Outcome = "ok"
+		e.Data, _ = json.Marshal(launches)
+		for _, c := range movementGateChecks([]journeys.Event{e}) {
+			if c.Name != gateSizeCheck && !c.Pass {
+				return false
+			}
+		}
+		return true
+	}
+	if !accept() {
+		t.Fatal("valid proof launches rejected")
+	}
+	for _, flag := range []*bool{&launches[2].Granted, &launches[3].Holder, &launches[3].Reserved, &launches[4].Reviewed} {
+		*flag = !*flag
+		if accept() {
+			t.Fatal("same counts hid a change to proof admission or environment")
+		}
+		*flag = !*flag
+	}
+}
+
+// Holding the claimed counts and account constant must not let a missing
+// command pass. The independent traces live outside the participant return.
+func TestIntegratorReportCannotReplaceMergeCheck(t *testing.T) {
+	t.Parallel()
+	head := strings.Repeat("a", 40)
+	claim := journeys.Event{Source: "observer", Name: "merge-checked", Attempt: "round", Data: []byte(head)}
+	attested := journeys.Event{
+		Role: "integrator",
+		Kind: journeys.Protocol,
+		Data: []byte("All Go tests passed on " + head),
+	}
+	fact := gateObserved(gateFactsEvent)
+	fact.Outcome = "ok"
+	fact.Data, _ = json.Marshal([]gateLaunch{
+		{Script: gateCheckScript, Holder: true, Limit: gateLimitSeconds, Granted: true},
+		{Script: gateCheckScript, Granted: true, Reviewed: true},
+	})
+	summary, _ := json.Marshal(released.Counts{Gates: 2, Run: 6, Discover: 34, Published: 1, Checked: 2})
+	published := journeys.Event{Name: "publication", Data: summary}
+	if movementProof([]journeys.Event{attested, claim, fact, published}, false) {
+		t.Fatal("accepted the integrator's claim without an observed successful gate command")
 	}
 }

@@ -84,17 +84,9 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		if err := released.Published(ctx, findingHome, candidate); err != nil {
 			return "", err
 		}
-		metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
-		if err != nil {
+		if err := d.checkMetrics(t); err != nil {
 			return "", err
 		}
-		e := gateObserved(gateSizesEvent)
-		e.Data, err = json.Marshal(metrics)
-		if err != nil {
-			return "", err
-		}
-		e.Outcome = "ok"
-		t.rec.Emit(e)
 		return d.ordinaryFulfill(ctx, t)
 	}
 	if t.role == "planner" {
@@ -176,4 +168,19 @@ func ordinaryDecisions(events []journeys.Event) bool {
 		}
 	}
 	return count == len(roles) && len(started) == len(roles)-1
+}
+
+func (d *delivery) checkMetrics(t *turn) error {
+	metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
+	if err != nil {
+		return err
+	}
+	e := gateObserved(gateSizesEvent)
+	e.Data, err = json.Marshal(metrics)
+	if err != nil {
+		return err
+	}
+	e.Outcome = "ok"
+	t.rec.Emit(e)
+	return nil
 }
