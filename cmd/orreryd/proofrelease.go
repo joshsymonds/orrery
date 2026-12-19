@@ -90,8 +90,12 @@ func (r *releaseReview) judge(
 	if err != nil {
 		return nil, fmt.Errorf("release review: %w", err)
 	}
-	if _, err = r.live(ctx, spec); err != nil {
+	now, err := r.live(ctx, spec)
+	if err != nil {
 		return nil, fmt.Errorf("release after its review: %w", err)
+	}
+	if !slices.Equal(now.epicReviews, brief.EpicReviews) || now.gateOutput != brief.GateOutput {
+		return nil, fmt.Errorf("specialist coverage changed during release review: %w", proof.ErrStale)
 	}
 	return verdicts, nil
 }
@@ -99,11 +103,13 @@ func (r *releaseReview) judge(
 // releaseLive is the release as it stands now: its agreement, its node's authority and selection, the Change's
 // integration and, when the candidate is not the integrated head, the release integrator's round that made it.
 type releaseLive struct {
-	delivery *v1.DeliveryRecord
-	flow     store.ReleaseAuthority
-	selected store.ReleaseSelection
-	attempt  store.EpicFlow
-	merge    *releaseMerge
+	delivery    *v1.DeliveryRecord
+	flow        store.ReleaseAuthority
+	selected    store.ReleaseSelection
+	attempt     store.EpicFlow
+	merge       *releaseMerge
+	epicReviews []enginehost.ReleaseEpicReview
+	gateOutput  string
 }
 
 // releaseMerge is the passed round of the release integrator that made a release candidate other than the integrated
@@ -152,7 +158,71 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 		}
 		now.merge = &merge
 	}
+	if err = now.specialistEvidence(); err != nil {
+		return now, err
+	}
 	return now, nil
+}
+
+// specialistEvidence shares one section among all duties that read gate output.
+// A release-stage obligation always stays due, even for a reviewer also enabled
+// at the epic stage. A merge has its own admitted checks and no prior verdict.
+func (now *releaseLive) specialistEvidence() error {
+	var output string
+	for _, rev := range now.attempt.Epic.Reviewers {
+		release := slices.Contains(rev.Stage, reviewers.StageRelease)
+		if !rev.Enabled || !rev.GateOutput || (!release && !slices.Contains(rev.Stage, reviewers.StageEpic)) {
+			continue
+		}
+		if output == "" {
+			checks, err := now.candidateChecks()
+			if err != nil {
+				return err
+			}
+			output = interpret.ReviewGateOutput(checks, interpret.ReviewBaseChecks(now.attempt))
+		}
+		if !release && now.merge == nil {
+			if held, ok := now.specialistReview(rev.Name, output); ok {
+				now.epicReviews = append(now.epicReviews, held)
+				continue
+			}
+		}
+		now.gateOutput = output
+	}
+	return nil
+}
+
+func (now *releaseLive) candidateChecks() ([]store.NodeCheck, error) {
+	if now.merge != nil {
+		return now.merge.checks, nil
+	}
+	checks, err := kinds.OrdinaryGateChecks(now.attempt)
+	if err != nil {
+		return nil, fmt.Errorf("specialist evidence: %w: %w", proof.ErrUnavailable, err)
+	}
+	return checks, nil
+}
+
+// A correction can move the clean revision, and a rerun can replace a verdict
+// without moving the frozen revision. Check the actual read-only step as well.
+// Its stored input must include the complete section rendered from current checks.
+func (now *releaseLive) specialistReview(name, output string) (enginehost.ReleaseEpicReview, bool) {
+	review, head := now.attempt.Review, now.selected.Head
+	var none enginehost.ReleaseEpicReview
+	if review.Frozen != head || review.Clean != head {
+		return none, false
+	}
+	i := slices.IndexFunc(review.Verdicts, func(v store.ReviewVerdict) bool { return v.Reviewer == name })
+	if i < 0 || review.Verdicts[i].Verdict != "holds" || review.Verdicts[i].Step == "" {
+		return none, false
+	}
+	v := review.Verdicts[i]
+	found := slices.ContainsFunc(now.attempt.Steps, func(step store.StepRow) bool {
+		return step.ID == v.Step && step.Epic == now.attempt.Epic.ID && step.Revision == head &&
+			step.ReadOnly && step.Role == "epic-reviewer" && step.GateName == name && step.End == "done" &&
+			strings.Contains(step.Prompt, output)
+	})
+	return enginehost.ReleaseEpicReview{Name: name, Step: v.Step, Revision: head, Verdict: v.Verdict}, found
 }
 
 // integratorCandidate accepts a candidate other than the integrated head only as the exact passed round of the
@@ -288,7 +358,9 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Director:      spec.Actor,
 		BeforeAfter:   releaseBeforeAfter(spec.Candidate, now, evidence, witness),
 		Skips:         skips,
-		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions),
+		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions, now.epicReviews),
+		EpicReviews:   now.epicReviews,
+		GateOutput:    now.gateOutput,
 		Intent:        attempt.Epic.Intent,
 		Approach:      attempt.Epic.Approach,
 		Exclusions:    attempt.Epic.Exclusions,
@@ -403,8 +475,13 @@ func integratedDuties() []enginehost.ReleaseDuty {
 // enables at the epic or release stage, the stages this one review of the integrated candidate stands in for. The
 // roster's conformance reviewer carries the contract's exclusions (reviewers.Generate). A roster reviewer that shares a
 // duty's name adds its must, must_not and role text to that duty, and any other becomes a duty of its own, so none is
-// dropped. A disabled reviewer adds nothing, and a task-stage reviewer keeps its own task review.
-func releaseDuties(roster []reviewers.Reviewer, exclusions []string) []enginehost.ReleaseDuty {
+// dropped. An epic specialist already covered on this candidate contributes no duplicate role or assertions.
+// A disabled reviewer adds nothing, and a task-stage reviewer keeps its own task review.
+func releaseDuties(
+	roster []reviewers.Reviewer,
+	exclusions []string,
+	covered []enginehost.ReleaseEpicReview,
+) []enginehost.ReleaseDuty {
 	duties := integratedDuties()
 	generated := reviewers.Generate(roster, exclusions)
 	joined := map[string]bool{}
@@ -412,7 +489,8 @@ func releaseDuties(roster []reviewers.Reviewer, exclusions []string) []enginehos
 		reviewers.ForStage(generated, reviewers.StageEpic),
 		reviewers.ForStage(generated, reviewers.StageRelease),
 	) {
-		if joined[rev.Name] {
+		if joined[rev.Name] ||
+			slices.ContainsFunc(covered, func(c enginehost.ReleaseEpicReview) bool { return c.Name == rev.Name }) {
 			continue
 		}
 		joined[rev.Name] = true

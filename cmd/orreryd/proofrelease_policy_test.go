@@ -60,8 +60,7 @@ func privateReviewerLayer(extra ...reviewers.Entry) []reviewers.Entry {
 
 // parsimonyKept returns why roster fails to keep the project's declared reviewer, or nil when it keeps it both ways:
 // as its own epic review, given the gate output runs and checking every declared must_not, and as a duty of the
-// integrated release review with the same obligations and role text. The integrated review carries no gate output, so
-// it cannot stand in for the separate review.
+// integrated release review with the same obligations and role text when the candidate lacks a covering verdict.
 func parsimonyKept(
 	ctx context.Context, roster []reviewers.Reviewer, declared reviewers.Entry, runs []store.NodeCheck,
 ) error {
@@ -91,7 +90,7 @@ func parsimonyKept(
 			errs = append(errs, fmt.Errorf("the epic review is not given the gate output of %s", run.ID))
 		}
 	}
-	duties := releaseDuties(roster, nil)
+	duties := releaseDuties(roster, nil, nil)
 	i := slices.IndexFunc(duties, func(d enginehost.ReleaseDuty) bool { return d.Name == declared.Name })
 	switch {
 	case i < 0:
@@ -110,7 +109,7 @@ func parsimonyKept(
 
 // Orrery's own test_parsimony, as the real loader reads it from .orrery/project.toml with gate_output and its role
 // file, stays due under the private ordinary agreement: its own epic review is still started with the gate output and
-// every declared must_not, and the integrated release review carries it as a duty with the same obligations and role
+// every declared must_not, and an uncovered candidate gives the integrated reviewer the same obligations and role
 // text. The negative controls show the same check refuses an agreement that disables it or replaces its must_nots, so
 // the integrated review cannot be what silently satisfies it.
 func TestIntegratedReviewKeepsOrreryTestParsimony(t *testing.T) {

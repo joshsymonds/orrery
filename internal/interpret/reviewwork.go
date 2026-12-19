@@ -3,11 +3,13 @@ package interpret
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -187,6 +189,14 @@ func setsGateOutput(epic store.ChangeRow, name string) bool {
 	return ok && rev.GateOutput
 }
 
+// ReviewBaseChecks keeps the cost samples for the Change's own baseline.
+// A nonzero exit at the base can be the failure the Change fixes.
+func ReviewBaseChecks(flow store.EpicFlow) []store.NodeCheck {
+	return slices.DeleteFunc(store.CostChecks(flow.Checks), func(check store.NodeCheck) bool {
+		return check.Revision != flow.Epic.Base || check.Epic != flow.Epic.ID || check.Stopped != "" || check.TimedOut
+	})
+}
+
 // doneGateChecks returns the checks of the Done gates that ran at revision of epic: the checks that the newest started
 // run at that revision with any ran there and that ended with a result, in the order they were created. That run is the
 // integrate run that made revision the epic's stored base. A check lost at a restart, and one that exited
@@ -200,6 +210,13 @@ func (r *Runner) doneGateChecks(
 	read, err := r.store.EpicFlow(ctx, epic)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read epic %s: %w", epic, err)
+	}
+	if ordinary.Enabled() && revision == read.Epic.StoredBase {
+		checks, gateErr := kinds.OrdinaryGateChecks(read)
+		if gateErr != nil {
+			return nil, nil, fmt.Errorf("review integration of %s: %w", epic, gateErr)
+		}
+		return checks, ReviewBaseChecks(read), nil
 	}
 	var (
 		newest  time.Time

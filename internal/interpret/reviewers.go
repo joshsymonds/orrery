@@ -95,7 +95,7 @@ func (r EpicReviewers) Start(
 	}
 	gate := rev.Gate()
 	if rev.GateOutput {
-		prompt += "\n" + strings.Join(reviewers.GateOutputSection(gateRuns(doneGates), gateRuns(baseRun)), "\n")
+		prompt += "\n" + ReviewGateOutput(doneGates, baseRun)
 	}
 	if rev.Agent != "" && rev.Prompt != "" {
 		prompt = rev.Prompt + "\n\n" + prompt
@@ -111,6 +111,12 @@ func (r EpicReviewers) Start(
 		Role:      "epic-reviewer",
 		Purpose:   fmt.Sprintf("Review %s as %s.", build.Slug(epic.ID), name),
 	}, nil
+}
+
+// ReviewGateOutput renders the same labeled samples for a specialist and a
+// release reviewer taking on that duty.
+func ReviewGateOutput(doneGates, baseRun []store.NodeCheck) string {
+	return strings.Join(reviewers.GateOutputSection(gateRuns(doneGates), gateRuns(baseRun)), "\n")
 }
 
 // gateRuns returns each check as a run of the gate output section: labeled with its argv joined by spaces when it has one,
