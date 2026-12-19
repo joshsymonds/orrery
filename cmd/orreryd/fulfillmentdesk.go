@@ -344,7 +344,11 @@ func (d *fulfillmentDesk) writeWake(ctx context.Context, pass *deskPass) (string
 		close(pass.waking)
 		pass.waking = nil
 	}()
-	return d.notice.FulfillmentAssessments(ctx, delivery, d.now())
+	event, err := d.notice.FulfillmentAssessments(ctx, delivery, d.now())
+	if err != nil {
+		return "", fmt.Errorf("wake the Director for its assessments: %w", err)
+	}
+	return event, nil
 }
 
 // summon raises one durable wake for director's questions on contract that no read has returned and no wake covers,
@@ -375,7 +379,7 @@ func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string)
 	}
 	event, err := d.writeWake(ctx, pass)
 	if err != nil {
-		return fmt.Errorf("wake the Director for its assessments: %w", err)
+		return err
 	}
 	if event == "" {
 		d.stir()

@@ -137,7 +137,6 @@ func ordinaryParsimony() journeys.Scenario {
 			}
 			t.Structured = raw
 			return string(raw), err
-
 		}
 		return d.ordinaryParticipant(ctx, t)
 	}
