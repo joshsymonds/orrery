@@ -20,7 +20,8 @@ import (
 )
 
 type releaseLedger struct {
-	waiting bool
+	readFailure error
+	waiting     bool
 	proof.UnavailableStages
 	mu                          sync.Mutex
 	requests                    []ReleaseRequest
@@ -121,6 +122,9 @@ func (l *releaseLedger) ResolveRelease(_ context.Context, q ReleaseRequest) (Rel
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.requests = append(l.requests, q)
+	if l.readFailure != nil {
+		return ReleasePlan{}, l.readFailure
+	}
 	auth := proof.RunAuthority{Access: proof.Access{Principal: proof.Principal{ID: "session"}}}
 	spec := proof.ActivationSpec{
 		Change:            q.Change,

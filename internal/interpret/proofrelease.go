@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -50,6 +51,48 @@ var (
 	errReleaseMoved   = errors.New("release target moved")
 )
 
+// A failed read supplies no verdict. Retry on the existing wake timer. If
+// the same read fails again without any progress, give the failure to the
+// planner through StopRelease. Never retry a proof refusal as a read.
+type releaseReadFailure struct {
+	attempt, position, mark int64
+	path, failure           string
+}
+
+type releaseRead struct{ error }
+
+func (e releaseRead) Unwrap() error { return e.error }
+
+func (r *Runner) retryReleaseRead(id string, run store.NodeRun, position int64, err error) bool {
+	r.heldMu.Lock()
+	last, seen := r.releaseReads[id]
+	delete(r.releaseReads, id)
+	_, read := errors.AsType[releaseRead](err)
+	_, refused := errors.AsType[proof.ProtocolError](err)
+	if !read || refused {
+		r.heldMu.Unlock()
+		return false
+	}
+	now := releaseReadFailure{
+		attempt:  run.Attempt,
+		position: position,
+		mark:     run.Mark,
+		path:     run.Path,
+		failure:  failtext.Normalize(err.Error()),
+	}
+	if seen && last == now {
+		r.heldMu.Unlock()
+		return false
+	}
+	if r.releaseReads == nil {
+		r.releaseReads = make(map[string]releaseReadFailure)
+	}
+	r.releaseReads[id] = now
+	r.heldMu.Unlock()
+	r.armReadRetry(id)
+	return true
+}
+
 func (r *Runner) releaseBarrier(
 	ctx context.Context,
 	epic store.ChangeRow,
@@ -58,27 +101,47 @@ func (r *Runner) releaseBarrier(
 	branch string,
 	at time.Time,
 ) (bool, error) {
-	policy, err := r.store.ReleasePolicy(ctx, epic.ID)
-	if err != nil {
-		return false, fmt.Errorf("release policy: %w", err)
+	if r.retryPending(epic.ID) {
+		return false, nil
 	}
+	policy, err := r.store.ReleasePolicy(ctx, epic.ID)
 	start := ""
 	if position > 0 {
 		start = act.Items[1]
 	}
-	if policy == nil {
+	if err != nil {
+		err = releaseRead{fmt.Errorf("release policy: %w", err)}
+	} else if policy == nil {
 		err = proof.ErrUnavailable
 	} else {
 		_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
 	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	if r.retryReleaseRead(epic.ID, act.Run, position, err) {
+		return false, nil
+	}
 	if err == nil {
 		return true, nil
 	}
+	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
+}
+
+func (r *Runner) releaseRefusal(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	position int64,
+	start string,
+	at time.Time,
+	err error,
+) error {
 	why := "release proof: " + err.Error()
 	switch {
 	case errors.Is(err, proof.ErrCheckRunning):
 		// The peer recovery watch wakes this Change on settlement.
-		return false, nil
+		return nil
 	case errors.Is(err, errReleaseMoved) && (position == 1 || act.Outcome == phaseDone):
 		if act.Outcome == phaseDone {
 			start = epic.StoredBase
@@ -90,9 +153,9 @@ func (r *Runner) releaseBarrier(
 		err = r.store.StopRelease(ctx, epic.ID, act.Path, act.Run.Attempt, why, at)
 	}
 	if err != nil {
-		return false, fmt.Errorf("record proof refusal: %w", err)
+		return fmt.Errorf("record proof refusal: %w", err)
 	}
-	return false, nil
+	return nil
 }
 
 // releaseLaunch runs at every holder launch, including retries after a restart.
@@ -233,7 +296,7 @@ func (r *Runner) proveRelease(
 ) (string, error) {
 	flow, err := r.store.ReleaseAuthority(ctx, id, run.Path, false)
 	if err != nil {
-		return "", fmt.Errorf("read release: %w", err)
+		return "", releaseRead{fmt.Errorf("read release: %w", err)}
 	}
 	return r.proveReleaseFrom(ctx, flow, run, position, start, branch, policy, drive)
 }
@@ -291,7 +354,7 @@ func CheckReleaseProof(
 	}
 	plan, err := stages.ResolveRelease(ctx, req)
 	if err != nil {
-		return fmt.Errorf("resolve release: %w", err)
+		return releaseRead{fmt.Errorf("resolve release: %w", err)}
 	}
 	if planErr := checkReleasePlan(req, plan); planErr != nil {
 		return planErr
@@ -308,7 +371,7 @@ func CheckReleaseProof(
 	// No proof work may run between this read and the final ownership check.
 	now, err := stages.ResolveRelease(ctx, req)
 	if err != nil {
-		return fmt.Errorf("revalidate release: %w", err)
+		return releaseRead{fmt.Errorf("revalidate release: %w", err)}
 	}
 	current, err := proof.FreezeActivation(now.Spec)
 	if err != nil {
@@ -330,7 +393,7 @@ func (r *Runner) liveRelease(
 ) (string, error) {
 	flow, err := r.store.ReleaseAuthority(ctx, req.Change, req.Node, false)
 	if err != nil {
-		return "", fmt.Errorf("recheck owner: %w", err)
+		return "", releaseRead{fmt.Errorf("recheck owner: %w", err)}
 	}
 	if flow.Epic.ProofStages == nil {
 		return "", proof.ErrStale
@@ -348,7 +411,7 @@ func (r *Runner) liveRelease(
 	}
 	target, origin, err := r.fetchOrigin(ctx, host, flow.Epic, releaseRef(flow.Epic, "origin"))
 	if err != nil {
-		return "", err
+		return "", releaseRead{err}
 	}
 	if target != req.Branch {
 		return "", errReleaseMoved

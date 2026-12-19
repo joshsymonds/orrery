@@ -31,7 +31,7 @@ const defaultHeldRetry = time.Minute
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
 // in every pass, so a held epic's drive starts on the pass that sees its last predecessor ship. A held epic whose fetch,
 // start, ask or overtake fails is logged, stays held, and is tried again after the held retry: until that retry fires, no
-// pass fetches, starts, asks or overtakes for it (retryHeld). A start that fails again the same way, with nothing changed,
+// pass fetches, starts, asks or overtakes for it (armReadRetry). A start that fails again the same way, with nothing changed,
 // is told to the epic's steering conversation once (heldStartFailed).
 func (r *Runner) passHeld(ctx context.Context) {
 	held, err := r.store.HeldEpics(ctx)
@@ -54,7 +54,7 @@ func (r *Runner) passHeld(ctx context.Context) {
 // startHeld starts held epic as its drive (startDrive) under the call 'held start': the drive fetches origin's default branch
 // of the epic's repository on the epic's host, and starts the epic from the commit it returns (startHeldEpic), then wakes the
 // epic, which a later pass passes. A start that fails is handled as heldStartFailed handles it, and its retry is armed
-// (retryHeld), so the held pass tries the epic again once the retry fires. A drive that cannot start is logged and retried
+// (armReadRetry), so the held pass tries the epic again once the retry fires. A drive that cannot start is logged and retried
 // the same way. An epic whose drive is under way is left to it.
 func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 	_, err := r.startDrive(ctx, drive{
@@ -66,7 +66,7 @@ func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 					return nil, nil
 				}
 				r.heldStartFailed(ctx, epic, err)
-				r.retryHeld(epic.ID)
+				r.armReadRetry(epic.ID)
 				return nil, err
 			}
 			r.clearHeldFailure(epic.ID)
@@ -75,7 +75,7 @@ func (r *Runner) startHeld(ctx context.Context, epic store.HeldEpic) {
 	})
 	if err != nil {
 		r.logger.ErrorContext(ctx, "start held epic", "epic", epic.ID, "err", err)
-		r.retryHeld(epic.ID)
+		r.armReadRetry(epic.ID)
 	}
 }
 
@@ -122,7 +122,7 @@ func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 		why := "no predecessor has stopped short of shipping now: " + predecessorsNow(epic.Predecessors)
 		if err := r.store.OvertakeHeldQuestion(ctx, epic.ID, why, r.now()); err != nil {
 			r.logger.ErrorContext(ctx, "overtake held question", "epic", epic.ID, "err", err)
-			r.retryHeld(epic.ID)
+			r.armReadRetry(epic.ID)
 		}
 		return
 	}
@@ -137,7 +137,7 @@ func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 		r.logger.InfoContext(ctx, "held question moved before the ask; the next pass reads it", "epic", epic.ID)
 	case err != nil:
 		r.logger.ErrorContext(ctx, "ask held epic", "epic", epic.ID, "err", err)
-		r.retryHeld(epic.ID)
+		r.armReadRetry(epic.ID)
 	}
 }
 
@@ -245,7 +245,7 @@ func (r *Runner) tellDeliveryHold(ctx context.Context, epic store.HeldEpic) {
 	}
 	if err := r.store.TellDeliveryHold(ctx, epic, text, r.now()); err != nil {
 		r.logger.ErrorContext(ctx, "tell director of held change", "change", epic.ID, "err", err)
-		r.retryHeld(epic.ID)
+		r.armReadRetry(epic.ID)
 	}
 }
 
@@ -347,11 +347,11 @@ func (r *Runner) clearHeldFailure(epic string) {
 	delete(r.heldFailed, epic)
 }
 
-// retryHeld arms the retry of held epic after its fetch, start or ask failed: a timer that wakes the runner for epic once
+// armReadRetry arms a retry after a held start, question or release read failed: a timer that wakes the runner for epic once
 // the held retry has passed. Epic is marked pending, and an epic already pending arms nothing, so each held epic has at
 // most one timer and is tried at most once per held retry. The timer clears the mark before it wakes the runner. The
 // wait runs on a timer of its own, so no pass waits on it.
-func (r *Runner) retryHeld(epic string) {
+func (r *Runner) armReadRetry(epic string) {
 	r.heldMu.Lock()
 	defer r.heldMu.Unlock()
 	if _, pending := r.heldPending[epic]; pending {
@@ -366,7 +366,7 @@ func (r *Runner) retryHeld(epic string) {
 	})
 }
 
-// retryPending reports whether held epic has a retry armed by retryHeld that has not fired yet.
+// retryPending reports whether held epic has a retry armed by armReadRetry that has not fired yet.
 func (r *Runner) retryPending(epic string) bool {
 	r.heldMu.Lock()
 	defer r.heldMu.Unlock()

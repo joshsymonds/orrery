@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -218,5 +219,43 @@ func TestReleaseWaitsForRecoveringCheck(t *testing.T) {
 	logs = w.pass()
 	if w.flowOf(runEpic).Epic.Phase != phaseDone || !slices.Equal(w.ledger.drives, []string{"suite", "published"}) {
 		t.Fatalf("recovery did not complete once: %v %s", w.ledger.drives, logs)
+	}
+}
+
+func TestReleaseReadRecovery(t *testing.T) {
+	t.Parallel()
+	for _, recoverRead := range []bool{false, true} {
+		w, _, _ := unpublishedWorld(t, false)
+		wake := make(chan func(), 1)
+		w.runner.afterFunc = func(_ time.Duration, fn func()) {
+			select {
+			case wake <- fn:
+			default:
+				t.Error("duplicate timer")
+			}
+		}
+		w.ledger.readFailure = errors.New("read authority: connection reset")
+		logs := w.pass()
+		if row := w.flowOf(
+			runEpic,
+		).Epic; row.Phase != store.PhaseReleasing || !row.Landing.IsZero() ||
+			len(w.ledger.drives) != 0 {
+			t.Fatalf("read failure ended release in %s: %s", row.Phase, logs)
+		}
+		select {
+		case fn := <-wake:
+			fn()
+		default:
+			t.Fatal("no recovery wake")
+		}
+		want := store.PhaseStopped
+		if recoverRead {
+			w.ledger.readFailure = nil
+			want = phaseDone
+		}
+		logs = w.pass()
+		if got := w.flowOf(runEpic).Epic.Phase; got != want {
+			t.Fatalf("got %s, want %s: %s", got, want, logs)
+		}
 	}
 }

@@ -334,13 +334,15 @@ type Runner struct {
 	cancels map[string]context.CancelCauseFunc
 	stopped bool
 
-	// heldMu guards heldPending, the held epics with a retry armed (retryHeld) that has not fired yet. The timer that
+	// heldMu guards heldPending, the Changes with a read retry armed (armReadRetry) that has not fired yet. The timer that
 	// clears an epic's mark runs on its own goroutine.
 	heldMu      sync.Mutex
 	heldPending map[string]struct{}
 	// heldFailed is, for each held epic whose start failed since its last start or success, what that failure was and
 	// whether its steering conversation was told it (heldStartFailed). heldMu guards it.
 	heldFailed map[string]heldFailure
+	// The last unresolved release read at each Change, guarded by heldMu.
+	releaseReads map[string]releaseReadFailure
 
 	// startMu guards startFailed, the triage starts whose last try failed (recordTriageStart), and startRetry, the epics
 	// whose triage start retry is armed (armTriageRetry).
