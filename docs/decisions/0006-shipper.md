@@ -24,3 +24,13 @@ For Orrery, pushing main, tagging, pinning, updating the controller and queuing 
 ## Open decisions
 
 How should the Shipper protect older work from starvation, coordinate shared deployment targets and recover a partially published group? Exercise continuous arrivals, external changes to main, an urgent dependency, an incompatible migration and a restart between push and tag before rolling out the queue. Reconsider grouping if it strands ready work or cannot preserve authority and attribution for every contribution. Avoid a fixed batching window.
+
+## Owner agreement on shape · 19 December 2026
+
+> Agreed on the Shipper design.
+
+The durable queue holds independently reviewed contributions by publication target. The Shipper chooses the group **before** final integration against the moving target. It sees ready and approaching work across Designs, dependencies, recent releases, destination state, fleet skew, operational risk and the owner's priorities. Record a stable selection or the reason for waiting and the event or time that should trigger reconsideration.
+
+Use standing release authority. Conversational instructions can hold, expedite or group work with explicit scope and lifetime. Show the intended group, reason and expected timing. Let the owner ship ready work, hold or discuss the decision. Honor existing holds and escalate material changes, irreversible choices and missing authority. A release instruction cannot waive required checks.
+
+Wake a fresh decision maker on relevant arrivals, awaited results, changed destinations, reconsideration deadlines, owner instructions or unexpected effects. Ordinary progress follows the recorded decision without another model call per publication step. Avoid periodic polling, fixed batching windows and reopening a selected group for every arrival. Preserve independent review of new interactions and verify running builds per destination.

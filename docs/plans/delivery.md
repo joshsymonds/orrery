@@ -175,7 +175,7 @@ Source · Archived conversation `10032954b9cc4d559ae0c3fb9590ce96`, events 31685
 
 ## Phase 3 · Evaluate improvements
 
-**Current objective · 18 December 2026.** Follow the [agreed readiness plan](readiness.md) for operating authority, work order, initial targets and the evidence required before self-development. All development stays in direct worktrees outside live Orrery. The greeting experiment below describes the longer-term target. The shared Shipper, full Magnum and staffing comparisons follow readiness.
+**Current objective · 18 December 2026.** Follow the [agreed readiness plan](readiness.md) for operating authority, work order, initial targets and the evidence required before self-development. All development stays in direct worktrees outside live Orrery. The greeting experiment below describes the longer-term target. The [19 December commissioning plan](commissioning.md) brings the Shipper forward. Magnum follows readiness. Staffing comparisons wait for a representative corpus.
 
 Use Journeys to compare implementation choices with the simplified baseline. Check the same outcomes, explain changes in work and measure time through acceptance. Choose the next improvement from the remaining bottlenecks.
 

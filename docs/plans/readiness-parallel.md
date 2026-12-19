@@ -1,5 +1,7 @@
 # Phase 3 · Parallel readiness work
 
+Historical work split. The [commissioning plan](commissioning.md) supersedes this order and defers the provider experiment.
+
 19 December 2026 · [Readiness criteria](readiness.md#what-counts-as-ready) · [Replacement decision](../decisions/0010-delivery-replacement.md) · [Starting evidence](../research/2026-12-19/private-delivery.md)
 
 The owner agreed to three parallel investigations with integration and acceptance in sequence. Start from `b23641934` in separate direct worktrees. Preserve the direct operating authority in the [plan](readiness.md#goal-and-operating-authority). Keep the live controller, fleet, published repositories, installed software and real Changes out of these experiments. Only disposable Journeys run Orrery as the system under test.

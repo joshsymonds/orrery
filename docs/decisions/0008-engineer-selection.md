@@ -17,3 +17,9 @@ For comparable quality, report total cost per accepted result and elapsed time s
 If direct inexpensive work wins on coherent slices, broaden its use. If directing a worker costs as much as implementing the change, keep ownership together. If supervision pays across many workers, investigate [lighter delegation](0005-assignments.md). A small comparison cannot establish safety equivalence.
 
 Retain scenarios, counterexamples and measured outcomes for future planning. Show the opportunity cost of using scarce capacity on this work instead of another ready Change. Keep selection a reasoned decision under the owner's priorities. No fixed model ladder follows from this experiment.
+
+## Owner decision · 19 December 2026
+
+> I think this is simply premature at this point, our corpus is too small. (Nonexistent under the new pipeline in fact.)
+
+Defer the comparative evaluator and autonomous experiments. The owner agreed to [audit attribution](../plans/commissioning.md) and retain outcomes from ordinary deliveries first. Use Magnum development after readiness to collect real examples of successes, corrections, missed defects and supervision cost. This requires no extra model invocations. Keep deterministic Journeys separate. Revisit the comparison when representative cases exist and the original inputs and later challenges can be reconstructed. Neither a staffing rule nor provider spending is authorized by this decision.
