@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -15,6 +16,7 @@ import (
 // through. *store.Store satisfies it.
 type EpicCallerStore interface {
 	ActionEvents(ctx context.Context) ([]store.ActionEvent, error)
+	ShippingEvent(ctx context.Context, epic, event string, at time.Time) (store.ShippingEvent, error)
 	ContractEvents(ctx context.Context) ([]store.ContractEvent, error)
 	DesignEvents(ctx context.Context) ([]store.DesignEvent, error)
 	Attention(ctx context.Context) ([]store.EpicAttention, error)
@@ -28,10 +30,11 @@ type EpicCallerStore interface {
 }
 
 // EpicCallerEventsConfig configures an EpicCallerEvents. Store lists the epics, their actions and their marks, and Sender
-// sends their events.
+// sends their events. Now defaults to time.Now.
 type EpicCallerEventsConfig struct {
 	Store  EpicCallerStore
 	Sender *enginehost.CallerSender
+	Now    func() time.Time
 }
 
 // EpicCallerEvents tells the session that steers each epic, once, of each move and owner action on it, and when the epic
@@ -42,11 +45,15 @@ type EpicCallerEventsConfig struct {
 type EpicCallerEvents struct {
 	store  EpicCallerStore
 	sender *enginehost.CallerSender
+	now    func() time.Time
 }
 
 // NewEpicCallerEvents returns an EpicCallerEvents for cfg.
 func NewEpicCallerEvents(cfg EpicCallerEventsConfig) *EpicCallerEvents {
-	return &EpicCallerEvents{store: cfg.Store, sender: cfg.Sender}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &EpicCallerEvents{store: cfg.Store, sender: cfg.Sender, now: cfg.Now}
 }
 
 // Pass sends the action events that Store.ActionEvents lists, each to its recipient, then the contract events that
@@ -217,8 +224,15 @@ func contractChangePhrase(state string) string {
 }
 
 // actionBody returns the body of an action event. The session that takes an epic is sent the steering prompt of the
-// epic's stored row, so its first line is the steering instruction; every other event's body is actionLine.
+// epic's stored row. Shipping instructions are checked again on each delivery attempt.
 func (e *EpicCallerEvents) actionBody(ctx context.Context, event store.ActionEvent) (string, error) {
+	if event.Action == "shipping" {
+		update, err := e.store.ShippingEvent(ctx, event.Epic, event.ID, e.now())
+		if err != nil {
+			return "", fmt.Errorf("read shipping update: %w", err)
+		}
+		return fmt.Sprintf("Epic %s (%s): %s", event.Epic, event.Title, shippingLine(update)), nil
+	}
 	if !event.Taken {
 		return actionLine(event), nil
 	}
@@ -231,6 +245,25 @@ func (e *EpicCallerEvents) actionBody(ctx context.Context, event store.ActionEve
 		return "", err
 	}
 	return enginehost.SteeringPrompt(event.Epic, lines), nil
+}
+
+func shippingLine(update store.ShippingEvent) string {
+	switch {
+	case update.Inactive:
+		return "the owner's shipping instruction no longer applies."
+	case update.Superseded:
+		return "the owner's shipping update was superseded."
+	case update.ExpiredAt != "":
+		return "the owner's shipping instruction expired at " + update.ExpiredAt + "."
+	case update.Direction.Text == "":
+		return "the owner cleared the shipping instruction."
+	}
+	line := "the owner set a shipping instruction"
+	if update.Direction.Until != "" {
+		line += " until " + update.Direction.Until
+	}
+	line += ". It replaces any earlier shipping instruction.\n"
+	return line + cutRunes(update.Direction.Text, decisionTextRunes)
 }
 
 // actionLine returns the body of an action event that is not a taker's steering prompt. A move names the epic, the session

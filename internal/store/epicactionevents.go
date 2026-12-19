@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -15,8 +16,8 @@ const ownerKickPrefix = "owner-kick:"
 
 // ActionEvent is a caller event about an epic action or decision, as ActionEvents lists it. Kind is moved for a move,
 // which its From session hears of with Taken false and its To session with Taken true, and action for any other
-// action, and for a decision. Action is the action's kind, or for a decision "kick" or "answer". Question and Text
-// are a decision's question and text.
+// action, and for a decision. A decision's Action is "kick", "answer" or "shipping". Shipping decisions leave
+// Text empty. Read ShippingEvent at delivery so a delayed notification cannot repeat a stale instruction.
 type ActionEvent struct {
 	ID, Kind, Epic, Title string
 	Recipient             CallerSession
@@ -120,12 +121,14 @@ func actionEventsOfRow(row sqlcgen.ListAddressedEpicActionsRow) []ActionEvent {
 	return append(events, take)
 }
 
-// decisionEventOf returns the action event of a decision addressed to a session: kick when its client id is an
-// owner kick, and answer otherwise.
+// decisionEventOf returns the action event of a decision addressed to a session.
 func decisionEventOf(row sqlcgen.ListAddressedEpicDecisionsRow) ActionEvent {
-	action := "answer"
-	if strings.HasPrefix(row.ClientID, ownerKickPrefix) {
+	action, text := "answer", row.Text
+	switch {
+	case strings.HasPrefix(row.ClientID, ownerKickPrefix):
 		action = "kick"
+	case strings.HasPrefix(row.ClientID, shippingPrefix):
+		action, text = "shipping", ""
 	}
 	return ActionEvent{
 		ID:    EpicDecisionEvent(row.Epic, row.Seq),
@@ -138,8 +141,44 @@ func decisionEventOf(row sqlcgen.ListAddressedEpicDecisionsRow) ActionEvent {
 		Action:   action,
 		Maker:    Maker{By: row.Maker, Session: row.MakerSession},
 		Question: row.Question,
-		Text:     row.Text,
+		Text:     text,
 	}
+}
+
+// ShippingEvent carries the instruction only while it applies. A zero value is a clear.
+type ShippingEvent struct {
+	Direction  ShippingDirection
+	ExpiredAt  string
+	Superseded bool
+	Inactive   bool
+}
+
+// ShippingEvent checks the decision against all shipping updates, including a steering conversation's
+// own updates, which have no recipient and therefore do not appear in ActionEvents.
+func (s *Store) ShippingEvent(ctx context.Context, epic, event string, at time.Time) (ShippingEvent, error) {
+	latest, err := sqlcgen.New(s.read).LatestShippingInstruction(ctx, epic)
+	if err != nil {
+		return ShippingEvent{}, fmt.Errorf("read latest shipping instruction: %w", err)
+	}
+	if EpicDecisionEvent(epic, latest.Seq) != event {
+		return ShippingEvent{Superseded: true}, nil
+	}
+	direction, err := decodeDirection(latest.Text, latest.ClientID, at)
+	if err != nil {
+		return ShippingEvent{}, err
+	}
+	if direction.Text == "" {
+		// Both a clear and an expired instruction decode to an empty direction.
+		// Only the latter had an expiry when it was recorded.
+		original, decodeErr := decodeDirection(latest.Text, latest.ClientID, time.Unix(latest.Time, 0))
+		return ShippingEvent{ExpiredAt: original.Until}, decodeErr
+	}
+	// Shipping may have finished or another update may have arrived during the read.
+	current, err := s.ShippingInstruction(ctx, epic, at)
+	if err != nil || current != direction {
+		return ShippingEvent{Inactive: true}, err
+	}
+	return ShippingEvent{Direction: direction}, nil
 }
 
 // owedActionEvents keeps the events whose recipient has a sessions row and no mark under it, filling each kept
