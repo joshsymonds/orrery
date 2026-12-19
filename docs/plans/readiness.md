@@ -195,7 +195,7 @@ The [paired controller runs](../research/2026-12-19/private-delivery.md) reached
 
 The controller also stopped an optional check skip whose premise the diff refuted. A passing baseline reached the planner before any writer started. Interrupting the independent review required one replacement reviewer and two fresh discoveries. The resumed reviewer judged the same two observations together. None of those scenarios demonstrates a full repair after a refusal.
 
-The experiment uses the existing PostgreSQL records for progress. The isolated assessment ledger remains a research fixture. Only an explicitly selected world running a separately compiled controller can use the private path. There is no live change to defaults. Keep challenging recovery, stale authority, concurrent work and the cost of the remaining 24 discoveries. Verify the changes from independent review before integration.
+The experiment uses the existing PostgreSQL records for progress. The isolated assessment ledger remains a research fixture. Only an explicitly selected world running a separately compiled controller can use the private path. There is no live change to defaults. Keep challenging recovery, stale authority, concurrent work and the cost of the remaining 24 discoveries. Independent review exposed a lost fulfillment wake and a blocked handoff when the working Director changed. The [recovery results and measured tool costs](../research/2026-12-19/private-delivery.md#reviewed-comparison) explain the fixes, the repeat under a new principal, and the remaining risk of losing a turn-end notification across restart.
 
 ### Next integration boundary
 

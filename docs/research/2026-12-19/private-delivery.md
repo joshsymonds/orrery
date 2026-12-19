@@ -4,6 +4,32 @@
 
 The disposable PostgreSQL controller published the greeting once and the Director judged the combined result in the original conversation. The CLI in a fresh clone printed `hello`. The owner accepted the agreement and Plan through the normal client. There was no live Change, provider call, fleet update or production release.
 
+## Reviewed comparison
+
+At `8655710bf` all six [private runs](private-runs.csv) passed on Vermissian. These rows compare two **different agreements** on the same greeting. The private policy commissions one integrated, independent reviewer and explicit Director assessments. The control commissions five specialist reviewers and separate proof judgments. The scripted cases can establish who was asked, what they saw and what the controller did with their answers. They cannot establish that one real reviewer finds everything five would catch.
+
+| Measured in one run | Existing agreement | Private agreement |
+|---|---:|---:|
+| Model starts / prompts | 51 / 61 | 4 / 5 |
+| Prompt bytes | 511,308 | 86,661 |
+| Participant commands / output bytes | 169 / 334,029 | 62 / 132,414 |
+| Of those, Director commands / output bytes | 9 / 13,738 | 29 / 84,572 |
+| Go test commands / proof executions | 17 / 11 | 9 / 4 |
+| Recipe discoveries | 63 | 24 |
+| Elapsed seconds | 22.67 | 11.76 |
+
+The private prompts were 48 bytes for the opening, 57,798 for planning, 5,194 for implementation, 22,879 for review and 742 for the Director’s return. The small final prompt understates the work. The Director received two questions and one settlement page totaling 38,192 bytes inside the tool output and answered both questions. When the two questions arrive together, the same obligations require one fewer read. Each page is counted once within the Director total, itself part of participant output. Command arguments and provider context are outside these counts.
+
+On restart, the replacement review cost another 22,879 prompt bytes. The refusal and skip cases each stopped before publication. The already-passing case spent 117,079 prompt bytes across the Director and two planner starts. Together the two planning decisions exceed the prompt volume of the whole successful delivery. No writer started. No case estimates provider pricing or caching.
+
+### What the recovery tests found
+
+* A committed judgment or replacement Director could leave the collector waiting forever. The controller now withdraws stale questions and stops dispatching work for that combination. A temporary failed read leaves a valid question open. The next refresh checks again.
+* The [handoff test](../../../cmd/orreryd/prooffulfillment_ordinary_test.go) records one launch before replacement and two under the new Director. The earlier unanswered reservation remains attached to the former principal. The successor cannot take it over. Another collection pass asks no question and launches nothing. Interrupting a turn with the **same** principal can reuse both measurements.
+* A consumed question or settlement could disappear if the session ended its turn before judgment. The [store tests](../../../internal/store/deliveryordinary_test.go) found zero wakes in both cases. The controller now restores one wake for each distinct evidence snapshot. They also cover a reopened database. The turn-end hook itself has no durable queue or boot reconciliation. An interrupted hook or a second lost wake with unchanged evidence can still leave work waiting. Pane sessions lack this turn-end signal.
+
+The last two corrections at `587a7ff26` cover stale dispatch and transient reads after the paired run. Before rollout, exercise delayed and lost acknowledgments, check the attention query on a large store and measure whether a slow wake write under the desk lock blocks another contract. The byte measurements describe the scripted processes. They do not count provider calls or controller requests that never reach a participant.
+
 ## First paired run
 
 On Vermissian at `2056eae4540c121092e8654bdb82de1f68568fa6`, both cases passed 25 checks. Each row below compares a single private run. Timing includes setup and teardown and excludes the parent build.
