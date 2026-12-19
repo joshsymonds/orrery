@@ -311,7 +311,11 @@ func (p *productionStages) ResolveRelease(
 	if !request.AfterRelease {
 		plan.Solutions = claimSolutions(epic)
 	}
-	if selection.Head != epic.StoredBase {
+	// A writing release step can advance the head after review. The node
+	// revision still names the candidate that required merge gates, while
+	// the ending must prove the actual head produced by the recorded steps.
+	written := request.AfterRelease && plan.HasEarlierSteps && flow.Run.Revision == epic.StoredBase
+	if selection.Head != epic.StoredBase && !written {
 		live, readErr := p.st.EpicFlow(ctx, epic.ID)
 		if readErr != nil {
 			return plan, fmt.Errorf("release gates: %w", readErr)
