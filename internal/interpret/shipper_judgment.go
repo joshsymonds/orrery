@@ -126,6 +126,10 @@ func shippingObservations(queue []store.ShippingEntry, targets map[string]store.
 	for _, e := range queue {
 		if target, ok := targets[e.ID]; ok {
 			fmt.Fprintf(&summary, "%s %s at %s\n", e.ID, target.Branch, target.Origin)
+			// Keep existing offers and waits stable on their registered origin.
+			if target.Observed != target.Destination {
+				fmt.Fprintf(&summary, "origin %s\n", target.Observed)
+			}
 		}
 	}
 	return summary.String()
@@ -139,6 +143,9 @@ func shippingHeadIndex(queue []store.ShippingEntry, targets map[string]store.Shi
 	for _, e := range queue {
 		if t, ok := targets[e.ID]; ok {
 			head := t.Branch + " at " + t.Origin
+			if t.Observed != t.Destination {
+				head += " (origin changed since registration)"
+			}
 			if ids[head] == nil {
 				heads = append(heads, head)
 			}
