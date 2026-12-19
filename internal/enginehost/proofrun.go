@@ -194,7 +194,11 @@ func (driver *runDriver) execution(set proof.MemberSet) *proof.Record {
 	return req
 }
 
-func (driver *runDriver) reserve(ctx context.Context, set proof.MemberSet, inventory *RecipeInventory) (proof.Reservation, error) {
+func (driver *runDriver) reserve(
+	ctx context.Context,
+	set proof.MemberSet,
+	inventory *RecipeInventory,
+) (proof.Reservation, error) {
 	// Only the reservation resolver sees the completed inventory. Ownership,
 	// launch and both sides of judgment use the original context.
 	probe := inventory.reservationContext(ctx, driver.auth)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -591,6 +592,14 @@ func (p *productionStages) collectClaims(ctx context.Context, pending, receivers
 		} else if len(r.missing()) != 0 {
 			due = append(due, r)
 		}
+	}
+	// A lone receiver has no sibling evidence to wait for or borrow. Keep
+	// its inventory and mandatory selection together through reservation.
+	if ordinary.Enabled() && len(receivers) == 1 && len(due) == 1 {
+		r := due[0]
+		return r.finish(ctx, p, func([]proof.StageProgress) error {
+			return p.driver.RunBinding(ctx, r.auth, r.spec, r.binding, *r.epic.ProofPin, r.claim, nil, r.rows)
+		}, receivers)
 	}
 	inventories := make(fulfillmentInventories)
 	var runs []func() error
