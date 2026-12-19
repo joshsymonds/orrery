@@ -2,6 +2,7 @@ package kinds
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -90,9 +91,11 @@ func TestFailedBatchLandsWithoutIntegrationProof(t *testing.T) {
 	if got := IntegratedUnbuilt(rows); len(got) != 0 {
 		t.Fatalf("missing claims after fix = %v", got)
 	}
-	for _, rev := range []string{firstPassed, secondFailed, thirdPassed} {
-		if got := GreenAt(rows, rev); len(got) != 0 {
-			t.Errorf("GreenAt(%s) = %v, want no integration proof", rev, got)
-		}
+	merge := takeNode("merge", withPlanner(`{"base":"s-3","origin":"upstream","merge":"merge"}`))
+	merge.Run.RefsChecked = true
+	act := (TakeMain{}).Decide(merge, rows)
+	if act.Kind != ActAdvance || !strings.Contains(act.Output, "release proves R1, R2, R3") ||
+		strings.Contains(act.Output, "green") {
+		t.Errorf("merge after repair = %+v, want all proof deferred", act)
 	}
 }

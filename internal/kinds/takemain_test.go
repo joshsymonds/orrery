@@ -2,6 +2,7 @@ package kinds
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -104,30 +105,125 @@ func TestTakingMainReadsARunningTakeMainRun(t *testing.T) {
 	}
 }
 
-func TestTakeMainCaptureRetries(t *testing.T) {
+const takeMerge = `{"base":"base-1","branch":"main","origin":"upstream","merge":"rev-1"}`
+
+func TestTakeMainReproductionRecovery(t *testing.T) {
 	t.Parallel()
-	lost := lostCapture("capture R1")
-	node := checkedMerge()
-	checkDecisions(t, TakeMain{}, []decideCase{
-		{"retry the lost capture", node, restingRows(gatesPassed(), lost),
-			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun")}, Items: []string{"R1"}}},
-		{"wait for the retry", node, restingRows(gatesPassed(), lost, runningCapture("capture R1 rerun")),
-			Action{Kind: ActNone}},
-		{
-			"a second loss stalls",
-			node,
-			restingRows(gatesPassed(), lost, lostCapture("capture R1 rerun")),
-			Action{
-				Kind:    ActEnd,
-				Outcome: outcomeFailed,
-				Output:  "R1 capture failed: not captured: lost at a restart; " + lostStallOf("capture R1"),
-			},
-		},
-		{
-			"a passed retry preserves green",
-			node,
-			restingRows(gatesPassed(), lost, greenCapture("capture R1 rerun")),
-			Action{Kind: ActAdvance, Output: mergedLine + "R1 green\nR2 not yet green\nR3 not yet green"},
-		},
-	})
+	node := takeNode(testRev, withPlanner(takeMerge))
+	node.Run.RefsChecked = true
+	epic := reproEpic()
+	epic.Requirements = epic.Requirements[:1]
+	r1 := reproRan("repro R1", "overlay", 0)
+	broken := func(edit func(*store.NodeCheck)) store.NodeCheck {
+		check := r1
+		edit(&check)
+		return check
+	}
+	for _, tc := range []struct {
+		name   string
+		checks []store.NodeCheck
+		kind   ActionKind
+		text   string
+	}{
+		{"lost check", []store.NodeCheck{lostCheck("repro R1")}, ActRepro, ""},
+		{"running retry", []store.NodeCheck{lostCheck("repro R1"), runningCheck("repro R1 rerun")}, ActNone, ""},
+		{"lost twice", []store.NodeCheck{lostCheck("repro R1"), lostCheck("repro R1 rerun")}, ActEnd, "lost at a restart"},
+		{"retry completed", []store.NodeCheck{lostCheck("repro R1"), reproRan("repro R1 rerun", "retry", 1)}, ActAdvance, "overlay retry"},
+		{"environment exit", []store.NodeCheck{environmentCheck("repro R1", noSlot)}, ActEnd, "environment"},
+		{"stopped", []store.NodeCheck{broken(func(c *store.NodeCheck) { c.Stopped = "owner ruling" })}, ActEnd, "owner ruling"},
+		{"no capture", []store.NodeCheck{broken(func(c *store.NodeCheck) { c.NotRun = "missing command" })}, ActEnd, "missing command"},
+		{"timeout", []store.NodeCheck{broken(func(c *store.NodeCheck) { c.TimedOut = true })}, ActEnd, "past its limit"},
+		{"different command", []store.NodeCheck{broken(func(c *store.NodeCheck) { c.Argv = []string{"other"} })}, ActEnd, "other"},
+		{"zero exit needs review", []store.NodeCheck{r1}, ActAdvance, "independent reviewer"},
+	} {
+		rows := Rows{Epic: epic, Checks: append(gatesPassed(), tc.checks...)}
+		act := (TakeMain{}).Decide(node, rows)
+		if act.Kind != tc.kind || !strings.Contains(act.Output, tc.text) ||
+			(tc.kind == ActEnd && (act.Outcome != outcomeFailed || !strings.Contains(act.Output, "R1"))) ||
+			(tc.kind == ActRepro && !reflect.DeepEqual(act.IDs, []string{workID("repro R1 rerun")})) {
+			t.Errorf("%s: %+v", tc.name, act)
+		}
+	}
+}
+
+func TestTakeMainPlannerSelection(t *testing.T) {
+	t.Parallel()
+	epic := reproEpic()
+	node := takeNode(testRev, takeMerge)
+	node.Run.RefsChecked = true
+	choice := SettlePlannedVerification(plannedTurn(), `{"gates":[
+		{"gate":"just check","run":false,"reason":"local edit"},
+		{"gate":"just lint","run":true,"reason":"lint"}],
+		"reproductions":[{"requirement":"R3","run":false,"reason":"unchanged test"}]}`,
+		plannedGates(), VerifyScopeOf(node.Run, Rows{Epic: epic}, 0))
+	if choice.Skips("just check") || choice.Gates[0].Floor == "" {
+		t.Errorf("take main must record the floor for changes outside task scope: %+v", choice)
+	}
+	missing := node
+	node.Run.Result = withRecorded(node.Run.Result, &choice, nil)
+	decide := func(node Node, rows Rows) Action { return (TakeMain{}).Decide(node, rows) }
+	rows := Rows{Epic: epic}
+	if act := decide(
+		missing,
+		rows,
+	); act.Kind != ActEnd || act.Outcome != outcomeFailed ||
+		!strings.Contains(act.Output, "planner") {
+		t.Errorf("unplanned merge = %+v", act)
+	}
+	if act := decide(node, rows); act.Kind != ActStart || !reflect.DeepEqual(act.Items, []string{"just check"}) {
+		t.Fatalf("required gate = %+v", act)
+	}
+	rows.Checks = gatesPassed()
+	if act := decide(node, rows); act.Kind != ActRepro || !reflect.DeepEqual(act.Items, []string{"R1"}) {
+		t.Errorf("selected tests = %+v", act)
+	}
+	rows.Epic.Paused = true
+	if act := decide(node, rows); act.Kind != ActNone {
+		t.Errorf("paused merge = %+v", act)
+	}
+	rows.Epic.Paused = false
+	rows.Checks = append(rows.Checks, reproRan("repro R1", "overlay", 0))
+	if act := decide(node, rows); act.Kind != ActAdvance || !strings.Contains(act.Output, "base upstream") ||
+		strings.Contains(act.Output, "not yet green") || !strings.Contains(act.Output, "release proves R1, R2, R3") {
+		t.Errorf("advance = %+v", act)
+	}
+	node.Run.State, node.Run.Outcome = store.NodeEnded, outcomePassed
+	rows.Runs = []store.NodeRun{node.Run}
+	rows.Epic.Base, rows.Epic.StoredBase = "upstream", testRev
+	facts, skips, err := OrdinaryWitness(rows)
+	want := []PlannedSkip{{Kind: SkippedReproduction, Name: "R3", Reason: "unchanged test", By: choice.Step}}
+	if err != nil || !strings.Contains(facts, "Reproduction R1") || !reflect.DeepEqual(skips, want) {
+		t.Errorf("review = %q, %+v, %v", facts, skips, err)
+	}
+	rows.Epic.Base = "different-origin"
+	if _, _, err := OrdinaryWitness(rows); err == nil {
+		t.Fatal("review credited a reproduction made on a different origin")
+	}
+	rows.Epic.Base = "upstream"
+	rows.Runs[0].Attempt++
+	if _, _, err := OrdinaryWitness(rows); err == nil {
+		t.Fatal("another attempt supplied the reproduction")
+	}
+}
+
+// A stale selection cannot leave the integrated reviewer with only skips,
+// even if the plan once included additional test items.
+func TestTakeMainRejectsUnreviewableSelection(t *testing.T) {
+	t.Parallel()
+	epic := reproEpic()
+	epic.Requirements = epic.Requirements[:1]
+	node := takeNode(testRev, takeMerge)
+	node.Run.RefsChecked = true
+	for name, choice := range map[string]Verification{
+		"no turn":             {Step: "unknown"},
+		"no selection":        UnplannedVerification("planner", "missing selection"),
+		"unsettled gate skip": {Turn: 1, Gates: []GateChoice{{Gate: "just check", Reason: "unchanged"}}},
+		"only test skipped":   {Turn: 1, Reproductions: []ReproductionChoice{{Requirement: "R1", Reason: "already covered"}}},
+	} {
+		node.Run.Result = withRecorded(takeMerge, &choice, nil)
+		act := (TakeMain{}).Decide(node, Rows{Epic: epic, Checks: gatesPassed()})
+		if act.Kind != ActEnd || act.Outcome != outcomeFailed || !strings.Contains(act.Output, "planner") {
+			t.Errorf("%s: got %+v, want planner recovery", name, act)
+		}
+	}
 }

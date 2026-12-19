@@ -97,22 +97,50 @@ func (k Integrate) Decide(node Node, rows Rows) Action {
 	if !settled {
 		return act
 	}
+	return verifyCandidate(run, rows, verified, nil, leftOut)
+}
+
+// verifyCandidate runs the checks of a claimed batch or take main merge.
+// Gate bindings are resolved at the current project base, before a merge
+// changes the base used to reproduce the candidate's tests.
+func verifyCandidate(
+	run store.NodeRun,
+	rows Rows,
+	verified Verification,
+	merge *TakeMainResult,
+	leftOut []string,
+) Action {
 	leftOut = append(leftOut, VerificationLines(verified)...)
 	if verified.Unplanned != "" {
 		return settle(run, []string{unplannedCause(verified)}, nil, leftOut)
 	}
-	gate, act, settled := doneGates(run, rows, verified, kindIntegrate)
+	tests := verified.reproductionTests(rows.Epic.Requirements)
+	if len(tests) == 0 && len(testRequirements(rows.Epic.Requirements)) != 0 {
+		return settle(
+			run,
+			[]string{"the planner skipped every current test reproduction, leaving no output for review"},
+			nil,
+			leftOut,
+		)
+	}
+	gate, act, settled := doneGates(run, rows, verified, run.Kind)
 	if !settled {
 		return act
 	}
 	if gate.name != "" {
 		return settle(run, []string{gate.cause(rows.Triages)}, nil, leftOut)
 	}
-	tests := verified.reproductionTests(rows.Epic.Requirements)
 	if act, settled = reproductions(run, rows, tests); !settled {
 		return act
 	}
-	return plannedOutcome(run, rows, tests, leftOut)
+	var lines []string
+	if merge != nil {
+		// The advance installs origin as the new base. The reviewer must see
+		// the merge's tests against that base, even while the old one is current.
+		rows.Epic.Base = merge.Origin
+		lines = []string{takeMainLine(*merge)}
+	}
+	return plannedOutcome(run, rows, tests, lines, leftOut)
 }
 
 // conflictRounds decides the task integrator rounds of each task the batch left out for a merge conflict, in the order
@@ -486,11 +514,8 @@ func doneGates(run store.NodeRun, rows Rows, chosen Verification, stage string) 
 		if chosen.Skips(gate) {
 			continue
 		}
-		if slices.Contains(unified, gate) {
-			// Never abandon a check already running or needing triage on recovery.
-			if _, ok := checkByID(rows.Checks, store.NodeWorkID(run.ID, run.Attempt, donePart(i))); !ok {
-				continue
-			}
+		if byComposition(unified, gate, i, run, rows.Checks) {
+			continue
 		}
 		check, end, act, decided := gateCheck(run, i, gate, rows)
 		if !decided {
@@ -600,48 +625,6 @@ func resultBase(run store.NodeRun) string {
 	return result.Base
 }
 
-// baseText names base for a line about a batch: "the stored base <base>" when it is the epic's stored base, and "the
-// batch base <base>" when the batch composed on the candidate of a failed batch instead.
-func baseText(rows Rows, base string) string {
-	if base == rows.Epic.StoredBase {
-		return "the stored base " + base
-	}
-	return "the batch base " + base
-}
-
-// captures decides the captures of requirements, each of which names an evidence item. A capture with no run starts, and
-// one lost at a restart, or that exited store.EnvironmentExit otherwise than every earlier run of it did, is started
-// again as its rerun, however often (evidenceOutcome). A capture still running makes it wait. Once every capture has
-// ended, it returns the capture each of requirements ended with. A capture that exited store.EnvironmentExit as an
-// earlier run of it did is one of them: it captured nothing, so it fails the merge, and its cause quotes its stderr and
-// says why it was not rerun (captureCauses).
-func captures(
-	run store.NodeRun, rows Rows, requirements []store.ChangeRequirement,
-) (map[string]store.EvidenceRun, Action, bool) {
-	captured := make(map[string]store.EvidenceRun)
-	var ids, items []string
-	running := false
-	for _, requirement := range requirements {
-		capture, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID))
-		switch end.outcome {
-		case chainNone:
-			ids = append(ids, end.id)
-			items = append(items, requirement.ID)
-		case chainRunning:
-			running = true
-		case chainLost, chainEnvironment, chainEnded, chainTriage, chainTriagedEnvironment, chainTriagedFlake:
-			captured[requirement.ID] = capture
-		}
-	}
-	switch {
-	case len(ids) > 0:
-		return nil, Action{Kind: ActCapture, IDs: ids, Items: items}, false
-	case running:
-		return nil, Action{Kind: ActNone}, false
-	}
-	return captured, Action{}, true
-}
-
 // reproductions decides the reproductions of the Requirements that name a test item, once the Done gates have passed. A
 // reproduction with no check starts, and one lost at a restart is started again as its rerun, however often
 // (reproCheck). A reproduction still running makes the run wait. Once all checks end, plannedOutcome checks
@@ -702,137 +685,6 @@ func captureWhy(capture store.EvidenceRun) string {
 	return why + ": " + capture.JudgeReason
 }
 
-// captureCauses returns a line for each capture that did not run or was not judged, and for each Requirement that was
-// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did
-// not run or was not judged names why (captureWhy), then why it was not run again when it stalled
-// (chainEnd.stalled), so the planner reads it. A capture with no verdict is a cause only as one that failed: it shows
-// nothing about whether its Requirement still holds, so it is no regression. A capture its judge found undetermined was
-// judged, and is no cause: it is carried when its Requirement was green at that base, and otherwise its Requirement is
-// not yet green. A regression also names the capture's exit, verdict and the judge's reason when the capture has a
-// reason. A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
-func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
-	causes := make([]string, 0, len(captured))
-	for _, failed := range captureFailuresOf(run, rows, captured) {
-		if failed.regressed {
-			causes = append(causes, fmt.Sprintf(
-				"%s regressed from green at %s%s", failed.id, baseText(rows, failed.base), judged(failed.capture),
-			))
-			continue
-		}
-		why := captureWhy(failed.capture)
-		if _, end := evidenceChain(run, rows.Evidence, captureWork(failed.id)); end.stalled != "" {
-			why += "; " + end.stalled
-		}
-		causes = append(causes, failed.id+" capture failed: "+why)
-	}
-	return causes
-}
-
-// captureFailure is one cause captureCauses gives: the Requirement id, whether its capture regressed from green at base
-// or did not run or was not judged, and the capture.
-type captureFailure struct {
-	id        string
-	regressed bool
-	base      string
-	capture   store.EvidenceRun
-}
-
-// captureFailuresOf returns the causes captureCauses words, in contract order, a Requirement whose capture both failed and
-// regressed giving both.
-func captureFailuresOf(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []captureFailure {
-	base := composedBase(run, rows)
-	green := GreenAt(rows, base)
-	var failed []captureFailure
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		capture, ok := captured[requirement.ID]
-		if !ok || carried(capture, green[requirement.ID]) {
-			continue
-		}
-		if capture.NotCaptured != "" || capture.Verdict == "" {
-			failed = append(failed, captureFailure{id: requirement.ID, base: base, capture: capture})
-		}
-		if green[requirement.ID] && capture.Verdict != "" && !capture.Passed {
-			failed = append(failed, captureFailure{id: requirement.ID, regressed: true, base: base, capture: capture})
-		}
-	}
-	return failed
-}
-
-// judged returns what the judge found of capture, for a line that names its Requirement: `: its capture exited <exit>
-// and was judged <verdict>: <reason>` when the capture has a verdict and a judge reason, and "" otherwise.
-func judged(capture store.EvidenceRun) string {
-	if capture.Verdict == "" || capture.JudgeReason == "" {
-		return ""
-	}
-	return fmt.Sprintf(": its capture exited %d and was judged %s: %s",
-		capture.Exit, capture.Verdict, capture.JudgeReason)
-}
-
-// requirementLines returns a line for each Requirement in contract order: green when its capture passed, green with a
-// note when its capture is carried (see carried), green with a note when it was not captured and is green at the base
-// run composed its batch on, and not yet green otherwise, with what the judge found of its capture when it has one (see
-// judged).
-func requirementLines(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
-	base := composedBase(run, rows)
-	green := GreenAt(rows, base)
-	lines := make([]string, 0, len(rows.Epic.Requirements))
-	for _, requirement := range rows.Epic.Requirements {
-		capture, ok := captured[requirement.ID]
-		switch {
-		case !ok && green[requirement.ID]:
-			lines = append(lines, fmt.Sprintf(
-				"%s green at %s; no task of this batch changes it, so it was not captured again",
-				requirement.ID, baseText(rows, base),
-			))
-		case capture.Passed:
-			lines = append(lines, requirement.ID+" green")
-		case carried(capture, green[requirement.ID]):
-			lines = append(lines, fmt.Sprintf(
-				"%s green: the judge %s its exit-0 capture (%s), so its verdict at %s carries",
-				requirement.ID,
-				unshownBy(capture),
-				capture.JudgeReason,
-				baseText(rows, base),
-			))
-		default:
-			lines = append(lines, requirement.ID+" not yet green"+judged(capture))
-		}
-	}
-	return lines
-}
-
-// carried reports whether a capture carries its Requirement's earlier verdict: the capture is unshown, and the
-// Requirement was green at the base its batch composed on. A carried capture passes its node, with a note
-// (requirementLines).
-func carried(capture store.EvidenceRun, green bool) bool {
-	return green && unshown(capture)
-}
-
-// judgeless reports whether a capture ran and exited 0 without timing out, yet the judge gave it no verdict.
-func judgeless(capture store.EvidenceRun) bool {
-	return ranClean(capture) && capture.Verdict == ""
-}
-
-// unshown reports whether a capture ran and exited 0 without timing out, and shows nothing about whether its
-// Requirement holds: the judge gave it no verdict, or found it undetermined.
-func unshown(capture store.EvidenceRun) bool {
-	return ranClean(capture) && (capture.Verdict == "" || capture.Verdict == evidence.VerdictUndetermined)
-}
-
-// ranClean reports whether a capture ran and exited 0 without timing out.
-func ranClean(capture store.EvidenceRun) bool {
-	return capture.NotCaptured == "" && !capture.TimedOut && capture.Exit == 0
-}
-
-// unshownBy names what the judge did of an unshown capture, as a carried line says it: it found the capture
-// undetermined, or it gave the capture no verdict.
-func unshownBy(capture store.EvidenceRun) string {
-	if capture.Verdict == evidence.VerdictUndetermined {
-		return "found undetermined"
-	}
-	return "gave no verdict on"
-}
-
 // settle ends an integrate run once its refs are checked: failed with its causes when there are any, and advanced
 // otherwise. The output is the causes or the lines, then the left-out lines.
 func settle(run store.NodeRun, causes, lines, leftOut []string) Action {
@@ -850,92 +702,9 @@ func outputOf(lines, leftOut []string) string {
 	return strings.Join(append(slices.Clone(lines), leftOut...), "\n")
 }
 
-// GreenAt reads proof at a revision from evidence amendments and take main captures.
-// Integration advances work without proving Requirements. The release checks them.
-func GreenAt(rows Rows, revision string) map[string]bool {
-	return greenAt(rows, revision, make(map[string]map[string]bool))
-}
-
-// greenAt is GreenAt, with known holding what it found at each revision it read. A revision being read is known as empty
-// until it is read, so a base that leads back to it ends the walk.
-func greenAt(rows Rows, revision string, known map[string]map[string]bool) map[string]bool {
-	if green, ok := known[revision]; ok {
-		return green
-	}
-	green := make(map[string]bool)
-	known[revision] = green
-	for _, run := range rows.Runs {
-		if run.Kind == kindTakeMain && (run.Outcome == outcomePassed || failedRun(run)) && run.Revision == revision {
-			runGreen(rows, run, known, green)
-		}
-	}
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		if amendedGreen(rows, requirement.ID, revision) {
-			green[requirement.ID] = true
-		}
-	}
-	return green
-}
-
-// runGreen follows take main's base only to resolve a carried verdict. A capture
-// that failed or never ran gives no proof, even if the previous revision was green.
-func runGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool, green map[string]bool) {
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		capture, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID))
-		if end.outcome == chainNone {
-			continue
-		}
-		if capture.Passed || (judgeless(capture) && run.Outcome == outcomePassed) ||
-			(unshown(capture) && baseGreen(rows, run, known)[requirement.ID]) {
-			green[requirement.ID] = true
-		}
-	}
-}
-
-// failedRun reports whether run ended failed, as an integrate run whose captures or Done gates did not all pass does.
+// failedRun reports whether run ended failed, as an integrate run whose checks did not all pass does.
 func failedRun(run store.NodeRun) bool {
 	return run.Outcome == outcomeFailed && run.State == store.NodeEnded
-}
-
-// baseGreen returns the Requirements green at the base of a take main run, as its result names it.
-// A run whose result names no base, or names its own revision, has none.
-func baseGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool) map[string]bool {
-	base := resultBase(run)
-	if base == "" || base == run.Revision {
-		return map[string]bool{}
-	}
-	return greenAt(rows, base, known)
-}
-
-// amendment returns the latest evidence amendment of Requirement id that is capturing or applied, and whether there is
-// one whose new item the Requirement now holds. Its runs are the proof of that item that the amendment ran: its red at
-// the epic's base and, once the stored base had moved past the base, its green and reproduction at that stored base.
-func amendment(rows Rows, id string) (store.EvidenceAmendment, bool) {
-	i := slices.IndexFunc(rows.Epic.Requirements, func(requirement store.ChangeRequirement) bool {
-		return requirement.ID == id
-	})
-	if i < 0 {
-		return store.EvidenceAmendment{}, false
-	}
-	item := rows.Epic.Requirements[i].Item
-	for _, amended := range slices.Backward(rows.Epic.Amendments) {
-		applied := amended.State == store.AmendmentCapturing || amended.State == store.AmendmentApplied
-		if amended.Requirement != id || !applied {
-			continue
-		}
-		return amended, evidence.Current(item, amended.Item)
-	}
-	return store.EvidenceAmendment{}, false
-}
-
-// amendedGreen reports whether the amendment of Requirement id ran its green run at revision and that run passed.
-func amendedGreen(rows Rows, id, revision string) bool {
-	amended, ok := amendment(rows, id)
-	if !ok || amended.GreenRun == "" || amended.StoredBase != revision {
-		return false
-	}
-	green, found := evidenceByID(rows.Evidence, amended.GreenRun)
-	return found && green.Phase == evidence.PhaseGreen && green.Revision == revision && green.Passed
 }
 
 // MetAtBase returns the Requirements that an evidence node at base found met at the epic's base: each whose red run at
@@ -986,12 +755,6 @@ func testRequirements(requirements []store.ChangeRequirement) []store.ChangeRequ
 		}
 	}
 	return tests
-}
-
-// captureWork names the work of the capture of Requirement id, reproWork the work of its reproduction, and rerunWork the
-// work of a rerun of part.
-func captureWork(id string) string {
-	return "capture " + id
 }
 
 func reproWork(id string) string {

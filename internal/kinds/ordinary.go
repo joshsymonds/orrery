@@ -38,6 +38,15 @@ func SettlePlannedVerification(
 		return Verification{Step: source, Turn: turn.Seq, Unplanned: why}
 	}
 	settledGates, ignoredGates := SettleGates(gates, chosen.Gates)
+	// The planner selected against the Change's tasks. Incoming work can
+	// affect any gate, so record the override along with the original reason.
+	if scope.TakeMain {
+		for i := range settledGates {
+			if !settledGates[i].Run {
+				settledGates[i].Run, settledGates[i].Floor = true, FloorTakeMain
+			}
+		}
+	}
 	var (
 		reproductions        []ReproductionChoice
 		ignoredReproductions []string
@@ -51,7 +60,8 @@ func SettlePlannedVerification(
 	}
 	return Verification{
 		Step: source, Turn: turn.Seq, Deferred: DeferredToRelease, Gates: settledGates, Reproductions: reproductions,
-		Ignored: slices.Concat(ignoredGates, ignoredRequirements, ignoredReproductions),
+		Ignored:         slices.Concat(ignoredGates, ignoredRequirements, ignoredReproductions),
+		CompositionBase: scope.CompositionBase,
 	}
 }
 
@@ -164,8 +174,8 @@ func unplannedCause(verified Verification) string {
 // why, so the planner chooses the recovery. Otherwise the batch advances with a line for each reproduction, what ran
 // where and how it exited, and then the line that no Requirement is proven at integration (deferredProof). No
 // reproduction's exit is a cause: whether the test caught the defect is the reviewer's judgment.
-func plannedOutcome(run store.NodeRun, rows Rows, tests []store.ChangeRequirement, leftOut []string) Action {
-	var causes, lines []string
+func plannedOutcome(run store.NodeRun, rows Rows, tests []store.ChangeRequirement, lines, leftOut []string) Action {
+	var causes []string
 	for _, test := range tests {
 		check, _, _ := reproCheck(rows.Checks, run, test.ID)
 		if why := reproductionShortfall(check, test); why != "" {

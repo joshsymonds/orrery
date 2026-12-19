@@ -36,18 +36,19 @@ type TakeMain struct{}
 // file, with the renumber that settles them. Merge is the merge commit, which the engine made for a merge git finished
 // with no collision and the resolver step for any other, and Account the resolver's account of its merge. Error is why
 // the run could not go on: origin was not read within its limit, the epic has no origin or no branch, or the resolver
-// could not finish the merge.
+// could not finish the merge. Verification pins the planner selection when the merge is claimed.
 type TakeMainResult struct {
-	Base       string   `json:"base"`
-	Branch     string   `json:"branch,omitempty"`
-	Origin     string   `json:"origin,omitempty"`
-	Contained  bool     `json:"contained,omitempty"`
-	Conflicts  []string `json:"conflicts,omitempty"`
-	Migrations string   `json:"migrations,omitempty"`
-	Collisions []string `json:"collisions,omitempty"`
-	Merge      string   `json:"merge,omitempty"`
-	Account    string   `json:"account,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	Base         string        `json:"base"`
+	Branch       string        `json:"branch,omitempty"`
+	Origin       string        `json:"origin,omitempty"`
+	Contained    bool          `json:"contained,omitempty"`
+	Conflicts    []string      `json:"conflicts,omitempty"`
+	Migrations   string        `json:"migrations,omitempty"`
+	Collisions   []string      `json:"collisions,omitempty"`
+	Merge        string        `json:"merge,omitempty"`
+	Account      string        `json:"account,omitempty"`
+	Error        string        `json:"error,omitempty"`
+	Verification *Verification `json:"verification,omitempty"`
 }
 
 // ParseTakeMainResult decodes result, the Result of a take main run. A result that is not one is an error.
@@ -80,10 +81,8 @@ func TakingMain(runs []store.NodeRun) bool {
 // the prepare fetches origin's default branch and merges it into the stored base. A result with an error ends the run
 // failed with it, and one whose stored base already holds origin's commit ends it passed with nothing merged. A merge
 // that conflicts, or whose migrations collide, is the resolver step's (resolve). Once the run has a revision, the merge
-// commit, every Done gate runs there, each triaged when it fails,
-// then each Requirement that is green at the stored base is captured there, and the run ends failed on a gate that
-// failed or a Requirement that regressed or was not captured, and advances otherwise (settle).
-// The merge brings in changes no task describes, so every gate runs. A paused epic starts no work.
+// commit, every Done gate runs there. Reproduce selected tests on the incoming base for the independent
+// reviewer. A paused epic starts no work.
 func (TakeMain) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Result == "" {
@@ -109,28 +108,29 @@ func (TakeMain) Decide(node Node, rows Rows) Action {
 	case run.Revision == "":
 		return resolve(run, rows)
 	}
-	gate, act, settled := doneGates(run, rows, Verification{}, kindTakeMain)
-	if !settled {
-		return pausable(act, rows)
-	}
-	if gate.name != "" {
-		return settle(run, []string{gate.cause(rows.Triages)}, nil, nil)
-	}
-	captured, act, settled := captures(run, rows, takeMainRequirements(rows, result.Base))
-	if !settled {
-		return pausable(act, rows)
-	}
-	lines := append([]string{takeMainLine(result)}, requirementLines(run, rows, captured)...)
-	return settle(run, captureCauses(run, rows, captured), lines, nil)
-}
-
-// pausable returns act, the action a check of a take main run asks for, or none in its place while the epic is paused:
-// a paused epic starts no work, and the checks already running go on to their ends.
-func pausable(act Action, rows Rows) Action {
 	if rows.Epic.Paused {
 		return Action{Kind: ActNone}
 	}
-	return act
+	choice := result.verification(run)
+	if choice == nil {
+		return settle(run, []string{"the merge has no valid planner verification for this revision"}, nil, nil)
+	}
+	return verifyCandidate(run, rows, *choice, &result, nil)
+}
+
+// A stored skip cannot waive a mandatory merge gate, even on restart.
+func (r TakeMainResult) verification(run store.NodeRun) *Verification {
+	v := r.Verification
+	if r.Contained || r.Error != "" || r.Merge != run.Revision || r.Origin == "" || v == nil ||
+		(v.Turn <= 0 && v.Unplanned == "") {
+		return nil
+	}
+	for _, gate := range v.Gates {
+		if !gate.Run {
+			return nil
+		}
+	}
+	return v
 }
 
 // resolve decides the resolver step of a take main run whose merge git did not finish, or whose migrations collide with
@@ -148,21 +148,6 @@ func resolve(run store.NodeRun, rows Rows) Action {
 		return Action{Kind: ActNone}
 	}
 	return Action{Kind: ActResolve, IDs: []string{id}, Items: []string{ResolveStart}}
-}
-
-// takeMainRequirements returns the Requirements a take main run captures at its merge, in contract order: each that
-// names an evidence item, is not marked read after release, and is green at base, the stored base the run merged
-// origin's commit into. The merge brings in changes no task describes, so any of them may have changed. A Requirement
-// that was not green at the stored base is not green at the merge either, and release proves it on the integrated candidate.
-func takeMainRequirements(rows Rows, base string) []store.ChangeRequirement {
-	green := GreenAt(rows, base)
-	var requirements []store.ChangeRequirement
-	for _, requirement := range preReleaseItems(rows.Epic.Requirements) {
-		if green[requirement.ID] {
-			requirements = append(requirements, requirement)
-		}
-	}
-	return requirements
 }
 
 // takeMainLine is the first line of the output of a take main run that advances: what it merged into what, the paths

@@ -119,9 +119,8 @@ func (p pass) quiet() bool {
 	})
 }
 
-// takingMain decides the running take main run run as its kind decides it (kinds.TakeMain). Its prepare, its resolver
-// step, its checks, its captures, its triages and its advance are work, and its end is an ActTakeMain. Every end tells
-// the epic's steerer what happened. A failed end wakes the planner with why, and a passed one wakes it only when it
+// takingMain dispatches the work of a running merge. Its end tells the steerer
+// what happened. A failed end wakes the planner with why, and a passed one wakes it only when it
 // leaves no work behind (leavesWork), as a passed batch does, so a merge taken while tasks build costs no planner turn.
 func (p pass) takingMain(run store.NodeRun) []Action {
 	def := workflow.Node{ID: kindTakeMain, Kind: kindTakeMain}
@@ -136,7 +135,7 @@ func (p pass) takingMain(run store.NodeRun) []Action {
 			end.Trigger = takeMainTrigger(p.rows.Epic.ID, run, act.Outcome, act.Output)
 		}
 		return []Action{end}
-	case kinds.ActPrepare, kinds.ActStart, kinds.ActCapture, kinds.ActRefs, kinds.ActTriage, kinds.ActResolve:
+	case kinds.ActPrepare, kinds.ActStart, kinds.ActRepro, kinds.ActRefs, kinds.ActTriage, kinds.ActResolve:
 		return []Action{p.work(def, run, act)}
 	case kinds.ActAdvance:
 		work := p.work(def, run, act)
@@ -178,7 +177,7 @@ func (r *Runner) endTakeMain(ctx context.Context, epic store.ChangeRow, act Acti
 	return nil
 }
 
-// takeMainWork carries out the work of a take main run that is its own: its prepare, its resolver step and its advance.
+// takeMainWork carries out the work of a take main run that is its own: its prepare, resolver, reproductions and advance.
 // It reports false for any other work, which is carried out as a check node run's is.
 func (r *Runner) takeMainWork(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) (bool, error) {
 	switch act.Work {
@@ -186,6 +185,15 @@ func (r *Runner) takeMainWork(ctx context.Context, epic store.ChangeRow, act Act
 		return true, r.prepareTakeMain(ctx, epic, act)
 	case kinds.ActResolve:
 		return true, r.resolveTakeMain(ctx, epic, act)
+	case kinds.ActRepro:
+		result, err := kinds.ParseTakeMainResult(act.Run.Result)
+		if err != nil {
+			return true, fmt.Errorf("take main %s: %w", act.Path, err)
+		}
+		// Compare the merge's tests with the incoming origin, which becomes
+		// the Change's base only once all checks and composition proof pass.
+		epic.Base = result.Origin
+		return true, r.repro(ctx, epic, act)
 	case kinds.ActAdvance:
 		return true, r.advanceTakeMain(ctx, epic, act, at)
 	default:
@@ -218,6 +226,17 @@ func (r *Runner) prepareTakeMain(ctx context.Context, epic store.ChangeRow, act 
 func (r *Runner) claimTakeMain(
 	ctx context.Context, epic store.ChangeRow, act Action, result kinds.TakeMainResult,
 ) error {
+	// Claim the merge and its governing turn together. A later planner turn
+	// cannot change verification after checks have started, even on restart.
+	if result.Merge != "" {
+		scope := kinds.VerifyScopeOf(act.Run, kinds.Rows{Epic: epic}, 0)
+		gates := func() []kinds.DoneGate { return doneGatesOf(r.resolveDoneGates(ctx, epic)) }
+		choice, err := plannedVerification(ctx, r.store, epic.Turns, act.Run.Result, gates, scope)
+		if err != nil {
+			return err
+		}
+		result.Verification = &choice
+	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return fmt.Errorf("encode the result of take main %s: %w", act.Path, err)

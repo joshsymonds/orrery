@@ -10,62 +10,30 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// disagreementFlow returns the flow of one Requirement R1 that names a test item, at base-1 stored at base-1, with an
-// integrate run that ended passed at the stored base, whose reproduction of R1 exited 0, and rulings on it.
-func disagreementFlow(rulings ...store.ReproRuling) store.EpicFlow {
-	return store.EpicFlow{
-		Epic: store.ChangeRow{
-			Base:       "base-1",
-			StoredBase: "base-1",
-			Requirements: []store.ChangeRequirement{{
-				ID: "R1", Text: "the suite passes", Item: evidence.Item{Kind: evidence.KindTest},
-			}},
-		},
-		Runs: []store.NodeRun{{
-			ID: "int-run", Kind: "integrate", Outcome: "passed", Revision: "base-1", Attempt: 1,
-		}},
-		Checks: []store.NodeCheck{{
-			ID: store.NodeWorkID("int-run", 1, "repro R1"), State: store.NodeEnded,
-		}},
-		Rulings: rulings,
-	}
-}
-
-// TestRequirementClaimsShowsDisagreement checks that a Requirement's disagreement is read from the rulings the flow
-// holds: a judge's ruling that the reproduction contradicts red shows it, with the judge's reason, and a reproduction
-// that exited 0 with no ruling, or one ruled not to contradict red, shows none.
-func TestRequirementClaimsShowsDisagreement(t *testing.T) {
+// Reproductions supply output for independent review. Even an amendment's
+// reproduction ruling cannot change the state read from current evidence.
+func TestRequirementClaimsIgnoreReproductionRulings(t *testing.T) {
 	t.Parallel()
-	check := store.NodeWorkID("int-run", 1, "repro R1")
-	cases := []struct {
-		name    string
-		rulings []store.ReproRuling
-		want    string
-	}{
-		{
-			name: "a ruling that the reproduction contradicts red shows it",
-			rulings: []store.ReproRuling{{
-				Check: check, Step: "judge-0", Verdict: evidence.VerdictFails, Reason: "TestSuite asserts nothing new",
+	item := evidence.Item{Kind: evidence.KindTest}
+	flow := store.EpicFlow{
+		Epic: store.ChangeRow{
+			Base: "base", StoredBase: "tip",
+			Requirements: []store.ChangeRequirement{{ID: "R1", Item: item}},
+			Amendments: []store.EvidenceAmendment{{
+				Requirement: "R1", State: store.AmendmentApplied, Item: item, StoredBase: "tip", ReproCheck: "repro",
 			}},
-			want: "R1: the judge ruled that its reproduction at the epic's base base-1 contradicts red: TestSuite " +
-				"asserts nothing new",
 		},
-		{
-			name:    "a ruling that it does not contradict red shows none",
-			rulings: []store.ReproRuling{{Check: check, Step: "judge-0", Verdict: evidence.VerdictHolds}},
-			want:    "",
-		},
-		{name: "a reproduction that exited 0 with no ruling shows none", want: ""},
+		Checks:   []store.NodeCheck{{ID: "repro", State: store.NodeEnded}},
+		Evidence: []store.EvidenceRun{requirementClaimRun("R1", evidence.PhaseRed, true)},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			epic := &v1.StoredEpic{Contract: &v1.EpicContract{Requirements: []*v1.EpicRequirement{{Id: "R1"}}}}
-			requirementClaims(epic, disagreementFlow(tc.rulings...))
-			if got := requirementWithID(t, epic, "R1").GetDisagreement(); got != tc.want {
-				t.Errorf("R1 disagreement = %q, want %q", got, tc.want)
-			}
-		})
+	for _, verdict := range []string{"", evidence.VerdictFails, evidence.VerdictHolds} {
+		flow.Rulings = []store.ReproRuling{{Check: "repro", Step: "judge", Verdict: verdict, Reason: "test passed on base"}}
+		req := &v1.EpicRequirement{Id: "R1"}
+		epic := &v1.StoredEpic{Contract: &v1.EpicContract{Requirements: []*v1.EpicRequirement{req}}}
+		requirementClaims(epic, flow)
+		if req.GetState() != "red" || req.GetDisagreement() != "" {
+			t.Errorf("ruling %q changed requirement: %v", verdict, req)
+		}
 	}
 }
 
