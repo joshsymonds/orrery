@@ -216,11 +216,7 @@ func (p *productionStages) ResolveTaskProof(
 		// engine still records the actual red and green command receipts. Once
 		// any task evidence boundary is bound, missing siblings are an error.
 		if (req.Stage == enginehost.TaskBaseline || req.Stage == enginehost.TaskCandidate) &&
-			req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 && !slices.ContainsFunc(
-			policy.Bindings, func(b proof.StageBinding) bool {
-				return b.Stage == enginehost.TaskBaseline || b.Stage == enginehost.TaskCandidate ||
-					b.Stage == enginehost.TaskWitness
-			}) {
+			req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 && !enginehost.HasTaskEvidence(policy.Bindings) {
 			return &enginehost.TaskProofPlan{Unbound: true}, nil
 		}
 		if req.Stage == enginehost.TaskGate &&

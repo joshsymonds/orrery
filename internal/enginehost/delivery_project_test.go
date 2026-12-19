@@ -41,7 +41,7 @@ func TestOrdinaryPolicyWithProjectStages(t *testing.T) {
 	if err := ValidateDeliveryPolicy(r); err != nil {
 		t.Fatal(err)
 	}
-	for _, stage := range []string{"task-gate", "integrate", "round"} {
+	for _, stage := range []string{"task-gate", TaskBaseline, TaskWitness, TaskCandidate, "integrate", "round"} {
 		missing := slices.DeleteFunc(
 			slices.Clone(policy.Bindings),
 			func(b proof.StageBinding) bool { return b.Stage == stage },
