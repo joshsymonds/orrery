@@ -299,7 +299,11 @@ const outcomeTokens = `, COALESCE(SUM(r.input_tokens),0), COALESCE(SUM(r.output_
     COUNT(r.id) FILTER (WHERE r.input_tokens = 0 AND r.output_tokens = 0
         AND r.cache_read_tokens = 0 AND r.cache_write_tokens = 0)`
 
-const outcomeGroups = `
+// The unfinished count belongs to the step. It repeats across finalized
+// model and effort groups, so keep it on the step and out of the sums.
+const outcomeGroups = `,
+    (SELECT COUNT(*) FROM requests pending
+     WHERE pending.claude_session = NULLIF(input.value,'') AND pending.completed_at IS NULL)
 FROM json_each(?) AS input
 LEFT JOIN requests r ON r.claude_session = NULLIF(input.value,'') AND r.completed_at IS NOT NULL
 GROUP BY input.key,2,3 ORDER BY input.key,2,3`
@@ -357,13 +361,15 @@ func readLedgerCosts(ctx context.Context, requests *sql.Tx, keys string, owners 
 	return scanUsage(ctx, requests, query, keys, func(rows *sql.Rows) error {
 		var index int
 		var cost outcomeCost
+		var unfinished int64
 		if err := rows.Scan(&index, &cost.Model, &cost.Effort, &cost.Requests,
 			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled,
 			&cost.InputTokens, &cost.OutputTokens, &cost.CacheReadTokens, &cost.CacheWriteTokens,
-			&cost.RequestsWithoutTokens); err != nil {
+			&cost.RequestsWithoutTokens, &unfinished); err != nil {
 			return fmt.Errorf("scan cost: %w", err)
 		}
 		owner := owners[index]
+		owner.step.UnfinishedRequests = unfinished
 		cost.Role, cost.Agent = owner.step.Role, owner.step.Agent
 		owner.row.addStepCost(owner.step, cost)
 		return nil

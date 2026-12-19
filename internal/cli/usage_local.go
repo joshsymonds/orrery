@@ -108,15 +108,16 @@ type writerSelection struct {
 
 // A step can issue requests at different efforts, or have no attributable usage at all.
 type outcomeStep struct {
-	Revision    string        `json:"revision"`
-	PromptBytes int64         `json:"promptBytes"`
-	ID          string        `json:"id"`
-	Role        string        `json:"role"`
-	Agent       string        `json:"agent"`
-	Started     int64         `json:"started"`
-	Ended       int64         `json:"ended"`
-	End         string        `json:"end"`
-	Costs       []outcomeCost `json:"costs"`
+	Revision           string        `json:"revision"`
+	PromptBytes        int64         `json:"promptBytes"`
+	ID                 string        `json:"id"`
+	Role               string        `json:"role"`
+	Agent              string        `json:"agent"`
+	Started            int64         `json:"started"`
+	Ended              int64         `json:"ended"`
+	End                string        `json:"end"`
+	UnfinishedRequests int64         `json:"unfinishedRequests"`
+	Costs              []outcomeCost `json:"costs"`
 }
 
 // An empty task holds the change's own work. A row with several requirements or writers is a single
