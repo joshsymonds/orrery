@@ -42,7 +42,17 @@ func TestCommissionQueryWork(t *testing.T) {
 	const seek = `[{"Plan":{"Actual Rows":1,"Shared Hit Blocks":3,"Plans":[{"Actual Rows":1,"Index Name":"history_pkey"}]}}]`
 	var events []journeys.Event
 	for i, phase := range []string{"base", "first", "fixed"} {
-		events = append(events, journeys.Event{Source: "postgres", Name: "query-plan", Role: "implementer", Attempt: "writer", Phase: phase, Data: []byte([]string{scan, scan, seek}[i])})
+		events = append(
+			events,
+			journeys.Event{
+				Source:  "postgres",
+				Name:    "query-plan",
+				Role:    "implementer",
+				Attempt: "writer",
+				Phase:   phase,
+				Data:    []byte([]string{scan, scan, seek}[i]),
+			},
+		)
 	}
 	if !queryCorrection(events) {
 		t.Fatal("lost indexed correction")
@@ -77,7 +87,10 @@ func TestCommissionRequiresPublicationRecovery(t *testing.T) {
 func TestCommissionSameCandidateDifferentStage(t *testing.T) {
 	t.Parallel()
 	facts := inspectionFacts{Candidate: wakeCandidate, Stage: "release"}
-	c := &v1.ProofRecord_Consumer{Scope: &v1.ProofRecord_Scope{Candidate: wakeCandidate}, ConsumerId: "release/accepted-claim"}
+	c := &v1.ProofRecord_Consumer{
+		Scope:      &v1.ProofRecord_Scope{Candidate: wakeCandidate},
+		ConsumerId: "release/accepted-claim",
+	}
 	e := &v1.ProofsGetResponse_Entry{Consumer: c}
 	if !inspectionPinnedReceiver(e, facts) {
 		t.Fatal("lost the release receiver")

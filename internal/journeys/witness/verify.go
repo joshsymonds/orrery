@@ -289,7 +289,12 @@ func (v *verifier) review(ctx context.Context,
 		len(review.GetExpectationIds()) == 0 {
 		return ruling{}, ErrUnsupported
 	}
-	j := &judgment{red: receiver.GetPhase() == "red", candidate: candidate, snapshot: v.snapshot, subject: "the tests each member selected"}
+	j := &judgment{
+		red:       receiver.GetPhase() == "red",
+		candidate: candidate,
+		snapshot:  v.snapshot,
+		subject:   "the tests each member selected",
+	}
 	bound, err := v.expectations(ctx, review.GetExpectationIds(), receiver, j)
 	if err != nil {
 		return ruling{}, err
@@ -469,7 +474,10 @@ func (v *verifier) results(
 				continue
 			}
 			for _, test := range selectedTests(page.GetArtifact()) {
-				selected = append(selected, tested{exit: command.ExitCode, name: test, actions: resultsOf(stdout, test)})
+				selected = append(
+					selected,
+					tested{exit: command.ExitCode, name: test, actions: resultsOf(stdout, test)},
+				)
 			}
 		}
 	}

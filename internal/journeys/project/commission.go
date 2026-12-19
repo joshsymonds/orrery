@@ -20,22 +20,33 @@ func CommissionFiles(stages string) map[string]string {
 	f["scripts/proof"] = strings.ReplaceAll(proofScript, "scripts/proofreport", "cmd/proofreport")
 	// Keep the whole gate's report and CPU accounting. Measure the same
 	// atomic profile and 80% floor as the parent project's coverage policy.
-	f["scripts/check"] = strings.Replace(f["scripts/check"], `go test -count=1 -json -exec ./scripts/time-test "$scope" | tee "$report" || status=$?`, `if [[ $scope == ./... ]]; then
+	f["scripts/check"] = strings.Replace(
+		f["scripts/check"],
+		`go test -count=1 -json -exec ./scripts/time-test "$scope" | tee "$report" || status=$?`,
+		`if [[ $scope == ./... ]]; then
     go test -count=1 -json -covermode=atomic -coverpkg=./... -coverprofile=test-artifacts/coverage -exec ./scripts/time-test "$scope" | tee "$report" || status=$?
     if ((status == 0)); then
         awk 'NR==1 {if ($0 != "mode: atomic") exit 1; next} /\/cmd\/|\/internal\/gen\// {next} {total += $2; if ($3 > 0) hit += $2} END {if (!total || 100*hit < 80*total) exit 1}' test-artifacts/coverage
     fi
 else
     go test -count=1 -json -exec ./scripts/time-test "$scope" | tee "$report" || status=$?
-fi`, 1)
+fi`,
+		1,
+	)
 	f["main.go"] = cliMain
 	f["greeting.go"] = cliBroken
 	f["greeting_test.go"] = cliTest
 	// take_main binds the exact project command and deadline. Point that
 	// binding at this module's whole check, keeping every required phase.
-	f[".orrery/proof-stages.toml"] = strings.Replace(stages, `argv=["scripts/in-devenv", "-c", "just check"], limit=1800`, `argv=["scripts/check"], limit=437`, 1)
+	f[".orrery/proof-stages.toml"] = strings.Replace(
+		stages,
+		`argv=["scripts/in-devenv", "-c", "just check"], limit=1800`,
+		`argv=["scripts/check"], limit=437`,
+		1,
+	)
 	const proof = ".orrery/proofs.toml"
-	f[proof] = strings.NewReplacer(`phases=["claim"]`, `phases=["claim","red","green"]`, `phases=["check"]`, `phases=["check","coverage","check-changed","shared-input"]`, "TestGreeting passes: greeting() returns hello", "TestGreeting passes: JSON preserves the supplied name").Replace(f[proof])
+	f[proof] = strings.NewReplacer(`phases=["claim"]`, `phases=["claim","red","green"]`, `phases=["check"]`, `phases=["check","coverage","check-changed","shared-input"]`, "TestGreeting passes: greeting() returns hello", "TestGreeting passes: JSON preserves the supplied name").
+		Replace(f[proof])
 	const config = ".orrery/project.toml"
 	_, gates, _ := strings.Cut(f[config], "[gates.check]")
 	f[config] = `[release]

@@ -426,7 +426,8 @@ func specialistCarried(events []journeys.Event, candidate string) bool {
 			}
 			step = string(e.Data)
 		}
-		if e.Role == "verifier" && e.Kind == journeys.Prompt && e.Phase == "start" && ordinaryReviewPrompt(string(e.Data)) {
+		if e.Role == "verifier" && e.Kind == journeys.Prompt && e.Phase == "start" &&
+			ordinaryReviewPrompt(string(e.Data)) {
 			p, err := parseOrdinaryReview(string(e.Data))
 			return err == nil && creditedSpecialist(p.brief, step, candidate)
 		}

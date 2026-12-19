@@ -514,7 +514,8 @@ func (s inspectionEvents) answers() (inspectionFacts, []*v1.ProofsGetResponse, b
 func inspectionPinnedReceiver(entry *v1.ProofsGetResponse_Entry, facts inspectionFacts) bool {
 	c := entry.GetConsumer()
 	stage, _, _ := strings.Cut(c.GetConsumerId(), "/")
-	return (facts.Stage == "" || stage == facts.Stage) && c.GetScope().GetCandidate() == facts.Candidate && c.GetTaskVersion() == facts.TaskVersion &&
+	return (facts.Stage == "" || stage == facts.Stage) && c.GetScope().GetCandidate() == facts.Candidate &&
+		c.GetTaskVersion() == facts.TaskVersion &&
 		c.GetTaskTry() == facts.TaskTry
 }
 
