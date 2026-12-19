@@ -5,16 +5,24 @@ import (
 	"fmt"
 	"slices"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
+
+// Candidate is resolved by the host from its Git object database independently
+// of the discovery reporter.
+type Candidate struct {
+	Commit string
+	Tree string
+}
 
 // CheckMeasurement identifies an ordinary shared check after discovery.
 // The controller supplies the delivery, isolation and sampling policy. An
 // exact match permits looking up evidence, never taking another stage's
 // authority. Independent samples and deployment checks stay with their owners.
-func CheckMeasurement(id string, auth proof.RunAuthority, run proof.RecipeRequest) (Measurement, error) {
+func CheckMeasurement(id string, auth proof.RunAuthority, run proof.RecipeRequest, git Candidate) (Measurement, error) {
 	m := run.Manifest
-	if blank(id) || !ordinary(auth, run) || !measured(run) || !declaredCheck(run) {
+	if blank(id) || !ordinary(auth, run) || !measured(run) || git.Commit!=run.Candidate || git.Tree!=m.Tree || !declaredCheck(run) {
 		return Measurement{}, ErrInvalid
 	}
 	digest, err := proof.ManifestDigest(m)
@@ -26,10 +34,11 @@ func CheckMeasurement(id string, auth proof.RunAuthority, run proof.RecipeReques
 	inputs, err := json.Marshal(struct {
 		Isolation   string                 `json:"isolation"`
 		Manifest    string                 `json:"manifest"`
+		Overrides *proof.Overrides `json:"overrides"`
 		Declaration proof.Declaration      `json:"effective"`
 		Expected    []proof.RecipeExpected `json:"expected"`
 		Recheck     []proof.RecipeExpected `json:"recheck"`
-	}{auth.Isolation, digest, run.Pin.Effective, run.Expected, run.Recheck})
+	}{auth.Isolation, digest,run.Pin.Overrides, run.Pin.Effective, run.Expected, run.Recheck})
 	if err != nil {
 		return Measurement{}, fmt.Errorf("encode reviewed check: %w", err)
 	}
@@ -60,7 +69,7 @@ func declaredCheck(run proof.RecipeRequest) bool {
 	decl := run.Pin.Effective
 	m := run.Manifest
 	if !slices.ContainsFunc(decl.Recipes, func(r proof.Recipe) bool {
-		return r.ID == m.Recipe && r.Directory == m.Directory && slices.Equal(r.Argv, m.Argv)
+		return r.ID == m.Recipe && r.Directory == m.Directory && slices.Equal(r.Argv, m.Argv) && coversInputs(r,run)
 	}) {
 		return false
 	}
@@ -77,6 +86,31 @@ func declaredCheck(run proof.RecipeRequest) bool {
 				slices.Contains(s.Phases, run.Phase) && slices.ContainsFunc(o.Witnesses, func(w proof.Witness) bool {
 				return w.ID == item.Witness && w.Member == item.Member
 			})
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// The protocol inventories can be nonempty and still omit a required
+// declaration. Unknown input mappings cannot establish equivalence.
+func coversInputs(recipe proof.Recipe, run proof.RecipeRequest) bool {
+	m := run.Manifest
+	groups := map[string][]*v1.ProofRecord_Input{
+		"tree":m.SelectionBases, "selection":m.SelectionBases, "source":m.Sources,
+		"dependency":m.Dependencies, "toolchain":m.Toolchain, "environment":m.Environment,
+		"config":m.Config, "external":m.External,
+	}
+	for _, in := range recipe.Inputs {
+		if !in.Required {
+			continue
+		}
+		name := in.Name
+		if in.Path!="" { name = in.Path }
+		if !slices.ContainsFunc(groups[in.Kind], func(record *v1.ProofRecord_Input) bool {
+			return record.Name==name && (in.Kind!="tree" || record.Identity==run.Candidate) &&
+				(in.Kind!="selection" || record.Identity==run.Base)
 		}) {
 			return false
 		}

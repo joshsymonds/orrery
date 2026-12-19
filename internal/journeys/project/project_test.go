@@ -440,13 +440,14 @@ type proofWorld struct {
 	*world
 	c                          config
 	repo, base, fixed, renamed string
+	trees map[string]string
 }
 
 func newProofWorld(t *testing.T) proofWorld {
 	t.Helper()
 	w := newWorld(t)
 	repo, base := w.checkout(t, project.Files())
-	p := proofWorld{world: w, c: w.config(t, repo, base), repo: repo, base: base}
+	p := proofWorld{world: w, c: w.config(t, repo, base), repo: repo, base: base, trees:make(map[string]string)}
 	writeFiles(t, repo, map[string]string{"greeting.go": project.Fixed})
 	p.fixed = w.commit(t, repo, "writer fix")
 	renamed := strings.ReplaceAll(project.Files()["greeting_test.go"], namedTest, renamedTest)
@@ -514,6 +515,7 @@ func (p proofWorld) discover(t *testing.T, req proof.RecipeRequest, env []string
 	}
 	m := res.Manifest
 	tree := p.must(t, p.repo, "git", "rev-parse", req.Candidate+"^{tree}")
+	p.trees[req.Candidate]=tree
 	if m.Tree != tree || m.GetCoverage().GetBasis() != req.Base || m.Coverage.Kind != req.Phase {
 		t.Errorf("manifest tree %s basis %s kind %s, want %s %s %s",
 			m.Tree, m.GetCoverage().GetBasis(), m.GetCoverage().GetKind(), tree, req.Base, req.Phase)

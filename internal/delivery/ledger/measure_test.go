@@ -62,6 +62,7 @@ func TestMeasureAssessment(t *testing.T) {
 	other.ID = "unrelated"
 	for i := range 1024 {
 		other.Inputs = fmt.Sprintf("manifest-%d", i)
+		other.Candidate=fmt.Sprintf("candidate-%d", i)
 		add(other, int64(i))
 	}
 	reportRead(ctx, t, db, c)

@@ -134,6 +134,7 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	requireOK(t, l.Record(ctx, obs))
 	next := c.Clone()
 	next.Target = "main-2"
+	unchanged := func(context.Context,string)(delivery.Measurement,error){return c.Measurement,nil}
 	move := delivery.Edit{Previous: 1, Actor: "director", Reason: "measurement independent of target"}
 	d := delivery.Decision{
 		Reviewer: "integration",
@@ -149,7 +150,7 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	}
 	d.Reviewer = "conformance"
 	requireOK(t, l.Decide(ctx, c.Delivery, c.ID, 1, d))
-	if err := peer.Carry(ctx, next, move); err == nil {
+	if err := peer.Carry(ctx, next, move, unchanged); err == nil {
 		t.Fatal("partial review became final")
 	}
 	d.Reviewer = "quality"
@@ -157,8 +158,16 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	d.Reason = "incorrect output"
 	requireOK(t, peer.Decide(ctx, c.Delivery, c.ID, 1, d))
 	original := read(t, l, c, 1)
-	requireOK(t, l.Carry(ctx, next, move))
-	requireOK(t, peer.Carry(ctx, next, move))
+	changed := func(context.Context,string)(delivery.Measurement,error){
+		m:=c.Measurement
+		m.Inputs="new comparison"
+		return m,nil
+	}
+	if err:=l.Carry(ctx,next,move,changed); !errors.Is(err,delivery.ErrStale){
+		t.Fatalf("carried without matching discovery: %v",err)
+	}
+	requireOK(t, l.Carry(ctx, next, move, unchanged))
+	requireOK(t, peer.Carry(ctx, next, move, unchanged))
 	if err := peer.Bind(ctx, next, move); err == nil {
 		t.Fatal("new review and carry cannot share a replay")
 	}
@@ -179,11 +188,11 @@ func TestCarryPreservesIndependentFindings(t *testing.T) {
 	} {
 		altered := third.Clone()
 		mutate(&altered)
-		if err := l.Carry(ctx, altered, move); err == nil {
+		if err := l.Carry(ctx, altered, move, unchanged); err == nil {
 			t.Fatalf("carried altered claim %+v", altered)
 		}
 	}
-	requireOK(t, l.Carry(ctx, third, move))
+	requireOK(t, l.Carry(ctx, third, move, unchanged))
 	if a := read(t, peer, third, 0); a.DecisionRevision != 1 || !maps.Equal(a.Decisions, original.Decisions) {
 		t.Fatal("lost original decision across second move")
 	}

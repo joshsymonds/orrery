@@ -43,11 +43,12 @@ func (p proofWorld) handoff(
 	t.Helper()
 	ctx := t.Context()
 	auth := proof.RunAuthority{Isolation: p.repo}
-	key, err := delivery.CheckMeasurement("delivery", auth, run)
+	git:=delivery.Candidate{Commit:run.Candidate,Tree:p.trees[run.Candidate]}
+	key, err := delivery.CheckMeasurement("delivery", auth, run,git)
 	if err != nil {
 		t.Fatal(err)
 	}
-	challengeMeasurement(t, auth, run, key)
+	challengeMeasurement(t, auth, run, key,git)
 	dbpath, db := ledgertest.New(t)
 	e := &greetingEvidence{Ledger: ledger.New(db)}
 	_, _, witness := p.c.named(t)
@@ -121,6 +122,10 @@ func (p proofWorld) handoff(
 	}
 	review(source)
 	dest := source.Clone()
+	receiver:=run
+	receiver.AttemptID="second"
+	dest.Measurement,err=delivery.CheckMeasurement(key.Delivery,auth,receiver,git)
+	if err!=nil { t.Fatal(err) }
 	dest.ID = "publication"
 	dest.Reviewers = []string{"release-reviewer"}
 	edit.Reason = "require a separate release judgment"
@@ -136,11 +141,23 @@ func (p proofWorld) handoff(
 	}
 	review(dest)
 	next := dest.Clone()
-	next.Target = p.fixed
+	// The destination changes to a different Git ref at the same commit.
+	// Resolve it and discover again before carrying even a negative finding.
+	next.Target="refs/heads/release"
+	p.must(t,p.repo,"git","update-ref",next.Target,run.Base)
+	var resolved delivery.Measurement
+	discover:=func(_ context.Context,target string)(delivery.Measurement,error){
+		moved:=p
+		moved.base=p.must(t,p.repo,"git","rev-parse","--verify",target+"^{commit}")
+		_,shifted:=moved.discover(t,moved.request(t,run.Candidate),p.c.env)
+		m,resolveErr:=delivery.CheckMeasurement(key.Delivery,auth,shifted,git)
+		resolved=m
+		return m,resolveErr
+	}
 	if err = e.Carry(
 		ctx,
 		next,
-		delivery.Edit{Actor: "planner", Previous: 1, Reason: "destination moved, measured inputs unchanged"},
+		delivery.Edit{Actor: "planner", Previous: 1, Reason: "destination moved, measured inputs unchanged"},discover,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -152,17 +169,12 @@ func (p proofWorld) handoff(
 	}
 	// Reproduce the real release comparison base change. An unchanged
 	// candidate alone cannot establish that selection is still identical.
-	moved := p
-	moved.base = p.fixed
-	_, shifted := moved.discover(t, moved.request(t, p.fixed), p.c.env)
-	next.Measurement, err = delivery.CheckMeasurement(key.Delivery, auth, shifted)
-	if err != nil || next.Inputs == key.Inputs {
-		t.Fatalf("changed comparison base: %v, same inputs %t", err, next.Inputs == key.Inputs)
-	}
+	next.Target=p.fixed
 	edit = delivery.Edit{Actor: "planner", Previous: 2, Reason: "comparison base changed"}
-	if err = e.Carry(ctx, next, edit); err == nil {
-		t.Fatal("moved comparison base inherited credit")
+	if err = e.Carry(ctx, next, edit,discover); !errors.Is(err,delivery.ErrStale) || resolved.Inputs==key.Inputs || resolved.Inputs=="" {
+		t.Fatalf("rediscovered comparison base: %v, got %+v",err,resolved)
 	}
+	next.Measurement=resolved
 	if err = e.Bind(ctx, next, edit); err != nil {
 		t.Fatal(err)
 	}
@@ -189,11 +201,11 @@ func namedPass(content string) bool {
 	return passed
 }
 
-func challengeMeasurement(t *testing.T, auth proof.RunAuthority, run proof.RecipeRequest, key delivery.Measurement) {
+func challengeMeasurement(t *testing.T, auth proof.RunAuthority, run proof.RecipeRequest, key delivery.Measurement, git delivery.Candidate) {
 	t.Helper()
 	next := run
 	next.Candidate = "another"
-	if _, err := delivery.CheckMeasurement(key.Delivery, auth, next); err == nil {
+	if _, err := delivery.CheckMeasurement(key.Delivery, auth, next,git); err == nil {
 		t.Error("accepted candidate other than the discovered commit")
 	}
 	next = run
@@ -202,27 +214,27 @@ func challengeMeasurement(t *testing.T, auth proof.RunAuthority, run proof.Recip
 	var err error
 	next.Manifest.Digest,err=proof.ManifestDigest(next.Manifest)
 	if err != nil { t.Fatal(err) }
-	if _,err=delivery.CheckMeasurement(key.Delivery,auth,next);err==nil{
+	if _,err=delivery.CheckMeasurement(key.Delivery,auth,next,git);err==nil{
 		t.Error("accepted missing declared toolchain")
 	}
 	next = run
 	next.AttemptID = "another-stage"
-	if got, err := delivery.CheckMeasurement(key.Delivery, auth, next); err != nil || got != key {
+	if got, err := delivery.CheckMeasurement(key.Delivery, auth, next,git); err != nil || got != key {
 		t.Fatalf("attempt changed the measurement: %v", err)
 	}
 	next.Manifest = proto.CloneOf(run.Manifest)
 	next.Manifest.Tree = "other"
-	if _, err := delivery.CheckMeasurement(key.Delivery, auth, next); !errors.Is(err, delivery.ErrInvalid) {
+	if _, err := delivery.CheckMeasurement(key.Delivery, auth, next,git); !errors.Is(err, delivery.ErrInvalid) {
 		t.Errorf("accepted forged digest: %v", err)
 	}
 	next = run
 	next.Expected = []proof.RecipeExpected{run.Expected[0]}
 	next.Expected[0].Tests = []string{"TestDifferent"}
-	if got, err := delivery.CheckMeasurement(key.Delivery, auth, next); err == nil && got == key {
+	if got, err := delivery.CheckMeasurement(key.Delivery, auth, next,git); err == nil && got == key {
 		t.Error("changed test selection shared")
 	}
 	for _, bad := range []proof.RunAuthority{{Isolation: auth.Isolation, Fresh: true}, {Isolation: auth.Isolation, Independent: true}, {}} {
-		if _, err := delivery.CheckMeasurement(key.Delivery, bad, run); err == nil {
+		if _, err := delivery.CheckMeasurement(key.Delivery, bad, run,git); err == nil {
 			t.Errorf("shared under %+v", bad)
 		}
 	}

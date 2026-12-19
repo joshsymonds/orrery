@@ -47,7 +47,19 @@ func (l *Ledger) Bind(ctx context.Context, c delivery.Claim, edit delivery.Edit)
 
 // Carry records the authorized decision that only the target changed. Keep
 // all the findings, including disagreements, on their original revision.
-func (l *Ledger) Carry(ctx context.Context, c delivery.Claim, edit delivery.Edit) error {
+// Resolve inputs for the new destination outside the write transaction.
+// An unchanged claim copied from storage alone cannot establish equivalence.
+func (l *Ledger) Carry(ctx context.Context, c delivery.Claim, edit delivery.Edit, discover func(context.Context,string)(delivery.Measurement,error)) error {
+	if discover==nil || !complete(c.Target) {
+		return delivery.ErrInvalid
+	}
+	observed,err:=discover(ctx,c.Target)
+	if err!=nil {
+		return fmt.Errorf("resolve target inputs: %w",err)
+	}
+	if observed!=c.Measurement {
+		return delivery.ErrStale
+	}
 	return l.revise(ctx, c, edit, carry)
 }
 
