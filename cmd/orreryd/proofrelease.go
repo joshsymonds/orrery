@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -182,7 +183,7 @@ func (now *releaseLive) specialistEvidence() error {
 			output = interpret.ReviewGateOutput(checks, interpret.ReviewBaseChecks(now.attempt))
 		}
 		if !release && now.merge == nil {
-			if held, ok := now.specialistReview(rev.Name, output); ok {
+			if held, ok := now.specialistReview(rev, output); ok {
 				now.epicReviews = append(now.epicReviews, held)
 				continue
 			}
@@ -206,23 +207,39 @@ func (now *releaseLive) candidateChecks() ([]store.NodeCheck, error) {
 // A correction can move the clean revision, and a rerun can replace a verdict
 // without moving the frozen revision. Check the actual read-only step as well.
 // Its stored input must include the complete section rendered from current checks.
-func (now *releaseLive) specialistReview(name, output string) (enginehost.ReleaseEpicReview, bool) {
+func (now *releaseLive) specialistReview(rev reviewers.Reviewer, output string) (enginehost.ReleaseEpicReview, bool) {
 	review, head := now.attempt.Review, now.selected.Head
 	var none enginehost.ReleaseEpicReview
 	if review.Frozen != head || review.Clean != head {
 		return none, false
 	}
-	i := slices.IndexFunc(review.Verdicts, func(v store.ReviewVerdict) bool { return v.Reviewer == name })
+	i := slices.IndexFunc(review.Verdicts, func(v store.ReviewVerdict) bool { return v.Reviewer == rev.Name })
 	if i < 0 || review.Verdicts[i].Verdict != "holds" || review.Verdicts[i].Step == "" {
 		return none, false
 	}
 	v := review.Verdicts[i]
 	found := slices.ContainsFunc(now.attempt.Steps, func(step store.StepRow) bool {
 		return step.ID == v.Step && step.Epic == now.attempt.Epic.ID && step.Revision == head &&
-			step.ReadOnly && step.Role == "epic-reviewer" && step.GateName == name && step.End == "done" &&
-			strings.Contains(step.Prompt, output)
+			step.Role == "epic-reviewer" && step.ReadOnly && step.End == "done" &&
+			sameSpecialistInput(step, rev, output)
 	})
-	return enginehost.ReleaseEpicReview{Name: name, Step: v.Step, Revision: head, Verdict: v.Verdict}, found
+	return enginehost.ReleaseEpicReview{Name: rev.Name, Step: v.Step, Revision: head, Verdict: v.Verdict}, found
+}
+
+// Compare the stored host inputs, never the model's prose. The inline definition
+// carries a model reviewer's role. A named agent's role precedes the review brief.
+// Owner guidance can follow the gate output.
+func sameSpecialistInput(step store.StepRow, rev reviewers.Reviewer, output string) bool {
+	agents, err := rev.Agents()
+	if err != nil || step.GateName != rev.Name || step.Agent != rev.AgentName() || step.Agents != agents {
+		return false
+	}
+	var role string
+	if rev.Agent != "" {
+		role = rev.Prompt
+	}
+	header := gates.Prompt(rev.Gate(), role) + "\n\n"
+	return strings.HasPrefix(step.Prompt, header) && strings.Contains(step.Prompt, "\n"+output)
 }
 
 // integratorCandidate accepts a candidate other than the integrated head only as the exact passed round of the
