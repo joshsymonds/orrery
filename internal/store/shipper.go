@@ -263,7 +263,15 @@ func shippingQueue(ctx context.Context, db sqlcgen.DBTX, id string, at time.Time
 		return nil, proof.ErrStale
 	}
 	own := all[index]
-	return slices.DeleteFunc(all, func(e ShippingEntry) bool { return !own.Conflicts(e) }), nil
+	return slices.DeleteFunc(all, func(e ShippingEntry) bool {
+		// A group's receipts advance in order. Once its last effect passed,
+		// a pause before landing only concerns that group. Keep its decision
+		// for its members without reserving the target against new arrivals.
+		if len(e.Last.Members) > 1 && e.Last.ID != own.Last.ID && e.Published == int64(len(e.Steps)) {
+			return true
+		}
+		return !own.Conflicts(e)
+	}), nil
 }
 
 // ShippingQueue returns the conflicting publication and deployment work.

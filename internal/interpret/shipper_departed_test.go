@@ -1,10 +1,12 @@
 package interpret
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -85,5 +87,42 @@ func selectAfterGroup(t *testing.T, w *releaseWorld, head string) {
 	d, err := w.s.Shipping(t.Context(), third)
 	if err != nil || d.State != store.ShippingSelected || !slices.Equal(d.Members, []string{third}) {
 		t.Fatalf("third Change did not take target: %+v %v %s", d, err, w.logs)
+	}
+}
+
+func TestShipperFinalReceiptReleasesTargetDuringPause(t *testing.T) {
+	w, tag := shippingTag(t)
+	ctx := t.Context()
+	owner := store.Maker{By: store.MakerOwner}
+	if err := w.s.PauseEpic(ctx, releaseSecondEpic, owner, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	d, err := w.s.Shipping(ctx, runEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.endCheck(tag.ID, 0, "tag v0.1.1 on origin peels to "+tag.Revision, "")
+	// The holder ended, but the outcome is not in the release journal yet.
+	err = w.s.ReturnShipment(ctx, d, tag.Revision, "waiting Change", runClock())
+	if !errors.Is(err, proof.ErrCheckRunning) {
+		t.Fatalf("gave up target before the tag receipt: %v", err)
+	}
+	w.pass()
+	if w.flowOf(runEpic).Epic.Phase != "released" {
+		t.Fatalf("publisher did not land: %s", w.logs)
+	}
+	selectAfterGroup(t, w, tag.Revision)
+	peer := w.flowOf(releaseSecondEpic)
+	if !peer.Epic.Paused || peer.Epic.Phase != store.PhaseReleasing || peer.Epic.ReleaseTag != "v0.1.1" {
+		t.Fatalf("lost paused peer or receipt: %s %s", peer.Epic.Phase, peer.Epic.ReleaseTag)
+	}
+	if err = w.s.ResumeEpic(ctx, releaseSecondEpic, owner, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	last, err := w.s.Shipping(ctx, releaseSecondEpic)
+	if err != nil || last.ID != d.ID || last.State != store.ShippingSelected ||
+		w.flowOf(releaseSecondEpic).Epic.Phase != "released" {
+		t.Fatalf("peer did not land under the original selection: %+v %v %s", last, err, w.logs)
 	}
 }
