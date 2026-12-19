@@ -8,10 +8,11 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 
 | Command inside the shell | Coverage |
 | --- | --- |
-| `scripts/test-journeys prove commissioning` | All three representative cases below with independent work budgets |
+| `scripts/test-journeys prove commissioning` | All four representative cases below with independent work budgets |
 | `just journeys commission-cli` | Signed tag, durable pin, interrupted controller, private controller and worker activation, and fulfillment |
 | `just journeys commission-query` | Slow and incorrect query, indexed correction, independent plan measurement and concurrent fleet work |
 | `just journeys commission-overlap` | Two concurrent writers on a shared interface, a moving target and combined verification |
+| `just journeys commission-grouped` | Two concurrent Changes, one combined commit and publication, independent receipts and combined fulfillment |
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
 | `just journeys ordinary-delivery` | [Four-process delivery](research/2026-12-19/one-controller.md) with the integrated review and Director assessments |
