@@ -256,30 +256,38 @@ func (m ProofModel) ask(
 }
 
 func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
-	var zero proofAnswer
+	var answer proofAnswer
+	result, err := m.awaitResult(ctx, id)
+	if err != nil {
+		return answer, err
+	}
+	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != "done" ||
+		strings.TrimSpace(answer.Reason) == "" {
+		return proofAnswer{}, proof.ErrInvalid
+	}
+	return answer, nil
+}
+
+// awaitResult returns the structured result of a judge step that ended done. Any other end is unavailable.
+func (m ProofModel) awaitResult(ctx context.Context, id string) (string, error) {
 	sub, err := m.Steps.Subscribe(ctx, []string{id})
 	if err != nil {
-		return zero, fmt.Errorf("subscribe proof judge: %w", err)
+		return "", fmt.Errorf("subscribe proof judge: %w", err)
 	}
 	defer sub.Close()
 	for {
 		select {
 		case <-ctx.Done():
-			return zero, fmt.Errorf("wait proof judge: %w", ctx.Err())
+			return "", fmt.Errorf("wait proof judge: %w", ctx.Err())
 		case <-sub.Ready():
 			for _, row := range sub.Take() {
 				if row.End == "" {
 					continue
 				}
 				if row.End != stepLoopEndDone {
-					return zero, fmt.Errorf("%w: %s", proof.ErrUnavailable, row.Reason)
+					return "", fmt.Errorf("%w: %s", proof.ErrUnavailable, row.Reason)
 				}
-				var answer proofAnswer
-				if json.Unmarshal([]byte(row.Result), &answer) != nil || answer.Status != "done" ||
-					strings.TrimSpace(answer.Reason) == "" {
-					return zero, proof.ErrInvalid
-				}
-				return answer, nil
+				return row.Result, nil
 			}
 		}
 	}

@@ -5,7 +5,6 @@ package ordinary
 
 import "os"
 
-// Enabled is fixed at process startup. A project cannot turn it on.
-func Enabled() bool { return selected }
-
-var selected = experiment && os.Getenv("ORRERY_PRIVATE_DELIVERY") == "ordinary-v1"
+// Enabled requires both the private build and a daemon launch setting.
+// The isolated supervisor supplies the same setting on every restart.
+func Enabled() bool { return experiment && os.Getenv("ORRERY_PRIVATE_DELIVERY") == "ordinary-v1" }

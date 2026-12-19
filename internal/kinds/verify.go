@@ -68,8 +68,13 @@ type ReproductionChoice struct {
 // gate order and of each Requirement that names an evidence item in contract order, each with the floor code applied,
 // and each entry of the step's return that named no Done gate or no such Requirement, which was ignored.
 type Verification struct {
-	Step          string               `json:"step"`
-	Fallback      string               `json:"fallback,omitempty"`
+	Step     string `json:"step"`
+	Fallback string `json:"fallback,omitempty"`
+	// Unplanned is why no planner selection could be read for a planned verification (SettlePlannedVerification). It
+	// chooses nothing and runs nothing, and the integrate run fails with it. Deferred names the stage that proves the
+	// Requirements and reproductions a planned verification chose, which no capture at this candidate proves.
+	Unplanned     string               `json:"unplanned,omitempty"`
+	Deferred      string               `json:"deferred,omitempty"`
 	Gates         []GateChoice         `json:"gates"`
 	Requirements  []RequirementChoice  `json:"requirements"`
 	Reproductions []ReproductionChoice `json:"reproductions,omitempty"`
@@ -504,18 +509,19 @@ func recordedVerifications(result string) (*Verification, []RoundVerification) {
 }
 
 // batchVerification decides the verification choice of run's batch, which comes before its Done gates: settled with
-// the choice its result records, and otherwise the action its verification step asks for (verifyStep).
-func batchVerification(run store.NodeRun, rows Rows) (Verification, Action, bool) {
+// the choice its result records, and otherwise the action its verification step asks for (verifyStep), or, when
+// planned, the record of the planner's own selection.
+func batchVerification(run store.NodeRun, rows Rows, planned bool) (Verification, Action, bool) {
 	if recorded, _ := recordedVerifications(run.Result); recorded != nil {
 		return *recorded, Action{}, true
 	}
-	return Verification{}, verifyStep(rows, VerifyID(run, 0, 0), nil), false
+	return Verification{}, verifyStep(rows, VerifyID(run, 0, 0), nil, planned), false
 }
 
 // roundVerification decides the verification choice of the merged commit of round of the task integrator of task seq,
 // which comes before the round's Done gates: settled with the choice run's result records for that task and round, and
 // otherwise the action its verification step asks for (verifyStep), whose items carry seq and round.
-func roundVerification(run store.NodeRun, rows Rows, seq, round int64) (Verification, Action, bool) {
+func roundVerification(run store.NodeRun, rows Rows, seq, round int64, planned bool) (Verification, Action, bool) {
 	_, rounds := recordedVerifications(run.Result)
 	for _, recorded := range rounds {
 		if recorded.Task == seq && recorded.Round == round {
@@ -523,12 +529,16 @@ func roundVerification(run store.NodeRun, rows Rows, seq, round int64) (Verifica
 		}
 	}
 	items := []string{strconv.FormatInt(seq, 10), roundItem(round)}
-	return Verification{}, verifyStep(rows, VerifyID(run, seq, round), items), false
+	return Verification{}, verifyStep(rows, VerifyID(run, seq, round), items, planned), false
 }
 
 // verifyStep returns the action of the verification step id, whose choice is not recorded: start it when it has not
-// started (VerifyStart), wait while it runs, and record it once it has ended (VerifyRecord). items follow the mode.
-func verifyStep(rows Rows, id string, items []string) Action {
+// started (VerifyStart), wait while it runs, and record it once it has ended (VerifyRecord). items follow the mode. A
+// planned verification starts no step: its action records the selection the planner already returned (VerifyPlanned).
+func verifyStep(rows Rows, id string, items []string, planned bool) Action {
+	if planned {
+		return Action{Kind: ActVerify, IDs: []string{id}, Items: append([]string{VerifyPlanned}, items...)}
+	}
 	step, started := firstMatch(rows.Steps, func(row store.StepRow) bool { return row.ID == id })
 	mode := VerifyStart
 	switch {
@@ -556,19 +566,27 @@ func VerificationLines(chosen Verification) []string {
 			),
 		}
 	}
+	if chosen.Unplanned != "" {
+		return []string{
+			fmt.Sprintf("verification %s has no planner selection: %s", chosen.Step, clip(chosen.Unplanned)),
+		}
+	}
 	lines := make([]string, 0, len(chosen.Gates)+len(chosen.Requirements)+len(chosen.Ignored))
 	for _, gate := range chosen.Gates {
 		lines = append(lines, gateLine(gate))
 	}
 	for _, requirement := range chosen.Requirements {
-		if line := requirementLine(requirement); line != "" {
+		if line := requirementLine(requirement, chosen.Deferred); line != "" {
 			lines = append(lines, line)
 		}
 	}
 	for _, choice := range chosen.Reproductions {
 		action := "requested"
-		if !choice.Run {
+		switch {
+		case !choice.Run:
 			action = "skipped"
+		case chosen.Deferred != "":
+			action = "deferred to " + chosen.Deferred
 		}
 		lines = append(lines, withWhy("verification "+action+" reproduction "+choice.Requirement, "", choice.Reason))
 	}
@@ -599,13 +617,17 @@ func gateLine(choice GateChoice) string {
 }
 
 // requirementLine returns the line of one Requirement's choice: `verification captured <R>` or `verification did not
-// capture <R>`, then why, as gateLine gives it. A Requirement no one named and no floor holds returns "".
-func requirementLine(choice RequirementChoice) string {
+// capture <R>`, then why, as gateLine gives it. A capture deferred to a later stage says so in place of captured: no
+// capture ran at this candidate. A Requirement no one named and no floor holds returns "".
+func requirementLine(choice RequirementChoice, deferred string) string {
 	if choice.Floor == FloorUnmentioned {
 		return ""
 	}
 	line := "verification did not capture " + choice.Requirement
-	if choice.Capture {
+	switch {
+	case choice.Capture && deferred != "":
+		line = "verification deferred the capture of " + choice.Requirement + " to " + deferred
+	case choice.Capture:
 		line = "verification captured " + choice.Requirement
 	}
 	floor := ""

@@ -14,7 +14,9 @@ import (
 // exit code alone cannot establish that a particular test caught the defect.
 func OrdinaryWitness(rows Rows) (string, error) {
 	for _, run := range slices.Backward(rows.Runs) {
-		if run.Kind != kindIntegrate || run.State != store.NodeEnded || run.Outcome != outcomePassed || run.Revision != rows.Epic.StoredBase || run.Revision == "" {
+		if run.Kind != kindIntegrate || run.State != store.NodeEnded || run.Outcome != outcomePassed ||
+			run.Revision != rows.Epic.StoredBase ||
+			run.Revision == "" {
 			continue
 		}
 		choice, _ := recordedVerifications(run.Result)
@@ -29,14 +31,32 @@ func OrdinaryWitness(rows Rows) (string, error) {
 		}
 		for _, req := range choice.reproductionTests(rows.Epic.Requirements) {
 			check, _, ok := reproCheck(rows.Checks, run, req.ID)
-			if !ok || check.State != store.NodeEnded || check.NotRun != "" || check.TimedOut || check.Revision == "" ||
-				check.Stopped != "" || check.Exit == store.EnvironmentExit || !slices.Equal(check.Argv, req.Item.Capture) || check.Limit != req.Item.Limit {
+			if !ok || !completedReproduction(check, req) {
 				return "", fmt.Errorf("no completed reproduction for %s on %s", req.ID, run.Revision)
 			}
-			fmt.Fprintf(&facts, "Reproduction %s at %s with tests from %s on base %s (overlay %s), argv %q, exit %d, stdout %q, stderr %q\n",
-				req.ID, check.ID, run.Revision, rows.Epic.Base, check.Revision, check.Argv, check.Exit, check.Stdout, check.Stderr)
+			fmt.Fprintf(
+				&facts,
+				"Reproduction %s at %s with tests from %s on base %s (overlay %s), argv %q, exit %d, stdout %q, stderr %q\n",
+				req.ID,
+				check.ID,
+				run.Revision,
+				rows.Epic.Base,
+				check.Revision,
+				check.Argv,
+				check.Exit,
+				check.Stdout,
+				check.Stderr,
+			)
 		}
 		return facts.String(), nil
 	}
 	return "", errors.New("no current integration for the independent reviewer")
+}
+
+func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) bool {
+	return check.State == store.NodeEnded && check.NotRun == "" && !check.TimedOut && check.Revision != "" &&
+		check.Stopped == "" &&
+		check.Exit != store.EnvironmentExit &&
+		slices.Equal(check.Argv, req.Item.Capture) &&
+		check.Limit == req.Item.Limit
 }

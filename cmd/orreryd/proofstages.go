@@ -69,6 +69,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, &stageVerifier{service})
 	h.proofRuns.WakeChecks = h.flowWake.Wake
+	h.installReleaseReview(service, st)
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
 	driver.Inventory = func() proof.StageDiscovery {
 		read := inventoryOwner(st.Epic)

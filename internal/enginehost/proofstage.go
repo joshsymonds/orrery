@@ -127,6 +127,7 @@ func (d ProofStageDriver) Drive(
 	auth.Access.Stage = key
 	out := make([]StageOutcome, len(in.Members))
 	o := &offers{d: d, auth: auth, key: key, in: in, out: out, errs: make([]error, len(out))}
+	o.review = d.Runs.reviewGroup(ctx, auth, key, in)
 	flush := func() { o.flush(ctx, false) }
 	var pending []pendingSelection
 	for i, member := range in.Members {
@@ -152,7 +153,10 @@ func (d ProofStageDriver) Drive(
 		o.queue(i)
 	})
 	o.flush(ctx, true)
+	// Nothing launches after the final flush. Release every member that never launched before waiting.
+	o.review.seal()
 	o.wg.Wait()
+	o.review.wait()
 	return out, errors.Join(o.errs...)
 }
 
@@ -167,6 +171,8 @@ type offers struct {
 	errs  []error
 	batch []int // clean runs filed in this Drive, not yet offered
 	wg    sync.WaitGroup
+	// review collects the release claims of this Drive's launches into one integrated review. Nil elsewhere.
+	review *releaseGroup
 }
 
 // queue holds a run filed in this Drive until compatible siblings in this inventory have been judged.
@@ -226,8 +232,15 @@ func (o *offers) launch(ctx context.Context, group []int) {
 	}
 	authority := o.in.authority(o.auth, o.key, o.in.Members[live[0]], o.out[live[0]].Choice)
 	set := sharedSet(o.key, o.in, live)
+	obligations := make([]string, len(live))
+	for k, i := range live {
+		obligations[k] = o.in.Members[i].Set.Inputs.Receiver.GetObligation()
+	}
+	scoped := o.review.scope(ctx, obligations)
 	o.wg.Go(func() {
-		work, err := o.d.ScheduleStage(ctx, authority, o.key, []proof.MemberSet{set})
+		// A launch that returns without reaching judgment must never hold its siblings' review.
+		defer o.review.leave(obligations)
+		work, err := o.d.ScheduleStage(scoped, authority, o.key, []proof.MemberSet{set})
 		for _, i := range live {
 			o.out[i].Work = work
 			o.errs[i] = err

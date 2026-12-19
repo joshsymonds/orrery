@@ -307,7 +307,9 @@ func (driver *runDriver) cleanBefore(ctx context.Context, action string, observe
 func (driver *runDriver) deliver(ctx context.Context) error {
 	// Each receiver takes its own live applicability and review decisions.
 	// The coordinator serializes only fenced appends, never the model calls.
-	if _, ok := driver.auth.Access.Authorizer.(*proofService); ok && len(driver.work.Owners) > 1 {
+	// Receivers waiting in one release review must never wait on each other in sequence.
+	_, ok := driver.auth.Access.Authorizer.(*proofService)
+	if (ok || releaseGroupOf(ctx) != nil) && len(driver.work.Owners) > 1 {
 		var wg sync.WaitGroup
 		errs := make([]error, len(driver.work.Owners))
 		for i, owner := range driver.work.Owners {
@@ -525,6 +527,15 @@ func (driver *runDriver) assess(
 	application := proof.Application{Judgment: proof.Judgment{Request: req}, Reassesses: previous}
 	service := driver.host.Services.Application
 	app, installed := service.(ProofApplicability)
+	if driver.integratedRelease() {
+		// The integrated release review is the release's mandatory review. No other judge may settle its claims.
+		if !installed {
+			return nil, nil, fmt.Errorf("integrated release review needs the applicability service: %w",
+				proof.ErrUnavailable)
+		}
+		application.Write = proof.Append{Scope: req.Scope, Actor: req.Actor, Version: proof.Version, WriteID: req.Id}
+		return driver.jointAssessment(ctx, app, releaseAssessor{driver}, owner, application)
+	}
 	model, ok := driver.host.Services.Model.(observationAssessor)
 	if installed && ok && driver.canAssessTogether(app) {
 		// The predecessor is only needed at commit, after model and discovery waits.
@@ -761,6 +772,11 @@ func (driver *runDriver) reviewDecision(
 			choice := reviewChoice(req, assessed)
 			choice.Uncertainties = assessed.GetAssertion().GetUncertainties()
 			return choice, nil
+		}
+		if driver.integratedRelease() {
+			// A release application is only ever committed with its integrated verdict. A separate review here
+			// would settle a release claim without the integrated review.
+			return nil, fmt.Errorf("release verdict %s outside the integrated review: %w", req.Id, proof.ErrUnavailable)
 		}
 		return driver.decide(ctx, req, citations...)
 	}

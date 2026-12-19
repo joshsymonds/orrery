@@ -53,8 +53,8 @@ func verifyTargetOf(act Action) (verifyTarget, error) {
 }
 
 // verify carries out one ActVerify action of an integrate run, as the first of its items says: the start of the
-// verification step of the batch's candidate or of a task integrator round's merged commit, or the record of the choice
-// of a step that has ended.
+// verification step of the batch's candidate or of a task integrator round's merged commit, the record of the choice
+// of a step that has ended, or the record of the selection the planner returned (recordPlanned).
 func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	target, err := verifyTargetOf(act)
 	if err != nil {
@@ -65,6 +65,8 @@ func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, a
 		return r.startVerify(ctx, epic, act, target, at)
 	case kinds.VerifyRecord:
 		return r.recordVerify(ctx, epic, act, target, at)
+	case kinds.VerifyPlanned:
+		return r.recordPlanned(ctx, epic, act, target, at)
 	default:
 		return fmt.Errorf("verification work %s is not one the executor carries out", act.Items[0])
 	}

@@ -157,7 +157,13 @@ var _ Idler = Release{}
 // Plan is the plan kind. Its run ends complete once the epic's last turn, above the turn the run started after, has
 // succeeded with outcome complete, and no turn runs, no task is open, no trigger is pending and no planner action is
 // pending.
-type Plan struct{}
+//
+// Ordinary is the private ordinary delivery's plan (ordinary.go). It decides as any plan does. The interpreter reads it
+// to close the plan on the planner's complete turn once the batch that integrates its work passes (ClosesPlan), with no
+// planner turn to confirm it, and to end it built on integrated work (IntegratedUnbuilt) that the release then proves.
+type Plan struct {
+	Ordinary bool
+}
 
 // Build is the build kind. Its run is one planned task: it runs while the task is open on an epic with a base whose phase
 // is not ended, and ends once the task is no longer open. A task that has not started, one whose build has no stage yet,
@@ -207,6 +213,12 @@ func planComplete(mark int64, rows Rows) bool {
 	if rows.Pending != 0 || rows.Actions != 0 || anyTaskOpen(rows.Epic.Tasks) || amending(rows) {
 		return false
 	}
+	return declaredComplete(mark, rows)
+}
+
+// declaredComplete reports whether the planner declared the plan of a run started after turn mark complete: no turn
+// runs, and the epic's highest-seq turn is above mark, succeeded and complete.
+func declaredComplete(mark int64, rows Rows) bool {
 	var last store.EpicTurn
 	found := false
 	for i := range rows.Epic.Turns {

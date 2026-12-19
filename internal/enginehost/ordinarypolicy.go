@@ -1,9 +1,10 @@
 package enginehost
 
 import (
+	"slices"
+
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
-	"slices"
 )
 
 // The experiment moves independent decisions to the combined candidate.

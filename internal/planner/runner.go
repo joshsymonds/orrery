@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -386,19 +387,22 @@ func (r *Runner) startStep(
 	if revision == "" {
 		revision = row.StoredBase
 	}
+	prompt += selectionSection(ordinary.Enabled(), row)
 	woken := wokenTasks(row.Tasks, triggers)
+	schema, check := stepContract(ordinary.Enabled(), row,
+		withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken))
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
 		ID:          turnStepID(epic, turn.Seq),
 		Agent:       agent,
 		Prompt:      prompt,
-		Schema:      Schema,
+		Schema:      schema,
 		Workspace:   row.Repository,
 		Revision:    revision,
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Role:        "planner",
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken),
+		ReturnCheck: check,
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {

@@ -9,7 +9,11 @@ import (
 
 func TestOrdinaryWitness(t *testing.T) {
 	t.Parallel()
-	run := batchNode(testRev, verifiedOne(Verification{Reproductions: []ReproductionChoice{{Requirement: "R3", Reason: "unchanged test"}}}), true).Run
+	run := batchNode(
+		testRev,
+		verifiedOne(Verification{Reproductions: []ReproductionChoice{{Requirement: "R3", Reason: "unchanged test"}}}),
+		true,
+	).Run
 	run.State, run.Outcome = store.NodeEnded, outcomePassed
 	epic := reproEpic()
 	epic.StoredBase = testRev
@@ -20,7 +24,8 @@ func TestOrdinaryWitness(t *testing.T) {
 	check.Stdout = "expected red"
 	rows := Rows{Epic: epic, Runs: []store.NodeRun{run}, Checks: []store.NodeCheck{check}}
 	facts, err := OrdinaryWitness(rows)
-	if err != nil || !strings.Contains(facts, "expected red") || !strings.Contains(facts, "overlay") || !strings.Contains(facts, "unchanged test") {
+	if err != nil || !strings.Contains(facts, "expected red") || !strings.Contains(facts, "overlay") ||
+		!strings.Contains(facts, "unchanged test") {
 		t.Fatalf("missing evidence %q %v", facts, err)
 	}
 	for label, edit := range map[string]func(*store.NodeCheck){

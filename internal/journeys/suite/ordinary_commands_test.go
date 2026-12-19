@@ -75,10 +75,10 @@ func installGoCounter() error {
 	if err != nil {
 		return err
 	}
-	if err = os.Mkdir(testInvocations, 0700); err != nil {
+	if err := os.Mkdir(testInvocations, 0700); err != nil {
 		return err
 	}
-	if err = os.Symlink(bin, "/work/bin/real-go"); err != nil {
+	if err := os.Symlink(bin, "/work/bin/real-go"); err != nil {
 		return err
 	}
 	// go run can prepend its own toolchain to PATH. Restore the observer
@@ -88,7 +88,7 @@ set -euo pipefail
 export PATH="/work/bin:$PATH"
 exec "$@"
 `
-	if err = os.WriteFile("/work/bin/count-recipe", []byte(reporter), 0700); err != nil {
+	if err := os.WriteFile("/work/bin/count-recipe", []byte(reporter), 0700); err != nil {
 		return err
 	}
 	return os.WriteFile("/work/bin/go", []byte(countGo), 0700)

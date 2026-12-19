@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
@@ -369,9 +370,10 @@ func New(cfg Config) *Runner {
 		originHead: cfg.OriginHead, limitOrigin: originLimit, heldRetry: cfg.HeldRetry, listen: cfg.Drives,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
-			kindPlan: kinds.Plan{}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{}, kindCommand: kinds.Command{},
-			kindEvidence: kinds.Evidence{}, kindOwned: kinds.Owned{}, kindAgent: kinds.Agent{}, kindCost: kinds.Cost{},
-			kindIntegrate: kinds.Integrate{}, kindRelease: kinds.Release{},
+			kindPlan: kinds.Plan{Ordinary: ordinary.Enabled()}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{},
+			kindCommand: kinds.Command{}, kindEvidence: kinds.Evidence{}, kindOwned: kinds.Owned{},
+			kindAgent: kinds.Agent{}, kindCost: kinds.Cost{}, kindIntegrate: kinds.Integrate{Ordinary: ordinary.Enabled()},
+			kindRelease: kinds.Release{},
 		},
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),

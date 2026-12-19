@@ -190,12 +190,14 @@ func Rests(flow workflow.Workflow, rows kinds.Rows, reg map[string]kinds.Kind) b
 }
 
 // pass is one Decide call: the epic's rows, the registered kinds, the node runs of the rows by path, and the workflow
-// being walked, whose plan a release's replan runs (replanPlan).
+// being walked, whose plan a release's replan runs (replanPlan). ordinary is set when the registered plan kind is the
+// private ordinary delivery's (kinds.Plan.Ordinary), which closes a declared plan on its integrated work.
 type pass struct {
-	rows   kinds.Rows
-	reg    map[string]kinds.Kind
-	byPath map[string]store.NodeRun
-	flow   workflow.Workflow
+	rows     kinds.Rows
+	reg      map[string]kinds.Kind
+	byPath   map[string]store.NodeRun
+	flow     workflow.Workflow
+	ordinary bool
 }
 
 // newPass returns the pass over rows and reg, walking flow.
@@ -204,7 +206,8 @@ func newPass(rows kinds.Rows, reg map[string]kinds.Kind, flow workflow.Workflow)
 	for _, run := range rows.Runs {
 		byPath[run.Path] = run
 	}
-	return pass{rows: rows, reg: reg, byPath: byPath, flow: flow}
+	plan, _ := reg[kindPlan].(kinds.Plan)
+	return pass{rows: rows, reg: reg, byPath: byPath, flow: flow, ordinary: plan.Ordinary}
 }
 
 // scope is where a list of nodes sits: each node's path starts with prefix, its node runs are in round, and the list
@@ -439,6 +442,9 @@ func (p pass) complete(def workflow.Node, run store.NodeRun, act kinds.Action) [
 	if !slices.ContainsFunc(def.Body, func(node workflow.Node) bool { return node.Kind == kindIntegrate }) {
 		return []Action{{Kind: ActEnd, Ends: ends}}
 	}
+	if p.ordinary {
+		return p.completeIntegrated(run, ends)
+	}
 	missing := kinds.Unbuilt(p.rows)
 	if len(missing) == 0 {
 		return []Action{{Kind: ActEnd, Ends: ends, Built: true}}
@@ -631,12 +637,14 @@ func (p pass) metAtBase(def workflow.Node, run store.NodeRun) []string {
 
 // batch decides the end of an integrate run. An empty batch ends with no revision, since it claimed no batch, and it
 // writes no trigger. A failed batch ends with a trigger that wakes the planner. A passed batch ends with one only when
-// it leaves no work behind (leavesWork), so the planner is not woken while a task of the epic is open or unintegrated.
+// it leaves no work behind (leavesWork), so the planner is not woken while a task of the epic is open or unintegrated,
+// and, in the ordinary delivery, only when it does not close a plan the planner already declared complete
+// (closesPlan).
 func (p pass) batch(run store.NodeRun, act kinds.Action) Action {
 	out := Action{
 		Kind: ActBatch, Path: run.Path, Attempt: run.Attempt, Outcome: act.Outcome, Output: act.Output, Run: run,
 	}
-	if run.Revision != "" && (act.Outcome != outcomePassed || !p.leavesWork(run)) {
+	if run.Revision != "" && (act.Outcome != outcomePassed || (!p.leavesWork(run) && !p.closesPlan(run))) {
 		out.Trigger = p.batchTrigger(run, act.Outcome, act.Output)
 	}
 	return out
@@ -691,8 +699,8 @@ func (p pass) batchTrigger(run store.NodeRun, outcome, output string) *store.Nod
 
 // work returns the work action of a check or release node run: the kind's action, and the ids, items, tasks,
 // units, output, outcome and reason the work is for. An integrate run's advance also carries the trigger its passed
-// batch writes, only when the batch leaves no work behind (leavesWork). An action that names a revision runs at it: the
-// run it carries holds that revision in place of its own.
+// batch writes, only when the batch leaves no work behind (leavesWork) and closes no declared plan (closesPlan). An
+// action that names a revision runs at it: the run it carries holds that revision in place of its own.
 func (p pass) work(def workflow.Node, run store.NodeRun, act kinds.Action) Action {
 	if act.Revision != "" {
 		run.Revision = act.Revision
@@ -702,7 +710,7 @@ func (p pass) work(def workflow.Node, run store.NodeRun, act kinds.Action) Actio
 		Items: act.Items, Tasks: act.Tasks, Units: act.Units, Outcome: act.Outcome, Output: act.Output,
 		Reason: act.Reason,
 	}
-	if act.Kind == kinds.ActAdvance && def.Kind == kindIntegrate && !p.leavesWork(run) {
+	if act.Kind == kinds.ActAdvance && def.Kind == kindIntegrate && !p.leavesWork(run) && !p.closesPlan(run) {
 		out.Trigger = p.batchTrigger(run, outcomePassed, act.Output)
 	}
 	return out

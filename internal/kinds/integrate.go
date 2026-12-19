@@ -61,7 +61,13 @@ const (
 // and has the item's judge rule on each reproduction that passed there (reproJudges), and then ends red or advances the
 // epic to the candidate. A Requirement the batch did not capture keeps the green it had at the base the batch composed
 // on (GreenAt).
-type Integrate struct{}
+//
+// Ordinary is the private ordinary delivery's integrate (ordinary.go): its batch and each conflicting round record the
+// planner's own verification selection in place of a verification step, run the Done gates it settles to, and capture,
+// reproduce selected tests on the base for independent review. The batch then advances, asserting no Requirement: the release proves them.
+type Integrate struct {
+	Ordinary bool
+}
 
 // integrateResult is the Result an integrate run records when it claims its batch: the tasks compose made into commits
 // and the tasks it left out, each with its reason and, for a merge conflict, the paths it conflicted at.
@@ -80,8 +86,9 @@ type integrateResult struct {
 // batch's verification choice, then walks the Done gates the choice runs, then the captures of the Requirements the
 // batch touched and those the choice adds, then the reproductions of the test items and then the judges of the
 // reproductions that exited 0 without timing out, and settles the run on what the gates and captures found. Its output
-// ends with the choice's lines (VerificationLines).
-func (Integrate) Decide(node Node, rows Rows) Action {
+// ends with the choice's lines (VerificationLines). An ordinary run (Integrate.Ordinary) fails with why when the
+// planner chose no verification, and after its gates advances with no capture.
+func (k Integrate) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Revision == "" {
 		return prepareBatch(run, rows)
@@ -93,7 +100,7 @@ func (Integrate) Decide(node Node, rows Rows) Action {
 			Output: "integrate result is not a JSON compose result: " + err.Error(),
 		}
 	}
-	if act, settled := conflictRounds(run, rows, result); !settled {
+	if act, settled := k.conflictRounds(run, rows, result); !settled {
 		return act
 	}
 	leftOut := make([]string, 0, len(result.LeftOut))
@@ -103,17 +110,29 @@ func (Integrate) Decide(node Node, rows Rows) Action {
 	if len(result.Composed) == 0 {
 		return Action{Kind: ActEnd, Outcome: outcomeFailed, Output: outputOf(nil, leftOut)}
 	}
-	verified, act, settled := batchVerification(run, rows)
+	verified, act, settled := batchVerification(run, rows, k.Ordinary)
 	if !settled {
 		return act
 	}
 	leftOut = append(leftOut, VerificationLines(verified)...)
+	if verified.Unplanned != "" {
+		return settle(run, []string{unplannedCause(verified)}, nil, leftOut)
+	}
 	gate, act, settled := doneGates(run, rows, verified, kindIntegrate)
 	if !settled {
 		return act
 	}
 	if gate.name != "" {
 		return settle(run, []string{gate.cause(rows.Triages)}, nil, leftOut)
+	}
+	if k.Ordinary {
+		// The writer's baseline predates its tests. Replay the integrated
+		// tests on the base before commissioning independent review.
+		tests := verified.reproductionTests(rows.Epic.Requirements)
+		if act, settled = reproductions(run, rows, tests); !settled {
+			return act
+		}
+		return settle(run, nil, deferredProof(rows), leftOut)
 	}
 	floor := batchRequirements(run, rows)
 	captured, act, settled := captures(run, rows, chosenRequirements(rows, floor, floor, verified))
@@ -133,12 +152,12 @@ func (Integrate) Decide(node Node, rows Rows) Action {
 // conflictRounds decides the task integrator rounds of each task the batch left out for a merge conflict, in the order
 // the batch left them out. It returns the action the first task whose rounds are not settled asks for, and settled true
 // once every such task is settled: composed by one of its rounds, or left out with its rounds ended.
-func conflictRounds(run store.NodeRun, rows Rows, result integrateResult) (Action, bool) {
+func (k Integrate) conflictRounds(run store.NodeRun, rows Rows, result integrateResult) (Action, bool) {
 	for _, left := range result.LeftOut {
 		if len(left.Conflicts) == 0 {
 			continue
 		}
-		if act, settled := taskRounds(run, rows, left.Task); !settled {
+		if act, settled := k.taskRounds(run, rows, left.Task); !settled {
 			return act, false
 		}
 	}
@@ -150,13 +169,13 @@ func conflictRounds(run store.NodeRun, rows Rows, result integrateResult) (Actio
 // its Output. The rounds end once one composes the task, once one clashes, and once one ends as the round before it did
 // with no change (sameRound). It returns settled true once they have ended, and otherwise the action the round it is on
 // asks for, with settled false.
-func taskRounds(run store.NodeRun, rows Rows, seq int64) (Action, bool) {
+func (k Integrate) taskRounds(run store.NodeRun, rows Rows, seq int64) (Action, bool) {
 	walk := walkRounds(run, rows, seq)
 	switch {
 	case walk.ended:
 		return Action{}, true
 	case walk.recorded:
-		return roundChecks(run, rows, seq, walk.round, walk.record)
+		return k.roundChecks(run, rows, seq, walk.round, walk.record)
 	}
 	return roundStep(run, rows, seq, walk.round, walk.previous)
 }
@@ -331,16 +350,25 @@ func roundStep(run store.NodeRun, rows Rows, seq, round int64, previous string) 
 // names an evidence item when the choice fell back, and of the Requirements it adds, each under an id of the round's
 // own (roundRun). A failure ends the round as TaskFail, with the failure's signature as its third item, and its detail
 // and the choice's lines as the Output the next round reads. Once they all pass, the round composes its task
-// (TaskCompose).
-func roundChecks(run store.NodeRun, rows Rows, seq, round int64, record store.IntegrateRound) (Action, bool) {
-	verified, act, settled := roundVerification(run, rows, seq, round)
+// (TaskCompose). An ordinary round reads the planner's selection, captures nothing, and ends the whole run failed with
+// why when the planner chose no verification, since no round of it can be checked.
+func (k Integrate) roundChecks(
+	run store.NodeRun, rows Rows, seq, round int64, record store.IntegrateRound,
+) (Action, bool) {
+	verified, act, settled := roundVerification(run, rows, seq, round, k.Ordinary)
 	if !settled {
 		act.Revision = record.Head
 		return act, false
 	}
-	requirements := chosenRequirements(
-		rows, roundRequirements(run, rows, seq), itemRequirements(rows.Epic.Requirements), verified,
-	)
+	if verified.Unplanned != "" {
+		return settle(run, []string{unplannedCause(verified)}, nil, VerificationLines(verified)), false
+	}
+	var requirements []store.ChangeRequirement
+	if !k.Ordinary {
+		requirements = chosenRequirements(
+			rows, roundRequirements(run, rows, seq), itemRequirements(rows.Epic.Requirements), verified,
+		)
+	}
 	checked := roundRun(run, seq, round)
 	checked.Revision = record.Head
 	failed, act, settled := mergedChecks(checked, rows, verified, requirements)
