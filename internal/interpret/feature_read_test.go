@@ -70,8 +70,7 @@ func featureReadReviewers(t *testing.T) []reviewers.Reviewer {
 }
 
 // featureReadReviewerStart runs the epic-stage review of the test epic through the runner: its review run is prepared,
-// which freezes the review at the epic's candidate, or at its stored base when it has none, and then started, which starts
-// the security reviewer's step at the run's revision. It returns the step the runner started.
+// which freezes the review at the passed integration, and then started. It returns the security reviewer's step.
 func featureReadReviewerStart(t *testing.T, s *store.Store) enginehost.StepStart {
 	t.Helper()
 	ctx := context.Background()
@@ -112,25 +111,26 @@ func featureReadCheckStart(t *testing.T, c featureReadCommits, start enginehost.
 	}
 }
 
-// TestFeatureReadEpicReviewerStartsAtTheCandidate: with the epic's candidate C on its stored base B, an epic-stage
+// TestFeatureReadEpicReviewerStartsAtTheCandidate: after integrating C over B, an epic-stage
 // reviewer's step is read-only and starts at C, not at B and not at the checkout's HEAD.
 func TestFeatureReadEpicReviewerStartsAtTheCandidate(t *testing.T) {
 	t.Parallel()
 	c := featureReadRepo(t)
-	s, path := openNodeStore(t)
+	s := openRunStore(t)
 	featureReadEpic(t, s, c, featureReadReviewers(t))
-	execStoreFile(t, path, "UPDATE epics SET candidate = $1 WHERE id = $2", c.candidate, runEpic)
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, c.candidate))
 
 	featureReadCheckStart(t, c, featureReadReviewerStart(t, s), c.candidate)
 }
 
-// TestFeatureReadEpicReviewerStartsAtTheStoredBase: with no candidate, an epic-stage reviewer's step is read-only and
+// TestFeatureReadEpicReviewerStartsAtTheStoredBase: when the integration leaves B unchanged, review is read-only and
 // starts at the epic's stored base B, not at the checkout's HEAD.
 func TestFeatureReadEpicReviewerStartsAtTheStoredBase(t *testing.T) {
 	t.Parallel()
 	c := featureReadRepo(t)
-	s, _ := openNodeStore(t)
+	s := openRunStore(t)
 	featureReadEpic(t, s, c, featureReadReviewers(t))
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, c.base))
 	if candidate := epicOf(t, s).Candidate; candidate != "" {
 		t.Fatalf("epic candidate = %q, want none", candidate)
 	}

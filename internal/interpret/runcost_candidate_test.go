@@ -5,45 +5,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The id of the Done gate check that fails at the candidate, beside runCostDoneID, which passes there, and the
-// machines their runs ran on: the failed run on vermissian and the passing rerun on orrery-gate-2.
 const (
-	candidateFailedID      = "done-lint-failed-check"
 	candidateFailedMachine = "vermissian"
 	candidatePassedMachine = "orrery-gate-2"
 )
-
-// candidateSetup stores the test epic as runCostSetup does, and adds to its integrate run a second Done gate check of
-// lint at candidate, candidateFailedID, which ends with exit 1, so the run has one check that passed and one that failed.
-func candidateSetup(t *testing.T, s *store.Store, path, repo, base, candidate string) {
-	t.Helper()
-	ctx := context.Background()
-	runCostSetup(t, s, path, repo, base, candidate)
-	done, err := s.NodeCheck(ctx, runCostDoneID)
-	if err != nil {
-		t.Fatalf("NodeCheck %s: %v", runCostDoneID, err)
-	}
-	failed := store.NodeCheck{
-		ID:       candidateFailedID,
-		Epic:     runEpic,
-		Path:     done.Path,
-		Revision: candidate,
-		Argv:     runCostArgv(),
-		Gate:     runCostGate,
-	}
-	checks := &fakeChecks{store: s}
-	if _, err = checks.Run(ctx, failed); err != nil {
-		t.Fatalf("Run check %s: %v", failed.ID, err)
-	}
-	end := store.NodeCheckEnd{Exit: 1, Stdout: "lint: 1 finding\n"}
-	if err = s.EndNodeCheck(ctx, failed.ID, end, runClock()); err != nil {
-		t.Fatalf("EndNodeCheck %s: %v", failed.ID, err)
-	}
-}
 
 // candidateRecord records a run of the test gate in repo under runEpic on machine, which exited with exit, ran for
 // duration, and ended ended seconds after the test clock's base. output names the check the run is the run of. It
@@ -84,30 +54,45 @@ func candidateRecord(
 func TestRunCostCandidatePassed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, path := openNodeStore(t)
+	s := openRunStore(t)
 	repo, base, candidate := runCostRepo(t, "[run_cost]\ngate_floor = 5\n")
-	candidateSetup(t, s, path, repo, base, candidate)
+	run := runCostBatch(t, s, repo, base, candidate)
+	check := store.NodeCheck{
+		ID: store.NodeWorkID(run.ID, run.Attempt, "done 1"), Epic: runEpic, Path: run.Path,
+		Revision: candidate, Argv: runCostArgv(), Gate: runCostGate,
+	}
+	runCostEnd(t, s, check, store.NodeCheckEnd{Exit: 1, Stdout: "lint: worker unavailable\n"})
 	failedRun := candidateRecord(
 		t,
 		s,
 		repo,
 		candidateFailedMachine,
-		"node check "+candidateFailedID,
+		"node check "+check.ID,
 		1,
 		100,
 		400*time.Second,
 	)
+	triage := store.GateTriage{
+		Check: check.ID, Path: run.Path, Step: "triage", Verdict: kinds.TriageEnvironment,
+		Evidence: "lint: worker unavailable",
+	}
+	if err := s.RecordGateTriage(ctx, runEpic, triage, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	check.ID = store.NodeWorkID(run.ID, run.Attempt, "done 1 rerun")
+	runCostEnd(t, s, check, store.NodeCheckEnd{Stdout: "lint: clean\n"})
 	passedRun := candidateRecord(
 		t,
 		s,
 		repo,
 		candidatePassedMachine,
-		"node check "+runCostDoneID,
+		"node check "+check.ID,
 		0,
 		101,
 		30*time.Second,
 	)
 
+	reviewWorkPassIntegration(t, s, run)
 	runner := reviewWorkRunner(s, nil, &reviewWorkReviewers{}, nil)
 	listed, err := runner.slowdownsAt(ctx, epicOf(t, s), candidate)
 	if err != nil {

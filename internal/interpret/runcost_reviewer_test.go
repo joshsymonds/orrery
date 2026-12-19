@@ -26,14 +26,15 @@ func runCostHistorySeconds() []int {
 // store, the epic as the store holds it with the contract's intent and one task in package p, the candidate and the seeded runs.
 func costReviewerSetup(t *testing.T) (*store.Store, store.ChangeRow, string, runCostSeeded) {
 	t.Helper()
-	s, path := openNodeStore(t)
+	s := openRunStore(t)
 	repo, base, _ := runCostRepo(t, "[run_cost]\ngate_floor = 5\n")
 	nodeWrite(t, repo, "p/feature.txt", "candidate\n")
 	nodeGit(t, repo, "add", "p/feature.txt")
 	nodeGit(t, repo, "commit", "-q", "-m", "candidate in p")
 	candidate := nodeGit(t, repo, "rev-parse", "HEAD")
-	runCostSetup(t, s, path, repo, base, candidate)
+	runCostSetup(t, s, repo, base, candidate)
 	seeded := runCostSeed(t, s, repo)
+	reviewWorkPrepare(t, s)
 	epic := epicOf(t, s)
 	epic.Intent = "Keep the test gate cheap as it grows."
 	epic.Tasks = []store.ChangeTask{{Seq: 3, Title: "Add the p feature", Files: []string{"p/feature.txt"}}}
@@ -106,10 +107,14 @@ func TestRunCostReviewerPromptHoldsHistoryDiffCommandsAndIntent(t *testing.T) {
 	fake := &reviewWorkReviewers{}
 	runner := reviewWorkRunner(s, nil, fake, nil)
 	unit := kinds.Unit{ID: "cost-unit", Part: "reviewer 1", Reviewer: runcost.ReviewerName}
-	act := Action{Run: store.NodeRun{Revision: candidate}}
+	act := Action{Run: runAt(t, s, reviewNodeKind)}
 	start, err := runner.reviewUnitStart(ctx, epic, act, unit)
 	if err != nil {
 		t.Fatalf("reviewUnitStart: %v", err)
+	}
+	if !start.ReadOnly || start.Workspace != epic.Repository || start.Revision != candidate {
+		t.Fatalf("cost reviewer started at %q in %q (read-only %v), want read-only at %q in %q",
+			start.Revision, start.Workspace, start.ReadOnly, candidate, epic.Repository)
 	}
 	if len(fake.calls) != 0 {
 		t.Errorf("the reviewers started %+v, want the cost reviewer started on its own", fake.calls)

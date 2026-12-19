@@ -6,16 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The names the run-cost tests give the test epic's Done gate, its two checks and the machine its runs ran on, and the epic
+// The names the run-cost tests give the test epic's Done gate and the machine its runs ran on, and the epic
 // the history runs of other epics belong to.
 const (
 	runCostGate      = "lint"
-	runCostDoneID    = "done-lint-check"
 	runCostBaseID    = "cost-base-check"
 	runCostMachine   = "vermissian"
 	runCostOtherEpic = "orrery-1a2b3c4/other-epic"
@@ -45,46 +43,38 @@ func runCostRepo(t *testing.T, project string) (string, string, string) {
 	return repo, base, nodeGit(t, repo, "rev-parse", "HEAD")
 }
 
-// runCostSetup seeds s with the test epic in repo, with the Done gate lint, its stored base and, when candidate is not "",
-// the candidate planted as the integrate write sets it. The epic's integrate run is prepared at the revision its review
-// freezes at, and its Done gate check and its base cost check are run and ended there, so the epic has the checks a
-// review reads. It has no recorded runs of them.
-func runCostSetup(t *testing.T, s *store.Store, path, repo, base, candidate string) {
+// runCostBatch records the baseline check and claims the batch whose Done gate will be measured.
+func runCostBatch(t *testing.T, s *store.Store, repo, base, revision string) store.NodeRun {
 	t.Helper()
-	ctx := context.Background()
-	if err := s.CreateEpic(ctx, store.ChangeRow{
+	if err := s.CreateEpic(t.Context(), store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Measure the run cost", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), DoneGates: []string{runCostGate},
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
-	revision := base
-	if candidate != "" {
-		execStoreFile(t, path, "UPDATE epics SET candidate = $1 WHERE id = $2", candidate, runEpic)
-		revision = candidate
-	}
-	integrate := reviewWorkStartRun(t, s, "integrate")
-	if err := s.PrepareNode(ctx, runEpic, integrate.Path, integrate.Attempt, revision, ""); err != nil {
-		t.Fatalf("PrepareNode: %v", err)
-	}
-	checks := &fakeChecks{store: s}
-	runCostEnd(t, s, checks, store.NodeCheck{
-		ID: runCostDoneID, Epic: runEpic, Path: integrate.Path, Revision: revision,
-		Argv: runCostArgv(), Gate: runCostGate,
-	})
-	runCostEnd(t, s, checks, store.NodeCheck{
+	runCostEnd(t, s, store.NodeCheck{
 		ID: runCostBaseID, Epic: runEpic, Path: "cost", Revision: base, Argv: runCostArgv(), Gate: runCostGate,
-	})
+	}, store.NodeCheckEnd{Stdout: "lint: clean\n"})
+	return reviewWorkIntegration(t, s, revision)
 }
 
-// runCostEnd adds check through checks, the package's fake checks, and ends it with an exit of 0.
-func runCostEnd(t *testing.T, s *store.Store, checks *fakeChecks, check store.NodeCheck) {
+// runCostSetup passes the selected gate and advances the stored base. Process measurements are recorded separately.
+func runCostSetup(t *testing.T, s *store.Store, repo, base, revision string) {
 	t.Helper()
-	ctx := context.Background()
-	if _, err := checks.Run(ctx, check); err != nil {
-		t.Fatalf("Run check %s: %v", check.ID, err)
+	run := runCostBatch(t, s, repo, base, revision)
+	runCostEnd(t, s, store.NodeCheck{
+		ID: store.NodeWorkID(run.ID, run.Attempt, "done 1"), Epic: runEpic, Path: run.Path, Revision: revision,
+		Argv: runCostArgv(), Gate: runCostGate,
+	}, store.NodeCheckEnd{Stdout: "lint: clean\n"})
+	reviewWorkPassIntegration(t, s, run)
+}
+
+func runCostEnd(t *testing.T, s *store.Store, check store.NodeCheck, end store.NodeCheckEnd) {
+	t.Helper()
+	if err := s.AddNodeCheck(t.Context(), check, runClock()); err != nil {
+		t.Fatalf("AddNodeCheck %s: %v", check.ID, err)
 	}
-	if err := s.EndNodeCheck(ctx, check.ID, store.NodeCheckEnd{Stdout: "lint: clean\n"}, runClock()); err != nil {
+	if err := s.EndNodeCheck(t.Context(), check.ID, end, runClock()); err != nil {
 		t.Fatalf("EndNodeCheck %s: %v", check.ID, err)
 	}
 }
@@ -148,21 +138,10 @@ func runCostSeed(t *testing.T, s *store.Store, repo string) runCostSeeded {
 	runCostRecord(t, s, repo, runEpic, "", 21, runCostPassed(60*time.Second))
 	seeded.base = runCostRecord(t, s, repo, runEpic, "node check "+runCostBaseID, 30,
 		runCostPassed(10*time.Second))
-	seeded.candidate = runCostRecord(t, s, repo, runEpic, "node check "+runCostDoneID, 100,
+	doneID := workID(t, s, kindIntegrate, "done 1")
+	seeded.candidate = runCostRecord(t, s, repo, runEpic, "node check "+doneID, 100,
 		runCostPassed(30*time.Second))
 	return seeded
-}
-
-// runCostFreeze prepares the review of the test epic through the runner, which stores the epic's slowdowns and freezes its
-// review, and fails the test when the prepare does.
-func runCostFreeze(t *testing.T, s *store.Store) {
-	t.Helper()
-	run := reviewWorkStartRun(t, s, reviewNodeKind)
-	runner := reviewWorkRunner(s, &fakeSteps{store: s}, &reviewWorkReviewers{}, reviewWorkGetenv(t))
-	prepare := Action{Kind: ActWork, Work: kinds.ActPrepare, Path: run.Path, NodeKind: reviewNodeKind, Run: run}
-	if err := runner.work(context.Background(), epicOf(t, s), prepare, runClock()); err != nil {
-		t.Fatalf("prepare review: %v", err)
-	}
 }
 
 // runCostReview returns the review of the test epic as the store holds it.
@@ -219,12 +198,12 @@ func runCostIDs(samples []runcost.Sample) []int64 {
 // so it is not listed.
 func TestRunCostSlowdownsListedAtReviewFreeze(t *testing.T) {
 	t.Parallel()
-	s, path := openNodeStore(t)
+	s := openRunStore(t)
 	repo, base, candidate := runCostRepo(t, "")
-	runCostSetup(t, s, path, repo, base, candidate)
+	runCostSetup(t, s, repo, base, candidate)
 	seeded := runCostSeed(t, s, repo)
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	if frozen := runCostReview(t, s).Frozen; frozen != candidate {
 		t.Fatalf("review frozen at %s, want the candidate %s", frozen, candidate)
@@ -258,12 +237,16 @@ func TestRunCostSlowdownsListedAtReviewFreeze(t *testing.T) {
 // test floor over the default of 5 seconds, so TestSlow, 20 seconds over its history, is not listed.
 func TestRunCostSlowdownsFloorsFromTheProjectFileAtBase(t *testing.T) {
 	t.Parallel()
-	s, path := openNodeStore(t)
-	repo, base, candidate := runCostRepo(t, "[run_cost]\ntest_floor = 60\n")
-	runCostSetup(t, s, path, repo, base, candidate)
+	s := openRunStore(t)
+	repo, base, _ := runCostRepo(t, "[run_cost]\ntest_floor = 60\n")
+	// Reading the candidate's policy would incorrectly list the slowdown.
+	nodeWrite(t, repo, ".orrery/project.toml", "[run_cost]\ntest_floor = 5\n")
+	nodeGit(t, repo, "commit", "-q", "-am", "lower the test floor")
+	candidate := nodeGit(t, repo, "rev-parse", "HEAD")
+	runCostSetup(t, s, repo, base, candidate)
 	runCostSeed(t, s, repo)
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	if listed := runCostStored(t, s); len(listed) != 0 {
 		t.Errorf("stored slowdowns = %+v, want none: the project file's test_floor of 60s is over the 20s of TestSlow",
@@ -276,10 +259,10 @@ func TestRunCostSlowdownsFloorsFromTheProjectFileAtBase(t *testing.T) {
 // read of its project file would fail the prepare.
 func TestRunCostSlowdownsNoneWithoutRecordedRuns(t *testing.T) {
 	t.Parallel()
-	s, path := openNodeStore(t)
-	runCostSetup(t, s, path, runRepo, runBase, "")
+	s := openRunStore(t)
+	runCostSetup(t, s, runRepo, runBase, runBase)
 
-	runCostFreeze(t, s)
+	reviewWorkPrepare(t, s)
 
 	review := runCostReview(t, s)
 	if review.Frozen != runBase {
@@ -287,5 +270,29 @@ func TestRunCostSlowdownsNoneWithoutRecordedRuns(t *testing.T) {
 	}
 	if review.Slowdowns != "" {
 		t.Errorf("stored slowdowns = %q, want none without a recorded run", review.Slowdowns)
+	}
+}
+
+// A measured check on the same revision cannot stand in for the deciding check's missing run.
+func TestRunCostIgnoresUnrelatedMeasurementAtReviewFreeze(t *testing.T) {
+	t.Parallel()
+	s := openRunStore(t)
+	runCostSetup(t, s, runRepo, runBase, runBase)
+	other := store.NodeCheck{
+		ID: "unrelated-lint", Epic: runEpic, Path: kindIntegrate, Revision: runBase,
+		Argv: runCostArgv(), Gate: runCostGate,
+	}
+	runCostEnd(t, s, other, store.NodeCheckEnd{Stdout: "unrelated lint: clean\n"})
+	runCostRecord(t, s, runRepo, runEpic, "node check "+other.ID, 100, runCostPassed(60*time.Second))
+
+	reviewWorkPrepare(t, s)
+
+	if review := runCostReview(t, s); review.Frozen != runBase || review.Slowdowns != "" {
+		t.Fatalf(
+			"review at %q with slowdowns %q, want %q without unrelated measurements",
+			review.Frozen,
+			review.Slowdowns,
+			runBase,
+		)
 	}
 }
