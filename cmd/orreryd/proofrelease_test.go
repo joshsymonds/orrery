@@ -315,7 +315,7 @@ func newMergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) {
 			Epic:     "c",
 			Task:     "release",
 			Revision: "integrated",
-			Schema:   interpret.OrdinaryIntegratorSchema,
+			Schema:   interpret.OrdinaryIntegratorSchema(),
 			End:      "done",
 			Result:   `{"status":"done","commit":"merge","gates":[]}`,
 		},

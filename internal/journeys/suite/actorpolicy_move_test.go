@@ -96,7 +96,7 @@ func moveObserved(v policyView, want []string) bool {
 func moveIntegratorOffered(raw json.RawMessage) bool {
 	var offered, base map[string]any
 	if json.Unmarshal(raw, &offered) != nil ||
-		json.Unmarshal([]byte(interpret.OrdinaryIntegratorSchema), &base) != nil {
+		json.Unmarshal([]byte(interpret.OrdinaryIntegratorSchema()), &base) != nil {
 		return false
 	}
 	properties, ok := offered["properties"].(map[string]any)
@@ -176,7 +176,7 @@ func moveFacts(t *testing.T, broken bool) []participantFact {
 	facts := policyFacts(t)
 	writer, review := facts[0], facts[1]
 	launch := *writer.Policy
-	launch.Agent, launch.Schema = moveIntegrator, policyUpkeep(t, interpret.OrdinaryIntegratorSchema)
+	launch.Agent, launch.Schema = moveIntegrator, policyUpkeep(t, interpret.OrdinaryIntegratorSchema())
 	integrator := participantFact{
 		Role: moveIntegrator, Caller: moveIntegratorStep, Attempt: moveIntegration, Harness: "claude",
 		Model: "fixture-integrator", Policy: &launch, Status: "done", Echoed: true,
@@ -383,10 +383,10 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 			x.Policy.Schema = policyUpkeep(t, build.ImplementerSchema)
 		})},
 		{"integrator offered no upkeep", schema, true, fact(moveIntegration, func(x *fx) {
-			x.Policy.Schema = json.RawMessage(interpret.OrdinaryIntegratorSchema)
+			x.Policy.Schema = json.RawMessage(interpret.OrdinaryIntegratorSchema())
 		})},
 		{"integrator cannot block", schema, true, fact(moveIntegration, func(x *fx) {
-			x.Policy.Schema = policyUpkeep(t, strings.Replace(interpret.OrdinaryIntegratorSchema,
+			x.Policy.Schema = policyUpkeep(t, strings.Replace(interpret.OrdinaryIntegratorSchema(),
 				`["done", "blocked"]`, `["done"]`, 1))
 		})},
 		{"merged review may block", schema, false, fact(moveMergedReview, func(x *fx) {

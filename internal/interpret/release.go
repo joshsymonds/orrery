@@ -63,7 +63,11 @@ func (r *Runner) recordRelease(ctx context.Context, epic store.ChangeRow, act Ac
 	case store.ReleasePartJudge:
 		return r.recordJudge(ctx, epic, act, at)
 	case store.ReleasePartIntegrator:
-		return r.recordIntegrator(ctx, epic, act, at)
+		err := r.recordIntegrator(ctx, epic, act, at)
+		if errors.Is(err, errMergeChecking) {
+			return nil
+		}
+		return err
 	case store.ReleasePartReview:
 		return r.recordReleaseReview(ctx, epic, act, at)
 	case store.ReleasePartAfterRelease:

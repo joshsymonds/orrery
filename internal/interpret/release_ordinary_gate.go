@@ -29,7 +29,18 @@ func (r *Runner) mergeAgreement(ctx context.Context, epic store.ChangeRow) (proo
 	if !ok {
 		return proof.ActivationSpec{}, proof.ErrUnavailable
 	}
-	return service.MergeAgreement(ctx, epic)
+	spec, err := service.MergeAgreement(ctx, epic)
+	if err != nil {
+		return proof.ActivationSpec{}, fmt.Errorf("merge agreement: %w", err)
+	}
+	return spec, nil
+}
+
+func matchesMergeAgreement(result kinds.ReleaseResult, epic store.ChangeRow, spec proof.ActivationSpec) bool {
+	return result.Error == "" && result.Origin != "" && result.Candidate == "" && result.Tip != "" &&
+		result.Tip == epic.StoredBase && spec.ExecutionBase == result.Tip &&
+		spec.Change == epic.ID && spec.Host == epic.Host && spec.Repository == epic.Repository &&
+		spec.TargetRef != "" && strings.TrimPrefix(result.Branch, "refs/heads/") == strings.TrimPrefix(spec.TargetRef, "refs/heads/")
 }
 
 // mergeChecks derives every request from the pinned Done gates and the stored
@@ -48,12 +59,9 @@ func mergeChecks(
 		return nil, fmt.Errorf("%w: %w", proof.ErrUnavailable, err)
 	}
 	result, err := kinds.ParseReleaseResult(run.Result)
-	if err != nil || result.Error != "" || result.Origin == "" || result.Candidate != "" || result.Tip == "" ||
-		result.Tip != epic.StoredBase || spec.ExecutionBase != result.Tip ||
-		spec.Change != epic.ID || spec.Host != epic.Host || spec.Repository != epic.Repository ||
-		spec.TargetRef == "" || strings.TrimPrefix(result.Branch, "refs/heads/") != strings.TrimPrefix(spec.TargetRef, "refs/heads/") ||
+	if err != nil || !matchesMergeAgreement(result, epic, spec) ||
 		row.Epic != epic.ID || row.Task != run.Path || row.Revision != result.Tip ||
-		row.End != releaseDone || row.Schema != OrdinaryIntegratorSchema {
+		row.End != releaseDone || row.Schema != OrdinaryIntegratorSchema() {
 		return nil, proof.ErrStale
 	}
 	ret, err := parseIntegratorReturn([]byte(row.Result))
@@ -98,6 +106,11 @@ func mergeChecks(
 	return checks, nil
 }
 
+// Pass the reason to the release state machine so recovery sees a durable stop.
+func mergeStop(stage string, reason error) (string, error) {
+	return fmt.Sprintf("Release stopped at merge %s: %v", stage, reason), nil
+}
+
 // Drive one missing gate at a time. The next decision reads the durable check,
 // including on restart. A failed, lost or mismatched run is never resubmitted.
 func (r *Runner) checkMerge(
@@ -112,14 +125,14 @@ func (r *Runner) checkMerge(
 	}
 	spec, err := r.mergeAgreement(ctx, flow.Epic)
 	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrUnavailable) || errors.Is(err, proof.ErrForbidden) {
-		return "release merge authority: " + err.Error(), nil
+		return mergeStop("authority", err)
 	}
 	if err != nil {
 		return "", fmt.Errorf("merge authority: %w", err)
 	}
-	checks, err := mergeChecks(flow, run, head, spec, gates)
-	if err != nil {
-		return "release merge selection: " + err.Error(), nil
+	checks, selectionErr := mergeChecks(flow, run, head, spec, gates)
+	if selectionErr != nil {
+		return mergeStop("selection", selectionErr)
 	}
 	for _, check := range checks {
 		_, readErr := flow.MergeReceipt(check)
@@ -194,9 +207,9 @@ func mergePending(flow store.EpicFlow, run store.NodeRun) bool {
 // mergeLaunch runs after grant waits. Rebuild from live ownership even when
 // the queued check was recovered from a previous controller.
 func (r *Runner) mergeLaunch(ctx context.Context, check store.NodeCheck) error {
-	flow, err := r.store.EpicFlow(ctx, check.Epic)
-	if err != nil {
-		return fmt.Errorf("merge gate owner: %w", err)
+	flow, flowErr := r.store.EpicFlow(ctx, check.Epic)
+	if flowErr != nil {
+		return fmt.Errorf("merge gate owner: %w", flowErr)
 	}
 	if !slices.ContainsFunc(flow.Checks, func(c store.NodeCheck) bool {
 		return c.State == store.NodeRunning && c.MatchesMergeGate(check)

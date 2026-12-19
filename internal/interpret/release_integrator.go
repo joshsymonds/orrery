@@ -143,16 +143,18 @@ const IntegratorSchema = `{
 
 // OrdinaryIntegratorSchema distinguishes engine-owned checks. A return from the old
 // assignment may have run the gates itself and cannot request a second run.
-var OrdinaryIntegratorSchema = strings.NewReplacer(
-	"true when you ran the gate on the merged tree, false when you skipped it.",
-	"true to request an engine check on the committed merge, false to skip it.",
-	"Why it ran or why it was safe to skip, naming any covering gate on this merged tree.",
-	"Why to request this gate or why a skip is safe, naming any covering gate.",
-).Replace(IntegratorSchema)
+func OrdinaryIntegratorSchema() string {
+	return strings.NewReplacer(
+		"true when you ran the gate on the merged tree, false when you skipped it.",
+		"true to request an engine check on the committed merge, false to skip it.",
+		"Why it ran or why it was safe to skip, naming any covering gate on this merged tree.",
+		"Why to request this gate or why a skip is safe, naming any covering gate.",
+	).Replace(IntegratorSchema)
+}
 
 func integratorSchema() string {
 	if ordinary.Enabled() {
-		return OrdinaryIntegratorSchema
+		return OrdinaryIntegratorSchema()
 	}
 	return IntegratorSchema
 }
@@ -482,11 +484,7 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 		return fmt.Errorf("read result of node %s: %w", act.Path, err)
 	}
 	merge := releaseMerge(epic.Repository, row.Workspace, result)
-	var decodeReason string
-	ret, err := parseIntegratorReturn([]byte(row.Result))
-	if err != nil {
-		decodeReason = err.Error()
-	}
+	ret, decodeErr := parseIntegratorReturn([]byte(row.Result))
 	run := store.ReleaseRun{
 		Part: store.ReleasePartIntegrator, Position: position, Attempt: act.Run.Attempt, Step: integratorStepName,
 		Start: merge.tip, End: row.End, Evidence: ret.Evidence, At: at,
@@ -494,19 +492,16 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	replan := false
 	var reviews []store.ReleaseRun
 	switch {
-	case row.End == releaseDone && decodeReason == "":
+	case row.End == releaseDone && decodeErr == nil:
 		facts := r.integratorFactsOf(ctx, epic, flow, act.Run, result)
 		if run, reviews, err = r.passIntegrator(ctx, flow, act, merge, ret, facts, run); err != nil {
-			if errors.Is(err, errMergeChecking) {
-				return nil
-			}
 			return err
 		}
-	case row.End == stepReturned && ret.Status == releaseBlocked && decodeReason == "":
+	case row.End == stepReturned && ret.Status == releaseBlocked && decodeErr == nil:
 		run.Reason = blockedReason(merge, ret)
 		replan = namesDecisions(ret)
 	case row.End == releaseDone:
-		run.Reason = integratorReason(merge) + "; " + decodeReason
+		run.Reason = integratorReason(merge) + "; " + decodeErr.Error()
 	default:
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
 	}
@@ -1018,7 +1013,7 @@ func ReadoptCheck(
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}
-		if row.Schema != IntegratorSchema && row.Schema != OrdinaryIntegratorSchema {
+		if row.Schema != IntegratorSchema && row.Schema != OrdinaryIntegratorSchema() {
 			return nil, nil
 		}
 		flow, err := epics.EpicFlow(ctx, row.Epic)
