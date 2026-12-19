@@ -157,7 +157,7 @@ func TestFarewellWitnessIsRedAtBaseAndGreenAfter(t *testing.T) {
 		"farewell-overlay.json": FarewellOverlay,
 	})
 	red, passed := goTest(t, call, FarewellCapture())
-	if passed || !strings.Contains(red, "--- FAIL: "+FarewellTest) ||
+	if passed || !strings.Contains(red, FarewellTestFile+":") || !strings.Contains(red, "--- FAIL: "+FarewellTest) ||
 		!strings.Contains(red, `farewell() = "hello", want "hello, goodbye"`) {
 		t.Fatalf("expected TestFarewell to fail on the greeting alone before writing:\n%s", red)
 	}

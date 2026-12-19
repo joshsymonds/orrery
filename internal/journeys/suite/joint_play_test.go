@@ -258,6 +258,7 @@ func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
 	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: jointDelivery, Outcome: "ok", Data: data})
 	return nil
 }
+
 func jointReleasedAt(r *v1.DeliveryRecord, change string) string {
 	for _, c := range r.GetPlan().GetChanges() {
 		if c.GetId() == change {

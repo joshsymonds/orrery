@@ -90,7 +90,13 @@ func jointCase() journeys.Scenario {
 		})
 		return append(checks, jointChecks(events)...)
 	}
-	return sc
+	// The greeting has two reviews and one fulfillment, each measuring
+	// the claim and the project test. The farewell adds two project tests
+	// and two separately counted claim runs. Each checkout is exercised.
+	return countGoWork(sc, map[string]int{
+		"direct": 3, "recipe": 8, "gate": 3, "checkout": 2,
+		"farewell-capture": 2, "farewell-reproduction": 1, "farewell-recipe": 2,
+	})
 }
 
 // jointRequired names the checks jointChecks reports.
