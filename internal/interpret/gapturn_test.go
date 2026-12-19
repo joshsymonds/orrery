@@ -310,6 +310,81 @@ func TestTaskAndClosureGapsGetTurnsGapTurn(t *testing.T) {
 	})
 }
 
+// T1 holds the only Requirement and fails before there is any integrated work to review.
+// The planner must see both gaps. Rebuilding T1 must then start a full review of the new revision.
+func TestTaskGapBeforeFirstIntegrationGetsPlannerTurn(t *testing.T) {
+	t.Parallel()
+	w := newIntegrateWorld(t, pinnedTo(builtinPin(t)), viaRunnerPass())
+	cfg := nodeConfig(w.s, w.fakes)
+	reviewers := &reviewLoopReviewers{reviewWorkReviewers: &reviewWorkReviewers{}}
+	cfg.Reviewers, cfg.Ending, cfg.Logger = reviewers, w.s, w.runner.logger
+	cfg.Steps = &reviewLoopSteps{store: w.s}
+	w.runner = New(cfg)
+	w.pass()
+	const file = "internal/interpret/runner.go"
+	task := runTask("gapped", file)
+	task.Gate = integrateDoneGate
+	completeTurn(t, w.s, store.PlannerTurnResult{
+		Decisions: []string{}, Tasks: []store.EpicTaskInput{task},
+		Outline: "one task", Outcome: "complete",
+		Actions: []store.EpicActionInput{{Kind: store.ActionFailTask, Task: 1, Reason: gapTurnFailure}},
+	})
+	gapTurnFailTask(t, w.s)
+	reviewLoopDrive(t, w.s, w.runner, nil, gapTurnPlanBefore)
+	if w.logs.Len() != 0 {
+		t.Errorf("drive logged: %s", w.logs)
+	}
+	flow := reviewLoopFlowOf(t, w.s)
+	if flow.Review.Frozen != "" || flow.Review.Clean != "" || len(flow.Review.Verdicts) != 0 ||
+		len(reviewers.calls) != 0 {
+		t.Fatalf("review before integration = %+v, starts = %+v", flow.Review, reviewers.calls)
+	}
+	failure := runAt(t, w.s, reviewLoopReview).Output
+	if !strings.Contains(failure, "no current integration") {
+		t.Fatalf("review output = %q, want the missing integration reason", failure)
+	}
+	reasons := map[string]string{
+		"review":  failure,
+		"task:T1": "T1 ended as a gap holding R1: " + gapTurnFailure,
+	}
+	pending := gapTurnPending(t, w.s)
+	if len(pending) != len(reasons) || len(flow.GapTurns) != len(reasons) {
+		t.Fatalf("pending = %+v, gap turns = %+v, want one each for review and task:T1", pending, flow.GapTurns)
+	}
+	for key, reason := range reasons {
+		if !slices.ContainsFunc(pending, func(trigger store.EpicTrigger) bool {
+			return strings.HasPrefix(trigger.Cause, "gap "+key+": "+reason+"\n")
+		}) || !slices.ContainsFunc(flow.GapTurns, func(turn store.GapTurn) bool {
+			return turn.Gap == key && turn.Reason == reason && turn.Turn == 1 && turn.Base == w.base
+		}) {
+			t.Fatalf("missing %s at %s in triggers %+v or turns %+v", key, w.base, pending, flow.GapTurns)
+		}
+	}
+
+	w.carryOut(w.actionTurn(store.EpicActionInput{Kind: store.ActionSendBack, Task: 1, Reason: "repair lint"}))
+	w.pass()
+	w.reaccept(1, w.base, w.commit(w.base, file, "package interpret\n"))
+	w.pass()
+	const batch = "conclude/G1/fix/S1/reintegrate"
+	w.endGate(batch, 0, "")
+	w.pass()
+	landed := w.requireAdvanced(batch)
+	completeTurn(t, w.s, gapRoundPlanned())
+	w.pass()
+
+	flow = reviewLoopFlowOf(t, w.s)
+	if landed == w.base || flow.Review.Frozen != landed || flow.Review.Clean != "" {
+		t.Fatalf("review = %+v, want a fresh review at %s before approval", flow.Review, landed)
+	}
+	want := []reviewWorkCall{
+		{name: "security", base: w.base, revision: landed},
+		{name: "tests", base: w.base, revision: landed},
+	}
+	if !reflect.DeepEqual(reviewers.calls, want) {
+		t.Errorf("reviewer starts = %+v, want %+v", reviewers.calls, want)
+	}
+}
+
 // gapTurnFailTask ends the test epic's one task as a gap, as the planner's fail_task does: it carries out the pending
 // actions the turn left, which hold that fail_task on gapTurnFailure.
 func gapTurnFailTask(t *testing.T, s *store.Store) {

@@ -115,7 +115,7 @@ func TestReviewLoopFindingTheOwnerKeptClosesByAnswerInRoundOne(t *testing.T) {
 	if decisionLoopStarted(t, got, "correct@1/closure", "close security-1") {
 		t.Error("the round one closure started a verifier for the finding the owner's answer closed")
 	}
-	wantRounds := []store.ReviewRound{{Round: 1, Revision: runBase, Outcome: "passed"}}
+	wantRounds := []store.ReviewRound{{Round: 1, Revision: reviewLoopRevision, Outcome: "passed"}}
 	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
 		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)
 	}
@@ -124,7 +124,7 @@ func TestReviewLoopFindingTheOwnerKeptClosesByAnswerInRoundOne(t *testing.T) {
 		reviewLoopCleanStallCause, reviewLoopCleanStallWakeCause,
 	})
 	reviewLoopWantClean(t, got)
-	const output = "epic " + runEpic + " ended clean at " + runBase + "\nClosed by decision:\n- security-1 in round 1"
+	const output = "epic " + runEpic + " ended clean at " + reviewLoopRevision + "\nClosed by decision:\n- security-1 in round 1"
 	if conclude := runAt(t, got.s, "conclude"); conclude.Output != output {
 		t.Errorf("conclude output = %q, want %q", conclude.Output, output)
 	}
@@ -155,8 +155,8 @@ func TestReviewLoopObservationTheOwnerAcceptedClosesByAnswerInRoundTwo(t *testin
 		t.Error("the round two closure started a verifier for the finding the answer closed")
 	}
 	wantRounds := []store.ReviewRound{
-		{Round: 1, Revision: runBase, Outcome: "failed"},
-		{Round: 2, Revision: runBase, Outcome: "passed"},
+		{Round: 1, Revision: reviewLoopRevision, Outcome: "failed"},
+		{Round: 2, Revision: reviewLoopRevision, Outcome: "passed"},
 	}
 	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
 		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)

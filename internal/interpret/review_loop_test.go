@@ -15,10 +15,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
-// reviewLoopFlow is the workflow the review loop tests pin: the plan that holds the epic's first turn, then the review,
-// then the correction loop of at most two rounds, each a fix plan then closure, then conclude. It is the built-in's review,
-// correct and conclude nodes, with the plan before them that the first fix plan's ledger trigger needs, and without the
-// red and release nodes, which these tests do not run.
+// reviewLoopFlow pins the review, correction and conclusion nodes. The initial plan takes the creation trigger
+// before the first fix plan claims its ledger trigger. The workflow stops at conclusion so a clean epic stalls there.
 const reviewLoopFlow = `name: review-loop
 nodes:
   - id: plan
@@ -49,11 +47,12 @@ nodes:
     kind: conclude
 `
 
-// The phase the test epic starts in, the path of its review run, and how many passes a drive may take before it fails.
+// Review a different revision from the initial base so checking the wrong end of the change is observable.
 const (
-	reviewLoopPhase  = "built"
-	reviewLoopReview = "review"
-	reviewLoopPasses = 30
+	reviewLoopPhase    = "built"
+	reviewLoopRevision = "abcdef0123456789abcdef0123456789abcdef01"
+	reviewLoopReview   = "review"
+	reviewLoopPasses   = 30
 )
 
 // The causes of the triggers the planner turns of the test epic claim, in turn order: the epic's creation, then each fix
@@ -236,8 +235,8 @@ func reviewLoopRestartScript() []reviewLoopEnd {
 	}
 }
 
-// createReviewLoopEpic stores the test epic at phase built, at its stored base and with no Requirements, pinned to
-// reviewLoopFlow.
+// createReviewLoopEpic starts the review fixture with a passed integration. The creation trigger is still pending,
+// so each case can drive its own first plan without manufacturing review verdicts or ledger entries.
 func createReviewLoopEpic(t *testing.T, s *store.Store) {
 	t.Helper()
 	read := func(string) ([]byte, bool, error) { return []byte(reviewLoopFlow), true, nil }
@@ -254,6 +253,7 @@ func createReviewLoopEpic(t *testing.T, s *store.Store) {
 	}); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, reviewLoopRevision))
 }
 
 // reviewLoopFlowOf returns the test epic as its flow reads from the store.
@@ -418,8 +418,21 @@ func reviewLoopCaseWith(t *testing.T, script []reviewLoopEnd, turn reviewLoopTur
 	if err != nil {
 		t.Fatalf("EpicReview: %v", err)
 	}
+	if review.Frozen != reviewLoopRevision {
+		t.Errorf("review froze at %q, want integrated revision %q", review.Frozen, reviewLoopRevision)
+	}
 	started := make([]string, 0, len(reviewers.calls))
 	for _, call := range reviewers.calls {
+		if call.base != runBase || call.revision != reviewLoopRevision {
+			t.Errorf(
+				"%s reviewed %s..%s, want %s..%s",
+				call.name,
+				call.base,
+				call.revision,
+				runBase,
+				reviewLoopRevision,
+			)
+		}
 		started = append(started, call.name)
 	}
 	return reviewLoopOutcome{
@@ -504,8 +517,8 @@ func TestReviewLoopAllHoldsEndsCleanWithoutARound(t *testing.T) {
 	if len(got.review.Rounds) != 0 {
 		t.Errorf("rounds = %+v, want none: a clean review leaves no round to correct", got.review.Rounds)
 	}
-	if got.review.Clean != runBase {
-		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
+	if got.review.Clean != reviewLoopRevision {
+		t.Errorf("clean revision = %q, want %q", got.review.Clean, reviewLoopRevision)
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "tests"})
 	reviewLoopWantCauses(
@@ -526,6 +539,23 @@ func TestReviewLoopAllHoldsEndsCleanWithoutARound(t *testing.T) {
 func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopFindingScript("closed"))
+
+	for _, unit := range []struct{ path, part, agent string }{
+		{reviewLoopReview, "reviewer 1", "reviewer-security"},
+		{reviewLoopReview, "reviewer 2", "reviewer-tests"},
+		{reviewLoopReview, "verify 1 1", reviewVerifierRole},
+		{"correct@1/closure", "close security-1", reviewVerifierRole},
+	} {
+		id := workID(t, got.s, unit.path, unit.part)
+		step, err := got.s.Step(t.Context(), id)
+		if err != nil {
+			t.Fatalf("read %s step %s: %v", unit.part, id, err)
+		}
+		if step.Agent != unit.agent || !step.ReadOnly || step.Revision != reviewLoopRevision {
+			t.Errorf("%s ran as %q at %q (read-only %t), want read-only %s at %s",
+				unit.part, step.Agent, step.Revision, step.ReadOnly, unit.agent, reviewLoopRevision)
+		}
+	}
 
 	want := []store.ReviewVerdict{
 		{Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1"), Verdict: "fails"},
@@ -557,12 +587,12 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 	if !reflect.DeepEqual(got.review.Ledger, wantLedger) {
 		t.Errorf("ledger = %+v, want %+v", got.review.Ledger, wantLedger)
 	}
-	wantRounds := []store.ReviewRound{{Round: 1, Revision: runBase, Outcome: "passed"}}
+	wantRounds := []store.ReviewRound{{Round: 1, Revision: reviewLoopRevision, Outcome: "passed"}}
 	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
 		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)
 	}
-	if got.review.Clean != runBase {
-		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
+	if got.review.Clean != reviewLoopRevision {
+		t.Errorf("clean revision = %q, want %q", got.review.Clean, reviewLoopRevision)
 	}
 	reviewLoopWantCauses(t, got, []string{
 		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopCleanStallCause, reviewLoopCleanStallWakeCause,
@@ -578,8 +608,8 @@ func TestReviewLoopFindingOpenAfterTwoRoundsParksAfterUnmovedGapRound(t *testing
 	got := reviewLoopCaseWith(t, reviewLoopFindingScript("open", "open"), reviewLoopUnmovedTurn)
 
 	wantRounds := []store.ReviewRound{
-		{Round: 1, Revision: runBase, Outcome: "failed"},
-		{Round: 2, Revision: runBase, Outcome: "failed"},
+		{Round: 1, Revision: reviewLoopRevision, Outcome: "failed"},
+		{Round: 2, Revision: reviewLoopRevision, Outcome: "failed"},
 	}
 	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
 		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)
@@ -610,8 +640,8 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	got := reviewLoopCase(t, reviewLoopFindingScript("open", "open"))
 
 	wantRounds := []store.ReviewRound{
-		{Round: 1, Revision: runBase, Outcome: "failed"},
-		{Round: 2, Revision: runBase, Outcome: "failed"},
+		{Round: 1, Revision: reviewLoopRevision, Outcome: "failed"},
+		{Round: 2, Revision: reviewLoopRevision, Outcome: "failed"},
 	}
 	if !reflect.DeepEqual(got.review.Rounds, wantRounds) {
 		t.Errorf("rounds = %+v, want %+v", got.review.Rounds, wantRounds)
@@ -715,8 +745,8 @@ func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 		t.Errorf("verdicts = %+v, want %+v", got.review.Verdicts, want)
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "security", "security", "security", "tests"})
-	if got.review.Clean != runBase {
-		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
+	if got.review.Clean != reviewLoopRevision {
+		t.Errorf("clean revision = %q, want %q", got.review.Clean, reviewLoopRevision)
 	}
 	reviewLoopWantCauses(
 		t,

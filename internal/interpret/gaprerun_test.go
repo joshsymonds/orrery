@@ -450,6 +450,7 @@ func gapRerunReviewStore(t *testing.T) {
 	ctx := context.Background()
 	s := openRunStore(t)
 	createRunEpic(t, s, store.EpicWorkflow{})
+	reviewWorkPassIntegration(t, s, reviewWorkIntegration(t, s, gapRerunNewBase))
 	path := gapRerunPath("review")
 	if err := s.StartNodes(ctx, runEpic, []store.NodeRun{{
 		Path: path, ID: store.NodeRunID(runEpic, path, 0, "start"), Node: reviewNodeKind, Kind: reviewNodeKind,
@@ -462,8 +463,8 @@ func gapRerunReviewStore(t *testing.T) {
 	if err := runner.carry(ctx, epic, prepare); err != nil {
 		t.Fatalf("carry the prepare: %v", err)
 	}
-	if review, err := s.EpicReview(ctx, runEpic); err != nil || review.Frozen != epic.StoredBase {
-		t.Fatalf("review = %+v, %v, want it frozen at the stored base %s", review, err, epic.StoredBase)
+	if review, err := s.EpicReview(ctx, runEpic); err != nil || review.Frozen != gapRerunNewBase {
+		t.Fatalf("review = %+v, %v, want it frozen at the new integration %s", review, err, gapRerunNewBase)
 	}
 	if got := runAt(t, s, path).Revision; got != epic.StoredBase {
 		t.Fatalf("review run revision = %q, want the stored base %s", got, epic.StoredBase)
