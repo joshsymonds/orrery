@@ -127,7 +127,7 @@ for p in "${pkgs[@]}"; do
             ./internal/build) tests=(TestOrdinaryCheckID TestDecideOrdinary) ;;
             ./internal/kinds) tests=(TestOrdinaryWitness TestOrdinaryIntegrate) ;;
             ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}" "${FAKE_CLOSURE-TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure}") ;;
-            ./internal/planner) tests=(TestOrdinaryDeliveryShippedChange) ;;
+            ./internal/planner) tests=(TestDeliveryShippedChange) ;;
             ./cmd/orreryd)
                 read -ra tests <<<"${FAKE_ORRERYD_TESTS:?}"
                 ;;
