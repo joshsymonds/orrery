@@ -1,0 +1,42 @@
+package kinds
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// OrdinaryWitness binds the selected test reproductions to the successful
+// integration attempt. Give the independent reviewer the actual outputs. An
+// exit code alone cannot establish that a particular test caught the defect.
+func OrdinaryWitness(rows Rows) (string, error) {
+	for _, run := range slices.Backward(rows.Runs) {
+		if run.Kind != kindIntegrate || run.State != store.NodeEnded || run.Outcome != outcomePassed || run.Revision != rows.Epic.StoredBase || run.Revision == "" {
+			continue
+		}
+		choice, _ := recordedVerifications(run.Result)
+		if choice == nil {
+			break
+		}
+		var facts strings.Builder
+		for _, c := range choice.Reproductions {
+			if !c.Run && strings.TrimSpace(c.Reason) != "" {
+				fmt.Fprintf(&facts, "Skipped reproduction %s: %s\n", c.Requirement, c.Reason)
+			}
+		}
+		for _, req := range choice.reproductionTests(rows.Epic.Requirements) {
+			check, _, ok := reproCheck(rows.Checks, run, req.ID)
+			if !ok || check.State != store.NodeEnded || check.NotRun != "" || check.TimedOut || check.Revision == "" ||
+				check.Stopped != "" || check.Exit == store.EnvironmentExit || !slices.Equal(check.Argv, req.Item.Capture) || check.Limit != req.Item.Limit {
+				return "", fmt.Errorf("no completed reproduction for %s on %s", req.ID, run.Revision)
+			}
+			fmt.Fprintf(&facts, "Reproduction %s at %s with tests from %s on base %s (overlay %s), argv %q, exit %d, stdout %q, stderr %q\n",
+				req.ID, check.ID, run.Revision, rows.Epic.Base, check.Revision, check.Argv, check.Exit, check.Stdout, check.Stderr)
+		}
+		return facts.String(), nil
+	}
+	return "", errors.New("no current integration for the independent reviewer")
+}
