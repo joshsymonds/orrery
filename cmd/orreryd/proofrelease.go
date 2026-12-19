@@ -134,7 +134,8 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 	return now, nil
 }
 
-// brief reads the release's live agreement, selection, evidence and the duties of the Change's pinned roster.
+// brief reads the release's live agreement, selection, evidence, the checks the integration's selection skipped and
+// the duties of the Change's pinned roster.
 func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (enginehost.ReleaseBrief, error) {
 	var brief enginehost.ReleaseBrief
 	now, err := r.live(ctx, spec)
@@ -146,7 +147,9 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		return brief, fmt.Errorf("release before and after: %w", err)
 	}
 	attempt := now.attempt
-	witness, err := kinds.OrdinaryWitness(kinds.Rows{Epic: attempt.Epic, Runs: attempt.Runs, Checks: attempt.Checks})
+	witness, skips, err := kinds.OrdinaryWitness(
+		kinds.Rows{Epic: attempt.Epic, Runs: attempt.Runs, Checks: attempt.Checks},
+	)
 	if err == nil && witness == "" {
 		return brief, fmt.Errorf("empty integration witness: %w", proof.ErrUnavailable)
 	}
@@ -173,6 +176,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Authority:     spec.Authority,
 		Director:      spec.Actor,
 		BeforeAfter:   evidence + "\n" + witness,
+		Skips:         skips,
 		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions),
 		Intent:        attempt.Epic.Intent,
 		Approach:      attempt.Epic.Approach,

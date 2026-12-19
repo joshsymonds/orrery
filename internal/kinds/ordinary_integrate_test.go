@@ -359,6 +359,16 @@ func TestPlannedSelectionRefusals(t *testing.T) {
 				"reproduction R1 is named twice",
 			},
 		},
+		{
+			// OrdinaryWitness has no output to give the reviewer, so the release review could never start.
+			"every test item's reproduction skipped",
+			`{"gates":[{"gate":"just check","run":true,"reason":"go"},{"gate":"just lint","run":true,"reason":"go"}],` +
+				`"reproductions":[{"requirement":"R1","run":false,"reason":"the test predates the change"}]}`,
+			[]string{
+				"every test item's reproduction is skipped (R1), and the independent reviewer judges a reproduction's " +
+					"output, so the release could never be reviewed: run at least one of them",
+			},
+		},
 	} {
 		if got := PlannedSelectionRefusals(tc.selection, gates, requirements); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: refusals %q, want %q", tc.name, got, tc.want)

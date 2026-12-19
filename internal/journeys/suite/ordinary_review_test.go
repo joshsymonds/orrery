@@ -32,7 +32,8 @@ import (
 // ordinaryReview answers it as the fresh independent reviewer would, from live reads only: each claim's obligation and
 // declaration (authority) and, through witness.Joint, its expectation, observation, manifest and the named test's
 // outputs, all with the session's own proof_get at the pinned snapshot; the actual diff the publication makes at its
-// destination with real git; and the retained before and after evidence. Each challenge names the brief duty it
+// destination with real git; the retained before and after evidence; and, only when the brief lists skips, each skip
+// against the paths the Change changes (ordinarySkips). Each challenge names the brief duty it
 // answers, and every duty the brief lists is answered (ordinaryDuties). It records one ordinaryReviewEvent:
 //
 //   - ordinaryReviewEvent end: Proof from "reviewer", Role and Attempt of the verifier's turn. Outcome
@@ -79,6 +80,15 @@ type ordinaryBrief struct {
 		Undo   string `json:"undo"`
 	} `json:"steps"`
 	Duties []ordinaryDuty `json:"duties"`
+	Skips  []ordinarySkip `json:"skips"`
+}
+
+// ordinarySkip is one check the selection skipped, as sent by the controller.
+type ordinarySkip struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+	By     string `json:"by"`
 }
 
 // ordinaryDuty is one responsibility the review carries, as enginehost.ReleaseDuty encodes it.
@@ -273,7 +283,12 @@ func ordinaryReview(ctx context.Context, t *turn) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer := ordinaryAnswer(p, rulings, ordinaryDuties(p.brief, append(challenges, reviewed...)))
+	skipped, err := ordinarySkips(t.call, p.brief)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Concat(challenges, reviewed, skipped)
+	answer := ordinaryAnswer(p, rulings, ordinaryDuties(p.brief, all))
 	data, err := json.Marshal(answer)
 	if err != nil {
 		return nil, fmt.Errorf("ordinary review: encode the return: %w", err)
@@ -447,6 +462,42 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 		out[i].Claims = all
 	}
 	return out, nil
+}
+
+// ordinarySkips challenges each check the selection skipped before any diff existed against the paths the whole Change
+// actually changes, read with real git only when there is a skip. The fixture's gate and reproduction cover its Go
+// package, so a skip's premise fails when the diff changes a Go file, and that blocks every claim.
+func ordinarySkips(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+	if len(b.Skips) == 0 {
+		return nil, nil
+	}
+	out, err := call(nil, "git", "diff", "--name-only", "--no-renames", b.AgreementBase, b.Candidate, "--")
+	if err != nil {
+		return nil, fmt.Errorf("ordinary review: read the changed paths: %w", err)
+	}
+	var shifted []string
+	for _, path := range strings.Fields(string(out)) {
+		if strings.HasSuffix(path, ".go") {
+			shifted = append(shifted, path)
+		}
+	}
+	challenges := make([]ordinaryChallenge, 0, len(b.Skips))
+	for _, s := range b.Skips {
+		ch := ordinaryChallenge{
+			Source: "before-after",
+			Duty:   "assurance",
+			Challenge: fmt.Sprintf("Does skipped %s %s (%s: %q) hold against %s..%s?",
+				s.Kind, s.Name, s.By, s.Reason, b.AgreementBase, b.Candidate),
+			Finding: "the diff changes no Go file the skipped " + s.Kind + " covers",
+		}
+		if len(shifted) > 0 {
+			ch.Blocking = true
+			ch.Finding = fmt.Sprintf("skipped %s %s left unchecked Go files the diff changes: %s",
+				s.Kind, s.Name, strings.Join(shifted, ", "))
+		}
+		challenges = append(challenges, ch)
+	}
+	return challenges, nil
 }
 
 // A scripted review has no grounds to approve an unfamiliar duty.
@@ -692,6 +743,69 @@ func TestOrdinaryReviewCarriesBlockingFindings(t *testing.T) {
 	})
 	if strings.HasPrefix(clean.Reason, "Refuse") || clean.Claims[0].ReviewUncertainties == nil {
 		t.Fatalf("clean review: %+v", clean)
+	}
+}
+
+// A skip reaches the scripted reviewer through the brief as enginehost encodes it, and the reviewer reads the changed
+// paths only when there is one. A skip whose premise the actual diff refutes blocks every claim; one the diff leaves
+// intact blocks nothing.
+func TestOrdinaryReviewJudgesSkipsAgainstTheDiff(t *testing.T) {
+	t.Parallel()
+	brief := func(skips []ordinarySkip) string {
+		data, err := json.Marshal(ordinaryBrief{
+			Change: "c", Candidate: "tip", Origin: "base", AgreementBase: "base", Skips: skips,
+			Duties: []ordinaryDuty{{Name: "assurance", Must: []string{"Tests would catch a regression."}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	var calls int
+	var diff string
+	read := []string{"git", "diff", "--name-only", "--no-renames", "base", "tip", "--"}
+	call := func(_ []byte, argv ...string) ([]byte, error) {
+		calls++
+		if !slices.Equal(argv, read) {
+			return nil, fmt.Errorf("ran %q, want %q", argv, read)
+		}
+		return []byte(diff), nil
+	}
+	p, err := parseOrdinaryReview(ordinaryTestPrompt(t, brief(nil), "accepted-claim"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, skipErr := ordinarySkips(call, p.brief); skipErr != nil || got != nil || calls != 0 {
+		t.Fatalf("no skips: challenges %+v, %v, after %d calls", got, skipErr, calls)
+	}
+	skip := ordinarySkip{
+		Kind: "gate", Name: "check", Reason: "nothing the check gate covers shifts",
+		By: "planner turn 1 (step s)",
+	}
+	p, err = parseOrdinaryReview(ordinaryTestPrompt(t, brief([]ordinarySkip{skip}), "accepted-claim",
+		"greeting-test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		diff   string
+		blocks bool
+	}{
+		{workflow.GreetingFile + "\n" + workflow.TestFile + "\n", true},
+		{"README.md\n", false},
+	} {
+		calls, diff = 0, tc.diff
+		got, skipErr := ordinarySkips(call, p.brief)
+		if skipErr != nil || calls != 1 || len(got) != 1 || got[0].Blocking != tc.blocks ||
+			got[0].Source != "before-after" || !strings.Contains(got[0].Challenge, skip.Reason) {
+			t.Fatalf("diff %q: challenges %+v, %v, after %d calls", tc.diff, got, skipErr, calls)
+		}
+		answer := ordinaryAnswer(p, []ordinaryRuling{{Index: 1}, {Index: 2}}, got)
+		refused := strings.HasPrefix(answer.Reason, "Refuse release of tip")
+		if refused != tc.blocks || tc.blocks && (len(answer.Claims[0].ReviewUncertainties) != 1 ||
+			len(answer.Claims[1].ReviewUncertainties) != 1) {
+			t.Fatalf("diff %q: answer %+v", tc.diff, answer)
+		}
 	}
 }
 

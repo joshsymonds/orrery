@@ -92,8 +92,10 @@ func PlannedTurn(result string) int64 {
 // PlannedSelectionRefusals returns why selection, the verification a planner return selects, is not one an ordinary
 // integrate run settles as chosen (SettlePlannedVerification): it does not read as a planned selection does; a gate it
 // names is not one of gates, the epic's Done gates, or is named twice; a Done gate is not named; it names a Requirement
-// to capture, which integration never does; or a reproduction names a Requirement with no test item, or one named
-// twice. No refusal is a selection the run records as the planner wrote it.
+// to capture, which integration never does; a reproduction names a Requirement with no test item, or one named twice;
+// or it skips the reproduction of every test item the epic has, so the independent reviewer would have no output to
+// judge (OrdinaryWitness) and the release could never be reviewed. No refusal is a selection the run records as the
+// planner wrote it.
 func PlannedSelectionRefusals(selection string, gates []string, requirements []store.ChangeRequirement) []string {
 	chosen, why := decodeVerifyReturn(selection, false)
 	if why != "" {
@@ -117,8 +119,31 @@ func PlannedSelectionRefusals(selection string, gates []string, requirements []s
 	for _, choice := range chosen.Reproductions {
 		reproduced = append(reproduced, choice.Requirement)
 	}
-	return append(refusals, namedOnce("reproduction", reproduced, requirementIDs(testRequirements(requirements)),
+	tests := requirementIDs(testRequirements(requirements))
+	refusals = append(refusals, namedOnce("reproduction", reproduced, tests,
 		"a Requirement of the epic that names a test item")...)
+	runs := func(id string) bool { return reproduces(chosen.Reproductions, id) }
+	if len(tests) > 0 && !slices.ContainsFunc(tests, runs) {
+		refusals = append(refusals, "every test item's reproduction is skipped ("+strings.Join(tests, ", ")+
+			"), and the independent reviewer judges a reproduction's output, so the release could never be reviewed: "+
+			"run at least one of them")
+	}
+	return refusals
+}
+
+// reproduces reports whether choices leave the test item id to run: no entry names it, or one runs it, since a run
+// wins over a conflicting skip (settleReproductions).
+func reproduces(choices []ReproductionChoice, id string) bool {
+	named := false
+	for _, choice := range choices {
+		if choice.Requirement == id {
+			if choice.Run {
+				return true
+			}
+			named = true
+		}
+	}
+	return !named
 }
 
 // namedOnce returns, in order, a line for each entry of names that is not in allowed, saying it is not what, and for

@@ -95,7 +95,9 @@ func selectionSection(private bool, epic store.ChangeRow) string {
 		"- Name each Done gate once (" + named + ") with whether it runs and why. A gate declared always, or one that " +
 		"does not resolve, runs whatever you choose. Skip one only when nothing it checks can have shifted.\n" +
 		"- A reproduction replays the candidate's test files on the epic's base, and the independent reviewer judges " +
-		"its output. Every test item is reproduced unless you skip it with a reason.\n" +
+		"its output. Every test item is reproduced unless you skip it with a reason; run at least one.\n" +
+		"- You choose before any diff exists. The independent reviewer sees each skip and its reason, and checks it " +
+		"against the actual diff.\n" +
 		"- Name no Requirement to capture: integration proves none, and the release proves each on the integrated " +
 		"candidate.\n\n" +
 		"When you return complete, the plan closes on the batch's receipts once its gates pass and its reproductions " +

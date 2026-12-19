@@ -89,6 +89,8 @@ func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
 		`"reproductions":[{"requirement":"R1","run":true,"reason":"show the defect"}]}`
 	capturing := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
 		`"requirements":[{"requirement":"R1","capture":true,"reason":"T claims it"}]}`
+	skipEvery := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
+		`"reproductions":[{"requirement":"R1","run":false,"reason":"nothing shifts"}]}`
 	for _, tc := range []struct {
 		name         string
 		tasks        bool
@@ -107,6 +109,10 @@ func TestStepContractHoldsTheOrdinaryReturnToItsSelection(t *testing.T) {
 		{"a selection choosing a capture no one reads", true, capturing, []string{
 			"verification: requirement R1 cannot be chosen: integration captures no Requirement, and the release " +
 				"proves each on the integrated candidate; leave requirements out",
+		}},
+		{"a selection the reviewer could never judge", true, skipEvery, []string{
+			"verification: every test item's reproduction is skipped (R1), and the independent reviewer judges a " +
+				"reproduction's output, so the release could never be reviewed: run at least one of them",
 		}},
 		{"an unreadable selection with no task", false, "everything", []string{
 			"verification: the return does not decode: invalid character 'e' looking for beginning of value",
@@ -134,7 +140,8 @@ func TestSelectionSectionNamesEachDoneGate(t *testing.T) {
 		"\"We should only test deltas that we believe might have shifted\" (17 December 2026)",
 		"independent review of the integrated candidate",
 		"final selection", "no planner turn confirms a clean integration", "the plan closes on the batch's receipts",
-		"Name no Requirement to capture",
+		"Name no Requirement to capture", "run at least one", "before any diff exists",
+		"sees each skip and its reason, and checks it against the actual diff",
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("section lacks %q:\n%s", want, section)

@@ -2,6 +2,7 @@ package kinds
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -36,8 +37,8 @@ func ordinaryWitnessRows() (Rows, store.NodeCheck) {
 func TestOrdinaryWitness(t *testing.T) {
 	t.Parallel()
 	rows, check := ordinaryWitnessRows()
-	facts, err := OrdinaryWitness(rows)
-	want := "Skipped gate optional (planner, turn 2): docs only\nSkipped reproduction R3: unchanged test\n" + fmt.Sprintf(
+	facts, skips, err := OrdinaryWitness(rows)
+	want := fmt.Sprintf(
 		"Reproduction R1 at %s with tests from %s on base %s (overlay overlay), argv %q, exit 1, stdout %q, stderr %q\n",
 		check.ID,
 		testRev,
@@ -48,6 +49,15 @@ func TestOrdinaryWitness(t *testing.T) {
 	)
 	if err != nil || facts != want {
 		t.Fatalf("OrdinaryWitness() = %q, %v; want %q", facts, err, want)
+	}
+	// Each skip reaches the reviewer as its own entry with its reason and the turn that chose it, and none is left
+	// for the reviewer to dig out of the reproduction text.
+	wantSkips := []PlannedSkip{
+		{Kind: SkippedGate, Name: "optional", Reason: "docs only", By: "planner"},
+		{Kind: SkippedReproduction, Name: "R3", Reason: "unchanged test", By: "planner"},
+	}
+	if !reflect.DeepEqual(skips, wantSkips) {
+		t.Fatalf("skips %+v, want %+v", skips, wantSkips)
 	}
 	for label, edit := range map[string]func(*store.NodeCheck){
 		"missing":          func(c *store.NodeCheck) { c.ID = "other" },
@@ -62,7 +72,7 @@ func TestOrdinaryWitness(t *testing.T) {
 	} {
 		rows.Checks[0] = check
 		edit(&rows.Checks[0])
-		if _, failure := OrdinaryWitness(rows); failure == nil {
+		if _, _, failure := OrdinaryWitness(rows); failure == nil {
 			t.Errorf("accepted %s reproduction", label)
 		}
 	}
@@ -84,7 +94,7 @@ func TestOrdinaryWitnessIntegration(t *testing.T) {
 	} {
 		rows, _ := ordinaryWitnessRows()
 		edit(&rows)
-		if _, err := OrdinaryWitness(rows); err == nil {
+		if _, _, err := OrdinaryWitness(rows); err == nil {
 			t.Errorf("accepted %s", label)
 		}
 	}
@@ -115,8 +125,8 @@ func TestOrdinaryWitnessNoEligibleTests(t *testing.T) {
 	} {
 		rows, _ := ordinaryWitnessRows()
 		edit(&rows)
-		if facts, err := OrdinaryWitness(rows); err == nil {
-			t.Errorf("accepted %s with facts %q", label, facts)
+		if facts, skips, err := OrdinaryWitness(rows); err == nil {
+			t.Errorf("accepted %s with facts %q and skips %+v", label, facts, skips)
 		}
 	}
 }

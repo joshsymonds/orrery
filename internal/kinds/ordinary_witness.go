@@ -10,11 +10,27 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// OrdinaryWitness binds the selected test reproductions to the successful
-// integration attempt. Give the independent reviewer the actual outputs. An
-// exit code alone cannot establish that a particular test caught the defect,
-// and a list of skipped reproductions alone gives the reviewer nothing to inspect.
-func OrdinaryWitness(rows Rows) (string, error) {
+// The kinds of check a PlannedSkip names.
+const (
+	SkippedGate         = "gate"
+	SkippedReproduction = "reproduction"
+)
+
+// PlannedSkip is one check the recorded selection left out for the integrated candidate, chosen before any diff
+// existed: a Done gate no floor ran, or a test item's reproduction, with the reason given for it and the step that
+// chose it (Verification.Step). The independent reviewer judges whether each reason survives the actual diff.
+type PlannedSkip struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+	By     string `json:"by"`
+}
+
+// OrdinaryWitness binds the selected test reproductions to the successful integration attempt, and returns the actual
+// outputs for the independent reviewer with every check the selection skipped. An exit code alone cannot establish
+// that a particular test caught the defect, and skips alone give the reviewer no output to inspect, so a selection
+// that reproduced no test item gives no witness.
+func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
 	for _, run := range slices.Backward(rows.Runs) {
 		if run.Kind != kindIntegrate || run.State != store.NodeEnded || run.Outcome != outcomePassed ||
 			run.Revision != rows.Epic.StoredBase ||
@@ -27,14 +43,13 @@ func OrdinaryWitness(rows Rows) (string, error) {
 		}
 		tests := choice.reproductionTests(rows.Epic.Requirements)
 		if len(tests) == 0 {
-			return "", fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
+			return "", nil, fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
 		}
 		var facts strings.Builder
-		writeSkipped(&facts, choice)
 		for _, req := range tests {
 			check, _, ok := reproCheck(rows.Checks, run, req.ID)
 			if !ok || !completedReproduction(check, req) {
-				return "", fmt.Errorf("no completed reproduction for %s on %s", req.ID, run.Revision)
+				return "", nil, fmt.Errorf("no completed reproduction for %s on %s", req.ID, run.Revision)
 			}
 			fmt.Fprintf(
 				&facts,
@@ -50,9 +65,9 @@ func OrdinaryWitness(rows Rows) (string, error) {
 				failtext.Tail(check.Stderr),
 			)
 		}
-		return facts.String(), nil
+		return facts.String(), plannedSkips(choice), nil
 	}
-	return "", errors.New("no current integration for the independent reviewer")
+	return "", nil, errors.New("no current integration for the independent reviewer")
 }
 
 func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) bool {
@@ -63,15 +78,21 @@ func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) b
 		check.Limit == req.Item.Limit
 }
 
-func writeSkipped(facts *strings.Builder, choice *Verification) {
+// plannedSkips returns, in recorded order, each gate choice records as not run and each reproduction it skips with a
+// reason, as reproductionTests leaves it out.
+func plannedSkips(choice *Verification) []PlannedSkip {
+	var skips []PlannedSkip
 	for _, g := range choice.Gates {
 		if !g.Run {
-			fmt.Fprintf(facts, "Skipped gate %s (%s, turn %d): %s\n", g.Gate, choice.Step, choice.Turn, g.Reason)
+			skips = append(skips, PlannedSkip{Kind: SkippedGate, Name: g.Gate, Reason: g.Reason, By: choice.Step})
 		}
 	}
 	for _, c := range choice.Reproductions {
-		if !c.Run && strings.TrimSpace(c.Reason) != "" {
-			fmt.Fprintf(facts, "Skipped reproduction %s: %s\n", c.Requirement, c.Reason)
+		if !c.Run && c.Reason != "" {
+			skips = append(skips, PlannedSkip{
+				Kind: SkippedReproduction, Name: c.Requirement, Reason: c.Reason, By: choice.Step,
+			})
 		}
 	}
+	return skips
 }

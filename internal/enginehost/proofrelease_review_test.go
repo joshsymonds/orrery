@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -508,6 +509,37 @@ func TestReleaseReviewComparesFromTheAgreementBase(t *testing.T) {
 	if !strings.Contains(prompt, "from agreementBase to candidate") ||
 		strings.Contains(prompt, "executionBase to candidate") {
 		t.Fatalf("release prompt does not compare the agreement base with the candidate:\n%s", prompt)
+	}
+}
+
+// Each check the selection skipped before any diff existed reaches the reviewer as its own brief entry with its reason,
+// with the instruction to judge it against the actual diff under the owner's words. A brief with no skips prompts as it
+// always has.
+func TestReleaseReviewBriefsEachSkip(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(releaseClean)
+	if _, err := f.review(t); err != nil {
+		t.Fatal(err)
+	}
+	if prompt := f.probe.starts[0].Prompt; strings.Contains(prompt, `"skips"`) ||
+		strings.Contains(prompt, releaseSkipInstruction) {
+		t.Fatalf("a review with no skips was told of skips:\n%s", prompt)
+	}
+	f = newReleaseFixture(releaseClean)
+	f.brief.Skips = []kinds.PlannedSkip{{
+		Kind: kinds.SkippedGate, Name: "check", Reason: "nothing it checks shifts", By: "planner turn 2 (step s)",
+	}}
+	if _, err := f.review(t); err != nil {
+		t.Fatal(err)
+	}
+	prompt := f.probe.starts[0].Prompt
+	for _, want := range []string{
+		`"skips":[{"kind":"gate","name":"check","reason":"nothing it checks shifts","by":"planner turn 2 (step s)"}]`,
+		releaseSkipInstruction, "2026-12-17",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("release prompt lacks %q", want)
+		}
 	}
 }
 
