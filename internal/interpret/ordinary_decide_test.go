@@ -14,12 +14,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// ordinaryKinds returns the kinds of the private ordinary delivery's integrate cases: its plan kind, the build kind and
-// batch as the integrate kind.
-func ordinaryKinds(batch kinds.Kind) map[string]kinds.Kind {
-	return map[string]kinds.Kind{"plan": kinds.Plan{Ordinary: true}, "build": kinds.Build{}, "integrate": batch}
-}
-
 // plannedBatch returns the result of the batch at batchPath that composed T2 into c1 under the planner's selection of
 // its one Done gate.
 func plannedBatch(t *testing.T) string {
@@ -34,7 +28,7 @@ func plannedBatchOn(t *testing.T, base string) string {
 		store.EpicTurn{Seq: 1, Step: "turn-1", State: "succeeded"},
 		`{"gates":[{"gate":"check","run":true,"reason":"Go changed"}]}`,
 		[]kinds.DoneGate{{Name: "check"}},
-		kinds.VerifyScope{Items: []string{"R1"}, Floor: []string{"R1"}, Fallback: []string{"R1"}},
+		kinds.VerifyScope{},
 	)
 	raw, err := json.Marshal(batchResult{
 		Base: base, Candidate: "c1", Composed: []batchCommit{{Task: 2, Commit: "c1"}},
@@ -79,7 +73,7 @@ func TestDecideOrdinaryFixForwardClosesAndEndsBuilt(t *testing.T) {
 			name: "the fix-forward advances with no trigger",
 			flow: planWithChecks(batchNode()),
 			rows: rows,
-			reg:  ordinaryKinds(scripted{0: {Kind: kinds.ActAdvance, Output: "advanced"}}),
+			reg:  integrateKinds(scripted{0: {Kind: kinds.ActAdvance, Output: "advanced"}}),
 			want: []Action{plan, {
 				Kind: ActWork, Work: kinds.ActAdvance, Output: "advanced", Path: batchPath, NodeKind: "integrate",
 				Def: batchNode(), Run: run,
@@ -89,7 +83,7 @@ func TestDecideOrdinaryFixForwardClosesAndEndsBuilt(t *testing.T) {
 			name: "the plan ends built on the failed batch's work beneath the fix",
 			flow: planWithChecks(batchNode()),
 			rows: done,
-			reg:  ordinaryKinds(kinds.Integrate{Ordinary: true}),
+			reg:  integrateKinds(kinds.Integrate{}),
 			want: []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, Built: true}},
 		},
 	})
@@ -140,7 +134,7 @@ func TestPlannedVerificationReadsTheGoverningTurn(t *testing.T) {
 		"s1": selectionReturn(t, selection("one")), "s2": selectionReturn(t, ""),
 		"s3": selectionReturn(t, selection("three")), "bad": {Result: "{"},
 	}
-	scope := kinds.VerifyScope{Tests: []string{"R1"}, Items: []string{"R1"}}
+	scope := kinds.VerifyScope{Tests: []string{"R1"}}
 	pinnedTo := func(seq int64) string {
 		round := kinds.SettlePlannedVerification(turn(seq, "succeeded", "s1"), selection("one"),
 			[]kinds.DoneGate{{Name: "check"}}, kinds.VerifyScope{Round: true})
@@ -233,7 +227,7 @@ func TestPlannedVerificationReadsTheGoverningTurn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Step != tc.step || got.Unplanned != tc.unplanned || got.Fallback != "" {
+			if got.Step != tc.step || got.Unplanned != tc.unplanned {
 				t.Fatalf("verification %+v, want step %q unplanned %q and no fallback", got, tc.step, tc.unplanned)
 			}
 			if tc.unplanned != "" {
@@ -300,8 +294,8 @@ func closingBatch(t *testing.T, outcome string) (store.NodeRun, kinds.Rows) {
 }
 
 // TestDecideOrdinaryBatchClosesThePlanWithoutAPlannerTurn: the passed batch of a plan its planner declared complete
-// advances with no trigger, so no planner turn is asked for; the legacy plan, and an ordinary plan whose planner
-// declared more work, still wake the planner.
+// advances with no trigger, so no planner turn is asked for; a plan whose planner
+// declared more work still wakes the planner.
 func TestDecideOrdinaryBatchClosesThePlanWithoutAPlannerTurn(t *testing.T) {
 	t.Parallel()
 	batch := batchNode()
@@ -320,21 +314,14 @@ func TestDecideOrdinaryBatchClosesThePlanWithoutAPlannerTurn(t *testing.T) {
 			name: "ordinary plan declared complete closes on its batch",
 			flow: planWithChecks(batch),
 			rows: completeRows,
-			reg:  ordinaryKinds(advance),
-			want: []Action{plan, work(complete, nil)},
-		},
-		{
-			name: "legacy plan declared complete still wakes the planner",
-			flow: planWithChecks(batch),
-			rows: completeRows,
 			reg:  integrateKinds(advance),
-			want: []Action{plan, work(complete, batchTrigger("passed", "advanced"))},
+			want: []Action{plan, work(complete, nil)},
 		},
 		{
 			name: "ordinary plan that declared more work wakes the planner",
 			flow: planWithChecks(batch),
 			rows: workingRows,
-			reg:  ordinaryKinds(advance),
+			reg:  integrateKinds(advance),
 			want: []Action{plan, work(working, batchTrigger("passed", "advanced"))},
 		},
 	})
@@ -359,14 +346,14 @@ func TestDecideOrdinaryPlanEndsBuiltOnIntegratedWork(t *testing.T) {
 			name: "integrated claims end the plan built with no capture",
 			flow: planWithChecks(batchNode()),
 			rows: rows,
-			reg:  ordinaryKinds(kinds.Integrate{Ordinary: true}),
+			reg:  integrateKinds(kinds.Integrate{}),
 			want: []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, Built: true}},
 		},
 		{
 			name: "an unclaimed Requirement parks the epic with no recapture",
 			flow: planWithChecks(batchNode()),
 			rows: unclaimed,
-			reg:  ordinaryKinds(kinds.Integrate{Ordinary: true}),
+			reg:  integrateKinds(kinds.Integrate{}),
 			want: []Action{{Kind: ActParkEpic, Reason: reason, Trigger: trigger}},
 		},
 	})

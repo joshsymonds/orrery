@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/kinds"
 )
 
 // TestPromptSizeBuilderRoleNamesEachBuildersStart: each builder of the review, gate triage, task integrate and verify steps
@@ -69,14 +68,6 @@ func TestPromptSizeBuilderRoleNamesEachBuildersStart(t *testing.T) {
 				nodeEndCheck(t, w.s, workID(t, w.s, integrateBatch, "done 1"), 1, "lint failed")
 				w.pass()
 				return w.triageAt(candidate)
-			},
-		},
-		{
-			role: "review-verifier",
-			start: func(t *testing.T) enginehost.StepStart {
-				t.Helper()
-				w := newVerifyWorld(t, claudeRole(roleVerify), claudeRole(roleJudge))
-				return verifyStart(t, w, kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0))
 			},
 		},
 	}

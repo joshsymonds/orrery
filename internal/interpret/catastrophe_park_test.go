@@ -91,7 +91,7 @@ func catastropheParkInterpretOpensParkQuestion(images *worldImages) func(t *test
 		t.Parallel()
 		t.Run("integrate branch moved", func(t *testing.T) {
 			t.Parallel()
-			w, _ := images.integrateWorld(t, atCaptured)
+			w, _ := images.integrateWorld(t, atGatePassed)
 			moved := w.commit(w.base, "e.go", "moved\n")
 			w.git("update-ref", integrateBranch, moved)
 			w.pass()
@@ -100,7 +100,7 @@ func catastropheParkInterpretOpensParkQuestion(images *worldImages) func(t *test
 		})
 		t.Run("integrate branch checked out elsewhere", func(t *testing.T) {
 			t.Parallel()
-			w, _ := images.integrateWorld(t, atCaptured)
+			w, _ := images.integrateWorld(t, atGatePassed)
 			worktree := filepath.Join(t.TempDir(), "epic")
 			w.git("worktree", "add", "-q", worktree, nodeBranchName)
 			w.pass()

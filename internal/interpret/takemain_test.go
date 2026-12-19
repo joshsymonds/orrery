@@ -42,7 +42,7 @@ func newTakeWorld(t *testing.T) takeWorld {
 // internal/a/x.go and task 2's b.go.
 func (w takeWorld) integrated() string {
 	w.t.Helper()
-	candidate := w.toCaptured()
+	candidate := w.toGatePassed()
 	w.pass()
 	if epic := epicOf(w.t, w.s); epic.StoredBase != candidate {
 		w.t.Fatalf("stored base = %q after the first batch, want its candidate %s", epic.StoredBase, candidate)
@@ -77,8 +77,6 @@ func (w takeWorld) started() bool {
 func (w takeWorld) checked() {
 	w.t.Helper()
 	w.endGate(takePath, 0, "")
-	w.pass()
-	w.endCapture(takePath)
 	w.pass()
 }
 
@@ -161,15 +159,12 @@ func TestTakeMainMergesOriginAndMovesBaseAndStoredBaseTogether(t *testing.T) {
 	}
 	w.requireUnmoved(w.base, stored)
 
+	pending := w.pending()
 	w.endGate(takePath, 0, "")
 	w.pass()
-	if got := w.fakes.evidence.calls[captures:]; len(got) != 1 || got[0].revision != merge || got[0].item != "R1" {
-		t.Errorf("captures started = %+v, want R1, green at the stored base, captured at the merge %s", got, merge)
+	if got := w.fakes.evidence.calls[captures:]; len(got) != 0 {
+		t.Errorf("unproved requirements unexpectedly captured: %+v", got)
 	}
-	w.requireUnmoved(w.base, stored)
-	pending := w.pending()
-	w.endCapture(takePath)
-	w.pass()
 
 	run := w.took()
 	line := "merged origin's main at " + origin + " into the stored base " + stored + " as " + merge
@@ -255,12 +250,6 @@ func TestTakeMainWaitsForARunningBatch(t *testing.T) {
 
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	if w.started() {
-		t.Fatalf("take main run = %+v while the batch's capture runs, want none until the batch ends", w.took())
-	}
-	w.endCapture(integrateBatch)
-	w.pass()
-
 	if run := runAt(t, w.s, integrateBatch); run.State != store.NodeEnded || run.Outcome != outcomePassed {
 		t.Fatalf("batch = %+v, want ended passed", run)
 	}
@@ -308,8 +297,6 @@ func TestTakeMainHoldsTheNextBatchWhichComposesOnTheMerge(t *testing.T) {
 		t.Errorf("batch composed on %q, want the merge %s, the stored base the epic took", got, merge)
 	}
 	w.endGate(integrateNextBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateNextBatch)
 	w.pass()
 
 	epic := epicOf(t, w.s)

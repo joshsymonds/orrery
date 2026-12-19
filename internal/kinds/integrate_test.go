@@ -20,16 +20,15 @@ const (
 		`"leftOut":[{"task":1,"reason":"T1 was built on base-0, not on the batch base base-1"}]}`
 )
 
-// composedOne returns unverifiedOne with a verification recorded that decides the batch as it was decided before a
-// choice was made (asBefore).
+// composedOne records a planner selection on the composed batch.
 func composedOne() string {
-	return asBefore(unverifiedOne)
+	return withPlanner(unverifiedOne)
 }
 
 // composedLeftOut returns the result of a batch that composed task 1 and left task 2 out, with a verification recorded
 // as composedOne's.
 func composedLeftOut() string {
-	return asBefore(`{"base":"base-1","candidate":"cand-1","composed":[{"task":1,"commit":"c1"}],` +
+	return withPlanner(`{"base":"base-1","candidate":"cand-1","composed":[{"task":1,"commit":"c1"}],` +
 		`"leftOut":[{"task":2,"reason":"T2 overlaps T1 at a.go"}]}`)
 }
 
@@ -44,7 +43,7 @@ func batchNode(revision, result string, refsChecked bool) Node {
 
 // integrateEpic returns an epic at base-1 stored at base-1, with the Done gates just check and just lint, the
 // Requirements R1 and R2 that name evidence items, and R3 that names none. Its task T1, the one composedOne composes,
-// claims R1 and contributes to R2, so a batch of it captures both.
+// claims R1 and contributes to R2, so both are due at release.
 func integrateEpic() store.ChangeRow {
 	return store.ChangeRow{
 		Base:       "base-1",
@@ -280,139 +279,18 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "Done gate just check failed"},
 		},
 		{
-			"captures that have no run start together",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: gatesPassed()},
-			Action{Kind: ActCapture,
-				IDs:   []string{workID("capture R1"), workID("capture R2")},
-				Items: []string{"R1", "R2"}},
-		},
-		{
-			"missing capture starts while another waits",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{runningCapture("capture R2")}},
-			Action{Kind: ActCapture, IDs: []string{workID("capture R1")}, Items: []string{"R1"}},
-		},
-		{
-			"running capture waits before refs",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				greenCapture("capture R1", true), runningCapture("capture R2"),
-			}},
-			Action{Kind: ActNone},
-		},
-		{
-			"capture lost at a restart reruns",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				lostCapture("capture R1"), greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun")}, Items: []string{"R1"}},
-		},
-		{
-			"rerun of a lost capture waits while it runs",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				lostCapture("capture R1"), runningCapture("capture R1 rerun"), greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActNone},
-		},
-		{
-			"capture lost at a restart twice in a row fails the batch with why",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				lostCapture("capture R1"), lostCapture("capture R1 rerun"), greenCapture("capture R2", true),
-			}},
-			Action{
-				Kind: ActEnd, Outcome: outcomeFailed,
-				Output: "R1 capture failed: not captured: lost at a restart; " + lostStallOf("capture R1"),
-			},
-		},
-		{
-			"rerun that passed stands for its lost capture and the epic advances",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				lostCapture("capture R1"), greenCapture("capture R1 rerun", true), greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActAdvance, Output: "R1 green\nR2 green\nR3 not yet green"},
-		},
-		{
-			"capture not captured for another reason fails red",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				{
-					ID: workID("capture R1"), Phase: evidence.PhaseGreen, State: runEnded,
-					NotCaptured: "killed at its limit",
-				},
-				greenCapture("capture R2", true),
-			}},
-			Action{
-				Kind:    ActEnd,
-				Outcome: outcomeFailed,
-				Output:  "R1 capture failed: not captured: killed at its limit",
-			},
-		},
-		{
-			"a brief its gatherer left fails red with the gatherer's note, for the planner",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				{
-					ID: workID("capture R1"), Phase: evidence.PhaseGreen, State: runEnded,
-					NotCaptured: "left without a capture by its gatherer: R1's evidence needs amending",
-				},
-				greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 capture failed: not captured: left without a " +
-				"capture by its gatherer: R1's evidence needs amending"},
-		},
-		{
-			"capture with no verdict fails red",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				{ID: workID("capture R1"), Phase: evidence.PhaseGreen, State: runEnded},
-				greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 capture failed: not judged"},
-		},
-		{
-			"capture that does not hold advances when nothing regressed",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				greenCapture("capture R1", false), greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActAdvance, Output: "R1 not yet green\nR2 green\nR3 not yet green"},
-		},
-		{
-			"Requirement green at the stored base that no longer holds fails red",
-			batchNode(testRev, composedOne(), true),
-			Rows{
-				Epic:   epic,
-				Checks: gatesPassed(),
-				Runs: []store.NodeRun{{
-					ID: "old-run", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 1,
-				}},
-				Evidence: []store.EvidenceRun{
-					{
-						ID: store.NodeWorkID("old-run", 1, "capture R1"), Phase: evidence.PhaseGreen,
-						State: runEnded, Verdict: evidence.VerdictHolds, Passed: true,
-					},
-					greenCapture("capture R1", false),
-					greenCapture("capture R2", true),
-				},
-			},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 regressed from green at the stored base base-1"},
-		},
-		{
-			"advance lists every Requirement and the left-out lines",
+			"advance lists deferred proof and the left-out lines",
 			batchNode(testRev, composedLeftOut(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				greenCapture("capture R1", true), greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActAdvance,
-				Output: "R1 green\nR2 green\nR3 not yet green\nT2 overlaps T1 at a.go"},
+			Action{
+				Kind:   ActAdvance,
+				Output: "no Requirement is proven at integration; the release proves R1, R2 on the integrated candidate\nT2 overlaps T1 at a.go",
+			},
 		},
 		{
-			"gates and captures passed with refs not checked gives refs",
+			"gates passed with refs not checked gives refs",
 			batchNode(testRev, composedOne(), false),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				greenCapture("capture R1", true), greenCapture("capture R2", true),
@@ -427,7 +305,7 @@ func TestGreenAt(t *testing.T) {
 	t.Parallel()
 	integrated := store.NodeRun{
 		ID:       "int-run",
-		Kind:     "integrate",
+		Kind:     kindTakeMain,
 		Outcome:  outcomePassed,
 		Revision: "base-1",
 		Attempt:  1,
@@ -443,7 +321,7 @@ func TestGreenAt(t *testing.T) {
 		want     map[string]bool
 	}{
 		{
-			"passed capture of a passed integrate run at the revision is green",
+			"passed capture of a passed take main run at the revision is green",
 			Rows{Epic: integrateEpic(), Runs: []store.NodeRun{integrated}, Evidence: []store.EvidenceRun{greenR1}},
 			"base-1",
 			map[string]bool{"R1": true},
@@ -480,15 +358,15 @@ func TestGreenAt(t *testing.T) {
 			map[string]bool{},
 		},
 		{
-			"failed integrate run is not green",
+			"failed take main run is not green",
 			Rows{Epic: integrateEpic(), Runs: []store.NodeRun{{
-				ID: "int-run", Kind: "integrate", Outcome: outcomeFailed, Revision: "base-1", Attempt: 1,
+				ID: "int-run", Kind: kindTakeMain, Outcome: outcomeFailed, Revision: "base-1", Attempt: 1,
 			}}, Evidence: []store.EvidenceRun{greenR1}},
 			"base-1",
 			map[string]bool{},
 		},
 		{
-			"integrate run at another revision is not green",
+			"take main run at another revision is not green",
 			Rows{Epic: integrateEpic(), Runs: []store.NodeRun{integrated}, Evidence: []store.EvidenceRun{greenR1}},
 			"cand-1",
 			map[string]bool{},
@@ -496,13 +374,13 @@ func TestGreenAt(t *testing.T) {
 		{
 			"capture of another attempt is not green",
 			Rows{Epic: integrateEpic(), Runs: []store.NodeRun{{
-				ID: "int-run", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 2,
+				ID: "int-run", Kind: kindTakeMain, Outcome: outcomePassed, Revision: "base-1", Attempt: 2,
 			}}, Evidence: []store.EvidenceRun{greenR1}},
 			"base-1",
 			map[string]bool{},
 		},
 		{
-			"capture of a run that is not an integrate run is not green",
+			"capture of a run that is not an take main run is not green",
 			Rows{Epic: integrateEpic(), Runs: []store.NodeRun{{
 				ID: "int-run", Kind: "evidence", Outcome: outcomePassed, Revision: "base-1", Attempt: 1,
 			}}, Evidence: []store.EvidenceRun{greenR1}},
@@ -515,169 +393,6 @@ func TestGreenAt(t *testing.T) {
 			t.Parallel()
 			if got := GreenAt(tc.rows, tc.revision); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("GreenAt() = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestUnbuilt(t *testing.T) {
-	t.Parallel()
-	red := func(part string, passed bool) store.EvidenceRun {
-		return store.EvidenceRun{
-			ID: store.NodeWorkID("red-run", 1, part), Phase: evidence.PhaseRed, Revision: "base-1",
-			State: runEnded, Verdict: evidence.VerdictFails, Passed: passed,
-		}
-	}
-	redRun := store.NodeRun{ID: "red-run", Kind: "evidence", Outcome: outcomePassed, Attempt: 1}
-	integrated := store.NodeRun{
-		ID:       "int-run",
-		Kind:     "integrate",
-		Outcome:  outcomePassed,
-		Revision: "base-1",
-		Attempt:  1,
-	}
-	green := func(part string) store.EvidenceRun {
-		return store.EvidenceRun{
-			ID: store.NodeWorkID("int-run", 1, "capture "+part), Phase: evidence.PhaseGreen,
-			State: runEnded, Verdict: evidence.VerdictHolds, Passed: true,
-		}
-	}
-	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
-	r2 := store.ChangeRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")}
-	bare := store.ChangeRequirement{ID: "R3", Text: "the docs read well"}
-	cases := []struct {
-		name string
-		rows Rows
-		want []string
-	}{
-		{"nothing to prove is built", Rows{}, nil},
-		{
-			"red at base and green at the stored base is built",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-				Runs:     []store.NodeRun{redRun, integrated},
-				Evidence: []store.EvidenceRun{red("R1", true), green("R1")},
-			},
-			nil,
-		},
-		{
-			"requirement that names no item is named",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{bare},
-				},
-			},
-			[]string{"R3 names no evidence item"},
-		},
-		{
-			"green at the stored base without a red at the base is built",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-				Runs:     []store.NodeRun{redRun, integrated},
-				Evidence: []store.EvidenceRun{green("R1")},
-			},
-			nil,
-		},
-		{
-			"requirement with no red at the base and no green is named for its green",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-			},
-			[]string{"R1 is not green at the stored base base-1"},
-		},
-		{
-			"red that did not pass does not count toward green",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-				Runs:     []store.NodeRun{redRun},
-				Evidence: []store.EvidenceRun{red("R1", false)},
-			},
-			[]string{"R1 is not green at the stored base base-1"},
-		},
-		{
-			"red in an evidence run that failed does not count toward green",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-				Runs: []store.NodeRun{{
-					ID: "red-run", Kind: "evidence", Outcome: outcomeFailed, Attempt: 1,
-				}},
-				Evidence: []store.EvidenceRun{red("R1", true)},
-			},
-			[]string{"R1 is not green at the stored base base-1"},
-		},
-		{
-			"red at another revision does not count toward green",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-				Runs: []store.NodeRun{redRun},
-				Evidence: []store.EvidenceRun{{
-					ID: store.NodeWorkID("red-run", 1, "R1"), Phase: evidence.PhaseRed, Revision: "base-0",
-					State: runEnded, Verdict: evidence.VerdictFails, Passed: true,
-				}},
-			},
-			[]string{"R1 is not green at the stored base base-1"},
-		},
-		{
-			"red without green at the stored base is named",
-			Rows{
-				Epic: store.ChangeRow{
-					Base:         "base-1",
-					StoredBase:   "base-1",
-					Requirements: []store.ChangeRequirement{r1},
-				},
-				Runs:     []store.NodeRun{redRun},
-				Evidence: []store.EvidenceRun{red("R1", true)},
-			},
-			[]string{"R1 is not green at the stored base base-1"},
-		},
-		{
-			"each Requirement not green at the stored base gets its own line in contract order",
-			Rows{
-				Epic: store.ChangeRow{
-					Base: "base-1", StoredBase: "base-1",
-					Requirements: []store.ChangeRequirement{r1, bare, r2},
-				},
-				Runs:     []store.NodeRun{redRun},
-				Evidence: []store.EvidenceRun{red("R2", true)},
-			},
-			[]string{
-				"R1 is not green at the stored base base-1",
-				"R3 names no evidence item",
-				"R2 is not green at the stored base base-1",
-			},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := Unbuilt(tc.rows); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("Unbuilt() = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -799,67 +514,8 @@ func TestMetAtBase(t *testing.T) {
 	}
 }
 
-// TestIntegrateCapturesOnlyTheRequirementsItsBatchTouched decides a batch whose one composed task, T1, claims R2 while
-// R1 belongs to a task another batch integrated. Only R2 is captured at the candidate. R1 is no cause and reads green
-// when it is green at the stored base, and not yet green when it is not. A result whose composed tasks do not decode
-// captures every Requirement that names an item.
-func TestIntegrateCapturesOnlyTheRequirementsItsBatchTouched(t *testing.T) {
-	t.Parallel()
-	epic := integrateEpic()
-	epic.Tasks = []store.ChangeTask{
-		batchTask(1, []string{"R2"}, nil),
-		{Seq: 2, Status: taskDone, Batch: "plan/S0/integrate", Requirements: []string{"R1"}},
-	}
-	earlier := store.NodeRun{
-		ID: "earlier-run", Kind: "integrate", Outcome: outcomePassed, Revision: "base-1", Attempt: 1,
-	}
-	earlierR1 := store.EvidenceRun{
-		ID: store.NodeWorkID("earlier-run", 1, "capture R1"), Phase: evidence.PhaseGreen,
-		State: runEnded, Verdict: evidence.VerdictHolds, Passed: true,
-	}
-	const undecodable = `{"base":"base-1","candidate":"cand-1","composed":["c1"],"leftOut":[]}`
-	cases := []decideCase{
-		{
-			"only the Requirement the batch's task claims is captured",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: gatesPassed()},
-			Action{Kind: ActCapture, IDs: []string{workID("capture R2")}, Items: []string{"R2"}},
-		},
-		{
-			"a Requirement the batch left alone keeps its green at the stored base",
-			batchNode(testRev, composedOne(), true),
-			Rows{
-				Epic: epic, Checks: gatesPassed(), Runs: []store.NodeRun{earlier},
-				Evidence: []store.EvidenceRun{earlierR1, greenCapture("capture R2", true)},
-			},
-			Action{Kind: ActAdvance, Output: "R1 green at the stored base base-1; no task of this batch changes it, " +
-				"so it was not captured again\nR2 green\nR3 not yet green"},
-		},
-		{
-			"a Requirement the batch left alone that is not green at the stored base is no cause",
-			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{greenCapture("capture R2", true)}},
-			Action{Kind: ActAdvance, Output: "R1 not yet green\nR2 green\nR3 not yet green"},
-		},
-		{
-			"a result whose composed tasks do not decode captures every Requirement",
-			batchNode(testRev, asBefore(undecodable), false),
-			Rows{Epic: epic, Checks: gatesPassed()},
-			Action{
-				Kind:  ActCapture,
-				IDs:   []string{workID("capture R1"), workID("capture R2")},
-				Items: []string{"R1", "R2"},
-			},
-		},
-	}
-	checkDecisions(t, Integrate{}, cases)
-}
-
-// TestGreenAtCarriesWhatABatchDidNotCapture reads green at candidates whose integrate runs captured only part of the
-// Requirements. A Requirement a run did not capture is green when it is green at the base the run's result names, down
-// a chain of such bases; one the run captured and that did not pass is not, whatever the base held; and bases that lead
-// back to each other end the walk.
-func TestGreenAtCarriesWhatABatchDidNotCapture(t *testing.T) {
+// TestGreenAtTracksTakeMainBases checks that verdicts only carry when a capture ran cleanly.
+func TestGreenAtTracksTakeMainBases(t *testing.T) {
 	t.Parallel()
 	passed := func(id, revision, base string) store.NodeRun {
 		result := ""
@@ -868,7 +524,7 @@ func TestGreenAtCarriesWhatABatchDidNotCapture(t *testing.T) {
 				`"leftOut":[]}`
 		}
 		return store.NodeRun{
-			ID: id, Kind: "integrate", Outcome: outcomePassed, Revision: revision, Attempt: 1, Result: result,
+			ID: id, Kind: kindTakeMain, Outcome: outcomePassed, Revision: revision, Attempt: 1, Result: result,
 		}
 	}
 	capture := func(run, requirement string, ok bool) store.EvidenceRun {
@@ -889,21 +545,26 @@ func TestGreenAtCarriesWhatABatchDidNotCapture(t *testing.T) {
 		want     map[string]bool
 	}{
 		{
-			"an uncaptured Requirement carries its green from the run's base",
+			"missing capture cannot carry green",
 			[]store.NodeRun{passed("first", "base-1", ""), passed("second", "cand-1", "base-1")},
-			[]store.EvidenceRun{capture("first", "R1", true), capture("second", "R2", true)},
+			[]store.EvidenceRun{capture("first", "R1", true)},
 			"cand-1",
-			map[string]bool{"R1": true, "R2": true},
+			map[string]bool{},
 		},
 		{
-			"green carries down a chain of bases",
+			"clean captures with no verdict carry down a chain of bases",
 			[]store.NodeRun{
-				passed("first", "base-1", ""), passed("second", "cand-1", "base-1"),
+				passed("first", "base-1", ""),
+				passed("second", "cand-1", "base-1"),
 				passed("third", "cand-2", "cand-1"),
 			},
-			[]store.EvidenceRun{capture("first", "R1", true), capture("second", "R2", true)},
+			[]store.EvidenceRun{
+				capture("first", "R1", true),
+				undeterminedRun(store.NodeWorkID("second", 1, "capture R1")),
+				undeterminedRun(store.NodeWorkID("third", 1, "capture R1")),
+			},
 			"cand-2",
-			map[string]bool{"R1": true, "R2": true},
+			map[string]bool{"R1": true},
 		},
 		{
 			"a captured Requirement that did not pass is not green, though its base held it",
@@ -922,7 +583,10 @@ func TestGreenAtCarriesWhatABatchDidNotCapture(t *testing.T) {
 		{
 			"bases that lead back to each other end the walk",
 			[]store.NodeRun{passed("first", "cand-1", "cand-2"), passed("second", "cand-2", "cand-1")},
-			nil,
+			[]store.EvidenceRun{
+				undeterminedRun(store.NodeWorkID("first", 1, "capture R1")),
+				undeterminedRun(store.NodeWorkID("second", 1, "capture R1")),
+			},
 			"cand-1",
 			map[string]bool{},
 		},

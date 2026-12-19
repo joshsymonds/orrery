@@ -36,12 +36,12 @@ type worldImage struct {
 }
 
 // walkPoint is a point of a world's walk that a world image holds: at gate is the end of toGate, at captured the end of
-// toCaptured.
+// toGatePassed.
 type walkPoint int
 
 const (
 	atGate walkPoint = iota
-	atCaptured
+	atGatePassed
 )
 
 // TestFromWorldImages runs the tests that start from a world image as its subtests, each named for what it shows, over
@@ -108,8 +108,6 @@ func walkedImages(t *testing.T, w *integrateWorld) (worldImage, worldImage) {
 	candidate := w.toGate()
 	gate := imageOf(t, w, candidate)
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	return gate, imageOf(t, w, candidate)
 }
 

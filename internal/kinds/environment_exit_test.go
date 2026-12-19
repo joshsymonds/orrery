@@ -314,10 +314,10 @@ func TestCostEnvironmentExit(t *testing.T) {
 	checkDecisions(t, Cost{}, cases)
 }
 
-// TestIntegrateEnvironmentExitCaptures: a capture that exits 75 reruns however often while each run fails otherwise
+// TestTakeMainEnvironmentExitCaptures: a capture that exits 75 reruns however often while each run fails otherwise
 // than every run before it, and one that repeats an earlier run, with the same stderr but for its numbers and ids at
-// the same commit, fails the batch with that fact and the stderr, a cause the planner reads, and never parks.
-func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
+// the same commit, fails the merge with that fact and the stderr, a cause the planner reads, and never parks.
+func TestTakeMainEnvironmentExitCaptures(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
 	five := make([]store.EvidenceRun, 0, 6)
@@ -335,7 +335,7 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 	cases := []decideCase{
 		{
 			"capture that exits 75 reruns",
-			batchNode(testRev, composedOne(), true),
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", "slot"), greenCapture("capture R2", true),
 			}},
@@ -343,7 +343,7 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 		},
 		{
 			"a fifth exit of 75 that differs from every earlier one reruns",
-			batchNode(testRev, composedOne(), true),
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: append(five, greenCapture("capture R2", true))},
 			Action{
 				Kind: ActCapture, IDs: []string{workID(runWork("capture R1", 5))}, Items: []string{"R1"},
@@ -351,7 +351,7 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 		},
 		{
 			"rerun that exits 75 waits while it runs",
-			batchNode(testRev, composedOne(), true),
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", "slot"), runningCapture("capture R1 rerun"),
 				greenCapture("capture R2", true),
@@ -359,8 +359,8 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"capture that exits 75 as the run before it did fails the batch with why",
-			batchNode(testRev, composedOne(), true),
+			"capture that exits 75 as the run before it did fails the merge with why",
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", noSlotAt), environmentCapture("capture R1 rerun", noSlotAgain),
 				greenCapture("capture R2", true),
@@ -368,8 +368,8 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated("capture R1")},
 		},
 		{
-			"capture that exits 75 as a run before the one before it did fails the batch with why",
-			batchNode(testRev, composedOne(), true),
+			"capture that exits 75 as a run before the one before it did fails the merge with why",
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", noSlotAt), environmentCapture("capture R1 rerun", lostBox),
 				environmentCapture("capture R1 rerun rerun", noSlotAgain), greenCapture("capture R2", true),
@@ -378,25 +378,30 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 		},
 		{
 			"rerun that passes stands for its capture that exited 75",
-			batchNode(testRev, composedOne(), true),
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				environmentCapture("capture R1", "slot"),
 				greenCapture("capture R1 rerun", true),
 				greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActAdvance, Output: "R1 green\nR2 green\nR3 not yet green"},
+			Action{Kind: ActAdvance, Output: mergedLine + "R1 green\nR2 not yet green\nR3 not yet green"},
 		},
 		{
 			"capture that exits 1 is not rerun and is not green",
-			batchNode(testRev, composedOne(), true),
+			checkedMerge(),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				failedCapture("capture R1"),
 				greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActAdvance, Output: "R1 not yet green\nR2 green\nR3 not yet green"},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 regressed from green at the stored base base-1"},
 		},
 	}
-	checkDecisions(t, Integrate{}, cases)
+	for i := range cases {
+		base, green := greenBatch()
+		cases[i].rows.Runs = []store.NodeRun{base}
+		cases[i].rows.Evidence = append(cases[i].rows.Evidence, green)
+	}
+	checkDecisions(t, TakeMain{}, cases)
 }
 
 // TestEvidenceEnvironmentExit: an evidence node's capture that exits 75 reruns while it fails otherwise than every run

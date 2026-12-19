@@ -90,8 +90,8 @@ func TestClosesPlanReturnsSurprisesToThePlanner(t *testing.T) {
 		"no plan runs over the batch": func(_ *store.NodeRun, rows *Rows) {
 			rows.Runs = rows.Runs[1:]
 		},
-		"the verification is a step's choice, not the planner's": func(run *store.NodeRun, _ *Rows) {
-			run.Result = composedOne()
+		"the batch has no verification": func(run *store.NodeRun, _ *Rows) {
+			run.Result = unverifiedOne
 		},
 		"the batch composed nothing": func(run *store.NodeRun, _ *Rows) {
 			verified, _ := recordedVerifications(run.Result)

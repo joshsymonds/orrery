@@ -49,8 +49,8 @@ func (w *integrateWorld) requireSentBack(seq int64, reason string) {
 }
 
 // TestIntegrateBranchMergeAdvancesBranchOnlyAfterGreenGate: two accepted tasks that change different files compose on
-// the stored base. While the batch's Done gate runs the epic's branch stays at the stored base, and it stays there
-// while the capture runs after a green gate. Once the capture ends the branch is at the candidate, and each task's
+// the stored base. While the batch's Done gate runs the epic's branch stays at the stored base, and once
+// the gate passes the branch is at the candidate, and each task's
 // revision is an ancestor of it.
 func TestIntegrateBranchMergeAdvancesBranchOnlyAfterGreenGate(t *testing.T) {
 	t.Parallel()
@@ -68,11 +68,6 @@ func TestIntegrateBranchMergeAdvancesBranchOnlyAfterGreenGate(t *testing.T) {
 		t.Errorf("branch while the gate runs = %s, want the stored base %s", tip, w.base)
 	}
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	if tip := w.git("rev-parse", integrateBranch); tip != w.base {
-		t.Errorf("branch while the capture runs = %s, want the stored base %s", tip, w.base)
-	}
-	w.endCapture(integrateBatch)
 	w.pass()
 
 	if run := runAt(t, w.s, integrateBatch); run.State != store.NodeEnded || run.Outcome != outcomePassed {
@@ -121,8 +116,6 @@ func TestIntegrateBranchMergeSendsConflictedTaskBackWithNoPlannerAction(t *testi
 	w.accept(2, w.base, second)
 	w.pass()
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	turns := len(epicOf(t, w.s).Turns)
 	w.pass()
 

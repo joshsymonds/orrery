@@ -233,8 +233,6 @@ func TestFailureLedgerRecordsAndJoins_FailedWriteChangesNothing(t *testing.T) {
 	}
 	nodeEndCheck(t, w.s, rerun, 0, "")
 	passKeepingLogs(w)
-	w.endCapture(integrateBatch)
-	passKeepingLogs(w)
 
 	if tip := w.git("rev-parse", integrateBranch); tip != candidate {
 		t.Errorf("branch = %s, want it advanced to the candidate %s", tip, candidate)

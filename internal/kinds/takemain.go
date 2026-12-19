@@ -80,11 +80,10 @@ func TakingMain(runs []store.NodeRun) bool {
 // the prepare fetches origin's default branch and merges it into the stored base. A result with an error ends the run
 // failed with it, and one whose stored base already holds origin's commit ends it passed with nothing merged. A merge
 // that conflicts, or whose migrations collide, is the resolver step's (resolve). Once the run has a revision, the merge
-// commit, it is checked as an integrate run's candidate is: every Done gate runs there, each triaged when it fails,
+// commit, every Done gate runs there, each triaged when it fails,
 // then each Requirement that is green at the stored base is captured there, and the run ends failed on a gate that
-// failed or a Requirement that regressed or was not captured, and advances otherwise (settle). No verification step
-// chooses among the gates: the merge brings in changes no task of the epic describes, so every gate runs. A paused epic
-// starts no work.
+// failed or a Requirement that regressed or was not captured, and advances otherwise (settle).
+// The merge brings in changes no task describes, so every gate runs. A paused epic starts no work.
 func (TakeMain) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Result == "" {
@@ -154,8 +153,7 @@ func resolve(run store.NodeRun, rows Rows) Action {
 // takeMainRequirements returns the Requirements a take main run captures at its merge, in contract order: each that
 // names an evidence item, is not marked read after release, and is green at base, the stored base the run merged
 // origin's commit into. The merge brings in changes no task describes, so any of them may have changed. A Requirement
-// that was not green at the stored base is not green at the merge either, and the batch of the task that builds it
-// captures it.
+// that was not green at the stored base is not green at the merge either, and release proves it on the integrated candidate.
 func takeMainRequirements(rows Rows, base string) []store.ChangeRequirement {
 	green := GreenAt(rows, base)
 	var requirements []store.ChangeRequirement

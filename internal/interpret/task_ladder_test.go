@@ -19,11 +19,6 @@ func TestTaskLadderPlanEndsWithoutParkingOnGaps(t *testing.T) {
 	red := ended(startOf("red", "red", "evidence", 0), "passed")
 	reg := integrateKinds(scripted{})
 	one := []store.ChangeRequirement{itemRequirement("R1")}
-	// recaptured returns epicRows with orreryd's recapture of R1 at s1 applied, its green run judged fails.
-	recaptured := func(epicRows kinds.Rows) kinds.Rows {
-		epicRows.Evidence = append(epicRows.Evidence, recaptureFailed())
-		return recapturing(epicRows, recaptureOfR1(store.AmendmentApplied))
-	}
 	// rows returns the rows of a plan that completes after turn 1, with stored base s1, and whose task 2 of turn 2 holds
 	// R1 with status.
 	rows := func(status string) kinds.Rows {
@@ -44,18 +39,11 @@ func TestTaskLadderPlanEndsWithoutParkingOnGaps(t *testing.T) {
 			want: []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, Built: true}},
 		},
 		{
-			name: "control: the same plan with its task failed recaptures the Requirement",
+			name: "a failed task cannot supply the integrated claim",
 			flow: flow,
 			rows: rows("failed"),
 			reg:  reg,
-			want: []Action{{Kind: ActRecapture, Items: []string{"R1"}}},
-		},
-		{
-			name: "control: once that recapture did not pass, the plan parks the epic on the Requirement",
-			flow: flow,
-			rows: recaptured(rows("failed")),
-			reg:  reg,
-			want: []Action{{Kind: ActParkEpic, Reason: recapturedR1, Trigger: unbuiltTrigger(recapturedR1)}},
+			want: []Action{{Kind: ActParkEpic, Reason: unclaimedR1, Trigger: unbuiltTrigger(unclaimedR1)}},
 		},
 	})
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -19,9 +18,9 @@ const (
 )
 
 // conflictLeftOut returns unverifiedConflict with the verifications of the batch and of each of task 2's three rounds
-// recorded as they were decided before a choice was made (asBefore).
+// recorded from the same planner turn.
 func conflictLeftOut() string {
-	return asBefore(unverifiedConflict, [2]int64{2, 1}, [2]int64{2, 2}, [2]int64{2, 3})
+	return withPlanner(unverifiedConflict, [2]int64{2, 1}, [2]int64{2, 2}, [2]int64{2, 3})
 }
 
 // conflictEpic returns integrateEpic with tasks 1 to 3, each built on its own revision, and tasks 1 and 2 claimed by the
@@ -61,26 +60,6 @@ func roundChecksPassed() []store.NodeCheck {
 	return []store.NodeCheck{
 		{ID: roundWork("done 1"), State: store.NodeEnded},
 		{ID: roundWork("done 2"), State: store.NodeEnded},
-	}
-}
-
-// roundCapturesPassed returns the captures of R1 and R2 of the first round of task 2 at its commit, passed.
-func roundCapturesPassed() []store.EvidenceRun {
-	return []store.EvidenceRun{
-		{
-			ID:      roundWork("capture R1"),
-			Phase:   evidence.PhaseGreen,
-			State:   runEnded,
-			Verdict: evidence.VerdictHolds,
-			Passed:  true,
-		},
-		{
-			ID:      roundWork("capture R2"),
-			Phase:   evidence.PhaseGreen,
-			State:   runEnded,
-			Verdict: evidence.VerdictHolds,
-			Passed:  true,
-		},
 	}
 }
 
@@ -137,7 +116,7 @@ func pausedConflictEpic() store.ChangeRow {
 }
 
 // TestConflictIntegratorRoundChecksAtItsCommit: a merged round's Done gates run at its commit under ids of the round's
-// own, then its captures there, and a gate or capture that fails ends the round as a failure with its detail. Once they
+// own, and a gate that fails ends the round as a failure with its detail. Once they
 // all pass, the round composes its task.
 func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 	t.Parallel()
@@ -148,23 +127,9 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 		Items:    []string{"just check"},
 		Revision: "m1",
 	}
-	captures := Action{
-		Kind: ActCapture, IDs: []string{roundWork("capture R1"), roundWork("capture R2")},
-		Items: []string{"R1", "R2"}, Revision: "m1",
-	}
 	gateFailed := []store.NodeCheck{{
 		ID: roundWork("done 1"), State: store.NodeEnded, Exit: 1, Stdout: "boom",
 	}}
-	notCaptured := []store.EvidenceRun{
-		{
-			ID: roundWork("capture R1"), Phase: evidence.PhaseGreen, State: runEnded,
-			NotCaptured: "the capture did not start",
-		},
-		{
-			ID: roundWork("capture R2"), Phase: evidence.PhaseGreen, State: runEnded,
-			Verdict: evidence.VerdictHolds, Passed: true,
-		},
-	}
 	cases := []decideCase{
 		{"the first gate starts at the commit", batchNode("cand-1", conflictLeftOut(), true),
 			Rows{Epic: conflictEpic(), Rounds: merged}, gateStarted},
@@ -185,18 +150,10 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 			Action{
 				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "gate just check exit 1"}, Tasks: []int64{2},
 				Output: "Done gate just check failed on commit m1: it exited 1.\n" + changeNote +
-					"\nstdout tail:\nboom\n" + roundFallbackLine,
-			}},
-		{"passed gates start the captures at the commit", batchNode("cand-1", conflictLeftOut(), true),
-			Rows{Epic: conflictEpic(), Rounds: merged, Checks: roundChecksPassed()}, captures},
-		{"a capture that did not run fails the round with its reason", batchNode("cand-1", conflictLeftOut(), true),
-			Rows{Epic: conflictEpic(), Rounds: merged, Checks: roundChecksPassed(), Evidence: notCaptured},
-			Action{
-				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "captures R1 failed"}, Tasks: []int64{2},
-				Output: "The capture of R1 did not run on commit m1: the capture did not start.\n" + roundFallbackLine,
+					"\nstdout tail:\nboom",
 			}},
 		{"a round whose checks pass composes its task at its commit", batchNode("cand-1", conflictLeftOut(), true),
-			Rows{Epic: conflictEpic(), Rounds: merged, Checks: roundChecksPassed(), Evidence: roundCapturesPassed()},
+			Rows{Epic: conflictEpic(), Rounds: merged, Checks: roundChecksPassed()},
 			Action{Kind: ActTaskIntegrator, Items: []string{TaskCompose, "1", "m1"}, Tasks: []int64{2}}},
 	}
 	checkDecisions(t, Integrate{}, cases)

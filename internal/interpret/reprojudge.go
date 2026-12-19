@@ -12,7 +12,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
-	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -32,60 +31,6 @@ type reproJudgment struct {
 	base        string
 	commit      string
 	label       string
-}
-
-// reproJudge carries out one ActReproJudge action of an integrate run, as the first of its items says: the start of a
-// judge's step, or the record of the ruling of a judge whose step has ended. The items after it name the Requirement,
-// the reproduction check and the judge's number.
-func (r *Runner) reproJudge(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
-	judge, err := strconv.ParseInt(act.Items[3], 10, 64)
-	if err != nil {
-		return fmt.Errorf("read the judge of node %s: %w", act.Path, err)
-	}
-	ruling := store.ReproRuling{Check: act.Items[2], Judge: judge}
-	switch act.Items[0] {
-	case kinds.ReproJudgeStart:
-		judged, judgedErr := r.integrateJudgment(ctx, epic, act)
-		if judgedErr != nil {
-			return judgedErr
-		}
-		_, err = r.judgeReproduction(ctx, epic, judged, ruling, act.IDs[0], at)
-		return err
-	case kinds.ReproJudgeRecord:
-		row, stepErr := r.taskStep(ctx, epic.ID, act.Path, act.IDs[0])
-		if stepErr != nil {
-			return stepErr
-		}
-		return r.recordJudgeRuling(ctx, epic, ruling, row, at)
-	default:
-		return fmt.Errorf("judge work %s is not one the executor carries out", act.Items[0])
-	}
-}
-
-// integrateJudgment returns what the judge act starts rules on: the reproduction check act names of the Requirement it
-// names, which the integrate run ran at the epic's base with the test files of its candidate, the batch's tasks that
-// the run composed and that claim or contribute to the Requirement, and the Requirement's red at the epic's base. Its
-// step is labeled with the run's path. A Requirement or check that is not stored is an error.
-func (r *Runner) integrateJudgment(ctx context.Context, epic store.ChangeRow, act Action) (reproJudgment, error) {
-	requirement, err := requirementOf(epic, act.Items[1])
-	if err != nil {
-		return reproJudgment{}, err
-	}
-	flow, err := r.store.EpicFlow(ctx, epic.ID)
-	if err != nil {
-		return reproJudgment{}, fmt.Errorf("read epic %s: %w", epic.ID, err)
-	}
-	i := slices.IndexFunc(flow.Checks, func(check store.NodeCheck) bool { return check.ID == act.Items[2] })
-	if i < 0 {
-		return reproJudgment{}, fmt.Errorf("reproduction %s of node %s is not stored", act.Items[2], act.Path)
-	}
-	tasks := claimingTasks(epic.Tasks, requirement.ID, func(task store.ChangeTask) bool {
-		return task.Batch == act.Path && composedBy(act.Run, task.Seq)
-	})
-	return reproJudgment{
-		requirement: requirement, tasks: tasks, red: baseRed(flow.Evidence, requirement.ID, epic.Base),
-		repro: flow.Checks[i], base: epic.Base, commit: act.Run.Revision, label: act.Path,
-	}, nil
 }
 
 // judgeReproduction starts the step id of the judge that ruling, its check and judge number, is for, to rule on judged
@@ -207,10 +152,7 @@ func amendmentLabel(amended store.EvidenceAmendment) string {
 // ReadoptGate returns the agent gate a re-adopted reproduction judge step row that the interpreter started is restored
 // with: the reproduction judge's gate (enginehost.ReproJudgeGate) for the judge its item names. The judge of an
 // amendment's reproduction, labeled with the amendment (amendmentLabel), takes the judge of the item the amendment asks
-// for. The judge of an integrate run's reproduction, labeled with the run's path, takes the judge of the item of the
-// Requirement one of whose judge ids at the run's attempt (kinds.ReproJudgeID) is the row's. Any other row gets a nil
-// gate. An epic that does not read, an amendment its epic does not hold, and a row whose id is no judge's of its
-// integrate run are errors, so the row is not re-adopted.
+// for. Other steps have no gate here.
 func ReadoptGate(
 	epics interface {
 		EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
@@ -227,32 +169,8 @@ func ReadoptGate(
 		if seq, ok := strings.CutPrefix(row.Task, amendmentLabelPrefix); ok {
 			return amendmentJudgeGate(flow.Epic, seq)
 		}
-		i := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
-			return run.Kind == kindIntegrate && run.Path == row.Task
-		})
-		if i < 0 {
-			return nil, nil
-		}
-		return integrateJudgeGate(flow, flow.Runs[i], row)
+		return nil, nil
 	}
-}
-
-// integrateJudgeGate returns the reproduction judge's gate for the judge of the item of the Requirement of epic one of
-// whose judge ids at the attempt of run, the integrate run row is labeled with, is row's id. A judge's number is the
-// count of the rulings recorded on its reproduction before it, so no judge's number passes the count of rulings, which
-// flow holds. A row whose id is no judge's of run is an error.
-func integrateJudgeGate(flow store.EpicFlow, run store.NodeRun, row store.StepRow) (*gates.Gate, error) {
-	epic := flow.Epic
-	for _, requirement := range epic.Requirements {
-		for judge := range int64(len(flow.Rulings) + 1) {
-			if kinds.ReproJudgeID(run, requirement.ID, judge) == row.ID {
-				gate := enginehost.ReproJudgeGate(requirement.Item.Judge)
-				return &gate, nil
-			}
-		}
-	}
-	return nil, fmt.Errorf("step %s is no reproduction judge of integrate run %s of epic %s", row.ID, run.Path,
-		row.Epic)
 }
 
 // amendmentJudgeGate returns the reproduction judge's gate for the judge of the item the amendment of epic whose seq is

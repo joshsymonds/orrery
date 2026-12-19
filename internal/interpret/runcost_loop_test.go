@@ -93,26 +93,11 @@ type runCostLoopWorld struct {
 	repo      string
 	base      string
 	runner    *Runner
-	steps     *runCostLoopSteps
+	steps     *reviewLoopSteps
 	checks    *fakeChecks
 	reviewers *reviewLoopReviewers
 	commits   []string
 	accepted  int
-}
-
-// runCostLoopSteps stands in for the step service: a verification step ends at once as asBeforeReturn has it, as it does
-// in the integrate tests, and every other step is the review loop's.
-type runCostLoopSteps struct {
-	verify *fakeSteps
-	loop   *reviewLoopSteps
-}
-
-// Start starts a verification step with the verification fake and any other step with the review loop's.
-func (f *runCostLoopSteps) Start(ctx context.Context, start enginehost.StepStart) (string, error) {
-	if start.Schema == VerifySchema {
-		return f.verify.Start(ctx, start)
-	}
-	return f.loop.Start(ctx, start)
 }
 
 // newRunCostLoopWorld stores the test epic on a repository whose project file sets the gate floor to 5 seconds, with its
@@ -145,10 +130,7 @@ func newRunCostLoopWorld(t *testing.T) *runCostLoopWorld {
 	}
 	w := &runCostLoopWorld{
 		t: t, s: s, repo: repo, base: base,
-		steps: &runCostLoopSteps{
-			verify: &fakeSteps{store: s, verified: asBeforeReturn},
-			loop:   &reviewLoopSteps{store: s},
-		},
+		steps:     &reviewLoopSteps{store: s},
 		checks:    &fakeChecks{store: s},
 		reviewers: &reviewLoopReviewers{reviewWorkReviewers: &reviewWorkReviewers{}},
 	}
@@ -158,7 +140,6 @@ func newRunCostLoopWorld(t *testing.T) *runCostLoopWorld {
 		Getenv: reviewWorkGetenv(t), Now: runClock,
 	})
 	w.runner.kinds[kindRelease] = runnerEnds(kinds.Action{Kind: kinds.ActNone})
-	w.steps.verify.wake = w.runner.Wake
 	return w
 }
 
@@ -307,7 +288,11 @@ func (w *runCostLoopWorld) claimTurn(policy runCostLoopPolicy) {
 	for _, trigger := range triggers {
 		causes = append(causes, trigger.Cause)
 	}
-	if err = w.s.CompleteTurn(ctx, runEpic, turn.Seq, policy(w, causes), runClock()); err != nil {
+	plan := policy(w, causes)
+	if len(plan.Tasks) > 0 {
+		storeTurnSelection(w.t, w.s, turn.Seq, plan, allDoneGates(w.t, w.s))
+	}
+	if err = w.s.CompleteTurn(ctx, runEpic, turn.Seq, plan, runClock()); err != nil {
 		w.t.Fatalf("CompleteTurn of turn %d: %v", turn.Seq, err)
 	}
 }
@@ -358,11 +343,11 @@ func (w *runCostLoopWorld) stepOf(path, part string) store.StepRow {
 func (w *runCostLoopWorld) prompt(path, part string) string {
 	w.t.Helper()
 	id := workID(w.t, w.s, path, part)
-	i := slices.IndexFunc(w.steps.loop.calls, func(start enginehost.StepStart) bool { return start.ID == id })
+	i := slices.IndexFunc(w.steps.calls, func(start enginehost.StepStart) bool { return start.ID == id })
 	if i < 0 {
 		w.t.Fatalf("no step %s was started", id)
 	}
-	return w.steps.loop.calls[i].Prompt
+	return w.steps.calls[i].Prompt
 }
 
 // runCostLoopHoldsScript returns the answers of a loop whose security and tests reviewers hold, and whose cost reviewer holds

@@ -6,12 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // retryFailedIntegrateDoneGateRerunsOnCandidateAndAdvancesBranch: a batch whose Done gate failed is rerun by the
-// owner. The gate runs again on the same candidate under the rerun's attempt, the capture follows, and once the batch
+// owner. The gate runs again on the same candidate under the rerun's attempt, and once the batch
 // passes the epic's branch advances to the candidate and the stored base follows it, as a first pass does.
 func retryFailedIntegrateDoneGateRerunsOnCandidateAndAdvancesBranch(images *worldImages) func(t *testing.T) {
 	return func(t *testing.T) {
@@ -48,8 +47,6 @@ func retryFailedIntegrateDoneGateRerunsOnCandidateAndAdvancesBranch(images *worl
 		}
 
 		w.endGate(integrateBatch, 0, "")
-		w.pass()
-		w.endCapture(integrateBatch)
 		pending := w.pending()
 		w.pass()
 
@@ -66,11 +63,12 @@ func retryFailedIntegrateDoneGateRerunsOnCandidateAndAdvancesBranch(images *worl
 		if got := w.pending(); got != pending+1 {
 			t.Errorf("pending triggers = %d, want %d: the passed rerun wakes the planner once", got, pending+1)
 		}
-		if got := len(w.fakes.evidence.calls); got != 1 {
-			t.Errorf("%d evidence runs, want one capture at the candidate", got)
+		if got := len(w.fakes.evidence.calls); got != 0 {
+			t.Errorf("%d unexpected evidence runs", got)
 		}
-		if call := w.fakes.evidence.calls[0]; call.revision != candidate || call.phase != evidence.PhaseGreen {
-			t.Errorf("capture = %+v, want a green capture at the candidate %s", call, candidate)
+		if chosen := recordedVerification(t, w, integrateBatch); chosen.Turn != 1 {
+			t.Errorf("rerun lost the planner selection: %+v", chosen)
 		}
+
 	}
 }

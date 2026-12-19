@@ -42,7 +42,7 @@ const kindRerun = "rerun"
 
 // work carries out one work action of a check node run: the prepare, start, capture, repro, refs check, advance or
 // triage step its kind asks for. An integrate run's prepare claims its batch, and its advance moves the epic's branch;
-// its task integrator, reproduction judge and verification work are their own. A review, closure or rerun run's
+// its task integrator and verification work are their own. A review, closure or rerun run's
 // prepare and start are its own. The work of a release run is carried out by release, and a take main run's prepare,
 // resolver step and advance by takeMainWork.
 func (r *Runner) work(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
@@ -69,8 +69,6 @@ func (r *Runner) work(ctx context.Context, epic store.ChangeRow, act Action, at 
 		return r.advance(ctx, epic, act, at)
 	case kinds.ActTaskIntegrator:
 		return r.taskIntegrator(ctx, epic, act, at)
-	case kinds.ActReproJudge:
-		return r.reproJudge(ctx, epic, act, at)
 	case kinds.ActTriage:
 		return r.triage(ctx, epic, act, at)
 	case kinds.ActVerify:

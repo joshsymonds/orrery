@@ -25,12 +25,10 @@ func (w *integrateWorld) kick() {
 	}
 }
 
-// green ends the Done gate and the capture of the batch at path, both passing, so the pass after it advances the batch.
+// green passes the Done gate and advances the batch at path.
 func (w *integrateWorld) green(path string) {
 	w.t.Helper()
 	w.endGate(path, 0, "")
-	w.pass()
-	w.endCapture(path)
 	w.pass()
 }
 

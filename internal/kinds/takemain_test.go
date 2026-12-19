@@ -103,3 +103,31 @@ func TestTakingMainReadsARunningTakeMainRun(t *testing.T) {
 		t.Errorf("TakingMain = false with a take main run running")
 	}
 }
+
+func TestTakeMainCaptureRetries(t *testing.T) {
+	t.Parallel()
+	lost := lostCapture("capture R1")
+	node := checkedMerge()
+	checkDecisions(t, TakeMain{}, []decideCase{
+		{"retry the lost capture", node, restingRows(gatesPassed(), lost),
+			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun")}, Items: []string{"R1"}}},
+		{"wait for the retry", node, restingRows(gatesPassed(), lost, runningCapture("capture R1 rerun")),
+			Action{Kind: ActNone}},
+		{
+			"a second loss stalls",
+			node,
+			restingRows(gatesPassed(), lost, lostCapture("capture R1 rerun")),
+			Action{
+				Kind:    ActEnd,
+				Outcome: outcomeFailed,
+				Output:  "R1 capture failed: not captured: lost at a restart; " + lostStallOf("capture R1"),
+			},
+		},
+		{
+			"a passed retry preserves green",
+			node,
+			restingRows(gatesPassed(), lost, greenCapture("capture R1 rerun", true)),
+			Action{Kind: ActAdvance, Output: mergedLine + "R1 green\nR2 not yet green\nR3 not yet green"},
+		},
+	})
+}

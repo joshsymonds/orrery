@@ -33,18 +33,18 @@ func TestOrdinaryReproductionBeforeAdvance(t *testing.T) {
 	t.Parallel()
 	rows := Rows{Epic: reproEpic(), Checks: gatesPassed()}
 	node := batchNode(testRev, plannedOne(), false)
-	action := (Integrate{Ordinary: true}).Decide(node, rows)
+	action := (Integrate{}).Decide(node, rows)
 	if action.Kind != ActRepro || !slices.Equal(action.Items, []string{"R1", "R3"}) {
 		t.Fatalf("lost candidate test reproduction before independent review: %s %v", action.Kind, action.Items)
 	}
 	checked := batchNode(testRev, plannedOne(), true)
 	rows.Checks = append(gatesPassed(), runningCheck("repro R1"), reproRan("repro R3", "overlay-R3", 0))
-	if action = (Integrate{Ordinary: true}).Decide(checked, rows); action.Kind != ActNone {
+	if action = (Integrate{}).Decide(checked, rows); action.Kind != ActNone {
 		t.Fatalf("a running reproduction gave %+v, want the run to wait", action)
 	}
 	rows.Checks = append(gatesPassed(), lostCheck("repro R1"), reproRan("repro R3", "overlay-R3", 0))
 	want := Action{Kind: ActRepro, IDs: []string{workID("repro R1 rerun")}, Items: []string{"R1"}}
-	if action = (Integrate{Ordinary: true}).Decide(checked, rows); !reflect.DeepEqual(action, want) {
+	if action = (Integrate{}).Decide(checked, rows); !reflect.DeepEqual(action, want) {
 		t.Fatalf("a reproduction lost once gave %+v, want its rerun %+v", action, want)
 	}
 }
@@ -63,7 +63,7 @@ func TestOrdinaryReproductionsThatRanAdvance(t *testing.T) {
 			"the independent reviewer judges what it shows",
 		"no Requirement is proven at integration; the release proves R1, R2, R3 on the integrated candidate",
 	}, plannedReproLines()...), "\n")
-	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{
+	checkDecisions(t, Integrate{}, []decideCase{
 		{"refs first", batchNode(testRev, plannedOne(), false), rows, Action{Kind: ActRefs}},
 		{"advance", batchNode(testRev, plannedOne(), true), rows, Action{Kind: ActAdvance, Output: output}},
 	})
@@ -133,7 +133,7 @@ func TestOrdinaryReproductionThatDidNotCompleteFailsTheBatch(t *testing.T) {
 	for _, tc := range cases {
 		cause := "the reproduction of R1 did not complete, so the independent reviewer has no output of it to judge: " +
 			tc.why
-		checkDecisions(t, Integrate{Ordinary: true}, []decideCase{{
+		checkDecisions(t, Integrate{}, []decideCase{{
 			tc.name,
 			batchNode(testRev, plannedOne(), true),
 			tc.rows,
@@ -154,7 +154,7 @@ func TestOrdinaryReproductionSkippedIsNotRequired(t *testing.T) {
 	verified := SettlePlannedVerification(plannedTurn(), skipR3, plannedGates(), scope)
 	result := withRecorded(unverifiedOne, &verified, nil)
 	rows := Rows{Epic: reproEpic(), Checks: append(gatesPassed(), reproRan("repro R1", "overlay-R1", 1))}
-	act := (Integrate{Ordinary: true}).Decide(batchNode(testRev, result, true), rows)
+	act := (Integrate{}).Decide(batchNode(testRev, result, true), rows)
 	if act.Kind != ActAdvance || !strings.Contains(act.Output, "verification skipped reproduction R3") ||
 		strings.Contains(act.Output, "reproduction R3 ran") {
 		t.Fatalf("Decide = %+v, want an advance that reports R3 skipped and not run", act)

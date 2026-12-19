@@ -3,7 +3,8 @@ package kinds
 import (
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
+	"strings"
+
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -30,37 +31,14 @@ func TestRulingStopIntegrateGateSaysStoppedByARuling(t *testing.T) {
 	}
 }
 
-// TestRulingStopIntegrateReproductionEndsUnjudged: a reproduction a ruling stopped ends like one killed at its limit:
-// it gets no judge, and the integrate goes on with the reproductions of the other test items.
-func TestRulingStopIntegrateReproductionEndsUnjudged(t *testing.T) {
+func TestRulingStopIntegrateReproductionFailsBatch(t *testing.T) {
 	t.Parallel()
-	epic := reproEpic()
-	captured := []store.EvidenceRun{
-		greenCapture("capture R1", true), greenCapture("capture R2", true), greenCapture("capture R3", true),
+	stopped := reproRan("repro R1", "overlay", -1)
+	stopped.TimedOut, stopped.Stopped = true, "the owner stopped the run"
+	rows := Rows{Epic: reproEpic(), Checks: append(gatesPassed(), stopped, reproRan("repro R3", "other", 0))}
+	act := (Integrate{}).Decide(batchNode(testRev, plannedOne(), true), rows)
+	if act.Kind != ActEnd || act.Outcome != outcomeFailed ||
+		!strings.Contains(act.Output, "a ruling stopped it: the owner stopped the run") {
+		t.Fatalf("stopped reproduction: %+v", act)
 	}
-	stoppedR1 := store.NodeCheck{
-		ID: workID("repro R1"), State: store.NodeEnded, Exit: -1, TimedOut: true, Stopped: "the owner stopped the run",
-	}
-	// rows returns the epic with its captures green, its Done gates passed, and checks and rulings.
-	rows := func(checks []store.NodeCheck, rulings []store.ReproRuling) Rows {
-		return Rows{Epic: epic, Checks: append(gatesPassed(), checks...), Evidence: captured, Rulings: rulings}
-	}
-	const allGreen = "R1 green\nR2 green\nR3 green"
-	cases := []decideCase{
-		{
-			"stopped reproduction gets no judge while the other test item's does",
-			batchNode(testRev, composedOne(), true),
-			rows([]store.NodeCheck{stoppedR1, passedCheck("repro R3")}, nil),
-			reproJudgeAction(ReproJudgeStart, "R3", "repro R3", 0),
-		},
-		{
-			"stopped reproduction adds no cause and the integrate advances",
-			batchNode(testRev, composedOne(), true),
-			rows([]store.NodeCheck{stoppedR1, passedCheck("repro R3")}, []store.ReproRuling{
-				ruled("repro R3", evidence.VerdictHolds),
-			}),
-			Action{Kind: ActAdvance, Output: allGreen},
-		},
-	}
-	checkDecisions(t, Integrate{}, cases)
 }

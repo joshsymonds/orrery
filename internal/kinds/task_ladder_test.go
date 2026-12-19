@@ -43,18 +43,18 @@ func TestTaskLadderUnbuiltSkipsGappedRequirements(t *testing.T) {
 		{
 			"open task's Requirement that is not green is named, the gapped one is not",
 			Rows{Epic: epic},
-			[]string{"R2 is not green at the stored base base-1"},
+			[]string{"R2 is claimed by no task a passed batch integrated"},
 		},
 		{
-			"nothing is named once the open task's Requirement is green",
+			"a green capture alone cannot integrate the open task",
 			Rows{Epic: epic, Runs: []store.NodeRun{redRun, integrated}, Evidence: []store.EvidenceRun{red, green}},
-			nil,
+			[]string{"R2 is claimed by no task a passed batch integrated"},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Unbuilt(tc.rows); !reflect.DeepEqual(got, tc.want) {
+			if got := IntegratedUnbuilt(tc.rows); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("Unbuilt() = %v, want %v", got, tc.want)
 			}
 		})

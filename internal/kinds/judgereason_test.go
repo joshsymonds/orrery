@@ -20,11 +20,11 @@ func judgedFailing(id string) store.EvidenceRun {
 	}
 }
 
-// greenBatch returns the integrate run that passed at the stored base base-1, and its capture of R1, which passed: R1
+// greenBatch returns the take main run that passed at the stored base base-1, and its capture of R1, which passed: R1
 // is green at the stored base.
 func greenBatch() (store.NodeRun, store.EvidenceRun) {
 	run := store.NodeRun{
-		ID: "int-run", Kind: "integrate", Attempt: 1, State: store.NodeEnded, Outcome: outcomePassed,
+		ID: "int-run", Kind: kindTakeMain, Attempt: 1, State: store.NodeEnded, Outcome: outcomePassed,
 		Revision: "base-1",
 	}
 	capture := store.EvidenceRun{
@@ -42,49 +42,37 @@ func restingRows(checks []store.NodeCheck, captured ...store.EvidenceRun) Rows {
 	}
 }
 
-// TestJudgeCarryRegressionNamesReason: a Requirement green at the stored base whose capture is judged fails names the
-// judge's reason in its regression, so the integrate fails with that line, and a round of the task integrator fails
-// with it, as the next round reads it.
+// At take-main the merge must preserve the previously proved Requirement.
+func checkedMerge() Node {
+	node := takeNode(testRev, `{"base":"base-1","branch":"main","origin":"upstream","merge":"rev-1"}`)
+	node.Run.RefsChecked = true
+	return node
+}
+
+const mergedLine = "merged origin's main at upstream into the stored base base-1 as rev-1\n"
+
 func TestJudgeCarryRegressionNamesReason(t *testing.T) {
 	t.Parallel()
-	t.Run("integrate", func(t *testing.T) {
+	t.Run("take main", func(t *testing.T) {
 		t.Parallel()
-		rows := restingRows(gatesPassed(), judgedFailing(workID("capture R1")), greenCapture("capture R2", true))
-		checkDecisions(t, Integrate{}, []decideCase{{
-			"regression names the reason", batchNode(testRev, composedOne(), true), rows,
+		rows := restingRows(gatesPassed(), judgedFailing(workID("capture R1")))
+		checkDecisions(t, TakeMain{}, []decideCase{{
+			"regression names the reason", checkedMerge(), rows,
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: regressedLine},
 		}})
 	})
-	t.Run("task integrator", func(t *testing.T) {
-		t.Parallel()
-		batch, green := greenBatch()
-		rows := Rows{
-			Epic: conflictEpic(), Runs: []store.NodeRun{batch},
-			Rounds: []store.IntegrateRound{recordedRound(1, RoundMerged, "m1", "", "")}, Checks: roundChecksPassed(),
-			Evidence: []store.EvidenceRun{
-				judgedFailing(roundWork("capture R1")), roundCapturesPassed()[1], green,
-			},
-		}
-		checkDecisions(t, Integrate{}, []decideCase{{
-			"the round's failure names the reason", batchNode("cand-1", conflictLeftOut(), true), rows,
-			Action{
-				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "captures R1 regressed"}, Tasks: []int64{2},
-				Output: "R1 was green at the stored base base-1, and its capture on commit m1 exited 0 and was " +
-					"judged fails: the output shows TestX failing\n" + roundFallbackLine,
-			},
-		}})
-	})
+
 }
 
 // TestJudgeCarryHoldsWithReasonProceeds: a capture that holds and passed proceeds with its judge's reason, as one that
-// holds without one does, so the integrate advances with R1 green.
+// holds without one does, so take main advances with R1 green.
 func TestJudgeCarryHoldsWithReasonProceeds(t *testing.T) {
 	t.Parallel()
 	held := greenCapture("capture R1", true)
 	held.JudgeReason = "the output shows TestX passing"
-	rows := restingRows(gatesPassed(), held, greenCapture("capture R2", true))
-	checkDecisions(t, Integrate{}, []decideCase{{
-		"held capture advances", batchNode(testRev, composedOne(), true), rows,
-		Action{Kind: ActAdvance, Output: "R1 green\nR2 green\nR3 not yet green"},
+	rows := restingRows(gatesPassed(), held)
+	checkDecisions(t, TakeMain{}, []decideCase{{
+		"held capture advances", checkedMerge(), rows,
+		Action{Kind: ActAdvance, Output: mergedLine + "R1 green\nR2 not yet green\nR3 not yet green"},
 	}})
 }

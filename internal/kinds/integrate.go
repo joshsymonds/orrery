@@ -13,12 +13,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The kind names the integrate rules read node runs by. kindLegacySync is the kind of a sync run an earlier orreryd
-// stored: one that ended passed still checked its revision as an integrate run does (integrated).
 const (
-	kindEvidence   = "evidence"
-	kindIntegrate  = "integrate"
-	kindLegacySync = "sync"
+	kindEvidence  = "evidence"
+	kindIntegrate = "integrate"
 )
 
 // The modes of an ActTaskIntegrator action, its first item. TaskStart starts a round's step, TaskRecord records the round
@@ -54,22 +51,9 @@ const (
 	RoundCommitRefused = "commit refused:"
 )
 
-// Integrate is the integrate kind. Its run composes a batch of accepted tasks on the stored base into a candidate, has
-// a verification step choose which of the epic's Done gates run and which Requirements are captured there
-// (batchVerification), runs the gates it chose, captures at the candidate each Requirement a task of the batch claims
-// or contributes to (batchRequirements) and each the choice adds, reproduces selected tests at the epic's base
-// and has the item's judge rule on each reproduction that passed there (reproJudges), and then ends red or advances the
-// epic to the candidate. A Requirement the batch did not capture keeps the green it had at the base the batch composed
-// on (GreenAt).
-//
-// Ordinary is the private ordinary delivery's integrate (ordinary.go): its batch and each conflicting round record the
-// planner's own verification selection in place of a verification step and run the Done gates it settles to, and the
-// batch captures nothing and reproduces the selected tests on the base for independent review. A reproduction that did
-// not complete fails the batch (plannedOutcome); otherwise it advances, asserting no Requirement: the release proves
-// them.
-type Integrate struct {
-	Ordinary bool
-}
+// Integrate composes accepted tasks, runs the Done gates selected by the planner with mandatory floors,
+// and reproduces selected tests on the base for independent review.
+type Integrate struct{}
 
 // integrateResult is the Result an integrate run records when it claims its batch: the tasks compose made into commits
 // and the tasks it left out, each with its reason and, for a merge conflict, the paths it conflicted at.
@@ -85,12 +69,8 @@ type integrateResult struct {
 // Decide decides an integrate run. Without a revision it prepares the batch, or ends passed when the batch is empty.
 // With one it first runs the task integrator rounds of the tasks the batch left out for a merge conflict (conflictRounds),
 // then reads what compose made of the batch, and ends failed when nothing was composed. Otherwise it settles the
-// batch's verification choice, then walks the Done gates the choice runs, then the captures of the Requirements the
-// batch touched and those the choice adds, then the reproductions of the test items and then the judges of the
-// reproductions that exited 0 without timing out, and settles the run on what the gates and captures found. Its output
-// ends with the choice's lines (VerificationLines). An ordinary run (Integrate.Ordinary) fails with why when the
-// planner chose no verification, and after its gates captures nothing: it reproduces the selected tests and fails when
-// one did not complete, and otherwise advances (plannedOutcome).
+// planner's verification, runs the gates and replays the candidate's tests on the original base.
+// A missing selection or incomplete reproduction fails the batch. Review judges the witness.
 func (k Integrate) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Revision == "" {
@@ -113,7 +93,7 @@ func (k Integrate) Decide(node Node, rows Rows) Action {
 	if len(result.Composed) == 0 {
 		return Action{Kind: ActEnd, Outcome: outcomeFailed, Output: outputOf(nil, leftOut)}
 	}
-	verified, act, settled := batchVerification(run, rows, k.Ordinary)
+	verified, act, settled := batchVerification(run)
 	if !settled {
 		return act
 	}
@@ -128,28 +108,11 @@ func (k Integrate) Decide(node Node, rows Rows) Action {
 	if gate.name != "" {
 		return settle(run, []string{gate.cause(rows.Triages)}, nil, leftOut)
 	}
-	if k.Ordinary {
-		// The writer's baseline predates its tests. Replay the integrated
-		// tests on the base before commissioning independent review.
-		tests := verified.reproductionTests(rows.Epic.Requirements)
-		if act, settled = reproductions(run, rows, tests); !settled {
-			return act
-		}
-		return plannedOutcome(run, rows, tests, leftOut)
-	}
-	floor := batchRequirements(run, rows)
-	captured, act, settled := captures(run, rows, chosenRequirements(rows, floor, floor, verified))
-	if !settled {
-		return act
-	}
 	tests := verified.reproductionTests(rows.Epic.Requirements)
 	if act, settled = reproductions(run, rows, tests); !settled {
 		return act
 	}
-	if act, settled = reproJudges(run, rows, tests); !settled {
-		return act
-	}
-	return settle(run, captureCauses(run, rows, captured), requirementLines(run, rows, captured), leftOut)
+	return plannedOutcome(run, rows, tests, leftOut)
 }
 
 // conflictRounds decides the task integrator rounds of each task the batch left out for a merge conflict, in the order
@@ -348,17 +311,12 @@ func roundStep(run store.NodeRun, rows Rows, seq, round int64, previous string) 
 	}, false
 }
 
-// roundChecks decides the verification choice of a merged round's commit, its record's head (roundVerification), and
-// then the Done gates it runs and the captures of the round's floor (roundRequirements), of every Requirement that
-// names an evidence item when the choice fell back, and of the Requirements it adds, each under an id of the round's
-// own (roundRun). A failure ends the round as TaskFail, with the failure's signature as its third item, and its detail
-// and the choice's lines as the Output the next round reads. Once they all pass, the round composes its task
-// (TaskCompose). An ordinary round reads the planner's selection, captures nothing, and ends the whole run failed with
-// why when the planner chose no verification, since no round of it can be checked.
+// roundChecks applies the planner selection to the merged commit. A gate failure informs the next
+// round. A missing selection fails the batch because another merge cannot repair it.
 func (k Integrate) roundChecks(
 	run store.NodeRun, rows Rows, seq, round int64, record store.IntegrateRound,
 ) (Action, bool) {
-	verified, act, settled := roundVerification(run, rows, seq, round, k.Ordinary)
+	verified, act, settled := roundVerification(run, seq, round)
 	if !settled {
 		act.Revision = record.Head
 		return act, false
@@ -366,24 +324,18 @@ func (k Integrate) roundChecks(
 	if verified.Unplanned != "" {
 		return settle(run, []string{unplannedCause(verified)}, nil, VerificationLines(verified)), false
 	}
-	var requirements []store.ChangeRequirement
-	if !k.Ordinary {
-		requirements = chosenRequirements(
-			rows, roundRequirements(run, rows, seq), itemRequirements(rows.Epic.Requirements), verified,
-		)
-	}
 	checked := roundRun(run, seq, round)
 	checked.Revision = record.Head
-	failed, act, settled := mergedChecks(checked, rows, verified, requirements)
+	gate, act, settled := doneGates(checked, rows, verified, "")
 	switch {
 	case !settled:
 		act.Revision = record.Head
 		return act, false
-	case failed.failure != "":
+	case gate.name != "":
 		return Action{
-			Kind: ActTaskIntegrator, Items: []string{TaskFail, roundItem(round), failed.signature},
+			Kind: ActTaskIntegrator, Items: []string{TaskFail, roundItem(round), gateSignature(gate)},
 			Tasks:  []int64{seq},
-			Output: outputOf([]string{failed.previous}, VerificationLines(verified)),
+			Output: outputOf([]string{gateFailure(checked.Revision, gate, rows.Triages)}, VerificationLines(verified)),
 		}, false
 	}
 	return Action{
@@ -392,60 +344,11 @@ func (k Integrate) roundChecks(
 }
 
 // roundRun returns the run that round of the task integrator of the conflicting task seq checks its merged commit
-// under: run with an id of the round's own, so the round's Done gates and captures have ids of their own.
+// under: run with an id of the round's own, so the round's Done gates have ids of their own.
 func roundRun(run store.NodeRun, seq, round int64) store.NodeRun {
 	checked := run
 	checked.ID = fmt.Sprintf("%s-task-%d-%d", run.ID, seq, round)
 	return checked
-}
-
-// mergedChecks walks the epic's Done gates that chosen runs and then the captures of requirements at the revision of
-// checked, the commit a round of the task integrator made, under checked's id. Until they settle it returns the action
-// the first one that is not decided asks for. Once they settle, the roundFailure is zero when every gate that ran
-// passed and no capture failed. Otherwise its failure is the reason of the first gate that failed, or of the captures
-// that failed, its previous is what that failure was, with the gate's exit, its triage's line and output tails, or each
-// capture's verdict, as the next round of the task integrator reads it, and its signature is gateSignature's or
-// captureSignature's. A gate is triaged before it fails, under checked's id
-// (gateCheck). A capture fails as an integrate run's does (captureCauses): it was not captured or not judged, or its
-// Requirement was green at the base the batch composed on and its capture does not pass at the commit.
-func mergedChecks(
-	checked store.NodeRun, rows Rows, chosen Verification, requirements []store.ChangeRequirement,
-) (roundFailure, Action, bool) {
-	gate, act, settled := doneGates(checked, rows, chosen, "")
-	if !settled {
-		return roundFailure{}, act, false
-	}
-	if gate.name != "" {
-		return roundFailure{
-			failure:   fmt.Sprintf("done gate %s did not pass at %s", gate.name, checked.Revision),
-			previous:  gateFailure(checked.Revision, gate, rows.Triages),
-			signature: gateSignature(gate),
-		}, Action{}, true
-	}
-	captured, act, settled := captures(checked, rows, requirements)
-	if !settled {
-		return roundFailure{}, act, false
-	}
-	failed := captureFailuresOf(checked, rows, captured)
-	if len(failed) == 0 {
-		return roundFailure{}, Action{}, true
-	}
-	return roundFailure{
-		failure: fmt.Sprintf(
-			"%s at %s",
-			strings.Join(captureCauses(checked, rows, captured), "; "),
-			checked.Revision,
-		),
-		previous:  captureFailures(checked, rows, captured),
-		signature: captureSignature(failed),
-	}, Action{}, true
-}
-
-// roundFailure is what failed at the commit of a round of the task integrator, as mergedChecks finds it: failure, its
-// one line, previous, what the next round reads, and signature, what failed with no free text in it, as later rounds
-// compare it (sameRound). A zero roundFailure is a commit whose checks passed.
-type roundFailure struct {
-	failure, previous, signature string
 }
 
 // gateSignature returns what gate's failure is, as rounds compare it: `gate <name> ` and how it ended, `not run`,
@@ -469,20 +372,6 @@ func gateSignature(gate failedGate) string {
 		return fmt.Sprintf("gate %s %s", gate.name, how)
 	}
 	return fmt.Sprintf("gate %s %s [%s]", gate.name, how, strings.Join(names, ", "))
-}
-
-// captureSignature returns what failed captures are, as rounds compare them: `captures ` and, for each, its Requirement
-// id and `failed` or `regressed`, joined with `, `, in contract order.
-func captureSignature(failed []captureFailure) string {
-	parts := make([]string, 0, len(failed))
-	for _, capture := range failed {
-		kind := "failed"
-		if capture.regressed {
-			kind = "regressed"
-		}
-		parts = append(parts, capture.id+" "+kind)
-	}
-	return "captures " + strings.Join(parts, ", ")
 }
 
 // gateFailure returns what gate, the first Done gate that did not pass at revision, the commit of a round of the task
@@ -511,41 +400,6 @@ func gateFailure(revision string, gate failedGate, triages []store.GateTriage) s
 	}
 	if tail := strings.TrimSpace(check.Stderr); tail != "" {
 		lines = append(lines, "stderr tail:", tail)
-	}
-	return strings.Join(lines, "\n")
-}
-
-// captureFailures returns one line for each capture at the revision of checked, the commit of a round of the task
-// integrator, that captureCauses finds failing: one that was not captured, with why, one that was not judged, and one
-// whose Requirement was green at the base the batch composed on and whose capture does not pass, with its exit, its
-// verdict and its judge's reason. A carried capture writes no line, and neither does a Requirement the round's
-// verification did not capture.
-func captureFailures(checked store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) string {
-	revision := checked.Revision
-	base := composedBase(checked, rows)
-	green := GreenAt(rows, base)
-	var lines []string
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		capture, ok := captured[requirement.ID]
-		if !ok || carried(capture, green[requirement.ID]) {
-			continue
-		}
-		switch {
-		case capture.NotCaptured != "":
-			line := fmt.Sprintf("The capture of %s did not run on commit %s: %s",
-				requirement.ID, revision, capture.NotCaptured)
-			if _, end := evidenceChain(checked, rows.Evidence, captureWork(requirement.ID)); end.stalled != "" {
-				line += "; " + end.stalled
-			}
-			lines = append(lines, line+".")
-		case capture.Verdict == "":
-			lines = append(lines, fmt.Sprintf("The capture of %s on commit %s was not judged.",
-				requirement.ID, revision))
-		case green[requirement.ID] && !capture.Passed:
-			lines = append(lines, fmt.Sprintf(
-				"%s was green at %s, and its capture on commit %s exited %d and was judged %s: %s",
-				requirement.ID, baseText(rows, base), revision, capture.Exit, capture.Verdict, capture.JudgeReason))
-		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -682,82 +536,24 @@ func checkPassed(check store.NodeCheck) bool {
 	return check.NotRun == "" && !check.TimedOut && check.Exit == 0
 }
 
-// batchRequirements returns the Requirements that name an evidence item and are not marked read after release, in
-// contract order, that a task the integrate run composed claims or contributes to, or that a task of a failed batch its
-// base holds does (failedBelow): the Requirements its candidate changed since the stored base. Those are captured at its
-// candidate whatever its verification chooses, which may add others (chosenRequirements); every other keeps the green
-// it had at the base the batch composed on. A result whose composed tasks do not decode, or whose base failedBelow
-// cannot account for, returns every Requirement that names an item and is not marked read after release, since a change
-// nothing is known of could have changed any of them.
-func batchRequirements(run store.NodeRun, rows Rows) []store.ChangeRequirement {
-	items := preReleaseItems(rows.Epic.Requirements)
-	seqs, err := composedSeqs(run.Result)
-	if err != nil {
-		return items
-	}
-	below, known := failedBelow(run, rows)
-	if !known {
-		return items
-	}
-	seqs = append(seqs, below...)
-	touched := make(map[string]bool)
-	for _, task := range rows.Epic.Tasks {
-		if !slices.Contains(seqs, task.Seq) {
-			continue
-		}
-		for _, id := range slices.Concat(task.Requirements, task.Contributes) {
-			touched[id] = true
-		}
-	}
-	return slices.DeleteFunc(items, func(requirement store.ChangeRequirement) bool { return !touched[requirement.ID] })
-}
-
-// failedBelow returns the tasks that the failed batches between the stored base and the base run composed on composed,
-// and whether that base is accounted for. A batch that fails does not move the stored base, yet the next batch composes
-// on its candidate (the epic's batch base), so the work of its tasks reaches the next candidate with no batch of its own
-// to vouch for it there. The walk starts at the base run's result names and steps from each failed integrate or legacy
-// sync run at that revision to the base its result names, collecting the tasks it composed, until it reaches the stored
-// base or a revision where a run of either kind ended passed. A result that names no base composed on the stored base.
-// A revision with no such run, such as the merge that joins a candidate to a stored base that moved, is not accounted
-// for, and neither is a failed run whose composed tasks do not decode.
-func failedBelow(run store.NodeRun, rows Rows) ([]int64, bool) {
-	below, known := failedChain(run, rows)
-	if !known {
-		return nil, false
-	}
-	var seqs []int64
-	for _, failed := range below {
-		composed, err := composedSeqs(failed.Result)
-		if err != nil {
-			return nil, false
-		}
-		seqs = append(seqs, composed...)
-	}
-	return seqs, true
-}
-
-// failedChain returns the failed runs failedBelow walks, in walk order, and whether the walk accounted for run's base:
-// it reached the stored base or a revision where a run passed. A walk that meets a revision it cannot account for, or
-// a failed run whose composed tasks do not decode, stops there and returns the runs it met before. Each run returned is
-// one whose candidate run's candidate holds, since run composed on it or on a candidate composed on it, so the tasks it
-// composed reach run's candidate however the walk ended. The walk does not need the stored base to be the one run
-// composed on: once run has advanced it ends at the base below the chain, which no run checked.
-func failedChain(run store.NodeRun, rows Rows) ([]store.NodeRun, bool) {
+// failedChain walks the failed batches below a candidate. Their composed tasks land
+// with a passing fix. Stop at a passed batch, the stored base, or a missing or cyclic link.
+func failedChain(run store.NodeRun, rows Rows) []store.NodeRun {
 	var chain []store.NodeRun
 	seen := make(map[string]bool)
 	for revision := composedBase(run, rows); revision != rows.Epic.StoredBase; {
 		passed, failed := batchesAt(rows, revision)
 		if passed {
-			return chain, true
+			return chain
 		}
 		if seen[revision] || len(failed) == 0 {
-			return chain, false
+			return chain
 		}
 		seen[revision] = true
 		next := rows.Epic.StoredBase
 		for _, below := range failed {
 			if _, err := composedSeqs(below.Result); err != nil {
-				return chain, false
+				return chain
 			}
 			chain = append(chain, below)
 			if base := resultBase(below); base != "" && base != below.Revision {
@@ -766,16 +562,15 @@ func failedChain(run store.NodeRun, rows Rows) ([]store.NodeRun, bool) {
 		}
 		revision = next
 	}
-	return chain, true
+	return chain
 }
 
-// batchesAt reports whether an integrate or legacy sync run ended passed at revision, and returns the runs of either
-// kind that ended failed there.
+// batchesAt reports whether a batch passed at revision, and returns the failed attempts there.
 func batchesAt(rows Rows, revision string) (bool, []store.NodeRun) {
 	var failed []store.NodeRun
 	for _, run := range rows.Runs {
 		switch {
-		case !integrated(run) || run.Revision != revision:
+		case run.Kind != kindIntegrate || run.Revision != revision:
 		case run.Outcome == outcomePassed:
 			return true, nil
 		case failedRun(run):
@@ -818,7 +613,7 @@ func baseText(rows Rows, base string) string {
 // one lost at a restart, or that exited store.EnvironmentExit otherwise than every earlier run of it did, is started
 // again as its rerun, however often (evidenceOutcome). A capture still running makes it wait. Once every capture has
 // ended, it returns the capture each of requirements ended with. A capture that exited store.EnvironmentExit as an
-// earlier run of it did is one of them: it captured nothing, so it fails the batch, and its cause quotes its stderr and
+// earlier run of it did is one of them: it captured nothing, so it fails the merge, and its cause quotes its stderr and
 // says why it was not rerun (captureCauses).
 func captures(
 	run store.NodeRun, rows Rows, requirements []store.ChangeRequirement,
@@ -847,10 +642,10 @@ func captures(
 	return captured, Action{}, true
 }
 
-// reproductions decides the reproductions of the Requirements that name a test item, once the captures have settled. A
+// reproductions decides the reproductions of the Requirements that name a test item, once the Done gates have passed. A
 // reproduction with no check starts, and one lost at a restart is started again as its rerun, however often
-// (reproCheck). A reproduction still running makes the run wait. A reproduction's result adds no cause, so it returns
-// settled once every reproduction has ended.
+// (reproCheck). A reproduction still running makes the run wait. Once all checks end, plannedOutcome checks
+// that each selected test produced output the reviewer can judge.
 func reproductions(run store.NodeRun, rows Rows, tests []store.ChangeRequirement) (Action, bool) {
 	var ids, items []string
 	running := false
@@ -1055,26 +850,8 @@ func outputOf(lines, leftOut []string) string {
 	return strings.Join(append(slices.Clone(lines), leftOut...), "\n")
 }
 
-// integrated reports whether run checks a revision for the epic's stored base: an integrate run, a take main run,
-// which checks its merge of origin's default branch into the stored base the same way, or a legacy sync run, which
-// checked its merge of origin's main so.
-func integrated(run store.NodeRun) bool {
-	return run.Kind == kindIntegrate || run.Kind == kindTakeMain || run.Kind == kindLegacySync
-}
-
-// GreenAt returns the Requirements whose capture passed in a run that checks a revision for the stored base
-// (integrated), an integrate, take main or legacy sync run, that ended at revision,
-// passed or failed, at the run's attempt. A capture's verdict is its own: a run that failed for another Requirement's
-// capture, or for a Done gate, still ran this one, and its judge ruled on it there. A rerun stands for the capture it
-// reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as
-// green too (see judgeless); a failed run's judgeless capture, and a capture of either that its judge found
-// undetermined, counts only when it was carried, its Requirement being green at the run's base (see unshown). A
-// Requirement a passed run did not capture, since no task of its batch touched it, is green when it is green at the
-// base the run composed its batch on, and so is one a failed run did not capture that no task of its batch touched
-// (batchRequirements); a touched one it did not capture shows nothing there. A Requirement whose evidence amendment ran
-// its green run at revision is green there too when that run passed (see amendedGreen). A run's Done gates are not
-// read: a gate its verification choice skipped did not run there, and the green a run holds is its captures' and its
-// base's, never its gates'.
+// GreenAt reads proof at a revision from evidence amendments and take main captures.
+// Integration advances work without proving Requirements. The release checks them.
 func GreenAt(rows Rows, revision string) map[string]bool {
 	return greenAt(rows, revision, make(map[string]map[string]bool))
 }
@@ -1088,7 +865,7 @@ func greenAt(rows Rows, revision string, known map[string]map[string]bool) map[s
 	green := make(map[string]bool)
 	known[revision] = green
 	for _, run := range rows.Runs {
-		if integrated(run) && (run.Outcome == outcomePassed || failedRun(run)) && run.Revision == revision {
+		if run.Kind == kindTakeMain && (run.Outcome == outcomePassed || failedRun(run)) && run.Revision == revision {
 			runGreen(rows, run, known, green)
 		}
 	}
@@ -1100,33 +877,16 @@ func greenAt(rows Rows, revision string, known map[string]map[string]bool) map[s
 	return green
 }
 
-// runGreen adds to green the Requirements that run, an integrate or legacy sync run that ended, holds green (see
-// GreenAt): each whose capture passed, each whose capture is judgeless in a passed run or carried in either, and
-// each it did not capture that is green at its base (baseGreen), unless the run failed and its batch touched it.
+// runGreen follows take main's base only to resolve a carried verdict. A capture
+// that failed or never ran gives no proof, even if the previous revision was green.
 func runGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool, green map[string]bool) {
-	passed := run.Outcome == outcomePassed
-	var base, touched map[string]bool
-	baseOf := func() map[string]bool {
-		if base == nil {
-			base = baseGreen(rows, run, known)
-		}
-		return base
-	}
-	if !passed {
-		touched = make(map[string]bool)
-		for _, requirement := range batchRequirements(run, rows) {
-			touched[requirement.ID] = true
-		}
-	}
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
 		capture, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID))
-		if end.outcome != chainNone {
-			if capture.Passed || (judgeless(capture) && passed) || (unshown(capture) && baseOf()[requirement.ID]) {
-				green[requirement.ID] = true
-			}
+		if end.outcome == chainNone {
 			continue
 		}
-		if !touched[requirement.ID] && baseOf()[requirement.ID] {
+		if capture.Passed || (judgeless(capture) && run.Outcome == outcomePassed) ||
+			(unshown(capture) && baseGreen(rows, run, known)[requirement.ID]) {
 			green[requirement.ID] = true
 		}
 	}
@@ -1137,7 +897,7 @@ func failedRun(run store.NodeRun) bool {
 	return run.Outcome == outcomeFailed && run.State == store.NodeEnded
 }
 
-// baseGreen returns the Requirements green at the base an integrate run composed its batch on, as its result names it.
+// baseGreen returns the Requirements green at the base of a take main run, as its result names it.
 // A run whose result names no base, or names its own revision, has none.
 func baseGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool) map[string]bool {
 	base := resultBase(run)
@@ -1176,118 +936,6 @@ func amendedGreen(rows Rows, id, revision string) bool {
 	}
 	green, found := evidenceByID(rows.Evidence, amended.GreenRun)
 	return found && green.Phase == evidence.PhaseGreen && green.Revision == revision && green.Passed
-}
-
-// Unbuilt returns, for each Requirement in contract order, why it lacks the proof that the epic is built: it names no
-// evidence item, or it is not green at the stored base, with what the judge found of the capture that decided so when
-// there is one (see failedAt and judged). Only a Requirement not green at the stored base holds the plan. A missing red
-// at the epic's base, and a reproduction that is missing or that its judge ruled contradicts red (Disagreement), hold
-// nothing, so neither is named. A Requirement that a task whose status is taskGap claims is not named at all: that task
-// ended its ladder as a gap, and TaskGaps names it instead. A Requirement whose item is marked read after release is not
-// named either, since it is left out of what must be green before release. It returns nil when every Requirement is
-// green at the stored base, is held by a gap, or is marked read after release.
-func Unbuilt(rows Rows) []string {
-	green := GreenAt(rows, rows.Epic.StoredBase)
-	var lines []string
-	for _, requirement := range rows.Epic.Requirements {
-		if requirement.Item.AfterRelease || gapHeld(rows.Epic.Tasks, requirement.ID) || green[requirement.ID] {
-			continue
-		}
-		if !hasItem(requirement) {
-			lines = append(lines, requirement.ID+" names no evidence item")
-			continue
-		}
-		lines = append(lines, fmt.Sprintf(
-			"%s is not green at the stored base %s%s", requirement.ID, rows.Epic.StoredBase,
-			judged(failedAt(rows, requirement.ID, rows.Epic.StoredBase)),
-		))
-	}
-	return lines
-}
-
-// Recapture returns, in contract order, the Requirements whose items the epic captures once more at its stored base
-// before its plan parks it as not built. Those are the ones Unbuilt names as not green at the stored base that no
-// recapture has captured there yet: a Requirement that names an item, is not held by a gap, is not marked read after
-// release, and has no recapture at the stored base (store.Recaptured) that is capturing or applied. A plan keeps
-// running while a recapture is capturing, as it does for any amendment under way (amending), so the plan that ends
-// reads each recapture applied. It returns none while the stored base is the epic's base, where no batch has passed
-// and a recapture would capture nothing (the next integrate captures there).
-func Recapture(rows Rows) []string {
-	stored := rows.Epic.StoredBase
-	if stored == "" || stored == rows.Epic.Base {
-		return nil
-	}
-	green := GreenAt(rows, stored)
-	var ids []string
-	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID) || requirement.Item.AfterRelease
-		if skip || recapturedAt(rows, requirement.ID, stored) {
-			continue
-		}
-		ids = append(ids, requirement.ID)
-	}
-	return ids
-}
-
-// recapturedAt reports whether a recapture of Requirement id at revision is capturing or applied.
-func recapturedAt(rows Rows, id, revision string) bool {
-	return slices.ContainsFunc(rows.Epic.Amendments, func(amended store.EvidenceAmendment) bool {
-		live := amended.State == store.AmendmentCapturing || amended.State == store.AmendmentApplied
-		return amended.Requirement == id && store.Recaptured(amended) && amended.StoredBase == revision && live
-	})
-}
-
-// failedAt returns the judged capture of Requirement id at revision that did not pass: the green run of its evidence
-// amendment when that ran at revision, and otherwise the last, in run order, of its captures in the integrate and legacy
-// sync runs that ended passed at revision. It returns the zero run when there is none.
-func failedAt(rows Rows, id, revision string) store.EvidenceRun {
-	failed := func(capture store.EvidenceRun) bool { return capture.Verdict != "" && !capture.Passed }
-	if amended, ok := amendment(rows, id); ok && amended.GreenRun != "" && amended.StoredBase == revision {
-		green, found := evidenceByID(rows.Evidence, amended.GreenRun)
-		if found && green.Revision == revision && failed(green) {
-			return green
-		}
-		return store.EvidenceRun{}
-	}
-	var last store.EvidenceRun
-	for _, run := range rows.Runs {
-		if !integrated(run) || run.Outcome != outcomePassed || run.Revision != revision {
-			continue
-		}
-		capture, end := evidenceChain(run, rows.Evidence, captureWork(id))
-		if end.outcome != chainNone && failed(capture) {
-			last = capture
-		}
-	}
-	return last
-}
-
-// baseReproductions returns, in run order, the reproduction of Requirement id that each integrate or legacy sync run
-// which ended passed at the stored base decides on, and then the reproduction the amendment of id ran at the stored
-// base, when it ran one there. A run with no reproduction of id contributes none. When the item of id is an
-// amendment's, neither does a run whose capture of id is stale, since its reproduction ran the capture of an item the
-// Requirement no longer holds. A rerun stands for the reproduction it reran.
-func baseReproductions(rows Rows, id string) []store.NodeCheck {
-	amended, isAmended := amendment(rows, id)
-	var checks []store.NodeCheck
-	for _, run := range rows.Runs {
-		if !integrated(run) || run.Outcome != outcomePassed || run.Revision != rows.Epic.StoredBase {
-			continue
-		}
-		if _, end := evidenceChain(run, rows.Evidence, captureWork(id)); isAmended && end.outcome == chainNone {
-			continue
-		}
-		if check, _, ok := reproCheck(rows.Checks, run, id); ok {
-			checks = append(checks, check)
-		}
-	}
-	if !isAmended || amended.ReproCheck == "" || amended.StoredBase != rows.Epic.StoredBase {
-		return checks
-	}
-	if check, found := checkByID(rows.Checks, amended.ReproCheck); found && check.State != store.NodeRunning {
-		checks = append(checks, check)
-	}
-	return checks
 }
 
 // MetAtBase returns the Requirements that an evidence node at base found met at the epic's base: each whose red run at
