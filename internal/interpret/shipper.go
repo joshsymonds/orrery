@@ -264,6 +264,7 @@ Now %s (Unix %d). Current Git targets by Change:
 			Agent:     role.Name,
 			Prompt:    withDecisions(b.String(), epic),
 			Schema:    shipperSchema,
+			Unjudged:  true,
 			Workspace: epic.Repository,
 			Revision:  epic.StoredBase,
 			ReadOnly:  true,

@@ -162,6 +162,8 @@ func (d *delivery) overlapTurn(ctx context.Context, t *turn) (string, error) {
 		}
 		jointJudgedAs(t.rec, jointCombined, "ok")
 		return jointAnswer, nil
+	case "judge":
+		return overlapShipping(t)
 	case "planner":
 		if second {
 			raw, err = workflow.ConcurrentFarewellPlanner()
@@ -487,6 +489,7 @@ func TestCommissionSelection(t *testing.T) {
 // answers four questions, reads five desk pages and judges both releases.
 func overlapBudget() map[string]int {
 	return map[string]int{
+		"start/judge": 1, "prompt/judge": 1,
 		"start/director": 1, "prompt/director": 2, "event/director/judgment": 1,
 		"start/planner": 2, "prompt/planner": 2, "start/implementer": 2, "prompt/implementer": 2,
 		"start/verifier": 2, "prompt/verifier": 2, "start/integrator": 1, "prompt/integrator": 1,
@@ -555,4 +558,34 @@ func TestCommissionOverlapRejectsExtraWork(t *testing.T) {
 			*n--
 		}
 	}
+}
+
+// The greeting can ship while the farewell writer still holds its own
+// checkout. Only answer the Shipper's actual queue observation.
+func overlapShipping(t *turn) (string, error) {
+	if !strings.Contains(t.Prompt, "Choose what to ship") {
+		return "", errors.New("unexpected judge request")
+	}
+	first, second := false, false
+	for line := range strings.SplitSeq(t.Prompt, "\n") {
+		if strings.HasPrefix(line, director.ChangeID+" ") && strings.Contains(line, "ready=true") {
+			first = true
+		}
+		if strings.HasPrefix(line, director.JointChangeID+" ") && strings.Contains(line, "ready=false") {
+			second = true
+		}
+	}
+	if !first || !second {
+		return "", errors.New("missing reviewed greeting or approaching farewell")
+	}
+	raw, err := json.Marshal(
+		map[string]any{
+			"status":     "done",
+			"members":    []string{director.ChangeID},
+			"reconsider": 0,
+			"reason":     "Publish the ready greeting while farewell is still in development.",
+		},
+	)
+	t.Structured = raw
+	return string(raw), err
 }
