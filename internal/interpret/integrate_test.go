@@ -290,7 +290,11 @@ func integrateBatchGreenAdvancesBranchAndStoredBase(images *worldImages) func(t 
 			t.Errorf("branch = %s, want the candidate %s", tip, candidate)
 		}
 		if got := w.pending(); got != pending+1 {
-			t.Errorf("pending triggers = %d, want %d: green wakes the planner once", got, pending+1)
+			t.Errorf(
+				"pending triggers = %d, want %d: a passing batch on an open plan wakes the planner once",
+				got,
+				pending+1,
+			)
 		}
 		if got := w.git("rev-list", "--count", w.base+".."+candidate); got != "4" {
 			t.Errorf("commits on the stored base = %s, want 4: each task's commit and the merge that composed it", got)
@@ -490,7 +494,7 @@ func TestIntegrateConflictLeavesTaskOutAndNoTrigger(t *testing.T) {
 
 // TestBuiltInEpicReachesBuiltThenWaitsAtReview: a database epic pinned to the built-in epic, with one Requirement naming
 // an evidence item, runs red at base first: its capture is judged not met, so red passes and its cost check at base
-// ends, and then the plan starts. The one task is planned, built and accepted, and its batch integrates green, so the
+// ends, and then the plan starts. The one task is planned, built and accepted, and its batch passes, so the
 // plan ends built and review starts. Review waits: after further passes it is still running, the epic is not parked,
 // and no node after it has started.
 func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {

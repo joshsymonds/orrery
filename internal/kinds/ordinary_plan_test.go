@@ -80,8 +80,9 @@ func TestClosesPlanReturnsSurprisesToThePlanner(t *testing.T) {
 				store.ChangeRequirement{ID: "R2", Text: "lint is clean", Item: evidenceItem("lint is clean")})
 		},
 		"the selection named something that is not there": func(run *store.NodeRun, _ *Rows) {
-			verified := Verification{Step: "planner turn 1", Ignored: []string{"gate vet, which is not a Done gate"}}
-			run.Result = withRecorded(unverifiedOne, &verified, nil)
+			verified, _ := recordedVerifications(run.Result)
+			verified.Ignored = []string{"gate vet, which is not a Done gate"}
+			run.Result = withRecorded(unverifiedOne, verified, nil)
 		},
 		"the selection is missing": func(run *store.NodeRun, _ *Rows) {
 			verified := Verification{Step: "planner turn 1", Unplanned: "no selection"}
