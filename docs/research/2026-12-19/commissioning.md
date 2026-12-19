@@ -1,0 +1,47 @@
+# Commissioning the shared release queue
+
+19 December 2026 · [Plan](../../plans/commissioning.md) · [Earlier baseline](one-controller.md) · [Accounting](accounting.md)
+
+## Method
+
+Start in the development shell on Vermissian with an empty temporary PostgreSQL cluster for each world. Use the ordinary controller, owner device, fleet joins, process admission, Git and private publication. Only the model peers follow deterministic scripts. Each project starts at its broken revision. No fixture inserts progress into the delivery ledger. The witnesses check the results outside the participant sessions.
+
+Run `scripts/test-journeys prove private-delivery` for the six existing controls. At `53e6609ca` all passed with the same process budgets as the [cutover](one-controller.md). Ordinary delivery took 17.99 seconds and 72,121 prompt bytes. It started a Director, planner, implementer and independent verifier once each. The Director handled two turns. The specialist added one start. One competing push required six starts and two required eight. Each moved target required another integration and independent review. The broken merge stopped publication and the interrupted review required one replacement.
+
+An isolated run measures prompt bytes at the participant boundary. Only the usage ledger can report recorded token and cache counters. These timings include setup, teardown and concurrent activity. Neither timing nor byte totals decide correctness. No live Change, provider comparison or fleet rollout took place.
+
+## Representative Journeys
+
+Run `scripts/test-journeys prove commissioning` in a clean checkout. The three worlds passed together at `06b252f25` with Go parallelism four alongside the repository gate. For each private JSON report, count `peer` events at phase `start` by kind, and count `gate-observer` proof events by name. Command counts include reads by the participants. Gates, recipe runs and discoveries count separate command families observed by the fixture. A recipe can run a Go test internally, so do not add those tests to recipe runs as additional launches.
+
+| World | Checks | Starts | Turns | Bytes | Peer commands | Discoveries | Recipes | Package gates | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CLI release with restart | 21 | 15 | 16 | 193,445 | 122 | 71 | 11 | 3 | 42.29 |
+| PostgreSQL correction | 16 | 4 | 5 | 71,391 | 62 | 20 | 4 | 1 | 28.51 |
+| Overlapping Changes | 16 | 9 | 10 | 151,646 | 111 | 44 | 8 | 3 | 36.14 |
+
+**CLI.** The Director, planner, implementer and test parsimony specialist each started once. Eleven independent verifier processes consumed 130,793 prompt bytes. They made seven assessments, three claim judgments and one release review. The [budget](../../../internal/journeys/suite/commission_budget_test.go) ties each observation to its own attempt. The eleven physical recipe launches covered the baseline, two task checks, witness and candidate, then two checks each at integration, release and fulfillment. The direct runs established reproduction, failure and correction. Whole-module coverage at the Plan base and at integration, plus one changed-package gate, account for the three package gates. This is still expensive. Assess the applicability of measurements across stages and profile the 71 discoveries before promising a reduction.
+
+The controller died after the pin push. Its surviving holder had to finish before the postcondition check. An independent observer checked the signed tag, the single pin commit, escaped output on the controller and worker installations, and fulfillment. This exercises isolated installation and a surviving holder. Lost push responses are covered at the interpreter boundary.
+
+**PostgreSQL.** The same four roles as ordinary delivery measured the query while another reader held a snapshot over 131,200 application rows. Shared block accesses were 131,650 at baseline, 131,653 after the first repair, four after the indexed correction and four on independent review. The first repair returned the correct value but retained the scan. The fixture checks the plan and work as well as output. It demonstrates concurrency with a reader, without simulating sustained load. The project service selects from a separate database created from `template0` with a read-only login. The disposable cluster trusts local connections.
+
+**Overlap.** A Director, two planners, two implementers, two independent reviewers and an integrator used eight starts before the Shipper was connected. One additional read-only Shipper decision used 2,391 bytes. The other writer was still active. The decision let the first Change ship and the second integrated against that new main. An extra metadata judge caused the work assertion to fail during integration. The Shipper now corrects invalid answers in-session and the store revalidates the choice. No extra judgment is needed to publish each effect.
+
+## What can be shared
+
+Run `go test -count=1 -run 'Test(SelectedPeerChecks|SelectedPeerAssessment|SelectedPeerFailure|WithdrawnPeerRecovery|ProofMeasurementAcrossCheckouts)$' ./cmd/orreryd ./internal/enginehost`. The PostgreSQL daemon tests use controlled placement and execution to offer two compatible receivers the same measurement. A single launch and observation suffice, even across a reopen. Each receiver keeps its own assessment and citations. Changed inputs and independent sampling still require their own run. A failed review informs subsequent selection without granting evidence. Withdrawal reopens only affected settlements.
+
+Separate real reporter discoveries in two Git worktrees at the same commit produced equal physical measurements and distinct authority seals. The overlapping writers in the private Journey produced different inputs. They required eight recipe runs both before and after sharing. The controlled saving from two launches to one does not predict a saving on Magnum.
+
+## Release authority
+
+The two-writer Journey tests one ready Change while the other is approaching. The first publishes before the second returns. Group tests instead use real Git and PostgreSQL with controlled participants and command receipts. `go test -count=1 -run '^TestShipp' ./internal/interpret ./internal/store ./internal/enginehost` covers shared destinations, selection, waits, owner instructions, changed authority, publication and resumption. A combined candidate needs separate contribution gates. A rejected contribution must be isolated before the survivor can publish. A restarted publisher reconciles a missing push response using containment and checks the tag separately. A queued update alone grants no evidence of a running build.
+
+## Queue read cost
+
+The first query-count test saw thirteen reads for twelve Changes. The [regression](../../../internal/store/shipper_queue_test.go) requires a single SQL statement, including steps and instructions. Run `go test -count=1 -v -tags measure -run '^TestMeasureShippingQueue$' ./internal/store` to inspect the query plan separately. At `06b252f25`, PostgreSQL reported 170 shared buffer hits and 0.480 ms with no added history. With 4,096 ordinary decisions per Change, 49,152 extra rows in total, it used the decision index and reported 207 hits and 0.494 ms. The sample measures execution of the queue read on a warm database. It excludes planning, transaction wait and the rest of a publication write. More simultaneous open Changes also increase the amount of data returned.
+
+## Remaining evidence
+
+No comparative evaluator or automatic experiment ran. Keep the [accounting audit](accounting.md) beside the agreement, actual assignment, correction and release records when collecting the first cases. A bounded Magnum slice can supply a real case once the owner resumes live delivery. It still needs a named executable witness, explicit publication authority and a check of the actual destinations.

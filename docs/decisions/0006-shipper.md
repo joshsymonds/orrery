@@ -4,7 +4,7 @@
 
 > So instead of release being the concern of a design, it goes to the release queue where a shipper decides what gets bundled together, what's coming down the pipeline, and when/why to release?
 
-**History.** The owner asked the question above on 17 December 2026. The Shipper was proposed that day. On 18 December the owner [adopted the end-to-end path](0009-delivery.md), including coordinated publication across Designs. [Current delivery](../designs.md) still describes per-Change release.
+**History.** The owner asked the question above on 17 December 2026. The Shipper was proposed that day. On 18 December the owner [adopted the end-to-end path](0009-delivery.md), including coordinated publication across Designs. At that point delivery still released each Change separately. [Current delivery](../designs.md) describes the shared queue.
 
 ## Why coordinate publication?
 

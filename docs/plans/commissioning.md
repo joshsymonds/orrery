@@ -4,6 +4,8 @@
 
 The owner agreed to four parallel workstreams after the single-controller cutover. This updates the [previous integration order](readiness-parallel.md). Start from the deployed v0.87.2. Keep the deterministic Journeys offline and develop directly in worktrees until readiness is demonstrated. No live Change, provider experiment or automatic replay is part of this work.
 
+[Results and reproduction](../research/2026-12-19/commissioning.md) record the measured work and the limits of the private fixtures.
+
 ## Shared boundaries
 
 * Keep the approved Design, Contract, Plan, Change, Task, revision and attempt identities. A reviewed contribution can enter the queue. Selection of a release group precedes constructing its final candidate. Retain each contribution's proof and per-Design fulfillment.
