@@ -908,3 +908,47 @@ func TestVerboseClaimReview(t *testing.T) {
 		}
 	}
 }
+
+// The reporter can succeed while its captured test fails. Only a red
+// receiver can credit that failure, with matching member and command.
+func TestVerifyWrappedRedCapture(t *testing.T) {
+	t.Parallel()
+	const (
+		conflict = v1.ProofRecord_OUTCOME_CONTRADICTORY
+		missing  = v1.ProofRecord_OUTCOME_MISSING
+		argv     = `{"argv":["go","test","-count=1","-v","-run","^TestGreeting$","."]`
+		failure  = argv + `,"exitCode":1}`
+	)
+	for _, tc := range []struct {
+		name, phase, command        string
+		state, execution, assertion v1.ProofRecord_Outcome
+	}{
+		{"wrapped failure", "red", failure, failed, succeeded, failed},
+		{"green receiver", "green", failure, failed, succeeded, conflict},
+		{"member succeeded", "red", failure, succeeded, succeeded, conflict},
+		{"other status", "red", argv + `,"exitCode":2}`, failed, succeeded, conflict},
+		{"no status", "red", argv + "}", failed, succeeded, conflict},
+		{"malformed", "red", argv, failed, missing, missing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := greeting(t)
+			f.stdout, f.memberState = stream(t, namedTest, "fail"), tc.state
+			w := newWorld(t, f)
+			w.receiver.Phase = tc.phase
+			w.citations[0].GetObligation().Consumer.Phase = tc.phase
+			w.citations[1].GetExpectation().Consumer.Phase = tc.phase
+			const name = "000002-command"
+			w.ledger.bytes[name] = []byte(tc.command)
+			obs := w.citations[2].GetObservation()
+			obs.Outputs[1] = output(name, "application/json", w.ledger.bytes[name])
+			d, err := w.model().Decide(t.Context(), proof.Judgment{Request: w.request, Citations: w.citations})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pair := d.GetDecision().GetReview()
+			if pair.GetExecution().GetOutcome() != tc.execution || pair.GetAssertion().GetOutcome() != tc.assertion {
+				t.Fatalf("want %s/%s, got %v", tc.execution, tc.assertion, pair)
+			}
+		})
+	}
+}
