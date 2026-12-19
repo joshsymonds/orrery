@@ -110,8 +110,9 @@ subcommands:
       [--store PATH] [--ledger PATH] [--json]
                                                 print lifetime outcomes and costs from the local store and ledger
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
-  session start [--harness claude|codex] [--model MODEL] DIR PROMPT
+  session start [--host HOST] [--harness claude|codex] [--model MODEL] DIR PROMPT
                                                 start a headless session in DIR and print its id
+                                                HOST defaults to the controller. DIR must exist on HOST.
   session say ID TEXT                           send TEXT to a session
   session answer ID REQUEST_ID ANSWER           answer a session's open question
   session interrupt ID                          stop a session's current turn
