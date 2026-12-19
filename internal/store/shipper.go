@@ -89,6 +89,7 @@ type ShippingEntry struct {
 	Mark         int64             `json:"mark"`
 	Since        int64             `json:"since"`
 	Decisions    int64             `json:"decisions"`
+	Prepared     bool              `json:"prepared,omitempty"`
 	Published    int64             `json:"published,omitempty"`
 	Blocked      bool              `json:"blocked"`
 	Steps        []EpicReleaseStep `json:"steps"`
@@ -128,6 +129,7 @@ func (e ShippingEntry) Conflicts(other ShippingEntry) bool {
 const shippingRows = `
 SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce(n.path,''),coalesce(n.attempt,0),coalesce(n.mark,0),
+ coalesce(n.revision<>'' OR n.result<>'',false),
  coalesce((SELECT max(r.position) FROM epic_release_runs r WHERE r.epic=e.id AND r.part='release' AND r.passed
  AND r.attempt>coalesce((SELECT max(rr.attempt) FROM epic_release_runs rr WHERE rr.epic=e.id AND rr.part='replan'),-1)),0),
  e.paused<>0 OR e.parked<>'' OR e.superseded_by<>'' OR h.epic IS NOT NULL OR
@@ -173,6 +175,7 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 			&e.Path,
 			&e.Attempt,
 			&e.Mark,
+			&e.Prepared,
 			&e.Published,
 			&e.Blocked,
 			&e.Dependencies,
@@ -290,14 +293,11 @@ func validateShipping(queue []ShippingEntry, d Shipping, at time.Time) error {
 		i := slices.IndexFunc(
 			queue,
 			func(e ShippingEntry) bool {
-				return e.ID == id && e.Ready() && e.Repository == d.Target && e.Last.Destination == d.Destination
+				return e.ID == id && e.canSelect(d)
 			},
 		)
 		if i < 0 || seen[id] {
 			return fmt.Errorf("invalid Shipper member %q", id)
-		}
-		if len(d.Members) > 1 && queue[i].Published > 0 {
-			return fmt.Errorf("%s has published through step %d and must resume alone", id, queue[i].Published)
 		}
 		seen[id] = true
 	}

@@ -52,7 +52,7 @@ func TestShipperResumeDoesNotTakeNeighboursTarget(t *testing.T) {
 			carryPush(t, w, next, tip, 0)
 			tag := w.fakes.checks.calls[next+1]
 			if tag.Epic != releaseSecondEpic || tag.Argv[2] != tagKindStep().Kind {
-				t.Fatal("neighbour did not reach tag")
+				t.Fatal("neighbor did not reach tag")
 			}
 			if err := w.s.ReleaseEpic(t.Context(), runEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
 				t.Fatal(err)
@@ -74,7 +74,7 @@ func TestShipperResumeDoesNotTakeNeighboursTarget(t *testing.T) {
 			w.endCheck(tag.ID, 0, "tagged", "")
 			w.pass()
 			if w.flowOf(releaseSecondEpic).Epic.Phase != "released" {
-				t.Fatalf("neighbour failed: %s", w.logs)
+				t.Fatalf("neighbor failed: %s", w.logs)
 			}
 			chooseShipment(t, w, 2, runEpic)
 			if !pushed {

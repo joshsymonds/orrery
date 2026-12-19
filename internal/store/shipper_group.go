@@ -45,7 +45,7 @@ func (e ShippingEntry) binding() string {
 	// and progress are checked separately at every effect.
 	e.Attempt, e.Mark, e.Since = 0, 0, 0
 	e.Steps = nil
-	e.Published = 0
+	e.Prepared, e.Published = false, 0
 	e.Decisions = 0
 	// Guidance can be withdrawn separately from checkout and agreement ownership.
 	e.Direction = ShippingDirection{}
@@ -110,7 +110,8 @@ func (s *Store) returnShipment(ctx context.Context, d Shipping, request shipment
 	if d.ID == "" || d.State != ShippingSelected || len(d.Members) == 0 {
 		return proof.ErrStale
 	}
-	return s.write(ctx, func(q *sqlcgen.Queries) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		q := sqlcgen.New(db)
 		for _, id := range d.Members {
 			runs, err := readReleaseRuns(ctx, q, id)
 			if err != nil {
@@ -126,8 +127,8 @@ func (s *Store) returnShipment(ctx context.Context, d Shipping, request shipment
 			if !slices.Equal(last.Members, d.Members) {
 				return proof.ErrStale
 			}
-			if err = request.returnContribution(ctx, q, id, runs, last); err != nil {
-				return err
+			if returnErr := request.returnContribution(ctx, db, id, runs, last); returnErr != nil {
+				return returnErr
 			}
 		}
 		return nil
@@ -169,28 +170,22 @@ func (s *Store) RecordShipmentStep(ctx context.Context, d Shipping, run ReleaseR
 
 func (request shipmentReturn) returnContribution(
 	ctx context.Context,
-	q *sqlcgen.Queries,
+	db sqlcgen.DBTX,
 	id string,
 	runs []ReleaseRun,
 	d Shipping,
 ) error {
-	nodes, err := readNodeRuns(ctx, q, id)
+	q := sqlcgen.New(db)
+	n, err := shipmentNode(ctx, q, id)
 	if err != nil {
 		return err
 	}
-	index := slices.IndexFunc(nodes, func(n NodeRun) bool {
-		return n.Kind == releaseKind && (n.State == NodeRunning || n.State == NodeParked)
-	})
-	if index < 0 {
-		return proof.ErrStale
-	}
-	n := nodes[index]
 	since := LastReplan(runs)
 	if slices.ContainsFunc(
 		runs,
 		func(r ReleaseRun) bool { return r.Part == ReleasePartStep && r.Passed && r.Attempt > since },
 	) {
-		return suspendPublication(ctx, q, id, n, runs, d, request.at)
+		return suspendPublication(ctx, db, id, n, runs, d, request.at)
 	}
 	for _, r := range slices.Backward(runs) {
 		if r.Part != ReleasePartCandidate || !r.Passed || r.Attempt <= since {
@@ -200,49 +195,47 @@ func (request shipmentReturn) returnContribution(
 			return proof.ErrStale
 		}
 		request.head = r.Head
-		if err = request.unpublished(ctx, q, n, runs, r.Attempt, 1); err != nil {
-			return err
+		if checkErr := request.unpublished(ctx, q, n, runs, r.Attempt, 1); checkErr != nil {
+			return checkErr
 		}
 		break
 	}
-	if n.Result != "" || n.Revision != "" || request.head != "" {
-		if err = withdrawCandidate(ctx, q, id, n, request.head, request.reason, request.at); err != nil {
-			return err
-		}
+	if clearErr := withdrawCandidate(ctx, q, id, n, request.head, request.reason, request.at); clearErr != nil {
+		return clearErr
 	}
 	d.State, d.Reason = ShippingReturned, request.reason
 	return recordShipping(ctx, q, id, n.Attempt, d, request.at)
 }
 
-// A stopped solo publisher can yield its turn without giving up its
-// receipts. A published group still needs the selection for attribution.
+// A stopped or invalidated solo publisher can yield its turn without
+// giving up its receipts. A published group retains the selection for
+// attribution. Only the same candidate can continue after re-selection.
 func suspendPublication(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	id string,
-	n NodeRun,
-	runs []ReleaseRun,
-	d Shipping,
-	at time.Time,
+	ctx context.Context, db sqlcgen.DBTX, id string, n NodeRun, runs []ReleaseRun, d Shipping, at time.Time,
 ) error {
-	if len(d.Members) != 1 || n.State != NodeParked {
+	if len(d.Members) != 1 {
 		return proof.ErrCheckRunning
 	}
-	steps, err := releaseStepsOf(ctx, q, id)
+	queue, err := shippingQueue(ctx, db, id, at)
 	if err != nil {
 		return err
 	}
-	next := unfinishedReleaseStep(runs, len(steps))
+	i := slices.IndexFunc(queue, func(e ShippingEntry) bool { return e.ID == id })
+	if i < 0 || n.State != NodeParked && (!queue[i].Ready() || queue[i].selectedBy(d)) {
+		return proof.ErrCheckRunning
+	}
+	q := sqlcgen.New(db)
+	next := unfinishedReleaseStep(runs, len(queue[i].Steps))
 	if next != 0 && !releaseStepRun(runs, next, false, n.Attempt-1) {
-		if err = (shipmentReturn{}).unpublished(ctx, q, n, runs, n.Attempt, next); err != nil {
-			return err
+		if checkErr := (shipmentReturn{}).unpublished(ctx, q, n, runs, n.Attempt, next); checkErr != nil {
+			return checkErr
 		}
 	}
 	d.State = ShippingWaiting
 	d.Reason = "Publication steps complete. Awaiting resumption of verification."
 	if next != 0 {
 		d.Reason = fmt.Sprintf(
-			"Stopped after publication. Wait for resume and exclusive selection to continue at step %d.",
+			"Awaiting exclusive selection to continue the published candidate at step %d.",
 			next,
 		)
 	}
@@ -338,6 +331,10 @@ func withdrawCandidate(
 	head, reason string,
 	at time.Time,
 ) error {
+	if n.Result == "" && n.Revision == "" && head == "" {
+		// Composition failed before the first gate or candidate existed.
+		return nil
+	}
 	if n.State == NodeRunning {
 		cleared, err := q.ClearEpicNodeRevision(
 			ctx,
@@ -364,4 +361,25 @@ func (e ShippingEntry) selectedBy(d Shipping) bool {
 			e.Last.Members,
 			d.Members,
 		) && d.Destination == e.Last.Destination && d.Bindings[e.ID] == e.binding()
+}
+
+func shipmentNode(ctx context.Context, q *sqlcgen.Queries, id string) (NodeRun, error) {
+	nodes, err := readNodeRuns(ctx, q, id)
+	if err != nil {
+		return NodeRun{}, err
+	}
+	index := slices.IndexFunc(nodes, func(n NodeRun) bool {
+		return n.Kind == releaseKind && (n.State == NodeRunning || n.State == NodeParked)
+	})
+	if index < 0 {
+		return NodeRun{}, proof.ErrStale
+	}
+	return nodes[index], nil
+}
+
+// An upgrade may find a release past prepare without any selection.
+// It can continue alone. Combining it would replace its admitted head.
+func (e ShippingEntry) canSelect(d Shipping) bool {
+	return e.Ready() && e.Repository == d.Target && e.Last.Destination == d.Destination &&
+		(len(d.Members) == 1 || !e.Prepared && e.Published == 0)
 }
