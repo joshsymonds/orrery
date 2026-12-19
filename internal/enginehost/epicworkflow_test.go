@@ -20,9 +20,6 @@ const pinTestEpicPath = ".orrery/workflows/epic.yaml"
 // pinTestEpicText is the canonical text of the built-in epic, as E41 freezes it, and pinTestEpicSHA its sha256.
 const pinTestEpicText = `name: epic
 nodes:
-  - id: red
-    kind: evidence
-    at: base
   - id: cost
     kind: cost
     at: base
@@ -55,7 +52,7 @@ nodes:
     kind: release
 `
 
-const pinTestEpicSHA = "601afde966378774331b2156f0c2c59a59e9c76f1777a737300446d7fd8e1cdf"
+const pinTestEpicSHA = "78e4aaae24d6a1f4be591a7685a388bbec2650add15e8a82cefca17faa7d49d2"
 
 // pinTestOutline is a committed epic: an outline plan holding one write build.
 const pinTestOutline = "name: epic\nnodes:\n  - id: outline\n    kind: plan\n    body:\n      - id: write\n        kind: build\n"
@@ -106,7 +103,6 @@ func TestPinWorkflowEmptyNamePinsBuiltInEpic(t *testing.T) {
 		Text:   pinTestEpicText,
 		SHA256: pinTestEpicSHA,
 		Nodes: []store.EpicWorkflowNode{
-			{ID: "red", Parent: "", Kind: "evidence"},
 			{ID: "cost", Parent: "", Kind: "cost"},
 			{ID: "plan", Parent: "", Kind: "plan"},
 			{ID: "build", Parent: "plan", Kind: "build"},

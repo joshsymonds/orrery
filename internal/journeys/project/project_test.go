@@ -43,7 +43,7 @@ func TestFilesAreAControlledTinyProject(t *testing.T) {
 	files := project.Files()
 	for _, name := range []string{
 		"go.mod", "main.go", "greeting.go", "greeting_test.go",
-		projectFile, proof.DeclarationPath, proof.StagePolicyPath, ".orrery/workflows/epic.yaml",
+		projectFile, proof.DeclarationPath, proof.StagePolicyPath,
 	} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("Files has no %s", name)

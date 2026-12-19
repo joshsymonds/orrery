@@ -16,9 +16,6 @@ import (
 // builtInEpicText is the canonical text of the built-in epic, and builtInEpicSHA256 the sha256 of that text.
 const builtInEpicText = `name: epic
 nodes:
-  - id: red
-    kind: evidence
-    at: base
   - id: cost
     kind: cost
     at: base
@@ -51,7 +48,7 @@ nodes:
     kind: release
 `
 
-const builtInEpicSHA256 = "601afde966378774331b2156f0c2c59a59e9c76f1777a737300446d7fd8e1cdf"
+const builtInEpicSHA256 = "78e4aaae24d6a1f4be591a7685a388bbec2650add15e8a82cefca17faa7d49d2"
 
 // demoWorkflowFile is a repository workflow named demo. Its comment is not in its canonical text.
 const demoWorkflowFile = "# Synthetic demo workflow.\nname: demo\nnodes:\n  - id: plan\n    kind: plan\n    body:\n" +

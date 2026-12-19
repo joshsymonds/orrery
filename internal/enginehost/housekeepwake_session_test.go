@@ -204,7 +204,7 @@ func TestHousekeepWakeSessionHeadlinesReadNothingWithoutAWrite(t *testing.T) {
 	})
 }
 
-// TestHousekeepWakeSessionTitlesTitleTheFirstPrompt checks that an engine session whose first prompt the store stores is
+// TestHousekeepWakeSessionTitlesTitleTheFirstPrompt checks that an engine session whose first turn ends is
 // titled by the store's hook alone: the hook wakes the titles, which read the session by id once without a model call, and
 // the start pass made the only full read.
 func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
@@ -216,7 +216,7 @@ func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
 	titles := NewSessionTitles(SessionTitlesConfig{
 		Store: counted, Haiku: haiku, NewTimer: unfiredTimer, Passed: func() { passes <- struct{}{} },
 	})
-	st.OnFirstPrompt(titles.Wake)
+	st.OnTurnEnded(titles.Wake)
 	runHousekeep(t, titles.Run)
 	<-passes
 
@@ -412,7 +412,7 @@ func TestHousekeepDeadlineFailedSessionReadIsReadAgainWhenRetryFires(t *testing.
 	titles := NewSessionTitles(SessionTitlesConfig{
 		Store: counted, Haiku: haiku, NewTimer: clock.newTimer, Passed: func() { passes <- struct{}{} },
 	})
-	st.OnFirstPrompt(titles.Wake)
+	st.OnTurnEnded(titles.Wake)
 	runHousekeep(t, titles.Run)
 	<-passes
 	clock.noRetryArmed(t)

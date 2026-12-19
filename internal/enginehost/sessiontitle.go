@@ -70,7 +70,7 @@ func NewSessionTitles(cfg SessionTitlesConfig) *SessionTitles {
 	}
 }
 
-// Wake asks Run to title the session with id, without blocking. The store's OnFirstPrompt hook calls it for each engine
+// Wake asks Run to title the session with id, without blocking. The store's OnTurnEnded hook calls it for each engine
 // session whose first prompt it stores.
 func (t *SessionTitles) Wake(session string) {
 	t.wakes.Wake(session)

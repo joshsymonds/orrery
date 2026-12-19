@@ -26,16 +26,13 @@ type Pinned struct {
 // canonicalIndent is the indent of the canonical text's sequences and mappings.
 const canonicalIndent = 2
 
-// epicText is the built-in epic in canonical form: red, an evidence node captured at base before the first task; then
-// cost, a check of the epic's first Done gate run at base, which measures the base and never judges it; then plan
+// epicText is the built-in epic in canonical form: the engineer captures baseline evidence during build.
+// Cost, a check of the epic's first Done gate run at base, which measures the base and never judges it; then plan
 // holding build and integrate; then review; then the loop correct, which names no max and ends once closure passes,
 // once a round's plan planned no task, or once a round has nothing to correct, before its plan starts, each round a plan
 // fix holding rebuild and reintegrate, then closure; then conclude and release.
 const epicText = `name: epic
 nodes:
-  - id: red
-    kind: evidence
-    at: base
   - id: cost
     kind: cost
     at: base

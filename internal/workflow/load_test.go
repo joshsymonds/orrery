@@ -8,12 +8,9 @@ import (
 	"testing"
 )
 
-// epicLiteral is the built-in epic's canonical text, exactly as decision E41 freezes it, and epicDigest is its sha256.
+// epicLiteral is the built-in epic's canonical text, and epicDigest is its sha256.
 const epicLiteral = `name: epic
 nodes:
-  - id: red
-    kind: evidence
-    at: base
   - id: cost
     kind: cost
     at: base
@@ -46,7 +43,7 @@ nodes:
     kind: release
 `
 
-const epicDigest = "601afde966378774331b2156f0c2c59a59e9c76f1777a737300446d7fd8e1cdf"
+const epicDigest = "78e4aaae24d6a1f4be591a7685a388bbec2650add15e8a82cefca17faa7d49d2"
 
 // repoPath is the repository path Load reads a workflow name from.
 func repoPath(name string) string {
@@ -125,7 +122,6 @@ func TestLoadBuiltInEpic(t *testing.T) {
 			epicLiteral, epicDigest)
 	}
 	want := []Node{
-		{ID: "red", Kind: "evidence", Settings: &Settings{At: "base"}},
 		{ID: "cost", Kind: "cost", Settings: &Settings{At: "base"}},
 		{ID: "plan", Kind: "plan", Body: []Node{{ID: "build", Kind: "build"}, {ID: "integrate", Kind: "integrate"}}},
 		{ID: "review", Kind: "review"},
@@ -143,24 +139,24 @@ func TestLoadBuiltInEpic(t *testing.T) {
 		{ID: "release", Kind: "release"},
 	}
 	if !reflect.DeepEqual(stripOrigin(got.Workflow.Nodes), want) {
-		t.Fatalf("nodes = %+v, want red at base, plan holding build and integrate, review, the correct loop, conclude "+
+		t.Fatalf("nodes = %+v, want cost at base, plan holding build and integrate, review, the correct loop, conclude "+
 			"and release", got.Workflow.Nodes)
 	}
 	checkPin(t, got, "built-in epic")
 }
 
-func TestEpicWorkflowMeasuresCostAfterRed(t *testing.T) {
+func TestEpicWorkflowStartsWithCost(t *testing.T) {
 	t.Parallel()
 	got, err := Load("epic", repo(nil))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if len(got.Workflow.Nodes) < 2 {
-		t.Fatalf("nodes = %+v, want red followed by cost at the top level", got.Workflow.Nodes)
+	if len(got.Workflow.Nodes) == 0 {
+		t.Fatalf("nodes = %+v, want cost first at the top level", got.Workflow.Nodes)
 	}
-	cost := got.Workflow.Nodes[1]
+	cost := got.Workflow.Nodes[0]
 	if cost.ID != "cost" || cost.Kind != "cost" || cost.Settings == nil || cost.Settings.At != "base" {
-		t.Fatalf("second node = %+v, want cost of kind cost at base", cost)
+		t.Fatalf("first node = %+v, want cost of kind cost at base", cost)
 	}
 }
 

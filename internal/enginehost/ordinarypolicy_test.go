@@ -41,7 +41,7 @@ func ordinaryFixture(t *testing.T) (store.ChangeRow, []proof.StageBinding) {
 		}
 		return nil, nil
 	}
-	proposeErr := director.ProposeOrdinary(t.Context(), call, "repo", "host", time.Unix(0, 0))
+	proposeErr := director.Propose(t.Context(), call, "repo", "host", time.Unix(0, 0))
 	if body == nil {
 		t.Fatalf("the private Director proposed no agreement: %v", proposeErr)
 	}
@@ -50,7 +50,7 @@ func ordinaryFixture(t *testing.T) (store.ChangeRow, []proof.StageBinding) {
 		t.Fatalf("decode the private agreement: %v", err)
 	}
 	row := epicRowOf(&contract, nil, "base", store.EpicWorkflow{}, time.Unix(0, 0))
-	files := ordinaryFixtureBlobs(project.OrdinaryFiles())
+	files := ordinaryFixtureBlobs(project.Files())
 	pin, err := proof.Resolve(t.Context(), files, proof.ResolveRequest{
 		Repository: "repo", Host: "host", Base: "base", Authority: "reviewed execution contract " + row.ID,
 	})
