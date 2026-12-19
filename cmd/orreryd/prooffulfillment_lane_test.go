@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"strings"
 	"sync"
@@ -84,6 +85,7 @@ type failingReads struct {
 	ready      []time.Time
 	readyErr   error
 	gaps       []string
+	gapErr     error
 }
 
 func (f *failingReads) PendingFulfillments(ctx context.Context, changes ...string) ([]string, error) {
@@ -120,8 +122,65 @@ func (f *failingReads) FulfillmentReady(ctx context.Context, d *v1.DeliveryRecor
 func (f *failingReads) FulfillmentGap(ctx context.Context, d *v1.DeliveryRecord, reason string, at time.Time) error {
 	f.mu.Lock()
 	f.gaps = append(f.gaps, reason)
+	err := f.gapErr
 	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	return f.Store.FulfillmentGap(ctx, d, reason, at)
+}
+
+func TestCollectionReturnsInnerTimeoutAsGap(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	contract, actor := f.director(t)
+	writes := &failingReads{Store: f.st}
+	f.collector.store = writes
+	for _, inner := range []error{context.DeadlineExceeded, context.Canceled} {
+		writes.readyErr = fmt.Errorf("attention: %w", inner)
+		if err := f.collector.collect(t.Context(), f.peer); !errors.Is(err, inner) {
+			t.Fatalf("lost inner error: %v", err)
+		}
+		snapshot, _, err := f.combination(contract)(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, ready, _ := f.stages.assessments.look(actor, contract, snapshot)
+		if !ready || !strings.Contains(page.Gap, writes.readyErr.Error()) {
+			t.Errorf("Director waiting after %v: ready %t, gap %q", inner, ready, page.Gap)
+		}
+	}
+}
+
+func TestCollectionRetriesFailedAttentionWrite(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	writes := &failingReads{Store: f.st, readyErr: errors.New("write ready"), gapErr: errors.New("write gap")}
+	f.collector.store = writes
+	var later []func()
+	f.collector.later = func(fn func()) { later = append(later, fn) }
+	changes := map[string]bool{f.peer: true, f.owner.ID: false}
+	err := f.collector.pass(t.Context(), changes)
+	if !errors.Is(err, writes.readyErr) || !errors.Is(err, writes.gapErr) || len(later) != 1 {
+		t.Fatalf("failed attention: %v, retries %d", err, len(later))
+	}
+	select {
+	case wake := <-f.collector.wake:
+		t.Fatalf("immediate retry %v", wake)
+	default:
+	}
+	writes.readyErr, writes.gapErr = nil, nil
+	later[0]()
+	wake := f.takeWake(t)
+	if !maps.Equal(wake, changes) {
+		t.Fatalf("retry %v, want %v", wake, changes)
+	}
+	if err = f.collector.pass(t.Context(), wake); err != nil || len(writes.ready) != 2 ||
+		len(later) != 1 || f.placement.launches != 2 {
+		t.Fatalf("recovery: %v, ready %v, retries %d, launches %d", err, writes.ready, len(later), f.placement.launches)
+	}
 }
 
 func (f *failingReads) fail(list, read error) {

@@ -21,7 +21,7 @@ import (
 
 const fulfillmentStage = "fulfillment"
 
-// fulfillmentRetry is how long a wake whose reads failed waits, on the controller's clock, before it is queued again.
+// fulfillmentRetry is how long a failed read or attention write waits on the controller's clock before retry.
 const fulfillmentRetry = 5 * time.Second
 
 // collectionStore is what collection reads, and how it gives the Director its ready wake or a gap. *store.Store
@@ -271,7 +271,11 @@ func (c *fulfillmentCollector) round(ctx context.Context, contract string, work 
 	if gap == nil {
 		return nil
 	}
-	return errors.Join(gap, c.store.FulfillmentGap(ctx, delivery, gap.Error(), c.stages.host.fleetNow()))
+	writeErr := c.store.FulfillmentGap(ctx, delivery, gap.Error(), c.stages.host.fleetNow())
+	if writeErr != nil && ctx.Err() == nil {
+		c.retry(work.woken())
+	}
+	return errors.Join(gap, writeErr)
 }
 
 // retry queues changes again once fulfillmentRetry has passed. Nil changes queue every delivery.
@@ -311,10 +315,10 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	var receivers []*fulfillmentReceiver
 	requeued := false
 	defer func() {
-		outcome := collected(receivers, requeued, err)
+		outcome := collected(ctx, receivers, requeued, err)
 		if readyErr := c.ready(ctx, d, pass, outcome); readyErr != nil {
 			err = errors.Join(err, readyErr)
-			outcome = collected(receivers, requeued, err)
+			outcome = collected(ctx, receivers, requeued, err)
 		}
 		pass.end(d.Snapshot, outcome)
 	}()
@@ -376,9 +380,10 @@ func (c *fulfillmentCollector) ready(
 
 // collected is how a pass over a delivery ended. A pass that requeued itself or retired a receiver settles nothing,
 // and neither does an interrupted one. Otherwise it settles, with any error or outstanding obligation as the gap.
-func collected(receivers []*fulfillmentReceiver, requeued bool, err error) collectionOutcome {
-	if requeued || slices.ContainsFunc(receivers, func(r *fulfillmentReceiver) bool { return r.retired }) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+func collected(ctx context.Context, receivers []*fulfillmentReceiver, requeued bool, err error) collectionOutcome {
+	// A dependency's shorter deadline is a collection gap while the collector itself is still running.
+	if ctx.Err() != nil || requeued ||
+		slices.ContainsFunc(receivers, func(r *fulfillmentReceiver) bool { return r.retired }) {
 		return collectionOutcome{}
 	}
 	if err != nil {
