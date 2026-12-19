@@ -101,6 +101,7 @@ func (r *Runner) releaseBarrier(
 	act Action,
 	position int64,
 	branch string,
+	mode shipmentCheck,
 	at time.Time,
 ) (bool, error) {
 	if r.retryPending(epic.ID) {
@@ -118,13 +119,13 @@ func (r *Runner) releaseBarrier(
 		err = proof.ErrUnavailable
 	default:
 		if position > 0 {
-			err = r.shipmentPeers(ctx, epic, position, start, true)
+			err = r.shipmentPeers(ctx, epic, position, start, mode)
 		}
 		if err == nil {
 			_, err = r.proveRelease(ctx, epic.ID, act.Run, position, start, branch, policy, true)
 		}
 		if err == nil && position > 0 {
-			err = r.currentPublisher(ctx, epic, position)
+			err = r.currentPublisher(ctx, epic, position, mode)
 		}
 	}
 	if ctx.Err() != nil {
@@ -216,7 +217,7 @@ func (r *Runner) checkReleaseLaunch(
 	if position == 1 && !kinds.ReleaseReviewsHeld(flow.Run, flow.Epic, flow.Releases, check.Revision) {
 		return "", proof.ErrStale
 	}
-	if err := r.shipmentPeers(ctx, flow.Epic, position, check.Revision, false); err != nil {
+	if err := r.shipmentPeers(ctx, flow.Epic, position, check.Revision, launchShipment); err != nil {
 		return "", err
 	}
 	expected, err := r.proveReleaseFrom(ctx, flow, flow.Run, position, check.Revision,
@@ -224,7 +225,7 @@ func (r *Runner) checkReleaseLaunch(
 	if err != nil {
 		return "", err
 	}
-	if publishErr := r.currentPublisher(ctx, flow.Epic, position); publishErr != nil {
+	if publishErr := r.currentPublisher(ctx, flow.Epic, position, launchShipment); publishErr != nil {
 		return "", publishErr
 	}
 	if step.Kind == releasestep.KindPushMain {

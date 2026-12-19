@@ -144,7 +144,7 @@ func TestShipperRetriedPeerNeedsFirstReview(t *testing.T) {
 	if _, err := w.runner.releaseLaunch(ctx, push); !errors.Is(err, proof.ErrNotFound) {
 		t.Fatalf("expected the new attempt to need its own proof: %v", err)
 	}
-	if err := w.runner.shipmentPeers(ctx, w.flowOf(runEpic).Epic, 1, head, true); err != nil {
+	if err := w.runner.shipmentPeers(ctx, w.flowOf(runEpic).Epic, 1, head, authorizeShipment); err != nil {
 		t.Fatalf("prove the resumed peer: %v", err)
 	}
 	if _, err := w.runner.releaseLaunch(ctx, push); err != nil {

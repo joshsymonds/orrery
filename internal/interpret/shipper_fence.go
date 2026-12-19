@@ -10,9 +10,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+type shipmentCheck int
+
+const (
+	authorizeShipment shipmentCheck = iota
+	launchShipment
+	observedShipment
+)
+
 // Every effect, including a recovered holder, needs the exclusive current
 // selection. A peer's authorization is never inferred from the publisher's.
-func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.ShippingEntry, error) {
+func (r *Runner) shippingOwners(ctx context.Context, id string, mode shipmentCheck) ([]store.ShippingEntry, error) {
 	queue, err := r.store.ShippingQueue(ctx, id, r.now())
 	if err != nil {
 		return nil, fmt.Errorf("read publication owners: %w", err)
@@ -32,7 +40,7 @@ func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.Shippin
 	}
 	// A priority instruction is consumed by publication. Its expiry
 	// cannot withdraw an effect that has already landed.
-	if members[0].Published == 0 && shippingMandate(members, d.Members) != d.Mandate {
+	if mode != observedShipment && members[0].Published == 0 && shippingMandate(members, d.Members) != d.Mandate {
 		return nil, errShippingDirection
 	}
 	return members, nil
@@ -43,9 +51,9 @@ func (r *Runner) shipmentPeers(
 	epic store.ChangeRow,
 	position int64,
 	start string,
-	drive bool,
+	mode shipmentCheck,
 ) error {
-	owners, err := r.shippingOwners(ctx, epic.ID)
+	owners, err := r.shippingOwners(ctx, epic.ID, mode)
 	if err != nil {
 		return err
 	}
@@ -53,7 +61,7 @@ func (r *Runner) shipmentPeers(
 		return proof.ErrStale
 	}
 	for _, peer := range owners[1:] {
-		if err = r.checkPeer(ctx, peer, position, start, drive); err != nil {
+		if err = r.checkPeer(ctx, peer, position, start, mode != launchShipment); err != nil {
 			return fmt.Errorf("contribution %s: %w", peer.ID, err)
 		}
 	}
@@ -155,8 +163,8 @@ func (r *Runner) recordPublication(ctx context.Context, id string, run store.Rel
 
 var errShippingDirection = fmt.Errorf("release instructions changed: %w", proof.ErrStale)
 
-func (r *Runner) currentPublisher(ctx context.Context, epic store.ChangeRow, position int64) error {
-	owners, err := r.shippingOwners(ctx, epic.ID)
+func (r *Runner) currentPublisher(ctx context.Context, epic store.ChangeRow, position int64, mode shipmentCheck) error {
+	owners, err := r.shippingOwners(ctx, epic.ID, mode)
 	if err != nil {
 		return err
 	}

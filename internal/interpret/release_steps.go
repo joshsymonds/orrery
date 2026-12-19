@@ -309,7 +309,16 @@ func (r *Runner) startReleaseAgent(
 	if err = build.AddWorktree(ctx, host, epic.Repository, wt, start); err != nil {
 		return r.failReleaseStep(ctx, epic, act, position, step, at, err)
 	}
-	if ready, proofErr := r.releaseBarrier(ctx, epic, act, position, "", at); proofErr != nil || !ready {
+	if ready, proofErr := r.releaseBarrier(
+		ctx,
+		epic,
+		act,
+		position,
+		"",
+		authorizeShipment,
+		at,
+	); proofErr != nil ||
+		!ready {
 		return errors.Join(proofErr, build.RemoveWorktrees(ctx, host, epic.Repository, dir))
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
@@ -349,7 +358,16 @@ func (r *Runner) startKindStep(
 		Limit:        int64(releasestep.Limit(step.Kind, params) / time.Second),
 		OnController: releasestep.OnController(step.Kind, params),
 	}
-	if ready, err := r.releaseBarrier(ctx, epic, act, position, params.Branch, at); err != nil || !ready {
+	if ready, err := r.releaseBarrier(
+		ctx,
+		epic,
+		act,
+		position,
+		params.Branch,
+		authorizeShipment,
+		at,
+	); err != nil ||
+		!ready {
 		return err
 	}
 	if _, err := r.checks.Run(ctx, check); err != nil {

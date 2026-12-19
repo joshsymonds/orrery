@@ -496,6 +496,17 @@ func TestShipperRecentReleaseAndFleet(t *testing.T) {
 }
 
 func TestShipperGroupRestartBeforeTag(t *testing.T) {
+	for _, steer := range []bool{false, true} {
+		name := "original direction"
+		if steer {
+			name = "changed direction in flight"
+		}
+		t.Run(name, func(t *testing.T) { restartGroupBeforeTag(t, steer) })
+	}
+}
+
+func restartGroupBeforeTag(t *testing.T, steer bool) {
+	t.Helper()
 	w, origin, first, second := shippingPair(t, tagKindStep())
 	ids := []string{releaseSecondEpic, runEpic}
 	head := passShippingGates(t, w, ids, first, second)
@@ -503,6 +514,19 @@ func TestShipperGroupRestartBeforeTag(t *testing.T) {
 	push := w.fakes.checks.calls[2]
 	if _, err := w.runner.releaseLaunch(t.Context(), push); err != nil {
 		t.Fatal(err)
+	}
+	if steer {
+		owner := store.Maker{By: store.MakerOwner}
+		if err := w.s.SetShippingInstruction(
+			t.Context(),
+			ids[1],
+			"prioritize this",
+			time.Time{},
+			owner,
+			runClock(),
+		); err != nil {
+			t.Fatal(err)
+		}
 	}
 	nodeGit(t, w.repo, "push", "-q", "origin", head+":refs/heads/main")
 	if err := w.s.EndNodeCheck(

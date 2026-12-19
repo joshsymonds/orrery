@@ -39,7 +39,7 @@ func (r *Runner) reconcilePush(ctx context.Context, epic store.ChangeRow, act Ac
 	if !present {
 		return r.displacedPush(ctx, epic, act, branch, head, at)
 	}
-	ready, err := r.releaseBarrier(ctx, epic, act, 1, step.Params.Branch, at)
+	ready, err := r.releaseBarrier(ctx, epic, act, 1, step.Params.Branch, observedShipment, at)
 	if err != nil || !ready {
 		return true, err
 	}

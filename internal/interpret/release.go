@@ -277,7 +277,7 @@ func (r *Runner) approveDone(ctx context.Context, epic store.ChangeRow, act Acti
 		err := r.checkUnpinnedWork(ctx, epic)
 		return err == nil, err
 	}
-	return r.releaseBarrier(ctx, epic, act, 0, "", at)
+	return r.releaseBarrier(ctx, epic, act, 0, "", authorizeShipment, at)
 }
 
 // endEpic ends epic through the Ending, to the phase act names, with the body act's output gives as its tell. An epic
@@ -299,7 +299,7 @@ func (r *Runner) endEpic(ctx context.Context, epic store.ChangeRow, act Action, 
 		}
 	}
 	if act.Outcome == phaseReleased {
-		if ok, err := r.releaseBarrier(ctx, epic, act, 0, "", at); err != nil || !ok {
+		if ok, err := r.releaseBarrier(ctx, epic, act, 0, "", authorizeShipment, at); err != nil || !ok {
 			return err
 		}
 	}
