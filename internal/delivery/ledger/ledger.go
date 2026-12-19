@@ -6,7 +6,6 @@ package ledger
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"fmt"
 	"math"
@@ -15,18 +14,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery"
 	"github.com/joshsymonds/orrery/internal/store/postgres"
 )
-
-//go:embed schema.sql
-var schema string
-
-// Install adds the ledger tables to a freshly initialized disposable
-// controller. PostgreSQL runs the multi-statement script as one transaction.
-func Install(ctx context.Context, db *sql.DB) error {
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		return fmt.Errorf("install delivery ledger: %w", err)
-	}
-	return nil
-}
 
 // Ledger implements delivery.Ledger. Every change goes through the store's
 // guarded writer. A read is one indexed query and holds no transaction.
@@ -87,7 +74,7 @@ func (l *Ledger) Withdraw(ctx context.Context, deliveryID, id string, previous i
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO ledger_claims
 			(delivery, id, revision, candidate, recipe, inputs, sample, agreement, assertion, target, withdrawn)
-			SELECT delivery, id, $4, candidate, recipe, inputs, sample, agreement, assertion, target, $5
+			SELECT delivery, id, $4::bigint, candidate, recipe, inputs, sample, agreement, assertion, target, $5::text
 			FROM ledger_claims WHERE delivery = $1 AND id = $2 AND revision = $3`,
 			deliveryID, id, previous, previous+1, reason)
 		if err != nil {
@@ -138,11 +125,26 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 // Each claim revision joins the observation of its exact measurement and the
 // decision recorded for that revision.
 const evidence = `
-	FROM ledger_claims c
-	LEFT JOIN ledger_observations o
-		ON (o.delivery, o.candidate, o.recipe, o.inputs, o.sample) = (c.delivery, c.candidate, c.recipe, c.inputs, c.sample)
-	LEFT JOIN ledger_decisions d
-		ON (d.delivery, d.id, d.revision) = (c.delivery, c.id, c.revision)`
+FROM ledger_claims c
+LEFT JOIN ledger_observations o ON (o.delivery, o.candidate, o.recipe, o.inputs, o.sample)
+	= (c.delivery, c.candidate, c.recipe, c.inputs, c.sample)
+LEFT JOIN ledger_decisions d ON (d.delivery, d.id, d.revision) = (c.delivery, c.id, c.revision)
+`
+
+// readAssessment takes the newest revision up to $3 from the primary key.
+const readAssessment = `SELECT c.revision, c.candidate, c.recipe, c.inputs, c.sample,
+	c.agreement, c.assertion, c.target, c.withdrawn,
+	coalesce(o.attempt, ''), coalesce(o.producer, ''), coalesce(o.artifact, ''),
+	coalesce(d.attempt, ''), coalesce(d.reviewer, ''), coalesce(d.verdict, ''), coalesce(d.reason, '')` +
+	evidence + `WHERE c.delivery = $1 AND c.id = $2 AND c.revision <= $3
+ORDER BY c.revision DESC LIMIT 1`
+
+// readJudged finds one exact revision and whether it is still current and active.
+const readJudged = `SELECT c.withdrawn = '' AND c.revision =
+	(SELECT max(revision) FROM ledger_claims WHERE delivery = $1 AND id = $2),
+	coalesce(o.attempt, ''), coalesce(o.producer, ''),
+	coalesce(d.attempt, ''), coalesce(d.reviewer, ''), coalesce(d.verdict, ''), coalesce(d.reason, '')` +
+	evidence + `WHERE c.delivery = $1 AND c.id = $2 AND c.revision = $3`
 
 // Read returns the requested revision, or the current one for revision zero.
 func (l *Ledger) Read(ctx context.Context, deliveryID, id string, revision int64) (delivery.Assessment, error) {
@@ -157,13 +159,7 @@ func (l *Ledger) Read(ctx context.Context, deliveryID, id string, revision int64
 	c := &a.Claim
 	var o delivery.Observation
 	var d delivery.Decision
-	err := l.db.QueryRowContext(ctx, `SELECT c.revision, c.candidate, c.recipe, c.inputs, c.sample,
-			c.agreement, c.assertion, c.target, c.withdrawn,
-			coalesce(o.attempt, ''), coalesce(o.producer, ''), coalesce(o.artifact, ''),
-			coalesce(d.attempt, ''), coalesce(d.reviewer, ''), coalesce(d.verdict, ''), coalesce(d.reason, '')`+
-		evidence+`
-		WHERE c.delivery = $1 AND c.id = $2 AND c.revision <= $3
-		ORDER BY c.revision DESC LIMIT 1`, deliveryID, id, upTo).Scan(
+	err := l.db.QueryRowContext(ctx, readAssessment, deliveryID, id, upTo).Scan(
 		&a.Revision, &c.Candidate, &c.Recipe, &c.Inputs, &c.Sample, &c.Agreement, &c.Assertion, &c.Target, &a.Withdrawn,
 		&o.Attempt, &o.Producer, &o.Artifact, &d.Attempt, &d.Reviewer, (*string)(&d.Verdict), &d.Reason)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && revision != 0 && a.Revision != revision) {
@@ -195,12 +191,7 @@ func (l *Ledger) Decide(
 	}
 	return l.write(ctx, action, func(tx *sql.Tx) error {
 		var s judged
-		err := tx.QueryRowContext(ctx, `SELECT c.withdrawn = '' AND c.revision =
-				(SELECT max(revision) FROM ledger_claims WHERE delivery = $1 AND id = $2),
-			coalesce(o.attempt, ''), coalesce(o.producer, ''),
-			coalesce(d.attempt, ''), coalesce(d.reviewer, ''), coalesce(d.verdict, ''), coalesce(d.reason, '')`+
-			evidence+`
-			WHERE c.delivery = $1 AND c.id = $2 AND c.revision = $3`, deliveryID, id, revision).Scan(
+		err := tx.QueryRowContext(ctx, readJudged, deliveryID, id, revision).Scan(
 			&s.active, &s.attempt, &s.producer,
 			&s.prior.Attempt, &s.prior.Reviewer, (*string)(&s.prior.Verdict), &s.prior.Reason)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -255,7 +246,7 @@ func (s judged) admit(decision delivery.Decision) (bool, error) {
 	case s.attempt != decision.Attempt:
 		return false, fmt.Errorf("decision cites attempt %s, observed %s: %w",
 			decision.Attempt, s.attempt, delivery.ErrInvalid)
-	case s.producer == decision.Reviewer:
+	case strings.TrimSpace(s.producer) == strings.TrimSpace(decision.Reviewer):
 		return false, fmt.Errorf("reviewer %s produced the observation: %w", decision.Reviewer, delivery.ErrInvalid)
 	}
 	return true, nil

@@ -67,7 +67,7 @@ func read(t *testing.T, l delivery.Ledger, claim delivery.Claim, rev int64) deli
 
 // Capture the actual greeting program's base output and exit status. Only the
 // reviewer is scripted. Its verdicts are conditional on reading the capture.
-func runGreeting(t *testing.T, ctx context.Context, obs delivery.Observation) delivery.Observation {
+func runGreeting(ctx context.Context, t *testing.T, obs delivery.Observation) delivery.Observation {
 	t.Helper()
 	dir := t.TempDir()
 	files := project.Files()
@@ -93,7 +93,7 @@ func TestSharedObservation(t *testing.T) {
 	launches := 0
 	capture := func(ctx context.Context, _ delivery.Measurement) (delivery.Observation, error) {
 		launches++
-		obs = runGreeting(t, ctx, obs)
+		obs = runGreeting(ctx, t, obs)
 		return obs, nil
 	}
 	requireOK(t, delivery.Collect(ctx, l, text, capture))
@@ -123,7 +123,7 @@ func TestSharedObservation(t *testing.T) {
 		}, nil
 	}
 	for range 2 {
-		requireOK(t, delivery.Review(ctx, l, []delivery.Claim{text, status}, judge))
+		requireOK(t, delivery.Review(ctx, l, "reviewer", []delivery.Claim{text, status}, judge))
 	}
 	if calls != 1 || launches != 1 {
 		t.Fatalf("got %d review calls and %d launches, want one each", calls, launches)
@@ -150,6 +150,7 @@ func TestMovedTarget(t *testing.T) {
 	err := delivery.Review(
 		ctx,
 		l,
+		"reviewer",
 		[]delivery.Claim{text},
 		func(ctx context.Context, _ delivery.Observation, _ []delivery.Claim) (map[string]delivery.Decision, error) {
 			requireOK(t, other.Bind(ctx, next, 1))

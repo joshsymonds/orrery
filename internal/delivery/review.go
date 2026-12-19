@@ -20,12 +20,18 @@ type pending struct {
 // then committed pinned to the revision read, so no transaction spans the
 // judge. A claim that changes while judging is refused by the ledger, its
 // siblings keep their decisions, and a later call resumes with what remains.
+// The controller supplies reviewer from the authorized assignment. A returned
+// identity must match it for every claim.
 func Review(
 	ctx context.Context,
 	l Ledger,
+	reviewer string,
 	claims []Claim,
 	judge func(context.Context, Observation, []Claim) (map[string]Decision, error),
 ) error {
+	if l == nil || judge == nil || blank(reviewer) || reviewer != strings.TrimSpace(reviewer) {
+		return ErrInvalid
+	}
 	if err := checkGroup(claims); err != nil {
 		return err
 	}
@@ -36,6 +42,9 @@ func Review(
 	if len(open) == 0 {
 		return nil
 	}
+	if reviewer == strings.TrimSpace(obs.Producer) {
+		return fmt.Errorf("%w: producer assigned to independent review", ErrInvalid)
+	}
 	asked := make([]Claim, len(open))
 	for i, p := range open {
 		asked[i] = p.claim
@@ -44,7 +53,7 @@ func Review(
 	if err != nil {
 		return fmt.Errorf("judge claims observed by attempt %q: %w", obs.Attempt, err)
 	}
-	decisions, err := checkDecisions(obs, open, got)
+	decisions, err := checkDecisions(reviewer, obs, open, got)
 	if err != nil {
 		return err
 	}
@@ -122,20 +131,28 @@ func assess(c Claim, a Assessment) (bool, error) {
 		return false, fmt.Errorf("%w: claim %q has no observation", ErrMissing, c.ID)
 	case a.Observation.Measurement != c.Measurement:
 		return false, fmt.Errorf("%w: observation for claim %q is of another measurement", ErrInvalid, c.ID)
-	case blank(a.Observation.Attempt) || blank(a.Observation.Producer):
-		return false, fmt.Errorf("%w: observation for claim %q names no attempt or producer", ErrInvalid, c.ID)
+	case blank(a.Observation.Attempt) || blank(a.Observation.Producer) || blank(a.Observation.Artifact):
+		return false, fmt.Errorf("%w: observation for claim %q lacks capture or provenance", ErrInvalid, c.ID)
 	}
 	return true, nil
 }
 
 // checkDecisions requires exactly one valid decision per pending claim and
 // returns a copy, so nothing the judge holds can change what is written.
-func checkDecisions(obs Observation, open []pending, got map[string]Decision) (map[string]Decision, error) {
+func checkDecisions(
+	reviewer string,
+	obs Observation,
+	open []pending,
+	got map[string]Decision,
+) (map[string]Decision, error) {
 	checked := make(map[string]Decision, len(open))
 	for _, p := range open {
 		d, ok := got[p.claim.ID]
 		if !ok {
 			return nil, fmt.Errorf("%w: no decision for claim %q", ErrInvalid, p.claim.ID)
+		}
+		if d.Reviewer != reviewer {
+			return nil, fmt.Errorf("%w: reviewer mismatch for claim %q", ErrInvalid, p.claim.ID)
 		}
 		if err := checkDecision(obs, d); err != nil {
 			return nil, fmt.Errorf("decision for claim %q: %w", p.claim.ID, err)
@@ -151,7 +168,7 @@ func checkDecisions(obs Observation, open []pending, got map[string]Decision) (m
 }
 
 // checkDecision requires a decision to cite the observed attempt, give a known
-// verdict and a reason, and name a reviewer other than the producer.
+// verdict and a reason.
 func checkDecision(obs Observation, d Decision) error {
 	switch {
 	case d.Attempt != obs.Attempt:
@@ -160,10 +177,6 @@ func checkDecision(obs Observation, d Decision) error {
 		return fmt.Errorf("%w: unknown verdict %q", ErrInvalid, d.Verdict)
 	case blank(d.Reason):
 		return fmt.Errorf("%w: gives no reason", ErrInvalid)
-	case blank(d.Reviewer):
-		return fmt.Errorf("%w: names no reviewer", ErrInvalid)
-	case strings.TrimSpace(d.Reviewer) == strings.TrimSpace(obs.Producer):
-		return fmt.Errorf("%w: producer %q cannot review its own observation", ErrInvalid, obs.Producer)
 	}
 	return nil
 }

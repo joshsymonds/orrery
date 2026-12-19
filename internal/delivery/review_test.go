@@ -106,7 +106,7 @@ func TestReviewJudgesSharedObservationOnce(t *testing.T) {
 		return out, nil
 	}
 	for range 2 {
-		if err := delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, judge); err != nil {
+		if err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, judge); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -128,19 +128,19 @@ func TestReviewResumesPartialProgress(t *testing.T) {
 		}
 		return verdicts(obs, claims), nil
 	}
-	if err := delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, judge); err != nil {
+	if err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, judge); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.decided, []string{"exit"}) || f.current[text.ID].Decision.Reviewer != "earlier" {
 		t.Fatalf("restart rewrote progress: %v %+v", f.decided, f.current[text.ID].Decision)
 	}
-	if err := delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, never(t)); err != nil {
+	if err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, never(t)); err != nil {
 		t.Fatalf("nothing pending: %v", err)
 	}
 }
 
 func TestReviewRefusesBeforeJudging(t *testing.T) {
-	both := func(_ *fakeLedger, text, exit delivery.Claim) []delivery.Claim { return []delivery.Claim{text, exit} }
+	both := func(text, exit delivery.Claim) []delivery.Claim { return []delivery.Claim{text, exit} }
 	cases := []struct {
 		name  string
 		group func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim
@@ -152,9 +152,9 @@ func TestReviewRefusesBeforeJudging(t *testing.T) {
 		{"duplicate", func(_ *fakeLedger, text, _ delivery.Claim) []delivery.Claim {
 			return []delivery.Claim{text, text}
 		}, delivery.ErrInvalid},
-		{"mixed measurements", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
+		{"mixed measurements", func(_ *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			exit.Sample = "second"
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrInvalid},
 		{"unknown input identity", func(_ *fakeLedger, text, _ delivery.Claim) []delivery.Claim {
 			text.Inputs = " "
@@ -162,41 +162,41 @@ func TestReviewRefusesBeforeJudging(t *testing.T) {
 		}, delivery.ErrInvalid},
 		{"unbound claim", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			delete(f.current, exit.ID)
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrMissing},
 		{"empty assessment", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.current[exit.ID] = delivery.Assessment{}
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrMissing},
 		{"stale caller claim", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.edit(exit.ID, func(a *delivery.Assessment) { a.Revision, a.Claim.Target = 2, "main-2" })
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrStale},
 		{"withdrawn", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.edit(exit.ID, func(a *delivery.Assessment) { a.Revision, a.Withdrawn = 2, "wrong reference" })
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrStale},
 		{"missing observation", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.edit(exit.ID, func(a *delivery.Assessment) { a.Observation = nil })
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrMissing},
 		{"observation of other inputs", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.edit(exit.ID, func(a *delivery.Assessment) { a.Observation.Inputs = "manifest-2" })
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrInvalid},
 		{"different attempts", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.edit(exit.ID, func(a *delivery.Assessment) { a.Observation.Attempt = "run-2" })
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrStale},
 		{"no producer", func(f *fakeLedger, text, exit delivery.Claim) []delivery.Claim {
 			f.edit(text.ID, func(a *delivery.Assessment) { a.Observation.Producer = "" })
-			return both(f, text, exit)
+			return both(text, exit)
 		}, delivery.ErrInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f, _, text, exit := setup()
-			err := delivery.Review(t.Context(), f, tc.group(f, text, exit), never(t))
+			err := delivery.Review(t.Context(), f, "reviewer", tc.group(f, text, exit), never(t))
 			if !errors.Is(err, tc.want) || len(f.decided) != 0 {
 				t.Fatalf("got %v with decisions %v, want %v and none", err, f.decided, tc.want)
 			}
@@ -225,6 +225,7 @@ func TestReviewRejectsIncompleteJudgment(t *testing.T) {
 		{"blank reason", spoil(func(x *delivery.Decision) { x.Reason = " " })},
 		{"unknown verdict", spoil(func(x *delivery.Decision) { x.Verdict = "approved" })},
 		{"self review", spoil(func(x *delivery.Decision) { x.Reviewer = "engineer " })},
+		{"different principal", spoil(func(x *delivery.Decision) { x.Reviewer = "substitute" })},
 		{"no reviewer", spoil(func(x *delivery.Decision) { x.Reviewer = "" })},
 		{"other attempt", spoil(func(x *delivery.Decision) { x.Attempt = "run-0" })},
 	}
@@ -236,7 +237,7 @@ func TestReviewRejectsIncompleteJudgment(t *testing.T) {
 				tc.change(d)
 				return d, nil
 			}
-			err := delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, judge)
+			err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, judge)
 			if !errors.Is(err, delivery.ErrInvalid) || len(f.decided) != 0 {
 				t.Fatalf("got %v with decisions %v, want ErrInvalid and none", err, f.decided)
 			}
@@ -248,7 +249,7 @@ func TestReviewRejectsIncompleteJudgment(t *testing.T) {
 		judge := func(context.Context, delivery.Observation, []delivery.Claim) (decisions, error) {
 			return nil, failed
 		}
-		err := delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, judge)
+		err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, judge)
 		if !errors.Is(err, failed) || len(f.decided) != 0 {
 			t.Fatalf("got %v with decisions %v", err, f.decided)
 		}
@@ -263,11 +264,11 @@ func TestReviewKeepsSiblingWhenClaimMovesDuringJudgment(t *testing.T) {
 		f.edit(exit.ID, func(a *delivery.Assessment) { a.Revision, a.Claim = 2, moved })
 		return verdicts(obs, claims), nil
 	}
-	err := delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, judge)
+	err := delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, judge)
 	if !errors.Is(err, delivery.ErrStale) || !slices.Equal(f.decided, []string{"text"}) {
 		t.Fatalf("got %v with decisions %v, want ErrStale and text kept", err, f.decided)
 	}
-	err = delivery.Review(t.Context(), f, []delivery.Claim{text, exit}, never(t))
+	err = delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, exit}, never(t))
 	if !errors.Is(err, delivery.ErrStale) {
 		t.Fatalf("old claim reviewed after move: %v", err)
 	}
@@ -277,7 +278,7 @@ func TestReviewKeepsSiblingWhenClaimMovesDuringJudgment(t *testing.T) {
 		}
 		return verdicts(obs, claims), nil
 	}
-	if err = delivery.Review(t.Context(), f, []delivery.Claim{text, moved}, judge); err != nil {
+	if err = delivery.Review(t.Context(), f, "reviewer", []delivery.Claim{text, moved}, judge); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.decided, []string{"text", "exit"}) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 )
 
+// Errors distinguish incomplete input, a stale revision and absent evidence.
 var (
 	ErrInvalid = errors.New("incomplete delivery evidence")
 	ErrStale   = errors.New("delivery evidence changed")
@@ -47,6 +48,7 @@ type Claim struct {
 // Verdict keeps missing or conflicting evidence distinct from a failed assertion.
 type Verdict string
 
+// Outcomes of a judgment about one assertion.
 const (
 	Supported     Verdict = "supported"
 	Refuted       Verdict = "refuted"

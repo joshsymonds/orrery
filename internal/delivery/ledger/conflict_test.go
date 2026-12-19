@@ -38,6 +38,10 @@ func TestImmutableEvidence(t *testing.T) {
 	if err := decide(wrong); err == nil {
 		t.Fatal("producer supplied independent review")
 	}
+	wrong.Reviewer = " " + obs.Producer
+	if err := decide(wrong); err == nil {
+		t.Fatal("padded producer identity accepted")
+	}
 	requireOK(t, decide(issue))
 	requireOK(t, decide(issue))
 	wrong = issue
@@ -95,7 +99,10 @@ func TestCompetingClaimChanges(t *testing.T) {
 	}
 	close(start)
 	a, b := <-results, <-results
-	if !((a == nil && errors.Is(b, delivery.ErrStale)) || (b == nil && errors.Is(a, delivery.ErrStale))) {
+	if b == nil {
+		a, b = b, a
+	}
+	if a != nil || !errors.Is(b, delivery.ErrStale) {
 		t.Fatalf("competing claims need one winner and one stale result: %v, %v", a, b)
 	}
 	// Returning to the same target does not restore a superseded reviewer's authority.

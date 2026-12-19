@@ -38,7 +38,7 @@ func Collect(
 	if obs.Measurement != claim.Measurement {
 		return ErrStale
 	}
-	if err := l.Record(ctx, obs); err != nil {
+	if err = l.Record(ctx, obs); err != nil {
 		return fmt.Errorf("record observation: %w", err)
 	}
 	return nil
