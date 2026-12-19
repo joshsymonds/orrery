@@ -39,6 +39,7 @@ type groupPlacement struct {
 	failed        string
 	finish        bool
 	peer          bool
+	peerPhase     string
 	changedTree   bool
 	changedMember string
 	coverage      map[string][]string
@@ -95,6 +96,16 @@ func (g *groupPlacement) Resolve(
 		m.External[0].Identity = "updated external input"
 	}
 	if g.peer {
+		declared := g.peerPhase
+		if m.Recipe == "go-selected" {
+			declared = "check-changed"
+		}
+		if declared != "" {
+			phase := proto.CloneOf(inputs[0])
+			phase.Name, phase.Identity = proof.PeerPhaseSeal, declared
+			phase.Sha256 = fmt.Sprintf("%x", sha256.Sum256([]byte(declared)))
+			m.Config = append(m.Config, phase)
+		}
 		for _, name := range []string{proof.MeasurementSeal, proof.ReceiverSeal} {
 			value := "same physical inputs"
 			if name == proof.ReceiverSeal {

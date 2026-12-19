@@ -67,8 +67,26 @@ func (s *checkSubscriptions) enter(ids []string, in StageInventory, key proof.St
 	}
 }
 
+// Withdrawal leaves an outstanding revision without an application. A
+// negative application retains its own decision and recovery path.
+func reopenedCheckRevision(rows []proof.StageProgress, key proof.StageKey, obligation string) int64 {
+	if key.Stage == "integrate" || key.Stage == "take_main" {
+		for _, row := range rows {
+			if row.Key == key && row.Obligation == obligation && row.Disposition == proof.Outstanding &&
+				row.ApplicationID == "" {
+				return row.Revision
+			}
+		}
+	}
+	return 0
+}
+
 func (m StageMember) selectionID() (string, string) {
 	id := m.Set.RequestID + "/select"
+	if m.previousRevision > 0 {
+		// Replaying the former reuse decision would restore the withdrawn citation.
+		id += fmt.Sprintf("/reopened/%d", m.previousRevision)
+	}
 	p := m.producer
 	if p.Stage == "" {
 		return id, ""
@@ -85,7 +103,12 @@ func (m StageMember) selectionID() (string, string) {
 		p.State,
 		since,
 	)
-	return id + "/peer/" + signalIdentity(p.Stage, p.Run.WorkID, fmt.Sprint(p.Run.Generation)), focus
+	id += "/peer/" + signalIdentity(p.Stage, p.Run.WorkID, fmt.Sprint(p.Run.Generation))
+	if p.Previous != "" {
+		focus += " " + p.Previous
+		id += "/" + signalIdentity(p.Previous)
+	}
+	return id, focus
 }
 
 func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.ActivationSpec, i int) string {
@@ -97,8 +120,8 @@ func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.Activa
 	}
 	m := in.Members[i]
 	ob := m.Obligation.GetObligation()
-	checks, ok := in.Binding.PeerChecks(ob.GetConsumer().GetPhase())
-	if !ok || !proof.ReusableCheck(ob, checks...) || independentMember(in.Floor, m) {
+	checks, ok := in.Binding.PeerChecks(ob.GetConsumer().GetPhase(), m.Set.Inputs.Actual)
+	if !ok || !m.primaryPhase || !proof.PeerObligation(ob) || independentMember(in.Floor, m) {
 		return ""
 	}
 	measurement := proof.Measurement(m.Set.Inputs.Actual)

@@ -365,23 +365,28 @@ func TestPeerFlowWake(t *testing.T) {
 
 func TestPeerRecovery(t *testing.T) {
 	t.Parallel()
-	checkPeerRecovery(t, compositionPeers(t, 2, store.TakeMainKind))
+	peers := compositionPeers(t, 2, store.TakeMainKind)
+	checkPeerRecovery(t, peers, groupObligations())
+	verifyPeerResults(t, peers, 1)
 }
 
-func checkPeerRecovery(t *testing.T, peers []*groupStage) {
+func checkPeerRecovery(t *testing.T, peers []*groupStage, members []string) {
 	t.Helper()
 	a, b := peers[0], peers[1]
+	run := func(ctx context.Context, s *groupStage) error {
+		return s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", members, nil)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	a.runs.Services.Executor = interruptedPeer{a.placement, cancel}
-	if err := runPeer(ctx, a); !errors.Is(err, context.Canceled) {
+	if err := run(ctx, a); !errors.Is(err, context.Canceled) {
 		t.Fatalf("lost observation: %v", err)
 	}
 	if a.placement.launches.Load() != 1 {
 		t.Fatal("no admission")
 	}
 	reopenReceiver(t, b)
-	if err := runPeer(t.Context(), b); !errors.Is(err, proof.ErrCheckRunning) || b.placement.launches.Load() != 1 {
+	if err := run(t.Context(), b); !errors.Is(err, proof.ErrCheckRunning) || b.placement.launches.Load() != 1 {
 		t.Fatalf(
 			"early receiver needs to wait for the admitted producer: err=%v launches=%d",
 			err,
@@ -393,10 +398,9 @@ func checkPeerRecovery(t *testing.T, peers []*groupStage) {
 		t.Fatal(err)
 	}
 	reopenReceiver(t, b)
-	if err := runPeer(t.Context(), b); err != nil {
+	if err := run(t.Context(), b); err != nil {
 		t.Fatal(err)
 	}
-	verifyPeerResults(t, peers, 1)
 }
 
 const printPolicy = `version=1
@@ -643,7 +647,8 @@ func TestCrossStageChecks(t *testing.T) {
 				verifyPeerResults(t, peers, 1)
 				return
 			case "recovering":
-				checkPeerRecovery(t, peers)
+				checkPeerRecovery(t, peers, groupObligations())
+				verifyPeerResults(t, peers, 1)
 				return
 			}
 			if err := runPeer(ctx, b); err != nil {
@@ -659,7 +664,7 @@ func TestCrossStageChecks(t *testing.T) {
 func TestSelectedPeerChecks(t *testing.T) {
 	t.Parallel()
 	t.Run("admission", selectedPeerAdmission)
-	for _, mode := range []string{"match", "external", "withdrawn", "independent"} {
+	for _, mode := range []string{"match", "recovering", "external", "withdrawn", "independent"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -673,7 +678,11 @@ func TestSelectedPeerChecks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run(a)
+			if mode == "recovering" {
+				checkPeerRecovery(t, peers, members)
+			} else {
+				run(a)
+			}
 			if got := a.placement.launches.Load(); got != 1 {
 				t.Fatalf("producer launches = %d", got)
 			}
@@ -706,7 +715,9 @@ func TestSelectedPeerChecks(t *testing.T) {
 				)
 				want++
 			}
-			run(b)
+			if mode != "recovering" {
+				run(b)
+			}
 			if got := b.placement.launches.Load(); got != want {
 				t.Errorf("selected Go suite launched %d times, want %d", got, want)
 			}
@@ -719,7 +730,7 @@ func TestSelectedPeerChecks(t *testing.T) {
 				if row == nil || !row.Resolved() {
 					t.Fatalf("unresolved %s", id)
 				}
-				borrowed := mode != "withdrawn" && (mode == "match" || i != 0)
+				borrowed := mode != "withdrawn" && (mode == "match" || mode == "recovering" || i != 0)
 				source := groupRow(original, id)
 				if source == nil || !source.Resolved() || source.ApplicationID == row.ApplicationID ||
 					source.VerdictID == row.VerdictID {
@@ -734,7 +745,8 @@ func TestSelectedPeerChecks(t *testing.T) {
 				if err := a.p.st.InvalidateStage(ctx, a.a, a.key.Activation, "withdrawn after use"); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := b.p.InspectDelivery(ctx, b.a, b.key.Activation); !errors.Is(err, proof.ErrNotFound) {
+				_, err = b.p.InspectDelivery(ctx, b.a, b.key.Activation)
+				if !errors.Is(err, store.ErrStalePeerSource) {
 					t.Fatalf("rechecked citation after withdrawal: %v", err)
 				}
 			}
@@ -853,5 +865,61 @@ func TestSelectedPeerAssessment(t *testing.T) {
 	if p.launches.Load() != 1 || executor.observations.Load() != 1 ||
 		script.starts != (proofStepCounts{selection: 1, assessment: 2}) {
 		t.Fatal("expected one shared execution and a separate assessment for each receiver")
+	}
+}
+
+// A reviewed reporter can opt an ordinary phase into peer matching without
+// claiming that the whole phase implements a named project gate.
+func TestProjectPeerPhase(t *testing.T) {
+	t.Parallel()
+	const policy = `version=1
+[[bindings]]
+stage="take_main"
+scope={phases=["print"],required=true}
+[[bindings]]
+stage="integrate"
+scope={phases=["print"],required=true}
+`
+	for _, tc := range []struct {
+		phase, declared string
+		secondary       bool
+		want            int64
+	}{
+		{"print", "print", false, 1},
+		{"print", "other", false, 2},
+		{"check-changed", "", false, 2},
+		{"print", "print", true, 2},
+	} {
+		t.Run(tc.phase+"-"+tc.declared, func(t *testing.T) {
+			t.Parallel()
+			rename := func(s string) string { return strings.ReplaceAll(s, `phases=["print"]`, `phases=["`+tc.phase+`"]`) }
+			stages, catalog := rename(policy), rename(printCatalog)
+			if tc.secondary {
+				stages += `[[bindings]]
+stage="integration"
+scope={phases=["layout"],required=true}
+`
+				catalog = strings.ReplaceAll(catalog, `phases=["print"]`, `phases=["layout","print"]`)
+			}
+			peers := projectPeers(t, stages, catalog, []string{store.TakeMainKind, "integrate"})
+			peers[0].placement.peerPhase = tc.declared
+			for _, s := range peers {
+				if err := s.driver.RunBinding(
+					t.Context(),
+					s.a,
+					s.spec,
+					s.binding,
+					*s.pin,
+					"",
+					[]string{"index"},
+					nil,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := peers[0].placement.launches.Load(); got != tc.want {
+				t.Fatalf("launches=%d want %d", got, tc.want)
+			}
+		})
 	}
 }

@@ -53,6 +53,8 @@ type StageInventory struct {
 
 // StageMember describes one authorized receiver and measured execution.
 type StageMember struct {
+	primaryPhase            bool
+	previousRevision        int64
 	watchable               bool
 	producer                proof.CheckProducer
 	ready                   <-chan struct{}
@@ -854,7 +856,7 @@ func (d ProofStageDriver) commitSelection(
 			Key:           key,
 			Obligation:    receiver.Obligation,
 			Disposition:   proof.Settled,
-			Revision:      1,
+			Revision:      member.previousRevision + 1,
 			RequestID:     r.RequestId,
 			DecisionID:    r.GetResult().DecisionId,
 			ApplicationID: out.applicationID,
@@ -872,7 +874,7 @@ func (d ProofStageDriver) commitSelection(
 		progress := proof.StageProgress{
 			Key:         key,
 			Obligation:  receiver.Obligation,
-			Revision:    1,
+			Revision:    member.previousRevision + 1,
 			Disposition: proof.Inapplicable,
 			Explanation: out.Choice.Reason,
 			RequestID:   req.Id,
@@ -1349,6 +1351,8 @@ func (d ProofStageDriver) PrepareBinding(
 			pending = append(pending, fmt.Errorf("%s: %w", ob.ID, memberErr))
 			continue
 		}
+		m.primaryPhase = phase == 0
+		m.previousRevision = reopenedCheckRevision(rows, key, ob.ID)
 		inventory.Members = append(inventory.Members, m)
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
@@ -1548,7 +1552,9 @@ func (in StageInventory) priorInputs(auth proof.RunAuthority) map[string]proof.R
 	for _, m := range in.Members {
 		ob := m.Obligation.GetObligation()
 		c := m.Set.Inputs.Receiver
-		eligible := proof.ReusableCheck(ob, in.Binding.Checks...)
+		_, peer := in.Binding.PeerChecks(c.Phase, m.Set.Inputs.Actual)
+		eligible := proof.ReusableCheck(ob, in.Binding.Checks...) ||
+			peer && m.primaryPhase && proof.PeerObligation(ob)
 		if auth.Access.Stage.Stage == fulfillmentStage {
 			eligible = !in.Binding.Scope.Always && proof.FulfillmentCheck(ob)
 		}
@@ -1573,7 +1579,11 @@ func (in StageInventory) attachPriors(
 			continue
 		}
 		if peer, active := waiting[id]; active && m.watchable {
-			in.Members[i].producer = peer
+			if peer.Stage != "" {
+				in.Members[i].producer = peer
+			} else {
+				in.Members[i].producer.Previous = peer.Previous
+			}
 		}
 	}
 }

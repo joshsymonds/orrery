@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,7 +54,7 @@ func (g *proofGraph) completedChecks(
 				return activeErr
 			}
 		}
-		if offerErr := source.offerChecks(ctx, auth.Isolation, matched, out); offerErr != nil {
+		if offerErr := source.offerChecks(ctx, auth.Isolation, matched, out, waiting); offerErr != nil {
 			return offerErr
 		}
 	}
@@ -63,11 +64,23 @@ func (g *proofGraph) completedChecks(
 func (g *proofGraph) measuredChecks(inputs map[string]proof.ResolvedInputs) map[string]proof.ResolvedInputs {
 	eligible := make(map[string]proof.ResolvedInputs)
 	for id, in := range inputs {
-		if _, ok := g.owner.binding.PeerChecks(in.Receiver.Phase); ok && proof.Measurement(in.Actual) != nil {
+		if g.peerPhase(in.Receiver, in.Actual) && proof.Measurement(in.Actual) != nil {
 			eligible[id] = in
 		}
 	}
 	return eligible
+}
+
+// Check the individual obligation's first phase even when a whole command
+// cannot be mapped because other obligations have different first phases.
+func (g *proofGraph) peerPhase(c *proofConsumer, m *v1.ProofRecord_Manifest) bool {
+	if _, ok := g.owner.binding.PeerChecks(c.GetPhase(), m); !ok {
+		return false
+	}
+	ob, _, err := g.obligation(c)
+	scope := ob.Scope
+	return err == nil && scope.Required && !scope.Always && !scope.Fresh && !scope.AfterRelease &&
+		len(scope.Phases) > 0 && scope.Phases[0] == c.Phase
 }
 
 func (g *proofGraph) matchingChecks(
@@ -84,8 +97,8 @@ func (g *proofGraph) matchingChecks(
 }
 
 func (g *proofGraph) matchesCheck(source proof.StageBinding, phase string) bool {
-	want, receiverOK := g.owner.binding.PeerChecks(phase)
-	have, sourceOK := source.PeerChecks(phase)
+	want, receiverOK := g.owner.binding.CompositionChecks(phase)
+	have, sourceOK := source.CompositionChecks(phase)
 	return receiverOK && sourceOK && reflect.DeepEqual(want, have)
 }
 
@@ -119,34 +132,34 @@ func (g *proofGraph) completedCheck(
 	ctx context.Context,
 	isolation string,
 	in proof.ResolvedInputs,
-) (proof.RecordedObservation, error) {
+) (proof.RecordedObservation, *proof.Record, error) {
 	var none proof.RecordedObservation
 	row, err := g.lastProgress(ctx, proof.StageProgress{Key: g.owner.key, Obligation: in.Receiver.Obligation})
 	if err != nil {
-		return none, err
+		return none, nil, err
 	}
 	app := g.nodes[row.ApplicationID].GetResult().GetApplicability()
 	if len(app.GetObservationIds()) != 1 || app.Receiver.GetExpectation() != in.Receiver.Expectation ||
 		app.Receiver.GetPhase() != in.Receiver.Phase {
-		return none, proof.ErrStale
+		return none, nil, proof.ErrStale
 	}
 	id := app.ObservationIds[0]
 	if !g.local(id, "observation") {
-		return none, proof.ErrStale
+		return none, nil, proof.ErrStale
 	}
 	var data string
 	err = g.tx.QueryRowContext(ctx, `SELECT r.reservation FROM proof_runs r JOIN proof_run_results x
  ON x.work_id=r.work_id AND x.generation=r.generation
  WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2`, id, isolation).Scan(&data)
 	if err != nil {
-		return none, proofLookupError(err)
+		return none, nil, proofLookupError(err)
 	}
 	var r reservationIdentity
 	if json.Unmarshal([]byte(data), &r) != nil || !r.sameCheck(g.owner.key, in) {
-		return none, proof.ErrStale
+		return none, nil, proof.ErrStale
 	}
-	if checkErr := g.checkPrior(ctx, app.Receiver, id); checkErr != nil {
-		return none, checkErr
+	if checkErr := g.verifyPrior(ctx, &row, app.Receiver, id); checkErr != nil {
+		return none, nil, checkErr
 	}
 	obs := g.nodes[id]
 	attempt := g.nodes[obs.GetObservation().AttemptId]
@@ -155,7 +168,7 @@ func (g *proofGraph) completedCheck(
 			attempt.GetAttempt().GetConsumers(),
 			func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, app.Receiver) },
 		) {
-		return none, proof.ErrForbidden
+		return none, nil, proof.ErrForbidden
 	}
 	ref := &v1.ProofRecord_Applicability{Source: app.Receiver, SourceManifestId: obs.GetObservation().ManifestId}
 	if checkErr := g.verifyObservation(
@@ -163,9 +176,9 @@ func (g *proofGraph) completedCheck(
 		ref,
 		proof.ApplicationEvidence{Attempt: attempt, Observation: obs},
 	); checkErr != nil {
-		return none, checkErr
+		return none, nil, checkErr
 	}
-	return proof.RecordedObservation{Attempt: attempt, Observation: obs}, nil
+	return proof.RecordedObservation{Attempt: attempt, Observation: obs}, g.nodes[row.VerdictID], nil
 }
 
 func (r reservationIdentity) sameCheck(key proof.StageKey, in proof.ResolvedInputs) bool {
@@ -183,6 +196,10 @@ func (r reservationIdentity) sameCheck(key proof.StageKey, in proof.ResolvedInpu
 	return r.matchesPrior(key, in)
 }
 
+// ErrStalePeerSource names a withdrawn physical producer. Missing records,
+// integrity failures and authority refusals must still stop the drive.
+var ErrStalePeerSource = errors.New("withdrawn project check source")
+
 // Reconstruct the original stage on every Apply and Check. A historical
 // Change by itself has no authority to supply a stage-only obligation.
 func (g *proofGraph) peerSource(
@@ -197,12 +214,14 @@ func (g *proofGraph) peerSource(
 	}
 	var raw []byte
 	var stage, key string
-	err := g.tx.QueryRowContext(ctx, `SELECT a.identity_json,p.stage,p.stage_key FROM proof_run_results x
+	var retired sql.NullString
+	err := g.tx.QueryRowContext(ctx, `SELECT a.identity_json,p.stage,p.stage_key,a.retired_reason FROM proof_run_results x
  JOIN proof_runs r ON r.work_id=x.work_id AND r.generation=x.generation
  JOIN proof_stage_progress p ON p.stage_key=(r.reservation::json #>> '{stage}')
  JOIN proof_activations a ON a.activation_key=p.activation_key
  WHERE x.observation_id=$1 AND r.state='retired' AND a.change_id=$2 AND a.candidate=$3
- AND a.retired_reason IS NULL AND p.obligation=$4`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, receiver.Obligation).Scan(&raw, &stage, &key)
+ AND p.obligation=$4`, app.ObservationId, app.Source.Scope.Change, g.in.Scope.Candidate, receiver.Obligation).
+		Scan(&raw, &stage, &key, &retired)
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
@@ -217,6 +236,15 @@ func (g *proofGraph) peerSource(
 	if key != source.owner.key.Key() || !g.matchesCheck(source.owner.binding, receiver.Phase) ||
 		!source.local(app.ObservationId, "observation") {
 		return nil, proof.ErrForbidden
+	}
+	if retired.Valid {
+		return nil, fmt.Errorf(
+			"%w for %s from Change %s: %s",
+			ErrStalePeerSource,
+			receiver.Obligation,
+			spec.Change,
+			retired.String,
+		)
 	}
 	if checkErr := g.checkPriorRun(ctx, source.owner.key, app.ObservationId); checkErr != nil {
 		return nil, checkErr
@@ -290,17 +318,36 @@ func (g *proofGraph) offerChecks(
 	isolation string,
 	inputs map[string]proof.ResolvedInputs,
 	out map[string][]proof.RecordedObservation,
+	waiting map[string]proof.CheckProducer,
 ) error {
 	for id, in := range inputs {
 		if len(out[id]) != 0 {
 			continue
 		}
-		prior, priorErr := g.completedCheck(ctx, isolation, in)
+		prior, review, priorErr := g.completedCheck(ctx, isolation, in)
 		if priorErr != nil && !unavailablePeer(priorErr) {
 			return priorErr
 		}
-		if priorErr == nil {
+		if priorErr != nil {
+			continue
+		}
+		pair := review.GetResult().GetReview()
+		if successfulPrior(pair) {
 			out[id] = []proof.RecordedObservation{prior}
+		} else if waiting != nil {
+			peer := waiting[id]
+			if peer.Previous == "" || review.RecordedUnixMicros > peer.PreviousAt {
+				peer.PreviousAt = review.RecordedUnixMicros
+				peer.Previous = CapTurnText(fmt.Sprintf(
+					"Earlier producer %s reported execution %s (%q) and assertion %s (%q). This review cannot supply credit.",
+					g.in.Scope.Change,
+					pair.Execution.Outcome,
+					pair.Execution.Reason,
+					pair.Assertion.Outcome,
+					pair.Assertion.Reason,
+				))
+				waiting[id] = peer
+			}
 		}
 	}
 	return nil
@@ -355,6 +402,8 @@ func (g *proofGraph) activeChecks(
 			return proof.ErrIntegrity
 		}
 		if r.sameCheck(key, in) {
+			previous := waiting[c.Obligation]
+			p.Previous, p.PreviousAt = previous.Previous, previous.PreviousAt
 			waiting[c.Obligation] = p
 		}
 	}
@@ -362,4 +411,44 @@ func (g *proofGraph) activeChecks(
 		return fmt.Errorf("read producers: %w", err)
 	}
 	return nil
+}
+
+// ReopenWithdrawnChecks appends a new revision only for settlements whose
+// source is still withdrawn under the live receiver's write authority.
+// The prior application and verdict remain in the stage history.
+func (s *Store) ReopenWithdrawnChecks(ctx context.Context, auth proof.RunAuthority) error {
+	key := auth.Access.Stage
+	if key.Stage != integrateKind && key.Stage != TakeMainKind {
+		return proof.ErrForbidden
+	}
+	return s.stageTransaction(ctx, auth, key, nil, func(g *proofGraph) error {
+		rows, err := g.q.CurrentStageProgress(ctx, []string{key.Key()})
+		if err != nil {
+			return proofLookupError(err)
+		}
+		for _, record := range rows {
+			last := progressOf(key.Activation, record)
+			if last.Key != key || record.ActivationKey != key.Activation.Key() {
+				return proof.ErrIntegrity
+			}
+			if last.Disposition != proof.Settled {
+				continue
+			}
+			checkErr := g.verifyProgress(ctx, &last)
+			if checkErr == nil {
+				continue
+			}
+			if !errors.Is(checkErr, ErrStalePeerSource) {
+				return checkErr
+			}
+			next := proof.StageProgress{
+				Key: key, Obligation: last.Obligation, Revision: last.Revision + 1,
+				Disposition: proof.Outstanding, Explanation: checkErr.Error(),
+			}
+			if appendErr := g.appendProgress(ctx, last, next); appendErr != nil {
+				return appendErr
+			}
+		}
+		return nil
+	})
 }

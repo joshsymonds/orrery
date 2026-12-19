@@ -481,6 +481,8 @@ func FulfillmentCheck(ob *v1.ProofRecord_Obligation) bool {
 // CheckProducer is a hint for a verifier. It grants no access to outputs,
 // admission, recovery or cancellation of the producer's attempt.
 type CheckProducer struct {
+	Previous     string
+	PreviousAt   int64
 	Stage, State string
 	Since        int64
 	Run          Fence

@@ -622,6 +622,12 @@ func (p *productionStages) drive(
 		recovery = fmt.Errorf("recover %s: %w", key.Stage, resumeErr)
 	}
 	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
+	if errors.Is(err, store.ErrStalePeerSource) {
+		if reopenErr := p.st.ReopenWithdrawnChecks(ctx, auth); reopenErr != nil {
+			return errors.Join(recovery, err, fmt.Errorf("reopen project checks: %w", reopenErr))
+		}
+		rows, err = p.InspectDelivery(ctx, auth, key.Activation)
+	}
 	if err != nil {
 		return errors.Join(recovery, fmt.Errorf("stage progress: %w", err))
 	}
