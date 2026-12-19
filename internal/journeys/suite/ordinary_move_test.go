@@ -284,10 +284,15 @@ func ordinaryMove(broken bool) journeys.Scenario {
 	sc.Sad = true
 	sc.Smoke = false
 
-	sc.Required = append(slices.Concat(sc.Required, gateRequired()), "move-protected", "move-work", "move-proof")
+	sc.Required = append(
+		slices.Concat(sc.Required, gateRequired(), policyRequired()),
+		"move-protected",
+		"move-work",
+		"move-proof",
+	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return append(slices.Concat(check(events), movementGateChecks(events)),
+		return append(slices.Concat(check(events), movementGateChecks(events), movePolicyChecks(events, broken)),
 			journeys.Check{Name: "move-protected", Pass: movementOutcome(events, broken)},
 			journeys.Check{Name: "move-work", Pass: withinDeliveryBudget(events, moveCommands(events, broken))},
 			journeys.Check{Name: "move-proof", Pass: movementProof(events, broken)})
@@ -412,6 +417,15 @@ func moveCommands(events []journeys.Event, broken bool) map[string]int {
 	return b
 }
 
+func mergeCheckArgs(data []byte) bool {
+	args := strings.Split(string(data), "\x00")
+	return len(args) >= 4 && args[0] == "env" && args[1] == "-C" && filepath.IsAbs(args[2]) &&
+		slices.Equal(
+			args[3:],
+			[]string{"/bin/orrery", "command", "run", "--limit", fmt.Sprint(gateLimitSeconds), "--", gateCheckScript},
+		)
+}
+
 // Match the admitted command between the merge and its reported result.
 // The peer records argv and exit independently of the integrator's answer.
 func mergeGateCommand(events []journeys.Event, broken bool) bool {
@@ -430,11 +444,7 @@ func mergeGateCommand(events []journeys.Event, broken bool) bool {
 				return false
 			}
 			if e.Phase == "start" {
-				args := strings.Split(string(e.Data), "\x00")
-				if start != "" || len(args) < 4 || !slices.Equal(args[:2], []string{"env", "-C"}) ||
-					!filepath.IsAbs(
-						args[2],
-					) || !slices.Equal(args[3:], []string{"/bin/orrery", "command", "run", "--limit", fmt.Sprint(gateLimitSeconds), "--", gateCheckScript}) {
+				if start != "" || !mergeCheckArgs(e.Data) {
 					return false
 				}
 				start = e.ID

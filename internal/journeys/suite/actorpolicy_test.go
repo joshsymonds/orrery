@@ -38,8 +38,9 @@ type participantFact struct {
 	Echoed bool
 }
 
-// observeParticipant records t, a finished implementer or verifier turn that answered reply. It keeps the return's
-// keys and status, never its values, and fails when the turn has no recorder or no structured object to return.
+// observeParticipant records t, a finished implementer, verifier or release integrator turn that answered reply. It
+// keeps the return's keys and status, never its values, and fails when the turn has no recorder or no structured object
+// to return.
 func observeParticipant(t *turn, reply string) error {
 	if t.rec == nil {
 		return errors.New("participant turn has no recorder")
@@ -80,73 +81,124 @@ type policyObserved struct {
 	at journeys.Event
 }
 
-// policyChecks judges the participant facts among a delivery's events against each one's own process: its turns'
-// ends, its commands and the Director's wakes. Every check fails when any fact does not decode.
-func policyChecks(events []journeys.Event) []journeys.Check {
-	var facts []policyObserved
-	var wakes [][]byte
-	ends, commands := map[string][]string{}, map[string][]journeys.Event{}
-	broken := false
+// policyView is what the participant checks read of a delivery's events: each participant fact with the event that
+// carried it, the Director's wakes, and each process's turn outcomes and commands keyed by policyKey. broken is set
+// when any fact does not decode.
+type policyView struct {
+	facts    []policyObserved
+	wakes    [][]byte
+	ends     map[string][]string
+	commands map[string][]journeys.Event
+	broken   bool
+}
+
+// policyKey names the process of a peer event: its role and attempt.
+func policyKey(e journeys.Event) string {
+	return e.Role + "/" + e.Attempt
+}
+
+// policyRead reads the peer events of a delivery into a policyView.
+func policyRead(events []journeys.Event) policyView {
+	v := policyView{ends: map[string][]string{}, commands: map[string][]journeys.Event{}}
 	for _, e := range events {
 		if e.Source != "peer" {
 			continue
 		}
-		key := e.Role + "/" + e.Attempt
+		key := policyKey(e)
 		switch {
 		case e.Kind == journeys.Protocol && e.Name == participantEvent:
 			var f participantFact
 			if json.Unmarshal(e.Data, &f) != nil {
-				broken = true
+				v.broken = true
 			}
-			facts = append(facts, policyObserved{f, e})
+			v.facts = append(v.facts, policyObserved{f, e})
 		case e.Kind == journeys.Prompt && e.Name == "turn" && e.Phase == "start" && e.Role == "director":
-			wakes = append(wakes, e.Data)
+			v.wakes = append(v.wakes, e.Data)
 		case e.Kind == journeys.Prompt && e.Name == "turn" && e.Phase == "end":
-			ends[key] = append(ends[key], e.Outcome)
+			v.ends[key] = append(v.ends[key], e.Outcome)
 		case e.Kind == journeys.Command:
-			commands[key] = append(commands[key], e)
+			v.commands[key] = append(v.commands[key], e)
 		}
 	}
-	every := func(ok func(policyObserved) bool) bool {
-		return len(facts) > 0 && !slices.ContainsFunc(facts, func(f policyObserved) bool { return !ok(f) })
+	return v
+}
+
+// everyAt reports whether there is a fact and ok holds for each, given its position among the facts.
+func (v policyView) everyAt(ok func(int, policyObserved) bool) bool {
+	if len(v.facts) == 0 {
+		return false
 	}
-	present := func(role string) bool {
-		return slices.ContainsFunc(facts, func(f policyObserved) bool { return f.Role == role })
+	for i, f := range v.facts {
+		if !ok(i, f) {
+			return false
+		}
 	}
-	checks := []journeys.Check{
-		{Name: "participant-roles", Pass: present("implementer") && present("verifier") &&
-			every(func(f policyObserved) bool {
-				outcomes := ends[f.at.Role+"/"+f.at.Attempt]
-				return (f.Role == "implementer" || f.Role == "verifier") && f.Role == f.at.Role && f.Attempt != "" &&
-					f.Attempt == f.at.Attempt && f.Caller != "" && f.Caller != sessionID && len(outcomes) > 0 &&
-					!slices.ContainsFunc(outcomes, func(o string) bool { return o != "ok" })
-			})},
-		{Name: "participant-route", Pass: every(func(f policyObserved) bool {
-			return f.Harness == "claude" && f.Model == "fixture-"+f.Role && f.at.Harness == f.Harness &&
-				f.at.Model == f.Model
-		})},
-		{Name: "participant-policy", Pass: every(func(f policyObserved) bool {
-			return f.Policy != nil && routePolicy(*f.Policy, policyLaunch(f.Role))
-		})},
-		{Name: "participant-schema", Pass: every(func(f policyObserved) bool {
-			return f.Policy != nil && policyOffered(f.Policy.Schema, f.Role)
-		})},
-		{Name: "participant-tools", Pass: every(func(f policyObserved) bool {
-			return policyTooled(commands[f.at.Role+"/"+f.at.Attempt], f.Role)
-		})},
-		{Name: "participant-return", Pass: every(policyReturned)},
-		{Name: "participant-recipient", Pass: len(wakes) > 0 && every(func(f policyObserved) bool {
-			return !slices.ContainsFunc(wakes, func(w []byte) bool {
-				return bytes.Contains(w, []byte(`id="step:`+f.Caller+`"`))
-			})
-		})},
-	}
-	if broken {
+	return true
+}
+
+func (v policyView) every(ok func(policyObserved) bool) bool {
+	return v.everyAt(func(_ int, f policyObserved) bool { return ok(f) })
+}
+
+// ran reports whether f is the fact of the process that carried it, a step other than the Director's, and every turn
+// of that process ended ok.
+func (v policyView) ran(f policyObserved) bool {
+	outcomes := v.ends[policyKey(f.at)]
+	return f.Role == f.at.Role && f.Attempt != "" && f.Attempt == f.at.Attempt && f.Caller != "" &&
+		f.Caller != sessionID && len(outcomes) > 0 &&
+		!slices.ContainsFunc(outcomes, func(o string) bool { return o != "ok" })
+}
+
+// unannounced reports whether no Director wake delivered f's step end.
+func (v policyView) unannounced(f policyObserved) bool {
+	return !slices.ContainsFunc(v.wakes, func(w []byte) bool {
+		return bytes.Contains(w, []byte(`id="step:`+f.Caller+`"`))
+	})
+}
+
+// judged returns checks, each failed when a fact did not decode.
+func (v policyView) judged(checks []journeys.Check) []journeys.Check {
+	if v.broken {
 		for i := range checks {
 			checks[i].Pass = false
 		}
 	}
 	return checks
+}
+
+// policyRouted reports whether f ran on its role's fixture model under Claude, as its events also say.
+func policyRouted(f policyObserved) bool {
+	return f.Harness == "claude" && f.Model == "fixture-"+f.Role && f.at.Harness == f.Harness && f.at.Model == f.Model
+}
+
+// policyPermitted reports whether f's launch reported its role's production policy.
+func policyPermitted(f policyObserved) bool {
+	return f.Policy != nil && routePolicy(*f.Policy, policyLaunch(f.Role))
+}
+
+// policyChecks judges the participant facts among a delivery's events against each one's own process: its turns'
+// ends, its commands and the Director's wakes. Every check fails when any fact does not decode.
+func policyChecks(events []journeys.Event) []journeys.Check {
+	v := policyRead(events)
+	present := func(role string) bool {
+		return slices.ContainsFunc(v.facts, func(f policyObserved) bool { return f.Role == role })
+	}
+	return v.judged([]journeys.Check{
+		{Name: "participant-roles", Pass: present("implementer") && present("verifier") &&
+			v.every(func(f policyObserved) bool {
+				return (f.Role == "implementer" || f.Role == "verifier") && v.ran(f)
+			})},
+		{Name: "participant-route", Pass: v.every(policyRouted)},
+		{Name: "participant-policy", Pass: v.every(policyPermitted)},
+		{Name: "participant-schema", Pass: v.every(func(f policyObserved) bool {
+			return f.Policy != nil && policyOffered(f.Policy.Schema, f.Role)
+		})},
+		{Name: "participant-tools", Pass: v.every(func(f policyObserved) bool {
+			return policyTooled(v.commands[policyKey(f.at)], f.Role)
+		})},
+		{Name: "participant-return", Pass: v.every(policyReturned)},
+		{Name: "participant-recipient", Pass: len(v.wakes) > 0 && v.every(v.unannounced)},
+	})
 }
 
 // policyOffered reports whether a participant was offered its production schema with the upkeep array added: the
@@ -180,9 +232,18 @@ func policyOffered(raw json.RawMessage, role string) bool {
 // policyTooled reports whether a participant's process ran at least one command, every one succeeded and, for the
 // verifier, every one only read.
 func policyTooled(commands []journeys.Event, role string) bool {
+	allowed := func(journeys.Event) bool { return true }
+	if role == "verifier" {
+		allowed = verifierRead
+	}
+	return policyRan(commands, allowed)
+}
+
+// policyRan reports whether a process ran at least one command, allowed accepts every one and every one succeeded.
+func policyRan(commands []journeys.Event, allowed func(journeys.Event) bool) bool {
 	ended := 0
 	for _, c := range commands {
-		if role == "verifier" && !verifierRead(c) {
+		if !allowed(c) {
 			return false
 		}
 		if c.Phase == "end" {
@@ -230,11 +291,16 @@ func verifierRead(c journeys.Event) bool {
 // policyReturned reports whether a participant answered done with its structured return as its reply, using only
 // offered properties and every required one.
 func policyReturned(f policyObserved) bool {
+	return policyReturnedAs(f, "done")
+}
+
+// policyReturnedAs is policyReturned for a participant that must answer status.
+func policyReturnedAs(f policyObserved, status string) bool {
 	var offered struct {
 		Properties map[string]json.RawMessage `json:"properties"`
 		Required   []string                   `json:"required"`
 	}
-	if f.Policy == nil || f.Status != "done" || !f.Echoed || json.Unmarshal(f.Policy.Schema, &offered) != nil {
+	if f.Policy == nil || f.Status != status || !f.Echoed || json.Unmarshal(f.Policy.Schema, &offered) != nil {
 		return false
 	}
 	for _, key := range f.Keys {
