@@ -1155,6 +1155,7 @@ func reprepareProductionRelease(
 	}
 	buildWiringGit(t, row.Repository, "commit", "-q", "--allow-empty", "-m", "release step")
 	step.Head = buildWiringGit(t, row.Repository, "rev-parse", "HEAD")
+	step.Commits = []string{step.Head}
 	step.Position++
 	if err := p.st.RecordRelease(ctx, row.ID, step); err != nil {
 		t.Fatal(err)
@@ -1181,6 +1182,18 @@ func reprepareProductionRelease(
 	written.Authority.Access.Stage = writtenKey
 	if sources, err := p.st.ReleaseSources(ctx, written.Authority, writtenKey); err != nil || len(sources) != 0 {
 		t.Fatalf("writing step inherited earlier release evidence %v: %v", sources, err)
+	}
+	// An observed change of HEAD alone is not an attested writing step.
+	step.Position++
+	step.Start = step.Head
+	buildWiringGit(t, row.Repository, "commit", "-q", "--allow-empty", "-m", "unreported release step")
+	step.Head = buildWiringGit(t, row.Repository, "rev-parse", "HEAD")
+	step.Commits = nil
+	if err := p.st.RecordRelease(ctx, row.ID, step); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ResolveRelease(ctx, productionRequest(t, p, row)); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("release step inherited the merge evidence of a different commit: %v", err)
 	}
 	for _, old := range []proof.StageKey{key, replacement, laterKey} {
 		if _, err := p.InspectDelivery(ctx, plan.Authority, old.Activation); !errors.Is(err, proof.ErrStale) {
