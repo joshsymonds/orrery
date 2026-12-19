@@ -11,22 +11,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Under the private ordinary delivery no metadata loop calls a model. Each
-// writes what the delivery's substantive participants already supplied: the
-// title of the design a conversation works, or the owner's first prompt; the
-// conversation's latest reply as its headline and summary; the Change's intent
-// as its summary; a factual report of what a Change shipped; and a closure that
-// follows the delivery's state and the Director's judgment. The store reports
-// nothing outside the private ordinary delivery, so every other controller
-// calls its models as before.
+// A Design supplies its title and latest Director reply. Its Change intent,
+// outcome and fulfillment judgment are already recorded. Plain conversations
+// and those shared by multiple Designs need independent summaries.
 
-// OrdinaryConversations reads what the private ordinary delivery knows of an engine session, and reports false outside
-// that delivery. *store.Store satisfies it.
+// OrdinaryConversations reports whether a single Design supplies session facts.
 type OrdinaryConversations interface {
 	OrdinaryConversation(ctx context.Context, session string) (store.OrdinaryConversation, bool, error)
 }
 
-// OrdinaryChanges reports whether an epic is a Change of the private ordinary delivery, and false outside that delivery.
+// OrdinaryChanges reports whether an epic is a Change of the ordinary delivery, and false outside that delivery.
 // *store.Store satisfies it.
 type OrdinaryChanges interface {
 	OrdinaryDeliveryMember(ctx context.Context, epic string) (bool, error)
@@ -55,7 +49,7 @@ func metadataLine(text string) string {
 	return string([]rune(line)[:metadataLineRunes-1]) + "…"
 }
 
-// ordinaryTitle titles row from what its conversation supplied, and reports whether the private ordinary delivery
+// ordinaryTitle titles row from what its conversation supplied, and reports whether the ordinary delivery
 // handled it: the title of the design it works, or else its first prompt. A failed read is logged and kept for the
 // retry, and no model is called for it.
 func (t *SessionTitles) ordinaryTitle(ctx context.Context, row store.UntitledSession) bool {
@@ -85,7 +79,7 @@ func (t *SessionTitles) ordinaryTitle(ctx context.Context, row store.UntitledSes
 	return true
 }
 
-// ordinaryHeadline headlines row from its latest reply, at each turn end, and reports whether the private ordinary
+// ordinaryHeadline headlines row from its latest reply, at each turn end, and reports whether the ordinary
 // delivery handled it. The headline is the reply's first line and the summary the reply. A turn with no reply yet
 // writes nothing, and a failed read or write is logged and kept for the retry.
 func (h *SessionHeadlines) ordinaryHeadline(ctx context.Context, row store.HeadlineDueSession) bool {
@@ -132,7 +126,7 @@ func latestReply(turns []store.RecentTurn) string {
 }
 
 // ordinaryClosure stores the closure of the design conversation id, whose turn ended done, from its delivery, and
-// reports whether the private ordinary delivery handled it. A delivery the Director judged fulfilled closes the
+// reports whether the ordinary delivery handled it. A delivery the Director judged fulfilled closes the
 // conversation, unless the owner prompted it since: the judge reads the owner's words then. Any other state keeps it
 // open and says why. A conversation that works no delivery agreement goes to the judge. A failed read is logged and
 // stores nothing, as a failed judge call does.
@@ -165,7 +159,7 @@ func (c *SessionClosures) ordinaryClosure(ctx context.Context, id string, sess s
 	return true
 }
 
-// ordinarySummary summarizes row by its intent, as its planner wrote it, and reports whether the private ordinary
+// ordinarySummary summarizes row by its intent, as its planner wrote it, and reports whether the ordinary
 // delivery handled it. A Change with no intent is summarized by its title. A failed read is logged and kept for the
 // retry.
 func (e *EpicSummaries) ordinarySummary(ctx context.Context, row store.ChangeRow) bool {

@@ -31,7 +31,7 @@ type EpicSummaryStore interface {
 // summary call, NewTimer arms the one retry a refused write or a failed read waits on, AfterFunc arms the deadline a
 // failed call waits out before it is made again (see callRetries), and Logger logs a failed read, call or write. A nil
 // NewTimer wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Ordinary reads the
-// private ordinary delivery's Changes (see ordinarySummary); a nil Ordinary is the Store's when the Store reads them.
+// ordinary delivery's Changes (see ordinarySummary); a nil Ordinary is the Store's when the Store reads them.
 // Passed is a test seam: when set, Run calls it after each pass. Production leaves it nil.
 type EpicSummariesConfig struct {
 	Store     EpicSummaryStore
@@ -154,7 +154,7 @@ func (e *EpicSummaries) wokenEpic(ctx context.Context, id string) {
 // summarize calls Haiku for the summary of row and stores it when the reply has a non-empty summary. A failed call or
 // reply is logged, leaves the summary empty and holds the epic's next call until its wait ends, when its deadline wakes
 // the epic. A good reply forgets the epic's failures. The write ignores ctx's cancellation, so a stop that lands after a reply
-// still stores it, and a write the store refuses is logged and kept for a retry to write again. A Change of the private
+// still stores it, and a write the store refuses is logged and kept for a retry to write again. A Change of the
 // ordinary delivery is summarized by its intent instead (see ordinarySummary).
 func (e *EpicSummaries) summarize(ctx context.Context, row store.ChangeRow) {
 	if e.ordinarySummary(ctx, row) {

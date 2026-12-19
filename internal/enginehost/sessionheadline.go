@@ -45,7 +45,7 @@ type SessionHeadlineStore interface {
 // deadline of each session that waits, Now dates the headline writes and the 5-minute windows, and Logger logs a failed
 // read, call or write. A nil NewTimer wraps time.NewTimer, a nil AfterFunc wraps time.AfterFunc, a nil Now is time.Now,
 // and a nil Logger discards. AfterFunc must run its function on a goroutine of its own, as time.AfterFunc does.
-// Ordinary reads the private ordinary delivery's facts (see ordinaryHeadline); a nil Ordinary is the Store's when the
+// Ordinary reads the ordinary delivery's facts (see ordinaryHeadline); a nil Ordinary is the Store's when the
 // Store reads them. Passed is a test seam: when set, Run calls it after each pass. Production leaves it nil.
 type SessionHeadlinesConfig struct {
 	Store     SessionHeadlineStore
@@ -161,7 +161,7 @@ func (h *SessionHeadlines) wokenSession(ctx context.Context, id string) {
 
 // consider headlines the due session row when its window has passed and no failure holds it off. A session still inside
 // its window, or held, is not written: its deadline is armed for the time left, and the read that follows the deadline
-// decides again. The private ordinary delivery headlines the session from its latest reply at once, with no window, as
+// decides again. The ordinary delivery headlines the session from its latest reply at once, with no window, as
 // no model is called (see ordinaryHeadline).
 func (h *SessionHeadlines) consider(ctx context.Context, row store.HeadlineDueSession) {
 	if h.ordinaryHeadline(ctx, row) {

@@ -34,7 +34,7 @@ type ReleaseVerdict struct {
 }
 
 // ReleaseJudge reviews the integrated release candidate and judges every claim it is given in one read-only
-// verifier step. The private ordinary controller installs one on the ProofCoordinator. When installed it is the only
+// verifier step. The production controller installs one on the ProofCoordinator. When installed it is the only
 // judge of release claims, so no release verdict is recorded without the integrated review.
 type ReleaseJudge interface {
 	JudgeRelease(ctx context.Context, auth proof.RunAuthority, claims []ReleaseClaim) ([]ReleaseVerdict, error)

@@ -29,7 +29,7 @@ type ClosureJudge interface {
 
 // SessionClosuresConfig configures SessionClosures. Store reads each session and its turns and stores its verdict, Judge
 // makes each verdict call, and Logger logs a failed read, call or write, where a nil Logger discards. Ordinary reads the
-// private ordinary delivery's facts (see ordinaryClosure); a nil Ordinary is the Store's when the Store reads them.
+// ordinary delivery's facts (see ordinaryClosure); a nil Ordinary is the Store's when the Store reads them.
 // Passed is a test seam: when set, Run calls it after each pass that reads a woken session. Production leaves it nil.
 type SessionClosuresConfig struct {
 	Store    ClosureStore

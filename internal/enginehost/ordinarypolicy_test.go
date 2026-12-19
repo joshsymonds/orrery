@@ -169,7 +169,7 @@ func TestOrdinaryPolicyRequirements(t *testing.T) {
 }
 
 // TestOrdinaryPolicyObligations: before publication and at fulfillment the reviewer judges a required claim and a
-// required check, and every other required obligation is judged where the private controller drives it.
+// required check, and every other required obligation is judged where the controller drives it.
 func TestOrdinaryPolicyObligations(t *testing.T) {
 	t.Parallel()
 	row, bindings := ordinaryFixture(t)
@@ -217,7 +217,7 @@ func TestOrdinaryPolicyObligations(t *testing.T) {
 		return out
 	}
 	if ordinaryCovered(with(lint), bindings) {
-		t.Error("accepted a required obligation no private boundary judges")
+		t.Error("accepted a required obligation no delivery boundary judges")
 	}
 	if ordinaryCovered(with(lint), lintAt(fulfillmentStage)) {
 		t.Error("accepted a pre-release obligation judged only after publication")

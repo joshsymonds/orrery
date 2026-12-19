@@ -57,7 +57,7 @@ type ProofCoordinator struct {
 	// WakeChecks schedules the waiting Changes on the existing flow runner.
 	WakeChecks func([]string)
 	// Release, when set, is the only judge of release claims: every release assessment goes to this integrated
-	// review, grouped per Drive. Only the private ordinary controller installs one.
+	// review, grouped per Drive. The production controller installs one.
 	Release    ReleaseJudge
 	Services   ProofRunServices
 	Ledger     ProofRunLedger

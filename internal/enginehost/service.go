@@ -84,8 +84,7 @@ type ServeConfig struct {
 	Delivery *store.Store
 	// Proofs defaults to the Delivery store. Override both read paths together, never the caller's identity.
 	Proofs ProofReads
-	// Assessments addresses fulfillment assessments to the Design's working Director. Only the private ordinary
-	// controller sets it; nil refuses the assessment context and the assess action as unavailable.
+	// Assessments addresses fulfillment assessments to the Design's working Director. A nil service refuses the assessment context and the assess action as unavailable.
 	Assessments DirectorAssessments
 	Stage       enginev1connect.StageHandler
 	PaneSends   PaneSendRecorder

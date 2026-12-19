@@ -14,10 +14,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// errNoModelCall is what every fake model of these tests answers: the private ordinary delivery must not call one.
+// errNoModelCall is what every fake model of these tests answers: the ordinary delivery must not call one.
 var errNoModelCall = errors.New("synthetic: no model call is expected")
 
-// ordinaryFacts is the private ordinary delivery's facts as a test sets them. A nil conversations map, or err, reports
+// ordinaryFacts is the ordinary delivery's facts as a test sets them. A nil conversations map, or err, reports
 // as the store does when the read fails.
 type ordinaryFacts struct {
 	conversations map[string]store.OrdinaryConversation

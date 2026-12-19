@@ -7,7 +7,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/kinds"
 )
 
-// forcedExecutionBasis labels a selection the private controller made without a model. The record says who chose
+// forcedExecutionBasis labels a selection the controller made without a model. The record says who chose
 // the run and why. It grants no credit and asserts nothing about sampling: the floor, the obligation and the binding
 // still decide whether the run must be fresh or independent.
 const forcedExecutionBasis = "controller forced execution"
