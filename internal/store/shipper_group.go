@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -113,36 +116,125 @@ func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason str
 	})
 }
 
-// RecordShipmentStep attributes a single observed effect to each receiver
-// in the same transaction. Each keeps its own attempt, selection, proof and
-// ending. A hold after launch must not erase an effect already observed.
+// RecordShipmentStep records the publisher's result and attributes a successful
+// effect to each matching contribution. A peer can be on a different attempt
+// or already held. A changed contribution cannot erase another's receipt.
 func (s *Store) RecordShipmentStep(ctx context.Context, d Shipping, run ReleaseRun) error {
-	return s.write(ctx, func(q *sqlcgen.Queries) error {
-		for _, id := range d.Members {
-			n, err := runningReleaseRun(ctx, q, id)
-			if err != nil {
-				return err
-			}
-			runs, err := readReleaseRuns(ctx, q, id)
-			if err != nil {
-				return err
-			}
-			current, err := LastShipping(runs)
-			if err != nil {
-				return err
-			}
-			sel, err := ReleaseProofSelection(runs, n.Attempt, n.Revision)
-			if err != nil || sel.Head != run.Start || sel.Next != run.Position || current.ID != d.ID ||
-				current.State != ShippingSelected || !slices.Equal(d.Members, current.Members) {
-				return proof.ErrStale
-			}
-			rec := run
-			rec.Attempt = n.Attempt
-			if recordErr := recordRelease(ctx, q, id, rec); recordErr != nil {
-				return recordErr
-			}
+	if d.ID == "" || d.State != ShippingSelected || len(d.Members) < 2 ||
+		run.Part != ReleasePartStep || run.Position < 1 || run.Start == "" || run.Head != run.Start {
+		return proof.ErrStale
+	}
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		rows, err := shippingRowsOf(ctx, db, run.At)
+		if err != nil {
+			return err
 		}
-		return nil
+		entries := make(map[string]ShippingEntry, len(rows))
+		for _, e := range rows {
+			entries[e.ID] = e
+		}
+		return recordShipmentStep(ctx, sqlcgen.New(db), entries, d, run)
+	})
+}
+
+func recordShipmentStep(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	entries map[string]ShippingEntry,
+	d Shipping,
+	run ReleaseRun,
+) error {
+	publisher := entries[d.Members[0]]
+	if int64(len(publisher.Steps)) < run.Position {
+		return proof.ErrStale
+	}
+	step := publisher.Steps[run.Position-1]
+	if step.Kind == "" || step.Step != run.Step {
+		return proof.ErrStale
+	}
+	for _, id := range d.Members {
+		attempt, err := shipmentRecipient(ctx, q, entries[id], d, step, run)
+		switch {
+		case id != publisher.ID && errors.Is(err, proof.ErrStale):
+			why := fmt.Sprintf("Shared release step %d at %s could not be attributed to %s. %v",
+				run.Position, run.Start, id, err)
+			err = insertTellTo(ctx, q, publisher.ID, why, TellSteerer, run.At)
+		case err != nil:
+			return fmt.Errorf("shipment recipient %s: %w", id, err)
+		case id == publisher.ID && run.Attempt != attempt:
+			return proof.ErrStale
+		case id != publisher.ID && !run.Passed:
+			why := fmt.Sprintf("Waiting for %s to recover shared release step %d at %s after its failed attempt.",
+				publisher.ID, run.Position, run.Start)
+			err = insertTellTo(ctx, q, id, why, TellSteerer, run.At)
+		default:
+			rec := run
+			rec.Attempt = attempt
+			err = recordRelease(ctx, q, id, rec)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func shipmentRecipient(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	e ShippingEntry,
+	d Shipping,
+	step EpicReleaseStep,
+	run ReleaseRun,
+) (int64, error) {
+	if e.Phase != PhaseReleasing && e.Phase != PhaseStopped || int64(len(e.Steps)) < run.Position ||
+		!reflect.DeepEqual(e.Steps[run.Position-1], step) {
+		return 0, fmt.Errorf("release or effect changed: %w", proof.ErrStale)
+	}
+	findNode := runningReleaseRun
+	if e.Phase == PhaseStopped {
+		findNode = parkedReleaseRun
+	}
+	node, err := findNode(ctx, q, e.ID)
+	if _, refused := errors.AsType[RefusalError](err); refused {
+		return 0, fmt.Errorf("release node changed: %w", proof.ErrStale)
+	}
+	if err != nil {
+		return 0, err
+	}
+	// The original binding includes readiness. Compare the identity at
+	// selection with today's tip, agreement and node, ignoring a later hold.
+	e.Phase, e.Blocked, e.Path = PhaseReleasing, false, node.Path
+	if !e.selectedBy(d) || e.Last.Origin != d.Origin || e.Last.Branch != d.Branch {
+		return 0, fmt.Errorf("shipping decision changed: %w", proof.ErrStale)
+	}
+	runs, err := readReleaseRuns(ctx, q, e.ID)
+	if err != nil {
+		return 0, err
+	}
+	if !matchesShipmentProgress(runs, node, e, run) {
+		return 0, fmt.Errorf("candidate or step progress changed: %w", proof.ErrStale)
+	}
+	return node.Attempt, nil
+}
+
+func matchesShipmentProgress(runs []ReleaseRun, node NodeRun, e ShippingEntry, run ReleaseRun) bool {
+	sel, err := releaseProgress(runs, node.Attempt, node.Revision)
+	if err != nil || sel.Tip != e.Tip || sel.Head != run.Start || sel.Next != run.Position ||
+		sel.Origin != e.Last.Origin || sel.Target != e.Last.Branch {
+		return false
+	}
+	var prepared struct {
+		Shipment string `json:"shipment"`
+		Combined string `json:"combined"`
+	}
+	if json.Unmarshal([]byte(sel.Prepare), &prepared) != nil || prepared.Shipment != e.Last.ID ||
+		prepared.Combined != run.Start {
+		return false
+	}
+	// recordRelease ignores a duplicate key, but would still set the tag.
+	return !slices.ContainsFunc(runs, func(r ReleaseRun) bool {
+		return r.Part == ReleasePartStep && r.Position == run.Position && r.Attempt == node.Attempt
 	})
 }
 

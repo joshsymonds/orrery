@@ -72,12 +72,15 @@ func (r *Runner) checkPeer(
 	if a.Epic.ProofStages == nil || !sameReleaseSteps(peer.Steps, a.Epic.ReleaseSteps) || !releaseActive(a.Epic) {
 		return proof.ErrStale
 	}
-	if a.Run.Revision == "" || position == 1 && !kinds.ReleaseReviewsHeld(a.Run, a.Epic, a.Releases, start) {
-		return proof.ErrCheckRunning
+	if err := checkPeerCandidate(a, peer, position, start); err != nil {
+		return err
 	}
-	sel, err := a.ReleaseSelection(peer.Path, a.Run.Attempt, a.Run.Round, a.Run.Mark)
-	if err != nil || sel.Candidate != start || sel.Origin != peer.Last.Origin || sel.Target != peer.Last.Branch {
-		return proof.ErrStale
+	if position == 1 && !kinds.ReleaseReviewsHeld(a.Run, a.Epic, a.Releases, start) {
+		act := peerReleaseAction(a)
+		if act.Kind == kinds.ActStep && act.Items[0] == store.ReleasePartReview {
+			return proof.ErrCheckRunning
+		}
+		return fmt.Errorf("release review did not approve %s: %w", start, proof.ErrStale)
 	}
 	step, err := releaseStepAt(a.Epic, position)
 	if err != nil {
@@ -85,6 +88,40 @@ func (r *Runner) checkPeer(
 	}
 	_, err = r.proveReleaseFrom(ctx, a, a.Run, position, start, step.Params.Branch, a.Epic.ProofStages.Original, drive)
 	return err
+}
+
+func checkPeerCandidate(a store.ReleaseAuthority, peer store.ShippingEntry, position int64, start string) error {
+	sel, err := a.ReleaseSelection(peer.Path, a.Run.Attempt, a.Run.Round, a.Run.Mark)
+	if err != nil {
+		if position == 1 && peerPreparing(a, peer.Last, start) {
+			return proof.ErrCheckRunning
+		}
+		return fmt.Errorf("release selection: %w", err)
+	}
+	_, result, ok := kinds.IntegratorPrepare(a.Run, sel)
+	if !ok || result.Shipment != peer.Last.ID || result.Combined != start || sel.Candidate != start ||
+		sel.Tip != peer.Tip || sel.Origin != peer.Last.Origin || sel.Target != peer.Last.Branch {
+		return fmt.Errorf("group candidate changed: %w", proof.ErrStale)
+	}
+	return nil
+}
+
+// A peer may still be checking the combined merge or recording its result.
+// A resume also clears Revision, but keeps its candidate in the journal.
+func peerPreparing(a store.ReleaseAuthority, d store.Shipping, start string) bool {
+	result, err := kinds.ParseReleaseResult(a.Run.Result)
+	if err != nil || result.Shipment != d.ID || result.Combined != start {
+		return false
+	}
+	act := peerReleaseAction(a)
+	return act.Kind == kinds.ActRecord &&
+		(act.Items[0] == store.ReleasePartIntegrator || act.Items[0] == store.ReleasePartCandidate)
+}
+
+// Without worker rows the kind names the next outstanding obligation,
+// including a review that has started but has no recorded verdict yet.
+func peerReleaseAction(a store.ReleaseAuthority) kinds.Action {
+	return kinds.Release{}.Decide(kinds.Node{Run: a.Run}, kinds.Rows{Epic: a.Epic, Releases: a.Releases})
 }
 
 func (r *Runner) recordPublication(ctx context.Context, id string, run store.ReleaseRun) error {
