@@ -27,8 +27,10 @@ type compositionFixture struct {
 	retired           string
 	mode              string
 	batch             store.BatchEnd
+	batchTrigger      *store.NodeTrigger
 	syncEnd           store.TakeMainEnd
 	composed, failure string
+	signature         string
 }
 
 func newComposition(t *testing.T) (*compositionFixture, Action) {
@@ -109,10 +111,10 @@ func (f *compositionFixture) EndBatch(
 	_ context.Context,
 	_ string,
 	end store.BatchEnd,
-	_ *store.NodeTrigger,
+	trigger *store.NodeTrigger,
 	_ time.Time,
 ) error {
-	f.batch = end
+	f.batch, f.batchTrigger = end, trigger
 	return nil
 }
 func (f *compositionFixture) EndTakeMain(_ context.Context, _ string, end store.TakeMainEnd, _ time.Time) error {
@@ -135,10 +137,10 @@ func (f *compositionFixture) FailIntegrateRound(
 	_ context.Context,
 	_, _ string,
 	_, _, _ int64,
-	failure, _ string,
+	failure, signature string,
 	_ time.Time,
 ) error {
-	f.failure = failure
+	f.failure, f.signature = failure, signature
 	return nil
 }
 
@@ -275,6 +277,85 @@ func TestProofIntegrationStages(t *testing.T) {
 	}
 }
 
+func TestCompositionFailureHandback(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	r := f.runner()
+	ctx := t.Context()
+	f.prepareErr = errors.New("recover integrate: physical cleanup failed")
+	if err := r.advance(ctx, f.epic, act, time.Time{}); err != nil {
+		t.Errorf("batch error escaped the drive: %v", err)
+	} else if f.batch.Outcome != outcomeFailed || f.batch.Candidate != act.Run.Revision ||
+		!strings.Contains(f.batch.Output, f.prepareErr.Error()) || f.batchTrigger == nil ||
+		!strings.Contains(f.batchTrigger.Cause, f.prepareErr.Error()) {
+		t.Errorf("batch lost the candidate or cause: %+v trigger %+v", f.batch, f.batchTrigger)
+	}
+
+	round := act
+	round.Tasks = []int64{2}
+	round.Items = []string{"compose", "1", "edited"}
+	f.prepareErr = fmt.Errorf("drive binding: %w", context.DeadlineExceeded)
+	if err := r.composeTaskRound(ctx, f.epic, round, time.Time{}); err != nil {
+		t.Errorf("round error escaped the drive: %v", err)
+	} else if f.composed != "" || !strings.Contains(f.failure, f.prepareErr.Error()) || f.signature != "composition proof" {
+		t.Errorf("round composed %q, failure %q, signature %q", f.composed, f.failure, f.signature)
+	}
+
+	act.Run.Kind = kindTakeMain
+	act.Path, act.Run.Path = "M1/take_main", "M1/take_main"
+	f.prepareErr = errors.New("drive binding: verifier unavailable")
+	if err := r.advanceTakeMain(ctx, f.epic, act, time.Time{}); err != nil {
+		t.Errorf("merge error escaped the drive: %v", err)
+	} else if end := f.syncEnd; end.Outcome != outcomeFailed || end.Merge != "" || end.Trigger == nil ||
+		!strings.Contains(
+			end.Trigger.Cause,
+			f.prepareErr.Error(),
+		) || !strings.Contains(end.Tell, f.prepareErr.Error()) ||
+		f.retired != "" {
+		t.Errorf("merge lost the failure or retired proof: %+v, retired %q", end, f.retired)
+	}
+	if got := nodeGit(t, f.epic.Repository, "rev-parse", nodeBranchName); got != f.epic.StoredBase {
+		t.Fatal("branch moved without proof")
+	}
+}
+
+func TestCompositionPendingOrCanceled(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	r := f.runner()
+	round := act
+	round.Tasks = []int64{2}
+	round.Items = []string{"compose", "1", "edited"}
+	merge := act
+	merge.Run.Kind = kindTakeMain
+	merge.Path, merge.Run.Path = "M1/take_main", "M1/take_main"
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		ctx         context.Context
+		cause, want error
+	}{
+		{t.Context(), proof.ErrCheckRunning, nil},
+		{t.Context(), proof.ErrForbidden, proof.ErrForbidden},
+		{t.Context(), proof.ErrStale, proof.ErrStale},
+		{canceled, context.Canceled, context.Canceled},
+	} {
+		f.prepareErr = tc.cause
+		for stage, err := range map[string]error{
+			kindIntegrate: r.advance(tc.ctx, f.epic, act, time.Time{}),
+			proofRound:    r.composeTaskRound(tc.ctx, f.epic, round, time.Time{}),
+			kindTakeMain:  r.advanceTakeMain(tc.ctx, f.epic, merge, time.Time{}),
+		} {
+			if !errors.Is(err, tc.want) {
+				t.Errorf("%s for %v: got %v, want %v", stage, tc.cause, err, tc.want)
+			}
+		}
+		if f.batch.Outcome != "" || f.syncEnd.Outcome != "" || f.composed != "" || f.failure != "" || f.retired != "" {
+			t.Fatalf("settled composition on %v", tc.cause)
+		}
+	}
+}
+
 func TestTakeMainProofRegistration(t *testing.T) {
 	t.Parallel()
 	f, act := newComposition(t)
@@ -306,6 +387,16 @@ func TestTakeMainProofRegistration(t *testing.T) {
 	nodeGit(t, f.epic.Repository, "branch", "-f", nodeBranchName, act.Run.Revision)
 	if err := r.advanceTakeMain(ctx, f.epic, act, time.Time{}); err == nil || f.syncEnd.Outcome != "" {
 		t.Fatal("reported an unmoved branch after an interrupted advance")
+	}
+	f.prepareErr = errors.New("recover take_main: physical cleanup failed")
+	if err := r.advanceTakeMain(
+		ctx,
+		f.epic,
+		act,
+		time.Time{},
+	); !errors.Is(err, f.prepareErr) ||
+		f.syncEnd.Outcome != "" {
+		t.Fatalf("lost an interrupted advance on proof failure: %v", err)
 	}
 }
 

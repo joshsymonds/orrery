@@ -645,6 +645,7 @@ func (r *Runner) capture(ctx context.Context, epic store.ChangeRow, act Action) 
 // revision is cleared, and the next batch composes its tasks again (strandedTasks).
 func (r *Runner) advance(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	report, err := r.compositionProof(ctx, epic, act, compositionTarget{stage: kindIntegrate, commit: act.Run.Revision})
+	report, err = report.outcome(ctx, err)
 	if err != nil || report.waiting && !report.failed {
 		return err
 	}
