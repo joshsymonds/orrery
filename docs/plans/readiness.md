@@ -187,6 +187,14 @@ The [Linux file-open test](../../internal/store/proofjointreads_linux_test.go) m
 
 The [prior observation test](../../cmd/orreryd/proofprior_discovery_test.go) uses two measurements and two additional receiving claims in PostgreSQL. Each new joint judgment of a prior observation needs two live discoveries around the model call, down from three. After an interrupted acknowledgment each restored result still needs one live check. Neither the judgment nor the command repeats on that replay. These claims use compatible evidence in the daemon fixture. The greeting Journey still needs all eleven executions.
 
+### Private ordinary delivery · 19 December 2026
+
+The owner asked to aim for the exact decisions and keep only the callers needed for them. Following the [inventory](../research/2026-12-18/ordinary-delivery.md), the owner directed “Good. Execute the plan.”
+
+The [paired controller runs](../research/2026-12-19/private-delivery.md) reached real private publication and combined fulfillment. The existing policy used 51 model starts and 61 prompts. The explicitly agreed private fixture used four starts and five prompts. The gate, typed judgments, publication checks and owner decision remain. A separate negative case stopped before publication when an agreed CLI example was absent despite passing tests.
+
+The experiment uses the existing PostgreSQL records for progress. The isolated assessment ledger remains a research fixture. Only an explicitly selected world running a separately compiled controller can use the private path. There is no live change to defaults. Keep challenging recovery, stale authority, concurrent work and the cost of the remaining 24 discoveries. Verify the changes from independent review before integration.
+
 ### Next integration boundary
 
 Exercise the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Use the first compatible measurement to replace that coordination. No current greeting handoff is an exact match across all inputs. If selection changes, show the difference to the authorized reviewer. Preserve distinct test-first captures, mandatory checks and deployment checks. Keep existing Journey expectations until a measured end-to-end run explains each change.

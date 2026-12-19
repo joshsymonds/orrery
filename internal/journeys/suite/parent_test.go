@@ -76,7 +76,6 @@ func prepare(t *testing.T) runner {
 		t.Context(),
 		"go",
 		"build",
-		"-tags=orrery_private_delivery",
 		"-o",
 		bin+"/",
 		"../../../cmd/orrery",
@@ -90,4 +89,49 @@ func prepare(t *testing.T) runner {
 		Runner: exe, CLI: filepath.Join(bin, "orrery"), Daemon: filepath.Join(bin, "orreryd"),
 		Tools: os.Getenv("ORRERY_JOURNEY_TOOLS"), Closure: os.Getenv("ORRERY_JOURNEY_CLOSURE"),
 	}}
+}
+
+func TestPrivateControllerSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tagged []string
+	for _, sc := range cases {
+		if privateController(sc.Name) {
+			tagged = append(tagged, sc.Name)
+		}
+	}
+	slices.Sort(tagged)
+	if !slices.Equal(tagged, []string{"ordinary-delivery", "ordinary-refusal"}) {
+		t.Errorf("unexpected private cases %v", tagged)
+	}
+}
+
+// Keep production controls on the untagged daemon even in mixed runs.
+func privateController(name string) bool {
+	return name == "ordinary-delivery" || name == "ordinary-refusal"
+}
+
+func (r runner) experiment(t *testing.T, cases []journeys.Scenario) runner {
+	t.Helper()
+	if !slices.ContainsFunc(cases, func(sc journeys.Scenario) bool { return privateController(sc.Name) }) {
+		return r
+	}
+	r.cfg.Daemon = filepath.Join(t.TempDir(), "orreryd")
+	build := exec.CommandContext(
+		t.Context(),
+		"go",
+		"build",
+		"-tags=orrery_private_delivery",
+		"-o",
+		r.cfg.Daemon,
+		"../../../cmd/orreryd",
+	)
+	build.Stdout, build.Stderr = os.Stderr, os.Stderr
+	if err := childproc.Run(build); err != nil {
+		t.Fatalf("build private controller: %v", err)
+	}
+	return r
 }

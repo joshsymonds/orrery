@@ -56,8 +56,11 @@ func approvedCandidate(events []journeys.Event) (string, error) {
 			continue
 		}
 		var r ordinaryReviewed
-		if e.Kind != journeys.Proof || e.Source != "reviewer" || e.Role != "verifier" || e.Outcome != ordinaryApproved || candidate != "" ||
-			json.Unmarshal(e.Data, &r) != nil || !findingCommitID.MatchString(r.Candidate) ||
+		if e.Kind != journeys.Proof || e.Source != "reviewer" || e.Role != "verifier" ||
+			e.Outcome != ordinaryApproved ||
+			candidate != "" ||
+			json.Unmarshal(e.Data, &r) != nil ||
+			!findingCommitID.MatchString(r.Candidate) ||
 			len(r.Blocking) > 0 {
 			return "", errors.New("missing independent approval")
 		}

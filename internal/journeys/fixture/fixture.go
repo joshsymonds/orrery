@@ -132,11 +132,11 @@ func startWith(
 	if err != nil {
 		return nil, err
 	}
-	// A node sends its first health report at the first heartbeat. Drive
-	// that interval before the owner begins, then follow normal elapsed time.
 	if opts.ordinary {
 		launches[0].env = append(launches[0].env, "ORRERY_PRIVATE_DELIVERY=ordinary-v1")
 	}
+	// A node sends its first health report at the first heartbeat. Drive
+	// that interval before the owner begins, then follow normal elapsed time.
 	if opts.controller != nil {
 		launches[0].env = append(launches[0].env, opts.controller.Env())
 	}
