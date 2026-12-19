@@ -474,75 +474,63 @@ func proofMergeLaunch(t *testing.T, edited bool) {
 	}
 }
 
-// A queued check may have been authorized by an older engine. Recovery must
-// accept an applicable approval and reject the old interrupted-but-passed row.
+// A restarted controller must verify both the held review and its proof.
 func TestReleaseLaunchReviewRecovery(t *testing.T) {
 	t.Parallel()
-	for _, pinned := range []bool{false, true} {
-		t.Run(fmt.Sprintf("policy=%t", pinned), func(t *testing.T) {
-			t.Parallel()
-			w := newReleaseWorld(t, &recordingEnding{})
-			mergeRemote(t, w.repo)
-			nodeEpicBranch(t, w.repo, "epic.txt")
-			w.runner.reviewers = &releaseReviewers{}
-			w.createReviewedEpic(defaultReleaseReviewer(t, true), pushMainStep())
-			if pinned {
-				activateRelease(w)
-			}
-			w.pass()
-			w.endStep(w.reviewID(), "done", "done", map[string]any{"status": "done"})
-			w.pass()
-			if len(w.fakes.checks.calls) != 1 {
-				t.Fatalf("queued checks %v", w.fakes.checks.calls)
-			}
-			// Reopen the persisted state. The fixture supplies proof resolution,
-			// so the only owner reads are launch and the pinned live recheck.
-			count, calls := storetest.Counting()
-			recovered, err := store.Open(t.Context(), w.path, storetest.NoSync(), count)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if closeErr := recovered.Close(); closeErr != nil {
-					t.Error(closeErr)
-				}
-			})
-			w.runner.store = recovered
-			check := w.fakes.checks.calls[0]
-			if _, err := w.runner.releaseLaunch(t.Context(), check); err != nil {
-				t.Fatalf("approved launch: %v", err)
-			}
-			reads := 1
-			if pinned {
-				reads++
-			}
-			if calls.Reads("GetEpicNodeRun") != reads || calls.Reads("ReleaseCheckIDs") != 1 ||
-				calls.Reads("ListEpicNodeRuns") != 0 || calls.Reads("ListEpicNodeChecks") != 0 {
-				t.Fatalf("node reads %d, check IDs %d, all nodes %d, all checks %d",
-					calls.Reads("GetEpicNodeRun"), calls.Reads("ReleaseCheckIDs"),
-					calls.Reads("ListEpicNodeRuns"), calls.Reads("ListEpicNodeChecks"))
-			}
-			tampered := check
-			tampered.Argv = append(slices.Clone(check.Argv), "-unexpected")
-			if _, err := w.runner.releaseLaunch(t.Context(), tampered); !errors.Is(err, proof.ErrStale) {
-				t.Fatalf("changed invocation: %v", err)
-			}
-			maker := store.Maker{By: store.MakerOwner}
-			if err := recovered.PauseEpic(t.Context(), runEpic, maker, runClock()); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := w.runner.releaseLaunch(t.Context(), check); !errors.Is(err, proof.ErrStale) {
-				t.Errorf("paused release: %v", err)
-			}
-			if err := recovered.ResumeEpic(t.Context(), runEpic, maker, runClock()); err != nil {
-				t.Fatal(err)
-			}
-			execStoreFile(t, w.path,
-				"UPDATE epic_release_runs SET finish='engine_restarted' WHERE epic=$1 AND part='review'", runEpic)
-			if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
-				t.Fatal("launched with a legacy interrupted approval")
-			}
-		})
+	w := newReleaseWorld(t, &recordingEnding{})
+	mergeRemote(t, w.repo)
+	nodeEpicBranch(t, w.repo, "epic.txt")
+	w.runner.reviewers = &releaseReviewers{}
+	w.createReviewedEpic(defaultReleaseReviewer(t, true), pushMainStep())
+	activateRelease(w)
+	w.pass()
+	w.endStep(w.reviewID(), "done", "done", map[string]any{"status": "done"})
+	w.pass()
+	if len(w.fakes.checks.calls) != 1 {
+		t.Fatalf("queued checks %v", w.fakes.checks.calls)
+	}
+	// Reopen the persisted state. The fixture supplies proof resolution,
+	// so the only owner reads are launch and the pinned live recheck.
+	count, calls := storetest.Counting()
+	recovered, err := store.Open(t.Context(), w.path, storetest.NoSync(), count)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := recovered.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	w.runner.store = recovered
+	check := w.fakes.checks.calls[0]
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err != nil {
+		t.Fatalf("approved launch: %v", err)
+	}
+	if calls.Reads("GetEpicNodeRun") != 2 || calls.Reads("ReleaseCheckIDs") != 1 ||
+		calls.Reads("ListEpicNodeRuns") != 0 || calls.Reads("ListEpicNodeChecks") != 0 {
+		t.Fatalf("node reads %d, check IDs %d, all nodes %d, all checks %d",
+			calls.Reads("GetEpicNodeRun"), calls.Reads("ReleaseCheckIDs"),
+			calls.Reads("ListEpicNodeRuns"), calls.Reads("ListEpicNodeChecks"))
+	}
+	tampered := check
+	tampered.Argv = append(slices.Clone(check.Argv), "-unexpected")
+	if _, err := w.runner.releaseLaunch(t.Context(), tampered); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("changed invocation: %v", err)
+	}
+	maker := store.Maker{By: store.MakerOwner}
+	if err := recovered.PauseEpic(t.Context(), runEpic, maker, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.runner.releaseLaunch(t.Context(), check); !errors.Is(err, proof.ErrStale) {
+		t.Errorf("paused release: %v", err)
+	}
+	if err := recovered.ResumeEpic(t.Context(), runEpic, maker, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	execStoreFile(t, w.path,
+		"UPDATE epic_release_runs SET finish='engine_restarted' WHERE epic=$1 AND part='review'", runEpic)
+	if _, err := w.runner.releaseLaunch(t.Context(), check); err == nil {
+		t.Fatal("launched with an interrupted approval")
 	}
 }
 
@@ -586,9 +574,22 @@ func TestReleaseFenceRecovery(t *testing.T) {
 	}
 }
 
-func TestReleaseLaunchWithoutPolicy(t *testing.T) {
+// An existing queued command and a matching argv cannot substitute for
+// release proof when recovering a candidate with no pinned policy.
+func TestReleaseLaunchRefusesMissingPolicy(t *testing.T) {
+	t.Parallel()
+	w := newKindWorld(t, &recordingEnding{}, pushMainStep())
+	w.pass()
+	check := w.fakes.checks.calls[0]
+	if _, err := w.runner.releaseLaunch(t.Context(), check); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("queued push without its policy: %v", err)
+	}
+}
+
+func TestReleaseLaunchChecksCurrentPosition(t *testing.T) {
 	t.Parallel()
 	w := newKindWorld(t, &recordingEnding{}, pushMainStep(), tagKindStep())
+	activateRelease(w)
 	w.pass()
 	push := w.fakes.checks.calls[0]
 	w.endCheck(push.ID, 0, "published", "")

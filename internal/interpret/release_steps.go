@@ -85,33 +85,19 @@ func releaseStepAt(epic store.ChangeRow, position int64) (store.EpicReleaseStep,
 	return epic.ReleaseSteps[position-1], nil
 }
 
-// takesProjectSteps reports whether an epic whose stored release steps are steps takes the project file's steps at each
-// candidate. That is an epic whose steps all came from the project file (store.ReleaseSourceProject), and a pre-source
-// epic, whose steps all have no source, that stores a kind the engine no longer carries out: its steps came from the
-// project file, and the file's steps are the ones its release runs now. Any other epic keeps its stored steps, and so
-// does one with no steps.
+// Only an explicit project source authorizes replacing the stored steps
+// with commands read from the candidate.
 func takesProjectSteps(steps []store.EpicReleaseStep) bool {
-	if len(steps) == 0 {
-		return false
-	}
-	if allSource(steps, store.ReleaseSourceProject) {
-		return true
-	}
-	return allSource(steps, "") && slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool {
-		return kindRemoved(step.Kind)
+	return len(steps) > 0 && !slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool {
+		return step.Source != store.ReleaseSourceProject
 	})
 }
 
 // keepsStoredSteps reports whether a release may go on by steps, its stored steps, when its candidate's steps cannot be
 // read at a step's start: each step came from the project file, and this engine refuses none of them (refusedStep).
 func keepsStoredSteps(steps []store.EpicReleaseStep) bool {
-	return len(steps) > 0 && allSource(steps, store.ReleaseSourceProject) &&
+	return takesProjectSteps(steps) &&
 		!slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool { return refusedStep(step) != "" })
-}
-
-// allSource reports whether every step of steps has source as its source.
-func allSource(steps []store.EpicReleaseStep, source string) bool {
-	return !slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool { return step.Source != source })
 }
 
 // kindRemoved reports whether kind is one the engine no longer carries out: a stored kind that is neither empty nor one
