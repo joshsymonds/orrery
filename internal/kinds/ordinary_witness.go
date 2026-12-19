@@ -54,7 +54,8 @@ func OrdinaryWitness(rows Rows) (string, error) {
 }
 
 func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) bool {
-	return check.State == store.NodeEnded && check.NotRun == "" && !check.TimedOut && check.Revision != "" && check.Stopped == "" &&
+	return check.State == store.NodeEnded && check.NotRun == "" && !check.TimedOut && check.Revision != "" &&
+		check.Stopped == "" &&
 		check.Exit != store.EnvironmentExit &&
 		slices.Equal(check.Argv, req.Item.Capture) &&
 		check.Limit == req.Item.Limit
