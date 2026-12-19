@@ -255,21 +255,48 @@ func (h *ProofCoordinator) resume(ctx context.Context, auth proof.RunAuthority, 
 	if err != nil {
 		return fmt.Errorf("resume ownership: %w", err)
 	}
-	errs := make([]error, len(works))
-	var wg sync.WaitGroup
+	held := make([]heldRun, len(works))
 	for i, work := range works {
+		held[i] = heldRun{auth: auth, work: work}
+	}
+	return h.driveHeld(ctx, auth, held, placedOnly)
+}
+
+// heldRun is one recoverable run and the authority that holds it.
+type heldRun struct {
+	auth proof.RunAuthority
+	work proof.RunWork
+}
+
+// driveHeld drives every held run at once. When the integrated release review judges auth's stage, the claims
+// the runs deliver join one review under auth, as the claims of one Drive do. Every other stage drives as before.
+func (h *ProofCoordinator) driveHeld(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	held []heldRun,
+	placedOnly bool,
+) error {
+	group := h.heldGroup(ctx, auth, held)
+	errs := make([]error, len(held))
+	var wg sync.WaitGroup
+	for i, run := range held {
+		obligations := ownerObligations(run.work)
+		scoped := group.scope(ctx, obligations)
 		wg.Go(func() {
-			if placedOnly && neverStarted(work) {
-				unplaced, readErr := h.noPlacement(ctx, work.Fence)
+			// A run that ends without delivering a claim must never hold its siblings' review.
+			defer group.leave(obligations)
+			if placedOnly && neverStarted(run.work) {
+				unplaced, readErr := h.noPlacement(ctx, run.work.Fence)
 				if readErr != nil || unplaced {
 					errs[i] = readErr
 					return
 				}
 			}
-			errs[i] = h.drive(ctx, auth, work.Fence)
+			errs[i] = h.drive(scoped, run.auth, run.work.Fence)
 		})
 	}
 	wg.Wait()
+	group.wait()
 	return errors.Join(errs...)
 }
 
@@ -303,6 +330,9 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 	}
 	if running := h.active[fence]; running != nil {
 		h.drivers.Unlock()
+		// The running drive delivers this run's claims under its own context, so none of them can reach the release
+		// review this caller's launch belongs to. Leave it before waiting: one review must never wait on another.
+		leaveReleaseScope(ctx)
 		return running.join(ctx, auth)
 	}
 	ctx, cancel := context.WithCancel(ctx)

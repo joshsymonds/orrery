@@ -692,17 +692,35 @@ func (p *productionStages) recover(ctx context.Context, logger *slog.Logger) {
 		logger.ErrorContext(ctx, "recover proof authorities", "error", err)
 		return
 	}
+	type releaseHolder struct {
+		key       proof.StageKey
+		principal string
+	}
+	releases := make(map[releaseHolder][]proof.RunAuthority)
 	var wg sync.WaitGroup
 	for _, auth := range authorities {
 		if auth.Access.Stage.Stage == fulfillmentStage {
 			continue
 		}
+		key := auth.Access.Stage
+		auth.Access = enginehost.ProofRunAccess(p.st, auth.Access.Principal.ID)
+		auth.Access.Stage = key
+		if p.host.proofRuns.ReleaseReviewed(key) {
+			// A release stage's held reservations resume together, so one integrated review judges their claims.
+			holder := releaseHolder{key: key, principal: auth.Access.Principal.ID}
+			releases[holder] = append(releases[holder], auth)
+			continue
+		}
 		wg.Go(func() {
-			key := auth.Access.Stage
-			auth.Access = enginehost.ProofRunAccess(p.st, auth.Access.Principal.ID)
-			auth.Access.Stage = key
 			if resumeErr := p.host.proofRuns.ResumeStartup(ctx, auth); resumeErr != nil {
 				logger.ErrorContext(ctx, "resume proof stage", "stage", key.Key(), "error", resumeErr)
+			}
+		})
+	}
+	for holder, held := range releases {
+		wg.Go(func() {
+			if resumeErr := p.host.proofRuns.ResumeRelease(ctx, held); resumeErr != nil {
+				logger.ErrorContext(ctx, "resume proof stage", "stage", holder.key.Key(), "error", resumeErr)
 			}
 		})
 	}
@@ -1075,7 +1093,26 @@ func (p *productionStages) resumeBinding(ctx context.Context, auth proof.RunAuth
 	if err != nil {
 		return fmt.Errorf("list reservations: %w", err)
 	}
+	if runs := p.host.proofRuns; runs.ReleaseReviewed(auth.Access.Stage) {
+		// One integrated review judges every claim the stage's held reservations deliver.
+		if resumeErr := runs.ResumeRelease(ctx, reservationsHeldBy(auth, authorities)); resumeErr != nil {
+			return fmt.Errorf("resume release: %w", resumeErr)
+		}
+		return nil
+	}
 	return resumeReservations(ctx, auth, authorities, p.host.proofRuns.Resume)
+}
+
+// reservationsHeldBy returns the reservations held by auth's principal, each under auth's access.
+func reservationsHeldBy(auth proof.RunAuthority, authorities []proof.RunAuthority) []proof.RunAuthority {
+	held := make([]proof.RunAuthority, 0, len(authorities))
+	for _, a := range authorities {
+		if a.Access.Principal.ID == auth.Access.Principal.ID {
+			a.Access = auth.Access
+			held = append(held, a)
+		}
+	}
+	return held
 }
 
 func resumeReservations(
@@ -1085,11 +1122,7 @@ func resumeReservations(
 	resume func(context.Context, proof.RunAuthority) error,
 ) error {
 	var pending []error
-	for _, held := range authorities {
-		if held.Access.Principal.ID != auth.Access.Principal.ID {
-			continue
-		}
-		held.Access = auth.Access
+	for _, held := range reservationsHeldBy(auth, authorities) {
 		err := resume(ctx, held)
 		pending = append(pending, err)
 		// The runner must reconcile the branch and retire this activation.

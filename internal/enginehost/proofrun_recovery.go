@@ -309,13 +309,19 @@ func (driver *runDriver) deliver(ctx context.Context) error {
 	// The coordinator serializes only fenced appends, never the model calls.
 	// Receivers waiting in one release review must never wait on each other in sequence.
 	_, ok := driver.auth.Access.Authorizer.(*proofService)
-	if (ok || releaseGroupOf(ctx) != nil) && len(driver.work.Owners) > 1 {
+	group := releaseGroupOf(ctx)
+	if (ok || group != nil) && len(driver.work.Owners) > 1 {
 		var wg sync.WaitGroup
 		errs := make([]error, len(driver.work.Owners))
 		for i, owner := range driver.work.Owners {
 			receiving := *driver
 			receiving.work.Owners = []proof.Ownership{owner}
-			wg.Go(func() { errs[i] = receiving.deliverOwners(ctx) })
+			wg.Go(func() {
+				// An owner whose delivery returns without reaching the release review can no longer arrive. Its
+				// launch returns only after this wait, so a sibling waiting in the review needs it to leave now.
+				defer group.leave([]string{owner.Receiver.GetObligation()})
+				errs[i] = receiving.deliverOwners(ctx)
+			})
 		}
 		wg.Wait()
 		return errors.Join(errs...)
@@ -525,6 +531,15 @@ func (driver *runDriver) assess(
 	}
 
 	application := proof.Application{Judgment: proof.Judgment{Request: req}, Reassesses: previous}
+	return driver.assessFresh(ctx, owner, req, application)
+}
+
+func (driver *runDriver) assessFresh(
+	ctx context.Context,
+	owner proof.Ownership,
+	req *proof.Record,
+	application proof.Application,
+) (*proof.Record, *pendingReview, error) {
 	service := driver.host.Services.Application
 	app, installed := service.(ProofApplicability)
 	if driver.integratedRelease() {

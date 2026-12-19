@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,16 +12,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-// releaseGroupKey carries a release group on the contexts of the launches one Drive scoped to it.
+// releaseGroupKey carries a releaseLaunchScope on the contexts of the launches one Drive or restart scoped to its group.
 type releaseGroupKey struct{}
 
-// releaseGroup collects the joint assessments of one release Drive so a single integrated review judges them
-// together. Drive launches member runs concurrently. Each launch context carries the group, and each receiving
-// assessment that reaches judgment on it waits until every member has either arrived or left. A member leaves when
-// its launch returns without arriving, when Drive seals the inventory without launching it, or when its own context
-// ends. The group never waits on Drive's own goroutine, so a selection, reuse review or failure there cannot hold a
-// launched member. A claim that cannot join, because it is unknown, repeated or late, is reviewed on its own by the
-// caller. Nothing here decides a verdict. Every answer comes from the review itself.
+// releaseGroup collects the joint assessments of one release Drive, or of one restart's held release runs, so a
+// single integrated review judges them together. Member runs are driven concurrently. Each launch context carries the
+// group, and each receiving assessment that reaches judgment on it waits until every member has either arrived or
+// left. A member leaves when its own delivery returns without arriving, when its launch returns or joins another
+// drive's delivery, when Drive seals the inventory without launching it, or when its own context ends.
+// A claim that cannot join, because it is unknown, repeated or late, is reviewed on its own by the caller. Nothing
+// here decides a verdict. Every answer comes from the review itself.
 type releaseGroup struct {
 	key     proof.StageKey
 	run     func([]ReleaseClaim) ([]ReleaseVerdict, error)
@@ -51,7 +52,14 @@ func newReleaseGroup(
 	return g
 }
 
-// scope marks the obligations launched and returns ctx carrying the group. A nil group returns ctx unchanged.
+// releaseLaunchScope is what a launch context carries: its group and the obligations the launch was scoped for.
+type releaseLaunchScope struct {
+	group       *releaseGroup
+	obligations []string
+}
+
+// scope marks the obligations launched and returns ctx carrying the group and those obligations. A nil group returns
+// ctx unchanged.
 func (g *releaseGroup) scope(ctx context.Context, obligations []string) context.Context {
 	if g == nil {
 		return ctx
@@ -63,7 +71,17 @@ func (g *releaseGroup) scope(ctx context.Context, obligations []string) context.
 		}
 	}
 	g.mu.Unlock()
-	return context.WithValue(ctx, releaseGroupKey{}, g)
+	return context.WithValue(ctx, releaseGroupKey{}, releaseLaunchScope{group: g, obligations: slices.Clone(obligations)})
+}
+
+// leaveReleaseScope records that the launch ctx was scoped for delivers none of its claims itself: another drive
+// already delivers its run. Claims that already arrived are unaffected.
+func leaveReleaseScope(ctx context.Context) {
+	s, ok := ctx.Value(releaseGroupKey{}).(releaseLaunchScope)
+	if !ok {
+		return
+	}
+	s.group.leave(s.obligations)
 }
 
 // leave records that the launch of obligations returned. Any of them that never arrived can no longer arrive.
@@ -180,8 +198,16 @@ func (g *releaseGroup) deliver(calls []*releaseCall) {
 
 // releaseGroupOf returns the release group ctx carries, or nil.
 func releaseGroupOf(ctx context.Context) *releaseGroup {
-	g, _ := ctx.Value(releaseGroupKey{}).(*releaseGroup)
-	return g
+	s, ok := ctx.Value(releaseGroupKey{}).(releaseLaunchScope)
+	if !ok {
+		return nil
+	}
+	return s.group
+}
+
+// ReleaseReviewed reports whether the installed integrated release review judges the claims of stage key.
+func (h *ProofCoordinator) ReleaseReviewed(key proof.StageKey) bool {
+	return h != nil && h.Release != nil && key.Stage == releaseStage && key.Key() != ""
 }
 
 // reviewGroup returns a group for a release inventory when an integrated release review is installed, and nil for
@@ -192,16 +218,87 @@ func (h *ProofCoordinator) reviewGroup(
 	key proof.StageKey,
 	in StageInventory,
 ) *releaseGroup {
-	if h == nil || h.Release == nil || key.Stage != releaseStage || key.Key() == "" {
+	if !h.ReleaseReviewed(key) {
 		return nil
 	}
 	ids := make([]string, 0, len(in.Members))
 	for _, m := range in.Members {
 		ids = append(ids, m.Set.Inputs.Receiver.GetObligation())
 	}
-	return newReleaseGroup(key, ids, func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
+	return h.judgedGroup(ctx, auth, key, ids)
+}
+
+// heldGroup returns one group over the receiving obligations of every held run when the integrated release review
+// judges auth's stage, and nil otherwise. Its review runs under ctx and auth, as Drive's does.
+func (h *ProofCoordinator) heldGroup(ctx context.Context, auth proof.RunAuthority, held []heldRun) *releaseGroup {
+	key := auth.Access.Stage
+	if !h.ReleaseReviewed(key) || len(held) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(held))
+	for _, run := range held {
+		ids = append(ids, ownerObligations(run.work)...)
+	}
+	return h.judgedGroup(ctx, auth, key, ids)
+}
+
+// judgedGroup returns a group over obligations whose review the installed integrated release review runs under ctx
+// and auth.
+func (h *ProofCoordinator) judgedGroup(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	key proof.StageKey,
+	obligations []string,
+) *releaseGroup {
+	return newReleaseGroup(key, obligations, func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
 		return h.Release.JudgeRelease(ctx, auth, claims)
 	})
+}
+
+// ownerObligations lists the receiving obligation of each owner of work.
+func ownerObligations(work proof.RunWork) []string {
+	ids := make([]string, 0, len(work.Owners))
+	for _, owner := range work.Owners {
+		ids = append(ids, owner.Receiver.GetObligation())
+	}
+	return ids
+}
+
+// ResumeRelease resumes every reservation in held, as Resume does for each, and sends the release claims they deliver
+// to one integrated review, as one Drive does: a restart starts one review for the stage, never one per claim. held
+// must share one release stage that the installed integrated review judges, and one principal. Every held run is
+// listed before any is driven, so the group knows all its members before the first can arrive. A run listed under two
+// authorities is driven once.
+func (h *ProofCoordinator) ResumeRelease(ctx context.Context, held []proof.RunAuthority) error {
+	if len(held) == 0 {
+		return nil
+	}
+	auth := held[0]
+	if !h.ReleaseReviewed(auth.Access.Stage) {
+		return fmt.Errorf("resume release without its integrated review: %w", proof.ErrInvalid)
+	}
+	for _, a := range held {
+		if a.Access.Stage != auth.Access.Stage || a.Access.Principal.ID != auth.Access.Principal.ID {
+			return fmt.Errorf("resume release across stages or principals: %w", proof.ErrInvalid)
+		}
+	}
+	var runs []heldRun
+	var errs []error
+	seen := make(map[proof.Fence]bool)
+	for _, a := range held {
+		works, err := h.Services.Ownership.Recoverable(ctx, a)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("resume ownership: %w", err))
+			continue
+		}
+		for _, work := range works {
+			if !seen[work.Fence] {
+				seen[work.Fence] = true
+				runs = append(runs, heldRun{auth: a, work: work})
+			}
+		}
+	}
+	return errors.Join(append(errs, h.driveHeld(ctx, auth, runs, false))...)
 }
 
 // assessRelease sends one release claim to the integrated review: with its siblings when its launch belongs to a
@@ -239,6 +336,5 @@ func (r releaseAssessor) AssessProof(
 
 // integratedRelease reports whether this driver's release claims belong to the installed integrated review.
 func (driver *runDriver) integratedRelease() bool {
-	stage := driver.auth.Access.Stage
-	return driver.host.Release != nil && stage.Stage == releaseStage && stage.Key() != ""
+	return driver.host.ReleaseReviewed(driver.auth.Access.Stage)
 }
