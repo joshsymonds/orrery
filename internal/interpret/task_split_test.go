@@ -2,7 +2,6 @@ package interpret
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/roles"
-	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -110,83 +108,22 @@ func (f *taskSplitSteps) startsOf(task string) []enginehost.StepStart {
 	return starts
 }
 
-// taskSplitEvidence is the evidence the build's red runs read. Each run it starts is stored captured and judged to fail
-// at the base, which is the red a Requirement not yet met holds, so the build goes on to implement.
-type taskSplitEvidence struct {
-	s *store.Store
-}
-
-// RunTask stores a run under id, captured and judged to fail at revision, and returns it. A run the store already holds
-// under id is returned as it is. The run's spec is the evidence item of task seq of epic.
-func (e taskSplitEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string, _ bool,
-) (store.EvidenceRun, error) {
-	stored, err := e.s.EvidenceRun(ctx, id)
-	if err == nil {
-		return stored, nil
-	}
-	if !errors.Is(err, store.ErrNoEvidenceRun) {
-		return store.EvidenceRun{}, err
-	}
-	row, err := e.s.Epic(ctx, epic)
-	if err != nil {
-		return store.EvidenceRun{}, err
-	}
-	task, ok := taskSplitFind(row, seq)
-	if !ok {
-		return store.EvidenceRun{}, fmt.Errorf("no task %d of epic %s", seq, epic)
-	}
-	run := store.EvidenceRun{
-		ID: id, Epic: epic, Revision: revision, Phase: phase, Source: "captured", Spec: task.Evidence,
-		Created: runClock(),
-	}
-	if err := e.s.AddEvidenceRun(ctx, run); err != nil {
-		return store.EvidenceRun{}, err
-	}
-	if err := e.s.RecordEvidenceCapture(ctx, id, store.EvidenceCapture{At: runClock(), Exit: 1}); err != nil {
-		return store.EvidenceRun{}, err
-	}
-	verdict := store.EvidenceVerdict{
-		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails),
-		At: runClock(),
-	}
-	if err := e.s.RecordEvidenceVerdict(ctx, id, verdict); err != nil {
-		return store.EvidenceRun{}, err
-	}
-	return run, nil
-}
-
-// Artifact returns no artifact: the red runs of these tests keep none.
-func (e taskSplitEvidence) Artifact(context.Context, string, string) ([]byte, string, error) {
-	return nil, "", nil
-}
-
-// StderrLog returns no log: the red runs of these tests keep none.
-func (e taskSplitEvidence) StderrLog(context.Context, string) ([]byte, string, error) {
-	return nil, "", nil
-}
-
 // taskSplitEpicGates returns the gates the split epic defines: a command gate named check, so an implement step
 // resolves its gate on the epic without a project file.
 func taskSplitEpicGates() []store.EpicGate {
 	return []store.EpicGate{{Name: "check", Argv: []string{"/usr/bin/true"}, Limit: 60}}
 }
 
-// taskSplitRoles returns the roles the split epic runs under: the implementer and the verifier, each a claude role.
-func taskSplitRoles() []roles.Role {
-	return []roles.Role{
-		{Name: "implementer", Harness: roles.HarnessClaude},
-		{Name: "verifier", Harness: roles.HarnessClaude},
-	}
-}
+const splitWriter = "feature-medium"
 
 // taskSplitWorld is the epic a split test runs. Its repository and store are real, its build runner runs over the fake
-// steps and evidence, and its planner is a fake that the runner passes but never wakes.
+// steps and checks, and its planner is a fake that the runner passes but never wakes.
 type taskSplitWorld struct {
 	t        *testing.T
 	s        *store.Store
 	repo     string
 	steps    *taskSplitSteps
+	checks   *fakeChecks
 	stateDir string
 	getenv   func(string) string
 }
@@ -198,8 +135,6 @@ func newTaskSplitWorld(t *testing.T) *taskSplitWorld {
 	ctx := context.Background()
 	repo, base := nodeRepo(t)
 	s := openRunStore(t)
-	config := t.TempDir()
-	rolestest.Write(t, config, taskSplitRoles()...)
 	if err := s.CreateEpic(ctx, store.ChangeRow{
 		ID: runEpic, Repository: repo, Base: base, Title: "Split a wide task", Phase: runPhase,
 		Created: runClock(), Changed: runClock(), Workflow: planBuildPin(), Gates: taskSplitEpicGates(),
@@ -210,27 +145,46 @@ func newTaskSplitWorld(t *testing.T) *taskSplitWorld {
 		Decisions: []string{}, Outline: "one wide task", Outcome: "work",
 		Tasks: []store.EpicTaskInput{runTask("wide", "internal/interpret/runner.go")},
 	}
+	plan.Tasks[0].Writer, plan.Tasks[0].WriterReason = splitWriter, "shared interpreter work"
 	plan.Tasks[0].Files = []string{"internal/interpret/runner.go", "internal/interpret/decide.go"}
 	completeTurn(t, s, plan)
 	return &taskSplitWorld{
-		t: t, s: s, repo: repo, steps: &taskSplitSteps{}, stateDir: t.TempDir(),
-		getenv: func(name string) string {
-			if name == "XDG_CONFIG_HOME" {
-				return config
-			}
-			return ""
-		},
+		t: t, s: s, repo: repo, steps: &taskSplitSteps{}, checks: &fakeChecks{store: s}, stateDir: t.TempDir(),
+		getenv: roleFile(t, roles.Role{Name: splitWriter, Harness: roles.HarnessClaude, WriterGuide: "whole features"}),
 	}
 }
 
-// runner returns a runner over the world's store, with a build runner over its fake steps and evidence. A runner built
+// runner returns a runner over the world's store, with a build runner over its fake steps and checks. A runner built
 // anew after the others reads the same store, as an orreryd restart's runner does.
 func (w *taskSplitWorld) runner() *Runner {
 	builder := build.New(build.Config{
-		Store: w.s, Steps: w.steps, Evidence: taskSplitEvidence{s: w.s}, Getenv: w.getenv, StateDir: w.stateDir,
+		Store: w.s, Steps: w.steps, Checks: w.checks, Getenv: w.getenv, StateDir: w.stateDir,
 		Now: runClock,
 	})
 	return New(Config{Store: w.s, Planner: &fakePlanner{}, Builder: builder, Now: runClock})
+}
+
+// startAfterBaselines leaves the checks running for a pass. The writers can
+// start only after each task has its own failed capture at the base.
+func (w *taskSplitWorld) startAfterBaselines(seqs ...int64) {
+	w.t.Helper()
+	ctx := w.t.Context()
+	before, steps := len(w.checks.calls), len(w.steps.starts)
+	w.runner().passDrives(ctx)
+	calls := w.checks.calls[before:]
+	if len(calls) != len(seqs) || len(w.steps.starts) != steps {
+		w.t.Fatalf("waiting for baselines of %v: checks %+v, new steps %d", seqs, calls, len(w.steps.starts)-steps)
+	}
+	for _, seq := range seqs {
+		task := taskSplitTask(w.t, w.s, seq)
+		path := store.OrdinaryReceiptPath(seq, task.Generation, build.StageRed, 0)
+		i := slices.IndexFunc(calls, func(c store.NodeCheck) bool { return c.Path == path })
+		if i < 0 || calls[i].Revision != task.Build.Base || !slices.Equal(calls[i].Argv, task.Evidence.Capture) {
+			w.t.Fatalf("want %s at %s for %v, got %+v", path, task.Build.Base, task.Evidence.Capture, calls)
+		}
+		endCheckWith(w.t, w.s, calls[i].ID, store.NodeCheckEnd{Exit: 1})
+	}
+	w.runner().passDrives(ctx)
 }
 
 // climb moves task seq of the world's epic to try rung, from the try it is on, as the build's failure of that try does:
@@ -305,6 +259,7 @@ func (w *taskSplitWorld) carryOut() {
 func taskSplitParts() []store.SplitTask {
 	return []store.SplitTask{
 		{
+			Writer: splitWriter, WriterReason: "runner implementation",
 			Title: "Runner", Deliverable: "the runner splits", Files: []string{"internal/interpret/runner.go"},
 			Claims: []string{"R1"}, Gate: "check",
 			Evidence: evidence.Item{
@@ -312,6 +267,7 @@ func taskSplitParts() []store.SplitTask {
 			},
 		},
 		{
+			Writer: splitWriter, WriterReason: "decision logic",
 			Title: "Decide", Deliverable: "decide splits", Files: []string{"internal/interpret/decide.go"},
 			Gate: "check",
 			Evidence: evidence.Item{
@@ -336,7 +292,7 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 	t.Helper()
 	ctx := context.Background()
 	w := newTaskSplitWorld(t)
-	w.runner().passDrives(ctx)
+	w.startAfterBaselines(1)
 	var stages taskSplitStages
 	stages.beforeClimb = len(w.steps.starts)
 	w.climb(1, 2)
@@ -352,7 +308,7 @@ func runTaskSplit(t *testing.T) (*taskSplitWorld, taskSplitStages) {
 		Kind: store.ActionSplit, Task: 1, Split: taskSplitParts(), Reason: "the change is too wide for one task",
 	}, store.EpicActionInput{Kind: store.ActionRetryEpic, Reason: "the split replaces the parked task"})
 	w.carryOut()
-	w.runner().passDrives(ctx)
+	w.startAfterBaselines(2, 3)
 	stages.afterSplit = len(w.steps.starts)
 	w.runner().passDrives(ctx)
 	stages.afterRestart = len(w.steps.starts)
@@ -402,8 +358,8 @@ func TestTaskSplitParentNeverRunsAgain(t *testing.T) {
 }
 
 // TestTaskSplitDescendantsStartOnRungOneOnTheEpicBranch checks that each descendant's first implement step starts at
-// attempt 1, on rung 1, with its base at the epic branch's tip, on the implementer role's own agent. Each descendant
-// has one step, started after red passed, which the build records as its step.
+// attempt 1, on rung 1, with its base at the epic branch's tip, using the planned writer. Each descendant
+// has one step, started after its failing baseline, which the build records as its step.
 func TestTaskSplitDescendantsStartOnRungOneOnTheEpicBranch(t *testing.T) {
 	t.Parallel()
 	w, _ := runTaskSplit(t)
@@ -415,8 +371,8 @@ func TestTaskSplitDescendantsStartOnRungOneOnTheEpicBranch(t *testing.T) {
 			t.Fatalf("steps started for %s = %d, want one implement step", label, len(starts))
 		}
 		start := starts[0]
-		if start.Agent != "implementer" {
-			t.Errorf("%s step agent = %q, want the implementer role implementer", label, start.Agent)
+		if start.Agent != splitWriter || start.Role != "implementer" {
+			t.Errorf("%s started %q as %q, want %q as implementer", label, start.Agent, start.Role, splitWriter)
 		}
 		if start.Revision != tip {
 			t.Errorf("%s step revision = %q, want the epic branch's tip %q", label, start.Revision, tip)
@@ -429,9 +385,8 @@ func TestTaskSplitDescendantsStartOnRungOneOnTheEpicBranch(t *testing.T) {
 		if task.Build.Base != tip {
 			t.Errorf("%s build base = %q, want the epic branch's tip %q", label, task.Build.Base, tip)
 		}
-		if task.Build.Step != start.ID || task.Build.RedRun == "" {
-			t.Errorf("%s build step = %q red run = %q, want its implement step %q after its red run",
-				label, task.Build.Step, task.Build.RedRun, start.ID)
+		if task.Build.Step != start.ID || start.ID == "" {
+			t.Errorf("%s build step = %q, want its implement step %q", label, task.Build.Step, start.ID)
 		}
 	}
 }
@@ -442,6 +397,11 @@ func TestTaskSplitDescendantsStartOnRungOneOnTheEpicBranch(t *testing.T) {
 func TestTaskSplitSurvivesRestartWithDescendantsRunning(t *testing.T) {
 	t.Parallel()
 	w, stages := runTaskSplit(t)
+	checks, err := w.s.NodeChecks(t.Context(), runEpic)
+	if err != nil || len(checks) != 3 || len(w.checks.calls) != 3 {
+		t.Fatalf("want one baseline each for T1, T2 and T3 across restart, got %d calls, checks %+v: %v",
+			len(w.checks.calls), checks, err)
+	}
 	if stages.afterRestart != stages.afterSplit {
 		t.Errorf("steps started after the restart = %d, want none beyond the %d after the split",
 			stages.afterRestart, stages.afterSplit)
@@ -451,6 +411,9 @@ func TestTaskSplitSurvivesRestartWithDescendantsRunning(t *testing.T) {
 	}
 	for _, seq := range []int64{2, 3} {
 		task := taskSplitTask(t, w.s, seq)
+		if red := store.OrdinaryBaseline(checks, task)[0]; red.ID == "" || red.Exit != 1 || red.TimedOut {
+			t.Errorf("T%d missing failed baseline after restart: %+v", seq, red)
+		}
 		if task.Status != "open" {
 			t.Errorf("T%d status after the restart = %q, want open", seq, task.Status)
 		}
