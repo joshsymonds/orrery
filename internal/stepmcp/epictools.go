@@ -675,7 +675,7 @@ type epicShippingArgs struct {
 func epicShippingTool(epics enginev1connect.EpicsClient, in epicInputs) Tool {
 	return Tool{
 		Name:        "change_shipping",
-		Description: "Show the last Shipper decision for one Change. The owner or steering conversation can replace its instruction until cleared, superseded, expired or closed. Give until in RFC 3339. Use change_pause for a hard hold. An instruction cannot waive checks or release authority.",
+		Description: "Show this Change’s shipping status, the group holding its target and when an instruction applies. Only the owner or steering conversation may set or clear instructions. Give until in RFC 3339. Changes to a selected member’s instruction reopen the group before its first effect. Use change_pause for a hard hold. Instructions cannot undo publication or waive checks.",
 		InputSchema: in.shipping,
 		Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 			var req v1.ShippingEpicRequest
