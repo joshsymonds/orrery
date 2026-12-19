@@ -10,22 +10,21 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// ordinaryDeliveryStore is the real store, as the private ordinary delivery sees it: every epic is a Change of a
-// delivery and every contract is a delivery agreement.
-type ordinaryDeliveryStore struct {
+// deliveryMemberStore gives the fixture Change and contract membership in a delivery agreement.
+type deliveryMemberStore struct {
 	*store.Store
 }
 
-func (ordinaryDeliveryStore) OrdinaryDeliveryMember(context.Context, string) (bool, error) {
+func (deliveryMemberStore) OrdinaryDeliveryMember(context.Context, string) (bool, error) {
 	return true, nil
 }
 
-func (ordinaryDeliveryStore) OrdinaryDeliveryAgreement(context.Context, string) (bool, error) {
+func (deliveryMemberStore) OrdinaryDeliveryAgreement(context.Context, string) (bool, error) {
 	return true, nil
 }
 
-func ordinaryEventsOver(s *store.Store, sender *enginehost.CallerSender) *EpicCallerEvents {
-	return NewEpicCallerEvents(EpicCallerEventsConfig{Store: ordinaryDeliveryStore{s}, Sender: sender})
+func deliveryEventsOver(s *store.Store, sender *enginehost.CallerSender) *EpicCallerEvents {
+	return NewEpicCallerEvents(EpicCallerEventsConfig{Store: deliveryMemberStore{s}, Sender: sender})
 }
 
 func requireMarked(t *testing.T, s *store.Store, event, session string) {
@@ -35,7 +34,7 @@ func requireMarked(t *testing.T, s *store.Store, event, session string) {
 	}
 }
 
-func TestOrdinaryDeliveryShippedChangeFinishesItsPhaseEventUnprompted(t *testing.T) {
+func TestDeliveryShippedChangeFinishesItsPhaseEventUnprompted(t *testing.T) {
 	t.Parallel()
 	for _, c := range callerEpicEventCases() {
 		t.Run(c.name, func(t *testing.T) {
@@ -49,8 +48,8 @@ func TestOrdinaryDeliveryShippedChangeFinishesItsPhaseEventUnprompted(t *testing
 				t.Fatalf("reach %s: %v", c.name, err)
 			}
 			deliver := &fakeCallerDeliver{}
-			passEpics(ctx, t, ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
-			passEpics(ctx, t, callerEpicEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
+			passEpics(ctx, t, deliveryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
+			passEpics(ctx, t, deliveryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
 
 			var want []enginehost.DeliverRequest
 			if c.name != "release" && c.name != "end" {
@@ -64,7 +63,7 @@ func TestOrdinaryDeliveryShippedChangeFinishesItsPhaseEventUnprompted(t *testing
 	}
 }
 
-func TestOrdinaryDeliveryGappedChangeStillPromptsItsSteerer(t *testing.T) {
+func TestDeliveryGappedChangeStillPromptsItsSteerer(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openRunnerStore(t)
@@ -75,14 +74,14 @@ func TestOrdinaryDeliveryGappedChangeStillPromptsItsSteerer(t *testing.T) {
 		t.Fatalf("EndEpic stopped: %v", err)
 	}
 	deliver := &fakeCallerDeliver{}
-	passEpics(ctx, t, ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
+	passEpics(ctx, t, deliveryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
 	event := store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped)
 	if len(deliver.delivered) != 1 || deliver.delivered[0].PromptID != event {
 		t.Fatalf("delivered = %+v, want the stop event %s", deliver.delivered, event)
 	}
 }
 
-func TestOrdinaryDeliveryOwnerAcceptFinishesUnpromptedAndOtherChangesStillReachTheWriter(t *testing.T) {
+func TestDeliveryOwnerAcceptFinishesUnpromptedAndOtherChangesStillReachTheWriter(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := openRunnerStore(t)
@@ -90,7 +89,7 @@ func TestOrdinaryDeliveryOwnerAcceptFinishesUnpromptedAndOtherChangesStillReachT
 	addCallerEngine(t, s, contractEventReader, store.KindEngine)
 	proposeContractEvents(t, s)
 	deliver := &fakeCallerDeliver{}
-	pass := ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t)))
+	pass := deliveryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t)))
 
 	owner := store.ContractChange{Session: "", Words: "Accept the synthetic contract", At: contractEventAt + 100}
 	if err := s.AcceptContract(ctx, contractEventID, owner); err != nil {
@@ -140,7 +139,7 @@ func stoppedDelivery(t *testing.T) (*store.Store, store.SteererTell) {
 	return s, pending[0]
 }
 
-func TestOrdinaryDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
+func TestDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, tell := stoppedDelivery(t)
@@ -161,7 +160,7 @@ func TestOrdinaryDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
 			store.EnginePromptState{ID: req.ID, WriteID: id, State: store.PromptQueued},
 		}, claimedAt())
 	}
-	pass := func() { passEpics(ctx, t, ordinaryEventsOver(s, callerSenderOver(s, queue, noWake(t)))) }
+	pass := func() { passEpics(ctx, t, deliveryEventsOver(s, callerSenderOver(s, queue, noWake(t)))) }
 	pass()
 	requireMarked(t, s, store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped), "creator")
 	deliver.err = nil
@@ -188,7 +187,7 @@ func TestOrdinaryDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
 	}
 }
 
-func TestOrdinaryDeliveryStoppedChangeDefaultKeepsBothPrompts(t *testing.T) {
+func TestStandaloneStoppedChangeKeepsBothPrompts(t *testing.T) {
 	t.Parallel()
 	s, tell := stoppedDelivery(t)
 	deliver := &fakeCallerDeliver{}
@@ -198,17 +197,17 @@ func TestOrdinaryDeliveryStoppedChangeDefaultKeepsBothPrompts(t *testing.T) {
 	if len(deliver.delivered) != 2 ||
 		deliver.delivered[0].PromptID != store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped) ||
 		deliver.delivered[1].PromptID != store.EpicTellEvent(runnerEpicID, tell.Seq) {
-		t.Fatalf("unexpected default prompts: %+v", deliver.delivered)
+		t.Fatalf("unexpected standalone prompts: %+v", deliver.delivered)
 	}
 }
 
 // The Director handoff is an observation boundary. It must not consume
 // the independent planner trigger that can repair the failed merge.
-func TestOrdinaryDeliveryStoppedChangeLeavesPlannerRecovery(t *testing.T) {
+func TestDeliveryStoppedChangeLeavesPlannerRecovery(t *testing.T) {
 	t.Parallel()
 	s, _ := stoppedDelivery(t)
 	deliver := &fakeCallerDeliver{}
-	passEpics(t.Context(), t, ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
+	passEpics(t.Context(), t, deliveryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t))))
 	if _, err := s.ClaimTurn(t.Context(), runnerEpicID, claimedAt()); err != nil {
 		t.Fatalf("could not claim recovery after the handoff: %v", err)
 	}
