@@ -79,8 +79,10 @@ type ordinaryBrief struct {
 		Target string `json:"target"`
 		Undo   string `json:"undo"`
 	} `json:"steps"`
-	Duties []ordinaryDuty `json:"duties"`
-	Skips  []ordinarySkip `json:"skips"`
+	EpicReviews []specialistReceipt `json:"epicReviews"`
+	GateOutput  json.RawMessage     `json:"gateOutput"`
+	Duties      []ordinaryDuty      `json:"duties"`
+	Skips       []ordinarySkip      `json:"skips"`
 }
 
 // ordinarySkip is one check the selection skipped, as sent by the controller.

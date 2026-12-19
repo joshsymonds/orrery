@@ -123,24 +123,21 @@ func ordinaryParsimony() journeys.Scenario {
 				return "", err
 			}
 			raw, err := d.reviewParsimony(t, policy, mustNot)
+			if err == nil {
+				t.rec.Emit(
+					journeys.Event{
+						Kind:    journeys.Proof,
+						Source:  "reviewer",
+						Name:    "specialist-step",
+						Role:    t.role,
+						Attempt: t.Attempt,
+						Data:    []byte(t.Caller),
+					},
+				)
+			}
 			t.Structured = raw
 			return string(raw), err
-		case "verifier":
-			p, err := parseOrdinaryReview(t.Prompt)
-			if err != nil || !slices.ContainsFunc(p.brief.Duties, func(duty ordinaryDuty) bool {
-				return duty.Name == parsimonyName && duty.Prompt == policy.Prompt && slices.Equal(duty.MustNot, mustNot)
-			}) {
-				return "", errors.New("missing release duty")
-			}
-			// Keep the second review visible separately from the epic specialist.
-			costs := "cost-lines-absent"
-			if strings.Contains(t.Prompt, "test-budget: cost . ") {
-				costs = "cost-lines-present"
-			}
-			t.rec.Emit(journeys.Event{
-				Kind: journeys.Proof, Source: "reviewer", Name: "release-parsimony", Role: t.role,
-				Attempt: t.Attempt, Outcome: costs,
-			})
+
 		}
 		return d.ordinaryParticipant(ctx, t)
 	}
@@ -164,6 +161,7 @@ func ordinaryParsimony() journeys.Scenario {
 		slices.Concat(sc.Required, gateRequired(), policyRequired()),
 		"specialist-gate-output",
 		"specialist-decisions",
+		"specialist-receipt",
 		"gate-reports",
 		"assessment-reads",
 		"owner-conversation",
@@ -199,6 +197,7 @@ func ordinaryParsimony() journeys.Scenario {
 		return append(slices.Concat(verify(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "specialist-gate-output", Pass: reviewed},
 			journeys.Check{Name: "specialist-decisions", Pass: decisions},
+			journeys.Check{Name: "specialist-receipt", Pass: reviewed && specialistCarried(events, candidate)},
 			journeys.Check{Name: "gate-reports", Pass: parsimonyReports(events, base)},
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
@@ -359,4 +358,86 @@ func TestParsimonyRequiresBothGatesOnReviewedRevision(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 	}
+}
+
+func TestParsimonyCreditRequiresAnExactReview(t *testing.T) {
+	t.Parallel()
+	candidate := strings.Repeat("c", 40)
+	receipt := specialistReceipt{Name: parsimonyName, Step: "specialist", Revision: candidate, Verdict: "holds"}
+	brief := ordinaryBrief{Candidate: candidate, EpicReviews: []specialistReceipt{receipt}}
+	for _, name := range []string{"conformance", "performance", "security", "assurance", "release"} {
+		brief.Duties = append(brief.Duties, ordinaryDuty{Name: name})
+	}
+	if !creditedSpecialist(brief, receipt.Step, candidate) {
+		t.Fatal("missing valid credit")
+	}
+	for _, field := range []string{"step", "verdict", "name", "revision", "duty", "duplicate", "missing", "output"} {
+		other := brief
+		r := receipt
+		switch field {
+		case "step":
+			r.Step = "other"
+		case "verdict":
+			r.Verdict = "gap"
+		case "name":
+			r.Name = "unrelated"
+		case "revision":
+			r.Revision = strings.Repeat("b", 40)
+		case "duty":
+			other.Duties = other.Duties[1:]
+		case "duplicate":
+			other.Duties = append(slices.Clone(brief.Duties), ordinaryDuty{Name: parsimonyName})
+		case "output":
+			other.GateOutput = json.RawMessage(`"unneeded"`)
+		}
+		other.EpicReviews = []specialistReceipt{r}
+		if field == "missing" {
+			other.EpicReviews = nil
+		}
+		if creditedSpecialist(other, receipt.Step, candidate) {
+			t.Errorf("accepted %s", field)
+		}
+	}
+}
+
+type specialistReceipt struct {
+	Name     string `json:"name"`
+	Step     string `json:"step"`
+	Revision string `json:"revision"`
+	Verdict  string `json:"verdict"`
+}
+
+// Compare the verifier's actual prompt to the step id from the specialist's
+// own peer and the candidate whose gate outputs the specialist inspected.
+func specialistCarried(events []journeys.Event, candidate string) bool {
+	var step string
+	for _, e := range events {
+		if e.Kind == journeys.Proof && e.Source == "reviewer" && e.Role == parsimonyRole &&
+			e.Name == "specialist-step" {
+			if step != "" {
+				return false
+			}
+			step = string(e.Data)
+		}
+		if e.Role == "verifier" && e.Kind == journeys.Prompt && e.Phase == "start" {
+			p, err := parseOrdinaryReview(string(e.Data))
+			return err == nil && creditedSpecialist(p.brief, step, candidate)
+		}
+	}
+	return false
+}
+
+func creditedSpecialist(b ordinaryBrief, step, candidate string) bool {
+	if step == "" || candidate == "" || b.Candidate != candidate || len(b.GateOutput) > 0 || len(b.EpicReviews) != 1 {
+		return false
+	}
+	if b.EpicReviews[0] != (specialistReceipt{Name: parsimonyName, Step: step, Revision: candidate, Verdict: "holds"}) {
+		return false
+	}
+	var names []string
+	for _, d := range b.Duties {
+		names = append(names, d.Name)
+	}
+	slices.Sort(names)
+	return slices.Equal(names, []string{"assurance", "conformance", "performance", "release", "security"})
 }
