@@ -122,16 +122,21 @@ example/new.test|example/internal/holdertest
 		) {
 			t.Fatal("missing scan package was hidden")
 		}
-		if len(result.Expected) != 17 {
+		if len(result.Expected) != 18 {
 			t.Fatalf("missing scans %+v", result.Expected)
 		}
-		for _, item := range result.Expected {
-			if slices.Equal(item.Tests, []string{"^TestOrreryReleaseStepsProjectFileAccepted$"}) &&
-				slices.Equal(item.Packages, []string{"./internal/enginehost"}) {
-				return
+		required := map[string]string{
+			"TestOrreryReleaseStepsProjectFileAccepted":    "./internal/enginehost",
+			"TestIntegratedReviewKeepsOrreryTestParsimony": "./cmd/orreryd",
+		}
+		for name, pkg := range required {
+			if !slices.ContainsFunc(result.Expected, func(item Expected) bool {
+				return slices.Equal(item.Tests, []string{"^" + name + "$"}) &&
+					slices.Equal(item.Packages, []string{pkg})
+			}) {
+				t.Errorf("missing scan %s in %s", name, pkg)
 			}
 		}
-		t.Fatal("live release scan missing")
 	})
 	t.Run("shared_android", func(t *testing.T) {
 		repo := fixtureRepo(t)
