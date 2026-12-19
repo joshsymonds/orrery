@@ -3350,18 +3350,7 @@ func (h *sessionHost) startFulfillmentRearm(ctx context.Context, st *store.Store
 			sessions := pending
 			pending = nil
 			mu.Unlock()
-			for _, session := range sessions {
-				err := st.FulfillmentTurnEnded(rearmCtx, session, h.fleetNow())
-				if err != nil && rearmCtx.Err() == nil {
-					logger.ErrorContext(rearmCtx, "raise fulfillment wake", "session", session, "error", err)
-				}
-			}
-			// A working Director may have left an unread question. It has no
-			// receipt to re-arm. Dispatch once per batch after checking the
-			// old receipts so a new delivery won't look like a missed answer.
-			if h.callerEvents != nil {
-				h.callerEvents.Wake()
-			}
+			h.rearmFulfillmentBatch(rearmCtx, st, sessions, logger)
 		}
 	}()
 	return func(session string) {
@@ -3374,6 +3363,23 @@ func (h *sessionHost) startFulfillmentRearm(ctx context.Context, st *store.Store
 		case woken <- struct{}{}:
 		default:
 		}
+	}
+}
+
+func (h *sessionHost) rearmFulfillmentBatch(
+	ctx context.Context, st *store.Store, sessions []string, logger *slog.Logger,
+) {
+	for _, session := range sessions {
+		err := st.FulfillmentTurnEnded(ctx, session, h.fleetNow())
+		if err != nil && ctx.Err() == nil {
+			logger.ErrorContext(ctx, "raise fulfillment wake", "session", session, "error", err)
+		}
+	}
+	// A working Director may have left an unread question. It has no
+	// receipt to re-arm. Dispatch once per batch after checking the
+	// old receipts so a new delivery won't look like a missed answer.
+	if len(sessions) > 0 && h.callerEvents != nil {
+		h.callerEvents.Wake()
 	}
 }
 
