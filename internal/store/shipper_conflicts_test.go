@@ -4,7 +4,7 @@ import "testing"
 
 // The middle Change shares a deployment with A and a checkout with C.
 // Looking through its queue must not make A and C contend with each other.
-func TestShippingIndependentNeighbours(t *testing.T) {
+func TestShippingIndependentNeighbors(t *testing.T) {
 	t.Parallel()
 	entry := func(id, repo, deployment string) ShippingEntry {
 		e := ShippingEntry{ID: id, Repository: repo, Phase: PhaseReleasing, Path: "release",
@@ -23,7 +23,7 @@ func TestShippingIndependentNeighbours(t *testing.T) {
 	}
 	for _, d := range []Shipping{a.Last, c.Last} {
 		if _, err := SelectedShipping(queue, d); err != nil {
-			t.Errorf("independent selection %s revoked via neighbour: %v", d.ID, err)
+			t.Errorf("independent selection %s revoked via neighbor: %v", d.ID, err)
 		}
 	}
 	queue[2].Steps[0].Target = "shared"
