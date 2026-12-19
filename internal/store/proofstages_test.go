@@ -110,6 +110,10 @@ func phaseStageFixture(
 	if err != nil {
 		t.Fatal(err)
 	}
+	extra := []evidence.Item{runItem()}
+	if stage == baselineStage || stage == witnessStage {
+		extra = collectedProofs()
+	}
 	proofExec(
 		t,
 		st,
@@ -117,7 +121,7 @@ func phaseStageFixture(
  VALUES ($1,1,1,'T1','Joined',$2,$3,1,$4)`,
 		row.ID,
 		item,
-		traceJSON(t, collectedProofs()),
+		traceJSON(t, extra),
 		row.Base,
 	)
 	auth := proof.RunAuthority{Access: (&traceAccess{}).access()}

@@ -112,7 +112,6 @@ func TestCommandWitnessAuthority(t *testing.T) {
 	if _, err = w.st.InspectDelivery(ctx, w.auth, key.Activation); !errors.Is(err, proof.ErrStale) {
 		t.Errorf("earlier success survived a later failed capture: %v", err)
 	}
-
 }
 
 func TestSolutionClaimsRefuseMissingReceipt(t *testing.T) {
