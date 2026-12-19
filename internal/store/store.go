@@ -47,11 +47,10 @@ type Store struct {
 	fulfillmentReady atomic.Pointer[func(string)]
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.
 	sessionEvents atomic.Pointer[func(seq int64, sessions []string)]
-	// epicStored, epicEnded, firstPrompt, turnEnded and accountAdded are the hooks OnEpicStored, OnEpicEnded,
-	// OnFirstPrompt, OnTurnEnded and OnAccountAdded set, nil when none is set.
+	// epicStored, epicEnded, turnEnded and accountAdded are the hooks OnEpicStored, OnEpicEnded,
+	// OnTurnEnded and OnAccountAdded set, nil when none is set.
 	epicStored   atomic.Pointer[func(epic string)]
 	epicEnded    atomic.Pointer[func(epic string)]
-	firstPrompt  atomic.Pointer[func(session string)]
 	turnEnded    atomic.Pointer[func(session string)]
 	accountAdded atomic.Pointer[func(account string)]
 	// processRunRecorded is the hook OnProcessRunRecorded sets, nil when none is set.
@@ -132,18 +131,6 @@ func (s *Store) OnFulfillmentReady(fn func(string)) {
 	s.fulfillmentReady.Store(&fn)
 }
 
-// OnFirstPrompt sets fn as the hook that a store write appending an engine session's first prompt calls, once, with
-// the session's id, synchronously, right after it commits and its connection is free again. A later prompt, a prompt of
-// a step session, and a write that rolls back or fails to commit call nothing. Under the private ordinary delivery the
-// hook is called at each turn end instead (see titleDue). A nil fn clears the hook. It is safe to call while writes run.
-func (s *Store) OnFirstPrompt(fn func(session string)) {
-	if fn == nil {
-		s.firstPrompt.Store(nil)
-		return
-	}
-	s.firstPrompt.Store(&fn)
-}
-
 // OnTurnEnded sets fn as the hook that a store write appending an engine session's turn end calls, once for each
 // session it ends a turn of, with the session's id, synchronously, right after it commits and its connection is free
 // again. A step session's turn end, and a write that rolls back or fails to commit, call nothing. A nil fn clears the
@@ -190,12 +177,7 @@ func (s *Store) fireHousekeep(marks []housekeepMark) {
 			fn = s.epicEnded.Load()
 		case hookFulfillmentReady:
 			fn = s.fulfillmentReady.Load()
-		case hookFirstPrompt:
-			fn = s.titleDue(mark.hook)
 		case hookTurnEnded:
-			if title := s.titleDue(mark.hook); title != nil {
-				(*title)(mark.id)
-			}
 			fn = s.turnEnded.Load()
 		case hookAccountAdded:
 			fn = s.accountAdded.Load()

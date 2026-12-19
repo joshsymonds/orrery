@@ -8,11 +8,10 @@ import (
 	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// The private ordinary delivery gives its Director one combined wake per
+// A delivery gives its Director one combined wake per
 // verification. Proof refreshes change the snapshot, never the wake: attention
 // does not follow the delivery's snapshot, and entering verifying again keeps
 // the words the Director was already given. A delivery that collects
@@ -23,25 +22,9 @@ import (
 // once more for each progress of the combination (FulfillmentTurnEnded). The
 // only snapshot attention keeps here is the progress of that last raise.
 
-// setOrdinaryAttention records next for the private ordinary delivery.
-func setOrdinaryAttention(
-	ctx context.Context,
-	queries *sqlcgen.Queries,
-	record *v1.DeliveryRecord,
-	next sqlcgen.SetDeliveryAttentionParams,
-) error {
-	if next.State == PhaseVerifying {
-		return enterOrdinaryVerifying(
-			ctx, queries, next.Contract, record.GetVersion(), record.GetPlan().GetRevision(), next.At,
-		)
-	}
-	next.Snapshot = ""
-	return setDeliveryAttention(ctx, queries, next)
-}
-
-// enterOrdinaryVerifying enters verifying once. When the delivery collects fulfillment proof the entry is held for
+// enterVerifying enters verifying once. When the delivery collects fulfillment proof the entry is held for
 // FulfillmentReady or FulfillmentGap; otherwise it carries the combined wake at once.
-func enterOrdinaryVerifying(
+func enterVerifying(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	contract string,
@@ -63,23 +46,12 @@ func enterOrdinaryVerifying(
 	return nil
 }
 
-// attentionSnapshot is the snapshot attention records for a delivery at snapshot.
-func attentionSnapshot(snapshot string) string {
-	if ordinary.Enabled() {
-		return ""
-	}
-	return snapshot
-}
-
 // FulfillmentReady gives the working Director its combined wake once a collection of delivery's combination has
 // settled with nothing outstanding and without addressing it an assessment. It is the release of the hold
-// enterOrdinaryVerifying records, and replaces a gap the same combination reported earlier. The same words again wake no
+// enterVerifying records, and replaces a gap the same combination reported earlier. The same words again wake no
 // one, even after FulfillmentTurnEnded raised them again. A decision or a newer combination since the pass is left as it
-// is. Outside the private ordinary delivery the wake was given on entry, so this does nothing.
+// is.
 func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) error {
-	if !ordinary.Enabled() {
-		return nil
-	}
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
 		current, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: delivery.GetContract()})
 		if err != nil {
@@ -109,11 +81,8 @@ func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecor
 // and ended its turn before collection settled, or before a restarted pass settled it again with the same words.
 // The new generation keeps the words and records the delivery's snapshot, so a later turn end raises it again only
 // once evidence moves the snapshot, and an undelivered wake is never raised twice. A gap, a composition wake, a
-// decision or a newer combination is left as it is. Outside the private ordinary delivery it does nothing.
+// decision or a newer combination is left as it is.
 func (s *Store) FulfillmentTurnEnded(ctx context.Context, session string, at time.Time) error {
-	if !ordinary.Enabled() {
-		return nil
-	}
 	wakes, err := sqlcgen.New(s.read).ListConsumedDeliveryWakes(ctx, session)
 	if err != nil {
 		return fmt.Errorf("read the delivery wakes given to %s: %w", session, err)
@@ -160,8 +129,7 @@ func (s *Store) rearmFulfillmentWake(
 // starts a new event, even with the words the Director already holds: the Director may have read and ended the turn an
 // earlier wake started, and a question it has not read needs a wake it has not had. The controller marks the event
 // finished when a read returns the question, so a wake raised while the Director is in its turn is never sent. It returns
-// the event, or "" when a decision or a newer combination has followed delivery, which leaves attention as it is. Only
-// the private ordinary controller's desk calls it.
+// the event, or "" when a decision or a newer combination has followed delivery, which leaves attention as it is.
 func (s *Store) FulfillmentAssessments(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) (string, error) {
 	contract := delivery.GetContract()
 	var event string
@@ -219,23 +187,4 @@ func sameCombination(current, delivery *v1.DeliveryRecord) bool {
 		current.GetPlan().GetRevision() == delivery.GetPlan().GetRevision() &&
 		current.GetVersion() == delivery.GetVersion() &&
 		strings.HasPrefix(current.GetSnapshot(), key+".")
-}
-
-// titleDue returns the OnFirstPrompt hook when a mark of hook makes a session's title due, and nil otherwise. A title is
-// due at the first prompt. Under the private ordinary delivery it is written from what the conversation's turn
-// supplied, such as the design it made, so it is due at each turn end instead, and the title is written once.
-func (s *Store) titleDue(hook housekeepHook) *func(string) {
-	if ordinary.Enabled() != (hook == hookTurnEnded) {
-		return nil
-	}
-	return s.firstPrompt.Load()
-}
-
-// insertFulfilledTell tells the owner the delivery was fulfilled. The private ordinary delivery's Director made that
-// judgment, so its tell is inserted already delivered and the Director is not prompted with its own result.
-func insertFulfilledTell(ctx context.Context, queries *sqlcgen.Queries, epic, text string, at time.Time) error {
-	if ordinary.Enabled() {
-		return insertDeliveredTell(ctx, queries, epic, text, at)
-	}
-	return insertTell(ctx, queries, epic, text, at)
 }

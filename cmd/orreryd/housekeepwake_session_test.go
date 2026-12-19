@@ -2,26 +2,16 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// Synthetic values only. The session, its dir and the title and headline the fake claude answers are invented.
 const (
 	housekeepSessionID  = "housekeep-session"
 	housekeepSessionDir = "/work/housekeep-session"
-	// housekeepSessionScript is the fake claude of the session test. It reads and discards its stdin, then prints the one
-	// JSON result line a Haiku call reads. Its structured output holds the title and the headline, each writer decodes the
-	// field it asks for.
-	housekeepSessionScript = `#!/bin/sh
-cat > /dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"structured_output":{"title":"Housekeep title.","headline":"Housekeep headline."}}'
-`
 )
 
 // housekeepSessionRow returns the headless row of the test session as the store's reader reads it at path. It returns
@@ -39,20 +29,20 @@ func housekeepSessionRow(ctx context.Context, path string) (store.HeadlessRow, b
 	return store.HeadlessRow{}, false
 }
 
-// TestHousekeepWakeSessionsHostTitlesAndHeadlinesASession checks that a --sessions host titles and headlines a headless
-// session the store records, without any call to Wake: the store's hooks wake the titles on the first prompt and the
-// headlines on the turn end. The waits poll the store, since the title and the headline are written by the host's own
-// goroutines.
+// A committed turn wakes both workers. The first prompt supplies the title,
+// and the first line of the assistant reply supplies the headline.
 func TestHousekeepWakeSessionsHostTitlesAndHeadlinesASession(t *testing.T) {
 	t.Parallel()
 	st, getenv := openLimitStore(t)
-	claude := filepath.Join(t.TempDir(), "claude")
-	exectest.WriteFile(t, claude, []byte(housekeepSessionScript), 0o700)
-	startHousekeepHost(t, st, getenv, claude)
+	startHousekeepHost(t, st, getenv, housekeepClaude(t))
 
 	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: housekeepSessionID, Dir: housekeepSessionDir, State: "idle"},
 		store.EnginePrompt{ID: housekeepSessionID, Text: "Plan the housekeeping wake."},
+		store.EngineBlock{
+			ID: housekeepSessionID, Kind: "text", Role: "assistant", MessageID: "reply",
+			Text: "Planned the wake.\nReady to test.",
+		},
 		store.EngineTurnEnded{
 			ID: housekeepSessionID, Subtype: "success", TerminalReason: "completed", Result: "Planned.", Origin: "user",
 		},
@@ -70,7 +60,7 @@ func TestHousekeepWakeSessionsHostTitlesAndHeadlinesASession(t *testing.T) {
 		row, ok = housekeepSessionRow(t.Context(), path)
 		return ok && row.Title != "" && row.Headline != ""
 	})
-	if row.Title != "Housekeep title." || row.Headline != "Housekeep headline." {
-		t.Fatalf("title and headline = %q and %q, want the fake's", row.Title, row.Headline)
+	if row.Title != "Plan the housekeeping wake." || row.Headline != "Planned the wake." {
+		t.Fatalf("title and headline = %q and %q, want the first prompt and reply line", row.Title, row.Headline)
 	}
 }

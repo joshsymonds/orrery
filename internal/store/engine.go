@@ -519,23 +519,6 @@ func isEngineSession(ctx context.Context, queries *sqlcgen.Queries, session stri
 	return row.Kind == KindEngine, nil
 }
 
-// firstEnginePrompt reports whether session is an engine session with no engine_prompt event yet, so a prompt appended
-// now is its first.
-func firstEnginePrompt(ctx context.Context, queries *sqlcgen.Queries, session string) (bool, error) {
-	engine, err := isEngineSession(ctx, queries, session)
-	if err != nil {
-		return false, err
-	}
-	if !engine {
-		return false, nil
-	}
-	prompts, err := queries.CountSessionPrompts(ctx, session)
-	if err != nil {
-		return false, fmt.Errorf("count prompts of session %s: %w", session, err)
-	}
-	return prompts == 0, nil
-}
-
 func (op EnginePrompt) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	payload, err := json.Marshal(enginePromptPayload{
 		Text: op.Text, PromptID: op.PromptID, Sender: op.Sender, Round: op.Round, Client: op.Client,
@@ -543,15 +526,7 @@ func (op EnginePrompt) applyEngine(ctx context.Context, queries *sqlcgen.Queries
 	if err != nil {
 		return fmt.Errorf("encode %s payload: %w", EventEnginePrompt, err)
 	}
-	first, err := firstEnginePrompt(ctx, queries, op.ID)
-	if err != nil {
-		return err
-	}
-	statement := ctx
-	if first {
-		statement = withHousekeepMark(ctx, hookFirstPrompt, op.ID)
-	}
-	if err = queries.InsertEnginePromptEvent(statement, sqlcgen.InsertEnginePromptEventParams{
+	if err = queries.InsertEnginePromptEvent(ctx, sqlcgen.InsertEnginePromptEventParams{
 		SessionID: op.ID, At: now.Unix(), Payload: string(payload), WriteID: op.WriteID,
 	}); err != nil {
 		return fmt.Errorf("append %s for session %s: %w", EventEnginePrompt, op.ID, err)

@@ -7,21 +7,10 @@ import (
 	"fmt"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 )
 
-// The facts below are what the private ordinary delivery's participants
-// supplied. The caller-event pass and the metadata loops read them in place of
-// a model call or an informational prompt. Each reports nothing when the
-// private ordinary delivery is not selected, so every other controller keeps
-// its prompts and its metadata calls.
-
-// OrdinaryDeliveryMember reports whether epic is a Change of a delivery agreement, under the private ordinary delivery.
-// It is false whenever that delivery is not selected.
+// OrdinaryDeliveryMember reports whether epic is a Change of a delivery agreement.
 func (s *Store) OrdinaryDeliveryMember(ctx context.Context, epic string) (bool, error) {
-	if !ordinary.Enabled() {
-		return false, nil
-	}
 	var member bool
 	if err := s.read.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM delivery_changes WHERE change_id=$1)`, epic,
@@ -31,12 +20,8 @@ func (s *Store) OrdinaryDeliveryMember(ctx context.Context, epic string) (bool, 
 	return member, nil
 }
 
-// OrdinaryDeliveryAgreement reports whether contract is a delivery agreement, under the private ordinary delivery. It
-// is false whenever that delivery is not selected.
+// OrdinaryDeliveryAgreement reports whether contract is a delivery agreement.
 func (s *Store) OrdinaryDeliveryAgreement(ctx context.Context, contract string) (bool, error) {
-	if !ordinary.Enabled() {
-		return false, nil
-	}
 	var agreement bool
 	if err := s.read.QueryRowContext(ctx,
 		`SELECT EXISTS (SELECT 1 FROM delivery_agreements WHERE contract=$1)`, contract,
@@ -46,7 +31,7 @@ func (s *Store) OrdinaryDeliveryAgreement(ctx context.Context, contract string) 
 	return agreement, nil
 }
 
-// OrdinaryConversation is what the private ordinary delivery's participants supplied about one engine session. Design
+// OrdinaryConversation is what participants supplied about one engine session. Design
 // and Title name the one design the session is the working conversation of, and are
 // empty when it works none. Contract is the design's delivery agreement, empty when it has none, State and Judgment are
 // the agreement's delivery state and the Director's latest judgment, and Fulfilled reports whether that judgment found
@@ -57,12 +42,9 @@ type OrdinaryConversation struct {
 	Fulfilled                                            bool
 }
 
-// OrdinaryConversation returns what the private ordinary delivery knows of the engine session, and true. It returns
-// false, and no error, whenever that delivery is not selected.
+// OrdinaryConversation returns the session facts and whether they can represent the whole conversation.
+// A Director shared by several Designs needs independent judgment about the session.
 func (s *Store) OrdinaryConversation(ctx context.Context, session string) (OrdinaryConversation, bool, error) {
-	if !ordinary.Enabled() {
-		return OrdinaryConversation{}, false, nil
-	}
 	var c OrdinaryConversation
 	// A single Design cannot stand for the full conversation when several
 	// share the Director. Let the regular metadata and closure judges decide.

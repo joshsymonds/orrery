@@ -1,5 +1,3 @@
-//go:build orrery_private_delivery
-
 package store
 
 import (
@@ -9,17 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 )
-
-// These tests describe the private ordinary delivery's Director attention. Run them with
-// ORRERY_PRIVATE_DELIVERY=ordinary-v1 go test -tags orrery_private_delivery -run Ordinary ./internal/store.
-func requireOrdinary(t *testing.T) {
-	t.Helper()
-	if !ordinary.Enabled() {
-		t.Fatal("the private ordinary delivery is not selected: set ORRERY_PRIVATE_DELIVERY=ordinary-v1")
-	}
-}
 
 const combinedResult = "verify the combined delivered result."
 
@@ -29,7 +17,6 @@ func currentGraph(t *testing.T, s *Store) *v1.DeliveryRecord {
 }
 
 func TestOrdinaryDeliveryHoldsCombinedWakeUntilCollectionIsReady(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)
@@ -66,7 +53,6 @@ func TestOrdinaryDeliveryHoldsCombinedWakeUntilCollectionIsReady(t *testing.T) {
 }
 
 func TestOrdinaryDeliveryCollectionGapWakesAndItsResolutionWakesAgain(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)
@@ -92,7 +78,6 @@ func TestOrdinaryDeliveryCollectionGapWakesAndItsResolutionWakesAgain(t *testing
 // the words the Director already holds, and names the event the Director's outbox lists. A ready pass with the same
 // words adds none, and a moved combination is not woken.
 func TestOrdinaryDeliveryAssessmentsWakeAfreshEachTime(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)
@@ -168,7 +153,6 @@ func turnEnded(t *testing.T, s *Store, session string) {
 // Its turn end raises the wake once more. With no progress since, a second turn end raises nothing, and neither does
 // another session's turn end or a gap the Director was given.
 func TestOrdinaryDeliveryTurnEndRaisesAServedQuestionOnce(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)
@@ -217,7 +201,6 @@ func TestOrdinaryDeliveryTurnEndRaisesAServedQuestionOnce(t *testing.T) {
 // which wakes no one. The Director's turn end raises one wake. Neither a turn end nor a repeated pass adds another for
 // the same progress, before or after it is delivered. New evidence raises it once more.
 func TestOrdinaryDeliveryTurnEndRaisesAnUnjudgedSettlementAcrossARestart(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)
@@ -269,7 +252,6 @@ func TestOrdinaryDeliveryTurnEndRaisesAnUnjudgedSettlementAcrossARestart(t *test
 }
 
 func TestOrdinaryDeliveryWithoutCollectionWakesOnceAndTellsOnlyTheOwnerOfFulfillment(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)
@@ -303,20 +285,7 @@ func TestOrdinaryDeliveryWithoutCollectionWakesOnceAndTellsOnlyTheOwnerOfFulfill
 	}
 	checkDeliveryDesign(t, s, deliveryFulfilled)
 	requireDesignEvents(t, s, nil)
-	if tells, err := s.UndeliveredTells(ctx); err != nil || len(tells) != 0 {
-		t.Fatalf("the fulfilled notice prompted the Director: %v %v", tells, err)
-	}
-	var text, audience string
-	var told int64
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT text, audience, told FROM epic_tells WHERE epic=$1 AND text LIKE '%fulfilled%'`,
-		current.GetPlan().GetChanges()[0].GetId(),
-	).Scan(&text, &audience, &told); err != nil {
-		t.Fatalf("read the fulfilled notice: %v", err)
-	}
-	if audience != string(TellOwner) || told != 0 || !strings.Contains(text, "Both observations agree") {
-		t.Fatalf("fulfilled notice = %q to %s told %d, want an untold owner notice", text, audience, told)
-	}
+	requireFulfilledNotice(t, s, current.GetPlan().GetChanges()[0].GetId(), judge.Reason)
 
 	proofRun(t, s, "new result", graphSecondID, "R7", rows[1].Base, runItem())
 	checkDeliveryDesign(t, s, PhaseVerifying)
@@ -328,7 +297,6 @@ func TestOrdinaryDeliveryWithoutCollectionWakesOnceAndTellsOnlyTheOwnerOfFulfill
 // The next question may arrive between assessment reads of one live turn.
 // Issuing another prompt to that busy Director would queue a duplicate judgment.
 func TestOrdinaryDeliveryWaitsBetweenAssessmentReads(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	ctx := t.Context()
 	s := graphStore(t)

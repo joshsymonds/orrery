@@ -1097,17 +1097,6 @@ func (q *Queries) CountRunningEpicTurns(ctx context.Context, epic string) (int64
 	return column_1, err
 }
 
-const countSessionPrompts = `-- name: CountSessionPrompts :one
-SELECT COUNT(*) FROM events WHERE session_id = $1 AND kind = 'engine_prompt'
-`
-
-func (q *Queries) CountSessionPrompts(ctx context.Context, sessionID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countSessionPrompts, sessionID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countUnreadNoticeHistory = `-- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
 WHERE host = $1 AND pane = $2 AND session = $3 AND epic = $4 AND alert = $5 AND account = $6

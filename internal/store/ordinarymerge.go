@@ -8,7 +8,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
-// OrdinaryMergePath groups the checks of one private release integrator step.
+// OrdinaryMergePath groups the checks of one release integrator step.
 // Its step ID already distinguishes attempts and successive target movements.
 // Keep the path stable if authority changes so an old check cannot silently
 // become a request to run the same gate again.

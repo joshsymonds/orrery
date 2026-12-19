@@ -123,9 +123,8 @@ func TestHousekeepWakeEpicEnded(t *testing.T) {
 	}
 }
 
-// TestHousekeepWakeFirstPrompt sends an engine session two prompts and a step session one. The engine session's first
-// prompt calls the hook once with its id, and its second prompt and the step session's prompt call nothing.
-func TestHousekeepWakeFirstPrompt(t *testing.T) {
+// Title work waits for the turn's result and can still read the original prompt.
+func TestHousekeepWakeTitleAfterTurn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
@@ -136,7 +135,7 @@ func TestHousekeepWakeFirstPrompt(t *testing.T) {
 		t.Fatalf("ApplyEngine add sessions: %v", err)
 	}
 	seen := &wakes{}
-	s.OnFirstPrompt(seen.record)
+	s.OnTurnEnded(seen.record)
 	prompt := func(id, writeID string) {
 		t.Helper()
 		if err := s.ApplyEngine(ctx, []EngineOp{
@@ -147,11 +146,21 @@ func TestHousekeepWakeFirstPrompt(t *testing.T) {
 	}
 
 	prompt("e1", "w1")
-	wantWakes(t, seen, "e1")
+	wantWakes(t, seen)
 	prompt("e1", "w2")
 	wantWakes(t, seen)
 	prompt("s1", "w3")
 	wantWakes(t, seen)
+	if err := s.ApplyEngine(ctx, []EngineOp{
+		EngineTurnEnded{ID: "e1", Subtype: "success"},
+		EngineTurnEnded{ID: "s1", Subtype: "success"},
+	}, engineNowAt()); err != nil {
+		t.Fatal(err)
+	}
+	wantWakes(t, seen, "e1")
+	if title, ok, err := s.UntitledSession(ctx, "e1"); err != nil || !ok || title.FirstPrompt != "prompt w1" {
+		t.Fatalf("title inputs after turn = %+v, %t, %v", title, ok, err)
+	}
 }
 
 // TestHousekeepWakeTurnEnded ends turns of an engine session and of a step session. Each turn end of the engine session
@@ -205,7 +214,6 @@ func TestHousekeepWakeRolledBackWrite(t *testing.T) {
 	}
 	seen := &wakes{}
 	s.OnEpicEnded(seen.record)
-	s.OnFirstPrompt(seen.record)
 	s.OnTurnEnded(seen.record)
 
 	refused := errors.New("synthetic refusal")
