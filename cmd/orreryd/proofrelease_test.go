@@ -708,3 +708,52 @@ func TestReleaseReviewAfterWritingStep(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseReviewAfterMergeResume(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"unchanged", "missing prepare", "other origin", "other generation", "other attempt", "old activation", "other step", "new prepare"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			facts, spec := newRemergedRelease(t)
+			run := &facts.flow.Run
+			candidate := &facts.flow.Releases[1]
+			prepare := run.Result
+			run.Attempt, run.Revision, run.Result = 2, "", ""
+			spec.Attempt = run.Attempt
+			switch change {
+			case "missing prepare":
+				prepare = ""
+			case "other origin":
+				prepare = strings.Replace(prepare, "moved", "other", 1)
+			case "other generation":
+				facts.flow.Releases[2].Position = 1
+			case "other attempt":
+				facts.flow.Releases[2].Attempt = run.Attempt
+			case "old activation":
+				spec.Attempt = 1
+			case "other step":
+				facts.attempt.Steps[0].ID = kinds.IntegratorStepID(*run, facts.flow.Releases)
+			case "new prepare":
+				run.Result = prepare
+			}
+			if prepare != "" {
+				candidate.Evidence += "\n" + prepare
+			}
+			facts.attempt.Runs[0] = *run
+			spec.InputDigest = selectionDigest(t, facts)
+			r := &releaseReview{stages: &productionStages{}, facts: facts}
+			now, err := r.live(t.Context(), spec)
+			if change != "unchanged" {
+				if err == nil || now.merge != nil {
+					t.Fatalf("accepted invalid provenance: %+v, %v", now.merge, err)
+				}
+				return
+			}
+			if err != nil || now.merge == nil || now.merge.round.Attempt != 1 || now.merge.round.Position != 2 ||
+				now.merge.generation != 1 || now.merge.result.Origin != "moved" || !now.merge.result.Behind ||
+				now.flow.Run.Attempt != 2 || now.selected.Target != spec.TargetRef {
+				t.Fatalf("lost the selected merge on resume: %+v, %v", now.merge, err)
+			}
+		})
+	}
+}

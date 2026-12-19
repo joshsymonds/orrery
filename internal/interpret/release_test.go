@@ -273,6 +273,7 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			}
 			if tc.behind {
 				want.Commits = []string{candidate}
+				want.Evidence += "\n" + runAt(t, w.s, releaseNodePath).Result
 			}
 			flow := w.flowOf(runEpic)
 			if got := releaseRunsOf(flow.Releases, store.ReleasePartCandidate); !reflect.DeepEqual(

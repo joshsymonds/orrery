@@ -390,3 +390,98 @@ func TestOrdinaryMergeRemoteOnlyBeforeGrant(t *testing.T) {
 		t.Fatalf("expected refusal before asking for placement: %q, %v", why, err)
 	}
 }
+
+func TestMergeGateEvidenceAfterReleaseResume(t *testing.T) {
+	w, ledger := newMergeGateWorld(t)
+	w.pass()
+	id := w.integratorID()
+	head := w.commitMerge()
+	w.endStep(id, "done", "done", doneReturn(head))
+	w.passMergeGate(id, head)
+	ctx := t.Context()
+	original := runAt(t, w.s, releaseNodePath)
+	check := w.fakes.checks.calls[0]
+	spec := ledger.spec
+	spec.Node, spec.Round, spec.Generation = original.Path, original.Round, original.Mark
+	spec.Candidate = head
+	hosts := hostexec.LocalHosts()
+
+	if err := w.s.StopRelease(
+		ctx,
+		runEpic,
+		original.Path,
+		original.Attempt,
+		"publication interrupted",
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{store.PhaseStopped, store.PhaseVerifying} {
+		if phase == store.PhaseVerifying {
+			if err := w.s.RecordRelease(ctx, runEpic, store.ReleaseRun{
+				Part: store.ReleasePartStep, Attempt: spec.Attempt, Position: 1, Passed: true,
+				Start: head, Head: "published", At: runClock(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.s.VerifyRelease(ctx, runEpic, spec.Attempt, "await observation", runClock()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.s.ReleaseEpic(ctx, runEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+			t.Fatal(err)
+		}
+		flow := w.flowOf(runEpic)
+		run := runAt(t, w.s, original.Path)
+		if run.Attempt <= original.Attempt || run.Result != "" || run.Revision != "" {
+			t.Fatalf("expected a new attempt after %s, got %+v", phase, run)
+		}
+		sel, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Attempt, spec.InputDigest, spec.Candidate = run.Attempt, sel.Digest, sel.Head
+		got, err := MergeGateEvidence(ctx, hosts, flow, run, spec)
+		if err != nil || len(got) != 1 || got[0].ID != check.ID || got[0].Revision != head ||
+			got[0].Stdout != "lint on "+head {
+			t.Errorf("resume from %s lost the admitted merge check: %+v, %v", phase, got, err)
+		}
+		for _, change := range []string{"old run", "old attempt", "node", "authority", "selection", "head", "missing receipt", "failed receipt", "changed prepare"} {
+			stale, live, other := flow, run, spec
+			switch change {
+			case "old run":
+				live = original
+			case "old attempt":
+				other.Attempt = original.Attempt
+			case "node":
+				other.Node = "other"
+			case "authority":
+				other.Authorized.Plan++
+			case "selection":
+				other.InputDigest = "other"
+			case "head":
+				other.Candidate = "other"
+			case "missing receipt":
+				stale.Checks = nil
+			case "failed receipt":
+				stale.Checks = slices.Clone(flow.Checks)
+				stale.Checks[0].Exit = 1
+			case "changed prepare":
+				stale.Releases = slices.Clone(flow.Releases)
+				for i := range stale.Releases {
+					if stale.Releases[i].Part == store.ReleasePartCandidate {
+						stale.Releases[i].Evidence += " "
+					}
+				}
+				changed, err := stale.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
+				if err != nil {
+					t.Fatal(err)
+				}
+				other.InputDigest = changed.Digest
+			}
+			if _, err := MergeGateEvidence(ctx, hosts, stale, live, other); err == nil {
+				t.Errorf("resume from %s credited %s", phase, change)
+			}
+		}
+	}
+}
