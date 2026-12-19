@@ -46,12 +46,19 @@ func ordinaryDelivery() journeys.Scenario {
 	sc := d.scenario()
 	sc.Name = "ordinary-delivery"
 	sc.Smoke = false
-	sc.Required = slices.Concat(sc.Required, gateRequired(), policyRequired(), []string{"ordinary-decisions"})
+	sc.Required = slices.Concat(
+		sc.Required,
+		gateRequired(),
+		policyRequired(),
+		[]string{"ordinary-decisions", "delivery-work", "verification-work"},
+	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
+			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, ordinaryBudget())},
+			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},
 		)
 	}
 	return sc
@@ -107,11 +114,7 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		t.Structured = raw
 		return string(raw), observeParticipant(t, string(raw))
 	}
-	reply, err := d.standard(ctx, t)
-	if err == nil && (t.role == "implementer" || t.role == "verifier") {
-		err = observeParticipant(t, reply)
-	}
-	return reply, err
+	return "", errors.New("unexpected ordinary participant")
 }
 
 // Record the actual process identities even for interrupted starts. Each

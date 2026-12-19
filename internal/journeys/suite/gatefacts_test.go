@@ -166,13 +166,13 @@ func gateMetrics(t *turn, repo string, argv []string) ([]gateSize, error) {
 	for _, run := range res.GetRuns() {
 		s := gateSize{Kind: run.GetKind(), Granted: run.GetGrant() != "", Ruled: run.GetLastRuling() != nil}
 		// A project gate supplies resource floors, not a caller estimate.
-        // Read the actual sized request for a node check. Gatherers still
-        // have to provide their own submitted estimate.
-        submitted:=run.GetFeedback().GetSubmitted()
-        if run.GetKind()==string(grants.KindNodeCheck) && slices.Equal(argv,[]string{gateCheckScript}) {
-            submitted=run.GetFeedback().GetEstimate()
-        }
-        if submitted != nil {
+		// Read the actual sized request for a node check. Gatherers still
+		// have to provide their own submitted estimate.
+		submitted := run.GetFeedback().GetSubmitted()
+		if run.GetKind() == string(grants.KindNodeCheck) && slices.Equal(argv, []string{gateCheckScript}) {
+			submitted = run.GetFeedback().GetProvenance().GetSizing()
+		}
+		if submitted != nil {
 			s.Cores, s.Memory = submitted.CpuCores, submitted.RamBytes
 		}
 		sizes = append(sizes, s)
