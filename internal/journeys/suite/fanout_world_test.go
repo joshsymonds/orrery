@@ -215,9 +215,8 @@ func fanoutReleased(ctx context.Context, home, rev string) (passed []string, err
 	// A failing test exits non-zero; the stream still says which tests passed, and the caller requires all of them.
 	var failed *hostexec.CommandError
 	if errors.As(err, &failed) {
-		out, err = failed.Stdout, nil
-	}
-	if err != nil {
+		out = failed.Stdout
+	} else if err != nil {
 		return nil, err
 	}
 	for line := range bytes.Lines(out) {
@@ -229,5 +228,5 @@ func fanoutReleased(ctx context.Context, home, rev string) (passed []string, err
 			passed = append(passed, event.Test)
 		}
 	}
-	return passed, nil
+	return passed, err
 }

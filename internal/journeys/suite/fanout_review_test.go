@@ -97,6 +97,9 @@ func fanoutChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, err
 	agreement := ordinaryChallenge{Source: "agreement", Duty: "conformance",
 		Challenge: "Does the merge deliver hello, both audiences and their tests?",
 		Finding:   fmt.Sprintf("Checked %v at %s. Both entries and their assertions survived.", paths, b.Candidate)}
+	if len(b.Requirements) != 1 || b.Requirements[0].ID != workflow.Requirement {
+		problem = "The release brief does not carry the agreed greeting requirement."
+	}
 	if problem != "" {
 		agreement.Finding, agreement.Blocking = problem, true
 	}
