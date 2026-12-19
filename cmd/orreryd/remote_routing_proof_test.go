@@ -118,8 +118,8 @@ func routingReport(mode string) error {
 			Sha256:    fmt.Sprintf("%x", sha256.Sum256(output)),
 			Size:      new(int64(len(output))),
 		}
-		if err = os.WriteFile(filepath.Join(req.Artifacts, out.Name), output, 0600); err != nil {
-			return err
+		if writeErr := os.WriteFile(filepath.Join(req.Artifacts, out.Name), output, 0600); writeErr != nil {
+			return writeErr
 		}
 		result.Observation = &v1.ProofRecord_Observation{
 			AttemptId:  req.AttemptID,

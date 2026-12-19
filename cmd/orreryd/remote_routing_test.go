@@ -1136,6 +1136,7 @@ func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string) {
 }
 
 func routingTestItem(t *testing.T) evidence.Item {
+	t.Helper()
 	return evidence.Item{
 		Kind:       evidence.KindTest,
 		Tests:      []string{"test.sh"},
@@ -1156,6 +1157,7 @@ func routingItem() evidence.Item {
 
 // routingPlan assigns the marker change and its test to one writer.
 func routingPlan(t *testing.T, reqs []string) store.PlannerTurnResult {
+	t.Helper()
 	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title:  "Route the build",
