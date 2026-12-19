@@ -8,17 +8,20 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 type releaseLedger struct {
 	proof.UnavailableStages
+	mu                          sync.Mutex
 	requests                    []ReleaseRequest
 	drives                      []string
 	inspections                 int
@@ -51,7 +54,7 @@ func (releaseDeclaration) ReadProofBlob(context.Context, string, string, string,
 	return "blob", []byte(declaration), true, nil
 }
 
-func activateRelease(w *releaseWorld) *releaseLedger {
+func (w *releaseWorld) pinRelease(id string) {
 	w.t.Helper()
 	const policy = `version=1
  [[bindings]]
@@ -63,7 +66,7 @@ func activateRelease(w *releaseWorld) *releaseLedger {
  gate="published"
  scope={phases=["deployed"],after_release=true,fresh=true}
  `
-	epic := w.flowOf(runEpic).Epic
+	epic := w.flowOf(id).Epic
 	pin, err := proof.Resolve(
 		w.t.Context(),
 		releaseDeclaration{},
@@ -97,21 +100,25 @@ func activateRelease(w *releaseWorld) *releaseLedger {
 		w.t,
 		w.path,
 		"INSERT INTO proof_pins(change_id,version,git_object,sha256,pin_json) VALUES($1,$2,$3,$4,$5)",
-		runEpic,
+		id,
 		1,
 		pin.GitObject,
 		pin.SHA256,
 		data,
 	)
-	ledger := &releaseLedger{declaration: pin.SHA256, input: "initial", after: v1.ProofRecord_OUTCOME_SUCCEEDED}
-	w.runner.proofStages = enginehost.NewProofStages(ledger)
-	return ledger
+	if w.ledger != nil {
+		return
+	}
+	w.ledger = &releaseLedger{declaration: pin.SHA256, input: "initial", after: v1.ProofRecord_OUTCOME_SUCCEEDED}
+	w.runner.proofStages = enginehost.NewProofStages(w.ledger)
 }
 
 func (l *releaseLedger) ResolveRelease(_ context.Context, q ReleaseRequest) (ReleasePlan, error) {
 	if q.Candidate == "" || q.Origin == "" {
 		return ReleasePlan{}, proof.ErrInvalid
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.requests = append(l.requests, q)
 	auth := proof.RunAuthority{Access: proof.Access{Principal: proof.Principal{ID: "session"}}}
 	spec := proof.ActivationSpec{
@@ -155,12 +162,18 @@ func (l *releaseLedger) ProveRelease(
 	key proof.StageKey,
 	ids []string,
 ) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.drives = append(l.drives, key.Gate)
 	if key.Gate == "published" && (!auth.Fresh || auth.FreshnessID != key.Key()) {
 		return proof.ErrStale
 	}
-	req := l.requests[len(l.requests)-1]
-	l.rows = nil
+	// Different changes may be preparing on the same runner concurrently.
+	var req proof.ActivationSpec
+	if err := json.Unmarshal([]byte(key.Activation.Identity()), &req); err != nil {
+		return fmt.Errorf("decode activation: %w", err)
+	}
+	l.rows = slices.DeleteFunc(l.rows, func(row proof.StageProgress) bool { return row.Key == key })
 	for _, id := range ids {
 		if id == l.missing {
 			continue
@@ -191,12 +204,20 @@ func (l *releaseLedger) ProveRelease(
 }
 
 func (l *releaseLedger) InspectDelivery(
-	context.Context,
-	proof.RunAuthority,
-	proof.Activation,
+	_ context.Context,
+	_ proof.RunAuthority,
+	activation proof.Activation,
 ) ([]proof.StageProgress, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.inspections++
-	return l.rows, nil
+	var rows []proof.StageProgress
+	for _, row := range l.rows {
+		if row.Key.Activation == activation {
+			rows = append(rows, row)
+		}
+	}
+	return rows, nil
 }
 
 func TestProofReleaseBarrier(t *testing.T) {
@@ -215,7 +236,7 @@ func TestProofReleaseBarrier(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			w := newKindWorld(t, &recordingEnding{}, pushMainStep())
-			l := activateRelease(w)
+			l := w.ledger
 			switch mode {
 			case "missing solution":
 				l.missing = "solution"
@@ -248,7 +269,7 @@ func TestReleaseWorkCounts(t *testing.T) {
 		lanternStep("", 60), lanternStep("controller", 60), lanternStep("controller", 60))
 	// Persist the terminal state so another interpreter pass cannot repeat the published check.
 	w.runner.ending = w.s
-	ledger := activateRelease(w)
+	ledger := w.ledger
 	origin := nodeGit(t, w.repo, "rev-parse", "main")
 	w.pass()
 	head := runAt(t, w.s, releaseNodePath).Revision
@@ -282,7 +303,7 @@ func proofFastForward(t *testing.T) {
 	t.Parallel()
 	w := newKindWorld(t, &recordingEnding{}, pushMainStep())
 	origin := nodeGit(t, w.repo, "rev-parse", "main")
-	l := activateRelease(w)
+	l := w.ledger
 	logs := w.pass()
 	if len(w.fakes.checks.calls) != 1 || len(l.requests) == 0 {
 		t.Fatalf("no proof or start: %v %s", l.requests, logs)
@@ -349,7 +370,7 @@ func proofReprepare(t *testing.T) {
 	nodeGit(t, w.repo, "add", "next")
 	nodeGit(t, w.repo, "commit", "-qm", "next")
 	head := nodeGit(t, w.repo, "rev-parse", "HEAD")
-	l := activateRelease(w)
+	l := w.ledger
 	l.during = func() { nodeGit(t, w.repo, "push", "origin", middle+":refs/heads/main") }
 	logs := w.pass()
 	if len(w.fakes.checks.calls) != 1 ||
@@ -364,7 +385,7 @@ func proofReprepare(t *testing.T) {
 func proofResume(t *testing.T) {
 	t.Parallel()
 	w := newKindWorld(t, &recordingEnding{}, rollbackTagStep())
-	l := activateRelease(w)
+	l := w.ledger
 	w.pass()
 	w.stopAtFirstStep()
 	if err := w.s.ReleaseEpic(t.Context(), runEpic, store.Maker{}, runClock()); err != nil {
@@ -385,7 +406,7 @@ func proofUncertainSuccess(t *testing.T, after bool) {
 	t.Parallel()
 	ending := &recordingEnding{}
 	w := newKindWorld(t, ending, pushMainStep())
-	l := activateRelease(w)
+	l := w.ledger
 	wantChecks, obligation := 0, "regression"
 	if after {
 		w.pass()
@@ -408,7 +429,7 @@ func proofAfter(t *testing.T) {
 	t.Parallel()
 	ending := &recordingEnding{}
 	w := newKindWorld(t, ending, pushMainStep())
-	l := activateRelease(w)
+	l := w.ledger
 	w.pass()
 	l.after = v1.ProofRecord_OUTCOME_UNKNOWN
 	w.endCheck(w.stepID(1), 0, "published", "")
@@ -482,7 +503,6 @@ func TestReleaseLaunchReviewRecovery(t *testing.T) {
 	nodeEpicBranch(t, w.repo, "epic.txt")
 	w.runner.reviewers = &releaseReviewers{}
 	w.createReviewedEpic(defaultReleaseReviewer(t, true), pushMainStep())
-	activateRelease(w)
 	w.pass()
 	w.endStep(w.reviewID(), "done", "done", map[string]any{"status": "done"})
 	w.pass()
@@ -539,7 +559,7 @@ func TestReleaseLaunchReviewRecovery(t *testing.T) {
 func TestReleaseFenceRecovery(t *testing.T) {
 	t.Parallel()
 	w := newReplanStepsWorld(t, nil, pushMainStep(), tagKindStep())
-	ledger := activateRelease(w.releaseWorld)
+	ledger := w.ledger
 	w.pass()
 	w.passCheck(1, "published")
 	if len(w.fakes.checks.calls) != 2 {
@@ -578,9 +598,24 @@ func TestReleaseFenceRecovery(t *testing.T) {
 // release proof when recovering a candidate with no pinned policy.
 func TestReleaseLaunchRefusesMissingPolicy(t *testing.T) {
 	t.Parallel()
-	w := newKindWorld(t, &recordingEnding{}, pushMainStep())
+	w := newReleaseWorld(t, &recordingEnding{})
+	mergeRemote(t, w.repo)
+	head := nodeEpicBranch(t, w.repo, "epic.txt")
+	step := pushMainStep()
+	w.storeReleaseEpic(releaseFlow, runBase, runEpic, store.PhaseClean, step)
 	w.pass()
-	check := w.fakes.checks.calls[0]
+	epic := w.flowOf(runEpic).Epic
+	if len(w.fakes.checks.calls) != 0 || epic.Phase != store.PhaseStopped ||
+		!strings.Contains(epic.Parked, "release proof") {
+		t.Errorf(
+			"missing proof must stop before queueing: checks %d, phase %s, reason %q",
+			len(w.fakes.checks.calls),
+			epic.Phase,
+			epic.Parked,
+		)
+	}
+	check := store.NodeCheck{ID: w.stepID(1), Epic: runEpic, Path: releaseNodePath, Revision: head,
+		Argv: releasestep.Argv(step.Kind, step.Params, head, epic.Title), OnController: onController(step)}
 	if _, err := w.runner.releaseLaunch(t.Context(), check); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("queued push without its policy: %v", err)
 	}
@@ -589,7 +624,6 @@ func TestReleaseLaunchRefusesMissingPolicy(t *testing.T) {
 func TestReleaseLaunchChecksCurrentPosition(t *testing.T) {
 	t.Parallel()
 	w := newKindWorld(t, &recordingEnding{}, pushMainStep(), tagKindStep())
-	activateRelease(w)
 	w.pass()
 	push := w.fakes.checks.calls[0]
 	w.endCheck(push.ID, 0, "published", "")

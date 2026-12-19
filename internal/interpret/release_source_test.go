@@ -378,12 +378,9 @@ func (unreadHost) Git(context.Context, hostexec.GitCall) ([]byte, error) {
 	return nil, errors.New("this build cannot carry out work h1")
 }
 
-// TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead: a release whose candidate's steps were read when the
-// candidate was recorded goes on by those stored steps when a step's start cannot read them again on the epic's host, as
-// a release that updates its controller before its hosts meets at its hosts step. Step 5 does not run on the
-// controller, so its start reads on the epic's host alone, though the controller answers; the release goes on by the
-// stored steps, nothing stops it, and the runner logs why it kept them.
-func TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead(t *testing.T) {
+// A previously read command cannot authorize a step when its host cannot
+// confirm the candidate's project file. Keep the four completed steps.
+func TestReleaseStepStopsWhenHostCannotReadCandidate(t *testing.T) {
 	t.Parallel()
 	steps := []store.EpicReleaseStep{
 		sourceCommand("one"), sourceCommand("two"), sourceCommand("three"), sourceCommand("four"),
@@ -409,14 +406,11 @@ func TestReleaseStepStartKeepsStoredStepsWhenTheHostCannotRead(t *testing.T) {
 	w.pass()
 
 	flow := w.flowOf(runEpic)
-	if flow.Epic.Phase == store.PhaseStopped {
-		t.Fatalf("release stopped, want it to go on by its stored steps")
+	if flow.Epic.Phase != store.PhaseStopped ||
+		!strings.Contains(flow.Epic.Parked, "this build cannot carry out work h1") {
+		t.Errorf("want an explicit refusal from the host, got %s %q", flow.Epic.Phase, flow.Epic.Parked)
 	}
-	wantCheck := sourceCheck(w, 5, steps[4], run.Revision)
-	if len(w.fakes.checks.calls) != 2 || !reflect.DeepEqual(w.fakes.checks.calls[1], wantCheck) {
-		t.Errorf("check starts = %+v, want step 5 started as the stored %+v", w.fakes.checks.calls, wantCheck)
-	}
-	if !strings.Contains(w.logs.String(), "release goes on by its stored steps") {
-		t.Errorf("logs = %q, want the line naming why the release kept its stored steps", w.logs.String())
+	if len(w.fakes.checks.calls) != 1 || len(releaseRunsOf(flow.Releases, store.ReleasePartStep)) != 4 {
+		t.Fatalf("step history changed after host refusal: %+v, checks %+v", flow.Releases, w.fakes.checks.calls)
 	}
 }

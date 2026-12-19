@@ -766,18 +766,11 @@ kind = "tag"
 prefix = "v"
 `
 
-// TestStartKindStep_TakesCandidateParamsWhenStoredRefused: a release step that names a kind runs with its stored
-// parameters when its kind accepts them. When its kind refuses them, as a command step stored with a run and no check,
-// it runs with the parameters of the command step in the candidate's project file, and when that file holds no command
-// step it is recorded failed naming the stored refusal, and no check starts.
-func TestStartKindStep_TakesCandidateParamsWhenStoredRefused(t *testing.T) {
+// Invalid stored commands cannot borrow a check or replacement argv from the candidate.
+func TestStartKindStepRequiresApprovedParams(t *testing.T) {
 	t.Parallel()
 	storedOK := releasestep.Params{Check: []string{"stored-check"}, Run: []string{"install"}}
 	storedRefused := releasestep.Params{Run: []string{"nixos-rebuild", "switch", "--flake", ".#{host}"}}
-	candidateParams := releasestep.Params{
-		Check: []string{"install-check", releasestep.CandidateSlot},
-		Run:   []string{"install-build", "--flake", "git+ssh://example.invalid/nix-config", releasestep.CandidateSlot},
-	}
 	// world returns a kind world whose main holds project as its project file, with one command step stored with
 	// params.
 	world := func(t *testing.T, project string, params releasestep.Params) *releaseWorld {
@@ -812,29 +805,21 @@ func TestStartKindStep_TakesCandidateParamsWhenStoredRefused(t *testing.T) {
 			t.Errorf("argv = %v, want the stored parameters' %v", got, want)
 		}
 	})
-	t.Run("stored_refused_takes_candidate", func(t *testing.T) {
-		t.Parallel()
-		w := world(t, candidateCommandProject, storedRefused)
-		candidate := runAt(t, w.s, releaseNodePath).Revision
-		want := releasestep.Argv(releasestep.KindCommand, candidateParams, candidate, "Release the epic")
-		if got := argvOf(t, w); !reflect.DeepEqual(got, want) {
-			t.Errorf("argv = %v, want the candidate file's parameters' %v", got, want)
-		}
-		if runs := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartStep); len(runs) != 0 {
-			t.Errorf("step runs = %+v, want none while the check runs", runs)
-		}
-	})
-	t.Run("stored_refused_no_candidate_step_fails", func(t *testing.T) {
-		t.Parallel()
-		w := world(t, candidateTagProject, storedRefused)
-		if len(w.fakes.checks.calls) != 0 {
-			t.Errorf("check starts = %+v, want none for a step with no usable parameters", w.fakes.checks.calls)
-		}
-		runs := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartStep)
-		if len(runs) != 1 || runs[0].Passed || !strings.Contains(runs[0].Reason, "check: missing") ||
-			!strings.Contains(runs[0].Reason, "holds no project file with a command step") {
-			t.Errorf("step runs = %+v, want the one failed run naming the stored check refusal and the missing "+
-				"command step", runs)
-		}
-	})
+	for name, project := range map[string]string{"replacement": candidateCommandProject, "missing": candidateTagProject} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := world(t, project, storedRefused)
+			flow := w.flowOf(runEpic)
+			runs := releaseRunsOf(flow.Releases, store.ReleasePartStep)
+			if len(w.fakes.checks.calls) != 0 || len(runs) != 1 || runs[0].Passed ||
+				!strings.Contains(runs[0].Reason, "check: missing") ||
+				flow.Epic.Phase != store.PhaseStopped {
+				t.Fatalf(
+					"invalid step must stop without running a substitute: runs %+v, checks %+v",
+					runs,
+					w.fakes.checks.calls,
+				)
+			}
+		})
+	}
 }

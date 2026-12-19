@@ -42,6 +42,7 @@ func tagStep() store.EpicReleaseStep {
 // in, what each of its passes logged, the Requirements the epics it creates declare, none unless a test sets them, their
 // merged reviewers, and their gates, nodeGates unless a test sets them.
 type releaseWorld struct {
+	ledger       *releaseLedger
 	t            *testing.T
 	s            *store.Store
 	path         string
@@ -104,6 +105,14 @@ func (w *releaseWorld) createEpic(id, phase string, steps ...store.EpicReleaseSt
 // createEpicOn is createEpic with the workflow text flow pinned in place of the release flow, and base as the epic's
 // base.
 func (w *releaseWorld) createEpicOn(flow, base, id, phase string, steps ...store.EpicReleaseStep) {
+	w.t.Helper()
+	w.storeReleaseEpic(flow, base, id, phase, steps...)
+	if len(steps) > 0 {
+		w.pinRelease(id)
+	}
+}
+
+func (w *releaseWorld) storeReleaseEpic(flow, base, id, phase string, steps ...store.EpicReleaseStep) {
 	w.t.Helper()
 	name := strings.TrimPrefix(strings.SplitN(flow, "\n", 2)[0], "name: ")
 	pinned, err := workflow.Load(name, func(string) ([]byte, bool, error) {

@@ -34,7 +34,7 @@ func newMergeGateWorld(t *testing.T) (conflictWorld, *mergeLedger) {
 func activateMerge(w *releaseWorld, tip string) *mergeLedger {
 	w.t.Helper()
 	execStoreFile(w.t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", tip, runEpic)
-	ledger := activateRelease(w)
+	ledger := w.ledger
 	epic := w.flowOf(runEpic).Epic
 	rev := proof.AgreementRevision{Contract: "C1", Version: 1, Plan: 1}
 	l := &mergeLedger{
