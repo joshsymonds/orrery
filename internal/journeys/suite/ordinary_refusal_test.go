@@ -125,8 +125,13 @@ func refusedBeforePublication(events []journeys.Event, finding string) bool {
 		len(gateEvery(launches, gateProofScript, gateRun)) != 2 {
 		return false
 	}
+	diffs := 0
 	rejected := false
 	for _, e := range events {
+		if e.Role == "verifier" && e.Kind == journeys.Command && e.Phase == "start" &&
+			bytes.HasPrefix(e.Data, []byte("git\x00diff\x00--name-only\x00")) {
+			diffs++
+		}
 		if e.Name == ordinaryReviewEvent {
 			var review ordinaryReviewed
 			if rejected || e.Outcome != ordinaryRefused || json.Unmarshal(e.Data, &review) != nil ||
@@ -137,7 +142,7 @@ func refusedBeforePublication(events []journeys.Event, finding string) bool {
 			rejected = true
 		}
 		if e.Name == "publication-blocked" && e.Source == "observer" && e.Outcome == "ok" {
-			return rejected
+			return rejected && diffs == 1
 		}
 	}
 	return false

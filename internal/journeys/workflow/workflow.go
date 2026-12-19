@@ -222,14 +222,26 @@ func Write(call Call, fixed string) ([]byte, error) {
 // "hello", every assertion holds. Otherwise the first assertion, the change does what the task asked, fails with one
 // finding and the others hold. Either verdict is done.
 func Review(call Call, base, commit string, assertions int) ([]byte, error) {
+	result, _, err := ReviewWithPaths(call, base, commit, assertions)
+	return result, err
+}
+
+// ReviewWithPaths returns the paths used for the judgment so the same
+// reviewer can challenge earlier check selections against the same diff.
+func ReviewWithPaths(call Call, base, commit string, assertions int) ([]byte, []string, error) {
 	if assertions < 1 {
-		return nil, fmt.Errorf("workflow: a gate of %d assertions has no first assertion to judge", assertions)
+		return nil, nil, fmt.Errorf("workflow: a gate of %d assertions has no first assertion to judge", assertions)
 	}
 	names, err := gitRun(call, "diff", "--name-only", "--no-renames", base, commit, "--")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	changed := strings.FieldsFunc(names, func(r rune) bool { return r == '\n' })
+	result, err := reviewChanges(call, base, commit, assertions, changed)
+	return result, changed, err
+}
+
+func reviewChanges(call Call, base, commit string, assertions int, changed []string) ([]byte, error) {
 	src, err := show(call, commit)
 	if err != nil {
 		return nil, err
