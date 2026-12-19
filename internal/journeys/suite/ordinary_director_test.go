@@ -17,6 +17,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
@@ -31,10 +32,10 @@ func agreementKeyNames() []string {
 	return []string{"version", "plan", "pendingSeq"}
 }
 
-// ordinaryFulfill is the Director's one combined fulfillment turn on the private ordinary controller. In its own
+// ordinaryFulfill is the Director's one combined fulfillment turn on the controller. In its own
 // conversation it reads the assessments the controller addresses to it, rules on each from live reads of the cited proof
 // at the pinned snapshot, files each answer, and reads again until collection settles. It then judges the combined
-// result from a fresh read of the delivery, as the public Director does.
+// result from a fresh read of the delivery, using the same Director session.
 func (d *delivery) ordinaryFulfill(ctx context.Context, t *turn) (string, error) {
 	if t.Caller != sessionID {
 		return "", errors.New("unexpected Director")
@@ -128,7 +129,7 @@ func answerAssessment(ctx context.Context, t *turn, e *v1.ProofsGetResponse_Entr
 	// The scripted witness reads a standalone verifier prompt. Supply its closing lines from the entry.
 	// Joint assessments carry no inline evidence. The witness reads it at the question's pinned snapshot.
 	prompt += fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence null", request, e.GetRelatedKeys())
-	answer, err := verifyPrompt(ctx, t.call, prompt)
+	answer, err := witness.Choose(ctx, t.call, prompt)
 	if err != nil {
 		return fmt.Errorf("assess %s: %w", e.GetConsumer().GetObligation(), err)
 	}

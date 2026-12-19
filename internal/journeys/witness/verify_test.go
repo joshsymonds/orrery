@@ -631,7 +631,7 @@ func TestApplicabilityRequiresCurrentManifest(t *testing.T) {
 // responders are the entry points that each answer a joint request.
 func responders() map[string]func(context.Context, witness.Call, string) (json.RawMessage, error) {
 	return map[string]func(context.Context, witness.Call, string) (json.RawMessage, error){
-		"Verify": witness.Verify, "VerifySelected": witness.VerifySelected, "Choose": witness.Choose,
+		"Verify": witness.Verify, "Choose": witness.Choose,
 	}
 }
 

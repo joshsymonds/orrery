@@ -13,7 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-// ordinaryCaptureLine is how the ordinary brief names ordinaryCapture (build.OrdinaryBrief, shell words).
+// ordinaryCaptureLine is the named greeting command as rendered in the implementer brief.
 const ordinaryCaptureLine = "Capture: /usr/bin/env go test -count=1 -v -run '^" + workflow.TestName + "$' ."
 
 var (
@@ -35,26 +35,34 @@ func readOrdinaryBrief(prompt string) (ordinaryWriterBrief, error) {
 	if base == nil {
 		return ordinaryWriterBrief{}, errors.New("the brief names no task base")
 	}
-	if !strings.Contains(prompt, ordinaryCaptureLine) {
-		return ordinaryWriterBrief{}, fmt.Errorf("the brief does not name the capture %q", ordinaryCaptureLine)
-	}
 	receipt := ordinaryReceipt.FindStringSubmatch(prompt)
 	switch {
 	case receipt == nil:
 		return ordinaryWriterBrief{}, errors.New("the brief carries no baseline receipt")
+	case !strings.Contains(prompt, "\n"+ordinaryCaptureLine+" (limit 300s)\n"+receipt[0]) &&
+		!strings.Contains(prompt, "\n"+ordinaryCaptureLine+" (limit 60s)\n"+receipt[0]):
+		return ordinaryWriterBrief{}, fmt.Errorf("the receipt does not follow the capture %q", ordinaryCaptureLine)
 	case receipt[2] != base[1]:
 		return ordinaryWriterBrief{}, fmt.Errorf(
 			"the baseline receipt ran at %s, not at the task base %s",
 			receipt[2],
 			base[1],
 		)
-	case receipt[3] == "0":
-		return ordinaryWriterBrief{}, fmt.Errorf("the baseline receipt %s passed at the base", receipt[1])
-	case !strings.Contains(prompt, ordinaryFailLine):
+	case receipt[3] != "1":
+		return ordinaryWriterBrief{}, fmt.Errorf("the baseline receipt %s did not exit 1 at the base", receipt[1])
+	case !failedGreeting(prompt, receipt[0]):
 		return ordinaryWriterBrief{}, fmt.Errorf("the baseline receipt %s does not show %s failing", receipt[1],
 			workflow.TestName)
 	}
 	return ordinaryWriterBrief{base: base[1], receipt: receipt[1]}, nil
+}
+
+// Only the baseline's own stdout can show the named test failure.
+func failedGreeting(prompt, receipt string) bool {
+	_, rest, _ := strings.Cut(prompt, receipt)
+	stdout, ok := strings.CutPrefix(rest, "\nIts stdout ends:\n```\n")
+	report, _, closed := strings.Cut(stdout, "\n```")
+	return ok && closed && strings.Contains("\n"+report, "\n"+ordinaryFailLine+" (")
 }
 
 // The engineer reads the failed baseline before editing. The controller owns the candidate check.
@@ -99,29 +107,53 @@ func ordinaryWrite(ctx context.Context, t *turn, write workflow.Call) ([]byte, e
 // capture and a baseline receipt at that base that shows the task's test failing.
 func TestReadOrdinaryBrief(t *testing.T) {
 	t.Parallel()
-	const (
-		base    = "b68d2a24e4bfc11691be94b7acdce4340bce6cac"
-		other   = "c0ffee24e4bfc11691be94b7acdce4340bce6cac"
-		receipt = "0123456789abcdef0123456789abcdef"
-	)
-	brief := func(at, exit, output string) string {
-		return "You implement task T1 of epic e (Greeting) in this worktree, whose task base is " + base + ".\n" +
-			"Claim: TestGreeting passes\n" + ordinaryCaptureLine + " (limit 300s)\n" +
-			"Baseline receipt " + receipt + " at " + at + ": exit " + exit + "\n" +
-			"Its stdout ends:\n```\n" + output + "\n```\n"
+	for _, limit := range []string{"300s", "60s"} {
+		prompt := strings.Replace(briefAt(briefBase, "1", failingGreeting), "300s", limit, 1)
+		got, err := readOrdinaryBrief(prompt)
+		if err != nil || got != (ordinaryWriterBrief{base: briefBase, receipt: briefReceipt}) {
+			t.Errorf(
+				"limit %s: readOrdinaryBrief = %+v, %v; want base %s and receipt %s",
+				limit,
+				got,
+				err,
+				briefBase,
+				briefReceipt,
+			)
+		}
 	}
-	failing := "=== RUN   TestGreeting\n--- FAIL: TestGreeting (0.00s)\nFAIL"
-	got, err := readOrdinaryBrief(brief(base, "1", failing))
-	if err != nil || got != (ordinaryWriterBrief{base: base, receipt: receipt}) {
-		t.Errorf("readOrdinaryBrief = %+v, %v; want base %s and receipt %s", got, err, base, receipt)
-	}
+}
+
+const (
+	briefBase    = "b68d2a24e4bfc11691be94b7acdce4340bce6cac"
+	briefOther   = "c0ffee24e4bfc11691be94b7acdce4340bce6cac"
+	briefReceipt = "0123456789abcdef0123456789abcdef"
+)
+
+func briefAt(at, exit, output string) string {
+	return "You implement task T1 of epic e (Greeting) in this worktree, whose task base is " + briefBase + ".\n" +
+		"Claim: TestGreeting passes\n" + ordinaryCaptureLine + " (limit 300s)\n" +
+		"Baseline receipt " + briefReceipt + " at " + at + ": exit " + exit + "\n" +
+		"Its stdout ends:\n```\n" + output + "\n```\n"
+}
+
+const failingGreeting = "=== RUN   TestGreeting\n--- FAIL: TestGreeting (0.00s)\nFAIL"
+
+func TestCaptureUsesOnlyMatchingFinishedProof(t *testing.T) {
+	t.Parallel()
+	const base, other, failing = briefBase, briefOther, failingGreeting
 	for name, prompt := range map[string]string{
-		"no receipt":         strings.Split(brief(base, "1", failing), "Baseline")[0],
-		"receipt elsewhere":  brief(other, "1", failing),
-		"passing receipt":    brief(base, "0", "--- PASS: TestGreeting"),
-		"no failing test":    brief(base, "2", "build failed"),
-		"another capture":    strings.ReplaceAll(brief(base, "1", failing), "-count=1 ", ""),
-		"no task base named": strings.ReplaceAll(brief(base, "1", failing), "whose task base is", "at"),
+		"timed out":                   strings.Replace(briefAt(base, "1", failing), "exit 1", "timed out", 1),
+		"lost receipt":                strings.Replace(briefAt(base, "1", failing), "exit 1", "not captured: refused", 1),
+		"another proof":               strings.Replace(briefAt(base, "1", failing), "Baseline receipt", "Capture: another command (limit 300s)\nBaseline receipt", 1),
+		"another argv":                strings.Replace(briefAt(base, "1", failing), ordinaryCaptureLine, ordinaryCaptureLine+" -failfast", 1),
+		"another test failed":         briefAt(base, "1", strings.ReplaceAll(failing, "TestGreeting", "TestGreetingOther")),
+		"failure outside the receipt": failing + "\n" + briefAt(base, "1", "build failed"),
+		"no receipt":                  strings.Split(briefAt(base, "1", failing), "Baseline")[0],
+		"receipt elsewhere":           briefAt(other, "1", failing),
+		"passing receipt":             briefAt(base, "0", "--- PASS: TestGreeting"),
+		"no failing test":             briefAt(base, "2", "build failed"),
+		"another capture":             strings.ReplaceAll(briefAt(base, "1", failing), "-count=1 ", ""),
+		"no task base named":          strings.ReplaceAll(briefAt(base, "1", failing), "whose task base is", "at"),
 	} {
 		if _, err := readOrdinaryBrief(prompt); err == nil {
 			t.Errorf("%s: readOrdinaryBrief accepted the brief", name)

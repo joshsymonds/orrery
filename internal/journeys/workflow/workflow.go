@@ -107,6 +107,10 @@ const (
 	gitProgram  = "git"
 )
 
+func captureCommand(name string) []string {
+	return []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + name + "$", "."}
+}
+
 // Planner returns the planner turn's return: outcome complete with one task that claims Requirement, owns GreetingFile,
 // names Gate, chooses Writer with its reason, and proves itself by TestName in TestFile, judged by Judge. The task is
 // encoded by planner.Task's own MarshalJSON, the form planner.Parse reads.
