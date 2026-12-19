@@ -34,7 +34,7 @@ func TestStageReaders(t *testing.T) {
 		{"task-gate check_changed", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers", project},
 		{"release", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers", whole + project},
 		{"task-gate check_changed", ".orrery/reviewers/test_parsimony.md", "./internal/journeys/suite ./internal/reviewers", "scan-TestIntegratedReviewKeepsOrreryTestParsimony scan-sockets scan-budget"},
-		{"task-gate check_changed", proof.StagePolicyPath, "./cmd/orreryd ./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
+		{"task-gate check_changed", proof.StagePolicyPath, "./cmd/orreryd ./internal/journeys/suite ./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
 		{"task-gate check_changed", proof.DeclarationPath, "./cmd/orreryd ./internal/enginehost ./scripts/proofproject", ""},
 		{"task-gate check_changed", usageFixture, "./internal/server", web + android},
 		{"task-gate check_changed", "testdata/magnum/binpb/input.bin", "./internal/magnumfixtures", android},
