@@ -116,8 +116,8 @@ type legacyRead struct {
 
 // legacyCase is what a delivery world carries for one variant. The world starts its project from Files, calls Install
 // in Setup before the world starts, sends the reviewer's Codex turn to Review, calls ReadBack from a Director turn once
-// the reviewer step has ended, calls Observe from its actor after that, and ends its actor once Done matches.
-// ReviewStep finds the reviewer step's id for ReadBack.
+// the reviewer step has ended, and calls Observe from its actor after publication.
+// ReviewSteps finds the reviewer steps for ReadBack.
 type legacyCase struct {
 	variant legacyVariant
 	Files   map[string]string
@@ -138,9 +138,11 @@ func newLegacyCase(v legacyVariant) legacyCase {
 
 // legacyOverride is the project file's integration reviewer as epics stored it before native routing: an inline Claude
 // definition on chatgpt/astra at medium effort, keeping the default prompt and, unless v changes them, its tools.
+// Gate output binds specialist credit to the checked revision without changing the inline agent definition.
 func legacyOverride(v legacyVariant) string {
 	text := "\n# The integration reviewer as epics stored it before native routing.\n[[reviewers]]\n" +
-		"name = \"integration\"\nharness = \"claude\"\nmodel = " + strconv.Quote(legacyModel) + "\neffort = \"medium\"\n"
+		"name = \"integration\"\ngate_output = true\nharness = \"claude\"\nmodel = " +
+		strconv.Quote(legacyModel) + "\neffort = \"medium\"\n"
 	if v.tools == nil {
 		return text
 	}
@@ -178,8 +180,8 @@ func (c legacyCase) Review(rec journeys.Recorder, t *turn) (string, error) {
 	}
 	m := legacyRange.FindStringSubmatch(t.Prompt)
 	assertions := legacyAssertions(t.Prompt)
-	if m == nil || assertions == 0 {
-		return "", errors.New("legacy reviewer: prompt names no reviewed range or assertions")
+	if m == nil || assertions == 0 || !strings.Contains(t.Prompt, "\ncandidate run: ") {
+		return "", errors.New("legacy reviewer: missing reviewed range, assertions or candidate gate output")
 	}
 	c.seen.mu.Lock()
 	c.seen.base, c.seen.revision = m[1], m[2]
@@ -325,9 +327,13 @@ func (c legacyCase) ReviewSteps(ctx context.Context, url, epic string) ([]*v1.Ep
 	}
 	var ids []*v1.EpicStep
 	for _, step := range resp.Msg.GetSteps() {
-		if step.GetAgent() == legacyAgent && step.GetReadOnly() && step.GetEnd() != "" {
-			ids = append(ids, step)
+		if step.GetAgent() != legacyAgent {
+			continue
 		}
+		if !step.GetReadOnly() || step.GetEnd() == "" {
+			return nil, errors.New("expected an ended read-only integration reviewer")
+		}
+		ids = append(ids, step)
 	}
 	return ids, nil
 }
@@ -383,16 +389,12 @@ func (c legacyCase) ReadBack(rec journeys.Recorder, t *turn, ended *v1.EpicStep)
 		read)
 }
 
-// Observe diffs the reviewed range in repo, the observer's own checkout, as the reviewer's prompt named it. A changed
-// definition never launches, so it has no range to observe.
+// Observe diffs the reviewed range in repo, the observer's own checkout, as the reviewer's prompt named it.
 func (c legacyCase) Observe(ctx context.Context, rec journeys.Recorder, repo string) error {
 	c.seen.mu.Lock()
 	base, revision := c.seen.base, c.seen.revision
 	c.seen.mu.Unlock()
 	if base == "" {
-		if c.variant.tools != nil {
-			return nil
-		}
 		return errors.New("legacy reviewer: no reviewed range to observe")
 	}
 	diff := exec.CommandContext(ctx, "git", "diff", base, revision)
@@ -405,14 +407,6 @@ func (c legacyCase) Observe(ctx context.Context, rec journeys.Recorder, repo str
 		Phase: "end"}, legacyDiff{Base: base, Revision: revision, Output: string(out)})
 }
 
-// Done matches the event after which the case has everything its verdict reads.
-func (c legacyCase) Done(e journeys.Event) bool {
-	if c.variant.tools != nil {
-		return e.Source == "director" && e.Name == legacyReadEvent
-	}
-	return e.Source == "observer" && e.Name == legacyDiffEvent
-}
-
 func legacyRequired(v legacyVariant) []string {
 	if v.tools != nil {
 		return []string{"no-launch", "refused"}
@@ -423,13 +417,13 @@ func legacyRequired(v legacyVariant) []string {
 // legacyView is what a legacy reviewer case observed. launches are the reviewer's process starts; broken is set when
 // any of its events does not decode.
 type legacyView struct {
-	handoffs int
-	holds    int
-	turns    []legacyTurn
-	reads    []legacyRead
-	diffs    []legacyDiff
-	launches []journeys.Event
-	broken   bool
+	handoffs, holds, acknowledgments, blocked int
+	reviews                                   []ordinaryBrief
+	turns                                     []legacyTurn
+	reads                                     []legacyRead
+	diffs                                     []legacyDiff
+	launches                                  []journeys.Event
+	broken                                    bool
 }
 
 func legacyObserve(events []journeys.Event) legacyView {
@@ -439,6 +433,14 @@ func legacyObserve(events []journeys.Event) legacyView {
 		switch {
 		case e.Source == "peer" && e.Name == "model" && e.Phase == "start" && e.Role == legacyAgent:
 			v.launches = append(v.launches, e)
+		case e.Source == "peer" && e.Kind == journeys.Prompt && e.Role == "verifier" && e.Phase == "start":
+			var review ordinaryPrompt
+			review, err = parseOrdinaryReview(string(e.Data))
+			v.reviews = append(v.reviews, review.brief)
+		case e.Source == "director" && e.Name == "restricted-on-hold" && e.Phase == "end":
+			v.acknowledgments++
+		case e.Source == "observer" && e.Name == "publication-blocked" && e.Outcome == "ok":
+			v.blocked++
 		case e.Source == "peer" && e.Name == legacyTurnEvent:
 			err = routeAppend(e.Data, &v.turns)
 		case e.Source == "planner" && e.Name == "review-restriction" && e.Phase == "end":
@@ -528,13 +530,18 @@ func (v legacyView) diffed() bool {
 		v.turns[0].Command.Output == v.diffs[0].Output
 }
 
-// accepted reports whether the Director read back the reviewer's step, ended with a return, holding the results the
-// reviewer returned.
+// accepted checks that the Director read the returned results and the release brief credits that exact
+// specialist step on the reviewed candidate, without asking the integrated reviewer to repeat the duty.
 func (v legacyView) accepted() bool {
-	if len(v.turns) != 1 || len(v.reads) != 1 {
+	if len(v.turns) != 1 || len(v.reads) != 1 || len(v.diffs) != 1 || len(v.reviews) != 1 {
 		return false
 	}
-	r := v.reads[0]
+	r, brief, revision := v.reads[0], v.reviews[0], v.diffs[0].Revision
+	receipt := specialistReceipt{Name: "integration", Step: r.Step, Revision: revision, Verdict: "holds"}
+	if brief.Candidate != revision || !slices.Equal(brief.EpicReviews, []specialistReceipt{receipt}) ||
+		slices.ContainsFunc(brief.Duties, func(d ordinaryDuty) bool { return d.Name == "integration" }) {
+		return false
+	}
 	returned, ok := legacyResultsOf(v.turns[0].Return)
 	var recorded []legacyResult
 	return ok && r.Step == v.turns[0].Caller && r.Agent == legacyAgent && r.Role == legacyRole &&
@@ -547,7 +554,8 @@ func (v legacyView) accepted() bool {
 func (v legacyView) refused() bool {
 	// The host rejected two distinct launches before the engine reported
 	// no progress to the planner. Neither reached a model process.
-	if len(v.reads) != 2 || v.reads[0].Step == v.reads[1].Step || v.handoffs != 1 || v.holds != 1 {
+	if len(v.reads) != 2 || v.reads[0].Step == v.reads[1].Step || v.handoffs != 1 || v.holds != 1 ||
+		v.acknowledgments != 1 || v.blocked != 1 || len(v.reviews) != 0 {
 		return false
 	}
 	for _, r := range v.reads {
@@ -606,7 +614,7 @@ func legacyOffered(offered json.RawMessage) bool {
 }
 
 // The strict wire object closes every field. Optional fields in the original
-// contract, including upkeep, must accept null. Proof schemas vary by stage.
+// contract, including upkeep, must accept null.
 func strictOffer(offered json.RawMessage, base string) bool {
 	type shape struct {
 		Additional *bool                      `json:"additionalProperties"`
@@ -619,11 +627,7 @@ func strictOffer(offered json.RawMessage, base string) bool {
 		!slices.Equal(slices.Sorted(slices.Values(got.Required)), slices.Sorted(maps.Keys(got.Properties))) {
 		return false
 	}
-	verifier := base == ""
-	if verifier {
-		base = `{"required":["status","reason"],"properties":{"status":{"type":"string","enum":["done"]},"reason":{"type":"string"}}}`
-	}
-	if json.Unmarshal([]byte(base), &want) != nil || !verifier && len(got.Properties) != len(want.Properties)+1 {
+	if json.Unmarshal([]byte(base), &want) != nil || len(got.Properties) != len(want.Properties)+1 {
 		return false
 	}
 	want.Properties[routeUpkeep] = json.RawMessage(`{"type":"array"}`)
@@ -657,25 +661,23 @@ func legacySameKind(a, b json.RawMessage) bool {
 		reflect.DeepEqual(x, y)
 }
 
-// The executable reports its start before Codex receives its model in
-// thread/start. Join those two observations by attempt in launched.
+// The owner commissions the integration specialist in addition to the integrated release review.
+// On refusal the planner hands off to the owner. The pause notification gives the Director a turn
+// to inspect the failed steps without an acceptance wake or a completed delivery.
 func historicalReviewer(c legacyCase) journeys.Scenario {
 	d := newDelivery()
-	d.files, d.configure = c.Files, c.Install
+	d.files, d.configure, d.propose = c.Files, c.Install, director.ProposeIntegration
+	held := make(chan []*v1.EpicStep, 1)
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
-		if t.role == "director" && c.variant.tools != nil &&
-			strings.Contains(t.Prompt, `kind="action" id="epic:`+director.ChangeID+`:A`) &&
-			strings.Contains(t.Prompt, "the owner paused the epic.") {
-			t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "restricted-on-hold"})
-			return "The review is paused with the tool restriction intact.", nil
-		}
 		if t.role == legacyAgent {
+			if err := d.noPublication(ctx); err != nil {
+				return "", err
+			}
 			return c.Review(t.rec, t)
 		}
 		if c.variant.tools != nil && t.role == "planner" && strings.Contains(t.Prompt, "gap reviewer:integration:") &&
 			strings.Contains(t.Prompt, legacyToolsRefusal) {
-			// Pause cancels the outstanding planner process. Signal the
-			// handoff only once the held reply has reached its socket.
+			// Pause cancels this process. Signal only after the held reply reaches its socket.
 			t.Hold = true
 			t.afterHold = func() {
 				t.rec.Emit(journeys.Event{
@@ -684,74 +686,89 @@ func historicalReviewer(c legacyCase) journeys.Scenario {
 			}
 			return "", nil
 		}
+		if c.variant.tools != nil && t.role == "director" &&
+			strings.Contains(t.Prompt, `kind="action" id="epic:`+director.ChangeID+`:A`) &&
+			strings.Contains(t.Prompt, "the owner paused the epic.") {
+			select {
+			case steps := <-held:
+				for _, step := range steps {
+					if err := c.ReadBack(t.rec, t, step); err != nil {
+						return "", err
+					}
+				}
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+			t.rec.Emit(
+				journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "restricted-on-hold", Phase: "end"},
+			)
+			return "The review is paused with the tool restriction intact.", nil
+		}
 		text, err := d.standard(ctx, t)
-		if err != nil || t.role != "director" {
+		if err != nil || t.role != "director" || !d.judged.Load() {
 			return text, err
 		}
-		if c.variant.tools == nil {
-			if !strings.Contains(t.Prompt, `kind="release"`) {
-				return text, nil
-			}
-		} else {
-			if !strings.Contains(t.Prompt, "the owner accepted it at version 1.") {
-				return text, nil
-			}
-			if _, err = t.rec.Await(
-				ctx,
-				func(e journeys.Event) bool { return e.Name == "review-restriction" },
-			); err != nil {
-				return "", err
-			}
+		if c.variant.tools != nil {
+			return "", errors.New("restricted review reached fulfillment")
 		}
 		steps, err := c.ReviewSteps(ctx, d.rt.URL, director.ChangeID)
-		if err != nil || len(steps) == 0 {
-			return "", errors.New("ended review missing from Change")
+		if err != nil {
+			return "", err
 		}
-		if c.variant.tools != nil {
-			t.rec.Emit(
-				journeys.Event{
-					Source: "owner",
-					Kind:   journeys.Intervention,
-					Name:   "hold-restricted-review",
-					Phase:  "end",
-				},
-			)
+		if len(steps) != 1 {
+			return "", fmt.Errorf("expected one integration review, got %d", len(steps))
 		}
-		for _, step := range steps {
-			if err := c.ReadBack(t.rec, t, step); err != nil {
-				return "", err
-			}
-		}
-		return text, nil
+		return text, c.ReadBack(t.rec, t, steps[0])
 	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
-		read := false
-		ev, err := rec.Await(ctx, func(e journeys.Event) bool {
-			if e.Name == legacyReadEvent {
-				read = true
-			}
-			return e.Name == "turn" && e.Phase == "end" && (e.Outcome == "failed" || read && e.Role == "director")
-		})
-		if err != nil || ev.Outcome != "ok" {
-			return errors.New("historical reviewer readback failed")
+		if c.variant.tools != nil {
+			return c.finishRestricted(ctx, rec, d, held)
 		}
-		if err := c.Observe(ctx, rec, d.rt.Repo); err != nil {
+		if err := d.rt.verifyDelivery(ctx, rec); err != nil {
 			return err
 		}
-		if _, err = rec.Await(ctx, c.Done); err != nil {
-			return err
-		}
-		if c.variant.tools == nil {
-			return d.rt.verifyDelivery(ctx, rec)
-		}
-		if _, err = rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "restricted-on-hold" }); err != nil {
-			return err
-		}
-		// The acceptance notice waits for the refusal, then the owner pauses.
-		// Only the initial turn and the pause acknowledgment request closure.
-		return awaitClosures(ctx, rec, 2)
+		return c.Observe(ctx, rec, d.rt.Repo)
 	}
 	return d.scenario()
+}
+
+func (c legacyCase) finishRestricted(
+	ctx context.Context,
+	rec journeys.Recorder,
+	d *delivery,
+	held chan<- []*v1.EpicStep,
+) error {
+	failed := func(e journeys.Event) bool { return e.Kind == journeys.Prompt && e.Phase == "end" && e.Outcome != "ok" }
+	event, err := rec.Await(ctx, func(e journeys.Event) bool {
+		return failed(e) || e.Name == "review-restriction" && e.Source == "planner"
+	})
+	if err != nil || failed(event) {
+		return errors.New("missing reviewer refusal handoff")
+	}
+	steps, err := c.ReviewSteps(ctx, d.rt.URL, director.ChangeID)
+	if err != nil {
+		return err
+	}
+	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Intervention, Name: "hold-restricted-review", Phase: "end"})
+	held <- steps
+	acknowledged := false
+	event, err = rec.Await(ctx, func(e journeys.Event) bool {
+		if e.Source == "director" && e.Name == "restricted-on-hold" {
+			acknowledged = true
+		}
+		return failed(e) || acknowledged && e.Kind == journeys.Prompt && e.Phase == "end" && e.Role == "director"
+	})
+	if err != nil || failed(event) {
+		return errors.New("historical reviewer readback failed")
+	}
+	if err := d.rt.settleDirector(ctx, rec); err != nil {
+		return err
+	}
+	if err := d.noPublication(ctx); err != nil {
+		return err
+	}
+	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"})
+	return nil
 }
 
 // legacyRoute returns one routing case per variant. deliver builds the delivery world that carries c; legacyRoute

@@ -133,6 +133,10 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 	command := func(f func(*legacyCommand)) routeEdit { return turns(func(x *legacyTurn) { f(&x.Command) }) }
 	read := func(f func(*legacyRead)) routeEdit { return editEvents(legacyReadEvent, f) }
 	ret := func(raw string) routeEdit { return turns(func(x *legacyTurn) { x.Return = json.RawMessage(raw) }) }
+	release := func(from, to string) routeEdit {
+		return policyEdit(func(e journeys.Event) bool { return e.Kind == journeys.Prompt && e.Role == "verifier" },
+			func(e *journeys.Event) { e.Data = []byte(strings.Replace(string(e.Data), from, to, 1)) })
+	}
 	// The fault native routing shipped with: the stored Claude tools reached Codex, which refused to launch.
 	oldFault := legacyChain(dropEvents(legacyTurnEvent), dropEvents("model"), dropEvents(legacyDiffEvent),
 		read(func(r *legacyRead) { r.End, r.Reason, r.Results = "failed", legacyRefusal, "" }))
@@ -187,7 +191,10 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 		{"other agent", historical, "accepted", read(func(r *legacyRead) { r.Agent = "orrery-reviewer-floor" })},
 		{"no read back", historical, "accepted", dropEvents(legacyReadEvent)},
 		{"specialist omitted from release", historical, "accepted", dropEvents("turn")},
-		{"release with no hold", restricted, "refused", dropEvents("restricted-on-hold")},
+		{"wrong specialist step", historical, "accepted", release(legacyStep, "other")},
+		{"stale specialist verdict", historical, "accepted", release(`"revision":"`+legacyRevision, `"revision":"`+legacyBase)},
+		{"failed specialist verdict", historical, "accepted", release(`"verdict":"holds"`, `"verdict":"fails"`)},
+		{"pause not acknowledged", restricted, "refused", dropEvents("restricted-on-hold")},
 		{"publication not checked", restricted, "refused", dropEvents("publication-blocked")},
 		{"launched anyway", restricted, "no-launch", func(t *testing.T, events []journeys.Event) []journeys.Event {
 			t.Helper()
@@ -242,8 +249,17 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 		Command: legacyCommand{Argv: []string{"git", "diff", legacyBase, legacyRevision}, Output: legacyDiffText},
 		Return:  json.RawMessage(legacyReturn(t, "done", "holds", legacyEvidence)),
 	}
-	brief := strings.Replace(ordinaryTestBrief, `"candidate":"tip"`, `"candidate":"`+legacyRevision+`","epicReviews":[{"name":"integration","step":"`+legacyStep+`","revision":"`+legacyRevision+`","verdict":"holds"}]`, 1)
-	prompt := strings.ReplaceAll(ordinaryTestPrompt(t, brief, "accepted-claim", "greeting-test"), `"tip"`, `"`+legacyRevision+`"`)
+	brief := strings.Replace(
+		ordinaryTestBrief,
+		`"candidate":"tip"`,
+		`"candidate":"`+legacyRevision+`","epicReviews":[{"name":"integration","step":"`+legacyStep+`","revision":"`+legacyRevision+`","verdict":"holds"}]`,
+		1,
+	)
+	prompt := strings.ReplaceAll(
+		ordinaryTestPrompt(t, brief, "accepted-claim", "greeting-test"),
+		`"tip"`,
+		`"`+legacyRevision+`"`,
+	)
 	return []journeys.Event{
 		{Source: "peer", Kind: journeys.Process, Name: "model", Phase: "start", Attempt: turn.Attempt,
 			Role: legacyAgent, Harness: turn.Harness, Model: turn.Model},
