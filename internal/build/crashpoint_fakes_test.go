@@ -239,12 +239,15 @@ func implementerReturnJSON(commit string) string {
 // crashPlanReturn is the planner's return for a turn that plans one task and asks the owner one question. The epic has
 // no steerer, so the question routes the run's one owner notice, whose window to its told marker the harness checks.
 const crashPlanReturn = `{"status":"done","decisions":["use the store"],` +
-	`"tasks":[{"title":"Build the thing","deliverable":"the thing holds","files":["thing.go"],` +
+	`"verification":"{\"gates\":[],\"reproductions\":[]}","actions":[],"question_calls":"",` +
+	`"tasks":[{"contributes":[],"test_changes":[],"depends_on":"","title":"Build the thing",` +
+	`"deliverable":"the thing holds","files":["thing.go"],` +
 	`"requirements":["R1"],"gate":"check","evidence":"{\"writer\":\"feature-medium\",` +
 	`\"writer_reason\":\"shared work\",\"primary\":{\"capture\":[\"scripts/check\"],\"limit\":60,` +
 	`\"artifacts\":[],\"supplied\":[],\"conclusion\":\"the thing holds\",\"judge\":\"the judge\"}}"}],"outline":"one task","questions":[` +
 	`{"label":"which-store","text":"which store?","choices":[` +
-	`{"id":"sqlite","does":"Keep the store in SQLite."},{"id":"files","does":"Write the store to files."}],` +
+	`{"id":"sqlite","does":"Keep the store in SQLite.","closes":"","waits":"","releases":false},` +
+	`{"id":"files","does":"Write the store to files.","closes":"","waits":"","releases":false}],` +
 	`"recommended":"sqlite","why":"The tables already hold the epic.","catastrophe":"irreversible-step",` +
 	`"confidence":"high","replaces":""}],"outcome":"work"}`
 
