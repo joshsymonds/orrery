@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -98,17 +99,45 @@ func storedBaseOf(epic store.ChangeRow) (string, error) {
 }
 
 // startReviewUnits starts each unit act asks for under its id, labeled with the epic and the path of act's run, in the
-// order of the units. A start error is returned, and the units after it wait for a later pass.
+// order of the units. A reviewer missing its inputs or a permanently refused step
+// leaves a gap. A transient step error is returned for retry.
 func (r *Runner) startReviewUnits(ctx context.Context, epic store.ChangeRow, act Action) error {
 	for _, unit := range act.Units {
 		start, err := r.reviewUnitStart(ctx, epic, act, unit)
 		if err != nil {
+			if strings.HasPrefix(unit.Part, reviewerPart) || refusedForGood(err) {
+				return r.failReviewUnit(ctx, epic.ID, act, unit, err)
+			}
 			return fmt.Errorf("start unit %s: %w", unit.ID, err)
 		}
 		start.ID, start.Epic, start.Task = unit.ID, epic.ID, act.Path
 		if _, err = r.steps.Start(ctx, start); err != nil {
+			if refusedForGood(err) {
+				return r.failReviewUnit(ctx, epic.ID, act, unit, err)
+			}
 			return fmt.Errorf("start step %s: %w", unit.ID, err)
 		}
+	}
+	return nil
+}
+
+// Persist the failure against the exact attempt the drive read. A successful
+// write wakes the walk, which starts any remaining units and reports the gaps
+// through the usual review ledger. No step ran for this try.
+func (r *Runner) failReviewUnit(ctx context.Context, epic string, act Action, unit kinds.Unit, cause error) error {
+	run := act.Run
+	failures, err := kinds.ReviewStartFailures(run.Result)
+	if err != nil {
+		return fmt.Errorf("record refusal of %s: %w", unit.ID, err)
+	}
+	failures[unit.ID] = fmt.Sprintf("%s did not start at %s: %v", unit.Part, run.Revision, cause)
+	result, err := json.Marshal(failures)
+	if err != nil {
+		return fmt.Errorf("encode review failures: %w", err)
+	}
+	_, err = r.store.SwapIntegrateRunResult(ctx, epic, act.Path, run.Attempt, run.Result, string(result), r.now())
+	if err != nil {
+		return fmt.Errorf("record refusal of %s: %w", unit.ID, err)
 	}
 	return nil
 }

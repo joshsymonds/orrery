@@ -36,8 +36,7 @@ const (
 // EpicReview returns it with any preparation failure, its node runs as NodeRuns returns them, its checks as
 // NodeChecks returns them, its evidence runs as EvidenceRuns returns them, less the runs whose kept spec is no longer
 // current with the item now stored under their Item, its steps, its release runs as ReleaseRuns returns them, how many
-// of its triggers and of its
-// amend_evidence actions are pending, and how many of its planner actions are pending.
+// of its triggers and of its amend_evidence actions are pending, and how many of its planner actions are pending.
 // GapTurns, Unresolvable and Reruns hold its gap turns, its unresolvable gaps and its review reruns as GapTurns,
 // UnresolvableGaps and ReviewReruns return them. Rounds holds its integrate rounds as readIntegrateRounds reads them,
 // Rulings the rulings on its reproductions as ReproRulings returns them, and Triages its gate triages as GateTriages
