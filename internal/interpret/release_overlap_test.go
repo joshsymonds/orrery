@@ -73,7 +73,12 @@ func TestOverlappingReleasePushes(t *testing.T) {
 			len(w.fakes.checks.calls),
 		)
 	}
-	t.Logf("two reviews, one merge gate and three push attempts. Origin contains %s and %s at %s", first, second, merged)
+	t.Logf(
+		"two reviews, one merge gate and three push attempts. Origin contains %s and %s at %s",
+		first,
+		second,
+		merged,
+	)
 }
 
 func queueReviewedPush(t *testing.T, w *releaseWorld, id, tip string) {

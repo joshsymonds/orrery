@@ -26,22 +26,19 @@ func (l *mergeLedger) MergeAgreement(_ context.Context, epic store.ChangeRow) (p
 
 func newMergeGateWorld(t *testing.T) (conflictWorld, *mergeLedger) {
 	t.Helper()
-	w := newReleaseWorld(t, &recordingEnding{})
-	w.gates = alwaysLintGates()
-	remote := mergeRemote(t, w.repo)
-	tip := nodeEpicBranch(t, w.repo, "README")
-	origin := mergeOriginCommit(t, remote, "README")
-	w.createEpic(runEpic, store.PhaseClean, tagStep())
-	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}, activateMerge(w, tip)
+	w := newAlwaysWorld(t)
+	return w, activateMerge(w.releaseWorld, w.tip)
 }
 
 // Give the release the proof pin and integrated revision its merge must preserve.
 func activateMerge(w *releaseWorld, tip string) *mergeLedger {
 	w.t.Helper()
 	execStoreFile(w.t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", tip, runEpic)
+	ledger := activateRelease(w)
+	epic := w.flowOf(runEpic).Epic
 	rev := proof.AgreementRevision{Contract: "C1", Version: 1, Plan: 1}
 	l := &mergeLedger{
-		releaseLedger: activateRelease(w),
+		releaseLedger: ledger,
 		spec: proof.ActivationSpec{
 			Actor:         "director",
 			Authority:     "reviewed",
@@ -52,13 +49,12 @@ func activateMerge(w *releaseWorld, tip string) *mergeLedger {
 			Effective:     rev,
 			Authorized:    rev,
 			Snapshot:      "snapshot",
-			AgreementBase: w.flowOf(runEpic).Epic.Base,
+			AgreementBase: epic.ProofPin.Base,
 			ExecutionBase: tip,
 			TargetRef:     "refs/heads/main",
 		},
 	}
 	w.runner.proofStages = enginehost.NewProofStages(l)
-	epic := w.flowOf(runEpic).Epic
 	l.spec.DeclarationDigest, l.spec.PolicyDigest = epic.ProofPin.SHA256, epic.ProofStages.SHA256
 	return l
 }

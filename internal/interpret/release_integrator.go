@@ -481,7 +481,7 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
 	}
 	if !run.Passed && row.Schema == OrdinaryIntegratorSchema && decodeErr == nil {
-		run.Reason = withLines(run.Reason, requestedGateLines(ret))
+		run.Reason = withLines(run.Reason, givenGateLines(ret))
 	}
 	return r.saveIntegratorRound(ctx, epic.ID, run, replan, reviews)
 }
@@ -547,7 +547,7 @@ func (r *Runner) passIntegrator(
 }
 
 // A blocked or refused return can explain a selection but cannot attest execution.
-func requestedGateLines(ret integratorReturn) []string {
+func givenGateLines(ret integratorReturn) []string {
 	lines := make([]string, 0, len(ret.Gates))
 	for _, choice := range ret.Gates {
 		action := "skipped"

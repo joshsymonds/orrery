@@ -313,7 +313,12 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	} {
 		id := workID(t, s, integrate.Path, ran.part)
 		if err := s.AddNodeCheck(ctx, store.NodeCheck{
-			ID: id, Epic: runEpic, Path: integrate.Path, Revision: ran.revision, Gate: "check", Argv: []string{"just", "check"},
+			ID:       id,
+			Epic:     runEpic,
+			Path:     integrate.Path,
+			Revision: ran.revision,
+			Gate:     "check",
+			Argv:     []string{"just", "check"},
 		}, runClock()); err != nil {
 			t.Fatalf("AddNodeCheck %s: %v", ran.part, err)
 		}
@@ -330,7 +335,12 @@ func TestReviewStartGivesGateOutputReviewersTheDoneGateChecksAtTheFrozenRevision
 	if err := s.RecordNodeResult(ctx, runEpic, integrate.Path, integrate.Attempt, selection); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.EndNodes(ctx, runEpic, []store.NodeEnd{{Path: integrate.Path, Outcome: "passed"}}, runClock()); err != nil {
+	if err := s.EndNodes(
+		ctx,
+		runEpic,
+		[]store.NodeEnd{{Path: integrate.Path, Outcome: "passed"}},
+		runClock(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	run := reviewWorkFrozenRun(t, s)

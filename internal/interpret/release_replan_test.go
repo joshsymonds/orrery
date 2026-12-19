@@ -245,6 +245,22 @@ func (w replanWorld) claimReplanTurn() (store.EpicTurn, string) {
 // completeReplanTurn completes turn with outcome and tasks, and passes.
 func (w replanWorld) completeReplanTurn(turn store.EpicTurn, outcome string, tasks ...store.EpicTaskInput) {
 	w.t.Helper()
+	if len(tasks) != 0 {
+		// Integration reads the selection from the step of the governing turn.
+		ctx := w.t.Context()
+		id := fmt.Sprintf("replan-%d", turn.Seq)
+		step := store.StepAdd{ID: id, Epic: runEpic, Agent: "planner", Schema: planner.Schema, ReadOnly: true}
+		if err := w.s.ApplyEngine(ctx, []store.EngineOp{step}, runClock()); err != nil {
+			w.t.Fatal(err)
+		}
+		if err := w.s.SetTurnStep(ctx, runEpic, turn.Seq, id); err != nil {
+			w.t.Fatal(err)
+		}
+		w.endStep(id, "done", "done", map[string]any{
+			"outcome":      outcome,
+			"verification": `{"gates":[{"gate":"lint","run":true,"reason":"check the correction"}],"reproductions":[]}`,
+		})
+	}
 	plan := store.PlannerTurnResult{
 		Decisions: []string{},
 		Tasks:     tasks,
@@ -320,8 +336,9 @@ func TestReleaseIntegratorCandidateSideReplansThenReleasesFromNewCandidate(t *te
 	w.pass()
 	nodeEndCheck(t, w.s, workID(t, w.s, replanBatchPath, "done 1"), 0, "")
 	w.pass()
-	if batch := runAt(t, w.s, replanBatchPath); batch.State != store.NodeEnded || batch.Outcome != "passed" {
-		t.Fatalf("batch = %+v, want it passed", batch)
+	if batch := runAt(t, w.s, replanBatchPath); batch.State != store.NodeEnded || batch.Outcome != "passed" ||
+		!strings.Contains(batch.Result, "check the correction") {
+		t.Fatalf("batch = %+v, want it passed with the replanner's verification", batch)
 	}
 	newTip := nodeGit(t, w.repo, "rev-parse", "refs/heads/"+nodeBranchName)
 	if newTip == w.tip {
