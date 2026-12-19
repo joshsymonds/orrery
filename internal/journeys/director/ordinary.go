@@ -8,6 +8,12 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
+// ProposeDefaultRoster leaves all reviewer assignments to the project's
+// defaults in both the agreement and the Change.
+func ProposeDefaultRoster(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, greeting)
+}
+
 // ProposeWithExampleGate adds a selectable gate alongside the mandatory package check.
 func ProposeWithExampleGate(ctx context.Context, call Call, repo, host string, when time.Time) error {
 	return proposeWithGate(ctx, call, repo, host, when, "example")
