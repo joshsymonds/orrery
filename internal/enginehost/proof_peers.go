@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // A subscription grants no access. It only signals when to look for a
@@ -70,7 +71,7 @@ func (s *checkSubscriptions) enter(ids []string, in StageInventory, key proof.St
 // Withdrawal leaves an outstanding revision without an application. A
 // negative application retains its own decision and recovery path.
 func reopenedCheckRevision(rows []proof.StageProgress, key proof.StageKey, obligation string) int64 {
-	if key.Stage == "integrate" || key.Stage == "take_main" {
+	if key.Stage == integrateBinding || key.Stage == store.TakeMainKind {
 		for _, row := range rows {
 			if row.Key == key && row.Obligation == obligation && row.Disposition == proof.Outstanding &&
 				row.ApplicationID == "" {
