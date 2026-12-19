@@ -36,7 +36,8 @@ func commissionCase() journeys.Scenario {
 		}
 		const config = ".orrery/project.toml"
 		entries, err := reviewers.ParseProject(config, []byte(policy.Declaration))
-		if err != nil || len(entries) != 1 || len(entries[0].MustNot) != len(parsimonyReasons()) || policy.Stages == "" {
+		if err != nil || len(entries) != 1 || len(entries[0].MustNot) != len(parsimonyReasons()) ||
+			policy.Stages == "" {
 			return errors.New("missing pinned policy")
 		}
 		rules = entries[0].MustNot
@@ -71,7 +72,16 @@ func commissionCase() journeys.Scenario {
 		case parsimonyRole:
 			raw, err = d.reviewParsimony(t, policy, rules)
 			if err == nil {
-				t.rec.Emit(journeys.Event{Source: "reviewer", Kind: journeys.Proof, Name: "specialist-step", Role: t.role, Attempt: t.Attempt, Data: []byte(t.Caller)})
+				t.rec.Emit(
+					journeys.Event{
+						Source:  "reviewer",
+						Kind:    journeys.Proof,
+						Name:    "specialist-step",
+						Role:    t.role,
+						Attempt: t.Attempt,
+						Data:    []byte(t.Caller),
+					},
+				)
 			}
 		case "verifier":
 			if err := d.noPublication(ctx); err != nil {
@@ -91,7 +101,9 @@ func commissionCase() journeys.Scenario {
 		}
 		t.Structured = raw
 		if err != nil {
-			t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "participant-failed", Outcome: t.role})
+			t.rec.Emit(
+				journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "participant-failed", Outcome: t.role},
+			)
 			return "", err
 		}
 		if t.role == "implementer" || t.role == "verifier" {
@@ -111,6 +123,7 @@ func commissionCase() journeys.Scenario {
 	}
 	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return s == "publication" })
 	names := []string{"signed-tag", "pin", "controller-active", "workers-active", "publication-restart", "fulfilled"}
+	sc.Required = append(sc.Required, "delivery-work")
 	sc.Required = append(sc.Required, names...)
 	sc.Required = append(sc.Required, "gate-reports", "specialist-gate-output", "task-evidence", "assessment-reads")
 	check := sc.Verdict
@@ -128,10 +141,20 @@ func commissionCase() journeys.Scenario {
 		if init := d.initial.Load(); init != nil {
 			base = *init
 		}
-		return append(checks, journeys.Check{Name: "gate-reports", Pass: reportedGates(events, base, []string{"base", "changed", "whole"})},
+		return append(
+			checks,
+			journeys.Check{
+				Name: "gate-reports",
+				Pass: reportedGates(events, base, []string{"base", "changed", "whole"}),
+			},
 			journeys.Check{Name: "specialist-gate-output", Pass: specialistCarried(events, candidate)},
 			journeys.Check{Name: "task-evidence", Pass: taskEvidence(events)},
-			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)})
+			journeys.Check{
+				Name: "delivery-work",
+				Pass: commissionWork(sc.Name, events) && commissionAttribution(events),
+			},
+			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
+		)
 	}
 	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 11, "coverage": 2, "changed": 1})
 }
@@ -155,15 +178,37 @@ func (d *delivery) writeCLI(t *turn) ([]byte, error) {
 	if _, err = t.call([]byte(project.CLIFixed), "tee", workflow.GreetingFile); err != nil {
 		return nil, err
 	}
-	if _, err = fanoutGit(t, "commit", "-qm", "Encode greetings as JSON", "--", workflow.GreetingFile, workflow.TestFile); err != nil {
+	if _, err = fanoutGit(
+		t,
+		"commit",
+		"-qm",
+		"Encode greetings as JSON",
+		"--",
+		workflow.GreetingFile,
+		workflow.TestFile,
+	); err != nil {
 		return nil, err
 	}
 	rev, err := fanoutGit(t, "rev-parse", "HEAD")
 	if err != nil {
 		return nil, err
 	}
-	t.rec.Emit(journeys.Event{Kind: journeys.Proof, Source: "writer", Name: "task-commit", Attempt: t.Attempt, Data: []byte(rev)})
-	return json.Marshal(map[string]string{"status": "done", "summary": "Reproduced invalid JSON in " + brief.receipt + " and switched to encoding/json. Added a plain greeting example.", "commit": rev})
+	t.rec.Emit(
+		journeys.Event{
+			Kind:    journeys.Proof,
+			Source:  "writer",
+			Name:    "task-commit",
+			Attempt: t.Attempt,
+			Data:    []byte(rev),
+		},
+	)
+	return json.Marshal(
+		map[string]string{
+			"status":  "done",
+			"summary": "Reproduced invalid JSON in " + brief.receipt + " and switched to encoding/json. Added a plain greeting example.",
+			"commit":  rev,
+		},
+	)
 }
 
 func taskReview(ctx context.Context, t *turn) ([]byte, error) {
@@ -187,7 +232,16 @@ func taskReview(ctx context.Context, t *turn) ([]byte, error) {
 	if answer.Execution == "" {
 		answer.Assertion = ""
 	}
-	t.rec.Emit(journeys.Event{Source: "reviewer", Name: kind, Kind: journeys.Proof, Attempt: t.Attempt, Outcome: answer.Execution + "-" + answer.Assertion, Data: raw})
+	t.rec.Emit(
+		journeys.Event{
+			Source:  "reviewer",
+			Name:    kind,
+			Kind:    journeys.Proof,
+			Attempt: t.Attempt,
+			Outcome: answer.Execution + "-" + answer.Assertion,
+			Data:    raw,
+		},
+	)
 	return raw, err
 }
 
@@ -206,7 +260,17 @@ func taskEvidence(events []journeys.Event) bool {
 	}
 	// The baseline, two task-gate assessments and two integration
 	// assessments are distinct from the witness and candidate claims.
-	return slices.Equal(assessments, []string{"SUCCEEDED-FAILED", "SUCCEEDED-SUCCEEDED", "SUCCEEDED-SUCCEEDED", "SUCCEEDED-SUCCEEDED", "SUCCEEDED-SUCCEEDED"}) && slices.Equal(claims, []string{"FAILED-SUCCEEDED", "SUCCEEDED-SUCCEEDED"})
+	return slices.Equal(
+		assessments,
+		[]string{
+			"SUCCEEDED-FAILED",
+			"SUCCEEDED-SUCCEEDED",
+			"SUCCEEDED-SUCCEEDED",
+			"SUCCEEDED-SUCCEEDED",
+			"SUCCEEDED-SUCCEEDED",
+		},
+	) &&
+		slices.Equal(claims, []string{"FAILED-SUCCEEDED", "SUCCEEDED-SUCCEEDED"})
 }
 
 func (d *delivery) cliChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
@@ -233,10 +297,30 @@ func (d *delivery) cliChanges(call witness.Call, b ordinaryBrief) ([]ordinaryCha
 		}
 	}
 	return []ordinaryChallenge{
-		{Source: "agreement", Duty: "conformance", Challenge: "Are both modes covered?", Finding: "The flag parser still sends plain names to Fprintln. Example checks plain stdout."},
-		{Source: "risk", Duty: "security", Challenge: "Can a supplied newline inject a second record?", Finding: "The JSON encoder escapes quotes and newlines in name."},
-		{Source: "risk", Duty: "performance", Challenge: "Does the CLI retain previous records?", Finding: "One struct per call is encoded directly to the supplied writer."},
-		{Source: "destination", Duty: "release", Challenge: "Is publication a fast-forward?", Finding: "Git confirms ancestry. A signed tag and pin precede activation."},
+		{
+			Source:    "agreement",
+			Duty:      "conformance",
+			Challenge: "Are both modes covered?",
+			Finding:   "The flag parser still sends plain names to Fprintln. Example checks plain stdout.",
+		},
+		{
+			Source:    "risk",
+			Duty:      "security",
+			Challenge: "Can a supplied newline inject a second record?",
+			Finding:   "The JSON encoder escapes quotes and newlines in name.",
+		},
+		{
+			Source:    "risk",
+			Duty:      "performance",
+			Challenge: "Does the CLI retain previous records?",
+			Finding:   "One struct per call is encoded directly to the supplied writer.",
+		},
+		{
+			Source:    "destination",
+			Duty:      "release",
+			Challenge: "Is publication a fast-forward?",
+			Finding:   "Git confirms ancestry. A signed tag and pin precede activation.",
+		},
 		{Source: "before-after", Duty: "assurance", Challenge: "Is the failure reproduced?", Finding: b.BeforeAfter},
 	}, nil
 }
@@ -383,5 +467,8 @@ func recoveredPin(events []journeys.Event, candidate string) bool {
 			order = append(order, e.Name)
 		}
 	}
-	return slices.Equal(order, []string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", "workers-active"})
+	return slices.Equal(
+		order,
+		[]string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", "workers-active"},
+	)
 }

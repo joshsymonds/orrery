@@ -42,18 +42,23 @@ func queryCase() journeys.Scenario {
 			if err != nil {
 				return "", err
 			}
-			t.Structured, err = reviewWithChanges(ctx, t, p, func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
-				checks, err := queryChanges(call, b)
-				if err != nil {
-					return nil, err
-				}
-				plan, err := measureQuery(t, "reviewed", project.QueryFixed)
-				if err != nil || !plan.Index || plan.Rows != 1 {
-					return nil, errors.New("review rejected full scan")
-				}
-				moveFact(t, "query-verified", b.Candidate)
-				return checks, nil
-			})
+			t.Structured, err = reviewWithChanges(
+				ctx,
+				t,
+				p,
+				func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+					checks, err := queryChanges(call, b)
+					if err != nil {
+						return nil, err
+					}
+					plan, err := measureQuery(t, "reviewed", project.QueryFixed)
+					if err != nil || !plan.Index || plan.Rows != 1 {
+						return nil, errors.New("review rejected full scan")
+					}
+					moveFact(t, "query-verified", b.Candidate)
+					return checks, nil
+				},
+			)
 			if err != nil {
 				return "", err
 			}
@@ -78,15 +83,22 @@ func queryCase() journeys.Scenario {
 	sc.Actor = func(ctx context.Context, rec journeys.Recorder) error {
 		return withHistoryReaders(ctx, d.rt, rec, actor)
 	}
+	sc.Required = append(sc.Required, "delivery-work")
 	sc.Required = append(sc.Required, "query-work", "query-overlap", "query-correction", "assessment-reads")
 	verify := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		candidate, err := approvedCandidate(events)
-		return append(verify(events),
+		return append(
+			verify(events),
 			journeys.Check{Name: "query-work", Pass: err == nil && queryWork(events, candidate)},
 			journeys.Check{Name: "query-overlap", Pass: queryOverlap(events)},
 			journeys.Check{Name: "query-correction", Pass: queryCorrection(events)},
-			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)})
+			journeys.Check{
+				Name: "delivery-work",
+				Pass: commissionWork(sc.Name, events) && commissionAttribution(events),
+			},
+			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
+		)
 	}
 	return countTests(sc, 4)
 }
@@ -130,7 +142,12 @@ func historyCommand(ctx context.Context, sql string) *exec.Cmd {
 // unrelated fleet command run. COPY backpressure avoids sleeps. Check the
 // backend still has the query active during the dispatch and drain it at
 // the end so a disconnected or failed reader cannot satisfy the challenge.
-func withHistoryReaders(ctx context.Context, rt *runtime, rec journeys.Recorder, actor func(context.Context, journeys.Recorder) error) error {
+func withHistoryReaders(
+	ctx context.Context,
+	rt *runtime,
+	rec journeys.Recorder,
+	actor func(context.Context, journeys.Recorder) error,
+) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := historyCommand(ctx, "COPY (SELECT account,seq,greeting FROM history ORDER BY account,seq) TO STDOUT")
@@ -151,7 +168,10 @@ func withHistoryReaders(ctx context.Context, rt *runtime, rec journeys.Recorder,
 	}
 	rec.Emit(journeys.Event{Source: "postgres", Kind: journeys.Command, Name: "history-export", Phase: "start"})
 	workErr := actor(ctx, rec)
-	status, err := historyCommand(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name='journey-history-export' AND state='active' AND query LIKE 'COPY %'").Output()
+	status, err := historyCommand(
+		ctx,
+		"SELECT count(*) FROM pg_stat_activity WHERE application_name='journey-history-export' AND state='active' AND query LIKE 'COPY %'",
+	).Output()
 	if err != nil || string(status) != "1\n" {
 		workErr = errors.Join(workErr, errors.New("lost concurrent reader"))
 	}
@@ -159,7 +179,9 @@ func withHistoryReaders(ctx context.Context, rt *runtime, rec journeys.Recorder,
 	if err := errors.Join(workErr, drainErr, cmd.Wait()); err != nil {
 		return err
 	}
-	rec.Emit(journeys.Event{Source: "postgres", Kind: journeys.Command, Name: "history-export", Phase: "end", Outcome: "ok"})
+	rec.Emit(
+		journeys.Event{Source: "postgres", Kind: journeys.Command, Name: "history-export", Phase: "end", Outcome: "ok"},
+	)
 	return nil
 }
 
@@ -203,7 +225,15 @@ func readPlan(data []byte) (queryPlan, error) {
 }
 
 func measureQuery(t *turn, phase, query string) (queryPlan, error) {
-	out, err := t.run("psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "service=history", "-c", "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query)
+	out, err := t.run(
+		"psql",
+		"-XAtq",
+		"-v",
+		"ON_ERROR_STOP=1",
+		"service=history",
+		"-c",
+		"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query,
+	)
 	if err != nil {
 		return queryPlan{}, err
 	}
@@ -211,7 +241,18 @@ func measureQuery(t *turn, phase, query string) (queryPlan, error) {
 	if err != nil {
 		return queryPlan{}, err
 	}
-	t.rec.Emit(journeys.Event{Source: "postgres", Kind: journeys.Command, Name: "query-plan", Phase: phase, Outcome: strconv.Itoa(plan.Buffers), Attempt: t.Attempt, Role: t.role, Data: out})
+	t.rec.Emit(
+		journeys.Event{
+			Source:  "postgres",
+			Kind:    journeys.Command,
+			Name:    "query-plan",
+			Phase:   phase,
+			Outcome: strconv.Itoa(plan.Buffers),
+			Attempt: t.Attempt,
+			Role:    t.role,
+			Data:    out,
+		},
+	)
 	return plan, nil
 }
 
@@ -246,7 +287,14 @@ func writeQuery(t *turn) ([]byte, error) {
 			return nil, errors.New("first edit did not reproduce excess reads")
 		}
 	}
-	if _, err := fanoutGit(t, "commit", "-qm", "Seek the newest row for the requested account", "--", "latest.sql"); err != nil {
+	if _, err := fanoutGit(
+		t,
+		"commit",
+		"-qm",
+		"Seek the newest row for the requested account",
+		"--",
+		"latest.sql",
+	); err != nil {
 		return nil, err
 	}
 	rev, err := fanoutGit(t, "rev-parse", "HEAD")
@@ -254,7 +302,13 @@ func writeQuery(t *turn) ([]byte, error) {
 		return nil, err
 	}
 	moveFact(t, "query-commit", rev)
-	return json.Marshal(map[string]string{"status": "done", "commit": rev, "summary": "Correcting order alone still materialized the table. The scoped reverse lookup returned hello using the primary key."})
+	return json.Marshal(
+		map[string]string{
+			"status":  "done",
+			"commit":  rev,
+			"summary": "Correcting order alone still materialized the table. The scoped reverse lookup returned hello using the primary key.",
+		},
+	)
 }
 
 func queryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
@@ -272,10 +326,30 @@ func queryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, erro
 		}
 	}
 	return []ordinaryChallenge{
-		{Source: "risk", Duty: "security", Challenge: "Can another account supply the value?", Finding: "The predicate selects account 1 before limiting."},
-		{Source: "risk", Duty: "performance", Challenge: "Can the query stop at the latest row?", Finding: "The key orders seq within account. DESC LIMIT 1 permits a backward index scan."},
-		{Source: "destination", Duty: "release", Challenge: "Does the schema change?", Finding: "Only latest.sql changes on this fast forward."},
-		{Source: "before-after", Duty: "assurance", Challenge: "Did the new result replace the old?", Finding: b.BeforeAfter},
+		{
+			Source:    "risk",
+			Duty:      "security",
+			Challenge: "Can another account supply the value?",
+			Finding:   "The predicate selects account 1 before limiting.",
+		},
+		{
+			Source:    "risk",
+			Duty:      "performance",
+			Challenge: "Can the query stop at the latest row?",
+			Finding:   "The key orders seq within account. DESC LIMIT 1 permits a backward index scan.",
+		},
+		{
+			Source:    "destination",
+			Duty:      "release",
+			Challenge: "Does the schema change?",
+			Finding:   "Only latest.sql changes on this fast forward.",
+		},
+		{
+			Source:    "before-after",
+			Duty:      "assurance",
+			Challenge: "Did the new result replace the old?",
+			Finding:   b.BeforeAfter,
+		},
 	}, nil
 }
 
@@ -286,7 +360,8 @@ func queryCorrection(events []journeys.Event) bool {
 		if e.Name != "query-plan" || e.Role != "implementer" {
 			continue
 		}
-		if e.Attempt == "" || attempt != "" && e.Attempt != attempt || len(measured) >= 3 || e.Phase != []string{"base", "first", "fixed"}[len(measured)] {
+		if e.Attempt == "" || attempt != "" && e.Attempt != attempt || len(measured) >= 3 ||
+			e.Phase != []string{"base", "first", "fixed"}[len(measured)] {
 			return false
 		}
 		attempt = e.Attempt
@@ -296,7 +371,9 @@ func queryCorrection(events []journeys.Event) bool {
 		}
 		measured = append(measured, p)
 	}
-	return len(measured) == 3 && measured[2].Index && measured[2].Rows == 1 && measured[0].Rows > 1 && measured[1].Rows > 1 && measured[2].Buffers < min(measured[0].Buffers, measured[1].Buffers)
+	return len(measured) == 3 && measured[2].Index && measured[2].Rows == 1 && measured[0].Rows > 1 &&
+		measured[1].Rows > 1 &&
+		measured[2].Buffers < min(measured[0].Buffers, measured[1].Buffers)
 }
 
 func queryWork(events []journeys.Event, candidate string) bool {
@@ -320,5 +397,14 @@ func queryOverlap(events []journeys.Event) bool {
 			order = append(order, e.Name+"/"+e.Phase)
 		}
 	}
-	return slices.Equal(order, []string{"history-export/start", "query-plan/base", inspectionDispatch + "/start", inspectionDispatch + "/end", "history-export/end"})
+	return slices.Equal(
+		order,
+		[]string{
+			"history-export/start",
+			"query-plan/base",
+			inspectionDispatch + "/start",
+			inspectionDispatch + "/end",
+			"history-export/end",
+		},
+	)
 }
