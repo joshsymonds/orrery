@@ -22,6 +22,12 @@ The [recorded comparison](readiness-runs.csv) passed 105 assertions across four 
 * Clean movement adds an integrator and a second independent reviewer. The package gate on the merge and fresh claim observations protect the combined result. Compared with the earlier run the clean case uses 91 peer commands in place of 92 and the failing case uses 43 in place of 44. Both savings come from removing the integrator’s gate submission. Two package checks still run across the two revisions.
 * The failing neighbor case runs both gates. The second fails a real test. The Director receives the cause. The neighbor remains on main, with no private publication or fulfillment. This stops at recovery handoff. It does not demonstrate the subsequent repair.
 
+## Where the context goes
+
+The [per-role counts](readiness-roles.csv) sum to the observed peer totals for each case. For stable delivery the planner receives 57,798 of 86,443 prompt bytes (67%). The Director’s two prompts total just 790 bytes, but the 29 replies to its commands add 85,340 bytes. The three assessment pages account for 38,158 of those reply bytes. Counting them again would overstate the work.
+
+The specialist adds 10,748 prompt bytes directly. The verifier’s prompt also grows by 9,958 bytes. Together these account for 20,706 of the 21,081 extra prompt bytes in the specialist case. The project and checks also changed, so attributing the entire increase to one role would be misleading.
+
 ## What review changed
 
 Fable reviewed the combined increment and then the corrections. The follow-up found two more issues, both reproduced and covered below.
