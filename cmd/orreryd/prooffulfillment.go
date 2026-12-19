@@ -15,7 +15,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -196,22 +195,10 @@ func (c *fulfillmentCollector) start(ctx context.Context, changes map[string]boo
 	c.stages.assessments.Refresh()
 	ids, err := c.store.PendingFulfillments(ctx, slices.Collect(maps.Keys(changes))...)
 	if err != nil {
-		if c.stages.assessments != nil && ctx.Err() == nil {
+		if ctx.Err() == nil {
 			c.retry(changes)
 		}
 		return nil, fmt.Errorf("list fulfillment: %w", err)
-	}
-	// Only the private controller can park on a Director's assessment.
-	// Preserve the normal controller's serial scan and delivery order.
-	if c.stages.assessments == nil {
-		var gaps []error
-		work := &fulfillmentLane{full: len(changes) == 0, changes: changes}
-		for _, id := range ids {
-			if gap := c.collectRound(ctx, id, work); gap != nil {
-				gaps = append(gaps, gap)
-			}
-		}
-		return nil, errors.Join(gaps...)
 	}
 	rounds := make([]<-chan error, 0, len(ids))
 	for _, id := range ids {
@@ -269,7 +256,7 @@ func (c *fulfillmentCollector) drive(ctx context.Context, contract string) {
 func (c *fulfillmentCollector) round(ctx context.Context, contract string, work *fulfillmentLane) error {
 	delivery, err := c.store.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
 	if err != nil {
-		if c.stages.assessments != nil && ctx.Err() == nil {
+		if ctx.Err() == nil {
 			c.retry(work.woken())
 		}
 		return fmt.Errorf("read delivery %s: %w", contract, err)
@@ -373,13 +360,12 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	return errors.Join(errors.Join(gaps...), claimsErr)
 }
 
-// ready gives the working Director its combined wake when a pass under the private ordinary controller settled with
-// nothing outstanding without asking it anything. A pass that asked woke the Director at its first question, through the
-// desk, and the Director reads until collection settles; a gap reaches it as the gap.
+// ready wakes the working Director after a quiet, settled pass. The desk already woke the Director
+// if the pass asked a question. The Director reads until collection settles or reports a gap.
 func (c *fulfillmentCollector) ready(
 	ctx context.Context, d *v1.DeliveryRecord, pass *deskCollection, outcome collectionOutcome,
 ) error {
-	if c.stages.assessments == nil || !outcome.settled || outcome.gap != "" || pass.asked() {
+	if !outcome.settled || outcome.gap != "" || pass.asked() {
 		return nil
 	}
 	if err := c.store.FulfillmentReady(ctx, d, c.stages.host.fleetNow()); err != nil {
@@ -595,7 +581,7 @@ func (p *productionStages) collectClaims(ctx context.Context, pending, receivers
 	}
 	// A lone receiver has no sibling evidence to wait for or borrow. Keep
 	// its inventory and mandatory selection together through reservation.
-	if ordinary.Enabled() && len(receivers) == 1 && len(due) == 1 {
+	if len(receivers) == 1 && len(due) == 1 {
 		r := due[0]
 		return r.finish(ctx, p, func([]proof.StageProgress) error {
 			return p.driver.RunBinding(ctx, r.auth, r.spec, r.binding, *r.epic.ProofPin, r.claim, nil, r.rows)

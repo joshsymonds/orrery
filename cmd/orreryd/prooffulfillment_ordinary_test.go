@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -102,14 +102,23 @@ func (o *ordinaryJudge) AssessProof(
 	case o.asked <- struct{}{}:
 	default:
 	}
-	return o.desk.ask(ctx, o.judge(j), j, expectation)
+	verifier := stageVerifier{o.fixture.stages}
+	return verifier.AssessProof(ctx, j, expectation)
 }
 
 func (f *deliveryCase) useDirector(t *testing.T, script *proofStepScript) *ordinaryJudge {
 	t.Helper()
-	f.useJudges(t, script)
+	// Exercise the production stage dispatch and its principal-bound model.
+	// Only separate decisions, such as choosing reuse, use scripted steps.
+	h := f.stages.host
+	if h.steps == nil {
+		writeRoutingFile(t, filepath.Join(f.stages.getenv("XDG_CONFIG_HOME"), "orrery", "role-definitions.toml"),
+			roleDefinitionsText("verifier"))
+		h.steps = enginehost.NewSteps(enginehost.StepsConfig{Store: f.st, Writer: remoteGrantWriter(t, f.st)})
+		t.Cleanup(h.steps.Close)
+	}
 	bell := &storeBell{Store: f.st, raised: make(chan string, 16)}
-	f.stages.assessments = newFulfillmentDesk(bell, f.stages.host.fleetNow)
+	f.stages.assessments.notice = bell
 	judge := &ordinaryJudge{
 		fixtureJudge: &fixtureJudge{f, script},
 		desk:         f.stages.assessments,
@@ -191,6 +200,21 @@ func (f *deliveryCase) direct(ctx context.Context, judge *ordinaryJudge) <-chan 
 	return done
 }
 
+// collectAnswers counts Director assessments separately from verifier step starts.
+// A failed write can leave a gap even when both replies reached the collector.
+func (f *deliveryCase) collectAnswers(t *testing.T, judge *ordinaryJudge, want int, changes ...string) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	director := f.direct(ctx, judge)
+	err := f.collector.collect(ctx, changes...)
+	run := <-director
+	if run.err != nil || len(run.answered) != want || err == nil && run.final.Gap != "" {
+		t.Fatalf("Director answered %d, want %d: %+v, collection %v", len(run.answered), want, run, err)
+	}
+	return err
+}
+
 func (f *deliveryCase) shipBoth(t *testing.T) {
 	t.Helper()
 	f.placement.sources = f.inputs("producer")
@@ -240,12 +264,12 @@ func TestOrdinaryFulfillmentAsksTheDirector(t *testing.T) {
 	if run.err != nil || len(run.answered) != 2 || len(run.refused) != 1 || run.final.Gap != "" {
 		t.Fatalf("Director: %+v", run)
 	}
-	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
+	if script.starts != (proofStepCounts{}) || f.placement.launches != 2 {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 	f.requireNoWakeOwed(t, judge)
 	f.collectWithoutQuestions(t, judge)
-	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
+	if script.starts != (proofStepCounts{}) || f.placement.launches != 2 {
 		t.Fatalf("settled pass: verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 }
@@ -305,7 +329,7 @@ func TestOrdinaryFulfillmentWakesADirectorThatStoppedReading(t *testing.T) {
 	if err := <-turns; err != nil {
 		t.Fatal(err)
 	}
-	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
+	if script.starts != (proofStepCounts{}) || f.placement.launches != 2 {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 	if raised := judge.bell.raisedEvents(); len(raised) != 2 {
@@ -503,22 +527,10 @@ func (f *deliveryCase) withdrawnDirector(t *testing.T, judge *ordinaryJudge, pre
 	return before[0]
 }
 
-// The private policy selects each fresh mandatory measurement directly.
-// The control still commissions both selection decisions.
-func expectedFulfillmentStarts() proofStepCounts {
-	if ordinary.Enabled() {
-		return proofStepCounts{}
-	}
-	return proofStepCounts{selection: 2}
-}
-
 // A question that arrived while the Director was working must reach it
 // after the turn, even when no unrelated event comes along to wake dispatch.
 func TestOrdinaryFulfillmentDispatchesUnreadQuestionAfterTurn(t *testing.T) {
 	t.Parallel()
-	if !ordinary.Enabled() {
-		t.Skip("private ordinary delivery")
-	}
 	f := newDeliveryCase(t, false, false)
 	f.shipBoth(t)
 	ctx, cancel := context.WithCancel(t.Context())
