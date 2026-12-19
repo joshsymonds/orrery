@@ -70,9 +70,11 @@ func productionFixtureFiles(
 		}
 	})
 	p := host.proofStages
+	verifier, installed := host.proofRuns.Services.Model.(*stageVerifier)
+	app, bound := host.proofRuns.Services.Application.(enginehost.ProofApplicability)
 	if p == nil || host.broker == nil || host.pools != host.broker || host.warden == nil ||
 		!host.captures.SupportsProofRuns(host.broker) ||
-		host.proofRuns.Services.Model != p ||
+		!installed || verifier == nil || verifier.productionStages != p || !bound || app.Model != verifier ||
 		host.proofRuns.Services.Resolver != p ||
 		host.proofRuns.Ledger != st {
 		t.Fatal("daemon did not install the broker-backed proof service")
