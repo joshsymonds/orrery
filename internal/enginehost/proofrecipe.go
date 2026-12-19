@@ -187,7 +187,8 @@ func (project *ProjectRecipes) Materialize(
 	return exchange.recipe, err
 }
 
-// Resolve inventories a fresh detached candidate on every call.
+// Resolve authorizes every receiver. Only a matching probe within the same
+// inventory or its immediate reservation can supply a completed measurement.
 func (project *ProjectRecipes) Resolve(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -249,8 +250,8 @@ func (inv *RecipeInventory) reservationContext(ctx context.Context, auth proof.R
 
 func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_Manifest, error) {
 	cache := exchange.project.inventory
-	reserved, _ := ctx.Value(reservationInventoryKey{}).(discoveryResults)
-	if reserved != nil {
+	reserved, readOnly := ctx.Value(reservationInventoryKey{}).(discoveryResults)
+	if readOnly {
 		cache = reserved
 	}
 	if cache == nil && exchange.project.Discovery != nil && len(exchange.req.Manifest.RequestedOverlays) == 0 &&
@@ -275,7 +276,7 @@ func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_M
 		return proto.CloneOf(stored), nil
 	}
 	actual, err := exchange.measure(ctx)
-	if err == nil && reserved == nil {
+	if err == nil && !readOnly {
 		cache[digest] = proto.CloneOf(actual)
 	}
 	return actual, err

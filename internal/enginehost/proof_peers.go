@@ -148,13 +148,13 @@ func (d ProofStageDriver) driveInventory(ctx context.Context, auth proof.RunAuth
 			return &UnstartableMergeError{Member: member, Gaps: gaps}
 		}
 	}
+	driver := d
 	for len(in.Members) > 0 {
 		ids := make([]string, len(in.Members))
 		for i := range in.Members {
 			ids[i] = in.subscription(auth, spec, i)
 		}
-		out, err := d.driveBatch(ctx, auth, key, in, rows, ids, spec.Change)
-		d.immediate = nil // A peer wake starts a new evaluation.
+		out, err := driver.driveBatch(ctx, auth, key, in, rows, ids, spec.Change)
 		if err != nil {
 			return err
 		}
@@ -162,6 +162,7 @@ func (d ProofStageDriver) driveInventory(ctx context.Context, auth proof.RunAuth
 		if waitErr != nil {
 			return waitErr
 		}
+		driver.immediate = nil // A peer wake starts a new evaluation.
 		in.Members = pending
 	}
 	return nil

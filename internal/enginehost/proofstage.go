@@ -134,33 +134,7 @@ func (d ProofStageDriver) Drive(
 	o := &offers{d: d, auth: auth, key: key, in: in, out: out, errs: make([]error, len(out))}
 	o.review = d.Runs.reviewGroup(ctx, auth, key, in)
 	flush := func() { o.flush(ctx, false) }
-	var pending []pendingSelection
-	var forced int
-	for i, member := range in.Members {
-		p, err := d.prepareSelection(ctx, auth, key, in, member, &out[i])
-		if err != nil {
-			o.errs[i] = err
-			continue
-		}
-		p.index = i
-		if ordinary.Enabled() && out[i].Choice == nil {
-			out[i].Choice = p.onlyExecution(in)
-			if out[i].Choice != nil {
-				forced++
-			}
-		}
-		if out[i].Choice != nil {
-			o.errs[i] = d.commitSelection(ctx, key, p, &out[i])
-			o.queue(i)
-			continue
-		}
-		pending = append(pending, p)
-	}
-	// A restored choice may already have waited on a review. Only a wholly
-	// forced first selection still belongs to the inventory evaluation.
-	if forced != len(in.Members) {
-		o.d.immediate = nil
-	}
+	pending := o.prepareSelections(ctx)
 	d.decidePending(ctx, key, pending, flush, func(p pendingSelection, answer *proof.Record, err error) {
 		i := p.index
 		o.errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
@@ -187,6 +161,38 @@ type offers struct {
 	wg    sync.WaitGroup
 	// review collects the release claims of this Drive's launches into one integrated review. Nil elsewhere.
 	review *releaseGroup
+}
+
+// prepareSelections files immediate choices and returns those needing judgment.
+func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
+	var pending []pendingSelection
+	var forced int
+	for i, member := range o.in.Members {
+		p, err := o.d.prepareSelection(ctx, o.auth, o.key, o.in, member, &o.out[i])
+		if err != nil {
+			o.errs[i] = err
+			continue
+		}
+		p.index = i
+		if ordinary.Enabled() && o.out[i].Choice == nil {
+			o.out[i].Choice = p.onlyExecution(o.in)
+			if o.out[i].Choice != nil {
+				forced++
+			}
+		}
+		if o.out[i].Choice != nil {
+			o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
+			o.queue(i)
+			continue
+		}
+		pending = append(pending, p)
+	}
+	// A restored choice may already have waited on a review. Only a wholly
+	// forced first selection still belongs to the inventory evaluation.
+	if forced != len(o.in.Members) {
+		o.d.immediate = nil
+	}
+	return pending
 }
 
 // queue holds a run filed in this Drive until compatible siblings in this inventory have been judged.
@@ -1228,9 +1234,11 @@ func (d ProofStageDriver) RunBinding(
 	rows []proof.StageProgress,
 ) error {
 	var discovery proof.StageDiscovery
-	if ordinary.Enabled() && (binding.Stage == "release" || binding.Stage == fulfillmentStage) {
+	if ordinary.Enabled() && (binding.Stage == releaseStage || binding.Stage == fulfillmentStage) {
 		discovery = d.NewInventory().StageDiscovery
-		d.immediate, _ = discovery.(*RecipeInventory)
+		if inv, ok := discovery.(*RecipeInventory); ok {
+			d.immediate = inv
+		}
 	}
 	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, discovery)
 	if err != nil {
