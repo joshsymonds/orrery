@@ -7,8 +7,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Under the private ordinary delivery these events only inform the session they
-// would prompt, so they are finished without a prompt. The owner keeps the underlying events,
+// These events finish without an informational prompt. The owner keeps the underlying events,
 // and the delivery wakes the Director when there is work to judge:
 //
 //   - the owner's accept of a delivery agreement: the owner made it, the accept
@@ -21,11 +20,9 @@ import (
 //     actual reason. An interruption before send leaves the tell pending.
 //
 // Any other stop, an end with gaps, a question, a park and any change another session
-// makes still prompt as before. The store reports no delivery outside the
-// private ordinary delivery, so every other controller prompts as before.
+// makes still prompt. A standalone Change has no delivery handoff to replace its phase prompt.
 
-// informationalContract reports whether event is the owner's accept of a delivery agreement of the private ordinary
-// delivery.
+// informationalContract reports whether event is the owner's accept of a delivery agreement.
 func (e *EpicCallerEvents) informationalContract(ctx context.Context, event store.ContractEvent) (bool, error) {
 	if event.Session != "" || event.State != store.ContractAccepted {
 		return false, nil
