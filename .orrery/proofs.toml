@@ -63,6 +63,7 @@ members = [
   {id="scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations", selector="./internal/enginehost ^TestProjectMigrations_RepoDeclaresTheStoreMigrations$"},
   {id="scan-TestProjectRunner_RepoProjectFileParses", selector="./internal/enginehost ^TestProjectRunner_RepoProjectFileParses$"},
   {id="scan-TestProjectReport_RepoDeclaresBothGates", selector="./internal/enginehost ^TestProjectReport_RepoDeclaresBothGates$"},
+  {id="scan-TestIntegratedReviewKeepsOrreryTestParsimony", selector="./cmd/orreryd ^TestIntegratedReviewKeepsOrreryTestParsimony$"},
   {id="scan-TestMetrics", selector="./cmd/orreryd ^TestMetrics"},
   {id="scan-holder", selector="./internal/holder ."},
   {id="scan-session", selector="./internal/engine/session ."},
@@ -378,6 +379,12 @@ id = "scan-TestProjectReport_RepoDeclaresBothGates"
 recipe = "go-scans"
 scope = {required=true, phases=["check-changed"]}
 witnesses = [{id="scan-TestProjectReport_RepoDeclaresBothGates", member="scan-TestProjectReport_RepoDeclaresBothGates", assertion="./internal/enginehost ^TestProjectReport_RepoDeclaresBothGates$"}]
+
+[[obligations]]
+id = "scan-TestIntegratedReviewKeepsOrreryTestParsimony"
+recipe = "go-scans"
+scope = {required=true, phases=["check-changed"]}
+witnesses = [{id="scan-TestIntegratedReviewKeepsOrreryTestParsimony", member="scan-TestIntegratedReviewKeepsOrreryTestParsimony", assertion="./cmd/orreryd ^TestIntegratedReviewKeepsOrreryTestParsimony$"}]
 
 [[obligations]]
 id = "scan-TestMetrics"

@@ -69,25 +69,26 @@ func parsimonyKept(
 	row := store.ChangeRow{ID: "policy", Repository: "repo", Reviewers: roster}
 	epic := interpret.EpicReviewers{}
 	if !slices.ContainsFunc(epic.Epic(row), func(r kinds.Reviewer) bool { return r.Name == declared.Name }) {
-		errs = append(errs, errors.New("no separate epic review of "+declared.Name+" is due"))
-	} else if start, err := epic.Start(ctx, row, declared.Name, "base", "candidate", runs, nil); err != nil {
-		errs = append(errs, fmt.Errorf("start the epic review of %s: %w", declared.Name, err))
-	} else {
-		var mustNot []string
-		for _, a := range start.AgentGate.Assertions {
-			if a.Kind == gates.KindMustNot {
-				mustNot = append(mustNot, a.Text)
-			}
+		return errors.New("no separate epic review of " + declared.Name + " is due")
+	}
+	start, err := epic.Start(ctx, row, declared.Name, "base", "candidate", runs, nil)
+	if err != nil {
+		return fmt.Errorf("start the epic review of %s: %w", declared.Name, err)
+	}
+	var mustNot []string
+	for _, a := range start.AgentGate.Assertions {
+		if a.Kind == gates.KindMustNot {
+			mustNot = append(mustNot, a.Text)
 		}
-		if !slices.Equal(mustNot, declared.MustNot) {
-			errs = append(errs, fmt.Errorf("the epic review checks must_not %q, the project declares %q",
-				mustNot, declared.MustNot))
-		}
-		heading := reviewers.GateOutputSection(nil, nil)[0]
-		for _, run := range runs {
-			if !strings.Contains(start.Prompt, heading) || !strings.Contains(start.Prompt, run.Stdout) {
-				errs = append(errs, fmt.Errorf("the epic review is not given the gate output of %s", run.ID))
-			}
+	}
+	if !slices.Equal(mustNot, declared.MustNot) {
+		errs = append(errs, fmt.Errorf("the epic review checks must_not %q, the project declares %q",
+			mustNot, declared.MustNot))
+	}
+	heading := reviewers.GateOutputSection(nil, nil)[0]
+	for _, run := range runs {
+		if !strings.Contains(start.Prompt, heading) || !strings.Contains(start.Prompt, run.Stdout) {
+			errs = append(errs, fmt.Errorf("the epic review is not given the gate output of %s", run.ID))
 		}
 	}
 	duties := releaseDuties(roster, nil)

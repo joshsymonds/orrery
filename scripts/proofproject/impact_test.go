@@ -18,7 +18,7 @@ func TestStageReaders(t *testing.T) {
 	const web = "web-stories web-typecheck web-bundle web-tests web-page "
 	const generated = "sqlc-diff sqlc-generate fresh-schema schema-diff go-generate go-diff android-generate android-diff android-untracked web-generate web-diff web-untracked "
 	const whole = "whole-lint whole-race whole-budget whole-sockets coverage-profile coverage-floor "
-	const project = "scan-TestCompositionGateParity scan-TestOrreryReleaseStepsProjectFileAccepted " +
+	const project = "scan-TestCompositionGateParity scan-TestIntegratedReviewKeepsOrreryTestParsimony scan-TestOrreryReleaseStepsProjectFileAccepted " +
 		"scan-TestProjectMigrations_RepoDeclaresTheStoreMigrations scan-TestProjectRunner_RepoProjectFileParses " +
 		"scan-TestProjectReport_RepoDeclaresBothGates scan-sockets scan-budget"
 	const tools = web + generated + "doc-cites proto-lint proto-breaking alert-check postgres-test gate-remote-test lint-test role-parity-test box-cache-test lint-cache-test test-deadline-test test-budget-test gate-tail-test"
@@ -33,6 +33,7 @@ func TestStageReaders(t *testing.T) {
 		{"integration", "docs/accounts.md", "./internal/accountroute", "doc-cites"},
 		{"task-gate check_changed", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/reviewers", project},
 		{"release", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/reviewers", whole + project},
+		{"task-gate check_changed", ".orrery/reviewers/test_parsimony.md", "./internal/reviewers", "scan-TestIntegratedReviewKeepsOrreryTestParsimony scan-sockets scan-budget"},
 		{"task-gate check_changed", proof.StagePolicyPath, "./cmd/orreryd ./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
 		{"task-gate check_changed", proof.DeclarationPath, "./cmd/orreryd ./internal/enginehost ./scripts/proofproject", ""},
 		{"task-gate check_changed", usageFixture, "./internal/server", web + android},

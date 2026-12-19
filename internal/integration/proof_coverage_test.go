@@ -214,7 +214,7 @@ func (c replayCatalog) expected(t *testing.T, e coverageEdit, phase, only string
 	if e.scans != "" {
 		want = append(want, "scan-budget", "scan-sockets")
 		if e.name == "project" {
-			want = append(want, "scan-TestCompositionGateParity")
+			want = append(want, "scan-TestCompositionGateParity", "scan-TestIntegratedReviewKeepsOrreryTestParsimony")
 		}
 		for _, s := range c.inv.Scans {
 			if !regexp.MustCompile(s.Paths).MatchString(e.path) {

@@ -125,6 +125,7 @@ scans='
 ./internal/help ^TestReadmeDailyUseMatchesCard$ ^README\.md$
 ./internal/store ^TestReaderPoolRestoreOrderIsStated$ ^docs/architecture\.md$
 ./internal/enginehost ^(TestOrreryReleaseStepsProjectFileAccepted|TestProjectMigrations_RepoDeclaresTheStoreMigrations|TestProjectRunner_RepoProjectFileParses|TestProjectReport_RepoDeclaresBothGates)$ ^\.orrery/project\.toml$
+./cmd/orreryd ^TestIntegratedReviewKeepsOrreryTestParsimony$ ^\.orrery/(project\.toml|reviewers/test_parsimony\.md)$
 ./cmd/orreryd ^TestMetrics ^observability/
 ./internal/holder . ^internal/enginehost/testdata/
 ./internal/engine/session . ^internal/engine/capture/testdata/

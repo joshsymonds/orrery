@@ -35,6 +35,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 		"scan-TestReadmeDailyUseMatchesCard":                       `^README\.md$`,
 		"scan-TestReaderPoolRestoreOrderIsStated":                  `^docs/architecture\.md$`,
 		"scan-TestCompositionGateParity":                           `^\.orrery/(project|proof-stages)\.toml$`,
+		"scan-TestIntegratedReviewKeepsOrreryTestParsimony":        `^\.orrery/(project\.toml|reviewers/test_parsimony\.md)$`,
 		"scan-TestMetrics":                                         "^observability/",
 		"scan-holder":                                              "^internal/enginehost/testdata/",
 		"scan-session":                                             "^internal/engine/capture/testdata/",
