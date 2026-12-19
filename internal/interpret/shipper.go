@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -332,33 +334,68 @@ func shippingMandate(queue []store.ShippingEntry, members []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.String())))
 }
 
+// A registration is a hint for finding shared origins. Resolve each such
+// checkout again before sharing a HEAD read. Neither the URL nor the result
+// survives this wake, and relative paths are local to their checkout.
 func (r *Runner) shippingTargets(
 	ctx context.Context,
 	queue []store.ShippingEntry,
 ) (map[string]store.Shipping, error) {
 	targets := make(map[string]store.Shipping)
-	seen := make(map[[2]string]store.Shipping)
+	checkouts := make(map[[2]string]store.Shipping)
+	origins := make(map[[2]string]store.Shipping)
 	for _, e := range queue {
 		if !e.Ready() || e.Last.State == "" {
 			continue
 		}
 		key := [2]string{e.Host, e.Repository}
-		target, ok := seen[key]
+		target, ok := checkouts[key]
 		if !ok {
-			host, err := r.hostOf(store.ChangeRow{Host: e.Host, ID: e.ID})
+			var err error
+			target, err = r.shippingHead(ctx, e, queue, origins)
 			if err != nil {
 				return nil, err
 			}
-			branch, head, err := r.lsRemoteHead(ctx, host, e.Repository)
-			if err != nil {
-				return nil, err
-			}
-			target = store.Shipping{Target: e.Repository, Branch: branch, Origin: head, Destination: e.Last.Destination}
-			seen[key] = target
+			checkouts[key] = target
 		}
+		target.Target, target.Destination = e.Repository, e.Last.Destination
 		targets[e.ID] = target
 	}
 	return targets, nil
+}
+
+func (r *Runner) shippingHead(
+	ctx context.Context, e store.ShippingEntry, queue []store.ShippingEntry, origins map[[2]string]store.Shipping,
+) (store.Shipping, error) {
+	host, err := r.hostOf(store.ChangeRow{Host: e.Host, ID: e.ID})
+	if err != nil {
+		return store.Shipping{}, err
+	}
+	var key [2]string
+	if slices.ContainsFunc(queue, func(peer store.ShippingEntry) bool {
+		return peer.Ready() && peer.Last.State != "" && peer.Host == e.Host &&
+			peer.Repository != e.Repository && peer.Last.Destination == e.Last.Destination
+	}) {
+		url, readErr := hostrepo.OriginURL(ctx, host, e.Repository)
+		if readErr != nil {
+			return store.Shipping{}, fmt.Errorf("resolve shipping origin for %s: %w", e.ID, readErr)
+		}
+		if filepath.IsAbs(url) || strings.Contains(url, "://") {
+			key = [2]string{e.Host, url}
+			if target, found := origins[key]; found {
+				return target, nil
+			}
+		}
+	}
+	branch, head, err := r.lsRemoteHead(ctx, host, e.Repository)
+	if err != nil {
+		return store.Shipping{}, err
+	}
+	target := store.Shipping{Branch: branch, Origin: head}
+	if key[1] != "" {
+		origins[key] = target
+	}
+	return target, nil
 }
 
 func (r *Runner) describeShippingContext(ctx context.Context, queue []store.ShippingEntry, b *strings.Builder) error {
