@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -766,5 +768,49 @@ func TestSelectedMeasurement(t *testing.T) {
 	t.Setenv("GOFLAGS", "-tags=other")
 	if slices.Equal(first, measure(selectedRecipe)) {
 		t.Fatal("missed changed environment")
+	}
+}
+
+// Exercise the reporter independently of impact filtering. Every case starts
+// with complete inputs so a missing measurement cannot be a discovery gap.
+func TestMeasurementPhases(t *testing.T) {
+	repo := fixtureRepo(t)
+	base := repo.discover(t, goWhole)
+	measure := func(t *testing.T, recipe string, req Request, want bool) {
+		t.Helper()
+		m := proto.CloneOf(base.Manifest)
+		m.Config = slices.DeleteFunc(m.Config, func(in *input) bool {
+			return in.Name == proof.MeasurementSeal || in.Name == proof.ReceiverSeal
+		})
+		m.Digest, m.Recipe, m.Coverage.Kind = "", recipe, req.Phase
+		m.RequestedOverlays = req.Manifest.GetRequestedOverlays()
+		m.ActualOverlays = m.RequestedOverlays
+		if err := seal(req, base.Expected, m); err != nil {
+			t.Fatal(err)
+		}
+		if err := proof.SealRecipe(m); err != nil || len(proof.InputGaps(m)) != 0 {
+			t.Fatalf("%s/%s incomplete: %v %v", recipe, req.Phase, err, proof.InputGaps(m))
+		}
+		if got := proof.Measurement(m) != nil; got != want {
+			t.Errorf("%s/%s measured = %t, want %t", recipe, req.Phase, got, want)
+		}
+	}
+	for _, recipe := range repo.Pin.Effective.Recipes {
+		for _, phase := range []string{"check", "check-changed", "coverage"} {
+			req := repo.Request
+			req.Phase = phase
+			measure(t, recipe.ID, req, recipe.ID == goWhole && phase == "check" ||
+				recipe.ID == selectedRecipe && phase == "check-changed")
+		}
+	}
+	for name, req := range map[string]Request{
+		"delivery": {Delivery: []proof.DeliveryMember{{}}},
+		"claims":   {Claims: []Claim{{}}},
+		"overlays": {Manifest: &manifest{RequestedOverlays: []*v1.ProofRecord_Overlay{{Path: "a/a.go", Mode: "100644", Operation: "replace", Sha256: repo.Pin.SHA256}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req.Pin, req.Phase = repo.Pin, "check-changed"
+			measure(t, selectedRecipe, req, false)
+		})
 	}
 }

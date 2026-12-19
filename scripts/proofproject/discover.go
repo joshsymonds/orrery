@@ -180,8 +180,9 @@ func seal(req Request, expected []Expected, result *manifest) error {
 		return fmt.Errorf("encode discovery authority: %w", err)
 	}
 	// Both Go batches keep their own reports, sockets and holder builds.
-	// Seal the resolved package and test list. The separate cleanup recipe
-	// changes host state and must still execute for every owner.
+	// Each batch also reaps orphaned test resources before running. Seal
+	// the resolved package and test list, leaving the standalone cleanup
+	// obligations due for each owner.
 	isolated := result.Recipe == goWhole && req.Phase == "check" ||
 		result.Recipe == selectedRecipe && req.Phase == "check-changed" && len(req.Delivery) == 0
 	if isolated && len(req.Claims) == 0 && len(req.Manifest.GetRequestedOverlays()) == 0 {
