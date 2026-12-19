@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
 )
 
@@ -42,7 +43,7 @@ const (
 	// writer under, offered as a profile by its writer_guide.
 	Writer = "implementer"
 	// Judge is the role that judges the task's red and green runs.
-	Judge = "judge"
+	Judge = "verifier"
 	// GreetingFile is the file the task owns and the writer overwrites.
 	GreetingFile = "greeting.go"
 	// TestFile holds TestGreeting, the task's named Go test.
@@ -110,6 +111,12 @@ const (
 // names Gate, chooses Writer with its reason, and proves itself by TestName in TestFile, judged by Judge. The task is
 // encoded by planner.Task's own MarshalJSON, the form planner.Parse reads.
 func Planner() ([]byte, error) {
+	return GatePlan(Gate)
+}
+
+// GatePlan selects verification in the same turn as the task. A project
+// may name a narrower task gate and additional Done gates.
+func GatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
 	const (
 		reason = "A constant and a CLI example, proven by the example and an existing named " +
 			"test: the builder's implementer fits a bounded edit at its cost."
@@ -138,10 +145,21 @@ func Planner() ([]byte, error) {
 		Requirements: []string{Requirement},
 		Contributes:  []string{},
 		TestChanges:  []string{TestFile},
-		Gate:         Gate,
+		Gate:         taskGate,
 		Evidence:     item,
 	}
+	gates := append([]kinds.GateChoice{{
+		Gate: Gate, Run: true, Reason: "The task changes Go code the check gate builds and tests.",
+	}}, extra...)
+	verification, err := json.Marshal(map[string]any{
+		"gates":         gates,
+		"reproductions": []any{map[string]any{"requirement": Requirement, "run": true, "reason": redAtBase}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("workflow: encode verification: %w", err)
+	}
 	raw, err := json.Marshal(map[string]any{
+		"verification":   string(verification),
 		keyStatus:        statusDone,
 		"decisions":      []string{oneTask, redAtBase},
 		"tasks":          []*planner.Task{task},

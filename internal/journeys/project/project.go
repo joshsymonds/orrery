@@ -27,6 +27,7 @@ func Files() map[string]string {
 		".orrery/project.toml":        projectTOML,
 		".orrery/proofs.toml":         proofsTOML,
 		".orrery/proof-stages.toml":   proofStagesTOML,
+		".orrery/workflows/epic.yaml": deliveryWorkflow,
 		"scripts/record-effect.sh":    recordEffect,
 		"scripts/command-env":         commandEnv,
 		"scripts/check":               check,
@@ -110,6 +111,9 @@ check = ["scripts/command-env", "scripts/publish", "check", "{candidate}"]
 limit = 120
 
 [gates.check]
+always = true
+cores = 3
+memory = "768M"
 argv = ["scripts/check"]
 limit = 437
 note = "Every Go test in the module, run afresh. TestGreeting fails until greeting() returns hello."
@@ -147,7 +151,7 @@ members=[{id="accepted-claim",selector="accepted-claim"}]
 [[obligations]]
 id="accepted-claim"
 recipe="claims"
-scope={required=true,phases=["claim","red","green"]}
+scope={required=true,phases=["claim"]}
 witnesses=[{id="accepted-claim",member="accepted-claim",assertion="accepted-claim"}]
 
 [[obligations]]
@@ -157,24 +161,7 @@ scope = {required=true, phases=["check"]}
 witnesses = [{id="greeting-test", member="greeting-test", assertion="TestGreeting passes: greeting() returns hello"}]
 `
 
-const proofStagesTOML = `# The greeting proof is due at each check gate of a task and its green candidate, and again at release and
-# fulfillment.
-version = 1
-
-[[bindings]]
-stage = "task"
-gate = "check"
-scope = {required=true, phases=["check","claim"]}
-
-[[bindings]]
-stage = "task-gate"
-gate = "check"
-scope = {required=true, phases=["check","claim"]}
-
-[[bindings]]
-stage = "green"
-gate = "check"
-scope = {required=true, phases=["check","claim"]}
+const proofStagesTOML = `version = 1
 
 [[bindings]]
 stage = "release"
@@ -183,38 +170,43 @@ scope = {required=true, phases=["check","claim"]}
 [[bindings]]
 stage = "fulfillment"
 scope = {required=true, phases=["check","claim"]}
+`
 
-[[bindings]]
-stage="task-baseline"
-scope={required=true,phases=["red"]}
-
-[[bindings]]
-stage="task-witness"
-scope={required=true,phases=["red"]}
-
-[[bindings]]
-stage="task-candidate"
-scope={required=true,phases=["green"]}
-
-[[bindings]]
-stage="integration"
-scope={required=true,phases=["check","claim"]}
-
-[[bindings]]
-stage="conflict"
-scope={required=true,phases=["check","claim"]}
-
-[[bindings]]
-stage="integrate"
-scope={required=true,phases=["check","claim"]}
-
-[[bindings]]
-stage="round"
-scope={required=true,phases=["check","claim"]}
-
-[[bindings]]
-stage="take_main"
-scope={required=true,phases=["check","claim"]}
+// Pin the workflow in the base repository before the owner sees the proposal.
+// The engineer takes the baseline. The independent review is due on the
+// combined release candidate before the first publication effect.
+const deliveryWorkflow = `name: epic
+nodes:
+  - id: cost
+    kind: cost
+    at: base
+  - id: plan
+    kind: plan
+    body:
+      - id: build
+        kind: build
+      - id: integrate
+        kind: integrate
+  - id: review
+    kind: review
+  - id: correct
+    loop:
+      until: closure.passed
+      spent: continue
+    body:
+      - id: fix
+        kind: plan
+        body:
+          - id: rebuild
+            kind: build
+          - id: reintegrate
+            kind: integrate
+      - id: closure
+        kind: closure
+  - id: conclude
+    kind: conclude
+  - id: release
+    kind: release
 `
 
 // recordEffect is sourced by every script before it does anything else.

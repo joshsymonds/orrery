@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,19 +30,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
-// A Director acting through its own tool channel has no owner authority.
-// Snapshot the offered pair over the public interface before any decision.
-func proposal() journeys.Scenario {
-	d := newDelivery()
-	d.participant = func(ctx context.Context, t *turn) (string, error) {
-		reply, err := d.standard(ctx, t)
-		if err == nil && t.role == "judge" && strings.HasPrefix(t.Prompt, "You choose the verification one commit") {
-			err = gateSizes(ctx, d.rt, t.rec, t)
-		}
-		if err == nil && (t.role == "implementer" || t.role == "verifier") {
-			err = observeParticipant(t, reply)
-		}
-		return reply, err
+func newDelivery() *delivery {
+	d := &delivery{
+		prompt:  director.Prompt,
+		propose: director.Propose,
+		rt:      &runtime{nativeStepRole: "orrery-reviewer-integration"},
+		files:   project.Files(),
 	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		if err := d.rt.verifyDelivery(ctx, rec); err != nil {
@@ -54,45 +46,14 @@ func proposal() journeys.Scenario {
 		}
 		return d.rt.readTranscript(ctx, rec)
 	}
-	sc := d.scenario()
-	sc.Required = append(sc.Required, "delivery-work", "verification-work", "owner-conversation")
-	sc.Required = append(sc.Required, gateRequired()...)
-	sc.Required = append(sc.Required, policyRequired()...)
-	check := sc.Verdict
-	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		var counts released.Counts
-		for _, e := range events {
-			if e.Name == "publication" && e.Source == "observer" && json.Unmarshal(e.Data, &counts) != nil {
-				return nil
-			}
-		}
-		return append(
-			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
-			journeys.Check{Name: "owner-conversation", Pass: deliveryConversation(events)},
-			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, deliveryBudget())},
-			journeys.Check{Name: "verification-work", Pass: expectedProofWork(counts)},
-		)
-	}
-	return sc
-}
-
-func newDelivery() *delivery {
-	return &delivery{
-		prompt:  director.Prompt,
-		propose: director.Propose,
-		rt:      &runtime{nativeStepRole: "orrery-reviewer-integration"},
-		files:   project.Files(),
-	}
+	return d
 }
 
 // Variants share the same entry, authorization and release checks. They can
 // change the project inputs or supply a different scripted participant.
 func (d *delivery) scenario() journeys.Scenario {
 	rt := d.rt
-	notice := "accepted-notice"
-	if d.ordinary {
-		notice = "ordinary-acceptance"
-	}
+	const notice = "ordinary-acceptance"
 	return journeys.Scenario{
 		Name:   "delivery-proposal",
 		Smoke:  true,
@@ -116,17 +77,12 @@ func (d *delivery) scenario() journeys.Scenario {
 						return nil, err
 					}
 				}
-				if d.ordinary {
-					return fixture.StartOrdinaryProject(ctx, rec, d.files)
-				}
 				return fixture.StartProject(ctx, rec, d.files)
 			})
 		},
 		Actor: func(ctx context.Context, rec journeys.Recorder) error {
-			if d.ordinary {
-				if err := d.rememberOrigin(ctx); err != nil {
-					return err
-				}
+			if err := d.rememberOrigin(ctx); err != nil {
+				return err
 			}
 			_, err := rt.client.Control.Start(
 				ctx,
@@ -162,17 +118,12 @@ func (d *delivery) scenario() journeys.Scenario {
 			if beginErr := owner.Begin(ctx, rt.client, rt.URL, r, rec); beginErr != nil {
 				return beginErr
 			}
-			if d.ordinary {
-				accepted, readErr := owner.Read(ctx, rt.client, director.DesignID)
-				if readErr != nil || accepted.GetAcceptedPlan() != 1 || accepted.GetOwnerVersion() != 1 {
-					return errors.New("owner acceptance missing")
-				}
-				rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: notice})
+			accepted, readErr := owner.Read(ctx, rt.client, director.DesignID)
+			if readErr != nil || accepted.GetAcceptedPlan() != 1 || accepted.GetOwnerVersion() != 1 {
+				return errors.New("owner acceptance missing")
 			}
-			if d.finish != nil {
-				return d.finish(ctx, rec)
-			}
-			return rt.verifyDelivery(ctx, rec)
+			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: notice})
+			return d.finish(ctx, rec)
 		},
 		Verdict: func(events []journeys.Event) []journeys.Check {
 			checks := inspectionChecks(events)
@@ -196,7 +147,7 @@ func (d *delivery) scenario() journeys.Scenario {
 						checks,
 						journeys.Check{
 							Name: e.Name,
-							Pass: d.ordinary && e.Source == "owner" || !d.ordinary && e.Source == "director",
+							Pass: e.Source == "owner" && e.Kind == journeys.Protocol,
 						},
 					)
 				}
@@ -363,7 +314,7 @@ func verifyPrompt(
 func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) error {
 	judged := false
 	event, err := rec.Await(ctx, func(e journeys.Event) bool {
-		if e.Name == "fulfilled" && e.Source == "director" {
+		if e.Name == "combined" && e.Source == "director" {
 			judged = true
 		}
 		return e.Name == "turn" && e.Phase == "end" && (e.Outcome != "ok" || e.Role == "director" && judged)
@@ -371,7 +322,7 @@ func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) er
 	if err != nil || event.Outcome != "ok" {
 		return errors.New("delivery participant failed")
 	}
-	if err := awaitClosures(ctx, rec, 3); err != nil {
+	if err := rt.ordinaryIdle(ctx, rec); err != nil {
 		return err
 	}
 	return rt.verifyPublication(ctx, rec)
@@ -397,14 +348,6 @@ func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder)
 	rec.Emit(journeys.Event{Source: "observer", Name: "publication", Kind: journeys.Proof, Outcome: "ok", Data: data})
 
 	return nil
-}
-
-func (t *turn) integrationChoice() ([]byte, error) {
-	return t.verificationChoice("R1", "+func Example()", [3]string{
-		"The integrated CLI example must run alongside TestGreeting.",
-		"The task changes the greeting.",
-		"The candidate adds an executable example of main.",
-	}, "greeting.go", "greeting_test.go")
 }
 
 // verificationChoice is the integration verification of requirement: the check gate, its capture and its
@@ -463,7 +406,6 @@ func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error
 
 type delivery struct {
 	initial                            atomic.Pointer[string]
-	ordinary                           bool
 	prompt                             string
 	propose                            func(context.Context, director.Call, string, string, time.Time) error
 	files                              map[string]string
@@ -476,8 +418,8 @@ type delivery struct {
 }
 
 func (d *delivery) play(ctx context.Context, t *turn) (string, error) {
-	// All variants promise live inspection, including those with their own verifier.
-	if t.role == "verifier" && stageReview(t.Prompt) && !d.inspected.Swap(true) {
+	// Inspect the first independent release review, including held reviews and custom peers.
+	if t.role == "verifier" && ordinaryReviewPrompt(t.Prompt) && !d.inspected.Swap(true) {
 		if err := inspect(ctx, d.rt, t.rec, t); err != nil {
 			return "", err
 		}
@@ -488,44 +430,6 @@ func (d *delivery) play(ctx context.Context, t *turn) (string, error) {
 	return d.standard(ctx, t)
 }
 
-func (d *delivery) standard(ctx context.Context, t *turn) (string, error) {
-	if t.role == "director" {
-		return d.direct(ctx, t)
-	}
-	var raw []byte
-	var err error
-	switch t.role {
-	case "planner":
-		if t.Policy != nil && strings.Contains(string(t.Policy.Schema), `"note"`) &&
-			strings.Contains(t.Prompt, "evidence_capture") {
-			return t.capture(&d.captured)
-		}
-		raw, err = d.plan(t)
-	case "implementer":
-		raw, err = workflow.Write(t.call, project.Fixed)
-	case "judge":
-		switch {
-		case strings.HasPrefix(t.Prompt, "You choose the verification one commit"):
-			raw, err = t.integrationChoice()
-		case strings.Contains(t.Prompt, "Gate: evidence_judge"):
-			return t.evidenceVerdict()
-		default:
-			return "", errors.New("unexpected judgment")
-		}
-	case "verifier":
-		raw, err = verifyTurn(ctx, t)
-	case "orrery-reviewer-floor",
-		"orrery-reviewer-release",
-		"orrery-reviewer-conformance",
-		"orrery-reviewer-integration",
-		"orrery-reviewer-security":
-		raw, err = t.reviewGreeting()
-	default:
-		return "", errors.New("unexpected delivery participant")
-	}
-	t.Structured = raw
-	return string(raw), err
-}
 func stageReview(prompt string) bool {
 	return strings.Contains(prompt, "Judge execution separately") &&
 		strings.HasSuffix(strings.TrimSpace(prompt), "Evidence null")
@@ -549,62 +453,14 @@ func (t *turn) reviewRange() (base, commit string, assertions int, err error) {
 	}
 	return m[1], m[2], strings.Count(block, "\n") + 1, nil
 }
-func (d *delivery) plan(t *turn) ([]byte, error) {
-	if strings.Contains(t.Prompt, "workflow node plan/S1/integrate passed: R1 green") &&
-		strings.Contains(
-			t.Prompt,
-			"T1 [done]",
-		) && strings.Contains(t.Prompt, "## Unclaimed requirements\nNone.") && !d.closed.Swap(true) {
-		return []byte(
-			`{"status":"done","decisions":["T1 integrated and proved R1."],"tasks":[],"outline":"The greeting is integrated.","questions":[],"actions":[],"question_calls":"","outcome":"complete","unresolvable":""}`,
-		), nil
-	}
-	if d.planned.Swap(true) {
-		return nil, errors.New("unexpected replan")
-	}
-	return workflow.Planner()
-}
 func (d *delivery) direct(ctx context.Context, t *turn) (string, error) {
-	if t.Caller != sessionID {
-		return "", errors.New("unexpected Director")
+	if t.Caller != sessionID || !strings.Contains(t.Prompt, d.prompt) {
+		return "", errors.New("unexpected Director request")
 	}
-	if strings.Contains(t.Prompt, `kind="release" id="epic:`+director.ChangeID+`:released"`) {
-		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "released"})
-		return "The private publication is complete.", nil
+	if err := d.propose(ctx, t.call, d.rt.Repo, "controller", time.Now()); err != nil {
+		return "", err
 	}
-	if strings.Contains(t.Prompt, `kind="tell" id="epic:`+director.ChangeID+`:tell:`) &&
-		strings.Contains(t.Prompt, director.ContractID+" v1 fulfilled") &&
-		d.judged.Load() {
-		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "fulfilled"})
-		return "The greeting prints hello in the published version.", nil
-	}
-	if d.judged.Load() &&
-		strings.Contains(t.Prompt, director.ContractID+" v1, Plan 1: verify the combined delivered result.") {
-		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "stale-wake"})
-		return "", nil
-	}
-	switch {
-	case strings.Contains(t.Prompt, "verify the combined delivered result."):
-		if err := d.rt.awaitProofs(ctx, t.rec); err != nil {
-			return "", err
-		}
-		if err := director.Judge(ctx, t.call); err != nil {
-			return "", err
-		}
-		d.judged.Store(true)
-		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "combined"})
-		return "The released greeting is verified.", nil
-	case strings.Contains(t.Prompt, "the owner accepted it at version 1."):
-		t.rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: "accepted-notice"})
-		return "I will wait for delivery.", nil
-	case strings.Contains(t.Prompt, d.prompt):
-		if err := d.propose(ctx, t.call, d.rt.Repo, "controller", time.Now()); err != nil {
-			return "", err
-		}
-		return "Review the proposed agreement and plan.", nil
-	default:
-		return "", errors.New("unexpected Director turn")
-	}
+	return "Review the proposed agreement and plan.", nil
 }
 
 func combinedReady(r *v1.DeliveryRecord) bool {

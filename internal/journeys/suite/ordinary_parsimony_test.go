@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 )
@@ -62,7 +63,7 @@ func sendParsimony(w io.Writer) error {
 }
 
 func ordinaryParsimony() journeys.Scenario {
-	d := ordinaryFlow()
+	d := newDelivery()
 	d.files = project.ParsimonyFiles()
 	d.propose = director.ProposeParsimony
 	var policy parsimonyPolicy
@@ -88,7 +89,7 @@ func ordinaryParsimony() journeys.Scenario {
 			if d.planned.Swap(true) {
 				return "", errors.New("unexpected replan")
 			}
-			plan, err := ordinaryGatePlan(
+			plan, err := workflow.GatePlan(
 				"check_changed",
 				kinds.GateChoice{
 					Gate:   "check_changed",
@@ -99,7 +100,7 @@ func ordinaryParsimony() journeys.Scenario {
 			t.Structured = plan
 			return string(plan), err
 		case "implementer":
-			text, err := d.ordinaryParticipant(ctx, t)
+			text, err := d.standard(ctx, t)
 			if err != nil {
 				return "", err
 			}
@@ -138,7 +139,7 @@ func ordinaryParsimony() journeys.Scenario {
 			t.Structured = raw
 			return string(raw), err
 		}
-		return d.ordinaryParticipant(ctx, t)
+		return d.standard(ctx, t)
 	}
 	finish := d.finish
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
@@ -193,7 +194,7 @@ func ordinaryParsimony() journeys.Scenario {
 		)
 		budget := ordinaryCommands(events)
 		budget["start/"+parsimonyRole], budget["prompt/"+parsimonyRole], budget[parsimonyRole+"/git"] = 1, 1, 5
-		return append(slices.Concat(verify(events), ordinaryGateChecks(events), policyChecks(events)),
+		return append(slices.Concat(verify(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "specialist-gate-output", Pass: reviewed},
 			journeys.Check{Name: "specialist-decisions", Pass: decisions},
 			journeys.Check{Name: "specialist-receipt", Pass: reviewed && specialistCarried(events, candidate)},

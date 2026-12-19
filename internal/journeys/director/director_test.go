@@ -328,12 +328,12 @@ func checkSpecification(t *testing.T, what string, c *enginev1.EpicContract, id,
 		t.Errorf("%s %s proof refused: %v", what, requirement, lines)
 	}
 	if item.GetKind() != string(evidence.KindTest) || !slices.Equal(item.GetTests(), []string{"greeting_test.go"}) ||
-		item.GetJudge() != "judge" || item.GetAfterRelease() ||
+		item.GetJudge() != "verifier" || item.GetAfterRelease() ||
 		!slices.ContainsFunc(
 			item.GetCapture(),
 			func(arg string) bool { return strings.Contains(arg, "TestGreeting") },
 		) {
-		t.Errorf("%s %s proof = %v, want test item running TestGreeting from greeting_test.go, judged by judge "+
+		t.Errorf("%s %s proof = %v, want test item running TestGreeting from greeting_test.go, judged by verifier "+
 			"before release", what, requirement, item)
 	}
 	if !strings.Contains(claim.GetText()+" "+item.GetConclusion(), "hello") {
@@ -538,6 +538,33 @@ func TestProposeAudiencesIncludesTheInterfaceInBothScopes(t *testing.T) {
 				!strings.Contains(c.GetApproach(), file) {
 				t.Errorf("audience plan does not cover %s", file)
 			}
+		}
+	}
+}
+
+func TestProposeIntegrationRetainsProjectReviewerInBothScopes(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, proposedRecord())
+	if err := director.ProposeIntegration(t.Context(), w.call, filepath.Join(t.TempDir(), "greeting"), journeyHost, requestAt()); err != nil {
+		t.Fatal(err)
+	}
+	agreement := only(t, w.contracts.proposes, "contract_propose").GetContract()
+	change := only(t, only(t, w.delivery.decisions, "plan_decide").GetProposed().GetChanges(), "plan")
+	spec, err := store.DeliverySpecification(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*enginev1.EpicContract{agreement, spec} {
+		var disabled []string
+		for _, r := range c.GetReviewers() {
+			if r.Enabled == nil || r.GetEnabled() {
+				t.Errorf("unexpected reviewer override %v", r)
+			}
+			disabled = append(disabled, r.GetName())
+		}
+		slices.Sort(disabled)
+		if !slices.Equal(disabled, []string{"conformance", "floor", "release", "security"}) {
+			t.Errorf("disabled reviewers %q", disabled)
 		}
 	}
 }

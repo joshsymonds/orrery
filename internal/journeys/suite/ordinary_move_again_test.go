@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
@@ -101,7 +100,7 @@ const moveAgainCase = "ordinary-move-again"
 // The second push extends the first neighbor's file. The published merge
 // must keep the original greeting and both lines of neighboring work.
 func ordinaryMoveAgain() journeys.Scenario {
-	d := ordinaryFlow()
+	d := newDelivery()
 	d.configure = func() error { return os.Mkdir(mergeGateDir, 0700) }
 	next := neighbor(false)
 	next.content += "another independent contribution\n"
@@ -171,7 +170,7 @@ func ordinaryMoveAgain() journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		roles := append(moveParticipants(false), moveIntegrator, "verifier")
 		return append(
-			slices.Concat(check(events), gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 3),
+			slices.Concat(check(events), gateChecksFor(events, 3),
 				movePolicyFor(events, roles)),
 			journeys.Check{Name: "second-push", Pass: secondPushDuringReview(events)},
 			journeys.Check{Name: "move-work", Pass: withinDeliveryBudget(events, moveCommands(events, false, 2))},

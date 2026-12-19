@@ -181,14 +181,14 @@ func passingRuns(ctx context.Context, call Call) ([]string, error) {
 // specification is the agreement under id, and the Change's execution specification under its id: the same title,
 // claim, proof, gate and release, so the Change proves exactly what was agreed.
 func specification(id, repo string) *enginev1.EpicContract {
-	return &enginev1.EpicContract{
+	c := &enginev1.EpicContract{
 		Id: id, Repository: repo, Title: title, Care: "limited",
 		Intent: "The owner asked that the greeting program print hello. main.go prints greeting(), " +
 			"which returns before.",
 		Requirements: []*enginev1.EpicRequirement{{
 			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
 			Item: &enginev1.EvidenceItem{
-				Kind: string(evidence.KindTest), Tests: []string{"greeting_test.go"}, Judge: "judge",
+				Kind: string(evidence.KindTest), Tests: []string{"greeting_test.go"}, Judge: "verifier",
 				Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."},
 				Limit:      proofLimit,
 				Conclusion: "TestGreeting passes: greeting returns hello",
@@ -200,6 +200,11 @@ func specification(id, repo string) *enginev1.EpicContract {
 		DoneGates:  []string{"check"},
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
+	c.Approach += " Capture the failing test before editing and the passing test afterward. Require one independent verifier to inspect the diff, both captures, scope, security, integration, engineering quality and publication risk before shipping. Judge the published result separately."
+	for _, name := range []string{"floor", "conformance", "integration", "security", "release"} {
+		c.Reviewers = append(c.Reviewers, &enginev1.EpicReviewer{Name: name, Enabled: new(false)})
+	}
+	return c
 }
 
 // plan is the first Plan: one Change from main to main on host that owns R1, with its specification.

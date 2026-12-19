@@ -8,50 +8,21 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
-	"github.com/joshsymonds/orrery/internal/journeys/director"
-	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-// ordinaryDelivery uses the same owner request, acceptance, inspection
-// challenge, independent publication observer and tool policy as proposal.
-func ordinaryFlow() *delivery {
-	d := newDelivery()
-	d.ordinary = true
-	d.files = project.OrdinaryFiles()
-	d.propose = director.ProposeOrdinary
-	d.participant = d.ordinaryParticipant
-	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
-		judged := false
-		event, err := rec.Await(ctx, func(e journeys.Event) bool {
-			if e.Source == "director" && e.Name == "combined" {
-				judged = true
-			}
-			return e.Kind == journeys.Prompt && e.Phase == "end" &&
-				(e.Outcome != "ok" || judged && e.Role == "director")
-		})
-		if err != nil || event.Outcome != "ok" {
-			return errors.New("ordinary participant failed")
-		}
-		if err := d.rt.verifyPublication(ctx, rec); err != nil {
-			return err
-		}
-		if err := gateFacts(ctx, d.rt, rec); err != nil {
-			return err
-		}
-		if err := d.rt.ordinaryIdle(ctx, rec); err != nil {
-			return err
-		}
-		return d.rt.readTranscript(ctx, rec)
-	}
-	return d
+// The comparison case and smoke test exercise the same delivery and retain
+// separate reports for callers that request both.
+func ordinaryDelivery() journeys.Scenario {
+	sc := proposal()
+	sc.Name, sc.Smoke = "ordinary-delivery", false
+	return sc
 }
 
-func ordinaryDelivery() journeys.Scenario {
-	d := ordinaryFlow()
+func proposal() journeys.Scenario {
+	d := newDelivery()
 	sc := d.scenario()
-	sc.Name = "ordinary-delivery"
-	sc.Smoke = false
 	sc.Required = slices.Concat(
 		sc.Required,
 		gateRequired(),
@@ -61,7 +32,7 @@ func ordinaryDelivery() journeys.Scenario {
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
-			slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
+			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
@@ -72,7 +43,7 @@ func ordinaryDelivery() journeys.Scenario {
 	return sc
 }
 
-func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, error) {
+func (d *delivery) standard(ctx context.Context, t *turn) (string, error) {
 	if t.role == "director" && strings.Contains(t.Prompt, d.prompt) {
 		return d.direct(ctx, t)
 	}
@@ -93,7 +64,7 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		if d.planned.Swap(true) {
 			return "", errors.New("unexpected replan")
 		}
-		plan, err := ordinaryPlan()
+		plan, err := workflow.Planner()
 		t.Structured = plan
 		return string(plan), err
 	}
@@ -104,11 +75,6 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		}
 		t.Structured = raw
 		return string(raw), observeParticipant(t, string(raw))
-	}
-	if t.role == "verifier" && !d.inspected.Swap(true) {
-		if err := inspect(ctx, d.rt, t.rec, t); err != nil {
-			return "", err
-		}
 	}
 	if t.role == "verifier" {
 		if !ordinaryReviewPrompt(t.Prompt) {
@@ -174,7 +140,7 @@ func deliveryDecisions(events []journeys.Event, roles ...string) bool {
 }
 
 func (d *delivery) checkMetrics(t *turn) error {
-	metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
+	metrics, err := gateMetrics(t, d.rt.Repo)
 	if err != nil {
 		return err
 	}

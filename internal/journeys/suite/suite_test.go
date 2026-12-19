@@ -38,7 +38,6 @@ func TestJourneys(t *testing.T) {
 		t.Fatal("no such journey selection")
 	}
 	runner := prepare(t)
-	experiment := runner.experiment(t, cases)
 	proof := os.Getenv("ORRERY_JOURNEY_PROOF")
 	if proof == "remaining" {
 		if err := checkSmoke(os.Getenv("ORRERY_JOURNEY_SMOKE_REPORT"), runner.revision); err != nil {
@@ -78,11 +77,7 @@ func TestJourneys(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), reportTimeout)
 			defer cancel()
 			started := time.Now()
-			active := runner
-			if privateController(sc.Name) {
-				active = experiment
-			}
-			res, runErr := active.launch(ctx, sc.Name, "normal", nil)
+			res, runErr := runner.launch(ctx, sc.Name, "normal", nil)
 			report, err := timeline.Report(sc, runner.revision, res, runErr, time.Since(started))
 			t.Logf(
 				"%s %v setup=%v work=%v teardown=%v prompts=%dB attempts=%v checks=%d",

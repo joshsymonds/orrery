@@ -16,7 +16,7 @@ const ordinaryRestartCase = "ordinary-restart"
 // Interrupt the review after both physical measurements but before the
 // verifier can answer. Only that review needs a replacement process.
 func ordinaryRestart() journeys.Scenario {
-	d := ordinaryFlow()
+	d := newDelivery()
 	finish := d.finish
 	var held atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
@@ -59,7 +59,7 @@ func ordinaryRestart() journeys.Scenario {
 				return "", nil
 			}
 		}
-		return d.ordinaryParticipant(ctx, t)
+		return d.standard(ctx, t)
 	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		event, err := rec.Await(ctx, func(e journeys.Event) bool {
@@ -98,7 +98,7 @@ func ordinaryRestart() journeys.Scenario {
 		budget := ordinaryCommands(events)
 		budget["start/verifier"]++
 		budget["prompt/verifier"]++
-		return append(slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
+		return append(slices.Concat(check(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "restart-review", Pass: ordinaryResumed(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "restart-budget", Pass: withinDeliveryBudget(events, budget)})

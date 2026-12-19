@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
-	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
@@ -52,10 +51,7 @@ type satisfiedBrief struct {
 
 func ordinarySatisfied() journeys.Scenario {
 	d := newDelivery()
-	d.ordinary = true
-	d.files = project.OrdinaryFiles()
 	d.files[workflow.GreetingFile] = project.Fixed
-	d.propose = director.ProposeOrdinary
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		switch {
 		case t.role == "director" && strings.Contains(t.Prompt, d.prompt):
@@ -65,7 +61,7 @@ func ordinarySatisfied() journeys.Scenario {
 				"check": satisfiedNote.FindStringSubmatch(t.Prompt)[1],
 			})
 		case t.role == "planner" && !d.planned.Swap(true):
-			plan, err := ordinaryPlan()
+			plan, err := workflow.Planner()
 			t.Structured = plan
 			return string(plan), err
 		case t.role == "planner":

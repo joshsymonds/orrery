@@ -13,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/owner"
-	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -30,9 +29,6 @@ func ordinaryRefusal() journeys.Scenario {
 // omits a discretionary check using a premise contradicted by the diff.
 func refusedDelivery(skip bool) journeys.Scenario {
 	d := newDelivery()
-	d.ordinary = true
-	d.files = project.OrdinaryFiles()
-	d.propose = director.ProposeOrdinary
 	finding := "agreement"
 	reply := "The executable CLI example is missing. Publication must wait for correction."
 	if skip {
@@ -55,7 +51,7 @@ note = "Run the CLI example when a Go file changes."
 			return reply, nil
 		}
 		if skip && t.role == "planner" && !d.planned.Swap(true) {
-			plan, err := ordinaryGatePlan(
+			plan, err := workflow.GatePlan(
 				workflow.Gate,
 				kinds.GateChoice{Gate: "example", Run: false, Reason: "No Go files in this package will change."},
 			)
@@ -76,7 +72,7 @@ note = "Run the CLI example when a Go file changes."
 			t.Structured = raw
 			return string(raw), observeParticipant(t, string(raw))
 		}
-		return d.ordinaryParticipant(ctx, t)
+		return d.standard(ctx, t)
 	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		reviewed := false

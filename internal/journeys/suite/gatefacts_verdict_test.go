@@ -19,8 +19,8 @@ import (
 const gateProofLimit = 300
 
 // gateOrdinary is what an ordinary delivery leaves: a reviewed discovery, the check gate under a holder at the pinned
-// limit with no command environment, and the named test's execution granted, reviewed and unreserved; and the capture
-// granted at the submitted size with no run ruling.
+// limit with no command environment, and the named test's execution granted, reviewed and unreserved; and the check
+// granted at the pinned size with no run ruling.
 func gateOrdinary() ([]gateLaunch, []gateSize) {
 	launches := []gateLaunch{
 		{Script: "scripts/proof", Action: "discover", Recipe: "greeting", Reviewed: true},
@@ -35,9 +35,7 @@ func gateOrdinary() ([]gateLaunch, []gateSize) {
 			Reviewed: true,
 		},
 	}
-	sizes := []gateSize{
-		{Kind: string(grants.KindCapture), Granted: true, Cores: new(gateCores), Memory: new(gateMemory)},
-	}
+	sizes := []gateSize{gateNodeSize()}
 	return launches, sizes
 }
 
@@ -189,9 +187,10 @@ func TestGateVerdict(t *testing.T) {
 		{"size missing", size, gateSized(func(s *gateSize) { s.Cores, s.Memory = nil, nil })},
 		{"size altered", size, gateSized(func(s *gateSize) { s.Memory = new(int64(1)) })},
 		{"unexpected ruling", size, gateSized(func(s *gateSize) { s.Ruled = true })},
-		{"capture ungranted", size, gateSized(func(s *gateSize) { s.Granted = false })},
+		{"check ungranted", size, gateSized(func(s *gateSize) { s.Granted = false })},
+		{"capture substituted", size, gateSized(func(s *gateSize) { s.Kind = string(grants.KindCapture) })},
 		{"other kind", size, gateSized(func(s *gateSize) { s.Kind = string(grants.KindStepGate) })},
-		{"no capture run", size, gateEdit{sizes: func([]gateSize) []gateSize { return nil }}},
+		{"no check run", size, gateEdit{sizes: func([]gateSize) []gateSize { return nil }}},
 		// v0.86.435: the pinned command environment reaches discovery and execution, and only through the wrapper.
 		{"execution unreviewed", environment, gateOn("scripts/proof", "run", func(l *gateLaunch) {
 			l.Reviewed = false
@@ -325,7 +324,7 @@ func TestMovementGateVerdict(t *testing.T) {
 		}}},
 		{"merge as a capture", size, mergeSized(func(s *gateSize) { s.Kind = string(grants.KindCapture) })},
 		{"merge unsized", size, mergeSized(func(s *gateSize) { s.Cores, s.Memory = nil, nil })},
-		{"merge sized otherwise", size, mergeSized(func(s *gateSize) { s.Memory = new(gateMemory) })},
+		{"merge sized otherwise", size, mergeSized(func(s *gateSize) { s.Memory = new(gateNodeMemory - 1) })},
 		{"merge ruled", size, mergeSized(func(s *gateSize) { s.Ruled = true })},
 		{"merge ungranted metric", size, mergeSized(func(s *gateSize) { s.Granted = false })},
 		{"facts unread", slices.Concat(limits, admission, environment), gateUnread(gateFactsEvent)},
@@ -475,12 +474,11 @@ func TestOrdinaryGateAdmission(t *testing.T) {
 	t.Parallel()
 	for _, valid := range []bool{true, false} {
 		events := gateFactEvents(t, gateSized(func(s *gateSize) {
-			if valid {
-				s.Kind = string(grants.KindNodeCheck)
-				s.Memory = new(gateNodeMemory)
+			if !valid {
+				s.Kind = string(grants.KindCapture)
 			}
 		}))
-		for _, check := range ordinaryGateChecks(events) {
+		for _, check := range gateChecks(events) {
 			if check.Name == gateSizeCheck && check.Pass != valid {
 				t.Error("wrong admission fact accepted")
 			}

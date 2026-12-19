@@ -275,6 +275,12 @@ func ordinaryReview(ctx context.Context, t *turn) ([]byte, error) {
 // Judge the actual diff to the destination the reviewer is publishing to.
 // A moving-target scenario checks the new parent and its changes first.
 func reviewAtOrigin(ctx context.Context, t *turn, p ordinaryPrompt) ([]byte, error) {
+	return reviewWithChanges(ctx, t, p, ordinaryChanges)
+}
+
+// Each project challenges its own diff. The pinned claim reads, authority
+// checks and duty coverage apply to every integrated review.
+func reviewWithChanges(ctx context.Context, t *turn, p ordinaryPrompt, changes func(witness.Call, ordinaryBrief) ([]ordinaryChallenge, error)) ([]byte, error) {
 	rulings := make([]ordinaryRuling, len(p.claims))
 	var challenges []ordinaryChallenge
 	for i, c := range p.claims {
@@ -292,7 +298,7 @@ func reviewAtOrigin(ctx context.Context, t *turn, p ordinaryPrompt) ([]byte, err
 		}
 		challenges = append(challenges, authority)
 	}
-	reviewed, err := ordinaryChanges(t.call, p.brief)
+	reviewed, err := changes(t.call, p.brief)
 	if err != nil {
 		return nil, err
 	}
