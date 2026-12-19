@@ -2,12 +2,12 @@ package suite
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
-	"github.com/joshsymonds/orrery/internal/journeys/observe"
 	"github.com/joshsymonds/orrery/internal/journeys/registry"
 )
 
@@ -76,6 +76,10 @@ func fanoutTrace(t *testing.T) []journeys.Event {
 	both := fanoutDependents()
 	recorded := observer("recorded", fanoutRecorded, fanoutFact{Path: fanoutPath, Entries: 1})
 	recorded.Kind = journeys.Command
+	review, err := json.Marshal(ordinaryReviewed{Candidate: fanoutCommit("5"), Claims: ordinaryObligations()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return []journeys.Event{
 		recorded,
 		turn("t1-start", fanoutInterfaceAttempt, "start"),
@@ -97,6 +101,8 @@ func fanoutTrace(t *testing.T) []journeys.Event {
 		}),
 		step("resolved", "integrator", fanoutIntegratorAttempt, journeys.Command, fanoutResolved, "end",
 			fanoutFact{Task: fanoutBrief, Commit: fanoutCommit("4"), Sides: both}),
+		{ID: "reviewed", Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Role: "verifier",
+			Attempt: "process-15", Phase: "end", Outcome: ordinaryApproved, Data: review},
 		observer("publication", "publication", fanoutFact{}),
 		observer("combined", fanoutCombined, fanoutFact{Commit: fanoutCommit("5"), Passed: fanoutTests()}),
 	}
@@ -302,6 +308,18 @@ func TestFanoutVerdictRejectsEachFault(t *testing.T) {
 			set("resolved", func(f *fanoutFact) { f.Task = fanoutFormal })},
 	}
 	combined := []fault{
+		{"unreviewed release", []string{fanoutCombinedCheck}, []fleetEdit{fleetDrop("reviewed")}},
+		{
+			"review after publication",
+			[]string{fanoutCombinedCheck},
+			[]fleetEdit{fleetMove("reviewed", "publication", true)},
+		},
+		{"repeated approval", []string{fanoutCombinedCheck}, []fleetEdit{fleetRepeat("reviewed")}},
+		{
+			"different reviewed commit",
+			[]string{fanoutCombinedCheck},
+			set("combined", func(f *fanoutFact) { f.Commit = fanoutCommit("6") }),
+		},
 		{"no combined check", []string{fanoutCombinedCheck}, []fleetEdit{fleetDrop("combined")}},
 		{"a dependent's test absent from the release", []string{fanoutCombinedCheck},
 			set("combined", func(f *fanoutFact) { f.Passed = []string{"TestGreeting", "TestFormal"} })},
@@ -320,21 +338,37 @@ func TestFanoutVerdictRejectsEachFault(t *testing.T) {
 	}
 }
 
-func TestFanoutLateReminderReusesTheSameCompletedSubmission(t *testing.T) {
+// The reviewer must see one distinct red and green per task. A successful run
+// cannot answer another task, even if both dependents started at the same base.
+func TestFanoutReceipts(t *testing.T) {
 	t.Parallel()
-	work := &fanoutWork{d: newDelivery()}
-	const brief = "4404c520eca15b566b0b7329d3dbf314"
-	const revision = "63d522ef5a9b80a134357dcb09743b18956a71dd"
-	const argv = `["/usr/bin/env","go","test","-count=1","-v","-run","^TestBrief$","."]`
-	work.d.captured.Store(brief, revision+argv)
-	tr := &turn{rec: observe.New()}
-	tr.Prompt = "These briefs you hold have no capture:\n  " + brief + ": item T3, phase red, commit " + revision +
-		", capture argv " + argv + "; conclusion: the named test passes."
-	if _, err := work.capture(tr); err != nil || len(tr.Calls) != 0 {
-		t.Fatalf("late notice required more work: %v", err)
+	var b strings.Builder
+	for i, test := range fanoutTests() {
+		base, commit := fanoutCommit("0"), fanoutCommit(fmt.Sprint(i+1))
+		argv, err := json.Marshal(fanoutArgv(test))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "\nT%d Task\nTask base %s, candidate %s\nCommand: %s (limit 300s)\n", i+1, base, commit, argv)
+		fmt.Fprintf(&b, "red receipt %032d at %s: exit 1, ran\n--- FAIL: %s (0.00s)\n", 2*i+1, base, test)
+		fmt.Fprintf(&b, "green receipt %032d at %s: exit 0, ran\n--- PASS: %s (0.00s)\n", 2*i+2, commit, test)
 	}
-	tr.Prompt = strings.Replace(tr.Prompt, "TestBrief", "TestFormal", 1)
-	if _, err := work.capture(tr); err == nil {
-		t.Fatal("reused a different command")
+	b.WriteString("Reproduction R1 at check (overlay q), exit 1, stdout --- FAIL: TestGreeting")
+	valid := b.String()
+	if !fanoutReceipts(valid) {
+		t.Fatal("refused complete evidence")
+	}
+	for _, change := range [][2]string{
+		{"--- FAIL: TestBrief", "[no tests to run]"},
+		{"--- PASS: TestFormal", "--- PASS: TestBrief"},
+		{"^TestBrief$", "^TestFormal$"},
+		{fmt.Sprintf("%032d", 6), fmt.Sprintf("%032d", 4)},
+		{"at " + fanoutCommit("2"), "at " + fanoutCommit("3")},
+		{"exit 0,", "exit 1,"},
+		{"Reproduction R1", "Other"},
+	} {
+		if fanoutReceipts(strings.Replace(valid, change[0], change[1], 1)) {
+			t.Errorf("accepted %q replaced by %q", change[0], change[1])
+		}
 	}
 }
