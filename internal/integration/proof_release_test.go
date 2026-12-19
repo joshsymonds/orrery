@@ -9,7 +9,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -37,16 +36,6 @@ func TestProofRelease(t *testing.T) {
 	t.Run("daemon-project-preparation", func(t *testing.T) {
 		ctx := t.Context()
 		r := &traceReplay{evidenceKillRig: newEvidenceKillRig(t), at: newClockDriver(t).Now()}
-		stepReadoptWrite(
-			t,
-			filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
-			roleDefinitionsText(evidenceKillAgent, "verifier"),
-		)
-		replayWrite(t, r.repo, proof.StagePolicyPath, `version=1
-[[bindings]]
-stage="release"
-scope={required=true, phases=["green"]}
-`)
 		r.prepare(t)
 		st := traceStore(t, r.f.dbPath)
 		t.Cleanup(func() { traceCheck(t, st.Close()) })
@@ -57,7 +46,8 @@ scope={required=true, phases=["green"]}
 		}
 		policy, err := e.ProofStages.Policy(e.ProofPin)
 		traceCheck(t, err)
-		if len(policy.Bindings) != 1 || policy.Bindings[0].Stage != "release" ||
+		if len(policy.Bindings) != 2 || policy.Bindings[0].Stage != "release" ||
+			policy.Bindings[1].Stage != "fulfillment" || string(e.ProofStages.Original) != evidenceStages ||
 			e.ProofStages.Base != r.producer.scope.Base ||
 			e.ProofPin.GitObject != r.producer.pin.GitObject {
 			t.Fatal("unexpected pinned policy", policy)

@@ -53,6 +53,11 @@ id="stop"
 recipe="shutdown"
 scope={required=true,always=true,fresh=true,phases=["green"]}
 witnesses=[{id="quit",member="sibling",artifact="events.txt",assertion="Explicit stop records controlled grace, QUIT only and clean exit"}]
+[[obligations]]
+id="distinguish"
+recipe="shutdown"
+scope={required=true,phases=["claim"]}
+witnesses=[{id="context-stop",member="context",artifact="events.txt",assertion="The report distinguishes context shutdown from explicit stop"}]
 `
 
 const manualDeclaration = `version=1
@@ -73,7 +78,7 @@ witnesses=[{id="published",member="index",artifact="events.txt",assertion="Manua
 [[obligations]]
 id="report"
 recipe="publish"
-scope={required=true,phases=["green"]}
+scope={required=true,phases=["claim","green"]}
 witnesses=[{id="cancel",member="context",artifact="events.txt",assertion="Context end has its own controlled grace, signal and exit record"}]
 [[obligations]]
 id="layout"
@@ -260,9 +265,9 @@ func traceContract(p traceProject, ids ...string) *engine.EpicContract {
 		if id == "R2" {
 			claim = "Expose explicit stop events."
 		}
-		c.Requirements = append(c.Requirements, &engine.EpicRequirement{Id: id, Text: claim, Item: &engine.EvidenceItem{
-			Kind: "supplied", Supplied: []string{"README"}, Conclusion: claim, Judge: evidenceKillAgent,
-		}})
+		c.Requirements = append(c.Requirements, &engine.EpicRequirement{
+			Id: id, Text: claim, Item: verifierTest("test-report", claim),
+		})
 	}
 	return c
 }
@@ -273,6 +278,17 @@ func (r *traceReplay) prepare(t *testing.T) {
 	other := filepath.Join(r.f.root, "manual")
 	stepReadoptGit(t, r.f.root, "clone", "-q", r.repo, other)
 	stepReadoptGit(t, other, "remote", "remove", "origin")
+	// The producer's test supplies the same logical clock ticks as the replay capture.
+	stepReadoptWrite(t, filepath.Join(r.repo, "test-report"), `set -eu
+echo '0 1' | sh exercise
+grep -Fx 'sibling signal=QUIT' events.txt
+grep -Fx 'context pass' events.txt
+`)
+	stepReadoptWrite(t, filepath.Join(other, "test-report"), "sh check-manual && cat events.txt\n")
+	stepReadoptWrite(t, filepath.Join(other, proof.StagePolicyPath), evidenceStages+`[[bindings]]
+stage="task-baseline"
+scope={required=true, phases=["red"]}
+`)
 	r.producer = traceProjectAt(t, r.repo, traceProducer, shutdownDeclaration, "exercise", shutdownCommand)
 	stepReadoptWrite(t, filepath.Join(other, "README"), "# Shutdown\n[report](events.txt)\n")
 	r.reader = traceProjectAt(t, other, traceReader, manualDeclaration, "check-manual", `set -eu

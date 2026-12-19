@@ -1,13 +1,13 @@
 package integration_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,20 +21,14 @@ import (
 	publicv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// The test in this file SIGKILLs orreryd while an evidence run's judge step runs. The restart is on the same store and
-// state directory. The run reads a supplied item, whose files are read from the commit without a gate, so the judge is
-// the only work that a kill can interrupt. The judge's fake claude holds its turn until fakeclaude.release exists in the
-// judge step's worktree, then ends it with a verdict that holds the item's one assertion. The test checks that the
-// judge is the one judge step the run started, and that the run ends passed with its verdict recorded once.
-//
-// The test does not kill orreryd during a capture. A captured item is filed as a brief that a gatherer step captures
-// through CaptureEvidence, and a gatherer is an agent step, which this fake claude cannot stand in for. The capture's
-// kill, its readopt and its detach are the captures' tests' to cover, not this one's.
+// Run the committed test through a gatherer and interrupt its verifier while it holds
+// the result. Restart on the same store and require the same process and one verdict.
 
 // evidenceKillEpic is the id of the epic the test creates. Its repository prefix has the form a contract requires.
 const evidenceKillEpic = "evidence-0123456/kill-test"
@@ -42,7 +36,7 @@ const evidenceKillEpic = "evidence-0123456/kill-test"
 // evidenceKillAgreement is the agreement the single execution proves.
 const evidenceKillAgreement = "evidence-0123456/judgment"
 
-// evidenceKillAt is the unix time of the legacy contract proposal.
+// evidenceKillAt is the unix time of the contract proposal.
 const evidenceKillAt = 1700000000
 
 // evidenceKillConclusion is the conclusion of the item, which is the one assertion the judge checks. The fake claude's
@@ -51,11 +45,43 @@ const evidenceKillConclusion = "JUDGEHOLDS"
 
 // evidenceKillAgent is the agent the judge runs as. The role file of the rig defines it, as a step's agent is a role the
 // role file defines, so the judge's step starts.
-const evidenceKillAgent = "general-purpose"
+const evidenceKillAgent = "verifier"
 
-// evidenceKillWorkflow is the repository workflow the epic names, and evidenceKillWorkflowText its canonical text: a
-// plan holding build. The built-in epic has a red node before its plan, which would capture R1 once more, so the test
-// pins its own workflow instead.
+const evidenceStages = `version=1
+[[bindings]]
+stage="release"
+scope={required=true, phases=["green","claim"]}
+[[bindings]]
+stage="fulfillment"
+scope={required=true, phases=["green","claim"]}
+`
+
+const evidenceDeclaration = `version=1
+[[recipes]]
+id="readme"
+argv=["/bin/sh","check-readme"]
+directory="."
+members=[{id="contents",selector="base"}]
+[[obligations]]
+id="readme-check"
+recipe="readme"
+scope={required=true,phases=["green"]}
+witnesses=[{id="contents",member="contents",assertion="The README check succeeds"}]
+[[obligations]]
+id="readme-claim"
+recipe="readme"
+scope={required=true,phases=["claim"]}
+witnesses=[{id="base",member="contents",assertion="The reviewed README contains the base marker"}]
+`
+
+func verifierTest(script, conclusion string) *v1.EvidenceItem {
+	return &v1.EvidenceItem{
+		Kind: "test", Tests: []string{script}, Capture: []string{"/bin/sh", script},
+		Limit: 60, Conclusion: conclusion, Judge: evidenceKillAgent,
+	}
+}
+
+// The repository workflow leaves R1's green run to the test so it can interrupt the verifier.
 const (
 	evidenceKillWorkflow     = "plan-build"
 	evidenceKillWorkflowText = "name: plan-build\nnodes:\n  - id: plan\n    kind: plan\n    body:\n" +
@@ -86,13 +112,16 @@ func newEvidenceKillRig(t *testing.T) *evidenceKillRig {
 	f.env = append(f.env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"XDG_CONFIG_HOME="+filepath.Join(f.root, "config"))
 	stepReadoptWrite(t, filepath.Join(f.root, "config", "orrery", "role-definitions.toml"),
-		roleDefinitionsText(evidenceKillAgent))
+		roleDefinitionsText(evidenceKillAgent, "evidence"))
 	host := testHost
 
 	repo := filepath.Join(f.root, "repo")
 	stepReadoptGit(t, f.root, "init", "-q", "-b", "main", repo)
 	stepReadoptWrite(t, filepath.Join(repo, ".gitignore"), "fakeclaude.*\n")
 	stepReadoptWrite(t, filepath.Join(repo, "README"), "base\n")
+	stepReadoptWrite(t, filepath.Join(repo, "check-readme"), "grep -Fx base README\n")
+	stepReadoptWrite(t, filepath.Join(repo, proof.DeclarationPath), evidenceDeclaration)
+	stepReadoptWrite(t, filepath.Join(repo, proof.StagePolicyPath), evidenceStages)
 	stepReadoptWrite(
 		t,
 		filepath.Join(repo, ".orrery", "workflows", evidenceKillWorkflow+".yaml"),
@@ -153,7 +182,7 @@ func (r *evidenceKillRig) steps() enginev1connect.StepsClient {
 	return enginev1connect.NewStepsClient(r.f.client, cli.SessionBaseURL)
 }
 
-// seedEvidenceDirector dates the working conversation to the freshly created repository, not the legacy agreement.
+// seedEvidenceDirector dates the working conversation to the freshly created repository, not the earlier agreement.
 // Otherwise the daemon's first tidy can prune the idle Director before Plan preparation resolves its caller.
 func seedEvidenceDirector(t *testing.T, st *store.Store, repo string) string {
 	t.Helper()
@@ -206,7 +235,7 @@ func TestEvidenceDirectorSurvivesPrune(t *testing.T) {
 	t.Logf("CallerSession resolved %s after prune", id)
 }
 
-// seedAgreement writes the exact legacy body while orreryd is offline, with the live conversation as writer.
+// seedAgreement writes the proposed agreement while orreryd is offline, with the live conversation as writer.
 func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicContract {
 	t.Helper()
 	contract := &v1.EpicContract{
@@ -218,12 +247,7 @@ func (r *evidenceKillRig) seedAgreement(t *testing.T, director string) *v1.EpicC
 		Requirements: []*v1.EpicRequirement{{
 			Id:   "R1",
 			Text: "The judge holds once.",
-			Item: &v1.EvidenceItem{
-				Kind:       "supplied",
-				Supplied:   []string{"README"},
-				Conclusion: evidenceKillConclusion,
-				Judge:      evidenceKillAgent,
-			},
+			Item: verifierTest("check-readme", evidenceKillConclusion),
 		}},
 		Base: r.base,
 	}
@@ -282,8 +306,7 @@ func (r *evidenceKillRig) heldDirector(t *testing.T, id, stage string) holder.Pi
 	return pids
 }
 
-// createEpic starts a Plan from an agreement proposed without the newer contract fields. The Change projects
-// its one Requirement and pins the repository's workflow; its evidence is the committed README.
+// createEpic prepares the Change from the reviewed base through public Begin.
 func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 	t.Helper()
 	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
@@ -342,7 +365,7 @@ func (r *evidenceKillRig) createEpic(t *testing.T) *orreryProcess {
 		Contract: evidenceKillAgreement, Version: 1, Action: "plan", Reason: "Use the committed README.",
 		Proposed: &publicv1.DeliveryPlan{Changes: []*publicv1.DeliveryChange{{
 			Id: evidenceKillEpic, Repository: r.repo, Title: contract.GetTitle(), Base: r.base, Target: "main",
-			Reason: "The judge reads the supplied evidence.", Owns: []string{"R1"}, Specification: string(spec),
+			Reason: "Verify the committed README with check-readme.", Owns: []string{"R1"}, Specification: string(spec),
 			Workflow: evidenceKillWorkflow,
 		}}},
 	})
@@ -429,7 +452,48 @@ func (r *evidenceKillRig) runEvidence(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("run evidence: %v", err)
 	}
-	return resp.Msg.GetRun().GetId()
+	run := resp.Msg.GetRun()
+	if run.GetSource() != "captured" || run.GetRevision() != r.base || run.GetId() == "" {
+		t.Fatal(run)
+	}
+
+	// The scripted peer holds its turn on JUDGEHOLDS. Supply the gatherer's two
+	// requests while that step owns the brief, so the daemon runs the real capture.
+	var gatherer *v1.Step
+	waitUntil(t, func() bool {
+		list, err := r.steps().ListSteps(t.Context(), connect.NewRequest(&v1.ListStepsRequest{
+			Epic: evidenceKillEpic, Task: "gatherer",
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range list.Msg.Steps {
+			if step.End != "" {
+				t.Fatalf("gatherer ended before capture: %v", step)
+			}
+			if step.Worktree != "" && fileContains(t, filepath.Join(step.Worktree, "fakeclaude.stdin"), run.Id) {
+				gatherer = step
+				return true
+			}
+		}
+		return false
+	})
+	briefs := []string{run.Id}
+	request := connect.NewRequest(&v1.CaptureEvidenceRequest{
+		Commit: r.base, Argv: r.epicRecord(t).Contract.Requirements[0].Item.Capture, Briefs: briefs,
+	})
+	request.Header().Set(protocol.HeaderSession, gatherer.Id)
+	capture, err := r.evidence().CaptureEvidence(t.Context(), request)
+	if err != nil {
+		t.Fatalf("capture R1: %v", err)
+	}
+	attach := connect.NewRequest(&v1.AttachEvidenceRequest{Capture: capture.Msg.Capture, Briefs: briefs})
+	attach.Header().Set(protocol.HeaderSession, gatherer.Id)
+	if _, err = r.evidence().AttachEvidence(t.Context(), attach); err != nil {
+		t.Fatalf("attach R1: %v", err)
+	}
+	stepReadoptTouch(t, filepath.Join(gatherer.Worktree, "fakeclaude.release"))
+	return run.Id
 }
 
 // runs returns the evidence runs the epic holds, as ListEvidence reports them.
@@ -485,10 +549,16 @@ func (r *evidenceKillRig) awaitJudge(t *testing.T, run string) string {
 	var judge string
 	waitUntil(t, func() bool {
 		stored := r.run(t, run)
+		if stored.State == "ended" {
+			t.Fatalf("run ended before judgment: %v", stored)
+		}
 		judge = stored.GetJudgeStep()
 		return stored.GetState() == "judging" && judge != ""
 	})
 
+	if got, want := r.run(t, run).LogHash, fmt.Sprintf("%x", sha256.Sum256([]byte("base\n"))); got != want {
+		t.Fatalf("judge received log %q, want the README check output %q", got, want)
+	}
 	return judge
 }
 
@@ -574,9 +644,8 @@ func TestEvidenceReadoptSigkillDuringJudge(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 }
 
-// requireLegacyBody fails unless the contract the rig stored holds none of the keys the contract fields add to a body. A
-// body stored before those fields holds none of them, and the rig's body is the marshaled contract without them.
-func (r *evidenceKillRig) requireLegacyBody(t *testing.T) {
+// Check that preparing the Change and judging it preserved the approved requirement and both reviewed pins.
+func (r *evidenceKillRig) requireEvidenceAgreement(t *testing.T) {
 	t.Helper()
 	st, err := store.Open(t.Context(), r.f.dbPath, storetest.NoSync())
 	if err != nil {
@@ -586,18 +655,27 @@ func (r *evidenceKillRig) requireLegacyBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read contract %s: %v", evidenceKillAgreement, err)
 	}
-	if err = st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
+	row, err := st.Epic(t.Context(), evidenceKillEpic)
+	if closeErr := st.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(record.Versions) != 1 {
 		t.Fatalf("versions of %s = %d, want 1", evidenceKillAgreement, len(record.Versions))
 	}
-	body := record.Versions[0].Body
-	for _, key := range []string{`"verb"`, `"survives"`, `"tests"`, `"reason"`} {
-		if strings.Contains(body, key) {
-			t.Fatalf("stored body of %s holds %s, want a body from before the contract fields: %s",
-				evidenceKillAgreement, key, body)
-		}
+	var contract v1.EpicContract
+	if err := protojson.Unmarshal([]byte(record.Versions[0].Body), &contract); err != nil {
+		t.Fatal(err)
+	}
+	if contract.Id != evidenceKillAgreement || contract.Base != r.base || len(contract.Requirements) != 1 ||
+		!proto.Equal(contract.Requirements[0].Item, verifierTest("check-readme", evidenceKillConclusion)) {
+		t.Fatal(&contract)
+	}
+	if row.ProofPin == nil || row.ProofStages == nil || row.ProofPin.Base != r.base || row.ProofStages.Base != r.base ||
+		string(row.ProofPin.Original) != evidenceDeclaration || string(row.ProofStages.Original) != evidenceStages {
+		t.Fatalf("wrong proof pins: %+v %+v", row.ProofPin, row.ProofStages)
 	}
 }
 
@@ -611,10 +689,7 @@ func (r *evidenceKillRig) epicRecord(t *testing.T) *v1.StoredEpic {
 	return resp.Msg.GetEpic()
 }
 
-// TestContractFieldsCompatibleEvidenceRunReadsStoredContract proves that an evidence run reads a contract stored before
-// the contract fields. The rig stores its contract without them, and the run of its one requirement ends passed with its
-// verdict recorded. The epic then serves the requirement's item as stored, with no tests, since the item had none before.
-func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
+func TestEvidenceRunReadsApprovedVerifierTest(t *testing.T) {
 	t.Parallel()
 	r := newEvidenceKillRig(t)
 	r.f.nodeClock = newClockDriver(t)
@@ -641,15 +716,10 @@ func TestContractFieldsCompatibleEvidenceRunReadsStoredContract(t *testing.T) {
 	if len(requirements) != 1 {
 		t.Fatalf("requirements of %s = %d, want 1", evidenceKillEpic, len(requirements))
 	}
-	want := &v1.EvidenceItem{
-		Kind:       "supplied",
-		Supplied:   []string{"README"},
-		Conclusion: evidenceKillConclusion,
-		Judge:      evidenceKillAgent,
-	}
+	want := verifierTest("check-readme", evidenceKillConclusion)
 	if got := requirements[0].GetItem(); !proto.Equal(got, want) {
 		t.Fatalf("item of R1 after the run = %v, want %v", got, want)
 	}
 	wantExit(t, daemon.stop(t), 0)
-	r.requireLegacyBody(t)
+	r.requireEvidenceAgreement(t)
 }

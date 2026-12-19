@@ -30,7 +30,7 @@ import (
 )
 
 func TestProofTrace(t *testing.T) {
-	t.Run("legacy_resume", traceLegacy)
+	t.Run("pinned_resume", tracePinnedResume)
 	r := &traceReplay{
 		evidenceKillRig: newEvidenceKillRig(t),
 		at:              newClockDriver(t).Now(),
@@ -111,7 +111,7 @@ func TestProofTrace(t *testing.T) {
 	})
 }
 
-func traceLegacy(t *testing.T) {
+func tracePinnedResume(t *testing.T) {
 	r := newEvidenceKillRig(t)
 	daemon := r.createEpic(t)
 	run := r.runEvidence(t)
@@ -121,7 +121,7 @@ func traceLegacy(t *testing.T) {
 	pid := fakeClaudePID(t, dir)
 	killOrreryd(t, daemon)
 	// PostgreSQL startup validates the provisioned schema. A restart must
-	// preserve it and must not manufacture proof records for an unpinned run.
+	// preserve the reviewed pin without granting proof credit for an unlinked run.
 	db := traceDB(t, r.f.dbPath)
 	ctx := t.Context()
 	schema := func() string {
@@ -131,23 +131,25 @@ func traceLegacy(t *testing.T) {
 		return digest
 	}
 	digest := schema()
-	if counts := traceCounts(t, db); digest == "" || counts != [5]int{} {
+	if counts := traceCounts(t, db); digest == "" || counts != [5]int{1} {
 		t.Fatalf("before restart: schema %q proof rows %v", digest, counts)
 	}
-	type legacyIdentity struct{ body, workflow, text, hash, spec, step string }
-	identity := func(state string) legacyIdentity {
-		var i legacyIdentity
+	type runIdentity struct{ body, workflow, text, hash, spec, step, pin string }
+	identity := func(state string) runIdentity {
+		var i runIdentity
 		traceCheck(
 			t,
-			db.QueryRowContext(ctx, `SELECT c.body,e.workflow,e.workflow_text,e.workflow_sha256,r.spec,r.judge_step
- FROM evidence_runs r JOIN epics e ON r.epic=e.id JOIN contract_versions c ON c.contract=$1 AND c.version=1
- WHERE r.id=$2 AND r.epic=$3 AND r.state=$4`, evidenceKillAgreement, run, evidenceKillEpic, state).Scan(&i.body, &i.workflow, &i.text, &i.hash, &i.spec, &i.step),
+			db.QueryRowContext(ctx, `SELECT c.body,e.workflow,e.workflow_text,e.workflow_sha256,r.spec,r.judge_step,p.pin_json
+ FROM evidence_runs r JOIN epics e ON r.epic=e.id JOIN proof_pins p ON p.change_id=e.id
+ JOIN contract_versions c ON c.contract=$1 AND c.version=1
+ WHERE r.id=$2 AND r.epic=$3 AND r.state=$4`, evidenceKillAgreement, run, evidenceKillEpic, state).
+				Scan(&i.body, &i.workflow, &i.text, &i.hash, &i.spec, &i.step, &i.pin),
 		)
 		return i
 	}
 	before := identity("judging")
 	if before.workflow != evidenceKillWorkflow || before.text != evidenceKillWorkflowText || before.step != judge ||
-		strings.Contains(before.body, "proofOverrides") {
+		before.pin == "" || !strings.Contains(before.body, "check-readme") {
 		t.Fatal(before)
 	}
 	daemon = r.f.startOrreryd(t, true, "--holder-scope", r.scope)
@@ -185,12 +187,12 @@ func traceLegacy(t *testing.T) {
 	}
 	wantExit(t, serve.stop(t), 0)
 	wantExit(t, daemon.stop(t), 0)
-	if counts := traceCounts(t, db); counts != [5]int{} {
+	if counts := traceCounts(t, db); counts != [5]int{1} {
 		t.Fatal(counts)
 	}
-	r.requireLegacyBody(t)
+	r.requireEvidenceAgreement(t)
 	t.Logf(
-		"PostgreSQL schema %s agreement=%s body=%s workflow=%s/%s unchanged; judging run=%s judge=%s pid=%d -> resumed run=%s judge=%s once, verdict=%s; no declaration, zero pins/writes/records/links/outputs, public legacy_run UNKNOWN: %v",
+		"PostgreSQL schema %s agreement=%s body=%s workflow=%s/%s unchanged; judging run=%s judge=%s pid=%d -> resumed run=%s judge=%s once, verdict=%s; one pin, zero writes/records/links/outputs, unlinked run UNKNOWN: %v",
 		digest,
 		evidenceKillAgreement,
 		traceHash([]byte(before.body)),
