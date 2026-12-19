@@ -73,7 +73,10 @@ scope={phases=["print"],required=true}
 	act.Run.Kind = kindTakeMain
 	act.Path, act.Run.Path = "M1/take_main", "M1/take_main"
 	act.Run.Revision, act.Run.RefsChecked = head, true
-	act.Run.Result = fmt.Sprintf(`{"base":%q,"origin":%q,"merge":%q}`, base, head, head)
+	act.Run.Result = fmt.Sprintf(
+		`{"base":%q,"origin":%q,"merge":%q,"verification":{"turn":1,"step":"planner","deferred":"release"}}`,
+		base, head, head,
+	)
 	for _, mode := range []string{"recovering", "waiting", "red", "omit", ""} {
 		f.prepareErr = nil
 		if mode == "recovering" {

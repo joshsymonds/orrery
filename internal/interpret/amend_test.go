@@ -372,7 +372,11 @@ func amendmentRecomputesGreenAtTheStoredBase(images *worldImages) func(t *testin
 			t.Fatalf("EpicFlow: %v", err)
 		}
 		rows := kinds.Rows{Epic: flow.Epic, Runs: flow.Runs, Checks: flow.Checks, Evidence: flow.Evidence}
-		if missing := kinds.IntegratedUnbuilt(rows); len(missing) != 0 || !kinds.GreenAt(rows, candidate)["R1"] {
+		greenPassed := slices.ContainsFunc(flow.Evidence, func(run store.EvidenceRun) bool {
+			return run.ID == stored.GreenRun && run.Item == "R1" && run.Revision == candidate &&
+				run.Phase == evidence.PhaseGreen && run.Passed
+		})
+		if missing := kinds.IntegratedUnbuilt(rows); len(missing) != 0 || !greenPassed {
 			t.Errorf("Unbuilt after the amendment = %q, want R1's proof found", missing)
 		}
 	}

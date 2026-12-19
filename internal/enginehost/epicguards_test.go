@@ -27,7 +27,9 @@ func TestRequirementClaimsIgnoreReproductionRulings(t *testing.T) {
 		Evidence: []store.EvidenceRun{requirementClaimRun("R1", evidence.PhaseRed, true)},
 	}
 	for _, verdict := range []string{"", evidence.VerdictFails, evidence.VerdictHolds} {
-		flow.Rulings = []store.ReproRuling{{Check: "repro", Step: "judge", Verdict: verdict, Reason: "test passed on base"}}
+		flow.Rulings = []store.ReproRuling{
+			{Check: "repro", Step: "judge", Verdict: verdict, Reason: "test passed on base"},
+		}
 		req := &v1.EpicRequirement{Id: "R1"}
 		epic := &v1.StoredEpic{Contract: &v1.EpicContract{Requirements: []*v1.EpicRequirement{req}}}
 		requirementClaims(epic, flow)

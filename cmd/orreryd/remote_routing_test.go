@@ -1199,7 +1199,16 @@ func (f *routingFixture) flowState(t *testing.T) string {
 		fmt.Fprintf(&b, "\nturn %d: %s, step %q, outcome %q", turn.Seq, turn.State, turn.Step, turn.Outcome)
 	}
 	for _, run := range flow.Runs {
-		fmt.Fprintf(&b, "\nnode %s (%s): %s %s %s %s", run.Path, run.Kind, run.State, run.Outcome, run.Output, run.Result)
+		fmt.Fprintf(
+			&b,
+			"\nnode %s (%s): %s %s %s %s",
+			run.Path,
+			run.Kind,
+			run.State,
+			run.Outcome,
+			run.Output,
+			run.Result,
+		)
 	}
 	for _, check := range flow.Checks {
 		fmt.Fprintf(&b, "\ncheck %s of %s: %s", check.ID, check.Path, check.State)

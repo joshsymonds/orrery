@@ -226,7 +226,9 @@ func TestOrphanedBatchRerunAtTheLandedStoredBasePassesWithoutProvingRequirements
 		t.Fatalf("EpicFlow: %v", err)
 	}
 	rows := flowRows(read)
-	if green := kinds.GreenAt(rows, candidate); green["R1"] {
+	if slices.ContainsFunc(rows.Evidence, func(run store.EvidenceRun) bool {
+		return run.Item == "R1" && run.Revision == candidate && run.Phase == "green" && run.Passed
+	}) {
 		t.Fatal("integration alone proved R1")
 	}
 	if unbuilt := kinds.IntegratedUnbuilt(rows); len(unbuilt) != 0 {

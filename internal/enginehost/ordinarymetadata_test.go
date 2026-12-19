@@ -246,11 +246,17 @@ func TestOrdinaryChangeSummaryIsItsIntent(t *testing.T) {
 func TestOrdinaryChangeReportStatesItsOutcome(t *testing.T) {
 	t.Parallel()
 	flow := store.EpicFlow{
-		Epic: store.ChangeRow{ID: "repo/greeting", Phase: "released", Requirements: []store.ChangeRequirement{
-			{ID: "R1", Text: "Greets by name"}, {ID: "R2", Text: "Greets in French"},
-		}},
+		Epic: store.ChangeRow{
+			ID: "repo/greeting", Phase: "released", ProofStages: new(proof.StagePin),
+			Requirements: []store.ChangeRequirement{
+				{ID: "R1", Text: "Greets by name"}, {ID: "R2", Text: "Greets in French"},
+			},
+			Tasks:        []store.ChangeTask{{Seq: 1, Status: "done", Requirements: []string{"R1"}}},
+			ReleaseSteps: []store.EpicReleaseStep{{Step: "publish"}},
+		},
+		Releases: []store.ReleaseRun{{Part: store.ReleasePartStep, Position: 1, Attempt: 1, Passed: true}},
 		Review:   store.Review{Frozen: "head"},
-		Evidence: []store.EvidenceRun{{Item: "R1", Passed: true, Phase: evidence.PhaseGreen}},
+		Evidence: []store.EvidenceRun{{Item: "R2", Passed: true, Phase: evidence.PhaseGreen}},
 	}
 	st := newOrdinaryEpicStore(flow)
 	haiku := &titleFakeHaiku{err: errNoModelCall}
