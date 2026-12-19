@@ -270,7 +270,16 @@ const outcomeRequests = `SELECT input.key, COALESCE(r.resolved_model,''), `
 
 const outcomeSums = `, COUNT(r.id),
     COALESCE(SUM(r.list_cost_nano_usd),0), COALESCE(SUM(r.billed_cost_nano_usd),0),
-    COUNT(r.id) - COUNT(r.list_cost_nano_usd), COUNT(r.id) - COUNT(r.billed_cost_nano_usd)
+    COUNT(r.id) - COUNT(r.list_cost_nano_usd), COUNT(r.id) - COUNT(r.billed_cost_nano_usd)`
+
+// A finalized gateway response can have all zero counters even when the provider
+// omitted usage. Count these separately without inferring any tokens from prices.
+const outcomeTokens = `, COALESCE(SUM(r.input_tokens),0), COALESCE(SUM(r.output_tokens),0),
+    COALESCE(SUM(r.cache_read_tokens),0), COALESCE(SUM(r.cache_write_tokens),0),
+    COUNT(r.id) FILTER (WHERE r.input_tokens = 0 AND r.output_tokens = 0
+        AND r.cache_read_tokens = 0 AND r.cache_write_tokens = 0)`
+
+const outcomeGroups = `
 FROM json_each(?) AS input
 LEFT JOIN requests r ON r.claude_session = NULLIF(input.value,'') AND r.completed_at IS NOT NULL
 GROUP BY input.key,2,3 ORDER BY input.key,2,3`
@@ -310,21 +319,28 @@ func readOutcomeCosts(
 }
 
 func readLedgerCosts(ctx context.Context, requests *sql.Tx, keys string, owners []outcomeOwner) error {
-	const effortColumn = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests')
-        WHERE name = 'reasoning_effort')`
-	var hasEffort bool
-	if err := requests.QueryRowContext(ctx, effortColumn).Scan(&hasEffort); err != nil {
+	const columns = `SELECT COUNT(*) FILTER (WHERE name = 'reasoning_effort') = 1,
+        COUNT(*) FILTER (WHERE name IN ('input_tokens','output_tokens','cache_read_tokens','cache_write_tokens')) = 4
+        FROM pragma_table_info('requests')`
+	var hasEffort, hasTokens bool
+	if err := requests.QueryRowContext(ctx, columns).Scan(&hasEffort, &hasTokens); err != nil {
 		return fmt.Errorf("read ledger columns: %w", err)
 	}
-	query := outcomeRequests + `''` + outcomeSums
+	effort, tokens := `''`, `, 0, 0, 0, 0, COUNT(r.id)`
 	if hasEffort {
-		query = outcomeRequests + `COALESCE(r.reasoning_effort,'')` + outcomeSums
+		effort = `COALESCE(r.reasoning_effort,'')`
 	}
+	if hasTokens {
+		tokens = outcomeTokens
+	}
+	query := outcomeRequests + effort + outcomeSums + tokens + outcomeGroups
 	return scanUsage(ctx, requests, query, keys, func(rows *sql.Rows) error {
 		var index int
 		var cost outcomeCost
 		if err := rows.Scan(&index, &cost.Model, &cost.Effort, &cost.Requests,
-			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled); err != nil {
+			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled,
+			&cost.InputTokens, &cost.OutputTokens, &cost.CacheReadTokens, &cost.CacheWriteTokens,
+			&cost.RequestsWithoutTokens); err != nil {
 			return fmt.Errorf("scan cost: %w", err)
 		}
 		owner := owners[index]

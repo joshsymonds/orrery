@@ -74,6 +74,7 @@ func TestUsageIndependentSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	if row.Total.Requests != 1 || row.Total.ListNano != 7 || row.MissingUsageSteps != 1 ||
+		row.Total.RequestsWithoutTokens != 1 ||
 		len(row.Steps) != 2 || row.Steps[0].ID != "z" || row.Steps[1].ID != "a" ||
 		len(row.Steps[0].Costs) != 1 || row.Steps[0].Costs[0].Effort != "" || len(row.Steps[1].Costs) != 0 {
 		t.Fatalf("wrong attribution across snapshots: %+v", row)

@@ -58,14 +58,24 @@ func (q *outcomeQuery) validate(flags *flag.FlagSet, local bool) error {
 }
 
 type outcomeSpend struct {
-	Requests   int64 `json:"requests"`
-	ListNano   int64 `json:"listNanoUsd"`
-	BilledNano int64 `json:"billedNanoUsd"`
-	Unpriced   int64 `json:"unpriced"`
-	Unbilled   int64 `json:"unbilled"`
+	InputTokens           int64 `json:"inputTokens"`
+	OutputTokens          int64 `json:"outputTokens"`
+	CacheReadTokens       int64 `json:"cacheReadTokens"`
+	CacheWriteTokens      int64 `json:"cacheWriteTokens"`
+	RequestsWithoutTokens int64 `json:"requestsWithoutTokens"`
+	Requests              int64 `json:"requests"`
+	ListNano              int64 `json:"listNanoUsd"`
+	BilledNano            int64 `json:"billedNanoUsd"`
+	Unpriced              int64 `json:"unpriced"`
+	Unbilled              int64 `json:"unbilled"`
 }
 
 func (s *outcomeSpend) add(other outcomeSpend) {
+	s.InputTokens += other.InputTokens
+	s.OutputTokens += other.OutputTokens
+	s.CacheReadTokens += other.CacheReadTokens
+	s.CacheWriteTokens += other.CacheWriteTokens
+	s.RequestsWithoutTokens += other.RequestsWithoutTokens
 	s.Requests += other.Requests
 	s.ListNano += other.ListNano
 	s.BilledNano += other.BilledNano
