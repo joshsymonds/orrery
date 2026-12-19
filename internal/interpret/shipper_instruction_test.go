@@ -249,7 +249,14 @@ func TestShipperGroupInstructionExpiresAfterPush(t *testing.T) {
 	until := now.Add(time.Hour)
 	w.runner.now = func() time.Time { return now }
 	owner := store.Maker{By: store.MakerOwner}
-	if err := w.s.SetShippingInstruction(t.Context(), releaseSecondEpic, "ship together", until, owner, now); err != nil {
+	if err := w.s.SetShippingInstruction(
+		t.Context(),
+		releaseSecondEpic,
+		"ship together",
+		until,
+		owner,
+		now,
+	); err != nil {
 		t.Fatal(err)
 	}
 	w.pass()

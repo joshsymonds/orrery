@@ -361,7 +361,7 @@ func TestCommissionGroupedReceipts(t *testing.T) {
 	if !groupSteps(runs, wakeMerge) {
 		t.Fatal("lost complete receipts")
 	}
-	if groupSteps(runs[:1], wakeMerge) || groupSteps(append(runs, publish), wakeMerge) ||
+	if groupSteps(runs[:1], wakeMerge) || groupSteps([]*v1.EpicReleaseRun{push, publish, publish}, wakeMerge) ||
 		groupSteps(runs, wakeCandidate) {
 		t.Fatal("accepted incomplete, repeated or superseded publication")
 	}
