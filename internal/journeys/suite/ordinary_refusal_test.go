@@ -135,8 +135,7 @@ func refusedBeforePublication(events []journeys.Event, finding string) bool {
 		if e.Name == ordinaryReviewEvent {
 			var review ordinaryReviewed
 			if rejected || e.Outcome != ordinaryRefused || json.Unmarshal(e.Data, &review) != nil ||
-				!slices.Equal(review.Blocking, []string{finding}) &&
-					!(finding == "agreement" && slices.Contains(review.Blocking, finding)) {
+				!slices.Contains(review.Blocking, finding) || (finding != "agreement" && len(review.Blocking) != 1) {
 				return false
 			}
 			rejected = true

@@ -47,7 +47,7 @@ func (s *Store) OrdinaryDeliveryAgreement(ctx context.Context, contract string) 
 }
 
 // OrdinaryConversation is what the private ordinary delivery's participants supplied about one engine session. Design
-// and Title name the design the session is the working conversation of, the newest one when it works several, and are
+// and Title name the one design the session is the working conversation of, and are
 // empty when it works none. Contract is the design's delivery agreement, empty when it has none, State and Judgment are
 // the agreement's delivery state and the Director's latest judgment, and Fulfilled reports whether that judgment found
 // the agreement fulfilled. LastSender is who sent the session's latest prompt (PromptSenderOwner and the others), empty
@@ -64,13 +64,20 @@ func (s *Store) OrdinaryConversation(ctx context.Context, session string) (Ordin
 		return OrdinaryConversation{}, false, nil
 	}
 	var c OrdinaryConversation
-	err := s.read.QueryRowContext(ctx, `SELECT g.id, g.title, COALESCE(a.contract, '')
+	// A single Design cannot stand for the full conversation when several
+	// share the Director. Let the regular metadata and closure judges decide.
+	var matches int
+	err := s.read.QueryRowContext(ctx, `SELECT id,title,contract,COUNT(*) OVER() FROM (
+ SELECT g.id, g.title, COALESCE(a.contract, '') AS contract
  FROM designs g LEFT JOIN delivery_agreements a ON a.design=g.id
  WHERE COALESCE((SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1),
   g.conversation)=$1
- ORDER BY g.created DESC, g.id LIMIT 1`, session).Scan(&c.Design, &c.Title, &c.Contract)
+ LIMIT 2) AS working_designs LIMIT 1`, session).Scan(&c.Design, &c.Title, &c.Contract, &matches)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return OrdinaryConversation{}, false, fmt.Errorf("read design of session %s: %w", session, err)
+	}
+	if matches > 1 {
+		return OrdinaryConversation{}, false, nil
 	}
 	if err = s.read.QueryRowContext(ctx, `SELECT COALESCE((SELECT orrery_internal.project_json(e.payload) #>> '{sender}'
  FROM events e WHERE e.session_id=$1 AND e.kind='engine_prompt' ORDER BY e.seq DESC LIMIT 1), '')`, session,

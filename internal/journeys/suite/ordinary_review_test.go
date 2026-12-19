@@ -381,7 +381,6 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 	if base == "" || base != b.Origin || base == b.Candidate {
 		return nil, errors.New("ordinary review requires a stable destination and a changed candidate")
 	}
-	var all []int
 	agreement := ordinaryChallenge{
 		Source:    "agreement",
 		Duty:      "conformance",
@@ -453,11 +452,10 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 		beforeAfter.Blocking = true
 		beforeAfter.Finding = "missing red, green or reproduction result for " + witness.NamedTest
 	}
-	out := []ordinaryChallenge{agreement, risk, cost, destination, beforeAfter}
-	for i := range out {
-		out[i].Claims = all
-	}
-	return append(out, ordinarySkips(paths, b)...), nil
+	return slices.Concat(
+		[]ordinaryChallenge{agreement, risk, cost, destination, beforeAfter},
+		ordinarySkips(paths, b),
+	), nil
 }
 
 // A skipped Go package check must be reconsidered if the diff changes a Go file.
