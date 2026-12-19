@@ -349,8 +349,16 @@ func missingBaseline(t *testing.T, setup baselineSetup) *baselineFixture {
 	b := newBaselineFixture(t, setup)
 	refusal := &baselineRefusal{activationPlacement: b.activationPlacement}
 	services := &b.driver.Runs.Services
+	// Script only this baseline. Keep the coordinator's per-Change write
+	// fence and restore its responder before any writer siblings can run.
+	application, ok := services.Application.(enginehost.ProofApplicability)
+	if !ok {
+		t.Fatalf("expected production applicability, got %T", services.Application)
+	}
+	scripted := application
+	scripted.Model = refusal
 	services.Executor = refusal
-	services.Application = enginehost.ProofApplicability{Store: b.st, Resolver: b.activationPlacement, Model: refusal}
+	services.Application = scripted
 
 	task := b.pass(t)
 	id := build.RunID(b.change, task, build.StageRed, 0, 0)
@@ -399,14 +407,10 @@ func missingBaseline(t *testing.T, setup baselineSetup) *baselineFixture {
 		!strings.Contains(triggers[0].Cause, baselineGap) || !strings.Contains(triggers[0].Cause, result.Id) {
 		t.Fatalf("want one actionable planner handoff, got %+v, error %v", triggers, err)
 	}
+	services.Executor, services.Application = b.activationPlacement, application
 	if moved {
 		b.resumeWriter(t, turn.Seq, task)
 		return b
-	}
-	services.Application = enginehost.ProofApplicability{
-		Store:    b.st,
-		Resolver: b.activationPlacement,
-		Model:    b.activationPlacement,
 	}
 	b.takeAction(t, turn.Seq, store.EpicActionInput{
 		Kind: store.ActionRetryTask, Task: task.Seq, Reason: "Collect a fresh report after restoring the input",

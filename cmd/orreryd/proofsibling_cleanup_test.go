@@ -164,6 +164,11 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	if !slices.Equal(plan.Obligations, want) {
 		t.Fatalf("cleanup inventory %v, want %v", plan.Obligations, want)
 	}
+	// The Android members also require the shared selection inputs declared
+	// by the project, in addition to the placement's base, candidate and toolchain.
+	b.fixtureInputs = map[string][]string{
+		"android": {"android/", "proto/", "flake.nix", "flake.lock", "shared test fixtures"},
+	}
 	repo := plan.Spec.Repository
 	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
 	buildWiringGit(t, repo, "add", "solution")
@@ -217,8 +222,31 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	return b, gate, plan, sibling
 }
 
-// firstPass runs the gate once, as the writer does. Every run it launches keeps the cleanup failure, and one
-// obligation is held back at inventory. The pass must fail.
+// Require every injected failure and reject any additional cause in the
+// joined result. A stale application must not pass as a stale cleanup.
+func requireSiblingFailures(t *testing.T, err error, want ...error) {
+	t.Helper()
+	for _, failure := range want {
+		if !errors.Is(err, failure) {
+			t.Fatalf("missing sibling failure %v in %v", failure, err)
+		}
+	}
+	pending := []error{err}
+	for len(pending) > 0 {
+		cause := pending[0]
+		pending = pending[1:]
+		if slices.Contains(want, cause) {
+			continue
+		}
+		children := unwrapped(cause)
+		if len(children) == 0 {
+			t.Fatalf("unexpected sibling failure %v in %v", cause, err)
+		}
+		pending = append(pending, children...)
+	}
+}
+
+// firstPass runs the gate with one held inventory and a cleanup failure on every launch.
 func firstPass(
 	t *testing.T,
 	b *baselineFixture,
@@ -228,10 +256,7 @@ func firstPass(
 ) {
 	t.Helper()
 	_, err := b.build.stages.RequireTaskProof(t.Context(), gate, plan)
-	if !errors.Is(err, proof.ErrUnavailable) || !errors.Is(err, failure) ||
-		(errors.Is(err, proof.ErrStale) && !errors.Is(failure, proof.ErrStale)) || errors.Is(err, proof.ErrForbidden) {
-		t.Fatalf("expected held inventory and cleanup failure %v, got %v", failure, err)
-	}
+	requireSiblingFailures(t, err, proof.ErrUnavailable, failure)
 }
 
 func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
@@ -244,10 +269,7 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 	}
 	sibling.failNew = nil
 	err := continueTaskGate(t, b, sibling, plan)
-	var typed enginehost.ProofCleanupError
-	if !errors.As(err, &typed) || !physicalCleanupOnly(err) {
-		t.Fatalf("expected only sibling cleanup failures, got %v", err)
-	}
+	requireSiblingFailures(t, err, cleanup)
 	for fence, n := range before {
 		if sibling.launched[fence] != n {
 			t.Fatalf("sibling %v was resubmitted: launches %v", fence, sibling.launched)
@@ -291,10 +313,7 @@ func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T)
 	sibling.offered = map[string]int{}
 	before := maps.Clone(sibling.launched)
 	err := continueTaskGate(t, b, sibling, plan)
-	var typed enginehost.ProofCleanupError
-	if !errors.As(err, &typed) || !physicalCleanupOnly(err) {
-		t.Fatalf("expected only sibling cleanup failures, got %v", err)
-	}
+	requireSiblingFailures(t, err, cleanup)
 	if n, offers := sibling.discovered[attached], sibling.offered[attached]; n != 0 || offers != 0 {
 		t.Fatalf("attached %s was rediscovered %d times and offered %d times", attached, n, offers)
 	}
@@ -340,10 +359,7 @@ func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) 
 	sibling.offered = map[string]int{}
 	before := maps.Clone(sibling.launched)
 	err := continueTaskGateDue(t, b, sibling, plan, plan.Obligations[:1])
-	var typed enginehost.ProofCleanupError
-	if !errors.As(err, &typed) || !physicalCleanupOnly(err) {
-		t.Fatalf("expected only sibling cleanup failures, got %v", err)
-	}
+	requireSiblingFailures(t, err, cleanup)
 	if len(sibling.discovered) != 0 || len(sibling.offered) != 0 || !maps.Equal(sibling.launched, before) {
 		t.Fatalf(
 			"binding ran for an attached obligation: discovered %v, offered %v",
@@ -358,7 +374,6 @@ func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
 		name    string
 		failure error
 		want    error
-		typed   bool
 	}{
 		{
 			name:    "stale cleanup",
@@ -377,14 +392,9 @@ func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
 			before := maps.Clone(sibling.launched)
 			sibling.failNew = nil
 			err := continueTaskGate(t, b, sibling, plan)
-			if err == nil {
-				t.Fatal("sibling failure was not returned")
-			}
+			requireSiblingFailures(t, err, tc.failure)
 			if tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatalf("returned %v, want %v", err, tc.want)
-			}
-			if tc.want == nil && !errors.Is(err, tc.failure) {
-				t.Fatalf("returned %v, want %v", err, tc.failure)
 			}
 			if !maps.Equal(sibling.launched, before) {
 				t.Fatalf("stage progressed past the failure: launches %v before %v", sibling.launched, before)

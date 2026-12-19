@@ -1354,12 +1354,6 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	if _, err = b.build.stages.RequireTaskProof(ctx, stale, plan); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("registered stale gate: %v", err)
 	}
-	b.driver.Runs.Services.Executor = b.activationPlacement
-	b.driver.Runs.Services.Application = enginehost.ProofApplicability{
-		Store:    b.st,
-		Resolver: b.activationPlacement,
-		Model:    b.activationPlacement,
-	}
 	t.Run("restored writer", func(t *testing.T) {
 		row := readoptWriter(t, b.host.steps, gate.Step, head)
 		if !enginehost.TaskGateProved(row, head) || enginehost.TaskGateProved(row, gate.Base) || b.launches != 2 ||
@@ -1456,12 +1450,6 @@ func verifyEarlyReturn(t *testing.T, b *baselineFixture, gate enginehost.TaskPro
 	t.Helper()
 	ctx := t.Context()
 	head, repo := gate.Candidate, step.Workspace
-	b.driver.Runs.Services.Executor = b.activationPlacement
-	b.driver.Runs.Services.Application = enginehost.ProofApplicability{
-		Store:    b.st,
-		Resolver: b.activationPlacement,
-		Model:    b.activationPlacement,
-	}
 	current, resolveErr := b.ResolveTaskProof(ctx, gate)
 	if resolveErr != nil {
 		t.Fatal(resolveErr)
