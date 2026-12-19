@@ -62,6 +62,9 @@ type proofAnswer struct {
 }
 
 const sampleField = "separateSample"
+const indexField = "index"
+const basisField = "basis"
+const statusField = "status"
 const actionField = "action"
 const missingOutcome = "MISSING"
 const recoveryResume = "resume"
@@ -73,11 +76,11 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 	const reasonKey = "reason"
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
-	properties := map[string]any{"status": map[string]any{nodeType: schemaString, enumKey: []string{"done"}},
+	properties := map[string]any{statusField: map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
 		reasonKey: map[string]string{nodeType: schemaString}}
 	names := strings.Fields(fields)
 	required := make([]string, 0, len(properties)+len(names))
-	required = append(required, "status", reasonKey)
+	required = append(required, statusField, reasonKey)
 	// Applicability has one verdict. A second free-form uncertainties field
 	// allowed a completed step to contradict SUCCEEDED after schema validation.
 	application := req.GetRequest().GetApplicability() != nil
@@ -116,21 +119,21 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 				nodeType:      schemaObject,
 				additionalKey: false,
 				requiredKey: []string{
-					"index",
-					"action",
+					indexField,
+					actionField,
 					reasonKey,
 					observationKey,
-					"basis",
+					basisField,
 					uncertaintyKey,
 					sampleField,
 				},
 				propertiesKey: map[string]any{
 					sampleField:    map[string]string{nodeType: schemaBoolean},
-					"index":        map[string]string{nodeType: schemaInteger},
-					"action":       text,
+					indexField:     map[string]string{nodeType: schemaInteger},
+					actionField:    text,
 					reasonKey:      text,
 					observationKey: text,
-					"basis":        text,
+					basisField:     text,
 					uncertaintyKey: uncertainty,
 				},
 			}}
@@ -160,7 +163,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 func proofVerdictFields(names []string, properties map[string]any, coverageGap bool) {
 	switch {
 	case slices.Contains(names, "tests"):
-		properties["basis"] = map[string]any{
+		properties[basisField] = map[string]any{
 			nodeType: schemaString,
 			enumKey: []proof.Basis{
 				proof.Defect,
@@ -281,7 +284,7 @@ func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
 	if err != nil {
 		return answer, err
 	}
-	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != "done" ||
+	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != verdictDone ||
 		strings.TrimSpace(answer.Reason) == "" {
 		return proofAnswer{}, proof.ErrInvalid
 	}

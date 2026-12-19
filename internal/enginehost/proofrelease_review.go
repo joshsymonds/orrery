@@ -83,8 +83,8 @@ type ReleaseBrief struct {
 // releaseReviewMarker opens the instruction of every integrated release review prompt.
 const releaseReviewMarker = "Integrated release review."
 
-// releaseSources are the challenge sources an integrated release review must cover.
-var releaseSources = []string{"agreement", "risk", "destination", "before-after"}
+// releaseSources returns the challenge sources an integrated release review must cover.
+func releaseSources() []string { return []string{"agreement", "risk", "destination", "before-after"} }
 
 const releasePriority = `Owner (2026-12-17): "We should only test deltas that we believe might have shifted." ` +
 	`Owner-agreed decision 0009 (2026-12-18): "Preserve independent review of the integrated candidate even for an ` +
@@ -94,19 +94,23 @@ const releasePriority = `Owner (2026-12-17): "We should only test deltas that we
 const releaseInstruction = releaseReviewMarker + " You are the fresh independent reviewer of this release " +
 	"candidate and the verifier of every release claim below, in one read-only session. " +
 	"Before reading the writer's explanation, derive challenges from the accepted agreement in Release. " +
-	"Inspect the actual diff this publication makes at its destination, from origin to candidate, and from " +
-	"executionBase to candidate, with git in this workspace. Check the release steps, their targets and undo, and " +
-	"the retained beforeAfter evidence. Read the cited records, including each named test's outputs, with proof_get " +
-	"at the pinned snapshot, and gather any further evidence you need with your read-only tools. " +
-	"Return challenges from every source: agreement, risk (missing, unsafe, brittle or operationally expensive " +
-	"behaviour), destination and before-after, each with your finding. Mark a challenge blocking only when it must " +
+	"Inspect the actual diff this publication makes at its destination, from origin to candidate, and the whole " +
+	"Change from agreementBase to candidate, with git in this workspace. Check the release steps, their targets and " +
+	"undo, and the retained beforeAfter evidence. Read the cited records, including each named test's outputs, with " +
+	"proof_get at the pinned snapshot, and gather any further evidence you need with your read-only tools. " +
+	"Release duties are every reviewer responsibility this one review carries; check each duty's must, mustNot and " +
+	"prompt. Return challenges from every source: agreement, risk (missing, unsafe, brittle or operationally " +
+	"expensive behavior), destination and before-after, each with your finding and the one duty it answers, and " +
+	"answer every duty with at least one challenge. Mark a challenge blocking only when it must " +
 	"stop this release, and list in its claims every claim index it affects. Each claim a blocking challenge names " +
 	"must carry that finding in reviewUncertainties or a non-SUCCEEDED assertion. Give non-blocking caveats in " +
 	"findings. Return exactly one entry per claim index. For each claim: "
 
 // ReviewRelease asks one read-only verifier to review the integrated release candidate and to judge every claim,
-// each against its own observation and expectation. The host binds every identity before asking. A malformed or
-// incomplete review refuses every claim. A malformed or self-contradicting claim judgment refuses that claim alone.
+// each against its own observation and expectation. The host binds every identity and duty before asking. A malformed
+// or incomplete review refuses every claim, and an unanswered duty is incomplete. A malformed or self-contradicting
+// claim judgment refuses that claim alone. Every refusal names its defect and the reviewer step, whose result keeps
+// what the reviewer found.
 func (m ProofModel) ReviewRelease(
 	ctx context.Context,
 	brief ReleaseBrief,
@@ -136,7 +140,7 @@ func (m ProofModel) ReviewRelease(
 	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(); err != nil {
+	if start.Schema, err = releaseSchema(brief.Duties); err != nil {
 		return nil, err
 	}
 	id, err := m.Steps.Start(ctx, start)
@@ -148,18 +152,22 @@ func (m ProofModel) ReviewRelease(
 		return nil, err
 	}
 	var answer releaseAnswer
-	if json.Unmarshal([]byte(result), &answer) != nil || !answer.complete(len(claims)) {
-		return nil, proof.ErrInvalid
+	if err = json.Unmarshal([]byte(result), &answer); err != nil {
+		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
+	}
+	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
+		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
 	}
 	out := make([]ReleaseVerdict, len(claims))
 	for i, c := range claims {
-		out[i] = answer.verdict(i+1, c)
+		out[i] = answer.verdict(id, i+1, c)
 	}
 	return out, nil
 }
 
 // bindRelease requires every claim to be a bound joint request of this session's actor on one shared candidate, one
-// claim per obligation, and the brief to describe that same Change and candidate.
+// claim per obligation, and the brief to describe that same Change and candidate and to carry at least one duty, each
+// named once and each with something to check. A brief without duties would drop every reviewer it stands in for.
 func (m ProofModel) bindRelease(brief ReleaseBrief, claims []ReleaseClaim) error {
 	if len(claims) == 0 {
 		return proof.ErrInvalid
@@ -180,6 +188,17 @@ func (m ProofModel) bindRelease(brief ReleaseBrief, claims []ReleaseClaim) error
 	}
 	if brief.Change != scope.GetChange() || brief.Candidate != scope.GetCandidate() {
 		return proof.ErrInvalid
+	}
+	if len(brief.Duties) == 0 {
+		return fmt.Errorf("release brief carries no review duty: %w", proof.ErrInvalid)
+	}
+	duties := map[string]bool{}
+	for _, d := range brief.Duties {
+		if blank(d.Name) || duties[d.Name] || len(d.Must) == 0 && len(d.MustNot) == 0 {
+			return fmt.Errorf("release duty %q is unnamed, repeated or has nothing to check: %w", d.Name,
+				proof.ErrInvalid)
+		}
+		duties[d.Name] = true
 	}
 	return nil
 }
@@ -207,7 +226,7 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 	return b.String(), nil
 }
 
-func releaseSchema() (string, error) {
+func releaseSchema(duties []ReleaseDuty) (string, error) {
 	const additionalKey, itemsKey, propertiesKey, requiredKey = "additionalProperties", "items", "properties", "required"
 	text := map[string]string{nodeType: schemaString}
 	doubts := map[string]any{nodeType: schemaArray, itemsKey: text}
@@ -222,17 +241,22 @@ func releaseSchema() (string, error) {
 			nodeType: schemaObject, propertiesKey: properties, requiredKey: required, additionalKey: false,
 		}
 	}
+	names := make([]string, 0, len(duties))
+	for _, d := range duties {
+		names = append(names, d.Name)
+	}
 	challenge := object(map[string]any{
-		"source":    map[string]any{nodeType: schemaString, enumKey: releaseSources},
+		"source":    map[string]any{nodeType: schemaString, enumKey: releaseSources()},
+		"duty":      map[string]any{nodeType: schemaString, enumKey: names},
 		"challenge": text,
 		"finding":   text,
 		"blocking":  map[string]string{nodeType: schemaBoolean},
 		"claims":    map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
 	})
 	claim := object(map[string]any{
-		"index":           map[string]string{nodeType: schemaInteger},
-		"action":          map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, "SUCCEEDED"}},
-		"basis":           text,
+		indexField:        map[string]string{nodeType: schemaInteger},
+		actionField:       map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, "SUCCEEDED"}},
+		basisField:        text,
 		"reason":          text,
 		"execution":       outcome,
 		"assertion":       outcome,
@@ -241,7 +265,7 @@ func releaseSchema() (string, error) {
 		reviewDoubtsField: doubts,
 	})
 	root := object(map[string]any{
-		"status":     map[string]any{nodeType: schemaString, enumKey: []string{"done"}},
+		statusField:  map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
 		"reason":     text,
 		"challenges": map[string]any{nodeType: schemaArray, itemsKey: challenge},
 		"claims":     map[string]any{nodeType: schemaArray, itemsKey: claim},
@@ -255,6 +279,7 @@ func releaseSchema() (string, error) {
 
 type releaseChallenge struct {
 	Source    string `json:"source"`
+	Duty      string `json:"duty"`
 	Challenge string `json:"challenge"`
 	Finding   string `json:"finding"`
 	Blocking  bool   `json:"blocking"`
@@ -282,29 +307,66 @@ type releaseAnswer struct {
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
 
-// complete checks the review's structure: a finished explained review, one judgment for each of n claims, and
-// explained challenges from every source, each naming only real claims and a blocking one naming at least one.
-func (a releaseAnswer) complete(n int) bool {
-	if a.Status != "done" || blank(a.Reason) || len(a.Claims) != n {
-		return false
+// incomplete checks the review's structure and names its first defect, or returns "" for a complete review: a
+// finished explained review, one judgment for each of n claims, and explained challenges from every source that answer
+// every duty, each naming one of the duties and only real claims, and a blocking one naming at least one claim.
+func (a releaseAnswer) incomplete(n int, duties []ReleaseDuty) string {
+	switch {
+	case a.Status != verdictDone:
+		return fmt.Sprintf("status %q is not done", a.Status)
+	case blank(a.Reason):
+		return "the review gives no reason"
+	case len(a.Claims) != n:
+		return fmt.Sprintf("it judges %d claims, not %d", len(a.Claims), n)
 	}
 	seen := make([]bool, n)
 	for _, c := range a.Claims {
 		if c.Index < 1 || c.Index > n || seen[c.Index-1] {
-			return false
+			return fmt.Sprintf("claim index %d is unknown or repeated", c.Index)
 		}
 		seen[c.Index-1] = true
 	}
-	covered := map[string]bool{}
-	for _, ch := range a.Challenges {
-		if !slices.Contains(releaseSources, ch.Source) || blank(ch.Challenge) || blank(ch.Finding) ||
-			ch.Claims == nil || ch.Blocking && len(ch.Claims) == 0 ||
-			slices.ContainsFunc(ch.Claims, func(i int) bool { return i < 1 || i > n }) {
-			return false
+	sources, answered := map[string]bool{}, map[string]bool{}
+	for i, ch := range a.Challenges {
+		if defect := ch.malformed(n, duties); defect != "" {
+			return fmt.Sprintf("challenge %d %s", i+1, defect)
 		}
-		covered[ch.Source] = true
+		sources[ch.Source], answered[ch.Duty] = true, true
 	}
-	return len(covered) == len(releaseSources)
+	var missing []string
+	for _, source := range releaseSources() {
+		if !sources[source] {
+			missing = append(missing, "source "+source)
+		}
+	}
+	for _, d := range duties {
+		if !answered[d.Name] {
+			missing = append(missing, "duty "+d.Name)
+		}
+	}
+	if len(missing) > 0 {
+		return "no challenge answers " + strings.Join(missing, ", ")
+	}
+	return ""
+}
+
+// malformed names what is wrong with one challenge of a review of n claims, or returns "".
+func (ch releaseChallenge) malformed(n int, duties []ReleaseDuty) string {
+	switch {
+	case !slices.Contains(releaseSources(), ch.Source):
+		return fmt.Sprintf("has unknown source %q", ch.Source)
+	case !slices.ContainsFunc(duties, func(d ReleaseDuty) bool { return d.Name == ch.Duty }):
+		return fmt.Sprintf("answers unknown duty %q", ch.Duty)
+	case blank(ch.Challenge) || blank(ch.Finding):
+		return "gives no challenge or no finding"
+	case ch.Claims == nil:
+		return "lists no claims"
+	case ch.Blocking && len(ch.Claims) == 0:
+		return "blocks no claim"
+	case slices.ContainsFunc(ch.Claims, func(i int) bool { return i < 1 || i > n }):
+		return fmt.Sprintf("names a claim outside 1..%d", n)
+	}
+	return ""
 }
 
 // blocks reports whether a blocking challenge names claim index i.
@@ -314,42 +376,48 @@ func (a releaseAnswer) blocks(i int) bool {
 	})
 }
 
-// summary attributes the integrated review to every claim it judged: its conclusion and each challenge.
-func (a releaseAnswer) summary() string {
+// summary attributes the integrated review to every claim it judged: the reviewer step that judged it, distinct from
+// the Director whose authority the request carries, its conclusion, and each challenge with the duty it answers.
+func (a releaseAnswer) summary(step string) string {
 	parts := make([]string, 0, len(a.Challenges))
 	for _, ch := range a.Challenges {
-		part := fmt.Sprintf("[%s] %s: %s", ch.Source, ch.Challenge, ch.Finding)
+		part := fmt.Sprintf("[%s] %s: %s (%s)", ch.Source, ch.Challenge, ch.Finding, ch.Duty)
 		if ch.Blocking {
 			part += fmt.Sprintf(" (blocking claims %v)", ch.Claims)
 		}
 		parts = append(parts, part)
 	}
-	return "Integrated release review: " + a.Reason + " Challenges: " + strings.Join(parts, "; ")
+	return "Integrated release review step " + step + ": " + a.Reason + " Challenges: " + strings.Join(parts, "; ")
 }
 
-// verdict binds the judgment of claim index i to its own request, as AssessProof binds a single joint answer.
-func (a releaseAnswer) verdict(i int, c ReleaseClaim) ReleaseVerdict {
+// verdict binds the judgment of claim index i to its own request, as AssessProof binds a single joint answer. A
+// refusal names the reviewer step and the claim.
+func (a releaseAnswer) verdict(step string, i int, c ReleaseClaim) ReleaseVerdict {
+	refuse := func(defect string) ReleaseVerdict {
+		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %s: %w", step, i, defect,
+			proof.ErrInvalid)}
+	}
 	k := slices.IndexFunc(a.Claims, func(r releaseClaimAnswer) bool { return r.Index == i })
 	got := a.Claims[k]
 	answer := proofAnswer{
-		Status: "done", Reason: got.Reason, Action: got.Action, Basis: got.Basis,
+		Status: verdictDone, Reason: got.Reason, Action: got.Action, Basis: got.Basis,
 		Execution: got.Execution, Assertion: got.Assertion,
 		ExecutionReason: got.ExecutionReason, AssertionReason: got.AssertionReason,
 		ReviewUncertainties: got.ReviewUncertainties,
 	}
 	if blank(answer.Reason) || !answer.assessed(len(c.Judgment.Request.Uncertainties) == 0) {
-		return ReleaseVerdict{Err: proof.ErrInvalid}
+		return refuse("the judgment is unexplained or incomplete, or claims coverage its request leaves unresolved")
 	}
 	if a.blocks(i) && proofOutcome(answer.Action) == proofIntact &&
 		proofOutcome(answer.Assertion) == proofIntact && len(answer.ReviewUncertainties) == 0 {
 		// A blocking finding cannot sit beside a clean success on the claim it blocks.
-		return ReleaseVerdict{Err: proof.ErrInvalid}
+		return refuse("a blocking challenge names it, yet it is judged a clean success")
 	}
 	decision, err := answer.decision(c.Judgment)
 	if err != nil {
-		return ReleaseVerdict{Err: err}
+		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %w", step, i, err)}
 	}
-	decision.Reason += " " + a.summary()
+	decision.Reason += " " + a.summary(step)
 	if decision.State == proofMissing {
 		return ReleaseVerdict{Decision: decision}
 	}
@@ -364,9 +432,11 @@ func (a releaseAnswer) verdict(i int, c ReleaseClaim) ReleaseVerdict {
 	return ReleaseVerdict{Decision: decision, Verdicts: answer.pair(review, c.Expectation.GetExpectation().Member)}
 }
 
-// ReleaseDuty keeps the independent reviewer's responsibilities visible in the joint prompt.
+// ReleaseDuty is one responsibility the integrated review carries: its own, or a reviewer of the Change's roster it
+// stands in for, with that reviewer's obligations and role text. Every duty is answered by at least one challenge.
 type ReleaseDuty struct {
-	Name          string
-	Must, MustNot []string
-	Prompt        string
+	Name    string   `json:"name"`
+	Must    []string `json:"must,omitempty"`
+	MustNot []string `json:"mustNot,omitempty"`
+	Prompt  string   `json:"prompt,omitempty"`
 }

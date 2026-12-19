@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -31,7 +32,8 @@ import (
 // ordinaryReview answers it as the fresh independent reviewer would, from live reads only: each claim's obligation and
 // declaration (authority) and, through witness.Joint, its expectation, observation, manifest and the named test's
 // outputs, all with the session's own proof_get at the pinned snapshot; the actual diff the publication makes at its
-// destination with real git; and the retained before and after evidence. It records one ordinaryReviewEvent:
+// destination with real git; and the retained before and after evidence. Each challenge names the brief duty it
+// answers, and every duty the brief lists is answered (ordinaryDuties). It records one ordinaryReviewEvent:
 //
 //   - ordinaryReviewEvent end: Proof from "reviewer", Role and Attempt of the verifier's turn. Outcome
 //     ordinaryApproved when no challenge blocks, ordinaryRefused otherwise. Data is ordinaryReviewed as JSON.
@@ -62,7 +64,7 @@ type ordinaryBrief struct {
 	Change        string `json:"change"`
 	Candidate     string `json:"candidate"`
 	Origin        string `json:"origin"`
-	ExecutionBase string `json:"executionBase"`
+	AgreementBase string `json:"agreementBase"`
 	Target        string `json:"target"`
 	Authority     string `json:"authority"`
 	Director      string `json:"director"`
@@ -76,6 +78,14 @@ type ordinaryBrief struct {
 		Target string `json:"target"`
 		Undo   string `json:"undo"`
 	} `json:"steps"`
+	Duties []ordinaryDuty `json:"duties"`
+}
+
+// ordinaryDuty is one responsibility the review carries, as enginehost.ReleaseDuty encodes it.
+type ordinaryDuty struct {
+	Name    string   `json:"name"`
+	Must    []string `json:"must"`
+	MustNot []string `json:"mustNot"`
 }
 
 // ordinaryClaim is one claim the prompt presents.
@@ -139,6 +149,9 @@ func parseOrdinaryReview(prompt string) (ordinaryPrompt, error) {
 	}
 	if p.snapshot == "" || p.brief.Change == "" || p.brief.Candidate == "" || len(p.claims) == 0 {
 		return p, errors.New("ordinary review: the prompt pins no snapshot, brief and claims")
+	}
+	if len(p.brief.Duties) == 0 {
+		return p, errors.New("ordinary review: the release brief names no duties")
 	}
 	for _, c := range p.claims {
 		scope := c.request.GetScope()
@@ -211,6 +224,7 @@ type ordinaryRuling struct {
 
 type ordinaryChallenge struct {
 	Source    string `json:"source"`
+	Duty      string `json:"duty"`
 	Challenge string `json:"challenge"`
 	Finding   string `json:"finding"`
 	Blocking  bool   `json:"blocking"`
@@ -259,7 +273,7 @@ func ordinaryReview(ctx context.Context, t *turn) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer := ordinaryAnswer(p, rulings, append(challenges, reviewed...))
+	answer := ordinaryAnswer(p, rulings, ordinaryDuties(p.brief, append(challenges, reviewed...)))
 	data, err := json.Marshal(answer)
 	if err != nil {
 		return nil, fmt.Errorf("ordinary review: encode the return: %w", err)
@@ -279,6 +293,7 @@ func ordinaryAuthority(
 	receiver := c.request.GetRequest().GetReceiver()
 	ch := ordinaryChallenge{
 		Source: "agreement",
+		Duty:   "conformance",
 		Challenge: fmt.Sprintf(
 			"Is claim %d the required obligation %s under authority %s?",
 			c.index,
@@ -334,7 +349,10 @@ func ordinaryRecord(ctx context.Context, call witness.Call, p ordinaryPrompt, id
 	}
 	out, err := call(input, ordinaryOrrery, "tool", "proof_get")
 	page := new(v1.ProofsGetResponse)
-	if err != nil || protojson.Unmarshal(bytes.TrimSpace(out), page) != nil || page.GetSnapshot() != p.snapshot {
+	if err != nil {
+		return nil, fmt.Errorf("ordinary review: read proof record: %w", err)
+	}
+	if protojson.Unmarshal(bytes.TrimSpace(out), page) != nil || page.GetSnapshot() != p.snapshot {
 		return new(v1.ProofRecord), nil
 	}
 	for _, rec := range page.GetRecords() {
@@ -348,17 +366,19 @@ func ordinaryRecord(ctx context.Context, call witness.Call, p ordinaryPrompt, id
 // ordinaryChanges reviews what the publication changes with real git, and challenges the destination and the
 // retained before and after evidence.
 func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
-	base := b.Origin
-	if base == "" {
-		base = b.ExecutionBase
+	base := b.AgreementBase
+	if base == "" || base != b.Origin || base == b.Candidate {
+		return nil, errors.New("ordinary review requires a stable destination and a changed candidate")
 	}
 	var all []int
 	agreement := ordinaryChallenge{
 		Source:    "agreement",
+		Duty:      "conformance",
 		Challenge: fmt.Sprintf("Does %s..%s deliver %s %s?", base, b.Candidate, b.Contract, ordinaryRequirements(b)),
 	}
 	risk := ordinaryChallenge{
 		Source:    "risk",
+		Duty:      "security",
 		Challenge: "Does the diff change anything beyond the greeting and its CLI example, or anything unsafe or expensive?",
 	}
 	raw, err := workflow.Review(workflow.Call(call), base, b.Candidate, 1)
@@ -378,8 +398,11 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 	if len(b.Requirements) == 0 || verdict.Results[0].Result != "holds" {
 		agreement.Blocking, risk.Blocking = true, true
 	}
+	cost := risk
+	cost.Duty, cost.Challenge = "performance", "Does the diff add anything operationally expensive under realistic load?"
 	destination := ordinaryChallenge{
 		Source: "destination",
+		Duty:   "release",
 		Challenge: fmt.Sprintf(
 			"Is publishing %s to %s a fast-forward from %s, with every step undoable?",
 			b.Candidate,
@@ -411,6 +434,7 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 	}
 	beforeAfter := ordinaryChallenge{
 		Source:    "before-after",
+		Duty:      "assurance",
 		Challenge: fmt.Sprintf("Does the retained evidence show %s before and after the change?", witness.NamedTest),
 		Finding:   "Retained: " + b.BeforeAfter,
 	}
@@ -418,11 +442,38 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 		beforeAfter.Blocking = true
 		beforeAfter.Finding = "missing red, green or reproduction result for " + witness.NamedTest
 	}
-	out := []ordinaryChallenge{agreement, risk, destination, beforeAfter}
+	out := []ordinaryChallenge{agreement, risk, cost, destination, beforeAfter}
 	for i := range out {
 		out[i].Claims = all
 	}
 	return out, nil
+}
+
+// A scripted review has no grounds to approve an unfamiliar duty.
+func ordinaryDuties(b ordinaryBrief, challenges []ordinaryChallenge) []ordinaryChallenge {
+	listed := func(name string) bool {
+		return slices.ContainsFunc(b.Duties, func(d ordinaryDuty) bool { return d.Name == name })
+	}
+	out := slices.Clone(challenges)
+	for i := range out {
+		if !listed(out[i].Duty) {
+			out[i].Duty = b.Duties[0].Name
+		}
+	}
+	for _, d := range b.Duties {
+		if slices.ContainsFunc(out, func(ch ordinaryChallenge) bool { return ch.Duty == d.Name }) {
+			continue
+		}
+		ch := ordinaryChallenge{
+			Source:   "risk",
+			Duty:     d.Name,
+			Blocking: true,
+			Finding:  "no independent review of " + d.Name,
+		}
+		ch.Challenge = fmt.Sprintf("Does the diff hold duty %s: must %q, must not %q?", d.Name, d.Must, d.MustNot)
+		out = append(out, ch)
+	}
+	return out
 }
 
 func ordinaryRequirements(b ordinaryBrief) string {
@@ -529,7 +580,54 @@ func ordinaryTestPrompt(t *testing.T, brief string, claims ...string) string {
 
 const ordinaryTestBrief = `{"change":"c","candidate":"tip","origin":"base","target":"refs/heads/main","authority":"pin",` +
 	`"requirements":[{"id":"R1","claim":"prints hello"}],"beforeAfter":"TestGreeting failed, then passed",` +
-	`"steps":[{"step":"1 push","target":"origin main","undo":"revert"}]}`
+	`"steps":[{"step":"1 push","target":"origin main","undo":"revert"}],` +
+	`"duties":[{"name":"conformance"},{"name":"performance"},{"name":"security"},{"name":"assurance"},{"name":"release"}]}`
+
+// ordinaryTestChallenges are the participant's own challenges, each under the duty it serves.
+func ordinaryTestChallenges(riskBlocks bool) []ordinaryChallenge {
+	return []ordinaryChallenge{
+		{Source: "agreement", Duty: "conformance", Challenge: "authority", Finding: "required"},
+		{Source: "risk", Duty: "security", Challenge: "diff", Finding: "only the greeting", Blocking: riskBlocks},
+		{Source: "risk", Duty: "performance", Challenge: "cost", Finding: "only the greeting", Blocking: riskBlocks},
+		{Source: "destination", Duty: "release", Challenge: "fast-forward", Finding: "base is an ancestor"},
+		{Source: "before-after", Duty: "assurance", Challenge: "red and green", Finding: "receipts retained"},
+	}
+}
+
+// The participant reports an uncovered specialist duty as a blocking finding.
+func TestOrdinaryReviewAnswersEveryDuty(t *testing.T) {
+	t.Parallel()
+	specialist := strings.Replace(ordinaryTestBrief, `{"name":"release"}]`,
+		`{"name":"release"},{"name":"query_cost","must":["Every new query is bounded."]}]`, 1)
+	p, err := parseOrdinaryReview(ordinaryTestPrompt(t, specialist, "accepted-claim"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, blocks := range []bool{false, true} {
+		got := ordinaryDuties(p.brief, ordinaryTestChallenges(blocks))
+		if len(got) != 6 || !reflect.DeepEqual(got[:5], ordinaryTestChallenges(blocks)) {
+			t.Fatalf("own challenges changed: %+v", got)
+		}
+		added := got[5]
+		if added.Duty != "query_cost" || added.Source != "risk" || added.Finding == "only the greeting" ||
+			!added.Blocking || !strings.Contains(added.Challenge, "Every new query is bounded.") {
+			t.Fatalf("specialist duty answered as %+v", added)
+		}
+	}
+	only := strings.Replace(ordinaryTestBrief, `"duties":[{"name":"conformance"},{"name":"performance"},`+
+		`{"name":"security"},{"name":"assurance"},{"name":"release"}]`, `"duties":[{"name":"release"}]`, 1)
+	if p, err = parseOrdinaryReview(ordinaryTestPrompt(t, only, "accepted-claim")); err != nil {
+		t.Fatal(err)
+	}
+	got := ordinaryDuties(p.brief, ordinaryTestChallenges(false))
+	if len(got) != 5 || slices.ContainsFunc(got, func(ch ordinaryChallenge) bool { return ch.Duty != "release" }) {
+		t.Fatalf("findings left under unlisted duties: %+v", got)
+	}
+	none := strings.Replace(only, `"duties":[{"name":"release"}]`, `"duties":[]`, 1)
+	if _, err = parseOrdinaryReview(ordinaryTestPrompt(t, none, "accepted-claim")); err == nil {
+		t.Fatal("bound a release review with no duties")
+	}
+}
 
 // The participant binds every claim of a release review prompt and refuses one it cannot bind.
 func TestOrdinaryReviewParsesTheReleasePrompt(t *testing.T) {
