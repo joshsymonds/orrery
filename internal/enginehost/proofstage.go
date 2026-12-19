@@ -15,6 +15,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -135,6 +136,9 @@ func (d ProofStageDriver) Drive(
 			continue
 		}
 		p.index = i
+		if ordinary.Enabled() && out[i].Choice == nil {
+			out[i].Choice = p.onlyExecution(in)
+		}
 		if out[i].Choice != nil {
 			o.errs[i] = d.commitSelection(ctx, key, p, &out[i])
 			o.queue(i)
