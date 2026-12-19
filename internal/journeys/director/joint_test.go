@@ -83,7 +83,7 @@ func jointRecord(t *testing.T) *orreryv1.DeliveryRecord {
 	contract.Requirements = append(contract.Requirements, &enginev1.EpicRequirement{
 		Id: farewell, Text: "farewell says goodbye",
 		Item: &enginev1.EvidenceItem{Capture: []string{"go", "test", "-run", "^TestFarewell$", "."}, Limit: 60,
-			Tests: []string{"farewell_test.go"}, Conclusion: "TestFarewell passes", Kind: "test", Judge: "judge"},
+			Tests: []string{"farewell_test.go"}, Conclusion: "TestFarewell passes", Kind: "test", Judge: "verifier"},
 	})
 	body, err := protojson.Marshal(&contract)
 	if err != nil {
@@ -115,6 +115,9 @@ func TestProposeJointPlansTheFarewellAfterTheGreeting(t *testing.T) {
 	ids := make([]string, 0, len(agreement.GetRequirements()))
 	for _, r := range agreement.GetRequirements() {
 		ids = append(ids, r.GetId())
+		if r.GetId() == farewell && r.GetItem().GetJudge() != "verifier" {
+			t.Error("R2 must be verified independently at release")
+		}
 		if lines := evidence.Check(store.EvidenceItemOf(r.GetItem())); len(lines) > 0 {
 			t.Errorf("agreement %s proof refused: %v", r.GetId(), lines)
 		}
@@ -146,7 +149,7 @@ func TestProposeJointPlansTheFarewellAfterTheGreeting(t *testing.T) {
 		t.Fatalf("farewell specification refused: %v", err)
 	}
 	claim := only(t, spec.GetRequirements(), "farewell requirement")
-	if claim.GetId() != farewell || !slices.Equal(claim.GetItem().GetTests(), []string{"farewell_test.go"}) {
+	if claim.GetId() != farewell || claim.GetItem().GetJudge() != "verifier" || !slices.Equal(claim.GetItem().GetTests(), []string{"farewell_test.go"}) {
 		t.Errorf("farewell specification proves %v, want %s by farewell_test.go", claim, farewell)
 	}
 	checkArgv(t, "farewell capture", claim.GetItem().GetCapture())

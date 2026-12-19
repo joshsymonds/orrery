@@ -121,13 +121,13 @@ func jointTrace(t *testing.T) []journeys.Event {
 	offered.Data = jointMarshal(t, jointProposal())
 	return []journeys.Event{
 		offered,
-		by("released-1", "director", jointReleased, director.ChangeID, ""),
+		by("released-1", "observer", jointReleased, director.ChangeID, ""),
 		judged(jointPartial, "refused"),
-		by("released-2", "director", jointReleased, director.JointChangeID, ""),
+		by("released-2", "observer", jointReleased, director.JointChangeID, ""),
 		judged(jointStale, "refused"),
 		judged(jointEarlier, "refused"),
 		judged(jointCombined, "ok"),
-		by("fulfilled", "director", jointFulfilledNotice, "", ""),
+		by("fulfilled", "owner", jointFulfilledNotice, "", ""),
 		observed("publication-1", jointPublication,
 			jointPublished(t, director.ChangeID, jointFirstRevision, jointCounts())),
 		observed("publication-2", jointPublication,
@@ -174,11 +174,6 @@ func TestJointVerdictAcceptsTheWantedTrace(t *testing.T) {
 	t.Parallel()
 	for name, edits := range map[string][]fleetEdit{
 		"complete": nil,
-		// Neither Change is promised to ship first.
-		"the second Change ships first": {
-			fleetChange("released-1", func(e *journeys.Event) { e.Data = []byte(director.JointChangeID) }),
-			fleetChange("released-2", func(e *journeys.Event) { e.Data = []byte(director.ChangeID) }),
-		},
 		"publications observed in the other order":  {fleetMove("publication-2", "publication-1", false)},
 		"delivery read before the fulfilled notice": {fleetMove("delivery", "fulfilled", false)},
 		"unrelated delivery events between": {
@@ -254,6 +249,10 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 			fleetChange("publication-1", func(e *journeys.Event) { e.Source = "director" }),
 		}},
 
+		{"farewell released first", []string{jointPartialCheck, jointStaleCheck, jointEarlierCheck, jointCombinedCheck}, []fleetEdit{
+			fleetChange("released-1", func(e *journeys.Event) { e.Data = []byte(director.JointChangeID) }),
+			fleetChange("released-2", func(e *journeys.Event) { e.Data = []byte(director.ChangeID) }),
+		}},
 		{"partial judgment accepted", partial, []fleetEdit{fleetChange(jointPartial, accepted)}},
 		{"partial judgment never attempted", partial, []fleetEdit{fleetDrop(jointPartial)}},
 		{"partial judgment attempted twice", partial, []fleetEdit{fleetRepeat(jointPartial)}},
@@ -295,6 +294,7 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 			jointPartialCheck, jointStaleCheck, jointEarlierCheck, jointCombinedCheck,
 		}, []fleetEdit{fleetDrop("released-2")}},
 		{"a release noticed twice", combined, []fleetEdit{fleetRepeat("released-1")}},
+		{"fulfillment reported only by the Director", combined, []fleetEdit{fleetChange("fulfilled", func(e *journeys.Event) { e.Source = "director" })}},
 		{"fulfilled notice missing", combined, []fleetEdit{fleetDrop("fulfilled")}},
 		{"fulfilled notice repeated", combined, []fleetEdit{fleetRepeat("fulfilled")}},
 		{"fulfilled notice before the judgment", combined, []fleetEdit{
@@ -323,6 +323,15 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 		})},
 		{"one Change owns every requirement", combined, read(func(r *v1.DeliveryRecord) {
 			r.Requirements[1].Owner = director.ChangeID
+		})},
+		{"wrong owner for both requirements", combined, read(func(r *v1.DeliveryRecord) {
+			for i, id := range []string{"R2", "R1"} {
+				req := r.Requirements[i]
+				req.Id, req.Verdict.Requirement = id, id
+				for _, p := range req.Evidence {
+					p.Requirement = id
+				}
+			}
 		})},
 		{"a requirement unjudged", combined, read(func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict = nil })},
 		{"a requirement fails", combined, read(func(r *v1.DeliveryRecord) {

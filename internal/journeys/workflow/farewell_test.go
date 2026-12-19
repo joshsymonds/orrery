@@ -12,10 +12,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
-	"github.com/joshsymonds/orrery/internal/journeys/claimjudge"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
-	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/reviewers"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // commitFiles writes files through call and commits them, returning the new HEAD.
@@ -53,39 +53,6 @@ func goTest(t *testing.T, call Call) (string, bool) {
 	return string(out), runErr == nil
 }
 
-// review asks claimjudge, the delivery's scripted judge, to rule on a task command review of FarewellTest on the
-// defect basis, as cmd/orreryd's ReviewTaskCommand hands it the run's report.
-func review(t *testing.T, call Call, path, report, base, solution, candidate string, exit int) map[string]any {
-	t.Helper()
-	data, err := json.Marshal(map[string]any{
-		"Claim":    map[string]any{"Tests": []string{FarewellTest}},
-		"Path":     path,
-		"Basis":    string(proof.Defect),
-		"Report":   report,
-		"Current":  true,
-		"Complete": true,
-		"Instructions": fmt.Sprintf(
-			"Base %s, solution %s, candidate %s, witness decision fresh. Inner command exit %d.",
-			base,
-			solution,
-			candidate,
-			exit,
-		),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := claimjudge.Judge(t.Context(), claimjudge.Call(call), "Review the run.\nEvidence "+string(data))
-	if err != nil {
-		t.Fatalf("claimjudge.Judge: %v", err)
-	}
-	var ruling map[string]any
-	if err = json.Unmarshal(raw, &ruling); err != nil {
-		t.Fatal(err)
-	}
-	return ruling
-}
-
 // TestFarewellPlannerPassesTheProductionChecks holds the farewell planner's return to the planner role's schema, its
 // parser and its return check, with only Gate and Judge resolving, and to the one task the farewell Change needs.
 func TestFarewellPlannerPassesTheProductionChecks(t *testing.T) {
@@ -107,7 +74,7 @@ func TestFarewellPlannerPassesTheProductionChecks(t *testing.T) {
 			return nil
 		}
 	}
-	if refusals := planner.Check(ret, []string{FarewellRequirement}, nil, only(Gate), only(Judge)); len(refusals) != 0 {
+	if refusals := planner.Check(ret, []string{FarewellRequirement}, nil, only(Gate), only("verifier")); len(refusals) != 0 {
 		t.Fatalf("planner.Check refused the return:\n%s", strings.Join(refusals, "\n"))
 	}
 	if ret.Outcome != "complete" || len(ret.Tasks) != 1 {
@@ -124,10 +91,18 @@ func TestFarewellPlannerPassesTheProductionChecks(t *testing.T) {
 			task.Files, task.TestChanges, task.Requirements, FarewellRequirement)
 	}
 	item := task.Evidence
+	var plan struct{ Verification string }
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	reqs := []store.ChangeRequirement{{ID: FarewellRequirement, Item: item}}
+	if refused := kinds.PlannedSelectionRefusals(plan.Verification, []string{Gate}, reqs); len(refused) > 0 {
+		t.Errorf("R2 verification refused: %v", refused)
+	}
 	if item.Kind != evidence.KindTest || !slices.Equal(item.Tests, []string{FarewellTestFile}) ||
-		!slices.Equal(item.Capture, FarewellCapture()) || item.Judge != Judge {
+		!slices.Equal(item.Capture, FarewellCapture()) || item.Judge != "verifier" {
 		t.Errorf("evidence %+v, want a test item of %s capturing %v judged by %s", item, FarewellTestFile,
-			FarewellCapture(), Judge)
+			FarewellCapture(), "verifier")
 	}
 }
 
@@ -166,43 +141,26 @@ func TestWriteFarewellCommitsTheFarewell(t *testing.T) {
 	}
 }
 
-// TestFarewellWitnessIsRedAtBaseAndGreenAfter runs the farewell's capture before and after the writer's change, as
-// the task's red and green runs do, and has the delivery's judge rule on each. At the base with the solution's test
-// overlaid, TestFarewell compiles and fails on its own assertion, the greeting alone, which the judge accepts as the
-// defect. At the solution it passes.
+// The task capture must demonstrate the defect before the writer adds the
+// agreed test to the package. The published package must pass it unaided.
 func TestFarewellWitnessIsRedAtBaseAndGreenAfter(t *testing.T) {
 	t.Parallel()
-	call, base := farewellProject(t, Fixed, FarewellSeed)
-	if _, err := WriteFarewell(call); err != nil {
-		t.Fatalf("WriteFarewell: %v", err)
-	}
-	solution := git(t, call, "rev-parse", "HEAD")
-
-	git(t, call, "checkout", "--quiet", "--detach", base)
-	if _, err := call([]byte(git(t, call, "show", solution+":"+FarewellTestFile)+"\n"), "tee", "--",
-		FarewellTestFile); err != nil {
-		t.Fatalf("overlay %s: %v", FarewellTestFile, err)
-	}
+	call, _ := farewellProject(t, Fixed, FarewellSeed)
+	commitFiles(t, call, "Pin the farewell witness", map[string]string{
+		"farewell.witness":      FarewellWitness,
+		"farewell-overlay.json": `{"Replace":{"farewell_test.go":"farewell.witness"}}`,
+	})
 	red, passed := goTest(t, call)
 	if passed || !strings.Contains(red, "--- FAIL: "+FarewellTest) ||
 		!strings.Contains(red, `farewell() = "hello", want "hello, goodbye"`) {
-		t.Fatalf("at the base with the test overlaid, want %s failing on the greeting alone:\n%s", FarewellTest, red)
+		t.Fatalf("expected TestFarewell to fail on the greeting alone before writing:\n%s", red)
 	}
-	if got := review(t, call, "task-witness", red, base, solution, base, 1); got["assertion"] != "SUCCEEDED" ||
-		got["unweakened"] != true || got["relevant"] != true {
-		t.Errorf("the judge's red ruling = %v, want the assertion to hold as a genuine defect", got)
+	if _, err := WriteFarewell(call); err != nil {
+		t.Fatal(err)
 	}
-
-	if _, err := call(nil, "rm", "--", FarewellTestFile); err != nil {
-		t.Fatalf("remove the overlay: %v", err)
-	}
-	git(t, call, "checkout", "--quiet", "--detach", solution)
 	green, passed := goTest(t, call)
 	if !passed || !strings.Contains(green, "--- PASS: "+FarewellTest) {
-		t.Fatalf("at the solution, want %s passing:\n%s", FarewellTest, green)
-	}
-	if got := review(t, call, "task-candidate", green, base, solution, solution, 0); got["assertion"] != "SUCCEEDED" {
-		t.Errorf("the judge's green ruling = %v, want the assertion to hold", got)
+		t.Fatalf("expected TestFarewell to pass after writing:\n%s", green)
 	}
 }
 
