@@ -34,4 +34,4 @@ This supersedes a requirement to migrate every old delivery, retain all of its h
 
 ## Reconsideration and cutover
 
-Revisit the design if it misses held-out defects, loses attribution or recovery, couples otherwise independent work, or costs more through acceptance. The original decision required continuity of existing work, historical reads and rollback. The owner’s 19 December update allows a clean transition for affected data. Keep the direct recovery path and verify what actually runs after the switch. The [merge evidence](../research/2026-12-19/merge.md) shows the project coverage gap on a fresh store.
+Revisit the design if it misses held-out defects, loses attribution or recovery, couples otherwise independent work, or costs more through acceptance. The original decision required continuity of existing work, historical reads and rollback. The owner’s 19 December update allows a clean transition for affected data. Keep the direct recovery path and verify what actually runs after the switch. The [merge evidence](../research/2026-12-19/merge.md) shows the project coverage gap with no pre-existing delivery data.
