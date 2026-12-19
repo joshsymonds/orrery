@@ -73,7 +73,7 @@ case $ORRERY_JOURNEY_PROOF in
   commissioning)
     focused 'TestCommission' ./internal/journeys/suite
     journeys
-    for name in commission-cli commission-query commission-overlap; do
+    for name in commission-cli commission-query commission-overlap commission-grouped; do
       grep -qxF -- "$name" "$out/selected" || { echo "Journey $name was not selected" >&2; exit 1; }
     done
     exit 0

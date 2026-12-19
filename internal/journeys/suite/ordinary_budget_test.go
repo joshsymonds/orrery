@@ -49,6 +49,10 @@ func ordinaryProofWork(events []journeys.Event) bool {
 }
 
 func ordinaryProofWorkForGates(events []journeys.Event, gates int) bool {
+	return publicationWork(events, released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: gates})
+}
+
+func publicationWork(events []journeys.Event, want released.Counts) bool {
 	var seen bool
 	for _, e := range events {
 		if e.Kind != journeys.Proof || e.Name != "publication" {
@@ -56,7 +60,7 @@ func ordinaryProofWorkForGates(events []journeys.Event, gates int) bool {
 		}
 		var got released.Counts
 		if seen || e.Source != "observer" || e.Outcome != "ok" || json.Unmarshal(e.Data, &got) != nil ||
-			got != (released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: gates}) {
+			got != want {
 			return false
 		}
 		seen = true

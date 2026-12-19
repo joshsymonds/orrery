@@ -48,7 +48,7 @@ func TestFarewell(t *testing.T) {
 }
 `
 
-func overlapCase() journeys.Scenario {
+func overlapDelivery() *delivery {
 	d := newDelivery()
 	d.prompt += " Independently make farewell() append goodbye to whatever greeting() returns."
 	d.propose = director.ProposeOverlap
@@ -65,6 +65,11 @@ func TestGreeting(t *testing.T) {
 	d.files[workflow.FarewellFile] = workflow.FarewellSeed
 	d.files["farewell.witness"] = interfaceTest
 	d.files["farewell-overlay.json"] = workflow.FarewellOverlay
+	return d
+}
+
+func overlapCase() journeys.Scenario {
+	d := overlapDelivery()
 	d.files["scripts/publish"] += `
 if [[ $1 == check && ! -e $HOME/first-release ]]; then
     echo "$candidate" >"$HOME/first-release"
@@ -154,14 +159,7 @@ func (d *delivery) overlapTurn(ctx context.Context, t *turn) (string, error) {
 			return "", err
 		}
 		jointReleaseSeen(t.rec, director.JointChangeID)
-		if err := jointAssess(ctx, t); err != nil {
-			return "", err
-		}
-		if err := director.JudgeJoint(ctx, t.call); err != nil {
-			return "", err
-		}
-		jointJudgedAs(t.rec, jointCombined, "ok")
-		return jointAnswer, nil
+		return judgePair(ctx, t)
 	case "judge":
 		return overlapShipping(t)
 	case "planner":
@@ -171,7 +169,7 @@ func (d *delivery) overlapTurn(ctx context.Context, t *turn) (string, error) {
 			raw, err = workflow.OverlapPlanner()
 		}
 	case "implementer":
-		raw, err = d.overlapWrite(ctx, t, second)
+		raw, err = d.overlapWrite(ctx, t, second, "first-published")
 	case "verifier":
 		p, parseErr := parseOrdinaryReview(t.Prompt)
 		if parseErr != nil {
@@ -245,7 +243,7 @@ func (d *delivery) overlapTurn(ctx context.Context, t *turn) (string, error) {
 	return string(raw), observeParticipant(t, string(raw))
 }
 
-func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool) ([]byte, error) {
+func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool, waitFor string) ([]byte, error) {
 	source, test, want, proof, name, peer := workflow.GreetingFile, workflow.TestFile, project.Fixed, "greeting.witness", "greeting", "farewell"
 	if second {
 		source, test, want, proof, name, peer = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness", "farewell", "greeting"
@@ -283,14 +281,14 @@ func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool) ([]by
 	}
 	moveFact(t, name+"-written", head)
 	if second {
-		// Keep the completed contribution in its own worktree until the other
-		// writer's actual publication has advanced the shared destination.
+		// Hold farewell until the Shipper waits for it (grouped case) or
+		// greeting advances the shared destination (moving target case).
 		if e, err := t.rec.Await(
 			ctx,
-			func(e journeys.Event) bool { return e.Name == "first-published" || jointTurnFailed(e) },
+			func(e journeys.Event) bool { return e.Name == waitFor || jointTurnFailed(e) },
 		); err != nil ||
 			jointTurnFailed(e) {
-			return nil, errors.New("first publication failed")
+			return nil, errors.New("missing " + waitFor)
 		}
 	}
 	return json.Marshal(
@@ -335,6 +333,10 @@ func overlappingWriters(events []journeys.Event) bool {
 }
 
 func (d *delivery) overlapChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+	return d.contributionChanges(call, b, b.Candidate)
+}
+
+func (d *delivery) contributionChanges(call witness.Call, b ordinaryBrief, tip string) ([]ordinaryChallenge, error) {
 	source, test, want, proof := workflow.GreetingFile, workflow.TestFile, project.Fixed, "greeting.witness"
 	receipts := ordinaryReceipts(b.BeforeAfter)
 	if b.Change == director.JointChangeID {
@@ -342,7 +344,7 @@ func (d *delivery) overlapChanges(call witness.Call, b ordinaryBrief) ([]ordinar
 		receipts = namedReceipts(b.BeforeAfter, workflow.FarewellTest) &&
 			strings.Contains(b.BeforeAfter, "Reproduction R2 ")
 	}
-	paths, err := call(nil, "git", "diff", "--name-only", b.Origin, b.Candidate, "--")
+	paths, err := call(nil, "git", "diff", "--name-only", b.Origin, tip, "--")
 	if err != nil || string(paths) != source+"\n"+test+"\n" || !receipts {
 		return nil, errors.New("scope or receipts differ")
 	}
@@ -414,18 +416,9 @@ func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error
 	}
 	jointReleaseSeen(rec, director.ChangeID)
 	rec.Emit(wakeFact("first-published", first))
-	if err := jointAwaitTurn(ctx, rec, jointCombined); err != nil {
+	if err := d.awaitPair(ctx, rec); err != nil {
 		return err
 	}
-	if err := d.rt.settleDirector(ctx, rec); err != nil {
-		return err
-	}
-	prompts, replies, ok := conversationTexts(rec.Snapshot())
-	if !ok || len(prompts) != 2 || prompts[0] != d.prompt || !strings.Contains(prompts[1], combinedPrompt) ||
-		!slices.Equal(replies, []string{proposalReply, jointAnswer}) {
-		return errors.New("owner missed combined answer")
-	}
-	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: jointFulfilledNotice})
 	r, err := owner.Read(ctx, d.rt.client, director.DesignID)
 	if err != nil {
 		return err
@@ -486,7 +479,7 @@ func TestCommissionSelection(t *testing.T) {
 	for _, sc := range cases {
 		names = append(names, sc.Name)
 	}
-	if !slices.Equal(names, []string{commissionCLI, "commission-query", "commission-overlap"}) {
+	if !slices.Equal(names, []string{commissionCLI, "commission-query", "commission-overlap", "commission-grouped"}) {
 		t.Fatalf("selected %v", names)
 	}
 }
@@ -596,4 +589,31 @@ func overlapShipping(t *turn) (string, error) {
 	)
 	t.Structured = raw
 	return string(raw), err
+}
+
+func (d *delivery) awaitPair(ctx context.Context, rec journeys.Recorder) error {
+	if err := jointAwaitTurn(ctx, rec, jointCombined); err != nil {
+		return err
+	}
+	if err := d.rt.settleDirector(ctx, rec); err != nil {
+		return err
+	}
+	prompts, replies, ok := conversationTexts(rec.Snapshot())
+	if !ok || len(prompts) != 2 || prompts[0] != d.prompt || !strings.Contains(prompts[1], combinedPrompt) ||
+		!slices.Equal(replies, []string{proposalReply, jointAnswer}) {
+		return errors.New("owner missed combined answer")
+	}
+	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: jointFulfilledNotice})
+	return nil
+}
+
+func judgePair(ctx context.Context, t *turn) (string, error) {
+	if err := jointAssess(ctx, t); err != nil {
+		return "", err
+	}
+	if err := director.JudgeJoint(ctx, t.call); err != nil {
+		return "", err
+	}
+	jointJudgedAs(t.rec, jointCombined, "ok")
+	return jointAnswer, nil
 }

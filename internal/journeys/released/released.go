@@ -40,6 +40,16 @@ type Counts struct {
 // TestGreeting passing and the built program printing exactly hello. Errors never repeat a command's output or a
 // traced environment.
 func Verify(ctx context.Context, home, commit string) (Counts, error) {
+	return verifyRelease(ctx, home, commit, namedTest)
+}
+
+// VerifyGrouped requires a single publication and exercises both contributions
+// and their literal combined result in the same fresh checkout.
+func VerifyGrouped(ctx context.Context, home, commit string) (Counts, error) {
+	return verifyRelease(ctx, home, commit, namedTest, workflow.FarewellTest)
+}
+
+func verifyRelease(ctx context.Context, home, commit string, tests ...string) (Counts, error) {
 	counts, err := tally(filepath.Join(home, "journey-effects"), commit)
 	if err != nil {
 		return Counts{}, err
@@ -49,7 +59,7 @@ func Verify(ctx context.Context, home, commit string) (Counts, error) {
 		return Counts{}, err
 	}
 	origin := filepath.Join(home, "origin.git")
-	if exerciseErr := exercise(ctx, host, home, origin, commit, namedTest); exerciseErr != nil {
+	if exerciseErr := exercise(ctx, host, home, origin, commit, tests...); exerciseErr != nil {
 		return Counts{}, exerciseErr
 	}
 	return counts, nil
