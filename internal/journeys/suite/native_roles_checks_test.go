@@ -264,10 +264,11 @@ func (v nativeRolesView) stored() bool {
 		len(v.turnsOf(t.Writer)) > 0
 }
 
-// launched reports whether one writer turn and at least one verifier turn ran, each once from its own process under
+// launched reports whether one writer turn and one integrated verifier turn ran, each once from its own process under
 // its own stored step, on native Codex and its role's routed model, with only the writer's step writable.
 func (v nativeRolesView) launched() bool {
-	if len(v.turnsOf(workflow.Writer)) != 1 || len(v.turnsOf(nativeRolesVerifier)) == 0 {
+	if len(v.steps) != 1 || len(v.steps[0]) != 2 ||
+		len(v.turnsOf(workflow.Writer)) != 1 || len(v.turnsOf(nativeRolesVerifier)) != 1 {
 		return false
 	}
 	callers := make(map[string]bool, len(v.turns))
@@ -320,7 +321,24 @@ func (v nativeRolesView) unchanged() bool {
 func (v nativeRolesView) returned() bool {
 	return v.everyTurn(func(x nativeRoleTurn, e nativeExpect) bool {
 		ret, ok := nativeReturnOf(x.Return)
-		return ok && ret.Status == "done" && (!e.writer || ret.Commit != "")
+		if !ok || ret.Status != "done" {
+			return false
+		}
+		if e.writer {
+			return ret.Commit != ""
+		}
+		var review ordinaryReturn
+		if json.Unmarshal(x.Return, &review) != nil || review.Reason == "" ||
+			len(review.Claims) != len(ordinaryObligations()) || len(review.Challenges) == 0 {
+			return false
+		}
+		for i, claim := range review.Claims {
+			if claim.Index != i+1 || claim.Action != "SUCCEEDED" || claim.Execution != "SUCCEEDED" ||
+				claim.Assertion != "SUCCEEDED" || len(claim.ReviewUncertainties) > 0 {
+				return false
+			}
+		}
+		return !slices.ContainsFunc(review.Challenges, func(c ordinaryChallenge) bool { return c.Blocking })
 	})
 }
 
@@ -348,8 +366,12 @@ func (v nativeRolesView) schemas() bool {
 		if e.writer {
 			return strictOffer(x.Policy.Schema, build.ImplementerSchema)
 		}
-		// Each verifier has its own evidence fields. Check their common return contract.
-		return strictOffer(x.Policy.Schema, "")
+		// The integrated reviewer must receive both claim verdicts and independent challenges.
+		return strictOffer(x.Policy.Schema, `{
+            "required":["status","reason","claims","challenges"],
+            "properties":{"status":{"type":"string","enum":["done"]},"reason":{"type":"string"},
+                          "claims":{"type":"array"},"challenges":{"type":"array"}}
+        }`)
 	})
 }
 
@@ -358,9 +380,7 @@ func (v nativeRolesView) reads() bool {
 		if e.writer {
 			return true
 		}
-		if len(x.Commands) == 0 {
-			return false
-		}
+		var proof, diff bool
 		for _, cmd := range x.Commands {
 			if cmd.Failed || len(cmd.Argv) == 0 ||
 				!verifierRead(
@@ -368,7 +388,9 @@ func (v nativeRolesView) reads() bool {
 				) {
 				return false
 			}
+			proof = proof || cmd.Argv[0] == "/bin/orrery"
+			diff = diff || cmd.Argv[0] == "git" && cmd.Argv[1] == "diff" && cmd.Argv[5] == x.Before.Head
 		}
-		return true
+		return proof && diff
 	})
 }

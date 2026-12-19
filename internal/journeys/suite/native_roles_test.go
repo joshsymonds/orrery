@@ -23,7 +23,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
-	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 	"github.com/joshsymonds/orrery/internal/roles"
 )
@@ -34,7 +33,7 @@ import (
 // model, keeping the implementer's writer_guide, and its routing.toml sends both models to native Codex and names no
 // writer. The scripted planner's stored task writer therefore selects the writer.
 //
-// Each writer or verifier turn runs the delivery's own scripts through a call that keeps every command, and records
+// Each writer or verifier turn runs the delivery's own script and records
 // what the executable was launched with, the step's checkout around the work and the return. After the release the
 // Director reads T1 back through change_get, the owner reads the Change's steps through Epics.Get, and the observer
 // resolves the installed files through package roles and reads the writer's commit in its own checkout. nativeRolesRoute
@@ -101,14 +100,13 @@ func nativeWorldInstall() error {
 }
 
 // play answers the world's turns: a writer or verifier turn here, every other through the delivery. The Director's
-// release turn also reads T1 back.
+// combined fulfillment turn also reads T1 back.
 func (w *nativeWorld) play(ctx context.Context, t *turn) (string, error) {
 	if slices.Contains(nativeWorldRoles(), t.role) {
 		return w.participate(ctx, t)
 	}
 	text, err := w.d.standard(ctx, t)
-	if err == nil && t.role == "director" &&
-		strings.Contains(t.Prompt, `kind="release" id="epic:`+director.ChangeID+`:released"`) {
+	if err == nil && t.role == "director" && w.d.judged.Load() {
 		err = nativeWorldReadTask(t)
 	}
 	return text, err
@@ -124,14 +122,19 @@ func (w *nativeWorld) participate(ctx context.Context, t *turn) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	ran := &nativeWorldCommands{t: t}
-	var raw []byte
-	var workErr error
-	if t.role == workflow.Writer {
-		raw, workErr = workflow.Write(ran.call, project.Fixed)
-	} else {
-		raw, workErr = verifyPrompt(ctx, ran.call, t.Prompt)
+	// Capture the commands that the peer actually ran for this turn.
+	// The interval excludes our own before and after probes.
+	start := len(t.rec.Snapshot())
+	text, workErr := w.d.standard(ctx, t)
+	var commands []legacyCommand
+	for _, e := range t.rec.Snapshot()[start:] {
+		if e.Source == "peer" && e.Attempt == t.Attempt && e.Kind == journeys.Command && e.Phase == "end" {
+			commands = append(commands, legacyCommand{
+				Argv: strings.Split(string(e.Data), "\x00"), Failed: e.Outcome != "ok",
+			})
+		}
 	}
+	raw := t.Structured
 	after, afterErr := nativeWorldTree(t)
 	w.keep(t.role, t.Caller, raw)
 	if emitErr := routeEmit(t.rec, journeys.Event{
@@ -139,28 +142,14 @@ func (w *nativeWorld) participate(ctx context.Context, t *turn) (string, error) 
 		Harness: t.Harness, Model: t.Model,
 	}, nativeRoleTurn{
 		Attempt: t.Attempt, Caller: t.Caller, Harness: t.Harness, Model: t.Model, Startup: legacyStartupOf(t.Args),
-		Policy: *t.Policy, Before: before, After: after, Commands: ran.ran, Return: raw,
+		Policy: *t.Policy, Before: before, After: after, Commands: commands, Return: raw,
 	}); emitErr != nil {
 		return "", emitErr
 	}
 	if err := errors.Join(workErr, afterErr); err != nil {
 		return "", err
 	}
-	t.Structured = raw
-	return string(raw), nil
-}
-
-// nativeWorldCommands runs a participant script's commands in its step's process and keeps, in order, each argv and
-// whether it failed, never its input or output.
-type nativeWorldCommands struct {
-	t   *turn
-	ran []legacyCommand
-}
-
-func (c *nativeWorldCommands) call(input []byte, argv ...string) ([]byte, error) {
-	out, err := c.t.call(input, argv...)
-	c.ran = append(c.ran, legacyCommand{Argv: slices.Clone(argv), Failed: err != nil})
-	return out, err
+	return text, nil
 }
 
 // nativeWorldTree reads the step's checkout in its own process: HEAD, and the porcelain status without the optional
@@ -241,22 +230,8 @@ func nativeWorldReadTask(t *turn) error {
 		})
 }
 
-// finish waits for the Director's release turn that read T1 back, then for the delivery's own release checks, and then
-// records what the delivery left.
+// The delivery waits for the combined Director turn, including the task readback, before checking publication.
 func (w *nativeWorld) finish(ctx context.Context, rec journeys.Recorder) error {
-	read := false
-	ev, err := rec.Await(ctx, func(e journeys.Event) bool {
-		if e.Name == nativeRolesTaskEvent {
-			read = true
-		}
-		return e.Name == "turn" && e.Phase == "end" && (e.Outcome == "failed" || read && e.Role == "director")
-	})
-	if err != nil {
-		return err
-	}
-	if ev.Outcome != "ok" {
-		return errors.New("native roles: a model turn failed before the Director read T1 back")
-	}
 	if err := w.d.rt.verifyDelivery(ctx, rec); err != nil {
 		return err
 	}

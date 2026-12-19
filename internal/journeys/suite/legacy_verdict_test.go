@@ -58,7 +58,7 @@ func TestLegacyOverrideIsHistoricalIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", v.name, err)
 		}
-		if rev.AgentName() != legacyAgent || rev.Model != legacyModel || rev.Effort != "medium" {
+		if !rev.GateOutput || rev.AgentName() != legacyAgent || rev.Model != legacyModel || rev.Effort != "medium" {
 			t.Errorf("%s: reviewer %s on %s at %q", v.name, rev.AgentName(), rev.Model, rev.Effort)
 		}
 		if got := reviewers.IsLegacyIntegration(rev.AgentName(), agents); got != (v.tools == nil) {
@@ -133,6 +133,10 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 	command := func(f func(*legacyCommand)) routeEdit { return turns(func(x *legacyTurn) { f(&x.Command) }) }
 	read := func(f func(*legacyRead)) routeEdit { return editEvents(legacyReadEvent, f) }
 	ret := func(raw string) routeEdit { return turns(func(x *legacyTurn) { x.Return = json.RawMessage(raw) }) }
+	release := func(from, to string) routeEdit {
+		return policyEdit(func(e journeys.Event) bool { return e.Kind == journeys.Prompt && e.Role == "verifier" },
+			func(e *journeys.Event) { e.Data = []byte(strings.Replace(string(e.Data), from, to, 1)) })
+	}
 	// The fault native routing shipped with: the stored Claude tools reached Codex, which refused to launch.
 	oldFault := legacyChain(dropEvents(legacyTurnEvent), dropEvents("model"), dropEvents(legacyDiffEvent),
 		read(func(r *legacyRead) { r.End, r.Reason, r.Results = "failed", legacyRefusal, "" }))
@@ -186,6 +190,12 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 		{"other step read", historical, "accepted", read(func(r *legacyRead) { r.Step = "other" })},
 		{"other agent", historical, "accepted", read(func(r *legacyRead) { r.Agent = "orrery-reviewer-floor" })},
 		{"no read back", historical, "accepted", dropEvents(legacyReadEvent)},
+		{"specialist omitted from release", historical, "accepted", dropEvents("turn")},
+		{"wrong specialist step", historical, "accepted", release(legacyStep, "other")},
+		{"stale specialist verdict", historical, "accepted", release(`"revision":"`+legacyRevision, `"revision":"`+legacyBase)},
+		{"failed specialist verdict", historical, "accepted", release(`"verdict":"holds"`, `"verdict":"fails"`)},
+		{"pause not acknowledged", restricted, "refused", dropEvents("restricted-on-hold")},
+		{"publication not checked", restricted, "refused", dropEvents("publication-blocked")},
 		{"launched anyway", restricted, "no-launch", func(t *testing.T, events []journeys.Event) []journeys.Event {
 			t.Helper()
 			return slices.Concat(legacyTrace(t, historical), events)
@@ -220,10 +230,12 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 		}
 		read.Step = "2123456789abcdef0123456789abcdef"
 		return []journeys.Event{
-			one,
-			{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end", Data: routeJSON(t, read)},
 			{Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end"},
 			{Source: "owner", Kind: journeys.Intervention, Name: "hold-restricted-review", Phase: "end"},
+			one,
+			{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end", Data: routeJSON(t, read)},
+			{Source: "director", Kind: journeys.Protocol, Name: "restricted-on-hold", Phase: "end"},
+			{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"},
 		}
 	}
 	read.End, read.Results = "returned", `[{"result":"holds","evidence":`+string(routeJSON(t, legacyEvidence))+`}]`
@@ -237,11 +249,23 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 		Command: legacyCommand{Argv: []string{"git", "diff", legacyBase, legacyRevision}, Output: legacyDiffText},
 		Return:  json.RawMessage(legacyReturn(t, "done", "holds", legacyEvidence)),
 	}
+	brief := strings.Replace(
+		ordinaryTestBrief,
+		`"candidate":"tip"`,
+		`"candidate":"`+legacyRevision+`","epicReviews":[{"name":"integration","step":"`+legacyStep+`","revision":"`+legacyRevision+`","verdict":"holds"}]`,
+		1,
+	)
+	prompt := strings.ReplaceAll(
+		ordinaryTestPrompt(t, brief, "accepted-claim", "greeting-test"),
+		`"tip"`,
+		`"`+legacyRevision+`"`,
+	)
 	return []journeys.Event{
 		{Source: "peer", Kind: journeys.Process, Name: "model", Phase: "start", Attempt: turn.Attempt,
 			Role: legacyAgent, Harness: turn.Harness, Model: turn.Model},
 		{Source: "peer", Kind: journeys.Protocol, Name: legacyTurnEvent, Attempt: turn.Attempt, Harness: turn.Harness,
 			Model: turn.Model, Data: routeJSON(t, turn)},
+		{Source: "peer", Kind: journeys.Prompt, Name: "turn", Phase: "start", Role: "verifier", Data: []byte(prompt)},
 		{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end", Data: routeJSON(t, read)},
 		{Source: "observer", Kind: journeys.Command, Name: legacyDiffEvent, Phase: "end", Data: routeJSON(t,
 			legacyDiff{Base: legacyBase, Revision: legacyRevision, Output: legacyDiffText})},
