@@ -137,10 +137,35 @@ func TestDeliveryWakeRoutesJudgmentAndPendingDecisions(t *testing.T) {
 	}
 	requireDesignEvents(t, s, nil)
 	checkDeliveryDesign(t, s, "fulfilled")
-	requireDeliveryNotice(t, s, "fulfilled")
+	requireFulfilledNotice(t, s, current.GetPlan().GetChanges()[0].GetId(), judge.Reason)
 	proofRun(t, s, "new result", graphSecondID, "R7", rows[1].Base, runItem())
 	requireDirectorWake(t, s, "writer", "plan_decide")
 	checkDeliveryDesign(t, s, "verifying")
+}
+
+func requireFulfilledNotice(t *testing.T, s *Store, change, reason string) {
+	t.Helper()
+	if tells, err := s.UndeliveredTells(t.Context()); err != nil || len(tells) != 0 {
+		t.Fatalf("the fulfilled notice prompted the Director: %v %v", tells, err)
+	}
+	tells, err := s.fixtureQueries().ListEpicTells(t.Context(), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	for _, tell := range tells {
+		if !strings.Contains(tell.Text, "fulfilled") {
+			continue
+		}
+		count++
+		if tell.Audience != string(TellOwner) || tell.Told != 0 || tell.SteererDelivered != 1 ||
+			!strings.Contains(tell.Text, reason) {
+			t.Fatalf("want a pending owner notice with the judgment, got %+v", tell)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("want exactly one fulfillment notice, got %v", tells)
+	}
 }
 
 func requireDeliveryNotice(t *testing.T, s *Store, part string) {

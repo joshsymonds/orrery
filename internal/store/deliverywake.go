@@ -8,7 +8,6 @@ import (
 	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -25,7 +24,7 @@ func deliveryEnded(ctx context.Context, queries *sqlcgen.Queries, change string,
 	}
 	plan := peers[0]
 	next := sqlcgen.SetDeliveryAttentionParams{Contract: plan.Contract, State: PhaseVerifying,
-		Words: compositionBrief(plan.Contract, plan.Version, plan.Revision), At: at.Unix()}
+		At: at.Unix()}
 	for _, peer := range peers {
 		if !FinalPhase(peer.Phase) {
 			return nil
@@ -36,9 +35,7 @@ func deliveryEnded(ctx context.Context, queries *sqlcgen.Queries, change string,
 	}
 	if next.State == PhaseVerifying {
 		ctx = withHousekeepMark(ctx, hookFulfillmentReady, change)
-		if ordinary.Enabled() {
-			return enterOrdinaryVerifying(ctx, queries, plan.Contract, plan.Version, plan.Revision, next.At)
-		}
+		return enterVerifying(ctx, queries, plan.Contract, plan.Version, plan.Revision, next.At)
 	}
 	return setDeliveryAttention(ctx, queries, next)
 }
@@ -119,14 +116,13 @@ func updateDeliveryAttention(
 	next := sqlcgen.SetDeliveryAttentionParams{
 		Contract: contract,
 		State:    record.GetState(),
-		Snapshot: record.GetSnapshot(),
 		At:       at.Unix(),
 	}
 	decisions := record.GetDecisions()
 	last := decisions[len(decisions)-1]
 	switch next.State {
 	case deliveryNeedsWork:
-		if next.Snapshot == "" {
+		if record.GetSnapshot() == "" {
 			next.Words = closedBrief(contract)
 			break
 		}
@@ -135,7 +131,7 @@ func updateDeliveryAttention(
 			contract,
 		)
 	case PhaseVerifying:
-		next.Words = compositionBrief(contract, record.GetVersion(), record.GetPlan().GetRevision())
+		return enterVerifying(ctx, queries, contract, record.GetVersion(), record.GetPlan().GetRevision(), next.At)
 	case deliveryRunning:
 		if last.GetActor() == MakerOwner && (last.GetAction() == deliveryReject || last.GetAction() == deliveryAccept) {
 			next.Words = fmt.Sprintf(
@@ -145,9 +141,6 @@ func updateDeliveryAttention(
 				last.GetReason(),
 			)
 		}
-	}
-	if ordinary.Enabled() {
-		return setOrdinaryAttention(ctx, queries, record, next)
 	}
 	return setDeliveryAttention(ctx, queries, next)
 }
@@ -181,7 +174,8 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 			at,
 		)
 	case record.GetState() == deliveryFulfilled && last.GetAction() == deliveryJudge:
-		return insertFulfilledTell(
+		// The Director supplied this judgment. Only the owner still needs the notice.
+		return insertDeliveredTell(
 			ctx,
 			queries,
 			id,
@@ -231,7 +225,7 @@ func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 	for _, row := range rows {
 		// Leave a question that arrives between assessment reads owed
 		// until the Director serves it or finishes the working turn.
-		if row.State == PhaseVerifying && ordinary.Enabled() && row.Kind == KindEngine &&
+		if row.State == PhaseVerifying && row.Kind == KindEngine &&
 			row.SessionState == string(protocol.StateWorking) && !row.SessionHeld {
 			continue
 		}
@@ -296,7 +290,6 @@ func (s *Store) FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord,
 		return setDeliveryAttention(ctx, sqlcgen.New(db), sqlcgen.SetDeliveryAttentionParams{
 			Contract: delivery.Contract,
 			State:    PhaseVerifying,
-			Snapshot: attentionSnapshot(current.Snapshot),
 			At:       at.Unix(),
 			Words: compositionBrief(
 				delivery.Contract,

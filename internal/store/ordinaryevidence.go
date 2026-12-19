@@ -13,16 +13,16 @@ import (
 )
 
 // OrdinaryReceiptPath is the node check path of the engine-run capture of proof pos of task seq at its reopen
-// generation, in phase red or green, under the private ordinary delivery. The builder stores each red and green run of
+// generation, in phase red or green. The builder stores each red and green run of
 // an ordinary task as a node check under this path, and the readers below find the receipts by it.
 func OrdinaryReceiptPath(seq, generation int64, phase string, pos int64) string {
 	return fmt.Sprintf("T%d/ordinary/g%d/%s/%d", seq, generation, phase, pos)
 }
 
-// OrdinaryCaptures reports whether every proof of task is a capture the engine can run itself, so the private
-// ordinary delivery runs its red and green as node checks with no gatherer and no evidence judge. A closure task, a
+// OrdinaryCaptures reports whether every proof of task is a capture the engine can run itself, so the builder
+// runs red and green as node checks without a gatherer or evidence judge. A closure task, a
 // task whose primary item or checking item supplies files, and a task with an additional supplied item that is due
-// before release are not: they keep the legacy evidence path.
+// before release need separate evidence collection.
 func (task ChangeTask) OrdinaryCaptures() bool {
 	if task.Evidence.Kind == evidence.KindClosure || len(task.Evidence.Capture) == 0 {
 		return false
@@ -90,7 +90,7 @@ func ranCheck(check NodeCheck) bool {
 	return check.State == NodeEnded && check.NotRun == "" && !EnvironmentExited(check.Exit, check.TimedOut)
 }
 
-// OrdinaryEvidence returns what the private ordinary delivery's independent reviewer reads of change: each delivered
+// OrdinaryEvidence returns what the independent reviewer reads of change: each delivered
 // task's claim, requirements and command, its base and candidate commit, and the immutable red and green receipts the
 // engine ran for it, with their ids, revisions, exits and output tails. It leaves out the implementer's own account, so
 // the reviewer forms its challenges from the claims and the receipts. It fails, naming every gap, when a task is still

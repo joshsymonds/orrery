@@ -1,5 +1,3 @@
-//go:build orrery_private_delivery
-
 package store
 
 import (
@@ -10,7 +8,6 @@ import (
 // A Director can work several Designs. Its newest judgment alone cannot
 // close the whole session or provide the session title.
 func TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure(t *testing.T) {
-	requireOrdinary(t)
 	t.Parallel()
 	s := graphStore(t)
 	ctx := t.Context()

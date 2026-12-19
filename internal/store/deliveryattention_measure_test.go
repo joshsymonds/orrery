@@ -1,4 +1,4 @@
-//go:build measure && orrery_private_delivery
+//go:build measure
 
 package store
 
@@ -11,7 +11,6 @@ import (
 // TestMeasureDeliveryAttention reports the work inside the dispatch queries
 // separately from the store calls. Planner choices are diagnostics.
 func TestMeasureDeliveryAttention(t *testing.T) {
-	requireOrdinary(t)
 	ctx := t.Context()
 	s := graphStore(t)
 	installDeliveryPin(t, s, graphFirstID, "fulfillment")

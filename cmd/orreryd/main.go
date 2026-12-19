@@ -57,7 +57,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -1275,8 +1274,7 @@ type sessionHost struct {
 	headlinesDone chan struct{}
 	stopClosures  context.CancelFunc
 	closuresDone  chan struct{}
-	// stopRearm cancels the turn-end check of startFulfillmentRearm, which closes rearmDone when it returns. Both are
-	// nil outside the private ordinary delivery.
+	// stopRearm cancels the turn-end check of startFulfillmentRearm, which closes rearmDone when it returns.
 	stopRearm   context.CancelFunc
 	rearmDone   chan struct{}
 	stopReports context.CancelFunc
@@ -1742,10 +1740,7 @@ func (h *sessionHost) serveConfig(
 	}
 	if h.proofStages != nil {
 		cfg.ProofStages = h.proofStages
-		// A nil *fulfillmentDesk in the interface would not refuse the Director's assessments as unavailable.
-		if h.proofStages.assessments != nil {
-			cfg.Assessments = h.proofStages.assessments
-		}
+		cfg.Assessments = h.proofStages.assessments
 	}
 	if h.machines != nil {
 		cfg.Machines = h.machines
@@ -3238,21 +3233,19 @@ func (h *sessionHost) startSummaries(
 	}()
 }
 
-// startTitles writes the title of each headless session that has none, from its first prompt through haiku. It checks
-// every untitled session at start, then each session whose first prompt the store stores, on the store's OnFirstPrompt
-// hook, until stop.
+// startTitles checks untitled sessions at startup. Later turns can supply
+// a Design title, so wake the worker with the other turn-end consumers.
 func (h *sessionHost) startTitles(
 	ctx context.Context,
 	st *store.Store,
 	haiku *enginehost.Haiku,
 	logger *slog.Logger,
-) {
+) func(string) {
 	titles := enginehost.NewSessionTitles(enginehost.SessionTitlesConfig{
 		Store:  st,
 		Haiku:  haiku,
 		Logger: logger,
 	})
-	st.OnFirstPrompt(titles.Wake)
 	var titlesCtx context.Context
 	titlesCtx, h.stopTitles = context.WithCancel(ctx)
 	h.titlesDone = make(chan struct{})
@@ -3260,6 +3253,7 @@ func (h *sessionHost) startTitles(
 		defer close(h.titlesDone)
 		titles.Run(titlesCtx)
 	}()
+	return titles.Wake
 }
 
 // startHeadlines refreshes the headline of each headless session whose turns have ended since its last headline, from
@@ -3287,7 +3281,7 @@ func (h *sessionHost) startHeadlines(
 	return headlines.Wake
 }
 
-// startTurnEnded starts the session headlines, the session closures and the fulfillment re-arm, and sets the store's
+// startTurnEnded starts titles, headlines, closures and fulfillment re-arming, and sets the store's
 // single OnTurnEnded hook to wake each of them for each session whose turn end the store stores.
 func (h *sessionHost) startTurnEnded(
 	ctx context.Context,
@@ -3296,10 +3290,12 @@ func (h *sessionHost) startTurnEnded(
 	models map[string]string,
 	logger *slog.Logger,
 ) {
+	titlesWake := h.startTitles(ctx, st, haiku, logger)
 	headlinesWake := h.startHeadlines(ctx, st, haiku, logger)
 	closuresWake := h.startClosures(ctx, st, haiku, models, logger)
 	rearmWake := h.startFulfillmentRearm(ctx, st, logger)
 	st.OnTurnEnded(func(session string) {
+		titlesWake(session)
 		headlinesWake(session)
 		closuresWake(session)
 		rearmWake(session)
@@ -3308,6 +3304,10 @@ func (h *sessionHost) startTurnEnded(
 
 // stopTurnEnded joins the workers started by startTurnEnded before the session manager closes.
 func (h *sessionHost) stopTurnEnded() {
+	h.phase("session titles", func() {
+		h.stopTitles()
+		<-h.titlesDone
+	})
 	h.phase("session headlines", func() {
 		h.stopHeadlines()
 		<-h.headlinesDone
@@ -3316,22 +3316,15 @@ func (h *sessionHost) stopTurnEnded() {
 		h.stopClosures()
 		<-h.closuresDone
 	})
-	if h.stopRearm != nil {
-		h.phase("fulfillment re-arm", func() {
-			h.stopRearm()
-			<-h.rearmDone
-		})
-	}
+	h.phase("fulfillment re-arm", func() {
+		h.stopRearm()
+		<-h.rearmDone
+	})
 }
 
-// startFulfillmentRearm returns, under the private ordinary delivery, the turn-end wake that raises again a fulfillment
-// wake the session ended its turn on without judging (store.Store.FulfillmentTurnEnded). It runs on its own goroutine,
-// off the write that ended the turn, and checks each session woken while it runs once afterwards. Outside that delivery
-// the wake does nothing.
+// startFulfillmentRearm checks for consumed, unjudged fulfillment wakes after a turn ends.
+// A separate goroutine collects sessions so the check never blocks the committing writer.
 func (h *sessionHost) startFulfillmentRearm(ctx context.Context, st *store.Store, logger *slog.Logger) func(string) {
-	if !ordinary.Enabled() {
-		return func(string) {}
-	}
 	var mu sync.Mutex
 	var pending []string
 	woken := make(chan struct{}, 1)
@@ -3490,10 +3483,6 @@ func (h *sessionHost) shutdown() {
 		h.phase("epic summaries", func() {
 			h.stopSummaries()
 			<-h.summariesDone
-		})
-		h.phase("session titles", func() {
-			h.stopTitles()
-			<-h.titlesDone
 		})
 		h.stopTurnEnded()
 		h.phase("epic reports", func() {
@@ -3876,7 +3865,6 @@ func (h *sessionHost) startSessionObservers(
 	logger *slog.Logger,
 ) {
 	h.startSummaries(ctx, st, haiku, logger)
-	h.startTitles(ctx, st, haiku, logger)
 	h.startTurnEnded(ctx, st, haiku, opts.models, logger)
 	h.startReports(ctx, st, haiku, logger)
 }
