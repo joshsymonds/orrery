@@ -63,7 +63,9 @@ func NewEpicReports(cfg EpicReportsConfig) *EpicReports {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	cfg.Ordinary = ordinaryChangesOf(cfg.Ordinary, cfg.Store)
+	if cfg.Ordinary == nil {
+		cfg.Ordinary, _ = cfg.Store.(OrdinaryChanges)
+	}
 	return &EpicReports{
 		cfg: cfg, calls: newCallRetries(cfg.AfterFunc), unstored: unstoredWrites[store.EpicReport]{},
 		wakes: newHousekeepWake(cfg.NewTimer), fullOwed: true,
@@ -164,7 +166,7 @@ func epicEnding(row store.ChangeRow) string {
 // empty and holds the ending's next call until its wait ends, when its deadline wakes the epic. A good reply forgets the
 // ending's failures. The write ignores ctx's cancellation, so a stop that
 // lands after a reply still stores it, and a write the store refuses is logged and kept for a retry to write
-// again.
+// again. A Change of the private ordinary delivery states its outcome with no call (see ordinaryWhy).
 func (e *EpicReports) report(ctx context.Context, id, ending string) {
 	flow, err := e.cfg.Store.EpicFlow(ctx, id)
 	if err != nil {
@@ -173,22 +175,18 @@ func (e *EpicReports) report(ctx context.Context, id, ending string) {
 		return
 	}
 	shipped, notShipped := requirementSplit(flow.Epic.Requirements, flow.Evidence)
-	raw, err := e.cfg.Haiku.Call(
-		ctx, epicReportSchema, haikuprompt.Input(epicReportInstruction,
-			haikuprompt.Part{Tag: "epic", Text: epicReportText(flow, shipped, notShipped)}),
-	)
+	why, ordinary, err := e.ordinaryWhy(ctx, id, flow, shipped, notShipped)
 	if err != nil {
-		e.cfg.Logger.ErrorContext(ctx, "report epic", "epic", id, "error", err)
-		e.calls.failed(ending, func() { e.Wake(id) })
+		e.cfg.Logger.ErrorContext(ctx, "read the delivery of an epic report", "epic", id, "error", err)
+		e.wakes.keep(id)
 		return
 	}
-	why, err := epicWhyOf(raw)
-	if err != nil {
-		e.cfg.Logger.ErrorContext(ctx, "invalid epic report", "epic", id, "error", err)
-		e.calls.failed(ending, func() { e.Wake(id) })
-		return
+	if !ordinary {
+		var called bool
+		if why, called = e.calledWhy(ctx, id, ending, flow, shipped, notShipped); !called {
+			return
+		}
 	}
-	e.calls.forget(ending)
 	report := store.EpicReport{
 		Phase:      flow.Epic.Phase,
 		Shipped:    requirementIDs(shipped),
@@ -199,6 +197,31 @@ func (e *EpicReports) report(ctx context.Context, id, ending string) {
 		e.cfg.Logger.ErrorContext(ctx, "store epic report; kept for a retry", "epic", id, "error", err)
 		e.unstored[id] = report
 	}
+}
+
+// calledWhy calls Haiku for the why of the epic with id, whose ending is ending, and reports whether it has one. A
+// failed call or reply is logged and holds the ending's next call until its wait ends, when its deadline wakes the
+// epic. A good reply forgets the ending's failures.
+func (e *EpicReports) calledWhy(
+	ctx context.Context, id, ending string, flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement,
+) (string, bool) {
+	raw, err := e.cfg.Haiku.Call(
+		ctx, epicReportSchema, haikuprompt.Input(epicReportInstruction,
+			haikuprompt.Part{Tag: "epic", Text: epicReportText(flow, shipped, notShipped)}),
+	)
+	if err != nil {
+		e.cfg.Logger.ErrorContext(ctx, "report epic", "epic", id, "error", err)
+		e.calls.failed(ending, func() { e.Wake(id) })
+		return "", false
+	}
+	why, err := epicWhyOf(raw)
+	if err != nil {
+		e.cfg.Logger.ErrorContext(ctx, "invalid epic report", "epic", id, "error", err)
+		e.calls.failed(ending, func() { e.Wake(id) })
+		return "", false
+	}
+	e.calls.forget(ending)
+	return why, true
 }
 
 // requirementSplit returns the Requirements that shipped and those that did not, each in contract order. A Requirement
