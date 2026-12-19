@@ -1,0 +1,4 @@
+case,revision,passed_checks,model_starts,prompts,prompt_bytes,peer_replies,peer_output_bytes,director_replies,director_output_bytes,assessment_pages,assessment_bytes,elapsed_ns
+ordinary-delivery,baa6912ba3648ce0de291459aaee3a9ae4b0a228,27,4,5,86443,62,132196,29,84354,3,37938,12373554397
+ordinary-move,baa6912ba3648ce0de291459aaee3a9ae4b0a228,25,6,7,130905,92,181720,29,85656,3,37602,13697465278
+ordinary-move-failure,baa6912ba3648ce0de291459aaee3a9ae4b0a228,24,5,6,107516,44,53170,6,4990,0,0,10028348153

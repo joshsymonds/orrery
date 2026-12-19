@@ -349,7 +349,8 @@ listing and sealed manifests. The matrix counts selected readers. Grouping and r
 | `docs/contract.md` | Build and store tests plus doc cites. |
 | `docs/usage.md` | Ledger and server tests plus doc cites. |
 | `docs/accounts.md` | Account routing tests plus doc cites. |
-| `.orrery/project.toml` | Deploy command parser and reviewer tests, plus the five engine host scans for gate parity, release steps, migrations, runners and reports. |
+| `.orrery/project.toml` | Deploy command parser and reviewer tests, the daemon’s specialist review test and the five engine host scans for gate parity, release steps, migrations, runners and reports. |
+| `.orrery/reviewers/test_parsimony.md` | The daemon’s specialist review test checks the role loaded from the file and the obligations retained in the review. |
 | Proof stage policy | Daemon and project tests that load the policy, plus the composition gate parity scan. |
 | Proof declaration at its reviewed pin | Daemon, engine host and project tests that load the declaration. A candidate differing from the pin still reports a gap. |
 | Usage replay JSON | Go server and its importers, web and Android. |

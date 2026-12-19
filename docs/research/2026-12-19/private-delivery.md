@@ -68,6 +68,32 @@ The nine Go invocations comprise three direct captures (baseline, candidate, and
 
 The scripted participants have no token bill or provider cache. Prompt bytes exclude tool results, including the Director's individual assessment pages. A tool may require another inference in a real harness. The figures give no estimate of cache hits, billed inference or review quality. The planner and integrated review account for most of the remaining prompt bytes.
 
+## Main moves during review
+
+The [moving-target Journeys](../../../internal/journeys/suite/ordinary_move_test.go) push a neighboring commit to private main from another clone after the first reviewer has inspected its evidence and before its answer reaches the controller. The original approval still describes the original commit. The publication barrier detects the push. The private release reviewer used to reject the new candidate simply because its head differed from the integration commit. It now checks the selection, preparation, attempt, generation and the single successful integrator round before and after review.
+
+| Work observed on Vermissian | Stable | Clean merge | Failed merge |
+|---|---:|---:|---:|
+| Model starts / prompts | 4 / 5 | 6 / 7 | 5 / 6 |
+| Planner / writer | 1 / 1 | 1 / 1 | 1 / 1 |
+| Integrator / independent reviewer | 0 / 1 | 1 / 2 | 1 / 1 |
+| Package gates / recipe runs | 1 / 4 | 2 / 6 | 2 / 2 |
+| Discoveries | 24 | 34 | 10 |
+| Go test invocations including gates and recipes | 9 | 12 | 7 |
+| Publications / publication checks | 1 / 2 | 1 / 2 | 0 / 0 |
+
+A clean merge pays for the combined package check and two fresh release measurements. The second reviewer checks the neighboring file, the contribution against the new destination and two new observations. Planning, writing and the three direct test-first captures each survive the move. The release path repeats ten discovery calls. That is observed overhead. The experiment does not establish that each call is necessary. Only the reviewed merge reaches the private destination. A fresh clone runs the result.
+
+The failure case adds a neighboring test that still expects the old greeting. The merge is clean in Git and fails in Go. The Change stops, the neighboring commit stays on main, and neither publication nor fulfillment occurs. The case ends when the Director receives the reason. Repair, repeated movement, a retry in a new release attempt and two independently orchestrated Changes remain open.
+
+The first failure measurement could end too soon. A 206-byte phase notice woke the Director before the 599-byte explanation. Reading command metrics exposed the extra turn during teardown. The private controller now finishes the bare phase event without prompting only while the corresponding detailed stop is pending. The tell remains deliverable after interruption. An owner stop and a stop without that pending reason retain their phase events.
+
+**What the check proves.** The scripted reviewer requires an observed successful command on the merged worktree. The observer checks process, arguments, time limit, exit, environment and admission separately from the integrator’s account. Dropping the command while retaining a passing report fails the test. The engine still lacks a durable, independently authenticated receipt binding an integrator’s declared checks to this commit. The private brief says who made the claim. The original integration’s gate cannot certify the merge.
+
+**Orrery policy.** A [separate test](../../../cmd/orreryd/proofrelease_policy_test.go) loads the project and its actual test parsimony role. The specialist still receives a separate assignment with fixture gate output and the required prohibitions. The same duty appears in integrated review without that output. This exposes a potential duplicate review. The greeting cases have no such specialist and do not exercise Orrery’s multi-stage proof policy or deployment. Reconcile the duties and their evidence before using this path for self-development.
+
+At `baa6912ba`, the [three paired reports](target-runs.csv) recorded 86,443, 130,905 and 107,516 prompt bytes respectively. The extra prompts for a clean merge split into 21,212 bytes for integration and 23,250 for the fresh review. Elapsed times were 12.37, 13.70 and 10.03 seconds on this run. Times and byte counts are observations. The work counts and outcomes above are assertions.
+
 ## Reproduce
 
 Run these cases from the development environment on a host that supports the isolated Journeys world. They build the real programs and use private Git and PostgreSQL. The commands print a fresh report directory. Reports retain timing, event identities, byte counts and verdicts. Raw prompts and command outputs stay in the world.
@@ -88,6 +114,6 @@ The skip case challenges a planner's reason for omitting a selectable check. The
 
 The restart case interrupts an in-flight review after capture. The new controller has to recover both claims together. It needs a fresh verifier decision and two discovery calls to reestablish the bindings. The four recipe executions, nine Go commands, package gate and publication counts must stay the same. This covers one interruption point. An uncertain start or a lost verdict after review still needs its own exercise.
 
-The final command checks the tagged private implementation separately. The ordinary cases require both a specially built controller and the private environment setting. The comparison uses the existing controller. Keep the private world isolated from live work.
+The final command runs the tagged private checks and both moving-target cases together. Run the individual cases above when diagnosing one outcome. Use `scripts/test-journeys prove private-delivery-units` for only the tagged checks. The ordinary cases require both a specially built controller and the private environment setting. The comparison uses the existing controller. Keep the private world isolated from live work.
 
-The [process and tool expectations](../../../internal/journeys/suite/ordinary_budget_test.go) are specific to a scripted change with a stable target. A real recovery may require new decisions. Before any cutover, challenge movement of the destination, changed permissions and concurrent work. Test held-out defects and the actual repository's mandatory policy. Preserve the old revision, active work, history and rollback.
+The [process and tool expectations](../../../internal/journeys/suite/ordinary_budget_test.go) are specific to a scripted change with a stable target. A real recovery may require new decisions. Before any cutover, challenge repeated movement of the destination, changed permissions and concurrent deliveries. Test held-out defects and the actual repository's mandatory policy. Preserve the old revision, active work, history and rollback.
