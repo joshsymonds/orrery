@@ -43,7 +43,7 @@ func costPromptLines(n, size int) []string {
 // change is about size bytes long, in all. It returns the store, the epic as the store holds it, and the candidate.
 func costPromptFixture(t *testing.T, size int) (*store.Store, store.ChangeRow, string) {
 	t.Helper()
-	s, path := openNodeStore(t)
+	s := openRunStore(t)
 	repo, base, _ := runCostRepo(t, "[run_cost]\ngate_floor = 5\n")
 	tasks := make([]store.ChangeTask, 0, costPromptTasks)
 	for n := 1; n <= costPromptTasks; n++ {
@@ -55,7 +55,7 @@ func costPromptFixture(t *testing.T, size int) (*store.Store, store.ChangeRow, s
 	nodeGit(t, repo, "add", "-A")
 	nodeGit(t, repo, "commit", "-q", "-m", "candidate in p")
 	candidate := nodeGit(t, repo, "rev-parse", "HEAD")
-	runCostSetup(t, s, path, repo, base, candidate)
+	runCostSetup(t, s, repo, base, candidate)
 	runCostSeed(t, s, repo)
 	epic := epicOf(t, s)
 	epic.Intent = "Keep the test gate cheap as it grows."
