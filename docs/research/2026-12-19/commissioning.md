@@ -38,6 +38,16 @@ Separate real reporter discoveries in two Git worktrees at the same commit produ
 
 The two-writer Journey tests one ready Change while the other is approaching. The first publishes before the second returns. Group tests instead use real Git and PostgreSQL with controlled participants and command receipts. `go test -count=1 -run '^TestShipp' ./internal/interpret ./internal/store ./internal/enginehost` covers shared destinations, selection, waits, owner instructions, changed authority, publication and resumption. A combined candidate needs separate contribution gates. A rejected contribution must be isolated before the survivor can publish. A restarted publisher reconciles a missing push response using containment and checks the tag separately. A queued update alone grants no evidence of a running build.
 
+### Why two Done gates remain
+
+[The physical count test](../../../internal/interpret/shipper_gatecount_test.go) executed a shell command through the check service and grant broker on a real combined Git commit. It substituted the detached holder. Two Changes with identical policy and command wrote two execution markers. Two Changes with different inputs also wrote two. Giving the second Change only the publisher's receipt fails the [receipt check](../../../internal/store/ordinarymerge.go). Command equality cannot establish equivalent effects, inputs or sampling requirements. Sharing this work would require a physical measurement that both independent admissions can reference. The peer measurement saving above does not apply here.
+
+### Recovery and timing
+
+Before the first launch, an expired priority instruction can invalidate the choice. Treating that expiry as a change respects the owner's specified lifetime and can cost a new review. The timing choice is consumed once the effect lands. Even if its response is lost, a new direction cannot undo a push observed at the authorized destination. The tests distinguish observation from authorization for a new launch.
+
+A paused member still fences a partially published group. A peer closed or replanned after a confirmed push leaves the remaining group free to finish, without receiving credit for later steps. Final receipts free the target even if one member is waiting to record its landing. A third Change that touches two independent targets cannot displace either group merely by observing both.
+
 ## Queue read cost
 
 The first query-count test saw thirteen reads for twelve Changes. The [regression](../../../internal/store/shipper_queue_test.go) requires a single SQL statement, including steps and instructions. Run `go test -count=1 -v -tags measure -run '^TestMeasureShippingQueue$' ./internal/store` to inspect the query plan separately. At `06b252f25`, PostgreSQL reported 170 shared buffer hits and 0.480 ms with no added history. With 4,096 ordinary decisions per Change, 49,152 extra rows in total, it used the decision index and reported 207 hits and 0.494 ms. The sample measures execution of the queue read on a warm database. It excludes planning, transaction wait and the rest of a publication write. More simultaneous open Changes also increase the amount of data returned.
