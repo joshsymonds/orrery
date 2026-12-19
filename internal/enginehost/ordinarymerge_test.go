@@ -86,3 +86,38 @@ func TestMergeGateResumesOnlyOnAuthorizedCheckout(t *testing.T) {
 		})
 	}
 }
+
+// A grant with no surviving holder result is an uncertain launch. Recovering
+// it must neither manufacture a pass nor ask for another grant.
+func TestMergeGateLostHolderDoesNotRelaunch(t *testing.T) {
+	t.Parallel()
+	f := nodeCheckSetup(t)
+	c := nodeCheckOf(f.head, 60, "/bin/sh", "-c", "exit 0")
+	c.Path, c.Gate = store.OrdinaryMergePath("integrator"), "check"
+	if err := f.st.AddNodeCheck(t.Context(), c, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	holder := nodeCheckHolderDir(t, f.checks, c)
+	if err := os.MkdirAll(holder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetNodeCheckGrant(t.Context(), c.ID, "grant-1", holder); err != nil {
+		t.Fatal(err)
+	}
+	f.checks.SetReleaseFence(func(context.Context, store.NodeCheck) (string, error) {
+		t.Error("attempted another launch")
+		return "", errors.New("unexpected retry")
+	})
+	if err := f.checks.Resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	nodeCheckEnded(t, f.ended)
+	got := nodeCheckStored(t, f.st)
+	flow := store.EpicFlow{Checks: []store.NodeCheck{got}}
+	if _, err := flow.MergeReceipt(
+		c,
+	); err == nil || errors.Is(err, store.ErrNoNodeCheck) || got.NotRun != store.LostAtRestart ||
+		len(f.pools.requested()) != 0 {
+		t.Fatalf("uncertain launch not held: %+v %v", got, err)
+	}
+}

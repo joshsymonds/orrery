@@ -3,18 +3,64 @@
 package interpret
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
+
+type mergeLedger struct {
+	*releaseLedger
+	spec proof.ActivationSpec
+}
+
+func (l *mergeLedger) MergeAgreement(context.Context, store.ChangeRow) (proof.ActivationSpec, error) {
+	return l.spec, nil
+}
+
+func privateMergeWorld(t *testing.T) (conflictWorld, *mergeLedger) {
+	t.Helper()
+	w := newReleaseWorld(t, &recordingEnding{})
+	w.gates = alwaysLintGates()
+	remote := mergeRemote(t, w.repo)
+	tip := nodeEpicBranch(t, w.repo, "README")
+	origin := mergeOriginCommit(t, remote, "README")
+	w.createEpicOn(releaseFlow, tip, runEpic, store.PhaseClean, tagStep())
+	rev := proof.AgreementRevision{Contract: "C1", Version: 1, Plan: 1}
+	l := &mergeLedger{
+		releaseLedger: activateRelease(w),
+		spec: proof.ActivationSpec{
+			Actor:             "director",
+			Authority:         "reviewed",
+			Design:            "D1",
+			Change:            runEpic,
+			Repository:        w.repo,
+			Original:          rev,
+			Effective:         rev,
+			Authorized:        rev,
+			DeclarationDigest: "pin",
+			PolicyDigest:      "policy",
+			Snapshot:          "snapshot",
+			AgreementBase:     tip,
+			ExecutionBase:     tip,
+			TargetRef:         "refs/heads/main",
+		},
+	}
+	w.runner.proofStages = enginehost.NewProofStages(l)
+	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}, l
+}
 
 func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
-	for _, outcome := range []string{"failed", "unadmitted", "passed"} {
+	for _, outcome := range []string{"failed", "unadmitted", "revoked", "passed"} {
 		t.Run(outcome, func(t *testing.T) {
-			w := newAlwaysWorld(t)
+			w, ledger := privateMergeWorld(t)
 			w.pass()
 			id := w.integratorID()
 			head := w.commitMerge()
@@ -41,6 +87,15 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 			if len(w.fakes.checks.calls) != 1 {
 				t.Fatal("queued the same gate twice")
 			}
+			if _, err := w.runner.releaseLaunch(t.Context(), c); err != nil {
+				t.Fatalf("authorized launch: %v", err)
+			}
+			if outcome == "revoked" {
+				ledger.spec.Authorized.Plan++
+				if _, err := w.runner.releaseLaunch(t.Context(), c); err == nil {
+					t.Error("queued launch survived change of authorization")
+				}
+			}
 			if outcome != "unadmitted" {
 				if err := w.s.SetNodeCheckGrant(t.Context(), c.ID, "grant", "holder"); err != nil {
 					t.Fatal(err)
@@ -53,6 +108,9 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 			}
 			if err := w.s.EndNodeCheck(t.Context(), c.ID, end, runClock()); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := w.runner.releaseLaunch(t.Context(), c); err == nil {
+				t.Error("launch after final result allowed")
 			}
 			if log := w.pass(); log != "" {
 				t.Fatal(log)
@@ -87,5 +145,104 @@ func TestOrdinaryMergeAssignsGateOnlyToEngine(t *testing.T) {
 		strings.Contains(start.Prompt, "It runs no Done gate") ||
 		!strings.Contains(start.Schema, "request an engine check") {
 		t.Fatal("integrator still instructed to run the gate too")
+	}
+}
+
+func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
+	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
+	w, ledger := privateMergeWorld(t)
+	w.pass()
+	id := w.integratorID()
+	head := w.commitMerge()
+	w.endStep(id, "done", "done", doneReturn(head))
+	w.pass()
+	c := w.flowOf(runEpic).Checks[0]
+
+	db, err := store.Open(t.Context(), w.path, storetest.NoSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	fakes := newNodeFakes(db)
+	cfg := nodeConfig(db, fakes)
+	cfg.StateDir, cfg.Getenv, cfg.Ending = w.state, releaseRoles(t), &recordingEnding{}
+	runner := New(cfg)
+	runner.proofStages = enginehost.NewProofStages(ledger)
+	runner.passSettled(t.Context())
+	if len(fakes.checks.calls) != 0 || len(w.flowOf(runEpic).Releases) != 0 {
+		t.Fatal("restart resubmitted or credited a pending gate")
+	}
+	if err = db.SetNodeCheckGrant(t.Context(), c.ID, "grant", "holder"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.EndNodeCheck(t.Context(), c.ID, store.NodeCheckEnd{}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	runner.passSettled(t.Context())
+	flow := w.flowOf(runEpic)
+	if len(fakes.checks.calls) != 0 || !slices.ContainsFunc(flow.Releases, func(r store.ReleaseRun) bool {
+		return r.Part == store.ReleasePartCandidate && r.Head == head && r.Passed
+	}) {
+		t.Fatalf("lost or reran gate on restart: %+v", flow.Releases)
+	}
+	run := flow.Runs[slices.IndexFunc(flow.Runs, func(r store.NodeRun) bool { return r.Kind == kindRelease })]
+	spec := ledger.spec
+	spec.Candidate, spec.Node, spec.Attempt, spec.Round, spec.Generation = head, run.Path, run.Attempt, run.Round, run.Mark
+	selection, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.InputDigest = selection.Digest
+	hosts := hostexec.LocalHosts()
+	got, err := MergeGateEvidence(t.Context(), hosts, flow, run, spec)
+	if err != nil || len(got) != 1 || got[0].ID != c.ID {
+		t.Fatalf("recovered credit: %+v %v", got, err)
+	}
+	for _, update := range []string{"missing", "candidate", "authority", "policy", "snapshot", "plan", "target", "selection", "invocation", "gates", "legacy", "step", "holder", "failed", "duplicate"} {
+		t.Run(update, func(t *testing.T) {
+			changed := flow
+			changed.Checks = slices.Clone(flow.Checks)
+			changed.Steps = slices.Clone(flow.Steps)
+			other := spec
+			switch update {
+			case "missing":
+				changed.Checks = nil
+			case "candidate":
+				changed.Checks[0].Revision = w.tip
+			case "authority":
+				other.Actor = "another"
+			case "policy":
+				other.PolicyDigest = "changed"
+			case "snapshot":
+				other.Snapshot = "changed"
+			case "plan":
+				other.Authorized.Plan++
+			case "target":
+				other.TargetRef = "other"
+			case "selection":
+				other.InputDigest = "other"
+			case "invocation":
+				changed.Checks[0].Argv = []string{"true"}
+			case "gates":
+				changed.Epic.DoneGates = nil
+			case "legacy":
+				changed.Steps[slices.IndexFunc(changed.Steps, func(row store.StepRow) bool { return row.ID == id })].Schema = IntegratorSchema
+			case "step":
+				changed.Steps = nil
+			case "holder":
+				changed.Checks[0].Holder = ""
+			case "failed":
+				changed.Checks[0].Exit = 1
+			case "duplicate":
+				changed.Checks = append(changed.Checks, c)
+			}
+			if _, err := MergeGateEvidence(t.Context(), hosts, changed, run, other); err == nil {
+				t.Fatal("stale or absent evidence credited")
+			}
+		})
 	}
 }

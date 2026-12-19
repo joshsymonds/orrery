@@ -510,7 +510,7 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	default:
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
 	}
-	if !run.Passed {
+	if !run.Passed && !ordinary.Enabled() {
 		run.Reason = withLines(run.Reason, givenGateLines(row.ID, ret))
 	}
 	if err = r.store.RecordIntegratorRound(ctx, epic.ID, run, replan, reviews); err != nil {

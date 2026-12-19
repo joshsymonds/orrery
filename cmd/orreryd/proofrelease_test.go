@@ -12,6 +12,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -292,13 +294,32 @@ func newMergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) {
 				},
 			},
 		},
-		attempt: store.EpicFlow{Epic: store.ChangeRow{StoredBase: "integrated"}},
+		attempt: store.EpicFlow{Epic: store.ChangeRow{ID: "c", StoredBase: "integrated"}},
 	}
 	spec := proof.ActivationSpec{
-		Actor: "director", Change: "c", Node: "release", Candidate: "merge", Attempt: 1, ExecutionBase: "integrated",
-		Effective: proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
+		Actor:         "director",
+		Change:        "c",
+		Node:          "release",
+		Candidate:     "merge",
+		Attempt:       1,
+		ExecutionBase: "integrated",
+		TargetRef:     "refs/heads/main",
+		Effective:     proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
 	}
 	spec.InputDigest = selectionDigest(t, facts)
+	facts.attempt.Runs = []store.NodeRun{facts.flow.Run}
+	facts.attempt.Releases = facts.flow.Releases
+	facts.attempt.Steps = []store.StepRow{
+		{
+			ID:       kinds.IntegratorStepID(facts.flow.Run, facts.flow.Releases),
+			Epic:     "c",
+			Task:     "release",
+			Revision: "integrated",
+			Schema:   interpret.OrdinaryIntegratorSchema,
+			End:      "done",
+			Result:   `{"status":"done","commit":"merge","gates":[]}`,
+		},
+	}
 	return facts, spec
 }
 
@@ -515,6 +536,8 @@ func newRemergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) 
 		},
 	}
 	spec.InputDigest = selectionDigest(t, facts)
+	facts.attempt.Releases = facts.flow.Releases
+	facts.attempt.Steps[0].ID = kinds.IntegratorStepID(facts.flow.Run, facts.flow.Releases)
 	return facts, spec
 }
 
@@ -588,6 +611,9 @@ func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	now.merge.checks = []store.NodeCheck{
+		{Gate: "check", Revision: "merge", ID: "check-id", Argv: []string{"scripts/check"}, Limit: 437},
+	}
 	got := releaseBeforeAfter("merge", now, evidence, witness)
 	original := strings.Index(got, "Original integration at integrated.")
 	observed := strings.Index(got, witness)
@@ -596,9 +622,10 @@ func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 	gates := strings.Index(got, "gate check ran on the merged tree")
 	for what, at := range map[string]int{
 		"the integration's attribution": original, "its witness": observed, "the integrator's round": round,
-		"the round's gates": gates,
-		"gate choice":       strings.Index(got, "these selections and skips for merge"),
-		"independent check": strings.Index(got, "verify each mandatory result independently"),
+		"the round's gates":  gates,
+		"the observed check": strings.Index(got, "Admitted Done gate check passed on merge (check check-id"),
+		"gate choice":        strings.Index(got, "these selections and skips for merge"),
+		"independent check":  strings.Index(got, "verify each mandatory result independently"),
 		"the integrator's account": strings.Index(
 			got, "Integrator account: clean merge of moved; go test ./... passed"),
 		"that the integration's checks did not run on the merge": strings.Index(
@@ -615,7 +642,7 @@ func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 	}
 	held := now
 	merge := *now.merge
-	merge.result.Behind, merge.round.Reason = false, ""
+	merge.result.Behind, merge.round.Reason, merge.checks = false, "", nil
 	held.merge = &merge
 	renumbered := releaseBeforeAfter("merge", held, evidence, witness)
 	for _, want := range []string{
@@ -633,8 +660,13 @@ func TestReleaseReviewRejectsUnobservedMergeGate(t *testing.T) {
 	f, spec := newRemergedRelease(t)
 	f.attempt.Epic.DoneGates = []string{"check"}
 	f.attempt.Epic.Gates = []store.EpicGate{{Name: "check", Always: true, Argv: []string{"scripts/check"}, Limit: 437}}
-	r := &releaseReview{stages: &productionStages{}, facts: f}
-	if now, err := r.live(t.Context(), spec); err == nil || now.merge != nil {
-		t.Fatalf("integrator's passed round alone gave credit for a mandatory gate on %s", spec.Candidate)
+	f.attempt.Steps[0].Result = `{"status":"done","commit":"merge","gates":[{"gate":"check","run":true,"reason":"passed"}]}`
+	r := &releaseReview{stages: &productionStages{hosts: hostexec.LocalHosts()}, facts: f}
+	if now, err := r.live(t.Context(), spec); !errors.Is(err, store.ErrNoNodeCheck) || now.merge != nil {
+		t.Fatalf(
+			"integrator's passed round alone gave credit for a mandatory gate on %s or wrong refusal: %v",
+			spec.Candidate,
+			err,
+		)
 	}
 }
