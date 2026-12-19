@@ -42,11 +42,11 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 
 		{"reviewed gate argv", reviewed, "", gate, "unknown"},
 		{
-			"admitted release merge gate",
+			"an integrator command cannot replace a node gate",
 			slices.Concat(reviewed, []string{"ORRERY_RUN_INFO=fixture"}),
 			"",
 			gate,
-			"merge-gate",
+			"unknown",
 		},
 		{"empty run info", slices.Concat(reviewed, []string{"ORRERY_RUN_INFO="}), "", gate, "unknown"},
 		{"reviewed checkout argv", reviewed, freshCheckout, checkout, "unknown"},

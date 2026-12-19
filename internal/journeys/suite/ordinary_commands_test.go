@@ -51,7 +51,7 @@ const testInvocations = "/work/test-invocations"
 
 // Each go test records itself before exec. A kind counts only for its exact
 // argv, argument by argument, and its command environment: the reporter's
-// member run, claim capture and admitted merge gate under the project command environment, and the
+// member run and claim capture under the project command environment, and the
 // direct capture, gate and fresh checkout without it. Any other go test is
 // unknown. No paths, arguments or environment values leave the world.
 const countGo = `#!/usr/bin/env bash
@@ -75,8 +75,6 @@ if [[ ${1:-} == test ]]; then
     if [[ ${GREETING_COMMAND_ENV-} == reviewed ]]; then
         if is "${capture[@]}" || is test -count=1 -json -run '^(TestGreeting)$' .; then
             kind=recipe
-        elif is test -count=1 ./... && [[ -n ${ORRERY_RUN_INFO-} ]]; then
-            kind=merge-gate
         fi
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
         if is "${capture[@]}"; then
@@ -88,6 +86,20 @@ if [[ ${1:-} == test ]]; then
         fi
     fi
     printf '%s' "$kind" >"$(mktemp /work/test-invocations/XXXXXXXXXX)"
+    # Only the moving-target worlds request candidate and exit observations.
+    # Preserve the gate's actual output and status, including a failed go test.
+    if [[ $kind == gate && -d /work/gate-results ]]; then
+        [[ -n ${ORRERY_RUN_INFO-} ]]
+        head=$(git rev-parse --verify HEAD)
+        before=$(git status --porcelain --untracked-files=all)
+        [[ -z $before ]]
+        code=0
+        /work/bin/real-go "$@" || code=$?
+        after=$(git status --porcelain --untracked-files=all)
+        [[ -z $after && $(git rev-parse --verify HEAD) == "$head" ]]
+        printf '%s %d' "$head" "$code" >"$(mktemp /work/gate-results/XXXXXXXXXX)"
+        exit "$code"
+    fi
 fi
 exec /work/bin/real-go "$@"
 `
@@ -131,7 +143,7 @@ func collectGoTests(rec journeys.Recorder) error {
 			return readErr
 		}
 		kind := string(raw)
-		if !slices.Contains([]string{"recipe", "gate", "merge-gate", "direct", "checkout"}, kind) {
+		if !slices.Contains([]string{"recipe", "gate", "direct", "checkout"}, kind) {
 			kind = "unknown"
 		}
 		rec.Emit(journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})
