@@ -141,6 +141,133 @@ func TestOrdinaryDeliveryAssessmentsWakeAfreshEachTime(t *testing.T) {
 	}
 }
 
+// reopenOrdinary opens s's database again as a restarted controller would, with nothing held over in memory.
+func reopenOrdinary(t *testing.T, s *Store) *Store {
+	t.Helper()
+	restarted, err := Open(t.Context(), fixturePath(s), noSync())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := restarted.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	return restarted
+}
+
+// turnEnded runs the Director's turn-end check for session.
+func turnEnded(t *testing.T, s *Store, session string) {
+	t.Helper()
+	if err := s.FulfillmentTurnEnded(t.Context(), session, steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A read returned the question and marked its wake, but the page never reached the Director, which ended its turn.
+// Its turn end raises the wake once more. With no progress since, a second turn end raises nothing, and neither does
+// another session's turn end or a gap the Director was given.
+func TestOrdinaryDeliveryTurnEndRaisesAServedQuestionOnce(t *testing.T) {
+	requireOrdinary(t)
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	installDeliveryPin(t, s, graphFirstID, "fulfillment")
+	shipDelivery(t, s)
+	held := currentGraph(t, s)
+
+	asked, err := s.FulfillmentAssessments(ctx, held, steerTellAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	turnEnded(t, s, "writer")
+	if pending := requireDirectorWake(t, s, "writer", "context=assessment"); pending.ID != asked {
+		t.Fatalf("a turn end replaced an undelivered wake: %v then %v", asked, pending.ID)
+	}
+	if err = s.MarkCallerEvent(ctx, asked, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	turnEnded(t, s, "other")
+	requireDesignEvents(t, s, nil)
+
+	turnEnded(t, s, "writer")
+	again := requireDirectorWake(t, s, "writer", "context=assessment")
+	if again.ID == asked {
+		t.Fatalf("the served question's wake was not raised again: %v", again.ID)
+	}
+	if err = s.MarkCallerEvent(ctx, again.ID, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	turnEnded(t, s, "writer")
+	requireDesignEvents(t, s, nil)
+
+	if err = s.FulfillmentGap(ctx, held, "verifier unavailable", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	gap := requireDirectorWake(t, s, "writer", "Collection gap")
+	if err = s.MarkCallerEvent(ctx, gap.ID, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	turnEnded(t, s, "writer")
+	requireDesignEvents(t, s, nil)
+}
+
+// The Director answered its question, so evidence moved the snapshot, and ended its turn before collection settled.
+// The controller restarts, and the repeated pass reports settlement with the words the Director already consumed,
+// which wakes no one. The Director's turn end raises one wake. Neither a turn end nor a repeated pass adds another for
+// the same progress, before or after it is delivered. New evidence raises it once more.
+func TestOrdinaryDeliveryTurnEndRaisesAnUnjudgedSettlementAcrossARestart(t *testing.T) {
+	requireOrdinary(t)
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	installDeliveryPin(t, s, graphFirstID, "fulfillment")
+	rows := shipDelivery(t, s)
+
+	asked, err := s.FulfillmentAssessments(ctx, currentGraph(t, s), steerTellAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.MarkCallerEvent(ctx, asked, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	proofRun(t, s, "joined", graphSecondID, "R7", rows[1].Base, runItem())
+	requireDesignEvents(t, s, nil)
+
+	s = reopenOrdinary(t, s)
+	settled := func() {
+		t.Helper()
+		if readyErr := s.FulfillmentReady(ctx, currentGraph(t, s), steerTellAt()); readyErr != nil {
+			t.Fatal(readyErr)
+		}
+	}
+	settled()
+	requireDesignEvents(t, s, nil)
+
+	turnEnded(t, s, "writer")
+	wake := requireDirectorWake(t, s, "writer", "context=assessment")
+	if wake.ID == asked {
+		t.Fatalf("the unjudged settlement was not raised again: %v", wake.ID)
+	}
+	turnEnded(t, s, "writer")
+	settled()
+	if pending := requireDirectorWake(t, s, "writer", "context=assessment"); pending.ID != wake.ID {
+		t.Fatalf("the same progress raised a second wake: %v then %v", wake.ID, pending.ID)
+	}
+	if err = s.MarkCallerEvent(ctx, wake.ID, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	turnEnded(t, s, "writer")
+	settled()
+	requireDesignEvents(t, s, nil)
+
+	proofRun(t, s, "provided", graphFirstID, "R7", rows[0].Base, runItem())
+	turnEnded(t, s, "writer")
+	if moved := requireDirectorWake(t, s, "writer", "context=assessment"); moved.ID == wake.ID {
+		t.Fatalf("new evidence did not raise the wake again: %v", moved.ID)
+	}
+}
+
 func TestOrdinaryDeliveryWithoutCollectionWakesOnceAndTellsOnlyTheOwnerOfFulfillment(t *testing.T) {
 	requireOrdinary(t)
 	t.Parallel()

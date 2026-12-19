@@ -57,6 +57,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/notice"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -1274,10 +1275,14 @@ type sessionHost struct {
 	headlinesDone chan struct{}
 	stopClosures  context.CancelFunc
 	closuresDone  chan struct{}
-	stopReports   context.CancelFunc
-	reportsDone   chan struct{}
-	stopServe     context.CancelFunc
-	serveDone     chan error
+	// stopRearm cancels the turn-end check of startFulfillmentRearm, which closes rearmDone when it returns. Both are
+	// nil outside the private ordinary delivery.
+	stopRearm   context.CancelFunc
+	rearmDone   chan struct{}
+	stopReports context.CancelFunc
+	reportsDone chan struct{}
+	stopServe   context.CancelFunc
+	serveDone   chan error
 	// stopRelay cancels the relay's Serve, and relayDone receives its error once it has returned. Both are nil when no
 	// relay listens (see startRelay).
 	stopRelay context.CancelFunc
@@ -3282,8 +3287,8 @@ func (h *sessionHost) startHeadlines(
 	return headlines.Wake
 }
 
-// startTurnEnded starts the session headlines and the session closures, and sets the store's single OnTurnEnded hook to
-// wake both for each session whose turn end the store stores.
+// startTurnEnded starts the session headlines, the session closures and the fulfillment re-arm, and sets the store's
+// single OnTurnEnded hook to wake each of them for each session whose turn end the store stores.
 func (h *sessionHost) startTurnEnded(
 	ctx context.Context,
 	st *store.Store,
@@ -3293,10 +3298,77 @@ func (h *sessionHost) startTurnEnded(
 ) {
 	headlinesWake := h.startHeadlines(ctx, st, haiku, logger)
 	closuresWake := h.startClosures(ctx, st, haiku, models, logger)
+	rearmWake := h.startFulfillmentRearm(ctx, st, logger)
 	st.OnTurnEnded(func(session string) {
 		headlinesWake(session)
 		closuresWake(session)
+		rearmWake(session)
 	})
+}
+
+// stopTurnEnded joins the workers started by startTurnEnded before the session manager closes.
+func (h *sessionHost) stopTurnEnded() {
+	h.phase("session headlines", func() {
+		h.stopHeadlines()
+		<-h.headlinesDone
+	})
+	h.phase("session closures", func() {
+		h.stopClosures()
+		<-h.closuresDone
+	})
+	if h.stopRearm != nil {
+		h.phase("fulfillment re-arm", func() {
+			h.stopRearm()
+			<-h.rearmDone
+		})
+	}
+}
+
+// startFulfillmentRearm returns, under the private ordinary delivery, the turn-end wake that raises again a fulfillment
+// wake the session ended its turn on without judging (store.Store.FulfillmentTurnEnded). It runs on its own goroutine,
+// off the write that ended the turn, and checks each session woken while it runs once afterwards. Outside that delivery
+// the wake does nothing.
+func (h *sessionHost) startFulfillmentRearm(ctx context.Context, st *store.Store, logger *slog.Logger) func(string) {
+	if !ordinary.Enabled() {
+		return func(string) {}
+	}
+	var mu sync.Mutex
+	var pending []string
+	woken := make(chan struct{}, 1)
+	var rearmCtx context.Context
+	rearmCtx, h.stopRearm = context.WithCancel(ctx)
+	h.rearmDone = make(chan struct{})
+	go func() {
+		defer close(h.rearmDone)
+		for {
+			select {
+			case <-rearmCtx.Done():
+				return
+			case <-woken:
+			}
+			mu.Lock()
+			sessions := pending
+			pending = nil
+			mu.Unlock()
+			for _, session := range sessions {
+				err := st.FulfillmentTurnEnded(rearmCtx, session, h.fleetNow())
+				if err != nil && rearmCtx.Err() == nil {
+					logger.ErrorContext(rearmCtx, "raise fulfillment wake", "session", session, "error", err)
+				}
+			}
+		}
+	}()
+	return func(session string) {
+		mu.Lock()
+		if !slices.Contains(pending, session) {
+			pending = append(pending, session)
+		}
+		mu.Unlock()
+		select {
+		case woken <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // startClosures stores whether each headless session whose turn ended done is closed, from its recent turns through the
@@ -3411,14 +3483,7 @@ func (h *sessionHost) shutdown() {
 			h.stopTitles()
 			<-h.titlesDone
 		})
-		h.phase("session headlines", func() {
-			h.stopHeadlines()
-			<-h.headlinesDone
-		})
-		h.phase("session closures", func() {
-			h.stopClosures()
-			<-h.closuresDone
-		})
+		h.stopTurnEnded()
 		h.phase("epic reports", func() {
 			h.stopReports()
 			<-h.reportsDone

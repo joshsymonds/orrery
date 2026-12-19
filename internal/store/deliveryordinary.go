@@ -14,11 +14,14 @@ import (
 
 // The private ordinary delivery gives its Director one combined wake per
 // verification. Proof refreshes change the snapshot, never the wake: attention
-// keeps no snapshot there, and entering verifying again keeps the words the
-// Director was already given. A delivery that collects fulfillment proof is
-// held, with no words, until the controller addresses the Director its first
-// assessment, or the collector reports the combination ready or a gap. Gaps,
-// needs_work, owner answers and revocations still wake.
+// does not follow the delivery's snapshot, and entering verifying again keeps
+// the words the Director was already given. A delivery that collects
+// fulfillment proof is held, with no words, until the controller addresses the
+// Director its first assessment, or the collector reports the combination
+// ready or a gap. Gaps, needs_work, owner answers and revocations still wake.
+// A fulfillment wake the Director ended its turn on without judging is raised
+// once more for each progress of the combination (FulfillmentTurnEnded). The
+// only snapshot attention keeps here is the progress of that last raise.
 
 // setOrdinaryAttention records next for the private ordinary delivery.
 func setOrdinaryAttention(
@@ -71,8 +74,8 @@ func attentionSnapshot(snapshot string) string {
 // FulfillmentReady gives the working Director its combined wake once a collection of delivery's combination has
 // settled with nothing outstanding and without addressing it an assessment. It is the release of the hold
 // enterOrdinaryVerifying records, and replaces a gap the same combination reported earlier. The same words again wake no
-// one. A decision or a newer combination since the pass is left as it is. Outside the private ordinary delivery the wake
-// was given on entry, so this does nothing.
+// one, even after FulfillmentTurnEnded raised them again. A decision or a newer combination since the pass is left as it
+// is. Outside the private ordinary delivery the wake was given on entry, so this does nothing.
 func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) error {
 	if !ordinary.Enabled() {
 		return nil
@@ -85,11 +88,69 @@ func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecor
 		if !sameCombination(current, delivery) {
 			return nil
 		}
-		return setDeliveryAttention(ctx, sqlcgen.New(db), sqlcgen.SetDeliveryAttentionParams{
+		if err = sqlcgen.New(db).ReadyDeliveryAttention(withEpicEvent(ctx), sqlcgen.ReadyDeliveryAttentionParams{
 			Contract: delivery.GetContract(),
-			State:    PhaseVerifying,
 			Words:    assessmentBrief(delivery),
 			At:       at.Unix(),
+		}); err != nil {
+			return fmt.Errorf("record attention for %s: %w", delivery.GetContract(), err)
+		}
+		return nil
+	})
+}
+
+// FulfillmentTurnEnded raises again, once for each progress of the combination, a fulfillment wake session was
+// given and ended its turn without judging. The controller calls it from the store's OnTurnEnded hook, off the
+// write that ended the turn.
+//
+// A wake counts when session is the working Director, the delivery still verifies the combination the wake's
+// words name, and the event of the attention's current generation is marked delivered to session. That covers a
+// question a read returned whose page never reached the Director, and a Director that answered its last question
+// and ended its turn before collection settled, or before a restarted pass settled it again with the same words.
+// The new generation keeps the words and records the delivery's snapshot, so a later turn end raises it again only
+// once evidence moves the snapshot, and an undelivered wake is never raised twice. A gap, a composition wake, a
+// decision or a newer combination is left as it is. Outside the private ordinary delivery it does nothing.
+func (s *Store) FulfillmentTurnEnded(ctx context.Context, session string, at time.Time) error {
+	if !ordinary.Enabled() {
+		return nil
+	}
+	wakes, err := sqlcgen.New(s.read).ListConsumedDeliveryWakes(ctx, session)
+	if err != nil {
+		return fmt.Errorf("read the delivery wakes given to %s: %w", session, err)
+	}
+	var errs []error
+	for _, wake := range wakes {
+		if rearmErr := s.rearmFulfillmentWake(ctx, session, wake, at); rearmErr != nil {
+			errs = append(errs, fmt.Errorf("raise the fulfillment wake of %s again: %w", wake.Contract, rearmErr))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// rearmFulfillmentWake raises wake again for session when FulfillmentTurnEnded's conditions still hold in the write.
+func (s *Store) rearmFulfillmentWake(
+	ctx context.Context, session string, wake sqlcgen.ListConsumedDeliveryWakesRow, at time.Time,
+) error {
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		queries := sqlcgen.New(db)
+		working, err := readDesignConversation(ctx, queries, wake.Design)
+		if err != nil || working != session {
+			return err
+		}
+		current, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: wake.Contract})
+		if err != nil {
+			return err
+		}
+		words := assessmentBrief(current)
+		if current.GetState() != PhaseVerifying || wake.Words != words || wake.Snapshot == current.GetSnapshot() {
+			return nil
+		}
+		return queries.RearmDeliveryAttention(withEpicEvent(ctx), sqlcgen.RearmDeliveryAttentionParams{
+			Snapshot:   current.GetSnapshot(),
+			At:         at.Unix(),
+			Contract:   wake.Contract,
+			Generation: wake.Generation,
+			Words:      words,
 		})
 	})
 }

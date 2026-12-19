@@ -51,3 +51,101 @@ func (q *Queries) EnterDeliveryAttention(ctx context.Context, arg EnterDeliveryA
 	)
 	return err
 }
+
+const listConsumedDeliveryWakes = `-- name: ListConsumedDeliveryWakes :many
+SELECT a.design, d.contract, d.generation, d.snapshot, d.words
+FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
+WHERE d.state='verifying' AND d.words<>'' AND EXISTS (
+    SELECT 1 FROM caller_events e
+    WHERE e.event='delivery:' || d.contract || ':' || d.generation AND e.session=$1
+)
+`
+
+type ListConsumedDeliveryWakesRow struct {
+	Design     string
+	Contract   string
+	Generation int64
+	Snapshot   string
+	Words      string
+}
+
+// The verifying deliveries whose current wake was delivered to session, with
+// the design whose working conversation is their Director. The event id is the
+// one deliveryAttentionEvent gives. Each probe is one caller_events key.
+func (q *Queries) ListConsumedDeliveryWakes(ctx context.Context, session string) ([]ListConsumedDeliveryWakesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listConsumedDeliveryWakes, session)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListConsumedDeliveryWakesRow
+	for rows.Next() {
+		var i ListConsumedDeliveryWakesRow
+		if err := rows.Scan(
+			&i.Design,
+			&i.Contract,
+			&i.Generation,
+			&i.Snapshot,
+			&i.Words,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readyDeliveryAttention = `-- name: ReadyDeliveryAttention :exec
+INSERT INTO delivery_attention (contract, generation, state, snapshot, words, at)
+VALUES ($1, 1, 'verifying', '', $2, $3)
+ON CONFLICT(contract) DO UPDATE SET generation=delivery_attention.generation+1,
+    state=excluded.state, snapshot='', words=excluded.words, at=excluded.at
+WHERE delivery_attention.state<>excluded.state OR delivery_attention.words<>excluded.words
+`
+
+type ReadyDeliveryAttentionParams struct {
+	Contract string
+	Words    string
+	At       int64
+}
+
+// Give a verifying delivery the words of a settled collection. The same words
+// again wake no one and keep the progress a re-armed wake was raised for.
+func (q *Queries) ReadyDeliveryAttention(ctx context.Context, arg ReadyDeliveryAttentionParams) error {
+	_, err := q.db.ExecContext(ctx, readyDeliveryAttention, arg.Contract, arg.Words, arg.At)
+	return err
+}
+
+const rearmDeliveryAttention = `-- name: RearmDeliveryAttention :exec
+UPDATE delivery_attention SET generation=generation+1, snapshot=$1, at=$2
+WHERE contract=$3 AND generation=$4 AND state='verifying'
+    AND words=$5 AND snapshot<>$1
+`
+
+type RearmDeliveryAttentionParams struct {
+	Snapshot   string
+	At         int64
+	Contract   string
+	Generation int64
+	Words      string
+}
+
+// Raise a consumed wake again with the same words, recording in snapshot the
+// progress it was raised for. A newer generation, other words or a wake
+// already raised again for the same progress is left as it is.
+func (q *Queries) RearmDeliveryAttention(ctx context.Context, arg RearmDeliveryAttentionParams) error {
+	_, err := q.db.ExecContext(ctx, rearmDeliveryAttention,
+		arg.Snapshot,
+		arg.At,
+		arg.Contract,
+		arg.Generation,
+		arg.Words,
+	)
+	return err
+}
