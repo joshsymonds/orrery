@@ -575,9 +575,9 @@ else
 fi
 
 # The private ordinary controller's files, the integrated release review's in cmd/orreryd among them, run the focused
-# tagged unit proof and never the explicit pack, whose isolated Journeys are too heavy for the changed gate. Each new
+# unit proof and never the explicit pack, whose isolated Journeys are too heavy for the changed gate. Each new
 # file is valid Go in its package and is removed after its run.
-for f in cmd/orreryd/proofrelease.go cmd/orreryd/proofrelease_policy_test.go internal/ordinary/ordinary.go \
+for f in cmd/orreryd/proofrelease.go cmd/orreryd/proofrelease_policy_test.go cmd/orreryd/deliverypolicy.go internal/enginehost/deliveryservice.go \
     internal/store/ordinarymerge.go internal/store/deliverywake.go internal/interpret/release_ordinary_gate.go \
     internal/store/ordinaryevidence.go internal/store/queries/delivery_attention.sql \
     internal/build/start.go internal/enginehost/ordinarypolicy.go internal/enginehost/epicservice.go \
@@ -595,7 +595,6 @@ for f in cmd/orreryd/proofrelease.go cmd/orreryd/proofrelease_policy_test.go int
         fail "a change to $f does not run the private delivery's focused unit proof alone" "$out"
     fi
 done
-rmdir "$repo/internal/ordinary"
 printf '\n// changed\n' >>"$repo/cmd/orreryd/main.go"
 run_check "" "$base_head"
 git checkout -q -- cmd/orreryd/main.go

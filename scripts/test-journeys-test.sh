@@ -3,7 +3,7 @@
 # Tests scripts/test-journeys without running a journey: a scratch git repository holds a copy of the script and a stub
 # scripts/check-changed-test.sh that logs its run and exits with FAKE_CCT_RC. The copy runs with a fake go first on PATH
 # and the real jq. The fake go test passes the tests FAKE_TESTS names in ./internal/journeys/suite (one TestFake in any
-# other package; with the private delivery tag and switch, the tagged tests of its focused packages, FAKE_STORE_TEST and
+# other package; with the single production build, the focused tests of its focused packages, FAKE_STORE_TEST and
 # FAKE_ORRERYD_TESTS replacing those of ./internal/store and ./cmd/orreryd), filtered by -run as go filters them, and
 # prints go's plain, -v or -json text. Like go, it exits 0 when -run matches nothing. It logs each go test call's
 # ORRERY_JOURNEY_PROOF, tag and -run, in order. When TestJourneys runs, the fake writes the reports the suite writes:
@@ -15,7 +15,7 @@
 # Covers: prove runtime passing on a clean and on a dirty tree whose reports mark the revision correctly, and failing on
 # a report marked for the other state; prove runtime failing when a required named focused test did not run although go
 # test exits 0; each missing report failing; and prove timing running scripts/check-changed-test.sh once and failing
-# when it fails. prove private-delivery-units running only the tagged focused tests, the controller's release review
+# when it fails. prove private-delivery-units running only the focused focused tests, the controller's release review
 # and Orrery's test parsimony review among them, and failing, naming it, when either did not run. prove private-delivery
 # running those tests first, then the private comparison in one suite invocation, and failing before
 # any Journey when a focused test is missing, and on a failing, missing or unselected Journey report.
@@ -43,9 +43,9 @@ mkdir -p "$repo/scripts" "$fakes" "$root/tmp"
 FAKE_REAL_GO="$(command -v go || true)"
 FAKE_CCT_LOG="$root/check-changed-test.log"
 FAKE_GO_LOG="$root/go-test.log"
-# The tagged ./cmd/orreryd tests the fake passes, unless a case names others.
-FAKE_ORRERYD_TESTS="TestOrdinaryFulfillmentAsksTheDirector TestCollectionWithoutDirectorDeskStaysSerial"
-FAKE_ORRERYD_TESTS+=" TestReleaseReviewRejectsUnobservedMergeGate TestReleaseReviewOnlyInThePrivateController TestReleaseReviewRefusesOtherAuthority"
+# The focused ./cmd/orreryd tests the fake passes, unless a case names others.
+FAKE_ORRERYD_TESTS="TestOrdinaryFulfillmentAsksTheDirector TestCollectionBootDoesNotBlockOtherDirectors"
+FAKE_ORRERYD_TESTS+=" TestReleaseReviewRejectsUnobservedMergeGate TestReleaseReviewInstalled TestReleaseReviewRefusesOtherAuthority"
 FAKE_ORRERYD_TESTS+=" TestIntegratedReviewKeepsOrreryTestParsimony TestDeskWithdrawalWinsOverAReplacedDirectorsReply TestReleaseBriefGivesTheIntegratorMergeItsOwnGateOutput"
 orreryd_tests=$FAKE_ORRERYD_TESTS
 export FAKE_REAL_GO FAKE_CCT_LOG FAKE_GO_LOG FAKE_ORRERYD_TESTS
@@ -119,14 +119,13 @@ suite_tests="TestJourneys TestRuntimeSelection TestRemainingNeedsTheReviewedSmok
 for p in "${pkgs[@]}"; do
     pkg=github.com/joshsymonds/orrery/${p#./}
     tests=(TestFake)
-    if [[ $tag == orrery_private_delivery && ${ORRERY_PRIVATE_DELIVERY-} == ordinary-v1 ]]; then
+    if [[ -z $tag ]]; then
         case $p in
-            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant) ;;
+            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestMergeRejectsChangedAssignment TestOrdinaryMergeRemoteOnlyBeforeGrant) ;;
             ./cmd/journey-eval) tests=(TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork) ;;
-            ./internal/enginehost) tests=(TestOrdinaryReservationDiscovery TestOrdinaryPolicy TestAssessmentEntryCarriesRequestAndCitationsOnce) ;;
+            ./internal/enginehost) tests=(TestOrdinaryReservationDiscovery TestOrdinaryPolicyWithProjectStages TestAssessmentEntryCarriesRequestAndCitationsOnce) ;;
             ./internal/build) tests=(TestOrdinaryCheckID TestDecideOrdinary) ;;
             ./internal/kinds) tests=(TestOrdinaryWitness TestOrdinaryIntegrate) ;;
-            ./internal/ordinary) tests=(TestEnabledTagged) ;;
             ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}" "${FAKE_CLOSURE-TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure}") ;;
             ./internal/planner) tests=(TestOrdinaryDeliveryShippedChange) ;;
             ./cmd/orreryd)
@@ -178,7 +177,7 @@ run_journeys() {
     rc=0
     : >"$FAKE_CCT_LOG"
     : >"$FAKE_GO_LOG"
-    out=$(cd "$repo" && env -u ORRERY_JOURNEY_PROOF -u ORRERY_JOURNEY_OUTPUT -u ORRERY_PRIVATE_DELIVERY \
+    out=$(cd "$repo" && env -u ORRERY_JOURNEY_PROOF -u ORRERY_JOURNEY_OUTPUT \
         TMPDIR="$root/tmp" PATH="$fakes:$PATH" bash scripts/test-journeys "$@" 2>&1) || rc=$?
     cct_runs=$(grep -c . "$FAKE_CCT_LOG" || true)
     go_calls=$(cat "$FAKE_GO_LOG")
@@ -234,26 +233,26 @@ run_journeys prove private-delivery
 if [[ $rc == 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake" \
     && contains "$out" TestOrdinaryReservationDiscovery && contains "$out" TestOrdinaryCheckID \
     && contains "$out" TestOrdinaryWitness && contains "$out" TestAssessmentEntryCarriesRequestAndCitationsOnce; then
-    pass "private delivery selects the tagged controller tests"
+    pass "private delivery selects the focused controller tests"
 else
-    fail "private delivery missed the tagged tests" "$out"
+    fail "private delivery missed the focused tests" "$out"
 fi
 FAKE_STORE_TEST=TestFake run_journeys prove private-delivery
 if [[ $rc != 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake"; then
-    pass "private delivery rejects an omitted tagged store test"
+    pass "private delivery rejects an omitted focused store test"
 else
-    fail "private delivery accepted a missing tagged store test" "$out"
+    fail "private delivery accepted a missing focused store test" "$out"
 fi
 
-# The focused unit proof, which check-changed runs: the tagged tests alone, with the release review and Orrery's own
+# The focused unit proof, which check-changed runs: the focused tests alone, with the release review and Orrery's own
 # test parsimony review, and no Journey.
 run_journeys prove private-delivery-units
-if [[ $rc == 0 ]] && contains "$out" "TestReleaseReviewOnlyInThePrivateController" \
+if [[ $rc == 0 ]] && contains "$out" "TestReleaseReviewInstalled" \
     && contains "$out" "TestIntegratedReviewKeepsOrreryTestParsimony" \
-    && [[ $(order) == "private-delivery-units|orrery_private_delivery private-delivery-units|orrery_private_delivery" ]]; then
-    pass "private-delivery-units runs the tagged tests, release review and test parsimony included, and no Journey"
+    && [[ $(order) == "private-delivery-units|untagged" ]]; then
+    pass "private-delivery-units runs the focused tests, release review and test parsimony included, and no Journey"
 else
-    fail "private-delivery-units missed a tagged test or ran more than the tagged tests: $(order)" "$out"
+    fail "private-delivery-units missed a focused test or ran more than the focused tests: $(order)" "$out"
 fi
 for missing in TestDesk TestReleaseBrief TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony; do
     kept=$(tr ' ' '\n' <<<"$orreryd_tests" | grep -v -- "^$missing" | paste -sd' ' -)
@@ -277,8 +276,8 @@ if [[ $rc != 0 ]] && contains "$out" "No passing TestOrdinaryDeliverySharedDirec
 else
     fail "private units missed the exact closure test" "$out"
 fi
-FAKE_ORRERYD_TESTS=${orreryd_tests/OnlyInThePrivateController/OnlyInThePrivateControllerExtra} run_journeys prove private-delivery-units
-if [[ $rc != 0 ]] && contains "$out" "No passing TestReleaseReviewOnlyInThePrivateController test"; then
+FAKE_ORRERYD_TESTS=${orreryd_tests/Installed/InstalledExtra} run_journeys prove private-delivery-units
+if [[ $rc != 0 ]] && contains "$out" "No passing TestReleaseReviewInstalled test"; then
     pass "a longer release test cannot stand in for the private control"
 else
     fail "private units missed the exact release control" "$out"
@@ -299,10 +298,10 @@ fi
 
 # The six isolated worlds share the runner's compiled binaries.
 run_journeys prove private-delivery
-want_order="private-delivery|orrery_private_delivery private-delivery|orrery_private_delivery private-delivery|untagged"
+want_order="private-delivery|untagged private-delivery|untagged"
 if [[ $rc == 0 ]] && [[ $(order) == "$want_order" ]] && contains "$out" "TestReportIdentityAndVerdict" &&
     contains "$out" "TestMisattributedWork" && contains "$out" "TestOrdinaryMergeRecoveryChecksAuthorityAndSelection" && contains "$out" "TestOrdinaryMergeWaitsForAdmittedGate"; then
-    pass "private-delivery runs the tagged units then one comparison"
+    pass "private-delivery runs the focused units then one comparison"
 else
     fail "unexpected private-delivery coverage or order: $(order)" "$out"
 fi
