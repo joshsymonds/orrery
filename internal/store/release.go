@@ -548,8 +548,10 @@ func (s *Store) ReleasePolicy(ctx context.Context, change string) ([]byte, error
 // ReleaseSelection binds the integration parents and the current head to the
 // append-only rows that selected them, including same-head step transitions.
 type ReleaseSelection struct {
-	Head, Tip, Origin, Target, Digest string
-	Next                              int64
+	// Candidate is the commit selected before publishing. Head includes
+	// the contiguous chain of successful writing steps since selection.
+	Candidate, Head, Tip, Origin, Target, Digest string
+	Next                                         int64
 }
 
 // ReleaseSelection reads the selection belonging to this exact running node.
@@ -616,7 +618,9 @@ func candidateSelection(
 		candidate.Attempt != attempt && ReleaseGeneration(runs, attempt) != 0 {
 		return ReleaseSelection{}, proof.ErrStale
 	}
-	return ReleaseSelection{Tip: candidate.Start, Origin: origin, Target: target, Head: candidate.Head}, nil
+	return ReleaseSelection{
+		Tip: candidate.Start, Origin: origin, Target: target, Candidate: candidate.Head, Head: candidate.Head,
+	}, nil
 }
 
 func publishedSteps(runs []ReleaseRun, since int64, revision string) (string, int64, error) {

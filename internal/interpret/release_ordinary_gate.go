@@ -202,7 +202,7 @@ func MergeGateEvidence(
 		}
 		gates = resolveGatesOn(ctx, host, nil, flow.Epic)
 	}
-	checks, err := mergeChecks(flow, run, spec.Candidate, spec, gates)
+	checks, err := mergeChecks(flow, run, selection.Candidate, spec, gates)
 	if err != nil {
 		return nil, err
 	}

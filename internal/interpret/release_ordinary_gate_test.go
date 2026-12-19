@@ -279,6 +279,30 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].ID != c.ID {
 		t.Fatalf("recovered credit: %+v %v", got, err)
 	}
+	t.Run("publication advances the checked merge", func(t *testing.T) {
+		published := flow
+		published.Releases = append(slices.Clone(flow.Releases), store.ReleaseRun{
+			Part: store.ReleasePartStep, Position: 1, Attempt: run.Attempt,
+			Start: head, Head: "published", Passed: true,
+		})
+		sel, readErr := published.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		after := spec
+		after.Candidate, after.InputDigest = sel.Head, sel.Digest
+		checks, gateErr := MergeGateEvidence(t.Context(), hosts, published, run, after)
+		if gateErr != nil || len(checks) != 1 || checks[0].ID != c.ID || checks[0].Revision != head {
+			t.Fatalf("lost the original merge receipt after publication: %+v %v", checks, gateErr)
+		}
+		if _, staleErr := MergeGateEvidence(t.Context(), hosts, published, run, spec); staleErr == nil {
+			t.Fatal("accepted the old selection after publication")
+		}
+		published.Checks = nil
+		if _, missingErr := MergeGateEvidence(t.Context(), hosts, published, run, after); missingErr == nil {
+			t.Fatal("publication bypassed the merge gate")
+		}
+	})
 	for _, update := range []string{
 		"missing", "candidate", "authority", "policy", "snapshot", "plan", "target", "selection",
 		"invocation", "gates", "schema", "step", "holder", "failed", "duplicate", "pin", "paused",
