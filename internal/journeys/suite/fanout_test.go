@@ -20,6 +20,7 @@ import (
 // must pass every audience's test.
 func fanoutCase() journeys.Scenario {
 	d := newDelivery()
+	fanoutWitnesses(d.files)
 	d.prompt, d.propose = director.AudiencePrompt, director.ProposeAudiences
 	work := &fanoutWork{d: d}
 	d.participant = work.play
