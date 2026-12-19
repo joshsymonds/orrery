@@ -178,14 +178,15 @@ func assertWatchedSession(t *testing.T, stdout, id string, replies []string) {
 }
 
 // TestEngineCLIURLUsageLines proves that the usage text lists the --url form of session and the start form with
-// --harness and --model.
+// --host, its default, --harness and --model.
 func TestEngineCLIURLUsageLines(t *testing.T) {
 	t.Parallel()
 	out := runOrrery(t, "", nil, "bogus")
 	wantExit(t, out, 2)
 	for _, line := range []string{
 		"session [--url URL] VERB ...",
-		"session start [--harness claude|codex] [--model MODEL] DIR PROMPT",
+		"session start [--host HOST] [--harness claude|codex] [--model MODEL] DIR PROMPT",
+		"defaults to the controller",
 	} {
 		if !strings.Contains(out.stderr, line) {
 			t.Errorf("usage text does not list %q: %q", line, out.stderr)

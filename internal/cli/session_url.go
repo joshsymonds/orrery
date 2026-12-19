@@ -52,6 +52,7 @@ func sessionStartURL(ctx context.Context, control orreryv1connect.ControlClient,
 		return sessionForm("start", sessionStartForm)
 	}
 	resp, err := control.Start(ctx, connect.NewRequest(&orreryv1.StartRequest{
+		Host:    start.host,
 		Dir:     start.dir,
 		Prompt:  start.prompt,
 		Harness: start.harness,

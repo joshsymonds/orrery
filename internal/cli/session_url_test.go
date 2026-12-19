@@ -360,7 +360,7 @@ func TestSessionLocalStartSendsModel(t *testing.T) {
 	}
 }
 
-func TestSessionStartHarnessSelection(t *testing.T) {
+func TestSessionStartSelection(t *testing.T) {
 	t.Parallel()
 	const dir, prompt = "sub/dir", "first prompt"
 	absDir, err := filepath.Abs(dir)
@@ -372,10 +372,13 @@ func TestSessionStartHarnessSelection(t *testing.T) {
 		flags   []string
 		harness string
 		model   string
+		host    string
 	}{
-		{"harness only", []string{"--harness", "codex"}, "codex", ""},
-		{"harness first", []string{"--harness", "codex", "--model", "gpt-5"}, "codex", "gpt-5"},
-		{"model first", []string{"--model", "haiku", "--harness", "claude"}, "claude", "haiku"},
+		{"harness only", []string{"--harness", "codex"}, "codex", "", ""},
+		{"harness first", []string{"--harness", "codex", "--model", "gpt-5"}, "codex", "gpt-5", ""},
+		{"model first", []string{"--model", "haiku", "--harness", "claude"}, "claude", "haiku", ""},
+		{"host only", []string{"--host", "worker"}, "", "", "worker"},
+		{"host second", []string{"--model", "gpt-5", "--host", "worker", "--harness", "codex"}, "codex", "gpt-5", "worker"},
 	} {
 		args := append([]string{"start"}, tc.flags...)
 		args = append(args, dir, prompt)
@@ -386,7 +389,13 @@ func TestSessionStartHarnessSelection(t *testing.T) {
 			if err != nil || out != sessionFakeID+"\n" {
 				t.Fatalf("Session(%v) = %q, %v", args, out, err)
 			}
-			want := &orreryv1.StartRequest{Dir: dir, Prompt: prompt, Harness: tc.harness, Model: tc.model}
+			want := &orreryv1.StartRequest{
+				Dir:     dir,
+				Prompt:  prompt,
+				Harness: tc.harness,
+				Model:   tc.model,
+				Host:    tc.host,
+			}
 			if got := fake.received(); len(got) != 1 || !proto.Equal(got[0], want) {
 				t.Fatalf("requests = %v, want one %v", got, want)
 			}
@@ -398,7 +407,7 @@ func TestSessionStartHarnessSelection(t *testing.T) {
 			if err := cli.Session(t.Context(), sessionServe(t, fake), args, &out, nil); err != nil {
 				t.Fatalf("Session(%v): %v", args, err)
 			}
-			want := &v1.StartRequest{Dir: absDir, Prompt: prompt, Harness: tc.harness, Model: tc.model}
+			want := &v1.StartRequest{Dir: absDir, Prompt: prompt, Harness: tc.harness, Model: tc.model, Host: tc.host}
 			got := fake.received()
 			if len(got) != 1 {
 				t.Fatalf("requests = %v, want one %v", got, want)
@@ -443,6 +452,8 @@ func TestSessionURLWrongFormsMatchErrUsage(t *testing.T) {
 		{[]string{"--url", url, "bogus"}, `unknown verb "bogus"`},
 		{[]string{"--url", url, "start"}, "session start: want"},
 		{[]string{"--url", url, "start", "dir"}, "session start: want"},
+		{[]string{"--url", url, "start", "--host", "", "dir", "prompt"}, "session start: want"},
+		{[]string{"--url", url, "start", "--host", "a", "--host", "b", "dir", "prompt"}, "session start: want"},
 		{[]string{"--url", url, "start", "--model"}, "session start: want"},
 		{[]string{"--url", url, "start", "--harness"}, "--harness claude|codex"},
 		{[]string{"--url", url, "start", "--harness", "other", "dir", "prompt"}, "--harness claude|codex"},

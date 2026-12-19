@@ -32,7 +32,7 @@ const sessionURLFlag = "--url"
 const sessionVerbUsage = "session: want a verb: start, say, answer, interrupt, stop, seen, or watch"
 
 // sessionStartForm names the arguments of `session start`.
-const sessionStartForm = "[--harness claude|codex] [--model MODEL] DIR PROMPT"
+const sessionStartForm = "[--host HOST] [--harness claude|codex] [--model MODEL] DIR PROMPT"
 
 // Argument counts of the session verbs that take arguments after the verb.
 const (
@@ -122,17 +122,23 @@ func session(
 
 // sessionStartArgs is the parsed arguments of `session start`.
 type sessionStartArgs struct {
+	host    string
 	harness string
 	model   string
 	dir     string
 	prompt  string
 }
 
-// parseStartArgs accepts the two overrides in either order. Omitted values are resolved by the Director role.
+// parseStartArgs accepts each override once, in any order. An empty host selects the controller.
 func parseStartArgs(args []string) (sessionStartArgs, bool) {
 	var start sessionStartArgs
 	for len(args) >= sessionTwoArgs {
 		switch args[0] {
+		case "--host":
+			if start.host != "" || args[1] == "" {
+				return sessionStartArgs{}, false
+			}
+			start.host = args[1]
 		case "--harness":
 			if start.harness != "" || roles.CheckHarness(args[1]) != nil {
 				return sessionStartArgs{}, false
@@ -179,6 +185,7 @@ func sessionStart(
 	attempt := askingAttempt(daemonSocket, func(callCtx context.Context) error {
 		var callErr error
 		resp, callErr = client.Start(callCtx, connect.NewRequest(&v1.StartRequest{
+			Host:    start.host,
 			Dir:     dir,
 			Prompt:  start.prompt,
 			Harness: start.harness,
