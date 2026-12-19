@@ -84,14 +84,7 @@ func StartProject(ctx context.Context, rec journeys.Recorder, files map[string]s
 	return startWith(ctx, rec, os.Getenv, options{files: files})
 }
 
-// StartOrdinaryProject pins the private controller to the delivery experiment.
-// The environment is private to the daemon. Projects and peers cannot opt in.
-func StartOrdinaryProject(ctx context.Context, rec journeys.Recorder, files map[string]string) (*World, error) {
-	return startWith(ctx, rec, os.Getenv, options{files: files, ordinary: true})
-}
-
 type options struct {
-	ordinary   bool
 	fleet      *fleet
 	files      map[string]string
 	controller *clock.Driver
@@ -131,9 +124,6 @@ func startWith(
 	launches, err := prepareLaunches(ctx, env, f)
 	if err != nil {
 		return nil, err
-	}
-	if opts.ordinary {
-		launches[0].env = append(launches[0].env, "ORRERY_PRIVATE_DELIVERY=ordinary-v1")
 	}
 	// A node sends its first health report at the first heartbeat. Drive
 	// that interval before the owner begins, then follow normal elapsed time.

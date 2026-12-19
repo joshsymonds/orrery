@@ -43,7 +43,7 @@ func TestFilesAreAControlledTinyProject(t *testing.T) {
 	files := project.Files()
 	for _, name := range []string{
 		"go.mod", "main.go", "greeting.go", "greeting_test.go",
-		projectFile, proof.DeclarationPath, proof.StagePolicyPath,
+		projectFile, proof.DeclarationPath, proof.StagePolicyPath, ".orrery/workflows/epic.yaml",
 	} {
 		if _, ok := files[name]; !ok {
 			t.Errorf("Files has no %s", name)
@@ -355,7 +355,7 @@ func TestProjectConfigReadsWithProductionReaders(t *testing.T) {
 		t.Error("release states no then for the judge")
 	}
 
-	// The named Go test is proved by the project's own recipe in the Go proof format, bound at the check gate.
+	// The named Go test is proved by the project's own recipe in the Go proof format, at release and fulfillment.
 	recipe, obligation, _ := c.named(t)
 	if d := recipe.Discovery[0]; d.Kind != "go" || d.Format != "proofproject/v1" || !d.Required {
 		t.Errorf("discovery %+v is not a required go discovery in proofproject/v1", d)
@@ -365,12 +365,16 @@ func TestProjectConfigReadsWithProductionReaders(t *testing.T) {
 	if !obligation.Scope.Required {
 		t.Errorf("obligation %s is not required", obligation.ID)
 	}
-	if !slices.ContainsFunc(c.policy.Bindings, func(b proof.StageBinding) bool {
-		return b.Gate == checkGate && slices.ContainsFunc(b.Scope.Phases, func(p string) bool {
-			return slices.Contains(obligation.Scope.Phases, p)
-		})
-	}) {
-		t.Errorf("no stage binding at gate %q selects a phase of obligation %s", checkGate, obligation.ID)
+	if !c.gate.Always || len(c.policy.Bindings) != 2 {
+		t.Errorf("want a mandatory check and exactly two proof stages, got %+v and %+v", c.gate, c.policy.Bindings)
+	}
+	for _, stage := range []string{"release", "fulfillment"} {
+		if !slices.ContainsFunc(c.policy.Bindings, func(b proof.StageBinding) bool {
+			return b.Stage == stage && b.Gate == "" && b.Scope.Required && slices.Contains(b.Scope.Phases, "claim") &&
+				slices.ContainsFunc(b.Scope.Phases, func(p string) bool { return slices.Contains(obligation.Scope.Phases, p) })
+		}) {
+			t.Errorf("%s must prove both the accepted claim and %s", stage, obligation.ID)
+		}
 	}
 }
 
@@ -699,16 +703,21 @@ func TestProofRecipeRefusesWithoutThePinnedEnvironment(t *testing.T) {
 	}
 }
 
-// Tasks have distinct evidence receivers. Binding check alone leaves a real
-// task unable to attribute its baseline even when its capture was judged.
+// Only the two decisions about the delivered result commission recipes.
+// Baseline and candidate checks belong to the engineering assignment.
 func TestProjectBindsEachEvidenceReceiver(t *testing.T) {
 	t.Parallel()
 	c := newProofWorld(t).c
-	for stage, phase := range map[string]string{"task-baseline": "red", "task-witness": "red", "task-candidate": "green", "fulfillment": "claim", "release": "claim", "integration": "check", "take_main": "check", "integrate": "check", "round": "check", "conflict": "check"} {
-		if !slices.ContainsFunc(c.policy.Bindings, func(b proof.StageBinding) bool {
-			return b.Stage == stage && b.Gate == "" && slices.Contains(b.Scope.Phases, phase)
-		}) {
-			t.Errorf("no %s binding at %s", phase, stage)
+	_, claim := c.claimsDeclared(t)
+	_, named, _ := c.named(t)
+	for _, binding := range c.policy.Bindings {
+		if !slices.Contains([]string{"release", "fulfillment"}, binding.Stage) || !binding.Scope.Required || binding.Gate != "" {
+			t.Errorf("unexpected proof receiver %+v", binding)
+		}
+		for _, o := range []proof.Obligation{claim, named} {
+			if !slices.ContainsFunc(o.Scope.Phases, func(phase string) bool { return slices.Contains(binding.Scope.Phases, phase) }) {
+				t.Errorf("missing %s binding at %s", o.ID, binding.Stage)
+			}
 		}
 	}
 }

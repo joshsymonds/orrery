@@ -9,7 +9,7 @@ import (
 // check measures the Plan base and check_changed selects affected packages.
 // The planner selects both for this Change. Only the root has Go tests.
 func ParsimonyFiles() map[string]string {
-	files := OrdinaryFiles()
+	files := Files()
 	const config = ".orrery/project.toml"
 	files[config] = strings.Replace(files[config], "always = true", "plan_baseline = true", 1) + `
 [gates.check_changed]

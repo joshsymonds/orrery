@@ -28,7 +28,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		findingCase(),
 		jointCase(),
 		fanoutCase(),
-		countTests(proposal(), 4, 11),
+		countTests(proposal(), 3, 4),
 		countTests(ordinaryDelivery(), 3, 4),
 		countGoWork(
 			ordinaryParsimony(),
@@ -106,68 +106,43 @@ func prepare(t *testing.T) runner {
 	}}
 }
 
-func TestPrivateControllerSelection(t *testing.T) {
+// The smoke delivery and the comparison must both enforce the independent
+// review, Director assessments and exact physical work of the greeting.
+func TestDeliveryProposalUsesIntegratedReview(t *testing.T) {
 	t.Parallel()
-	cases, err := selectCases("all", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tagged []string
-	for _, sc := range cases {
-		if privateController(sc.Name) {
-			tagged = append(tagged, sc.Name)
+	for _, name := range []string{"delivery-proposal", "ordinary-delivery"} {
+		cases, err := selectCases("case-"+name, true)
+		if err != nil || len(cases) != 1 {
+			t.Fatalf("select %s: %v", name, err)
+		}
+		sc := cases[0]
+		for _, required := range []string{"ordinary-acceptance", "ordinary-decisions", "assessment-reads", "delivery-work", "verification-work", "owner-conversation", "go-test-invocations"} {
+			if !slices.Contains(sc.Required, required) {
+				t.Errorf("%s missing %s", name, required)
+			}
+		}
+		events := []journeys.Event{{Source: "owner", Name: "ordinary-acceptance", Kind: journeys.Protocol}}
+		for kind, n := range map[string]int{"direct": 3, "recipe": 4, "gate": 1, "checkout": 1} {
+			for range n {
+				events = append(events, journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})
+			}
+		}
+		for _, check := range []string{"ordinary-acceptance", "go-test-invocations"} {
+			passes := func() bool {
+				return slices.ContainsFunc(sc.Verdict(events), func(c journeys.Check) bool { return c.Name == check && c.Pass })
+			}
+			if !passes() {
+				t.Errorf("%s rejected %s", name, check)
+			}
+			events[0].Source = "director"
+			events = append(events, journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: "recipe"})
+			if passes() {
+				t.Errorf("%s accepted substituted %s", name, check)
+			}
+			events = events[:len(events)-1]
+			events[0].Source = "owner"
 		}
 	}
-	slices.Sort(tagged)
-	if !slices.Equal(
-		tagged,
-		[]string{
-			"ordinary-delivery",
-			ordinaryMoveCase,
-			moveAgainCase,
-			brokenMergeCase,
-			parsimonyCase,
-			"ordinary-refusal",
-			ordinaryRestartCase,
-			"ordinary-satisfied",
-			"ordinary-skip",
-		},
-	) {
-		t.Errorf("unexpected private cases %v", tagged)
-	}
-}
-
-// Keep production controls on the untagged daemon even in mixed runs.
-func privateController(name string) bool {
-	return name == "ordinary-delivery" || name == ordinaryMoveCase || name == moveAgainCase ||
-		name == brokenMergeCase ||
-		name == parsimonyCase ||
-		name == "ordinary-refusal" ||
-		name == ordinaryRestartCase ||
-		name == "ordinary-satisfied" ||
-		name == "ordinary-skip"
-}
-
-func (r runner) experiment(t *testing.T, cases []journeys.Scenario) runner {
-	t.Helper()
-	if !slices.ContainsFunc(cases, func(sc journeys.Scenario) bool { return privateController(sc.Name) }) {
-		return r
-	}
-	r.cfg.Daemon = filepath.Join(t.TempDir(), "orreryd")
-	build := exec.CommandContext(
-		t.Context(),
-		"go",
-		"build",
-		"-tags=orrery_private_delivery",
-		"-o",
-		r.cfg.Daemon,
-		"../../../cmd/orreryd",
-	)
-	build.Stdout, build.Stderr = os.Stderr, os.Stderr
-	if err := childproc.Run(build); err != nil {
-		t.Fatalf("build private controller: %v", err)
-	}
-	return r
 }
 
 func TestPrivateControllerComparison(t *testing.T) {

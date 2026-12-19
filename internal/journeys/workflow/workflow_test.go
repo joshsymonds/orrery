@@ -192,6 +192,10 @@ func TestPlannerReturnPassesTheProductionChecks(t *testing.T) {
 		t.Fatalf("outcome %q with %d tasks, want a complete plan with one task", ret.Outcome, len(ret.Tasks))
 	}
 	task := ret.Tasks[0]
+	var planned struct{ Verification string }
+	if json.Unmarshal(raw, &planned) != nil || planned.Verification == "" || task.Evidence.Judge != "verifier" {
+		t.Errorf("missing planned verification or independent verifier: %s", raw)
+	}
 	if task.Writer != Writer || strings.TrimSpace(task.WriterReason) == "" {
 		t.Errorf("writer %q with reason %q, want %q with a reason", task.Writer, task.WriterReason, Writer)
 	}

@@ -186,7 +186,7 @@ func (d *delivery) movingParticipant(n neighborChange, broken bool) script {
 		events := t.rec.Snapshot()
 		moved := movedHead(events, "target-advanced")
 		if moved == "" {
-			answer, err := d.ordinaryParticipant(ctx, t)
+			answer, err := d.standard(ctx, t)
 			if err != nil || t.role != "verifier" {
 				return answer, err
 			}
@@ -310,7 +310,7 @@ func (d *delivery) settleMerge(ctx context.Context, t *turn, events []journeys.E
 // passing case requires a second independent review of the checked merge.
 // The failure case stops at the Director after a real package test fails.
 func ordinaryMove(broken bool) journeys.Scenario {
-	d := ordinaryFlow()
+	d := newDelivery()
 	d.participant = d.movingParticipant(neighbor(broken), broken)
 	if broken {
 		d.finish = d.failedMerge
