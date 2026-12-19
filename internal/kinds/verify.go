@@ -193,17 +193,8 @@ func decodeVerifyReturn(raw string, withRequirements bool) (VerifyReturn, string
 		decoded.Requirements = &[]verifyEntry{}
 	}
 	var out VerifyReturn
-	for i, entry := range *decoded.Gates {
-		reason := strings.TrimSpace(entry.Reason)
-		switch {
-		case entry.Gate == nil || strings.TrimSpace(*entry.Gate) == "":
-			return VerifyReturn{}, fmt.Sprintf("gates[%d] names no gate", i)
-		case entry.Run == nil:
-			return VerifyReturn{}, fmt.Sprintf("gates[%d] (%s) says nothing of whether it runs", i, *entry.Gate)
-		case reason == "":
-			return VerifyReturn{}, fmt.Sprintf("gates[%d] (%s) gives no reason", i, *entry.Gate)
-		}
-		out.Gates = append(out.Gates, GateChoice{Gate: strings.TrimSpace(*entry.Gate), Run: *entry.Run, Reason: reason})
+	if why := out.readGates(*decoded.Gates); why != "" {
+		return VerifyReturn{}, why
 	}
 	for i, entry := range *decoded.Requirements {
 		reason := strings.TrimSpace(entry.Reason)
@@ -675,4 +666,20 @@ func clip(text string) string {
 		cut--
 	}
 	return text[:cut] + ellipsis
+}
+
+func (out *VerifyReturn) readGates(entries []verifyEntry) string {
+	for i, entry := range entries {
+		reason := strings.TrimSpace(entry.Reason)
+		switch {
+		case entry.Gate == nil || strings.TrimSpace(*entry.Gate) == "":
+			return fmt.Sprintf("gates[%d] names no gate", i)
+		case entry.Run == nil:
+			return fmt.Sprintf("gates[%d] (%s) says nothing of whether it runs", i, *entry.Gate)
+		case reason == "":
+			return fmt.Sprintf("gates[%d] (%s) gives no reason", i, *entry.Gate)
+		}
+		out.Gates = append(out.Gates, GateChoice{Gate: strings.TrimSpace(*entry.Gate), Run: *entry.Run, Reason: reason})
+	}
+	return ""
 }

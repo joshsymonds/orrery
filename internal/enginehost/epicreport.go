@@ -33,7 +33,7 @@ type EpicReportStore interface {
 // NewTimer arms the one retry a refused write or a failed read waits on, AfterFunc arms the deadline a failed call waits
 // out before it is made again (see callRetries), and Logger logs a failed read, call or write. A nil NewTimer wraps
 // time.NewTimer, a nil AfterFunc wraps time.AfterFunc, and a nil Logger discards. Ordinary reads the private ordinary
-// delivery's Changes (see ordinaryWhy); a nil Ordinary is the Store's when the Store reads them. Passed is a test seam:
+// delivery's Changes (see reportOutcome); a nil Ordinary is the Store's when the Store reads them. Passed is a test seam:
 // when set, Run calls it after each pass. Production leaves it nil.
 type EpicReportsConfig struct {
 	Store     EpicReportStore
@@ -166,7 +166,7 @@ func epicEnding(row store.ChangeRow) string {
 // empty and holds the ending's next call until its wait ends, when its deadline wakes the epic. A good reply forgets the
 // ending's failures. The write ignores ctx's cancellation, so a stop that
 // lands after a reply still stores it, and a write the store refuses is logged and kept for a retry to write
-// again. A Change of the private ordinary delivery states its outcome with no call (see ordinaryWhy).
+// again. A Change of the private ordinary delivery states its outcome with no call (see reportOutcome).
 func (e *EpicReports) report(ctx context.Context, id, ending string) {
 	flow, err := e.cfg.Store.EpicFlow(ctx, id)
 	if err != nil {
@@ -174,14 +174,23 @@ func (e *EpicReports) report(ctx context.Context, id, ending string) {
 		e.wakes.keep(id)
 		return
 	}
-	shipped, notShipped := requirementSplit(flow.Epic.Requirements, flow.Evidence)
-	why, ordinary, err := e.ordinaryWhy(ctx, id, flow, &shipped, &notShipped)
-	if err != nil {
-		e.cfg.Logger.ErrorContext(ctx, "read the delivery of an epic report", "epic", id, "error", err)
-		e.wakes.keep(id)
-		return
+	var member bool
+	if e.cfg.Ordinary != nil {
+		member, err = e.cfg.Ordinary.OrdinaryDeliveryMember(ctx, id)
+		if err != nil {
+			e.cfg.Logger.ErrorContext(ctx, "read delivery for Change report", "epic", id, "error", err)
+			e.wakes.keep(id)
+			return
+		}
 	}
-	if !ordinary {
+	var why string
+	shipped, notShipped := requirementSplit(flow.Epic.Requirements, flow.Evidence)
+	if member {
+		if flow.Epic.ProofStages != nil {
+			shipped, notShipped = publishedRequirements(flow)
+		}
+		why = reportOutcome(flow, shipped, notShipped)
+	} else {
 		var called bool
 		if why, called = e.calledWhy(ctx, id, ending, flow, shipped, notShipped); !called {
 			return

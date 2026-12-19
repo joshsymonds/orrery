@@ -275,7 +275,7 @@ func TestOrdinaryIntegrateRoundReadsThePlannersSelection(t *testing.T) {
 	)
 	recorded := withRecorded(conflicted, nil, []RoundVerification{{Task: 2, Round: 1, Verification: settled}})
 	mergeChecks := func(parts ...string) []store.NodeCheck {
-		var checks []store.NodeCheck
+		checks := make([]store.NodeCheck, 0, len(parts))
 		for _, part := range parts {
 			check := store.NodeCheck{
 				ID:       store.NodeWorkID(round.ID, 1, part),

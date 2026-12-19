@@ -30,16 +30,7 @@ func OrdinaryWitness(rows Rows) (string, error) {
 			return "", fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
 		}
 		var facts strings.Builder
-		for _, g := range choice.Gates {
-			if !g.Run {
-				fmt.Fprintf(&facts, "Skipped gate %s (%s, turn %d): %s\n", g.Gate, choice.Step, choice.Turn, g.Reason)
-			}
-		}
-		for _, c := range choice.Reproductions {
-			if !c.Run && strings.TrimSpace(c.Reason) != "" {
-				fmt.Fprintf(&facts, "Skipped reproduction %s: %s\n", c.Requirement, c.Reason)
-			}
-		}
+		writeSkipped(&facts, choice)
 		for _, req := range tests {
 			check, _, ok := reproCheck(rows.Checks, run, req.ID)
 			if !ok || !completedReproduction(check, req) {
@@ -70,4 +61,17 @@ func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) b
 		check.Exit != store.EnvironmentExit &&
 		slices.Equal(check.Argv, req.Item.Capture) &&
 		check.Limit == req.Item.Limit
+}
+
+func writeSkipped(facts *strings.Builder, choice *Verification) {
+	for _, g := range choice.Gates {
+		if !g.Run {
+			fmt.Fprintf(facts, "Skipped gate %s (%s, turn %d): %s\n", g.Gate, choice.Step, choice.Turn, g.Reason)
+		}
+	}
+	for _, c := range choice.Reproductions {
+		if !c.Run && strings.TrimSpace(c.Reason) != "" {
+			fmt.Fprintf(facts, "Skipped reproduction %s: %s\n", c.Requirement, c.Reason)
+		}
+	}
 }

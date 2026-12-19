@@ -195,27 +195,6 @@ func (e *EpicSummaries) ordinarySummary(ctx context.Context, row store.ChangeRow
 	return true
 }
 
-// ordinaryWhy returns the why of a Change of the private ordinary delivery, stated from its outcome, and whether id is
-// such a Change. A failed read is returned.
-func (e *EpicReports) ordinaryWhy(
-	ctx context.Context, id string, flow store.EpicFlow, shipped, notShipped *[]store.ChangeRequirement,
-) (string, bool, error) {
-	if e.cfg.Ordinary == nil {
-		return "", false, nil
-	}
-	member, err := e.cfg.Ordinary.OrdinaryDeliveryMember(ctx, id)
-	if err != nil {
-		return "", false, fmt.Errorf("delivery membership: %w", err)
-	}
-	if !member {
-		return "", false, nil
-	}
-	if flow.Epic.ProofStages != nil {
-		*shipped, *notShipped = publishedRequirements(flow)
-	}
-	return reportOutcome(flow, *shipped, *notShipped), true, nil
-}
-
 func reportOutcome(flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement) string {
 	parts := []string{fmt.Sprintf("Ended %s.", flow.Epic.Phase)}
 	if len(shipped) > 0 {
@@ -246,7 +225,7 @@ func publishedRequirements(flow store.EpicFlow) (shipped, pending []store.Change
 	}
 	for _, req := range flow.Epic.Requirements {
 		if slices.ContainsFunc(flow.Epic.Tasks, func(task store.ChangeTask) bool {
-			return task.Status == "done" && slices.Contains(task.Requirements, req.ID)
+			return task.Status == verdictDone && slices.Contains(task.Requirements, req.ID)
 		}) {
 			shipped = append(shipped, req)
 		} else {
