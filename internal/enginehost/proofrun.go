@@ -60,12 +60,12 @@ type ProofCoordinator struct {
 	// review, grouped per Drive. Only the private ordinary controller installs one.
 	Release  ReleaseJudge
 	Services ProofRunServices
-	Ledger     ProofRunLedger
-	Logger     *slog.Logger
-	writes     sync.Mutex
-	writing    map[string]chan struct{}
-	drivers    sync.Mutex
-	active     map[proof.Fence]*proofDrive
+	Ledger   ProofRunLedger
+	Logger   *slog.Logger
+	writes   sync.Mutex
+	writing  map[string]chan struct{}
+	drivers  sync.Mutex
+	active   map[proof.Fence]*proofDrive
 }
 
 var _ proof.Coordinator = (*ProofCoordinator)(nil)

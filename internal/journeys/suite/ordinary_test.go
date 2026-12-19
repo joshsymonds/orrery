@@ -98,12 +98,12 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		t.Structured = raw
 		return string(raw), observeParticipant(t, string(raw))
 	}
-	if t.role == "verifier" {
-		if !d.inspected.Swap(true) {
-			if err := inspect(ctx, d.rt, t.rec, t); err != nil {
-				return "", err
-			}
+	if t.role == "verifier" && !d.inspected.Swap(true) {
+		if err := inspect(ctx, d.rt, t.rec, t); err != nil {
+			return "", err
 		}
+	}
+	if t.role == "verifier" {
 		if !ordinaryReviewPrompt(t.Prompt) {
 			return "", errors.New("unexpected separate judgment")
 		}

@@ -12,7 +12,14 @@ import (
 func ordinaryWitnessRows() (Rows, store.NodeCheck) {
 	run := batchNode(
 		testRev,
-		verifiedOne(Verification{Reproductions: []ReproductionChoice{{Requirement: "R3", Reason: "unchanged test"}}}),
+		verifiedOne(
+			Verification{
+				Step:          "planner",
+				Turn:          2,
+				Gates:         []GateChoice{{Gate: "optional", Reason: "docs only"}},
+				Reproductions: []ReproductionChoice{{Requirement: "R3", Reason: "unchanged test"}},
+			},
+		),
 		true,
 	).Run
 	run.State, run.Outcome = store.NodeEnded, outcomePassed
@@ -30,9 +37,14 @@ func TestOrdinaryWitness(t *testing.T) {
 	t.Parallel()
 	rows, check := ordinaryWitnessRows()
 	facts, err := OrdinaryWitness(rows)
-	want := "Skipped reproduction R3: unchanged test\n" + fmt.Sprintf(
+	want := "Skipped gate optional (planner, turn 2): docs only\nSkipped reproduction R3: unchanged test\n" + fmt.Sprintf(
 		"Reproduction R1 at %s with tests from %s on base %s (overlay overlay), argv %q, exit 1, stdout %q, stderr %q\n",
-		check.ID, testRev, rows.Epic.Base, check.Argv, "expected red", "",
+		check.ID,
+		testRev,
+		rows.Epic.Base,
+		check.Argv,
+		"expected red",
+		"",
 	)
 	if err != nil || facts != want {
 		t.Fatalf("OrdinaryWitness() = %q, %v; want %q", facts, err, want)
@@ -84,7 +96,7 @@ func TestOrdinaryWitnessNoEligibleTests(t *testing.T) {
 	t.Parallel()
 	for label, edit := range map[string]func(*Rows){
 		"every test skipped": func(r *Rows) {
-			r.Runs[0].Result = verifiedOne(Verification{Reproductions: []ReproductionChoice{
+			r.Runs[0].Result = verifiedOne(Verification{Step: "planner", Turn: 2, Gates: []GateChoice{{Gate: "optional", Reason: "docs only"}}, Reproductions: []ReproductionChoice{
 				{Requirement: "R1", Reason: "covered by the check gate"},
 				{Requirement: "R3", Reason: "unchanged test"},
 			}})

@@ -173,7 +173,7 @@ func TestReleaseGroupCancelledArrivalLeaves(t *testing.T) {
 func TestReleaseGroupFailureReachesEveryClaim(t *testing.T) {
 	t.Parallel()
 	for name, judge := range map[string]*releaseCalls{
-		"review failed":   {err: proof.ErrUnavailable},
+		"review failed":    {err: proof.ErrUnavailable},
 		"answer too short": {short: true},
 	} {
 		ids := []string{"accepted-claim", "greeting-test"}
@@ -273,7 +273,11 @@ type releaseScheduler struct {
 	fail string
 }
 
-func (s *releaseScheduler) Offer(ctx context.Context, a proof.RunAuthority, sets []proof.MemberSet) ([]proof.RunWork, error) {
+func (s *releaseScheduler) Offer(
+	ctx context.Context,
+	a proof.RunAuthority,
+	sets []proof.MemberSet,
+) ([]proof.RunWork, error) {
 	var errs []error
 	for _, set := range sets {
 		if set.RequestID == s.fail {

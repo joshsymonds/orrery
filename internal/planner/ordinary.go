@@ -58,7 +58,7 @@ func checkSelection(value json.RawMessage, epic store.ChangeRow) []string {
 		}
 		return []string{
 			"verification: the return proposes tasks and selects no verification; return a JSON object written as a " +
-				"string with the Done gates to run, the Requirements to capture and the reproductions to run",
+				"string with the Done gates to run and the reproductions to run or skip",
 		}
 	}
 	refusals := kinds.PlannedSelectionRefusals(keyed.Verification, epic.DoneGates, epic.Requirements)
@@ -68,8 +68,9 @@ func checkSelection(value json.RawMessage, epic store.ChangeRow) []string {
 	return refusals
 }
 
-// selectionSection is the part of an ordinary planner turn's prompt that asks for the selection: what it decides, its
-// shape, and the epic's Done gates, each of which it names. The public planner's prompt has none.
+// selectionSection is the part of an ordinary planner turn's prompt that asks for the selection: what the owner wants of
+// it in his dated words, that it is final for the work it plans, what it decides, its shape, and the epic's Done gates,
+// each of which it names. The public planner's prompt has none.
 func selectionSection(private bool, epic store.ChangeRow) string {
 	if !private {
 		return ""
@@ -83,12 +84,22 @@ func selectionSection(private bool, epic store.ChangeRow) string {
 		named = strings.Join(gates, ", ")
 	}
 	return "\n\n## Verification\n\n" +
-		"No verification step runs for this epic. When your return proposes tasks, `verification` selects how the " +
-		"candidate that integrates them is verified, as a JSON object written as a string: " +
-		"`{\"gates\":[{\"gate\":…,\"run\":…,\"reason\":…}],\"requirements\":[{\"requirement\":…,\"capture\":…," +
-		"\"reason\":…}],\"reproductions\":[{\"requirement\":…,\"run\":…,\"reason\":…}]}`. Name each Done gate once (" +
-		named + ") with whether it runs and why; a gate declared always, or one that does not resolve, runs whatever " +
-		"you choose. Integration proves no Requirement: the release proves them on the integrated candidate, and " +
-		"`requirements` and `reproductions` tell it what to capture and which test items to reproduce at the base. " +
-		"Return `\"\"` when the return proposes no task; your latest selection stands.\n"
+		"The owner wants \"Intelligence over deterministic decision making, with my priorities explicitly " +
+		"provided\" (11 December 2026), and of verification: \"We should only test deltas that we believe might " +
+		"have shifted\" (17 December 2026). He agreed on 18 December 2026 to keep independent review of the " +
+		"integrated candidate even for an excellent writer.\n\n" +
+		"No verification step runs for this epic, and no planner turn confirms a clean integration. When your return " +
+		"proposes tasks, `verification` is the final selection for the candidate that integrates them, a JSON object " +
+		"written as a string: `{\"gates\":[{\"gate\":…,\"run\":…,\"reason\":…}],\"reproductions\":[{\"requirement\":…," +
+		"\"run\":…,\"reason\":…}]}`.\n\n" +
+		"- Name each Done gate once (" + named + ") with whether it runs and why. A gate declared always, or one that " +
+		"does not resolve, runs whatever you choose. Skip one only when nothing it checks can have shifted.\n" +
+		"- A reproduction replays the candidate's test files on the epic's base, and the independent reviewer judges " +
+		"its output. Every test item is reproduced unless you skip it with a reason.\n" +
+		"- Name no Requirement to capture: integration proves none, and the release proves each on the integrated " +
+		"candidate.\n\n" +
+		"When you return complete, the plan closes on the batch's receipts once its gates pass and its reproductions " +
+		"complete. You are woken again only for what you did not foresee: a failed gate, a reproduction that did not " +
+		"complete, a task left out, or a selection entry that could not apply. Return `\"\"` when the return proposes " +
+		"no task; your latest selection stands.\n"
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -29,6 +30,11 @@ func OrdinaryWitness(rows Rows) (string, error) {
 			return "", fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
 		}
 		var facts strings.Builder
+		for _, g := range choice.Gates {
+			if !g.Run {
+				fmt.Fprintf(&facts, "Skipped gate %s (%s, turn %d): %s\n", g.Gate, choice.Step, choice.Turn, g.Reason)
+			}
+		}
 		for _, c := range choice.Reproductions {
 			if !c.Run && strings.TrimSpace(c.Reason) != "" {
 				fmt.Fprintf(&facts, "Skipped reproduction %s: %s\n", c.Requirement, c.Reason)
@@ -49,8 +55,8 @@ func OrdinaryWitness(rows Rows) (string, error) {
 				check.Revision,
 				check.Argv,
 				check.Exit,
-				check.Stdout,
-				check.Stderr,
+				failtext.Tail(check.Stdout),
+				failtext.Tail(check.Stderr),
 			)
 		}
 		return facts.String(), nil

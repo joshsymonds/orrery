@@ -63,8 +63,10 @@ const (
 // on (GreenAt).
 //
 // Ordinary is the private ordinary delivery's integrate (ordinary.go): its batch and each conflicting round record the
-// planner's own verification selection in place of a verification step, run the Done gates it settles to, and capture,
-// reproduce selected tests on the base for independent review. The batch then advances, asserting no Requirement: the release proves them.
+// planner's own verification selection in place of a verification step and run the Done gates it settles to, and the
+// batch captures nothing and reproduces the selected tests on the base for independent review. A reproduction that did
+// not complete fails the batch (plannedOutcome); otherwise it advances, asserting no Requirement: the release proves
+// them.
 type Integrate struct {
 	Ordinary bool
 }
@@ -87,7 +89,8 @@ type integrateResult struct {
 // batch touched and those the choice adds, then the reproductions of the test items and then the judges of the
 // reproductions that exited 0 without timing out, and settles the run on what the gates and captures found. Its output
 // ends with the choice's lines (VerificationLines). An ordinary run (Integrate.Ordinary) fails with why when the
-// planner chose no verification, and after its gates advances with no capture.
+// planner chose no verification, and after its gates captures nothing: it reproduces the selected tests and fails when
+// one did not complete, and otherwise advances (plannedOutcome).
 func (k Integrate) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Revision == "" {
@@ -132,7 +135,7 @@ func (k Integrate) Decide(node Node, rows Rows) Action {
 		if act, settled = reproductions(run, rows, tests); !settled {
 			return act
 		}
-		return settle(run, nil, deferredProof(rows), leftOut)
+		return plannedOutcome(run, rows, tests, leftOut)
 	}
 	floor := batchRequirements(run, rows)
 	captured, act, settled := captures(run, rows, chosenRequirements(rows, floor, floor, verified))
@@ -718,31 +721,52 @@ func batchRequirements(run store.NodeRun, rows Rows) []store.ChangeRequirement {
 // A revision with no such run, such as the merge that joins a candidate to a stored base that moved, is not accounted
 // for, and neither is a failed run whose composed tasks do not decode.
 func failedBelow(run store.NodeRun, rows Rows) ([]int64, bool) {
+	below, known := failedChain(run, rows)
+	if !known {
+		return nil, false
+	}
 	var seqs []int64
+	for _, failed := range below {
+		composed, err := composedSeqs(failed.Result)
+		if err != nil {
+			return nil, false
+		}
+		seqs = append(seqs, composed...)
+	}
+	return seqs, true
+}
+
+// failedChain returns the failed runs failedBelow walks, in walk order, and whether the walk accounted for run's base:
+// it reached the stored base or a revision where a run passed. A walk that meets a revision it cannot account for, or
+// a failed run whose composed tasks do not decode, stops there and returns the runs it met before. Each run returned is
+// one whose candidate run's candidate holds, since run composed on it or on a candidate composed on it, so the tasks it
+// composed reach run's candidate however the walk ended. The walk does not need the stored base to be the one run
+// composed on: once run has advanced it ends at the base below the chain, which no run checked.
+func failedChain(run store.NodeRun, rows Rows) ([]store.NodeRun, bool) {
+	var chain []store.NodeRun
 	seen := make(map[string]bool)
 	for revision := composedBase(run, rows); revision != rows.Epic.StoredBase; {
 		passed, failed := batchesAt(rows, revision)
 		if passed {
-			return seqs, true
+			return chain, true
 		}
 		if seen[revision] || len(failed) == 0 {
-			return nil, false
+			return chain, false
 		}
 		seen[revision] = true
 		next := rows.Epic.StoredBase
 		for _, below := range failed {
-			composed, err := composedSeqs(below.Result)
-			if err != nil {
-				return nil, false
+			if _, err := composedSeqs(below.Result); err != nil {
+				return chain, false
 			}
-			seqs = append(seqs, composed...)
+			chain = append(chain, below)
 			if base := resultBase(below); base != "" && base != below.Revision {
 				next = base
 			}
 		}
 		revision = next
 	}
-	return seqs, true
+	return chain, true
 }
 
 // batchesAt reports whether an integrate or legacy sync run ended passed at revision, and returns the runs of either

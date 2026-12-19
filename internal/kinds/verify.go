@@ -72,9 +72,12 @@ type Verification struct {
 	Fallback string `json:"fallback,omitempty"`
 	// Unplanned is why no planner selection could be read for a planned verification (SettlePlannedVerification). It
 	// chooses nothing and runs nothing, and the integrate run fails with it. Deferred names the stage that proves the
-	// Requirements and reproductions a planned verification chose, which no capture at this candidate proves.
+	// Requirements of a planned verification, which captures none at this candidate. Turn is the planner turn whose
+	// selection a planned verification read, 0 for a verification step's choice; the run's later records read it again
+	// (PlannedTurn).
 	Unplanned     string               `json:"unplanned,omitempty"`
 	Deferred      string               `json:"deferred,omitempty"`
+	Turn          int64                `json:"turn,omitempty"`
 	Gates         []GateChoice         `json:"gates"`
 	Requirements  []RequirementChoice  `json:"requirements"`
 	Reproductions []ReproductionChoice `json:"reproductions,omitempty"`
@@ -128,6 +131,9 @@ type VerifyScope struct {
 	Items    []string
 	Floor    []string
 	Fallback []string
+	// Round reports the scope of a task integrator round's merged commit, which reproduces nothing, so a planned
+	// selection's reproductions are neither recorded nor ignored there (SettlePlannedVerification).
+	Round bool
 }
 
 // VerifyReturn is the structured return of a verification step: a choice for Done gates and one for Requirements, each
@@ -168,12 +174,23 @@ func VerifyID(run store.NodeRun, seq, round int64) string {
 // "" when it can: it does not decode as the step's schema shapes it, it lacks its gates or requirements, or an entry
 // names nothing, leaves out run or capture, or gives no reason. Any of these makes the whole choice fall back.
 func DecodeVerifyReturn(raw string) (VerifyReturn, string) {
+	return decodeVerifyReturn(raw, true)
+}
+
+// decodeVerifyReturn is DecodeVerifyReturn, which a return read with withRequirements false may leave requirements out
+// of, as a planner's selection does: it lacks only gates then.
+func decodeVerifyReturn(raw string, withRequirements bool) (VerifyReturn, string) {
 	var decoded verifyReturn
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
 		return VerifyReturn{}, "the return does not decode: " + err.Error()
 	}
-	if decoded.Gates == nil || decoded.Requirements == nil {
+	switch {
+	case !withRequirements && decoded.Gates == nil:
+		return VerifyReturn{}, "the return lacks gates"
+	case decoded.Gates == nil || (withRequirements && decoded.Requirements == nil):
 		return VerifyReturn{}, "the return lacks gates or requirements"
+	case decoded.Requirements == nil:
+		decoded.Requirements = &[]verifyEntry{}
 	}
 	var out VerifyReturn
 	for i, entry := range *decoded.Gates {
@@ -430,7 +447,7 @@ func SettleRequirements(scope VerifyScope, chosen []RequirementChoice) ([]Requir
 // name an evidence item and are not marked read after release, in contract order. The batch's floor and fallback are
 // both the Requirements a task it composed claims or contributes to (batchRequirements), as its captures were before a
 // choice was made. A round's floor is roundRequirements', and its fallback every item Requirement, which a round
-// captured before a choice was made.
+// captured before a choice was made; it has no test items and is marked Round.
 func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
 	items := requirementIDs(preReleaseItems(rows.Epic.Requirements))
 	if seq == 0 {
@@ -438,7 +455,9 @@ func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
 		return VerifyScope{Items: items, Floor: floor, Fallback: floor,
 			Tests: requirementIDs(testRequirements(rows.Epic.Requirements))}
 	}
-	return VerifyScope{Items: items, Floor: requirementIDs(roundRequirements(run, rows, seq)), Fallback: items}
+	return VerifyScope{
+		Items: items, Floor: requirementIDs(roundRequirements(run, rows, seq)), Fallback: items, Round: true,
+	}
 }
 
 // roundRequirements returns the Requirements that name an evidence item and are not marked read after release, in
@@ -576,17 +595,14 @@ func VerificationLines(chosen Verification) []string {
 		lines = append(lines, gateLine(gate))
 	}
 	for _, requirement := range chosen.Requirements {
-		if line := requirementLine(requirement, chosen.Deferred); line != "" {
+		if line := requirementLine(requirement); line != "" {
 			lines = append(lines, line)
 		}
 	}
 	for _, choice := range chosen.Reproductions {
 		action := "requested"
-		switch {
-		case !choice.Run:
+		if !choice.Run {
 			action = "skipped"
-		case chosen.Deferred != "":
-			action = "deferred to " + chosen.Deferred
 		}
 		lines = append(lines, withWhy("verification "+action+" reproduction "+choice.Requirement, "", choice.Reason))
 	}
@@ -617,17 +633,14 @@ func gateLine(choice GateChoice) string {
 }
 
 // requirementLine returns the line of one Requirement's choice: `verification captured <R>` or `verification did not
-// capture <R>`, then why, as gateLine gives it. A capture deferred to a later stage says so in place of captured: no
-// capture ran at this candidate. A Requirement no one named and no floor holds returns "".
-func requirementLine(choice RequirementChoice, deferred string) string {
+// capture <R>`, then why, as gateLine gives it. A Requirement no one named and no floor holds returns "". A planned
+// verification records no Requirement choice (SettlePlannedVerification), so it gives no such line.
+func requirementLine(choice RequirementChoice) string {
 	if choice.Floor == FloorUnmentioned {
 		return ""
 	}
 	line := "verification did not capture " + choice.Requirement
-	switch {
-	case choice.Capture && deferred != "":
-		line = "verification deferred the capture of " + choice.Requirement + " to " + deferred
-	case choice.Capture:
+	if choice.Capture {
 		line = "verification captured " + choice.Requirement
 	}
 	floor := ""

@@ -238,12 +238,21 @@ func TestOrdinaryIntegrateNeverFallsBack(t *testing.T) {
 	result := withRecorded(unverifiedOne, &unplanned, nil)
 	cause := "the planner chose no verification for the candidate: planner turn 1 returned no verification selection"
 	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{
-		{"unplanned checks refs", batchNode(testRev, result, false), Rows{Epic: integrateEpic()}, Action{Kind: ActRefs}},
+		{
+			"unplanned checks refs",
+			batchNode(testRev, result, false),
+			Rows{Epic: integrateEpic()},
+			Action{Kind: ActRefs},
+		},
 		{
 			"unplanned fails with why and runs no gate",
 			batchNode(testRev, result, true),
 			Rows{Epic: integrateEpic()},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: outputOf([]string{cause}, VerificationLines(unplanned))},
+			Action{
+				Kind:    ActEnd,
+				Outcome: outcomeFailed,
+				Output:  outputOf([]string{cause}, VerificationLines(unplanned)),
+			},
 		},
 	})
 }
@@ -268,7 +277,11 @@ func TestOrdinaryIntegrateRoundReadsThePlannersSelection(t *testing.T) {
 	mergeChecks := func(parts ...string) []store.NodeCheck {
 		var checks []store.NodeCheck
 		for _, part := range parts {
-			check := store.NodeCheck{ID: store.NodeWorkID(round.ID, 1, part), State: store.NodeEnded, Revision: "merge-1"}
+			check := store.NodeCheck{
+				ID:       store.NodeWorkID(round.ID, 1, part),
+				State:    store.NodeEnded,
+				Revision: "merge-1",
+			}
 			checks = append(checks, check)
 		}
 		return checks

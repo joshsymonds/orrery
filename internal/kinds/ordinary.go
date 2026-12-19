@@ -2,6 +2,7 @@ package kinds
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -9,9 +10,10 @@ import (
 )
 
 // The private ordinary delivery (internal/ordinary) integrates a batch under the verification the planner chose when it
-// planned the work, runs the Done gates that selection settles to, and proves no Requirement at the candidate: the
-// release commissions that proof on the integrated candidate, using the retained reproductions and independent verdicts. A plan
-// whose planner already declared it complete closes once its tasks are integrated, with no second planner turn.
+// planned the work. It runs the Done gates that selection settles to, replays the candidate's test files on the epic's
+// base for each test item the selection does not skip, and proves no Requirement at the candidate: the independent
+// reviewer judges the reproductions' output, and the release proves the Requirements on the integrated candidate. A
+// plan whose planner already declared it complete closes once its tasks are integrated, with no second planner turn.
 
 // VerifyPlanned is the mode of an ActVerify action that records the planner's own verification selection for a
 // candidate (SettlePlannedVerification). It starts no step.
@@ -20,36 +22,80 @@ const VerifyPlanned = "planned"
 // DeferredToRelease is the stage a planned verification leaves Requirement proof to.
 const DeferredToRelease = "release"
 
-// SettlePlannedVerification returns the verification of a candidate settled from selection, the verification a planner
-// turn returned, which source names. The selection reads as a verification step's return does (DecodeVerifyReturn), and
-// code's floors apply to its gates as they do to a step's (SettleGates): a gate declared always runs, an unresolved gate
-// runs and fails, and a Done gate the selection does not name runs. Its Requirements and reproductions are recorded as
-// chosen and deferred to the release (DeferredToRelease). A selection that is blank or does not read is never replaced
-// by the fallback: the verification is Unplanned with why, and the integrate run fails with it so the planner chooses.
-func SettlePlannedVerification(source, selection string, gates []DoneGate, scope VerifyScope) Verification {
+// noCapture is why a planned selection chooses no Requirement capture.
+const noCapture = "integration captures no Requirement, and the release proves each on the integrated candidate"
+
+// SettlePlannedVerification returns the verification of a candidate settled from selection, the verification planner
+// turn returned. The selection reads as a verification step's return does, except that it may leave requirements out
+// (decodeVerifyReturn), and code's floors apply to its gates as they do to a step's (SettleGates): a gate declared
+// always runs, an unresolved gate runs and fails, and a Done gate the selection does not name runs. Its reproductions
+// are settled against the batch's test items; a task integrator round reproduces nothing (VerifyScope.Round), so a
+// round records none and ignores none. Integration captures no Requirement (DeferredToRelease), so each Requirement the
+// selection names is ignored with why, and the planner is woken (ClosesPlan). The verification records turn's seq
+// (Verification.Turn), so the run's later records read the same turn (PlannedTurn). A selection that is blank or does
+// not read is never replaced by the fallback: the verification is Unplanned with why, and the integrate run fails with
+// it so the planner chooses.
+func SettlePlannedVerification(
+	turn store.EpicTurn,
+	selection string,
+	gates []DoneGate,
+	scope VerifyScope,
+) Verification {
+	source := PlannedSource(turn)
 	if strings.TrimSpace(selection) == "" {
-		return Verification{Step: source, Unplanned: source + " returned no verification selection"}
+		return Verification{Step: source, Turn: turn.Seq, Unplanned: source + " returned no verification selection"}
 	}
-	chosen, why := DecodeVerifyReturn(selection)
+	chosen, why := decodeVerifyReturn(selection, false)
 	if why != "" {
-		return Verification{Step: source, Unplanned: why}
+		return Verification{Step: source, Turn: turn.Seq, Unplanned: why}
 	}
 	settledGates, ignoredGates := SettleGates(gates, chosen.Gates)
-	requirements, ignoredRequirements := SettleRequirements(scope, chosen.Requirements)
-	reproductions, ignoredReproductions := settleReproductions(scope.Tests, chosen.Reproductions)
+	var (
+		reproductions        []ReproductionChoice
+		ignoredReproductions []string
+	)
+	if !scope.Round {
+		reproductions, ignoredReproductions = settleReproductions(scope.Tests, chosen.Reproductions)
+	}
+	ignoredRequirements := make([]string, 0, len(chosen.Requirements))
+	for _, choice := range chosen.Requirements {
+		ignoredRequirements = append(ignoredRequirements, "Requirement "+choice.Requirement+": "+noCapture)
+	}
 	return Verification{
-		Step: source, Deferred: DeferredToRelease, Gates: settledGates, Requirements: requirements,
-		Reproductions: reproductions, Ignored: slices.Concat(ignoredGates, ignoredRequirements, ignoredReproductions),
+		Step: source, Turn: turn.Seq, Deferred: DeferredToRelease, Gates: settledGates, Reproductions: reproductions,
+		Ignored: slices.Concat(ignoredGates, ignoredRequirements, ignoredReproductions),
 	}
 }
 
+// PlannedSource names planner turn as the source of a planned verification: `planner turn <seq> (step <id>)`.
+func PlannedSource(turn store.EpicTurn) string {
+	return fmt.Sprintf("planner turn %d (step %s)", turn.Seq, turn.Step)
+}
+
+// PlannedTurn returns the planner turn whose selection the first planned verification recorded on result, an integrate
+// run's result, was read from, and 0 when none is recorded. A run's task integrator rounds record before its batch, so
+// the first round's record is the first. Every later record of the run's attempt reads that turn, so a planner turn
+// that lands between two records does not change what verifies the run.
+func PlannedTurn(result string) int64 {
+	batch, rounds := recordedVerifications(result)
+	for _, round := range rounds {
+		if round.Turn != 0 {
+			return round.Turn
+		}
+	}
+	if batch != nil {
+		return batch.Turn
+	}
+	return 0
+}
+
 // PlannedSelectionRefusals returns why selection, the verification a planner return selects, is not one an ordinary
-// integrate run settles as chosen (SettlePlannedVerification): it does not read as a verification step's return does;
-// a gate it names is not one of gates, the epic's Done gates, or is named twice; a Done gate is not named; or a
-// Requirement it captures is not one with an evidence item read before release, or one it reproduces names no test
-// item, or either is named twice. No refusal is a selection the run records as the planner wrote it.
+// integrate run settles as chosen (SettlePlannedVerification): it does not read as a planned selection does; a gate it
+// names is not one of gates, the epic's Done gates, or is named twice; a Done gate is not named; it names a Requirement
+// to capture, which integration never does; or a reproduction names a Requirement with no test item, or one named
+// twice. No refusal is a selection the run records as the planner wrote it.
 func PlannedSelectionRefusals(selection string, gates []string, requirements []store.ChangeRequirement) []string {
-	chosen, why := DecodeVerifyReturn(selection)
+	chosen, why := decodeVerifyReturn(selection, false)
 	if why != "" {
 		return []string{why}
 	}
@@ -63,16 +109,14 @@ func PlannedSelectionRefusals(selection string, gates []string, requirements []s
 			refusals = append(refusals, "Done gate "+gate+" is not named: say whether it runs and why")
 		}
 	}
-	captured := make([]string, 0, len(chosen.Requirements))
 	for _, choice := range chosen.Requirements {
-		captured = append(captured, choice.Requirement)
+		refusals = append(refusals, "requirement "+choice.Requirement+" cannot be chosen: "+noCapture+
+			"; leave requirements out")
 	}
 	reproduced := make([]string, 0, len(chosen.Reproductions))
 	for _, choice := range chosen.Reproductions {
 		reproduced = append(reproduced, choice.Requirement)
 	}
-	refusals = append(refusals, namedOnce("requirement", captured, requirementIDs(preReleaseItems(requirements)),
-		"a Requirement of the epic with an evidence item read before release")...)
 	return append(refusals, namedOnce("reproduction", reproduced, requirementIDs(testRequirements(requirements)),
 		"a Requirement of the epic that names a test item")...)
 }
@@ -102,6 +146,57 @@ func unplannedCause(verified Verification) string {
 	return "the planner chose no verification for the candidate: " + verified.Unplanned
 }
 
+// plannedOutcome settles a planned batch whose Done gates passed and whose reproductions of tests have ended. A
+// reproduction the independent reviewer cannot judge (reproductionShortfall) fails the batch with its Requirement and
+// why, so the planner chooses the recovery. Otherwise the batch advances with a line for each reproduction, what ran
+// where and how it exited, and then the line that no Requirement is proven at integration (deferredProof). No
+// reproduction's exit is a cause: whether the test caught the defect is the reviewer's judgment.
+func plannedOutcome(run store.NodeRun, rows Rows, tests []store.ChangeRequirement, leftOut []string) Action {
+	var causes, lines []string
+	for _, test := range tests {
+		check, _, _ := reproCheck(rows.Checks, run, test.ID)
+		if why := reproductionShortfall(check, test); why != "" {
+			causes = append(causes, "the reproduction of "+test.ID+
+				" did not complete, so the independent reviewer has no output of it to judge: "+why)
+			continue
+		}
+		lines = append(lines, fmt.Sprintf(
+			"reproduction %s ran %s's test files on the epic's base %s (overlay %s) and exited %d; "+
+				"the independent reviewer judges what it shows",
+			test.ID, run.Revision, rows.Epic.Base, check.Revision, check.Exit))
+	}
+	return settle(run, causes, append(lines, deferredProof(rows)...), leftOut)
+}
+
+// reproductionShortfall returns why check, the reproduction of test the integrate run decides on (reproCheck), gives the
+// independent reviewer nothing to judge, and "" when it does: it ended, ran, was not stopped by a ruling, did not time
+// out, did not exit store.EnvironmentExit, names the overlay revision it ran at, and ran the argv and limit test's item
+// names. It holds exactly when the witness's completedReproduction does.
+func reproductionShortfall(check store.NodeCheck, test store.ChangeRequirement) string {
+	switch {
+	case check.State != store.NodeEnded:
+		return "it has not ended"
+	case check.NotRun == store.LostAtRestart:
+		return "it was lost at a restart right after the run before it was, so it was not run again"
+	case check.NotRun != "":
+		return "it did not run: " + clip(check.NotRun)
+	case check.Stopped != "":
+		return "a ruling stopped it: " + clip(check.Stopped)
+	case check.TimedOut:
+		return "it ran past its limit and was killed"
+	case check.Exit == store.EnvironmentExit:
+		return fmt.Sprintf("it exited %d, which reports a failure of its environment, not of the test",
+			store.EnvironmentExit)
+	case check.Revision == "":
+		return "it names no overlay revision it ran at"
+	case !slices.Equal(check.Argv, test.Item.Capture):
+		return fmt.Sprintf("it ran %q, and the item captures %q", check.Argv, test.Item.Capture)
+	case check.Limit != test.Item.Limit:
+		return fmt.Sprintf("it ran with limit %d, and the item's limit is %d", check.Limit, test.Item.Limit)
+	}
+	return ""
+}
+
 // deferredProof returns the line a planned batch that passed its gates ends with: no Requirement is proven at the
 // candidate, and the Requirements the release proves there. A contract with no such Requirement gives none.
 func deferredProof(rows Rows) []string {
@@ -119,9 +214,10 @@ func deferredProof(rows Rows) []string {
 // it on the planner's own declaration, so its end wakes no planner turn. The plan's latest turn, above the plan's mark,
 // succeeded with outcome complete and none runs; no trigger, planner action or amendment is pending; the batch composed
 // what it claimed and left nothing out under a verification the planner selected, which named nothing the epic lacks;
-// every task of the epic is done and integrated by this batch or an earlier passed one, or was split; and every
-// Requirement that names an item before release is claimed by a done task. Anything else is new to the planner, and the
-// batch's end wakes it as before.
+// every task of the epic is done and its work lands with this batch or an earlier passed one (landedRuns), or was split;
+// and every Requirement that names an item before release is claimed by a done task. This batch lands the tasks it
+// composed and those of the failed batches below it (failedChain), which a fix-forward composes on. Anything else is new
+// to the planner, and the batch's end wakes it as before.
 func ClosesPlan(run store.NodeRun, rows Rows) bool {
 	if run.Kind != kindIntegrate || run.Revision == "" || rows.Pending != 0 || rows.Actions != 0 || amending(rows) {
 		return false
@@ -134,21 +230,23 @@ func ClosesPlan(run store.NodeRun, rows Rows) bool {
 	if verified == nil || verified.Unplanned != "" || verified.Deferred == "" || len(verified.Ignored) > 0 {
 		return false
 	}
+	return authorizedCompletion(run, rows)
+}
+
+func authorizedCompletion(run store.NodeRun, rows Rows) bool {
 	plan, found := enclosingPlan(run, rows.Runs)
 	if !found || !declaredComplete(plan.Mark, rows) {
 		return false
 	}
-	composed, err := composedSeqs(run.Result)
-	if err != nil {
+	if _, err := composedSeqs(run.Result); err != nil {
 		return false
 	}
+	below, _ := failedChain(run, rows)
+	landed := slices.Concat(landedRuns(rows), []store.NodeRun{run}, below)
 	for _, task := range rows.Epic.Tasks {
 		switch {
 		case task.Status == store.TaskSplit:
-		case task.Status != taskDone:
-			return false
-		case task.Batch == run.Path && slices.Contains(composed, task.Seq):
-		case !passedIntegration(task, rows):
+		case task.Status != taskDone || !landedTask(task, landed):
 			return false
 		}
 	}
@@ -156,9 +254,11 @@ func ClosesPlan(run store.NodeRun, rows Rows) bool {
 }
 
 // IntegratedUnbuilt returns, in contract order, why each Requirement lacks the integrated work an ordinary plan ends
-// built on: it names no evidence item, or no done task that a passed batch integrated claims it. A Requirement read after
-// release, or held by a task that ended as a gap, is not named. No capture is read: the release proves the Requirements.
+// built on: it names no evidence item, or no done task whose work landed (landedRuns) claims it. A Requirement read
+// after release, or held by a task that ended as a gap, is not named. No capture is read: the release proves the
+// Requirements.
 func IntegratedUnbuilt(rows Rows) []string {
+	landed := landedRuns(rows)
 	var lines []string
 	for _, requirement := range rows.Epic.Requirements {
 		if requirement.Item.AfterRelease || gapHeld(rows.Epic.Tasks, requirement.ID) {
@@ -170,7 +270,7 @@ func IntegratedUnbuilt(rows Rows) []string {
 		}
 		if !slices.ContainsFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool {
 			return task.Status == taskDone && slices.Contains(task.Requirements, requirement.ID) &&
-				passedIntegration(task, rows)
+				landedTask(task, landed)
 		}) {
 			lines = append(lines, requirement.ID+" is claimed by no task a passed batch integrated")
 		}
@@ -178,10 +278,25 @@ func IntegratedUnbuilt(rows Rows) []string {
 	return lines
 }
 
-// passedIntegration reports whether the integrate run that claimed task ended passed and composed it.
-func passedIntegration(task store.ChangeTask, rows Rows) bool {
-	return task.Batch != "" && slices.ContainsFunc(rows.Runs, func(run store.NodeRun) bool {
-		if run.Kind != kindIntegrate || run.Path != task.Batch || run.State != runEnded || run.Outcome != outcomePassed {
+// landedRuns returns the integrate runs whose composed work reached a candidate a passed batch advanced to: each that
+// ended passed, and each failed run below one (failedChain). A batch that fails keeps the tasks it composed, and the
+// next batch composes on its candidate, so a passed fix-forward lands them with no batch of their own.
+func landedRuns(rows Rows) []store.NodeRun {
+	var landed []store.NodeRun
+	for _, run := range rows.Runs {
+		if run.Kind != kindIntegrate || run.State != runEnded || run.Outcome != outcomePassed {
+			continue
+		}
+		below, _ := failedChain(run, rows)
+		landed = append(append(landed, run), below...)
+	}
+	return landed
+}
+
+// landedTask reports whether one of landed is the integrate run that claimed task (task.Batch) and composed it.
+func landedTask(task store.ChangeTask, landed []store.NodeRun) bool {
+	return task.Batch != "" && slices.ContainsFunc(landed, func(run store.NodeRun) bool {
+		if run.Kind != kindIntegrate || run.Path != task.Batch {
 			return false
 		}
 		composed, err := composedSeqs(run.Result)

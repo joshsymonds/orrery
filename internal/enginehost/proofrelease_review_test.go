@@ -27,13 +27,20 @@ func releaseClaimFor(obligation, member string) ReleaseClaim {
 		ConsumerId: "release/" + obligation, Obligation: obligation, Phase: "check",
 		Slot: proto.Uint32(0), Scope: scope,
 	}
-	exp := &proof.Record{Id: "release/" + obligation + "/expectation", Scope: scope, Payload: &v1.ProofRecord_Expectation_{
-		Expectation: &v1.ProofRecord_Expectation{
-			Consumer: receiver, Witness: obligation, Member: member, Assertion: obligation + " holds",
+	exp := &proof.Record{
+		Id:    "release/" + obligation + "/expectation",
+		Scope: scope,
+		Payload: &v1.ProofRecord_Expectation_{
+			Expectation: &v1.ProofRecord_Expectation{
+				Consumer: receiver, Witness: obligation, Member: member, Assertion: obligation + " holds",
+			},
 		},
-	}}
+	}
 	obs := &proof.Record{Id: obligation + "-obs", Scope: scope, Payload: &v1.ProofRecord_Observation_{
-		Observation: &v1.ProofRecord_Observation{ManifestId: obligation + "-manifest", AttemptId: obligation + "-attempt"},
+		Observation: &v1.ProofRecord_Observation{
+			ManifestId: obligation + "-manifest",
+			AttemptId:  obligation + "-attempt",
+		},
 	}}
 	req := &proof.Record{
 		Id: "apply-" + obligation, RequestId: "apply-" + obligation, Actor: "session", Scope: scope,
@@ -45,7 +52,11 @@ func releaseClaimFor(obligation, member string) ReleaseClaim {
 				ObservationId:      obs.Id,
 				SourceManifestId:   obligation + "-manifest",
 				ReceiverManifestId: obligation + "-manifest",
-				Required:           &v1.ProofRecord_Coverage{Kind: "member", Basis: obligation, Members: []string{member}},
+				Required: &v1.ProofRecord_Coverage{
+					Kind:    "member",
+					Basis:   obligation,
+					Members: []string{member},
+				},
 			}},
 		}},
 	}
@@ -70,13 +81,26 @@ func newReleaseFixture(answer string) *releaseFixture {
 		},
 		probe: probe,
 		brief: ReleaseBrief{
-			Design: "greeting", Contract: "C1", Original: "C1 v1 plan 1", Effective: "C1 v1 plan 1",
-			Authorized:   "C1 v1 plan 1",
-			Requirements: []ReleaseRequirement{{ID: "R1", Claim: "The program prints hello."}},
-			Change:       "yes", Repository: "repo", Candidate: "tip", Origin: "origin-head", Tip: "tip",
-			AgreementBase: "agreed", ExecutionBase: "base", Target: "refs/heads/main",
-			Steps:     []ReleaseStep{{Step: "1 Fast-forward main", Target: "origin, branch main", Undo: "Push a revert"}},
-			Authority: "pin", Director: "session", BeforeAfter: "baseline TestGreeting FAIL; candidate TestGreeting PASS",
+			Design:        "greeting",
+			Contract:      "C1",
+			Original:      "C1 v1 plan 1",
+			Effective:     "C1 v1 plan 1",
+			Authorized:    "C1 v1 plan 1",
+			Requirements:  []ReleaseRequirement{{ID: "R1", Claim: "The program prints hello."}},
+			Change:        "yes",
+			Repository:    "repo",
+			Candidate:     "tip",
+			Origin:        "origin-head",
+			Tip:           "tip",
+			AgreementBase: "agreed",
+			ExecutionBase: "base",
+			Target:        "refs/heads/main",
+			Steps: []ReleaseStep{
+				{Step: "1 Fast-forward main", Target: "origin, branch main", Undo: "Push a revert"},
+			},
+			Authority:   "pin",
+			Director:    "session",
+			BeforeAfter: "baseline TestGreeting FAIL; candidate TestGreeting PASS",
 		},
 		claims: []ReleaseClaim{
 			releaseClaimFor("accepted-claim", "accepted-claim"),
@@ -181,7 +205,10 @@ func TestReleaseReviewJudgesEveryClaimInOneStart(t *testing.T) {
 			if verdict.GetOutcome() != proofIntact || len(verdict.GetUncertainties()) != 0 ||
 				!slices.Equal(verdict.GetMembers(), []string{member}) ||
 				!slices.Equal(verdict.GetExpectationIds(), []string{c.Expectation.Id}) ||
-				!slices.Equal(verdict.GetObservationIds(), []string{c.Judgment.Request.GetRequest().GetApplicability().ObservationId}) {
+				!slices.Equal(
+					verdict.GetObservationIds(),
+					[]string{c.Judgment.Request.GetRequest().GetApplicability().ObservationId},
+				) {
 				t.Errorf("claim %d %s verdict: %v", i+1, name, verdict)
 			}
 		}
@@ -213,7 +240,10 @@ func TestReleaseReviewCarriesBlockingFindings(t *testing.T) {
 	}
 	refused := verdicts[1]
 	if refused.Err != nil || refused.Verdicts.GetAssertion().GetOutcome() != v1.ProofRecord_OUTCOME_FAILED ||
-		!slices.Equal(refused.Verdicts.GetAssertion().GetUncertainties(), []string{"origin moved past the reviewed head"}) ||
+		!slices.Equal(
+			refused.Verdicts.GetAssertion().GetUncertainties(),
+			[]string{"origin moved past the reviewed head"},
+		) ||
 		!strings.Contains(refused.Decision.Reason, "blocking claims [2]") {
 		t.Fatalf("the refusal did not reach its claim: %v", refused)
 	}
@@ -275,8 +305,8 @@ func TestReleaseReviewMissingCoverageRecordsNoVerdict(t *testing.T) {
 func TestReleaseReviewRejectsIncompleteReviews(t *testing.T) {
 	t.Parallel()
 	for name, edit := range map[string]func(map[string]any){
-		"not done":          func(a map[string]any) { a["status"] = "working" },
-		"blank reason":      func(a map[string]any) { a["reason"] = " " },
+		"not done":     func(a map[string]any) { a["status"] = "working" },
+		"blank reason": func(a map[string]any) { a["reason"] = " " },
 		"no destination": func(a map[string]any) {
 			a["challenges"] = slices.Delete(a["challenges"].([]any), 2, 3)
 		},

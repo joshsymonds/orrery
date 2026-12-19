@@ -35,7 +35,16 @@ func TestJointRefusesUnboundRequests(t *testing.T) {
 		"review request": {"snap", "exp", review},
 		"no Change":      {"snap", "exp", &v1.ProofRecord{Payload: applicability.Payload}},
 	} {
-		if _, err := Joint(t.Context(), read, args.snapshot, args.req, args.expectation); !errors.Is(err, ErrUnsupported) {
+		if _, err := Joint(
+			t.Context(),
+			read,
+			args.snapshot,
+			args.req,
+			args.expectation,
+		); !errors.Is(
+			err,
+			ErrUnsupported,
+		) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

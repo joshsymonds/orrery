@@ -46,9 +46,6 @@ func ordinaryPlan() ([]byte, error) {
 		"gates": []any{map[string]any{
 			"gate": workflow.Gate, "run": true, "reason": "The task changes Go code the check gate builds and tests.",
 		}},
-		"requirements": []any{map[string]any{
-			"requirement": workflow.Requirement, "capture": true, "reason": "The task claims it.",
-		}},
 		"reproductions": []any{map[string]any{
 			"requirement": workflow.Requirement, "run": true,
 			"reason": workflow.TestName + " fails at the base, where greeting() returns \"before\".",

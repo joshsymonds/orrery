@@ -16,9 +16,12 @@ import (
 func ordinaryEpic() store.ChangeRow {
 	return store.ChangeRow{
 		DoneGates: []string{"check"},
-		Requirements: []store.ChangeRequirement{{
-			ID: "R1", Item: evidence.Item{Kind: evidence.KindTest, Tests: []string{"a_test.go"}, Conclusion: "it works"},
-		}},
+		Requirements: []store.ChangeRequirement{
+			{
+				ID:   "R1",
+				Item: evidence.Item{Kind: evidence.KindTest, Tests: []string{"a_test.go"}, Conclusion: "it works"},
+			},
+		},
 	}
 }
 

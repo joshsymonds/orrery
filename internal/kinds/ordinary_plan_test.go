@@ -19,10 +19,16 @@ func closingRows() (store.NodeRun, Rows) {
 	}
 	plan := store.NodeRun{Path: "plan", Kind: "plan", State: store.NodeRunning}
 	epic := store.ChangeRow{
-		Base: "base-1", StoredBase: "base-1", DoneGates: []string{"just check", "just lint"},
-		Requirements: []store.ChangeRequirement{{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}},
-		Tasks:        []store.ChangeTask{{Seq: 1, Turn: 1, Status: taskDone, Batch: batchPath, Requirements: []string{"R1"}}},
-		Turns:        []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: outcomeComplete}},
+		Base:       "base-1",
+		StoredBase: "base-1",
+		DoneGates:  []string{"just check", "just lint"},
+		Requirements: []store.ChangeRequirement{
+			{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
+		},
+		Tasks: []store.ChangeTask{
+			{Seq: 1, Turn: 1, Status: taskDone, Batch: batchPath, Requirements: []string{"R1"}},
+		},
+		Turns: []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: outcomeComplete}},
 	}
 	return run, Rows{Epic: epic, Runs: []store.NodeRun{plan, run}}
 }
@@ -89,16 +95,25 @@ func TestClosesPlanReturnsSurprisesToThePlanner(t *testing.T) {
 		},
 		"the batch composed nothing": func(run *store.NodeRun, _ *Rows) {
 			verified, _ := recordedVerifications(run.Result)
-			run.Result = withRecorded(`{"base":"base-1","candidate":"base-1","composed":[],"leftOut":[]}`, verified, nil)
+			run.Result = withRecorded(
+				`{"base":"base-1","candidate":"base-1","composed":[],"leftOut":[]}`,
+				verified,
+				nil,
+			)
 		},
 		"a task's failed batch is below no passed batch": func(_ *store.NodeRun, rows *Rows) {
 			rows.Epic.Tasks = append(rows.Epic.Tasks, store.ChangeTask{
 				Seq: 2, Turn: 1, Status: taskDone, Batch: "plan/S0/integrate", Requirements: []string{"R1"},
 			})
 			rows.Runs = append(rows.Runs, store.NodeRun{
-				ID: "failed-elsewhere", Path: "plan/S0/integrate", Kind: kindIntegrate, State: store.NodeEnded,
-				Outcome: outcomeFailed, Attempt: 1, Revision: "cand-elsewhere",
-				Result: `{"base":"base-1","candidate":"cand-elsewhere","composed":[{"task":2,"commit":"c2"}],"leftOut":[]}`,
+				ID:       "failed-elsewhere",
+				Path:     "plan/S0/integrate",
+				Kind:     kindIntegrate,
+				State:    store.NodeEnded,
+				Outcome:  outcomeFailed,
+				Attempt:  1,
+				Revision: "cand-elsewhere",
+				Result:   `{"base":"base-1","candidate":"cand-elsewhere","composed":[{"task":2,"commit":"c2"}],"leftOut":[]}`,
 			})
 		},
 	}
@@ -124,7 +139,10 @@ func fixForwardRows() (store.NodeRun, Rows) {
 	failed := store.NodeRun{
 		ID: "batch-a", Path: failedPath, Kind: kindIntegrate, State: store.NodeEnded, Outcome: outcomeFailed,
 		Attempt: 1, Revision: "cand-a", RefsChecked: true, Result: withRecorded(
-			`{"base":"base-1","candidate":"cand-a","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`, &verified, nil),
+			`{"base":"base-1","candidate":"cand-a","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`,
+			&verified,
+			nil,
+		),
 	}
 	fix := store.NodeRun{
 		ID: testRunID, Path: batchPath, Kind: kindIntegrate, State: store.NodeRunning, Attempt: 1, Revision: testRev,
@@ -133,8 +151,12 @@ func fixForwardRows() (store.NodeRun, Rows) {
 	}
 	plan := store.NodeRun{Path: "plan", Kind: "plan", State: store.NodeRunning}
 	epic := store.ChangeRow{
-		Base: "base-1", StoredBase: "base-1", DoneGates: []string{"just check", "just lint"},
-		Requirements: []store.ChangeRequirement{{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}},
+		Base:       "base-1",
+		StoredBase: "base-1",
+		DoneGates:  []string{"just check", "just lint"},
+		Requirements: []store.ChangeRequirement{
+			{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")},
+		},
 		Tasks: []store.ChangeTask{
 			{Seq: 1, Turn: 1, Status: taskDone, Batch: failedPath, Requirements: []string{"R1"}},
 			{Seq: 2, Turn: 2, Status: taskDone, Batch: batchPath},

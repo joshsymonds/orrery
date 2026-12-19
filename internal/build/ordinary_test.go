@@ -157,7 +157,9 @@ func TestDecideOrdinary(t *testing.T) {
 			name: "green with no check runs the capture at the commit",
 			view: ordinaryView(green, nil),
 			want: Action{
-				Kind: ActOrdinaryCheck, ID: ordinaryCheckID(decideEpic, ordinaryTask(green), 0), Revision: ordinaryCommit,
+				Kind:     ActOrdinaryCheck,
+				ID:       ordinaryCheckID(decideEpic, ordinaryTask(green), 0),
+				Revision: ordinaryCommit,
 			},
 		},
 		{
