@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
@@ -702,7 +703,11 @@ func (r *Runner) takeMainProof(
 ) (compositionReport, error) {
 	target := compositionTarget{stage: kindTakeMain, commit: act.Run.Revision}
 	report, err := r.compositionProof(ctx, epic, act, target)
-	if epic.StoredBase != base || (report.retireMerge == nil && !errors.Is(err, store.ErrStageRegistrationConflict)) {
+	if err == nil || ctx.Err() != nil || epic.StoredBase != base {
+		return report, err
+	}
+	// An invalid proof alone cannot establish that its membership may be retired.
+	if report.retireMerge == nil && errors.Is(err, proof.ErrInvalid) {
 		return report, err
 	}
 	tip, readErr := r.branchHead(ctx, epic)
@@ -723,6 +728,9 @@ func (r *Runner) takeMainProof(
 				report.text,
 			),
 		}, nil
+	}
+	if !errors.Is(err, store.ErrStageRegistrationConflict) {
+		return report.outcome(ctx, err)
 	}
 	return compositionReport{
 		failed: true,
