@@ -70,6 +70,7 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 					return r.Part == store.ReleasePartCandidate && r.Head == head && r.Passed
 				}) != passed ||
 				(!passed && flow.Epic.Phase != store.PhaseStopped) ||
+				(!passed && !strings.Contains(flow.Epic.Parked, "Release stopped at Done gate lint on merge "+head)) ||
 				(outcome == "failed" && !strings.Contains(flow.Epic.Parked, "TestNeighbor")) {
 				t.Fatalf("phase=%s park=%q releases=%+v", flow.Epic.Phase, flow.Epic.Parked, flow.Releases)
 			}

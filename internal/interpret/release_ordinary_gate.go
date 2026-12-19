@@ -126,7 +126,7 @@ func (r *Runner) checkMerge(
 			return "", errMergeChecking
 		}
 		if readErr != nil {
-			return fmt.Sprintf("Done gate %s on merge %s: %v", check.Gate, head, readErr), nil
+			return fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr), nil
 		}
 	}
 	return "", nil
