@@ -1,0 +1,52 @@
+package delivery
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+type captureLog struct {
+	Ledger
+	stored Assessment
+	writes int
+}
+
+func (l *captureLog) Read(context.Context, string, string, int64) (Assessment, error) {
+	return l.stored, nil
+}
+func (l *captureLog) Record(_ context.Context, obs Observation) error {
+	l.writes++
+	l.stored.Observation = &obs
+	return nil
+}
+
+func TestCollect(t *testing.T) {
+	ctx := t.Context()
+	key := Measurement{Delivery: "cli", Candidate: "candidate", Recipe: "greet", Inputs: "manifest", Sample: "original"}
+	claim := Claim{Measurement: key, ID: "text", Agreement: "accepted", Assertion: "says hello", Target: "main"}
+	l := &captureLog{stored: Assessment{Claim: claim, Revision: 1}}
+	launches := 0
+	result := Observation{Measurement: key, Attempt: "one", Producer: "writer", Artifact: "capture"}
+	measure := func(context.Context, Measurement) (Observation, error) {
+		launches++
+		return result, nil
+	}
+	result.Inputs = "changed at launch"
+	if err := Collect(ctx, l, claim, measure); !errors.Is(err, ErrStale) || l.writes != 0 {
+		t.Fatalf("input drift: %v, writes %d", err, l.writes)
+	}
+	result.Inputs = key.Inputs
+	for range 2 {
+		if err := Collect(ctx, l, claim, measure); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if launches != 2 || l.writes != 1 {
+		t.Fatalf("launches %d, writes %d", launches, l.writes)
+	}
+	l.stored.Withdrawn = "superseded"
+	if err := Collect(ctx, l, claim, measure); !errors.Is(err, ErrStale) || launches != 2 {
+		t.Fatalf("withdrawn claim: %v, launches %d", err, launches)
+	}
+}
