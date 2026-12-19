@@ -161,6 +161,14 @@ func TestOrdinaryMergeAssignsGateOnlyToEngine(t *testing.T) {
 		!strings.Contains(start.Schema, "request an engine check") {
 		t.Fatal("integrator still instructed to run the gate too")
 	}
+	id := w.integratorID()
+	head := w.commitMerge()
+	if failures := w.checkReturn(id, doneReturn(head[:12])); !strings.Contains(strings.Join(failures, "\n"), head) {
+		t.Fatalf("expected correction naming the full commit %s, got %v", head, failures)
+	}
+	if failures := w.checkReturn(id, doneReturn(head)); len(failures) != 0 {
+		t.Fatalf("full commit rejected: %v", failures)
+	}
 }
 
 func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {

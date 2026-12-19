@@ -3356,6 +3356,12 @@ func (h *sessionHost) startFulfillmentRearm(ctx context.Context, st *store.Store
 					logger.ErrorContext(rearmCtx, "raise fulfillment wake", "session", session, "error", err)
 				}
 			}
+			// A working Director may have left an unread question. It has no
+			// receipt to re-arm. Dispatch once per batch after checking the
+			// old receipts so a new delivery won't look like a missed answer.
+			if h.callerEvents != nil {
+				h.callerEvents.Wake()
+			}
 		}
 	}()
 	return func(session string) {

@@ -800,6 +800,9 @@ func integratorFailures(
 		return []string{fmt.Sprintf("commit: %q does not name a commit: %v", ret.Commit, err)}
 	}
 	commit = strings.TrimSpace(commit)
+	if ordinary.Enabled() && ret.Commit != commit {
+		return []string{fmt.Sprintf("commit: return the full commit ID %s", commit)}
+	}
 	var failures []string
 	head, err := gitOutput(ctx, host, merge.worktree, "rev-parse", "--verify", "HEAD^{commit}")
 	switch {

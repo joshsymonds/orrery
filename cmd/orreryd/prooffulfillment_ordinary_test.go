@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/ordinary"
+	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -508,4 +510,77 @@ func expectedFulfillmentStarts() proofStepCounts {
 		return proofStepCounts{}
 	}
 	return proofStepCounts{selection: 2}
+}
+
+// A question that arrived while the Director was working must reach it
+// after the turn, even when no unrelated event comes along to wake dispatch.
+func TestOrdinaryFulfillmentDispatchesUnreadQuestionAfterTurn(t *testing.T) {
+	t.Parallel()
+	if !ordinary.Enabled() {
+		t.Skip("private ordinary delivery")
+	}
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	contract, actor := f.director(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		t.Fatal(err)
+	}
+	working, done := "working", "done"
+	if err = f.st.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineSet{ID: actor, Changes: store.EngineChanges{State: &working}}},
+		time.Now(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	event, err := f.st.FulfillmentAssessments(ctx, d, time.Now())
+	if err != nil || event == "" {
+		t.Fatalf("missing question %q: %v", event, err)
+	}
+
+	var sent []enginehost.DeliverRequest
+	sender := enginehost.NewCallerSender(enginehost.CallerSenderConfig{
+		Store: f.st, SessionHost: f.st.SessionHost, Now: time.Now,
+		Deliver: func(_ context.Context, req enginehost.DeliverRequest) error {
+			sent = append(sent, req)
+			return nil
+		},
+	})
+	passed := make(chan []enginehost.DeliverRequest, 2)
+	pass := passedPass{
+		pass: planner.NewEpicCallerEvents(planner.EpicCallerEventsConfig{Store: f.st, Sender: sender}),
+		passed: func() {
+			select {
+			case passed <- slices.Clone(sent):
+			case <-ctx.Done():
+			}
+		},
+	}
+	h := &sessionHost{
+		callerEvents: enginehost.NewCallerEvents(enginehost.CallerEventsConfig{Passes: []enginehost.CallerPass{pass}}),
+	}
+	f.st.OnTurnEnded(h.startFulfillmentRearm(ctx, f.st, slog.Default()))
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); h.callerEvents.Run(ctx) }()
+	defer func() { cancel(); <-stopped; <-h.rearmDone }()
+	if got := <-passed; len(got) != 0 {
+		t.Fatalf("prompt queued while working: %+v", got)
+	}
+	if err = f.st.ApplyEngine(ctx, []store.EngineOp{
+		store.EngineTurnEnded{ID: actor, Subtype: "success"},
+		store.EngineSet{ID: actor, Changes: store.EngineChanges{State: &done}},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-passed:
+		if len(got) != 1 || got[0].ID != actor || got[0].PromptID != event {
+			t.Fatalf("want one delivery of %s to %s, got %+v", event, actor, got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("unread assessment did not dispatch after turn end")
+	}
 }
