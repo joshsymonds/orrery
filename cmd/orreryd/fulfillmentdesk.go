@@ -91,6 +91,8 @@ type deskPass struct {
 	gap      string
 	// delivery is the combination the latest pass collects, which a wake outside a read names.
 	delivery *v1.DeliveryRecord
+	// waking is non-nil while the store writes a wake for this contract.
+	waking chan struct{}
 	// posts counts the questions posted on the contract.
 	posts uint64
 }
@@ -309,7 +311,7 @@ func (d *fulfillmentDesk) post(
 	d.passOf(contract).posts++
 	d.notify()
 	return func() {
-		d.mu.Lock()
+		d.lockAfterWake(contract)
 		defer d.mu.Unlock()
 		if _, ok := d.open[key]; ok {
 			delete(d.open, key)
@@ -318,12 +320,38 @@ func (d *fulfillmentDesk) post(
 	}
 }
 
+// lockAfterWake takes mu once any wake for contract has finished. Until the event is known, no read
+// can return its questions, no answer or withdrawal can remove them, and no second summon can cover them.
+func (d *fulfillmentDesk) lockAfterWake(contract string) {
+	d.mu.Lock()
+	pass := d.passes[contract]
+	for pass != nil && pass.waking != nil {
+		done := pass.waking
+		d.mu.Unlock()
+		<-done
+		d.mu.Lock()
+	}
+}
+
+// writeWake releases mu for the store write and returns holding it again, so summon can record
+// the event or failure before anyone waiting on this contract proceeds.
+func (d *fulfillmentDesk) writeWake(ctx context.Context, pass *deskPass) (string, error) {
+	delivery := pass.delivery
+	pass.waking = make(chan struct{})
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		close(pass.waking)
+		pass.waking = nil
+	}()
+	return d.notice.FulfillmentAssessments(ctx, delivery, d.now())
+}
+
 // summon raises one durable wake for director's questions on contract that no read has returned and no wake covers,
-// unless a read by director is in progress to return them. It holds the desk while it writes, so no read returns a
-// question between the decision and the wake's record. When the combination has moved it raises nothing, tells every
+// unless a read by director is in progress to return them. When the combination has moved it raises nothing, tells every
 // waiting question to check, and returns errAssessmentStale.
 func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string) error {
-	d.mu.Lock()
+	d.lockAfterWake(contract)
 	defer d.mu.Unlock()
 	if d.present[deskReader{director, contract}] > 0 {
 		return nil
@@ -345,7 +373,7 @@ func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string)
 			contract,
 		)
 	}
-	event, err := d.notice.FulfillmentAssessments(ctx, pass.delivery, d.now())
+	event, err := d.writeWake(ctx, pass)
 	if err != nil {
 		return fmt.Errorf("wake the Director for its assessments: %w", err)
 	}
@@ -361,7 +389,7 @@ func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string)
 
 // enter counts a read by director on contract in progress.
 func (d *fulfillmentDesk) enter(reader deskReader) {
-	d.mu.Lock()
+	d.lockAfterWake(reader.contract)
 	defer d.mu.Unlock()
 	d.present[reader]++
 }
@@ -460,7 +488,7 @@ func (d *fulfillmentDesk) Outstanding(
 // Answer files director's reply to request. The question closes only when its assessment accepts the reply. The
 // filing runs under the desk's lock, so a second reply to the same question waits and then finds it closed.
 func (d *fulfillmentDesk) Answer(ctx context.Context, director, contract, request string, raw json.RawMessage) error {
-	d.mu.Lock()
+	d.lockAfterWake(contract)
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("answer canceled: %w", err)
