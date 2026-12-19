@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func deskWoken(wake <-chan struct{}) bool {
@@ -44,16 +45,25 @@ func fixedCombination(snapshot string) enginehost.Combination {
 
 func deskNow() time.Time { return routingNow() }
 
-// deskBell records the wakes the desk gives the Director outside a read, and the wakes reads mark finished.
+// deskBell records the wakes the desk gives the Director outside a read, and the wakes reads mark finished. It answers a
+// waiting question's check with delivery and director.
 type deskBell struct {
 	mu     sync.Mutex
 	raised []string
 	marked []string
+	// moved makes every wake find its combination moved, as the store does after a decision or a newer combination.
+	moved    bool
+	delivery *v1.DeliveryRecord
+	director string
+	readErr  error
 }
 
 func (b *deskBell) FulfillmentAssessments(_ context.Context, d *v1.DeliveryRecord, _ time.Time) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.moved {
+		return "", nil
+	}
 	event := fmt.Sprintf("delivery:%s:%d", d.GetContract(), len(b.raised)+1)
 	b.raised = append(b.raised, event)
 	return event, nil
@@ -64,6 +74,18 @@ func (b *deskBell) MarkCallerEvent(_ context.Context, event, session string, _ t
 	defer b.mu.Unlock()
 	b.marked = append(b.marked, session+" "+event)
 	return nil
+}
+
+func (b *deskBell) Delivery(context.Context, *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.delivery, b.readErr
+}
+
+func (b *deskBell) DesignConversation(context.Context, string) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.director, nil
 }
 
 func (b *deskBell) seen() (raised, marked []string) {
@@ -410,10 +432,105 @@ func TestDeskReadFollowsTheDeliveredCombination(t *testing.T) {
 	}()
 	<-parked
 	verifying.Store(false)
-	d.refresh()
+	d.Refresh()
 	if r = <-got; r.err != nil || !r.page.Closed {
 		t.Fatalf("closed delivery: %+v %v", r.page, r.err)
 	}
+}
+
+// A wake that finds the delivered combination moved raises nothing. The summon returns errAssessmentStale and tells every
+// waiting question to check. A read that leaves such a question behind still returns what it found.
+func TestDeskSummonFindsTheCombinationMoved(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	bell := &deskBell{moved: true}
+	d := newFulfillmentDesk(bell, deskNow)
+	pass := d.collecting(deskDelivery("k.1"))
+	defer pass.end("k.1", collectionOutcome{settled: true})
+	stirred := d.stirred()
+	defer d.post("director", "c", deskQuestion("apply-1"), acceptAnswer)()
+	if err := d.summon(ctx, "director", "c"); !errors.Is(err, errAssessmentStale) || !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("summon over a moved combination: %v", err)
+	}
+	if !deskWoken(stirred) {
+		t.Fatal("a moved combination told no waiting question to check")
+	}
+	page, err := d.Outstanding(ctx, "director", "c", func(context.Context) (string, bool, error) {
+		return "k.1", false, nil
+	})
+	if err != nil || !page.Closed {
+		t.Fatalf("a read leaving a question of a moved combination: %+v %v", page, err)
+	}
+	if raised, _ := bell.seen(); len(raised) != 0 {
+		t.Fatalf("woke the Director for a moved combination: %v", raised)
+	}
+}
+
+// A waiting question is still current only while the delivery verifies the combination it was asked of and its
+// Director is the Design's working conversation. Evidence committed during collection changes neither.
+func TestDeskQuestionChecksItIsStillCurrent(t *testing.T) {
+	t.Parallel()
+	request := &proof.Record{Id: "apply-1", Actor: "director", Scope: &v1.ProofRecord_Scope{
+		Design: "design", DeliverySnapshot: "k.1",
+		Effective: &v1.ProofRecord_Agreement{Contract: "c", Version: 2, Plan: 3},
+	}}
+	delivery := func(state string, version, plan int64, snapshot string) *v1.DeliveryRecord {
+		return &v1.DeliveryRecord{
+			Contract: "c", Design: "design", State: state, Version: version,
+			Plan: &v1.DeliveryPlan{Revision: plan}, Snapshot: snapshot,
+		}
+	}
+	for name, c := range map[string]struct {
+		delivery *v1.DeliveryRecord
+		director string
+		stale    bool
+	}{
+		"unchanged":          {delivery(store.PhaseVerifying, 2, 3, "k.1"), "director", false},
+		"evidence committed": {delivery(store.PhaseVerifying, 2, 3, "k.4"), "director", false},
+		"stopped verifying":  {delivery("needs_work", 2, 3, "k.1"), "director", true},
+		"revised agreement":  {delivery(store.PhaseVerifying, 3, 3, "k.1"), "director", true},
+		"revised plan":       {delivery(store.PhaseVerifying, 2, 4, "k.1"), "director", true},
+		"shipped again":      {delivery(store.PhaseVerifying, 2, 3, "j.1"), "director", true},
+		"replaced Director":  {delivery(store.PhaseVerifying, 2, 3, "k.1"), "successor", true},
+	} {
+		d := newFulfillmentDesk(&deskBell{delivery: c.delivery, director: c.director}, deskNow)
+		err := d.current(t.Context(), "director", request)
+		if stale := errors.Is(err, errAssessmentStale); stale != c.stale || !c.stale && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	failed := errors.New("read failed")
+	d := newFulfillmentDesk(&deskBell{readErr: failed, director: "director"}, deskNow)
+	err := d.current(t.Context(), "director", request)
+	if !errors.Is(err, failed) || errors.Is(err, errAssessmentStale) {
+		t.Fatalf("a failed read: %v", err)
+	}
+}
+
+// Questions are told to check on Refresh, and when the Design's working Director reads while a question on the same
+// contract waits on another Director. A read by the Director a question is addressed to, or of another contract, does
+// not stir it.
+func TestDeskStirsWaitingQuestions(t *testing.T) {
+	t.Parallel()
+	d := newFulfillmentDesk(&deskBell{}, deskNow)
+	defer d.post("director", "c", deskQuestion("apply-1"), acceptAnswer)()
+	stirred := d.stirred()
+	d.look("director", "c", "k.1")
+	d.look("successor", "other", "k.1")
+	if deskWoken(stirred) {
+		t.Fatal("a read by the addressed Director or of another contract stirred the question")
+	}
+	d.look("successor", "c", "k.1")
+	if !deskWoken(stirred) {
+		t.Fatal("a read by another Director left the question waiting on the replaced one")
+	}
+	stirred = d.stirred()
+	d.Refresh()
+	if !deskWoken(stirred) {
+		t.Fatal("Refresh stirred no question")
+	}
+	var none *fulfillmentDesk
+	none.Refresh()
 }
 
 func TestDeskRejectsCanceledAnswer(t *testing.T) {

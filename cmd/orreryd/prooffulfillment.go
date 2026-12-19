@@ -192,7 +192,7 @@ func (c *fulfillmentCollector) pass(ctx context.Context, changes map[string]bool
 // list queues the wake again later. Every waiting read looks at its delivery again, since a wake can follow a decision
 // that ended verification.
 func (c *fulfillmentCollector) start(ctx context.Context, changes map[string]bool) ([]<-chan error, error) {
-	c.stages.assessments.refresh()
+	c.stages.assessments.Refresh()
 	ids, err := c.store.PendingFulfillments(ctx, slices.Collect(maps.Keys(changes))...)
 	if err != nil {
 		if c.stages.assessments != nil && ctx.Err() == nil {
@@ -357,7 +357,19 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 		}
 		receivers = append(receivers, group...)
 	}
-	return errors.Join(errors.Join(gaps...), c.checkClaims(ctx, receivers, inputs, recheck))
+	claimsErr := c.checkClaims(ctx, receivers, inputs, recheck)
+	if errors.Is(claimsErr, errAssessmentStale) {
+		// A question to the Director outlived the combination it asked of, or its Director. Collect again from a fresh
+		// read, which asks the working Director about the combination the delivery then verifies.
+		members := make([]string, 0, len(d.Plan.Changes))
+		for _, member := range d.Plan.Changes {
+			members = append(members, member.Id)
+		}
+		c.signal(members...)
+		requeued = true
+		return nil
+	}
+	return errors.Join(errors.Join(gaps...), claimsErr)
 }
 
 // ready gives the working Director its combined wake when a pass under the private ordinary controller settled with

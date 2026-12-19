@@ -35,6 +35,9 @@ type DirectorAssessments interface {
 	// Answer files director's answer to one outstanding request. A malformed answer wraps proof.ErrInvalid and leaves
 	// the request outstanding. A request not addressed to director wraps proof.ErrNotFound.
 	Answer(ctx context.Context, director, contract, request string, answer json.RawMessage) error
+	// Refresh tells every waiting read and every question waiting on a Director that a delivery may have moved, so
+	// each checks again. A committed decision calls it, since one that ends verification wakes no collection.
+	Refresh()
 }
 
 // OutstandingAssessment is one question: the immutable applicability request, its citations, the exact prompt a

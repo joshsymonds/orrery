@@ -13,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // fulfillmentDesk is where a fulfillment assessment waits for the Design's working Director to answer it in its own
@@ -24,10 +25,17 @@ import (
 // A question no read can return, because none is in progress or the one in progress leaves without it, gets a durable
 // wake outside a read. A read that returns the question marks that wake finished, so a wake raised while the Director
 // is in its turn, between one answer and its next read, is never sent.
+//
+// A waiting question checks it is still current when the delivery may have moved or its Director may have been
+// replaced. One that outlived its combination or its Director is withdrawn with errAssessmentStale, and the collector
+// collects the delivery again from a fresh read.
 type fulfillmentDesk struct {
 	mu sync.Mutex
 	// changed is closed and replaced whenever a question or a collection changes.
 	changed chan struct{}
+	// recheck is closed and replaced whenever a waiting question should check it is still current: on Refresh, when a
+	// wake finds the combination moved, and when the Design's working Director reads while questions wait on another.
+	recheck chan struct{}
 	open    map[uint64]*deskAssessment
 	seq     uint64
 	passes  map[string]*deskPass
@@ -42,13 +50,21 @@ type fulfillmentDesk struct {
 
 var _ enginehost.DirectorAssessments = (*fulfillmentDesk)(nil)
 
-// deskNotice reaches the Director outside a read. *store.Store satisfies it.
+// errAssessmentStale withdraws a question that outlived what it asked: the delivery no longer verifies the combination
+// it was asked of, or its Director is no longer the Design's working conversation. The pass collects again.
+var errAssessmentStale = fmt.Errorf("assessment withdrawn: %w", proof.ErrStale)
+
+// deskNotice reaches the Director outside a read, and reads what a waiting question checks. *store.Store satisfies it.
 type deskNotice interface {
 	// FulfillmentAssessments raises a new durable wake for the Director of delivery and returns its event, or "" when
 	// the combination has moved.
 	FulfillmentAssessments(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) (string, error)
 	// MarkCallerEvent records event finished for session, so it is not sent.
 	MarkCallerEvent(ctx context.Context, event, session string, at time.Time) error
+	// Delivery reads a delivery as it is now.
+	Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
+	// DesignConversation returns the Design's working conversation.
+	DesignConversation(ctx context.Context, design string) (string, error)
 }
 
 type deskReader struct{ director, contract string }
@@ -95,6 +111,7 @@ type deskCollection struct {
 func newFulfillmentDesk(notice deskNotice, now func() time.Time) *fulfillmentDesk {
 	return &fulfillmentDesk{
 		changed: make(chan struct{}),
+		recheck: make(chan struct{}),
 		open:    make(map[uint64]*deskAssessment),
 		passes:  make(map[string]*deskPass),
 		present: make(map[deskReader]int),
@@ -109,14 +126,29 @@ func (d *fulfillmentDesk) notify() {
 	d.changed = make(chan struct{})
 }
 
-// refresh wakes every waiting reader to read its delivered combination again. A nil desk does nothing.
-func (d *fulfillmentDesk) refresh() {
+// stir tells every waiting question to check it is still current. Callers hold mu.
+func (d *fulfillmentDesk) stir() {
+	close(d.recheck)
+	d.recheck = make(chan struct{})
+}
+
+// stirred returns the channel the next stir closes.
+func (d *fulfillmentDesk) stirred() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.recheck
+}
+
+// Refresh wakes every waiting reader to read its delivered combination again, and every waiting question to check it
+// is still current. A nil desk does nothing.
+func (d *fulfillmentDesk) Refresh() {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.notify()
+	d.stir()
 }
 
 // boot records that the collector's first pass has queued every delivery it found collecting. A nil desk does
@@ -154,6 +186,9 @@ func combination(snapshot string) string {
 func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.AssessmentPage, bool, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.waitsOnAnother(director, contract) {
+		d.stir()
+	}
 	var page enginehost.AssessmentPage
 	for _, key := range d.addressed(director, contract) {
 		page.Assessments = append(page.Assessments, d.open[key].question)
@@ -184,6 +219,18 @@ func (d *fulfillmentDesk) addressed(director, contract string) []uint64 {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// waitsOnAnother reports whether a question on contract is addressed to a Director other than director. Only the
+// Design's working Director reads, so such a question may wait on a replaced conversation and should check. Callers
+// hold mu.
+func (d *fulfillmentDesk) waitsOnAnother(director, contract string) bool {
+	for _, a := range d.open {
+		if a.contract == contract && a.director != director {
+			return true
+		}
+	}
+	return false
 }
 
 // expect queues a collection of contract that has not begun, so a read waits for it rather than hearing none is
@@ -271,7 +318,8 @@ func (d *fulfillmentDesk) post(
 
 // summon raises one durable wake for director's questions on contract that no read has returned and no wake covers,
 // unless a read by director is in progress to return them. It holds the desk while it writes, so no read returns a
-// question between the decision and the wake's record.
+// question between the decision and the wake's record. When the combination has moved it raises nothing, tells every
+// waiting question to check, and returns errAssessmentStale.
 func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -299,6 +347,10 @@ func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string)
 	if err != nil {
 		return fmt.Errorf("wake the Director for its assessments: %w", err)
 	}
+	if event == "" {
+		d.stir()
+		return fmt.Errorf("delivery %s moved before its Director was woken: %w", contract, errAssessmentStale)
+	}
 	for _, a := range owed {
 		a.wake = event
 	}
@@ -313,7 +365,8 @@ func (d *fulfillmentDesk) enter(reader deskReader) {
 }
 
 // leave ends a read in progress. When it was the last by its Director on the contract, any question it did not return
-// is summoned outside a read.
+// is summoned outside a read. A question whose combination moved is withdrawn by its own check, not by the read, which
+// returned what it found.
 func (d *fulfillmentDesk) leave(ctx context.Context, reader deskReader) error {
 	d.mu.Lock()
 	d.present[reader]--
@@ -325,7 +378,11 @@ func (d *fulfillmentDesk) leave(ctx context.Context, reader deskReader) error {
 	if !last {
 		return nil
 	}
-	return d.summon(context.WithoutCancel(ctx), reader.director, reader.contract)
+	err := d.summon(context.WithoutCancel(ctx), reader.director, reader.contract)
+	if errors.Is(err, errAssessmentStale) {
+		return nil
+	}
+	return err
 }
 
 // serve marks the questions of page returned to director, after marking finished the wakes raised for them. A wake
@@ -423,7 +480,8 @@ func (d *fulfillmentDesk) Answer(ctx context.Context, director, contract, reques
 // ask poses one joint fulfillment assessment to the Design's working Director and waits for the answer it accepts.
 // When no read of the Director's is in progress to return the question, the Director is woken for it. The model binds
 // every identity, and checks the answer exactly as it checks a verifier's. Nothing is recorded here: the caller commits
-// the decision and verdicts with the rest of the joint write, as it does a verifier's.
+// the decision and verdicts with the rest of the joint write, as it does a verifier's. Each time the desk is stirred the
+// question checks it is still current, and a stale one is withdrawn with errAssessmentStale.
 func (d *fulfillmentDesk) ask(
 	ctx context.Context,
 	m enginehost.ProofModel,
@@ -444,6 +502,7 @@ func (d *fulfillmentDesk) ask(
 	}
 	answered := make(chan assessed, 1)
 	director := j.Request.GetActor()
+	stirred := d.stirred()
 	withdraw := d.post(director, contract, question, func(raw json.RawMessage) error {
 		if closed := ctx.Err(); closed != nil {
 			return fmt.Errorf("assessment withdrawn: %w", closed)
@@ -458,12 +517,15 @@ func (d *fulfillmentDesk) ask(
 	// Withdraw under the same lock as Answer before returning a failure.
 	// If Answer won the race, deliver its result even during shutdown.
 	waitErr := d.summon(ctx, director, contract)
-	if waitErr == nil {
+	for waitErr == nil {
 		select {
 		case a := <-answered:
 			return a.decision, a.verdicts, nil
 		case <-ctx.Done():
 			waitErr = fmt.Errorf("wait for the Director's assessment: %w", ctx.Err())
+		case <-stirred:
+			stirred = d.stirred()
+			waitErr = d.current(ctx, director, j.Request)
 		}
 	}
 	withdraw()
@@ -473,4 +535,34 @@ func (d *fulfillmentDesk) ask(
 	default:
 		return nil, nil, waitErr
 	}
+}
+
+// current checks a waiting question against the delivery and Design as they are now. It returns errAssessmentStale
+// when the delivery no longer verifies the combination request was asked of, or director is no longer the Design's
+// working conversation, the only one that may answer.
+func (d *fulfillmentDesk) current(ctx context.Context, director string, request *proof.Record) error {
+	if d.notice == nil {
+		return fmt.Errorf("%w: no store to check the Director's assessment against", proof.ErrUnavailable)
+	}
+	scope := request.GetScope()
+	asked := scope.GetEffective()
+	delivery, err := d.notice.Delivery(ctx, &v1.DeliveryGetRequest{Contract: asked.GetContract()})
+	if err != nil {
+		return fmt.Errorf("read the delivery the Director's assessment asks of: %w", err)
+	}
+	if delivery.GetState() != store.PhaseVerifying || delivery.GetVersion() != asked.GetVersion() ||
+		delivery.GetPlan().GetRevision() != asked.GetPlan() ||
+		combination(delivery.GetSnapshot()) != combination(scope.GetDeliverySnapshot()) {
+		return fmt.Errorf("delivery %s no longer verifies the combination asked of: %w", asked.GetContract(),
+			errAssessmentStale)
+	}
+	working, err := d.notice.DesignConversation(ctx, delivery.GetDesign())
+	if err != nil {
+		return fmt.Errorf("read the working Director of %s: %w", asked.GetContract(), err)
+	}
+	if working != director {
+		return fmt.Errorf("%s no longer works the Design of %s: %w", director, asked.GetContract(),
+			errAssessmentStale)
+	}
+	return nil
 }

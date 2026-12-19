@@ -95,8 +95,7 @@ func (s *deliveryService) Decide(
 	if err != nil {
 		return nil, err
 	}
-	if msg.GetVersion() != current.GetVersion() || msg.GetPlan() != current.GetPlan().GetRevision() ||
-		msg.GetPendingSeq() != current.GetPendingSeq() {
+	if deliveryMoved(msg, current) {
 		return nil, refuseEpic(
 			connect.CodeAborted,
 			"agreement, plan or outstanding question moved; read delivery again",
@@ -120,7 +119,15 @@ func (s *deliveryService) Decide(
 	if err != nil {
 		return nil, deliveryError(err)
 	}
+	if s.assessments != nil {
+		s.assessments.Refresh()
+	}
 	return connect.NewResponse(&v1.DeliveryDecideResponse{Record: result}), nil
+}
+
+func deliveryMoved(msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) bool {
+	return msg.GetVersion() != current.GetVersion() || msg.GetPlan() != current.GetPlan().GetRevision() ||
+		msg.GetPendingSeq() != current.GetPendingSeq()
 }
 
 // pinPlanBases resolves each repository/ref pair once, before the Plan is stored for review.

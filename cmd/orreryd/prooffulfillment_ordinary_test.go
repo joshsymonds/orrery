@@ -359,6 +359,61 @@ func TestOrdinaryFulfillmentRecoversAnUnansweredAssessment(t *testing.T) {
 	}
 }
 
+// The Design's working conversation is replaced while a question waits on the Director it was addressed to, which can
+// no longer answer. The successor's read tells the question to check: it is withdrawn, nothing is credited, and the pass
+// requeues instead of parking the contract's lane. The next pass asks the successor, who answers, and collection settles.
+func TestOrdinaryFulfillmentReaddressesAReplacedDirector(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	script := &proofStepScript{results: map[string]string{}}
+	judge := f.useDirector(t, script)
+	ctx := t.Context()
+	contract, previous := f.director(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collected := make(chan error, 1)
+	go func() { collected <- f.collector.collect(ctx, f.peer) }()
+	<-judge.bell.raised
+
+	const successor = "proof-successor"
+	if err = f.st.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: successor, Dir: f.owner.Repository, State: "idle"}},
+		routingNow(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.st.ContinueDesign(ctx, d.Design, successor, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	director := f.direct(ctx, judge)
+	if err = <-collected; err != nil {
+		t.Fatalf("a pass whose Director was replaced: %v", err)
+	}
+	judge.desk.mu.Lock()
+	var stranded []string
+	for _, a := range judge.desk.open {
+		if a.director == previous {
+			stranded = append(stranded, a.question.Request.GetId())
+		}
+	}
+	judge.desk.mu.Unlock()
+	if len(stranded) != 0 {
+		t.Fatalf("questions still wait on the replaced Director %s: %v", previous, stranded)
+	}
+
+	if err = f.collector.pass(ctx, f.takeWake(t)); err != nil {
+		t.Fatalf("the pass after the replacement: %v", err)
+	}
+	run := <-director
+	if run.err != nil || len(run.answered) != 2 || run.final.Gap != "" {
+		t.Fatalf("successor: %+v", run)
+	}
+}
+
 // The private policy selects each fresh mandatory measurement directly.
 // The control still commissions both selection decisions.
 func expectedFulfillmentStarts() proofStepCounts {

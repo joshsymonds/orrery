@@ -26,8 +26,22 @@ type deskProbe struct {
 	refuse  error
 	asked   []string
 	answers []string
+	// refreshes counts the times the service told waiting assessments a delivery may have moved.
+	refreshes int
 	// between runs while the read waits, after its first look at the delivered combination.
 	between func(context.Context) error
+}
+
+func (p *deskProbe) Refresh() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refreshes++
+}
+
+func (p *deskProbe) refreshed() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.refreshes
 }
 
 // Outstanding reads the delivered combination twice, as a read that waited once does, and records the second.
@@ -280,6 +294,42 @@ func TestDirectorAnswersAnAssessment(t *testing.T) {
 		if _, err = c.answer(ctx, contractTestHeadless, body); connect.CodeOf(err) != code {
 			t.Errorf("%v: %v", refusal, err)
 		}
+	}
+}
+
+// A decision that ends verification wakes no collection, so once it commits the service tells every waiting assessment
+// to check it is still current. A refused decision and an answered assessment move nothing and tell it nothing.
+func TestDeliveryDecisionRefreshesWaitingAssessments(t *testing.T) {
+	c := newAssessCase(t, true)
+	ctx := t.Context()
+	judge := connect.NewRequest(&v1.DeliveryDecideRequest{
+		Contract: epicServiceID, Version: c.record.GetVersion(), Plan: c.record.GetPlan().GetRevision(),
+		Action: "judge", Reason: "Need joint evidence.", Snapshot: c.record.GetSnapshot(),
+		Verdicts: []*v1.DeliveryVerdict{
+			{Requirement: "R1", Verdict: "undetermined", Reason: "Need observation."},
+			{Requirement: "R2", Verdict: "undetermined", Reason: "Need observation."},
+		},
+	})
+	judge.Header().Set(protocol.HeaderSession, contractTestPane)
+	if _, err := c.delivery.Decide(ctx, judge); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("another conversation judged: %v", err)
+	}
+	if _, err := c.answer(ctx, contractTestHeadless, `{"request":"apply-R1","answer":{}}`); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.probe.refreshed(); n != 0 {
+		t.Fatalf("a refusal or an assessment refreshed the desk %d times", n)
+	}
+	judge.Header().Set(protocol.HeaderSession, contractTestHeadless)
+	response, err := c.delivery.Decide(ctx, judge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := response.Msg.GetRecord().GetState(); state != "needs_work" {
+		t.Fatalf("judged delivery is %q", state)
+	}
+	if n := c.probe.refreshed(); n != 1 {
+		t.Fatalf("the committed decision refreshed the desk %d times, want 1", n)
 	}
 }
 
