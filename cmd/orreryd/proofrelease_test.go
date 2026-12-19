@@ -113,7 +113,7 @@ func TestReleaseDutiesFollowThePinnedRoster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	duties := releaseDuties(roster, []string{"Never print goodbye."})
+	duties := releaseDuties(roster, []string{"Never print goodbye."}, nil)
 	want := []string{"conformance", "performance", "security", "assurance", "release", "test_parsimony", "query_cost"}
 	if got := dutyNames(duties); !slices.Equal(got, want) {
 		t.Fatalf("duties %v, want %v", got, want)
@@ -154,7 +154,7 @@ func TestReleaseDutiesJoinAnEnabledDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	duties := releaseDuties(roster, []string{"Never print goodbye."})
+	duties := releaseDuties(roster, []string{"Never print goodbye."}, nil)
 	want := []string{"conformance", "performance", "security", "assurance", "release", "integration"}
 	if got := dutyNames(duties); !slices.Equal(got, want) {
 		t.Fatalf("duties %v, want %v", got, want)

@@ -53,12 +53,23 @@ type ReleaseStep struct {
 	Undo   string `json:"undo"`
 }
 
+// ReleaseEpicReview identifies the independent step that already judged
+// a gate-output duty on this candidate.
+type ReleaseEpicReview struct {
+	Name     string `json:"name"`
+	Step     string `json:"step"`
+	Revision string `json:"revision"`
+	Verdict  string `json:"verdict"`
+}
+
 // ReleaseBrief is the compact, host-read context of one release review: the agreement revisions, the agreed
 // Requirements, the candidate and the bases it is compared against, the destination and its effects, the authority,
 // the retained before and after evidence, and each check the selection skipped before any diff existed. The reviewer
 // reads anything else, including the paths the diff changes, through its tools. A brief with no skips omits them, and
 // its prompt carries no skip instruction.
 type ReleaseBrief struct {
+	EpicReviews   []ReleaseEpicReview  `json:"epicReviews,omitempty"`
+	GateOutput    string               `json:"gateOutput,omitempty"`
 	Duties        []ReleaseDuty        `json:"duties"`
 	Intent        string               `json:"intent"`
 	Approach      string               `json:"approach"`
