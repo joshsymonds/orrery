@@ -1573,7 +1573,11 @@ func (in StageInventory) attachPriors(
 			continue
 		}
 		if peer, active := waiting[id]; active && m.watchable {
-			in.Members[i].producer = peer
+			if peer.Stage != "" {
+				in.Members[i].producer = peer
+			} else {
+				in.Members[i].producer.Previous = peer.Previous
+			}
 		}
 	}
 }

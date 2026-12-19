@@ -85,7 +85,12 @@ func (m StageMember) selectionID() (string, string) {
 		p.State,
 		since,
 	)
-	return id + "/peer/" + signalIdentity(p.Stage, p.Run.WorkID, fmt.Sprint(p.Run.Generation)), focus
+	id += "/peer/" + signalIdentity(p.Stage, p.Run.WorkID, fmt.Sprint(p.Run.Generation))
+	if p.Previous != "" {
+		focus += " " + p.Previous
+		id += "/" + signalIdentity(p.Previous)
+	}
+	return id, focus
 }
 
 func (in StageInventory) subscription(auth proof.RunAuthority, spec proof.ActivationSpec, i int) string {

@@ -53,7 +53,7 @@ func (g *proofGraph) completedChecks(
 				return activeErr
 			}
 		}
-		if offerErr := source.offerChecks(ctx, auth.Isolation, matched, out); offerErr != nil {
+		if offerErr := source.offerChecks(ctx, auth.Isolation, matched, out, waiting); offerErr != nil {
 			return offerErr
 		}
 	}
@@ -119,34 +119,34 @@ func (g *proofGraph) completedCheck(
 	ctx context.Context,
 	isolation string,
 	in proof.ResolvedInputs,
-) (proof.RecordedObservation, error) {
+) (proof.RecordedObservation, *proof.Record, error) {
 	var none proof.RecordedObservation
 	row, err := g.lastProgress(ctx, proof.StageProgress{Key: g.owner.key, Obligation: in.Receiver.Obligation})
 	if err != nil {
-		return none, err
+		return none, nil, err
 	}
 	app := g.nodes[row.ApplicationID].GetResult().GetApplicability()
 	if len(app.GetObservationIds()) != 1 || app.Receiver.GetExpectation() != in.Receiver.Expectation ||
 		app.Receiver.GetPhase() != in.Receiver.Phase {
-		return none, proof.ErrStale
+		return none, nil, proof.ErrStale
 	}
 	id := app.ObservationIds[0]
 	if !g.local(id, "observation") {
-		return none, proof.ErrStale
+		return none, nil, proof.ErrStale
 	}
 	var data string
 	err = g.tx.QueryRowContext(ctx, `SELECT r.reservation FROM proof_runs r JOIN proof_run_results x
  ON x.work_id=r.work_id AND x.generation=r.generation
  WHERE x.observation_id=$1 AND r.state='retired' AND r.isolation=$2`, id, isolation).Scan(&data)
 	if err != nil {
-		return none, proofLookupError(err)
+		return none, nil, proofLookupError(err)
 	}
 	var r reservationIdentity
 	if json.Unmarshal([]byte(data), &r) != nil || !r.sameCheck(g.owner.key, in) {
-		return none, proof.ErrStale
+		return none, nil, proof.ErrStale
 	}
-	if checkErr := g.checkPrior(ctx, app.Receiver, id); checkErr != nil {
-		return none, checkErr
+	if checkErr := g.verifyPrior(ctx, &row, app.Receiver, id); checkErr != nil {
+		return none, nil, checkErr
 	}
 	obs := g.nodes[id]
 	attempt := g.nodes[obs.GetObservation().AttemptId]
@@ -155,7 +155,7 @@ func (g *proofGraph) completedCheck(
 			attempt.GetAttempt().GetConsumers(),
 			func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, app.Receiver) },
 		) {
-		return none, proof.ErrForbidden
+		return none, nil, proof.ErrForbidden
 	}
 	ref := &v1.ProofRecord_Applicability{Source: app.Receiver, SourceManifestId: obs.GetObservation().ManifestId}
 	if checkErr := g.verifyObservation(
@@ -163,9 +163,9 @@ func (g *proofGraph) completedCheck(
 		ref,
 		proof.ApplicationEvidence{Attempt: attempt, Observation: obs},
 	); checkErr != nil {
-		return none, checkErr
+		return none, nil, checkErr
 	}
-	return proof.RecordedObservation{Attempt: attempt, Observation: obs}, nil
+	return proof.RecordedObservation{Attempt: attempt, Observation: obs}, g.nodes[row.VerdictID], nil
 }
 
 func (r reservationIdentity) sameCheck(key proof.StageKey, in proof.ResolvedInputs) bool {
@@ -290,17 +290,36 @@ func (g *proofGraph) offerChecks(
 	isolation string,
 	inputs map[string]proof.ResolvedInputs,
 	out map[string][]proof.RecordedObservation,
+	waiting map[string]proof.CheckProducer,
 ) error {
 	for id, in := range inputs {
 		if len(out[id]) != 0 {
 			continue
 		}
-		prior, priorErr := g.completedCheck(ctx, isolation, in)
+		prior, review, priorErr := g.completedCheck(ctx, isolation, in)
 		if priorErr != nil && !unavailablePeer(priorErr) {
 			return priorErr
 		}
-		if priorErr == nil {
+		if priorErr != nil {
+			continue
+		}
+		pair := review.GetResult().GetReview()
+		if successfulPrior(pair) {
 			out[id] = []proof.RecordedObservation{prior}
+		} else if waiting != nil {
+			peer := waiting[id]
+			if peer.Previous == "" || review.RecordedUnixMicros > peer.PreviousAt {
+				peer.PreviousAt = review.RecordedUnixMicros
+				peer.Previous = CapTurnText(fmt.Sprintf(
+					"Earlier producer %s reported execution %s (%q) and assertion %s (%q). This review cannot supply credit.",
+					g.in.Scope.Change,
+					pair.Execution.Outcome,
+					pair.Execution.Reason,
+					pair.Assertion.Outcome,
+					pair.Assertion.Reason,
+				))
+				waiting[id] = peer
+			}
 		}
 	}
 	return nil
@@ -355,6 +374,8 @@ func (g *proofGraph) activeChecks(
 			return proof.ErrIntegrity
 		}
 		if r.sameCheck(key, in) {
+			previous := waiting[c.Obligation]
+			p.Previous, p.PreviousAt = previous.Previous, previous.PreviousAt
 			waiting[c.Obligation] = p
 		}
 	}

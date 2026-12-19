@@ -222,6 +222,22 @@ func (g *proofGraph) checkPrior(ctx context.Context, consumer *proofConsumer, id
 	if err != nil {
 		return err
 	}
+	if verifyErr := g.verifyPrior(ctx, &progress, consumer, id); verifyErr != nil {
+		return verifyErr
+	}
+	if !successfulPrior(progress.Verdicts) {
+		return proof.ErrStale
+	}
+	return nil
+}
+
+// A verified negative review can inform selection but never grant credit.
+func (g *proofGraph) verifyPrior(
+	ctx context.Context,
+	progress *proof.StageProgress,
+	consumer *proofConsumer,
+	id string,
+) error {
 	app := g.nodes[progress.ApplicationID].GetResult().GetApplicability()
 	if progress.Disposition != proof.Settled || !proto.Equal(app.GetReceiver(), consumer) ||
 		!slices.Equal(app.GetObservationIds(), []string{id}) {
@@ -230,13 +246,7 @@ func (g *proofGraph) checkPrior(ctx context.Context, consumer *proofConsumer, id
 	if creditErr := g.runCredit(ctx, id, consumer); creditErr != nil {
 		return creditErr
 	}
-	if verifyErr := g.verifyProgress(ctx, &progress); verifyErr != nil {
-		return verifyErr
-	}
-	if !successfulPrior(progress.Verdicts) {
-		return proof.ErrStale
-	}
-	return nil
+	return g.verifyProgress(ctx, progress)
 }
 
 func successfulPrior(pair *v1.ProofRecord_Verdicts) bool {
