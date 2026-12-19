@@ -373,7 +373,7 @@ func TestAmendShownOwnerCaptureAppliesOnceStored(t *testing.T) {
 		}
 	}
 	state, cause := triggerRow(t, s, amendEpic, "amend-1")
-	wantCause := "evidence of R1 amended by the owner (A1): the next integrate captures the new item at its candidate"
+	wantCause := "evidence of R1 amended by the owner (A1): the release must prove the new item on the integrated candidate"
 	if state != triggerPending || cause != wantCause {
 		t.Errorf("trigger amend-1 = %s %q, want pending %q", state, cause, wantCause)
 	}
@@ -503,7 +503,7 @@ func TestSettleAmendmentAppliesARedThatFailsAtTheBase(t *testing.T) {
 		}
 	}
 	state, cause := triggerRow(t, s, amendEpic, "amend-1")
-	wantCause := "evidence of R1 amended by the owner (A1): the next integrate captures the new item at its candidate"
+	wantCause := "evidence of R1 amended by the owner (A1): the release must prove the new item on the integrated candidate"
 	if state != triggerPending || cause != wantCause {
 		t.Errorf("trigger amend-1 = %s %q, want pending %q", state, cause, wantCause)
 	}

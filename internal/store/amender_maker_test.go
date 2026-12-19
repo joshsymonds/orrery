@@ -136,7 +136,7 @@ func TestAmenderMakerConversationAppliedTellsOwner(t *testing.T) {
 	if amended.State != AmendmentApplied {
 		t.Fatalf("state of the conversation's amendment = %s, want applied", amended.State)
 	}
-	want := "Evidence of R1 amended by the conversation (A1): the next integrate captures the new item at its candidate"
+	want := "Evidence of R1 amended by the conversation (A1): the release must prove the new item on the integrated candidate"
 	if tells := amendTells(t, s); !slices.Equal(tells, []string{want}) {
 		t.Errorf("tells after the conversation's applied amendment = %q, want [%q]", tells, want)
 	}

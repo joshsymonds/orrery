@@ -722,7 +722,7 @@ func redRefusal(amendment EvidenceAmendment, run EvidenceRun) string {
 // the one whose replan's plan waits on the amendment among them. Otherwise the Requirement takes the new item, a
 // decision records the amendment, and a planner action that asked for it is marked taken. When the epic's stored base
 // has moved past its base, the amendment moves to capturing, with its green run and, for a test item, its reproduction
-// named at the stored base. Otherwise it is applied at once, and the next integrate captures the new item at its
+// named at the stored base. Otherwise it is applied at once, and release proof is still due on the integrated
 // candidate. An item read after release on an epic that has not landed is applied at once whatever the stored base: no
 // integrate captures it before release, and the after-release check reads it.
 func applyAmendment(
@@ -781,7 +781,7 @@ func applyAmendment(
 		return takeErr
 	}
 	if afterRelease || storedBase == amendment.Base {
-		outcome := "the next integrate captures the new item at its candidate"
+		outcome := "the release must prove the new item on the integrated candidate"
 		if afterRelease {
 			outcome = "the after-release check reads the new item at the release"
 		}

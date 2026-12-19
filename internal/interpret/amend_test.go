@@ -164,7 +164,7 @@ func TestAmendmentAppliedOnceItsRedFailsAtTheBase(t *testing.T) {
 		t.Errorf("R1 item = %+v, want the new item %+v", got, item)
 	}
 	cause, ok := amendTrigger(t, w.s)
-	wantCause := "evidence of R1 amended by the owner (A1): the next integrate captures the new item at its candidate"
+	wantCause := "evidence of R1 amended by the owner (A1): the release must prove the new item on the integrated candidate"
 	if !ok || cause != wantCause {
 		t.Errorf("trigger amend-1 = %q (%v), want %q", cause, ok, wantCause)
 	}
