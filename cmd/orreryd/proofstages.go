@@ -260,6 +260,13 @@ func matchesRelease(
 		strings.TrimPrefix(request.Branch, "refs/heads/") == strings.TrimPrefix(spec.TargetRef, "refs/heads/")
 }
 
+// MergeAgreement resolves the authorization that will be used for release
+// before the checked candidate can be selected.
+func (p *productionStages) MergeAgreement(ctx context.Context, epic store.ChangeRow) (proof.ActivationSpec, error) {
+	spec, _, err := p.agreement(ctx, epic)
+	return spec, err
+}
+
 func (p *productionStages) ResolveRelease(
 	ctx context.Context,
 	request interpret.ReleaseRequest,
@@ -301,6 +308,15 @@ func (p *productionStages) ResolveRelease(
 			if slices.Contains(ob.Scope.Phases, "claim") && !ob.Scope.AfterRelease {
 				plan.Solutions = append(plan.Solutions, ob.ID)
 			}
+		}
+	}
+	if ordinary.Enabled() && selection.Head != epic.StoredBase {
+		live, readErr := p.st.EpicFlow(ctx, epic.ID)
+		if readErr != nil {
+			return plan, fmt.Errorf("release gates: %w", readErr)
+		}
+		if _, gateErr := interpret.MergeGateEvidence(ctx, p.hosts, live, flow.Run, spec); gateErr != nil {
+			return plan, gateErr
 		}
 	}
 	plan.Spec, plan.Authority = spec, auth

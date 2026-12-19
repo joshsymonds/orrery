@@ -1077,7 +1077,16 @@ func fenceGateLaunch(
 		if err != nil {
 			return nil, fmt.Errorf("release fence: %w", err)
 		}
-		if expected != "" {
+		if run.Gate != "" {
+			// A fenced named gate checks the merge in the actual launch
+			// directory. A runner that copies it later supplies no such proof.
+			if held.Placed.Runner != "" {
+				return nil, errors.New("merge gate requires a directly checked worktree")
+			}
+			if err = verifyMergeCheckout(ctx, plan, run.Run.Revision); err != nil {
+				return nil, err
+			}
+		} else if expected != "" {
 			run.Argv = append(slices.Clone(run.Argv), "-expected-origin", expected)
 		}
 	}

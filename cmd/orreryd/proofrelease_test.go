@@ -597,7 +597,7 @@ func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 	for what, at := range map[string]int{
 		"the integration's attribution": original, "its witness": observed, "the integrator's round": round,
 		"the round's gates": gates,
-		"unverified report": strings.Index(got, "orreryd ran no Done gate on this merge"),
+		"gate choice":       strings.Index(got, "these selections and skips for merge"),
 		"independent check": strings.Index(got, "verify each mandatory result independently"),
 		"the integrator's account": strings.Index(
 			got, "Integrator account: clean merge of moved; go test ./... passed"),
@@ -625,5 +625,16 @@ func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 		if !strings.Contains(renumbered, want) {
 			t.Errorf("held merge brief lacks %q:\n%s", want, renumbered)
 		}
+	}
+}
+
+func TestReleaseReviewRejectsUnobservedMergeGate(t *testing.T) {
+	t.Parallel()
+	f, spec := newRemergedRelease(t)
+	f.attempt.Epic.DoneGates = []string{"check"}
+	f.attempt.Epic.Gates = []store.EpicGate{{Name: "check", Always: true, Argv: []string{"scripts/check"}, Limit: 437}}
+	r := &releaseReview{stages: &productionStages{}, facts: f}
+	if now, err := r.live(t.Context(), spec); err == nil || now.merge != nil {
+		t.Fatalf("integrator's passed round alone gave credit for a mandatory gate on %s", spec.Candidate)
 	}
 }

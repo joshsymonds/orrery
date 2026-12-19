@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -85,7 +86,11 @@ func (r *Runner) integratorPrompt(
 		return "", err
 	}
 	var out strings.Builder
-	fmt.Fprintln(&out, strings.TrimRight(integratorRole, "\n"))
+	role := integratorRole
+	if ordinary.Enabled() {
+		role = ordinaryIntegratorRole
+	}
+	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
 	planner.WriteSection(&out, "Contract", contract)
 	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
 	planner.WriteSection(&out, "Merge", mergeLines(merge, result.Branch, base))
@@ -497,3 +502,17 @@ func nonEmptyLines(text string) []string {
 	}
 	return lines
 }
+
+// The ordinary controller owns every selected gate. Keep instructions for the
+// self-checking integrator out of this assignment, including on clean merges.
+const ordinaryIntegratorRole = `You are the release integrator. Preserve both the accepted contribution and the changes already on origin. Read the Contract, Decisions, Tasks, commits and changes on both sides. Inspect interactions even where Git found no conflict. Work only in the assigned worktree. Never push, tag, move a ref, abort the merge or rebase.
+
+The merge is in progress. HEAD is the release tip (ours) and MERGE_HEAD is origin (theirs). Read all conflicts and the base, ours and theirs versions before editing. Resolve each by intent. Keep both contributions and explain any choice of just one side. Regenerate generated files from resolved sources. Take a conflicted measurement baseline from origin unchanged and never remeasure it. Renumber the tip's migrations exactly as Migration collisions directs and update references. When the tip already holds origin there is no MERGE_HEAD and the renumbering is the only change. Keep every test. Never skip, delete or weaken a test. Explain each necessary restatement against the agreed behavior. List all changes outside conflicts, including generated files, in other_changes. Make no unrelated repairs.
+
+If an unresolved decision, missing input or broken interaction prevents a defensible merge, return blocked with an empty commit. Describe unresolved paths, each side's intent and the needed decision. Use side candidate for changes needed before merging and merge for decisions about combining the two. Include evidence even when there is no path to name.
+
+Otherwise check for unmerged files and markers. Commit once with the given message followed by a line for each conflict resolution. Inspect the committed diff and verify the parents in order, release tip then origin, or only the tip for a renumber without a merge. List the inspection commands and results in checks. Return done with the full commit ID, resolutions, other_changes and a concise account of what you verified and what remains uncertain.
+
+Do not run Done gates. The controller runs the gates you select in fresh checkouts of that commit after your return. In gates name every Done gate exactly once. Set run true to request execution, including every always gate. If a gate cannot resolve, return blocked. Cover all affected behavior and interactions with the least costly adequate selection. Check inputs, assertions, flags, environments and reports before relying on prior evidence. For each skip give a specific reason, naming covering gates and explaining why any unique checks are inapplicable. A skip earns no pass. Do not claim a result for a requested gate. Use admitted commands for any other substantial work and read their results before returning.
+
+For every reviewer in Earlier reviews, explain whether the earlier verdict still stands after the changes on origin and any resolutions. If anything may affect that verdict, set stands false. Leave unused lists empty.`

@@ -1,0 +1,203 @@
+package interpret
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+var errMergeChecking = errors.New("waiting for the release merge check")
+
+// The release selection does not exist yet when we check the merge. Use the
+// agreement that will authorize it, omitting only later proof and publication
+// progress. A new Director, policy, plan or target cannot inherit this gate.
+type mergeAgreement interface {
+	MergeAgreement(context.Context, store.ChangeRow) (proof.ActivationSpec, error)
+}
+
+func (r *Runner) mergeAgreement(ctx context.Context, epic store.ChangeRow) (proof.ActivationSpec, error) {
+	if epic.ProofPin == nil && epic.ProofStages == nil {
+		return proof.ActivationSpec{}, nil
+	}
+	service, ok := r.proofStages.StageService.(mergeAgreement)
+	if !ok {
+		return proof.ActivationSpec{}, proof.ErrUnavailable
+	}
+	return service.MergeAgreement(ctx, epic)
+}
+
+// mergeChecks derives every request from the pinned Done gates and the stored
+// return. Neither a command string nor a claimed result supplies an invocation.
+func mergeChecks(
+	flow store.EpicFlow,
+	run store.NodeRun,
+	head string,
+	spec proof.ActivationSpec,
+	gates []resolvedGate,
+) ([]store.NodeCheck, error) {
+	epic := flow.Epic
+	step := kinds.IntegratorStepID(run, flow.Releases)
+	row, err := stepIn(flow, step)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", proof.ErrUnavailable, err)
+	}
+	result, err := kinds.ParseReleaseResult(run.Result)
+	if err != nil || result.Error != "" || result.Origin == "" || result.Candidate != "" || result.Tip == "" ||
+		row.Epic != epic.ID || row.Task != run.Path || row.Revision != result.Tip || row.End != releaseDone || row.Schema != OrdinaryIntegratorSchema {
+		return nil, proof.ErrStale
+	}
+	ret, err := parseIntegratorReturn([]byte(row.Result))
+	if err != nil || ret.Status != releaseDone || head == "" || ret.Commit != head {
+		return nil, proof.ErrStale
+	}
+	done := doneGatesOf(gates)
+	if refused := kinds.GateChoiceFailures(done, ret.Gates); len(refused) > 0 {
+		return nil, fmt.Errorf("%s: %w", strings.Join(refused, "; "), proof.ErrStale)
+	}
+	selected, _ := kinds.SettleGates(done, ret.Gates)
+	var checks []store.NodeCheck
+	for i, choice := range selected {
+		if !choice.Run {
+			continue
+		}
+		gate := gates[i].gate
+		scope, marshalErr := json.Marshal(
+			[]any{"merge-gate-v1", epic.ID, epic.Host, epic.Repository, epic.Base, epic.StoredBase,
+				run.Path, run.Round, run.Mark, run.Result, head, choice.Gate, gate,
+				spec.Design, spec.Actor, spec.Authority, spec.Original, spec.Effective, spec.Authorized,
+				spec.AgreementBase, spec.TargetRef, spec.DeclarationDigest, spec.PolicyDigest},
+		)
+		if marshalErr != nil {
+			return nil, fmt.Errorf("encode merge gate: %w", marshalErr)
+		}
+		checks = append(checks, store.NodeCheck{
+			ID: store.NodeWorkID(
+				step,
+				run.Attempt,
+				string(scope),
+			),
+			Epic:     epic.ID,
+			Path:     store.OrdinaryMergePath(step),
+			Revision: head,
+			Gate:     choice.Gate,
+			Argv:     gate.Argv,
+			Limit:    int64(gate.Limit / time.Second),
+			Needs:    gateNeeds(gate.Needs),
+		})
+	}
+	return checks, nil
+}
+
+// Drive one missing gate at a time. The next decision reads the durable check,
+// including on restart. A failed, lost or mismatched run is never resubmitted.
+func (r *Runner) checkMerge(
+	ctx context.Context,
+	flow store.EpicFlow,
+	run store.NodeRun,
+	head string,
+	gates []resolvedGate,
+) (string, error) {
+	spec, err := r.mergeAgreement(ctx, flow.Epic)
+	if err != nil {
+		return "", fmt.Errorf("merge authority: %w", err)
+	}
+	checks, err := mergeChecks(flow, run, head, spec, gates)
+	if err != nil {
+		return "release merge selection: " + err.Error(), nil
+	}
+	for _, check := range checks {
+		_, readErr := flow.MergeReceipt(check)
+		if errors.Is(readErr, store.ErrNoNodeCheck) {
+			if r.checks == nil {
+				return "", missingService("check")
+			}
+			if _, err = r.checks.Run(ctx, check); err != nil {
+				return "", fmt.Errorf("run merge gate %s: %w", check.Gate, err)
+			}
+			return "", errMergeChecking
+		}
+		if readErr != nil {
+			return fmt.Sprintf("Done gate %s on merge %s: %v", check.Gate, head, readErr), nil
+		}
+	}
+	return "", nil
+}
+
+// MergeGateEvidence rederives the exact checks at review and publication. It
+// only reads evidence, including when a previous judgment is being recovered.
+func MergeGateEvidence(
+	ctx context.Context,
+	hosts hostexec.Hosts,
+	flow store.EpicFlow,
+	run store.NodeRun,
+	spec proof.ActivationSpec,
+) ([]store.NodeCheck, error) {
+	if len(flow.Epic.DoneGates) == 0 {
+		return nil, nil
+	}
+	if hosts == nil {
+		return nil, proof.ErrUnavailable
+	}
+	host, err := hosts.Host(flow.Epic.Host)
+	if err != nil {
+		return nil, fmt.Errorf("release gate host: %w", err)
+	}
+	gates := resolveGatesOn(ctx, host, nil, flow.Epic)
+	checks, err := mergeChecks(flow, run, spec.Candidate, spec, gates)
+	if err != nil {
+		return nil, err
+	}
+	for i, want := range checks {
+		got, readErr := flow.MergeReceipt(want)
+		if readErr != nil {
+			return nil, fmt.Errorf("merge gate %s: %w: %w", want.Gate, proof.ErrUnavailable, readErr)
+		}
+		checks[i] = got
+	}
+	return checks, nil
+}
+
+// mergeLaunch runs after grant waits. Rebuild from live ownership even when
+// the queued check was recovered from a previous controller.
+func (r *Runner) mergeLaunch(ctx context.Context, check store.NodeCheck) error {
+	flow, err := r.store.EpicFlow(ctx, check.Epic)
+	if err != nil {
+		return fmt.Errorf("merge gate owner: %w", err)
+	}
+	if !releaseActive(flow.Epic) {
+		return proof.ErrStale
+	}
+	for _, run := range flow.Runs {
+		if run.Kind != kindRelease || run.State != store.NodeRunning ||
+			store.OrdinaryMergePath(kinds.IntegratorStepID(run, flow.Releases)) != check.Path {
+			continue
+		}
+		if slices.ContainsFunc(flow.Releases, func(rec store.ReleaseRun) bool {
+			return rec.Attempt == run.Attempt &&
+				(rec.Part == store.ReleasePartStop || rec.Part == store.ReleasePartIntegrator && rec.Position == store.ReleaseIntegratorPosition(store.ReleaseGeneration(flow.Releases, run.Attempt)))
+		}) {
+			return proof.ErrStale
+		}
+		spec, err := r.mergeAgreement(ctx, flow.Epic)
+		if err != nil {
+			return err
+		}
+		checks, err := mergeChecks(flow, run, check.Revision, spec, r.resolveDoneGates(ctx, flow.Epic))
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(checks, check.MatchesMergeGate) {
+			return nil
+		}
+	}
+	return proof.ErrStale
+}

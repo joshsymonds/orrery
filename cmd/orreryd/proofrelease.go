@@ -10,6 +10,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -108,6 +109,7 @@ type releaseLive struct {
 // releaseMerge is the passed round of the release integrator that made a release candidate other than the integrated
 // head, the prepare result it settled and the candidate generation it belongs to.
 type releaseMerge struct {
+	checks     []store.NodeCheck
 	round      store.ReleaseRun
 	result     kinds.ReleaseResult
 	generation int64
@@ -143,6 +145,10 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 		merge, mergeErr := integratorCandidate(spec, now)
 		if mergeErr != nil {
 			return now, mergeErr
+		}
+		merge.checks, err = interpret.MergeGateEvidence(ctx, r.stages.hosts, now.attempt, now.flow.Run, spec)
+		if err != nil {
+			return now, fmt.Errorf("release merge evidence: %w", err)
 		}
 		now.merge = &merge
 	}
@@ -321,7 +327,7 @@ func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness str
 		made += ", resolving conflicts in " + strings.Join(m.result.Conflicts, ", ")
 	}
 	fmt.Fprintf(&b, "Release integrator round %d of attempt %d, generation %d, %s. The release integrator reports "+
-		"these checks and skips for %s. orreryd ran no Done gate on this merge. Treat this as the integrator's account "+
+		"these selections and skips for %s. Treat this as the integrator's account "+
 		"and verify each mandatory result independently. Remember that a gate the original integration ran is no proof of this commit. "+
 		"Separate the original contribution from changes already on origin. Inspect the merge for interactions.\n",
 		m.round.Position, m.round.Attempt, m.generation, made, candidate)
@@ -329,6 +335,18 @@ func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness str
 		b.WriteString("The round records no Done gate run or skipped on this commit.\n")
 	} else {
 		b.WriteString(m.round.Reason + "\n")
+	}
+	for _, c := range m.checks {
+		fmt.Fprintf(
+			&b,
+			"Admitted Done gate %s passed on %s (check %s, argv %q, limit %ds, exit %d).\n",
+			c.Gate,
+			c.Revision,
+			c.ID,
+			c.Argv,
+			c.Limit,
+			c.Exit,
+		)
 	}
 	b.WriteString("Integrator account: " + m.round.Evidence)
 	return b.String()

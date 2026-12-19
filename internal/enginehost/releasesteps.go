@@ -69,7 +69,12 @@ func (n *NodeChecks) SetReleaseFence(f func(context.Context, store.NodeCheck) (s
 // release credential. Use the release run's immutable work ID and verify its
 // entire invocation against the stored step before exposing that context.
 func (n *NodeChecks) prepareCheck(ctx context.Context, gate *gateRun, check store.NodeCheck) error {
-	if releaseStepArgv(check.Argv) && check.Step == "" && check.Gate == "" && n.releaseFence != nil {
+	merge := store.IsOrdinaryMergeCheck(check)
+	if merge && (n.releaseFence == nil || check.Gate == "" || check.Step != "") {
+		return fmt.Errorf("merge gate %s lacks a release fence", check.ID)
+	}
+	step := releaseStepArgv(check.Argv) && check.Step == "" && check.Gate == ""
+	if merge || step && n.releaseFence != nil {
 		gate.releaseFence = func(ctx context.Context) (string, error) { return n.releaseFence(ctx, check) }
 	}
 	ruled := FleetRuled(n.pools)
@@ -194,4 +199,35 @@ func (w *managedWork) matchesWork(checks []store.NodeCheck, id func(int) string)
 			return false
 		}
 	}
+}
+
+// verifyMergeCheckout runs after admission, including on a recovered launch.
+// A fresh detached checkout should have no local inputs, even ignored ones.
+func verifyMergeCheckout(ctx context.Context, plan gatePlan, revision string) error {
+	head, err := stepGitResolve(ctx, plan.host, plan.workdir, "HEAD")
+	if err != nil {
+		return fmt.Errorf("merge gate HEAD: %w", err)
+	}
+	if head != revision {
+		return fmt.Errorf("merge gate HEAD %s differs from %s", head, revision)
+	}
+	dirty, err := stepGit(
+		ctx,
+		plan.host,
+		plan.workdir,
+		"--no-optional-locks",
+		"status",
+		"--porcelain=v1",
+		"-z",
+		"--untracked-files=all",
+		"--ignored",
+		"--ignore-submodules=none",
+	)
+	if err != nil {
+		return fmt.Errorf("merge gate checkout: %w", err)
+	}
+	if dirty != "" {
+		return fmt.Errorf("merge gate checkout at %s changed before launch", revision)
+	}
+	return nil
 }

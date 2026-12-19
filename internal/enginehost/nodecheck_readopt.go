@@ -160,7 +160,7 @@ func (n *NodeChecks) readoptEnd(
 		return n.readoptLost(ctx, host, repo, worktree, check, err), nil
 	}
 	gate := n.checkGate(host, repo, worktree, check, nil)
-	if FleetRuled(n.pools) {
+	if FleetRuled(n.pools) || store.IsOrdinaryMergeCheck(check) {
 		if err = n.prepareCheck(ctx, &gate, check); err != nil {
 			return n.readoptLost(ctx, host, repo, worktree, check, err), nil
 		}

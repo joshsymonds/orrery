@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -139,6 +140,22 @@ const IntegratorSchema = `{
     "evidence": {"type": "string"}
   }
 }`
+
+// OrdinaryIntegratorSchema distinguishes engine-owned checks. A return from the old
+// assignment may have run the gates itself and cannot request a second run.
+var OrdinaryIntegratorSchema = strings.NewReplacer(
+	"true when you ran the gate on the merged tree, false when you skipped it.",
+	"true to request an engine check on the committed merge, false to skip it.",
+	"Why it ran or why it was safe to skip, naming any covering gate on this merged tree.",
+	"Why to request this gate or why a skip is safe, naming any covering gate.",
+).Replace(IntegratorSchema)
+
+func integratorSchema() string {
+	if ordinary.Enabled() {
+		return OrdinaryIntegratorSchema
+	}
+	return IntegratorSchema
+}
 
 // integratorReturn is the structured return of a release integrator, as the step stores it.
 type integratorReturn struct {
@@ -357,7 +374,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.ChangeRow, act 
 		purpose = fmt.Sprintf("Renumber %s's migrations after main's.", build.Slug(epic.ID))
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: role.Name, Prompt: prompt, Schema: IntegratorSchema, Workspace: merge.worktree,
+		ID: id, Agent: role.Name, Prompt: prompt, Schema: integratorSchema(), Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path,
 		ReturnCheck: check, Purpose: purpose, Role: "release-integrator",
 	})
@@ -479,7 +496,10 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	switch {
 	case row.End == releaseDone && decodeReason == "":
 		facts := r.integratorFactsOf(ctx, epic, flow, act.Run, result)
-		if run, reviews, err = r.passIntegrator(ctx, epic, act, merge, ret, facts, run); err != nil {
+		if run, reviews, err = r.passIntegrator(ctx, flow, act, merge, ret, facts, run); err != nil {
+			if errors.Is(err, errMergeChecking) {
+				return nil
+			}
 			return err
 		}
 	case row.End == stepReturned && ret.Status == releaseBlocked && decodeReason == "":
@@ -508,9 +528,10 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 // that held it (kinds.SettleGates, kinds.VerificationLines), then what the round settled for each release reviewer whose
 // earlier verdict its prompt listed (settleReviews).
 func (r *Runner) passIntegrator(
-	ctx context.Context, epic store.ChangeRow, act Action, merge integratorMerge, ret integratorReturn,
+	ctx context.Context, flow store.EpicFlow, act Action, merge integratorMerge, ret integratorReturn,
 	facts integratorFacts, run store.ReleaseRun,
 ) (store.ReleaseRun, []store.ReleaseRun, error) {
+	epic := flow.Epic
 	done := doneGatesOf(facts.gates)
 	if refused := kinds.GateChoiceFailures(done, ret.Gates); len(refused) > 0 {
 		run.Reason = integratorReason(merge) + "; the release integrator's gate choice was refused: " +
@@ -525,6 +546,13 @@ func (r *Runner) passIntegrator(
 		run.Reason = integratorReason(merge) + "; the release integrator's commit was refused: " +
 			strings.Join(failures, "; ")
 		return run, nil, nil
+	}
+	if ordinary.Enabled() {
+		reason, checkErr := r.checkMerge(ctx, flow, act.Run, head, facts.gates)
+		if checkErr != nil || reason != "" {
+			run.Reason = reason
+			return run, nil, checkErr
+		}
 	}
 	if pinErr := r.pinIntegrator(ctx, epic, act.Run, head); pinErr != nil {
 		return run, nil, pinErr
@@ -990,7 +1018,7 @@ func ReadoptCheck(
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}
-		if row.Schema != IntegratorSchema {
+		if row.Schema != IntegratorSchema && row.Schema != OrdinaryIntegratorSchema {
 			return nil, nil
 		}
 		flow, err := epics.EpicFlow(ctx, row.Epic)
