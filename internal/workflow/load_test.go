@@ -191,7 +191,6 @@ func TestLoadExpandsIncludesInPlace(t *testing.T) {
 	want := lines("name: flow", "nodes:",
 		"  - id: first", "    kind: plan", "    body:", "      - id: one", "        kind: build",
 		"  - id: second", "    kind: plan", "    body:", "      - id: two", "        kind: build",
-		"  - id: red", "    kind: evidence", "    at: base",
 		"  - id: cost", "    kind: cost", "    at: base",
 		"  - id: plan", "    kind: plan", "    body:", "      - id: build", "        kind: build",
 		"      - id: integrate", "        kind: integrate",
