@@ -78,8 +78,6 @@ func TestDeliveryRejectsSubstitutedVerifierPrompts(t *testing.T) {
 	}
 }
 
-func deliveryBudget() map[string]int { return ordinaryBudget() }
-
 func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) bool {
 	for _, e := range events {
 		var key string
@@ -116,5 +114,3 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 	}
 	return true
 }
-
-const deliveryRuns = 4

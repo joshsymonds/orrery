@@ -24,7 +24,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
-// The private ordinary delivery's release review. enginehost.ProofModel.ReviewRelease starts one read-only verifier
+// The delivery's release review. enginehost.ProofModel.ReviewRelease starts one read-only verifier
 // step for every release claim of the integrated candidate. Its prompt opens its instruction with
 // ordinaryReviewMarker, pins a proof snapshot, carries the host-read Release brief as JSON, presents each claim as
 // "Claim N expectation", "Request" and "Citations" lines, and closes with "Evidence null".

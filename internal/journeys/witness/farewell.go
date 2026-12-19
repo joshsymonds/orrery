@@ -2,17 +2,11 @@ package witness
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
 )
-
-// VerifySelected checks the exact selections recorded by the member.
-func VerifySelected(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
-	return Verify(ctx, call, prompt)
-}
 
 // The -run patterns that select tests by exact name: ^Name$ and ^(A|B)$.
 var (

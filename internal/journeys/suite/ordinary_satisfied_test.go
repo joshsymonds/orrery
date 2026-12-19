@@ -14,7 +14,7 @@ import (
 )
 
 // The already-satisfied challenge (readiness 3D, Fable issue 8). The owner, agreement, Plan and policy are the
-// private ordinary delivery's, but the base already carries the fix, so the engine's red capture of TestGreeting passes
+// standard delivery's, but the base already carries the fix, so the engine's red capture of TestGreeting passes
 // at the task base. decideOrdinary advances that red with a note (redAdvance): the note is stored on the task and told
 // to the owner, and the build moves to implement. The direction says to record it and reassess, and the Planner owns
 // the Task it chose, so the planner must hear it before any writer is briefed and before anything is published.

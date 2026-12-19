@@ -8,15 +8,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/joshsymonds/orrery/internal/journeys/claimjudge"
-	"github.com/joshsymonds/orrery/internal/journeys/peer"
-	"github.com/joshsymonds/orrery/internal/journeys/selection"
-	"github.com/joshsymonds/orrery/internal/journeys/witness"
-	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -200,117 +193,6 @@ admit_limit=30
 	return os.WriteFile(dir+"/role-definitions.toml", []byte(b.String()), 0600)
 }
 
-func (t *turn) capture(captured *sync.Map) (string, error) {
-	plan, err := workflow.Capture(t.Prompt)
-	if err != nil {
-		return "", err
-	}
-	return t.submit(captured, plan, "Submitted TestGreeting evidence at the requested revision.")
-}
-
-// submit captures plan's brief, or attaches its finished capture, once across every gatherer that shares captured, and
-// returns the gatherer's done return with note.
-func (t *turn) submit(captured *sync.Map, plan workflow.CapturePlan, note string) (string, error) {
-	if _, duplicate := captured.LoadOrStore(plan.Brief, true); duplicate {
-		return "", errors.New("repeated brief")
-	}
-	tool := "evidence_capture"
-	input := map[string]any{
-		"briefs": []string{plan.Brief},
-		"commit": plan.Commit,
-		"argv":   plan.Argv,
-		"cores":  3,
-		"memory": 800000000,
-	}
-	if plan.Previous != "" {
-		tool = "evidence_attach"
-		input = map[string]any{"briefs": []string{plan.Brief}, "capture": plan.Previous}
-	}
-	body, err := json.Marshal(input)
-	if err != nil {
-		return "", err
-	}
-	out, err := t.call(body, "/bin/orrery", "tool", tool)
-	if err != nil {
-		return "", err
-	}
-	t.Calls = []peer.ToolCall{{Name: "mcp__orrery__" + tool, Input: body, Output: string(out)}}
-	t.rec.Emit(journeys.Event{Source: "gatherer", Kind: journeys.Proof, Name: tool, Outcome: "ok"})
-	t.Structured, err = json.Marshal(map[string]string{"status": "done", "note": note})
-	return string(t.Structured), err
-}
-
-// evidenceLog reads the stdout log an evidence judge prompt names.
-func (t *turn) evidenceLog() ([]byte, error) {
-	m := regexp.MustCompile(`(?m)^Stdout log: (/work/home/\.local/state/orrery/evidence/blobs/[a-f0-9]+\.log)$`).
-		FindStringSubmatch(t.Prompt)
-	if m == nil {
-		return nil, errors.New("no evidence log")
-	}
-	return t.run("cat", m[1])
-}
-
-func (t *turn) evidenceVerdict() (string, error) {
-	out, err := t.evidenceLog()
-	if err != nil {
-		return "", err
-	}
-	failed := strings.Contains(string(out), "--- FAIL: TestGreeting") && strings.Contains(string(out), "before")
-	passed := strings.Contains(string(out), "--- PASS: TestGreeting") && strings.Contains(t.Prompt, "Exit: 0")
-	if failed == passed {
-		return "", errors.New("no unambiguous test result")
-	}
-	findings := []map[string]string{}
-	result := "holds"
-	if failed {
-		result = "fails"
-		findings = append(
-			findings,
-			map[string]string{
-				"id":        "before",
-				"claim":     "The greeting prints before.",
-				"citation":  "1",
-				"location":  "greeting.go:5",
-				"evidence":  string(out),
-				"verify_by": "Run TestGreeting.",
-			},
-		)
-	}
-	t.Structured, err = json.Marshal(
-		map[string]any{
-			"status":               "done",
-			"findings":             findings,
-			"results":              []map[string]string{{"result": result, "evidence": string(out)}},
-			"observations":         []any{},
-			"missing_evidence":     []any{},
-			"test_runner_requests": []any{},
-		},
-	)
-	return string(t.Structured), err
-}
-
-func verifyTurn(ctx context.Context, t *turn) (json.RawMessage, error) {
-	return verifyPrompt(ctx, t.call, t.Prompt)
-}
-
-func verifyPrompt(
-	ctx context.Context, call func([]byte, ...string) ([]byte, error), prompt string,
-) (json.RawMessage, error) {
-	switch {
-	case strings.Contains(prompt, "\nEvidence [{"):
-		return selection.Decide(ctx, call, prompt)
-	case strings.Contains(prompt, "Choose the least costly"),
-		strings.Contains(prompt, "Compare both exact manifests"):
-		return witness.Choose(ctx, call, prompt)
-	case stageReview(prompt):
-		return witness.Verify(ctx, call, prompt)
-	case strings.Contains(prompt, "\nEvidence {"):
-		return claimjudge.Judge(ctx, call, prompt)
-	default:
-		return nil, errors.New("unknown verification request")
-	}
-}
-
 func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) error {
 	judged := false
 	event, err := rec.Await(ctx, func(e journeys.Event) bool {
@@ -334,7 +216,7 @@ func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder)
 		return err
 	}
 	rev := fulfilledRevision(r)
-	if rev == "" {
+	if rev == "" || !combinedReady(r) {
 		return errors.New("released delivery lacks a current cited proof")
 	}
 	counts, err := released.Verify(ctx, "/work/home", rev)
@@ -350,71 +232,16 @@ func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder)
 	return nil
 }
 
-// verificationChoice is the integration verification of requirement: the check gate, its capture and its
-// reproduction, each with its reason of reasons, once the prompt names that gate and the requirement's reproduction
-// and the commit's diff of paths adds the line added.
-func (t *turn) verificationChoice(requirement, added string, reasons [3]string, paths ...string) ([]byte, error) {
-	m := regexp.MustCompile("Commit: ([a-f0-9]{40}), [^\n]+\nIts change runs from: ([a-f0-9]{40})").
-		FindStringSubmatch(t.Prompt)
-	if len(m) != 3 || !strings.Contains(t.Prompt, "- check: command [\"scripts/check\"]\n  limit: 437s") ||
-		!strings.Contains(t.Prompt, requirement+": green at stored base=") {
-		return nil, errors.New("missing integration gate or requirement")
-	}
-	diff, err := t.run(append([]string{"git", "diff", m[2], m[1], "--"}, paths...)...)
-	if err != nil || !strings.Contains(string(diff), added) {
-		return nil, fmt.Errorf("the change does not add %q", added)
-	}
-	return json.Marshal(
-		map[string]any{
-			"status": "done",
-			"gates": []any{
-				map[string]any{"gate": "check", "run": true, "reason": reasons[0]},
-			},
-			"requirements": []any{
-				map[string]any{"requirement": requirement, "capture": true, "reason": reasons[1]},
-			},
-			"reproductions": []any{
-				map[string]any{"requirement": requirement, "run": true, "reason": reasons[2]},
-			},
-		},
-	)
-}
-
-// The Director wake and proof collection start together. Wait until both
-// measurements are visible to the registered owner before asking the Director
-// to read the final snapshot through its own tool connection.
-func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error {
-	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "fulfillment-proof", Phase: "wait"})
-	delay := 20 * time.Millisecond
-	for {
-		r, err := owner.Read(ctx, rt.client, director.DesignID)
-		if err != nil {
-			return err
-		}
-		if combinedReady(r) {
-			rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "fulfillment-proof", Phase: "met"})
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
-			delay = min(2*delay, 500*time.Millisecond)
-		}
-	}
-}
-
 type delivery struct {
-	initial                            atomic.Pointer[string]
-	prompt                             string
-	propose                            func(context.Context, director.Call, string, string, time.Time) error
-	files                              map[string]string
-	configure                          func() error
-	participant                        script
-	finish                             func(context.Context, journeys.Recorder) error
-	rt                                 *runtime
-	captured                           sync.Map
-	planned, inspected, closed, judged atomic.Bool
+	initial                    atomic.Pointer[string]
+	prompt                     string
+	propose                    func(context.Context, director.Call, string, string, time.Time) error
+	files                      map[string]string
+	configure                  func() error
+	participant                script
+	finish                     func(context.Context, journeys.Recorder) error
+	rt                         *runtime
+	planned, inspected, judged atomic.Bool
 }
 
 func (d *delivery) play(ctx context.Context, t *turn) (string, error) {
@@ -428,18 +255,6 @@ func (d *delivery) play(ctx context.Context, t *turn) (string, error) {
 		return d.participant(ctx, t)
 	}
 	return d.standard(ctx, t)
-}
-
-func stageReview(prompt string) bool {
-	return strings.Contains(prompt, "Judge execution separately") &&
-		strings.HasSuffix(strings.TrimSpace(prompt), "Evidence null")
-}
-func (t *turn) reviewGreeting() ([]byte, error) {
-	base, commit, assertions, err := t.reviewRange()
-	if err != nil {
-		return nil, err
-	}
-	return workflow.Review(t.call, base, commit, assertions)
 }
 
 // reviewRange reads a reviewer prompt's range under review and how many assertions it judges.
