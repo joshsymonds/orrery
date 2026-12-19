@@ -4,21 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/failtext"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The private ordinary delivery (internal/ordinary) runs the red and green of a task whose every proof is a capture
-// as engine-run node checks: the capture at the task's base, then at the implementer's commit, each kept as an
-// immutable receipt under store.OrdinaryReceiptPath. No gatherer and no evidence judge run on the task's path; the
-// independent verifier at release reads the receipts (store.Store.OrdinaryEvidence). Every other task, and every task
-// outside that delivery, keeps the legacy evidence path.
+// For tasks with executable captures, the engine records immutable checks at the
+// base and candidate. Supplied files need the evidence service to collect them.
+// Bound proof stages assess the checks before the task can advance.
 
 // ordinaryUnit reports whether view's build is at a red or green unit the ordinary delivery runs as a node check.
 func ordinaryUnit(view View) bool {
 	stage := view.Task.Build.Stage
-	return view.ordinary && (stage == StageRed || stage == StageGreen) && view.Task.OrdinaryCaptures()
+	return (stage == StageRed || stage == StageGreen) && view.Task.OrdinaryCaptures()
 }
 
 // ordinaryRevision returns the commit the capture of build's unit runs at: its base at red, and the implementer's
@@ -43,8 +43,7 @@ func ordinaryCheckID(epic string, task store.ChangeTask, rerun int64) string {
 // capture. A unit with no check runs its capture, unless the unit is stopped, and a running check waits. A check lost
 // at a restart reruns free (restartUnit). A check that did not run, or that exited store.EnvironmentExit, reruns the
 // unit unless it repeats an earlier run of the unit at the same commit, which parks the task for the planner. Red is
-// not a gate: a capture that ran moves on, with a note when it passed or timed out at the base. Green is: a capture
-// that did not pass within its limit at the commit ends the try, and the orchestrator decides the next one.
+// reassessed if it passes or times out. A failed or timed-out green ends the try.
 func decideOrdinary(view View) Action {
 	build := view.Task.Build
 	if view.Task.RunItem(build.Stage).AfterRelease {
@@ -179,19 +178,9 @@ func ordinaryGreenFailure(check store.NodeCheck) string {
 	return failure
 }
 
-// nodeCheckLister lists the node checks of an epic in created order. *store.Store satisfies it; the ordinary delivery
-// reads an implementer's baseline receipts through it.
-type nodeCheckLister interface {
-	NodeChecks(ctx context.Context, epic string) ([]store.NodeCheck, error)
-}
-
 // ordinaryBaseline returns the red receipt of each proof position of task in epic (store.OrdinaryBaseline).
 func (r *Runner) ordinaryBaseline(ctx context.Context, epic string, task store.ChangeTask) ([]store.NodeCheck, error) {
-	lister, ok := r.store.(nodeCheckLister)
-	if !ok {
-		return nil, errors.New("the build store lists no node checks, so the ordinary baseline cannot be read")
-	}
-	checks, err := lister.NodeChecks(ctx, epic)
+	checks, err := r.store.NodeChecks(ctx, epic)
 	if err != nil {
 		return nil, fmt.Errorf("read node checks of epic %s: %w", epic, err)
 	}
@@ -207,7 +196,7 @@ func ordinaryRedsComplete(task store.ChangeTask, reds []store.NodeCheck) bool {
 	for pos, red := range reds {
 		at := task
 		at.Build.ProofPos = int64(pos)
-		if red.ID == "" && !at.RunItem(StageRed).AfterRelease {
+		if (red.ID == "" || red.TimedOut) && !at.RunItem(StageRed).AfterRelease {
 			return false
 		}
 	}
@@ -223,9 +212,20 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 		return err
 	}
 	view.ordinaryCheck = &check
-	if check.State != store.NodeEnded ||
-		(check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut)) {
+	if check.State != store.NodeEnded {
 		return nil
+	}
+	if check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut) {
+		if check.TimedOut || (task.Build.Stage == StageGreen && check.Exit != 0) {
+			return nil
+		}
+		item := task.RunItem(task.Build.Stage)
+		path := store.OrdinaryReceiptPath(task.Seq, task.Generation, task.Build.Stage, task.Build.ProofPos)
+		if check.Epic != epic || check.Path != path || check.Revision != ordinaryRevision(task.Build) ||
+			check.Limit != item.Limit || !slices.Equal(check.Argv, item.Capture) {
+			return fmt.Errorf("task capture %s: %w", check.ID, proof.ErrStale)
+		}
+		return r.readTaskProof(ctx, view, check.ID)
 	}
 	for rerun := range task.Build.Rerun {
 		earlier, ok, readErr := r.nodeCheck(ctx, ordinaryCheckID(epic, task, rerun))
@@ -243,7 +243,7 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 // implementer starts (checkingDue), when the task's implementer has not started and no refs snapshot is taken.
 func (r *Runner) readOrdinaryReds(ctx context.Context, epic string, task store.ChangeTask, view *View) error {
 	build := task.Build
-	if !view.ordinary || build.Stage != StageImplement || view.Step != nil || build.Refs != "" ||
+	if build.Stage != StageImplement || view.Step != nil || build.Refs != "" ||
 		!task.OrdinaryCaptures() {
 		return nil
 	}

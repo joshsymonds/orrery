@@ -63,9 +63,8 @@ func evidenceReceiver(change string, task store.ChangeTask, id string) enginehos
 	return req
 }
 
-// readTaskProof uses the gatherer's existing run as physical evidence. A test
-// item's isolated witness belongs to the stage driver, so it replaces the
-// advisory legacy reproduction. Capture-only items use the same direct path.
+// readTaskProof binds either an engine capture or a collected evidence run to
+// the exact task slot. The stage driver owns the isolated pre-fix witness.
 func (r *Runner) readTaskProof(ctx context.Context, view *View, id string) error {
 	req := evidenceReceiver(view.Epic, view.Task, id)
 	plan, err := r.proofStages.TaskPlan(ctx, req)
@@ -79,12 +78,30 @@ func (r *Runner) readTaskProof(ctx context.Context, view *View, id string) error
 	if req.Item.AfterRelease || unitStopped(*view) || view.Task.Build.Held != "" {
 		return nil
 	}
-	run := view.Run
-	if run == nil || run.Ended.IsZero() {
-		return nil
-	}
-	if !currentProofRun(run, req, view.Task.Build.Stage) {
-		return fmt.Errorf("task proof run %s: %w", id, proof.ErrStale)
+	if check := view.ordinaryCheck; check != nil {
+		if req.Stage == enginehost.TaskCandidate {
+			reds, readErr := r.ordinaryBaseline(ctx, req.Change, view.Task)
+			if readErr != nil {
+				return readErr
+			}
+			red := reds[view.Task.Build.ProofPos]
+			if red.ID == "" || red.TimedOut {
+				return fmt.Errorf("candidate %s missing baseline: %w", id, proof.ErrMissingProgress)
+			}
+			req.Baseline = red.ID
+		}
+	} else {
+		run := view.Run
+		if run == nil || run.Ended.IsZero() {
+			return nil
+		}
+		if !currentProofRun(run, req, view.Task.Build.Stage) {
+			return fmt.Errorf("task proof run %s: %w", id, proof.ErrStale)
+		}
+		if store.EnvironmentExited(run.Exit, run.TimedOut) ||
+			(req.Stage == enginehost.TaskCandidate && (run.NotCaptured != "" || (run.Verdict != "" && !run.Passed))) {
+			return nil
+		}
 	}
 	err = r.assessTaskProof(ctx, view, req, plan)
 	if errors.Is(err, proof.ErrOutstanding) && ctx.Err() == nil {
@@ -101,11 +118,7 @@ func (r *Runner) assessTaskProof(
 	req enginehost.TaskProofRequest,
 	plan *enginehost.TaskProofPlan,
 ) error {
-	run := view.Run
-	id := run.ID
-	if store.EnvironmentExited(run.Exit, run.TimedOut) {
-		return nil
-	}
+	id := req.Run
 	if req.Stage == enginehost.TaskBaseline {
 		if _, err := r.proofStages.RequireTaskProof(ctx, req, plan); err != nil {
 			if errors.Is(err, enginehost.ErrBaselineRefused) && ctx.Err() == nil {
@@ -116,9 +129,6 @@ func (r *Runner) assessTaskProof(
 			}
 			return fmt.Errorf("baseline %s: %w", id, err)
 		}
-		return nil
-	}
-	if run.NotCaptured != "" || (run.Verdict != "" && !run.Passed) {
 		return nil
 	}
 	err := r.proofStages.RequireSolution(ctx, req, plan)

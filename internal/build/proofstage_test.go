@@ -274,3 +274,63 @@ func TestOutstandingProofAlreadyHasAPlannerWake(t *testing.T) {
 		t.Fatalf("an outstanding receiver must wait for its own planner handoff: %+v", action)
 	}
 }
+
+func TestCaptureRequiresTaskStages(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	checks := &reproChecks{store: f.store}
+	f.runner.checks = checks
+	driver := &stagedTask{missing: enginehost.TaskBaseline}
+	f.runner.proofStages = enginehost.NewProofStages(driver)
+	pass := func() store.BuildPass { return f.runner.PassTasks(f.ctx, passEpic, []int64{1}) }
+	pass()
+	if len(checks.runs) != 1 || len(f.evidence.runs) != 0 {
+		t.Fatalf("baseline checks %+v, evidence starts %+v", checks.runs, f.evidence.runs)
+	}
+	red := checks.runs[0]
+	if err := f.store.EndNodeCheck(f.ctx, red.ID, store.NodeCheckEnd{Exit: 1, Stdout: ordinaryFail}, passClock()); err != nil {
+		t.Fatal(err)
+	}
+	blocked := func(stage, id string) {
+		t.Helper()
+		got := pass()
+		if got.Moved || len(got.Tasks) != 1 || !strings.Contains(got.Tasks[0].Problem, stage+" missing claim") ||
+			!strings.Contains(got.Tasks[0].Problem, id) {
+			t.Fatalf("missing %s did not block capture %s: %+v", stage, id, got)
+		}
+	}
+	blocked(enginehost.TaskBaseline, red.ID)
+	if len(f.steps.starts) != 0 || driver.spec.EvidenceRun != red.ID {
+		t.Fatalf("writer started without baseline or wrong receipt: %+v", driver.spec)
+	}
+	driver.missing = ""
+	pass()
+	start := f.lastStart()
+	if start.ProofGate == nil || start.CommandGate != nil || start.ProofGate.Gate != "check" ||
+		!strings.Contains(start.Prompt, red.ID) || !strings.Contains(start.Prompt, "--- FAIL: TestGreeting") {
+		t.Fatalf("missing bound gate or baseline: %+v", start)
+	}
+	commit := guardCommitFiles(t, start.Workspace, map[string]string{"thing.go": "package thing\n"})
+	f.setStep(start.ID, endDone, guardDone(commit))
+	pass()
+	if len(checks.runs) != 2 || checks.runs[1].Revision != commit {
+		t.Fatalf("candidate checks %+v", checks.runs)
+	}
+	green := checks.runs[1]
+	if err := f.store.EndNodeCheck(f.ctx, green.ID, store.NodeCheckEnd{}, passClock()); err != nil {
+		t.Fatal(err)
+	}
+	driver.missing = enginehost.TaskWitness
+	blocked(enginehost.TaskWitness, green.ID)
+	witness := driver.keys[len(driver.keys)-1]
+	driver.missing = enginehost.TaskCandidate
+	blocked(enginehost.TaskCandidate, green.ID)
+	if driver.keys[len(driver.keys)-2] != witness || driver.spec.Witness == "" || driver.spec.EvidenceRun != green.ID {
+		t.Fatalf("candidate lost witness or receipt: %+v", driver.spec)
+	}
+	driver.missing = ""
+	pass()
+	if f.task().Status != "done" || len(checks.runs) != 2 || len(f.evidence.runs) != 0 || len(f.steps.starts) != 1 {
+		t.Fatalf("unexpected final task or repeated work: %+v %+v", f.task(), checks.runs)
+	}
+}
