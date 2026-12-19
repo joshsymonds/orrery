@@ -532,7 +532,7 @@ func makerWord(maker store.Maker) string {
 	}
 }
 
-// newNoteLines returns the notes, the epic decisions answering no question, recorded after the point last had seen.
+// newNoteLines returns notes recorded after the point last had seen, excluding answers and shipping instructions.
 // With no earlier turn that is not free there are none.
 func newNoteLines(decisions []store.EpicDecision, last store.EpicTurn, found bool) []string {
 	if !found {
@@ -540,7 +540,7 @@ func newNoteLines(decisions []store.EpicDecision, last store.EpicTurn, found boo
 	}
 	lines := make([]string, 0, len(decisions))
 	for _, d := range decisions {
-		if d.Seq > last.Seen && d.Question == 0 {
+		if d.Seq > last.Seen && d.Question == 0 && !d.ShippingInstruction() {
 			lines = append(lines, decisionLine(d, ""))
 		}
 	}
