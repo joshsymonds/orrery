@@ -249,10 +249,14 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 			fleetChange("publication-1", func(e *journeys.Event) { e.Source = "director" }),
 		}},
 
-		{"farewell released first", []string{jointPartialCheck, jointStaleCheck, jointEarlierCheck, jointCombinedCheck}, []fleetEdit{
-			fleetChange("released-1", func(e *journeys.Event) { e.Data = []byte(director.JointChangeID) }),
-			fleetChange("released-2", func(e *journeys.Event) { e.Data = []byte(director.ChangeID) }),
-		}},
+		{
+			"farewell released first",
+			[]string{jointPartialCheck, jointStaleCheck, jointEarlierCheck, jointCombinedCheck},
+			[]fleetEdit{
+				fleetChange("released-1", func(e *journeys.Event) { e.Data = []byte(director.JointChangeID) }),
+				fleetChange("released-2", func(e *journeys.Event) { e.Data = []byte(director.ChangeID) }),
+			},
+		},
 		{"partial judgment accepted", partial, []fleetEdit{fleetChange(jointPartial, accepted)}},
 		{"partial judgment never attempted", partial, []fleetEdit{fleetDrop(jointPartial)}},
 		{"partial judgment attempted twice", partial, []fleetEdit{fleetRepeat(jointPartial)}},
@@ -294,7 +298,11 @@ func TestJointVerdictRejectsEachFault(t *testing.T) {
 			jointPartialCheck, jointStaleCheck, jointEarlierCheck, jointCombinedCheck,
 		}, []fleetEdit{fleetDrop("released-2")}},
 		{"a release noticed twice", combined, []fleetEdit{fleetRepeat("released-1")}},
-		{"fulfillment reported only by the Director", combined, []fleetEdit{fleetChange("fulfilled", func(e *journeys.Event) { e.Source = "director" })}},
+		{
+			"fulfillment reported only by the Director",
+			combined,
+			[]fleetEdit{fleetChange("fulfilled", func(e *journeys.Event) { e.Source = "director" })},
+		},
 		{"fulfilled notice missing", combined, []fleetEdit{fleetDrop("fulfilled")}},
 		{"fulfilled notice repeated", combined, []fleetEdit{fleetRepeat("fulfilled")}},
 		{"fulfilled notice before the judgment", combined, []fleetEdit{

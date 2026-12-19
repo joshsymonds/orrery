@@ -74,7 +74,11 @@ func TestFarewellReviewNeedsTheNamedFailurePassAndReproduction(t *testing.T) {
 	t.Parallel()
 	text := "red receipt a at base: exit 1, ran\nstdout ends:\n" + farewellRed +
 		"green receipt b at tip: exit 0, ran\nstdout ends:\n--- PASS: TestFarewell (0.00s)\n" +
-		fmt.Sprintf("Reproduction R2 at id with tests from tip on base base (overlay rev), exit 1, stdout %q, stderr %q\n", farewellRed, "")
+		fmt.Sprintf(
+			"Reproduction R2 at id with tests from tip on base base (overlay rev), exit 1, stdout %q, stderr %q\n",
+			farewellRed,
+			"",
+		)
 	if !farewellReceipts(text) {
 		t.Fatal("rejected complete receipts")
 	}

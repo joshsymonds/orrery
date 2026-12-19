@@ -1,6 +1,8 @@
 package suite
 
 import (
+	"context"
+	"os"
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -27,12 +29,12 @@ const (
 
 // The events the joint case's Director and observer emit, beside the delivery's own.
 const (
-	// jointReleased is the Director's release notice; Data names the Change it announces.
+	// jointReleased is the observer's release check; Data names the Change it announces.
 	jointReleased = "released"
 	// jointJudgment is one judgment the Director attempted through plan_decide; Data names which (jointPartial and
 	// the rest) and Outcome is "ok" when the engine recorded it or "refused" when it refused it.
 	jointJudgment = "judgment"
-	// jointFulfilledNotice is the Director's fulfilled notice.
+	// jointFulfilledNotice is the owner's receipt of the Director's combined answer.
 	jointFulfilledNotice = "fulfilled"
 	// jointPublication is the observer's check of one Change's private release; Data is a jointRelease.
 	jointPublication = "publication"
@@ -63,10 +65,20 @@ func jointCase() journeys.Scenario {
 	d := newDelivery()
 	d.prompt += " Then make farewell() return hello, goodbye using that greeting."
 	d.files[workflow.FarewellFile] = workflow.FarewellSeed
-	j := &jointPlay{d: d, later: newFarewell(), announced: map[string]bool{}}
+	d.propose = director.ProposeJoint
+	d.files["farewell.witness"] = workflow.FarewellWitness
+	d.files["farewell-overlay.json"] = workflow.FarewellOverlay
+	j := &jointPlay{d: d, later: newFarewell(), greeting: d.movingParticipant(neighbor(false), false)}
 	d.participant = j.participant
 	d.finish = j.observe
 	sc := d.scenario()
+	setup := sc.Setup
+	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := os.Mkdir(mergeGateDir, 0700); err != nil {
+			return err
+		}
+		return setup(ctx, rec)
+	}
 	delivered := sc.Verdict
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = jointName, false, true, []string{"repair"}
 	sc.Required = append(slices.Clone(sc.Required), jointPartialCheck, jointStaleCheck, jointEarlierCheck,

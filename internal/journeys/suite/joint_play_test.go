@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -16,195 +16,239 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/owner"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-// jointPlay is the joint case's Director, its hold on the later writer and its observer. The Director proposes the
-// two-Change Plan, attempts a partial judgment at the first release notice, and once both Changes have shipped and
-// combined verification is due attempts the stale and earlier-obligation judgments before recording the combined one.
+const (
+	jointQuestion = "Does the first release alone fulfill our agreement?"
+	jointWait     = "Only the greeting has shipped. The farewell is still due."
+	jointAnswer   = "The released greeting and farewell are verified together."
+)
+
 type jointPlay struct {
-	later *farewell
-	d     *delivery
-	// mu orders the Director's state across its turns.
-	mu        sync.Mutex
-	announced map[string]bool
-	verifying bool
-	judged    bool
+	later    *farewell
+	d        *delivery
+	greeting script
 }
 
 func (j *jointPlay) direct(ctx context.Context, t *turn) (string, error) {
 	if t.Caller != sessionID {
 		return "", errors.New("unexpected Director")
 	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	for _, id := range jointChanges() {
-		if strings.Contains(t.Prompt, `kind="release" id="epic:`+id+`:released"`) {
-			return j.release(ctx, t, id)
-		}
-	}
 	switch {
-	case j.judged && jointTold(t.Prompt):
-		jointNotice(t.rec, jointFulfilledNotice, "")
-		return "The greeting says hello, then goodbye, in the published version.", nil
-	case j.judged &&
-		strings.Contains(t.Prompt, director.ContractID+" v1, Plan 1: verify the combined delivered result."):
-		jointNotice(t.rec, "stale-wake", "")
-		return "The same releases were already judged.", nil
-	case strings.Contains(t.Prompt, "verify the combined delivered result."):
-		j.verifying = true
-		return j.judge(ctx, t)
-	case strings.Contains(t.Prompt, "the owner accepted it at version 1."):
-		jointNotice(t.rec, "accepted-notice", "")
-		return "I will wait for delivery.", nil
-	case strings.Contains(t.Prompt, director.Prompt):
-		if err := director.ProposeJoint(ctx, t.call, j.d.rt.Repo, "controller", time.Now()); err != nil {
-			return "", err
-		}
-		return "Review the proposed agreement and plan.", nil
-	default:
-		return "", errors.New("unexpected Director turn")
-	}
-}
-
-// jointTold reports whether prompt is a joint Change's notice that the agreement is fulfilled.
-func jointTold(prompt string) bool {
-	return strings.Contains(prompt, director.ContractID+" v1 fulfilled") && slices.ContainsFunc(jointChanges(),
-		func(id string) bool { return strings.Contains(prompt, `kind="tell" id="epic:`+id+`:tell:`) })
-}
-
-func jointNotice(rec journeys.Recorder, name, data string) {
-	rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: name, Data: []byte(data)})
-}
-
-func jointJudgedAs(rec journeys.Recorder, which, outcome string) {
-	rec.Emit(journeys.Event{Source: "director", Kind: journeys.Protocol, Name: jointJudgment, Data: []byte(which),
-		Outcome: outcome})
-}
-
-// release announces Change id. At the first announcement only that Change has shipped, so the Director attempts to
-// judge the agreement by it and the engine must refuse.
-func (j *jointPlay) release(ctx context.Context, t *turn, id string) (string, error) {
-	jointNotice(t.rec, jointReleased, id)
-	if j.announced[id] {
-		return "That release was already announced.", nil
-	}
-	j.announced[id] = true
-	if len(j.announced) == 1 {
+	case strings.Contains(t.Prompt, j.d.prompt):
+		return j.d.direct(ctx, t)
+	case strings.Contains(t.Prompt, jointQuestion):
 		if err := director.JudgePartial(ctx, t.withRefusal); err != nil {
 			return "", err
 		}
 		jointJudgedAs(t.rec, jointPartial, "refused")
-		return "One Change has shipped; the combined result waits for the other.", nil
+		return jointWait, nil
+	case strings.Contains(t.Prompt, combinedPrompt) && !j.d.judged.Swap(true):
+		return j.judge(ctx, t)
+	default:
+		return "", errors.New("unexpected joint Director turn")
 	}
-	return j.judge(ctx, t)
 }
 
-// judge runs once both Changes have been announced and combined verification is due, whichever comes last.
+func jointJudgedAs(rec journeys.Recorder, which, outcome string) {
+	rec.Emit(
+		journeys.Event{
+			Source:  "director",
+			Kind:    journeys.Protocol,
+			Name:    jointJudgment,
+			Data:    []byte(which),
+			Outcome: outcome,
+		},
+	)
+}
+
+// Check the live release vector before answering the desk. The first
+// candidate's real, independently reviewed claim was superseded by a merge.
 func (j *jointPlay) judge(ctx context.Context, t *turn) (string, error) {
-	if j.judged || !j.verifying || len(j.announced) < len(jointChanges()) {
-		return "Waiting for both releases and the combined verification.", nil
-	}
-	if err := j.d.rt.awaitProofs(ctx, t.rec); err != nil {
+	r, err := owner.Read(ctx, j.d.rt.client, director.DesignID)
+	if err != nil {
 		return "", err
 	}
-	for _, attempt := range []struct {
-		which string
-		judge func(context.Context, director.Call) error
-	}{{jointStale, director.JudgeStale}, {jointEarlier, director.JudgeWithoutEarlier}} {
-		if err := attempt.judge(ctx, t.withRefusal); err != nil {
-			return "", err
-		}
-		jointJudgedAs(t.rec, attempt.which, "refused")
+	first, second := jointReleasedAt(r, director.ChangeID), jointReleasedAt(r, director.JointChangeID)
+	events := t.rec.Snapshot()
+	if first == "" || first != movedHead(events, "merge-checked") || second == "" ||
+		!independentApprovals(events, first, second) {
+		return "", errors.New("missing independent reviews of the original, merge and farewell")
 	}
+	if err := released.Published(ctx, findingHome, second); err != nil {
+		return "", err
+	}
+	jointReleaseSeen(t.rec, director.JointChangeID)
+	if err := jointAssess(ctx, t); err != nil {
+		return "", err
+	}
+	stale, err := jointSuperseded(events)
+	if err != nil {
+		return "", err
+	}
+	if err := director.JudgeStale(ctx, t.withRefusal, stale); err != nil {
+		return "", err
+	}
+	jointJudgedAs(t.rec, jointStale, "refused")
+	if err := director.JudgeWithoutEarlier(ctx, t.withRefusal); err != nil {
+		return "", err
+	}
+	jointJudgedAs(t.rec, jointEarlier, "refused")
 	if err := director.JudgeJoint(ctx, t.call); err != nil {
 		return "", err
 	}
-	j.judged = true
 	jointJudgedAs(t.rec, jointCombined, "ok")
-	return "The released greeting and farewell are verified together.", nil
+	return jointAnswer, nil
 }
 
-// jointTurnFailed matches a participant turn that ended without success.
+// Take the obsolete observation from the first review. A release claim
+// need not appear in the later fulfillment projection of R1.
+func jointSuperseded(events []journeys.Event) (string, error) {
+	for _, e := range events {
+		if e.Name != ordinaryReviewEvent {
+			continue
+		}
+		var review ordinaryReviewed
+		if json.Unmarshal(e.Data, &review) == nil && review.Candidate != movedHead(events, "merge-checked") {
+			i := slices.Index(review.Claims, "accepted-claim")
+			if i >= 0 && i < len(review.Observations) && review.Observations[i] != "" {
+				return review.Observations[i], nil
+			}
+		}
+		break
+	}
+	return "", errors.New("missing superseded greeting claim")
+}
+
+// Each Change owes its own accepted claim and named package test. The desk
+// may deliver them in any order, but cannot settle with an omission or repeat.
+func jointAssess(ctx context.Context, t *turn) error {
+	due := map[string][]string{director.ChangeID: ordinaryObligations(), director.JointChangeID: ordinaryObligations()}
+	for {
+		page, err := outstandingAssessments(ctx, t)
+		if err != nil {
+			return err
+		}
+		entries := page.GetContext().GetEntries()
+		if len(entries) == 0 {
+			if page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_SUCCEEDED || len(due) != 0 {
+				return errors.New("joint assessment settled without both Changes' evidence")
+			}
+			return nil
+		}
+		for _, e := range entries {
+			change := e.GetRecord().GetScope().GetChange()
+			claim := workflow.Requirement
+			if change == director.JointChangeID {
+				claim = workflow.FarewellRequirement
+			}
+			ob := e.GetConsumer().GetObligation()
+			i := slices.Index(due[change], ob)
+			if i < 0 || e.GetConsumer().GetRequirement() != claim {
+				return fmt.Errorf("unexpected assessment %s for %s", ob, change)
+			}
+			if err := answerAssessment(ctx, t, e); err != nil {
+				return err
+			}
+			due[change] = slices.Delete(due[change], i, i+1)
+			if len(due[change]) == 0 {
+				delete(due, change)
+			}
+		}
+	}
+}
+
 func jointTurnFailed(e journeys.Event) bool {
 	return e.Name == "turn" && e.Phase == "end" && e.Outcome != "ok"
 }
 
-// holdLaterWriter holds a writer that starts once a Change has released until the Director's partial judgment and the
-// observer's check of that release are recorded, so the later Change cannot ship before either.
+func jointReleaseSeen(rec journeys.Recorder, id string) {
+	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: jointReleased, Data: []byte(id)})
+}
+
+// The dependent writer is a barrier, so the owner can ask the Director
+// about a real partial delivery before the second Change can ship.
 func (j *jointPlay) holdLaterWriter(ctx context.Context, rec journeys.Recorder) error {
-	r, err := owner.Read(ctx, j.d.rt.client, director.DesignID)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(r.GetPlan().GetChanges(), func(c *v1.DeliveryChange) bool {
-		return c.GetReleasedRevision() != ""
-	}) {
-		return nil
-	}
 	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "later-writer", Phase: "wait"})
-	for _, want := range []func(journeys.Event) bool{jointJudged(jointPartial), jointNamed(jointPublication)} {
-		e, awaitErr := rec.Await(ctx, func(e journeys.Event) bool { return jointTurnFailed(e) || want(e) })
-		if awaitErr != nil {
-			return awaitErr
-		}
-		if jointTurnFailed(e) {
-			return errors.New("a delivery participant failed before the later writer")
-		}
+	if err := jointAwaitTurn(ctx, rec, jointPartial); err != nil {
+		return err
 	}
 	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "later-writer", Phase: "met"})
 	return nil
 }
 
-// observe verifies the first release while it is the only one, then, once the Director has announced fulfillment,
-// the later release with both in the world, and reports the final delivery.
-func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
-	rt := j.d.rt
-	notice, err := rec.Await(ctx, func(e journeys.Event) bool {
-		return jointTurnFailed(e) ||
-			e.Name == jointReleased && e.Source == "director" && slices.Contains(jointChanges(), string(e.Data))
+func jointAwaitTurn(ctx context.Context, rec journeys.Recorder, which string) error {
+	judged := false
+	event, err := rec.Await(ctx, func(e journeys.Event) bool {
+		if jointJudged(which)(e) && e.Source == "director" {
+			judged = true
+		}
+		return jointTurnFailed(e) || judged && e.Name == "turn" && e.Role == "director" && e.Phase == "end"
 	})
 	if err != nil {
 		return err
 	}
-	if notice.Name != jointReleased {
-		return errors.New("delivery participant failed")
+	if event.Outcome != "ok" {
+		return fmt.Errorf("participant failed before %s judgment", which)
 	}
-	first := string(notice.Data)
+	return nil
+}
+
+func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
+	rt := j.d.rt
+	event, err := rec.Await(ctx, func(e journeys.Event) bool {
+		return jointTurnFailed(e) || e.Name == "later-writer" && e.Phase == "wait"
+	})
+	if err != nil || jointTurnFailed(event) {
+		return errors.New("delivery failed before the farewell writer")
+	}
 	r, err := owner.Read(ctx, rt.client, director.DesignID)
 	if err != nil {
 		return err
 	}
-	firstAt := jointReleasedAt(r, first)
-	if firstAt == "" {
-		return errors.New("the announced Change has no released revision")
+	first := jointReleasedAt(r, director.ChangeID)
+	if first == "" || jointReleasedAt(r, director.JointChangeID) != "" || !independentMerge(rec.Snapshot()) ||
+		first != movedHead(rec.Snapshot(), "merge-checked") {
+		return errors.New("expected the reviewed greeting alone")
 	}
-	earlier, err := released.Verify(ctx, "/work/home", firstAt)
+	earlier, err := released.Verify(ctx, findingHome, first)
 	if err != nil {
 		return err
 	}
-	if err := jointObserved(rec, first, firstAt, earlier); err != nil {
+	if err := jointObserved(rec, director.ChangeID, first, earlier); err != nil {
 		return err
 	}
-	if err := jointAwaitFulfilled(ctx, rec); err != nil {
+	jointReleaseSeen(rec, director.ChangeID)
+	if _, err = rt.client.Control.Say(
+		ctx,
+		connect.NewRequest(&v1.SayRequest{Id: sessionID, Text: jointQuestion, PromptId: "joint-partial"}),
+	); err != nil {
 		return err
 	}
-	// The joint Director's turns include every turn of the one-Change delivery, which settles after three closures.
-	if err := awaitClosures(ctx, rec, 3); err != nil {
+	if err := jointAwaitTurn(ctx, rec, jointCombined); err != nil {
 		return err
 	}
-	if r, err = owner.Read(ctx, rt.client, director.DesignID); err != nil {
+	if err := rt.settleDirector(ctx, rec); err != nil {
 		return err
 	}
-	second := jointChanges()[slices.IndexFunc(jointChanges(), func(id string) bool { return id != first })]
-	secondAt := jointReleasedAt(r, second)
-	if secondAt == "" {
-		return errors.New("the later Change has no released revision")
+	prompts, replies, ok := conversationTexts(rec.Snapshot())
+	if !ok || len(prompts) != 3 || prompts[0] != j.d.prompt || prompts[1] != jointQuestion ||
+		!strings.Contains(prompts[2], combinedPrompt) ||
+		!slices.Equal(replies, []string{proposalReply, jointWait, jointAnswer}) {
+		return errors.New("owner did not receive the joint delivery conversation")
 	}
-	later, err := released.VerifyJoint(ctx, "/work/home", firstAt, earlier, secondAt)
+	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: jointFulfilledNotice})
+	r, err = owner.Read(ctx, rt.client, director.DesignID)
 	if err != nil {
 		return err
 	}
-	if err := jointObserved(rec, second, secondAt, later); err != nil {
+	second := jointReleasedAt(r, director.JointChangeID)
+	later, err := released.VerifyJoint(ctx, findingHome, first, earlier, second)
+	if err != nil {
+		return err
+	}
+	if err := jointObserved(rec, director.JointChangeID, second, later); err != nil {
 		return err
 	}
 	data, err := proto.Marshal(r)
@@ -214,22 +258,6 @@ func (j *jointPlay) observe(ctx context.Context, rec journeys.Recorder) error {
 	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: jointDelivery, Outcome: "ok", Data: data})
 	return nil
 }
-
-// jointAwaitFulfilled waits for the Director's turn that announced fulfillment to end, failing on any failed turn.
-func jointAwaitFulfilled(ctx context.Context, rec journeys.Recorder) error {
-	told := false
-	event, err := rec.Await(ctx, func(e journeys.Event) bool {
-		if e.Name == jointFulfilledNotice && e.Source == "director" {
-			told = true
-		}
-		return e.Name == "turn" && e.Phase == "end" && (e.Outcome != "ok" || e.Role == "director" && told)
-	})
-	if err != nil || event.Outcome != "ok" {
-		return errors.New("delivery participant failed")
-	}
-	return nil
-}
-
 func jointReleasedAt(r *v1.DeliveryRecord, change string) string {
 	for _, c := range r.GetPlan().GetChanges() {
 		if c.GetId() == change {
