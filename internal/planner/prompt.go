@@ -20,7 +20,24 @@ import (
 )
 
 //go:embed role.md
-var role string
+var roleText string
+
+// Keep one source for both roles. Only paragraphs explicitly marked as recovery
+// instructions can be left out of the first private turn.
+//
+//nolint:gochecknoglobals // Immutable renderings of the embedded role, shared by all turns.
+var role, creationRole = plannerRoles()
+
+func plannerRoles() (string, string) {
+	const recovery = "<!-- recovery -->\n"
+	var initial []string
+	for paragraph := range strings.SplitSeq(roleText, "\n\n") {
+		if !strings.HasPrefix(paragraph, recovery) {
+			initial = append(initial, paragraph)
+		}
+	}
+	return strings.ReplaceAll(roleText, recovery, ""), strings.Join(initial, "\n\n")
+}
 
 // What a section says when it has no lines, and the states a turn is read by.
 const (
@@ -38,7 +55,8 @@ const (
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
 // failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
 // far origin's default branch is past the epic's base, as the turn read it, and a take main that has not ended
-// (originLines). Writers is the selection guidance for eligible writer profiles.
+// (originLines). Writers is the selection guidance for eligible writer profiles. The private
+// ordinary delivery asks for a verification selection in the same turn.
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -50,6 +68,17 @@ type Held struct {
 	KnownErr       error
 	Origin         []string
 	Writers        []string
+	ordinary       bool
+}
+
+// A turn claims all pending triggers together. Keep the full role for any other
+// wake, a reclaimed creation trigger, or work already present when the turn reads it.
+func (held Held) turnRole(epic store.ChangeRow, turn int64, triggers []store.EpicTrigger) string {
+	if held.ordinary && turn == 1 && len(triggers) == 1 && triggers[0].ID == "created" &&
+		epic.Parked == "" && len(epic.Tasks) == 0 && len(epic.Questions) == 0 && !held.Waiting {
+		return creationRole
+	}
+	return role
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
@@ -73,7 +102,7 @@ func Prompt(
 	history store.ParkHistory,
 ) (string, error) {
 	var out strings.Builder
-	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
+	fmt.Fprintln(&out, strings.TrimRight(held.turnRole(epic, turn, triggers), "\n"))
 	WriteSection(&out, "Reading the Change", readingLines(epic.ID))
 	last, found := lastTurn(epic.Turns, turn)
 	contract, err := CompactContractLines(epic)
@@ -119,6 +148,7 @@ func Prompt(
 	if len(held.Writers) > 0 {
 		WriteSection(&out, "Writer profiles", held.Writers)
 	}
+	out.WriteString(selectionSection(held.ordinary, epic))
 	return out.String(), nil
 }
 
