@@ -733,6 +733,21 @@ judgeholds() {
 	turn_close
 }
 
+# The greeting fixture's integrated review includes the writing step's
+# RELEASEDONE instruction. Answer the two proof claims before that step runs.
+greetingreview() {
+	turn_open
+	claim='"action":"SUCCEEDED","basis":"TestGreeting on the candidate","reason":"The greeting is hello","execution":"SUCCEEDED","executionReason":"go test passed","assertion":"SUCCEEDED","assertionReason":"TestGreeting checks the returned string","reviewUncertainties":[]'
+	structured='{"status":"done","reason":"Reviewed the greeting change","challenges":['
+	structured=$structured'{"source":"agreement","duty":"conformance","challenge":"Expected greeting","finding":"Returns hello","blocking":false,"claims":[1,2]},'
+	structured=$structured'{"source":"risk","duty":"performance","challenge":"Extra work","finding":"Constant return","blocking":false,"claims":[]},'
+	structured=$structured'{"source":"risk","duty":"security","challenge":"External inputs","finding":"No inputs","blocking":false,"claims":[]},'
+	structured=$structured'{"source":"before-after","duty":"assurance","challenge":"Regression coverage","finding":"TestGreeting went from red to green","blocking":false,"claims":[1,2]},'
+	structured=$structured'{"source":"destination","duty":"release","challenge":"Release target","finding":"Local main","blocking":false,"claims":[]}],'
+	structured=$structured'"claims":[{"index":1,'"$claim"'},{"index":2,'"$claim"'}]}'
+	turn_close
+}
+
 # releasedone starts a turn, waits until fakeclaude.release exists in its directory, makes an empty commit there, and ends
 # the turn with a success result whose structured output returns that commit as the step's one commit, with its evidence.
 # The evidence holds JUDGERELEASED, so a release judge's prompt, which carries that evidence, is answered as a judge.
@@ -945,6 +960,7 @@ while next; do
 			result_text=redacted
 			terminal_reason=completed
 			case $prompt in
+				*"Integrated release review."*"TestGreeting"*) mode=greetingreview ;;
 				*"Row numbers apply only to this step."*) mode=memberadmission ;;
 				*LEFTOVERHOLD:*) mode=leftoverhold ;;
 				*LEFTOVER:*) mode=leftover ;;
@@ -1032,6 +1048,7 @@ while next; do
 				pair) pair ;;
 				readdone) readdone ;;
 				stepdone) stepdone ;;
+				greetingreview) greetingreview ;;
 				memberadmission) memberadmission ;;
 				judgeholds) judgeholds ;;
 				judgereleased) judgereleased ;;

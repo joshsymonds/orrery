@@ -1,18 +1,23 @@
 package integration_test
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/store/pgtest"
-
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	publicv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/store/pgtest"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -65,56 +70,192 @@ func newReleaseRig(t *testing.T) *buildRig {
 	t.Helper()
 	r := newNodesRig(t)
 	stepReadoptWrite(t, filepath.Join(r.f.root, "config", "orrery", "role-definitions.toml"),
-		roleDefinitionsText(releaseRole, judgeRole))
+		roleDefinitionsText(releaseRole, judgeRole, evidenceKillAgent, "planner"))
 	claude := filepath.Join(r.f.root, "home", ".claude")
 	r.f.env = append(r.f.env, "CLAUDE_CONFIG_DIR="+claude)
 	stepReadoptWrite(t, filepath.Join(r.repo, ".git", "info", "exclude"), "fakeclaude.*\n")
+	for name, contents := range project.Files() {
+		path := filepath.Join(r.repo, name)
+		if name == ".orrery/project.toml" {
+			pools, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contents = string(pools) + "\n" + contents
+		}
+		stepReadoptWrite(t, path, contents)
+		if strings.HasPrefix(contents, "#!") {
+			if err := os.Chmod(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stepReadoptGit(t, r.repo, "add", "-A")
+	stepReadoptGit(t, r.repo, "commit", "-qm", "declare the release checks")
 	origin := filepath.Join(r.f.root, "origin.git")
 	stepReadoptGit(t, r.f.root, "clone", "-q", "--bare", r.repo, origin)
 	stepReadoptGit(t, r.repo, "remote", "add", "origin", origin)
+	stepReadoptWrite(t, filepath.Join(r.repo, "greeting.go"), project.Fixed)
+	stepReadoptGit(t, r.repo, "commit", "-qam", "fix the greeting")
+	r.base = stepReadoptGit(t, r.repo, "rev-parse", "HEAD")
 	stepReadoptGit(t, r.repo, "update-ref", build.BranchRef(buildRigEpic), r.base)
 	return r
 }
 
-// seedReleaseEpic stores the rig's epic at phase clean, pinned to the release workflow, with steps as its release
-// steps, and a frozen review at its base, as an epic that ended clean has. The epic plans nothing, so its release is
-// the only work it runs.
+type releaseDeclaration struct{ object string }
+
+func (d releaseDeclaration) ReadProofBlob(_ context.Context, _, _, _, path string) (string, []byte, bool, error) {
+	return d.object, []byte(project.Files()[proof.DeclarationPath]), path == proof.DeclarationPath, nil
+}
+
+// Seed an accepted single-Change delivery and the completed integration that
+// the independent release reviewer reads before the first writing step.
 func seedReleaseEpic(t *testing.T, r *buildRig, steps ...store.EpicReleaseStep) {
 	t.Helper()
 	ctx := t.Context()
-	st, err := store.Open(ctx, r.f.dbPath, storetest.NoSync())
-	if err != nil {
-		t.Fatalf("open store: %v", err)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	created := time.Unix(1700000000, 0)
-	if err = st.CreateEpic(ctx, store.ChangeRow{
+	st, err := store.Open(ctx, r.f.dbPath, storetest.NoSync())
+	check(err)
+	at := time.Unix(evidenceKillAt, 0)
+	actor := seedEvidenceDirector(t, st, r.repo)
+	const design = "release-test"
+	const agreement = "build-0123456/release"
+	const claim = "TestGreeting passes: greeting() returns hello"
+	base := stepReadoptGit(t, r.repo, "rev-parse", "HEAD^")
+	spec := &v1.EpicContract{
+		Id:         agreement,
+		Repository: r.repo,
+		Title:      "Ship the release",
+		Intent:     "run a release through real steps",
+		Care:       "severe",
+		Base:       base,
+		Requirements: []*v1.EpicRequirement{
+			{
+				Id:   "R1",
+				Text: claim,
+				Item: &v1.EvidenceItem{
+					Kind:       "test",
+					Tests:      []string{"greeting_test.go"},
+					Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."},
+					Limit:      60,
+					Judge:      evidenceKillAgent,
+					Conclusion: claim,
+				},
+			},
+		},
+	}
+	check(st.CreateDesign(ctx, store.Design{ID: design, Title: spec.Title, Conversation: actor, Created: at}))
+	body, err := protojson.Marshal(spec)
+	check(err)
+	check(st.ProposeContractInDesign(ctx, design, agreement, store.ContractVersion{
+		Repository: r.repo, Title: spec.Title, Care: spec.Care, Body: string(body), Writer: actor, At: at.Unix()}))
+	spec.Id = buildRigEpic
+	body, err = protojson.Marshal(spec)
+	check(err)
+	member := &publicv1.DeliveryChange{
+		Workflow:      nodesName,
+		Id:            buildRigEpic,
+		Repository:    r.repo,
+		Host:          testHost,
+		Base:          base,
+		Title:         spec.Title,
+		Target:        "main",
+		Reason:        claim,
+		Owns:          []string{"R1"},
+		Specification: string(body),
+	}
+	request := &publicv1.DeliveryDecideRequest{
+		Action:   "plan",
+		Contract: agreement,
+		Version:  1,
+		Reason:   claim,
+		Proposed: &publicv1.DeliveryPlan{Changes: []*publicv1.DeliveryChange{member}},
+	}
+	stage := func(context.Context, string, []string) (store.AcceptedOpen, error) { return store.AcceptedOpen{}, nil }
+	_, err = st.DecideDelivery(ctx, request, "director", actor, at, nil, stage)
+	check(err)
+	object := func(path string) string { return stepReadoptGit(t, r.repo, "rev-parse", base+":"+path) }
+	pin, err := proof.Resolve(
+		ctx,
+		releaseDeclaration{object(proof.DeclarationPath)},
+		proof.ResolveRequest{Repository: r.repo, Host: testHost, Base: base, Authority: agreement},
+	)
+	check(err)
+	stages, err := proof.PinStages(pin, object(proof.StagePolicyPath), []byte(project.Files()[proof.StagePolicyPath]))
+	check(err)
+	req := store.RequirementOf(spec.Requirements[0])
+	row := store.ChangeRow{
+		Gates:        []store.EpicGate{{Name: "check", Argv: req.Item.Capture, Limit: req.Item.Limit}},
 		ID:           buildRigEpic,
+		Host:         testHost,
 		Repository:   r.repo,
-		Base:         r.base,
-		Title:        "Ship the release",
+		Base:         base,
+		Title:        spec.Title,
 		Approved:     "approved text",
-		Intent:       "run a release through real steps",
-		Care:         "severe",
+		Intent:       spec.Intent,
+		Care:         spec.Care,
 		Approach:     "release steps",
 		ReleaseThen:  releaseThen,
 		Checks:       "just check",
-		Phase:        store.PhaseClean,
-		Created:      created,
-		Changed:      created,
+		Phase:        "accepted",
+		Created:      at,
+		Changed:      at,
 		Workflow:     nodesPin(t, releaseNodesText),
 		ReleaseSteps: steps,
 		Requirements: []store.ChangeRequirement{
-			{ID: "R1", Text: "the release is tagged", Evidence: "release test", Kind: "test"},
+			req,
 		},
-		Exclusions: []string{buildRigExclusion},
-		Decisions:  []store.EpicDecision{{Text: buildRigDecision}},
-	}); err != nil {
-		t.Fatalf("create epic: %v", err)
+		Exclusions:  []string{buildRigExclusion},
+		Decisions:   []store.EpicDecision{{Text: buildRigDecision}},
+		ProofPin:    pin,
+		ProofStages: stages,
 	}
-	if err = st.Close(); err != nil {
-		t.Fatalf("close store: %v", err)
+	request.Action, request.Plan, request.Proposed = "begin", 1, nil
+	_, err = st.DecideDelivery(ctx, request, "owner", "", at, []store.ChangeRow{row}, stage)
+	check(err)
+	_, err = st.ClaimTurn(ctx, buildRigEpic, at)
+	check(err)
+	turn := store.PlannerTurnResult{
+		Outline: "Fix greeting", Outcome: "complete",
+		Tasks: []store.EpicTaskInput{{
+			Title: "Fix greeting", Deliverable: "hello", Files: []string{"greeting.go"},
+			Requirements: []string{req.ID}, Gate: "check", Evidence: req.Item,
+		}},
 	}
+	check(st.CompleteTurn(ctx, buildRigEpic, 1, turn, at))
+	accepted := store.TaskBuild{Stage: build.StageVerify, Attempt: 1, Base: base, Revision: r.base}
+	check(st.SetTaskBuild(ctx, buildRigEpic, 1, store.TaskBuild{}, accepted))
+	check(st.AcceptTask(ctx, buildRigEpic, 1, accepted, "reviewed"))
+	run := store.NodeRun{
+		Path:    "integrate",
+		Node:    "integrate",
+		Kind:    "integrate",
+		ID:      store.NodeRunID(buildRigEpic, "integrate", 0, ""),
+		Attempt: 1,
+	}
+	check(st.StartNodes(ctx, buildRigEpic, []store.NodeRun{run}, nil, at))
+	check(st.PrepareNode(ctx, buildRigEpic, run.Path, 1, r.base, ""))
+	check(st.RecordNodeResult(ctx, buildRigEpic, run.Path, 1, `{"verification":{"turn":1,"step":"planner"}}`))
+	capture := func(id, path, revision string, exit int, output string) {
+		receipt := store.NodeCheck{
+			ID: id, Epic: buildRigEpic, Path: path, Revision: revision, Argv: req.Item.Capture, Limit: req.Item.Limit,
+		}
+		check(st.AddNodeCheck(ctx, receipt, at))
+		check(st.EndNodeCheck(ctx, id, store.NodeCheckEnd{Exit: exit, Stdout: output}, at))
+	}
+	capture("red", store.OrdinaryReceiptPath(1, 0, "red", 0), base, 1, "--- FAIL: TestGreeting\n")
+	capture("green", store.OrdinaryReceiptPath(1, 0, "green", 0), r.base, 0, "--- PASS: TestGreeting\n")
+	capture(store.NodeWorkID(run.ID, 1, "repro R1"), run.Path, base, 1, "--- FAIL: TestGreeting\n")
+	end := store.BatchEnd{Path: run.Path, Attempt: run.Attempt, Outcome: "passed"}
+	check(st.EndBatch(ctx, buildRigEpic, end, nil, at))
 	freezeReviewRow(t, r.f.dbPath, buildRigEpic, r.base)
+	check(st.EndEpic(ctx, buildRigEpic, store.PhaseClean, "", nil, at))
+	check(st.Close())
 }
 
 // freezeReviewRow stores the review of epic id as frozen at revision in the store file at path, the row a review
@@ -151,13 +292,40 @@ func releaseRunOf(epic *v1.StoredEpic, part string, position int64) (*v1.EpicRel
 // passReleaseUntil signals daemon, which runs with --flow-ticks at ack, to run its flow one pass at a time until done
 // reports true, as passUntil does. what names the state it waits for. It has no deadline of its own: each pass is
 // awaited in ack, and an orreryd that exits fails the test from its watcher, which the next pass's wait ends on.
-func (r *buildRig) passReleaseUntil(t *testing.T, daemon *orreryProcess, ack, what string, done func() bool) {
+func (r *buildRig) passReleaseUntil(
+	t *testing.T,
+	daemon *orreryProcess,
+	ack, what string,
+	done func(*v1.StoredEpic) bool,
+) {
 	t.Helper()
-	for !done() {
+	for {
+		epic := r.releaseEpic(t)
+		if done(epic) {
+			break
+		}
+		if epic.GetPhase() == store.PhaseStopped || epic.GetParked() != "" {
+			t.Fatalf("waiting for %s, release stopped: %s", what, epic.GetParked())
+		}
 		stopIfFailed(t)
 		r.signalPass(t, daemon, ack)
 	}
 	t.Logf("reached %s", what)
+}
+
+func (r *buildRig) awaitReleaseStep(t *testing.T, daemon *orreryProcess, ack, role string) *v1.Step {
+	t.Helper()
+	var found *v1.Step
+	r.passReleaseUntil(t, daemon, ack, role+" step to start", func(*v1.StoredEpic) bool {
+		for _, s := range r.epicSteps(t) {
+			if s.GetAgent() == role {
+				found = s
+				return true
+			}
+		}
+		return false
+	})
+	return found
 }
 
 // TestReleaseRunsStepsThroughRealOrreryd proves that orreryd runs a clean epic's release through real steps. Its release
@@ -169,8 +337,7 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	r.passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
-	step := r.epicSteps(t)[0]
+	step := r.awaitReleaseStep(t, daemon, ack, releaseRole)
 	wt := filepath.Join(r.stateDir, releaseWorktrees, step.GetId(), releaseWorktreeName)
 	if step.GetAgent() != releaseRole || step.GetReadOnly() || step.GetTask() != "" ||
 		step.GetEpic() != buildRigEpic || step.GetRevision() != r.base || step.GetWorkspace() != wt {
@@ -190,25 +357,13 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 		t.Fatalf("release step %s ended %q, want done", step.GetId(), end)
 	}
 
-	r.passReleaseUntil(t, daemon, ack, "the judge to start", func() bool { return len(r.epicSteps(t)) == 2 })
+	judge := r.awaitReleaseStep(t, daemon, ack, judgeRole)
 	run, ok := releaseRunOf(r.releaseEpic(t), store.ReleasePartStep, 1)
 	if !ok || !run.GetPassed() || run.GetEnd() != "done" || run.GetEvidence() != releaseEvidence ||
 		len(run.GetCommits()) != 1 || run.GetHead() != run.GetCommits()[0] || run.GetHead() == r.base {
 		t.Fatalf("release step 1 %+v when the judge started, want passed at one new commit with its evidence", run)
 	}
 
-	// The judge is the epic's step that is not the release step. It is read-only at the candidate, which is the base
-	// here, and its own worktree holds the fake claude's files. ListSteps does not order steps that started in the same
-	// second, so the judge is found by its id.
-	var judge *v1.Step
-	for _, s := range r.epicSteps(t) {
-		if s.GetId() != step.GetId() {
-			judge = s
-		}
-	}
-	if judge == nil {
-		t.Fatalf("epic %s holds no step besides release step %s", buildRigEpic, step.GetId())
-	}
 	if judge.GetAgent() != judgeRole || !judge.GetReadOnly() || judge.GetRevision() != r.base ||
 		judge.GetEpic() != buildRigEpic {
 		t.Fatalf("judge step %+v, want a read-only step under role %s at base %s", judge, judgeRole, r.base)
@@ -221,8 +376,8 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	})
 	stepReadoptTouch(t, filepath.Join(judge.GetWorktree(), "fakeclaude.release"))
 	r.awaitEnd(t, daemon, judge.GetId())
-	r.passReleaseUntil(t, daemon, ack, "the judge's run to be recorded", func() bool {
-		_, recorded := releaseRunOf(r.releaseEpic(t), store.ReleasePartJudge, 0)
+	r.passReleaseUntil(t, daemon, ack, "the judge's run to be recorded", func(epic *v1.StoredEpic) bool {
+		_, recorded := releaseRunOf(epic, store.ReleasePartJudge, 0)
 		return recorded
 	})
 	judged, _ := releaseRunOf(r.releaseEpic(t), store.ReleasePartJudge, 0)
@@ -231,8 +386,8 @@ func TestReleaseRunsStepsThroughRealOrreryd(t *testing.T) {
 	}
 
 	// orreryd's Ending is the store's EndEpic: the passed judge ends the epic released with one tell that names no gap.
-	r.passReleaseUntil(t, daemon, ack, "the judge's ending to release the epic", func() bool {
-		return r.releaseEpic(t).GetPhase() == releasedPhase
+	r.passReleaseUntil(t, daemon, ack, "the judge's ending to release the epic", func(epic *v1.StoredEpic) bool {
+		return epic.GetPhase() == releasedPhase
 	})
 	released := r.releaseEpic(t)
 	if released.GetPhase() != releasedPhase {
@@ -260,15 +415,14 @@ func TestReleaseStepNotDoneStopsRelease(t *testing.T) {
 	daemon, ack := r.startPassDaemon(t, "first")
 	t.Cleanup(func() { clearHolders(t, r.stateDir) })
 
-	r.passReleaseUntil(t, daemon, ack, "the release step to start", func() bool { return len(r.epicSteps(t)) == 1 })
-	step := r.epicSteps(t)[0]
+	step := r.awaitReleaseStep(t, daemon, ack, releaseRole)
 	r.awaitEnd(t, daemon, step.GetId())
 	if end := r.stepRow(t, step.GetId()).GetEnd(); end == "done" {
 		t.Fatalf("release step %s ended done, want a step that does not end done", step.GetId())
 	}
 
-	r.passReleaseUntil(t, daemon, ack, "the release to stop", func() bool {
-		return r.releaseEpic(t).GetPhase() == store.PhaseStopped
+	r.passReleaseUntil(t, daemon, ack, "the release to stop", func(epic *v1.StoredEpic) bool {
+		return epic.GetPhase() == store.PhaseStopped
 	})
 	epic := r.releaseEpic(t)
 	run, ok := releaseRunOf(epic, store.ReleasePartStep, 1)
