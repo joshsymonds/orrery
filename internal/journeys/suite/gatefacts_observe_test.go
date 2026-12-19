@@ -11,7 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	enginepb "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/fixture"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
@@ -25,6 +29,64 @@ type gateCapture struct {
 func (c *gateCapture) Emit(e journeys.Event) journeys.Event {
 	c.events = append(c.events, e)
 	return e
+}
+
+func TestGateMetricsBindBothCommands(t *testing.T) {
+	t.Parallel()
+	const repo = "/work/project"
+	capture := []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."}
+	for name, edit := range map[string]func(*enginepb.CommandMetricsResponse){
+		"complete":       nil,
+		"wrong project":  func(r *enginepb.CommandMetricsResponse) { r.Project = "another" },
+		"wrong command":  func(r *enginepb.CommandMetricsResponse) { r.Argv = []string{"scripts/check"} },
+		"omitted run":    func(r *enginepb.CommandMetricsResponse) { r.Page.Omitted, r.Page.Total = 1, 4 },
+		"repeated grant": func(r *enginepb.CommandMetricsResponse) { r.Runs[1].Grant = r.Runs[0].Grant },
+	} {
+		var replies, requests bytes.Buffer
+		write := json.NewEncoder(&replies)
+		commands := [][]string{{"scripts/check"}, capture}
+		for i, argv := range commands {
+			res := &enginepb.CommandMetricsResponse{Project: repo, Argv: argv, Page: &enginepb.SignalPageResult{}}
+			if i == 1 {
+				for _, grant := range []string{"red", "witness", "green"} {
+					res.Runs = append(res.Runs, &enginepb.CommandRun{Kind: "node check", Grant: grant})
+				}
+				res.Page.Total = 3
+				if edit != nil {
+					edit(res)
+				}
+			}
+			out, err := protojson.Marshal(res)
+			if err != nil || write.Encode(effect{Output: out}) != nil {
+				t.Fatal("encode metrics response", err)
+			}
+		}
+		rec := &gateCapture{}
+		d := delivery{rt: &runtime{World: &fixture.World{Repo: repo}}}
+		err := d.checkMetrics(&turn{rec: rec, send: json.NewEncoder(&requests), read: json.NewDecoder(&replies)})
+		if edit != nil {
+			if err == nil {
+				t.Errorf("accepted %s", name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := json.NewDecoder(&requests)
+		for _, argv := range commands {
+			var a action
+			var q enginepb.CommandMetricsRequest
+			if read.Decode(&a) != nil || !slices.Equal(a.Argv, []string{"/bin/orrery", "tool", "command_metrics"}) ||
+				protojson.Unmarshal(a.Input, &q) != nil || q.GetProject() != repo || !slices.Equal(q.GetArgv(), argv) {
+				t.Errorf("missing exact metrics read for %q", argv)
+			}
+		}
+		var captures []gateSize
+		if !gateRead(rec.events, captureGrantsEvent, &captures) || len(captures) != 3 {
+			t.Error("missing capture admission evidence")
+		}
+	}
 }
 
 // gateSecret is a value a real launch inherits that must never leave the world.

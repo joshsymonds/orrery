@@ -28,13 +28,14 @@ import (
 //   - gateFactsEvent end: Command from "observer", once, after rt.verifyDelivery. Data is []gateLaunch as JSON, one per
 //     trace that the project's scripts/check and scripts/proof wrote under $HOME/journey-effects as they started. Each is
 //     reduced to the facts gateLaunch names; no other argv, directory or environment value is kept.
-//   - gateSizesEvent end: the Director reads the admitted package checks through
-//     command_metrics in its combined judgment or failure handoff.
+//   - gateSizesEvent and captureGrantsEvent end: the Director reads the admitted package checks
+//     and greeting captures through command_metrics in its combined judgment or failure handoff.
 //
-// Either event with Outcome failed carries no Data, and its check fails closed.
+// A failed observation carries no Data, and its check fails closed.
 const (
-	gateFactsEvent = "gate-facts"
-	gateSizesEvent = "gate-sizes"
+	gateFactsEvent     = "gate-facts"
+	gateSizesEvent     = "gate-sizes"
+	captureGrantsEvent = "capture-grants"
 )
 
 // The checks gateChecks reports, in gateRequired's order.
@@ -88,8 +89,7 @@ type gateLaunch struct {
 	Reviewed bool   `json:"reviewed"`
 }
 
-// gateSize is one run of the package gate as command_metrics answers it: its kind, whether it held a grant,
-// whether the grant received a ruling, and the admitted size. Ordinary grants also have attempt IDs.
+// gateSize keeps the admission facts from one run without exposing grant identities.
 type gateSize struct {
 	Kind    string   `json:"kind"`
 	Granted bool     `json:"granted"`
@@ -170,9 +170,9 @@ func gateObserved(name string) journeys.Event {
 	return journeys.Event{Source: "observer", Kind: journeys.Command, Name: name, Phase: "end", Outcome: "failed"}
 }
 
-// gateMetrics runs the step's /bin/orrery tool command_metrics in t for the check gate's runs in repo.
-func gateMetrics(t *turn, repo string) ([]gateSize, error) {
-	query := &enginepb.CommandMetricsRequest{Argv: []string{gateCheckScript}, Project: repo, Count: 100}
+// gateMetrics reads all runs for exactly argv in repo. A partial page cannot establish an exact count.
+func gateMetrics(t *turn, repo string, argv []string) ([]gateSize, error) {
+	query := &enginepb.CommandMetricsRequest{Argv: argv, Project: repo, Count: 100}
 	input, err := protojson.Marshal(query)
 	if err != nil {
 		return nil, fmt.Errorf("gate sizes: encode command_metrics input: %w", err)
@@ -186,8 +186,18 @@ func gateMetrics(t *turn, repo string) ([]gateSize, error) {
 	if err = answer.Unmarshal(bytes.TrimSpace(out), &res); err != nil {
 		return nil, fmt.Errorf("gate sizes: command_metrics answer: %w", err)
 	}
+	page := res.GetPage()
+	if res.GetProject() != repo || !slices.Equal(res.GetArgv(), argv) || page.GetNextCursor() != "" ||
+		page.GetOmitted() != 0 || page.GetTotal() != uint64(len(res.GetRuns())) {
+		return nil, errors.New("incomplete or mismatched command_metrics answer")
+	}
 	sizes := make([]gateSize, 0, len(res.GetRuns()))
+	seen := make(map[string]bool, len(res.GetRuns()))
 	for _, run := range res.GetRuns() {
+		if seen[run.GetGrant()] {
+			return nil, errors.New("repeated command_metrics grant")
+		}
+		seen[run.GetGrant()] = true
 		s := gateSize{Kind: run.GetKind(), Granted: run.GetGrant() != "", Ruled: run.GetLastRuling() != nil}
 		// Inspect the grant's sizing because the gate declares project resource floors.
 		if sized := run.GetFeedback().GetProvenance().GetSizing(); sized != nil {
@@ -290,13 +300,12 @@ func gateRequired() []string {
 	return []string{gateLimitCheck, gateAdmissionCheck, gateEnvironmentCheck, gateSizeCheck}
 }
 
-// gateChecks judges the gate facts among a delivery's events. The facts count only as exactly one ok gateFactsEvent
-// and one ok gateSizesEvent, each an end Command from "observer" whose Data decodes; otherwise the checks they feed
-// fail.
+// gateChecks requires one successful, decodable observer event for each set of facts.
 //
 //   - gateLimitCheck: at least one scripts/check launch, and every one ran under a holder with Limit gateLimitSeconds.
 //   - gateAdmissionCheck: at least one scripts/proof run launch; every such launch has Holder and Granted, every
-//     scripts/check launch has Granted, and none of either is Reserved.
+//     scripts/check launch has Granted, and none of either is Reserved. The baseline, reproduction and
+//     candidate must have three ordinary grants for the exact capture command.
 //   - gateEnvironmentCheck: at least one scripts/proof discover and one run launch; every scripts/proof launch is
 //     Reviewed and no scripts/check launch is, so the environment comes from the pinned wrapper and not the world.
 //   - gateSizeCheck: the controller admitted the package check at the declared resource floors.
@@ -314,9 +323,10 @@ func movementGateChecks(events []journeys.Event) []journeys.Check {
 // A moving target requires a distinct launch and grant on each exact merge.
 func gateChecksFor(events []journeys.Event, gates int) []journeys.Check {
 	var launches []gateLaunch
-	var sizes []gateSize
+	var sizes, captures []gateSize
 	facts := gateRead(events, gateFactsEvent, &launches)
 	sized := gateRead(events, gateSizesEvent, &sizes)
+	captured := gateRead(events, captureGrantsEvent, &captures)
 
 	checks, runs := gateEvery(launches, gateCheckScript, ""), gateEvery(launches, gateProofScript, gateRun)
 	discoveries, proofs := gateEvery(launches, gateProofScript, gateDiscover), gateEvery(launches, gateProofScript, "")
@@ -333,18 +343,24 @@ func gateChecksFor(events []journeys.Event, gates int) []journeys.Check {
 		}
 	}
 	limit = limit && named
-	admission := facts && len(runs) > 0 &&
+	// The engine runs each capture as an unnamed node check. Only the
+	// named package gate below declares CPU and memory floors.
+	unadmitted := func(s gateSize) bool {
+		return s.Kind != string(grants.KindNodeCheck) || !s.Granted || s.Ruled
+	}
+	admission := facts && len(runs) > 0 && captured && len(captures) == 3 &&
+		!slices.ContainsFunc(captures, unadmitted) &&
 		!slices.ContainsFunc(runs, func(l gateLaunch) bool { return !l.Holder || !l.Granted || l.Reserved }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return !l.Granted || l.Reserved })
 	environment := facts && len(discoveries) > 0 && len(runs) > 0 &&
 		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
 	sizedAs := func(s gateSize) bool {
-		return s.Kind == string(grants.KindNodeCheck) && s.Cores != nil && *s.Cores == gateCores && s.Memory != nil &&
+		return s.Cores != nil && *s.Cores == gateCores && s.Memory != nil &&
 			*s.Memory == gateNodeMemory
 	}
 	size := sized && len(sizes) > 0 && (gates <= 0 || len(sizes) == gates) &&
-		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled || !sizedAs(s) })
+		!slices.ContainsFunc(sizes, func(s gateSize) bool { return unadmitted(s) || !sizedAs(s) })
 
 	return []journeys.Check{
 		{Name: gateLimitCheck, Pass: limit},

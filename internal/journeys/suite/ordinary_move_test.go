@@ -585,8 +585,8 @@ func moveCommands(events []journeys.Event, broken bool, merges int) map[string]i
 	b["prompt/integrator"] = merges
 	b["integrator/git"] = 4 * merges
 	if broken {
-		delete(b, "director/combined")
-		b["director/orrery"] = 5
+		delete(b, "event/director/combined")
+		b["director/orrery"] = 6 // Proposal and both admission reads, without fulfillment.
 	} else {
 		b["start/verifier"] += merges
 		b["prompt/verifier"] += merges
@@ -718,15 +718,8 @@ func TestMovementNeedsAdmittedProofs(t *testing.T) {
 	discover := gateLaunch{Script: gateProofScript, Action: gateDiscover, Reviewed: true}
 	launches := append([]gateLaunch{check, merge, run, run}, slices.Repeat([]gateLaunch{discover}, 8)...)
 	accept := func() bool {
-		e := gateObserved(gateFactsEvent)
-		e.Outcome = "ok"
-		e.Data, _ = json.Marshal(launches)
-		for _, c := range movementGateChecks([]journeys.Event{e}) {
-			if c.Name != gateSizeCheck && !c.Pass {
-				return false
-			}
-		}
-		return true
+		events := gateFactEvents(t, gateMoved(gateEdit{launches: func([]gateLaunch) []gateLaunch { return launches }}))
+		return len(gateFailed(t, movementGateChecks(events))) == 0
 	}
 	if !accept() {
 		t.Fatal("valid proof launches rejected")

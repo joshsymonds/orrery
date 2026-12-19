@@ -43,6 +43,7 @@ func gateOrdinary() ([]gateLaunch, []gateSize) {
 type gateEdit struct {
 	launches func([]gateLaunch) []gateLaunch
 	sizes    func([]gateSize) []gateSize
+	captures func([]gateSize) []gateSize
 	events   func([]journeys.Event) []journeys.Event
 }
 
@@ -80,7 +81,7 @@ func gateEvents(edit func([]journeys.Event) []journeys.Event) gateEdit {
 	return gateEdit{events: edit}
 }
 
-// gateFactEvents is the observer's two events for launches and sizes, after edit.
+// gateFactEvents is the observer's launches and both command_metrics answers, after edit.
 func gateFactEvents(t *testing.T, edit gateEdit) []journeys.Event {
 	t.Helper()
 	launches, sizes := gateOrdinary()
@@ -90,11 +91,36 @@ func gateFactEvents(t *testing.T, edit gateEdit) []journeys.Event {
 	if edit.sizes != nil {
 		sizes = edit.sizes(sizes)
 	}
-	events := []journeys.Event{gateEvent(t, gateFactsEvent, launches), gateEvent(t, gateSizesEvent, sizes)}
+	captures := slices.Repeat([]gateSize{{Kind: string(grants.KindNodeCheck), Granted: true}}, 3)
+	if edit.captures != nil {
+		captures = edit.captures(captures)
+	}
+	events := []journeys.Event{
+		gateEvent(t, gateFactsEvent, launches),
+		gateEvent(t, gateSizesEvent, sizes),
+		gateEvent(t, captureGrantsEvent, captures),
+	}
 	if edit.events != nil {
 		events = edit.events(events)
 	}
 	return events
+}
+
+func TestGateCaptureAdmission(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func([]gateSize) []gateSize{
+		"absent":     func([]gateSize) []gateSize { return nil },
+		"missing":    func(s []gateSize) []gateSize { return s[:2] },
+		"extra":      func(s []gateSize) []gateSize { return append(s, s[0]) },
+		"ungranted":  func(s []gateSize) []gateSize { s[1].Granted = false; return s },
+		"ruled":      func(s []gateSize) []gateSize { s[2].Ruled = true; return s },
+		"wrong kind": func(s []gateSize) []gateSize { s[0].Kind = string(grants.KindCapture); return s },
+	} {
+		events := gateFactEvents(t, gateEdit{captures: change})
+		if failed := gateFailed(t, gateChecks(events)); !slices.Equal(failed, []string{gateAdmissionCheck}) {
+			t.Errorf("%s: failed %v, want only capture admission", name, failed)
+		}
+	}
 }
 
 func gateEvent(t *testing.T, name string, v any) journeys.Event {
@@ -211,7 +237,19 @@ func TestGateVerdict(t *testing.T) {
 		{"sizes unread", size, gateUnread(gateSizesEvent)},
 		{"sizes from a participant", size, gateFrom(gateSizesEvent, "planner")},
 		{"sizes twice", size, gateEvents(func(es []journeys.Event) []journeys.Event { return append(es, es[1]) })},
-		{"sizes absent", size, gateEvents(func(es []journeys.Event) []journeys.Event { return es[:1] })},
+		{
+			"sizes absent",
+			size,
+			gateEvents(func(es []journeys.Event) []journeys.Event { return slices.Delete(es, 1, 2) }),
+		},
+		{"capture metrics unread", admission, gateUnread(captureGrantsEvent)},
+		{"capture metrics from participant", admission, gateFrom(captureGrantsEvent, "director")},
+		{
+			"capture metrics twice",
+			admission,
+			gateEvents(func(es []journeys.Event) []journeys.Event { return append(es, es[2]) }),
+		},
+		{"capture metrics absent", admission, gateEvents(func(es []journeys.Event) []journeys.Event { return es[:2] })},
 		{"nothing observed", gateRequired(), gateEvents(func([]journeys.Event) []journeys.Event { return nil })},
 	}
 	for _, c := range cases {
@@ -270,7 +308,8 @@ func gateMoved(edit gateEdit) gateEdit {
 			}
 			return ss
 		},
-		events: edit.events,
+		captures: edit.captures,
+		events:   edit.events,
 	}
 }
 

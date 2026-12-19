@@ -140,16 +140,28 @@ func deliveryDecisions(events []journeys.Event, roles ...string) bool {
 }
 
 func (d *delivery) checkMetrics(t *turn) error {
-	metrics, err := gateMetrics(t, d.rt.Repo)
-	if err != nil {
-		return err
+	// The package gate and the three engine captures have different argv.
+	// Read both through the Director's own permissions before the turn ends.
+	capture := []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + workflow.TestName + "$", "."}
+	for _, command := range []struct {
+		name string
+		argv []string
+	}{
+		{gateSizesEvent, []string{gateCheckScript}},
+		{captureGrantsEvent, capture},
+	} {
+		e := gateObserved(command.name)
+		metrics, err := gateMetrics(t, d.rt.Repo, command.argv)
+		if err == nil {
+			e.Data, err = json.Marshal(metrics)
+		}
+		if err == nil {
+			e.Outcome = "ok"
+		}
+		t.rec.Emit(e)
+		if err != nil {
+			return err
+		}
 	}
-	e := gateObserved(gateSizesEvent)
-	e.Data, err = json.Marshal(metrics)
-	if err != nil {
-		return err
-	}
-	e.Outcome = "ok"
-	t.rec.Emit(e)
 	return nil
 }
