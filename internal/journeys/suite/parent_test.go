@@ -75,6 +75,7 @@ func prepare(t *testing.T) runner {
 		t.Context(),
 		"go",
 		"build",
+		"-tags=orrery_private_delivery",
 		"-o",
 		bin+"/",
 		"../../../cmd/orrery",
