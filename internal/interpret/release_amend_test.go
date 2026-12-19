@@ -75,7 +75,8 @@ func TestAmendmentAppliesWhileTheReleaseReplans(t *testing.T) {
 		t.Fatalf("evidence calls = %+v, want %+v", got, want)
 	}
 	judge(t, w.s, amended.RedRun, 1, evidence.VerdictFails)
-	if err := w.runner.passAmendment(t.Context(), w.flowOf(runEpic).Epic, amended); !errors.Is(err, proof.ErrMissingProgress) {
+	err := w.runner.passAmendment(t.Context(), w.flowOf(runEpic).Epic, amended)
+	if !errors.Is(err, proof.ErrMissingProgress) {
 		t.Fatalf("failed red without baseline assessment = %v, want missing proof", err)
 	}
 	if stored := firstAmendment(t, w.s); stored.State != store.AmendmentChecking ||

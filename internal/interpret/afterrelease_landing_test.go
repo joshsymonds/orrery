@@ -75,8 +75,14 @@ func TestAfterReleaseLandingNotMovedByLaterRelease(t *testing.T) {
 	mergeRemote(t, w.repo)
 	nodeEpicBranch(t, w.repo, "epic.txt")
 	w.createEpic(runEpic, store.PhaseClean)
+
 	// End the step-free release without consuming the workflow node needed for the later release.
-	done := Action{Kind: ActWork, Work: kinds.ActEnding, Outcome: phaseDone, Output: kinds.EndingBody(phaseDone, nil, nil)}
+	done := Action{
+		Kind:    ActWork,
+		Work:    kinds.ActEnding,
+		Outcome: phaseDone,
+		Output:  kinds.EndingBody(phaseDone, nil, nil),
+	}
 	if err := w.runner.endEpic(t.Context(), w.flowOf(runEpic).Epic, done, runClock()); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +94,8 @@ func TestAfterReleaseLandingNotMovedByLaterRelease(t *testing.T) {
 	// select the candidate, run the step and prove the later release.
 	later := runClock().Add(time.Hour)
 	w.runner.now = func() time.Time { return later }
-	if err := w.s.ReplaceReleaseSteps(t.Context(), runEpic, []store.EpicReleaseStep{tagStep()}, releaseThen); err != nil {
+	steps := []store.EpicReleaseStep{tagStep()}
+	if err := w.s.ReplaceReleaseSteps(t.Context(), runEpic, steps, releaseThen); err != nil {
 		t.Fatal(err)
 	}
 	w.pinRelease(runEpic)
@@ -114,8 +121,8 @@ func TestAfterReleaseLandingNotMovedByLaterRelease(t *testing.T) {
 	}
 
 	after := w.flowOf(runEpic).Epic
-	if after.Phase != phaseReleased {
-		t.Fatalf("epic phase after the later release = %q, want released", after.Phase)
+	if after.Phase != phaseReleased || !after.PhaseAt.Equal(later) {
+		t.Fatalf("later phase %q at %v, want released at %v", after.Phase, after.PhaseAt, later)
 	}
 	if !after.Landing.Equal(runClock()) {
 		t.Errorf("landing after the later release = %v, want the first landing, %v", after.Landing, runClock())

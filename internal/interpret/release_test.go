@@ -285,16 +285,14 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			if logs != "" {
 				t.Errorf("logs = %q, want none: the first release step starts", logs)
 			}
-			if step := w.started(w.stepID(1)); step.Revision != candidate {
-				t.Errorf("step 1 start = %+v, want it started at candidate %s", step, candidate)
-			}
 			index := btoi(tc.behind) // Only the merge starts an integrator before step one.
-			if calls := w.fakes.steps.calls; len(calls) != index+1 || calls[index].ID != w.stepID(1) {
-				t.Fatalf("step starts = %+v, want step 1 at index %d", calls, index)
+			calls := w.fakes.steps.calls
+			if len(calls) != index+1 || calls[index].ID != w.stepID(1) || calls[index].Revision != candidate {
+				t.Fatalf("step starts = %+v, want step 1 at index %d on %s", calls, index, candidate)
 			}
-			before := w.ordered.before[index]
-			if got := releaseRunsOf(before, store.ReleasePartCandidate); !reflect.DeepEqual(got, []store.ReleaseRun{want}) {
-				t.Errorf("candidate at step 1 start = %+v, want %+v", got, want)
+			stored := releaseRunsOf(w.ordered.before[index], store.ReleasePartCandidate)
+			if !reflect.DeepEqual(stored, []store.ReleaseRun{want}) {
+				t.Errorf("candidate at step 1 start = %+v, want %+v", stored, want)
 			}
 			if len(w.fakes.checks.calls) != btoi(tc.behind) {
 				t.Errorf("checks = %+v, want one Done gate only for a merge", w.fakes.checks.calls)
