@@ -143,12 +143,14 @@ func scanUsage(ctx context.Context, tx *sql.Tx, query, arg string, scan func(*sq
 // stored integration round or evidence item; keep everything else at change scope. Each step occurs
 // once even if the same integration step was recorded in multiple rounds.
 const outcomeSteps = `WITH tasks AS (
-    SELECT epic, seq, 'T'||seq AS label, status FROM epic_tasks WHERE $1::text = '' OR epic = $1::text
+    SELECT epic, seq, 'T'||seq AS label, status, turn, writer, writer_reason
+    FROM epic_tasks WHERE $1::text = '' OR epic = $1::text
 ), integrations AS (
     SELECT epic, step, 'T'||MIN(task) AS label FROM integrate_rounds
     WHERE step <> '' AND ($1::text = '' OR epic = $1::text) GROUP BY epic, step HAVING MIN(task) = MAX(task)
 ), work AS (
-    SELECT s.id, s.epic, s.role, s.agent, s.started, s.ended, s.end_value, COALESCE(t.label, '') AS task
+    SELECT s.id, s.epic, s.role, s.agent, s.started, s.ended, s.end_value, s.revision, s.prompt_bytes,
+        COALESCE(t.label, '') AS task
     FROM steps s
     LEFT JOIN integrations i ON i.epic = s.epic AND i.step = s.id
     LEFT JOIN evidence_runs ev ON ev.id = substr(s.task, 10) AND s.task = 'evidence-'||ev.id AND ev.epic = s.epic
@@ -180,7 +182,7 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
     SELECT r.epic, j.value::bigint AS seq, COUNT(DISTINCT r.round) AS rounds
     FROM epic_review_rounds r, json_array_elements_text(r.tasks::json) j WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, j.value
 ), subjects AS (
-    SELECT e.id AS epic, 0 AS seq, '' AS label, '' AS status, '[]' AS requirements,
+    SELECT e.id AS epic, 0 AS seq, '' AS label, '' AS status, '[]' AS requirements, '[]' AS selections,
         (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id) AS reviews,
         (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id AND verdict = 'fails') AS failed,
         (SELECT COUNT(*) FROM epic_ledger WHERE epic = e.id) AS findings,
@@ -191,13 +193,25 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
         (SELECT COALESCE(json_agg(requirement)::text,'[]') FROM (
             SELECT requirement FROM epic_task_requirements WHERE epic = t.epic AND task = t.seq
             UNION SELECT requirement FROM epic_task_contributes WHERE epic = t.epic AND task = t.seq)),
+        -- Version one lives on the task. As in store.overlayVersions, a later
+        -- version changes the assignment only when applied with a writer.
+        (SELECT COALESCE(json_agg(choice ORDER BY choice.version)::text,'[]') FROM (
+            SELECT 1 AS version, 'planner' AS source, COALESCE(p.step,'') AS step,
+                t.writer, t.writer_reason AS reason WHERE t.writer <> ''
+            UNION ALL
+            SELECT version, source, step, writer, writer_reason FROM epic_task_versions
+            WHERE epic = t.epic AND task = t.seq AND state = 'applied' AND writer <> ''
+        ) choice),
         (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq),
         (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq AND verdict = 'fails'),
         (SELECT COUNT(*) FROM epic_task_findings WHERE epic = t.epic AND task = t.seq), COALESCE(c.rounds,0)
-    FROM tasks t LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
+    FROM tasks t
+    LEFT JOIN epic_turns p ON p.epic = t.epic AND p.seq = t.turn
+    LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
 )
 SELECT s.epic, COALESCE(a.design, d.design, old.id, ''), COALESCE(m.contract, old.id, ''),
-    COALESCE(m.authorized_version,0), COALESCE(m.authorized_plan,0), e.phase, e.release_tag, s.label, s.status, s.requirements, COALESCE(w.profiles,'[]'),
+    COALESCE(m.authorized_version,0), COALESCE(m.authorized_plan,0), e.phase, e.release_tag, s.label, s.status,
+    s.requirements, s.selections, COALESCE(w.profiles,'[]'),
     COALESCE(w.attempts,0), s.reviews, s.failed, s.findings, s.rounds, COALESCE(g.runs,0),
     COALESCE(g.retries,0), COALESCE(g.cpu,0), COALESCE(g.unknown,0), COALESCE(g.duration,0),
     COALESCE(w.recoveries,0), w.span
@@ -215,7 +229,7 @@ ORDER BY s.epic, s.seq`
 
 func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 	row := &outcomeRow{Costs: []outcomeCost{}, Steps: []outcomeStep{}}
-	var requirements, profiles string
+	var requirements, selections, profiles string
 	if err := rows.Scan(
 		&row.Change,
 		&row.Design,
@@ -227,6 +241,7 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 		&row.Task,
 		&row.Status,
 		&requirements,
+		&selections,
 		&profiles,
 		&row.Attempts,
 		&row.Reviews,
@@ -246,6 +261,9 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 	if err := json.Unmarshal([]byte(requirements), &row.Requirements); err != nil {
 		return nil, fmt.Errorf("read requirements: %w", err)
 	}
+	if err := json.Unmarshal([]byte(selections), &row.WriterSelections); err != nil {
+		return nil, fmt.Errorf("read writer selections: %w", err)
+	}
 	if err := json.Unmarshal([]byte(profiles), &row.Profiles); err != nil {
 		return nil, fmt.Errorf("read profiles: %w", err)
 	}
@@ -259,7 +277,8 @@ const outcomeOwners = outcomeSteps + `, owners AS (
     SELECT MIN(id) AS id, usage_key FROM session_usage_keys WHERE usage_key <> ''
     GROUP BY usage_key HAVING COUNT(*) = 1
 )
-SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value, COALESCE(o.usage_key,'')
+SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value,
+    w.revision, w.prompt_bytes, COALESCE(o.usage_key,'')
 FROM work w LEFT JOIN owners o ON o.id = w.id
 ORDER BY w.epic,w.task,w.started,w.id`
 
@@ -299,7 +318,7 @@ func readOutcomeCosts(
 		var step outcomeStep
 		var session string
 		if scanErr := rows.Scan(&key.epic, &key.label, &step.Role, &step.Agent, &step.ID,
-			&step.Started, &step.Ended, &step.End, &session); scanErr != nil {
+			&step.Started, &step.Ended, &step.End, &step.Revision, &step.PromptBytes, &session); scanErr != nil {
 			return fmt.Errorf("scan session owner: %w", scanErr)
 		}
 		if row := selected[key]; row != nil {
