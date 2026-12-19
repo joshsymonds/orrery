@@ -63,6 +63,7 @@ type proofAnswer struct {
 
 const sampleField = "separateSample"
 const actionField = "action"
+const missingOutcome = "MISSING"
 const recoveryResume = "resume"
 const recoveryReplace = "replace"
 
@@ -96,7 +97,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		required = append(required, name)
 		properties[name] = map[string]string{nodeType: typ}
 		if application && name == actionField {
-			actions := []string{"MISSING"}
+			actions := []string{missingOutcome}
 			// CheckDecision cannot accept success with unresolved input gaps.
 			if len(req.Uncertainties) == 0 {
 				actions = append(actions, "SUCCEEDED")
@@ -172,7 +173,7 @@ func proofVerdictFields(names []string, properties map[string]any, coverageGap b
 	case slices.Contains(names, "execution"):
 		outcomes := reviewOutcomes()
 		if coverageGap {
-			outcomes = []string{"MISSING"}
+			outcomes = []string{missingOutcome}
 		}
 		outcome := map[string]any{nodeType: schemaString, enumKey: outcomes}
 		properties["execution"], properties["assertion"] = outcome, outcome
@@ -287,7 +288,9 @@ func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
 const reviewFields = "execution assertion executionReason assertionReason"
 
 // reviewOutcomes are the outcomes a review verdict may take.
-func reviewOutcomes() []string { return []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"} }
+func reviewOutcomes() []string {
+	return []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", missingOutcome}
+}
 
 const reviewInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
 	"Each entry in uncertainties marks both verdicts unresolved and blocks release and reuse even on success. Put non-blocking caveats in reason. Explain recovery for gaps."

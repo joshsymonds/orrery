@@ -471,20 +471,19 @@ type observationAssessor interface {
 	AssessProof(context.Context, proof.Judgment, *proof.Record) (*proof.Record, *v1.ProofRecord_Verdicts, error)
 }
 
-func (driver *runDriver) jointAssessor(app ProofApplicability) observationAssessor {
+func (driver *runDriver) canAssessTogether(app ProofApplicability) bool {
 	stage := driver.auth.Access.Stage
 	if stage.Key() == "" || stage.Stage == TaskWitness || stage.Stage == TaskCandidate {
-		return nil
+		return false
 	}
 	responder := driver.host.Services.Model
-	if model, ok := responder.(observationAssessor); ok &&
-		reflect.ValueOf(model).Comparable() && app.Model == responder {
-		return model
+	if responder != nil && reflect.ValueOf(responder).Comparable() && app.Model == responder {
+		return true
 	}
 	if logger := driver.host.Logger; logger != nil {
 		logger.Debug("separate evidence judgments", "stage", stage.Stage, "reason", "no shared assessor")
 	}
-	return nil
+	return false
 }
 
 // Only combine judgments assigned to the same verifier on a bound stage.
@@ -500,7 +499,8 @@ func (driver *runDriver) assess(
 	service := driver.host.Services.Application
 	app, installed := service.(ProofApplicability)
 	var pair *v1.ProofRecord_Verdicts
-	if model := driver.jointAssessor(app); installed && model != nil {
+	model, ok := driver.host.Services.Model.(observationAssessor)
+	if installed && ok && driver.canAssessTogether(app) {
 		app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 			decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
 			if err != nil {

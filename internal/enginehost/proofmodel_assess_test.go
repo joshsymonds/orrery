@@ -478,17 +478,17 @@ func TestAssessProofStageAuthority(t *testing.T) {
 	d := runDriver{host: &ProofCoordinator{Services: ProofRunServices{Model: model}}}
 	for _, stage := range []string{TaskWitness, TaskCandidate, TaskBaseline, TaskGate} {
 		d.auth.Access.Stage = proof.StageKey{Stage: stage}
-		if d.jointAssessor(app) != nil {
+		if d.canAssessTogether(app) {
 			t.Errorf("joint review for unbound %q", stage)
 		}
 		d.auth.Access.Stage.Activation = activation
 		want := stage == TaskBaseline || stage == TaskGate
-		if (d.jointAssessor(app) != nil) != want {
+		if d.canAssessTogether(app) != want {
 			t.Errorf("unexpected assessor for %q", stage)
 		}
 	}
 	app.Model = &newAssessFixture(assessApplies).model
-	if d.jointAssessor(app) != nil {
+	if d.canAssessTogether(app) {
 		t.Fatal("combined separate responders")
 	}
 }
