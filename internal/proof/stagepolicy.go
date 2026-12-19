@@ -170,7 +170,7 @@ func (binding StageBinding) PeerChecks(phase string) ([]BoundCheck, bool) {
 			checks = append(checks, check)
 		}
 	}
-	return checks, len(checks) > 0 || phase == "check" || phase == "check-changed"
+	return checks, len(checks) > 0 || ordinaryCheckPhase(phase)
 }
 
 func (binding StageBinding) validateChecks() error {
