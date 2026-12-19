@@ -73,7 +73,7 @@ func ordinaryRestart() journeys.Scenario {
 				return err
 			}
 		}
-		if err = noPublication(); err != nil {
+		if err = d.noPublication(ctx); err != nil {
 			return err
 		}
 		for _, name := range []string{blockedDaemonName, blockedNodeName} {
@@ -126,7 +126,8 @@ func ordinaryResumed(events []journeys.Event) bool {
 			}
 		}
 	}
-	if len(seen) != 4 || seen[0].e.Attempt != seen[1].e.Attempt || seen[1].at >= exit || exit >= ready || ready >= seen[2].at ||
+	if len(seen) != 4 || seen[0].e.Attempt != seen[1].e.Attempt || seen[1].at >= exit || exit >= ready ||
+		ready >= seen[2].at ||
 		seen[2].e.Attempt != seen[3].e.Attempt ||
 		seen[1].e.Attempt == seen[2].e.Attempt ||
 		seen[0].a.Receiver == seen[1].a.Receiver {

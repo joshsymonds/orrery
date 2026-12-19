@@ -123,6 +123,11 @@ func (d *delivery) scenario() journeys.Scenario {
 			})
 		},
 		Actor: func(ctx context.Context, rec journeys.Recorder) error {
+			if d.ordinary {
+				if err := d.rememberOrigin(ctx); err != nil {
+					return err
+				}
+			}
 			_, err := rt.client.Control.Start(
 				ctx,
 				connect.NewRequest(
@@ -457,6 +462,7 @@ func (rt *runtime) awaitProofs(ctx context.Context, rec journeys.Recorder) error
 }
 
 type delivery struct {
+	initial                            atomic.Pointer[string]
 	ordinary                           bool
 	prompt                             string
 	propose                            func(context.Context, director.Call, string, string, time.Time) error

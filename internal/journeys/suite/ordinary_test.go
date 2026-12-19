@@ -121,7 +121,7 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		if !ordinaryReviewPrompt(t.Prompt) {
 			return "", errors.New("unexpected separate judgment")
 		}
-		if err := noPublication(); err != nil {
+		if err := d.noPublication(ctx); err != nil {
 			return "", err
 		}
 		raw, err := ordinaryReview(ctx, t)

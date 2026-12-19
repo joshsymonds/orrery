@@ -69,7 +69,7 @@ func ordinaryRefusal() journeys.Scenario {
 			return errors.New("missing or unexpectedly fulfilled agreement")
 		}
 
-		if err := noPublication(); err != nil {
+		if err := d.noPublication(ctx); err != nil {
 			return err
 		}
 		rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"})
@@ -114,7 +114,12 @@ func refusedBeforePublication(events []journeys.Event) bool {
 	return false
 }
 
-func noPublication() error {
+func (d *delivery) noPublication(ctx context.Context) error {
+	refs, readErr := originHeads(ctx)
+	base := d.initial.Load()
+	if readErr != nil || base == nil || !untouchedOrigin(*base, refs) {
+		return errors.New("destination changed before approval")
+	}
 	entries, err := os.ReadDir(gateEffects)
 	if err != nil {
 		return errors.New("no effects readable")
