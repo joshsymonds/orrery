@@ -86,6 +86,7 @@ example/internal/hostexec|
 example/internal/server|
 example/internal/magnumfixtures|
 example/internal/integration|
+example/internal/journeys/suite|
 example/internal/tmuxconf|
 example/internal/holdertest|
 example/internal/user|
