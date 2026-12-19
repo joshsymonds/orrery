@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -230,70 +229,31 @@ func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 	}
 	var events []DesignEvent
 	for _, row := range rows {
-		id := deliveryAttentionEvent(row.Contract, row.Generation)
+		// Leave a question that arrives between assessment reads owed
+		// until the Director serves it or finishes the working turn.
+		if row.State == PhaseVerifying && ordinary.Enabled() && row.Kind == KindEngine &&
+			row.SessionState == string(protocol.StateWorking) && !row.SessionHeld {
+			continue
+		}
 		ids := []string{row.Contract}
 		if row.Held != "" {
-			id += fmt.Sprintf(":%s:%x", row.Held, sha256.Sum256([]byte(row.Words)))
 			ids = append(ids, row.Held)
 		}
-		events, err = appendDeliveryEvent(ctx, queries, events, id, row.State == PhaseVerifying, DesignLogLine{
-			Design: row.Design, Maker: LogMakerOrreryd, What: deliveryKey, IDs: ids, Words: row.Words, At: row.At,
+		events = append(events, DesignEvent{
+			ID: row.Event,
+			Recipient: CallerSession{
+				ID:     row.ID,
+				Kind:   row.Kind,
+				Server: row.Server,
+				Pane:   row.Pane,
+				State:  row.SessionState,
+			},
+			Line: DesignLogLine{
+				Design: row.Design, Maker: LogMakerOrreryd, What: deliveryKey, IDs: ids, Words: row.Words, At: row.At,
+			},
 		})
-		if err != nil {
-			return nil, err
-		}
 	}
 	return buildEvents(ctx, queries, events)
-}
-
-func appendDeliveryEvent(
-	ctx context.Context,
-	queries *sqlcgen.Queries,
-	events []DesignEvent,
-	id string,
-	verifying bool,
-	line DesignLogLine,
-) ([]DesignEvent, error) {
-	working, readErr := readDesignConversation(ctx, queries, line.Design)
-	if readErr != nil {
-		return nil, readErr
-	}
-	session, readErr := queries.GetSession(ctx, working)
-	if errors.Is(readErr, sql.ErrNoRows) {
-		return events, nil
-	}
-	if readErr != nil {
-		return nil, fmt.Errorf("read delivery recipient: %w", readErr)
-	}
-	// A question can arrive between two reads of a single Director turn.
-	// Delivering to a working engine would enqueue another turn even if the
-	// current one answers it. Leave the event owed until a read marks it
-	// served or the Director finishes and can receive it.
-	if verifying && ordinary.Enabled() && session.Kind == KindEngine &&
-		session.State == string(protocol.StateWorking) && !session.Held {
-		return events, nil
-	}
-	marked, markErr := callerEventMarkedIn(ctx, queries, id, working)
-	if markErr != nil {
-		return nil, markErr
-	}
-	if !marked {
-		events = append(
-			events,
-			DesignEvent{
-				ID: id,
-				Recipient: CallerSession{
-					ID:     session.ID,
-					Kind:   session.Kind,
-					Server: session.Server,
-					Pane:   session.Pane,
-					State:  session.State,
-				},
-				Line: line,
-			},
-		)
-	}
-	return events, nil
 }
 
 // PendingFulfillments is a boot and wake index. A marked Director event does

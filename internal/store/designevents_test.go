@@ -246,3 +246,25 @@ func TestDesignEventsRecordsTranscriptEventFollowsWorkingConversation(t *testing
 		t.Fatalf("DesignEvents = %+v, %v, want one event owed to %s", events, err, designEventSession)
 	}
 }
+
+func TestDesignEventsLoneContractUsesOpeningWriter(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	if err := s.ProposeContract(ctx, "contract-lone", designLogProposal("writer")); err != nil {
+		t.Fatal(err)
+	}
+	// A contract in a Design is not also a standalone Design.
+	line := DesignLogLine{Maker: LogMakerOwner, What: "answered", Place: "phone", At: designLogStart}
+	for _, id := range []string{graphContractID, "contract-lone"} {
+		line.Design = id
+		if err := s.AppendDesignLog(ctx, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line.Seq = 1
+	requireDesignEvents(t, s, []DesignEvent{{
+		ID: DesignLineEvent(line.Design, line.Seq), Line: line,
+		Recipient: CallerSession{ID: "writer", Kind: KindEngine, State: "idle"},
+	}})
+}

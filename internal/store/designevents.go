@@ -58,24 +58,27 @@ func (s *Store) DesignEvents(ctx context.Context) ([]DesignEvent, error) {
 	return events, nil
 }
 
-// designEventsIn returns the design events owed, as DesignEvents gives them, read with queries. Every design's lines are
-// read, so a design whose working conversation has no sessions row contributes none.
+// Read the outboxes directly. Dispatch needs the current recipient and
+// unmarked lines, not the contracts, drafts and edges of every Design.
 func designEventsIn(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEvent, error) {
-	records, err := readDesigns(ctx, queries)
-	if err != nil {
-		return nil, err
-	}
 	events, err := deliveryEvents(ctx, queries)
 	if err != nil {
 		return nil, err
 	}
-	for _, record := range records {
-		var owed []DesignEvent
-		owed, err = owedDesignEvents(ctx, queries, record.ID)
-		if err != nil {
-			return nil, err
+	rows, err := queries.ListOwedDesignLines(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list owed design lines: %w", err)
+	}
+	for _, row := range rows {
+		line, decodeErr := designLogLineOf(row.DesignLog)
+		if decodeErr != nil {
+			return nil, decodeErr
 		}
-		events = append(events, owed...)
+		events = append(events, DesignEvent{
+			ID:        DesignLineEvent(line.Design, line.Seq),
+			Recipient: CallerSession{ID: row.ID, Kind: row.Kind, Server: row.Server, Pane: row.Pane, State: row.State},
+			Line:      line,
+		})
 	}
 	slices.SortStableFunc(events, func(a, b DesignEvent) int {
 		return cmp.Or(
@@ -84,48 +87,5 @@ func designEventsIn(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 			cmp.Compare(a.Line.Seq, b.Line.Seq),
 		)
 	})
-	return events, nil
-}
-
-// owedDesignEvents returns the design events of design's log that are owed: its owed lines, when its working conversation
-// has a sessions row, minus those a mark holds under that row. It returns none when the design has no owed line.
-func owedDesignEvents(ctx context.Context, queries *sqlcgen.Queries, design string) ([]DesignEvent, error) {
-	lines, err := readDesignLog(ctx, queries, design)
-	if err != nil {
-		return nil, err
-	}
-	var owed []DesignLogLine
-	for _, line := range lines {
-		if designLineOwed(line) {
-			owed = append(owed, line)
-		}
-	}
-	if len(owed) == 0 {
-		return nil, nil
-	}
-	conversation, err := readDesignConversation(ctx, queries, design)
-	if err != nil {
-		return nil, err
-	}
-	row, err := queries.GetSession(ctx, conversation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read session %s: %w", conversation, err)
-	}
-	recipient := CallerSession{ID: row.ID, Kind: row.Kind, Server: row.Server, Pane: row.Pane, State: row.State}
-	var events []DesignEvent
-	for _, line := range owed {
-		id := DesignLineEvent(design, line.Seq)
-		var marked bool
-		marked, err = callerEventMarkedIn(ctx, queries, id, row.ID)
-		if err != nil {
-			return nil, err
-		}
-		if !marked {
-			events = append(events, DesignEvent{ID: id, Recipient: recipient, Line: line})
-		}
-	}
 	return events, nil
 }

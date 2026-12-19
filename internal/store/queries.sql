@@ -1403,18 +1403,35 @@ WHERE delivery_attention.state<>excluded.state OR delivery_attention.snapshot<>e
     OR delivery_attention.words<>excluded.words;
 
 -- name: ListDeliveryAttention :many
-SELECT a.design, d.contract, d.generation, d.words, d.at, CAST('' AS TEXT) AS held, d.state
-FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
-WHERE d.words<>''
-UNION ALL
-SELECT a.design, c.contract, h.generation, h.told, h.told_at, h.epic, d.state
-FROM delivery_holds h JOIN epics e ON e.id=h.epic
-JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
-JOIN delivery_agreements a ON a.contract=c.contract
-JOIN delivery_attention d ON d.contract=c.contract
-WHERE e.phase='held' AND e.paused=0 AND h.told<>'' AND d.state='active'
-    AND h.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
-ORDER BY 5, 1, 6;
+-- Resolve the working conversation and its marks together. Keep the hold's
+-- Change and digest in its event id so existing receipts still apply.
+WITH attention AS (
+    SELECT a.design, d.contract, d.words, d.at, CAST('' AS TEXT) AS held, d.state,
+        CAST('delivery:' || d.contract || ':' || d.generation AS TEXT) AS event
+    FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
+    WHERE d.words<>''
+    UNION ALL
+    SELECT a.design, c.contract, h.told, h.told_at, h.epic, d.state,
+        'delivery:' || c.contract || ':' || h.generation || ':' || h.epic || ':' ||
+            encode(sha256(convert_to(h.told,'UTF8')), 'hex')
+    FROM delivery_holds h JOIN epics e ON e.id=h.epic
+    JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
+    JOIN delivery_agreements a ON a.contract=c.contract
+    JOIN delivery_attention d ON d.contract=c.contract
+    WHERE e.phase='held' AND e.paused=0 AND h.told<>'' AND d.state='active'
+        AND h.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+)
+SELECT a.design, a.contract, a.words, a.at, a.held, a.state, a.event,
+    s.id, s.kind, s.server, s.pane, s.state AS session_state, s.held AS session_held
+FROM attention a
+JOIN sessions s ON s.id=COALESCE(
+    (SELECT c.session FROM design_conversations c WHERE c.design=a.design ORDER BY c.seq DESC LIMIT 1),
+    (SELECT g.conversation FROM designs g WHERE g.id=a.design),
+    (SELECT v.writer FROM contract_versions v WHERE v.contract=a.design AND v.version=1
+        AND NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract=v.contract))
+)
+WHERE NOT EXISTS (SELECT 1 FROM caller_events e WHERE e.event=a.event AND e.session=s.id)
+ORDER BY a.at, a.design, a.held;
 
 -- name: ListDeliveryPeers :many
 SELECT member.contract, member.revision, member.version, CAST(COALESCE(execution.phase, '') AS TEXT) AS phase
@@ -3036,6 +3053,29 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: ListDesignLog :many
 SELECT * FROM design_log WHERE design = $1 ORDER BY seq;
+
+-- name: ListOwedDesignLines :many
+-- Match designLineOwed and DesignLineEvent. A standalone contract is a
+-- Design of one whose opening writer is the initial conversation.
+WITH initial AS (
+    SELECT id, conversation FROM designs
+    UNION ALL
+    SELECT c.id, v.writer FROM contracts c
+    JOIN contract_versions v ON v.contract=c.id AND v.version=1
+    WHERE NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract=c.id)
+)
+SELECT sqlc.embed(design_log), s.id, s.kind, s.server, s.pane, s.state
+FROM design_log JOIN initial g ON g.id=design_log.design
+JOIN sessions s ON s.id=COALESCE(
+    (SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1),
+    g.conversation
+)
+WHERE design_log.maker='owner' AND design_log.session=''
+    AND design_log.what NOT IN ('accepted', 'set aside', 'reopened')
+    AND NOT EXISTS (
+        SELECT 1 FROM caller_events e
+        WHERE e.event='design:' || design_log.design || ':' || design_log.seq AND e.session=s.id
+    );
 
 -- name: InsertContractStepRead :exec
 INSERT INTO design_step_reads (step, contract, version) VALUES ($1, $2, $3);

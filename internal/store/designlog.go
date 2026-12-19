@@ -115,16 +115,24 @@ func readDesignLog(ctx context.Context, queries *sqlcgen.Queries, design string)
 	}
 	lines := make([]DesignLogLine, 0, len(rows))
 	for _, row := range rows {
-		ids, decodeErr := decodeList[string](row.Ids)
+		line, decodeErr := designLogLineOf(row)
 		if decodeErr != nil {
-			return nil, fmt.Errorf("decode ids of log line %d of design %s: %w", row.Seq, design, decodeErr)
+			return nil, decodeErr
 		}
-		lines = append(lines, DesignLogLine{
-			Design: row.Design, Seq: row.Seq, At: row.At, Maker: row.Maker, Session: row.Session, What: row.What,
-			IDs: ids, Words: row.Words, Place: row.Place,
-		})
+		lines = append(lines, line)
 	}
 	return lines, nil
+}
+
+func designLogLineOf(row sqlcgen.DesignLog) (DesignLogLine, error) {
+	ids, err := decodeList[string](row.Ids)
+	if err != nil {
+		return DesignLogLine{}, fmt.Errorf("decode ids of log line %d of design %s: %w", row.Seq, row.Design, err)
+	}
+	return DesignLogLine{
+		Design: row.Design, Seq: row.Seq, At: row.At, Maker: row.Maker, Session: row.Session, What: row.What,
+		IDs: ids, Words: row.Words, Place: row.Place,
+	}, nil
 }
 
 // DesignConversation returns the design's working conversation: the session of its newest design_conversations row,
