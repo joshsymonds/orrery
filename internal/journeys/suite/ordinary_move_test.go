@@ -513,26 +513,28 @@ func failedConversation(events []journeys.Event) bool {
 // The old approval is evidence about one head. Both claims on the new
 // head must cite new observations and come from a fresh reviewer.
 func independentMerge(events []journeys.Event) bool {
+	return independentApprovals(events, movedHead(events, "merge-checked"))
+}
+
+// Check each approved merge against its gate in order. No two reviews
+// may share a candidate, reviewer process or observation.
+func independentApprovals(events []journeys.Event, merges ...string) bool {
 	var reviews []journeys.Event
 	for _, e := range events {
 		if e.Name == ordinaryReviewEvent {
 			reviews = append(reviews, e)
 		}
 	}
-	if len(reviews) != 2 || reviews[0].Attempt == "" || reviews[1].Attempt == "" ||
-		reviews[0].Attempt == reviews[1].Attempt {
+	if len(reviews) != len(merges)+1 {
 		return false
 	}
-	before, err := approvedCandidate(reviews[:1])
-	if err != nil {
-		return false
-	}
-	after, err := approvedCandidate(reviews[1:])
-	if err != nil || before == after || after != movedHead(events, "merge-checked") {
-		return false
-	}
-	observed := map[string]bool{}
-	for _, e := range reviews {
+	observed, attempts, heads := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for i, e := range reviews {
+		head, err := approvedCandidate(reviews[i : i+1])
+		if err != nil || heads[head] || i > 0 && head != merges[i-1] || e.Attempt == "" || attempts[e.Attempt] {
+			return false
+		}
+		heads[head], attempts[e.Attempt] = true, true
 		var r ordinaryReviewed
 		if json.Unmarshal(e.Data, &r) != nil || len(r.Observations) != 2 {
 			return false
