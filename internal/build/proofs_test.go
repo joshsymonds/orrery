@@ -15,7 +15,7 @@ func TestProofsThroughJudgement(t *testing.T) {
 	extra := plan.Tasks[0].Evidence
 	extra.Conclusion, extra.Judge = "the extra test proves persistence", "second judge"
 	extra.Capture = []string{"scripts/check-extra"}
-	plan.Tasks[0].Evidence = passPlan().Tasks[0].Evidence
+	plan.Tasks[0].Evidence = suppliedPlan().Tasks[0].Evidence
 	plan.Tasks[0].AdditionalEvidence = []evidence.Item{extra}
 	f := newPlanFixture(t, plan)
 	checks := &reproChecks{store: f.store}
@@ -84,53 +84,56 @@ func TestProofsVersionChangeRechecksAllItems(t *testing.T) {
 	f := newPlanFixture(t, plan)
 	f.writeRoles(orchAgent, plannerAgent)
 	f.pass()
-	f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
-	old := f.lastRun()
-	f.addRun(old.id, StageRed, f.base, 1, evidence.VerdictFails)
+	old := f.lastCheck()
+	f.finishCheck(old.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	f.setStep(f.task().Build.Step, endDone, guardDone(f.base))
 	f.pass()
-	f.addRun(f.lastRun().id, StageGreen, f.base, 0, evidence.VerdictHolds)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 0})
 	f.pass()
-	failed := f.lastRun()
-	f.addRun(failed.id, StageGreen, f.base, 1, evidence.VerdictFails)
+	failed := f.lastCheck()
+	f.finishCheck(failed.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if got := f.task(); got.Build.Stage != StageOrchestrate || !strings.Contains(got.Build.Failure, "proof 2") ||
-		got.AdditionalRuns[0].Green == nil || got.AdditionalRuns[0].Green.ID != failed.id {
+		!strings.Contains(got.Build.Failure, failed.ID) {
 		t.Fatalf("failed proof not visible: %+v", got)
 	}
 	approachWithItem(t, f, redCheckItem())
 	f.pass()
-	primary := f.lastRun()
-	if got := f.task(); primary.phase != StageRed || got.Build.ProofPos != 0 || got.AdditionalRuns[0].Green != nil {
+	primary := f.lastCheck()
+	if got := f.task(); primary.Path != store.OrdinaryReceiptPath(1, 0, StageRed, 0) || got.Build.ProofPos != 0 ||
+		got.AdditionalRuns[0].Green != nil {
 		t.Fatalf("version change did not restart at primary red with greens cleared: %+v", got)
 	}
-	f.addRun(primary.id, StageRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(primary.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
-	again := f.lastRun()
+	again := f.lastCheck()
 	_, checking := f.task().Checking()
-	if !checking || again.phase != StageRed || again.id == old.id || again.id == primary.id {
+	if !checking || again.Path != store.OrdinaryReceiptPath(1, 0, StageRed, 1) || again.ID == old.ID ||
+		again.ID == primary.ID {
 		t.Fatalf("version settled without an independent second red: %+v", again)
 	}
-	f.addRun(again.id, StageRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(again.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	got := f.task()
-	if got.Build.Stage != StageImplement || got.Build.RedRun != primary.id || got.Version != 2 ||
-		got.AdditionalRuns[0].Red == nil || got.AdditionalRuns[0].Red.ID != again.id {
+	if got.Build.Stage != StageImplement || got.Versions[0].RedRun != primary.ID || got.Version != 2 ||
+		!strings.Contains(f.lastStart().Prompt, again.ID) {
 		t.Fatalf("checking version did not apply with both fresh reds: %+v", got)
 	}
 	f.setStep(got.Build.Step, endDone, guardDone(f.base))
 	f.pass()
-	f.addRun(f.lastRun().id, StageGreen, f.base, 0, evidence.VerdictHolds)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 0})
 	f.pass()
-	retry := f.lastRun()
-	if retry.phase != StageGreen || retry.id == failed.id || f.task().Build.ProofPos != 1 {
+	retry := f.lastCheck()
+	if retry.Path != store.OrdinaryReceiptPath(1, 0, StageGreen, 1) || retry.ID == failed.ID ||
+		f.task().Build.ProofPos != 1 {
 		t.Fatalf("second green after re-brief = %+v, want an independent retry", retry)
 	}
-	f.addRun(retry.id, StageGreen, f.base, 0, evidence.VerdictHolds)
+	f.finishCheck(retry.ID, store.NodeCheckEnd{Exit: 0})
 	f.pass()
-	if done := f.task(); done.Status != "done" || done.AdditionalRuns[0].Green.ID != retry.id {
+	if done := f.task(); done.Status != "done" || store.OrdinaryCandidate(f.receipts(), done)[1].ID != retry.ID {
 		t.Fatalf("fresh green did not settle the task: %+v", done)
 	}
 }
@@ -154,14 +157,14 @@ func TestProofsInterruptedRedResumesBeforeImplementing(t *testing.T) {
 	t.Parallel()
 	task := store.ChangeTask{
 		Seq: 1, Evidence: passPlan().Tasks[0].Evidence, AdditionalEvidence: []evidence.Item{redCheckItem()},
-		Build: store.TaskBuild{Stage: StageImplement, Attempt: 2, Base: "base", RedRun: "primary"},
-		Red:   &store.EvidenceRun{ID: "primary"}, AdditionalRuns: []store.TaskProofRuns{{}},
+		Build: store.TaskBuild{Stage: StageImplement, Attempt: 2, Base: "base"},
 	}
-	if got := Decide(View{Task: task}); got.Kind != ActMove || got.Next.Stage != StageRed || got.Next.ProofPos != 0 {
+	view := View{Task: task, ordinaryReds: []store.NodeCheck{{ID: "primary"}, {}}}
+	if got := Decide(view); got.Kind != ActMove || got.Next.Stage != StageRed || got.Next.ProofPos != 0 {
 		t.Fatalf("missing secondary red after a change of approach: %+v, want a fresh red cycle", got)
 	}
-	task.AdditionalRuns[0].Red = &store.EvidenceRun{ID: "secondary"}
-	if got := Decide(View{Task: task}); got.Kind != ActSnapshot {
+	view.ordinaryReds[1].ID = "secondary"
+	if got := Decide(view); got.Kind != ActSnapshot {
 		t.Fatalf("complete reds: %+v, want implementer snapshot", got)
 	}
 }
@@ -170,7 +173,7 @@ func TestProofsRetriesStayWithTheActiveProof(t *testing.T) {
 	t.Parallel()
 	item := reproPlan().Tasks[0].Evidence
 	task := store.ChangeTask{
-		Seq: 1, Evidence: item, AdditionalEvidence: []evidence.Item{item, item},
+		Seq: 1, Evidence: suppliedPlan().Tasks[0].Evidence, AdditionalEvidence: []evidence.Item{item, item},
 		Build: store.TaskBuild{Stage: StageGreen, Attempt: 1, Revision: "tip"},
 	}
 	primaryRepro := RunID(passEpic, task, unitRepro, 1, 0)

@@ -71,13 +71,19 @@ func newScopedFixture(t *testing.T) *passFixture {
 	buildRun(t, setup.epic.Repository, "update-ref", "refs/heads/main", setup.base)
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
+	checks := &reproChecks{store: s}
 	return &passFixture{
 		t: t, ctx: ctx, store: s, dbPath: path, repo: setup.epic.Repository, base: setup.base,
 		stateDir: setup.stateDir, rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps,
-		evidence: fakeEvidence,
+		evidence: fakeEvidence, checks: checks,
 		runner: New(Config{
-			Store: s, Steps: steps, Evidence: fakeEvidence, Getenv: setup.getenv, StateDir: setup.stateDir,
-			Now: passClock,
+			Store:    s,
+			Steps:    steps,
+			Evidence: fakeEvidence,
+			Checks:   checks,
+			Getenv:   setup.getenv,
+			StateDir: setup.stateDir,
+			Now:      passClock,
 		}),
 	}
 }
@@ -107,6 +113,7 @@ func scopedImplementing(t *testing.T) *passFixture {
 	t.Helper()
 	f := newTwoTaskFixture(t)
 	for _, seq := range []int64{1, 2} {
+		f.baseline(scopedTask(t, f, seq), f.base)
 		scopedSetBuild(t, f, seq, store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1})
 	}
 	return f
@@ -166,8 +173,8 @@ func scopedClearPark(t *testing.T, f *passFixture, seq int64) {
 // scopedRuns returns how many evidence runs the runner started for task seq.
 func scopedRuns(f *passFixture, seq int64) int {
 	n := 0
-	for _, run := range f.evidence.runs {
-		if run.seq == seq {
+	for _, run := range f.checks.runs {
+		if strings.HasPrefix(run.Path, taskLabel(seq)+"/") {
 			n++
 		}
 	}
@@ -210,7 +217,7 @@ func scopedAssertEpicStopped(t *testing.T, f *passFixture, class store.ParkClass
 	if n := len(f.steps.starts); n != 0 {
 		t.Errorf("steps started = %d, want none while the epic is parked", n)
 	}
-	if n := len(f.evidence.runs); n != 0 {
+	if n := len(f.checks.runs); n != 0 {
 		t.Errorf("evidence runs started = %d, want none while the epic is parked", n)
 	}
 	if got := scopedTask(t, f, 2).Build; got != second {
@@ -274,6 +281,7 @@ func TestTaskParkScopedBuildDependentWaits(t *testing.T) {
 	plan.Tasks = append(plan.Tasks, dependent)
 	f := newPlanFixture(t, plan)
 	scopedSetBuild(t, f, 1, store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1})
+	f.baseline(scopedTask(t, f, 2), f.base)
 	scopedSetBuild(t, f, 2, store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1})
 	scopedPark(t, f, 1, store.ParkClassTask, "T1 parks for the planner")
 
@@ -313,9 +321,9 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 	t.Run("environment_handoff", func(t *testing.T) {
 		t.Parallel()
 		f := scopedRunning(t)
-		f.addEnvironmentCapture(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, envLine("slot"))
+		f.addEnvironmentCapture(f.checkID(StageRed, 0, 0), evidence.PhaseRed, f.base, envLine("slot"))
 		f.pass()
-		f.addEnvironmentCapture(f.runID(StageRed, 0, 1), evidence.PhaseRed, f.base, envLine("slot"))
+		f.addEnvironmentCapture(f.checkID(StageRed, 0, 1), evidence.PhaseRed, f.base, envLine("slot"))
 		f.pass()
 		scopedAssertOwnPark(t, f, "T1 red capture")
 	})
@@ -324,7 +332,7 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 		f := newTwoTaskFixture(t)
 		repeatRoles(f)
 		f.pass()
-		f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+		f.finishCheck(f.checkID(StageRed, 0, 0), store.NodeCheckEnd{Exit: 1})
 		f.pass()
 		f.returnRequest(0, "blocked", "the spec does not say which field")
 		f.pass()
@@ -337,8 +345,10 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 	})
 	t.Run("fault_repeat", func(t *testing.T) {
 		t.Parallel()
-		f := newTwoTaskFixture(t)
-		f.runner = New(Config{
+		plan := passTwoTaskPlan()
+		plan.Tasks[0].Evidence = suppliedPlan().Tasks[0].Evidence
+		f := newPlanFixture(t, plan)
+		f.runner = New(Config{Checks: f.checks,
 			Store: f.store, Steps: f.steps, Evidence: scopedRefusal{passEvidence: f.evidence, seq: 1},
 			Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
 		})
@@ -365,7 +375,7 @@ func TestTaskParkScopedBuildTaskParkKinds(t *testing.T) {
 		f := newTwoTaskFixture(t)
 		repeatRoles(f)
 		f.pass()
-		f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+		f.finishCheck(f.checkID(StageRed, 0, 0), store.NodeCheckEnd{Exit: 1})
 		f.pass()
 		repeatTurnStarted(f, repeatFail(f, 1, testOutput("TestInvoiceTotals", "0.03"), "the model wanted more"))
 		ladderNextTry(f, writerImplementer)
@@ -390,12 +400,9 @@ func TestTaskParkScopedBuildReleaseRestartsOnlyThatTask(t *testing.T) {
 		t.Errorf("task 1 park %q held %q rerun %d, want released to rerun 1", task.Park.Reason, task.Build.Held,
 			task.Build.Rerun)
 	}
-	want := passRun{
-		id: f.runID(evidence.PhaseRed, 0, 1), epic: passEpic, seq: 1, revision: f.base,
-		phase: evidence.PhaseRed, retried: true,
-	}
-	if got := f.lastRun(); got != want {
-		t.Errorf("last evidence run = %+v, want task 1's released red run %+v", got, want)
+	if got := f.lastCheck(); got.ID != f.checkID(StageRed, 0, 1) || got.Revision != f.base ||
+		got.Path != store.OrdinaryReceiptPath(1, 0, StageRed, 0) {
+		t.Fatalf("last check %+v, want task 1's released red", got)
 	}
 	if task := scopedTask(t, f, 2); task.Park.Reason == "" || task.Build.Held != HeldParked {
 		t.Errorf("task 2 park %q held %q, want still parked", task.Park.Reason, task.Build.Held)

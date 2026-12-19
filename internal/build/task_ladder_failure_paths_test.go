@@ -116,7 +116,7 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 	t.Parallel()
 	t.Run("is a note and the build moves on to implement", func(t *testing.T) {
 		t.Parallel()
-		f := newPassFixture(t)
+		f := newPlanFixture(t, suppliedPlan())
 		f.setBuild(store.TaskBuild{Stage: StageRed, Base: f.base, Attempt: 1, Revision: f.base})
 		view := View{Epic: passEpic, Run: ladderPathsHoldingRun(f), Task: f.task()}
 		note := taskLabel(view.Task.Seq) + " red: the conclusion holds at the base (exit 0)"
@@ -134,7 +134,7 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 	})
 	t.Run("a checking version applies anyway once its note is kept", func(t *testing.T) {
 		t.Parallel()
-		f := newPassFixture(t)
+		f := newPlanFixture(t, suppliedPlan())
 		f.setBuild(store.TaskBuild{Stage: StageRed, Base: f.base, Attempt: 1, Revision: f.base})
 		from := ladderClimbBefore(f, 1)
 		ladderPathsCheckingVersion(f, from)

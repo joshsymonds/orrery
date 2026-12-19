@@ -223,6 +223,22 @@ func newCrashWorld(t *testing.T) *crashWorld {
 	t.Helper()
 	ctx := context.Background()
 	setup := newStartSetup(t, readoptCommandGate("check"))
+	// Capture IDs include the base commit. Pin its date across independent runs.
+	base, err := runGitEnv(
+		ctx,
+		hostexec.NewLocal(),
+		setup.epic.Repository,
+		crashIdentity(),
+		"commit-tree",
+		"HEAD^{tree}",
+		"-m",
+		"base",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup.base = strings.TrimSpace(base)
+	buildRun(t, setup.epic.Repository, "update-ref", "HEAD", setup.base)
 	writeTestRoles(t, setup.getenv("XDG_CONFIG_HOME"), recoveryProfile)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	storetest.Seed(t, path)
@@ -287,7 +303,7 @@ func (w *crashWorld) incarnation(limit, from int) (int, bool) {
 		Store: kstore, Router: crashRouter{w: w, router: router}, Now: w.now,
 	})
 	runner := New(Config{
-		Store: kstore, Steps: crashBuildSteps{w: w}, Evidence: crashEvidence{w: w}, Getenv: w.getenv,
+		Store: kstore, Steps: crashBuildSteps{w: w}, Checks: crashChecks{w: w}, Getenv: w.getenv,
 		StateDir: w.stateDir, Git: crashGit{w: w}, Now: w.now,
 		Hosts: hostexec.Map{crashHost: w.host},
 	})
@@ -360,11 +376,9 @@ func (w *crashWorld) endRows(t *testing.T) string {
 		t.Fatalf("Epic: %v", err)
 	}
 	epic.Revision = 0
-	runs := make([]string, 0, len(epic.Tasks))
-	for i := range epic.Tasks {
-		runs = append(runs, fmt.Sprintf("T%d red=%s green=%s", epic.Tasks[i].Seq,
-			runText(epic.Tasks[i].Red), runText(epic.Tasks[i].Green)))
-		epic.Tasks[i].Red, epic.Tasks[i].Green = nil, nil
+	runs, err := w.store.NodeChecks(ctx, crashEpic)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("want both capture receipts, got %+v: %v", runs, err)
 	}
 	notices, err := w.store.Notices(ctx)
 	if err != nil {
@@ -407,14 +421,6 @@ func crashDiff(got, want string) string {
 // span returns text from from to to, clamped to its length.
 func span(text string, from, to int) string {
 	return text[min(from, len(text)):min(to, len(text))]
-}
-
-// runText returns the text of an evidence run a task holds, or "nil" when it holds none.
-func runText(run *store.EvidenceRun) string {
-	if run == nil {
-		return "nil"
-	}
-	return fmt.Sprintf("%+v", *run)
 }
 
 // dueRows returns the due rows of the store, done or not, read from the store's file.

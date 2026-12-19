@@ -21,6 +21,7 @@ const (
 func anyTryRunningFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
+	f.baseline(f.task(), f.base)
 	from := store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 3, Revision: f.base}
 	f.setBuild(from)
 	deliverable := "the first route"
@@ -81,10 +82,9 @@ func TestChangeApproachAnyTryNextUnitRunsRedUnderTheNewVersion(t *testing.T) {
 		t.Fatal("Checking() = false after a change that sets the evidence, want the version checking")
 	}
 
-	// The red run judges the checking version's evidence, so it is stored under that evidence before the pass that moves the
-	// build to red, as the engine stores it: the fake runner would otherwise start it under the task's applied evidence.
-	red := f.runID(StageRed, 5, 0)
-	addCheckingRun(f, red, evidence.VerdictFails)
+	f.pass()
+	red := f.lastCheck().ID
+	f.finishCheck(red, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	if build := f.task().Build; build.Stage != StageImplement || build.Attempt != 5 {
 		t.Fatalf("build stage %q attempt %d, want the red run settled and the implementer due on rung 5",
@@ -93,7 +93,7 @@ func TestChangeApproachAnyTryNextUnitRunsRedUnderTheNewVersion(t *testing.T) {
 	if _, ok := f.task().Checking(); ok {
 		t.Fatal("Checking() = true after red settled the version, want it applied")
 	}
-	if got := f.task().Build.RedRun; got != red {
+	if got := store.OrdinaryBaseline(f.receipts(), f.task())[0].ID; got != red {
 		t.Fatalf("red run of the build = %q, want %s", got, red)
 	}
 	f.pass()
@@ -109,7 +109,7 @@ func TestChangeApproachAnyTryNextUnitRunsRedUnderTheNewVersion(t *testing.T) {
 func TestChangeApproachAnyTryNextUnitRunsUnderTheNewVersion(t *testing.T) {
 	t.Parallel()
 	f := anyTryRunningFixture(t)
-	runs := len(f.evidence.runs)
+	runs := len(f.checks.runs)
 	anyTryChangeWhileRunning(t, f, evidence.Item{})
 	if build := f.task().Build; build.Attempt != 5 || build.Stage != StageImplement || build.Step != "" {
 		t.Fatalf("build %+v after the change, want the next try on rung 5 at implement with no step", build)
@@ -120,7 +120,7 @@ func TestChangeApproachAnyTryNextUnitRunsUnderTheNewVersion(t *testing.T) {
 	if got := f.lastStart().ID; got != passStep(StageImplement, 5, 0) {
 		t.Errorf("last start %s, want the implementer on rung 5", got)
 	}
-	if got := len(f.evidence.runs); got != runs {
+	if got := len(f.checks.runs); got != runs {
 		t.Errorf("evidence runs = %d, want none started: the version changes no evidence", got-runs)
 	}
 }

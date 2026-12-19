@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -19,12 +20,16 @@ type stagedTask struct {
 	spec                   proof.ActivationSpec
 	fail, missing, witness string
 	failedExecution        bool
+	witnessBaseline        string
 }
 
-func (*stagedTask) ResolveTaskProof(
+func (s *stagedTask) ResolveTaskProof(
 	_ context.Context,
 	req enginehost.TaskProofRequest,
 ) (*enginehost.TaskProofPlan, error) {
+	if req.Stage == enginehost.TaskWitness {
+		s.witnessBaseline = req.Baseline
+	}
 	if req.Slot == nil {
 		return nil, proof.ErrInvalid
 	}
@@ -109,7 +114,7 @@ func TestProofTaskStages(t *testing.T) {
 	t.Parallel()
 	service := new(stagedTask)
 	r := &Runner{proofStages: enginehost.NewProofStages(service)}
-	item := passPlan().Tasks[0].Evidence
+	item := suppliedPlan().Tasks[0].Evidence
 	task := store.ChangeTask{Seq: 1, Version: 4, Evidence: item, AdditionalEvidence: []evidence.Item{item},
 		Build: store.TaskBuild{Stage: StageRed, Base: "base", Attempt: 2}}
 	read := func() View {
@@ -200,24 +205,24 @@ func TestProofTaskStages(t *testing.T) {
 		driver := new(stagedTask)
 		f.runner.proofStages = enginehost.NewProofStages(driver)
 		f.pass()
-		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 		f.pass()
 		if f.task().Build.ProofPos != 2 {
 			t.Fatal("after-release item ran during build")
 		}
-		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 		f.pass()
-		runs := f.task().AdditionalRuns
-		if runs[0].Red != nil || runs[1].Red == nil || *driver.spec.Slot != 2 {
+		runs := store.OrdinaryBaseline(f.receipts(), f.task())
+		if runs[1].ID != "" || runs[2].ID == "" || *driver.spec.Slot != 2 || len(driver.keys) != 2 {
 			t.Fatal("deferred item shifted later proof")
 		}
 	})
 	t.Run("gate", func(t *testing.T) {
 		t.Parallel()
-		f := newPassFixture(t)
+		f := newPlanFixture(t, passPlan())
 		f.runner.proofStages = r.proofStages
 		f.pass()
-		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 		f.pass()
 		start := f.lastStart()
 		if start.ProofGate == nil || start.CommandGate != nil || start.ProofGate.Gate != "check" ||
@@ -240,7 +245,7 @@ func TestProofTaskStages(t *testing.T) {
 
 func TestBaselineMissingClaimIsBlockedUntilProofArrives(t *testing.T) {
 	t.Parallel()
-	f := newPassFixture(t)
+	f := newPlanFixture(t, suppliedPlan())
 	driver := &stagedTask{missing: enginehost.TaskBaseline}
 	f.runner.proofStages = enginehost.NewProofStages(driver)
 	pass := func() store.BuildPass { return f.runner.PassTasks(f.ctx, passEpic, []int64{1}) }
@@ -278,8 +283,7 @@ func TestOutstandingProofAlreadyHasAPlannerWake(t *testing.T) {
 func TestCaptureRequiresTaskStages(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
-	checks := &reproChecks{store: f.store}
-	f.runner.checks = checks
+	checks := f.checks
 	driver := &stagedTask{missing: enginehost.TaskBaseline}
 	f.runner.proofStages = enginehost.NewProofStages(driver)
 	pass := func() store.BuildPass { return f.runner.PassTasks(f.ctx, passEpic, []int64{1}) }
@@ -288,9 +292,7 @@ func TestCaptureRequiresTaskStages(t *testing.T) {
 		t.Fatalf("baseline checks %+v, evidence starts %+v", checks.runs, f.evidence.runs)
 	}
 	red := checks.runs[0]
-	if err := f.store.EndNodeCheck(f.ctx, red.ID, store.NodeCheckEnd{Exit: 1, Stdout: ordinaryFail}, passClock()); err != nil {
-		t.Fatal(err)
-	}
+	f.finishCheck(red.ID, store.NodeCheckEnd{Exit: 1, Stdout: ordinaryFail})
 	blocked := func(stage, id string) {
 		t.Helper()
 		got := pass()
@@ -317,11 +319,12 @@ func TestCaptureRequiresTaskStages(t *testing.T) {
 		t.Fatalf("candidate checks %+v", checks.runs)
 	}
 	green := checks.runs[1]
-	if err := f.store.EndNodeCheck(f.ctx, green.ID, store.NodeCheckEnd{}, passClock()); err != nil {
-		t.Fatal(err)
-	}
+	f.finishCheck(green.ID, store.NodeCheckEnd{})
 	driver.missing = enginehost.TaskWitness
 	blocked(enginehost.TaskWitness, green.ID)
+	if driver.witnessBaseline != red.ID {
+		t.Fatalf("witness baseline %q, want %s", driver.witnessBaseline, red.ID)
+	}
 	witness := driver.keys[len(driver.keys)-1]
 	driver.missing = enginehost.TaskCandidate
 	blocked(enginehost.TaskCandidate, green.ID)
@@ -332,5 +335,17 @@ func TestCaptureRequiresTaskStages(t *testing.T) {
 	pass()
 	if f.task().Status != "done" || len(checks.runs) != 2 || len(f.evidence.runs) != 0 || len(f.steps.starts) != 1 {
 		t.Fatalf("unexpected final task or repeated work: %+v %+v", f.task(), checks.runs)
+	}
+}
+
+func TestPinnedTaskNeedsProofResolver(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	f.pass()
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
+	epic := f.epic()
+	epic.ProofStages = &proof.StagePin{}
+	if _, err := f.runner.view(f.ctx, epic, f.task(), f.base); !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("a pinned task without a proof resolver must stop, got %v", err)
 	}
 }

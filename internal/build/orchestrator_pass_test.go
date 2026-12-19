@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -172,7 +171,13 @@ func TestOrchestratePassAfterARestartFindsTheStepByItsDerivedID(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	restarted := New(Config{
-		Store: f.store, Steps: f.steps, Evidence: f.evidence, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
+		Store:    f.store,
+		Steps:    f.steps,
+		Evidence: f.evidence,
+		Checks:   f.checks,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
 	})
 	restarted.pass(f.ctx)
 	restarted.pass(f.ctx)
@@ -490,7 +495,7 @@ func newWaitFixture(t *testing.T) *passFixture {
 	f.writeRoles(orchAgent)
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
-	f.addRun(f.runID(StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.checkID(StageRed, 0, 0), store.NodeCheckEnd{Exit: 1})
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.returnRequest(0, "needs_context", "needs the other file", file, ".git/config")
 	f.runner.PassTasks(f.ctx, passEpic, first)
@@ -653,6 +658,11 @@ func TestOrchestratePassWaitingTaskMovesOntoTheNewBaseOnceItsTaskIsIntegrated(t 
 	newBase := commitOff(t, f.repo, f.base, file, "package other\n")
 	f.integrateTask(2, newBase)
 	f.runner.PassTasks(f.ctx, passEpic, first)
+	if check := f.lastCheck(); check.Revision != newBase || f.task().Build.Stage != StageRed {
+		t.Fatalf("expected a fresh baseline before resuming: %+v", check)
+	}
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
+	f.runner.PassTasks(f.ctx, passEpic, []int64{1})
 	build := f.task().Build
 	if build.Held != "" || build.Base != newBase || build.After != "2" {
 		t.Fatalf("build held %q base %s after %q, want resumed at %s keeping After", build.Held, build.Base,

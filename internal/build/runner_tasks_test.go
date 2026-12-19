@@ -3,7 +3,6 @@ package build
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -56,12 +55,18 @@ func newPlanFixture(t *testing.T, plan store.PlannerTurnResult) *passFixture {
 	buildRun(t, setup.epic.Repository, "update-ref", "refs/heads/main", setup.base)
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
+	checks := &reproChecks{store: s}
 	return &passFixture{
 		t: t, ctx: ctx, store: s, repo: setup.epic.Repository, base: setup.base, stateDir: setup.stateDir,
-		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,
+		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence, checks: checks,
 		runner: New(Config{
-			Store: s, Steps: steps, Evidence: fakeEvidence, Getenv: setup.getenv, StateDir: setup.stateDir,
-			Now: passClock,
+			Store:    s,
+			Steps:    steps,
+			Evidence: fakeEvidence,
+			Checks:   checks,
+			Getenv:   setup.getenv,
+			StateDir: setup.stateDir,
+			Now:      passClock,
 		}),
 	}
 }
@@ -75,15 +80,11 @@ func TestPassTasksCreatesBranchAndMovesOnlyNamedTask(t *testing.T) {
 	if got := f.epic().Branch; got != branchCreated {
 		t.Errorf("epic Branch = %q, want %q", got, branchCreated)
 	}
-	want := passRun{
-		id:       RunID(passEpic, f.epic().Tasks[1], StageRed, 0, 0),
-		epic:     passEpic,
-		seq:      2,
-		revision: f.base,
-		phase:    StageRed,
-	}
-	if got := f.evidence.runs; !slices.Equal(got, []passRun{want}) {
-		t.Fatalf("RunTask calls = %+v, want [%+v]", got, want)
+	task := f.epic().Tasks[1]
+	if got := f.lastCheck(); len(f.checks.runs) != 1 || got.ID != ordinaryCheckID(passEpic, task, 0) || got.Revision != f.base ||
+		got.Path != store.OrdinaryReceiptPath(2, 0, StageRed, 0) ||
+		got.Epic != passEpic {
+		t.Fatalf("check %+v, want one T2 capture at the base", got)
 	}
 	epic := f.epic()
 	if task, _ := taskOf(epic, 1); task.Build != (store.TaskBuild{}) {
@@ -100,8 +101,8 @@ func TestPassTasksNamingNoOpenTaskMovesNothing(t *testing.T) {
 	t.Parallel()
 	f := newTwoTaskFixture(t)
 	f.runner.PassTasks(f.ctx, passEpic, []int64{9})
-	if got := len(f.evidence.runs); got != 0 {
-		t.Errorf("RunTask calls = %d, want none for a seq that is no open task", got)
+	if got := len(f.checks.runs); got != 0 {
+		t.Errorf("Checks = %d, want none for a seq that is no open task", got)
 	}
 	for _, task := range f.epic().Tasks {
 		if task.Build != (store.TaskBuild{}) {

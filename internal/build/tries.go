@@ -24,13 +24,14 @@ const verdictConfirmed = "confirmed"
 // item runs and that capture's exit. The text of a failure, its timings, step ids, capture session ids and a model's
 // wording, is never a fact: it differs on every try that fails the same way.
 type failureFacts struct {
-	Kind    string   `json:"kind"`
-	Verdict string   `json:"verdict"`
-	Checks  string   `json:"checks"`
-	Tests   []string `json:"tests"`
-	Capture string   `json:"capture"`
-	Exit    int      `json:"exit"`
-	Proof   int64    `json:"proof,omitempty"`
+	Kind     string   `json:"kind"`
+	Verdict  string   `json:"verdict"`
+	Checks   string   `json:"checks"`
+	Tests    []string `json:"tests"`
+	Capture  string   `json:"capture"`
+	Exit     int      `json:"exit"`
+	TimedOut bool     `json:"timed_out,omitempty"`
+	Proof    int64    `json:"proof,omitempty"`
 }
 
 // checkFacts returns the facts of the checks step failed: the check names kinds.StepSignature gives, and the test names
@@ -68,6 +69,14 @@ func greenFacts(run store.EvidenceRun, log string) failureFacts {
 	}
 }
 
+func captureFacts(check store.NodeCheck, pos int64) failureFacts {
+	output := strings.Join(check.KeyLines, "\n") + "\n" + check.Stdout + "\n" + check.Stderr
+	return failureFacts{
+		Kind: failureGreen, Capture: strings.Join(check.Argv, "\x00"), Proof: pos,
+		Tests: failtext.FailingNames(output), Exit: check.Exit, TimedOut: check.TimedOut,
+	}
+}
+
 // findingFacts returns the facts of a confirmed review finding of gate: the review gate and the verdict confirmed. The
 // finding's wording is never a fact, so two findings of one gate read the same.
 func findingFacts(gate string) failureFacts {
@@ -91,6 +100,9 @@ func unitFailureKind(view View, action Action) string {
 	case build.Stage == StageImplement && view.Step != nil && view.Step.End == endChecksFailed &&
 		action.Reason == endText(view.Step):
 		return failureCheck
+	case build.Stage == StageGreen && view.ordinaryCheck != nil &&
+		action.Reason == greenFailure(view.Task, ordinaryGreenFailure(*view.ordinaryCheck)):
+		return failureGreen
 	case build.Stage == StageGreen && view.Run != nil && action.Reason == greenFailure(view.Task, greenNotMet(*view.Run)):
 		return failureGreen
 	}

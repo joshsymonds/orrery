@@ -53,8 +53,14 @@ func (g *recordingGit) CreateBranch(ctx context.Context, host hostexec.Host, rep
 // gitRunner returns a Runner over the fixture's store and fakes that makes its repository writes through git.
 func (f *passFixture) gitRunner(git Git) *Runner {
 	return New(Config{
-		Store: f.store, Steps: f.steps, Evidence: f.evidence, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
-		Git: git,
+		Store:    f.store,
+		Steps:    f.steps,
+		Evidence: f.evidence,
+		Checks:   f.checks,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
+		Git:      git,
 	})
 }
 

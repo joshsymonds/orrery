@@ -65,6 +65,11 @@ func TestSiblingRefreshFailedBatchMove(t *testing.T) {
 	}
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{2}}))
 	f.runner.PassTasks(f.ctx, passEpic, []int64{1})
+	if check := f.lastCheck(); check.Revision != fix || f.task().Build.Stage != StageRed {
+		t.Fatalf("expected a fresh baseline before resuming: %+v", check)
+	}
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
+	f.runner.PassTasks(f.ctx, passEpic, []int64{1})
 	if build := f.task().Build; build.Base != fix || build.Stage != StageImplement || f.lastStart().Revision != fix {
 		t.Fatalf("writer did not resume on candidate %s: %+v", fix, build)
 	}

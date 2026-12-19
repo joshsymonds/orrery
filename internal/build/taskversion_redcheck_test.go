@@ -38,30 +38,6 @@ func redCheckRerun(t *testing.T) string {
 	})
 }
 
-// addCheckingRun stores the red run id as ended at the base, judged under redCheckItem with verdict and a capture that
-// exited 0, as the engine stores the red run that judges a checking version, without a pass starting it first.
-func addCheckingRun(f *passFixture, id, verdict string) {
-	f.t.Helper()
-	at := passClock()
-	if err := f.store.AddEvidenceRun(f.ctx, store.EvidenceRun{
-		ID: id, Epic: passEpic, Item: "T1", Revision: f.base, Phase: evidence.PhaseRed, Source: evidence.SourceCaptured,
-		Spec: redCheckItem(), Created: at,
-	}); err != nil {
-		f.t.Fatalf("AddEvidenceRun: %v", err)
-	}
-	if err := f.store.RecordEvidenceCapture(f.ctx, id, store.EvidenceCapture{
-		Exit: 0, LogHash: "loghash", LogBytes: 3, At: at,
-	}); err != nil {
-		f.t.Fatalf("RecordEvidenceCapture: %v", err)
-	}
-	if err := f.store.RecordEvidenceVerdict(f.ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(evidence.PhaseRed, "", verdict),
-		At: at,
-	}); err != nil {
-		f.t.Fatalf("RecordEvidenceVerdict: %v", err)
-	}
-}
-
 // TestTaskVersionEvidenceChangeRunsRedAtTheTaskBase: a carried rerun that changes the evidence stores version 2
 // checking and moves the build to red, keeping its attempt. The next pass starts the red run at the task's base under
 // the derived id of its attempt and rerun.
@@ -80,12 +56,8 @@ func TestTaskVersionEvidenceChangeRunsRedAtTheTaskBase(t *testing.T) {
 	}
 
 	f.pass()
-	want := passRun{
-		id: f.runID(StageRed, 1, 1), epic: passEpic, seq: 1, revision: task.Build.Base, phase: StageRed,
-		retried: true,
-	}
-	if got := f.lastRun(); got != want {
-		t.Errorf("last evidence run = %+v, want %+v", got, want)
+	if got := f.lastCheck(); got.ID != f.checkID(StageRed, 1, 1) || got.Revision != task.Build.Base {
+		t.Errorf("last capture = %+v, want rerun at task base", got)
 	}
 }
 
@@ -96,8 +68,7 @@ func TestTaskVersionEvidenceChangeAppliedWhenRedDoesNotHold(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.carryRerun(redCheckRerun(t))
-	red := f.runID(StageRed, 1, 1)
-	addCheckingRun(f, red, evidence.VerdictFails)
+	red := f.recordCheck(f.task(), store.NodeCheckEnd{Exit: 1})
 
 	f.pass()
 	task := f.task()
@@ -105,8 +76,13 @@ func TestTaskVersionEvidenceChangeAppliedWhenRedDoesNotHold(t *testing.T) {
 		t.Errorf("task at version %d with evidence %q, want version 2 with the version's evidence", task.Version,
 			task.Evidence.Conclusion)
 	}
-	if task.Build.Stage != StageImplement || task.Build.RedRun != red {
-		t.Errorf("build stage %q red run %q, want implement with red run %s", task.Build.Stage, task.Build.RedRun, red)
+	if task.Build.Stage != StageImplement || store.OrdinaryBaseline(f.receipts(), task)[0].ID != red {
+		t.Errorf(
+			"build stage %q red run %q, want implement with red run %s",
+			task.Build.Stage,
+			store.OrdinaryBaseline(f.receipts(), task)[0].ID,
+			red,
+		)
 	}
 	if len(task.Versions) != 1 || task.Versions[0].State != store.VersionApplied || task.Versions[0].RedRun != red {
 		t.Errorf("Versions = %+v, want version 2 applied with red run %s", task.Versions, red)
@@ -116,35 +92,30 @@ func TestTaskVersionEvidenceChangeAppliedWhenRedDoesNotHold(t *testing.T) {
 	}
 }
 
-// TestTaskVersionEvidenceChangeAppliesWhenRedHolds: a red run whose conclusion holds at the base does not refuse the
-// checking version. Red is not a gate, so the version applies, and the red outcome is a note on the task's build: the
-// note lands first, and the version settles on the next pass. The task stays open.
-func TestTaskVersionEvidenceChangeAppliesWhenRedHolds(t *testing.T) {
+func TestTaskVersionEvidenceChangeReassessesPassingBaseline(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.carryRerun(redCheckRerun(t))
-	red := f.runID(StageRed, 1, 1)
-	addCheckingRun(f, red, evidence.VerdictHolds)
-
-	f.pass()
+	red := f.recordCheck(f.task(), store.NodeCheckEnd{})
 	f.pass()
 	task := f.task()
-	if want := redCheckItem().Conclusion; task.Version != 2 || task.Evidence.Conclusion != want {
-		t.Errorf("task at version %d with evidence %q, want version 2 with %q", task.Version,
-			task.Evidence.Conclusion, want)
+	if version, ok := task.Checking(); !ok || version.Version != 2 || task.Build.Held != HeldParked ||
+		!strings.Contains(task.Park.Reason, red) || !strings.Contains(task.Park.Reason, "passed at the base") {
+		t.Fatalf("passing baseline must reach the planner before applying version 2: %+v", task)
 	}
-	if len(task.Versions) != 1 || task.Versions[0].State != store.VersionApplied {
-		t.Errorf("Versions = %+v, want version 2 applied", task.Versions)
+	scopedClearPark(t, f, 1)
+	f.pass()
+	fresh := f.lastCheck()
+	if fresh.ID == red {
+		t.Fatal("reused the passing baseline")
 	}
-	if task.Build.Stage != StageImplement || task.Build.RedRun != red {
-		t.Errorf("build stage %q red run %q, want implement with the red run %s", task.Build.Stage,
-			task.Build.RedRun, red)
-	}
-	if len(task.Notes) != 1 || !strings.HasPrefix(task.Notes[0], taskLabel(task.Seq)+" red: the conclusion holds") {
-		t.Errorf("notes = %q, want the red run's note", task.Notes)
-	}
-	if task.Status != taskOpen {
-		t.Errorf("task status %q, want open", task.Status)
+	f.finishCheck(fresh.ID, store.NodeCheckEnd{Exit: 1})
+	f.pass()
+	task = f.task()
+	if task.Version != 2 || task.Evidence.Conclusion != redCheckItem().Conclusion ||
+		task.Versions[0].State != store.VersionApplied || task.Versions[0].RedRun != fresh.ID ||
+		task.Build.Stage != StageImplement || task.Status != taskOpen || !strings.Contains(f.lastStart().Prompt, fresh.ID) {
+		t.Fatalf("checking version did not apply after fresh red: %+v", task)
 	}
 }
 

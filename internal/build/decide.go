@@ -259,7 +259,8 @@ func redAdvance(view View, build store.TaskBuild, outcome string) Action {
 	}
 	build.NoVerdicts = ""
 	version, checking := view.Task.Checking()
-	if !checking {
+	// A refreshed base must not resume the engineer step from before the refresh.
+	if !checking && build.After == "" {
 		build.Rerun = 0
 	}
 	if build.ProofPos < int64(len(view.Task.AdditionalEvidence)) {
@@ -286,6 +287,11 @@ func settleVersion(view View, build store.TaskBuild, version store.TaskVersion, 
 	}
 	build.Step = ""
 	settle := store.TaskVersionSettle{Version: version.Version, State: store.VersionApplied, RedRun: build.RedRun}
+	if view.Task.Build.ProofPos == 0 && view.ordinaryCheck != nil {
+		settle.RedRun = view.ordinaryCheck.ID
+	} else if len(view.ordinaryReds) > 0 {
+		settle.RedRun = view.ordinaryReds[0].ID
+	}
 	return Action{Kind: ActSettleVersion, Next: build, Settle: &settle}
 }
 

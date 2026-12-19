@@ -66,7 +66,13 @@ func (s *parkRefusingStore) ParkTask(
 // runOver makes the fixture's runner pass over s rather than the fixture's store.
 func (f *passFixture) runOver(s Store) {
 	f.runner = New(Config{
-		Store: s, Steps: f.steps, Evidence: f.evidence, Getenv: f.getenv, StateDir: f.stateDir, Now: passClock,
+		Store:    s,
+		Steps:    f.steps,
+		Evidence: f.evidence,
+		Checks:   f.checks,
+		Getenv:   f.getenv,
+		StateDir: f.stateDir,
+		Now:      passClock,
 	})
 }
 

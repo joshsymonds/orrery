@@ -12,7 +12,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/alertinbox"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostexec/hostexectest"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -209,10 +208,7 @@ func (w *crashWorld) finishOpen(ctx context.Context) error {
 // commit is an orphan of base's tree, with a fixed identity and dates, so every run of the harness makes the same id. It
 // holds none of base's commits, so it is one of the step's commits.
 func (w *crashWorld) implementerCommit(ctx context.Context) (string, error) {
-	identity := []string{
-		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_AUTHOR_DATE=1700000000 +0000",
-		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid", "GIT_COMMITTER_DATE=1700000000 +0000",
-	}
+	identity := crashIdentity()
 	host := hostexec.NewLocal()
 	commit, err := runGitEnv(ctx, host, w.repo, identity, "commit-tree", w.base+"^{tree}", "-m", "implementer")
 	if err != nil {
@@ -226,6 +222,13 @@ func (w *crashWorld) implementerCommit(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return commit, nil
+}
+
+func crashIdentity() []string {
+	return []string{
+		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_AUTHOR_DATE=1700000000 +0000",
+		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid", "GIT_COMMITTER_DATE=1700000000 +0000",
+	}
 }
 
 // implementerReturnJSON is the kept return of an implementer step that finished at commit.
@@ -480,67 +483,29 @@ func (r crashResume) resume(ctx context.Context, id string, key time.Time, holds
 	})
 }
 
-// crashEvidence is the Evidence the build runner starts runs on. A run starts and finishes in one action: its capture
-// and verdict are stored with it, red failing at the base and green holding.
-type crashEvidence struct{ w *crashWorld }
+// crashChecks finishes a capture in the same action as its start.
+type crashChecks struct{ w *crashWorld }
 
-func (e crashEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string, _ bool,
-) (store.EvidenceRun, error) {
-	exit, verdict := 0, evidence.VerdictHolds
-	if phase == evidence.PhaseRed {
-		exit, verdict = 1, evidence.VerdictFails
-	}
-	err := e.w.act("evidence run start", func() error {
-		if err := e.w.runEvidence(ctx, id, epic, seq, revision, phase, exit, verdict); err != nil {
+func (c crashChecks) Run(ctx context.Context, check store.NodeCheck) (store.NodeCheck, error) {
+	w := c.w
+	err := w.act("capture start", func() error {
+		if err := w.store.AddNodeCheck(ctx, check, w.now()); err != nil {
 			return err
 		}
-		e.w.count(e.w.starts, id)
+		end := store.NodeCheckEnd{}
+		if check.Path == store.OrdinaryReceiptPath(1, 0, StageRed, 0) {
+			end.Exit = 1
+		}
+		if err := w.store.EndNodeCheck(ctx, check.ID, end, w.now()); err != nil {
+			return err
+		}
+		w.count(w.starts, check.ID)
 		return nil
 	})
 	if err != nil {
-		return store.EvidenceRun{}, fmt.Errorf("start evidence run %s: %w", id, err)
+		return store.NodeCheck{}, fmt.Errorf("start capture %s: %w", check.ID, err)
 	}
-	run, err := e.w.store.EvidenceRun(ctx, id)
-	if err != nil {
-		return store.EvidenceRun{}, wrapErr("read evidence run "+id, err)
-	}
-	return run, nil
-}
-
-// runEvidence stores a run of phase with its capture and verdict.
-func (w *crashWorld) runEvidence(
-	ctx context.Context, id, epic string, seq int64, revision, phase string, exit int, verdict string,
-) error {
-	spec, err := taskItem(ctx, w.store, epic, seq, phase)
-	if err != nil {
-		return err
-	}
-	at := w.now()
-	if err := w.store.AddEvidenceRun(ctx, store.EvidenceRun{
-		ID: id, Epic: epic, Item: taskLabel(seq), Revision: revision, Phase: phase, Source: evidence.SourceCaptured,
-		Spec: spec, Created: at,
-	}); err != nil {
-		return wrapErr("add evidence run "+id, err)
-	}
-	if err := w.store.RecordEvidenceCapture(ctx, id, store.EvidenceCapture{
-		Exit: exit, LogHash: "loghash", LogBytes: 3, At: at,
-	}); err != nil {
-		return wrapErr("record capture of "+id, err)
-	}
-	return wrapErr("record verdict of "+id, w.store.RecordEvidenceVerdict(ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", verdict), At: at,
-	}))
-}
-
-// Artifact returns no log: the crash runs read no red log.
-func (e crashEvidence) Artifact(_ context.Context, _, _ string) ([]byte, string, error) {
-	return nil, "", nil
-}
-
-// StderrLog returns no log: the crash runs store no stderr log, so the build reads none.
-func (e crashEvidence) StderrLog(_ context.Context, _ string) ([]byte, string, error) {
-	return nil, "", nil
+	return w.store.NodeCheck(ctx, check.ID)
 }
 
 // crashGit is the Git the build runner writes repository refs and worktrees through, one action per write.

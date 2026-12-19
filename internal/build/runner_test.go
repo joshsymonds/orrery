@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -186,6 +185,87 @@ func passPlan() store.PlannerTurnResult {
 	}
 }
 
+// suppliedPlan exercises the collector and its independent file judgment.
+func suppliedPlan() store.PlannerTurnResult {
+	plan := passPlan()
+	plan.Tasks[0].Evidence = evidence.Item{
+		Kind:       evidence.KindSupplied,
+		Supplied:   []string{"report.txt"},
+		Conclusion: "the thing holds",
+		Judge:      "the judge",
+	}
+	return plan
+}
+
+func (f *passFixture) lastCheck() store.NodeCheck {
+	f.t.Helper()
+	if len(f.checks.runs) == 0 {
+		f.t.Fatal("no capture started")
+	}
+	return f.checks.runs[len(f.checks.runs)-1]
+}
+
+func (f *passFixture) checkID(phase string, attempt, rerun int64) string {
+	f.t.Helper()
+	task := f.task()
+	task.Build.Stage, task.Build.Attempt = phase, attempt
+	return ordinaryCheckID(passEpic, task, rerun)
+}
+
+func (f *passFixture) finishCheck(id string, end store.NodeCheckEnd) {
+	f.t.Helper()
+	check, err := f.store.NodeCheck(f.ctx, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.store.EndNodeCheck(f.ctx, id, end, check.Created); err != nil {
+		f.t.Fatalf("end check %s: %v", id, err)
+	}
+}
+
+func (f *passFixture) recordCheck(task store.ChangeTask, end store.NodeCheckEnd) string {
+	f.t.Helper()
+	build := task.Build
+	item := task.RunItem(build.Stage)
+	check := store.NodeCheck{
+		ID:       ordinaryCheckID(passEpic, task, build.Rerun),
+		Epic:     passEpic,
+		Revision: ordinaryRevision(build),
+		Path: store.OrdinaryReceiptPath(
+			task.Seq,
+			task.Generation,
+			build.Stage,
+			build.ProofPos,
+		),
+		Argv:  item.Capture,
+		Limit: item.Limit,
+	}
+	if err := f.store.AddNodeCheck(
+		f.ctx,
+		check,
+		passClock().Add(time.Duration(len(f.receipts())+1)*time.Second),
+	); err != nil {
+		f.t.Fatalf("add capture: %v", err)
+	}
+	f.finishCheck(check.ID, end)
+	return check.ID
+}
+
+func (f *passFixture) baseline(task store.ChangeTask, base string) string {
+	f.t.Helper()
+	task.Build = store.TaskBuild{Stage: StageRed, Base: base}
+	return f.recordCheck(task, store.NodeCheckEnd{Exit: 1})
+}
+
+func (f *passFixture) receipts() []store.NodeCheck {
+	f.t.Helper()
+	rows, err := f.store.NodeChecks(f.ctx, passEpic)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return rows
+}
+
 // passFixture is a Runner over a real store that holds one accepted epic with task 1 planned at its base, and the
 // fakes it passes against.
 type passFixture struct {
@@ -200,6 +280,7 @@ type passFixture struct {
 	getenv    func(string) string
 	steps     *passSteps
 	evidence  *passEvidence
+	checks    *reproChecks
 	runner    *Runner
 }
 
@@ -254,12 +335,18 @@ func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 	buildRun(t, setup.epic.Repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
+	checks := &reproChecks{store: s}
 	return &passFixture{
 		t: t, ctx: ctx, store: s, dbPath: path, repo: setup.epic.Repository, base: setup.base, stateDir: setup.stateDir,
-		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence,
+		rolesPath: setup.rolesPath, getenv: setup.getenv, steps: steps, evidence: fakeEvidence, checks: checks,
 		runner: New(Config{
-			Store: s, Steps: steps, Evidence: fakeEvidence, Getenv: setup.getenv, StateDir: setup.stateDir,
-			Now: passClock,
+			Store:    s,
+			Steps:    steps,
+			Evidence: fakeEvidence,
+			Checks:   checks,
+			Getenv:   setup.getenv,
+			StateDir: setup.stateDir,
+			Now:      passClock,
 		}),
 	}
 }
@@ -270,7 +357,7 @@ func newImplementerFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	return f
 }
@@ -290,7 +377,7 @@ func newVerifyingFixture(t *testing.T) *passFixture {
 		}},
 	}
 	to := store.TaskBuild{
-		Stage: StageVerify, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
+		Stage: StageVerify, Base: f.base, Attempt: 1, Revision: f.base,
 	}
 	if err := f.store.AddTaskReview(f.ctx, passEpic, 1, f.task().Build, to, review); err != nil {
 		t.Fatalf("AddTaskReview: %v", err)
@@ -331,8 +418,17 @@ func (f *passFixture) setBuild(build store.TaskBuild) {
 // the base with exit 0 and verdict.
 func (f *passFixture) setGreen(attempt int64, verdict string) {
 	f.t.Helper()
+	task := f.task()
+	task.Build.Base = f.base
+	if store.OrdinaryBaseline(f.receipts(), task)[0].ID == "" {
+		f.baseline(task, f.base)
+	}
 	f.setBuild(store.TaskBuild{Stage: StageGreen, Base: f.base, Attempt: attempt, Revision: f.base})
-	f.addRun(f.runID(StageGreen, attempt, 0), evidence.PhaseGreen, f.base, 0, verdict)
+	exit := 0
+	if verdict == evidence.VerdictFails {
+		exit = 1
+	}
+	f.recordCheck(f.task(), store.NodeCheckEnd{Exit: exit})
 }
 
 // setStep stores the row of the step id, ended with end and kept result, keeping the workspace its start recorded.
@@ -450,9 +546,9 @@ func (f *passFixture) expectGreenAt(revision string) {
 	if build.Stage != StageGreen || build.Revision != revision {
 		f.t.Errorf("build stage %q revision %s, want green at %s", build.Stage, build.Revision, revision)
 	}
-	want := passRun{id: f.runID(StageGreen, 1, 0), epic: passEpic, seq: 1, revision: revision, phase: StageGreen}
-	if got := f.lastRun(); got != want {
-		f.t.Errorf("last evidence run = %+v, want %+v", got, want)
+	if got := f.lastCheck(); got.ID != f.checkID(StageGreen, 1, 0) || got.Epic != passEpic ||
+		got.Path != store.OrdinaryReceiptPath(1, 0, StageGreen, 0) || got.Revision != revision {
+		f.t.Errorf("green check = %+v, want T1 green at %s", got, revision)
 	}
 }
 
@@ -500,8 +596,8 @@ func TestPassParksWhenEpicBranchExistsElsewhere(t *testing.T) {
 	if got := f.tells(); len(got) != 0 {
 		t.Errorf("tells = %v, want none: a planner park tells no one", got)
 	}
-	if got := len(f.evidence.runs); got != 0 {
-		t.Errorf("RunTask calls = %d, want none for a parked epic", got)
+	if got := len(f.checks.runs); got != 0 {
+		t.Errorf("capture starts = %d, want none for a parked epic", got)
 	}
 	if got := buildRun(t, f.repo, "rev-parse", BranchRef(passEpic)); got != elsewhere {
 		t.Errorf("epic branch = %s, want the branch that was there %s", got, elsewhere)
@@ -569,8 +665,8 @@ func TestPassPausedEpicCreatesNoBranch(t *testing.T) {
 	if _, exists, err := BranchTip(f.ctx, hostexec.NewLocal(), f.repo, passEpic); err != nil || exists {
 		t.Errorf("BranchTip = exists %t, err %v, want no branch", exists, err)
 	}
-	if got := len(f.evidence.runs); got != 0 {
-		t.Errorf("RunTask calls = %d, want none while paused", got)
+	if got := len(f.checks.runs); got != 0 {
+		t.Errorf("capture starts = %d, want none while paused", got)
 	}
 }
 
@@ -579,33 +675,27 @@ func TestPassStartsRedAtBaseUnderRunID(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	want := passRun{id: f.runID(StageRed, 0, 0), epic: passEpic, seq: 1, revision: f.base, phase: StageRed}
-	if got := f.evidence.runs; !slices.Equal(got, []passRun{want}) {
-		t.Fatalf("RunTask calls = %+v, want [%+v]", got, want)
+	if got := f.lastCheck(); len(f.checks.runs) != 1 || got.ID != f.checkID(StageRed, 0, 0) || got.Epic != passEpic ||
+		got.Path != store.OrdinaryReceiptPath(1, 0, StageRed, 0) || got.Revision != f.base {
+		t.Fatalf("red check = %+v, want one check at %s", got, f.base)
 	}
 	if got := f.task().Build; got.Stage != StageRed || got.Base != f.base {
 		t.Errorf("build = %+v, want red at the base %s", got, f.base)
 	}
 }
 
-// TestPassRedHoldingAtBaseIsANoteAndTheImplementerStarts: a red run whose conclusion holds at the base is a note on the
-// task's build, not a climb: the build moves to implement with that run as its red run.
-func TestPassRedHoldingAtBaseIsANoteAndTheImplementerStarts(t *testing.T) {
+func TestPassRedHoldingAtBaseParksBeforeImplementation(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	red := f.lastRun().id
-	f.addRun(red, evidence.PhaseRed, f.base, 1, evidence.VerdictHolds)
+	red := f.lastCheck()
+	f.finishCheck(red.ID, store.NodeCheckEnd{})
 	f.pass()
 	task := f.task()
-	note := taskLabel(task.Seq) + " red: the conclusion holds at the base (exit 1)"
-	if task.Build.Stage != StageImplement || task.Build.RedRun != red || task.Build.Failure != "" ||
-		!reflect.DeepEqual(task.Notes, []string{note}) {
-		t.Errorf("build stage %q red run %q failure %q notes %q, want implement with red run %s and the note %q",
-			task.Build.Stage, task.Build.RedRun, task.Build.Failure, task.Notes, red, note)
-	}
-	if got := f.pendingTriggers(); len(got) != 0 {
-		t.Errorf("pending triggers = %v, want none", got)
+	if task.Build.Stage != StageImplement || task.Build.Held != HeldParked ||
+		task.Park.Class != store.ParkClassTask || !strings.Contains(task.Park.Reason, red.ID) ||
+		len(f.steps.starts) != 0 || task.Build.Failure != "" {
+		t.Fatalf("expected planner reassessment before implementation: %+v", task)
 	}
 }
 
@@ -615,13 +705,14 @@ func TestPassRedFailingAtBaseSnapshotsRefsAndStartsImplementer(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	red := f.lastRun()
-	f.addRun(red.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	red := f.lastCheck()
+	f.finishCheck(red.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	id := passStep(StageImplement, 1, 0)
 	build := f.task().Build
-	if build.Stage != StageImplement || build.Attempt != 1 || build.Step != id || build.RedRun != red.id {
-		t.Errorf("build = %+v, want implement at attempt 1 with step %s and red run %s", build, id, red.id)
+	if build.Stage != StageImplement || build.Attempt != 1 || build.Step != id ||
+		!strings.Contains(f.lastStart().Prompt, red.ID) {
+		t.Errorf("build = %+v, want implement at attempt 1 with step %s and red run %s", build, id, red.ID)
 	}
 	if build.Refs == "" || strings.Contains(build.Refs, BranchRef(passEpic)) {
 		t.Errorf("Refs = %q, want a snapshot without %s", build.Refs, BranchRef(passEpic))
@@ -657,7 +748,7 @@ func TestPassImplementerSnapshotResolvesAnUnrecordedDefaultBranch(t *testing.T) 
 	buildRun(t, f.repo, "remote", "add", "origin", origin)
 	buildRun(t, f.repo, "push", "-q", "origin", f.base+":refs/heads/trunk")
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 
 	if refs := f.task().Build.Refs; !strings.Contains(refs, `"default":"refs/heads/trunk"`) {
@@ -684,7 +775,7 @@ func TestPassImplementerSnapshotWithOriginUnreadableTellsAndStarts(t *testing.T)
 	missing := filepath.Join(t.TempDir(), "no-origin")
 	buildRun(t, f.repo, "remote", "add", "origin", missing)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 
 	if len(f.steps.starts) != 1 {
@@ -709,8 +800,8 @@ func TestPassRedRunOfChangedItemReadsMissing(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	red := f.lastRun()
-	f.addRun(red.id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	red := f.lastCheck()
+	f.finishCheck(red.ID, store.NodeCheckEnd{Exit: 1})
 	item := f.task().Evidence
 	item.Conclusion = "the thing is broken"
 	raw, err := json.Marshal(item)
@@ -732,7 +823,7 @@ func TestPassRedRunOfChangedItemReadsMissing(t *testing.T) {
 	}
 	f.pass()
 	build := f.task().Build
-	if build.Stage != StageRed || build.RedRun != "" {
+	if build.Stage != StageRed || f.lastCheck().ID == red.ID || f.lastCheck().ID != f.checkID(StageRed, 0, 0) {
 		t.Errorf("build stage %q red run %q, want red with no red run", build.Stage, build.RedRun)
 	}
 	if len(f.steps.starts) != 0 {
@@ -798,8 +889,8 @@ func TestPassImplementerMovingMainParksEpicAsPlannerPark(t *testing.T) {
 	if got := f.task().Build.Refs; got != "" {
 		t.Errorf("build Refs = %q, want the refs check consumed", got)
 	}
-	if got := len(f.evidence.runs); got != 1 {
-		t.Errorf("RunTask calls = %d, want only the red run while parked", got)
+	if got := len(f.checks.runs); got != 1 {
+		t.Errorf("capture starts = %d, want only the red run while parked", got)
 	}
 }
 
@@ -861,7 +952,8 @@ func TestPassGreenPassedStartsReviewGate(t *testing.T) {
 		t.Errorf("review start ID %s, ReadOnly %t, AgentGate %+v, want the review gate read-only under its id",
 			start.ID, start.ReadOnly, start.AgentGate)
 	}
-	if build := f.task().Build; build.Stage != StageReview || build.GreenRun != f.runID(StageGreen, 1, 0) {
+	if build := f.task().Build; build.Stage != StageReview ||
+		store.OrdinaryCandidate(f.receipts(), f.task())[0].ID != f.checkID(StageGreen, 1, 0) {
 		t.Errorf("build = %+v, want review with the green run kept", build)
 	}
 }
@@ -953,7 +1045,7 @@ func TestPassFailedReviewFindingStartsVerifier(t *testing.T) {
 	f.pass()
 	f.setGreen(1, evidence.VerdictHolds)
 	f.setBuild(store.TaskBuild{
-		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base, GreenRun: f.runID(StageGreen, 1, 0),
+		Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base,
 	})
 	f.setStep(passStep(StageReview, 1, 0), "gate_failed", passFailedReview)
 	f.pass()
@@ -1034,7 +1126,11 @@ func TestPassSecondAttemptGreenNotMetEndsTheTryAndKeepsWorktrees(t *testing.T) {
 	before := ladderClimbBefore(f, 2)
 	f.writeRoles(plannerAgent)
 	f.pass()
-	const failure = "green not met: exit 0, verdict fails: the judge read the log"
+	check, err := f.store.NodeCheck(f.ctx, f.checkID(StageGreen, 2, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := ordinaryGreenFailure(check)
 	if task := f.task(); task.Build.Failure != failure || task.Build.Stage != StageOrchestrate {
 		t.Errorf("task build %+v, want orchestrate with failure %q", task.Build, failure)
 	}
@@ -1110,7 +1206,7 @@ func TestPassRoleErrorParksTaskHeldParked(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	if err := os.Remove(f.rolesPath); err != nil {
 		t.Fatal(err)
 	}

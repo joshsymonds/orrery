@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -31,7 +30,7 @@ func startImplementerStep(t *testing.T, branch string) (*passFixture, string) {
 	}
 	commit := looseCommit(t, f.repo, f.base, "step")
 	f.pass()
-	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
 	worktree := ImplementWorktree(f.stateDir, passEpic, store.ChangeTask{Seq: 1})
 	buildRun(t, worktree, "checkout", "-q", "--detach", commit)
@@ -46,7 +45,7 @@ func expectParkedNoRun(f *passFixture, reason string) {
 	if got := f.epic().Parked; got != reason {
 		f.t.Errorf("epic Parked = %q, want %q", got, reason)
 	}
-	if got := len(f.evidence.runs); got != 1 {
+	if got := len(f.checks.runs); got != 1 {
 		f.t.Errorf("RunTask calls = %d, want only the red run while parked", got)
 	}
 }

@@ -143,7 +143,6 @@ func TestTaskLadderOrchestratorAttemptReviewed(t *testing.T) {
 		f.setGreen(attempt, evidence.VerdictHolds)
 		f.setBuild(store.TaskBuild{
 			Stage: StageReview, Base: f.base, Attempt: attempt, Revision: f.base,
-			GreenRun: f.runID(StageGreen, attempt, 0),
 		})
 		f.pass()
 		if got := f.lastStart().ID; got != reviewStep {

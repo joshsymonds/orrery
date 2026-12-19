@@ -48,9 +48,8 @@ func ladderRungTurn(t *testing.T, f *passFixture, plan store.PlannerTurnResult) 
 // the planner's recarve starts try 4 on approach (ladderRungRecarve).
 func ladderRungToRecarve(t *testing.T, f *passFixture) {
 	t.Helper()
-	redRun := f.runID(StageRed, 1, 0)
-	f.addRun(redRun, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
-	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base, RedRun: redRun})
+	f.baseline(f.task(), f.base)
+	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Revision: f.base})
 	const first, second, third = "returned blocked: first cause", "returned blocked: second cause", "returned blocked: third cause"
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: first})
 	ladderClimbCheckEnded(f, 1, first)
