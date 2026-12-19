@@ -1204,6 +1204,17 @@ func (p *productionStages) solutionClaims(
 	epic store.ChangeRow,
 	in proof.InputRequest,
 ) ([]proof.RecipeClaim, int64, error) {
+	// Only task-stage policies produce sealed task claims. The raw command
+	// receipts are still due for independent review in every project.
+	if epic.ProofStages != nil {
+		policy, err := epic.ProofStages.Policy(epic.ProofPin)
+		if err != nil {
+			return nil, 0, fmt.Errorf("solution policy: %w", err)
+		}
+		if !enginehost.HasTaskEvidence(policy.Bindings) {
+			return nil, 0, nil
+		}
+	}
 	var claims []proof.RecipeClaim
 	var limit int64
 	for _, task := range epic.Tasks {
