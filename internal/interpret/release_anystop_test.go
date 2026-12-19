@@ -180,8 +180,9 @@ func newStopWorld(t *testing.T, setup anyStopSetup) replanWorld {
 	base := nodeGit(t, w.repo, "rev-parse", "main")
 	w.createEpicOn(replanFlow, base, runEpic, runPhase, setup.steps...)
 	stored, origin, tip := base, base, ""
+	// Destination registration precedes preparation. Isolate a missing branch from a missing origin.
+	remote := mergeRemote(t, w.repo)
 	if !setup.noBranch {
-		remote := mergeRemote(t, w.repo)
 		file := "epic.txt"
 		if setup.conflict {
 			file = "README"

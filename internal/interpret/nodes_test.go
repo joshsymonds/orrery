@@ -155,13 +155,17 @@ nodes:
 // fakeChecks stands in for the check service. It stores each check it is given once, under its id, as the real service
 // does, and returns the stored check. It records every call.
 type fakeChecks struct {
+	mu    sync.Mutex
 	store *store.Store
 	calls []store.NodeCheck
 }
 
 // Run records check, and stores it unless its id is stored already.
 func (f *fakeChecks) Run(ctx context.Context, check store.NodeCheck) (store.NodeCheck, error) {
+	// The two contributions to a shared release run their gates concurrently.
+	f.mu.Lock()
 	f.calls = append(f.calls, check)
+	f.mu.Unlock()
 	stored, err := f.store.NodeCheck(ctx, check.ID)
 	if err == nil {
 		return stored, nil

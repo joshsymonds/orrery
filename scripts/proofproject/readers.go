@@ -151,6 +151,8 @@ func (scope *impact) addFixtureReaders(file string) {
 		scope.fixtures["./internal/server"] = true
 	case "docs/accounts.md":
 		scope.fixtures["./internal/accountroute"] = true
+	case ".orrery/proof-stages.toml":
+		scope.fixtures["./internal/journeys/suite"] = true
 	case ".orrery/project.toml":
 		scope.fixtures["./cmd/orrery-deploy"] = true
 		scope.fixtures["./internal/journeys/suite"] = true
