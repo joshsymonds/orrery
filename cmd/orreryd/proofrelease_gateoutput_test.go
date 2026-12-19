@@ -48,7 +48,7 @@ func gateOutputRoster(t *testing.T, name string) []reviewers.Reviewer {
 	if !slices.ContainsFunc(epic, func(r reviewers.Reviewer) bool { return r.Name == name && r.GateOutput }) {
 		t.Fatalf("fixture: %s is not an enabled epic-stage gate_output reviewer", name)
 	}
-	return roster
+	return epic
 }
 
 // withIntegration gives facts the passed integration of its stored base that the brief's witness requires: a selected
@@ -58,7 +58,7 @@ func withIntegration(t *testing.T, f *releaseFactsFake, roster []reviewers.Revie
 	t.Helper()
 	revision := f.attempt.Epic.StoredBase
 	capture := []string{"go", "test", "-run", "TestGreeting", "./..."}
-	f.attempt.Epic.Reviewers = roster
+	f.attempt.Epic.Reviewers = slices.Clone(roster)
 	f.attempt.Epic.Base = "base"
 	f.attempt.Epic.DoneGates = []string{"check"}
 	f.attempt.Epic.Requirements = append(f.attempt.Epic.Requirements, store.ChangeRequirement{
@@ -122,7 +122,8 @@ func withIntegration(t *testing.T, f *releaseFactsFake, roster []reviewers.Revie
 	}
 	f.attempt.Steps = append(f.attempt.Steps, store.StepRow{
 		ID: specialistStep, Epic: f.attempt.Epic.ID, Task: "review", End: "done", ReadOnly: start.ReadOnly,
-		GateName: start.AgentGate.Name, Revision: start.Revision, Role: start.Role, Prompt: start.Prompt,
+		GateName: start.AgentGate.Name, Revision: start.Revision, Role: start.Role,
+		Agent: start.AgentGate.Agent, Agents: start.Agents, Prompt: gates.Prompt(*start.AgentGate, start.Prompt),
 	})
 }
 
@@ -186,13 +187,14 @@ func TestReleaseBriefCarriesAGateOutputDutyOnceWithTheCandidateGates(t *testing.
 			{situation: "missing reviewer step", review: verdict(name, "tip", "holds"), edit: func(f *store.EpicFlow) {
 				f.Steps = nil
 			}},
+			{situation: "different assertions", review: verdict(name, "tip", "holds"), edit: func(f *store.EpicFlow) {
+				f.Epic.Reviewers[0].MustNot = []string{"A new obligation."}
+			}},
+			{situation: "different role", review: verdict(name, "tip", "holds"), edit: func(f *store.EpicFlow) {
+				f.Epic.Reviewers[0].Prompt = "A new scope for this specialist."
+			}},
 			{situation: "also due at release", review: verdict(name, "tip", "holds"), edit: func(f *store.EpicFlow) {
-				f.Epic.Reviewers = slices.Clone(f.Epic.Reviewers)
-				for i, rev := range f.Epic.Reviewers {
-					if rev.Name == name {
-						f.Epic.Reviewers[i].Stage = []string{reviewers.StageEpic, reviewers.StageRelease}
-					}
-				}
+				f.Epic.Reviewers[0].Stage = []string{reviewers.StageEpic, reviewers.StageRelease}
 			}},
 		} {
 			t.Run(name+"/"+tc.situation, func(t *testing.T) {
@@ -222,9 +224,14 @@ func TestReleaseBriefCarriesAGateOutputDutyOnceWithTheCandidateGates(t *testing.
 						t.Errorf("the integrated review takes %s again after its specialist held on candidate tip: %v",
 							name, dutyNames(brief.Duties))
 					}
-					if !strings.Contains(data, specialistStep) {
-						t.Errorf("the brief drops %s without naming the specialist step %s that covers it",
-							name, specialistStep)
+					want := enginehost.ReleaseEpicReview{
+						Name:     name,
+						Step:     specialistStep,
+						Revision: "tip",
+						Verdict:  "holds",
+					}
+					if !slices.Equal(brief.EpicReviews, []enginehost.ReleaseEpicReview{want}) {
+						t.Errorf("specialist coverage %v, want %v", brief.EpicReviews, want)
 					}
 					for _, own := range dutyNames(integratedDuties()) {
 						if !hasDuty(brief.Duties, own) {
@@ -233,7 +240,7 @@ func TestReleaseBriefCarriesAGateOutputDutyOnceWithTheCandidateGates(t *testing.
 					}
 					return
 				}
-				if !hasDuty(brief.Duties, name) {
+				if len(brief.EpicReviews) != 0 || !hasDuty(brief.Duties, name) {
 					t.Fatalf("no review covers %s on candidate tip: %v", name, dutyNames(brief.Duties))
 				}
 				for what, tail := range map[string]string{
