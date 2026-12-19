@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
-
-	"github.com/joshsymonds/orrery/internal/journeys/director"
 
 	"connectrpc.com/connect"
 
@@ -72,11 +69,4 @@ func approvedCandidate(events []journeys.Event) (string, error) {
 		return "", errors.New("no approved candidate")
 	}
 	return candidate, nil
-}
-
-func ordinaryConversation(events []journeys.Event) bool {
-	prompts, replies, ok := conversationTexts(events)
-	return ok && len(prompts) == 2 && prompts[0] == director.Prompt &&
-		strings.Contains(prompts[1], "verify the combined delivered result.") &&
-		slices.Equal(replies, []string{"Review the proposed agreement and plan.", "The released greeting is verified."})
 }

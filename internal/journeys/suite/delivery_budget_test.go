@@ -1,7 +1,7 @@
 package suite
 
 import (
-	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -33,13 +33,20 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	if !withinDeliveryBudget(nil, map[string]int{}) {
 		t.Fatal("empty budget")
 	}
-	c := released.Counts{Published: 1, Checked: 2, Discover: 63, Run: 11, Gates: 1}
-	if !expectedProofWork(c) {
+	c := released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 1}
+	measured := func() bool {
+		data, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ordinaryProofWork([]journeys.Event{{Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok", Data: data}})
+	}
+	if !measured() {
 		t.Fatal("lost planned work")
 	}
 	for _, n := range []*int{&c.Published, &c.Checked, &c.Discover, &c.Run, &c.Gates} {
 		*n++
-		if expectedProofWork(c) {
+		if measured() {
 			t.Fatal("extra proof work")
 		}
 		*n--
@@ -48,63 +55,17 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 
 func TestDeliveryRejectsSubstitutedVerifierPrompts(t *testing.T) {
 	t.Parallel()
-	ordinary := journeys.Event{Kind: journeys.Prompt, Phase: "start", Source: "peer", Role: "verifier"}
-	joint := ordinary
-	joint.Data = []byte("instructions\nReview expectation \"expectation-id\"\n")
-	for _, tc := range []struct {
-		first, second journeys.Event
-		want          bool
-	}{
-		{ordinary, joint, true},
-		{ordinary, ordinary, false},
-		{joint, joint, false},
-	} {
-		remaining := map[string]int{"prompt/verifier": 2, "joint/verifier": 1}
-		if withinDeliveryBudget([]journeys.Event{tc.first, tc.second}, remaining) != tc.want {
-			t.Errorf("wrong verdict for %q and %q", tc.first.Data, tc.second.Data)
+	review := journeys.Event{Kind: journeys.Prompt, Phase: "start", Source: "peer", Role: "verifier", Data: []byte(ordinaryTestPrompt(t, ordinaryTestBrief, ordinaryObligations()...))}
+	for _, prompt := range []string{string(review.Data), "", "Judge execution separately.\nReview expectation \"exp\"\nEvidence null"} {
+		got := review
+		got.Data = []byte(prompt)
+		if withinDeliveryBudget([]journeys.Event{got}, map[string]int{"prompt/verifier": 1}) != (prompt == string(review.Data)) {
+			t.Errorf("wrong verdict for %q", prompt)
 		}
 	}
 }
 
-// These are regression expectations for this specific request. They never
-// constrain what an actual planner or a recovering delivery can do.
-func deliveryBudget() map[string]int {
-	work := map[string]int{
-		"joint/verifier":            9,
-		"director/orrery":           8,
-		"director/tee":              1,
-		"implementer/git":           7,
-		"implementer/tee":           2,
-		"judge/orrery":              1,
-		"judge/cat":                 4,
-		"judge/git":                 1,
-		"planner/orrery":            4,
-		"verifier/git":              17,
-		"verifier/orrery":           99,
-		"gatherer/evidence_capture": 3,
-		"gatherer/evidence_attach":  1,
-		"director/combined":         1,
-		"director/released":         1,
-		"director/fulfilled":        1,
-		"director/stale-wake":       6,
-		"director/accepted-notice":  1,
-	}
-	// The four gatherers supply their own purpose. They and the integration
-	// verification choice keep their generic judges. The proof caller checks
-	// the 21 verifier responses itself. Nine answer both questions for one capture.
-	for role, n := range map[string]int{
-		"closure": 3, "director": 1, "epic-report": 1, "epic-summary": 1, "headline": 1,
-		"implementer": 1, "judge": 5, "planner": 6, "step-judge": 5, "title": 1, "verifier": 21,
-	} {
-		work["start/"+role], work["prompt/"+role] = n, n
-	}
-	work["prompt/director"] = 11
-	for _, review := range []string{"floor", "conformance", "integration", "release", "security"} {
-		role := "orrery-reviewer-" + review
-		work["start/"+role], work["prompt/"+role], work[role+"/git"] = 1, 1, 5
-	}
-	return work
-}
+func deliveryBudget() map[string]int { return ordinaryBudget() }
 
 func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) bool {
 	for _, e := range events {
@@ -120,8 +81,10 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 			key = "start/" + e.Role
 		case e.Kind == journeys.Prompt:
 			key = "prompt/" + e.Role
-			if e.Role == "verifier" && bytes.Contains(e.Data, []byte("\nReview expectation ")) {
-				remaining["joint/verifier"]--
+			if e.Role == "verifier" {
+				if _, err := parseOrdinaryReview(string(e.Data)); err != nil {
+					return false
+				}
 			}
 		case e.Kind == journeys.Command:
 			key = e.Role + "/" + e.Name
@@ -141,11 +104,4 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 	return true
 }
 
-// deliveryRuns is the ordinary greeting's physical proof executions.
-const deliveryRuns = 11
-
-// The 11 proof executions are observed on the executor that launched them.
-// Reusing the launch recipe saves 11 discoveries and joint assessment saves nine on each side of the verdict.
-func expectedProofWork(c released.Counts) bool {
-	return c == (released.Counts{Published: 1, Checked: 2, Discover: 63, Run: deliveryRuns, Gates: 1})
-}
+const deliveryRuns = 4

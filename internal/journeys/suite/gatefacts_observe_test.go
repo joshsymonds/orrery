@@ -173,12 +173,8 @@ func TestGateObservationsLeaveOtherChecks(t *testing.T) {
 	}
 	ordinary := gateFactEvents(t, gateEdit{})
 	observed := slices.Concat(ordinary, observations)
-	for name, verdict := range map[string]func([]journeys.Event) []journeys.Check{
-		"gateChecks": gateChecks, "ordinaryGateChecks": ordinaryGateChecks,
-	} {
-		if got, want := verdict(observed), verdict(ordinary); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s with observations %+v, without %+v", name, got, want)
-		}
+	if got, want := gateChecks(observed), gateChecks(ordinary); !reflect.DeepEqual(got, want) {
+		t.Errorf("gate checks with observations %+v, without %+v", got, want)
 	}
 	if !withinDeliveryBudget(observations, map[string]int{}) {
 		t.Error("observations counted as delivery work")

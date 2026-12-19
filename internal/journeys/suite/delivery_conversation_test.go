@@ -3,7 +3,6 @@ package suite
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -19,33 +18,25 @@ import (
 
 func TestOwnerDeliveryTranscript(t *testing.T) {
 	t.Parallel()
-	valid := append(make([]*v1.ConversationItem, 0, 25), []*v1.ConversationItem{
+	valid := []*v1.ConversationItem{
 		{Kind: "prompt", Text: director.Prompt},
 		{Kind: "reply", Text: "Review the proposed agreement and plan."},
-		{Kind: "reply", Text: "I will wait for delivery."},
-		{Kind: "reply", Text: "The private publication is complete."},
+		{Kind: "prompt", Text: `<orrery-event kind="design" id="test">verify the combined delivered result.</orrery-event>`},
 		{Kind: "reply", Text: "The released greeting is verified."},
-		{Kind: "reply", Text: "The greeting prints hello in the published version."},
-	}...)
-	for _, event := range []string{"action", "release", "tell", "design", "design", "design", "design", "design", "design", "design"} {
-		valid = append(
-			valid,
-			&v1.ConversationItem{Kind: "prompt", Text: `<orrery-event kind="` + event + `" id="test">`},
-		)
-	}
-	for range 6 {
-		valid = append(valid, &v1.ConversationItem{Kind: "reply"})
 	}
 	if !ownerTranscript(valid) {
 		t.Fatal("rejected the delivery conversation")
 	}
-	if ownerTranscript(slices.Delete(slices.Clone(valid), 5, 6)) {
-		t.Fatal("accepted missing fulfillment")
+	for i := range valid {
+		if ownerTranscript(slices.Delete(slices.Clone(valid), i, i+1)) {
+			t.Errorf("accepted missing item %d", i)
+		}
 	}
 	for _, item := range []*v1.ConversationItem{
 		valid[2],
 		{Kind: "reply", Text: "not released"},
-		{Kind: "prompt", Text: "<orrery-event kind=\"step_end\" id=\"step:abc\">verdict</orrery-event>"},
+		{Kind: "reply"},
+		{Kind: "prompt", Text: `<orrery-event kind="step_end" id="step:abc">verdict</orrery-event>`},
 	} {
 		if ownerTranscript(append(valid, item)) {
 			t.Errorf("accepted unexpected %s", item.Kind)
@@ -54,45 +45,18 @@ func TestOwnerDeliveryTranscript(t *testing.T) {
 }
 
 func ownerTranscript(items []*v1.ConversationItem) bool {
-	var replies []string
-	seen, empty := 0, 0
-	notices := map[string]int{}
+	var prompts, replies []string
 	for _, it := range items {
 		switch it.GetKind() {
 		case "prompt":
-			text := it.GetText()
-			if text == director.Prompt {
-				seen++
-			} else {
-				value, ok := strings.CutPrefix(text, `<orrery-event kind="`)
-				kind, _, closed := strings.Cut(value, `"`)
-				if !ok || !closed {
-					return false
-				}
-				notices[kind]++
-			}
+			prompts = append(prompts, it.GetText())
 		case "reply":
-			if it.GetText() == "" {
-				empty++
-				continue
-			}
 			replies = append(replies, it.GetText())
 		}
 	}
-	want := []string{
-		"Review the proposed agreement and plan.",
-		"I will wait for delivery.",
-		"The private publication is complete.",
-		"The released greeting is verified.",
-		"The greeting prints hello in the published version.",
-	}
-	// The release notification and the composition request are produced
-	// independently. Both must arrive before the fulfillment notice.
-	if len(replies) == len(want) && replies[2] == want[3] {
-		replies[2], replies[3] = replies[3], replies[2]
-	}
-	return seen == 1 && empty == 6 && slices.Equal(replies, want) &&
-		maps.Equal(notices, map[string]int{"action": 1, "release": 1, "tell": 1, "design": 7})
+	return len(prompts) == 2 && prompts[0] == director.Prompt &&
+		strings.HasPrefix(prompts[1], `<orrery-event kind="design"`) && strings.Contains(prompts[1], combinedPrompt) &&
+		slices.Equal(replies, []string{proposalReply, "The released greeting is verified."})
 }
 
 // The participant's success alone cannot show what arrived at the device.
@@ -129,7 +93,7 @@ func (rt *runtime) readTranscript(ctx context.Context, rec journeys.Recorder) (e
 	return errors.Join(s.Err(), errors.New("delivery conversation never settled"))
 }
 
-func deliveryConversation(events []journeys.Event) bool {
+func ordinaryConversation(events []journeys.Event) bool {
 	var items []*v1.ConversationItem
 	for _, e := range events {
 		if e.Source == "owner" && e.Name == "conversation-item" {

@@ -19,7 +19,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
-	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
@@ -29,9 +28,8 @@ import (
 //   - gateFactsEvent end: Command from "observer", once, after rt.verifyDelivery. Data is []gateLaunch as JSON, one per
 //     trace that the project's scripts/check and scripts/proof wrote under $HOME/journey-effects as they started. Each is
 //     reduced to the facts gateLaunch names; no other argv, directory or environment value is kept.
-//   - gateSizesEvent end: Command from "observer", once, recorded by gateSizes inside a live step turn. Data is
-//     []gateSize as JSON: the runs of the TestGreeting capture as the product's command_metrics answers them to that
-//     step's session.
+//   - gateSizesEvent end: the Director reads the admitted package checks through
+//     command_metrics in its combined judgment or failure handoff.
 //
 // Either event with Outcome failed carries no Data, and its check fails closed.
 const (
@@ -47,13 +45,10 @@ const (
 	gateSizeCheck        = "proof-size"
 )
 
-// What the delivery pins: the check gate's limit in the project's .orrery/project.toml, the size the scripted gatherer
-// submits with evidence_capture (delivery_test.go's turn.capture), the memory the controller sizes the check gate at as
-// a grants.KindNodeCheck, the variable scripts/command-env exports and the effects file it lives in.
+// The project pins these limits and resource floors on the package check.
 const (
 	gateLimitSeconds = 437
 	gateCores        = 3.0
-	gateMemory       = int64(800000000)
 	gateNodeMemory   = int64(768 << 20)
 	gateReviewedEnv  = "GREETING_COMMAND_ENV=reviewed"
 	gateEffects      = "/work/home/journey-effects"
@@ -75,11 +70,6 @@ const (
 	gateObservationEvent = "gate-observation"
 )
 
-// gateCaptureArgv is the TestGreeting capture the workflow's task names (workflow.Planner) and the gatherer submits.
-func gateCaptureArgv() []string {
-	return []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^" + workflow.TestName + "$", "."}
-}
-
 // gateLaunch is one traced start of scripts/check or scripts/proof. Action is the first argument of either.
 //
 // Holder is whether the script's parent process was `orrery holder`, and Limit the --gate-limit in seconds that holder
@@ -98,8 +88,8 @@ type gateLaunch struct {
 	Reviewed bool   `json:"reviewed"`
 }
 
-// gateSize is one run of the TestGreeting capture as command_metrics answers it: its kind, whether it held a grant,
-// whether the grant received a ruling, and the size submitted for it. Ordinary grants also have attempt IDs.
+// gateSize is one run of the package gate as command_metrics answers it: its kind, whether it held a grant,
+// whether the grant received a ruling, and the admitted size. Ordinary grants also have attempt IDs.
 type gateSize struct {
 	Kind    string   `json:"kind"`
 	Granted bool     `json:"granted"`
@@ -175,35 +165,14 @@ func gateObserverStatus(outcome string) journeys.Event {
 	}
 }
 
-// gateSizes records how the product admitted the TestGreeting capture: t's session, while its step turn runs, asks the
-// session's own command_metrics, through the step's `orrery tool` with its actual caller and permissions, for the
-// capture's runs in rt's project. Signal reads answer only a running step turn, so this cannot run after the delivery
-// ends.
-func gateSizes(ctx context.Context, rt *runtime, rec journeys.Recorder, t *turn) error {
-	e := gateObserved(gateSizesEvent)
-	err := ctx.Err()
-	var sizes []gateSize
-	if err == nil {
-		sizes, err = gateMetrics(t, rt.Repo, gateCaptureArgv())
-	}
-	if err == nil {
-		e.Data, err = json.Marshal(sizes)
-	}
-	if err == nil {
-		e.Outcome = "ok"
-	}
-	rec.Emit(e)
-	return err
-}
-
 // gateObserved is the observer's failed end of name, which its caller marks ok once it holds the facts.
 func gateObserved(name string) journeys.Event {
 	return journeys.Event{Source: "observer", Kind: journeys.Command, Name: name, Phase: "end", Outcome: "failed"}
 }
 
-// gateMetrics runs the step's /bin/orrery tool command_metrics in t for the capture's runs in repo.
-func gateMetrics(t *turn, repo string, argv []string) ([]gateSize, error) {
-	query := &enginepb.CommandMetricsRequest{Argv: argv, Project: repo, Count: 100}
+// gateMetrics runs the step's /bin/orrery tool command_metrics in t for the check gate's runs in repo.
+func gateMetrics(t *turn, repo string) ([]gateSize, error) {
+	query := &enginepb.CommandMetricsRequest{Argv: []string{gateCheckScript}, Project: repo, Count: 100}
 	input, err := protojson.Marshal(query)
 	if err != nil {
 		return nil, fmt.Errorf("gate sizes: encode command_metrics input: %w", err)
@@ -220,15 +189,9 @@ func gateMetrics(t *turn, repo string, argv []string) ([]gateSize, error) {
 	sizes := make([]gateSize, 0, len(res.GetRuns()))
 	for _, run := range res.GetRuns() {
 		s := gateSize{Kind: run.GetKind(), Granted: run.GetGrant() != "", Ruled: run.GetLastRuling() != nil}
-		// A project gate supplies resource floors, not a caller estimate.
-		// Read the actual sized request for a node check. Gatherers still
-		// have to provide their own submitted estimate.
-		submitted := run.GetFeedback().GetSubmitted()
-		if run.GetKind() == string(grants.KindNodeCheck) && slices.Equal(argv, []string{gateCheckScript}) {
-			submitted = run.GetFeedback().GetProvenance().GetSizing()
-		}
-		if submitted != nil {
-			s.Cores, s.Memory = submitted.CpuCores, submitted.RamBytes
+		// Inspect the grant's sizing because the gate declares project resource floors.
+		if sized := run.GetFeedback().GetProvenance().GetSizing(); sized != nil {
+			s.Cores, s.Memory = sized.CpuCores, sized.RamBytes
 		}
 		sizes = append(sizes, s)
 	}
@@ -336,28 +299,20 @@ func gateRequired() []string {
 //     scripts/check launch has Granted, and none of either is Reserved.
 //   - gateEnvironmentCheck: at least one scripts/proof discover and one run launch; every scripts/proof launch is
 //     Reviewed and no scripts/check launch is, so the environment comes from the pinned wrapper and not the world.
-//   - gateSizeCheck: every answered run is Granted and none is Warden, and at least one is a grants.KindCapture run
-//     submitted at exactly gateCores and gateMemory. Engine-started reproductions may submit no size of their own.
+//   - gateSizeCheck: the controller admitted the package check at the declared resource floors.
 func gateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindCapture), gateMemory, 0)
+	return gateChecksFor(events, 0)
 }
 
-// ordinaryGateChecks is gateChecks for a delivery whose sizes are its check gates' grants.KindNodeCheck runs.
-func ordinaryGateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 0)
-}
-
-// movementGateChecks is ordinaryGateChecks for a delivery whose target moved: the controller admitted exactly two check
+// movementGateChecks is gateChecks for a delivery whose target moved: the controller admitted exactly two check
 // gates, the approved candidate's and the merge's, and command_metrics answers exactly their two runs. Each launch and
-// each run must hold as ordinaryGateChecks requires of one; no participant starts a gate of its own.
+// each run must hold as gateChecks requires of one; no participant starts a gate of its own.
 func movementGateChecks(events []journeys.Event) []journeys.Check {
-	return gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 2)
+	return gateChecksFor(events, 2)
 }
 
-// gateChecksFor judges gateChecks with sizes of kind at memory. gates, when positive, is the exact number of
-// scripts/check launches and of answered runs, every one of them of kind at gateCores and memory; otherwise there must
-// be at least one launch and one such run.
-func gateChecksFor(events []journeys.Event, kind string, memory int64, gates int) []journeys.Check {
+// A moving target requires a distinct launch and grant on each exact merge.
+func gateChecksFor(events []journeys.Event, gates int) []journeys.Check {
 	var launches []gateLaunch
 	var sizes []gateSize
 	facts := gateRead(events, gateFactsEvent, &launches)
@@ -385,12 +340,10 @@ func gateChecksFor(events []journeys.Event, kind string, memory int64, gates int
 		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
 	sizedAs := func(s gateSize) bool {
-		return s.Kind == kind && s.Cores != nil && *s.Cores == gateCores && s.Memory != nil && *s.Memory == memory
+		return s.Kind == string(grants.KindNodeCheck) && s.Cores != nil && *s.Cores == gateCores && s.Memory != nil && *s.Memory == gateNodeMemory
 	}
-	size := sized &&
-		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled }) &&
-		slices.ContainsFunc(sizes, sizedAs) &&
-		(gates <= 0 || len(sizes) == gates && !slices.ContainsFunc(sizes, func(s gateSize) bool { return !sizedAs(s) }))
+	size := sized && len(sizes) > 0 && (gates <= 0 || len(sizes) == gates) &&
+		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled || !sizedAs(s) })
 
 	return []journeys.Check{
 		{Name: gateLimitCheck, Pass: limit},

@@ -32,7 +32,7 @@ func proposal() journeys.Scenario {
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
-			slices.Concat(check(events), ordinaryGateChecks(events), policyChecks(events)),
+			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
@@ -140,7 +140,7 @@ func deliveryDecisions(events []journeys.Event, roles ...string) bool {
 }
 
 func (d *delivery) checkMetrics(t *turn) error {
-	metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
+	metrics, err := gateMetrics(t, d.rt.Repo)
 	if err != nil {
 		return err
 	}

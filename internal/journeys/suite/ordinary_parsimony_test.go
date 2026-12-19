@@ -194,7 +194,7 @@ func ordinaryParsimony() journeys.Scenario {
 		)
 		budget := ordinaryCommands(events)
 		budget["start/"+parsimonyRole], budget["prompt/"+parsimonyRole], budget[parsimonyRole+"/git"] = 1, 1, 5
-		return append(slices.Concat(verify(events), ordinaryGateChecks(events), policyChecks(events)),
+		return append(slices.Concat(verify(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "specialist-gate-output", Pass: reviewed},
 			journeys.Check{Name: "specialist-decisions", Pass: decisions},
 			journeys.Check{Name: "specialist-receipt", Pass: reviewed && specialistCarried(events, candidate)},
