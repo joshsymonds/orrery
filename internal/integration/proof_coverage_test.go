@@ -136,7 +136,7 @@ func TestProofCoverage(t *testing.T) {
 // readers selected by the current project.
 func (e coverageEdit) selectedPackages() string {
 	if e.name == "project" {
-		return "./cmd/orrery-deploy ./internal/reviewers"
+		return "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers"
 	}
 	return e.packages
 }
@@ -397,7 +397,12 @@ func (c replayCatalog) compare(t *testing.T, r coverageRepo, e coverageEdit, pha
 		}
 		if recipe.ID == "go-scans" {
 			slices.Sort(scans)
-			checkCoverageMembers(t, "scan scope", slices.Compact(scans), e.scans)
+			wantScans := e.scans
+			if e.name == "project" {
+				// The current daemon also checks the integrated review policy.
+				wantScans += " ./cmd/orreryd"
+			}
+			checkCoverageMembers(t, "scan scope", slices.Compact(scans), wantScans)
 		}
 		checkCoverageMembers(t, "manifest", d.Manifest.Coverage.Members, strings.Join(ids, " "))
 		if len(ids) == 0 {
