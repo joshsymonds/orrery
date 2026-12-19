@@ -60,6 +60,15 @@ type deskNotice interface {
 	// FulfillmentAssessments raises a new durable wake for the Director of delivery and returns its event, or "" when
 	// the combination has moved.
 	FulfillmentAssessments(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) (string, error)
+	// FulfillmentServed records which questions this Director received and finishes their wake.
+	FulfillmentServed(
+		ctx context.Context,
+		delivery *v1.DeliveryRecord,
+		director string,
+		requests []string,
+		at time.Time,
+	) error
+	CloseFulfillmentAssessment(ctx context.Context, director, request string) error
 	// MarkCallerEvent records event finished for session, so it is not sent.
 	MarkCallerEvent(ctx context.Context, event, session string, at time.Time) error
 	// Delivery reads a delivery as it is now.
@@ -92,8 +101,9 @@ type deskPass struct {
 	delivery *v1.DeliveryRecord
 	// waking is non-nil while the store writes a wake for this contract.
 	waking chan struct{}
-	// posts counts the questions posted on the contract.
-	posts uint64
+	// director received questions in this pass. ready is the event a settled read finishes.
+	director string
+	ready    string
 }
 
 // collectionOutcome is how a pass ended. The zero value is a pass that requeued itself or was interrupted, which
@@ -101,14 +111,14 @@ type deskPass struct {
 type collectionOutcome struct {
 	settled bool
 	gap     string
+	event   string
 }
 
 // deskCollection is one pass's mark on the desk.
 type deskCollection struct {
-	desk  *fulfillmentDesk
-	pass  *deskPass
-	posts uint64
-	once  sync.Once
+	desk *fulfillmentDesk
+	pass *deskPass
+	once sync.Once
 }
 
 func newFulfillmentDesk(notice deskNotice, now func() time.Time) *fulfillmentDesk {
@@ -176,16 +186,22 @@ func combination(snapshot string) string {
 	return key
 }
 
+// Capture the event with its page so a later collection cannot be marked by an earlier read.
+type deskPage struct {
+	enginehost.AssessmentPage
+	event string
+}
+
 // look returns what is outstanding for director on contract, and whether the read can return now. A read returns once
 // a question is addressed to it, once collection of the snapshot's combination has settled, or once the boot pass has
 // passed with no collection of contract queued or recorded. Otherwise wake closes at the next change.
-func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.AssessmentPage, bool, <-chan struct{}) {
+func (d *fulfillmentDesk) look(director, contract, snapshot string) (deskPage, bool, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.waitsOnAnother(director, contract) {
 		d.stir()
 	}
-	var page enginehost.AssessmentPage
+	var page deskPage
 	for _, key := range d.addressed(director, contract) {
 		page.Assessments = append(page.Assessments, d.open[key].question)
 	}
@@ -201,6 +217,7 @@ func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.
 		return page, false, d.changed
 	}
 	page.Gap = pass.gap
+	page.event = pass.ready
 	return page, true, d.changed
 }
 
@@ -254,15 +271,19 @@ func (d *fulfillmentDesk) collecting(delivery *v1.DeliveryRecord) *deskCollectio
 	pass := d.passOf(delivery.GetContract())
 	pass.active++
 	pass.settled = false
+	pass.director = ""
 	pass.delivery = delivery
-	return &deskCollection{desk: d, pass: pass, posts: pass.posts}
+	return &deskCollection{desk: d, pass: pass}
 }
 
-// asked reports whether a question was posted on the contract since the pass began.
-func (c *deskCollection) asked() bool {
+// unreadBy names the Director who answered but has no read waiting for settlement.
+func (c *deskCollection) unreadBy() string {
 	c.desk.mu.Lock()
 	defer c.desk.mu.Unlock()
-	return c.pass.posts != c.posts
+	if c.desk.present[deskReader{c.pass.director, c.pass.delivery.GetContract()}] > 0 {
+		return ""
+	}
+	return c.pass.director
 }
 
 // end ends the pass with the snapshot it collected and how it ended. Only the first call counts.
@@ -271,6 +292,7 @@ func (c *deskCollection) end(snapshot string, outcome collectionOutcome) {
 		c.desk.mu.Lock()
 		defer c.desk.mu.Unlock()
 		c.pass.active--
+		c.pass.ready = outcome.event
 		c.pass.settled, c.pass.snapshot, c.pass.gap = outcome.settled, snapshot, outcome.gap
 		c.desk.notify()
 	})
@@ -279,6 +301,7 @@ func (c *deskCollection) end(snapshot string, outcome collectionOutcome) {
 // post addresses one question to director. answer files a reply and refuses a malformed one. withdraw removes the
 // question if it is still open.
 func (d *fulfillmentDesk) post(
+	ctx context.Context,
 	director, contract string,
 	question enginehost.OutstandingAssessment,
 	answer func(json.RawMessage) error,
@@ -288,15 +311,33 @@ func (d *fulfillmentDesk) post(
 	d.seq++
 	key := d.seq
 	d.open[key] = &deskAssessment{director: director, contract: contract, question: question, answer: answer}
-	d.passOf(contract).posts++
+	d.passOf(contract).director = director
 	d.notify()
 	return func() {
 		d.lockAfterWake(contract)
 		defer d.mu.Unlock()
 		if _, ok := d.open[key]; ok {
-			delete(d.open, key)
-			d.notify()
+			d.remove(ctx, key)
 		}
+	}
+}
+
+// remove closes a question on answer or withdrawal. Clear its pending work before returning
+// to the Director, without holding up readers of unrelated contracts. Callers hold mu.
+func (d *fulfillmentDesk) remove(ctx context.Context, key uint64) {
+	a := d.open[key]
+	delete(d.open, key)
+	d.notify()
+	if !a.served {
+		return
+	}
+	pass := d.passes[a.contract]
+	request := a.question.Request.GetId()
+	err := d.writeAttention(pass, func() error {
+		return d.notice.CloseFulfillmentAssessment(context.WithoutCancel(ctx), a.director, request)
+	})
+	if err != nil && d.logger != nil {
+		d.logger.ErrorContext(ctx, "close fulfillment assessment", "request", request, "error", err)
 	}
 }
 
@@ -313,10 +354,9 @@ func (d *fulfillmentDesk) lockAfterWake(contract string) {
 	}
 }
 
-// writeWake releases mu for the store write and returns holding it again, so summon can record
-// the event or failure before anyone waiting on this contract proceeds.
-func (d *fulfillmentDesk) writeWake(ctx context.Context, pass *deskPass) (string, error) {
-	delivery := pass.delivery
+// writeAttention releases mu during a store write. Other contracts can proceed, while this
+// contract's reads, answers and withdrawals wait until the caller publishes the result under mu.
+func (d *fulfillmentDesk) writeAttention(pass *deskPass, write func() error) error {
 	pass.waking = make(chan struct{})
 	d.mu.Unlock()
 	defer func() {
@@ -324,11 +364,7 @@ func (d *fulfillmentDesk) writeWake(ctx context.Context, pass *deskPass) (string
 		close(pass.waking)
 		pass.waking = nil
 	}()
-	event, err := d.notice.FulfillmentAssessments(ctx, delivery, d.now())
-	if err != nil {
-		return "", fmt.Errorf("wake the Director for its assessments: %w", err)
-	}
-	return event, nil
+	return write()
 }
 
 // summon raises one durable wake for director's questions on contract that no read has returned and no wake covers,
@@ -357,9 +393,15 @@ func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string)
 			contract,
 		)
 	}
-	event, err := d.writeWake(ctx, pass)
+	delivery := pass.delivery
+	var event string
+	err := d.writeAttention(pass, func() error {
+		var writeErr error
+		event, writeErr = d.notice.FulfillmentAssessments(ctx, delivery, d.now())
+		return writeErr
+	})
 	if err != nil {
-		return err
+		return fmt.Errorf("wake the Director for its assessments: %w", err)
 	}
 	if event == "" {
 		d.stir()
@@ -399,34 +441,41 @@ func (d *fulfillmentDesk) leave(ctx context.Context, reader deskReader) error {
 	return err
 }
 
-// serve marks the questions of page returned to director, after marking finished the wakes raised for them. A wake
-// that cannot be marked leaves its questions unreturned, so the wake stays owed.
-func (d *fulfillmentDesk) serve(ctx context.Context, reader deskReader, page enginehost.AssessmentPage) error {
-	ids := make([]string, 0, len(page.Assessments))
-	for _, a := range page.Assessments {
-		ids = append(ids, a.Request.GetId())
+// serve records exactly the page read. An answer or withdrawal on this contract waits until
+// the served requests are recorded. Other contracts can still read and answer during the write.
+func (d *fulfillmentDesk) serve(ctx context.Context, reader deskReader, page deskPage) error {
+	if page.event != "" {
+		if err := d.notice.MarkCallerEvent(ctx, page.event, reader.director, d.now()); err != nil {
+			return fmt.Errorf("finish settlement wake %s: %w", page.event, err)
+		}
 	}
-	d.mu.Lock()
+	if len(page.Assessments) == 0 {
+		return nil
+	}
+	d.lockAfterWake(reader.contract)
+	defer d.mu.Unlock()
 	var served []*deskAssessment
-	var wakes []string
+	var requests []string
 	for _, key := range d.addressed(reader.director, reader.contract) {
 		a := d.open[key]
-		if !slices.Contains(ids, a.question.Request.GetId()) {
-			continue
-		}
-		served = append(served, a)
-		if a.wake != "" && !slices.Contains(wakes, a.wake) {
-			wakes = append(wakes, a.wake)
-		}
-	}
-	d.mu.Unlock()
-	for _, event := range wakes {
-		if err := d.notice.MarkCallerEvent(ctx, event, reader.director, d.now()); err != nil {
-			return fmt.Errorf("finish the assessment wake %s: %w", event, err)
+		for _, item := range page.Assessments {
+			if item.Request == a.question.Request {
+				served = append(served, a)
+				requests = append(requests, item.Request.GetId())
+			}
 		}
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	if len(requests) == 0 {
+		return nil
+	}
+	pass := d.passes[reader.contract]
+	delivery := pass.delivery
+	err := d.writeAttention(pass, func() error {
+		return d.notice.FulfillmentServed(ctx, delivery, reader.director, requests, d.now())
+	})
+	if err != nil {
+		return fmt.Errorf("serve assessments on %s: %w", reader.contract, err)
+	}
 	for _, a := range served {
 		a.served, a.wake = true, ""
 	}
@@ -459,7 +508,7 @@ func (d *fulfillmentDesk) Outstanding(
 			if serveErr := d.serve(ctx, reader, found); serveErr != nil {
 				return enginehost.AssessmentPage{}, serveErr
 			}
-			return found, nil
+			return found.AssessmentPage, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -484,8 +533,7 @@ func (d *fulfillmentDesk) Answer(ctx context.Context, director, contract, reques
 		if err := a.answer(raw); err != nil {
 			return err
 		}
-		delete(d.open, key)
-		d.notify()
+		d.remove(ctx, key)
 		return nil
 	}
 	return fmt.Errorf("%w: no assessment %s is addressed to you on %s", proof.ErrNotFound, request, contract)
@@ -517,7 +565,7 @@ func (d *fulfillmentDesk) ask(
 	answered := make(chan assessed, 1)
 	director := j.Request.GetActor()
 	stirred := d.stirred()
-	withdraw := d.post(director, contract, question, func(raw json.RawMessage) error {
+	withdraw := d.post(ctx, director, contract, question, func(raw json.RawMessage) error {
 		if closed := ctx.Err(); closed != nil {
 			return fmt.Errorf("assessment withdrawn: %w", closed)
 		}

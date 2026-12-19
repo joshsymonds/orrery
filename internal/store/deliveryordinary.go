@@ -46,29 +46,50 @@ func enterVerifying(
 	return nil
 }
 
-// FulfillmentReady gives the working Director its combined wake once a collection of delivery's combination has
-// settled with nothing outstanding and without addressing it an assessment. It is the release of the hold
-// enterVerifying records, and replaces a gap the same combination reported earlier. The same words again wake no
-// one, even after FulfillmentTurnEnded raised them again. A decision or a newer combination since the pass is left as it
-// is.
-func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) error {
-	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		current, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: delivery.GetContract()})
+// FulfillmentReady releases the hold or replaces a gap and returns the event for a settled read to finish.
+// If the Director answered and left before settlement, an already consumed event cannot carry the result.
+// An undelivered event or one a waiting read can finish needs no new generation.
+func (s *Store) FulfillmentReady(
+	ctx context.Context, delivery *v1.DeliveryRecord, unreadBy string, at time.Time,
+) (string, error) {
+	contract := delivery.GetContract()
+	var event string
+	err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		current, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: contract})
+		if err != nil || !sameCombination(current, delivery) {
+			return err
+		}
+		queries := sqlcgen.New(db)
+		event, err = ensureAssessmentEvent(ctx, db, delivery, at)
 		if err != nil {
 			return err
 		}
-		if !sameCombination(current, delivery) {
+		if unreadBy == "" {
 			return nil
 		}
-		if err = sqlcgen.New(db).ReadyDeliveryAttention(withEpicEvent(ctx), sqlcgen.ReadyDeliveryAttentionParams{
-			Contract: delivery.GetContract(),
-			Words:    assessmentBrief(delivery),
-			At:       at.Unix(),
-		}); err != nil {
-			return fmt.Errorf("record attention for %s: %w", delivery.GetContract(), err)
+		marked, err := callerEventMarkedIn(ctx, queries, event, unreadBy)
+		if err != nil || !marked {
+			return err
 		}
-		return nil
+		event, err = raiseAssessmentWake(ctx, db, delivery, at)
+		return err
 	})
+	if err != nil {
+		return "", err
+	}
+	return event, nil
+}
+
+func ensureAssessmentEvent(
+	ctx context.Context, db sqlcgen.DBTX, delivery *v1.DeliveryRecord, at time.Time,
+) (string, error) {
+	contract := delivery.GetContract()
+	if err := sqlcgen.New(db).ReadyDeliveryAttention(withEpicEvent(ctx), sqlcgen.ReadyDeliveryAttentionParams{
+		Contract: contract, Words: assessmentBrief(delivery), At: at.Unix(),
+	}); err != nil {
+		return "", fmt.Errorf("record attention for %s: %w", contract, err)
+	}
+	return assessmentEvent(ctx, db, contract)
 }
 
 // FulfillmentTurnEnded raises again, once for each progress of the combination, a fulfillment wake session was
@@ -111,16 +132,43 @@ func (s *Store) rearmFulfillmentWake(
 			return err
 		}
 		words := assessmentBrief(current)
-		if current.GetState() != PhaseVerifying || wake.Words != words || wake.Snapshot == current.GetSnapshot() {
+		if current.GetState() != PhaseVerifying || wake.Words != words {
 			return nil
 		}
-		return queries.RearmDeliveryAttention(withEpicEvent(ctx), sqlcgen.RearmDeliveryAttentionParams{
+		if wake.Snapshot == current.GetSnapshot() {
+			return reportUnanswered(ctx, db, current, session, wake, at)
+		}
+		err = queries.RearmDeliveryAttention(withEpicEvent(ctx), sqlcgen.RearmDeliveryAttentionParams{
 			Snapshot:   current.GetSnapshot(),
 			At:         at.Unix(),
 			Contract:   wake.Contract,
 			Generation: wake.Generation,
 			Words:      words,
 		})
+		if err != nil {
+			return fmt.Errorf("rearm delivery attention: %w", err)
+		}
+		// Keep a served request tied to the same wake across evidence progress.
+		_, err = db.ExecContext(
+			ctx,
+			`UPDATE pending_work SET event=$1
+ WHERE kind='fulfillment' AND session=$2 AND event=$3 AND ended=0
+ AND EXISTS (SELECT 1 FROM delivery_attention WHERE contract=$4 AND generation=$5 AND snapshot=$6 AND words=$7)`,
+			deliveryAttentionEvent(
+				wake.Contract,
+				wake.Generation+1,
+			),
+			session,
+			deliveryAttentionEvent(wake.Contract, wake.Generation),
+			wake.Contract,
+			wake.Generation+1,
+			current.GetSnapshot(),
+			words,
+		)
+		if err != nil {
+			return fmt.Errorf("carry pending assessments forward: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -141,28 +189,41 @@ func (s *Store) FulfillmentAssessments(ctx context.Context, delivery *v1.Deliver
 		if !sameCombination(current, delivery) {
 			return nil
 		}
-		result, err := db.ExecContext(withEpicEvent(ctx), `UPDATE delivery_attention
- SET generation=generation+1, snapshot='', words=$2, at=$3 WHERE contract=$1 AND state=$4`,
-			contract, assessmentBrief(delivery), at.Unix(), PhaseVerifying)
-		if err != nil {
-			return fmt.Errorf("wake the Director of %s for its assessments: %w", contract, err)
-		}
-		if changed, rowsErr := result.RowsAffected(); rowsErr != nil || changed != 1 {
-			return errors.Join(fmt.Errorf("delivery %s holds no verifying attention to wake its Director", contract),
-				rowsErr)
-		}
-		var generation int64
-		if err = db.QueryRowContext(ctx, `SELECT generation FROM delivery_attention WHERE contract=$1`, contract).
-			Scan(&generation); err != nil {
-			return fmt.Errorf("read the assessment wake of %s: %w", contract, err)
-		}
-		event = deliveryAttentionEvent(contract, generation)
-		return nil
+		event, err = raiseAssessmentWake(ctx, db, delivery, at)
+		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	return event, nil
+}
+
+func raiseAssessmentWake(
+	ctx context.Context, db sqlcgen.DBTX, delivery *v1.DeliveryRecord, at time.Time,
+) (string, error) {
+	contract := delivery.GetContract()
+	result, err := db.ExecContext(withEpicEvent(ctx), `UPDATE delivery_attention
+ SET generation=generation+1, snapshot='', words=$2, at=$3 WHERE contract=$1 AND state=$4`,
+		contract, assessmentBrief(delivery), at.Unix(), PhaseVerifying)
+	if err != nil {
+		return "", fmt.Errorf("wake the Director of %s for its assessments: %w", contract, err)
+	}
+	if changed, rowsErr := result.RowsAffected(); rowsErr != nil || changed != 1 {
+		return "", errors.Join(
+			fmt.Errorf("delivery %s holds no verifying attention to wake its Director", contract),
+			rowsErr,
+		)
+	}
+	return assessmentEvent(ctx, db, contract)
+}
+
+func assessmentEvent(ctx context.Context, db sqlcgen.DBTX, contract string) (string, error) {
+	var generation int64
+	if err := db.QueryRowContext(ctx, `SELECT generation FROM delivery_attention WHERE contract=$1`, contract).
+		Scan(&generation); err != nil {
+		return "", fmt.Errorf("read the assessment wake of %s: %w", contract, err)
+	}
+	return deliveryAttentionEvent(contract, generation), nil
 }
 
 // deliveryAttentionEvent is the id of the Director's event for one generation of a delivery's attention, as
