@@ -29,11 +29,11 @@ The [replacement decision](../decisions/0010-delivery-replacement.md) updates th
 
 ## What counts as ready
 
-Use the [greeting Journey](../journeys.md) as the small, fixed comparison. The intermediate targets below are distinct from the [longer-term experiment](delivery.md#the-greeting-experiment).
+Use the [greeting Journey](../journeys.md) as the small, fixed comparison. The table preserves the initial comparison with the [longer-term experiment](delivery.md#the-greeting-experiment). The owner superseded the process threshold on 18 December. Specify the exact intended calls and account for each one. See the [call-site inventory and proposed trace](../research/2026-12-18/ordinary-delivery.md).
 
 | Ordinary successful greeting | Baseline | Initial target | Longer-term investigation |
 |---|---:|---:|---|
-| Model process starts | 94 | ≤ 15 | 3–8 |
+| Model process starts | 94 | ≤ 15 (superseded) | 3–8 |
 | Prompt input | 961,773 bytes | ≤ 200,000 bytes | Measure cache use and cost |
 | Proof discoveries | 92 | ≤ 20 | Only necessary distinct discoveries |
 | Physical proof executions | 11 | ≤ 5 | 3–4 |
