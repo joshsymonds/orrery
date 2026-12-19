@@ -7,20 +7,36 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestReleaseNoSlot: two clean epics with release steps, in one repository, both move to releasing, and each starts its
-// release step 1 while the other's step 1 has not ended, so neither waits on the other.
-func TestReleaseNoSlot(t *testing.T) {
+func TestShipperSelectionSurvivesArrivals(t *testing.T) {
 	t.Parallel()
 	w := twoReleaseWorld(t)
+	log := w.pass()
+	calls := w.fakes.steps.calls
+	if len(calls) != 1 || calls[0].Role != "shipper" {
+		t.Fatalf("no decision: %s", log)
+	}
+	w.endStep(calls[0].ID, "done", "done", map[string]any{"status": "done", "members": []string{releaseSecondEpic}, "reason": "unblock dependents"})
 	w.pass()
-	w.pass()
-	requireLiveReleases(t, w)
+	for _, suffix := range []string{"third", "fourth"} {
+		w.createEpic("orrery-1a2b3c4/"+suffix, store.PhaseClean, tagStep())
+		w.pass()
+	}
+	selection, err := w.s.Shipping(t.Context(), releaseSecondEpic)
+	if err != nil || selection.State != store.ShippingSelected || selection.Reason != "unblock dependents" || !slices.Equal(selection.Members, []string{releaseSecondEpic}) {
+		t.Fatalf("selection %+v %v", selection, err)
+	}
+	if got := w.fakes.steps.calls; len(got) != 2 || got[1].Epic != releaseSecondEpic || got[1].ReadOnly {
+		t.Fatalf("expected one selected publisher: %+v %s", got, w.logs)
+	}
+	if len(releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartCandidate)) != 0 {
+		t.Fatal("prepared unselected work")
+	}
 }
 
 func twoReleaseWorld(t *testing.T) *releaseWorld {
@@ -32,43 +48,6 @@ func twoReleaseWorld(t *testing.T) *releaseWorld {
 	w.createEpic(runEpic, store.PhaseClean, tagStep())
 	w.createEpic(releaseSecondEpic, store.PhaseClean, tagStep())
 	return w
-}
-
-func requireLiveReleases(t *testing.T, w *releaseWorld) {
-	t.Helper()
-	epics := []string{runEpic, releaseSecondEpic}
-	for _, epic := range epics {
-		flow := w.flowOf(epic)
-		if phase := flow.Epic.Phase; phase != store.PhaseReleasing {
-			t.Errorf(
-				"phase of epic %s = %q, want releasing, runs=%+v releases=%+v",
-				epic, phase, flow.Runs, flow.Releases,
-			)
-		}
-	}
-	if got := len(w.fakes.steps.calls); got != len(epics) {
-		t.Fatalf("step starts = %d, want one release step 1 for each epic", got)
-	}
-	var first string
-	for _, epic := range epics {
-		id, started, ended := releaseStepState(t, w, epic, 1)
-		if id == first {
-			t.Errorf("both releases share step %s", id)
-		}
-		first = id
-		if !started {
-			t.Errorf("release step 1 of epic %s is not started, want it started while the other epic releases", epic)
-		}
-		if ended {
-			t.Errorf("release step 1 of epic %s has ended, want it running: nothing ends a step in this test", epic)
-		}
-		if !slices.ContainsFunc(w.fakes.steps.calls, func(call enginehost.StepStart) bool {
-			return call.ID == id && call.Epic == epic
-		}) {
-			t.Errorf("step %s of epic %s was not started by the runner", id, epic)
-		}
-		t.Logf("%s first step %s started=%t ended=%t", epic, id, started, ended)
-	}
 }
 
 // releaseOverlap holds the second Change's first listing until the first add owns the repository lock.
@@ -113,8 +92,18 @@ func TestConcurrentReleasePreparationIsolation(t *testing.T) {
 	local := hostexec.NewLocal()
 	h := &releaseOverlap{Host: local, adding: make(chan string)}
 	local.WorktreeLocked = h.locked
-	w.runner.hosts = hostexec.Map{w.flowOf(runEpic).Epic.Host: h}
-	w.pass()
+	// Exercise the underlying worktree lock independently of publication.
+	done := make(chan error, 2)
+	for _, id := range []string{runEpic, releaseSecondEpic} {
+		ctx := fleetctl.WithOwner(t.Context(), fleetctl.Owner{Epic: id, Seq: 1})
+		path := w.stepWorktree(build.Slug(id))
+		go func() { done <- build.AddWorktree(ctx, h, w.repo, path, "main") }()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !h.listLocked {
 		t.Fatal("second preparation did not take the worktree listing lock")
 	}
@@ -123,23 +112,4 @@ func TestConcurrentReleasePreparationIsolation(t *testing.T) {
 	}
 	t.Log("overlapping preparations: epic-runner held the add lock at epic-second's worktree list; " +
 		"the locked listing saw the completed registration, avoiding a partial commondir read")
-	requireLiveReleases(t, w)
-}
-
-// releaseStepState returns the id of release step position of epic's release run, and whether that step is stored and
-// whether it has ended.
-func releaseStepState(t *testing.T, w *releaseWorld, epic string, position int) (id string, started, ended bool) {
-	t.Helper()
-	flow := w.flowOf(epic)
-	i := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool { return run.Path == releaseNodePath })
-	if i < 0 {
-		t.Fatalf("epic %s has no release node run", epic)
-	}
-	run := flow.Runs[i]
-	id = store.NodeWorkID(run.ID, run.Attempt, fmt.Sprintf("release %d", position))
-	j := slices.IndexFunc(flow.Steps, func(step store.StepRow) bool { return step.ID == id })
-	if j < 0 {
-		return id, false, false
-	}
-	return id, true, flow.Steps[j].End != ""
 }

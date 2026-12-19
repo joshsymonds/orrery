@@ -80,6 +80,10 @@ type Store interface {
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	ReleasePolicy(context.Context, string) ([]byte, error)
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
+	ShippingQueue(context.Context, string) ([]store.ShippingEntry, error)
+	ShippingInstructions(context.Context, string) (string, error)
+	DecideShipping(context.Context, string, []store.ShippingEntry, store.Shipping, time.Time) error
+	Shipping(context.Context, string) (store.Shipping, error)
 	StartRelease(ctx context.Context, epic string, at time.Time) error
 	ReplaceReleaseSteps(ctx context.Context, epic string, steps []store.EpicReleaseStep, then string) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
@@ -327,12 +331,13 @@ type Runner struct {
 	refJudged   bool
 	refLocks    refLocks
 
-	mu      sync.Mutex
-	signal  chan struct{}
-	woken   map[string]struct{}
-	drives  map[string]chan struct{}
-	cancels map[string]context.CancelCauseFunc
-	stopped bool
+	mu             sync.Mutex
+	signal         chan struct{}
+	woken          map[string]struct{}
+	drives         map[string]chan struct{}
+	cancels        map[string]context.CancelCauseFunc
+	stopped        bool
+	shippingTimers map[string]string
 
 	// heldMu guards heldPending, the Changes with a read retry armed (armReadRetry) that has not fired yet. The timer that
 	// clears an epic's mark runs on its own goroutine.
@@ -566,6 +571,13 @@ func (r *Runner) openWoken(ctx context.Context, woken []string) []store.ChangeRo
 	open := make([]store.ChangeRow, 0, len(woken))
 	for _, id := range woken {
 		if epic, ok := byID[id]; ok && !store.IsClosedPhase(epic.Phase) {
+			open = append(open, epic)
+		}
+	}
+	// A peer can complete, unblock a wait or withdraw authority without
+	// writing the waiting Change. Reconsider open releases on these wakes.
+	for _, epic := range epics {
+		if epic.Phase == store.PhaseReleasing && !slices.Contains(woken, epic.ID) {
 			open = append(open, epic)
 		}
 	}

@@ -24,6 +24,9 @@ import (
 func (r *Runner) release(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	switch act.Work {
 	case kinds.ActPrepare:
+		if ready, err := r.selectShipment(ctx, epic, act, at); err != nil || !ready {
+			return err
+		}
 		return r.prepareRelease(ctx, epic, act)
 	case kinds.ActBegin:
 		return r.beginRelease(ctx, epic, at)
