@@ -160,7 +160,13 @@ func ordinaryMoveAgain() journeys.Scenario {
 		return nil
 	}
 	sc.Name, sc.Sad, sc.Smoke = moveAgainCase, true, false
-	sc.Required = append(slices.Concat(sc.Required, gateRequired(), policyRequired()), "second-push", "fresh-release")
+	sc.Required = append(
+		slices.Concat(sc.Required, gateRequired(), policyRequired()),
+		"second-push",
+		"fresh-release",
+		"move-work",
+		"move-proof",
+	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		roles := append(moveParticipants(false), moveIntegrator, "verifier")
@@ -168,6 +174,8 @@ func ordinaryMoveAgain() journeys.Scenario {
 			slices.Concat(check(events), gateChecksFor(events, string(grants.KindNodeCheck), gateNodeMemory, 3),
 				movePolicyFor(events, roles)),
 			journeys.Check{Name: "second-push", Pass: secondPushDuringReview(events)},
+			journeys.Check{Name: "move-work", Pass: withinDeliveryBudget(events, moveCommands(events, false, 2))},
+			journeys.Check{Name: "move-proof", Pass: movementProof(events, false, 2)},
 			journeys.Check{Name: "fresh-release", Pass: recoveredSecondPush(events)},
 		)
 	}

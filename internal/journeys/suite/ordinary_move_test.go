@@ -341,8 +341,8 @@ func ordinaryMove(broken bool) journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(slices.Concat(check(events), movementGateChecks(events), movePolicyChecks(events, broken)),
 			journeys.Check{Name: "move-protected", Pass: movementOutcome(events, broken)},
-			journeys.Check{Name: "move-work", Pass: withinDeliveryBudget(events, moveCommands(events, broken))},
-			journeys.Check{Name: "move-proof", Pass: movementProof(events, broken)})
+			journeys.Check{Name: "move-work", Pass: withinDeliveryBudget(events, moveCommands(events, broken, 1))},
+			journeys.Check{Name: "move-proof", Pass: movementProof(events, broken, 1)})
 	}
 	want := map[string]int{"direct": 3, "recipe": 6, "gate": 2, "checkout": 1}
 	if broken {
@@ -579,19 +579,19 @@ func movementOutcome(events []journeys.Event, broken bool) bool {
 		slices.Equal(order, append(want, "merge-checked", ordinaryReviewEvent, "combined", "publication"))
 }
 
-func moveCommands(events []journeys.Event, broken bool) map[string]int {
+func moveCommands(events []journeys.Event, broken bool, merges int) map[string]int {
 	b := ordinaryCommands(events)
-	b["start/integrator"] = 1
-	b["prompt/integrator"] = 1
-	b["integrator/git"] = 4
+	b["start/integrator"] = merges
+	b["prompt/integrator"] = merges
+	b["integrator/git"] = 4 * merges
 	if broken {
 		delete(b, "director/combined")
 		b["director/orrery"] = 5
 	} else {
-		b["start/verifier"]++
-		b["prompt/verifier"]++
-		b["verifier/git"] += 8
-		b["verifier/orrery"] += 17
+		b["start/verifier"] += merges
+		b["prompt/verifier"] += merges
+		b["verifier/git"] += 8 * merges
+		b["verifier/orrery"] += 17 * merges
 	}
 	return b
 }
@@ -639,20 +639,23 @@ func observeMergeGate(t *turn, events []journeys.Event, broken bool) bool {
 	return true
 }
 
-func movementProof(events []journeys.Event, broken bool) bool {
+// Each reviewed merge adds two recipe runs. Each run has discovery at
+// inventory, launch and on both sides of judgment. A failed package gate
+// stops before either release recipe starts for that merge.
+func movementProof(events []journeys.Event, broken bool, merges int) bool {
 	var launches []gateLaunch
 	if !gateRead(events, gateFactsEvent, &launches) {
 		return false
 	}
 	if broken {
 		return len(gateEvery(launches, gateProofScript, gateRun)) == 2 &&
-			len(gateEvery(launches, gateProofScript, gateDiscover)) == 10
+			len(gateEvery(launches, gateProofScript, gateDiscover)) == 8
 	}
 	for _, e := range events {
 		if e.Name == "publication" {
 			var got released.Counts
 			return json.Unmarshal(e.Data, &got) == nil &&
-				got == (released.Counts{Gates: 2, Run: 6, Discover: 34, Published: 1, Checked: 2})
+				got == (released.Counts{Gates: 1 + merges, Run: 4 + 2*merges, Discover: 20 + 8*merges, Published: 1, Checked: 2})
 		}
 	}
 	return false
@@ -713,7 +716,7 @@ func TestMovementNeedsAdmittedProofs(t *testing.T) {
 		Limit:    gateLimitSeconds,
 	}
 	discover := gateLaunch{Script: gateProofScript, Action: gateDiscover, Reviewed: true}
-	launches := append([]gateLaunch{check, merge, run, run}, slices.Repeat([]gateLaunch{discover}, 10)...)
+	launches := append([]gateLaunch{check, merge, run, run}, slices.Repeat([]gateLaunch{discover}, 8)...)
 	accept := func() bool {
 		e := gateObserved(gateFactsEvent)
 		e.Outcome = "ok"
