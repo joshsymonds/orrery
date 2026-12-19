@@ -216,17 +216,24 @@ func TestClosureStartWaitsForPlannerRetry(t *testing.T) {
 	if steps.failed != 1 || len(reviewLoopFlowOf(t, s).Review.Rounds) != 0 {
 		t.Fatal("closure was retried or settled without the planner")
 	}
-	if causes := reviewLoopPlanTurn(t, s); len(causes) != 1 || !strings.Contains(causes[0], run.Path) {
-		t.Fatalf("planner claimed %q, want the closure failure", causes)
-	}
-	if err := s.RetryNode(t.Context(), runEpic, run.Path, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
-		t.Fatal(err)
-	}
+	completeTurn(t, s, store.PlannerTurnResult{
+		Decisions: []string{}, Outline: "retry closure", Outcome: "wait",
+		Actions: []store.EpicActionInput{{
+			Kind: store.ActionRetryNode, Node: run.Path, Reason: "the step service is available again",
+		}},
+	})
+	carryOutPending(t, s)
 	resumed := reviewWorkRunner(s, steps.reviewLoopSteps, revs, reviewWorkGetenv(t))
+	resumed.ending = s
 	resumed.passSettled(t.Context())
 	if got := runAt(t, s, run.Path); got.Attempt != run.Attempt+1 || got.State != store.NodeRunning ||
-		len(steps.calls) != 4 || steps.calls[3].Task != run.Path {
+		len(steps.calls) != len(script) || steps.calls[len(steps.calls)-1].Task != run.Path {
 		t.Fatalf("retry = %+v, starts = %d, want only the new closure", got, len(steps.calls))
+	}
+	reviewLoopAnswer(t, s, script)
+	resumed.passSettled(t.Context())
+	if got := reviewLoopFlowOf(t, s).Review; got.Clean != reviewLoopRevision {
+		t.Fatalf("review after the closure verifier answered = %+v", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package interpret
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,6 +26,9 @@ const (
 	closePart          = "close "
 )
 
+// Only a successful read can establish that a required input is missing.
+var errMissingReviewInput = errors.New("missing review input")
+
 // A full review needs the deciding checks before it can freeze, including when a gap
 // round supplies the first integration. Ending without a freeze leaves the whole
 // review due. The planner must see why it could not run alongside any task gaps.
@@ -37,9 +41,15 @@ func (r *Runner) prepareReview(ctx context.Context, epic store.ChangeRow, act Ac
 	}
 	revision, err := revisionOf(epic)
 	if err != nil {
-		return err
+		return r.parkReview(ctx, epic.ID, act, "prepare", err)
 	}
 	if err = r.recordSlowdowns(ctx, epic, revision); err != nil {
+		if canceled := ctx.Err(); canceled != nil {
+			return fmt.Errorf("prepare review %s: %w", act.Path, canceled)
+		}
+		if !errors.Is(err, errMissingReviewInput) {
+			return r.parkReview(ctx, epic.ID, act, "prepare at "+revision, err)
+		}
 		reason := fmt.Sprintf("review could not start at %s: %v", revision, err)
 		if err = end(ctx, epic.ID, act.Path, act.Run.Attempt, reason, nil, nil, at); err != nil {
 			return fmt.Errorf("record %s: %w", reason, err)
@@ -47,7 +57,7 @@ func (r *Runner) prepareReview(ctx context.Context, epic store.ChangeRow, act Ac
 		return nil
 	}
 	if err = freeze(ctx, epic.ID, act.Path, act.Run.Attempt, revision, at); err != nil {
-		return fmt.Errorf("freeze review of epic %s: %w", epic.ID, err)
+		return r.parkReview(ctx, epic.ID, act, "freeze at "+revision, err)
 	}
 	return nil
 }
@@ -72,10 +82,10 @@ func (r *Runner) gapReviewWork(ctx context.Context, epic store.ChangeRow, act Ac
 func (r *Runner) prepareClosure(ctx context.Context, epic store.ChangeRow, act Action) error {
 	base, err := storedBaseOf(epic)
 	if err != nil {
-		return err
+		return r.parkReview(ctx, epic.ID, act, "prepare", err)
 	}
 	if err = r.store.PrepareNode(ctx, epic.ID, act.Path, act.Run.Attempt, base, ""); err != nil {
-		return fmt.Errorf("prepare node %s: %w", act.Path, err)
+		return r.parkReview(ctx, epic.ID, act, "prepare at "+base, err)
 	}
 	return nil
 }
@@ -98,25 +108,43 @@ func storedBaseOf(epic store.ChangeRow) (string, error) {
 	return epic.StoredBase, nil
 }
 
-// startReviewUnits starts each unit act asks for under its id, labeled with the epic and the path of act's run, in the
-// order of the units. A reviewer missing its inputs or a permanently refused step
-// leaves a gap. A transient step error is returned for retry.
+// A failed host drive has no retry wake. Park just the running attempt and wake
+// the planner in the same write. A late failure cannot park a later attempt.
+func (r *Runner) parkReview(ctx context.Context, epic string, act Action, work string, cause error) error {
+	if canceled := ctx.Err(); canceled != nil {
+		return fmt.Errorf("review node %s: %w", act.Path, canceled)
+	}
+	reason := fmt.Sprintf("review node %s attempt %d could not %s: %v", act.Path, act.Run.Attempt, work, cause)
+	if err := r.store.ParkNode(ctx, epic, act.Path, act.Run.Attempt, outcomeFailed, reason,
+		store.ParkClassNode, reason, r.now()); err != nil {
+		return fmt.Errorf("park %s: %w", reason, err)
+	}
+	return nil
+}
+
+// Missing inputs and permanent refusals settle only the affected unit. An
+// operational failure leaves the verdict undecided for planner recovery.
 func (r *Runner) startReviewUnits(ctx context.Context, epic store.ChangeRow, act Action) error {
 	for _, unit := range act.Units {
+		if canceled := ctx.Err(); canceled != nil {
+			return fmt.Errorf("start unit %s: %w", unit.ID, canceled)
+		}
 		start, err := r.reviewUnitStart(ctx, epic, act, unit)
-		if err != nil {
-			if strings.HasPrefix(unit.Part, reviewerPart) || refusedForGood(err) {
-				return r.failReviewUnit(ctx, epic.ID, act, unit, err)
-			}
-			return fmt.Errorf("start unit %s: %w", unit.ID, err)
+		if err == nil && ctx.Err() == nil {
+			start.ID, start.Epic, start.Task = unit.ID, epic.ID, act.Path
+			_, err = r.steps.Start(ctx, start)
 		}
-		start.ID, start.Epic, start.Task = unit.ID, epic.ID, act.Path
-		if _, err = r.steps.Start(ctx, start); err != nil {
-			if refusedForGood(err) {
-				return r.failReviewUnit(ctx, epic.ID, act, unit, err)
-			}
-			return fmt.Errorf("start step %s: %w", unit.ID, err)
+		if canceled := ctx.Err(); canceled != nil {
+			return fmt.Errorf("start unit %s: %w", unit.ID, canceled)
 		}
+		if err == nil {
+			continue
+		}
+		if refusedForGood(err) || errors.Is(err, errMissingReviewInput) {
+			return r.failReviewUnit(ctx, epic.ID, act, unit, err)
+		}
+		work := fmt.Sprintf("start %s (%s) at %s", unit.Part, unit.ID, act.Run.Revision)
+		return r.parkReview(ctx, epic.ID, act, work, err)
 	}
 	return nil
 }
@@ -232,11 +260,16 @@ func (r *Runner) doneGateChecks(
 		return nil, nil, fmt.Errorf("read epic %s: %w", epic, err)
 	}
 	if revision != read.Epic.StoredBase {
-		return nil, nil, fmt.Errorf("review integration of %s: revision %s is no longer current", epic, revision)
+		return nil, nil, fmt.Errorf(
+			"%w: revision %s is no longer current for %s",
+			errMissingReviewInput,
+			revision,
+			epic,
+		)
 	}
 	checks, err := kinds.OrdinaryGateChecks(read)
 	if err != nil {
-		return nil, nil, fmt.Errorf("review integration of %s: %w", epic, err)
+		return nil, nil, fmt.Errorf("%w: review integration of %s: %w", errMissingReviewInput, epic, err)
 	}
 	return checks, ReviewBaseChecks(read), nil
 }
@@ -258,7 +291,7 @@ func (r *Runner) frozenRevision(ctx context.Context, epic string) (string, error
 		return "", fmt.Errorf("read epic %s: %w", epic, err)
 	}
 	if read.Review.Frozen == "" {
-		return "", fmt.Errorf("epic %s has no frozen review", epic)
+		return "", fmt.Errorf("%w: epic %s has no frozen review", errMissingReviewInput, epic)
 	}
 	return read.Review.Frozen, nil
 }

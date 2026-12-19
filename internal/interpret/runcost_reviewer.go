@@ -56,7 +56,7 @@ func (r *Runner) costReviewerStart(
 	}
 	if len(slowdowns) == 0 {
 		return enginehost.StepStart{}, fmt.Errorf(
-			"epic %s lists no slowdown at %s for the cost reviewer", epic.ID, revision)
+			"%w: epic %s lists no slowdown at %s for the cost reviewer", errMissingReviewInput, epic.ID, revision)
 	}
 	prompt := costPrompt(epic, revision, slowdowns)
 	rev := costReviewer(slowdowns)
