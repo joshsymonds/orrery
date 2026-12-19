@@ -307,8 +307,10 @@ func (c *gateCourse) defaultSubmission(
 	id string,
 ) (*fleetv1.FleetRequest, error) {
 	req := c.req
+	// A step runs in a disposable worktree. Key its estimates by the
+	// same project as gateLedger, retaining the workspace for execution.
 	project := req.Repository
-	if project == "" {
+	if project == "" || req.Kind == grants.KindStepGate && req.Project != "" {
 		project = req.Project
 	}
 	if project == "" {
