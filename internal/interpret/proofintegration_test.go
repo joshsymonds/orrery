@@ -157,6 +157,9 @@ func (f *compositionFixture) PrepareStage(
 	f.authorities = append(f.authorities, auth)
 	f.spec = spec
 	f.key = proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}
+	if f.mode == "wrong key" {
+		return f.prior, f.prepareErr
+	}
 	return f.key, f.prepareErr
 }
 
@@ -331,6 +334,7 @@ func TestCompositionPendingOrCanceled(t *testing.T) {
 	merge.Path, merge.Run.Path = "M1/take_main", "M1/take_main"
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
+	f.mode = "red"
 	for _, tc := range []struct {
 		ctx         context.Context
 		cause, want error
@@ -339,6 +343,7 @@ func TestCompositionPendingOrCanceled(t *testing.T) {
 		{t.Context(), proof.ErrForbidden, proof.ErrForbidden},
 		{t.Context(), proof.ErrStale, proof.ErrStale},
 		{canceled, context.Canceled, context.Canceled},
+		{canceled, nil, context.Canceled},
 	} {
 		f.prepareErr = tc.cause
 		for stage, err := range map[string]error{
@@ -507,10 +512,18 @@ func TestTakeMainUnstartableProof(t *testing.T) {
 	if !errors.Is(err, proof.ErrInvalid) || f.syncEnd.Outcome != "" {
 		t.Fatalf("untyped failure settled the merge: %v", err)
 	}
-	f.prepareErr = errors.Join(
-		f.prepareErr,
-		&enginehost.UnstartableMergeError{Member: "fixture", Gaps: []string{"uncovered path: scripts/fixture"}},
-	)
+	invalid := f.prepareErr
+	f.mode = "wrong key"
+	f.prepareErr = &enginehost.UnstartableMergeError{
+		Member: "fixture",
+		Gaps:   []string{"uncovered path: scripts/fixture"},
+	}
+	err = r.advanceTakeMain(t.Context(), f.epic, act, time.Time{})
+	if !errors.Is(err, f.prepareErr) || f.syncEnd.Outcome != "" || f.retired != "" {
+		t.Fatalf("settled a merge for another activation: %v", err)
+	}
+	f.mode = ""
+	f.prepareErr = errors.Join(invalid, f.prepareErr)
 	nodeGit(t, f.epic.Repository, "branch", "-f", nodeBranchName, act.Run.Revision)
 	if err := r.advanceTakeMain(
 		t.Context(),

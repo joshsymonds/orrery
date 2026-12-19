@@ -31,7 +31,10 @@ type compositionReport struct {
 // A failed drive wakes nobody. Give the proof error to the run's normal
 // failure path unless this drive was canceled or lost authority to settle it.
 func (report compositionReport) outcome(ctx context.Context, err error) (compositionReport, error) {
-	if err == nil || ctx.Err() != nil || errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) {
+	if canceled := ctx.Err(); canceled != nil {
+		return report, fmt.Errorf("composition interrupted: %w", canceled)
+	}
+	if err == nil || errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) {
 		return report, err
 	}
 	return compositionReport{failed: true, text: "\nComposition proof failed: " + err.Error()}, nil
