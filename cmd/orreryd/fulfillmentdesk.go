@@ -544,8 +544,6 @@ func (d *fulfillmentDesk) ask(
 		answered <- assessed{decision, verdicts}
 		return nil
 	})
-	// Withdraw under the same lock as Answer before returning a failure.
-	// If Answer won the race, deliver its result even during shutdown.
 	waitErr := d.summon(ctx, director, contract)
 	for waitErr == nil {
 		select {
@@ -558,7 +556,12 @@ func (d *fulfillmentDesk) ask(
 			waitErr = d.withdrawal(ctx, director, j.Request)
 		}
 	}
+	// Withdraw under the same lock as Answer. An accepted reply survives shutdown, but a
+	// check that found the Director or combination stale also invalidates a reply filed during it.
 	withdraw()
+	if errors.Is(waitErr, errAssessmentStale) {
+		return nil, nil, waitErr
+	}
 	select {
 	case a := <-answered:
 		return a.decision, a.verdicts, nil
