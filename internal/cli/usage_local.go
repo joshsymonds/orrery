@@ -58,14 +58,24 @@ func (q *outcomeQuery) validate(flags *flag.FlagSet, local bool) error {
 }
 
 type outcomeSpend struct {
-	Requests   int64 `json:"requests"`
-	ListNano   int64 `json:"listNanoUsd"`
-	BilledNano int64 `json:"billedNanoUsd"`
-	Unpriced   int64 `json:"unpriced"`
-	Unbilled   int64 `json:"unbilled"`
+	InputTokens           int64 `json:"inputTokens"`
+	OutputTokens          int64 `json:"outputTokens"`
+	CacheReadTokens       int64 `json:"cacheReadTokens"`
+	CacheWriteTokens      int64 `json:"cacheWriteTokens"`
+	RequestsWithoutTokens int64 `json:"requestsWithoutTokens"`
+	Requests              int64 `json:"requests"`
+	ListNano              int64 `json:"listNanoUsd"`
+	BilledNano            int64 `json:"billedNanoUsd"`
+	Unpriced              int64 `json:"unpriced"`
+	Unbilled              int64 `json:"unbilled"`
 }
 
 func (s *outcomeSpend) add(other outcomeSpend) {
+	s.InputTokens += other.InputTokens
+	s.OutputTokens += other.OutputTokens
+	s.CacheReadTokens += other.CacheReadTokens
+	s.CacheWriteTokens += other.CacheWriteTokens
+	s.RequestsWithoutTokens += other.RequestsWithoutTokens
 	s.Requests += other.Requests
 	s.ListNano += other.ListNano
 	s.BilledNano += other.BilledNano
@@ -86,47 +96,61 @@ type outcomeCost struct {
 	outcomeSpend
 }
 
+// A writer selection belongs to the task specification. Routing can override
+// that choice, so each step reports its own agent and observed models.
+type writerSelection struct {
+	Version int64  `json:"version"`
+	Source  string `json:"source"`
+	Step    string `json:"step"`
+	Writer  string `json:"writer"`
+	Reason  string `json:"reason"`
+}
+
 // A step can issue requests at different efforts, or have no attributable usage at all.
 type outcomeStep struct {
-	ID      string        `json:"id"`
-	Role    string        `json:"role"`
-	Agent   string        `json:"agent"`
-	Started int64         `json:"started"`
-	Ended   int64         `json:"ended"`
-	End     string        `json:"end"`
-	Costs   []outcomeCost `json:"costs"`
+	Revision           string        `json:"revision"`
+	PromptBytes        int64         `json:"promptBytes"`
+	ID                 string        `json:"id"`
+	Role               string        `json:"role"`
+	Agent              string        `json:"agent"`
+	Started            int64         `json:"started"`
+	Ended              int64         `json:"ended"`
+	End                string        `json:"end"`
+	UnfinishedRequests int64         `json:"unfinishedRequests"`
+	Costs              []outcomeCost `json:"costs"`
 }
 
 // An empty task holds the change's own work. A row with several requirements or writers is a single
 // shared cost, even when the query selected just one of them.
 type outcomeRow struct {
-	Design            string        `json:"design"`
-	Contract          string        `json:"contract"`
-	AuthorizedVersion int64         `json:"authorizedVersion"`
-	AuthorizedPlan    int64         `json:"authorizedPlan"`
-	Change            string        `json:"change"`
-	Phase             string        `json:"phase"`
-	ReleaseTag        string        `json:"releaseTag"`
-	Task              string        `json:"task"`
-	Status            string        `json:"status"`
-	Profiles          []string      `json:"profiles"`
-	Requirements      []string      `json:"requirements"`
-	Attempts          int64         `json:"attempts"`
-	Recoveries        int64         `json:"recoveries"`
-	StepSpanSeconds   *int64        `json:"stepSpanSeconds"`
-	Steps             []outcomeStep `json:"steps"`
-	GateRunUsec       int64         `json:"gateRunUsec"`
-	Reviews           int64         `json:"reviews"`
-	FailedReviews     int64         `json:"failedReviews"`
-	Findings          int64         `json:"findings"`
-	CorrectionRounds  int64         `json:"correctionRounds"`
-	Gates             int64         `json:"gates"`
-	GateRetries       int64         `json:"gateRetries"`
-	GateCPUUsec       int64         `json:"gateCpuUsec"`
-	UnmeasuredGates   int64         `json:"unmeasuredGates"`
-	MissingUsageSteps int64         `json:"missingUsageSteps"`
-	Total             outcomeSpend  `json:"total"`
-	Costs             []outcomeCost `json:"costs"`
+	Design            string            `json:"design"`
+	Contract          string            `json:"contract"`
+	AuthorizedVersion int64             `json:"authorizedVersion"`
+	AuthorizedPlan    int64             `json:"authorizedPlan"`
+	Change            string            `json:"change"`
+	Phase             string            `json:"phase"`
+	ReleaseTag        string            `json:"releaseTag"`
+	Task              string            `json:"task"`
+	Status            string            `json:"status"`
+	Profiles          []string          `json:"profiles"`
+	WriterSelections  []writerSelection `json:"writerSelections"`
+	Requirements      []string          `json:"requirements"`
+	Attempts          int64             `json:"attempts"`
+	Recoveries        int64             `json:"recoveries"`
+	StepSpanSeconds   *int64            `json:"stepSpanSeconds"`
+	Steps             []outcomeStep     `json:"steps"`
+	GateRunUsec       int64             `json:"gateRunUsec"`
+	Reviews           int64             `json:"reviews"`
+	FailedReviews     int64             `json:"failedReviews"`
+	Findings          int64             `json:"findings"`
+	CorrectionRounds  int64             `json:"correctionRounds"`
+	Gates             int64             `json:"gates"`
+	GateRetries       int64             `json:"gateRetries"`
+	GateCPUUsec       int64             `json:"gateCpuUsec"`
+	UnmeasuredGates   int64             `json:"unmeasuredGates"`
+	MissingUsageSteps int64             `json:"missingUsageSteps"`
+	Total             outcomeSpend      `json:"total"`
+	Costs             []outcomeCost     `json:"costs"`
 }
 
 type requirementOutcome struct {

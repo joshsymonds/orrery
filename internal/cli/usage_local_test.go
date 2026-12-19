@@ -151,6 +151,45 @@ func TestUsageLocalOutcomes(t *testing.T) {
 	}
 }
 
+func TestUsageLocalUnfinishedRequests(t *testing.T) {
+	path := pipelineStore(t)
+	pipelineLedger(t, ledger.Path(path))
+	// Writer a has two finalized effort groups and one open request. Leave b
+	// with only an open request, and keep ambiguous and empty keys unassigned.
+	seedUsageSQL(t, ledger.Path(path), `
+	UPDATE requests SET completed_at=NULL WHERE claude_session IN ('two','shared','');`)
+	out, err := runUsage(t, "--local", "--store", path, "--change", "e", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Rows []struct {
+			MissingUsageSteps int
+			Steps             []struct {
+				ID                 string
+				UnfinishedRequests int
+				Costs              []localTestCost
+			}
+		}
+		Total localTestCost
+	}
+	if err = json.Unmarshal([]byte(out), &report); err != nil || len(report.Rows) != 3 {
+		t.Fatalf("report: %v: %s", err, out)
+	}
+	task, failed := report.Rows[1], report.Rows[2]
+	if len(task.Steps) != 3 || task.Steps[0].ID != "a" || task.Steps[0].UnfinishedRequests != 1 ||
+		task.Steps[1].ID != "b" || task.Steps[1].UnfinishedRequests != 1 || task.Steps[2].UnfinishedRequests != 0 {
+		t.Fatalf("want one unfinished request per writer: %+v", task.Steps)
+	}
+	if len(failed.Steps) != 2 || failed.Steps[0].UnfinishedRequests != 0 || failed.Steps[1].UnfinishedRequests != 0 {
+		t.Errorf("attributed ambiguous or empty keys: %+v", failed.Steps)
+	}
+	if task.MissingUsageSteps != 1 || len(task.Steps[0].Costs) != 2 || len(task.Steps[1].Costs) != 0 ||
+		report.Total.Requests != 5 || report.Total.ListNanoUSD != 27_000_000_000 {
+		t.Errorf("unfinished requests changed finalized usage: %+v", report)
+	}
+}
+
 func TestUsageLocalAttributesRepeatedAttemptsAndGateTime(t *testing.T) {
 	path := pipelineStore(t)
 	pipelineLedger(t, ledger.Path(path))

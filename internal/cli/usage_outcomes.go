@@ -143,12 +143,14 @@ func scanUsage(ctx context.Context, tx *sql.Tx, query, arg string, scan func(*sq
 // stored integration round or evidence item; keep everything else at change scope. Each step occurs
 // once even if the same integration step was recorded in multiple rounds.
 const outcomeSteps = `WITH tasks AS (
-    SELECT epic, seq, 'T'||seq AS label, status FROM epic_tasks WHERE $1::text = '' OR epic = $1::text
+    SELECT epic, seq, 'T'||seq AS label, status, turn, revises, writer, writer_reason
+    FROM epic_tasks WHERE $1::text = '' OR epic = $1::text
 ), integrations AS (
     SELECT epic, step, 'T'||MIN(task) AS label FROM integrate_rounds
     WHERE step <> '' AND ($1::text = '' OR epic = $1::text) GROUP BY epic, step HAVING MIN(task) = MAX(task)
 ), work AS (
-    SELECT s.id, s.epic, s.role, s.agent, s.started, s.ended, s.end_value, COALESCE(t.label, '') AS task
+    SELECT s.id, s.epic, s.role, s.agent, s.started, s.ended, s.end_value, s.revision, s.prompt_bytes,
+        COALESCE(t.label, '') AS task
     FROM steps s
     LEFT JOIN integrations i ON i.epic = s.epic AND i.step = s.id
     LEFT JOIN evidence_runs ev ON ev.id = substr(s.task, 10) AND s.task = 'evidence-'||ev.id AND ev.epic = s.epic
@@ -180,7 +182,7 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
     SELECT r.epic, j.value::bigint AS seq, COUNT(DISTINCT r.round) AS rounds
     FROM epic_review_rounds r, json_array_elements_text(r.tasks::json) j WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, j.value
 ), subjects AS (
-    SELECT e.id AS epic, 0 AS seq, '' AS label, '' AS status, '[]' AS requirements,
+    SELECT e.id AS epic, 0 AS seq, '' AS label, '' AS status, '[]' AS requirements, '[]' AS selections,
         (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id) AS reviews,
         (SELECT COUNT(*) FROM epic_review_verdicts WHERE epic = e.id AND verdict = 'fails') AS failed,
         (SELECT COUNT(*) FROM epic_ledger WHERE epic = e.id) AS findings,
@@ -191,13 +193,26 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
         (SELECT COALESCE(json_agg(requirement)::text,'[]') FROM (
             SELECT requirement FROM epic_task_requirements WHERE epic = t.epic AND task = t.seq
             UNION SELECT requirement FROM epic_task_contributes WHERE epic = t.epic AND task = t.seq)),
+        -- A reopened design inherits its writer and reason from the revised
+        -- task. The reopening turn did not make the selection.
+        (SELECT COALESCE(json_agg(choice ORDER BY choice.version)::text,'[]') FROM (
+            SELECT 1 AS version, CASE WHEN t.revises = 0 THEN 'planner' ELSE 'inherited' END AS source,
+                COALESCE(p.step,'') AS step,
+                t.writer, t.writer_reason AS reason WHERE t.writer <> ''
+            UNION ALL
+            SELECT version, source, step, writer, writer_reason FROM epic_task_versions
+            WHERE epic = t.epic AND task = t.seq AND state = 'applied' AND writer <> ''
+        ) choice),
         (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq),
         (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq AND verdict = 'fails'),
         (SELECT COUNT(*) FROM epic_task_findings WHERE epic = t.epic AND task = t.seq), COALESCE(c.rounds,0)
-    FROM tasks t LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
+    FROM tasks t
+    LEFT JOIN epic_turns p ON t.revises = 0 AND p.epic = t.epic AND p.seq = t.turn
+    LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
 )
 SELECT s.epic, COALESCE(a.design, d.design, old.id, ''), COALESCE(m.contract, old.id, ''),
-    COALESCE(m.authorized_version,0), COALESCE(m.authorized_plan,0), e.phase, e.release_tag, s.label, s.status, s.requirements, COALESCE(w.profiles,'[]'),
+    COALESCE(m.authorized_version,0), COALESCE(m.authorized_plan,0), e.phase, e.release_tag, s.label, s.status,
+    s.requirements, s.selections, COALESCE(w.profiles,'[]'),
     COALESCE(w.attempts,0), s.reviews, s.failed, s.findings, s.rounds, COALESCE(g.runs,0),
     COALESCE(g.retries,0), COALESCE(g.cpu,0), COALESCE(g.unknown,0), COALESCE(g.duration,0),
     COALESCE(w.recoveries,0), w.span
@@ -215,7 +230,7 @@ ORDER BY s.epic, s.seq`
 
 func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 	row := &outcomeRow{Costs: []outcomeCost{}, Steps: []outcomeStep{}}
-	var requirements, profiles string
+	var requirements, selections, profiles string
 	if err := rows.Scan(
 		&row.Change,
 		&row.Design,
@@ -227,6 +242,7 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 		&row.Task,
 		&row.Status,
 		&requirements,
+		&selections,
 		&profiles,
 		&row.Attempts,
 		&row.Reviews,
@@ -246,6 +262,9 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 	if err := json.Unmarshal([]byte(requirements), &row.Requirements); err != nil {
 		return nil, fmt.Errorf("read requirements: %w", err)
 	}
+	if err := json.Unmarshal([]byte(selections), &row.WriterSelections); err != nil {
+		return nil, fmt.Errorf("read writer selections: %w", err)
+	}
 	if err := json.Unmarshal([]byte(profiles), &row.Profiles); err != nil {
 		return nil, fmt.Errorf("read profiles: %w", err)
 	}
@@ -256,10 +275,11 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 
 // Resolve ownership across the entire controller, even when reporting a single change.
 const outcomeOwners = outcomeSteps + `, owners AS (
-    SELECT MIN(id) AS id, claude_session FROM sessions WHERE claude_session <> ''
-    GROUP BY claude_session HAVING COUNT(*) = 1
+    SELECT MIN(id) AS id, usage_key FROM session_usage_keys WHERE usage_key <> ''
+    GROUP BY usage_key HAVING COUNT(*) = 1
 )
-SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value, COALESCE(o.claude_session,'')
+SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value,
+    w.revision, w.prompt_bytes, COALESCE(o.usage_key,'')
 FROM work w LEFT JOIN owners o ON o.id = w.id
 ORDER BY w.epic,w.task,w.started,w.id`
 
@@ -270,7 +290,20 @@ const outcomeRequests = `SELECT input.key, COALESCE(r.resolved_model,''), `
 
 const outcomeSums = `, COUNT(r.id),
     COALESCE(SUM(r.list_cost_nano_usd),0), COALESCE(SUM(r.billed_cost_nano_usd),0),
-    COUNT(r.id) - COUNT(r.list_cost_nano_usd), COUNT(r.id) - COUNT(r.billed_cost_nano_usd)
+    COUNT(r.id) - COUNT(r.list_cost_nano_usd), COUNT(r.id) - COUNT(r.billed_cost_nano_usd)`
+
+// A finalized gateway response can have all zero counters even when the provider
+// omitted usage. Count these separately without inferring any tokens from prices.
+const outcomeTokens = `, COALESCE(SUM(r.input_tokens),0), COALESCE(SUM(r.output_tokens),0),
+    COALESCE(SUM(r.cache_read_tokens),0), COALESCE(SUM(r.cache_write_tokens),0),
+    COUNT(r.id) FILTER (WHERE r.input_tokens = 0 AND r.output_tokens = 0
+        AND r.cache_read_tokens = 0 AND r.cache_write_tokens = 0)`
+
+// The unfinished count belongs to the step. It repeats across finalized
+// model and effort groups, so keep it on the step and out of the sums.
+const outcomeGroups = `,
+    (SELECT COUNT(*) FROM requests pending
+     WHERE pending.claude_session = NULLIF(input.value,'') AND pending.completed_at IS NULL)
 FROM json_each(?) AS input
 LEFT JOIN requests r ON r.claude_session = NULLIF(input.value,'') AND r.completed_at IS NOT NULL
 GROUP BY input.key,2,3 ORDER BY input.key,2,3`
@@ -290,7 +323,7 @@ func readOutcomeCosts(
 		var step outcomeStep
 		var session string
 		if scanErr := rows.Scan(&key.epic, &key.label, &step.Role, &step.Agent, &step.ID,
-			&step.Started, &step.Ended, &step.End, &session); scanErr != nil {
+			&step.Started, &step.Ended, &step.End, &step.Revision, &step.PromptBytes, &session); scanErr != nil {
 			return fmt.Errorf("scan session owner: %w", scanErr)
 		}
 		if row := selected[key]; row != nil {
@@ -310,24 +343,33 @@ func readOutcomeCosts(
 }
 
 func readLedgerCosts(ctx context.Context, requests *sql.Tx, keys string, owners []outcomeOwner) error {
-	const effortColumn = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests')
-        WHERE name = 'reasoning_effort')`
-	var hasEffort bool
-	if err := requests.QueryRowContext(ctx, effortColumn).Scan(&hasEffort); err != nil {
+	const columns = `SELECT COUNT(*) FILTER (WHERE name = 'reasoning_effort') = 1,
+        COUNT(*) FILTER (WHERE name IN ('input_tokens','output_tokens','cache_read_tokens','cache_write_tokens')) = 4
+        FROM pragma_table_info('requests')`
+	var hasEffort, hasTokens bool
+	if err := requests.QueryRowContext(ctx, columns).Scan(&hasEffort, &hasTokens); err != nil {
 		return fmt.Errorf("read ledger columns: %w", err)
 	}
-	query := outcomeRequests + `''` + outcomeSums
+	effort, tokens := `''`, `, 0, 0, 0, 0, COUNT(r.id)`
 	if hasEffort {
-		query = outcomeRequests + `COALESCE(r.reasoning_effort,'')` + outcomeSums
+		effort = `COALESCE(r.reasoning_effort,'')`
 	}
+	if hasTokens {
+		tokens = outcomeTokens
+	}
+	query := outcomeRequests + effort + outcomeSums + tokens + outcomeGroups
 	return scanUsage(ctx, requests, query, keys, func(rows *sql.Rows) error {
 		var index int
 		var cost outcomeCost
+		var unfinished int64
 		if err := rows.Scan(&index, &cost.Model, &cost.Effort, &cost.Requests,
-			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled); err != nil {
+			&cost.ListNano, &cost.BilledNano, &cost.Unpriced, &cost.Unbilled,
+			&cost.InputTokens, &cost.OutputTokens, &cost.CacheReadTokens, &cost.CacheWriteTokens,
+			&cost.RequestsWithoutTokens, &unfinished); err != nil {
 			return fmt.Errorf("scan cost: %w", err)
 		}
 		owner := owners[index]
+		owner.step.UnfinishedRequests = unfinished
 		cost.Role, cost.Agent = owner.step.Role, owner.step.Agent
 		owner.row.addStepCost(owner.step, cost)
 		return nil
