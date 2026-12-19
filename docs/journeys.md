@@ -20,6 +20,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
 | `scripts/test-journeys prove private-delivery` | Run the controller tests and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
+| `just journeys delivery-roster` | Exercise the project’s default independent reviewers and verify both task and candidate gate grants |
 | `just journeys delivery-proof-restart` | Interrupt integrated review, recover the retained observations and complete fulfillment |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
 | `just journeys` | All registered cases and isolation controls |

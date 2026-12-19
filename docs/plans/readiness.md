@@ -4,6 +4,10 @@
 
 **Current implementation.** The [owner’s cutover decision](../decisions/0010-delivery-replacement.md#one-controller--19-december-2026) supersedes every reference below to selecting a separate build. New work, recovery and isolated Journeys use the same controller. The [cutover measurements](../research/2026-12-19/one-controller.md) distinguish the greeting fixture from Orrery’s own project policy.
 
+The default roster has its own [Journey](../journeys.md). The comparison pack keeps its historical command name. Selecting that pack changes only which tests run. The full suite runs the smoke greeting and the interrupted review once each.
+
+At commissioning, [delivery policy validation](../../internal/enginehost/ordinarypolicy.go) requires a pre-publication executable test with named tests and the independent verifier. Requirements based on supplied files, artifacts, a separately named judge or a post-release-only observation still need design work. They are refused before execution. The pinned project policy can require additional checks after release.
+
 ## Goal and operating authority
 
 Deliver a released Orrery that can take a well-specified, ordinary software change from agreement to a reviewed, demonstrated and recoverable deployment at reasonable cost. Measure the entire path through acceptance. The owner approved this plan on 18 December 2026.
