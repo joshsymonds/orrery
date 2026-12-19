@@ -55,10 +55,10 @@ func shippingParticipants(queue []ShippingEntry, d Shipping, observed bool) ([]S
 	}
 	// A waiter may share different resources with two independent
 	// groups. Only a conflict with a selected member can displace it.
-	for _, e := range queue {
-		if e.Last.State == ShippingSelected && e.Last.ID != d.ID && slices.ContainsFunc(members, e.Conflicts) {
-			return nil, proof.ErrStale
-		}
+	if slices.ContainsFunc(queue, func(e ShippingEntry) bool {
+		return e.Last.State == ShippingSelected && e.Last.ID != d.ID && slices.ContainsFunc(members, e.Conflicts)
+	}) {
+		return nil, proof.ErrStale
 	}
 	return members, nil
 }

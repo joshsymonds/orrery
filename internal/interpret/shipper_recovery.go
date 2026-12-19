@@ -200,7 +200,7 @@ func (r *Runner) recoverDeparted(
 		return false, nil
 	}
 	if _, err := store.ObservedShipping(queue, d); err != nil {
-		return false, nil
+		return true, r.reopenShipment(ctx, d, "", err.Error(), at)
 	}
 	flow, err := r.store.ReleaseAuthority(ctx, epic.ID, act.Path, false)
 	if err != nil {
