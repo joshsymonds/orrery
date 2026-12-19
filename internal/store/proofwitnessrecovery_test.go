@@ -90,7 +90,7 @@ func newSolutionFixture(t *testing.T, slot uint32) solutionFixture {
 	proofExec(t, st,
 		`INSERT INTO epic_tasks(epic,seq,turn,title,deliverable,evidence,additional_evidence,attempt,revision)
  VALUES ($1,1,1,'T1','Joined',$2,$3,1,$4)`,
-		row.ID, item, traceJSON(t, []evidence.Item{runItem()}), row.Base)
+		row.ID, item, traceJSON(t, collectedProofs()), row.Base)
 	fx := solutionFixture{solution: strings.Repeat("5", 40), bindings: map[string]proof.StageBinding{}}
 	for _, b := range policy.Bindings {
 		fx.bindings[b.Stage] = b
@@ -108,7 +108,7 @@ func newSolutionFixture(t *testing.T, slot uint32) solutionFixture {
 	fx.auth.Access.Principal.ID = "writer"
 	fx.red, fx.blob = fx.keepRed(t)
 	fx.unit = ChangeTask{
-		Seq: 1, Evidence: runItem(), AdditionalEvidence: []evidence.Item{runItem()},
+		Seq: 1, Evidence: runItem(), AdditionalEvidence: collectedProofs(),
 		Build: TaskBuild{ProofPos: int64(slot), RedRun: fx.red},
 	}
 	r := proof.AgreementRevision{Contract: graphContractID, Version: 1, Plan: 1}

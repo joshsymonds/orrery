@@ -34,9 +34,7 @@ func ordinaryRevision(build store.TaskBuild) string {
 // run id of the unit (RunID), which holds the task's scope, proof position, phase, attempt, rerun and item, with the
 // commit the check runs at. The same inputs give the same id, so a check run again under its id is that check.
 func ordinaryCheckID(epic string, task store.ChangeTask, rerun int64) string {
-	build := task.Build
-	run := RunID(unitScope(epic, task), task, build.Stage, build.Attempt, rerun)
-	return digest(idNamespace, "ordinary", run, ordinaryRevision(build))[:idLength]
+	return task.CaptureCheckID(epic, rerun)
 }
 
 // decideOrdinary returns the action for an ordinary red or green unit. An item due after release advances with no

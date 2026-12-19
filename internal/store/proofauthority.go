@@ -301,6 +301,16 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 	if consumer.Requirement == "" && !g.taskOnly(consumer) {
 		return 0, nil, proof.ErrForbidden
 	}
+	// A command authorizes this receiver only. There is no evidence run
+	// for runOwner to cite or for the witness to borrow as its overlay.
+	if owner := g.owner; owner != nil && owner.taskCheck && owner.key.Stage == owner.spec.TaskStage &&
+		owner.accepts(consumer) && proto.Equal(consumer.Scope, owner.scope()) {
+		red := owner.key.Stage == baselineStage || owner.key.Stage == witnessStage
+		if red && consumer.Phase == evidence.PhaseRed || owner.key.Stage == candidateStage && consumer.Phase == evidence.PhaseGreen {
+			return seq, nil, nil
+		}
+		return 0, nil, proof.ErrForbidden
+	}
 	if g.owner.ownsPendingRed(consumer) {
 		return seq, g.owner.pendingRed, nil
 	}
@@ -380,18 +390,21 @@ func (g *proofGraph) runOwner(ctx context.Context, consumer *proofConsumer, run 
 		}
 		task = seq
 	}
-	return g.deliveryRunOwner(ctx, consumer, run, task)
+	if run.Phase != consumer.Phase {
+		return proof.ErrForbidden
+	}
+	return g.deliveryProofOwner(ctx, consumer, run.ID, task)
 }
 
-func (g *proofGraph) deliveryRunOwner(ctx context.Context, consumer *proofConsumer, run EvidenceRun, task int64) error {
+func (g *proofGraph) deliveryProofOwner(ctx context.Context, consumer *proofConsumer, id string, task int64) error {
 	var found bool
 	scope := consumer.Scope
-	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=$1 AND change_id=$2 AND task=$3 AND requirement=$4 AND contract=$5 AND version=$6 AND plan=$7 AND target=$8)`, run.ID, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
+	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM delivery_proofs WHERE run=$1 AND change_id=$2 AND task=$3 AND requirement=$4 AND contract=$5 AND version=$6 AND plan=$7 AND target=$8)`, id, scope.Change, task, consumer.Requirement, scope.Effective.Contract, scope.Effective.Version, scope.Effective.Plan, scope.Target).
 		Scan(&found)
 	if err != nil {
 		return fmt.Errorf("check run ownership: %w", err)
 	}
-	if !found || run.Phase != consumer.Phase {
+	if !found {
 		return proof.ErrForbidden
 	}
 	return nil

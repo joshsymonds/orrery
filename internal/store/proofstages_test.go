@@ -25,6 +25,12 @@ func namedStageFixture(
 	return phaseStageFixture(t, stage, evidence.PhaseGreen, storedProofSource{})
 }
 
+// The collected-run fixtures include a supplied file so the builder must
+// collect every slot, including the commands exercised by the ledger tests.
+func collectedProofs() []evidence.Item {
+	return []evidence.Item{runItem(), {Kind: evidence.KindSupplied, Supplied: []string{"out/report.txt"}, Conclusion: "The report is present", Judge: "Read the report", Limit: 60}}
+}
+
 func phaseStageFixture(
 	t *testing.T,
 	stage, phase string,
@@ -102,7 +108,7 @@ func phaseStageFixture(
  VALUES ($1,1,1,'T1','Joined',$2,$3,1,$4)`,
 		row.ID,
 		item,
-		traceJSON(t, []evidence.Item{runItem()}),
+		traceJSON(t, collectedProofs()),
 		row.Base,
 	)
 	auth := proof.RunAuthority{Access: (&traceAccess{}).access()}
