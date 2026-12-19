@@ -49,19 +49,23 @@ func (task ChangeTask) ordinaryItem(phase string, pos int64) evidence.Item {
 // created order: the newest check under the position's path at the task's base, of the position's capture, that ran
 // (ranCheck). A position with none, as an item due after release has, holds the zero NodeCheck.
 func OrdinaryBaseline(checks []NodeCheck, task ChangeTask) []NodeCheck {
-	return ordinaryReceipts(checks, task, evidence.PhaseRed, task.Build.Base, ranCheck)
+	return ordinaryReceipts(checks, task, evidence.PhaseRed, task.Build.Base)
 }
 
 // OrdinaryCandidate returns the green receipt of each proof position of task among checks, as OrdinaryBaseline does
-// for red: the newest check at the task's revision that ran and passed, exit 0 within its limit.
+// for red. Only credit the latest run at the revision, and only if it passed within its limit.
 func OrdinaryCandidate(checks []NodeCheck, task ChangeTask) []NodeCheck {
-	return ordinaryReceipts(checks, task, evidence.PhaseGreen, task.Build.Revision, func(check NodeCheck) bool {
-		return ranCheck(check) && check.Exit == 0 && !check.TimedOut
-	})
+	receipts := ordinaryReceipts(checks, task, evidence.PhaseGreen, task.Build.Revision)
+	for i, check := range receipts {
+		if check.Exit != 0 || check.TimedOut {
+			receipts[i] = NodeCheck{}
+		}
+	}
+	return receipts
 }
 
 func ordinaryReceipts(
-	checks []NodeCheck, task ChangeTask, phase, revision string, keep func(NodeCheck) bool,
+	checks []NodeCheck, task ChangeTask, phase, revision string,
 ) []NodeCheck {
 	receipts := make([]NodeCheck, 1+len(task.AdditionalEvidence))
 	if revision == "" {
@@ -72,7 +76,7 @@ func ordinaryReceipts(
 		path := OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos))
 		for _, check := range checks {
 			if check.Path == path && check.Revision == revision && slices.Equal(check.Argv, item.Capture) &&
-				keep(check) {
+				ranCheck(check) {
 				receipts[pos] = check
 			}
 		}

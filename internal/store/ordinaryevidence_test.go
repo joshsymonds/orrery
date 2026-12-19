@@ -242,3 +242,31 @@ func TestOrdinaryReceiptsPickTheNewestRanCheck(t *testing.T) {
 		t.Errorf("OrdinaryBaseline = %+v, want the check newest alone", got)
 	}
 }
+
+func TestOrdinaryCandidateCannotHideALaterFailure(t *testing.T) {
+	t.Parallel()
+	task := ChangeTask{
+		Seq:      1,
+		Evidence: evidence.Item{Capture: ordinaryCapture()},
+		Build:    TaskBuild{Revision: ordinaryCandidate},
+	}
+	pass := NodeCheck{
+		ID:       "pass",
+		Path:     OrdinaryReceiptPath(1, 0, evidence.PhaseGreen, 0),
+		Revision: ordinaryCandidate,
+		Argv:     ordinaryCapture(),
+		State:    NodeEnded,
+	}
+	failed := pass
+	failed.ID, failed.Exit = "fail", 1
+	timed := pass
+	timed.ID, timed.TimedOut = "timeout", true
+	for _, later := range []NodeCheck{failed, timed} {
+		if got := OrdinaryCandidate([]NodeCheck{pass, later}, task)[0]; got.ID != "" {
+			t.Errorf("used %q after %s", got.ID, later.ID)
+		}
+		if got := OrdinaryCandidate([]NodeCheck{later, pass}, task)[0]; got.ID != pass.ID {
+			t.Errorf("lost later passing run after %s", later.ID)
+		}
+	}
+}
