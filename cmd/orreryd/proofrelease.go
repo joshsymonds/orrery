@@ -138,7 +138,7 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 	if err != nil {
 		return now, fmt.Errorf("release selection: %w", err)
 	}
-	if now.selected.Head != spec.Candidate {
+	if now.selected.Head != spec.Candidate || !releaseHeadsRecorded(now.flow.Releases) {
 		return now, proof.ErrStale
 	}
 	if now.attempt, err = r.facts.EpicFlow(ctx, spec.Change); err != nil {
@@ -164,6 +164,20 @@ func (r *releaseReview) live(ctx context.Context, spec proof.ActivationSpec) (re
 		return now, err
 	}
 	return now, nil
+}
+
+// ReleaseSelection follows each successful step's observed HEAD. A step
+// that advanced it must also have reported that commit in its return.
+// Otherwise no earlier gate or review can authorize the unexplained head.
+func releaseHeadsRecorded(runs []store.ReleaseRun) bool {
+	since := store.LastReplan(runs)
+	for _, r := range runs {
+		if r.Attempt > since && r.Part == store.ReleasePartStep && r.Passed && r.Head != r.Start &&
+			!slices.Contains(r.Commits, r.Head) {
+			return false
+		}
+	}
+	return true
 }
 
 // specialistEvidence shares one section among all duties that read gate output.

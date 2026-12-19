@@ -294,7 +294,7 @@ func (p *productionStages) ResolveRelease(
 	if err != nil {
 		return plan, fmt.Errorf("release selection: %w", err)
 	}
-	if !matchesRelease(request, spec, selection) ||
+	if !matchesRelease(request, spec, selection) || !releaseHeadsRecorded(flow.Releases) ||
 		store.ReleaseGeneration(flow.Releases, request.Attempt) != request.Generation {
 		return plan, proof.ErrStale
 	}

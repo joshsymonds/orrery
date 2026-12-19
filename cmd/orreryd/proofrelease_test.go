@@ -706,6 +706,12 @@ func TestReleaseReviewAfterWritingStep(t *testing.T) {
 		if _, err = r.live(t.Context(), spec); !errors.Is(err, proof.ErrStale) {
 			t.Fatalf("accepted changed publication history for %s: %v", original, err)
 		}
+		facts.flow.Releases[len(facts.flow.Releases)-1].Commits = []string{"other"}
+		spec.InputDigest = selectionDigest(t, facts)
+		if _, err = r.live(t.Context(), spec); !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("accepted unreported head after %s: %v", original, err)
+		}
+
 	}
 }
 
