@@ -152,6 +152,20 @@ func (r *Runner) decideShipment(
 			d.Reconsider = time.Unix(decision.Reconsider, 0)
 		}
 	}
+	if d.State == store.ShippingSelected {
+		current, readErr := r.shippingInstructions(ctx, queue)
+		if readErr != nil {
+			return readErr
+		}
+		if current != instructions {
+			r.Wake([]string{epic.ID})
+			return nil
+		}
+		d.Mandate, err = r.shippingMandate(ctx, d)
+		if err != nil {
+			return err
+		}
+	}
 	if err = r.store.DecideShipping(ctx, epic.ID, queue, d, at); errors.Is(err, proof.ErrStale) {
 		r.Wake([]string{epic.ID})
 		return nil
@@ -249,4 +263,16 @@ Now %d. Target %s %s at %s. Owner instructions:
 		return r.shippingStop(ctx, epic, act, at, err)
 	}
 	return nil
+}
+
+func (r *Runner) shippingMandate(ctx context.Context, d store.Shipping) (string, error) {
+	members := make([]store.ShippingEntry, len(d.Members))
+	for i, id := range d.Members {
+		members[i].ID = id
+	}
+	text, err := r.shippingInstructions(ctx, members)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text))), nil
 }

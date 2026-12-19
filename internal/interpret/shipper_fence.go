@@ -29,6 +29,13 @@ func (r *Runner) shippingOwners(ctx context.Context, id string) ([]store.Shippin
 	if members[0].ID != id || len(members) > 1 && !compatibleShipping(members) {
 		return nil, proof.ErrStale
 	}
+	mandate, err := r.shippingMandate(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if mandate != d.Mandate {
+		return nil, fmt.Errorf("release instructions changed: %w", proof.ErrStale)
+	}
 	return members, nil
 }
 

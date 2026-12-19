@@ -81,7 +81,7 @@ type Store interface {
 	ReleasePolicy(context.Context, string) ([]byte, error)
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
 	PrepareShipment(context.Context, store.Shipping, map[string]string) error
-	ReturnShipment(context.Context, store.Shipping, string, time.Time) error
+	ReturnShipment(context.Context, store.Shipping, string, string, time.Time) error
 	RecordShipmentStep(context.Context, store.Shipping, store.ReleaseRun) error
 	ShippingQueue(context.Context, string) ([]store.ShippingEntry, error)
 	ShippingInstructions(context.Context, string) (string, error)

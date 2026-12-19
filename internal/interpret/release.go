@@ -423,7 +423,7 @@ func (r *Runner) verifyCandidate(
 		return true, nil
 	}
 	reason := fmt.Sprintf("origin's main is not in candidate %s, so the candidate is prepared again", head)
-	if err = r.store.MarkCandidateStale(ctx, epic.ID, act.Path, act.Run.Attempt, head, reason, at); err != nil {
+	if err = r.staleShipment(ctx, epic, act, head, reason, at); err != nil {
 		return false, fmt.Errorf("mark candidate %s of epic %s stale: %w", head, epic.ID, err)
 	}
 	return false, nil
