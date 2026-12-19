@@ -471,6 +471,22 @@ type observationAssessor interface {
 	AssessProof(context.Context, proof.Judgment, *proof.Record) (*proof.Record, *v1.ProofRecord_Verdicts, error)
 }
 
+func (driver *runDriver) jointAssessor(app ProofApplicability) observationAssessor {
+	stage := driver.auth.Access.Stage
+	if stage.Key() == "" || stage.Stage == TaskWitness || stage.Stage == TaskCandidate {
+		return nil
+	}
+	responder := driver.host.Services.Model
+	if model, ok := responder.(observationAssessor); ok &&
+		reflect.ValueOf(model).Comparable() && app.Model == responder {
+		return model
+	}
+	if logger := driver.host.Logger; logger != nil {
+		logger.Debug("separate evidence judgments", "stage", stage.Stage, "reason", "no shared assessor")
+	}
+	return nil
+}
+
 // Only combine judgments assigned to the same verifier on a bound stage.
 // Install the adapter on a private copy for this receiver. Apply supplies
 // the authorized evidence and checks the inputs on both sides of the call.
@@ -481,28 +497,31 @@ func (driver *runDriver) assess(
 	owner proof.Ownership,
 	req *proof.Record,
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
-	services := driver.host.Services
-	stage := driver.auth.Access.Stage
-	app, installed := services.Application.(ProofApplicability)
-	model, ok := services.Model.(observationAssessor)
+	service := driver.host.Services.Application
+	app, installed := service.(ProofApplicability)
 	var pair *v1.ProofRecord_Verdicts
-	if installed && ok && stage.Key() != "" && stage.Stage != TaskWitness && stage.Stage != TaskCandidate &&
-		reflect.ValueOf(model).Comparable() && app.Model == services.Model {
+	if model := driver.jointAssessor(app); installed && model != nil {
 		app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 			decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
 			if err != nil {
 				return nil, fmt.Errorf("assess observation: %w", err)
 			}
-			if decision.GetDecision().GetApplicability().GetApplicable() == proofIntact && verdicts == nil {
+			if decision.GetDecision().GetApplicability().GetApplicable() != proofIntact {
+				return decision, nil
+			}
+			if verdicts == nil {
 				return nil, proof.ErrInvalid
 			}
 			pair = proto.CloneOf(verdicts)
 			return decision, nil
 		})
-		services.Application = app
+		service = app
 	}
-	applied, err := driver.apply(ctx, req, services.Application)
-	return applied, pair, err
+	applied, err := driver.apply(ctx, req, service)
+	if err != nil {
+		return nil, nil, err
+	}
+	return applied, pair, nil
 }
 
 func (driver *runDriver) apply(
@@ -563,10 +582,10 @@ func (driver *runDriver) review(
 	}
 	// A joint verdict has already been bracketed by live input checks.
 	// fileReview still checks the committed application before filing it.
-	if assessed == nil {
-		if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
-			return checkErr
-		}
+	if assessed != nil {
+		req.Reason += " Answered together with applicability decision " + applied.GetResult().GetDecisionId() + "."
+	} else if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
+		return checkErr
 	}
 	review := &v1.ProofRecord_Review{
 		ObservationIds:  []string{obs.Id},

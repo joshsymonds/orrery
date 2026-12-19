@@ -46,6 +46,26 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	}
 }
 
+func TestDeliveryRejectsSubstitutedVerifierPrompts(t *testing.T) {
+	t.Parallel()
+	ordinary := journeys.Event{Kind: journeys.Prompt, Phase: "start", Source: "peer", Role: "verifier"}
+	joint := ordinary
+	joint.Data = []byte("instructions\nReview expectation \"expectation-id\"\n")
+	for _, tc := range []struct {
+		first, second journeys.Event
+		want          bool
+	}{
+		{ordinary, joint, true},
+		{ordinary, ordinary, false},
+		{joint, joint, false},
+	} {
+		remaining := map[string]int{"prompt/verifier": 2, "joint/verifier": 1}
+		if withinDeliveryBudget([]journeys.Event{tc.first, tc.second}, remaining) != tc.want {
+			t.Errorf("wrong verdict for %q and %q", tc.first.Data, tc.second.Data)
+		}
+	}
+}
+
 // These are regression expectations for this specific request. They never
 // constrain what an actual planner or a recovering delivery can do.
 func deliveryBudget() map[string]int {

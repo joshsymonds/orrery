@@ -393,3 +393,102 @@ func TestAssessProofReturnSchema(t *testing.T) {
 		t.Fatal("schema offered SUCCEEDED over unresolved request gaps")
 	}
 }
+
+func TestAssessProofOutstandingWithNoVerdictDetails(t *testing.T) {
+	t.Parallel()
+	const missing = `{"status":"done","reason":"receiver toolchain is unknown","action":"MISSING","basis":"",
+        "execution":"MISSING","assertion":"MISSING","executionReason":"","assertionReason":"","reviewUncertainties":[]}`
+	f := newAssessFixture(missing)
+	f.judgment.Request.Uncertainties = []string{"missing toolchain inventory"}
+	decision, verdicts, err := f.assess(t)
+	if err != nil || decision.GetState() != proofMissing || verdicts != nil ||
+		!slices.Contains(decision.GetUncertainties(), "receiver toolchain is unknown") {
+		t.Errorf("lost coverage gap: decision %v verdicts %v error %v", decision, verdicts, err)
+	}
+	schema := f.probe.starts[0].Schema
+	if err := validateReturn(schema, json.RawMessage(missing)); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"execution", "assertion"} {
+		wrong := strings.Replace(missing, `"`+field+`":"MISSING"`, `"`+field+`":"FAILED"`, 1)
+		if validateReturn(schema, json.RawMessage(wrong)) == nil {
+			t.Errorf("offered a %s verdict for unresolved coverage", field)
+		}
+	}
+}
+
+type reviewWrites struct {
+	*proofReplay
+	records []*proof.Record
+}
+
+func (w *reviewWrites) AppendAuthorizedProofs(
+	ctx context.Context,
+	a proof.Access,
+	in proof.Append,
+) (proof.Receipt, error) {
+	w.records = in.Records
+	return w.proofReplay.AppendAuthorizedProofs(ctx, a, in)
+}
+
+func TestAssessProofFilesAttributionAndDoubts(t *testing.T) {
+	t.Parallel()
+	f := newAssessFixture(assessApplies)
+	decision, pair, err := f.assess(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obs := f.judgment.Citations[5]
+	applied := applicationResult(f.judgment.Request, decision, proof.ApplicationEvidence{Observation: obs})
+	writes := &reviewWrites{proofReplay: newProofReplay()}
+	writes.host.Ledger = writes
+	d := runDriver{host: writes.host, auth: writes.auth}
+	owner := proof.Ownership{Receiver: pair.Receiver, Expectation: f.expectation}
+	if err := d.review(t.Context(), owner, obs, applied, pair); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes.records) != 3 {
+		t.Fatalf("review wrote %d records", len(writes.records))
+	}
+	req, result := writes.records[0], writes.records[2]
+	if !strings.Contains(req.Reason, decision.Id) || req.GetRequest().GetReview().GetApplicabilityId() != applied.Id {
+		t.Errorf("missing joint judgment attribution: %v", req)
+	}
+	recorded := result.GetResult().GetReview()
+	if len(applied.Uncertainties) != 0 || !slices.Equal(result.Uncertainties, []string{"second sample not read"}) ||
+		cleanVerdict(
+			recorded.GetExecution(),
+		) || recorded.GetAssertion().GetOutcome() != v1.ProofRecord_OUTCOME_FAILED ||
+		!proto.Equal(recorded, pair) {
+		t.Fatalf("wrong application or verdicts: %v %v", applied, result)
+	}
+}
+
+func TestAssessProofStageAuthority(t *testing.T) {
+	t.Parallel()
+	activation, err := proof.FreezeActivation(proof.ActivationSpec{
+		Actor: "session", Authority: "pin", Change: "yes", Task: "T1", Slot: proto.Uint32(0),
+		Candidate: "new-tip", ExecutionBase: "new-tip", AgreementBase: "agreed", TaskStage: TaskBaseline,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := &newAssessFixture(assessApplies).model
+	app := ProofApplicability{Model: model}
+	d := runDriver{host: &ProofCoordinator{Services: ProofRunServices{Model: model}}}
+	for _, stage := range []string{TaskWitness, TaskCandidate, TaskBaseline, TaskGate} {
+		d.auth.Access.Stage = proof.StageKey{Stage: stage}
+		if d.jointAssessor(app) != nil {
+			t.Errorf("joint review for unbound %q", stage)
+		}
+		d.auth.Access.Stage.Activation = activation
+		want := stage == TaskBaseline || stage == TaskGate
+		if (d.jointAssessor(app) != nil) != want {
+			t.Errorf("unexpected assessor for %q", stage)
+		}
+	}
+	app.Model = &newAssessFixture(assessApplies).model
+	if d.jointAssessor(app) != nil {
+		t.Fatal("combined separate responders")
+	}
+}

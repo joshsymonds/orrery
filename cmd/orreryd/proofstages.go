@@ -67,7 +67,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	}
 	service.discovery = new(enginehost.RecipeDiscovery)
 	h.proofStages = service
-	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, service)
+	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, &stageVerifier{service})
 	h.proofRuns.WakeChecks = h.flowWake.Wake
 	driver := enginehost.ProofStageDriver{StageService: service, Runs: h.proofRuns}
 	driver.Inventory = func() proof.StageDiscovery {
@@ -334,7 +334,11 @@ func (p *productionStages) recoveryRole() (string, error) {
 	return role.Name, nil
 }
 
-func (p *productionStages) AssessProof(
+// Only the installed verifier can combine judgments. Other responders may
+// embed the stage service for placement while supplying their own Decide.
+type stageVerifier struct{ *productionStages }
+
+func (p *stageVerifier) AssessProof(
 	ctx context.Context,
 	j proof.Judgment,
 	expectation *proof.Record,

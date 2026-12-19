@@ -138,7 +138,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 			properties[name] = uncertainty
 		}
 	}
-	proofVerdictFields(names, properties)
+	proofVerdictFields(names, properties, application && len(req.Uncertainties) != 0)
 	data, err := json.Marshal(
 		map[string]any{
 			nodeType:      schemaObject,
@@ -156,7 +156,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 // A claim identifies a basis before any witness runs. A review decides two
 // outcomes instead. The assertion in a claim and the basis in an applicability
 // decision are prose and must stay open.
-func proofVerdictFields(names []string, properties map[string]any) {
+func proofVerdictFields(names []string, properties map[string]any, coverageGap bool) {
 	switch {
 	case slices.Contains(names, "tests"):
 		properties["basis"] = map[string]any{
@@ -170,7 +170,11 @@ func proofVerdictFields(names []string, properties map[string]any) {
 			},
 		}
 	case slices.Contains(names, "execution"):
-		outcome := map[string]any{nodeType: schemaString, enumKey: reviewOutcomes()}
+		outcomes := reviewOutcomes()
+		if coverageGap {
+			outcomes = []string{"MISSING"}
+		}
+		outcome := map[string]any{nodeType: schemaString, enumKey: outcomes}
 		properties["execution"], properties["assertion"] = outcome, outcome
 	}
 }
@@ -533,8 +537,9 @@ func (answer proofAnswer) assessed(resolved bool) bool {
 	if !slices.Contains(reviewOutcomes(), answer.Execution) || !slices.Contains(reviewOutcomes(), answer.Assertion) {
 		return false
 	}
-	if !applies && (proofOutcome(answer.Execution) != proofMissing || proofOutcome(answer.Assertion) != proofMissing) {
-		return false
+	if !applies {
+		// Only the applicability reason survives. A coverage gap needs no verdict prose.
+		return proofOutcome(answer.Execution) == proofMissing && proofOutcome(answer.Assertion) == proofMissing
 	}
 	texts := append(
 		[]string{answer.Basis, answer.ExecutionReason, answer.AssertionReason},
