@@ -178,3 +178,78 @@ func TestMalformedJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestMisattributedWork(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func([]journeys.Event){
+		"absent attempt":    func(es []journeys.Event) { es[0].Attempt = "" },
+		"unlaunched":        func(es []journeys.Event) { es[1].Attempt = "ghost"; es[4].Attempt = "ghost" },
+		"repeated launch":   func(es []journeys.Event) { es[7].Attempt = es[0].Attempt },
+		"role substitution": func(es []journeys.Event) { es[2].Role = "planner"; es[3].Role = "planner" },
+		"host substitution": func(es []journeys.Event) { es[1].Host = "other" },
+		"wrong reply":       func(es []journeys.Event) { es[3].Name = "git" },
+		"unmatched reply":   func(es []journeys.Event) { es[3].Cause = "absent" },
+		"foreign cause":     func(es []journeys.Event) { es[3].Cause, es[4].Cause = es[4].Cause, es[3].Cause },
+		"no outcome":        func(es []journeys.Event) { es[3].Outcome = "" },
+		"invalid phase":     func(es []journeys.Event) { es[2].Phase = "begin" },
+		"negative bytes":    func(es []journeys.Event) { es[1].Bytes = -1 },
+		"extra bytes":       func(es []journeys.Event) { es[4].Bytes = 100 },
+		"gap":               func(es []journeys.Event) { es[3].Seq++ },
+		"no ID":             func(es []journeys.Event) { es[3].ID = "" },
+		"duplicate ID":      func(es []journeys.Event) { es[3].ID = es[2].ID },
+		"missing role":      func(es []journeys.Event) { es[7].Role = "" },
+	} {
+		r := handoff(t)
+		change(r.Events)
+		// A self-consistent timing summary alone cannot prove attempt attribution.
+		r.Time, _ = timeline.Summarize(r.Events)
+		var out bytes.Buffer
+		ok := run([]string{revision, save(t, r)}, &out)
+		var s summary
+		if err := json.Unmarshal(out.Bytes(), &s); err != nil || ok || len(s.Ambiguity) == 0 || s.Verdict != "pass" {
+			t.Errorf("%s: failed to distinguish ambiguity from reported verdict", name)
+		}
+	}
+}
+
+func TestInterruptedCommand(t *testing.T) {
+	t.Parallel()
+	r := handoff(t)
+	r.Passed, r.Failure, r.Checks = false, "lost child peer env start", nil
+	r.Events = r.Events[:3]
+	r.Time, _ = timeline.Summarize(r.Events)
+	var out bytes.Buffer
+	if run([]string{revision, save(t, r)}, &out) {
+		t.Fatal("interruption passed")
+	}
+	var s summary
+	if err := json.Unmarshal(out.Bytes(), &s); err != nil || len(s.Ambiguity) == 0 || s.Verdict != "fail" ||
+		s.Total.Starts != 1 || s.Total.Prompts != 1 || s.Total.PromptBytes != 48 ||
+		s.Total.Commands != 1 || s.Total.FailedCommands != 0 {
+		t.Fatalf("interrupted work lost or reported as definite failure: %s", &out)
+	}
+}
+
+func TestSeparateAttempts(t *testing.T) {
+	t.Parallel()
+	r := handoff(t)
+	r.Events[7].Role = "director"
+	r.Events[6].Outcome = "failed"
+	r.Time, _ = timeline.Summarize(r.Events)
+	var out bytes.Buffer
+	run([]string{revision, save(t, r)}, &out)
+	var got struct {
+		Attempts map[string]struct {
+			Role                                                      string
+			Starts, Prompts, FailedPrompts, PromptBytes, CommandBytes int
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	a, b := got.Attempts["process-1"], got.Attempts["process-2"]
+	if a.Role != "director" || a.FailedPrompts != 1 || a.PromptBytes != 647 || a.CommandBytes != 194 ||
+		b.Role != "director" || b.Starts != 1 || b.Prompts != 0 {
+		t.Fatalf("failed and subsequent starts not individually visible: %s", &out)
+	}
+}
