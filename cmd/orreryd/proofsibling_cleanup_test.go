@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -32,9 +33,26 @@ type siblingPlacement struct {
 	offered    map[string]int
 	// drift, when set, changes the manifest discovered for that obligation, so a rediscovery would reserve anew.
 	drift string
+	// refuse leaves this attached receiver without a verdict, so a settled
+	// progress row cannot be the reason discovery skips the obligation.
+	refuse string
 	// mu guards the fields above that concurrent runs read or write. It is never held across a call into the
 	// embedded placement, so the runs keep their concurrency and no lock nests.
 	mu sync.Mutex
+}
+
+func (f *siblingPlacement) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+	req := j.Request.GetRequest()
+	if req.GetApplicability() == nil || f.refuse == "" || req.GetReceiver().GetObligation() != f.refuse {
+		return f.activationPlacement.Decide(ctx, j)
+	}
+	answer := activationJudgment(j.Request)
+	answer.State = v1.ProofRecord_OUTCOME_MISSING
+	answer.Reason = "The report does not cover the requested member"
+	app := answer.GetDecision().GetApplicability()
+	app.Applicable = answer.State
+	app.Coverage.Gaps = []string{answer.Reason}
+	return answer, nil
 }
 
 func (f *siblingPlacement) Launch(
@@ -146,6 +164,11 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	if !slices.Equal(plan.Obligations, want) {
 		t.Fatalf("cleanup inventory %v, want %v", plan.Obligations, want)
 	}
+	// The Android members also require the shared selection inputs declared
+	// by the project, in addition to the placement's base, candidate and toolchain.
+	b.fixtureInputs = map[string][]string{
+		"android": {"android/", "proto/", "flake.nix", "flake.lock", "shared test fixtures"},
+	}
 	repo := plan.Spec.Repository
 	writeRoutingFile(t, filepath.Join(repo, "solution"), "changed")
 	buildWiringGit(t, repo, "add", "solution")
@@ -189,39 +212,70 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 	}
 	b.driver.Runs.Services.Executor = sibling
 	b.driver.Runs.Services.Resolver = sibling
+	app, ok := b.driver.Runs.Services.Application.(enginehost.ProofApplicability)
+	if !ok {
+		t.Fatalf("expected production applicability, got %T", b.driver.Runs.Services.Application)
+	}
+	app.Resolver, app.Model = sibling, sibling
+	b.driver.Runs.Services.Application = app
 	b.driver.StageService = sibling
 	return b, gate, plan, sibling
 }
 
-// firstPass runs the gate once, as the writer does. Every run it launches keeps the cleanup failure, and one
-// obligation is held back at inventory. The pass must fail.
-func firstPass(t *testing.T, b *baselineFixture, gate enginehost.TaskProofRequest, plan *enginehost.TaskProofPlan) {
+// Require every injected failure and reject any additional cause in the
+// joined result. A stale application must not pass as a stale cleanup.
+func requireSiblingFailures(t *testing.T, err error, want ...error) {
 	t.Helper()
-	if _, err := b.build.stages.RequireTaskProof(t.Context(), gate, plan); err == nil {
-		t.Fatal("first pass reported no failure")
+	for _, failure := range want {
+		if !errors.Is(err, failure) {
+			t.Fatalf("missing sibling failure %v in %v", failure, err)
+		}
 	}
+	pending := []error{err}
+	for len(pending) > 0 {
+		cause := pending[0]
+		pending = pending[1:]
+		if slices.Contains(want, cause) {
+			continue
+		}
+		children := unwrapped(cause)
+		if len(children) == 0 {
+			t.Fatalf("unexpected sibling failure %v in %v", cause, err)
+		}
+		pending = append(pending, children...)
+	}
+}
+
+// firstPass runs the gate with one held inventory and a cleanup failure on every launch.
+func firstPass(
+	t *testing.T,
+	b *baselineFixture,
+	gate enginehost.TaskProofRequest,
+	plan *enginehost.TaskProofPlan,
+	failure error,
+) {
+	t.Helper()
+	_, err := b.build.stages.RequireTaskProof(t.Context(), gate, plan)
+	requireSiblingFailures(t, err, proof.ErrUnavailable, failure)
 }
 
 func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
-	firstPass(t, b, gate, plan)
-	before := copyLaunches(sibling.launched)
+	firstPass(t, b, gate, plan, cleanup)
+	before := maps.Clone(sibling.launched)
 	if len(before) < 2 || !sibling.held || sibling.offered[sibling.hold] != 0 {
 		t.Fatalf("first pass launched %v, held %v", before, sibling.held)
 	}
 	sibling.failNew = nil
 	err := continueTaskGate(t, b, sibling, plan)
-	var typed enginehost.ProofCleanupError
-	if !errors.As(err, &typed) {
-		t.Fatalf("sibling cleanup failure was not returned: %v", err)
-	}
+	requireSiblingFailures(t, err, cleanup)
 	for fence, n := range before {
 		if sibling.launched[fence] != n {
 			t.Fatalf("sibling %v was resubmitted: launches %v", fence, sibling.launched)
 		}
 	}
-	if len(sibling.launched) != len(before)+1 {
+	if len(sibling.launched) != len(before)+1 || sibling.offered[sibling.hold] != 1 {
 		t.Fatalf(
 			"held %s: offered %d, launches %d before %d: %v",
 			sibling.hold,
@@ -230,6 +284,15 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 			len(before),
 			err,
 		)
+	}
+
+	// Once cleanup succeeds, the writer must be able to consume every verdict
+	// on this exact gate without running any of the commands again.
+	launched := maps.Clone(sibling.launched)
+	clear(sibling.failing)
+	key, err := b.build.stages.RequireTaskProof(t.Context(), gate, plan)
+	if err != nil || key != sibling.key.Key() || !maps.Equal(launched, sibling.launched) {
+		t.Fatalf("recovered gate %q, launches %v before %v: %v", key, sibling.launched, launched, err)
 	}
 }
 
@@ -238,8 +301,9 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T) {
 	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
-	firstPass(t, b, gate, plan)
 	attached := plan.Obligations[0]
+	sibling.refuse = attached
+	firstPass(t, b, gate, plan, cleanup)
 	if sibling.offered[attached] == 0 {
 		t.Fatalf("first pass did not launch %s: %v", attached, sibling.offered)
 	}
@@ -247,16 +311,13 @@ func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T)
 	sibling.drift = attached
 	sibling.discovered = map[string]int{}
 	sibling.offered = map[string]int{}
-	before := copyLaunches(sibling.launched)
+	before := maps.Clone(sibling.launched)
 	err := continueTaskGate(t, b, sibling, plan)
-	var typed enginehost.ProofCleanupError
-	if !errors.As(err, &typed) {
-		t.Fatalf("sibling cleanup failure was not returned: %v", err)
-	}
+	requireSiblingFailures(t, err, cleanup)
 	if n, offers := sibling.discovered[attached], sibling.offered[attached]; n != 0 || offers != 0 {
 		t.Fatalf("attached %s was rediscovered %d times and offered %d times", attached, n, offers)
 	}
-	if len(sibling.launched) != len(before)+1 {
+	if len(sibling.launched) != len(before)+1 || sibling.offered[sibling.hold] != 1 {
 		t.Fatalf(
 			"held %s: offered %d, launches %d before %d: %v",
 			sibling.hold,
@@ -266,6 +327,24 @@ func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T)
 			err,
 		)
 	}
+
+	// Finish the retained attempts without offering more work. The original
+	// refusal must survive alongside the independent member's verdict.
+	clear(sibling.failing)
+	auth := plan.Authority
+	auth.Access.Stage = sibling.key
+	if err = b.resumeBinding(t.Context(), auth); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := b.st.InspectDelivery(t.Context(), auth, sibling.key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, held := groupRow(rows, attached), groupRow(rows, sibling.hold)
+	if refused == nil || refused.Disposition != proof.Outstanding || refused.ApplicationID == "" ||
+		refused.VerdictID != "" || held == nil || held.Disposition != proof.Settled || !held.Resolved() {
+		t.Fatalf("expected outstanding %s and settled %s, got %+v", attached, sibling.hold, rows)
+	}
 }
 
 // When the only obligation due is one still attached to a failed sibling, nothing independent remains. The drive
@@ -273,17 +352,15 @@ func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T)
 func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) {
 	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
-	firstPass(t, b, gate, plan)
+	sibling.refuse = plan.Obligations[0]
+	firstPass(t, b, gate, plan, cleanup)
 	sibling.failNew = nil
 	sibling.discovered = map[string]int{}
 	sibling.offered = map[string]int{}
-	before := copyLaunches(sibling.launched)
+	before := maps.Clone(sibling.launched)
 	err := continueTaskGateDue(t, b, sibling, plan, plan.Obligations[:1])
-	var typed enginehost.ProofCleanupError
-	if !errors.As(err, &typed) {
-		t.Fatalf("sibling cleanup failure was not returned: %v", err)
-	}
-	if len(sibling.discovered) != 0 || len(sibling.offered) != 0 || len(sibling.launched) != len(before) {
+	requireSiblingFailures(t, err, cleanup)
+	if len(sibling.discovered) != 0 || len(sibling.offered) != 0 || !maps.Equal(sibling.launched, before) {
 		t.Fatalf(
 			"binding ran for an attached obligation: discovered %v, offered %v",
 			sibling.discovered,
@@ -297,7 +374,6 @@ func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
 		name    string
 		failure error
 		want    error
-		typed   bool
 	}{
 		{
 			name:    "stale cleanup",
@@ -312,20 +388,15 @@ func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b, gate, plan, sibling := writerTaskGate(t, tc.failure)
-			firstPass(t, b, gate, plan)
-			before := copyLaunches(sibling.launched)
+			firstPass(t, b, gate, plan, tc.failure)
+			before := maps.Clone(sibling.launched)
 			sibling.failNew = nil
 			err := continueTaskGate(t, b, sibling, plan)
-			if err == nil {
-				t.Fatal("sibling failure was not returned")
-			}
+			requireSiblingFailures(t, err, tc.failure)
 			if tc.want != nil && !errors.Is(err, tc.want) {
 				t.Fatalf("returned %v, want %v", err, tc.want)
 			}
-			if tc.want == nil && !errors.Is(err, tc.failure) {
-				t.Fatalf("returned %v, want %v", err, tc.failure)
-			}
-			if len(sibling.launched) != len(before) {
+			if !maps.Equal(sibling.launched, before) {
 				t.Fatalf("stage progressed past the failure: launches %v before %v", sibling.launched, before)
 			}
 		})
@@ -362,14 +433,6 @@ func continueTaskGateDue(
 	auth := plan.Authority
 	auth.Access.Stage = sibling.key
 	return b.productionStages.drive(t.Context(), auth, sibling.key, spec, plan.Binding, due)
-}
-
-func copyLaunches(launched map[proof.Fence]int) map[proof.Fence]int {
-	out := make(map[proof.Fence]int, len(launched))
-	for fence, n := range launched {
-		out[fence] = n
-	}
-	return out
 }
 
 func TestPhysicalCleanupOnly(t *testing.T) {
