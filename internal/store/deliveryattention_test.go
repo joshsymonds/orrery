@@ -1,6 +1,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -110,4 +112,43 @@ UNION ALL SELECT 'design:' || design || ':1', 'successor', 4 FROM other`, count)
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Existing marks include the held Change and the digest of the exact notice.
+func TestDeliveryAttentionHoldMarksFollowDirector(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	beginGraph(t, s)
+	held, err := s.HeldEpics(ctx)
+	if err != nil || len(held) != 1 || held[0].ID != graphSecondID {
+		t.Fatalf("holds = %+v, %v", held, err)
+	}
+	const words = "Dependency stopped — inspect the interface"
+	if err = s.TellDeliveryHold(ctx, held[0], words, steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprintf("delivery:%s:1:%s:%x", graphContractID, graphSecondID, sha256.Sum256([]byte(words)))
+	check := func(recipient string) {
+		t.Helper()
+		got, readErr := s.DesignEvents(ctx)
+		if readErr != nil || len(got) != 1 || got[0].ID != id || got[0].Recipient.ID != recipient ||
+			got[0].Line.Words != words || !reflect.DeepEqual(got[0].Line.IDs, []string{graphContractID, graphSecondID}) {
+			t.Fatalf("hold for %s = %+v, %v, want %s", recipient, got, readErr, id)
+		}
+	}
+	check("writer")
+	if err = s.MarkCallerEvent(ctx, id, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	requireDesignEvents(t, s, nil)
+	addDesignSession(t, s, "successor")
+	if err = s.ContinueDesign(ctx, graphDesignID, "successor", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	check("successor")
+	if err = s.PauseEpic(ctx, graphSecondID, Maker{By: MakerOwner}, steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	requireDesignEvents(t, s, nil)
 }
