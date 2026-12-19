@@ -339,8 +339,12 @@ func TestTaskGapBeforeFirstIntegrationGetsPlannerTurn(t *testing.T) {
 		len(reviewers.calls) != 0 {
 		t.Fatalf("review before integration = %+v, starts = %+v", flow.Review, reviewers.calls)
 	}
+	failure := runAt(t, w.s, reviewLoopReview).Output
+	if !strings.Contains(failure, "no current integration") {
+		t.Fatalf("review output = %q, want the missing integration reason", failure)
+	}
 	reasons := map[string]string{
-		"review":  "no review ran",
+		"review":  failure,
 		"task:T1": "T1 ended as a gap holding R1: " + gapTurnFailure,
 	}
 	pending := gapTurnPending(t, w.s)
