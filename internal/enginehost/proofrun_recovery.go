@@ -350,12 +350,17 @@ func (driver *runDriver) deliverOwners(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+var errReceiverDetached = errors.New("receiver detached during assessment")
+
 func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec *proof.Record) error {
 	req, err := driver.applicationRequest(owner, rec)
 	if err != nil {
 		return err
 	}
 	applied, assessed, err := driver.assess(ctx, owner, req)
+	if errors.Is(err, errReceiverDetached) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -565,7 +570,8 @@ func (driver *runDriver) jointAssessment(ctx context.Context, app ProofApplicabi
 	}
 	// Refused coverage has no review. Keep the reasons and outstanding
 	// obligations so a later reassessment can cite this refusal.
-	if _, err = app.commit(ctx, driver.auth, in); err != nil {
+	defer driver.host.lockChange(in.Scope.Change)()
+	if err = driver.appendAssessment(ctx, owner, nil, in.Records); err != nil {
 		return nil, nil, fmt.Errorf("record coverage refusal: %w", err)
 	}
 	return result, nil, nil
@@ -591,10 +597,10 @@ func (driver *runDriver) review(
 		req.Reason += " Answered together with applicability decision " + applied.GetResult().GetDecisionId() + "."
 	} else {
 		prior, err := driver.host.Ledger.ProofDelivery(ctx, driver.auth, req.Scope.Change, req.Id)
-		if !errors.Is(err, sql.ErrNoRows) && (err != nil || prior != nil) {
-			if err != nil {
-				return fmt.Errorf("read verdict: %w", err)
-			}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read verdict: %w", err)
+		}
+		if err == nil && prior != nil {
 			return driver.stageVerdict(ctx, owner, req.Id, applied.Id, prior)
 		}
 		if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
@@ -651,6 +657,21 @@ func (driver *runDriver) fileReview(
 		checkErr = driver.checkApplication(ctx, owner, req.GetRequest().GetReview().ApplicabilityId)
 	}
 	defer driver.host.lockChange(req.Scope.Change)()
+	err := driver.appendAssessment(ctx, owner, checkErr, append(records, req, choice, result))
+	if errors.Is(err, errReceiverDetached) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("file verdict: %w", err)
+	}
+	return driver.stageVerdict(ctx, owner, req.Id, req.GetRequest().GetReview().ApplicabilityId, result)
+}
+
+// The caller holds the change lock. Refresh even for a refusal so that a
+// detached receiver cannot interrupt delivery to the remaining owners.
+func (driver *runDriver) appendAssessment(
+	ctx context.Context, owner proof.Ownership, checkErr error, records []*proof.Record,
+) error {
 	if driver.work.WorkID != "" {
 		// A detach may have committed while the model was reviewing.
 		current := *driver
@@ -660,22 +681,21 @@ func (driver *runDriver) fileReview(
 		if !slices.ContainsFunc(current.work.Owners, func(live proof.Ownership) bool {
 			return proto.Equal(live.Receiver, owner.Receiver) && live.Request.Id == owner.Request.Id
 		}) {
-			return nil
+			return errReceiverDetached
 		}
 	}
 	if checkErr != nil {
 		return checkErr
 	}
-	event, err := driver.event(ctx, append(records, req, choice, result)...)
+	event, err := driver.event(ctx, records...)
 	if err != nil {
 		return err
 	}
-
 	_, err = driver.host.Ledger.AppendAuthorizedProofs(ctx, driver.auth.Access, event.Write)
 	if err != nil {
-		return fmt.Errorf("file verdict: %w", err)
+		return fmt.Errorf("append assessment: %w", err)
 	}
-	return driver.stageVerdict(ctx, owner, req.Id, req.GetRequest().GetReview().ApplicabilityId, result)
+	return nil
 }
 
 // A restart may find a durable review without its progress pointer.

@@ -456,6 +456,12 @@ func TestAssessProofFilesAttributionAndDoubts(t *testing.T) {
 	if !strings.Contains(req.Reason, decision.Id) || req.GetRequest().GetReview().GetApplicabilityId() != applied.Id {
 		t.Errorf("missing joint judgment attribution: %v", req)
 	}
+	for _, want := range []*proof.Record{applied, result} {
+		got, err := writes.ProofDelivery(t.Context(), d.auth, req.Scope.Change, want.RequestId)
+		if err != nil || !proto.Equal(got, want) {
+			t.Fatalf("replay of %q: got %q, want %q, error %v", want.RequestId, got.GetId(), want.Id, err)
+		}
+	}
 	recorded := result.GetResult().GetReview()
 	if len(applied.Uncertainties) != 0 || !slices.Equal(result.Uncertainties, []string{"second sample not read"}) ||
 		cleanVerdict(

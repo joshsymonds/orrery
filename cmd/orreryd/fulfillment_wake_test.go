@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"google.golang.org/protobuf/proto"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -360,13 +361,20 @@ func (l *interruptAssessment) AppendAuthorizedProofs(
 	for _, want := range []*proof.Record{applied, reviewed} {
 		got, err := l.Store.ProofDelivery(ctx, proof.RunAuthority{Access: access}, in.Scope.Change, want.RequestId)
 		if l.after && (err != nil || !proto.Equal(got, want)) || !l.after && !errors.Is(err, sql.ErrNoRows) {
-			return proof.Receipt{}, fmt.Errorf("wrong receipt for %s after commit %t: got %s, error %v", want.RequestId, l.after, got.GetId(), err)
+			return proof.Receipt{}, fmt.Errorf(
+				"wrong receipt for %s after commit %t: got %s, error %w",
+				want.RequestId,
+				l.after,
+				got.GetId(),
+				err,
+			)
 		}
 	}
 	return proof.Receipt{}, proof.ErrUnavailable
 }
 
 func TestFulfillmentAssessmentCommit(t *testing.T) {
+	t.Parallel()
 	for _, after := range []bool{false, true} {
 		t.Run(fmt.Sprintf("after=%t", after), func(t *testing.T) {
 			t.Parallel()
@@ -380,9 +388,19 @@ func TestFulfillmentAssessmentCommit(t *testing.T) {
 			runs.Ledger = probe
 			first := &proofStepScript{results: map[string]string{}}
 			f.useJudges(t, first)
-			if err := f.collector.collect(t.Context(), f.peer); !errors.Is(err, proof.ErrUnavailable) || probe.writes.Load() != 2 ||
-				first.starts != (proofStepCounts{selection: 2, assessment: 2}) || f.placement.launches != 2 {
-				t.Fatalf("interrupted: %v, writes %d starts %+v launches %d", err, probe.writes.Load(), first.starts, f.placement.launches)
+			if err := f.collector.collect(
+				t.Context(),
+				f.peer,
+			); !errors.Is(err, proof.ErrUnavailable) || probe.writes.Load() != 2 ||
+				first.starts != (proofStepCounts{selection: 2, assessment: 2}) ||
+				f.placement.launches != 2 {
+				t.Fatalf(
+					"interrupted: %v, writes %d starts %+v launches %d",
+					err,
+					probe.writes.Load(),
+					first.starts,
+					f.placement.launches,
+				)
 			}
 			runs.Ledger = f.st
 			next := &proofStepScript{results: map[string]string{}}
@@ -391,9 +409,90 @@ func TestFulfillmentAssessmentCommit(t *testing.T) {
 			if !after {
 				want.assessment = 2
 			}
-			if err := f.collector.collect(t.Context(), f.peer); err != nil || next.starts != want || f.placement.launches != 2 {
-				t.Fatalf("recovered: %v, starts %+v, want %+v, launches %d", err, next.starts, want, f.placement.launches)
+			if err := f.collector.collect(
+				t.Context(),
+				f.peer,
+			); err != nil || next.starts != want ||
+				f.placement.launches != 2 {
+				t.Fatalf(
+					"recovered: %v, starts %+v, want %+v, launches %d",
+					err,
+					next.starts,
+					want,
+					f.placement.launches,
+				)
 			}
 		})
+	}
+}
+
+// Simulate the ownership store reporting a detach while the verifier is
+// answering. The real proof ledger would still accept the stale answer,
+// so the test can observe a missed ownership refresh directly.
+type detachedRefusal struct {
+	proof.OwnershipStore
+	*fixtureJudge
+	request atomic.Pointer[proof.Record]
+	auth    atomic.Pointer[proof.RunAuthority]
+}
+
+func (d *detachedRefusal) AssessProof(
+	ctx context.Context,
+	j proof.Judgment,
+	exp *proof.Record,
+) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	answer, pair, err := d.fixtureJudge.AssessProof(ctx, j, exp)
+	if err == nil && d.request.CompareAndSwap(nil, j.Request) {
+		missing := v1.ProofRecord_OUTCOME_MISSING
+		answer.State = missing
+		answer.GetDecision().GetApplicability().Applicable = missing
+		answer.Uncertainties = []string{"coverage unknown"}
+		return answer, nil, nil
+	}
+	return answer, pair, err
+}
+
+func (d *detachedRefusal) RecoverableRun(
+	ctx context.Context,
+	a proof.RunAuthority,
+	f proof.Fence,
+) (proof.RunWork, error) {
+	w, err := d.OwnershipStore.RecoverableRun(ctx, a, f)
+	if req := d.request.Load(); req != nil && err == nil {
+		w.Owners = slices.DeleteFunc(w.Owners, func(o proof.Ownership) bool {
+			if proto.Equal(o.Receiver, req.GetRequest().Receiver) {
+				d.auth.Store(&a)
+				return true
+			}
+			return false
+		})
+	}
+	return w, err
+}
+
+func TestFulfillmentDropsDetachedRefusal(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.placement.sources = f.inputs("producer")
+	f.ship(f.owner.ID, 1, "consumer")
+	f.ship(f.peer, 1, "producer")
+	f.takeWake(t)
+	svc := &f.stages.host.proofRuns.Services
+	script := &proofStepScript{results: map[string]string{}}
+	d := &detachedRefusal{OwnershipStore: svc.Ownership, fixtureJudge: &fixtureJudge{f, script}}
+	app, ok := svc.Application.(enginehost.ProofApplicability)
+	if !ok {
+		t.Fatalf("expected production applicability, got %T", svc.Application)
+	}
+	app.Model = d
+	svc.Ownership, svc.Model, svc.Application = d, d, app
+	err := f.collector.collect(t.Context(), f.peer)
+	req, auth := d.request.Load(), d.auth.Load()
+	if req == nil || auth == nil || script.starts.assessment != 2 {
+		t.Fatalf("detached %t, starts %+v, collect %v", auth != nil, script.starts, err)
+	}
+	got, readErr := f.st.ProofDelivery(t.Context(), *auth, req.Scope.Change, req.Id)
+	if !errors.Is(readErr, sql.ErrNoRows) {
+		t.Fatalf("detached refusal filed as %q: %v (collect %v)", got.GetId(), readErr, err)
 	}
 }

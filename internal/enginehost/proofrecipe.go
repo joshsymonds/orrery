@@ -279,21 +279,14 @@ func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.Proo
 		return nil, fmt.Errorf("discovery: %w", err)
 	}
 	root := filepath.Join(dir, "candidate")
-	added := false
+	var candidate string
 	defer func() {
-		// Give cleanup a chance after cancellation, even during shutdown.
-		// A disconnected fleet member may never answer.
-		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
-		defer cancel()
-		if added {
-			err = errors.Join(err, removeStepWorktree(clean, host, project.Pin.Repository, root))
-		}
-		err = errors.Join(err, removeExchange(clean, host, project.Pin.Repository, dir))
+		err = errors.Join(err, removeDiscovery(ctx, host, project.Pin.Repository, dir, candidate))
 	}()
 	if setupErr := addStepWorktree(ctx, host, project.Pin.Repository, root, exchange.req.Candidate); setupErr != nil {
 		return nil, setupErr
 	}
-	added = true
+	candidate = root
 	var applied []*v1.ProofRecord_Overlay
 	if overlays := exchange.req.Manifest.RequestedOverlays; len(overlays) > 0 {
 		if project.Apply == nil {
@@ -787,6 +780,18 @@ func matchesExpectation(item, want proof.RecipeExpected) bool {
 		}
 	}
 	return true
+}
+
+// Give cleanup a chance after cancellation, even during shutdown.
+// A disconnected fleet member may never answer.
+func removeDiscovery(ctx context.Context, host hostexec.Host, repo, dir, candidate string) error {
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), clearTimeout)
+	defer cancel()
+	var err error
+	if candidate != "" {
+		err = removeStepWorktree(clean, host, repo, candidate)
+	}
+	return errors.Join(err, removeExchange(clean, host, repo, dir))
 }
 
 func removeExchange(ctx context.Context, host hostexec.Host, repo, dir string) error {

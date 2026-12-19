@@ -113,7 +113,11 @@ func (p *proofReplay) AppendAuthorizedProofs(
 	if p.filed[in.WriteID] != nil {
 		return proof.Receipt{}, proof.ErrConflict
 	}
-	p.filed[in.WriteID] = in.Records[2]
+	for _, record := range in.Records {
+		if record.GetResult() != nil {
+			p.filed[record.RequestId] = record
+		}
+	}
 	return proof.Receipt{}, nil
 }
 
