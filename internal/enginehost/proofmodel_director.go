@@ -19,8 +19,8 @@ const assessRule = "an applicable answer (action SUCCEEDED, only on a request wi
 	"uncertainties; any other answer is action MISSING with execution and assertion MISSING"
 
 // PrepareAssessment asks the joint assessment AssessProof asks, for a responder that answers in the bound principal's
-// own session instead of a fresh verifier step. It starts nothing. The prompt and schema are exactly a verifier's, and
-// the prompt's read tokens belong to the principal.
+// own session instead of a fresh verifier step. It starts nothing. The question and schema are a verifier's, with
+// the request and citations in separate fields. The prompt's read tokens belong to the principal.
 func (m ProofModel) PrepareAssessment(
 	ctx context.Context,
 	j proof.Judgment,
@@ -32,17 +32,13 @@ func (m ProofModel) PrepareAssessment(
 	if !assessBound(j, expectation) {
 		return OutstandingAssessment{}, proof.ErrInvalid
 	}
-	start, err := m.prepare(ctx, j, assessQuestion(expectation), assessFields, nil, "")
+	start, err := m.prepare(ctx, j.Request, assessQuestion(expectation), assessFields, "")
 	if err != nil {
 		return OutstandingAssessment{}, err
 	}
-	citations := make([]string, 0, len(j.Citations))
-	for _, record := range j.Citations {
-		citations = append(citations, record.GetId())
-	}
 	return OutstandingAssessment{
 		Request:   proto.CloneOf(j.Request),
-		Citations: citations,
+		Citations: citationIDs(j),
 		Prompt:    start.Prompt,
 		Schema:    start.Schema,
 	}, nil

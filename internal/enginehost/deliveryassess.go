@@ -40,8 +40,8 @@ type DirectorAssessments interface {
 	Refresh()
 }
 
-// OutstandingAssessment is one question: the immutable applicability request, its citations, the exact prompt a
-// verifier would receive and the return schema.
+// OutstandingAssessment carries the verifier's question and return schema alongside the immutable applicability
+// request and its citations.
 type OutstandingAssessment struct {
 	Request   *proof.Record
 	Citations []string
@@ -65,7 +65,8 @@ type AssessmentPage struct {
 }
 
 const assessmentProtocol = "Each entry is a fulfillment assessment addressed to you, the Design's working Director. " +
-	"Its reason opens with the return schema, then the question. Inspect the cited records with proof_get at the " +
+	"Its record is the request. Its reason opens with the return schema, then the question. " +
+	"Inspect the records cited in relatedKeys with proof_get at the " +
 	"snapshot the question names before ruling. Answer it with plan_decide action=assess, copying contract, version, " +
 	"plan and pendingSeq from plan_get, with a reason and body {\"request\": <entry key>, \"answer\": <object matching " +
 	"the return schema>}. Then read this context again until it reports the collection settled."

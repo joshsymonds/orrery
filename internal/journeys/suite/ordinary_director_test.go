@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -118,6 +120,14 @@ func answerAssessment(ctx context.Context, t *turn, e *v1.ProofsGetResponse_Entr
 	if !ok || !strings.HasPrefix(schema, "Return schema ") || e.GetKey() == "" {
 		return errors.New("an assessment entry carries no return schema and question")
 	}
+	request := e.GetRecord()
+	if request.GetId() != e.GetKey() || request.GetRequest().GetApplicability() == nil ||
+		!proto.Equal(request.GetRequest().GetReceiver(), e.GetConsumer()) {
+		return errors.New("an assessment entry does not match its applicability request")
+	}
+	// The scripted witness reads a standalone verifier prompt. Supply its closing lines from the entry.
+	// Joint assessments carry no inline evidence. The witness reads it at the question's pinned snapshot.
+	prompt += fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence null", request, e.GetRelatedKeys())
 	answer, err := verifyPrompt(ctx, t.call, prompt)
 	if err != nil {
 		return fmt.Errorf("assess %s: %w", e.GetConsumer().GetObligation(), err)
@@ -176,4 +186,61 @@ func agreementKeys(t *turn) (map[string]int64, error) {
 		return nil, errors.New("plan_get returned no agreement keys")
 	}
 	return keys, nil
+}
+
+// The Director gets the request and citations from the entry. A missing observation at the pinned snapshot
+// must still reach the controller as a coverage gap, even without the verifier's text copy of those fields.
+func TestDirectorAnswersStructuredAssessmentFromPinnedReads(t *testing.T) {
+	t.Parallel()
+	receiver := &v1.ProofRecord_Consumer{Obligation: "accepted-claim"}
+	request := &v1.ProofRecord{
+		Id: "apply", Scope: &v1.ProofRecord_Scope{Change: "greeting", Candidate: "tip"},
+		Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Receiver: receiver,
+			Operation: &v1.ProofRecord_Request_Applicability{Applicability: &v1.ProofRecord_Applicability{
+				ObservationId: "obs", SourceManifestId: "manifest", ReceiverManifestId: "manifest",
+			}},
+		}},
+	}
+	entry := &v1.ProofsGetResponse_Entry{
+		Key: request.Id, Consumer: receiver, RelatedKeys: []string{"obs", "manifest", "exp"},
+		Fact: &v1.ProofsGetResponse_Entry_Record{Record: request},
+		Reason: "Return schema {}\nCompare both exact manifests. Judge execution separately.\n" +
+			"Review expectation \"exp\"\nSnapshot snap index snapshot:\"snap\"",
+	}
+	var calls, replies bytes.Buffer
+	send := json.NewEncoder(&replies)
+	for _, reply := range []string{`{"snapshot":"snap"}`, `{"snapshot":"snap"}`, "version=1 plan=1 pendingSeq=0", ""} {
+		if err := send.Encode(effect{Output: []byte(reply)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	peer := &turn{send: json.NewEncoder(&calls), read: json.NewDecoder(&replies)}
+	if err := answerAssessment(t.Context(), peer, entry); err != nil {
+		t.Fatal(err)
+	}
+	read := json.NewDecoder(&calls)
+	for _, id := range []string{"obs", "manifest"} {
+		var call action
+		var query stepmcp.ProofQuery
+		if read.Decode(&call) != nil || json.Unmarshal(call.Input, &query) != nil ||
+			query.Change != "greeting" || query.Snapshot != "snap" || query.RecordID != id {
+			t.Fatalf("want %s at the pinned snapshot, got %s", id, call.Input)
+		}
+	}
+	var summary, decision action
+	var input struct{ Action, Body string }
+	var body struct {
+		Request string
+		Answer  struct{ Action, Execution, Assertion string }
+	}
+	if read.Decode(&summary) != nil || read.Decode(&decision) != nil || json.Unmarshal(decision.Input, &input) != nil ||
+		json.Unmarshal([]byte(input.Body), &body) != nil || input.Action != "assess" || body.Request != "apply" ||
+		body.Answer.Action != "MISSING" || body.Answer.Execution != "MISSING" || body.Answer.Assertion != "MISSING" {
+		t.Fatalf("missing proof was not reported against the request: %s", decision.Input)
+	}
+	entry.RelatedKeys = []string{"obs", "manifest"}
+	if err := answerAssessment(t.Context(), peer, entry); err == nil || calls.Len() != 0 {
+		t.Fatal("started work on an uncited expectation")
+	}
 }

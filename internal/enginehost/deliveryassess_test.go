@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -205,6 +207,51 @@ func TestDirectorReadsOutstandingAssessments(t *testing.T) {
 	if err != nil || page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_UNAVAILABLE ||
 		!strings.Contains(page.GetContext().GetReason(), "claim R1: recipe exited 2") {
 		t.Fatalf("gap: %v %v", page, err)
+	}
+}
+
+// The assessment page has typed fields for the request and citations. Only a standalone verifier needs those
+// serialized into its prompt as well. Keep the schema, pinned index and continuation instructions on every question.
+func TestAssessmentEntryCarriesRequestAndCitationsOnce(t *testing.T) {
+	t.Parallel()
+	f := newAssessFixture(assessApplies)
+	question, err := f.model.PrepareAssessment(t.Context(), f.judgment, f.expectation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := assessmentResponse(
+		&v1.ProofsGetResponse{Version: proof.Version, Context: &v1.ProofsGetResponse_ContextPage{}},
+		nil,
+		AssessmentPage{Assessments: []OutstandingAssessment{question}},
+	)
+	data, err := protojson.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("one assessment page: %d JSON bytes", len(data))
+	entries := page.GetContext().GetEntries()
+	if len(entries) != 1 {
+		t.Fatalf("entries: %v", entries)
+	}
+	e := entries[0]
+	request := f.judgment.Request
+	if e.GetKey() != request.GetId() || !proto.Equal(e.GetRecord(), request) ||
+		!proto.Equal(e.GetConsumer(), request.GetRequest().GetReceiver()) ||
+		!slices.Equal(e.GetRelatedKeys(), question.Citations) {
+		t.Fatalf("entry lost the request, receiver or citations: %v", e)
+	}
+	reason := e.GetReason()
+	if !strings.HasPrefix(reason, "Return schema "+question.Schema+"\n") ||
+		!strings.Contains(reason, "Snapshot snap index ") {
+		t.Fatal("missing schema or pinned index")
+	}
+	for _, line := range []string{"\nRequest ", "\nCitations "} {
+		if strings.Contains(reason, line) {
+			t.Errorf("question repeats the structured %sline", strings.TrimPrefix(line, "\n"))
+		}
+	}
+	if n := strings.Count(reason, proof.PageRule(request.GetScope().GetChange())); n != 1 {
+		t.Errorf("question has %d continuation instructions, want one", n)
 	}
 }
 
