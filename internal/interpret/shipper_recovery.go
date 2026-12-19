@@ -37,7 +37,7 @@ func (r *Runner) reconcilePush(ctx context.Context, epic store.ChangeRow, act Ac
 		return true, r.shippingStop(ctx, epic, act, at, err)
 	}
 	if !present {
-		return false, nil
+		return r.displacedPush(ctx, epic, act, branch, head, at)
 	}
 	ready, err := r.releaseBarrier(ctx, epic, act, 1, step.Params.Branch, at)
 	if err != nil || !ready {
@@ -203,4 +203,44 @@ func (r *Runner) changedSelection(ctx context.Context, id string, at time.Time) 
 		}
 	}
 	return false, nil
+}
+
+// A missing candidate is meaningful only on the selected destination.
+// Return a group whose lease moved, or whose instructions changed, before
+// a retry can submit the same work under a different selection.
+func (r *Runner) displacedPush(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	branch, head string,
+	at time.Time,
+) (bool, error) {
+	d, err := r.store.Shipping(ctx, epic.ID)
+	if err != nil {
+		return false, fmt.Errorf("read interrupted selection: %w", err)
+	}
+	if d.State != store.ShippingSelected || len(d.Members) == 0 || d.Members[0] != epic.ID {
+		return false, nil
+	}
+	if err = r.checkShippingDestination(ctx, epic, 1, d); err != nil {
+		return true, r.shippingStop(ctx, epic, act, at, err)
+	}
+	queue, err := r.store.ShippingQueue(ctx, epic.ID, at)
+	if err != nil {
+		return false, fmt.Errorf("read interrupted publication: %w", err)
+	}
+	reason := ""
+	switch {
+	case d.Origin != "" && (branch != d.Branch || head != d.Origin):
+		reason = "Destination moved and does not contain the interrupted push."
+	case shippingMandate(queue, d.Members) != d.Mandate:
+		reason = "Instructions changed and the destination does not contain the interrupted push."
+	default:
+		return false, nil
+	}
+	if err = r.store.ReturnDisplacedPush(ctx, d, act.Items[1], act.IDs[0], reason, at); err != nil {
+		return true, fmt.Errorf("return displaced push: %w", err)
+	}
+	r.Wake(d.Members)
+	return true, nil
 }
