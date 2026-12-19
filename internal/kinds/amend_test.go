@@ -8,65 +8,30 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// amendedRows returns an epic at base-1 stored at stored-2 whose R1 holds item, with amendments, the given current
-// evidence runs and checks, and an integrate run that ended passed at the stored base with a reproduction of R1 that
-// exited 0. That run's capture of R1 is in evidence only when the test gives it.
-func amendedRows(
-	item evidence.Item, amendments []store.EvidenceAmendment, runs []store.EvidenceRun, checks ...store.NodeCheck,
-) Rows {
-	integrated := store.NodeRun{
-		ID:       "int-run",
-		Kind:     "integrate",
-		Outcome:  outcomePassed,
-		Revision: "stored-2",
-		Attempt:  1,
-	}
-	return Rows{
-		Epic: store.ChangeRow{
-			Base: "base-1", StoredBase: "stored-2",
-			Requirements: []store.ChangeRequirement{{ID: "R1", Text: "the suite passes", Item: item}},
-			Amendments:   amendments,
-		},
-		Runs:     []store.NodeRun{integrated},
-		Evidence: runs,
-		Checks: append([]store.NodeCheck{
-			{ID: store.NodeWorkID("int-run", 1, "repro R1"), State: store.NodeEnded, Exit: 0},
-		}, checks...),
-	}
-}
-
-// amendmentProof returns the amendment of R1 to item in state, with its red run red-1, and its green run green-1 and
-// reproduction repro-1 at stored-2.
-func amendmentProof(item evidence.Item, state string) store.EvidenceAmendment {
-	return store.EvidenceAmendment{
-		Seq: 1, Requirement: "R1", Item: item, State: state, Base: "base-1", RedRun: "red-1", StoredBase: "stored-2",
-		GreenRun: "green-1", ReproCheck: "repro-1",
-	}
-}
-
-// proofRuns returns the red run red-1 at base-1 and the green run green-1 at stored-2 of R1, each ended and passed.
-func proofRuns() []store.EvidenceRun {
-	return []store.EvidenceRun{
-		{ID: "red-1", Item: "R1", Phase: evidence.PhaseRed, Revision: "base-1", State: runEnded, Passed: true},
-		{ID: "green-1", Item: "R1", Phase: evidence.PhaseGreen, Revision: "stored-2", State: runEnded, Passed: true},
-	}
-}
-
-func TestGreenAtReadsAnAmendmentsGreenOnlyAtItsStoredBase(t *testing.T) {
+// An amendment's green and its reproduction describe the old stored base.
+// Neither can substitute for the merge's own test output.
+func TestTakeMainReproducesAmendedItem(t *testing.T) {
 	t.Parallel()
-	item := evidenceItem("lint is clean")
-	rows := amendedRows(item, []store.EvidenceAmendment{amendmentProof(item, store.AmendmentApplied)}, proofRuns())
-	if got := GreenAt(rows, "stored-2"); !got["R1"] {
-		t.Errorf("GreenAt(stored-2) = %v, want R1 green by its amendment", got)
-	}
-	if got := GreenAt(rows, "base-1"); got["R1"] {
-		t.Errorf("GreenAt(base-1) = %v, want R1 not green where its amendment ran no green", got)
-	}
-	failed := proofRuns()
-	failed[1].Passed = false
-	rows = amendedRows(item, []store.EvidenceAmendment{amendmentProof(item, store.AmendmentApplied)}, failed)
-	if got := GreenAt(rows, "stored-2"); got["R1"] {
-		t.Errorf("GreenAt(stored-2) with a green that did not pass = %v, want R1 not green", got)
+	epic := reproEpic()
+	epic.Requirements = epic.Requirements[:1]
+	epic.Amendments = []store.EvidenceAmendment{{
+		Seq: 1, Requirement: "R1", Item: epic.Requirements[0].Item, State: store.AmendmentApplied,
+		StoredBase: epic.StoredBase, GreenRun: "green", ReproCheck: "prior",
+	}}
+	node := takeNode(testRev, withPlanner(takeMerge))
+	node.Run.RefsChecked = true
+	prior := reproRan("unused", "prior-overlay", 1)
+	prior.ID = "prior"
+	rows := Rows{Epic: epic, Checks: append(gatesPassed(), prior)}
+	for _, verdict := range []string{evidence.VerdictHolds, evidence.VerdictFails, evidence.VerdictUndetermined, ""} {
+		rows.Evidence = []store.EvidenceRun{{
+			ID: "green", Item: "R1", Revision: epic.StoredBase, State: runEnded, Phase: evidence.PhaseGreen,
+			Verdict: verdict, Passed: verdict == evidence.VerdictHolds,
+		}}
+		want := Action{Kind: ActRepro, IDs: []string{workID("repro R1")}, Items: []string{"R1"}}
+		if got := (TakeMain{}).Decide(node, rows); !reflect.DeepEqual(got, want) {
+			t.Errorf("prior verdict %q: got %+v, want %+v", verdict, got, want)
+		}
 	}
 }
 

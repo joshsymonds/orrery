@@ -29,12 +29,24 @@ type PlannedSkip struct {
 // The reproduction and the gate output must come from the same passed attempt.
 func ordinaryIntegration(rows Rows) (store.NodeRun, *Verification) {
 	for _, run := range slices.Backward(rows.Runs) {
-		if run.Kind != kindIntegrate || run.State != store.NodeEnded || run.Outcome != outcomePassed ||
+		if run.State != store.NodeEnded || run.Outcome != outcomePassed ||
 			run.Revision != rows.Epic.StoredBase ||
 			run.Revision == "" {
 			continue
 		}
-		choice, _ := recordedVerifications(run.Result)
+		var choice *Verification
+		switch run.Kind {
+		case kindIntegrate:
+			choice, _ = recordedVerifications(run.Result)
+		case kindTakeMain:
+			merge, err := ParseTakeMainResult(run.Result)
+			if err != nil || merge.Origin != rows.Epic.Base {
+				return store.NodeRun{}, nil
+			}
+			choice = merge.verification(run)
+		default:
+			continue
+		}
 		if choice == nil || choice.Unplanned != "" {
 			return store.NodeRun{}, nil
 		}
@@ -51,12 +63,23 @@ func OrdinaryGateChecks(flow store.EpicFlow) ([]store.NodeCheck, error) {
 	if choice == nil {
 		return nil, errors.New("no current integration for gate output")
 	}
+	// A passed composition without an output duty has no command cost
+	// sample. Resolve the binding at the recorded base. A specialist still
+	// needs the literal command, as does any check already started.
+	var bound []string
+	if choice.CompositionBase != "" {
+		project := rows.Epic
+		project.Base = choice.CompositionBase
+		bound = compositionChecks(project, run.Kind)
+	}
 	var checks []store.NodeCheck
 	for i, gate := range rows.Epic.DoneGates {
 		if choice.Skips(gate) {
 			continue
 		}
-		// A composition binding alone cannot supply the output a specialist needs.
+		if byComposition(bound, gate, i, run, rows.Checks) {
+			continue
+		}
 		check, _ := checkChain(run, rows, donePart(i), true)
 		if check.State != store.NodeEnded || check.Path != run.Path || check.Epic != rows.Epic.ID ||
 			check.Revision != run.Revision || check.Gate != gate || check.Stopped != "" || !checkPassed(check) {

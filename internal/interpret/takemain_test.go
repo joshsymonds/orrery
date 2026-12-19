@@ -72,8 +72,7 @@ func (w takeWorld) started() bool {
 	return slices.ContainsFunc(runsOf(w.t, w.s), func(run store.NodeRun) bool { return run.Path == takePath })
 }
 
-// checked ends the Done gate of the take main run passed, then the capture of R1 at its merge, and carries the pass
-// that advances the epic out.
+// checked ends the Done gate of the take main run passed, then advances the epic. This fixture has no test items.
 func (w takeWorld) checked() {
 	w.t.Helper()
 	w.endGate(takePath, 0, "")
@@ -135,8 +134,8 @@ func (w takeWorld) resolverStart() enginehost.StepStart {
 
 // TestTakeMainMergesOriginAndMovesBaseAndStoredBaseTogether: a request on an epic whose stored base holds a batch, with
 // origin's main one commit past the epic's base, starts a run that merges origin's commit into the stored base, the
-// stored base its first parent. The epic's one Done gate and the capture of the Requirement that was green at the
-// stored base run at the merge. Until both pass nothing of the epic moves. Then the branch and the stored base move to
+// stored base its first parent. The epic's one Done gate runs at the merge. Until it passes
+// nothing of the epic moves. Then the branch and the stored base move to
 // the merge and the base to origin's commit, the steerer is told, and the planner is woken, since no task is left to
 // build or integrate.
 func TestTakeMainMergesOriginAndMovesBaseAndStoredBaseTogether(t *testing.T) {
@@ -569,5 +568,59 @@ func TestRestsNotWhileTakingMain(t *testing.T) {
 	rows.Runs[1].State = store.NodeEnded
 	if !Rests(flow, rows, reg) {
 		t.Errorf("Rests = false once the take main run ended, want the epic at rest again")
+	}
+}
+
+// A take_main after the final batch supplies both reviews with evidence from
+// the actual merge and the base that will be current after the advance.
+func TestTakeMainSuppliesCurrentReviewEvidence(t *testing.T) {
+	t.Parallel()
+	world := newReproWorld(t)
+	w := takeWorld{integrateWorld: world, origin: mergeRemote(t, world.repo)}
+	w.mergeIdentity()
+	w.runner.stateDir = t.TempDir()
+	stored := w.toReproGate()
+	w.endGate(integrateBatch, 0, "")
+	w.pass()
+	nodeEndCheck(t, w.s, workID(t, w.s, integrateBatch, "repro R1"), 1, "old failure")
+	w.pass()
+	w.requireUnmoved(w.base, stored)
+	origin := mergeOriginCommit(t, w.origin, "main.go")
+	w.ask()
+	w.pass()
+	merge := w.candidate(takePath)
+	w.endGate(takePath, 0, "merged lint")
+	w.pass()
+	id := workID(t, w.s, takePath, "repro R1")
+	check, err := w.s.NodeCheck(t.Context(), id)
+	if err != nil {
+		t.Fatalf("merge reproduction: %v", err)
+	}
+	w.requireUnmoved(w.base, stored)
+	if parent := w.git("rev-parse", check.Revision+"^"); parent != origin {
+		t.Fatalf("overlay parent = %s, want incoming base %s", parent, origin)
+	}
+	if got := w.git("ls-tree", "-r", "--name-only", check.Revision); got != "README\n"+reproTestFile+"\nmain.go" {
+		t.Fatalf("overlay files = %q", got)
+	}
+	nodeEndCheck(t, w.s, id, 1, "fresh failure")
+	w.pass()
+	flow, err := w.s.EpicFlow(t.Context(), runEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := w.took()
+	if flow.Epic.StoredBase != merge || flow.Epic.Base != origin || kinds.PlannedTurn(run.Result) != 1 ||
+		!strings.Contains(run.Output, "release proves R1") || strings.Contains(run.Output, "not yet green") {
+		t.Fatalf("merge did not record deferred proof and the planner turn: %+v", run)
+	}
+	facts, skips, err := kinds.OrdinaryWitness(flowRows(flow))
+	if err != nil || len(skips) != 0 || !strings.Contains(facts, "fresh failure") ||
+		!strings.Contains(facts, "tests from "+merge+" on base "+origin) || strings.Contains(facts, "old failure") {
+		t.Errorf("merge witness = %q, %v, %v", facts, skips, err)
+	}
+	checks, err := kinds.OrdinaryGateChecks(flow)
+	if err != nil || len(checks) != 1 || checks[0].Stderr != "merged lint" || checks[0].Revision != merge {
+		t.Errorf("merge gate output = %+v, %v", checks, err)
 	}
 }

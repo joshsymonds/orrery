@@ -14,6 +14,7 @@ import (
 // Mandatory, unresolved and unnamed Done gates run regardless of the selection.
 const (
 	FloorAlways      = "always"
+	FloorTakeMain    = "take_main"
 	FloorUnresolved  = "unresolved"
 	FloorUnmentioned = "unmentioned"
 )
@@ -46,6 +47,9 @@ type Verification struct {
 	Gates         []GateChoice         `json:"gates"`
 	Reproductions []ReproductionChoice `json:"reproductions,omitempty"`
 	Ignored       []string             `json:"ignored,omitempty"`
+	// CompositionBase pins the project that supplies bound checks. Take main
+	// changes the Change's base before review reads the cost samples.
+	CompositionBase string `json:"compositionBase,omitempty"`
 }
 
 // RoundVerification is the verification of the merged commit of round Round of the task integrator of task Task.
@@ -73,8 +77,10 @@ type DoneGate struct {
 
 // VerifyScope lists eligible test items. Conflict rounds check gates only.
 type VerifyScope struct {
-	Tests []string
-	Round bool
+	Tests           []string
+	Round           bool
+	TakeMain        bool
+	CompositionBase string
 }
 
 // selection holds the planner's decisions and any unsupported capture requests to report.
@@ -234,11 +240,17 @@ func GateChoiceFailures(gates []DoneGate, chosen []GateChoice) []string {
 }
 
 // VerifyScopeOf excludes post-release items and leaves reproduction to the batch.
-func VerifyScopeOf(_ store.NodeRun, rows Rows, seq int64) VerifyScope {
+func VerifyScopeOf(run store.NodeRun, rows Rows, seq int64) VerifyScope {
 	if seq != 0 {
 		return VerifyScope{Round: true}
 	}
-	return VerifyScope{Tests: requirementIDs(testRequirements(rows.Epic.Requirements))}
+	scope := VerifyScope{
+		Tests: requirementIDs(testRequirements(rows.Epic.Requirements)), TakeMain: run.Kind == kindTakeMain,
+	}
+	if len(compositionChecks(rows.Epic, run.Kind)) > 0 {
+		scope.CompositionBase = rows.Epic.Base
+	}
+	return scope
 }
 
 // requirementIDs returns the ids of requirements, in their order.
@@ -333,6 +345,8 @@ func gateLine(choice GateChoice) string {
 	line := fmt.Sprintf("verification %s Done gate %s", verb, choice.Gate)
 	floor := ""
 	switch choice.Floor {
+	case FloorTakeMain:
+		floor = "the merge includes changes outside the planned tasks"
 	case FloorAlways:
 		floor = "it is declared always"
 	case FloorUnresolved:
