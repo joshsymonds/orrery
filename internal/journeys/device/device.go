@@ -40,6 +40,7 @@ type Client struct {
 	Inbox    orreryv1connect.InboxClient
 	Sessions orreryv1connect.SessionsClient
 	Delivery orreryv1connect.DeliveryClient
+	Epics    orreryv1connect.EpicsClient
 	Devices  orreryv1connect.DevicesClient
 
 	t *transport
@@ -76,6 +77,7 @@ func New(baseURL, id string) (*Client, error) {
 		Inbox:    orreryv1connect.NewInboxClient(hc, baseURL),
 		Sessions: orreryv1connect.NewSessionsClient(hc, baseURL),
 		Delivery: orreryv1connect.NewDeliveryClient(hc, baseURL),
+		Epics:    orreryv1connect.NewEpicsClient(hc, baseURL),
 		Devices:  orreryv1connect.NewDevicesClient(hc, baseURL),
 		t:        t,
 	}, nil

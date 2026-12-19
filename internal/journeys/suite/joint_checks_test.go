@@ -186,6 +186,10 @@ func pairPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord, wa
 // each cited run an applicable holding proof of that requirement at version 1, Plan 1 and the released revision of
 // the Change it belongs to. Otherwise, including for partial or stale evidence, it returns nil.
 func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
+	return pairFulfilled(r, false)
+}
+
+func pairFulfilled(r *v1.DeliveryRecord, grouped bool) map[string]string {
 	if r.GetDesign() != director.DesignID || r.GetContract() != director.ContractID || r.GetOwnerVersion() != 1 ||
 		r.GetVersion() != 1 || r.GetAcceptedPlan() != 1 || r.GetPlan().GetRevision() != 1 ||
 		r.GetState() != "fulfilled" || r.GetSnapshot() == "" || len(r.GetPlan().GetChanges()) != len(jointChanges()) {
@@ -199,13 +203,13 @@ func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
 		}
 		released[c.GetId()] = c.GetReleasedRevision()
 	}
-	if released[jointChanges()[0]] == released[jointChanges()[1]] {
+	if (released[director.ChangeID] == released[director.JointChangeID]) != grouped {
 		return nil
 	}
 	owned := map[string]int{}
 	for _, req := range r.GetRequirements() {
 		owned[req.GetOwner()]++
-		if !jointCredited(req, released) {
+		if !jointCredited(req, released, grouped) {
 			return nil
 		}
 	}
@@ -222,8 +226,9 @@ func jointFulfilled(r *v1.DeliveryRecord) map[string]string {
 
 // jointCredited holds when req is judged holds on runs that are each an applicable holding proof of req by its owner
 // or a contributor at its released revision. The earlier checkout can only
-// show its own result. The later owner must cite a measurement of both.
-func jointCredited(req *v1.DeliveryRequirement, released map[string]string) bool {
+// show its own result. Each owner shipping the combination must cite a
+// measurement of both.
+func jointCredited(req *v1.DeliveryRequirement, released map[string]string, grouped bool) bool {
 	v := req.GetVerdict()
 	if v.GetRequirement() != req.GetId() || v.GetVerdict() != "holds" || len(v.GetRuns()) == 0 {
 		return false
@@ -233,13 +238,13 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string) bool
 		return false
 	}
 	want := "observation"
-	if req.GetOwner() == director.JointChangeID {
+	if grouped || req.GetOwner() == director.JointChangeID {
 		want = "interaction"
 	}
 	owner := false
 	for _, run := range v.GetRuns() {
 		proves := func(p *v1.DeliveryProof) bool {
-			if p.GetChange() == director.ChangeID && p.GetPhase() == "interaction" {
+			if !grouped && p.GetChange() == director.ChangeID && p.GetPhase() == "interaction" {
 				return false
 			}
 			return run != "" && p.GetRun() == run && p.GetRequirement() == req.GetId() && p.GetApplicable() &&
