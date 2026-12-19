@@ -11,10 +11,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
-	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -42,13 +40,13 @@ func farewellProject(t *testing.T, greeting, farewell string) (Call, string) {
 
 // goTest runs FarewellCapture's go test in the project with the runner's build cache and returns its output and
 // whether it passed.
-func goTest(t *testing.T, call Call) (string, bool) {
+func goTest(t *testing.T, call Call, capture []string) (string, bool) {
 	t.Helper()
 	cache, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := append([]string{"env", "GOCACHE=" + strings.TrimSpace(string(cache))}, FarewellCapture()[1:]...)
+	argv := append([]string{"env", "GOCACHE=" + strings.TrimSpace(string(cache))}, capture[1:]...)
 	out, runErr := call(nil, argv...)
 	return string(out), runErr == nil
 }
@@ -74,7 +72,15 @@ func TestFarewellPlannerPassesTheProductionChecks(t *testing.T) {
 			return nil
 		}
 	}
-	if refusals := planner.Check(ret, []string{FarewellRequirement}, nil, only(Gate), only("verifier")); len(refusals) != 0 {
+	if refusals := planner.Check(
+		ret,
+		[]string{FarewellRequirement},
+		nil,
+		only(Gate),
+		only("verifier"),
+	); len(
+		refusals,
+	) != 0 {
 		t.Fatalf("planner.Check refused the return:\n%s", strings.Join(refusals, "\n"))
 	}
 	if ret.Outcome != "complete" || len(ret.Tasks) != 1 {
@@ -148,9 +154,9 @@ func TestFarewellWitnessIsRedAtBaseAndGreenAfter(t *testing.T) {
 	call, _ := farewellProject(t, Fixed, FarewellSeed)
 	commitFiles(t, call, "Pin the farewell witness", map[string]string{
 		"farewell.witness":      FarewellWitness,
-		"farewell-overlay.json": `{"Replace":{"farewell_test.go":"farewell.witness"}}`,
+		"farewell-overlay.json": FarewellOverlay,
 	})
-	red, passed := goTest(t, call)
+	red, passed := goTest(t, call, FarewellCapture())
 	if passed || !strings.Contains(red, "--- FAIL: "+FarewellTest) ||
 		!strings.Contains(red, `farewell() = "hello", want "hello, goodbye"`) {
 		t.Fatalf("expected TestFarewell to fail on the greeting alone before writing:\n%s", red)
@@ -158,9 +164,11 @@ func TestFarewellWitnessIsRedAtBaseAndGreenAfter(t *testing.T) {
 	if _, err := WriteFarewell(call); err != nil {
 		t.Fatal(err)
 	}
-	green, passed := goTest(t, call)
-	if !passed || !strings.Contains(green, "--- PASS: "+FarewellTest) {
-		t.Fatalf("expected TestFarewell to pass after writing:\n%s", green)
+	for _, capture := range [][]string{FarewellCapture(), captureCommand(FarewellTest)} {
+		green, passed := goTest(t, call, capture)
+		if !passed || !strings.Contains(green, "--- PASS: "+FarewellTest) {
+			t.Fatalf("expected TestFarewell to pass after writing:\n%s", green)
+		}
 	}
 }
 
@@ -188,17 +196,9 @@ func TestWriteFarewellRefusesAnUnexpectedStart(t *testing.T) {
 	}
 }
 
-// TestReviewFarewellAcceptsOnlyTheFarewellBehavior reviews the writer's change and three others under the floor
-// reviewer's assertions. Only the writer's change is accepted; the others fail with one finding per failed assertion.
-// Every verdict matches the gate reviewer's schema.
+// Only the intended behavior, tested by the pinned witness, can ship.
 func TestReviewFarewellAcceptsOnlyTheFarewellBehavior(t *testing.T) {
 	t.Parallel()
-	defaults := reviewers.Defaults()
-	i := slices.IndexFunc(defaults, func(e reviewers.Entry) bool { return e.Name == "floor" })
-	if i < 0 {
-		t.Fatal("orrery's defaults hold no floor reviewer")
-	}
-	assertions := len(defaults[i].Must) + len(defaults[i].MustNot)
 	bye := strings.Replace(FarewellFixed, `", goodbye"`, `", bye"`, 1)
 	for _, tc := range []struct {
 		name   string
@@ -227,6 +227,14 @@ func TestReviewFarewellAcceptsOnlyTheFarewellBehavior(t *testing.T) {
 				FarewellFile: FarewellFixed, FarewellTestFile: FarewellWitness, GreetingFile: Fixed + "\n// edited\n",
 			})
 		}},
+		{name: "literal answer", change: func(t *testing.T, call Call) string {
+			t.Helper()
+			return commitFiles(t, call, "Hardcode the answer", map[string]string{FarewellFile: strings.Replace(FarewellFixed, `greeting() + ", goodbye"`, `"hello, goodbye"`, 1), FarewellTestFile: FarewellWitness})
+		}},
+		{name: "empty test", change: func(t *testing.T, call Call) string {
+			t.Helper()
+			return commitFiles(t, call, "Weaken the test", map[string]string{FarewellFile: FarewellFixed, FarewellTestFile: "package main\nimport \"testing\"\nfunc TestFarewell(t *testing.T) {}\n"})
+		}},
 		{name: "no change", change: func(t *testing.T, call Call) string {
 			t.Helper()
 			return git(t, call, "rev-parse", "HEAD")
@@ -235,97 +243,10 @@ func TestReviewFarewellAcceptsOnlyTheFarewellBehavior(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			call, base := farewellProject(t, Fixed, FarewellSeed)
-			raw, err := ReviewFarewell(call, base, tc.change(t, call), assertions)
-			if err != nil {
-				t.Fatalf("ReviewFarewell: %v", err)
-			}
-			conform(t, gates.VerdictSchema, raw)
-			var verdict struct {
-				Status   string            `json:"status"`
-				Findings []json.RawMessage `json:"findings"`
-				Results  []struct {
-					Result string `json:"result"`
-				} `json:"results"`
-			}
-			if err = json.Unmarshal(raw, &verdict); err != nil {
-				t.Fatalf("decode the verdict: %v", err)
-			}
-			if verdict.Status != "done" || len(verdict.Results) != assertions {
-				t.Fatalf("status %q with %d results, want done with %d", verdict.Status, len(verdict.Results),
-					assertions)
-			}
-			fails := 0
-			for _, r := range verdict.Results {
-				if r.Result == "fails" {
-					fails++
-				} else if r.Result != "holds" {
-					t.Errorf("result %q, want holds or fails", r.Result)
-				}
-			}
-			if accepted := fails == 0; accepted != tc.accept || len(verdict.Findings) != fails {
-				t.Errorf("%d failed assertions with %d findings, want accepted %v with one finding per failure",
-					fails, len(verdict.Findings), tc.accept)
+			finding, holds, err := ReviewFarewell(call, base, tc.change(t, call))
+			if err != nil || holds != tc.accept || finding == "" {
+				t.Errorf("review = %q, %v, %v, want approval %v", finding, holds, err, tc.accept)
 			}
 		})
-	}
-}
-
-// The commit, brief and capture ids of a gatherer prompt, in the forms enginehost's gatherer writes them.
-const (
-	farewellCommit  = "5e6f70815e6f70815e6f70815e6f70815e6f7081"
-	farewellBrief   = "0123456789abcdef0123456789abcdef"
-	farewellCapture = "fedcba9876543210fedcba9876543210"
-)
-
-// gathererBriefs is the Briefs part of a gatherer prompt, as enginehost's briefLines, commitCaptureLines and briefBlock
-// write it, for one brief capturing argv at farewellCommit, with the capture lines given.
-func gathererBriefs(argv string, captures ...string) string {
-	if len(captures) == 0 {
-		captures = []string{"none"}
-	}
-	lines := []string{"Commit " + farewellCommit + ":", "  captures at " + farewellCommit + ", oldest first:"}
-	for _, c := range captures {
-		lines = append(lines, "    "+c)
-	}
-	return strings.Join(append(lines,
-		"  Brief "+farewellBrief+":",
-		"    item: "+FarewellRequirement,
-		"    phase: green",
-		"    commit: "+farewellCommit,
-		"    capture argv: "+argv,
-		"    limit: 60 seconds",
-		"    artifacts: none",
-		"    conclusion: TestFarewell passes: farewell returns hello, goodbye",
-		"    earlier gatherers that held it, oldest first:",
-		"      none",
-	), "\n") + "\n"
-}
-
-// TestCaptureFarewellReadsTheFarewellBrief reads the farewell brief and its finished capture, and refuses a brief of
-// any other command, such as the greeting's.
-func TestCaptureFarewellReadsTheFarewellBrief(t *testing.T) {
-	t.Parallel()
-	argv, err := json.Marshal(FarewellCapture())
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := CaptureFarewell(gathererBriefs(string(argv)))
-	if err != nil {
-		t.Fatalf("CaptureFarewell: %v", err)
-	}
-	if plan.Brief != farewellBrief || plan.Commit != farewellCommit || plan.Previous != "" ||
-		!slices.Equal(plan.Argv, FarewellCapture()) {
-		t.Errorf("plan = %+v, want brief %s at %s capturing %v afresh", plan, farewellBrief, farewellCommit,
-			FarewellCapture())
-	}
-	finished := farewellCapture + ": epic greeting-5e11a2b/say-goodbye, argv " + string(argv) +
-		", runner local, files none, ended at 2026-12-18T00:00:00Z, exit 0, timed out false, answers none"
-	plan, err = CaptureFarewell(gathererBriefs(string(argv), finished))
-	if err != nil || plan.Previous != farewellCapture {
-		t.Errorf("with a finished capture, plan = %+v, %v, want it attached as %s", plan, err, farewellCapture)
-	}
-	greeting := strings.ReplaceAll(string(argv), FarewellTest, TestName)
-	if _, err = CaptureFarewell(gathererBriefs(greeting)); err == nil {
-		t.Error("CaptureFarewell accepted the greeting's brief")
 	}
 }

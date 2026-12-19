@@ -61,8 +61,24 @@ func TestFarewell(t *testing.T) {
 }
 `
 
-// FarewellCapture is the capture of the farewell's evidence: the named, uncached FarewellTest.
-func FarewellCapture() []string { return captureCommand(FarewellTest) }
+// FarewellOverlay pins the witness for both task captures. The first release
+// can run the whole package before the second Change adds the new test.
+// The agreement, reproduction and published checkout run the committed test.
+const FarewellOverlay = `{"Replace":{"farewell_test.go":"farewell.witness"}}`
+
+func FarewellCapture() []string {
+	return []string{
+		"/usr/bin/env",
+		"go",
+		"test",
+		"-overlay=farewell-overlay.json",
+		"-count=1",
+		"-v",
+		"-run",
+		"^" + FarewellTest + "$",
+		".",
+	}
+}
 
 // farewellTitle is the farewell task's title.
 const farewellTitle = "Say goodbye after the greeting"
@@ -105,7 +121,17 @@ func FarewellPlanner() ([]byte, error) {
 			Judge:      Judge,
 		},
 	}
+	verification, err := json.Marshal(map[string]any{
+		"gates": []any{
+			map[string]any{"gate": Gate, "run": true, "reason": "Check both the greeting and farewell in the package."},
+		},
+		"reproductions": []any{map[string]any{"requirement": FarewellRequirement, "run": true, "reason": redAtBase}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("workflow: encode farewell verification: %w", err)
+	}
 	raw, err := json.Marshal(map[string]any{
+		"verification":   string(verification),
 		keyStatus:        statusDone,
 		"decisions":      []string{oneTask, redAtBase},
 		"tasks":          []*planner.Task{task},
@@ -170,75 +196,38 @@ func WriteFarewell(call Call) ([]byte, error) {
 	return raw, nil
 }
 
-// ReviewFarewell is the task-stage and release reviewer's turn on the farewell change from base to commit, under a
-// gate of assertions assertions. Every assertion holds when the change touches exactly FarewellFile and
-// FarewellTestFile, farewell() at commit returns "hello, goodbye" and FarewellTestFile declares FarewellTest.
-// Otherwise the first assertion fails with one finding and the others hold. Either verdict is done.
-func ReviewFarewell(call Call, base, commit string, assertions int) ([]byte, error) {
-	if assertions < 1 {
-		return nil, fmt.Errorf("workflow: a gate of %d assertions has no first assertion to judge", assertions)
-	}
+// ReviewFarewell checks the actual diff and behavior for the integrated
+// review. The committed test must be the very witness used at the base.
+func ReviewFarewell(call Call, base, commit string) (string, bool, error) {
 	names, err := gitRun(call, "diff", "--name-only", "--no-renames", base, commit, "--")
 	if err != nil {
-		return nil, err
+		return "", false, err
 	}
-	changed := strings.FieldsFunc(names, func(r rune) bool { return r == '\n' })
-	_, said, line, readErr := farewellAt(call, commit)
-	seen := fmt.Sprintf("%s..%s changes %v; farewell() at %s returns %q", base, commit, changed, commit, said)
+	changed := strings.Split(names, "\n")
+	greet, said, _, readErr := farewellAt(call, commit)
 	if readErr != nil {
-		seen = fmt.Sprintf("%s..%s changes %v; farewell() at %s has no value: %v", base, commit, changed, commit,
-			readErr)
+		return "", false, readErr
 	}
 	witness, err := fileAt(call, commit, FarewellTestFile)
 	if err != nil {
-		return nil, err
+		return "", false, err
 	}
-	var problem string
-	switch {
-	case readErr != nil:
-		problem = seen + "."
-	case !slices.Equal(changed, []string{FarewellFile, FarewellTestFile}):
-		problem = seen + ". The task changes " + FarewellFile + " and adds " + FarewellTestFile + " only."
-	case !declares(witness, FarewellTest):
-		problem = fmt.Sprintf("%s at %s declares no %s.", FarewellTestFile, commit, FarewellTest)
-	case said != goodbye:
-		problem = fmt.Sprintf("%s, and the task asks for %q.", seen, goodbye)
-	}
-	results := make([]map[string]string, assertions)
-	for i := range results {
-		results[i] = map[string]string{keyResult: "holds", keyEvidence: seen + "."}
-	}
-	findings := []map[string]string{}
-	if problem != "" {
-		results[0] = map[string]string{keyResult: "fails", keyEvidence: problem}
-		verify := fmt.Sprintf("At %s run go test -run '^%s$' -v . and read %s.", commit, FarewellTest, FarewellFile)
-		findings = append(findings, map[string]string{
-			"id":        "farewell-not-goodbye",
-			"claim":     problem,
-			"citation":  "1",
-			"location":  fmt.Sprintf("%s:%d", FarewellFile, max(line, 1)),
-			keyEvidence: problem,
-			"verify_by": verify,
-		})
-	}
-	raw, err := json.Marshal(map[string]any{
-		keyStatus:              statusDone,
-		"findings":             findings,
-		"observations":         []any{},
-		"missing_evidence":     []string{},
-		"test_runner_requests": []any{},
-		"results":              results,
-	})
+	source, err := fileAt(call, commit, FarewellFile)
 	if err != nil {
-		return nil, fmt.Errorf("workflow: encode the farewell verdict: %w", err)
+		return "", false, err
 	}
-	return raw, nil
-}
-
-// CaptureFarewell reads the farewell brief from a gatherer prompt as Capture reads the greeting's: the brief whose
-// capture argv is FarewellCapture, and the finished capture of that argv at the brief's commit, when there is one.
-func CaptureFarewell(prompt string) (CapturePlan, error) {
-	return captureOf(prompt, "farewell", FarewellCapture())
+	// A literal answer would accidentally pass on this particular greeting.
+	other, _, otherErr := farewellOf(source, before)
+	holds := slices.Equal(changed, []string{FarewellFile, FarewellTestFile}) && greet == hello && said == goodbye &&
+		otherErr == nil && other == before+", goodbye" && string(witness) == FarewellWitness
+	return fmt.Sprintf(
+		"%s..%s changes %v. farewell() returns %q. Uses the greeting and pinned witness within scope: %t.",
+		base,
+		commit,
+		changed,
+		said,
+		holds,
+	), holds, nil
 }
 
 // farewellAt returns what greeting() and farewell() return at rev, and the line of farewell's return.
@@ -341,13 +330,4 @@ func evaluate(expr ast.Expr, greet string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("farewell returns %T, not string constants and greeting()", expr)
-}
-
-// declares reports whether src, a Go file, declares the top-level function name.
-func declares(src []byte, name string) bool {
-	file, err := parser.ParseFile(token.NewFileSet(), FarewellTestFile, src, parser.SkipObjectResolution)
-	return err == nil && slices.ContainsFunc(file.Decls, func(d ast.Decl) bool {
-		fn, isFunc := d.(*ast.FuncDecl)
-		return isFunc && fn.Recv == nil && fn.Name.Name == name
-	})
 }

@@ -149,7 +149,8 @@ func TestProposeJointPlansTheFarewellAfterTheGreeting(t *testing.T) {
 		t.Fatalf("farewell specification refused: %v", err)
 	}
 	claim := only(t, spec.GetRequirements(), "farewell requirement")
-	if claim.GetId() != farewell || claim.GetItem().GetJudge() != "verifier" || !slices.Equal(claim.GetItem().GetTests(), []string{"farewell_test.go"}) {
+	if claim.GetId() != farewell || claim.GetItem().GetJudge() != "verifier" ||
+		!slices.Equal(claim.GetItem().GetTests(), []string{"farewell_test.go"}) {
 		t.Errorf("farewell specification proves %v, want %s by farewell_test.go", claim, farewell)
 	}
 	checkArgv(t, "farewell capture", claim.GetItem().GetCapture())
@@ -167,7 +168,9 @@ func TestJointJudgmentsCountOnlyTheirRefusal(t *testing.T) {
 		cites map[string][]string
 	}{
 		{"partial", director.JudgePartial, unshipped, map[string][]string{requirement: {"run-fresh"}}},
-		{"stale", director.JudgeStale, fmt.Sprintf("requirement R1: run %q is repeated or inapplicable", "run-stale"),
+		{"stale", func(ctx context.Context, call director.Call) error {
+			return director.JudgeStale(ctx, call, "run-stale")
+		}, fmt.Sprintf("requirement R1: run %q is repeated or inapplicable", "run-stale"),
 			map[string][]string{requirement: {"run-stale"}, farewell: {"run-farewell"}}},
 		{"earlier", director.JudgeWithoutEarlier, omitted, map[string][]string{farewell: {"run-farewell"}}},
 	} {
@@ -214,5 +217,19 @@ func TestJudgeJointCitesBothReleases(t *testing.T) {
 	want := map[string][]string{requirement: {"run-fresh"}, farewell: {"run-farewell"}}
 	if decision.GetSnapshot() != snapshot || fmt.Sprint(cited) != fmt.Sprint(want) {
 		t.Errorf("JudgeJoint at %q cited %v, want %v at %s", decision.GetSnapshot(), cited, want, snapshot)
+	}
+}
+
+func TestJudgeStaleRequiresObsoleteProof(t *testing.T) {
+	t.Parallel()
+	for _, run := range []string{"", "run-fresh"} {
+		peer, call := jointWorld(
+			t,
+			jointRecord(t),
+			fmt.Sprintf("requirement R1: run %q is repeated or inapplicable", run),
+		)
+		if err := director.JudgeStale(t.Context(), call, run); err == nil || len(peer.decisions) != 0 {
+			t.Errorf("attempted a stale judgment with %q", run)
+		}
 	}
 }
