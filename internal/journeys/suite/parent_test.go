@@ -24,6 +24,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		nativeRolesRoute(nativeRolesDelivery()),
 		remoteCase(),
 		blockedproofCase(),
+		proofRestartCase(),
 		findingCase(),
 		jointCase(),
 		fanoutCase(),

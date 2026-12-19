@@ -141,8 +141,11 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 	return true
 }
 
+// deliveryRuns is the ordinary greeting's physical proof executions.
+const deliveryRuns = 11
+
 // The 11 proof executions are observed on the executor that launched them.
-// Reusing the launch recipe saves 11 discoveries and combining judgments saves nine more.
+// Reusing the launch recipe saves 11 discoveries and joint assessment saves nine on each side of the verdict.
 func expectedProofWork(c released.Counts) bool {
-	return c == (released.Counts{Published: 1, Checked: 2, Discover: 63, Run: 11, Gates: 1})
+	return c == (released.Counts{Published: 1, Checked: 2, Discover: 63, Run: deliveryRuns, Gates: 1})
 }
