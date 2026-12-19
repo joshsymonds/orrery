@@ -1025,6 +1025,11 @@ func (driver *runDriver) priorReview(
 		return nil, proof.ErrIntegrity
 	}
 	out.applicationID = applied.Id
+	// A fresh joint judgment already checked live inputs on both sides
+	// of the model call. A stored application still needs a live check.
+	if assessed != nil {
+		return result, nil
+	}
 	return result, driver.checkApplication(ctx, owner, applied.Id)
 }
 
