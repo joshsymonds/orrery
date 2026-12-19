@@ -745,7 +745,8 @@ func TestSelectedPeerChecks(t *testing.T) {
 				if err := a.p.st.InvalidateStage(ctx, a.a, a.key.Activation, "withdrawn after use"); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := b.p.InspectDelivery(ctx, b.a, b.key.Activation); !errors.Is(err, proof.ErrNotFound) {
+				_, err = b.p.InspectDelivery(ctx, b.a, b.key.Activation)
+				if !errors.Is(err, store.ErrStalePeerSource) {
 					t.Fatalf("rechecked citation after withdrawal: %v", err)
 				}
 			}

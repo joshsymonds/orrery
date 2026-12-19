@@ -53,6 +53,7 @@ type StageInventory struct {
 
 // StageMember describes one authorized receiver and measured execution.
 type StageMember struct {
+	previousRevision        int64
 	watchable               bool
 	producer                proof.CheckProducer
 	ready                   <-chan struct{}
@@ -854,7 +855,7 @@ func (d ProofStageDriver) commitSelection(
 			Key:           key,
 			Obligation:    receiver.Obligation,
 			Disposition:   proof.Settled,
-			Revision:      1,
+			Revision:      member.previousRevision + 1,
 			RequestID:     r.RequestId,
 			DecisionID:    r.GetResult().DecisionId,
 			ApplicationID: out.applicationID,
@@ -872,7 +873,7 @@ func (d ProofStageDriver) commitSelection(
 		progress := proof.StageProgress{
 			Key:         key,
 			Obligation:  receiver.Obligation,
-			Revision:    1,
+			Revision:    member.previousRevision + 1,
 			Disposition: proof.Inapplicable,
 			Explanation: out.Choice.Reason,
 			RequestID:   req.Id,
@@ -1349,6 +1350,7 @@ func (d ProofStageDriver) PrepareBinding(
 			pending = append(pending, fmt.Errorf("%s: %w", ob.ID, memberErr))
 			continue
 		}
+		m.previousRevision = reopenedCheckRevision(rows, key, ob.ID)
 		inventory.Members = append(inventory.Members, m)
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
