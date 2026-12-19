@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -239,17 +238,14 @@ func (l *routingLog) launchedAgents(host string) []string {
 
 // routingHolders is an agent's holder host in these tests. Before a launch it writes the fake claude's release file into
 // the session's directory, so the fake claude answers its turn as soon as it starts. After a launch it records the
-// launch, and for a planner it answers the planner's turn. Every other op is the agent's Local's.
+// launch. Every other op is the agent's Local's.
 type routingHolders struct {
 	*holderhost.Local
 	host string
 	log  *routingLog
-	// planned answers a planner's launch, as the planner's own return would, with the planner's turn completed.
-	planned func(ctx context.Context) error
 }
 
-// Launch releases the session's fake claude, starts the session as the Local does, records it, and, for a planner,
-// answers its turn.
+// Launch releases the fake, starts the session and records it.
 func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attached, error) {
 	if err := os.WriteFile(filepath.Join(spec.Dir, fakeClaudeRelease), nil, 0o600); err != nil {
 		return nil, fmt.Errorf("release the fake claude of %s: %w", spec.Session, err)
@@ -268,11 +264,6 @@ func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*sess
 			effort:  spec.Effort,
 		},
 	)
-	if spec.Agent == "planner" && h.planned != nil {
-		if err = h.planned(ctx); err != nil {
-			return nil, fmt.Errorf("answer the planner of %s: %w", spec.Session, err)
-		}
-	}
 	return sess, nil
 }
 
@@ -615,11 +606,9 @@ func reserveAddr(t *testing.T) string {
 
 // startRoutingAgent starts the agent named name, whose connections to the relay at relay dial from bind. The agent admits
 // the controller's node, its config and claude directories, the managed agent directory, and everything under the test's
-// root, where the epics' repositories and the controller's state directory are. Its launches are logged to log, and planned
-// answers each planner it launches. The agent runs until its fixture stops it.
+// root, where the epics' repositories and the controller's state directory are. Its launches are logged to log, and the agent runs until its fixture stops it.
 func startRoutingAgent(
 	t *testing.T, env routingEnv, name, bind, relay string, log *routingLog,
-	planned func(ctx context.Context) error,
 ) *relayAgent {
 	t.Helper()
 	stateDir := filepath.Join(env.root, "agent-"+name)
@@ -631,7 +620,7 @@ func startRoutingAgent(
 	})
 	agent := &relayAgent{cfg: relayAgentConfig{
 		name: name, relay: relay, bind: bind, secret: env.secret,
-		holders:   routingHolders{Local: holders, host: name, log: log, planned: planned},
+		holders:   routingHolders{Local: holders, host: name, log: log},
 		stateDir:  stateDir,
 		roots:     []string{env.root},
 		configDir: env.config,
@@ -872,9 +861,8 @@ writer_guide = "Write a bounded change."
 		t.Fatalf("startSessions opened no relay on %s", routingRelayListen)
 	}
 
-	planned := func(ctx context.Context) error { return f.answerPlanner(ctx) }
-	agentA := startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log, nil)
-	f.agentB = startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log, planned)
+	agentA := startRoutingAgent(t, env, routingHostA, routingAddrA, relay, f.log)
+	f.agentB = startRoutingAgent(t, env, routingHostB, routingAddrB, relay, f.log)
 	t.Cleanup(func() {
 		f.cancel()
 		f.stopHost(t, host)
@@ -1106,7 +1094,7 @@ func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string, f
 	if _, err := f.store.ClaimTurn(ctx, epic, created); err != nil {
 		t.Fatalf("claim turn of %s: %v", epic, err)
 	}
-	if err := f.store.CompleteTurn(ctx, epic, 1, routingPlan(reqIDs, epic == routingLocalEpic), created); err != nil {
+	if err := f.store.CompleteTurn(ctx, epic, 1, routingPlan(reqIDs, true), created); err != nil {
 		t.Fatalf("complete turn of %s: %v", epic, err)
 	}
 	stored, err := f.store.Epic(ctx, epic)
@@ -1156,43 +1144,40 @@ func routingPlan(reqs []string, complete bool) store.PlannerTurnResult {
 	}
 }
 
-// answerPlanner completes the running turn of the epic on host b with a plan that plans no task, as the planner's own
-// return would. The turn ends at the time it started, so the test reads no clock. A turn that ended between the read and
-// the completion was answered already, so its ErrTurnNotRunning is not an error: failing the launch over it would leave
-// a started session that the engine reads as never launched.
-func (f *routingFixture) answerPlanner(ctx context.Context) error {
-	epic, err := f.store.Epic(ctx, routingEpic)
-	if err != nil {
-		return err
-	}
-	for _, turn := range epic.Turns {
-		if turn.State != "running" {
-			continue
-		}
-		plan := store.PlannerTurnResult{Outline: "nothing more to plan", Outcome: "complete"}
-		err = f.store.CompleteTurn(ctx, routingEpic, turn.Seq, plan, turn.Started)
-		if errors.Is(err, store.ErrTurnNotRunning) {
-			return nil
-		}
-		return err
-	}
-	return nil
-}
-
-// awaitRelease waits until the epic on host b is released. A flow loop that ends first, and a release that has not come
-// by the fixture's guard (see waittest.Guard), fail the test with the epic's state, so a flow that stops names what it
-// stopped on.
+// awaitRelease expects the one complete plan to integrate without recovery.
+// Fail on a new turn or a park instead of feeding a failed plan back to itself.
 func (f *routingFixture) awaitRelease(t *testing.T) {
 	t.Helper()
 	guard, stopGuard := waittest.Guard(t)
 	defer stopGuard()
-	select {
-	case <-f.ended:
-		f.agentB.routing.checkReuse(t)
-	case <-f.host.flowDone:
-		t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
-	case <-guard:
-		t.Fatalf("epic %s was still awaiting release at the hang guard\n%s", routingEpic, f.flowState(t))
+	changed := make(chan struct{}, 1)
+	stop := f.store.ListenEpicsChanged(func(ids []string) {
+		if slices.Contains(ids, routingEpic) {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+	})
+	defer stop()
+	for {
+		epic, err := f.store.Epic(t.Context(), routingEpic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if epic.Parked != "" || len(epic.Turns) != 1 {
+			t.Fatalf("unexpected recovery of %s\n%s", routingEpic, f.flowState(t))
+		}
+		select {
+		case <-f.ended:
+			f.agentB.routing.checkReuse(t)
+			return
+		case <-changed:
+		case <-f.host.flowDone:
+			t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
+		case <-guard:
+			t.Fatalf("epic %s was still awaiting release at the hang guard\n%s", routingEpic, f.flowState(t))
+		}
 	}
 }
 
@@ -1214,7 +1199,7 @@ func (f *routingFixture) flowState(t *testing.T) string {
 		fmt.Fprintf(&b, "\nturn %d: %s, step %q, outcome %q", turn.Seq, turn.State, turn.Step, turn.Outcome)
 	}
 	for _, run := range flow.Runs {
-		fmt.Fprintf(&b, "\nnode %s (%s): %s %s", run.Path, run.Kind, run.State, run.Outcome)
+		fmt.Fprintf(&b, "\nnode %s (%s): %s %s %s %s", run.Path, run.Kind, run.State, run.Outcome, run.Output, run.Result)
 	}
 	for _, check := range flow.Checks {
 		fmt.Fprintf(&b, "\ncheck %s of %s: %s", check.ID, check.Path, check.State)
@@ -1376,8 +1361,8 @@ func routingNewLocalLines(t *testing.T) (file []string, text []string) {
 func TestRemoteRouting(t *testing.T) {
 	t.Parallel()
 	f := newRoutingFixture(t)
+	f.awaitRelease(t)
 	t.Run("epic on b runs its work through b", func(t *testing.T) {
-		f.awaitRelease(t)
 		// The work of the epic reaches b through the host that startSessions maps b's name to, which is b's remote host.
 		if _, ok := f.routed[routingHostB].(*fleethost.Exec); !ok {
 			t.Errorf("startSessions maps host b to %T, want its remote host's *fleethost.Exec", f.routed[routingHostB])
