@@ -44,3 +44,34 @@ func ProposeIntegration(ctx context.Context, call Call, repo, host string, when 
 		return c
 	})
 }
+
+// CLIPrompt is also the contract's acceptance criterion.
+const CLIPrompt = "Fix greet --json so quotes and newlines in a name round-trip as one JSON record. Keep the original plain output."
+
+func ProposeCLI(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := specification(id, repo)
+		c.Intent = CLIPrompt
+		c.Title = "Escape machine-readable greetings"
+		c.Requirements[0].Text = CLIPrompt
+		c.Requirements[0].Item.Conclusion = "TestGreeting decodes the original name and hello from a single JSON record."
+		c.Approach = "Capture TestGreeting before editing. Use encoding/json in greeting.go, add a plain output example and check both modes on each activated binary."
+		c.DoneGates = append(c.DoneGates, "check_changed")
+		return c
+	})
+}
+
+const QueryPrompt = "Read the latest greeting for account 1 without scanning every account. Preserve the CLI output."
+
+func ProposeQuery(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := specification(id, repo)
+		c.Intent = QueryPrompt
+		c.Title = "Retrieve the latest greeting"
+		c.Requirements[0].Text = QueryPrompt
+		c.Requirements[0].Item.Conclusion = "TestGreeting reads hello from the latest record for account 1."
+		c.Approach = "Capture the old value and inspect PostgreSQL work on the same history before and after. Check the selected account and sequence order."
+		c.Exclusions = []string{"Only edit latest.sql. Preserve TestGreeting and the data."}
+		return c
+	})
+}

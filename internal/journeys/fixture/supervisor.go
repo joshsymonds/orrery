@@ -419,3 +419,30 @@ func (w *World) Restart(ctx context.Context, name string) error {
 	}
 	return fmt.Errorf("fixture: unknown process %s", name)
 }
+
+// CrashDaemon interrupts publication without waiting for graceful shutdown,
+// which drains active commands. Leave the independent holder and node live.
+func (w *World) CrashDaemon() error {
+	for i, p := range w.sup.procs {
+		if p.name != "daemon" {
+			continue
+		}
+		p.forced.Store(true)
+		if err := p.cmd.Process.Kill(); err != nil {
+			return fmt.Errorf("crash daemon: %w", err)
+		}
+		<-p.exited
+		<-p.output
+		w.sup.procs = slices.Delete(w.sup.procs, i, i+1)
+		var exit *exec.ExitError
+		if !errors.As(p.waitErr, &exit) {
+			return errors.New("expected daemon to exit by signal")
+		}
+		status, ok := exit.ProcessState.Sys().(syscall.WaitStatus)
+		if !ok || status.Signal() != syscall.SIGKILL {
+			return fmt.Errorf("unexpected daemon exit: %w", p.waitErr)
+		}
+		return p.outErr
+	}
+	return errors.New("daemon is not running")
+}

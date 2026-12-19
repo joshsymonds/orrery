@@ -79,7 +79,7 @@ func propose(
 ) error {
 	agreement := describe(ContractID, repo)
 	if _, err := tool(ctx, call, "design_create", designCreateArgs{
-		ID: DesignID, Title: title, Host: host,
+		ID: DesignID, Title: agreement.GetTitle(), Host: host,
 		Idea:     agreement.Intent,
 		Messages: []string{when.UTC().Format(time.RFC3339)},
 	}); err != nil {
@@ -219,12 +219,18 @@ func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, er
 	if err != nil {
 		return nil, fmt.Errorf("director: encode Change specification: %w", err)
 	}
+	reason := "First safe use: once released, the program prints hello; a revert on main undoes it."
+	if change.Intent == QueryPrompt {
+		reason = "First safe use follows a verified indexed lookup against the same history."
+	} else if change.Intent == CLIPrompt {
+		reason = "A single CLI fix ships after review and verification of the signed, pinned build on the private destinations."
+	}
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
 		Reason: "The request is one independently verifiable result, so a single Change ships it.",
 		Changes: []*orreryv1.DeliveryChange{{
-			Id: ChangeID, Title: title, Repository: repo, Host: host, Base: branch, Target: branch,
+			Id: ChangeID, Title: change.GetTitle(), Repository: repo, Host: host, Base: branch, Target: branch,
 			Owns: []string{requirement}, Specification: string(spec),
-			Reason: "First safe use: once released, the program prints hello; a revert on main undoes it.",
+			Reason: reason,
 		}},
 	})
 	if err != nil {

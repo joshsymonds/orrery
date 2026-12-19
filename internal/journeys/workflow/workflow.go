@@ -154,6 +154,23 @@ func GatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
 		Gate:         taskGate,
 		Evidence:     item,
 	}
+	return taskPlan(task, oneTask, redAtBase, "One task makes greeting() return hello, proven by "+TestName+".", extra)
+}
+
+// CLIPlan keeps the named red capture and selects both reported gates.
+func CLIPlan() ([]byte, error) {
+	task := &planner.Task{
+		Writer: Writer, WriterReason: "One formatter and its in-process test fit a single implementer.",
+		Title:       "Escape names for greet --json",
+		Deliverable: "Use encoding/json for machine output. Add a plain-mode Example in greeting_test.go.",
+		Files:       []string{GreetingFile, TestFile}, Requirements: []string{Requirement}, Contributes: []string{},
+		TestChanges: []string{TestFile}, Gate: "check_changed",
+		Evidence: evidence.Item{Kind: evidence.KindTest, Capture: captureCommand(TestName), Limit: captureLimit, Artifacts: []string{}, Supplied: []string{}, Tests: []string{TestFile}, Conclusion: "TestGreeting passes and decodes the original name.", Judge: Judge},
+	}
+	return taskPlan(task, "One task preserves the parser and plain mode.", "Reproduce malformed JSON with TestGreeting before editing.", task.Deliverable, []kinds.GateChoice{{Gate: "check_changed", Run: true, Reason: "Check the affected CLI alongside the whole module."}})
+}
+
+func taskPlan(task *planner.Task, oneTask, redAtBase, outline string, extra []kinds.GateChoice) ([]byte, error) {
 	gates := append([]kinds.GateChoice{{
 		Gate: Gate, Run: true, Reason: "The task changes Go code the check gate builds and tests.",
 	}}, extra...)
@@ -169,7 +186,7 @@ func GatePlan(taskGate string, extra ...kinds.GateChoice) ([]byte, error) {
 		keyStatus:        statusDone,
 		"decisions":      []string{oneTask, redAtBase},
 		"tasks":          []*planner.Task{task},
-		"outline":        "One task makes greeting() return hello, proven by " + TestName + ".",
+		"outline":        outline,
 		"questions":      []any{},
 		"actions":        []any{},
 		"question_calls": "",
@@ -398,4 +415,16 @@ func greetingDecl(file *ast.File) *ast.FuncDecl {
 		}
 	}
 	return fn
+}
+
+// QueryPlan asks for a narrow SQL change against the existing test and key.
+func QueryPlan() ([]byte, error) {
+	task := &planner.Task{
+		Writer: Writer, WriterReason: "A single query and its plan fit one implementer.",
+		Title: "Read the latest greeting", Deliverable: "Fix latest.sql to seek account 1's newest row. Compare executed plans and shared buffers.",
+		Files: []string{"latest.sql"}, Requirements: []string{Requirement}, Contributes: []string{},
+		TestChanges: []string{}, Gate: Gate,
+		Evidence: evidence.Item{Kind: evidence.KindTest, Capture: captureCommand(TestName), Limit: captureLimit, Artifacts: []string{}, Supplied: []string{}, Tests: []string{TestFile}, Conclusion: "TestGreeting reads hello from account 1.", Judge: Judge},
+	}
+	return taskPlan(task, "The existing key supports a reverse scan.", "Reproduce TestGreeting returning the oldest record before editing.", task.Deliverable, nil)
 }

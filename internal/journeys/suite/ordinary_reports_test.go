@@ -56,6 +56,10 @@ func (rt *runtime) observeReports(ctx context.Context, rec journeys.Recorder) er
 }
 
 func parsimonyReports(events []journeys.Event, base string) bool {
+	return reportedGates(events, base, []string{"base", "changed", "task", "whole"})
+}
+
+func reportedGates(events []journeys.Event, base string, want []string) bool {
 	candidate, err := approvedCandidate(events)
 	if err != nil || base == candidate {
 		return false
@@ -114,5 +118,5 @@ func parsimonyReports(events []journeys.Event, base string) bool {
 		}
 	}
 	slices.Sort(observed)
-	return slices.Equal(observed, []string{"base", "changed", "task", "whole"})
+	return slices.Equal(observed, want)
 }

@@ -161,8 +161,15 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		return res, errors.Join(err, bwrapErr, statusErr)
 	}
 	defer unix.Close(initFD)
-	if name == parsimonyCase {
-		if err := sendParsimony(input); err != nil {
+	if name == parsimonyCase || name == commissionCLI {
+		var stages []byte
+		if name == commissionCLI {
+			stages, err = os.ReadFile("../../../.orrery/proof-stages.toml")
+		}
+		if err == nil {
+			err = sendPolicy(input, string(stages))
+		}
+		if err != nil {
 			cancel()
 			return res, errors.Join(err, <-done)
 		}
