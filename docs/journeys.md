@@ -11,13 +11,14 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
 | `just journeys ordinary-delivery` | [Private four-process experiment](research/2026-12-19/private-delivery.md) with the integrated review and Director assessments |
+| `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
 | `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
 | `just journeys ordinary-restart` | Interrupt the reviewer and recover the same two observations in one replacement review |
 | `just journeys ordinary-move` | Advance private main during review, check the two-parent merge, review fresh evidence and publish once |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
-| `scripts/test-journeys prove private-delivery` | Focused tests of the tagged controller and PostgreSQL store, including the private launch switch |
+| `scripts/test-journeys prove private-delivery` | Run the private units and compare ordinary delivery, parsimony and both moving-target cases in a single build |
 | `just journeys delivery-proof-restart` | Stop the node and controller during both integration judgments, then recover the captured proofs and fulfill |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
 | `just journeys` | All registered cases and isolation controls |
@@ -48,6 +49,19 @@ The scripted Director waits for combined evidence through [Delivery.Get](../prot
 The live [isolation control](../internal/journeys/suite/lifecycle_test.go) must read the environments of the runner, daemon and CLI. A process that exits before the scan reads it contributes to the gone count. The scan cannot establish what a transient child inherited. The sandbox clears the environment at launch and the parent checks that the PID namespace has been reaped at exit.
 
 ## Read the work counts
+
+Run the private comparison on a clean checkout. Set `reports` to the private directory printed by the runner. The [offline evaluator](../cmd/journey-eval/main.go) consumes only the reports. Keep the revision independent of the files under examination.
+
+```sh
+revision=$(git rev-parse HEAD)
+scripts/test-journeys prove private-delivery
+go run ./cmd/journey-eval "$revision" "$reports"/ordinary-*.json >comparison.jsonl
+jq -c '[.scenario,.verdict,.ambiguity,.total,.goTests,.proof]' comparison.jsonl
+```
+
+Each line preserves the runner's verdict and counts peer starts, prompts, command replies and bytes by role and attempt. A failed case, a mismatched revision or an ambiguous record makes the command exit unsuccessfully. Read `ambiguity` even on a passing verdict. The suite owns the required check list. The evaluator cannot reconstruct omitted checks from a sanitized file. Assessment page bytes are already part of the command replies.
+
+The gate observer names each launch it actually saw as `package-gate`, `recipe-discovery` or `recipe-run`. A traced launch and the Go invocation within it are two views of the same work. Missing observations in older reports or interrupted worlds leave those counts unknown. Elapsed time and bytes are measurements. These deterministic peers supply no provider billing, cache or cost data.
 
 **First 3A and 3B changes.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. At `aeb61ba89` the same greeting also avoided rediscovering the recipe on each of 11 local observations. That brings discovery calls to 81, with all 11 executions intact. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
 
