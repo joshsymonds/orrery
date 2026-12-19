@@ -2,7 +2,7 @@ import { groupActivity } from "./activity.gen.mjs";
 import { isShell, toolName, toolSummary } from "./shell";
 import { activityNote } from "./activity";
 import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { ViewContext } from "./desktop/context";
 import { agentFinishedTask, TaskLine } from "./backgroundrow";
@@ -16,7 +16,7 @@ import { stepOfRecords } from "./designrows";
 import { designToolLine, startedStepOf } from "./designtools";
 import { elapsed } from "./dockwords";
 import type { Match } from "./find";
-import { noTrouble, type Trouble } from "./follow";
+import { historyLimit, noTrouble, type Trouble } from "./follow";
 import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { EpicStep } from "./gen/orrery/v1/epics_pb";
@@ -286,13 +286,25 @@ export function Reader({
   const stillFollowing = (box: HTMLElement) =>
     pinned.current && lastEnd.current?.box === box && (box.scrollTop === lastEnd.current.top ||
       (lastEnd.current.height > 0 && (box.clientHeight !== lastEnd.current.height || box.scrollHeight !== lastEnd.current.content)));
+  // Keep the transcript for find and resume. Only mount a page of complete groups
+  // at the live end, including in retained tabs. Freeze its start on backscroll
+  // so arriving messages cannot move what the reader is looking at.
+  const pendingAnchor = useRef(desktop?.pane.anchor);
+  const [readingFrom, setReadingFrom] = useState<number | null>(null);
+  const tail = Math.max(0, groups.length - historyLimit);
+  // Find scrolls to a match and restores the old position on close. Its
+  // temporary scroll must not change the saved anchor or release following.
+  const searching = !!desktop && query !== "";
+  const firstGroup = !desktop || searching || pendingAnchor.current ? 0 : Math.min(readingFrom ?? tail, tail);
+  const previousGroup = useRef(firstGroup);
+  const windowChanged = previousGroup.current !== firstGroup;
   // Reading layout while a tab is being revealed forces the browser to lay
   // out the whole transcript mid-render. Measure changes to the transcript
   // and optimistic sends, which add a row before the stream responds.
   const previousConversation = useRef<Conversation | null>(null);
   const previousSending = useRef(0);
   const wasVisible = useRef(false);
-  const changed = previousConversation.current !== conversation || previousSending.current !== sending.length;
+  const changed = windowChanged || previousConversation.current !== conversation || previousSending.current !== sending.length;
   const element = visible && wasVisible.current && changed ? scrollBox() : null;
   const followRender = pinned.current && element !== null &&
     (stillFollowing(element) || distanceFromBottom(element) <= endTolerance);
@@ -300,23 +312,21 @@ export function Reader({
   const opening = conversation !== null && !drewConversation.current;
   const more = conversation?.more ?? false;
   const askOlder = (): void => {
-    if (!more || trouble.older || !visible) return;
+    if (!visible || searching || (firstGroup === 0 && (!more || trouble.older))) return;
     const box = scrollBox();
     // Fill short screens on open. Once the reader leaves the end, keep history ahead of the next page press.
     if (box && (box.scrollHeight <= box.clientHeight + endTolerance ||
         (!pinned.current && box.scrollTop <= historyScreens * box.clientHeight))) {
-      onOlder?.();
+      if (firstGroup > 0) setReadingFrom(Math.max(0, firstGroup - historyLimit));
+      else onOlder?.();
     }
   };
-  // Use the same stable item identities as the backscroll renderer. While
-  // paging to a saved item, ignore scroll events caused by layout itself.
-  const pendingAnchor = useRef(desktop?.pane.anchor);
   // Each render has a new set of transcript rows. Reuse it across scroll events and only measure
   // the rows needed to locate the first visible entry, even after many pages of backscroll.
   let entries: NodeListOf<HTMLElement> | undefined;
   const anchorRows = (reader: HTMLElement) => entries ??= reader.querySelectorAll<HTMLElement>(":scope > [data-entry]");
   const followScroll = (reader = scrollBox()): void => {
-    if (!visible || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
+    if (searching || !visible || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
     if (reader !== null) {
       const wasPinned = pinned.current;
       const gap = distanceFromBottom(reader);
@@ -348,6 +358,7 @@ export function Reader({
         }
       }
       if (pinned.current !== wasPinned) {
+        if (desktop) setReadingFrom(atEnd ? null : firstGroup);
         onNewest?.(pinned.current);
       }
     }
@@ -358,6 +369,7 @@ export function Reader({
     if (!reader || !visible) return;
     // Sending or jumping supersedes an in-progress restore.
     pendingAnchor.current = null;
+    setReadingFrom(null);
     pinned.current = true;
     scrollToEnd(reader);
     desktop?.onReading(null);
@@ -384,6 +396,8 @@ export function Reader({
     previousSending.current = sending.length;
     previousConversation.current = conversation;
     const previous = shownKeys.current;
+    const localPrepend = previousGroup.current > firstGroup;
+    previousGroup.current = firstGroup;
     shownKeys.current = keys;
     drewConversation.current = conversation !== null;
     const reader = scrollBox();
@@ -393,6 +407,7 @@ export function Reader({
       const row = Array.from(anchorRows(reader)).find(node => node.dataset.entry === anchor.entry);
       if (row) {
         pinned.current = false;
+        setReadingFrom(0);
         pendingAnchor.current = null;
         reader.scrollTop += row.getBoundingClientRect().top - reader.getBoundingClientRect().top - anchor.offset;
         lastScroll.current = reader.scrollTop;
@@ -412,10 +427,10 @@ export function Reader({
     }
     // A render that draws items above the first row shown before keeps that row where it was: the reader moves by
     // how much its content grew above it.
-    const prepended = previous.length > 0 && keys.indexOf(previous[0]) > 0;
-    if (before !== null && prepended && !followRender) {
+    const prepended = localPrepend || (previous.length > 0 && keys !== previous && keys.indexOf(previous[0]) > 0);
+    if (before !== null && prepended && !followRender && !searching) {
       reader.scrollTop = before.top + (reader.scrollHeight - before.height);
-    } else if (opening || followRender || (revealed && pinned.current)) {
+    } else if (opening || (followRender && !searching) || (revealed && pinned.current)) {
       scrollToEnd(reader);
     }
     if (changed || revealed) askOlder();
@@ -423,7 +438,7 @@ export function Reader({
   // A background window can miss resize delivery entirely. Restore only readers
   // that were following, leaving backscroll and saved positions alone.
   const resumeFollowing = () => {
-    if (!pinned.current || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
+    if (searching || !pinned.current || pendingAnchor.current || document.hidden || root.current?.closest("[hidden], [inert]")) return;
     const box = scrollBox();
     if (box) scrollToEnd(box);
   };
@@ -437,7 +452,7 @@ export function Reader({
       window.removeEventListener("pageshow", resumeFollowing);
       document.removeEventListener("visibilitychange", resumeFollowing);
     };
-  }, [visible, !!conversation, !!desktop]);
+  }, [visible, !!conversation, !!desktop, searching]);
   // A size change that no render reports moves the bottom too: the composer area above or below the reader changes the
   // reader's own box, and a row grows as its content does, when a fold opens in it. Observe a new set of rows
   // when the transcript changes. Clock ticks and unrelated workspace updates leave the observer intact.
@@ -450,7 +465,7 @@ export function Reader({
       sizes.observe(row);
     }
     return () => sizes.disconnect();
-  }, [visible, conversation, open, detailed, watching, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
+  }, [visible, firstGroup, conversation, open, detailed, watching, asking, answered?.after, sending.length, find?.query, trouble.older, trouble.failing]);
   // The page holds the handle while the reader is mounted. It is made again on each render, so page asks with the
   // older-items flag and callback that render drew, and null is passed before each new handle and once unmounted.
   useLayoutEffect(() => {
@@ -486,9 +501,11 @@ export function Reader({
   // An open question's Ask or live text drawn after the items ends the calls, so none of them is running.
   const running = runningCalls(items, results, callsEnded);
   const rows: JSX.Element[] = [];
-  let answeredDrawn = false;
+  // A saved answer before this page belongs with its earlier question.
+  let answeredDrawn = firstGroup > 0 && answeredAt < groups[firstGroup].indices[0] - 1;
   const today = now === undefined ? undefined : new Date(now * secondsToMillis).toDateString();
-  groups.forEach((group, rank) => {
+  const mounted = firstGroup === 0 ? groups : groups.slice(firstGroup);
+  mounted.forEach((group, rank) => {
     const { indices, title, progress, live } = group;
     const [first] = indices;
     if (items[first].kind === "blocked" && !detailed) return;
@@ -1267,7 +1284,10 @@ const keyBases = new WeakMap<ConversationItem, string>();
 function itemKeyBase(item: ConversationItem): string {
   const cached = keyBases.get(item);
   if (cached !== undefined) return cached;
-  const base = JSON.stringify([
+  // Results never own a DOM row. Only the answer boundary can point to
+  // one. Identify it by call and time without retaining its entire output
+  // again as JSON in every open tab.
+  const base = item.kind === "result" ? JSON.stringify([item.kind, String(item.time), item.id]) : JSON.stringify([
     item.kind,
     String(item.time),
     item.text,

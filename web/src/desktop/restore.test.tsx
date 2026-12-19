@@ -9,6 +9,9 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { createWorkspaceStore } from "../../../desktop/state";
 import { App } from "../app";
+import { applyDelta } from "../conversation";
+import { findMatches } from "../find";
+import { Reader, type ReaderHandle } from "../reader";
 import { ConversationPlaces, createClients } from "../client";
 import { watchInbox, type InboxClient } from "../inboxtake";
 import { InboxSendResponseSchema, InboxTakeResponseSchema, ReceiptState } from "../gen/orrery/v1/inbox_pb";
@@ -103,7 +106,7 @@ function fixture(t: TestContext, next?: Promise<void>, oldest = 0n) {
     const tab = tabs[index];
     const pane = tab.panes[0];
     return {
-      app, tab, pane, retained: null,
+      app, tab, pane,
       owner: selected === index ? { window: "w", tab: tab.id, pane: pane.id, selection: 1 } : null,
       window: { id: "w", tabs, selected: tabs[selected].id, recent: [], pins: [] },
       bridge: { scope: { ...profile, window: "w" }, invoke: async () => assert.fail(), subscribe: () => assert.fail() },
@@ -121,7 +124,7 @@ function fixture(t: TestContext, next?: Promise<void>, oldest = 0n) {
     await act(async () => { await Promise.resolve(); });
   };
   const input = () => root.querySelector<HTMLTextAreaElement>("[data-retained]:not([hidden]) .dock-input textarea")!;
-  return { root, app, tabs, draw, streams, messages, input };
+  return { root, app, tabs, draw, streams, messages, input, view };
 }
 
 test("DesktopRestore delayed and reused targets", async t => {
@@ -147,6 +150,70 @@ test("DesktopRestore delayed and reused targets", async t => {
   assert.equal(root.querySelector("textarea")?.value, "draft-one");
   pane.target = rowTarget({ ...original, archiveId: "" });
   assert.equal(restoreConversation(pane, { ...app, rows: [original] }).availability, "missing");
+});
+
+test("Desktop readers page through retained groups before fetching older history", async t => {
+  const { root, view } = fixture(t);
+  const desktop = view(0, 0);
+  let requests = 0;
+  let handle: ReaderHandle | null = null;
+  const props = {
+    desktop, seenAt: 1000, open: false, onOlder: () => requests++,
+    register: (next: ReaderHandle | null) => { handle = next; },
+  };
+  const delta = (first: number, length: number) => create(SessionsWatchConversationResponseSchema, {
+    transcript: "a", oldest: 1n, items: Array.from({ length }, (_, i) => ({
+      kind: "reply", time: BigInt(i + first), text: `entry-${i + first}.`,
+    })),
+  });
+  let conversation = applyDelta(null, delta(1, 350));
+  const draw = (query = "") => act(() => {
+    const find = { query, matches: findMatches(conversation.items, query), current: 0 };
+    render(<Reader {...props} conversation={conversation} find={find} />, root);
+  });
+  render(<Reader {...props} conversation={null} />, root);
+  const reader = root.querySelector<HTMLElement>(".reader")!;
+  Object.defineProperties(reader, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => reader.children.length * 100 },
+  });
+  await draw();
+  const size = reader.children.length;
+  assert.ok(size < 350);
+  assert.match(reader.textContent!, /entry-350\./);
+  assert.doesNotMatch(reader.textContent!, /entry-1\./);
+  const top = () => act(() => {
+    reader.scrollTop = 0;
+    reader.dispatchEvent(new Event("scroll"));
+  });
+  const first = reader.firstElementChild!;
+  await top();
+  assert.ok(reader.children.length > size);
+  assert.equal(reader.children[reader.scrollTop / 100] === first, true);
+  assert.equal(requests, 0);
+  const offset = reader.scrollTop;
+  conversation = applyDelta(conversation, delta(351, 20));
+  await draw();
+  assert.equal(reader.scrollTop, offset);
+  assert.equal(reader.children[offset / 100] === first, true);
+  await act(() => handle?.followLatest());
+  assert.equal(reader.children.length, size);
+  assert.match(reader.textContent!, /entry-370\./);
+  await draw("entry-1.");
+  assert.equal(reader.querySelector("mark.current")?.textContent, "entry-1.");
+  await top();
+  assert.equal(desktop.pane.anchor, null);
+  await draw();
+  assert.equal(reader.children.length, size, "Find did not leave the transcript expanded");
+  await act(() => handle?.followLatest());
+  while (!reader.textContent!.includes("entry-1.")) {
+    const count = reader.children.length;
+    await top();
+    assert.ok(reader.children.length > count);
+  }
+  assert.equal(requests, 0);
+  await top();
+  assert.equal(requests, 1);
 });
 
 test("DesktopRestore drafts and anchors", async t => {

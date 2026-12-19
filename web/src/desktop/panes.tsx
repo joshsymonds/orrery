@@ -123,7 +123,12 @@ function Surface({session, alpha, tab, pane, retained, change}: PaneProps) {
 
 // A workspace may be writing a draft or moving this tab concurrently.
 // Reapply just the gesture to the newest acknowledged snapshot on conflict.
-function ConnectedPane({ view }: { view: ViewContext }) {
+interface ContentProps {
+  view: ViewContext;
+  retained: ComponentChildren;
+}
+
+function ConnectedPane({ view, retained }: ContentProps) {
   const { bridge, tab, pane } = view;
   const [alpha, setAlpha] = useState(false);
   const [error, report] = useState("");
@@ -169,10 +174,10 @@ function ConnectedPane({ view }: { view: ViewContext }) {
   });
   return <>
     {error && <div role="alert">{error}</div>}
-    {renderSurface({ session: view, pane, tab, retained: view.retained, alpha, change })}
+    {renderSurface({ session: view, pane, tab, retained, alpha, change })}
   </>;
 }
 
-export function renderPaneContent({ view }: { view: ViewContext }) {
-  return <ConnectedPane view={view} />;
+export function renderPaneContent(props: ContentProps) {
+  return <ConnectedPane {...props} />;
 }

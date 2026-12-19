@@ -133,6 +133,9 @@ Shell rows show the command for both Codex and Claude. Press a row to see its or
 
 Sending a message returns that pane to the latest turn and follows replies.
 Scrolling up pauses following, and other copies keep their own reading positions.
+While following, each tab displays a recent page. Scroll up to bring earlier
+rows back into view. **Find in this conversation** searches the whole loaded
+transcript, including rows outside that page.
 
 New tabs show the desktop through an 80% Mocha tint (#1e1e2e) when transparency is available.
 **Background** in the tab or conversation menu changes the current pane.

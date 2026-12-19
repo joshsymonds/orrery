@@ -47,7 +47,7 @@ function fixture(t: TestContext) {
       bridge: { scope: { window: id, service: "test", profile: "test" },
         invoke: async () => { throw new Error("unexpected command"); }, subscribe: () => () => {} },
       history: { address: { view: "inbox", entry: null }, onAddress() {}, back() {}, forward() {} },
-      onRename() {}, onDelivery() {}, onReading() {}, onDraft() {}, retained: null, owner: null,
+      onRename() {}, onDelivery() {}, onReading() {}, onDraft() {}, owner: null,
     };
     const draw = (selection: number | null, loaded = true) => act(() => {
       view.owner = selection === null ? null : { window: id, tab: tab.id, pane: pane.id, selection };

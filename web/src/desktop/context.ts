@@ -47,7 +47,6 @@ export interface ViewContext extends DesktopSession {
   onReading(anchor: Pane["anchor"]): void;
   onDraft(text: string): void;
   flushDraft?(): Promise<void>;
-  retained: ComponentChildren;
 }
 export const DesktopContext = createContext<ViewContext | null>(null);
 

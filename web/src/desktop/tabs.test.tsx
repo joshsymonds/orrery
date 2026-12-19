@@ -283,8 +283,9 @@ test("DesktopTabs retained views share live inputs and only the active pane owns
   const controls = renderWorkspace(app, {
     bridge,
     restore: () => ({availability:"ready",row:app.rows[0]}),
-    content: ({view}) => {
-      assert.ok(view.app.clients === app.clients && view.retained);
+    content: ({view, retained}) => {
+      assert.ok(view.app.clients === app.clients && retained);
+      assert.equal(Object.values(view).includes(retained), false, "pane callbacks must not retain the rendered tree");
       return <span data-owner={view.owner?.pane}>{view.history.address.entry?.kind}</span>;
     },
     labels: ({view}) => <span data-label={view.tab.id}/>,

@@ -38,7 +38,7 @@ const timerSchedule: Schedule = (run, ms) => {
 };
 
 // Both Older RPCs accept up to 100 items. Leave the first paint on the smaller watch reset.
-const historyLimit = 100;
+export const historyLimit = 100;
 
 type Delta = WatchConversationResponse | SessionsWatchConversationResponse;
 

@@ -21,7 +21,7 @@ const unavailable = "Conversation unavailable. Try again after the list updates.
 interface Session extends DesktopSession {
   restore?: RestoreConversation;
   labels?: StripProps["labels"];
-  content?: (props: {view: ViewContext}) => ComponentChildren;
+  content?: (props: {view: ViewContext; retained: ComponentChildren}) => ComponentChildren;
   onRename?: ViewContext["onRename"];
   onDelivery?: ViewContext["onDelivery"];
 }
@@ -205,6 +205,9 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
   if (selection.current.key !== key) selection.current = {key, number:selection.current.number+1};
   const warning = error && <button role="alert" onClick={() => report("")}>{error}</button>;
   if (!saved || !w || !snapshot) return <div>{warning || "Opening workspace…"}</div>;
+  // Pane callbacks can keep this render's views alive across tab switches.
+  // A mounted VNode points back into the whole workspace tree. Pass it only
+  // to the renderer so an idle pane cannot pin every sibling's old DOM.
   const views: ViewContext[] = [];
   const editHome = home && ((edit: (tab: Tab) => Tab) =>
     setHome(previous => edit(previous?.id === home.id ? previous : home)));
@@ -289,7 +292,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
         onViewing:owns ? app.onViewing : undefined, onAlertsSeen:owns ? app.onAlertsSeen : undefined};
       const retained = <App {...inputs} />;
       const resolved = row && (pane.target.kind === "session" || pane.target.kind === "pane") ? { ...pane, availability: result.availability, target: rowTarget(row) } : pane;
-      const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local, retained,
+      const view: ViewContext = { ...session, app:inputs, window:w, tab, pane:resolved, owner, history:local,
         usageSlot, editHome, sidebar: sidebars.has(pane.id),
         toggleSidebar: () => setSidebars(prev => {
           const next = new Set(prev);
@@ -347,7 +350,7 @@ export function DesktopWorkspace({app, session}: {app: AppInputs; session: Sessi
               if (current?.panes.some(p => p.id === pane.id)) current.selectedPane = pane.id;
             });
           }}>
-          {(session.content ?? renderPaneContent)({view}) ?? retained}
+          {(session.content ?? renderPaneContent)({view, retained}) ?? retained}
         </div>
       </DesktopContext.Provider>;
     })}

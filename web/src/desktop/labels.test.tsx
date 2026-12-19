@@ -119,7 +119,7 @@ test("DesktopLabels refusal and external update", async t => {
       app: { clients, rows, now: 0 }, bridge: win.bridge, window: win.read(), tab,
       pane: { ...tab.panes[0], target: { kind: "magnum", route: "#design:d+conv:s" } },
       history: { address: { view: "inbox", entry: null }, back() {}, forward() {}, onAddress() {} },
-      owner: null, retained: null, onReading() {}, onDraft() {}, onDelivery() {},
+      owner: null, onReading() {}, onDraft() {}, onDelivery() {},
       onRename(_row, _title, outcome) { report(outcome.kind); },
     },
   }), root);
