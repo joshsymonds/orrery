@@ -178,6 +178,22 @@ type shippingStep struct {
 	Source string             `json:"source"`
 }
 
+func (e *ShippingEntry) decodeWork(steps, judgment string) error {
+	var entries []shippingStep
+	if err := json.Unmarshal([]byte(steps), &entries); err != nil {
+		return fmt.Errorf("read release steps for %s: %w", e.ID, err)
+	}
+	for _, item := range entries {
+		e.Steps = append(e.Steps, EpicReleaseStep(item))
+	}
+	if judgment != "" {
+		if err := json.Unmarshal([]byte(judgment), &e.Judgment); err != nil {
+			return fmt.Errorf("read Shipper call for %s: %w", e.ID, err)
+		}
+	}
+	return nil
+}
+
 func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []ShippingEntry, err error) {
 	rows, err := db.QueryContext(ctx, shippingRows)
 	if err != nil {
@@ -215,17 +231,8 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 		); err != nil {
 			return nil, fmt.Errorf("scan publication queue: %w", err)
 		}
-		var entries []shippingStep
-		if err = json.Unmarshal([]byte(steps), &entries); err != nil {
-			return nil, fmt.Errorf("read release steps for %s: %w", e.ID, err)
-		}
-		for _, item := range entries {
-			e.Steps = append(e.Steps, EpicReleaseStep(item))
-		}
-		if judgment != "" {
-			if err = json.Unmarshal([]byte(judgment), &e.Judgment); err != nil {
-				return nil, fmt.Errorf("read Shipper call for %s: %w", e.ID, err)
-			}
+		if err = e.decodeWork(steps, judgment); err != nil {
+			return nil, err
 		}
 		if instruction != "" {
 			e.DirectionBy = maker.Phrase()

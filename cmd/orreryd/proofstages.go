@@ -621,15 +621,9 @@ func (p *productionStages) drive(
 		}
 		recovery = fmt.Errorf("recover %s: %w", key.Stage, resumeErr)
 	}
-	rows, err := p.InspectDelivery(ctx, auth, key.Activation)
-	if errors.Is(err, store.ErrStalePeerSource) {
-		if reopenErr := p.st.ReopenWithdrawnChecks(ctx, auth); reopenErr != nil {
-			return errors.Join(recovery, err, fmt.Errorf("reopen project checks: %w", reopenErr))
-		}
-		rows, err = p.InspectDelivery(ctx, auth, key.Activation)
-	}
+	rows, err := p.stageProgress(ctx, auth, key.Activation)
 	if err != nil {
-		return errors.Join(recovery, fmt.Errorf("stage progress: %w", err))
+		return errors.Join(recovery, err)
 	}
 	claim, claimErr := p.stageClaim(ctx, epic, spec)
 	if claimErr != nil {
@@ -652,6 +646,25 @@ func (p *productionStages) drive(
 		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
 	}
 	return recovery
+}
+
+// Reopen settlements only when the source of borrowed evidence was withdrawn.
+func (p *productionStages) stageProgress(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	activation proof.Activation,
+) ([]proof.StageProgress, error) {
+	rows, err := p.InspectDelivery(ctx, auth, activation)
+	if errors.Is(err, store.ErrStalePeerSource) {
+		if reopenErr := p.st.ReopenWithdrawnChecks(ctx, auth); reopenErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("reopen project checks: %w", reopenErr))
+		}
+		rows, err = p.InspectDelivery(ctx, auth, activation)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stage progress: %w", err)
+	}
+	return rows, nil
 }
 
 // continuesPastCleanup reports whether a task gate may judge its independent obligations after a sibling's resume
