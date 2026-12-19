@@ -630,7 +630,7 @@ func TestFulfillmentSettlesAfterDirectorLeft(t *testing.T) {
 	}
 	f.endDirectorTurn(t, actor)
 	outcome := collectionOutcome{settled: true}
-	if err = f.collector.ready(ctx, d, pass, &outcome); err != nil {
+	if err = f.collector.ready(ctx, d, actor, pass, &outcome); err != nil {
 		t.Fatal(err)
 	}
 	pass.end(d.Snapshot, outcome)
@@ -703,7 +703,7 @@ func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
 		}
 	}()
 	outcome := collectionOutcome{settled: true}
-	if err = f.collector.ready(ctx, d, pass, &outcome); err != nil {
+	if err = f.collector.ready(ctx, d, actor, pass, &outcome); err != nil {
 		t.Fatal(err)
 	}
 	pass.end(d.Snapshot, outcome)
@@ -724,7 +724,7 @@ func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
 	if err = desk.Answer(ctx, actor, contract, "recovered", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.collector.ready(ctx, d, pass, &outcome); err != nil {
+	if err = f.collector.ready(ctx, d, actor, pass, &outcome); err != nil {
 		t.Fatal(err)
 	}
 	pass.end(d.Snapshot, outcome)
@@ -740,5 +740,39 @@ func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
 	}
 	if events, listErr := f.st.DesignEvents(ctx); listErr != nil || len(events) != 0 {
 		t.Fatalf("settled read left stale attention: %+v, %v", events, listErr)
+	}
+}
+
+// After restart a pass can settle entirely from retained answers. The last
+// assessment event may have been consumed before the controller went away.
+func TestFulfillmentRecoveryPublishesUnobservedSettlement(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	ctx := t.Context()
+	contract, actor := f.director(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := f.st.FulfillmentAssessments(ctx, d, routingNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.st.MarkCallerEvent(ctx, event, actor, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.collector.collect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ready := f.assessmentEvent(t, contract, actor)
+	if err = f.st.MarkCallerEvent(ctx, ready, actor, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.collector.collect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if events, listErr := f.st.DesignEvents(ctx); listErr != nil || len(events) != 0 {
+		t.Fatalf("an unchanged pass woke the Director again: %+v, %v", events, listErr)
 	}
 }

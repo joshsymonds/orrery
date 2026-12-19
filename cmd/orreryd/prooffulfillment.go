@@ -313,16 +313,17 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	// The Director's assessment reads settle only when a pass that requeued nothing ends.
 	pass := c.stages.assessments.collecting(d)
 	var receivers []*fulfillmentReceiver
+	var actor string
 	requeued := false
 	defer func() {
 		outcome := collected(ctx, receivers, requeued, err)
-		if readyErr := c.ready(ctx, d, pass, &outcome); readyErr != nil {
+		if readyErr := c.ready(ctx, d, actor, pass, &outcome); readyErr != nil {
 			err = errors.Join(err, readyErr)
 			outcome = collected(ctx, receivers, requeued, err)
 		}
 		pass.end(d.Snapshot, outcome)
 	}()
-	actor, err := c.stages.st.DesignConversation(ctx, d.Design)
+	actor, err = c.stages.st.DesignConversation(ctx, d.Design)
 	if err != nil {
 		return fmt.Errorf("fulfillment actor: %w", err)
 	}
@@ -367,12 +368,12 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 // ready publishes settlement even when a question was served during a read without a wake.
 // The desk finishes the event only with a read of the settled page.
 func (c *fulfillmentCollector) ready(
-	ctx context.Context, d *v1.DeliveryRecord, pass *deskCollection, outcome *collectionOutcome,
+	ctx context.Context, d *v1.DeliveryRecord, actor string, pass *deskCollection, outcome *collectionOutcome,
 ) error {
 	if !outcome.settled || outcome.gap != "" {
 		return nil
 	}
-	event, err := c.store.FulfillmentReady(ctx, d, pass.unreadBy(), c.stages.host.fleetNow())
+	event, err := c.store.FulfillmentReady(ctx, d, pass.unreadBy(actor), c.stages.host.fleetNow())
 	if err != nil {
 		return fmt.Errorf("notify fulfillment Director: %w", err)
 	}
