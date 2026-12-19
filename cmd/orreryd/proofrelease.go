@@ -224,16 +224,17 @@ func integratorSelected(runs []store.ReleaseRun, attempt int64, candidate string
 func integratorRound(
 	runs []store.ReleaseRun, attempt, position int64, tip, candidate string,
 ) (store.ReleaseRun, bool) {
-	var rounds []store.ReleaseRun
+	var round store.ReleaseRun
+	matched := 0
 	for _, run := range runs {
 		if run.Part == store.ReleasePartIntegrator && run.Attempt == attempt && run.Position == position {
-			rounds = append(rounds, run)
+			round = run
+			matched++
 		}
 	}
-	if len(rounds) != 1 {
+	if matched != 1 {
 		return store.ReleaseRun{}, false
 	}
-	round := rounds[0]
 	return round, round.Passed && round.Start == tip && round.Head == candidate &&
 		slices.Equal(round.Commits, []string{candidate})
 }

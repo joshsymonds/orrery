@@ -15,6 +15,10 @@ import (
 // countTests checks the test processes beneath captures, recipe wrappers,
 // gates and the fresh checkout observer. Each entry counts one go test.
 func countTests(sc journeys.Scenario, captures, recipes int) journeys.Scenario {
+	return countGoWork(sc, map[string]int{"direct": captures, "recipe": recipes, "gate": 1, "checkout": 1})
+}
+
+func countGoWork(sc journeys.Scenario, want map[string]int) journeys.Scenario {
 	const name = "go-test-invocations"
 	sc.Required = append(sc.Required, name)
 	setup, cleanup := sc.Setup, sc.Cleanup
@@ -38,7 +42,6 @@ func countTests(sc journeys.Scenario, captures, recipes int) journeys.Scenario {
 				got[e.Name]++
 			}
 		}
-		want := map[string]int{"direct": captures, "recipe": recipes, "gate": 1, "checkout": 1}
 		return append(verify(events), journeys.Check{Name: name, Pass: maps.Equal(got, want)})
 	}
 	return sc
@@ -48,7 +51,7 @@ const testInvocations = "/work/test-invocations"
 
 // Each go test records itself before exec. A kind counts only for its exact
 // argv, argument by argument, and its command environment: the reporter's
-// member run or claim capture under the project command environment, and the
+// member run, claim capture and admitted merge gate under the project command environment, and the
 // direct capture, gate and fresh checkout without it. Any other go test is
 // unknown. No paths, arguments or environment values leave the world.
 const countGo = `#!/usr/bin/env bash
@@ -72,6 +75,8 @@ if [[ ${1:-} == test ]]; then
     if [[ ${GREETING_COMMAND_ENV-} == reviewed ]]; then
         if is "${capture[@]}" || is test -count=1 -json -run '^(TestGreeting)$' .; then
             kind=recipe
+        elif is test -count=1 ./... && [[ -n ${ORRERY_RUN_INFO-} ]]; then
+            kind=merge-gate
         fi
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
         if is "${capture[@]}"; then
@@ -126,7 +131,7 @@ func collectGoTests(rec journeys.Recorder) error {
 			return readErr
 		}
 		kind := string(raw)
-		if !slices.Contains([]string{"recipe", "gate", "direct", "checkout"}, kind) {
+		if !slices.Contains([]string{"recipe", "gate", "merge-gate", "direct", "checkout"}, kind) {
 			kind = "unknown"
 		}
 		rec.Emit(journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})

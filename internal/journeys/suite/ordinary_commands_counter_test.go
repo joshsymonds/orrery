@@ -41,6 +41,14 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 		{"not a test", reviewed, "", []string{"version"}, ""},
 
 		{"reviewed gate argv", reviewed, "", gate, "unknown"},
+		{
+			"admitted release merge gate",
+			slices.Concat(reviewed, []string{"ORRERY_RUN_INFO=fixture"}),
+			"",
+			gate,
+			"merge-gate",
+		},
+		{"empty run info", slices.Concat(reviewed, []string{"ORRERY_RUN_INFO="}), "", gate, "unknown"},
 		{"reviewed checkout argv", reviewed, freshCheckout, checkout, "unknown"},
 		{"reviewed other test", reviewed, "", other, "unknown"},
 		{"reviewed module", reviewed, "", []string{"test", "./..."}, "unknown"},

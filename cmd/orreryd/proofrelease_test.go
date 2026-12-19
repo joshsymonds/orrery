@@ -321,6 +321,8 @@ func selectionDigest(t *testing.T, facts *releaseFactsFake) string {
 func TestReleaseReviewJudgesOnlyTheIntegratorMergeOfAMovedTarget(t *testing.T) {
 	t.Parallel()
 	integrator := func(f *releaseFactsFake) *store.ReleaseRun { return &f.flow.Releases[1] }
+	otherOrigin := mergedPrepare(t, kinds.ReleaseResult{Behind: true, Tip: "integrated", Origin: "other"})
+	ownCandidate := mergedPrepare(t, kinds.ReleaseResult{Candidate: "merge", Tip: "integrated", Origin: "moved"})
 	for _, tc := range []struct {
 		name  string
 		facts func(*releaseFactsFake)
@@ -350,22 +352,14 @@ func TestReleaseReviewJudgesOnlyTheIntegratorMergeOfAMovedTarget(t *testing.T) {
 			want:  proof.ErrStale,
 		},
 		{
-			name: "prepare merged another origin",
-			facts: func(f *releaseFactsFake) {
-				f.flow.Run.Result = mergedPrepare(t, kinds.ReleaseResult{
-					Behind: true, Tip: "integrated", Origin: "other",
-				})
-			},
-			want: proof.ErrStale,
+			name:  "prepare merged another origin",
+			facts: func(f *releaseFactsFake) { f.flow.Run.Result = otherOrigin },
+			want:  proof.ErrStale,
 		},
 		{
-			name: "prepare chose its own candidate",
-			facts: func(f *releaseFactsFake) {
-				f.flow.Run.Result = mergedPrepare(t, kinds.ReleaseResult{
-					Candidate: "merge", Tip: "integrated", Origin: "moved",
-				})
-			},
-			want: proof.ErrStale,
+			name:  "prepare chose its own candidate",
+			facts: func(f *releaseFactsFake) { f.flow.Run.Result = ownCandidate },
+			want:  proof.ErrStale,
 		},
 		{
 			name:  "candidate record is not the integrator's commit",

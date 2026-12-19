@@ -251,9 +251,10 @@ type ordinaryReturn struct {
 
 // ordinaryReviewed is the review event's data.
 type ordinaryReviewed struct {
-	Candidate string   `json:"candidate"`
-	Claims    []string `json:"claims"`
-	Blocking  []string `json:"blocking"`
+	Observations []string `json:"observations"`
+	Candidate    string   `json:"candidate"`
+	Claims       []string `json:"claims"`
+	Blocking     []string `json:"blocking"`
 }
 
 // ordinaryReview answers the integrated release review in t from live reads, as the description above says.
@@ -262,6 +263,15 @@ func ordinaryReview(ctx context.Context, t *turn) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.brief.Origin != p.brief.AgreementBase {
+		return nil, errors.New("ordinary review expected a stable destination")
+	}
+	return reviewAtOrigin(ctx, t, p)
+}
+
+// Judge the actual diff to the destination the reviewer is publishing to.
+// A moving-target scenario checks the new parent and its changes first.
+func reviewAtOrigin(ctx context.Context, t *turn, p ordinaryPrompt) ([]byte, error) {
 	rulings := make([]ordinaryRuling, len(p.claims))
 	var challenges []ordinaryChallenge
 	for i, c := range p.claims {
@@ -269,7 +279,7 @@ func ordinaryReview(ctx context.Context, t *turn) ([]byte, error) {
 		if jointErr != nil {
 			return nil, fmt.Errorf("ordinary review: claim %d: %w", c.index, jointErr)
 		}
-		if err = json.Unmarshal(raw, &rulings[i]); err != nil {
+		if err := json.Unmarshal(raw, &rulings[i]); err != nil {
 			return nil, fmt.Errorf("ordinary review: claim %d ruling: %w", c.index, err)
 		}
 		rulings[i].Index = c.index
@@ -377,9 +387,9 @@ func ordinaryRecord(ctx context.Context, call witness.Call, p ordinaryPrompt, id
 // ordinaryChanges reviews what the publication changes with real git, and challenges the destination and the
 // retained before and after evidence.
 func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
-	base := b.AgreementBase
-	if base == "" || base != b.Origin || base == b.Candidate {
-		return nil, errors.New("ordinary review requires a stable destination and a changed candidate")
+	base := b.Origin
+	if base == "" || base == b.Candidate {
+		return nil, errors.New("ordinary review requires a destination and a changed candidate")
 	}
 	agreement := ordinaryChallenge{
 		Source:    "agreement",
@@ -565,6 +575,10 @@ func ordinaryAnswer(p ordinaryPrompt, rulings []ordinaryRuling, challenges []ord
 func ordinaryEvent(t *turn, p ordinaryPrompt, answer ordinaryReturn) journeys.Event {
 	reviewed := ordinaryReviewed{Candidate: p.brief.Candidate, Blocking: []string{}}
 	for _, c := range p.claims {
+		reviewed.Observations = append(
+			reviewed.Observations,
+			c.request.GetRequest().GetApplicability().GetObservationId(),
+		)
 		reviewed.Claims = append(reviewed.Claims, c.request.GetRequest().GetReceiver().GetObligation())
 	}
 	for _, ch := range answer.Challenges {
