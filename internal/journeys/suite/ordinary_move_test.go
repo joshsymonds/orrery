@@ -12,6 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
@@ -195,10 +199,10 @@ func (d *delivery) movingParticipant(n neighborChange, broken bool) script {
 			}
 			return d.reviewMerge(ctx, t, moved, t.rec.Snapshot())
 		case "director":
-			if broken && !observeMergeGate(t, events, true) {
-				return "", errors.New("recovery requested without a failed gate on this merge")
+			if broken {
+				return d.failureHandoff(t, events)
 			}
-			return d.settleMerge(ctx, t, broken, t.rec.Snapshot())
+			return d.settleMerge(ctx, t, events)
 		}
 		return "", errors.New("unexpected participant after movement")
 	}
@@ -239,21 +243,43 @@ func (d *delivery) reviewMerge(ctx context.Context, t *turn, moved string, event
 	return string(raw), observeParticipant(t, string(raw))
 }
 
-func (d *delivery) settleMerge(ctx context.Context, t *turn, broken bool, events []journeys.Event) (string, error) {
-	judge := strings.Contains(t.Prompt, "verify the combined delivered result.")
-	if broken &&
-		(strings.Contains(t.Prompt, `kind="release"`) || !strings.Contains(t.Prompt, `kind="tell" id="epic:`+director.ChangeID+`:tell:`) ||
-			!strings.Contains(t.Prompt, "TestNeighbor") || !strings.Contains(t.Prompt, "stopped")) {
+const (
+	failureReply   = "The merged behavior violates TestNeighbor. Resolve the conflict before publication."
+	proposalReply  = "Review the proposed agreement and plan."
+	combinedPrompt = "verify the combined delivered result."
+)
+
+func failureNotice(prompt string) bool {
+	return strings.Contains(prompt, `kind="tell" id="epic:`+director.ChangeID+`:tell:`) &&
+		!strings.Contains(prompt, `kind="release"`) && !strings.Contains(prompt, combinedPrompt)
+}
+
+// failureHandoff answers the Director's single handoff for the failed merge.
+// The whole handoff is validated before merge-failed is recorded, so a
+// repeated or malformed wake fails its turn and leaves no fact behind.
+func (d *delivery) failureHandoff(t *turn, events []journeys.Event) (string, error) {
+	if slices.ContainsFunc(events, func(e journeys.Event) bool { return e.Name == "merge-failed" }) {
+		return "", errors.New("repeated release failure handoff")
+	}
+	if !failureNotice(t.Prompt) || !strings.Contains(t.Prompt, "TestNeighbor") ||
+		!strings.Contains(t.Prompt, "stopped") {
 		return "", errors.New("expected one detailed release failure handoff")
 	}
 	if err := d.checkMetrics(t); err != nil {
 		return "", err
 	}
-	if broken && movedHead(events, "merge-failed") != "" && !judge {
-		return "The merged behavior violates TestNeighbor. Resolve the conflict before publication.", nil
+	if !observeMergeGate(t, events, true) {
+		return "", errors.New("recovery requested without a failed gate on this merge")
 	}
-	if !judge || !independentMerge(events) {
+	return failureReply, nil
+}
+
+func (d *delivery) settleMerge(ctx context.Context, t *turn, events []journeys.Event) (string, error) {
+	if !strings.Contains(t.Prompt, combinedPrompt) || !independentMerge(events) {
 		return "", errors.New("missing fresh review for fulfillment")
+	}
+	if err := d.checkMetrics(t); err != nil {
+		return "", err
 	}
 	if err := released.Published(ctx, findingHome, movedHead(events, "merge-checked")); err != nil {
 		return "", err
@@ -318,6 +344,9 @@ func (d *delivery) failedMerge(ctx context.Context, rec journeys.Recorder) error
 	if err != nil || !failed || e.Outcome != "ok" {
 		return errors.New("expected recovery after failed merge")
 	}
+	if err := d.rt.settleDirector(ctx, rec); err != nil {
+		return err
+	}
 	r, err := owner.Read(ctx, d.rt.client, director.DesignID)
 	if err != nil || len(r.GetPlan().GetChanges()) != 1 {
 		return errors.New("lost agreement")
@@ -332,6 +361,134 @@ func (d *delivery) failedMerge(ctx context.Context, rec journeys.Recorder) error
 	}
 	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "merge-blocked", Outcome: "ok"})
 	return gateFacts(ctx, d.rt, rec)
+}
+
+// settleDirector follows the Director's conversation from its start until it
+// settles, then records what the owner can read there. The end of the
+// handoff turn alone would let a notice delivered behind it go unobserved.
+func (rt *runtime) settleDirector(ctx context.Context, rec journeys.Recorder) (err error) {
+	barrier := journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: "director-settled", Phase: "wait"}
+	rec.Emit(barrier)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := rt.client.Sessions.WatchConversation(
+		ctx,
+		connect.NewRequest(&v1.SessionsWatchConversationRequest{Id: sessionID, Limit: partitionLimit}),
+	)
+	if err != nil {
+		return fmt.Errorf("watch the Director after the handoff: %w", err)
+	}
+	defer func() { err = errors.Join(err, stream.Close()) }()
+	items, err := directorSettled(stream)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		body, encodeErr := proto.Marshal(it)
+		if encodeErr != nil {
+			return encodeErr
+		}
+		rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "conversation-item", Data: body})
+	}
+	barrier.Phase = "met"
+	rec.Emit(barrier)
+	return nil
+}
+
+// directorSettled returns the conversation once no turn runs, no owner prompt
+// waits to start and no caller event is owed to the session. A failed or
+// interrupted session, or a watch that ends first, is an error naming the
+// last state seen.
+func directorSettled(stream interface {
+	Receive() bool
+	Msg() *v1.SessionsWatchConversationResponse
+	Err() error
+}) ([]*v1.ConversationItem, error) {
+	var items []*v1.ConversationItem
+	var state *v1.ConversationState
+	var waiting int
+	for stream.Receive() {
+		msg := stream.Msg()
+		if msg.GetReset_() {
+			items = nil
+		}
+		items = append(items, msg.GetItems()...)
+		if msg.GetState() != nil {
+			state = msg.GetState()
+		}
+		// Every delta carries the whole queued set.
+		waiting = 0
+		for _, q := range msg.GetQueued() {
+			if q.GetState() == "queued" {
+				waiting++
+			}
+		}
+		switch session := state.GetSession().GetState(); session {
+		case "failed", "interrupted":
+			return nil, fmt.Errorf("the Director is %s after the handoff", session)
+		case "", "working":
+			continue
+		}
+		if waiting == 0 && len(state.GetPending()) == 0 {
+			return items, nil
+		}
+	}
+	owed := make([]string, 0, len(state.GetPending()))
+	for _, p := range state.GetPending() {
+		owed = append(owed, p.GetId())
+	}
+	return nil, errors.Join(
+		fmt.Errorf("the Director never settled: state %q, %d queued, owed %v",
+			state.GetSession().GetState(), waiting, owed),
+		stream.Err(),
+	)
+}
+
+// oneDirectorWake reports whether the Director had exactly one prompt after
+// the push: the failure handoff or the combined judgment.
+func oneDirectorWake(events []journeys.Event) bool {
+	moved := slices.IndexFunc(events, func(e journeys.Event) bool {
+		return e.Source == "observer" && e.Name == "target-advanced"
+	})
+	if moved < 0 {
+		return false
+	}
+	wakes := 0
+	for _, e := range events[moved:] {
+		if e.Source == "peer" && e.Kind == journeys.Prompt && e.Name == "turn" && e.Phase == "start" &&
+			e.Role == "director" {
+			wakes++
+		}
+	}
+	return wakes == 1
+}
+
+// conversationTexts returns the owner's recorded prompts and replies in order.
+func conversationTexts(events []journeys.Event) (prompts, replies []string, ok bool) {
+	for _, e := range events {
+		if e.Source != "owner" || e.Name != "conversation-item" {
+			continue
+		}
+		item := new(v1.ConversationItem)
+		if proto.Unmarshal(e.Data, item) != nil {
+			return nil, nil, false
+		}
+		switch item.GetKind() {
+		case "prompt":
+			prompts = append(prompts, item.GetText())
+		case "reply":
+			replies = append(replies, item.GetText())
+		}
+	}
+	return prompts, replies, true
+}
+
+// failedConversation reports whether the settled Director conversation holds
+// the owner's request and exactly one failure notice, each answered once.
+func failedConversation(events []journeys.Event) bool {
+	prompts, replies, ok := conversationTexts(events)
+	return ok && len(prompts) == 2 && prompts[0] == director.Prompt && failureNotice(prompts[1]) &&
+		slices.Equal(replies, []string{proposalReply, failureReply})
 }
 
 // The old approval is evidence about one head. Both claims on the new
@@ -387,13 +544,13 @@ func movementOutcome(events []journeys.Event, broken bool) bool {
 		}
 	}
 	head := movedHead(events, "merge-commit")
-	if head == "" || head == movedHead(events, "target-advanced") {
+	if head == "" || head == movedHead(events, "target-advanced") || !oneDirectorWake(events) {
 		return false
 	}
 	want := []string{ordinaryReviewEvent, "target-advanced", "merge-commit"}
 	if broken {
 		_, err := approvedCandidate(events)
-		return err == nil && movedHead(events, "merge-failed") == head &&
+		return err == nil && movedHead(events, "merge-failed") == head && failedConversation(events) &&
 			slices.Equal(order, append(want, "merge-failed", "merge-blocked"))
 	}
 	return movedHead(events, "merge-checked") == head && independentMerge(events) && ordinaryAssessmentWork(events) &&
