@@ -134,28 +134,52 @@ func (s *Store) returnShipment(ctx context.Context, d Shipping, request shipment
 		return proof.ErrStale
 	}
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		q := sqlcgen.New(db)
-		for _, id := range d.Members {
-			runs, err := readReleaseRuns(ctx, q, id)
-			if err != nil {
-				return err
-			}
-			last, err := LastShipping(runs)
-			if err != nil {
-				return err
-			}
-			if last.ID != d.ID || last.State != ShippingSelected {
-				continue
-			}
-			if !slices.Equal(last.Members, d.Members) {
-				return proof.ErrStale
-			}
-			if returnErr := request.returnContribution(ctx, db, id, runs, last); returnErr != nil {
-				return returnErr
+		published, err := request.returnMember(ctx, db, d, d.Members[0], 0)
+		if err != nil {
+			return err
+		}
+		for _, id := range d.Members[1:] {
+			if _, peerErr := request.returnMember(ctx, db, d, id, published); peerErr != nil {
+				return peerErr
 			}
 		}
 		return nil
 	})
+}
+
+// Only a departed publisher can leave receipts for surviving members to
+// reconcile. No member may give up a newer selection on an old return.
+func (request shipmentReturn) returnMember(
+	ctx context.Context, db sqlcgen.DBTX, d Shipping, id string, published int64,
+) (int64, error) {
+	q := sqlcgen.New(db)
+	runs, err := readReleaseRuns(ctx, q, id)
+	if err != nil {
+		return 0, err
+	}
+	last, err := LastShipping(runs)
+	if err != nil {
+		return 0, err
+	}
+	owns := last.ID == d.ID && last.State == ShippingSelected
+	publisher := len(d.Members) > 1 && id == d.Members[0]
+	if !owns && !publisher {
+		return 0, nil
+	}
+	if owns && !slices.Equal(last.Members, d.Members) {
+		return 0, proof.ErrStale
+	}
+	n, live, err := shipmentNode(ctx, q, id)
+	if err != nil {
+		return 0, err
+	}
+	if owns && live {
+		return 0, request.returnContribution(ctx, db, id, n, runs, last, published)
+	}
+	if publisher {
+		return departedPublication(ctx, q, n, runs, d.ID)
+	}
+	return 0, nil
 }
 
 // RecordShipmentStep records the publisher's result and attributes a successful
@@ -280,36 +304,54 @@ func matchesShipmentProgress(runs []ReleaseRun, node NodeRun, e ShippingEntry, r
 	})
 }
 
+// A close ends the node and a replan hides the decision. Neither settles
+// an in-flight effect. Read only this group's attempts, through the attempt
+// that replanned it, without touching the publisher's later authority.
+func departedPublication(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	n NodeRun,
+	runs []ReleaseRun,
+	id string,
+) (int64, error) {
+	i := slices.IndexFunc(runs, func(r ReleaseRun) bool {
+		return r.Part == ReleasePartShipping && r.Step == id && r.End == ShippingSelected
+	})
+	if i < 0 || n.ID == "" {
+		return 0, nil
+	}
+	from := runs[i].Attempt
+	var published int64
+	for _, r := range runs {
+		if r.Attempt < from || r.Attempt > n.Attempt {
+			continue
+		}
+		if r.Part == ReleasePartReplan {
+			n.Attempt = r.Attempt
+		}
+		if r.Part == ReleasePartStep && r.Passed {
+			published = max(published, r.Position)
+		}
+	}
+	return published, checkPendingEffect(ctx, q, n, runs, published+1)
+}
+
 func (request shipmentReturn) returnContribution(
 	ctx context.Context,
 	db sqlcgen.DBTX,
 	id string,
+	n NodeRun,
 	runs []ReleaseRun,
 	d Shipping,
+	published int64,
 ) error {
 	q := sqlcgen.New(db)
-	n, live, err := shipmentNode(ctx, q, id)
-	if err != nil {
-		return err
-	}
-	if !live {
-		// A close can end the node while its command is still running.
-		// Never rewrite a departed member's journal or surrender that work.
-		if id != d.Members[0] || n.ID == "" {
-			return nil
-		}
-		steps, readErr := releaseStepsOf(ctx, q, id)
-		if readErr != nil {
-			return readErr
-		}
-		return checkPendingEffect(ctx, q, n, runs, unfinishedReleaseStep(runs, len(steps)))
-	}
 	since := LastReplan(runs)
-	if slices.ContainsFunc(
+	if published > 0 || slices.ContainsFunc(
 		runs,
 		func(r ReleaseRun) bool { return r.Part == ReleasePartStep && r.Passed && r.Attempt > since },
 	) {
-		return suspendPublication(ctx, db, id, n, runs, d, request.at)
+		return suspendPublication(ctx, db, id, n, runs, d, published, request.at)
 	}
 	if candidate, found := shipmentCandidate(runs, since); found {
 		// A failed destination check may already have cleared this
@@ -363,7 +405,14 @@ func alreadyWithdrawn(n NodeRun, runs []ReleaseRun, candidate ReleaseRun) bool {
 // a park must preserve the selection for attribution. Once it leaves,
 // each survivor needs a fresh solo decision for the same candidate.
 func suspendPublication(
-	ctx context.Context, db sqlcgen.DBTX, id string, n NodeRun, runs []ReleaseRun, d Shipping, at time.Time,
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	id string,
+	n NodeRun,
+	runs []ReleaseRun,
+	d Shipping,
+	published int64,
+	at time.Time,
 ) error {
 	group := len(d.Members) > 1
 	if group && id == d.Members[0] {
@@ -379,14 +428,11 @@ func suspendPublication(
 	}
 	q := sqlcgen.New(db)
 	next := unfinishedReleaseStep(runs, len(queue[i].Steps))
-	if err = checkPendingEffect(ctx, q, n, runs, next); err != nil {
-		return err
+	if checkErr := checkPendingEffect(ctx, q, n, runs, next); checkErr != nil {
+		return checkErr
 	}
-	if group && next != 0 && queue[i].Ready() {
-		sel, progressErr := releaseProgress(runs, n.Attempt, n.Revision)
-		if progressErr != nil || sel.Tip != queue[i].Tip || sel.Next != next {
-			return stopShipmentSurvivor(ctx, q, id, n, d, next, at)
-		}
+	if group && queue[i].Ready() && !canContinuePublication(queue[i], n, runs, next, published) {
+		return stopShipmentSurvivor(ctx, q, id, n, d, next, at)
 	}
 	d.State = ShippingWaiting
 	d.Reason = "Publication steps complete. Awaiting resumption of verification."
@@ -399,8 +445,20 @@ func suspendPublication(
 	return recordShipping(ctx, q, id, n.Attempt, d, at)
 }
 
+// Never repeat an effect the publisher recorded but this Change missed,
+// or prepare a replacement candidate under the original push receipt.
+func canContinuePublication(e ShippingEntry, n NodeRun, runs []ReleaseRun, next, published int64) bool {
+	if next == 0 {
+		return true
+	}
+	sel, err := releaseProgress(runs, n.Attempt, n.Revision)
+	return err == nil && sel.Tip == e.Tip && sel.Next == next && next == published+1
+}
+
 func checkPendingEffect(ctx context.Context, q *sqlcgen.Queries, n NodeRun, runs []ReleaseRun, next int64) error {
-	if next == 0 || releaseStepRun(runs, next, false, n.Attempt-1) {
+	if next == 0 || slices.ContainsFunc(runs, func(r ReleaseRun) bool {
+		return r.Part == ReleasePartStep && r.Attempt == n.Attempt && r.Position == next && !r.Passed
+	}) {
 		return nil
 	}
 	return (shipmentReturn{}).unpublished(ctx, q, n, runs, n.Attempt, next)
@@ -411,7 +469,7 @@ func stopShipmentSurvivor(
 ) error {
 	d.State = ShippingReturned
 	d.Reason = fmt.Sprintf(
-		"Publisher %s left the group. The published candidate no longer matches. Reconcile step %d before continuing.",
+		"Publisher %s left the group. Reconcile step %d before continuing. The shared effect or candidate could not be verified for this Change.",
 		d.Members[0],
 		next,
 	)
@@ -419,8 +477,8 @@ func stopShipmentSurvivor(
 	if err != nil || !parked {
 		return err
 	}
-	if err = stopEpicRelease(ctx, q, id, ParkClassReleaseStep, d.Reason, at); err != nil {
-		return err
+	if stopErr := stopEpicRelease(ctx, q, id, ParkClassReleaseStep, d.Reason, at); stopErr != nil {
+		return stopErr
 	}
 	return recordShipping(ctx, q, id, n.Attempt, d, at)
 }
