@@ -138,13 +138,14 @@ func shippingObservations(queue []store.ShippingEntry, targets map[string]store.
 // Group identical observations for display only. The wait and offer above
 // still bind each Change to its own branch and head in journal order.
 func shippingHeadIndex(queue []store.ShippingEntry, targets map[string]store.Shipping) string {
-	var heads []string
-	ids := make(map[string][]string)
+	type observation struct{ destination, observed, label string }
+	var heads []observation
+	ids := make(map[observation][]string)
 	for _, e := range queue {
 		if t, ok := targets[e.ID]; ok {
-			head := t.Branch + " at " + t.Origin
+			head := observation{t.Destination, t.Observed, t.Branch + " at " + t.Origin}
 			if t.Observed != t.Destination {
-				head += " (origin changed since registration)"
+				head.label += " (origin changed since registration, publication will stop at launch until restored or re-registered)"
 			}
 			if ids[head] == nil {
 				heads = append(heads, head)
@@ -154,7 +155,7 @@ func shippingHeadIndex(queue []store.ShippingEntry, targets map[string]store.Shi
 	}
 	var b strings.Builder
 	for _, head := range heads {
-		fmt.Fprintf(&b, "%s %s\n", strings.Join(ids[head], ", "), head)
+		fmt.Fprintf(&b, "%s %s\n", strings.Join(ids[head], ", "), head.label)
 	}
 	return b.String()
 }

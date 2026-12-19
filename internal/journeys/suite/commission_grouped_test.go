@@ -129,7 +129,7 @@ func (d *delivery) groupedTurn(ctx context.Context, t *turn) (string, error) {
 	case "implementer":
 		raw, err = d.overlapWrite(ctx, t, farewellOwns(t.role, t.Prompt), "group-wait")
 	case "judge":
-		return groupShipping(t)
+		return d.groupShipping(t)
 	case "verifier":
 		raw, err = d.groupReview(ctx, t)
 	default:
@@ -144,7 +144,12 @@ func (d *delivery) groupedTurn(ctx context.Context, t *turn) (string, error) {
 
 var groupOffer = regexp.MustCompile(`(?m)^(\S+) ready=(true|false)(?: effects=(\S+) tip=(\S+))? `)
 
-func groupShipping(t *turn) (string, error) {
+func (d *delivery) groupShipping(t *turn) (string, error) {
+	_, observations, found := strings.Cut(t.Prompt, "Observed Git heads by Change:\n")
+	heads, _, _ := strings.Cut(observations, "Shipping instructions:")
+	if !found || !strings.Contains(heads, "refs/heads/main at "+*d.initial.Load()) {
+		return "", errors.New("missing current publication head")
+	}
 	rows := groupOffer.FindAllStringSubmatch(t.Prompt, -1)
 	offers := map[string][]string{}
 	for _, row := range rows {
@@ -165,8 +170,8 @@ func groupShipping(t *turn) (string, error) {
 		}
 		members = []string{}
 		why = "Wait for the concurrent farewell so the shared interface can ship together."
-		// The other writer wakes this decision. Keep its required fallback
-		// deadline outside this world's lifetime.
+		// The other writer can arrive before the wait is stored.
+		// Keep the fallback deadline outside this world's lifetime.
 		reconsider = time.Now().Add(worldTimeout).Unix()
 		moveFact(t, "group-wait", a[4])
 	} else {
@@ -334,7 +339,7 @@ func (d *delivery) observeGroup(ctx context.Context, rec journeys.Recorder) erro
 	return nil
 }
 
-// A wait and a selection replace the solo decision. The controller
+// A wait request and a selection replace the solo decision. The controller
 // composes the group directly. Each reviewer also compares the writer
 // tree, checks ancestry and inspects the combined diff.
 func groupedBudget() map[string]int {

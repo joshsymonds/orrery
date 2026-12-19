@@ -29,7 +29,7 @@ The controller died after the pin push. Its surviving holder had to finish befor
 
 **Overlap.** A Director, two planners, two implementers, two independent reviewers and an integrator used eight starts before the Shipper was connected. One additional read-only Shipper decision used 1,946 bytes, down from 2,391 before the compact queue index at `06b252f25`. The other writer was still active. The decision let the first Change ship and the second integrated against that new main. An extra metadata judge caused the work assertion to fail during integration. The Shipper now corrects invalid answers in-session and the store revalidates the choice. No extra judgment is needed to publish each effect.
 
-**Group.** The Shipper waited for the second contribution, then chose both. Its two decisions used 4,100 prompt bytes together. Two independent reviewers inspected the combined candidate. The Journey requires one publication, both members' release records and interaction evidence for both Requirements on the same revision. Grouping exchanged the integrator start for another Shipper decision, held total starts at nine, added one gate and avoided a second release. This one sample cannot show a speed advantage.
+**Group.** The Shipper requested a wait for the second contribution, then chose both. The Journey observes that request and the arrival. Separate controller tests check persistence and reopening of waits. Its two decisions used 4,100 prompt bytes together. Two independent reviewers inspected the combined candidate. The Journey requires one publication, both members' release records and interaction evidence for both Requirements on the same revision. Grouping exchanged the integrator start for another Shipper decision, held total starts at nine, added one gate and avoided a second release. This one sample cannot show a speed advantage.
 
 ## What can be shared
 
@@ -49,7 +49,7 @@ The separate-release Journey tests one ready Change while the other is approachi
 
 Before the first launch, an expired priority instruction can invalidate the choice. Treating that expiry as a change respects the owner's specified lifetime and can cost a new review. The timing choice is consumed once the effect lands. Even if its response is lost, a new direction cannot undo a push observed at the authorized destination. The tests distinguish observation from authorization for a new launch.
 
-A paused member still fences a partially published group. A peer closed or replanned after a confirmed push leaves the remaining group free to finish, without receiving credit for later steps. Final receipts free the target even if one member is waiting to record its landing. A third Change that touches two independent targets cannot displace either group merely by observing both.
+A paused member still fences a partially published group. A peer closed or replanned after a confirmed push leaves the remaining group free to finish, without receiving credit for later steps. An active member keeps the target while checking postconditions. A paused member alone releases it after the last receipt. A third Change that touches two independent targets cannot displace either group merely by observing both.
 
 ## Queue read cost
 

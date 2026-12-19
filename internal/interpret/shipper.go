@@ -14,7 +14,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/hostrepo"
+
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -372,12 +372,13 @@ func (r *Runner) shippingHead(
 	if err != nil {
 		return store.Shipping{}, err
 	}
-	url, err := hostrepo.OriginURL(ctx, host, e.Repository)
+	raw, err := r.remoteOutput(ctx, host, e.Repository, "remote", "get-url", releaseRemote)
 	if err != nil {
 		return store.Shipping{}, fmt.Errorf("resolve shipping origin for %s: %w", e.ID, err)
 	}
 	// Git treats a colon before the first slash as a transport or scp
 	// address. Relative filesystem paths depend on the checkout.
+	url := strings.TrimSpace(raw)
 	prefix, _, colon := strings.Cut(url, ":")
 	shared := filepath.IsAbs(url) || colon && !strings.Contains(prefix, "/")
 	key := [2]string{e.Host, url}

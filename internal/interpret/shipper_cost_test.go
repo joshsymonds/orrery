@@ -1,6 +1,8 @@
 package interpret
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +108,7 @@ func TestShipperQueueIndex(t *testing.T) {
 	}
 	for _, fact := range []string{"Choose what to ship", "\n" + runEpic + " ready=true", "\n" + releaseSecondEpic + " ready=false",
 		"tip=tip-of-offer", "API", "Client", "builder", "mobile", "published through step 1", "resume tag", "prioritize the API",
-		"change_get", "contract", "tasks", "decisions", "turns", "plan_get", "dependencies", "offset"} {
+		"change_get by id, part contract", "tasks for the tip", "decisions and turns", "plan_get by change, part change with key", "offset"} {
 		if !strings.Contains(long, fact) {
 			t.Errorf("missing %q", fact)
 		}
@@ -136,6 +138,9 @@ func TestShipperSameHeadRetarget(t *testing.T) {
 	if len(calls) != 2 || calls[1].ID == first.ID || strings.Contains(calls[1].Prompt, other) {
 		t.Fatalf("accepted a wait for a different origin or exposed its URL: %s", w.logs)
 	}
+	if !strings.Contains(calls[1].Prompt, "publication will stop") {
+		t.Error("retargeted origin needs a warning before selection")
+	}
 	wait(calls[1].ID)
 	if len(w.fakes.steps.calls) != 2 {
 		t.Fatal("reopened the refreshed wait without an event")
@@ -144,5 +149,47 @@ func TestShipperSameHeadRetarget(t *testing.T) {
 	w.pass()
 	if len(w.fakes.steps.calls) != 3 {
 		t.Fatal("missed restoration of the original destination during the wait")
+	}
+}
+
+func TestShipperDistinctMirrors(t *testing.T) {
+	t.Parallel()
+	got := shippingHeadIndex([]store.ShippingEntry{{ID: "a"}, {ID: "b"}}, map[string]store.Shipping{
+		"a": {Destination: "secret1", Observed: "secret1", Branch: "main", Origin: "same"},
+		"b": {Destination: "secret2", Observed: "secret2", Branch: "main", Origin: "same"},
+	})
+	if got != "a main at same\nb main at same\n" {
+		t.Errorf("mirrors must be distinct without revealing destinations: %q", got)
+	}
+}
+
+type transientOriginHost struct {
+	hostexec.Host
+	reads int
+}
+
+func (h *transientOriginHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	if strings.Join(call.Args, " ") == "remote get-url origin" {
+		h.reads++
+		if h.reads == 1 {
+			return nil, errors.New("temporary read failure")
+		}
+	}
+	return h.Host.Git(ctx, call)
+}
+
+func TestShipperOriginRetry(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	host := &transientOriginHost{Host: hostexec.NewLocal()}
+	w.runner.hosts = hostexec.Map{"": host}
+	w.runner.afterFunc = func(_ time.Duration, f func()) { f() }
+	_, err := w.runner.shippingHead(
+		t.Context(),
+		store.ShippingEntry{ID: runEpic, Repository: w.repo},
+		make(map[[2]string]store.Shipping),
+	)
+	if err != nil || host.reads != 2 {
+		t.Errorf("origin reads %d, err %v", host.reads, err)
 	}
 }
