@@ -289,6 +289,20 @@ func (owner *stageOwner) ownsPendingGreen(consumer *proofConsumer) bool {
 		proto.Equal(consumer.Scope, owner.scope())
 }
 
+func (owner *stageOwner) ownsTaskCheck(consumer *proofConsumer) bool {
+	if owner.key.Stage != owner.spec.TaskStage || !owner.accepts(consumer) ||
+		!proto.Equal(consumer.Scope, owner.scope()) {
+		return false
+	}
+	switch owner.key.Stage {
+	case baselineStage, witnessStage:
+		return consumer.Phase == evidence.PhaseRed
+	case candidateStage:
+		return consumer.Phase == evidence.PhaseGreen
+	}
+	return false
+}
+
 // Reuse the task reader's applied version overlay and its ordered, spec-checked primary and additional run lists.
 func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int64, *EvidenceRun, error) {
 	seq, err := proofTaskNumber(consumer)
@@ -303,13 +317,11 @@ func (g *proofGraph) taskSlot(ctx context.Context, consumer *proofConsumer) (int
 	}
 	// A command authorizes this receiver only. There is no evidence run
 	// for runOwner to cite or for the witness to borrow as its overlay.
-	if owner := g.owner; owner != nil && owner.taskCheck && owner.key.Stage == owner.spec.TaskStage &&
-		owner.accepts(consumer) && proto.Equal(consumer.Scope, owner.scope()) {
-		red := owner.key.Stage == baselineStage || owner.key.Stage == witnessStage
-		if red && consumer.Phase == evidence.PhaseRed || owner.key.Stage == candidateStage && consumer.Phase == evidence.PhaseGreen {
-			return seq, nil, nil
+	if owner := g.owner; owner != nil && owner.taskCheck {
+		if !owner.ownsTaskCheck(consumer) {
+			return 0, nil, proof.ErrForbidden
 		}
-		return 0, nil, proof.ErrForbidden
+		return seq, nil, nil
 	}
 	if g.owner.ownsPendingRed(consumer) {
 		return seq, g.owner.pendingRed, nil
@@ -631,6 +643,12 @@ func (g *proofGraph) instrument(ctx context.Context, attempt *v1.ProofRecord_Att
 func (g *proofGraph) nodeCheck(ctx context.Context, attempt *v1.ProofRecord_Attempt, physical *physicalProof) error {
 	scope := g.in.Scope
 	if attempt.Check != "" {
+		// The witness needs its own execution on the pre-fix checkout.
+		// A task check at that base is not its isolated measurement.
+		if owner := g.owner; owner != nil && owner.taskCheck &&
+			(owner.spec.TaskStage == witnessStage || attempt.Check != owner.spec.EvidenceRun) {
+			return proof.ErrForbidden
+		}
 		check, err := g.q.GetEpicNodeCheck(ctx, attempt.Check)
 		if err != nil {
 			return proofLookupError(err)

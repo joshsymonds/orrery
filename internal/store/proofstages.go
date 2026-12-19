@@ -1379,7 +1379,7 @@ func (g *proofGraph) taskEvidence(
 		phase = evidence.PhaseRed
 	}
 	if task.OrdinaryCaptures() {
-		return g.stageTaskCheck(ctx, row, task, spec, phase)
+		return g.stageTaskCheck(ctx, row, task, spec)
 	}
 	run, err := g.stageSlotRun(ctx, row, task, spec, phase)
 	if err != nil {
@@ -1410,7 +1410,7 @@ func (g *proofGraph) taskEvidence(
 // itself is measured independently against the base, then verified again
 // by solutionWitness before a candidate can use its judgment.
 func (g *proofGraph) stageTaskCheck(
-	ctx context.Context, row sqlcgen.EpicTask, task ChangeTask, spec proof.ActivationSpec, phase string,
+	ctx context.Context, row sqlcgen.EpicTask, task ChangeTask, spec proof.ActivationSpec,
 ) error {
 	if (!activeBaseline(row, spec) && !activeSolution(row, spec)) || g.owner.item.AfterRelease ||
 		spec.EvidenceRun != task.CaptureCheckID(row.Epic, row.Rerun) {
@@ -1427,13 +1427,7 @@ func (g *proofGraph) stageTaskCheck(
 	if err != nil {
 		return err
 	}
-	revision := row.Revision
-	if phase == evidence.PhaseRed {
-		revision = row.Base
-	}
-	path := OrdinaryReceiptPath(row.Seq, row.Generation, phase, row.ProofPos)
-	if check.Epic != row.Epic || !check.taskCapture(path, revision, g.owner.item) || check.Ended.IsZero() ||
-		check.TimedOut || phase == evidence.PhaseGreen && check.Exit != 0 {
+	if !task.MatchesCapture(row.Epic, check) {
 		return proof.ErrStale
 	}
 	g.owner.taskCheck = true
@@ -1506,16 +1500,18 @@ func (s *Store) SolutionClaims(
 	if item.AfterRelease {
 		return nil, nil
 	}
-	label := fmt.Sprintf("T%d", task.Seq)
 	var runID string
 	if task.OrdinaryCaptures() {
 		if task.Status != taskDone {
 			return nil, nil
 		}
 	} else {
-		_, run, err := slotRun(task.Seq, task, &proofConsumer{Slot: proto.Uint32(uint32(slot)), Phase: evidence.PhaseGreen})
-		if err != nil {
-			return nil, proof.ErrStale
+		run := task.Green
+		if slot > 0 {
+			if slot > len(task.AdditionalRuns) {
+				return nil, proof.ErrStale
+			}
+			run = task.AdditionalRuns[slot-1].Green
 		}
 		if run == nil {
 			return nil, nil
@@ -1541,10 +1537,14 @@ func (s *Store) SolutionClaims(
 			return nil, readErr
 		}
 		if runID == "" {
-			task.Build.Stage, task.Build.ProofPos = evidence.PhaseGreen, int64(slot)
-			runID = task.CaptureCheckID(change, spec.Attempt)
-			if err = s.checkSolutionReceipt(ctx, change, task, item, runID); err != nil {
-				return nil, err
+			runID = spec.EvidenceRun
+			check, checkErr := s.NodeCheck(ctx, runID)
+			if checkErr != nil {
+				return nil, fmt.Errorf("solution check: %w", checkErr)
+			}
+			task.Build.Stage, task.Build.ProofPos, task.Build.Rerun = evidence.PhaseGreen, int64(slot), spec.Attempt
+			if !task.MatchesCapture(change, check) {
+				return nil, proof.ErrStale
 			}
 		}
 		if spec.ExecutionBase != task.Build.Base || spec.EvidenceRun != runID || !matchesSolutionClaim(spec, data) {
@@ -1553,7 +1553,7 @@ func (s *Store) SolutionClaims(
 		claims = append(
 			claims,
 			proof.RecipeClaim{
-				Task:        label,
+				Task:        spec.Task,
 				Requirement: link,
 				Run:         runID,
 				Conclusion:  item.Conclusion,
@@ -1565,18 +1565,6 @@ func (s *Store) SolutionClaims(
 		)
 	}
 	return claims, nil
-}
-
-func (s *Store) checkSolutionReceipt(ctx context.Context, change string, task ChangeTask, item evidence.Item, id string) error {
-	check, err := s.NodeCheck(ctx, id)
-	if err != nil {
-		return fmt.Errorf("solution check: %w", err)
-	}
-	path := OrdinaryReceiptPath(task.Seq, task.Generation, evidence.PhaseGreen, task.Build.ProofPos)
-	if check.Epic != change || !check.taskCapture(path, task.Build.Revision, item) || check.Ended.IsZero() || check.TimedOut || check.Exit != 0 {
-		return proof.ErrStale
-	}
-	return nil
 }
 
 func (s *Store) solutionSpec(

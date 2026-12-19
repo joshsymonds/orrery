@@ -72,7 +72,7 @@ func (f *baselineBuild) Start(_ context.Context, start enginehost.StepStart) (st
 }
 
 func (f *baselineBuild) Status(_ context.Context, id string) (store.StepRow, error) {
-	if len(f.steps) == 0 {
+	if f.writer.ID != id {
 		return store.StepRow{}, store.ErrNoStep
 	}
 	return f.writer, nil
@@ -174,7 +174,13 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 		Conclusion: "The declaration covers the named test", Judge: "Read the declaration",
 	}
 	if setup.commandOnly {
-		task.Evidence = evidence.Item{Kind: evidence.KindCapture, Capture: []string{"/bin/sh", "-c", "test -f wiring.go"}, Limit: 60, Conclusion: "The build has wiring.go", Judge: "verifier"}
+		task.Evidence = evidence.Item{
+			Kind:       evidence.KindCapture,
+			Capture:    []string{"/bin/sh", "-c", "test -f wiring.go"},
+			Limit:      60,
+			Conclusion: "The build has wiring.go",
+			Judge:      "verifier",
+		}
 	}
 	if setup.additionalProof {
 		task.AdditionalEvidence = []evidence.Item{task.Evidence}
@@ -669,7 +675,10 @@ func (b *baselineFixture) commandReceipt(t *testing.T, phase string, exit int) s
 			continue
 		}
 		check, err := b.cfg.Checks.(*enginehost.NodeChecks).Await(ctx, c.ID)
-		if err != nil || check.State != store.NodeEnded || check.Exit != exit || check.NotRun != "" || check.TimedOut || check.Stopped != "" {
+		if err != nil || check.State != store.NodeEnded || check.Exit != exit || check.NotRun != "" || check.TimedOut ||
+			check.Stopped != "" ||
+			check.Grant == "" ||
+			check.Holder == "" {
 			t.Fatalf("%s: %+v, error %v", phase, check, err)
 		}
 		return check
@@ -703,8 +712,14 @@ admit_limit = 60
 	b.driver.Runs.Services.Model = stages
 	red := b.commandReceipt(t, build.StageRed, 1)
 	report := build.New(b.cfg).PassTasks(t.Context(), b.change, []int64{1})
-	if b.launches != 1 || len(b.build.steps) != 1 || b.build.gate == nil || b.build.gate.Gate != "check" || b.build.gate.Base != red.Revision {
-		t.Fatalf("bound baseline %s did not admit the writer with its proof gate: %+v, task %+v", red.ID, report, b.currentTask(t).Build)
+	if b.launches != 1 || len(b.build.steps) != 1 || b.build.gate == nil || b.build.gate.Gate != "check" ||
+		b.build.gate.Base != red.Revision {
+		t.Fatalf(
+			"bound baseline %s did not admit the writer with its proof gate: %+v, task %+v",
+			red.ID,
+			report,
+			b.currentTask(t).Build,
+		)
 	}
 	writer := &b.build.writer
 	writeRoutingFile(t, filepath.Join(writer.Workspace, "wiring.go"), "package wiring\n")
@@ -716,16 +731,21 @@ admit_limit = 60
 	green := b.commandReceipt(t, build.StageGreen, 0)
 	report = build.New(b.cfg).PassTasks(t.Context(), b.change, []int64{1})
 	task := b.currentTask(t)
-	if task.Status != "done" || len(b.build.starts) != 0 || len(b.build.steps) != 1 || green.Revision != head || b.launches != 3 {
+	if task.Status != "done" || len(b.build.starts) != 0 || len(b.build.steps) != 1 || green.Revision != head ||
+		b.launches != 3 {
 		t.Fatalf("bound candidate %s: %+v task %+v launches %d", green.ID, report, task.Build, b.launches)
 	}
 	if len(stages.specs) != 3 || stages.specs[0].TaskStage != enginehost.TaskBaseline || stages.specs[0].EvidenceRun != red.ID ||
 		stages.specs[1].TaskStage != enginehost.TaskWitness || stages.specs[1].EvidenceRun != green.ID || stages.specs[1].Solution != head ||
-		stages.specs[2].TaskStage != enginehost.TaskCandidate || stages.specs[2].EvidenceRun != green.ID || stages.specs[2].Witness == "" || stages.baseline != red.ID {
+		stages.specs[2].TaskStage != enginehost.TaskCandidate ||
+		stages.specs[2].EvidenceRun != green.ID ||
+		stages.specs[2].Witness == "" ||
+		stages.baseline != red.ID {
 		t.Fatalf("incorrect capture bindings: %+v", stages.specs)
 	}
 	claims, err := b.st.SolutionClaims(t.Context(), b.change, task, 0)
-	if err != nil || len(claims) != 1 || claims[0].Run != green.ID || claims[0].Requirement != "R1" || claims[0].Structured == nil {
+	if err != nil || len(claims) != 1 || claims[0].Run != green.ID || claims[0].Requirement != "R1" ||
+		claims[0].Structured == nil {
 		t.Fatalf("composed claims: %+v err %v", claims, err)
 	}
 }
@@ -750,7 +770,10 @@ type commandStages struct {
 	baseline string
 }
 
-func (s *commandStages) ResolveTaskProof(ctx context.Context, req enginehost.TaskProofRequest) (*enginehost.TaskProofPlan, error) {
+func (s *commandStages) ResolveTaskProof(
+	ctx context.Context,
+	req enginehost.TaskProofRequest,
+) (*enginehost.TaskProofPlan, error) {
 	if req.Stage != enginehost.TaskWitness {
 		return s.productionStages.ResolveTaskProof(ctx, req)
 	}
@@ -769,19 +792,42 @@ func (s *commandStages) ResolveTaskProof(ctx context.Context, req enginehost.Tas
 		return nil, err
 	}
 	plan.Spec.ClaimBasis = proof.Direct
-	plan.Spec.Claim = &proof.ClaimExpectation{Receiver: &v1.ProofRecord_Consumer{
-		Scope: &v1.ProofRecord_Scope{Change: req.Change, Candidate: req.Base},
-		Task:  req.Task, TaskVersion: req.Version, TaskTry: req.Try, Slot: req.Slot, Requirement: link, Phase: evidence.PhaseRed,
-		Obligation: plan.Obligations[0], Expectation: plan.Obligations[0]},
-		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)), Conclusion: req.Item.Conclusion, Assertion: "wiring.go exists"}
+	plan.Spec.Claim = &proof.ClaimExpectation{
+		Receiver: &v1.ProofRecord_Consumer{
+			Scope:       &v1.ProofRecord_Scope{Change: req.Change, Candidate: req.Base},
+			Task:        req.Task,
+			TaskVersion: req.Version,
+			TaskTry:     req.Try,
+			Slot:        req.Slot,
+			Requirement: link,
+			Phase:       evidence.PhaseRed,
+			Obligation:  plan.Obligations[0],
+			Expectation: plan.Obligations[0],
+		},
+		ItemDigest: fmt.Sprintf(
+			"%x",
+			sha256.Sum256(data),
+		),
+		Conclusion: req.Item.Conclusion,
+		Assertion:  "wiring.go exists",
+	}
 	return plan, nil
 }
 
-func (s *commandStages) PrepareStage(ctx context.Context, auth proof.RunAuthority, spec proof.ActivationSpec, binding proof.StageBinding) (proof.StageKey, error) {
+func (s *commandStages) PrepareStage(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+) (proof.StageKey, error) {
 	s.specs = append(s.specs, spec)
 	return s.productionStages.PrepareStage(ctx, auth, spec, binding)
 }
 
-func (s *commandStages) ReviewTaskCommand(_ context.Context, _ proof.RunAuthority, req *proof.Record) (*v1.ProofRecord_Verdicts, error) {
+func (s *commandStages) ReviewTaskCommand(
+	_ context.Context,
+	_ proof.RunAuthority,
+	req *proof.Record,
+) (*v1.ProofRecord_Verdicts, error) {
 	return activationJudgment(req).GetDecision().GetReview(), nil
 }

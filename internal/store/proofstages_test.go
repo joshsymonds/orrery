@@ -28,7 +28,16 @@ func namedStageFixture(
 // The collected-run fixtures include a supplied file so the builder must
 // collect every slot, including the commands exercised by the ledger tests.
 func collectedProofs() []evidence.Item {
-	return []evidence.Item{runItem(), {Kind: evidence.KindSupplied, Supplied: []string{"out/report.txt"}, Conclusion: "The report is present", Judge: "Read the report", Limit: 60}}
+	return []evidence.Item{
+		runItem(),
+		{
+			Kind:       evidence.KindSupplied,
+			Supplied:   []string{"out/report.txt"},
+			Conclusion: "The report is present",
+			Judge:      "Read the report",
+			Limit:      60,
+		},
+	}
 }
 
 func phaseStageFixture(

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -219,10 +218,7 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 		if check.TimedOut || (task.Build.Stage == StageGreen && check.Exit != 0) {
 			return nil
 		}
-		item := task.RunItem(task.Build.Stage)
-		path := store.OrdinaryReceiptPath(task.Seq, task.Generation, task.Build.Stage, task.Build.ProofPos)
-		if check.Epic != epic || check.Path != path || check.Revision != ordinaryRevision(task.Build) ||
-			check.Limit != item.Limit || !slices.Equal(check.Argv, item.Capture) {
+		if !task.MatchesCapture(epic, check) {
 			return fmt.Errorf("task capture %s: %w", check.ID, proof.ErrStale)
 		}
 		return r.readTaskProof(ctx, view, check.ID)

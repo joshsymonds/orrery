@@ -54,6 +54,21 @@ func linkTaskCheck(ctx context.Context, db sqlcgen.DBTX, c NodeCheck) error {
 	return nil
 }
 
+// MatchesCapture checks the live proof unit, including the revision and
+// the complete command. An unsuccessful green never advances the task.
+func (task ChangeTask) MatchesCapture(change string, check NodeCheck) bool {
+	b := task.Build
+	revision := b.Revision
+	if b.Stage == evidence.PhaseRed {
+		revision = b.Base
+	} else if b.Stage != evidence.PhaseGreen || check.Exit != 0 {
+		return false
+	}
+	path := OrdinaryReceiptPath(task.Seq, task.Generation, b.Stage, b.ProofPos)
+	return check.Epic == change && !check.Ended.IsZero() && !check.TimedOut &&
+		check.ID == task.CaptureCheckID(change, b.Rerun) && check.taskCapture(path, revision, task.RunItem(b.Stage))
+}
+
 func (c NodeCheck) taskCapture(path, revision string, item evidence.Item) bool {
 	return c.Path == path && c.Revision == revision && c.Limit == item.Limit && slices.Equal(c.Argv, item.Capture) &&
 		c.Step == "" && c.Gate == "" && !c.OnController && c.Sample == "" && c.Stopped == "" && ranCheck(c)
@@ -188,7 +203,7 @@ func writeOrdinaryTask(text *strings.Builder, epic ChangeRow, task ChangeTask, c
 		return nil
 	}
 	if !task.OrdinaryCaptures() {
-		return writeLegacyRuns(text, task)
+		return writeCollectedRuns(text, task)
 	}
 	reds, greens := OrdinaryBaseline(checks, task), OrdinaryCandidate(checks, task)
 	var missing []string
@@ -222,9 +237,9 @@ func writeOrdinaryTask(text *strings.Builder, epic ChangeRow, task ChangeTask, c
 	return missing
 }
 
-// writeLegacyRuns writes the judged evidence runs of task, a delivered task whose proofs include supplied files and so
-// kept the legacy evidence path, to text, and returns what is missing of them: each proof needs its red and green run.
-func writeLegacyRuns(text *strings.Builder, task ChangeTask) []string {
+// writeCollectedRuns writes the judged evidence runs of task, a delivered task whose proofs include supplied files and so
+// required evidence collection, to text, and returns what is missing of them: each proof needs its red and green run.
+func writeCollectedRuns(text *strings.Builder, task ChangeTask) []string {
 	type proofRuns struct {
 		item       evidence.Item
 		red, green *EvidenceRun
