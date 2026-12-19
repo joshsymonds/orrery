@@ -2,5 +2,5 @@ package store
 
 import "context"
 
-// Temporary integration stub. The owner controls workstream supplies this method.
+// ShippingInstructions is supplied by the owner controls workstream.
 func (*Store) ShippingInstructions(context.Context, string) (string, error) { return "", nil }
