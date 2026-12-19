@@ -74,8 +74,12 @@ case $ORRERY_JOURNEY_PROOF in
     # prefix across the selected packages, the private controller's integrated release review and its keeping of Orrery's
     # own test parsimony reviewer among them. private-delivery-units, which check-changed runs, stops here.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony TestOrdinaryMergeWaitsForAdmittedGate TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
-      -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./internal/interpret ./cmd/journey-eval
+      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
+      -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./cmd/journey-eval
+    # Keep the default interpreter's TestReleaseReviewer cases out of the tagged controller's review selector.
+    ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
+      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine' \
+      -tags=orrery_private_delivery ./internal/interpret
     # Share the compiled binaries across four isolated worlds. Check the selection as well as each result.
     if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
       journeys

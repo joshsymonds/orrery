@@ -112,7 +112,7 @@ for p in "${pkgs[@]}"; do
     tests=(TestFake)
     if [[ $tag == orrery_private_delivery && ${ORRERY_PRIVATE_DELIVERY-} == ordinary-v1 ]]; then
         case $p in
-            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}") ;;
+            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine) ;;
             ./cmd/journey-eval) tests=(TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork) ;;
             ./internal/ordinary) tests=(TestEnabledTagged) ;;
             ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}") ;;
@@ -236,7 +236,7 @@ fi
 run_journeys prove private-delivery-units
 if [[ $rc == 0 ]] && contains "$out" "TestReleaseReviewOnlyInThePrivateController" \
     && contains "$out" "TestIntegratedReviewKeepsOrreryTestParsimony" \
-    && [[ $(order) == "private-delivery-units|orrery_private_delivery" ]]; then
+    && [[ $(order) == "private-delivery-units|orrery_private_delivery private-delivery-units|orrery_private_delivery" ]]; then
     pass "private-delivery-units runs the tagged tests, release review and test parsimony included, and no Journey"
 else
     fail "private-delivery-units missed a tagged test or ran more than the tagged tests: $(order)" "$out"
@@ -266,7 +266,7 @@ fi
 
 # The four isolated worlds share the runner's compiled binaries.
 run_journeys prove private-delivery
-want_order="private-delivery|orrery_private_delivery private-delivery|untagged"
+want_order="private-delivery|orrery_private_delivery private-delivery|orrery_private_delivery private-delivery|untagged"
 if [[ $rc == 0 ]] && [[ $(order) == "$want_order" ]] && contains "$out" "TestReportIdentityAndVerdict" &&
     contains "$out" "TestMisattributedWork" && contains "$out" "TestOrdinaryMergeWaitsForAdmittedGate"; then
     pass "private-delivery runs the tagged units then one comparison"
