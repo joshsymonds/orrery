@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
@@ -21,7 +22,6 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -81,12 +81,10 @@ const routingRelayListen = "127.0.0.1:0"
 // reviewer is not answered as an implementer that commits.
 const routingStepTrigger = "STEPDONE"
 
-// routingReleaseStep is the release step the epic on host b runs, and routingReleaseThen the promise its release judge
-// checks. The step's text holds RELEASEDONE, which the fake claude answers with one commit and the evidence that releases
-// the epic. The promise holds no keyword, since the release step's prompt carries it too.
+// The release tags the exact reviewed candidate without moving it.
 const (
-	routingReleaseStep = "RELEASEDONE tag the release"
-	routingReleaseThen = "the release is tagged on main"
+	routingReleaseStep = "Tag the candidate as routed"
+	routingReleaseThen = "the routed tag points to the reviewed candidate"
 )
 
 // routingStatusSchema is the schema of a step's return that the no-epic step names: an object whose status is a string.
@@ -207,8 +205,11 @@ func (l *routingLog) snapshot() []routingEvent {
 	return slices.Clone(l.events)
 }
 
-// await returns once ok holds for the events recorded so far, and reports false when ctx ends first.
-func (l *routingLog) await(ctx context.Context, ok func([]routingEvent) bool) bool {
+// await returns once ok holds for the events recorded so far, and reports false at the hang guard.
+func (l *routingLog) await(t *testing.T, ok func([]routingEvent) bool) bool {
+	t.Helper()
+	guard, stop := waittest.Guard(t)
+	defer stop()
 	for {
 		l.mu.Lock()
 		if ok(l.events) {
@@ -219,7 +220,7 @@ func (l *routingLog) await(ctx context.Context, ok func([]routingEvent) bool) bo
 		l.mu.Unlock()
 		select {
 		case <-changed:
-		case <-ctx.Done():
+		case <-guard:
 			return false
 		}
 	}
@@ -250,6 +251,11 @@ func (h routingHolders) Launch(ctx context.Context, spec holderhost.Spec) (*sess
 	if err := os.WriteFile(filepath.Join(spec.Dir, fakeClaudeRelease), nil, 0o600); err != nil {
 		return nil, fmt.Errorf("release the fake claude of %s: %w", spec.Session, err)
 	}
+	if spec.Agent == routingImplementer && spec.ReadOnly {
+		if err := os.WriteFile(filepath.Join(spec.Dir, "fakeclaude.next"), []byte("READDONE"), 0600); err != nil {
+			return nil, err
+		}
+	}
 	sess, err := h.Local.Launch(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -277,6 +283,16 @@ type routingGit struct {
 	*hostexectest.Recorder
 	host string
 	log  *routingLog
+}
+
+// Launch records the command as well as the host so an unrelated task gate
+// cannot stand in for the project's physical release proof.
+func (g routingGit) Launch(ctx context.Context, cfg hostexec.Launch) (hostexec.Held, error) {
+	held, err := g.Recorder.Launch(ctx, cfg)
+	if err == nil {
+		g.log.add(routingEvent{kind: "gate", host: g.host, args: slices.Clone(cfg.Args)})
+	}
+	return held, err
 }
 
 // Git records the call through the Recorder, then logs it, and releases the fake claude of a worktree it adds.
@@ -758,7 +774,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 	})
 	env := routingEnv{
 		root: root, home: filepath.Join(root, "home"), config: filepath.Join(root, "config"),
-		shell: eventWakeShell(t), claude: eventWakeClaude(t),
+		shell: eventWakeShell(t), claude: routingClaude(t, root),
 	}
 	env.claudeDir = filepath.Join(env.home, ".claude")
 	env.secret = relaySecret
@@ -785,7 +801,7 @@ func newRoutingFixture(t *testing.T) *routingFixture {
 		routingHostB, net.JoinHostPort(routingAddrB, "1"),
 	))
 	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"), roleDefinitionsText(
-		"planner", "reviewer", "judge", "release", "warden", "evidence",
+		"planner", "reviewer", "judge", "release", "warden", "evidence", "verifier",
 		routingReviewer, routingJudge, routingImplementer,
 	)+`model = "chatgpt/astra"
 effort = "medium"
@@ -793,11 +809,11 @@ writer_guide = "Write a bounded change."
 `)
 	secretFile := relaySecretFile(t)
 
-	f.repo, f.base = f.routingRepo(t, filepath.Join(env.home, "repo"))
-	f.localRepo, f.localBase = f.routingRepo(t, filepath.Join(env.home, "local-repo"))
+	f.repo, f.base = f.routingRepo(t, filepath.Join(env.home, "repo"), routingHostB)
+	f.localRepo, f.localBase = f.routingRepo(t, filepath.Join(env.home, "local-repo"), routingController)
 	f.storePath = mustStorePath(t, getenv)
 	f.store = openPaneStore(t, f.storePath)
-	f.seedEpic(t, routingEpic, routingHostB, f.repo, f.base, true)
+	f.seedEpic(t, routingEpic, routingHostB, f.repo, f.base)
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		t.Fatalf("state directory: %v", err)
@@ -825,6 +841,8 @@ writer_guide = "Write a bounded change."
 	)
 	reportHeartbeat(t, keeper, routingHostA)
 	reportHeartbeat(t, keeper, routingHostB)
+	// The broker needs readings as well as reachability to admit the captures.
+	reportHealth(t, keeper, routingHostB)
 	reportHeartbeat(t, keeper, routingController)
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -874,8 +892,8 @@ writer_guide = "Write a bounded change."
 		if err != nil {
 			t.Fatalf("read release of %s: %v", routingEpic, err)
 		}
-		if row.Phase != "done" && row.Phase != "released" {
-			t.Fatalf("host b epic ended in phase %q without releasing", row.Phase)
+		if row.Phase != "released" || len(row.Turns) != 1 {
+			t.Fatalf("host b ended in phase %q after %d turns, want one turn and release", row.Phase, len(row.Turns))
 		}
 		t.Logf("host b release completed (phase %s)", row.Phase)
 	})
@@ -896,7 +914,7 @@ writer_guide = "Write a bounded change."
 	})
 	if row, err := f.store.Epic(t.Context(), routingEpic); err != nil {
 		t.Fatalf("read epic %s: %v", routingEpic, err)
-	} else if row.Phase == "done" || row.Phase == "released" {
+	} else if row.Phase == "released" {
 		endSignal()
 	}
 	return f
@@ -954,11 +972,10 @@ func roleDefinitionsText(names ...string) string {
 	return strings.Join(tables, "\n")
 }
 
-// routingRepo makes a repository at dir with one commit, and returns its path and that commit. Its project file declares
-// the pool of its gate on the controller, which owns the pool: the gate's grant is the controller's, and the gate runs on
-// the host that the epic names. The repository has a bare origin, since a release reads it. The fake claude writes its
-// files into the worktrees, so the repository excludes them.
-func (f *routingFixture) routingRepo(t *testing.T, dir string) (string, string) {
+// Proof placement binds every default pool member to the execution host.
+// The explicit check still uses a controller-owned pool for a gate run on b.
+// Each repository has its own bare origin and excludes the harness files.
+func (f *routingFixture) routingRepo(t *testing.T, dir, host string) (string, string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("make repository: %v", err)
@@ -968,50 +985,40 @@ func (f *routingFixture) routingRepo(t *testing.T, dir string) (string, string) 
 	fixtureGit(t, f.env.environ, dir, "config", "user.email", "test@example.invalid")
 	fixtureGit(t, f.env.environ, dir, "config", "commit.gpgsign", "false")
 	writeRoutingFile(t, filepath.Join(dir, ".git", "info", "exclude"), "fakeclaude.*\n")
-	writeRoutingFile(t, filepath.Join(dir, ".orrery", "project.toml"), fmt.Sprintf(
-		"[pools.%s]\nhost = %q\ncap = 1\nmembers = [\"m1\"]\n"+
-			"wake = [%q, \"-c\", \"exit 0\"]\nwake_limit = 60\n"+
-			"status = [%q, \"-c\", \"exit 0\"]\nstatus_limit = 60\n"+
-			"admit = [%q, \"-c\", \"exit 0\"]\nadmit_limit = 60\n",
-		gates.DefaultPool, routingController, f.env.shell, f.env.shell, f.env.shell,
-	))
+	pool := func(name, owner string) string {
+		return fmt.Sprintf(
+			"[pools.%s]\nhost = %q\ncap = 1\nmembers = [\"%s-member\"]\n"+
+				"wake = [%q, \"-c\", \"exit 0\"]\nwake_limit = 60\n"+
+				"status = [%q, \"-c\", \"exit 0\"]\nstatus_limit = 60\n"+
+				"admit = [%q, \"-c\", \"exit 0\"]\nadmit_limit = 60\n",
+			name, owner, name, f.env.shell, f.env.shell, f.env.shell,
+		)
+	}
+	writeRoutingFile(
+		t,
+		filepath.Join(dir, ".orrery", "project.toml"),
+		pool(gates.DefaultPool, host)+pool("check", routingController),
+	)
 	writeRoutingFile(t, filepath.Join(dir, "README"), "base\n")
+	writeRoutingFile(t, filepath.Join(dir, "test.sh"), "cat README\ngrep -qx routed README\n")
+	writeRoutingProof(t, dir)
 	fixtureGit(t, f.env.environ, dir, "add", "-A")
 	fixtureGit(t, f.env.environ, dir, "commit", "-q", "-m", "base")
 	origin := dir + ".origin.git"
 	fixtureGit(t, f.env.environ, filepath.Dir(dir), "clone", "-q", "--bare", dir, origin)
-	fixtureGit(t, f.env.environ, dir, "remote", "add", "origin", origin)
+	fixtureGit(t, f.env.environ, dir, "remote", "add", "-f", "origin", origin)
 	return dir, fixtureGit(t, f.env.environ, dir, "rev-parse", "HEAD")
 }
 
-// routingWorkflowFile is the path the routing workflow is read from, and routingWorkflowText is its text. The workflow
-// runs the epic's base checks, plans and builds and integrates its task, reviews it, concludes, and releases. It has no
-// correction loop, whose round the fake claude cannot end with a plan that plans no task.
-const (
-	routingWorkflowName = "routing"
-	routingWorkflowFile = ".orrery/workflows/" + routingWorkflowName + ".yaml"
-	routingWorkflowText = "name: " + routingWorkflowName + "\nnodes:\n" +
-		"  - id: red\n    kind: evidence\n    at: base\n" +
-		"  - id: cost\n    kind: cost\n    at: base\n" +
-		"  - id: plan\n    kind: plan\n    body:\n      - id: build\n        kind: build\n" +
-		"      - id: integrate\n        kind: integrate\n" +
-		"  - id: review\n    kind: review\n" +
-		"  - id: conclude\n    kind: conclude\n" +
-		"  - id: release\n    kind: release\n"
-)
-
-// routingWorkflow returns the workflow an epic pins, as an epic stores it: its canonical text, its sha256 and its nodes
-// in preorder.
+// Pin the built-in workflow used by new Changes, including its correction loop.
 func routingWorkflow(t *testing.T) store.EpicWorkflow {
 	t.Helper()
-	pinned, err := workflow.Load(routingWorkflowName, func(path string) ([]byte, bool, error) {
-		if path != routingWorkflowFile {
-			return nil, false, nil
-		}
-		return []byte(routingWorkflowText), true, nil
-	})
+	pinned, err := workflow.Load(
+		store.DefaultWorkflowName,
+		func(string) ([]byte, bool, error) { return nil, false, nil },
+	)
 	if err != nil {
-		t.Fatalf("load workflow %s: %v", routingWorkflowName, err)
+		t.Fatal(err)
 	}
 	return store.EpicWorkflow{
 		Name: pinned.Name, Text: pinned.Text, SHA256: pinned.SHA256, Nodes: routingNodeRows(pinned.Workflow.Nodes, ""),
@@ -1032,54 +1039,58 @@ func routingNodeRows(nodes []workflow.Node, parent string) []store.EpicWorkflowN
 	return rows
 }
 
-// seedEpic stores epic id on host, over repo at base, with one planned task at the implement stage. Its gate is a command
-// gate that runs on host, and its review an agent gate, which the task and the epic each review through. The epic's
-// workflow is routingWorkflow, and its plan node runs while the task's turn does, so the task's build and integrate nodes
-// fan out from it. The full epic also has a requirement, whose evidence is judged, and the release step it ships with.
-// The epic on the controller is seeded without them: the test answers the planners of host b only, and a requirement
-// would wake a planner on the controller, which nothing answers.
-func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string, full bool) {
+// seedEpic starts at the accepted planner handoff. The remote Change runs
+// through release. The local subtest observes its first worktree.
+func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string) {
 	t.Helper()
 	ctx := t.Context()
 	created := time.Unix(plannerWiringStamp, 0)
-	var requirements []store.ChangeRequirement
-	var releaseSteps []store.EpicReleaseStep
-	var reqIDs []string
-	if full {
-		requirements = []store.ChangeRequirement{{
-			ID: "R1", Text: "the build runs", Evidence: "routing test", Kind: "test", Item: routingItem(),
-		}}
-		releaseSteps = []store.EpicReleaseStep{{Step: routingReleaseStep, Target: "main", Undo: "none"}}
-		reqIDs = []string{"R1"}
-	}
-	if err := f.store.CreateEpic(ctx, store.ChangeRow{
-		ID: epic, Repository: repo, Base: base, Host: host,
-		Title: "Route the epic", Approved: "approved text", Intent: "run the build on " + host,
-		Care: "severe", Approach: "one implementer", ReleaseThen: routingReleaseThen, Checks: "just check",
-		Phase: "accepted", Created: created, Changed: created,
-		ReviewGates:  []string{"review"},
-		Workflow:     routingWorkflow(t),
-		ReleaseSteps: releaseSteps,
+	row := store.ChangeRow{
+		ID:          epic,
+		Repository:  repo,
+		Base:        base,
+		Host:        host,
+		Title:       "Route the epic",
+		Approved:    "approved text",
+		Intent:      "run the build on " + host,
+		Care:        "severe",
+		Approach:    "one implementer",
+		ReleaseThen: routingReleaseThen,
+		Checks:      "just check",
+		Phase:       "accepted",
+		Created:     created,
+		Changed:     created,
+		ReviewGates: []string{"review"},
+		DoneGates:   []string{"check"},
+		Workflow:    routingWorkflow(t),
+		ReleaseSteps: []store.EpicReleaseStep{
+			{Step: routingReleaseStep, Target: "refs/tags/routed", Undo: "remove the tag"},
+		},
 		Gates: []store.EpicGate{
-			{Name: "check", Argv: []string{f.env.shell, "-c", "exit 0", routingStepTrigger}, Limit: 60,
-				Needs: []store.EpicGateNeed{{Pool: gates.DefaultPool, Count: 1}}},
+			{Name: "check", Argv: []string{f.env.shell, "-c", "sh test.sh", routingStepTrigger}, Limit: 60,
+				Needs: []store.EpicGateNeed{{Pool: "check", Count: 1}}},
 			{Name: "review", Agent: routingReviewer, Limit: 60, Must: []string{routingConclusion}},
 		},
 		Reviewers: []reviewers.Reviewer{{
 			Name: "review", Enabled: true, Stage: []string{reviewers.StageTask, reviewers.StageEpic},
 			Agent: routingReviewer, Limit: 60, Must: []string{routingConclusion}, Verify: true,
 		}},
-		Requirements: requirements,
-		Exclusions:   []string{"Do not change the store schema"},
-		Decisions:    []store.EpicDecision{{Text: "Use one implementer per task"}},
-	}); err != nil {
-		t.Fatalf("create epic %s: %v", epic, err)
+		Requirements: []store.ChangeRequirement{
+			{
+				ID:       "R1",
+				Text:     "The README records a routed build.",
+				Evidence: "routing test",
+				Kind:     "test",
+				Item:     routingTestItem(t),
+			},
+		},
+		Exclusions: []string{"Do not change the store schema"},
+		Decisions:  []store.EpicDecision{{Text: "Use one implementer per task"}},
 	}
+	beginRoutingDelivery(t, f.store, row)
 	// The plan node runs while its turn does, so the turn's task fans out to the plan's build and integrate nodes. The
-	// red and cost checks end passed before the plan starts, and the plan is left running once its turn completes, so
-	// the flow ends it after those nodes.
+	// task itself measures the baseline before the implementer starts.
 	runs := []store.NodeRun{
-		{Path: "red", ID: store.NodeRunID(epic, "red", 0, "start"), Node: "red", Kind: "evidence", Started: created},
 		{Path: "cost", ID: store.NodeRunID(epic, "cost", 0, "start"), Node: "cost", Kind: "cost", Started: created},
 		{Path: "plan", ID: store.NodeRunID(epic, "plan", 0, "start"), Node: "plan", Kind: "plan", Started: created},
 	}
@@ -1087,14 +1098,32 @@ func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string, f
 		t.Fatalf("start the node runs of %s: %v", epic, err)
 	}
 	if err := f.store.EndNodes(ctx, epic, []store.NodeEnd{
-		{Path: "red", Outcome: "passed"}, {Path: "cost", Outcome: "passed"},
+		{Path: "cost", Outcome: "passed"},
 	}, created); err != nil {
-		t.Fatalf("end the red and cost node runs of %s: %v", epic, err)
+		t.Fatalf("end the cost node run of %s: %v", epic, err)
 	}
 	if _, err := f.store.ClaimTurn(ctx, epic, created); err != nil {
 		t.Fatalf("claim turn of %s: %v", epic, err)
 	}
-	if err := f.store.CompleteTurn(ctx, epic, 1, routingPlan(reqIDs, true), created); err != nil {
+	plan := routingPlan(t, []string{"R1"})
+	selection := `{"gates":[{"gate":"check","run":true,"reason":"Check the routed build"}],
+ "reproductions":[{"requirement":"R1","run":true,"reason":"Reproduce the missing marker"}]}`
+	result, err := json.Marshal(map[string]string{"status": "done", "outcome": "complete", "verification": selection})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := store.NodeRunID(epic, "plan", 1, "planner")
+	if err = f.store.ApplyEngine(ctx, []store.EngineOp{
+		store.StepAdd{ID: step, Agent: "planner", Epic: epic, Workspace: repo, Revision: base, ReadOnly: true},
+		store.StepReturn{ID: step, Result: string(result)},
+		store.StepEnd{ID: step, End: "done", Status: "done"},
+	}, created); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.store.SetTurnStep(ctx, epic, 1, step); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.store.CompleteTurn(ctx, epic, 1, plan, created); err != nil {
 		t.Fatalf("complete turn of %s: %v", epic, err)
 	}
 	stored, err := f.store.Epic(ctx, epic)
@@ -1104,16 +1133,20 @@ func (f *routingFixture) seedEpic(t *testing.T, epic, host, repo, base string, f
 	if len(stored.Tasks) != 1 {
 		t.Fatalf("epic %s has %d tasks, want 1", epic, len(stored.Tasks))
 	}
-	task := stored.Tasks[0]
-	if err := f.store.SetTaskBuild(ctx, epic, task.Seq, task.Build, store.TaskBuild{
-		Stage: build.StageImplement, Base: base, Attempt: 1,
-	}); err != nil {
-		t.Fatalf("set task build of %s: %v", epic, err)
+}
+
+func routingTestItem(t *testing.T) evidence.Item {
+	return evidence.Item{
+		Kind:       evidence.KindTest,
+		Tests:      []string{"test.sh"},
+		Capture:    []string{eventWakeShell(t), "test.sh"},
+		Limit:      60,
+		Conclusion: "The README records a routed build.",
+		Judge:      routingJudge,
 	}
 }
 
-// routingItem is the evidence item of the epic's requirement and of its task. It is supplied: the README of the commit,
-// which the judge checks against the conclusion, so no capture runs.
+// routingItem asks an independent evidence judge to inspect the supplied file.
 func routingItem() evidence.Item {
 	return evidence.Item{
 		Kind: evidence.KindSupplied, Supplied: []string{"README"}, Limit: 60,
@@ -1121,35 +1154,25 @@ func routingItem() evidence.Item {
 	}
 }
 
-// routingPlan is the planner's return for the epic's one task. Its deliverable names no keyword, since the gate carries the
-// step's trigger. Its requirements are reqs, and its evidence is judged. When complete is set, the plan's outcome is
-// complete, so the plan ends once its task builds, with no further planner turn.
-func routingPlan(reqs []string, complete bool) store.PlannerTurnResult {
-	outcome := "the build runs"
-	if complete {
-		outcome = "complete"
-	}
+// routingPlan assigns the marker change and its test to one writer.
+func routingPlan(t *testing.T, reqs []string) store.PlannerTurnResult {
 	return store.PlannerTurnResult{
 		Tasks: []store.EpicTaskInput{{
 			Title:  "Route the build",
 			Writer: routingImplementer, WriterReason: "One bounded change.",
-			Deliverable:  "the build runs",
-			Files:        []string{"wiring.go"},
+			Deliverable:  "Record the routed build in README.",
+			Files:        []string{"README"},
 			Requirements: reqs,
 			Gate:         "check",
-			Evidence:     routingItem(),
+			Evidence:     routingTestItem(t),
 		}},
 		Outline: "One task",
-		Outcome: outcome,
+		Outcome: "complete",
 	}
 }
 
-// awaitRelease expects the one complete plan to integrate without recovery.
-// Fail on a new turn or a park instead of feeding a failed plan back to itself.
-func (f *routingFixture) awaitRelease(t *testing.T) {
-	t.Helper()
-	guard, stopGuard := waittest.Guard(t)
-	defer stopGuard()
+// Coalesce store wakes. Both callers reread their durable state after a wake.
+func (f *routingFixture) listenRoutingEpic() (<-chan struct{}, func()) {
 	changed := make(chan struct{}, 1)
 	stop := f.store.ListenEpicsChanged(func(ids []string) {
 		if slices.Contains(ids, routingEpic) {
@@ -1159,19 +1182,38 @@ func (f *routingFixture) awaitRelease(t *testing.T) {
 			}
 		}
 	})
+	return changed, stop
+}
+
+// awaitRelease expects the one complete plan to integrate without recovery.
+// Fail on a new turn or a park instead of feeding a failed plan back to itself.
+func (f *routingFixture) awaitRelease(t *testing.T) {
+	t.Helper()
+	guard, stopGuard := waittest.Guard(t)
+	defer stopGuard()
+	changed, stop := f.listenRoutingEpic()
 	defer stop()
 	for {
-		epic, err := f.store.Epic(t.Context(), routingEpic)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if epic.Parked != "" || len(epic.Turns) != 1 {
-			t.Fatalf("unexpected recovery of %s\n%s", routingEpic, f.flowState(t))
-		}
+		// Prefer shutdown when the ending write woke both listeners.
 		select {
 		case <-f.ended:
 			f.agentB.routing.checkReuse(t)
 			return
+		default:
+		}
+		epic, err := f.store.Epic(t.Context(), routingEpic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// This scenario has one writer and no retries. A launch failure can
+		// mention a different worktree on every attempt, so do not wait for
+		// identical error text to park the task.
+		if epic.Parked != "" || epic.Phase == store.PhaseStopped || len(epic.Turns) != 1 ||
+			len(epic.Tasks) != 1 || epic.Tasks[0].Build.Rerun != 0 {
+			t.Fatalf("unexpected recovery of %s\n%s", routingEpic, f.flowState(t))
+		}
+		select {
+		case <-f.ended:
 		case <-changed:
 		case <-f.host.flowDone:
 			t.Fatalf("the flow loop ended before epic %s was released\n%s", routingEpic, f.flowState(t))
@@ -1210,8 +1252,20 @@ func (f *routingFixture) flowState(t *testing.T) string {
 			run.Result,
 		)
 	}
+	for _, release := range flow.Releases {
+		fmt.Fprintf(&b, "\nrelease %s %s: %s %s", release.Part, release.Step, release.End, release.Reason)
+	}
 	for _, check := range flow.Checks {
-		fmt.Fprintf(&b, "\ncheck %s of %s: %s", check.ID, check.Path, check.State)
+		fmt.Fprintf(
+			&b,
+			"\ncheck %s of %s: %s exit %d %s %s",
+			check.ID,
+			check.Path,
+			check.State,
+			check.Exit,
+			check.NotRun,
+			check.Stderr,
+		)
 	}
 	for _, step := range flow.Steps {
 		fmt.Fprintf(&b, "\nstep %s: %s", step.ID, routingStepState(step))
@@ -1235,7 +1289,122 @@ func (f *routingFixture) flowState(t *testing.T) string {
 
 // routingStepState returns a step's agent, task, end and doing.
 func routingStepState(step store.StepRow) string {
-	return fmt.Sprintf("agent %s, task %q, end %q, doing %q", step.Agent, step.Task, step.End, step.Doing)
+	return fmt.Sprintf(
+		"agent %s, task %q, end %q, doing %q",
+		step.Agent,
+		step.Task,
+		step.End,
+		step.Doing+" "+step.Reason,
+	)
+}
+
+// The reviewed receipts, physical proof and published tag must all refer to
+// the same delivery. Check the host of the actual reporter and verifier.
+func (f *routingFixture) checkReleaseProof(t *testing.T, calls []hostexectest.Call) {
+	t.Helper()
+	ctx := t.Context()
+	flow, err := f.store.EpicFlow(ctx, routingEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flow.Epic.Tasks) != 1 {
+		t.Fatalf("want one routed task, got %d", len(flow.Epic.Tasks))
+	}
+	task := flow.Epic.Tasks[0]
+	red := store.OrdinaryBaseline(flow.Checks, task)[0]
+	green := store.OrdinaryCandidate(flow.Checks, task)[0]
+	if red.ID == "" || red.Exit != 1 || red.TimedOut || strings.TrimSpace(red.Stdout) != "base" ||
+		green.ID == "" || strings.TrimSpace(green.Stdout) != "routed" {
+		t.Fatalf("unexpected routed receipts: red %+v, green %+v", red, green)
+	}
+	if !slices.ContainsFunc(calls, func(c hostexectest.Call) bool {
+		return c.Op == "Command" && slices.Contains(c.Args, routingRecipe) && slices.Contains(c.Args, "discover")
+	}) {
+		t.Error("host b did not discover the release proof")
+	}
+	events := f.log.snapshot()
+	if !slices.ContainsFunc(events, func(e routingEvent) bool {
+		return e.kind == "gate" && e.host == routingHostB && slices.Contains(e.args, routingRecipe) &&
+			slices.Contains(e.args, "run")
+	}) {
+		t.Error("host b did not execute the release proof")
+	}
+	candidate := flow.Epic.StoredBase
+	if tag := fixtureGit(t, f.env.environ, f.repo, "rev-parse", "refs/tags/routed"); tag != candidate {
+		t.Errorf("released tag points to %s, want %s", tag, candidate)
+	}
+	for _, e := range events {
+		if e.kind != "launch" || e.host != routingHostB || e.agent != "verifier" {
+			continue
+		}
+		step, err := f.store.Step(ctx, e.session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if step.Role != "release-reviewer" {
+			continue
+		}
+		if !step.ReadOnly || step.End != "done" || step.Revision != candidate || step.Host != routingHostB {
+			t.Errorf(
+				"unexpected review of %s at %s: %s, read-only %t",
+				candidate,
+				step.Revision,
+				step.End,
+				step.ReadOnly,
+			)
+		}
+		for _, want := range []string{"red receipt " + red.ID, "green receipt " + green.ID, "Reproduction R1 at "} {
+			if !strings.Contains(step.Prompt, want) {
+				t.Errorf("review on b omitted %q", want)
+			}
+		}
+		return
+	}
+	t.Error("host b never launched the integrated release review")
+}
+
+// Check the supplied artifact through the real evidence service as a separate
+// assessment of R1. Its judge must receive the controller's blob on b.
+func (f *routingFixture) checkSuppliedEvidence(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	row, err := f.store.Epic(ctx, routingEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := store.NodeRunID(routingEpic, "supplied", 0, "R1")
+	changed, stop := f.listenRoutingEpic()
+	defer stop()
+	if _, err = f.host.evidence.RunAmendment(
+		ctx,
+		id,
+		routingEpic,
+		"R1",
+		routingItem(),
+		row.StoredBase,
+		evidence.PhaseGreen,
+	); err != nil {
+		t.Fatal(err)
+	}
+	guard, stopGuard := waittest.Guard(t)
+	defer stopGuard()
+	for {
+		run, err := f.store.EvidenceRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !run.Ended.IsZero() {
+			if !run.Passed {
+				t.Fatalf("supplied evidence failed: %+v", run)
+			}
+			return
+		}
+		select {
+		case <-changed:
+		case <-guard:
+			t.Fatalf("evidence judge stalled: %+v", run)
+		}
+	}
 }
 
 // routingRows returns the host and kind of every session row of the store, by id, as the store holds them now.
@@ -1390,13 +1559,23 @@ func TestRemoteRouting(t *testing.T) {
 		if len(routingCalls(bCalls, "Launch")) == 0 {
 			t.Errorf("host b recorded no gate launch")
 		}
+		f.checkReleaseProof(t, bCalls)
+		f.checkSuppliedEvidence(t)
 		agents := f.log.launchedAgents(routingHostB)
-		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaseRole} {
+		wantAgents := []string{
+			routingImplementer,
+			routingReviewer,
+			routingJudge,
+			routingReleaseRole,
+			"verifier",
+			"judge",
+		}
+		for _, want := range wantAgents {
 			if !slices.Contains(agents, want) {
 				t.Errorf("host b launched no %s session: launched %v", want, agents)
 			}
 		}
-		// Each session that b launched for the epic stores b as its host, and the four roles run as steps.
+		// Each session that b launched for the epic stores b as its host, and each role runs as a step.
 		rows := f.routingRows(t)
 		steps := map[string]bool{}
 		for _, e := range f.log.snapshot() {
@@ -1423,7 +1602,7 @@ func TestRemoteRouting(t *testing.T) {
 				steps[e.agent] = true
 			}
 		}
-		for _, want := range []string{routingImplementer, routingReviewer, routingJudge, routingReleaseRole} {
+		for _, want := range wantAgents {
 			if !steps[want] {
 				t.Errorf("no step row of the %s session stores host b", want)
 			}
@@ -1483,7 +1662,7 @@ func TestRemoteRouting(t *testing.T) {
 		if !routingGitCall(bCalls, f.repo, "rev-parse") {
 			t.Errorf("the no-epic step resolved no revision on b: %v", bCalls)
 		}
-		launched := f.log.await(ctx, func(events []routingEvent) bool {
+		launched := f.log.await(t, func(events []routingEvent) bool {
 			return slices.ContainsFunc(events, func(e routingEvent) bool {
 				return e.kind == "launch" && e.host == routingHostB && e.session == id
 			})
@@ -1505,8 +1684,8 @@ func TestRemoteRouting(t *testing.T) {
 	})
 	t.Run("epic on the controller runs its work on the controller's Local", func(t *testing.T) {
 		ctx := t.Context()
-		f.seedEpic(t, routingLocalEpic, routingController, f.localRepo, f.localBase, false)
-		added := f.log.await(ctx, func(events []routingEvent) bool {
+		f.seedEpic(t, routingLocalEpic, routingController, f.localRepo, f.localBase)
+		added := f.log.await(t, func(events []routingEvent) bool {
 			return slices.ContainsFunc(events, func(e routingEvent) bool {
 				return e.kind == "git" && e.host == routingController && e.dir == f.localRepo &&
 					slices.Contains(e.args, "add")

@@ -228,7 +228,7 @@ func seedPassBuilding(t *testing.T, st *store.Store) {
 }
 
 // seedPassIntegrate stores passStageIntegrate, an accepted epic on the controller whose workflow has a build and an
-// integrate node in its plan. Its red and cost runs end passed, its plan's turn is completed with one task, and that
+// integrate node in its plan. Its cost run ends passed, its plan's turn is completed with one task, and that
 // task is accepted as done, so the plan's integrate node starts a batch of it.
 func seedPassIntegrate(t *testing.T, st *store.Store) {
 	t.Helper()
@@ -244,8 +244,6 @@ func seedPassIntegrate(t *testing.T, st *store.Store) {
 		t.Fatalf("create epic %s: %v", passStageIntegrate, err)
 	}
 	runs := []store.NodeRun{
-		{Path: "red", ID: store.NodeRunID(passStageIntegrate, "red", 0, "start"), Node: "red", Kind: "evidence",
-			Started: created},
 		{Path: "cost", ID: store.NodeRunID(passStageIntegrate, "cost", 0, "start"), Node: "cost", Kind: "cost",
 			Started: created},
 		{Path: "plan", ID: store.NodeRunID(passStageIntegrate, "plan", 0, "start"), Node: "plan", Kind: "plan",
@@ -255,14 +253,14 @@ func seedPassIntegrate(t *testing.T, st *store.Store) {
 		t.Fatalf("start node runs of %s: %v", passStageIntegrate, err)
 	}
 	if err := st.EndNodes(ctx, passStageIntegrate, []store.NodeEnd{
-		{Path: "red", Outcome: "passed"}, {Path: "cost", Outcome: "passed"},
+		{Path: "cost", Outcome: "passed"},
 	}, created); err != nil {
-		t.Fatalf("end the red and cost node runs of %s: %v", passStageIntegrate, err)
+		t.Fatalf("end the cost node run of %s: %v", passStageIntegrate, err)
 	}
 	if _, err := st.ClaimTurn(ctx, passStageIntegrate, created); err != nil {
 		t.Fatalf("claim turn of %s: %v", passStageIntegrate, err)
 	}
-	if err := st.CompleteTurn(ctx, passStageIntegrate, 1, routingPlan(nil, false), created); err != nil {
+	if err := st.CompleteTurn(ctx, passStageIntegrate, 1, routingPlan(t, nil), created); err != nil {
 		t.Fatalf("complete turn of %s: %v", passStageIntegrate, err)
 	}
 	epic, err := st.Epic(ctx, passStageIntegrate)
