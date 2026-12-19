@@ -35,3 +35,13 @@ This supersedes a requirement to migrate every old delivery, retain all of its h
 ## Reconsideration and cutover
 
 Revisit the design if it misses held-out defects, loses attribution or recovery, couples otherwise independent work, or costs more through acceptance. The original decision required continuity of existing work, historical reads and rollback. The owner’s 19 December update allows a clean transition for affected data. Keep the direct recovery path and verify what actually runs after the switch. The [merge evidence](../research/2026-12-19/merge.md) shows the project coverage gap with no pre-existing delivery data.
+
+## One controller · 19 December 2026
+
+The owner clarified the intended switch after the first integration.
+
+> "Standard controller?" Uhoh. No no. I don't want parallel lines of code here. The new way is the only way. We fix it as we encounter problems. Remember what we're replacing was basically totally unusable.
+
+Use one delivery implementation in every build. Run that implementation in the isolated Journeys as well as on the fleet. Remove the build selector, environment switch and superseded delivery behavior. Address problems on this path. Keep earlier versions in Git for comparison.
+
+Project declarations still govern the mandatory checks and independent specialists. A project may request assessment of its task evidence as well as review of the integrated result. If a required proof cannot run, surface that gap. Never infer a passing result from the absence of a reviewer or receipt.

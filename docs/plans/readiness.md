@@ -2,6 +2,8 @@
 
 18 December 2026 · Owner agreed · [Canonical path](../direction.md) · [Decision 0009](../decisions/0009-delivery.md) · [Delivery plan and measured baseline](delivery.md#phase-3--evaluate-improvements)
 
+**Current implementation.** The [owner’s cutover decision](../decisions/0010-delivery-replacement.md#one-controller--19-december-2026) supersedes every reference below to selecting a separate build. New work, recovery and isolated Journeys use the same controller. The [cutover measurements](../research/2026-12-19/one-controller.md) distinguish the greeting fixture from Orrery’s own project policy.
+
 ## Goal and operating authority
 
 Deliver a released Orrery that can take a well-specified, ordinary software change from agreement to a reviewed, demonstrated and recoverable deployment at reasonable cost. Measure the entire path through acceptance. The owner approved this plan on 18 December 2026.
@@ -197,7 +199,7 @@ The [paired controller runs](../research/2026-12-19/private-delivery.md) reached
 
 The controller also stopped an optional check skip whose premise the diff refuted. A passing baseline reached the planner before any writer started. Interrupting the independent review required one replacement reviewer and two fresh discoveries. The resumed reviewer judged the same two observations together. None of those scenarios demonstrates a full repair after a refusal.
 
-The experiment uses the existing PostgreSQL records for progress. The isolated assessment ledger remains a research fixture. Only an explicitly selected world running a separately compiled controller can use the private path. There is no live change to defaults. Keep challenging recovery, stale authority, concurrent work and the cost of the remaining 24 discoveries. Independent review exposed a lost fulfillment wake and a blocked handoff when the working Director changed. The [recovery results and measured tool costs](../research/2026-12-19/private-delivery.md#reviewed-comparison) explain the fixes, the repeat under a new principal, and the remaining risk of losing a turn-end notification across restart.
+The comparison used the existing PostgreSQL records for progress and an explicit test build. The isolated assessment ledger remains a research fixture. The subsequent cutover removes the separate build.
 
 ### Parallel integration · 19 December 2026
 
@@ -210,6 +212,12 @@ The owner requested the switch and an earlier merge after independent review.
 > No, we should switch Orrery. Let's be brave. Or rather, I don't really see a reason not to do it. I want to get a final review and merge this branch in before it becomes too distant to do so.
 
 Four Astra leads covered planner context, Director reads, repeated discovery and specialist evidence. Fable reviewed the integration with main, including the default controller. The [six private deliveries](../research/2026-12-19/merge.md#what-changed-in-the-six-journeys) keep four starts and four measurements on the stable path. Discovery fell from 24 to 20 calls. The specialist receives the candidate and base results. Reuse requires the same reviewer, assignment, candidate and output. The [compatibility check](../research/2026-12-19/merge.md) uses the repository’s real proof declarations. The switch must carry those obligations forward. The [19 December clarification](../decisions/0010-delivery-replacement.md#cutover-update--19-december-2026) permits a reset of affected delivery data and replacement of its schema and code. Keep development and tests direct while resolving the incompatibility. Record the build and the result on each machine when switching.
+
+### One controller · 19 December 2026
+
+The first release, v0.87.0, still ran the previous controller. The owner chose to remove it. Use the built-in workflow for the greeting and ordinary projects alike. Capture baseline and candidate evidence during implementation. The planner selects verification, integration runs the selected checks and mandatory floors, and the independent reviewer judges the final candidate before publication. The Director assesses the delivered combination. Resolve gaps on that path and preserve the receipts.
+
+The [comparison](../research/2026-12-19/one-controller.md) records the six deliveries after removing the selector. Continue direct development outside the engine. Verify recovery, authority and the installed build on each host before reporting deployment.
 
 ### Next integration boundary
 

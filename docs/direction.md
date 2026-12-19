@@ -4,6 +4,8 @@
 
 The owner should be able to try the software before commissioning it, watch the agreed result take shape and inspect the evidence for what shipped. Optimize cost and elapsed time through acceptance, including waiting, checking and correcting the work. Spend intelligence where someone has a decision to make.
 
+The owner chose [one controller](decisions/0010-delivery-replacement.md#one-controller--19-december-2026) for delivery. Run the same code in production and in isolated Journeys. Fix gaps on that path and keep mandatory project checks in force.
+
 ## From design to fulfillment
 
 ```mermaid

@@ -10,7 +10,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | --- | --- |
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
-| `just journeys ordinary-delivery` | [Private four-process experiment](research/2026-12-19/private-delivery.md) with the integrated review and Director assessments |
+| `just journeys ordinary-delivery` | [Four-process delivery](research/2026-12-19/one-controller.md) with the integrated review and Director assessments |
 | `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
@@ -19,8 +19,8 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-move` | Advance private main during review, check the two-parent merge, review fresh evidence and publish once |
 | `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
-| `scripts/test-journeys prove private-delivery` | Run the private units and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
-| `just journeys delivery-proof-restart` | Stop the node and controller during both integration judgments, then recover the captured proofs and fulfill |
+| `scripts/test-journeys prove private-delivery` | Run the controller tests and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
+| `just journeys delivery-proof-restart` | Interrupt integrated review, recover the retained observations and complete fulfillment |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
 | `just journeys` | All registered cases and isolation controls |
 | `scripts/test-journeys prove routing` | Focused controls and cases for one Requirement |
@@ -67,9 +67,7 @@ The gate observer names each launch it actually saw as `package-gate`, `changed-
 
 **First 3A and 3B changes.** On Vermissian the greeting at `89c569e7c` used 60 model starts, 70 prompts and 579,455 input bytes. The verifier still made all 30 judgments, with no generic completion judge after them. The four gatherers supplied their own purposes. At `aeb61ba89` the same greeting also avoided rediscovering the recipe on each of 11 local observations. That brings discovery calls to 81, with all 11 executions intact. The [readiness record](plans/readiness.md#first-measurements) gives the paired comparison and its limitations.
 
-On the replacement branch the [greeting budget](../internal/journeys/suite/delivery_budget_test.go) requires 51 starts and 61 prompts. Nine of the 21 verifier prompts ask for applicability and verdicts together. The scripted verifier shares reads only within that prompt at its pinned snapshot. The fixture expects 169 participant commands, 63 discoveries, 11 physical proof runs and all five independent reviews. See the [comparison](plans/readiness.md#committing-a-joint-assessment).
-
-The [restart case](../internal/journeys/suite/proofrestart_test.go) holds both integration verifier prompts before either reads evidence. Each replacement process must judge the same request, receiver, candidate, expectation and observation after the controller comes back. This adds two starts, two prompts and two pre-judgment discoveries. There are still 11 physical runs, five independent reviews, one publication and no Warden or owner interventions. It issues 168 participant commands because the proposal case alone takes an extra gate size snapshot.
+**Current delivery.** The [single controller](research/2026-12-19/one-controller.md) takes four starts and five prompts for the ordinary greeting. The [budget](../internal/journeys/suite/ordinary_budget_test.go) also checks proof commands. The [restart case](../internal/journeys/suite/proofrestart_test.go) interrupts independent review. Recovery needs one replacement reviewer and must retain the existing observations.
 
 **Phase 2 baseline.** On Vermissian at `2fcdfe57f`, `prove proof` ran the delivery in 25.37 seconds. The private peers received 104 prompts across 94 model process starts. These are input bytes at the protocol boundary. Provider tokenization, cache hits and billing are unknown because the peers run offline.
 
