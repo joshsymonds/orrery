@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -32,9 +33,12 @@ func TestPrepareAssessmentAsksTheVerifierQuestionWithoutAStep(t *testing.T) {
 	if len(f.probe.starts) != 0 {
 		t.Fatalf("preparing a Director assessment started %d steps", len(f.probe.starts))
 	}
-	if got.Prompt != asked.Prompt || got.Schema != asked.Schema {
+	// A standalone step repeats the guide's paging rule and carries the request and citations in text.
+	standalone := got.Prompt + fmt.Sprintf("\n%s\nRequest %s\nCitations %q\nEvidence null",
+		proof.PageRule(got.Request.GetScope().GetChange()), got.Request, got.Citations)
+	if standalone != asked.Prompt || got.Schema != asked.Schema {
 		t.Fatalf("the Director's question differs from the verifier's:\n%s\n%s\nwant\n%s\n%s",
-			got.Prompt, got.Schema, asked.Prompt, asked.Schema)
+			standalone, got.Schema, asked.Prompt, asked.Schema)
 	}
 	if !proto.Equal(got.Request, f.judgment.Request) || got.Request == f.judgment.Request {
 		t.Fatalf("outstanding request is not an independent copy: %v", got.Request)

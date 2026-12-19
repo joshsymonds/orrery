@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -119,6 +120,14 @@ func answerAssessment(ctx context.Context, t *turn, e *v1.ProofsGetResponse_Entr
 	if !ok || !strings.HasPrefix(schema, "Return schema ") || e.GetKey() == "" {
 		return errors.New("an assessment entry carries no return schema and question")
 	}
+	request := e.GetRecord()
+	if request.GetId() != e.GetKey() || request.GetRequest().GetApplicability() == nil ||
+		!proto.Equal(request.GetRequest().GetReceiver(), e.GetConsumer()) {
+		return errors.New("an assessment entry does not match its applicability request")
+	}
+	// The scripted witness reads a standalone verifier prompt. Supply its closing lines from the entry.
+	// Joint assessments carry no inline evidence. The witness reads it at the question's pinned snapshot.
+	prompt += fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence null", request, e.GetRelatedKeys())
 	answer, err := verifyPrompt(ctx, t.call, prompt)
 	if err != nil {
 		return fmt.Errorf("assess %s: %w", e.GetConsumer().GetObligation(), err)
@@ -229,5 +238,9 @@ func TestDirectorAnswersStructuredAssessmentFromPinnedReads(t *testing.T) {
 		json.Unmarshal([]byte(input.Body), &body) != nil || input.Action != "assess" || body.Request != "apply" ||
 		body.Answer.Action != "MISSING" || body.Answer.Execution != "MISSING" || body.Answer.Assertion != "MISSING" {
 		t.Fatalf("missing proof was not reported against the request: %s", decision.Input)
+	}
+	entry.RelatedKeys = []string{"obs", "manifest"}
+	if err := answerAssessment(t.Context(), peer, entry); err == nil || calls.Len() != 0 {
+		t.Fatal("started work on an uncited expectation")
 	}
 }
