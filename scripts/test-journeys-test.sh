@@ -3,15 +3,22 @@
 # Tests scripts/test-journeys without running a journey: a scratch git repository holds a copy of the script and a stub
 # scripts/check-changed-test.sh that logs its run and exits with FAKE_CCT_RC. The copy runs with a fake go first on PATH
 # and the real jq. The fake go test passes the tests FAKE_TESTS names in ./internal/journeys/suite (one TestFake in any
-# other package), filtered by -run as go filters them, and prints go's plain, -v or -json text. Like go, it exits 0 when
-# -run matches nothing. When TestJourneys runs, the fake writes the reports the suite writes: selected, the case's report
-# and, for the selections that run the controls, controls.json. Each names the revision the suite names (HEAD, marked
-# -dirty when the tree has uncommitted changes) or FAKE_REVISION. FAKE_DROP names one report it leaves out.
+# other package; with the private delivery tag and switch, the tagged tests of its four packages, FAKE_STORE_TEST and
+# FAKE_ORRERYD_TESTS replacing those of ./internal/store and ./cmd/orreryd), filtered by -run as go filters them, and
+# prints go's plain, -v or -json text. Like go, it exits 0 when -run matches nothing. It logs each go test call's
+# ORRERY_JOURNEY_PROOF, tag and -run, in order. When TestJourneys runs, the fake writes the reports the suite writes:
+# selected, the case's report (for case-NAME, NAME's) and, for the selections that run the controls, controls.json. Each
+# names the revision the suite names (HEAD, marked -dirty when the tree has uncommitted changes) or FAKE_REVISION.
+# FAKE_DROP names one report it leaves out, in every run or only in the run for FAKE_DROP_PROOF; FAKE_FAIL_CASE names a
+# case whose report fails.
 #
 # Covers: prove runtime passing on a clean and on a dirty tree whose reports mark the revision correctly, and failing on
 # a report marked for the other state; prove runtime failing when a required named focused test did not run although go
 # test exits 0; each missing report failing; and prove timing running scripts/check-changed-test.sh once and failing
-# when it fails.
+# when it fails. prove private-delivery-units running only the tagged focused tests, the controller's release review
+# and Orrery's test parsimony review among them, and failing, naming it, when either did not run. prove private-delivery
+# running those tests first, then the ordinary-move and ordinary-move-failure Journeys in that order, and failing before
+# any Journey when a focused test is missing, and on a failing, missing or unselected Journey report.
 #
 # Usage: scripts/test-journeys-test.sh   (exits 0 when every case passes)
 
@@ -35,7 +42,13 @@ fakes="$root/fakes"
 mkdir -p "$repo/scripts" "$fakes" "$root/tmp"
 FAKE_REAL_GO="$(command -v go || true)"
 FAKE_CCT_LOG="$root/check-changed-test.log"
-export FAKE_REAL_GO FAKE_CCT_LOG
+FAKE_GO_LOG="$root/go-test.log"
+# The tagged ./cmd/orreryd tests the fake passes, unless a case names others.
+FAKE_ORRERYD_TESTS="TestOrdinaryFulfillmentAsksTheDirector TestCollectionWithoutDirectorDeskStaysSerial"
+FAKE_ORRERYD_TESTS+=" TestReleaseReviewOnlyInThePrivateController TestReleaseReviewRefusesOtherAuthority"
+FAKE_ORRERYD_TESTS+=" TestIntegratedReviewKeepsOrreryTestParsimony"
+orreryd_tests=$FAKE_ORRERYD_TESTS
+export FAKE_REAL_GO FAKE_CCT_LOG FAKE_GO_LOG FAKE_ORRERYD_TESTS
 
 cat >"$fakes/go" <<'EOF'
 #!/usr/bin/env bash
@@ -55,6 +68,7 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+printf '%s|%s|%s\n' "${ORRERY_JOURNEY_PROOF-}" "${tag:-untagged}" "$run" >>"$FAKE_GO_LOG"
 # say TEXT [TEST]: prints a line of go test's text, or the -json output event that carries it.
 say() {
     if [ "$mode" = json ]; then
@@ -70,13 +84,17 @@ event() {
 }
 # reports: what TestJourneys writes to ORRERY_JOURNEY_OUTPUT for the ORRERY_JOURNEY_PROOF selection.
 reports() {
-    local out=$ORRERY_JOURNEY_OUTPUT proof=$ORRERY_JOURNEY_PROOF rev drop=${FAKE_DROP:-}
+    local out=$ORRERY_JOURNEY_OUTPUT proof=$ORRERY_JOURNEY_PROOF rev drop=${FAKE_DROP:-} name passed=true
     rev=$(git rev-parse HEAD)
     if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then rev+=-dirty; fi
     rev=${FAKE_REVISION:-$rev}
-    [ "$drop" = selected ] || printf '%s-one\n' "$proof" >"$out/selected"
-    [ "$drop" = case ] || jq -cn --arg n "$proof-one" --arg r "$rev" \
-        '{Version: 1, Name: $n, Revision: $r, Passed: true}' >"$out/$proof-one.json"
+    if [ -n "${FAKE_DROP_PROOF:-}" ] && [ "$proof" != "$FAKE_DROP_PROOF" ]; then drop=''; fi
+    name=$proof-one
+    case $proof in case-*) name=${proof#case-} ;; esac
+    [ "${FAKE_FAIL_CASE:-}" != "$name" ] || passed=false
+    [ "$drop" = selected ] || printf '%s\n' "$name" >"$out/selected"
+    [ "$drop" = case ] || jq -cn --arg n "$name" --arg r "$rev" --argjson p "$passed" \
+        '{Version: 1, Name: $n, Revision: $r, Passed: $p}' >"$out/$name.json"
     case $proof in runtime | all | sad | remaining) ;; *) return 0 ;; esac
     [ "$drop" = controls ] || jq -cn --arg r "$rev" '{Version: 1, Revision: $r, Passed: true,
         Checks: (["overlap", "decoys-planted", "environ-clean", "network-private", "lost-child-report",
@@ -91,7 +109,9 @@ for p in "${pkgs[@]}"; do
             ./internal/ordinary) tests=(TestEnabledTagged) ;;
             ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}") ;;
             ./internal/planner) tests=(TestOrdinaryDeliveryShippedChange) ;;
-            ./cmd/orreryd) tests=(TestOrdinaryFulfillmentAsksTheDirector TestCollectionWithoutDirectorDeskStaysSerial) ;;
+            ./cmd/orreryd)
+                read -ra tests <<<"${FAKE_ORRERYD_TESTS:?}"
+                ;;
         esac
     fi
     if [ "$p" = ./internal/journeys/suite ]; then read -ra tests <<<"${FAKE_TESTS-$suite_tests}"; fi
@@ -132,13 +152,20 @@ chmod +x "$fakes/go" "$repo/scripts/"*
 head=$(git -C "$repo" rev-parse HEAD)
 
 # run_journeys ARGS...: runs the copy in the scratch repository with the fake go first on PATH and reports under the
-# scratch TMPDIR. Sets out to its output, both streams, rc to its exit status and cct_runs to the stub self-test's runs.
+# scratch TMPDIR. Sets out to its output, both streams, rc to its exit status, cct_runs to the stub self-test's runs
+# and go_calls to the "PROOF|TAG|RUN" line of each go test call, in order.
 run_journeys() {
     rc=0
     : >"$FAKE_CCT_LOG"
-    out=$(cd "$repo" && env -u ORRERY_JOURNEY_PROOF -u ORRERY_JOURNEY_OUTPUT TMPDIR="$root/tmp" PATH="$fakes:$PATH" \
-        bash scripts/test-journeys "$@" 2>&1) || rc=$?
+    : >"$FAKE_GO_LOG"
+    out=$(cd "$repo" && env -u ORRERY_JOURNEY_PROOF -u ORRERY_JOURNEY_OUTPUT -u ORRERY_PRIVATE_DELIVERY \
+        TMPDIR="$root/tmp" PATH="$fakes:$PATH" bash scripts/test-journeys "$@" 2>&1) || rc=$?
     cct_runs=$(grep -c . "$FAKE_CCT_LOG" || true)
+    go_calls=$(cat "$FAKE_GO_LOG")
+}
+# order: the PROOF|TAG of each go test call in go_calls, on one line.
+order() {
+    cut -d'|' -f1,2 <<<"$go_calls" | paste -sd' ' -
 }
 
 failures=0
@@ -195,6 +222,65 @@ if [[ $rc != 0 ]] && contains "$out" "TestOrdinaryDeliveryHoldsCombinedWake"; th
 else
     fail "private delivery accepted a missing tagged store test" "$out"
 fi
+
+# The focused unit proof, which check-changed runs: the tagged tests alone, with the release review and Orrery's own
+# test parsimony review, and no Journey.
+run_journeys prove private-delivery-units
+if [[ $rc == 0 ]] && contains "$out" "TestReleaseReviewOnlyInThePrivateController" \
+    && contains "$out" "TestIntegratedReviewKeepsOrreryTestParsimony" \
+    && [[ $(order) == "private-delivery-units|orrery_private_delivery" ]]; then
+    pass "private-delivery-units runs the tagged tests, release review and test parsimony included, and no Journey"
+else
+    fail "private-delivery-units missed a tagged test or ran more than the tagged tests: $(order)" "$out"
+fi
+for missing in TestReleaseReview TestIntegratedReviewKeepsOrreryTestParsimony; do
+    kept=$(tr ' ' '\n' <<<"$orreryd_tests" | grep -v -- "^$missing" | paste -sd' ' -)
+    FAKE_ORRERYD_TESTS=$kept run_journeys prove private-delivery-units
+    if [[ $rc != 0 ]] && contains "$out" "No passing $missing test"; then
+        pass "private-delivery-units fails, naming it, when no $missing test passed"
+    else
+        fail "private-delivery-units passed or did not name $missing when it did not run" "$out"
+    fi
+    FAKE_ORRERYD_TESTS=$kept run_journeys prove private-delivery
+    if [[ $rc != 0 ]] && contains "$out" "No passing $missing test" && ! contains "$go_calls" TestJourneys; then
+        pass "private-delivery stops before any Journey when no $missing test passed"
+    else
+        fail "private-delivery passed or ran a Journey without a passing $missing test" "$out"
+    fi
+done
+
+# The explicit pack: the focused tests first, then each moving-target Journey in its own run of the suite.
+run_journeys prove private-delivery
+want_order="private-delivery|orrery_private_delivery case-ordinary-move|untagged case-ordinary-move-failure|untagged"
+if [[ $rc == 0 ]] && [[ $(order) == "$want_order" ]] && contains "$out" "TestReleaseReviewOnlyInThePrivateController" \
+    && contains "$out" "TestIntegratedReviewKeepsOrreryTestParsimony"; then
+    pass "private-delivery runs the tagged tests, then ordinary-move, then ordinary-move-failure"
+else
+    fail "private-delivery did not run the tagged tests, ordinary-move and ordinary-move-failure in order: $(order)" "$out"
+fi
+FAKE_FAIL_CASE=ordinary-move run_journeys prove private-delivery
+if [[ $rc != 0 ]] && contains "$out" "Report for ordinary-move failed" \
+    && ! contains "$go_calls" case-ordinary-move-failure; then
+    pass "private-delivery fails on a failing ordinary-move report before the next Journey"
+else
+    fail "private-delivery accepted a failing ordinary-move report or went on" "$out"
+fi
+FAKE_FAIL_CASE=ordinary-move-failure run_journeys prove private-delivery
+if [[ $rc != 0 ]] && contains "$out" "Report for ordinary-move-failure failed"; then
+    pass "private-delivery fails on a failing ordinary-move-failure report"
+else
+    fail "private-delivery accepted a failing ordinary-move-failure report" "$out"
+fi
+for drop in selected case; do
+    for proof in case-ordinary-move case-ordinary-move-failure; do
+        FAKE_DROP=$drop FAKE_DROP_PROOF=$proof run_journeys prove private-delivery
+        if [[ $rc != 0 ]]; then
+            pass "private-delivery fails when the $proof run leaves out its $drop report"
+        else
+            fail "private-delivery passed when the $proof run left out its $drop report" "$out"
+        fi
+    done
+done
 
 # A required named focused test that did not run fails the proof, though go test exits 0 and every report is complete.
 FAKE_TESTS="TestJourneys TestControlsDecoysProve TestControlsEnvironScan" run_journeys prove runtime

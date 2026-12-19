@@ -20,7 +20,9 @@
 # The journeys audience: a selected cmd/orrery or cmd/orreryd (a scratch cmd/orreryd imports daemon) selects
 # internal/journeys/suite, whose smoke cases build and run both binaries; a change to scripts/test-journeys, the suite's
 # entry point, runs the suite; an unrelated change does not; and a caller's ORRERY_JOURNEY_PROOF never reaches the gate's
-# go test, which keeps the gate to the smoke set. A change to justfile or .github/workflows/ci.yml runs this test, which
+# go test, which keeps the gate to the smoke set. A change to the private ordinary controller's files, cmd/orreryd's
+# proofrelease files included, runs scripts/test-journeys prove private-delivery-units and never the private-delivery
+# pack with its Journeys; another cmd/orreryd file runs neither. A change to justfile or .github/workflows/ci.yml runs this test, which
 # covers them: the copied justfile's happy, sad and journeys recipes, run by the real just through a stand-in dev shell,
 # call scripts/test-journeys happy, sad, all and case NAME; and the check job of this tree's workflow runs
 # scripts/test-journeys remaining once, after the step that runs just check and in its checkout, refusing a checkout the
@@ -175,7 +177,9 @@ EOF
 mkdir -p internal/daemon cmd/orreryd .github/workflows
 printf 'package daemon\n\n// Serve is what cmd/orreryd starts.\nfunc Serve() {}\n' >internal/daemon/daemon.go
 printf 'package main\n\nimport "example.com/scratch/internal/daemon"\n\nfunc main() { daemon.Serve() }\n' >cmd/orreryd/main.go
-printf '#!/usr/bin/env bash\n# placeholder\n' >scripts/test-journeys
+printf '#!/usr/bin/env bash\n# A stand-in for the journeys entry point: it prints its call.\necho "test-journeys $*"\n' \
+    >scripts/test-journeys
+chmod +x scripts/test-journeys
 printf 'name: placeholder\n' >.github/workflows/ci.yml
 cp "$checked" scripts/check-changed.sh
 cp "$(dirname "$checked")/go-test-report.sh" scripts/go-test-report.sh
@@ -563,6 +567,31 @@ if [ "$rc" -eq 0 ] && grep -qE '^go test .*\./internal/journeys/suite( |$)' <<<"
     pass "a change to scripts/test-journeys runs ./internal/journeys/suite, not every package"
 else
     fail "a change to scripts/test-journeys does not run ./internal/journeys/suite alone" "$out"
+fi
+
+# The private ordinary controller's files, the integrated release review's in cmd/orreryd among them, run the focused
+# tagged unit proof and never the explicit pack, whose isolated Journeys are too heavy for the changed gate. Each new
+# file is valid Go in its package and is removed after its run.
+for f in cmd/orreryd/proofrelease.go cmd/orreryd/proofrelease_policy_test.go internal/ordinary/ordinary.go; do
+    mkdir -p "$(dirname "$repo/$f")"
+    printf 'package %s\n' "$(basename "$(dirname "$f")" | sed 's/^orreryd$/main/')" >"$repo/$f"
+    run_check "" "$base_head"
+    rm -- "$repo/$f"
+    if [ "$rc" -eq 0 ] && contains_line "$out" "test-journeys prove private-delivery-units" \
+        && ! contains_line "$out" "test-journeys prove private-delivery"; then
+        pass "a change to $f runs the private delivery's focused unit proof, not its Journeys pack"
+    else
+        fail "a change to $f does not run the private delivery's focused unit proof alone" "$out"
+    fi
+done
+rmdir "$repo/internal/ordinary"
+printf '\n// changed\n' >>"$repo/cmd/orreryd/main.go"
+run_check "" "$base_head"
+git checkout -q -- cmd/orreryd/main.go
+if [ "$rc" -eq 0 ] && ! contains "$out" "test-journeys prove"; then
+    pass "a change to another cmd/orreryd file runs no private delivery proof"
+else
+    fail "a change to another cmd/orreryd file ran a private delivery proof" "$out"
 fi
 
 # This test covers the journeys recipes and the CI journeys step below, so a change to either file runs it.

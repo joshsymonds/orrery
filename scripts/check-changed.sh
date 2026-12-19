@@ -54,6 +54,9 @@
 #     changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
+#   - scripts/test-journeys prove private-delivery-units, the tagged focused tests of the private ordinary controller,
+#     when its files changed (internal/ordinary, its store, planner and enginehost files, and cmd/orreryd's fulfillment
+#     and proofrelease files). The explicit private-delivery pack adds isolated Journeys, which this gate leaves out.
 #   - check-changed-test when scripts/check-changed.sh, scripts/go-test-report.sh, its test, justfile or
 #     .github/workflows/ci.yml changed: it also covers the journeys recipes and the CI journeys step.
 #   - gate-tail-test when scripts/verify/gate-tail.sh or its test changed.
@@ -327,8 +330,8 @@ if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|scripts/box-cache\.sh|int
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^scripts/test-deadline(-test)?\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi
-if has '^(internal/(ordinary/|store/deliveryordinary|planner/(ordinary|deliveryevents)|enginehost/(proofrelease|deliveryassess))|cmd/orreryd/(prooffulfillment|fulfillmentdesk))'; then
-    scripts/test-journeys prove private-delivery
+if has '^(internal/(ordinary/|store/deliveryordinary|planner/(ordinary|deliveryevents)|enginehost/(proofrelease|deliveryassess))|cmd/orreryd/(prooffulfillment|fulfillmentdesk|proofrelease))'; then
+    scripts/test-journeys prove private-delivery-units
 fi
 if has '^scripts/test-journeys(-test\.sh)?$'; then bash scripts/test-journeys-test.sh; fi
 if has '^(scripts/(check-changed(-test)?|go-test-report)\.sh|justfile|\.github/workflows/ci\.yml)$'; then

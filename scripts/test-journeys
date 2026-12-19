@@ -50,13 +50,42 @@ focused() {
   done
   echo "Focused tests passed: $(sort -u <<<"$passed" | paste -sd, -)"
 }
+# journeys: runs the suite's TestJourneys for ORRERY_JOURNEY_PROOF and requires a passing report for this revision of
+# each case the run selected. It clears the selection first, so a list left by an earlier run never stands in for this
+# one. Every failure returns 1 explicitly, since a caller's condition would turn off set -e inside.
+journeys() {
+  local name
+  rm -f -- "$out/selected"
+  # The combined pass took 92 seconds with six slots. Allow multiple waves
+  # of four-minute case guards and their cleanup on smaller workers, within
+  # the agreement's 30-minute capture limit.
+  go test -timeout=20m -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite || return 1
+  [[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; return 1; }
+  while IFS= read -r name; do
+    [[ -s "$out/$name.json" ]] || { echo "Missing report for $name" >&2; return 1; }
+    jq -e --arg name "$name" --arg revision "$revision" '
+      .Version == 1 and .Name == $name and .Revision == $revision and .Passed == true
+    ' "$out/$name.json" >/dev/null || { echo "Report for $name failed or is not for $revision" >&2; return 1; }
+  done < "$out/selected"
+}
 case $ORRERY_JOURNEY_PROOF in
-  private-delivery)
-    # Ordinary builds cannot exercise the isolated daemon switch or tagged
-    # store tests. Require a passing test from each of the four packages.
+  private-delivery|private-delivery-units)
+    # Ordinary builds cannot exercise the isolated daemon switch or tagged store tests. Require a passing test of each
+    # prefix across the four packages, the private controller's integrated release review and its keeping of Orrery's
+    # own test parsimony reviewer among them. private-delivery-units, which check-changed runs, stops here.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery' \
+      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestReleaseReview TestIntegratedReviewKeepsOrreryTestParsimony' \
       -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd
+    # The explicit pack then runs the private controller against a target that moves during review, each case in its
+    # own run, since a case selector names one: first a clean merge that needs a fresh review before it ships, then a
+    # merge that fails a real package test and stops before publication.
+    if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
+      for name in ordinary-move ordinary-move-failure; do
+        export ORRERY_JOURNEY_PROOF=case-$name
+        journeys
+        grep -qxF -- "$name" "$out/selected" || { echo "Journey $name was not selected" >&2; exit 1; }
+      done
+    fi
     exit 0
     ;;
   runtime)
@@ -100,17 +129,7 @@ case $ORRERY_JOURNEY_PROOF in
       ./internal/journeys/suite ./internal/journeys/director ./internal/journeys/released ./internal/journeys/workflow
     ;;
 esac
-# The combined pass took 92 seconds with six slots. Allow multiple waves
-# of four-minute case guards and their cleanup on smaller workers, within
-# the agreement's 30-minute capture limit.
-go test -timeout=20m -count=1 -v -run '^TestJourneys$' ./internal/journeys/suite
-[[ -s "$out/selected" ]] || { echo "No journeys selected" >&2; exit 1; }
-while IFS= read -r name; do
-  [[ -s "$out/$name.json" ]] || { echo "Missing report for $name" >&2; exit 1; }
-  jq -e --arg name "$name" --arg revision "$revision" '
-    .Version == 1 and .Name == $name and .Revision == $revision and .Passed == true
-  ' "$out/$name.json" >/dev/null || { echo "Report for $name failed or is not for $revision" >&2; exit 1; }
-done < "$out/selected"
+journeys
 # The controls run with these selections. Their report must be for this revision
 # and hold exactly the required controls, each passing.
 case $ORRERY_JOURNEY_PROOF in
