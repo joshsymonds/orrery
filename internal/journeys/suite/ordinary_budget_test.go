@@ -37,7 +37,7 @@ func ordinaryBudget() map[string]int {
 		"start/planner": 1, "prompt/planner": 1,
 		"start/implementer": 1, "prompt/implementer": 1,
 		"start/verifier": 1, "prompt/verifier": 1,
-		"director/combined": 1, "director/orrery": 28, "director/tee": 1,
+		"event/director/combined": 1, "director/orrery": 28, "director/tee": 1,
 		"implementer/git": 8, "implementer/tee": 2,
 		"verifier/git": 6, "verifier/orrery": 17,
 	}

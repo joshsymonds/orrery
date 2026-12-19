@@ -585,7 +585,7 @@ func moveCommands(events []journeys.Event, broken bool, merges int) map[string]i
 	b["prompt/integrator"] = merges
 	b["integrator/git"] = 4 * merges
 	if broken {
-		delete(b, "director/combined")
+		delete(b, "event/director/combined")
 		b["director/orrery"] = 5
 	} else {
 		b["start/verifier"] += merges
