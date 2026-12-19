@@ -517,7 +517,9 @@ func (n *NodeChecks) checkRoutes(
 	host hostexec.Host,
 	check store.NodeCheck,
 ) ([]grants.Route, error) {
-	if FleetRuled(n.pools) || check.Gate == "" {
+	// A release merge is verified in this checkout at launch. A runner
+	// copying it elsewhere cannot yet supply that evidence.
+	if FleetRuled(n.pools) || check.Gate == "" || store.IsOrdinaryMergeCheck(check) {
 		return nil, nil
 	}
 	epic, err := n.store.Epic(ctx, check.Epic)

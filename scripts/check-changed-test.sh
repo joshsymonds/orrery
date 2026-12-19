@@ -573,7 +573,8 @@ fi
 # tagged unit proof and never the explicit pack, whose isolated Journeys are too heavy for the changed gate. Each new
 # file is valid Go in its package and is removed after its run.
 for f in cmd/orreryd/proofrelease.go cmd/orreryd/proofrelease_policy_test.go internal/ordinary/ordinary.go \
-    internal/store/ordinarymerge.go internal/interpret/release_ordinary_gate.go; do
+    internal/store/ordinarymerge.go internal/interpret/release_ordinary_gate.go \
+    internal/interpret/decide.go internal/enginehost/nodecheck.go internal/kinds/verify.go; do
     mkdir -p "$(dirname "$repo/$f")"
     printf 'package %s\n' "$(basename "$(dirname "$f")" | sed 's/^orreryd$/main/')" >"$repo/$f"
     run_check "" "$base_head"

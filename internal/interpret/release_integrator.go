@@ -494,6 +494,10 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	replan := false
 	var reviews []store.ReleaseRun
 	switch {
+	case row.Schema != integratorSchema():
+		// The private assignment deliberately omits gate execution. A
+		// recovered controller cannot change who was responsible for it.
+		run.Reason = "Release stopped because the controller changed the gate assignment. The merge has no verified checks."
 	case row.End == releaseDone && decodeErr == nil:
 		facts := r.integratorFactsOf(ctx, epic, flow, act.Run, result)
 		if run, reviews, err = r.passIntegrator(ctx, flow, act, merge, ret, facts, run); err != nil {
@@ -509,11 +513,21 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	}
 	// A private return requests checks. Reporting them as run would mislead
 	// the Director when the release stopped before admission.
-	if !run.Passed && !ordinary.Enabled() {
+	if !run.Passed && row.Schema == IntegratorSchema {
 		run.Reason = withLines(run.Reason, givenGateLines(row.ID, ret))
 	}
-	if err = r.store.RecordIntegratorRound(ctx, epic.ID, run, replan, reviews); err != nil {
-		return fmt.Errorf("record release integrator of epic %s: %w", epic.ID, err)
+	return r.saveIntegratorRound(ctx, epic.ID, run, replan, reviews)
+}
+
+func (r *Runner) saveIntegratorRound(
+	ctx context.Context,
+	change string,
+	run store.ReleaseRun,
+	replan bool,
+	reviews []store.ReleaseRun,
+) error {
+	if err := r.store.RecordIntegratorRound(ctx, change, run, replan, reviews); err != nil {
+		return fmt.Errorf("record release integrator of epic %s: %w", change, err)
 	}
 	return nil
 }

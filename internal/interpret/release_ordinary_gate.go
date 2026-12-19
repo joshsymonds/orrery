@@ -143,7 +143,7 @@ func (r *Runner) checkMerge(
 	gates []resolvedGate,
 ) (string, error) {
 	if !mergePending(flow, run) {
-		return "release merge no longer authorized", nil
+		return "Release stopped because the merge is no longer authorized.", nil
 	}
 	spec, err := r.mergeAgreement(ctx, flow.Epic)
 	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrUnavailable) || errors.Is(err, proof.ErrForbidden) {
@@ -159,6 +159,9 @@ func (r *Runner) checkMerge(
 	for _, check := range checks {
 		_, readErr := flow.MergeReceipt(check)
 		if errors.Is(readErr, store.ErrNoNodeCheck) {
+			if flow.Epic.RemoteOnly() {
+				return "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout.", nil
+			}
 			if r.checks == nil {
 				return "", missingService("check")
 			}
@@ -232,6 +235,9 @@ func (r *Runner) mergeLaunch(ctx context.Context, check store.NodeCheck) error {
 	flow, flowErr := r.store.EpicFlow(ctx, check.Epic)
 	if flowErr != nil {
 		return fmt.Errorf("merge gate owner: %w", flowErr)
+	}
+	if flow.Epic.Paused {
+		return fmt.Errorf("merge gate did not launch because the Change was paused: %w", proof.ErrStale)
 	}
 	if !slices.ContainsFunc(flow.Checks, func(c store.NodeCheck) bool {
 		return c.State == store.NodeRunning && c.MatchesMergeGate(check)

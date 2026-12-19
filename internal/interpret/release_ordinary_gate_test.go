@@ -117,7 +117,8 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 			var end store.NodeCheckEnd
 			if outcome == "failed" {
 				end.Exit = 1
-				end.Stdout = "--- FAIL: TestNeighbor"
+				end.Stdout = strings.Repeat("line\n", 900) + "--- FAIL: TestNeighbor"
+				end.Stderr = "diagnostic"
 			}
 			if err := w.s.EndNodeCheck(t.Context(), c.ID, end, runClock()); err != nil {
 				t.Fatal(err)
@@ -141,8 +142,9 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 					return r.Part == store.ReleasePartCandidate && r.Head == head && r.Passed
 				}) != passed ||
 				(!passed && flow.Epic.Phase != store.PhaseStopped) ||
-				(!passed && !strings.Contains(flow.Epic.Parked, "Release stopped at Done gate lint on merge "+head)) ||
-				(outcome == "failed" && !strings.Contains(flow.Epic.Parked, "TestNeighbor")) {
+				(!passed && !strings.Contains(flow.Epic.Parked, "Release stopped")) ||
+				(outcome == "failed" && !strings.Contains(flow.Epic.Parked, "Done gate lint on merge "+head)) ||
+				(outcome == "failed" && (!strings.Contains(flow.Epic.Parked, "TestNeighbor") || !strings.Contains(flow.Epic.Parked, "stdout tail:"))) {
 				t.Fatalf("phase=%s park=%q releases=%+v", flow.Epic.Phase, flow.Epic.Parked, flow.Releases)
 			}
 		})
@@ -269,5 +271,38 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 				t.Fatal("stale or absent evidence credited")
 			}
 		})
+	}
+}
+
+func TestOrdinaryMergeRejectsChangedController(t *testing.T) {
+	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
+	w, _ := privateMergeWorld(t)
+	w.pass()
+	id := w.integratorID()
+	head := w.commitMerge()
+	w.endStep(id, "done", "done", doneReturn(head))
+	t.Setenv("ORRERY_PRIVATE_DELIVERY", "")
+	w.pass()
+	flow := w.flowOf(runEpic)
+	if flow.Epic.Phase != store.PhaseStopped || len(flow.Checks) != 0 ||
+		slices.ContainsFunc(flow.Releases, func(r store.ReleaseRun) bool { return r.Passed }) {
+		t.Fatalf("changed controller credited an unchecked merge in phase %s", flow.Epic.Phase)
+	}
+}
+
+func TestOrdinaryMergeRemoteOnlyBeforeGrant(t *testing.T) {
+	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
+	w, _ := privateMergeWorld(t)
+	w.pass()
+	id := w.integratorID()
+	head := w.commitMerge()
+	w.endStep(id, "done", "done", doneReturn(head))
+	flow := w.flowOf(runEpic)
+	flow.Epic.Checks = "placement: remote-only"
+	run := runAt(t, w.s, releaseNodePath)
+	gates := w.runner.resolveDoneGates(t.Context(), flow.Epic)
+	why, err := w.runner.checkMerge(t.Context(), flow, run, head, gates)
+	if err != nil || !strings.Contains(why, "remote-only") || len(w.fakes.checks.calls) != 0 {
+		t.Fatalf("expected refusal before asking for placement: %q, %v", why, err)
 	}
 }

@@ -642,3 +642,20 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 		t.Fatalf("deployment changed: %v %+v", err, deploy)
 	}
 }
+
+func TestMergeGateOffersOnlyDirectCheckout(t *testing.T) {
+	t.Parallel()
+	repo, base := placeBase(t)
+	f := placeNodeSetup(t, repo, base, placeCases()[0].placed)
+	check := store.NodeCheck{
+		Epic:     placeEpic,
+		Path:     store.OrdinaryMergePath("integrator"),
+		Revision: base,
+		Gate:     placeGateName,
+		Argv:     placeGateArgv(),
+	}
+	routes, err := f.checks.checkRoutes(t.Context(), hostexec.NewLocal(), check)
+	if err != nil || len(routes) != 0 {
+		t.Fatalf("offered unsupported runners: %v, %v", routes, err)
+	}
+}

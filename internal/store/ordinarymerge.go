@@ -59,15 +59,20 @@ func (f *EpicFlow) MergeReceipt(want NodeCheck) (NodeCheck, error) {
 			proof.ErrUnavailable,
 		)
 	case got.TimedOut || got.Exit != 0:
+		lines := slices.Clone(got.KeyLines)
+		if tail := strings.TrimSpace(got.Stdout); tail != "" {
+			lines = append(lines, "stdout tail:", tail)
+		}
+		if tail := strings.TrimSpace(got.Stderr); tail != "" {
+			lines = append(lines, "stderr tail:", tail)
+		}
 		return NodeCheck{}, fmt.Errorf(
-			"check %s exit %d, timed out %t: %w\n%s\n%s\n%s",
+			"check %s exit %d, timed out %t: %w\n%s",
 			got.ID,
 			got.Exit,
 			got.TimedOut,
 			proof.ErrInvalid,
-			strings.Join(got.KeyLines, "\n"),
-			got.Stdout,
-			got.Stderr,
+			strings.Join(lines, "\n"),
 		)
 	}
 	return got, nil
