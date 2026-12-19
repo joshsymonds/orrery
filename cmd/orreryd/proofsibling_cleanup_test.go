@@ -222,7 +222,7 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 		}
 	}
 	if len(sibling.launched) != len(before)+1 {
-		t.Fatalf("held obligation did not progress: launches %v before %v", sibling.launched, before)
+		t.Fatalf("held %s: offered %d, launches %d before %d: %v", sibling.hold, sibling.offered[sibling.hold], len(sibling.launched), len(before), err)
 	}
 }
 
@@ -250,7 +250,7 @@ func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T)
 		t.Fatalf("attached %s was rediscovered %d times and offered %d times", attached, n, offers)
 	}
 	if len(sibling.launched) != len(before)+1 {
-		t.Fatalf("held obligation did not progress: launches %v before %v", sibling.launched, before)
+		t.Fatalf("held %s: offered %d, launches %d before %d: %v", sibling.hold, sibling.offered[sibling.hold], len(sibling.launched), len(before), err)
 	}
 }
 

@@ -246,6 +246,9 @@ func TestRecoveredExclusionDecisionPassesStoreValidation(t *testing.T) {
 	if err != nil || prior == nil || prior.GetResult().GetSelection().GetDispositions()[0].GetAction() != "run" {
 		t.Fatalf("earlier run selection not saved: %v %v", prior, err)
 	}
+	if s.placement.judged != 0 {
+		t.Fatalf("first mandatory measurement needed %d model selections, want none", s.placement.judged)
+	}
 	priorBefore := proto.CloneOf(prior)
 
 	// The same reader is now measured as excluded. The saved run is rejudged, not restored.
@@ -256,9 +259,9 @@ func TestRecoveredExclusionDecisionPassesStoreValidation(t *testing.T) {
 	if s.sched.offered != 1 {
 		t.Fatalf("excluded reader offered again: %d offers", s.sched.offered)
 	}
-	// One run judgment before, and exactly one focused reassessment after.
-	if s.placement.judged != 2 {
-		t.Fatalf("judged %d selections, want the run and one focused reassessment", s.placement.judged)
+	// Only the focused reassessment needs judgment.
+	if s.placement.judged != 1 {
+		t.Fatalf("judged %d selections, want one focused reassessment", s.placement.judged)
 	}
 
 	rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
@@ -313,6 +316,9 @@ func TestUnresolvedRecoveredExclusionIsRefused(t *testing.T) {
 	if err != nil || prior == nil {
 		t.Fatalf("earlier run selection not saved: %v", err)
 	}
+	if s.placement.judged != 0 {
+		t.Fatalf("first mandatory measurement needed %d model selections, want none", s.placement.judged)
+	}
 	priorBefore := proto.CloneOf(prior)
 
 	s.placement.unknown = true
@@ -323,9 +329,9 @@ func TestUnresolvedRecoveredExclusionIsRefused(t *testing.T) {
 	if s.sched.offered != 1 {
 		t.Fatalf("unresolved exclusion offered a run: %d offers", s.sched.offered)
 	}
-	// The run judgment, then the focused reassessment and its one reassessment again.
-	if s.placement.judged != 3 {
-		t.Fatalf("judged %d selections, want the run and two focused reassessments", s.placement.judged)
+	// The focused reassessment and its follow-up both require judgment.
+	if s.placement.judged != 2 {
+		t.Fatalf("judged %d selections, want two focused reassessments", s.placement.judged)
 	}
 	if filed, _ := s.p.st.ProofDelivery(ctx, s.a, s.spec.Change, s.selectionID()+"/exclusion"); filed != nil {
 		t.Fatalf("unresolved exclusion filed: %v", filed)
