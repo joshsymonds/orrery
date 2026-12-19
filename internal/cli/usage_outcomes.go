@@ -256,10 +256,10 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 
 // Resolve ownership across the entire controller, even when reporting a single change.
 const outcomeOwners = outcomeSteps + `, owners AS (
-    SELECT MIN(id) AS id, claude_session FROM sessions WHERE claude_session <> ''
-    GROUP BY claude_session HAVING COUNT(*) = 1
+    SELECT MIN(id) AS id, usage_key FROM session_usage_keys WHERE usage_key <> ''
+    GROUP BY usage_key HAVING COUNT(*) = 1
 )
-SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value, COALESCE(o.claude_session,'')
+SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value, COALESCE(o.usage_key,'')
 FROM work w LEFT JOIN owners o ON o.id = w.id
 ORDER BY w.epic,w.task,w.started,w.id`
 
