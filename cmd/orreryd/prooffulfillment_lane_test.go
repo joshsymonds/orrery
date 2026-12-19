@@ -108,15 +108,20 @@ func (f *failingReads) Delivery(ctx context.Context, req *v1.DeliveryGetRequest)
 	return f.Store.Delivery(ctx, req)
 }
 
-func (f *failingReads) FulfillmentReady(ctx context.Context, d *v1.DeliveryRecord, at time.Time) error {
+func (f *failingReads) FulfillmentReady(
+	ctx context.Context,
+	d *v1.DeliveryRecord,
+	unreadBy string,
+	at time.Time,
+) (string, error) {
 	f.mu.Lock()
 	f.ready = append(f.ready, at)
 	err := f.readyErr
 	f.mu.Unlock()
 	if err != nil {
-		return err
+		return "", err
 	}
-	return f.Store.FulfillmentReady(ctx, d, at)
+	return f.Store.FulfillmentReady(ctx, d, unreadBy, at)
 }
 
 func (f *failingReads) FulfillmentGap(ctx context.Context, d *v1.DeliveryRecord, reason string, at time.Time) error {
@@ -229,10 +234,8 @@ func TestCollectionRequeuesAfterAFailedRead(t *testing.T) {
 	}
 }
 
-// The ready wake belongs to a collection that settled with nothing outstanding and asked the Director nothing. A pass
-// that asked the Director gave it its wake already, at the first question, and a repeat of a settled pass gives the same
-// words again, which wakes no one. The wake is stamped on the controller's clock.
-func TestOrdinaryReadyOnlyAfterAQuietSettledPass(t *testing.T) {
+// Settlement is recorded on the controller's clock, including when the Director answered in this pass.
+func TestOrdinaryReadyAfterEachSettledPass(t *testing.T) {
 	t.Parallel()
 	f := newDeliveryCase(t, false, false)
 	f.shipBoth(t)
@@ -247,15 +250,15 @@ func TestOrdinaryReadyOnlyAfterAQuietSettledPass(t *testing.T) {
 	if run := <-director; run.err != nil || len(run.answered) != 2 {
 		t.Fatalf("Director: %+v", run)
 	}
-	if len(reads.ready) != 0 {
-		t.Fatalf("a pass that asked the Director also gave the ready wake: %v", reads.ready)
+	if len(reads.ready) != 1 || !reads.ready[0].Equal(f.stages.host.fleetNow()) {
+		t.Fatalf("missing settlement after the Director answered: %v", reads.ready)
 	}
 	select {
 	case <-judge.asked:
 	default:
 	}
 	f.collectWithoutQuestions(t, judge)
-	if len(reads.ready) != 1 || !reads.ready[0].Equal(f.stages.host.fleetNow()) || len(reads.gaps) != 0 {
+	if len(reads.ready) != 2 || !reads.ready[1].Equal(f.stages.host.fleetNow()) || len(reads.gaps) != 0 {
 		t.Fatalf("settled pass: ready %v gaps %v", reads.ready, reads.gaps)
 	}
 

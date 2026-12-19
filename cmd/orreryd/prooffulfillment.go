@@ -29,7 +29,7 @@ const fulfillmentRetry = 5 * time.Second
 type collectionStore interface {
 	PendingFulfillments(ctx context.Context, changes ...string) ([]string, error)
 	Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
-	FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) error
+	FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, unreadBy string, at time.Time) (string, error)
 	FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord, reason string, at time.Time) error
 }
 
@@ -316,7 +316,7 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	requeued := false
 	defer func() {
 		outcome := collected(ctx, receivers, requeued, err)
-		if readyErr := c.ready(ctx, d, pass, outcome); readyErr != nil {
+		if readyErr := c.ready(ctx, d, pass, &outcome); readyErr != nil {
 			err = errors.Join(err, readyErr)
 			outcome = collected(ctx, receivers, requeued, err)
 		}
@@ -364,17 +364,19 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	return errors.Join(errors.Join(gaps...), claimsErr)
 }
 
-// ready wakes the working Director after a quiet, settled pass. The desk already woke the Director
-// if the pass asked a question. The Director reads until collection settles or reports a gap.
+// ready publishes settlement even when a question was served during a read without a wake.
+// The desk finishes the event only with a read of the settled page.
 func (c *fulfillmentCollector) ready(
-	ctx context.Context, d *v1.DeliveryRecord, pass *deskCollection, outcome collectionOutcome,
+	ctx context.Context, d *v1.DeliveryRecord, pass *deskCollection, outcome *collectionOutcome,
 ) error {
-	if !outcome.settled || outcome.gap != "" || pass.asked() {
+	if !outcome.settled || outcome.gap != "" {
 		return nil
 	}
-	if err := c.store.FulfillmentReady(ctx, d, c.stages.host.fleetNow()); err != nil {
+	event, err := c.store.FulfillmentReady(ctx, d, pass.unreadBy(), c.stages.host.fleetNow())
+	if err != nil {
 		return fmt.Errorf("notify fulfillment Director: %w", err)
 	}
+	outcome.event = event
 	return nil
 }
 

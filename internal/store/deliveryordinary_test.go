@@ -27,11 +27,11 @@ func TestOrdinaryDeliveryHoldsCombinedWakeUntilCollectionIsReady(t *testing.T) {
 	proofRun(t, s, "joined", graphSecondID, "R7", rows[1].Base, runItem())
 	requireDesignEvents(t, s, nil)
 
-	if err := s.FulfillmentReady(ctx, currentGraph(t, s), steerTellAt()); err != nil {
+	if _, err := s.FulfillmentReady(ctx, currentGraph(t, s), "", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
 	ready := requireDirectorWake(t, s, "writer", combinedResult)
-	if err := s.FulfillmentReady(ctx, currentGraph(t, s), steerTellAt()); err != nil {
+	if _, err := s.FulfillmentReady(ctx, currentGraph(t, s), "", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
 	if again := requireDirectorWake(t, s, "writer", combinedResult); again.ID != ready.ID {
@@ -65,7 +65,7 @@ func TestOrdinaryDeliveryCollectionGapWakesAndItsResolutionWakesAgain(t *testing
 		t.Fatal(err)
 	}
 	gap := requireDirectorWake(t, s, "writer", "Collection gap: verifier unavailable")
-	if err := s.FulfillmentReady(ctx, held, steerTellAt()); err != nil {
+	if _, err := s.FulfillmentReady(ctx, held, "", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
 	resolved := requireDirectorWake(t, s, "writer", combinedResult)
@@ -109,7 +109,7 @@ func TestOrdinaryDeliveryAssessmentsWakeAfreshEachTime(t *testing.T) {
 		t.Fatalf("second assessment wake %q after %q, outbox %+v", second, first, again)
 	}
 
-	if err = s.FulfillmentReady(ctx, held, steerTellAt()); err != nil {
+	if _, err = s.FulfillmentReady(ctx, held, "", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
 	if ready := requireDirectorWake(t, s, "writer", combinedResult); ready.ID != second {
@@ -220,7 +220,7 @@ func TestOrdinaryDeliveryTurnEndRaisesAnUnjudgedSettlementAcrossARestart(t *test
 	s = reopenOrdinary(t, s)
 	settled := func() {
 		t.Helper()
-		if readyErr := s.FulfillmentReady(ctx, currentGraph(t, s), steerTellAt()); readyErr != nil {
+		if _, readyErr := s.FulfillmentReady(ctx, currentGraph(t, s), "", steerTellAt()); readyErr != nil {
 			t.Fatal(readyErr)
 		}
 	}

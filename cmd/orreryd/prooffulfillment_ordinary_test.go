@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -594,5 +595,144 @@ func TestOrdinaryFulfillmentDispatchesUnreadQuestionAfterTurn(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("unread assessment did not dispatch after turn end")
+	}
+}
+
+// The Director answers its last question before the evidence finishes. A consumed
+// re-arm cannot carry the later settlement. Reading it must finish the new event.
+func TestFulfillmentSettlesAfterDirectorLeft(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	ctx := t.Context()
+	contract, actor := f.director(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk := f.stages.assessments
+	pass := desk.collecting(d)
+	defer desk.post(actor, contract, deskQuestion("last"), acceptAnswer)()
+	if err = desk.summon(ctx, actor, contract); err != nil {
+		t.Fatal(err)
+	}
+	if page, readErr := desk.Outstanding(ctx, actor, contract, f.combination(contract)); readErr != nil ||
+		len(page.Assessments) != 1 {
+		t.Fatalf("assessment page: %+v, %v", page, readErr)
+	}
+	if err = desk.Answer(ctx, actor, contract, "last", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.endDirectorTurn(t, actor)
+	rearmed := f.assessmentEvent(t, contract, actor)
+	if err = f.st.MarkCallerEvent(ctx, rearmed, actor, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	f.endDirectorTurn(t, actor)
+	outcome := collectionOutcome{settled: true}
+	if err = f.collector.ready(ctx, d, pass, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	pass.end(d.Snapshot, outcome)
+	event := f.assessmentEvent(t, contract, actor)
+	if event == rearmed {
+		t.Fatalf("reused consumed event %s", event)
+	}
+	page, err := desk.Outstanding(ctx, actor, contract, f.combination(contract))
+	if err != nil || len(page.Assessments) != 0 || page.Gap != "" || page.Idle || page.Closed {
+		t.Fatalf("settled page: %+v, %v", page, err)
+	}
+	if marked, markErr := f.st.CallerEventMarked(ctx, event, actor); markErr != nil || !marked {
+		t.Fatalf("settled page left %s owed: %v", event, markErr)
+	}
+}
+
+func (f *deliveryCase) endDirectorTurn(t *testing.T, actor string) {
+	t.Helper()
+	if err := f.st.FulfillmentTurnEnded(t.Context(), actor, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *deliveryCase) assessmentEvent(t *testing.T, contract, actor string) string {
+	t.Helper()
+	events, err := f.st.DesignEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if e.Recipient.ID == actor && slices.Contains(e.Line.IDs, contract) &&
+			strings.Contains(e.Line.Words, "context=assessment") {
+			return e.ID
+		}
+	}
+	t.Fatalf("missing assessment for %s on %s: %+v", actor, contract, events)
+	return ""
+}
+
+// A read already in progress can carry the settlement. A consumed assessment
+// needs no new generation, and an earlier collection gap must be replaced.
+func TestFulfillmentSettlesDuringDirectorRead(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	ctx := t.Context()
+	contract, actor := f.director(t)
+	d, err := f.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk := f.stages.assessments
+	pass := desk.collecting(d)
+	defer desk.post(actor, contract, deskQuestion("last"), acceptAnswer)()
+	if err = desk.summon(ctx, actor, contract); err != nil {
+		t.Fatal(err)
+	}
+	first := f.assessmentEvent(t, contract, actor)
+	if _, err = desk.Outstanding(ctx, actor, contract, f.combination(contract)); err != nil {
+		t.Fatal(err)
+	}
+	if err = desk.Answer(ctx, actor, contract, "last", nil); err != nil {
+		t.Fatal(err)
+	}
+	reader := deskReader{actor, contract}
+	desk.enter(reader)
+	defer func() {
+		if leaveErr := desk.leave(ctx, reader); leaveErr != nil {
+			t.Error(leaveErr)
+		}
+	}()
+	outcome := collectionOutcome{settled: true}
+	if err = f.collector.ready(ctx, d, pass, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	pass.end(d.Snapshot, outcome)
+	if events, listErr := f.st.DesignEvents(ctx); listErr != nil || len(events) != 0 {
+		t.Fatalf("duplicated %s with a read present: %+v, %v", first, events, listErr)
+	}
+	if err = f.st.FulfillmentGap(ctx, d, "offline", routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	pass = desk.collecting(d)
+	defer desk.post(actor, contract, deskQuestion("recovered"), acceptAnswer)()
+	if err = desk.summon(ctx, actor, contract); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = desk.Outstanding(ctx, actor, contract, f.combination(contract)); err != nil {
+		t.Fatal(err)
+	}
+	if err = desk.Answer(ctx, actor, contract, "recovered", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.collector.ready(ctx, d, pass, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	pass.end(d.Snapshot, outcome)
+	event := f.assessmentEvent(t, contract, actor)
+	if _, err = desk.Outstanding(ctx, actor, contract, f.combination(contract)); err != nil {
+		t.Fatal(err)
+	}
+	if marked, markErr := f.st.CallerEventMarked(ctx, event, actor); markErr != nil || !marked {
+		t.Fatalf("settled read left the replacement for the gap owed: %s, %v", event, markErr)
 	}
 }

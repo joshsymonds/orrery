@@ -92,8 +92,9 @@ type deskPass struct {
 	delivery *v1.DeliveryRecord
 	// waking is non-nil while the store writes a wake for this contract.
 	waking chan struct{}
-	// posts counts the questions posted on the contract.
-	posts uint64
+	// director received questions in this pass. ready is the event a settled read finishes.
+	director string
+	ready    string
 }
 
 // collectionOutcome is how a pass ended. The zero value is a pass that requeued itself or was interrupted, which
@@ -101,14 +102,14 @@ type deskPass struct {
 type collectionOutcome struct {
 	settled bool
 	gap     string
+	event   string
 }
 
 // deskCollection is one pass's mark on the desk.
 type deskCollection struct {
-	desk  *fulfillmentDesk
-	pass  *deskPass
-	posts uint64
-	once  sync.Once
+	desk *fulfillmentDesk
+	pass *deskPass
+	once sync.Once
 }
 
 func newFulfillmentDesk(notice deskNotice, now func() time.Time) *fulfillmentDesk {
@@ -176,16 +177,22 @@ func combination(snapshot string) string {
 	return key
 }
 
+// Capture the event with its page so a later collection cannot be marked by an earlier read.
+type deskPage struct {
+	enginehost.AssessmentPage
+	event string
+}
+
 // look returns what is outstanding for director on contract, and whether the read can return now. A read returns once
 // a question is addressed to it, once collection of the snapshot's combination has settled, or once the boot pass has
 // passed with no collection of contract queued or recorded. Otherwise wake closes at the next change.
-func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.AssessmentPage, bool, <-chan struct{}) {
+func (d *fulfillmentDesk) look(director, contract, snapshot string) (deskPage, bool, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.waitsOnAnother(director, contract) {
 		d.stir()
 	}
-	var page enginehost.AssessmentPage
+	var page deskPage
 	for _, key := range d.addressed(director, contract) {
 		page.Assessments = append(page.Assessments, d.open[key].question)
 	}
@@ -201,6 +208,7 @@ func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.
 		return page, false, d.changed
 	}
 	page.Gap = pass.gap
+	page.event = pass.ready
 	return page, true, d.changed
 }
 
@@ -254,15 +262,19 @@ func (d *fulfillmentDesk) collecting(delivery *v1.DeliveryRecord) *deskCollectio
 	pass := d.passOf(delivery.GetContract())
 	pass.active++
 	pass.settled = false
+	pass.director = ""
 	pass.delivery = delivery
-	return &deskCollection{desk: d, pass: pass, posts: pass.posts}
+	return &deskCollection{desk: d, pass: pass}
 }
 
-// asked reports whether a question was posted on the contract since the pass began.
-func (c *deskCollection) asked() bool {
+// unreadBy names the Director who answered but has no read waiting for settlement.
+func (c *deskCollection) unreadBy() string {
 	c.desk.mu.Lock()
 	defer c.desk.mu.Unlock()
-	return c.pass.posts != c.posts
+	if c.desk.present[deskReader{c.pass.director, c.pass.delivery.GetContract()}] > 0 {
+		return ""
+	}
+	return c.pass.director
 }
 
 // end ends the pass with the snapshot it collected and how it ended. Only the first call counts.
@@ -271,6 +283,7 @@ func (c *deskCollection) end(snapshot string, outcome collectionOutcome) {
 		c.desk.mu.Lock()
 		defer c.desk.mu.Unlock()
 		c.pass.active--
+		c.pass.ready = outcome.event
 		c.pass.settled, c.pass.snapshot, c.pass.gap = outcome.settled, snapshot, outcome.gap
 		c.desk.notify()
 	})
@@ -288,7 +301,7 @@ func (d *fulfillmentDesk) post(
 	d.seq++
 	key := d.seq
 	d.open[key] = &deskAssessment{director: director, contract: contract, question: question, answer: answer}
-	d.passOf(contract).posts++
+	d.passOf(contract).director = director
 	d.notify()
 	return func() {
 		d.lockAfterWake(contract)
@@ -401,7 +414,7 @@ func (d *fulfillmentDesk) leave(ctx context.Context, reader deskReader) error {
 
 // serve marks the questions of page returned to director, after marking finished the wakes raised for them. A wake
 // that cannot be marked leaves its questions unreturned, so the wake stays owed.
-func (d *fulfillmentDesk) serve(ctx context.Context, reader deskReader, page enginehost.AssessmentPage) error {
+func (d *fulfillmentDesk) serve(ctx context.Context, reader deskReader, page deskPage) error {
 	ids := make([]string, 0, len(page.Assessments))
 	for _, a := range page.Assessments {
 		ids = append(ids, a.Request.GetId())
@@ -409,6 +422,9 @@ func (d *fulfillmentDesk) serve(ctx context.Context, reader deskReader, page eng
 	d.mu.Lock()
 	var served []*deskAssessment
 	var wakes []string
+	if page.event != "" {
+		wakes = append(wakes, page.event)
+	}
 	for _, key := range d.addressed(reader.director, reader.contract) {
 		a := d.open[key]
 		if !slices.Contains(ids, a.question.Request.GetId()) {
@@ -459,7 +475,7 @@ func (d *fulfillmentDesk) Outstanding(
 			if serveErr := d.serve(ctx, reader, found); serveErr != nil {
 				return enginehost.AssessmentPage{}, serveErr
 			}
-			return found, nil
+			return found.AssessmentPage, nil
 		}
 		select {
 		case <-ctx.Done():
