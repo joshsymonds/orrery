@@ -382,3 +382,21 @@ func TestBlockedproofCountsPhysicalCommands(t *testing.T) {
 		}
 	}
 }
+
+// A second failure notice cannot stand in for news that the release resumed.
+func TestBlockedproofDirectorRejectsRepeatedNotices(t *testing.T) {
+	t.Parallel()
+	b := &blockedRun{d: newDelivery()}
+	notice := &turn{role: "director"}
+	notice.Caller = sessionID
+	for _, detail := range []string{"release proof", "release resumed at step 1,"} {
+		notice.Prompt = strings.Replace(wakeHandoff, "TestNeighbor", detail, 1)
+		if _, err := b.play(t.Context(), notice); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.play(t.Context(), notice); err == nil {
+			t.Errorf("Director accepted repeated %q", detail)
+		}
+		b.recovered.Store(true)
+	}
+}

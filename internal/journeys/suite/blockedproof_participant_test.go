@@ -56,10 +56,11 @@ func blockedProject(files map[string]string) error {
 }
 
 type blockedRun struct {
-	d                    *delivery
-	restarted, recovered atomic.Bool
-	handed               atomic.Pointer[string]
-	candidate            atomic.Pointer[string]
+	d                            *delivery
+	restarted, recovered         atomic.Bool
+	blockedNotice, resumedNotice atomic.Bool
+	handed                       atomic.Pointer[string]
+	candidate                    atomic.Pointer[string]
 }
 
 func (b *blockedRun) play(ctx context.Context, t *turn) (string, error) {
@@ -69,8 +70,14 @@ func (b *blockedRun) play(ctx context.Context, t *turn) (string, error) {
 	case t.role == "planner" && b.d.planned.Load():
 		return b.replan(ctx, t)
 	case t.role == "director" && failureNotice(t.Prompt) && strings.Contains(t.Prompt, "release proof"):
+		if b.blockedNotice.Swap(true) {
+			return "", errors.New("blockedproof: repeated failure notice")
+		}
 		return "Publication is blocked. The planner must restore the missing reference and recheck the candidate.", nil
 	case t.role == "director" && failureNotice(t.Prompt) && b.recovered.Load() && strings.Contains(t.Prompt, "release resumed at step 1,"):
+		if b.resumedNotice.Swap(true) {
+			return "", errors.New("blockedproof: repeated resume notice")
+		}
 		return "The release has resumed. I will check the combined delivery after publication.", nil
 	case t.role == "integrator":
 		events := t.rec.Snapshot()
