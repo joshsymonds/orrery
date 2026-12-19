@@ -26,3 +26,7 @@ Each lead may make local reversible implementation decisions consistent with the
 1. Reproduce the failures on the common revision. Integrate the three increments privately and run the relevant Journeys against that candidate. Keep missing coverage visible.
 2. Have fresh Fable review the combined increment, implement findings and verify before merging to `phase3/delivery`. Keep the controls and measured deltas alongside the review.
 3. Require the full [readiness evidence](readiness.md#what-counts-as-ready) before recommending a release or self-development. The first three increments alone do not establish readiness.
+
+## First integrated evidence
+
+The [measurements and review record](../research/2026-12-19/readiness.md) cover the first controller correction, the narrow CLI case and the offline comparison. The private release still exercises only the two Git refs. Separate tag, pin, controller and fleet effects remain open alongside the query and overlap cases. Keep the default controller unchanged and operate directly until the readiness criteria are met.
