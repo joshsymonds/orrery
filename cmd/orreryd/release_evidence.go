@@ -64,17 +64,10 @@ func (p *productionStages) ReleaseEvidence(
 		}
 		live, readErr := discovery.DiscoverStage(ctx, auth, key, in)
 		if readErr != nil {
-			// A failed probe supplies no credit. Only the decision pass can
-			// obtain a new proof. Preserve ownership and integrity failures.
-			if ctx.Err() != nil || errors.Is(readErr, proof.ErrForbidden) ||
-				errors.Is(readErr, proof.ErrStale) || errors.Is(readErr, proof.ErrIntegrity) {
-				return nil, fmt.Errorf("recheck release inputs for %s: %w", row.Obligation, readErr)
+			if failure := releaseProbeFailure(ctx, row.Obligation, readErr, drive); failure != nil {
+				return nil, failure
 			}
-			if drive {
-				continue
-			}
-			return nil, fmt.Errorf("could not measure release inputs for %s (%w): %w",
-				row.Obligation, proof.ErrStale, readErr)
+			continue
 		}
 		if mismatch := checkReleaseInputs(row.Obligation, in, live); mismatch == nil {
 			out[row.Obligation] = row
@@ -83,6 +76,19 @@ func (p *productionStages) ReleaseEvidence(
 		}
 	}
 	return out, nil
+}
+
+// A failed probe supplies no credit. Only the decision pass can obtain
+// new proof. Preserve cancellation, ownership and integrity failures.
+func releaseProbeFailure(ctx context.Context, obligation string, readErr error, drive bool) error {
+	if ctx.Err() != nil || errors.Is(readErr, proof.ErrForbidden) ||
+		errors.Is(readErr, proof.ErrStale) || errors.Is(readErr, proof.ErrIntegrity) {
+		return fmt.Errorf("recheck release inputs for %s: %w", obligation, readErr)
+	}
+	if drive {
+		return nil
+	}
+	return fmt.Errorf("could not measure release inputs for %s (%w): %w", obligation, proof.ErrStale, readErr)
 }
 
 func checkReleaseInputs(id string, in proof.InputRequest, live proof.ResolvedInputs) error {
