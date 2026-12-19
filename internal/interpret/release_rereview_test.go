@@ -43,9 +43,18 @@ func newStaleWorld(t *testing.T, file string, before func(w *releaseWorld)) stal
 	w.endStep(w.stepID(1), "returned", "blocked", map[string]any{
 		"status": "blocked", "evidence": "the tag was refused",
 	})
-	w.pass()
-	if starts := w.integratorStarts(); len(starts) != 2 || starts[1].ID != w.generationID("integrator") {
-		t.Fatalf("integrator starts = %+v, want the round of generation 1", starts)
+	log := w.pass()
+	starts := w.integratorStarts()
+	if len(starts) != 2 || starts[1].ID != w.generationID("integrator") {
+		t.Fatalf("want a second integrator at generation 1, got %d starts. Release pass logged %q", len(starts), log)
+	}
+	// A new tip needs its own selection before the integrator can use it.
+	flow := w.flowOf(runEpic)
+	shipping := releaseRunsOf(flow.Releases, store.ReleasePartShipping)
+	if len(shipping) == 0 || shipping[len(shipping)-1].End != store.ShippingSelected ||
+		shipping[len(shipping)-1].Start != flow.Epic.StoredBase || starts[1].Revision != flow.Epic.StoredBase {
+		t.Fatalf("want generation 1 on selected tip %s, got revision %s and shipping %+v",
+			flow.Epic.StoredBase, starts[1].Revision, shipping)
 	}
 	return staleWorld{releaseWorld: w, candidate: candidate, tip: tip, moved: moved, reviewer: reviewer}
 }
