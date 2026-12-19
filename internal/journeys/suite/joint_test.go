@@ -126,8 +126,8 @@ func jointWork(events []journeys.Event) bool {
 	budget["verifier/git"] += 10
 	budget["verifier/orrery"] += 17
 	budget["prompt/director"]++
-	delete(budget, "director/combined")
-	budget["director/judgment"] = 4
+	delete(budget, "event/director/combined")
+	budget["event/director/judgment"] = 4
 	// Four proposal reads/writes, four calls for the partial judgment,
 	// 34 for the four answers, five desk reads and 13 final judgment calls.
 	budget["director/orrery"] = 4 + 4 + 34 + 5 + 13
