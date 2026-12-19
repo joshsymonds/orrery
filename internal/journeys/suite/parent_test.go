@@ -24,7 +24,6 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		nativeRolesRoute(nativeRolesDelivery()),
 		remoteCase(),
 		blockedproofCase(),
-		proofRestartCase(),
 		findingCase(),
 		jointCase(),
 		fanoutCase(),
@@ -40,7 +39,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		ordinaryMoveAgain(),
 		ordinarySatisfied(),
 		refusedDelivery(true),
-		countTests(ordinaryRestart(), 4),
+		proofRestartCase(),
 		adoption(),
 		dialog("happy"),
 		dialog("dropped-stream"),
@@ -58,6 +57,10 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		})
 	}
 	if explicit {
+		// Both public selectors share a single interrupted review in combined packs.
+		if proof == "case-"+restartName {
+			proof = "case-" + ordinaryRestartCase
+		}
 		return registry.Pack(all, proof)
 	}
 	return registry.Select(all, nil)

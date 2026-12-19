@@ -259,17 +259,25 @@ func TestProofRestartVerdictRejectsEachFault(t *testing.T) {
 func TestProofRestartCaseIsRegistered(t *testing.T) {
 	t.Parallel()
 	want := append(slices.Concat(ordinaryRestart().Required, proofRestartRequired()), "go-test-invocations")
-	for _, pack := range []string{"proof", "recovery", "case-" + restartName} {
+	for _, pack := range []string{"all", "private-delivery", "proof", "recovery", "case-" + restartName, "case-" + ordinaryRestartCase} {
 		got, err := selectCases(pack, true)
 		if err != nil {
 			t.Fatalf("%s pack: %v", pack, err)
 		}
-		i := slices.IndexFunc(got, func(sc journeys.Scenario) bool { return sc.Name == restartName })
+		i := -1
+		for idx, candidate := range got {
+			if candidate.Name == restartName || candidate.Name == ordinaryRestartCase {
+				if i >= 0 {
+					t.Fatalf("%s runs the same interruption twice", pack)
+				}
+				i = idx
+			}
+		}
 		if i < 0 {
 			t.Fatalf("%s pack lacks %s", pack, restartName)
 		}
 		sc := got[i]
-		if sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, []string{"proof", "recovery"}) ||
+		if sc.Smoke || !sc.Sad || !slices.Equal(sc.Groups, ordinaryRestart().Groups) ||
 			!slices.Equal(sc.Required, want) || sc.Setup == nil || sc.Actor == nil || sc.Verdict == nil ||
 			sc.Cleanup == nil {
 			t.Errorf("case = smoke=%v sad=%v %v %v, want proof and recovery with %v", sc.Smoke, sc.Sad, sc.Groups,

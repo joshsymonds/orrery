@@ -67,8 +67,6 @@ func proofRestartRequired() []string {
 func proofRestartCase() journeys.Scenario {
 	sc := ordinaryRestart()
 	delivered := sc.Verdict
-	sc.Name = restartName
-	sc.Groups = []string{"proof", "recovery"}
 	sc.Required = slices.Concat(sc.Required, proofRestartRequired())
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return slices.Concat(delivered(events), proofRestartChecks(events))
