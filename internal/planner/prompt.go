@@ -20,7 +20,24 @@ import (
 )
 
 //go:embed role.md
-var role string
+var roleText string
+
+// Keep one source for both roles. Only paragraphs explicitly marked as recovery
+// instructions can be left out of the first private turn.
+//
+//nolint:gochecknoglobals // Immutable renderings of the embedded role, shared by all turns.
+var role, creationRole = plannerRoles()
+
+func plannerRoles() (string, string) {
+	const recovery = "<!-- recovery -->\n"
+	var initial []string
+	for paragraph := range strings.SplitSeq(roleText, "\n\n") {
+		if !strings.HasPrefix(paragraph, recovery) {
+			initial = append(initial, paragraph)
+		}
+	}
+	return strings.ReplaceAll(roleText, recovery, ""), strings.Join(initial, "\n\n")
+}
 
 // What a section says when it has no lines, and the states a turn is read by.
 const (
@@ -54,6 +71,16 @@ type Held struct {
 	ordinary       bool
 }
 
+// A turn claims all pending triggers together. Keep the full role for any other
+// wake, a reclaimed creation trigger, or work already present when the turn reads it.
+func (held Held) turnRole(epic store.ChangeRow, turn int64, triggers []store.EpicTrigger) string {
+	if held.ordinary && turn == 1 && len(triggers) == 1 && triggers[0].ID == "created" &&
+		epic.Parked == "" && len(epic.Tasks) == 0 && len(epic.Questions) == 0 && !held.Waiting {
+		return creationRole
+	}
+	return role
+}
+
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // step tool for the epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
@@ -75,7 +102,7 @@ func Prompt(
 	history store.ParkHistory,
 ) (string, error) {
 	var out strings.Builder
-	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
+	fmt.Fprintln(&out, strings.TrimRight(held.turnRole(epic, turn, triggers), "\n"))
 	WriteSection(&out, "Reading the Change", readingLines(epic.ID))
 	last, found := lastTurn(epic.Turns, turn)
 	contract, err := CompactContractLines(epic)
