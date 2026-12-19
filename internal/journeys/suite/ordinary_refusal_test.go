@@ -121,6 +121,11 @@ func (d *delivery) noPublication(ctx context.Context) error {
 		return errors.New("destination changed before approval")
 	}
 	entries, err := os.ReadDir(gateEffects)
+	// Before the first project script the effect directory does not exist yet.
+	// Both Git destinations have already been checked independently.
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return errors.New("no effects readable")
 	}

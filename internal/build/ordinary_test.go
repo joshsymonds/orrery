@@ -83,6 +83,8 @@ func TestDecideOrdinary(t *testing.T) {
 	redRerun := red
 	redRerun.Rerun = 1
 	implement := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1}
+	reassess := implement
+	reassess.Held = HeldParked
 	green := store.TaskBuild{Stage: StageGreen, Base: decideBranch, Attempt: 1, Revision: ordinaryCommit}
 	greenRerun := green
 	greenRerun.Rerun = 1
@@ -127,10 +129,12 @@ func TestDecideOrdinary(t *testing.T) {
 			want: Action{Kind: ActMove, Next: implement},
 		},
 		{
-			name: "red passing at the base moves to the implementer with a note",
+			name: "red passing at the base asks the planner before implementation",
 			view: ordinaryView(red, endedCheck("red-check", decideBranch, 0, "PASS\n")),
 			want: Action{
-				Kind: ActMove, Next: implement, Notes: []string{passedAtBase}, Tells: []string{passedAtBase},
+				Kind:   ActPark,
+				Next:   reassess,
+				Reason: passedAtBase + ". Reassess the remaining work. retry_task continues from this receipt without repeating the capture.",
 			},
 		},
 		{

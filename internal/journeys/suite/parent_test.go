@@ -31,6 +31,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		countTests(proposal(), 4, 11),
 		countTests(ordinaryDelivery(), 3, 4),
 		ordinaryRefusal(),
+		ordinarySatisfied(),
 		countTests(ordinaryRestart(), 3, 4),
 		adoption(),
 		dialog("happy"),
@@ -105,14 +106,18 @@ func TestPrivateControllerSelection(t *testing.T) {
 		}
 	}
 	slices.Sort(tagged)
-	if !slices.Equal(tagged, []string{"ordinary-delivery", "ordinary-refusal", ordinaryRestartCase}) {
+	if !slices.Equal(
+		tagged,
+		[]string{"ordinary-delivery", "ordinary-refusal", ordinaryRestartCase, "ordinary-satisfied"},
+	) {
 		t.Errorf("unexpected private cases %v", tagged)
 	}
 }
 
 // Keep production controls on the untagged daemon even in mixed runs.
 func privateController(name string) bool {
-	return name == "ordinary-delivery" || name == "ordinary-refusal" || name == ordinaryRestartCase
+	return name == "ordinary-delivery" || name == "ordinary-refusal" || name == ordinaryRestartCase ||
+		name == "ordinary-satisfied"
 }
 
 func (r runner) experiment(t *testing.T, cases []journeys.Scenario) runner {

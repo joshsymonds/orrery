@@ -75,11 +75,46 @@ func decideOrdinary(view View) Action {
 	case store.EnvironmentExited(check.Exit, check.TimedOut):
 		return environmentRerun(view, unit, ordinaryRepeated(view), reproStderr(*check))
 	case build.Stage == StageRed:
-		return redAdvance(view, build, ordinaryRedOutcome(*check))
+		return reassessBaseline(view, build, *check)
 	case check.Exit != 0 || check.TimedOut:
 		return spend(view, greenFailure(view.Task, ordinaryGreenFailure(*check)))
 	}
 	return Action{Kind: ActMove, Next: greenAdvance(view.Task, build)}
+}
+
+// The planned edit assumed a failing baseline. Give the planner the actual
+// receipt before starting a writer. Park at the next position so a decision
+// to continue consumes the existing receipt. A timeout has no result to
+// consume, so a retry of that capture starts a fresh attempt.
+func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) Action {
+	outcome := ordinaryRedOutcome(check)
+	if check.TimedOut {
+		build.Held = HeldParked
+		return Action{
+			Kind: ActPark,
+			Next: build,
+			Reason: fmt.Sprintf(
+				"%s red: %s. retry_task repeats the incomplete capture.",
+				proofLabel(view.Task),
+				outcome,
+			),
+		}
+	}
+	action := redAdvance(view, build, outcome)
+	if outcome == "" || action.Kind != ActMove {
+		return action
+	}
+	next := action.Next
+	next.Held = HeldParked
+	return Action{
+		Kind: ActPark,
+		Next: next,
+		Reason: fmt.Sprintf(
+			"%s red: %s. Reassess the remaining work. retry_task continues from this receipt without repeating the capture.",
+			proofLabel(view.Task),
+			outcome,
+		),
+	}
 }
 
 // ordinaryRepeated returns the id of the first earlier check of view's unit that its check repeats, having exited
