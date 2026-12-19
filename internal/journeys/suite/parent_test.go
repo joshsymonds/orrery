@@ -129,7 +129,10 @@ func TestDeliveryProposalUsesIntegratedReview(t *testing.T) {
 		}
 		for _, check := range []string{"ordinary-acceptance", "go-test-invocations"} {
 			passes := func() bool {
-				return slices.ContainsFunc(sc.Verdict(events), func(c journeys.Check) bool { return c.Name == check && c.Pass })
+				return slices.ContainsFunc(
+					sc.Verdict(events),
+					func(c journeys.Check) bool { return c.Name == check && c.Pass },
+				)
 			}
 			if !passes() {
 				t.Errorf("%s rejected %s", name, check)

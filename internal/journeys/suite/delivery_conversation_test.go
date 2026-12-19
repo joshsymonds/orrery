@@ -21,7 +21,10 @@ func TestOwnerDeliveryTranscript(t *testing.T) {
 	valid := []*v1.ConversationItem{
 		{Kind: "prompt", Text: director.Prompt},
 		{Kind: "reply", Text: "Review the proposed agreement and plan."},
-		{Kind: "prompt", Text: `<orrery-event kind="design" id="test">verify the combined delivered result.</orrery-event>`},
+		{
+			Kind: "prompt",
+			Text: `<orrery-event kind="design" id="test">verify the combined delivered result.</orrery-event>`,
+		},
 		{Kind: "reply", Text: "The released greeting is verified."},
 	}
 	if !ownerTranscript(valid) {

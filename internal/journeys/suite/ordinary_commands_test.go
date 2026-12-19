@@ -72,14 +72,21 @@ if [[ ${1:-} == test ]]; then
         done
     }
     capture=(test -count=1 -v -run '^TestGreeting$' .)
+    farewell=(-count=1 -v -run '^TestFarewell$' .)
     kind=unknown
     if [[ ${GREETING_COMMAND_ENV-} == reviewed ]]; then
         if is "${capture[@]}" || is test -count=1 -json -run '^(TestGreeting)$' .; then
             kind=recipe
+        elif is test "${farewell[@]}"; then
+            kind=farewell-recipe
         fi
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
         if is "${capture[@]}"; then
             kind=direct
+        elif is test "${farewell[@]}"; then
+            kind=farewell-reproduction
+        elif is test -overlay=farewell-overlay.json "${farewell[@]}"; then
+            kind=farewell-capture
         elif is test -count=1 ./...; then
             kind=gate
         elif [[ -n ${ORRERY_RUN_INFO-} ]]; then
@@ -150,7 +157,20 @@ func collectGoTests(rec journeys.Recorder) error {
 			return readErr
 		}
 		kind := string(raw)
-		if !slices.Contains([]string{"recipe", "gate", "direct", "checkout", "whole", "changed"}, kind) {
+		if !slices.Contains(
+			[]string{
+				"recipe",
+				"gate",
+				"direct",
+				"checkout",
+				"whole",
+				"changed",
+				"farewell-recipe",
+				"farewell-reproduction",
+				"farewell-capture",
+			},
+			kind,
+		) {
 			kind = "unknown"
 		}
 		rec.Emit(journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: kind})

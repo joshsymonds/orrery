@@ -545,7 +545,13 @@ func TestProposeAudiencesIncludesTheInterfaceInBothScopes(t *testing.T) {
 func TestProposeIntegrationRetainsProjectReviewerInBothScopes(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, proposedRecord())
-	if err := director.ProposeIntegration(t.Context(), w.call, filepath.Join(t.TempDir(), "greeting"), journeyHost, requestAt()); err != nil {
+	if err := director.ProposeIntegration(
+		t.Context(),
+		w.call,
+		filepath.Join(t.TempDir(), "greeting"),
+		journeyHost,
+		requestAt(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	agreement := only(t, w.contracts.proposes, "contract_propose").GetContract()

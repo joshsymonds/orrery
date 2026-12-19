@@ -340,7 +340,8 @@ func gateChecksFor(events []journeys.Event, gates int) []journeys.Check {
 		!slices.ContainsFunc(proofs, func(l gateLaunch) bool { return !l.Reviewed }) &&
 		!slices.ContainsFunc(checks, func(l gateLaunch) bool { return l.Reviewed })
 	sizedAs := func(s gateSize) bool {
-		return s.Kind == string(grants.KindNodeCheck) && s.Cores != nil && *s.Cores == gateCores && s.Memory != nil && *s.Memory == gateNodeMemory
+		return s.Kind == string(grants.KindNodeCheck) && s.Cores != nil && *s.Cores == gateCores && s.Memory != nil &&
+			*s.Memory == gateNodeMemory
 	}
 	size := sized && len(sizes) > 0 && (gates <= 0 || len(sizes) == gates) &&
 		!slices.ContainsFunc(sizes, func(s gateSize) bool { return !s.Granted || s.Ruled || !sizedAs(s) })

@@ -371,7 +371,10 @@ func TestProjectConfigReadsWithProductionReaders(t *testing.T) {
 	for _, stage := range []string{"release", "fulfillment"} {
 		if !slices.ContainsFunc(c.policy.Bindings, func(b proof.StageBinding) bool {
 			return b.Stage == stage && b.Gate == "" && b.Scope.Required && slices.Contains(b.Scope.Phases, "claim") &&
-				slices.ContainsFunc(b.Scope.Phases, func(p string) bool { return slices.Contains(obligation.Scope.Phases, p) })
+				slices.ContainsFunc(
+					b.Scope.Phases,
+					func(p string) bool { return slices.Contains(obligation.Scope.Phases, p) },
+				)
 		}) {
 			t.Errorf("%s must prove both the accepted claim and %s", stage, obligation.ID)
 		}
@@ -711,11 +714,15 @@ func TestProjectBindsEachEvidenceReceiver(t *testing.T) {
 	_, claim := c.claimsDeclared(t)
 	_, named, _ := c.named(t)
 	for _, binding := range c.policy.Bindings {
-		if !slices.Contains([]string{"release", "fulfillment"}, binding.Stage) || !binding.Scope.Required || binding.Gate != "" {
+		if !slices.Contains([]string{"release", "fulfillment"}, binding.Stage) || !binding.Scope.Required ||
+			binding.Gate != "" {
 			t.Errorf("unexpected proof receiver %+v", binding)
 		}
 		for _, o := range []proof.Obligation{claim, named} {
-			if !slices.ContainsFunc(o.Scope.Phases, func(phase string) bool { return slices.Contains(binding.Scope.Phases, phase) }) {
+			if !slices.ContainsFunc(
+				o.Scope.Phases,
+				func(phase string) bool { return slices.Contains(binding.Scope.Phases, phase) },
+			) {
 				t.Errorf("missing %s binding at %s", o.ID, binding.Stage)
 			}
 		}

@@ -119,11 +119,16 @@ func cleanWakeTrace(t *testing.T, extraWake bool) []journeys.Event {
 			Outcome: outcome, Bytes: 10,
 		})
 	}
-	events = append(events, wakeConversation(t,
-		"prompt", director.Prompt,
-		"reply", "Review the proposed agreement and plan.",
-		"prompt", `<orrery-event kind="design" id="test">Contract `+director.ContractID+" v1, Plan 1: verify the combined delivered result.</orrery-event>",
-		"reply", "The released greeting is verified.",
+	events = append(events, wakeConversation(
+		t,
+		"prompt",
+		director.Prompt,
+		"reply",
+		"Review the proposed agreement and plan.",
+		"prompt",
+		`<orrery-event kind="design" id="test">Contract `+director.ContractID+" v1, Plan 1: verify the combined delivered result.</orrery-event>",
+		"reply",
+		"The released greeting is verified.",
 	)...)
 	return append(events, journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok"})
 }

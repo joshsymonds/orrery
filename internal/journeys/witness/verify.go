@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
@@ -70,17 +71,11 @@ type ruling struct {
 // return. It returns an error, and no ruling, for a prompt that pins no snapshot or asks for anything but a stage
 // review, and when ctx ends.
 func Verify(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
-	return verify(ctx, call, prompt, false)
-}
-
-// verify is Verify, ruling in each cited member on NamedTest, or, when selected, on every test that member's own
-// recorded commands selected by exact name.
-func verify(ctx context.Context, call Call, prompt string, selected bool) (json.RawMessage, error) {
 	snapshot, req, expectation, err := parse(prompt)
 	if err != nil {
 		return nil, err
 	}
-	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot, selected: selected}
+	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
 	if expectation != "" {
 		return v.joint(ctx, req, expectation)
 	}
@@ -202,12 +197,10 @@ func cited(list string) []string {
 	return ids
 }
 
-// verifier reads one Change's proof at one snapshot through the step session's proof_get. A selected verifier rules on
-// the tests each member's commands selected (VerifySelected), and any other on NamedTest.
+// verifier reads one Change's proof through a session pinned to one snapshot.
 type verifier struct {
 	call             Call
 	change, snapshot string
-	selected         bool
 	// shared holds the records this prompt's reads already answered at the snapshot, so a joint request's
 	// applicability and review checks read each once. It is nil, and nothing is shared, for any other request. A read
 	// that fails or finds nothing is never held.
@@ -295,10 +288,7 @@ func (v *verifier) review(ctx context.Context,
 		len(review.GetExpectationIds()) == 0 {
 		return ruling{}, ErrUnsupported
 	}
-	j := &judgment{candidate: candidate, snapshot: v.snapshot, subject: NamedTest}
-	if v.selected {
-		j.subject = "the tests each member selected"
-	}
+	j := &judgment{candidate: candidate, snapshot: v.snapshot, subject: "the tests each member selected"}
 	bound, err := v.expectations(ctx, review.GetExpectationIds(), receiver, j)
 	if err != nil {
 		return ruling{}, err
@@ -435,17 +425,14 @@ func (v *verifier) manifest(ctx context.Context, observation, id string, j *judg
 	return nil
 }
 
-// results reads every output member m of the observation cites, checks it against its recorded digest and returns
-// the tests it rules on with each terminal result go test reported for them. A selected verifier rules on each test a
-// recorded command selected (selectedTests), by the stdout that command recorded before it; any other rules on
-// NamedTest in every stdout.
+// The reporter saves stdout, stderr and command in that order. Judge every
+// exact selection against its own stdout and require the agreed witness.
 func (v *verifier) results(
 	ctx context.Context,
 	observation string,
 	m *v1.ProofRecord_Member,
 	j *judgment,
 ) ([]tested, error) {
-	var actions []string
 	var stdout []byte
 	var selected []tested
 	for _, out := range m.GetOutputs() {
@@ -467,17 +454,20 @@ func (v *verifier) results(
 		switch name := out.GetName(); {
 		case strings.HasSuffix(name, "-stdout"):
 			stdout = page.GetArtifact()
-			actions = append(actions, resultsOf(stdout, NamedTest)...)
-		case strings.HasSuffix(name, "-command") && v.selected:
+		case strings.HasSuffix(name, "-command"):
 			for _, test := range selectedTests(page.GetArtifact()) {
 				selected = append(selected, tested{name: test, actions: resultsOf(stdout, test)})
 			}
 		}
 	}
-	if v.selected {
-		return selected, nil
+	required := NamedTest
+	if v.change == director.JointChangeID && m.GetName() == "accepted-claim" {
+		required = "TestFarewell"
 	}
-	return []tested{{name: NamedTest, actions: actions}}, nil
+	if !slices.ContainsFunc(selected, func(test tested) bool { return test.name == required }) {
+		j.gapf("member %s did not select %s", m.GetName(), required)
+	}
+	return selected, nil
 }
 
 // assess is the assertion's outcome in one member: test's single terminal result, which the member's state and the
