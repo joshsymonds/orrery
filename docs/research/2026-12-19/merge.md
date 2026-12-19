@@ -27,6 +27,26 @@ To reproduce, run this from the repository root in the development shell. The [p
 
 The [activation switch](../../../internal/ordinary/experiment.go) applies to the daemon and its restarts. A standard binary cannot select it through an environment variable. Changing that default would also change the planner’s return format and the handling of work already in flight. The [owner’s reset decision](../../decisions/0010-delivery-replacement.md#cutover-update--19-december-2026) allows retiring affected work and replacing storage. This test loads reviewed files directly into a fresh fixture. Discarding old records cannot resolve a missing stage. Exercise the real policy through commissioned work and recover an interrupted delivery before relying on the switch.
 
+## What changed in the six Journeys
+
+At `1d74b9e8a` the [comparison](merge-runs.csv) passed all 157 checks. The six worlds ran in 40 seconds on Vermissian including the shared build, excluding the earlier unit tests. Run `scripts/test-journeys prove private-delivery` in a clean development checkout. The [per-role measurements](merge-roles.csv) separate starts, prompts and command replies. Each case had one acceptance and no subsequent owner intervention. The failed merge case requires a safe stop and handoff.
+
+| Case | Starts / prompts | Prompt bytes | Commands | Gates | Discoveries / runs |
+|---|---:|---:|---:|---:|---:|
+| Stable | 4 / 5 | 72,027 | 62 | 1 | 20 / 4 |
+| Specialist | 5 / 6 | 83,306 | 67 | 4 | 20 / 4 |
+| One competing push | 6 / 7 | 101,076 | 91 | 2 | 28 / 6 |
+| Failing merge | 5 / 6 | 77,559 | 43 | 2 | 8 / 2 |
+| Two competing pushes | 8 / 9 | 129,992 | 120 | 3 | 36 / 8 |
+| Interrupted reviewer | 5 / 6 | 94,906 | 62 | 1 | 22 / 4 |
+
+* **Planner.** The first private planning turn omits recovery instructions when the Change is new. Stable input fell from 57,798 to 43,164 bytes. A recovery turn still receives the full role. The [earlier stable comparison](readiness.md) used 86,443 prompt bytes overall.
+* **Director.** The same three assessment pages shrank from 38,158 to 28,556 bytes. The typed record and related keys now supply the request and citations once. The Director still reads the pinned evidence before answering. Total Director command replies fell from 85,340 to 75,710 bytes.
+* **Discovery.** Immediate mandatory selection and reservation share an inventory. Stable delivery still has four measurements. Each discovers inputs at inventory, launch and before and after judgment. Two publication inspections each check two sources. That accounts for 20 discoveries. Each additional clean merge adds two measurements and eight discoveries. The interrupted reviewer checks two inputs again. Drift outside the inventory key may first surface at launch. A reservation conveys no passing result.
+* **Specialist.** The specialist still reviews both gates and the base cost against the project’s assertions. For a matching candidate the integrated reviewer receives the prior step and verdict and keeps its five core duties. Its prompt shrank from 32,619 to 23,035 bytes. A different merge requires its own gate evidence. A second private push invalidated the first merge under review. Both destination histories excluded the stale merge and both neighboring changes survived.
+
+The comparison uses scripted peers and fixture admission. It establishes no provider price, cache rate or Warden cost. Two competing Git pushes exercise review invalidation. [Representative readiness](../../plans/readiness.md#what-counts-as-ready) also requires independent Changes sharing an interface, a publication interruption, a query under load and per-member rollout evidence.
+
 ## Where dispatch spent its queries
 
 Adding 128 served deliveries to one outstanding question raised the number of statements in a single dispatch read from 17 to 1,425. After the [PostgreSQL change](../../../internal/store/queries.sql), the same read issued three statements on both populations. The queries resolve the current conversation and exclude its receipts before returning results. In the larger case the store now receives one attention row and one candidate for the relevant turn-end write instead of 129 of each. The transaction still checks authority and current delivery state.

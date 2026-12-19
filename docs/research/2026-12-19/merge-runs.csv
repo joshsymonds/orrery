@@ -1,0 +1,7 @@
+case,revision,passed_checks,model_starts,prompts,prompt_bytes,peer_commands,peer_replies,peer_output_bytes,director_replies,director_output_bytes,assessment_pages,assessment_bytes,package_gates,changed_package_gates,discoveries,recipe_runs,go_tests,owner_acceptances,interventions,elapsed_ns
+ordinary-delivery,1d74b9e8a7812e89f156203eff1c827260f75073,27,4,5,72027,62,62,124361,29,75710,3,28556,1,0,20,4,9,1,0,24600390949
+ordinary-parsimony,1d74b9e8a7812e89f156203eff1c827260f75073,30,5,6,83306,67,67,131510,29,79701,3,28556,2,2,20,4,12,1,0,26581712185
+ordinary-move,1d74b9e8a7812e89f156203eff1c827260f75073,25,6,7,101076,91,91,174771,29,77186,3,28196,2,0,28,6,12,1,0,28750217229
+ordinary-move-failure,1d74b9e8a7812e89f156203eff1c827260f75073,24,5,6,77559,43,43,53933,6,5142,0,0,2,0,8,2,7,1,0,21399982252
+ordinary-move-again,1d74b9e8a7812e89f156203eff1c827260f75073,26,8,9,129992,120,120,225065,29,78517,3,28196,3,0,36,8,15,1,0,31524110685
+ordinary-restart,1d74b9e8a7812e89f156203eff1c827260f75073,25,5,6,94906,62,62,124361,29,75710,3,28556,1,0,22,4,9,1,0,25317238905
