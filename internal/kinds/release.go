@@ -628,6 +628,14 @@ func ReleaseRefusalClaims(row store.StepRow) []string {
 func judgeAction(run store.NodeRun, rows Rows, candidate string) Action {
 	steps := rows.Epic.ReleaseSteps
 	if len(steps) > 0 && !slices.ContainsFunc(steps, func(step store.EpicReleaseStep) bool { return step.Kind == "" }) {
+		// A shared receipt can arrive while this Change is held. Keep the
+		// result without starting postconditions or landing through the hold.
+		if ownerStopped(rows, run.Attempt) {
+			return Action{Kind: ActStop, Output: "the owner stopped the release"}
+		}
+		if rows.Epic.Paused {
+			return Action{Kind: ActNone}
+		}
 		return releaseEnding(run, rows, candidate, outcomeReleased)
 	}
 	judged, ok := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {

@@ -587,16 +587,13 @@ func (flow *EpicFlow) ReleaseSelection(path string, attempt, round, mark int64) 
 // ReleaseProofSelection reconstructs the running node's publishing head from
 // the ordered release history. Only earlier attempts may supply a missing revision.
 func ReleaseProofSelection(runs []ReleaseRun, attempt int64, revision string) (ReleaseSelection, error) {
-	since := LastReplan(runs)
-	selection, err := selectedCandidate(runs, since, attempt, revision)
+	if ownerStoppedAt(runs, attempt) {
+		return ReleaseSelection{}, proof.ErrStale
+	}
+	selection, err := releaseProgress(runs, attempt, revision)
 	if err != nil {
 		return selection, err
 	}
-	head, next, err := publishedSteps(runs, since, selection.Head)
-	if err != nil {
-		return selection, err
-	}
-	selection.Head, selection.Next = head, next
 	rows := make([][]any, 0, len(runs))
 	for _, row := range runs {
 		rows = append(rows, []any{row.Part, row.Position, row.Attempt, row.Step, row.Start, row.Head,
@@ -610,17 +607,29 @@ func ReleaseProofSelection(runs []ReleaseRun, attempt int64, revision string) (R
 	return selection, nil
 }
 
-func selectedCandidate(runs []ReleaseRun, since, attempt int64, revision string) (ReleaseSelection, error) {
+// releaseProgress reconstructs facts only. A stop prevents authorization
+// through ReleaseProofSelection but cannot undo an effect already observed.
+func releaseProgress(runs []ReleaseRun, attempt int64, revision string) (ReleaseSelection, error) {
+	since := LastReplan(runs)
 	var candidate ReleaseRun
 	for _, row := range runs {
-		if row.Attempt > attempt || row.Attempt == attempt && row.Part == ReleasePartStop {
+		if row.Attempt > attempt {
 			return ReleaseSelection{}, proof.ErrStale
 		}
 		if row.Part == ReleasePartCandidate && row.Passed && row.Attempt > since {
 			candidate = row
 		}
 	}
-	return candidateSelection(runs, candidate, attempt, revision)
+	selection, err := candidateSelection(runs, candidate, attempt, revision)
+	if err != nil {
+		return selection, err
+	}
+	head, next, err := publishedSteps(runs, since, selection.Head)
+	if err != nil {
+		return selection, err
+	}
+	selection.Head, selection.Next = head, next
+	return selection, nil
 }
 
 func candidateSelection(
