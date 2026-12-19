@@ -327,7 +327,7 @@ func proofFastForward(t *testing.T) {
 func proofEdited(t *testing.T) {
 	t.Parallel()
 	w := newConflictWorld(t)
-	l := activateRelease(w.releaseWorld)
+	l := activateMerge(w.releaseWorld, w.tip)
 	w.pass()
 	merge := w.commitMerge()
 	w.endIntegrator(merge)
@@ -441,7 +441,7 @@ func proofMergeLaunch(t *testing.T, edited bool) {
 		tip:          nodeEpicBranch(t, world.repo, file),
 		origin:       mergeOriginCommit(t, remote, other),
 	}
-	activateRelease(world)
+	activateMerge(world, w.tip)
 	w.pass()
 	var head string
 	if edited {
@@ -450,10 +450,10 @@ func proofMergeLaunch(t *testing.T, edited bool) {
 	} else {
 		head = w.integrateClean(w.integratorID())
 	}
-	if len(w.fakes.checks.calls) != 1 {
-		t.Fatalf("missing push: %s", w.logs)
+	if len(w.fakes.checks.calls) != 2 {
+		t.Fatalf("expected a merge check followed by a push: %s", w.logs)
 	}
-	check := w.fakes.checks.calls[0]
+	check := w.fakes.checks.calls[1]
 	if lease, err := w.runner.releaseLaunch(
 		t.Context(),
 		check,

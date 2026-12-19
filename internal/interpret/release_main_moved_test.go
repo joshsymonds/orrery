@@ -16,11 +16,12 @@ import (
 // makes. It returns the candidate and the reviewer the world runs.
 func startMainMovedRelease(t *testing.T, w *releaseWorld, origin string) (string, *releaseReviewers) {
 	t.Helper()
-	nodeEpicBranch(t, w.repo, "epic.txt")
+	tip := nodeEpicBranch(t, w.repo, "epic.txt")
 	mergeOriginCommit(t, origin, "origin-1.txt")
 	reviewer := &releaseReviewers{}
 	w.runner.reviewers = reviewer
 	w.createReviewedEpic(defaultReleaseReviewer(t, true), tagStep())
+	activateMerge(w, tip)
 	w.pass()
 	candidate := w.integrateClean(w.integratorID())
 	w.endStep(w.reviewID(), "done", "done", map[string]any{"status": "done"})
@@ -37,7 +38,7 @@ func startMainMovedRelease(t *testing.T, w *releaseWorld, origin string) (string
 // TestReleaseMainMoved: a release whose first step fails after origin's main moved past its candidate is not stopped
 // by that failure. The candidate is marked stale at the attempt, so the release prepares it again: its release
 // integrator merges origin's main again and finds the release reviewer's earlier verdict no longer stands, so the
-// reviewer holds the merge again, both under the new generation, with no Done gate run, and its first step starts again
+// reviewer holds the merge again, both under the new generation, after a new Done gate run, and its first step starts again
 // under the id of that generation. A first step that fails while origin's main is unmoved still stops the release.
 func TestReleaseMainMoved(t *testing.T) {
 	t.Parallel()
@@ -122,8 +123,8 @@ func TestReleaseMainMoved(t *testing.T) {
 		if state := store.ReleaseProofs(flow)[0].State; state != store.ReleaseRunning {
 			t.Errorf("release step 1 state = %q, want running under its generation id", state)
 		}
-		if got := len(w.fakes.checks.calls); got != 0 {
-			t.Errorf("Done gate checks = %d, want none at either candidate", got)
+		if got := len(w.fakes.checks.calls); got != 2 {
+			t.Errorf("Done gate checks = %d, want one per candidate", got)
 		}
 	})
 	t.Run("step 1 fails while origin's main is unmoved", func(t *testing.T) {

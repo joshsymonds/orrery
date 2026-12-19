@@ -68,9 +68,7 @@ func (w staleWorld) integrate(ret map[string]any) {
 		w.t.Fatalf("return check = %q, want none", failures)
 	}
 	w.endStep(w.round(), "done", "done", ret)
-	if logged := w.pass(); logged != "" {
-		w.t.Fatalf("pass logged: %s", logged)
-	}
+	w.passMergeGate(w.round(), nodeGit(w.t, w.worktree(), "rev-parse", "HEAD"))
 }
 
 // generationReview returns the review release runs at the release reviewer's position of generation 1, and the
@@ -194,7 +192,7 @@ func TestReleaseRereviewsWithTheDelta(t *testing.T) {
 			ret := cleanReturn(merge)
 			ret["reviews"] = tc.reviews
 			w.endStep(w.round(), "done", "done", ret)
-			w.pass()
+			w.passMergeGate(w.round(), merge)
 
 			reviews, rereviews := w.generationReview()
 			held := "held candidate " + w.candidate + "; its review ended done"
@@ -248,6 +246,8 @@ func TestReleaseReviewsInFullWhenTheEpicsChangeMayHaveMoved(t *testing.T) {
 					nodeWrite(t, w.repo, "epic-2.txt", "more\n")
 					nodeGit(t, w.repo, "add", "epic-2.txt")
 					nodeGit(t, w.repo, "commit", "-q", "-m", "more epic work")
+					tip := nodeGit(t, w.repo, "rev-parse", "HEAD")
+					execStoreFile(t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", tip, runEpic)
 					nodeGit(t, w.repo, "checkout", "-q", "main")
 				}
 			},
@@ -357,18 +357,22 @@ func TestEarlierReviewsFloor(t *testing.T) {
 	moved.Tip = "t2"
 	first := flow(false)
 	first.Releases = first.Releases[:2]
+	specialist := flow(false)
+	specialist.Epic.Reviewers = slices.Clone(reviewersOf)
+	specialist.Epic.Reviewers[0].GateOutput = true
 	restarted := flow(false)
 	restarted.Releases[1].End, restarted.Releases[1].Reason = "engine_restarted", "review ended engine_restarted"
 	for name, tc := range map[string]struct {
 		flow   store.EpicFlow
 		result kinds.ReleaseResult
 	}{
-		"a renumber of a tip that holds origin":  {flow: flow(false), result: held},
-		"a merge that conflicts":                 {flow: flow(false), result: conflicted},
-		"a tip that moved":                       {flow: flow(false), result: moved},
-		"generation 0":                           {flow: first, result: clean},
-		"a review that refused":                  {flow: flow(true), result: clean},
-		"a review whose step ended at a restart": {flow: restarted, result: clean},
+		"a renumber of a tip that holds origin":    {flow: flow(false), result: held},
+		"a merge that conflicts":                   {flow: flow(false), result: conflicted},
+		"a tip that moved":                         {flow: flow(false), result: moved},
+		"generation 0":                             {flow: first, result: clean},
+		"gate output belongs to the old candidate": {flow: specialist, result: clean},
+		"a review that refused":                    {flow: flow(true), result: clean},
+		"a review whose step ended at a restart":   {flow: restarted, result: clean},
 	} {
 		if listed := earlierReviews(tc.flow, run, tc.result); len(listed) != 0 {
 			t.Errorf("earlierReviews(%s) = %+v, want none", name, listed)

@@ -275,6 +275,7 @@ func TestReleaseReviewerRefusalReplans(t *testing.T) {
 	t.Parallel()
 	const refusal = "the release reviewer refused the candidate: " + releaseClaim
 	w := newCleanReplanWorld(t, defaultReleaseReviewer(t, true)...)
+	activateMerge(w.releaseWorld, w.tip)
 	w.runner.reviewers = &releaseReviewers{}
 	w.pass()
 	w.integrateClean(w.integratorID())

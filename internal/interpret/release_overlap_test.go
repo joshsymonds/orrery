@@ -43,7 +43,7 @@ func TestOverlappingReleasePushes(t *testing.T) {
 		round,
 		reviewSaid(true, "first.txt and second.txt have independent readers and the reviewed second.txt is unchanged"),
 	)
-	carryPush(t, w, 2, merged, 0)
+	carryPush(t, w, 3, merged, 0)
 	w.pass()
 	for _, id := range []string{peer, runEpic} {
 		if got := w.flowOf(id).Epic.Phase; got != "released" {
@@ -65,7 +65,7 @@ func TestOverlappingReleasePushes(t *testing.T) {
 		!history[1].Passed {
 		t.Fatalf("review evidence: %+v", history)
 	}
-	if len(reviews.calls) != 2 || len(w.fakes.steps.calls) != 3 || len(w.fakes.checks.calls) != 3 {
+	if len(reviews.calls) != 2 || len(w.fakes.steps.calls) != 3 || len(w.fakes.checks.calls) != 4 {
 		t.Fatalf(
 			"reviews=%d model starts=%d commands=%d",
 			len(reviews.calls),
@@ -73,12 +73,15 @@ func TestOverlappingReleasePushes(t *testing.T) {
 			len(w.fakes.checks.calls),
 		)
 	}
-	t.Logf("two reviews, one merge and three push attempts. Origin contains %s and %s at %s", first, second, merged)
+	t.Logf("two reviews, one merge gate and three push attempts. Origin contains %s and %s at %s", first, second, merged)
 }
 
 func queueReviewedPush(t *testing.T, w *releaseWorld, id, tip string) {
 	t.Helper()
 	w.createEpic(id, store.PhaseClean, pushMainStep())
+	if id == runEpic {
+		activateMerge(w, tip)
+	}
 	prior := len(w.fakes.steps.calls)
 	log := w.pass()
 	starts := w.fakes.steps.calls

@@ -224,7 +224,7 @@ func TestReleaseCleanEpicBeginsItsReleaseAtOnce(t *testing.T) {
 }
 
 // TestEpicBaseReleaseCandidateIsRecordedThenStepStarts: a candidate records as a passed candidate run of its attempt,
-// from the tip it was made from, and no Done gate runs on it. A tip behind the target has the release integrator make
+// from the tip it was made from, with a new gate only for a merge. A tip behind the target has the release integrator make
 // the merge of origin's commit, and the merge records as the candidate with itself as its commit. The release then
 // starts its first step at the candidate.
 func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
@@ -242,10 +242,14 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			w := newReleaseWorld(t, &recordingEnding{})
 			origin := mergeRemote(t, w.repo)
 			tip := nodeEpicBranch(t, w.repo, "epic.txt")
+			target := nodeGit(t, origin, "rev-parse", "main")
 			if tc.behind {
-				mergeOriginCommit(t, origin, "origin.txt")
+				target = mergeOriginCommit(t, origin, "origin.txt")
 			}
 			w.createEpic(runEpic, store.PhaseClean, tagStep())
+			if tc.behind {
+				activateMerge(w, tip)
+			}
 			w.pass()
 			candidate := tip
 			if tc.behind {
@@ -262,6 +266,7 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			}
 			if tc.behind {
 				want.Commits = []string{candidate}
+				want.Evidence = "0 " + target + " refs/heads/main"
 			}
 			flow := w.flowOf(runEpic)
 			if got := releaseRunsOf(flow.Releases, store.ReleasePartCandidate); !reflect.DeepEqual(
@@ -277,8 +282,8 @@ func TestEpicBaseReleaseCandidateIsRecordedThenStepStarts(t *testing.T) {
 			if step := w.started(w.stepID(1)); step.Revision != candidate {
 				t.Errorf("step 1 start = %+v, want it started at candidate %s", step, candidate)
 			}
-			if len(w.fakes.checks.calls) != 0 {
-				t.Errorf("checks = %+v, want no Done gate run on the candidate", w.fakes.checks.calls)
+			if len(w.fakes.checks.calls) != btoi(tc.behind) {
+				t.Errorf("checks = %+v, want one Done gate only for a merge", w.fakes.checks.calls)
 			}
 		})
 	}

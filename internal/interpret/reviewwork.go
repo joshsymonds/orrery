@@ -9,7 +9,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/runcost"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -197,13 +196,8 @@ func ReviewBaseChecks(flow store.EpicFlow) []store.NodeCheck {
 	})
 }
 
-// doneGateChecks returns the Done gate checks at revision. Private delivery reads the exact passed
-// integration attempt at the stored base. Otherwise it uses the newest run at that revision with ended
-// checks, in the order they were created. A check lost at a restart, and one that exited
-// store.EnvironmentExit, whose gate said its environment failed it, measured nothing, so they are left out. A Done gate
-// that run's verification choice skipped has no check, so it is not among them: the gate output reads what ran, never a
-// skipped gate as one that passed. It returns none when no run ran a check at revision. It also returns the base run:
-// the cost checks of the same read (store.CostChecks), so both describe the same state of the epic's checks.
+// A specialist reviews only the deciding checks of the passed integration
+// at its frozen revision. Read the baseline from the same snapshot.
 func (r *Runner) doneGateChecks(
 	ctx context.Context, epic, revision string,
 ) ([]store.NodeCheck, []store.NodeCheck, error) {
@@ -211,33 +205,14 @@ func (r *Runner) doneGateChecks(
 	if err != nil {
 		return nil, nil, fmt.Errorf("read epic %s: %w", epic, err)
 	}
-	if ordinary.Enabled() && revision == read.Epic.StoredBase {
-		checks, gateErr := kinds.OrdinaryGateChecks(read)
-		if gateErr != nil {
-			return nil, nil, fmt.Errorf("review integration of %s: %w", epic, gateErr)
-		}
-		return checks, ReviewBaseChecks(read), nil
+	if revision != read.Epic.StoredBase {
+		return nil, nil, fmt.Errorf("review integration of %s: revision %s is no longer current", epic, revision)
 	}
-	var (
-		newest  time.Time
-		decided []store.NodeCheck
-	)
-	for _, run := range read.Runs {
-		if run.Revision != revision || run.Started.Before(newest) {
-			continue
-		}
-		var ran []store.NodeCheck
-		for _, check := range read.Checks {
-			if check.Path == run.Path && check.Revision == revision && check.State == store.NodeEnded &&
-				check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut) {
-				ran = append(ran, check)
-			}
-		}
-		if len(ran) > 0 {
-			newest, decided = run.Started, ran
-		}
+	checks, err := kinds.OrdinaryGateChecks(read)
+	if err != nil {
+		return nil, nil, fmt.Errorf("review integration of %s: %w", epic, err)
 	}
-	return decided, store.CostChecks(read.Checks), nil
+	return checks, ReviewBaseChecks(read), nil
 }
 
 // verifierRole returns the verifier role, from the machine's role file, whose name is the agent its steps start under.

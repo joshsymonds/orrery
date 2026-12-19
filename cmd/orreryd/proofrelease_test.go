@@ -15,20 +15,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Only the private ordinary controller installs the integrated release review. A normal controller keeps its own
-// release judgment.
-func TestReleaseReviewOnlyInThePrivateController(t *testing.T) {
+func TestReleaseReviewInstalled(t *testing.T) {
 	t.Parallel()
 	h := &sessionHost{proofRuns: &enginehost.ProofCoordinator{}}
-	h.installReleaseReview(&productionStages{}, nil)
-	if installed := h.proofRuns.Release != nil; installed != ordinary.Enabled() {
-		t.Fatalf("release review installed=%t, private delivery enabled=%t", installed, ordinary.Enabled())
+	service, st := &productionStages{}, &store.Store{}
+	h.installReleaseReview(service, st)
+	if review, ok := h.proofRuns.Release.(*releaseReview); !ok || review.stages != service || review.facts != st {
+		t.Fatal("release claims must use the integrated review with this controller's stages and store")
 	}
 }
 

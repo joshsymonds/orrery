@@ -1,5 +1,3 @@
-//go:build orrery_private_delivery
-
 package interpret
 
 import (
@@ -22,7 +20,6 @@ func (s specialistFlow) EpicFlow(context.Context, string) (store.EpicFlow, error
 
 // The specialist and the independent reviewer must see identical evidence even with other checks at the same tip.
 func TestOrdinaryIntegrateSpecialistEvidence(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
 	run := store.NodeRun{
 		ID:       "passed",
 		Path:     "integrate",
@@ -67,6 +64,9 @@ func TestOrdinaryIntegrateSpecialistEvidence(t *testing.T) {
 	if got != ReviewGateOutput(release, ReviewBaseChecks(flow)) || !strings.Contains(got, check.Stdout) ||
 		!strings.Contains(got, base.Stdout) || strings.Contains(got, other.Stdout) {
 		t.Fatalf("specialist did not receive the release evidence: %s", got)
+	}
+	if _, _, err := r.doneGateChecks(t.Context(), "c", "base"); err == nil {
+		t.Fatal("specialist accepted stale output after the integrated candidate moved")
 	}
 	flow.Runs[0].Outcome = "failed"
 	if _, _, err := r.doneGateChecks(t.Context(), "c", "tip"); err == nil {

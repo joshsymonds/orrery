@@ -153,6 +153,7 @@ func TestReleaseIntegratorReturnCheckRunsAnAlwaysGate(t *testing.T) {
 func TestReleaseIntegratorRecordsItsGateChoice(t *testing.T) {
 	t.Parallel()
 	w := newConflictWorld(t)
+	activateMerge(w.releaseWorld, w.tip)
 	w.pass()
 	merge := w.commitMerge()
 	ret := withGates(doneReturn(merge), lintChoice(false, lintSkip))
@@ -204,7 +205,7 @@ func TestReleaseIntegratorRecordRefusesAChoiceTheFloorsRefuse(t *testing.T) {
 	}
 }
 
-// TestReleaseIntegratorBlockedRoundCarriesItsGateChoice: a blocked round whose return names the Done gates it ran before
+// TestReleaseIntegratorBlockedRoundCarriesItsGateChoice: a blocked round whose return names the Done gates it requested before
 // it stopped is recorded with its report and then that choice, and its stop says it too.
 func TestReleaseIntegratorBlockedRoundCarriesItsGateChoice(t *testing.T) {
 	t.Parallel()
@@ -213,13 +214,13 @@ func TestReleaseIntegratorBlockedRoundCarriesItsGateChoice(t *testing.T) {
 	ret := withGates(blockedReturn("the epic's test fails against main's README", map[string]any{
 		"path": "README", "candidate": "the epic's test reads change", "origin": "main says origin",
 		"decision": "restate the epic's README test", "side": "candidate",
-	}), lintChoice(true, "it ran before the merge stopped"))
+	}), lintChoice(true, "check the merged README"))
 	w.endStep(w.integratorID(), "returned", "blocked", ret)
 	w.pass()
 
 	flow := w.flowOf(runEpic)
 	rounds := releaseRunsOf(flow.Releases, store.ReleasePartIntegrator)
-	line := "\nverification ran Done gate lint: it ran before the merge stopped"
+	line := "\nverification requested Done gate lint: check the merged README"
 	if len(rounds) != 1 || rounds[0].Passed ||
 		!strings.HasPrefix(rounds[0].Reason, "the release integrator stopped the merge of origin's commit") ||
 		!strings.HasSuffix(rounds[0].Reason, line) {

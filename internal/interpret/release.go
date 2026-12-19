@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -131,7 +132,15 @@ func (r *Runner) startReleaseReview(ctx context.Context, epic store.ChangeRow, a
 	if err != nil {
 		return fmt.Errorf("start release reviewer %s of epic %s: %w", run.Step, epic.ID, err)
 	}
-	start, err := r.reviewers.Start(ctx, epic, run.Step, base, run.Head, nil, nil)
+	var checks, baseline []store.NodeCheck
+	if setsGateOutput(epic, run.Step) {
+		checks, err = r.releaseReviewChecks(ctx, flow, act.Run, run.Head)
+		if err != nil {
+			return r.failReleaseReview(ctx, epic, run, err)
+		}
+		baseline = ReviewBaseChecks(flow)
+	}
+	start, err := r.reviewers.Start(ctx, epic, run.Step, base, run.Head, checks, baseline)
 	if err != nil {
 		if !refusedForGood(err) {
 			return fmt.Errorf("start release reviewer %s of epic %s: %w", run.Step, epic.ID, err)
@@ -152,6 +161,31 @@ func (r *Runner) startReleaseReview(ctx context.Context, epic store.ChangeRow, a
 		return r.failReleaseReview(ctx, epic, run, err)
 	}
 	return nil
+}
+
+// A release specialist sees the same measurements as the integrated judge.
+// A merge has its own gate receipts even when its tip was already reviewed.
+func (r *Runner) releaseReviewChecks(
+	ctx context.Context, flow store.EpicFlow, run store.NodeRun, head string,
+) ([]store.NodeCheck, error) {
+	if head == flow.Epic.StoredBase {
+		checks, err := kinds.OrdinaryGateChecks(flow)
+		if err != nil {
+			return nil, fmt.Errorf("release integration: %w", err)
+		}
+		return checks, nil
+	}
+	selection, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
+	if err != nil || selection.Head != head {
+		return nil, proof.ErrStale
+	}
+	spec, err := r.mergeAgreement(ctx, flow.Epic)
+	if err != nil {
+		return nil, err
+	}
+	spec.Node, spec.Attempt, spec.Round, spec.Generation = run.Path, run.Attempt, run.Round, run.Mark
+	spec.Candidate, spec.InputDigest = head, selection.Digest
+	return MergeGateEvidence(ctx, r.hosts, flow, run, spec)
 }
 
 // releaseReviewBase returns the commit the release reviewers' change starts from: the merge base of candidate and the

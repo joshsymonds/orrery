@@ -2,7 +2,6 @@ package interpret
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,17 +16,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// integratorRole is the role text of the release integrator: the writing step that merges origin's commit into a release
-// tip that lacks it, resolves any conflicts, runs the epic's Done gates on the merged tree unless it shows a skip is
-// safe, says whether each listed release reviewer's earlier verdict still stands, and commits the merge.
-//
-//go:embed integrator.md
-var integratorRole string
 
 // roleIntegrator is the role the release integrator runs under. A role file with no table for it runs the integrator
 // under the release role (roles.GetOr).
@@ -41,27 +32,9 @@ const integratorPart = "integrator"
 // integratorStepName is the step a release integrator's release run records.
 const integratorStepName = "release integrator"
 
-// IntegratorSchema is the schema the release integrator returns: its status, the merge commit, how each conflicted path
-// was resolved, each change outside the conflicts, each command it ran to verify the merged tree with its result,
-// whether it ran or skipped each Done gate and why, whether each listed release reviewer's earlier verdict stands for
-// the merge and why, each path it stopped on with the side its decision is on, and an account of the merge.
-const IntegratorSchema = integratorFields + `
-          "run": {"type": "boolean", "description": "true when you ran the gate on the merged tree, false when you skipped it."},
-          "reason": {
-            "type": "string",
-            "description": "Why it ran or why it was safe to skip, naming any covering gate on this merged tree."
-          }` + integratorReviewFields
-
-// OrdinaryIntegratorSchema distinguishes engine-owned checks. A return from
-// the original assignment may have run gates itself and cannot request a second run.
-const OrdinaryIntegratorSchema = integratorFields + `
-          "run": {"type": "boolean", "description": "true to request an engine check on the committed merge, false to skip it."},
-          "reason": {
-            "type": "string",
-            "description": "Why to request this gate or why a skip is safe, naming any covering gate."
-          }` + integratorReviewFields
-
-const integratorFields = `{
+// OrdinaryIntegratorSchema asks the integrator to select gates. The controller
+// must obtain an admitted result for each selection on the committed merge.
+const OrdinaryIntegratorSchema = `{
   "title": "Release integrator return",
   "type": "object",
   "additionalProperties": false,
@@ -112,9 +85,12 @@ const integratorFields = `{
         "additionalProperties": false,
         "required": ["gate", "run", "reason"],
         "properties": {
-          "gate": {"type": "string", "description": "The Done gate's name."},`
-
-const integratorReviewFields = `
+          "gate": {"type": "string", "description": "The Done gate's name."},
+          "run": {"type": "boolean", "description": "true to request an engine check on the committed merge, false to skip it."},
+          "reason": {
+            "type": "string",
+            "description": "Why to request this gate or why a skip is safe, naming any covering gate."
+          }
         }
       }
     },
@@ -154,12 +130,8 @@ const integratorReviewFields = `
   }
 }`
 
-func integratorSchema() string {
-	if ordinary.Enabled() {
-		return OrdinaryIntegratorSchema
-	}
-	return IntegratorSchema
-}
+// IntegratorSchema is the release integrator's return schema.
+const IntegratorSchema = OrdinaryIntegratorSchema
 
 // integratorReturn is the structured return of a release integrator, as the step stores it.
 type integratorReturn struct {
@@ -378,7 +350,7 @@ func (r *Runner) startIntegrator(ctx context.Context, epic store.ChangeRow, act 
 		purpose = fmt.Sprintf("Renumber %s's migrations after main's.", build.Slug(epic.ID))
 	}
 	_, err = r.steps.Start(ctx, enginehost.StepStart{
-		ID: id, Agent: role.Name, Prompt: prompt, Schema: integratorSchema(), Workspace: merge.worktree,
+		ID: id, Agent: role.Name, Prompt: prompt, Schema: OrdinaryIntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path,
 		ReturnCheck: check, Purpose: purpose, Role: "release-integrator",
 	})
@@ -464,8 +436,7 @@ func (r *Runner) pinIntegrator(ctx context.Context, epic store.ChangeRow, run st
 // recordIntegrator records the round of the release integrator act names once its step's end is stored. The round
 // passes only when the step ended done and passIntegrator passes it. A round that does not pass is recorded failed: a
 // blocked return with its report (blockedReason), and any other end with the merge (integratorReason) and how the step
-// ended. A failed round's reason ends with the Done gates its return said it ran or skipped, when it named any
-// (givenGateLines), so its stop or replan says what the merged tree was checked by. A blocked return that names at
+// ended. A failed round records the requested gates without claiming they ran. A blocked return that names at
 // least one unresolved path, on either side (namesDecisions), asks for a replan, which the store records with the round
 // (store.Store.RecordIntegratorRound), and so are the reviews a passed round settles, in the same write.
 func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
@@ -494,10 +465,8 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	replan := false
 	var reviews []store.ReleaseRun
 	switch {
-	case row.Schema != integratorSchema():
-		// The private assignment deliberately omits gate execution. A
-		// recovered controller cannot change who was responsible for it.
-		run.Reason = "Release stopped because the controller changed the gate assignment. The merge has no verified checks."
+	case row.Schema != OrdinaryIntegratorSchema:
+		run.Reason = "Release stopped because the stored merge assignment changed. The merge has no verified checks."
 	case row.End == releaseDone && decodeErr == nil:
 		facts := r.integratorFactsOf(ctx, epic, flow, act.Run, result)
 		if run, reviews, err = r.passIntegrator(ctx, flow, act, merge, ret, facts, run); err != nil {
@@ -511,10 +480,8 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	default:
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
 	}
-	// A private return requests checks. Reporting them as run would mislead
-	// the Director when the release stopped before admission.
-	if !run.Passed && row.Schema == IntegratorSchema {
-		run.Reason = withLines(run.Reason, givenGateLines(row.ID, ret))
+	if !run.Passed && row.Schema == OrdinaryIntegratorSchema && decodeErr == nil {
+		run.Reason = withLines(run.Reason, requestedGateLines(ret))
 	}
 	return r.saveIntegratorRound(ctx, epic.ID, run, replan, reviews)
 }
@@ -560,12 +527,10 @@ func (r *Runner) passIntegrator(
 			strings.Join(failures, "; ")
 		return run, nil, nil
 	}
-	if ordinary.Enabled() {
-		reason, checkErr := r.checkMerge(ctx, flow, act.Run, head, facts.gates)
-		if checkErr != nil || reason != "" {
-			run.Reason = reason
-			return run, nil, checkErr
-		}
+	reason, checkErr := r.checkMerge(ctx, flow, act.Run, head, facts.gates)
+	if checkErr != nil || reason != "" {
+		run.Reason = reason
+		return run, nil, checkErr
 	}
 	if pinErr := r.pinIntegrator(ctx, epic, act.Run, head); pinErr != nil {
 		return run, nil, pinErr
@@ -581,14 +546,17 @@ func (r *Runner) passIntegrator(
 	return run, reviews, nil
 }
 
-// givenGateLines returns the lines of the Done gates ret, a release integrator's return, says it ran or skipped, as it
-// gave them, with no floor applied (kinds.VerificationLines), and none when it named none. step is the integrator's
-// step.
-func givenGateLines(step string, ret integratorReturn) []string {
-	if len(ret.Gates) == 0 {
-		return nil
+// A blocked or refused return can explain a selection but cannot attest execution.
+func requestedGateLines(ret integratorReturn) []string {
+	lines := make([]string, 0, len(ret.Gates))
+	for _, choice := range ret.Gates {
+		action := "skipped"
+		if choice.Run {
+			action = "requested"
+		}
+		lines = append(lines, fmt.Sprintf("verification %s Done gate %s: %s", action, choice.Gate, choice.Reason))
 	}
-	return kinds.VerificationLines(kinds.Verification{Step: step, Gates: ret.Gates})
+	return lines
 }
 
 // withLines returns reason followed by lines, each on a line of its own, or reason alone when there are none.
@@ -800,7 +768,7 @@ func integratorFailures(
 		return []string{fmt.Sprintf("commit: %q does not name a commit: %v", ret.Commit, err)}
 	}
 	commit = strings.TrimSpace(commit)
-	if ordinary.Enabled() && ret.Commit != commit {
+	if ret.Commit != commit {
 		return []string{fmt.Sprintf("commit: return the full commit ID %s", commit)}
 	}
 	var failures []string
@@ -1034,7 +1002,7 @@ func ReadoptCheck(
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}
-		if row.Schema != IntegratorSchema && row.Schema != OrdinaryIntegratorSchema {
+		if row.Schema != OrdinaryIntegratorSchema {
 			return nil, nil
 		}
 		flow, err := epics.EpicFlow(ctx, row.Epic)

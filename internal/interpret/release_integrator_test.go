@@ -140,23 +140,19 @@ func (w *releaseWorld) integrateCleanSaying(id string, reviews []map[string]any)
 	ret := cleanReturn(merge)
 	ret["reviews"] = reviews
 	w.endStep(id, "done", "done", ret)
-	if logged := w.pass(); logged != "" {
-		w.t.Fatalf("pass logged: %s", logged)
-	}
+	w.passMergeGate(id, merge)
 	return merge
 }
 
-// integratorChecks are the checks a done return of the release integrator lists in the tests: the epic's one Done gate,
-// lint, and a build, both of which passed.
+// The integrator inspects the commit. Only the engine can supply a gate result.
 func integratorChecks() []map[string]any {
 	return []map[string]any{
-		{"command": "./bin/lint", "result": "passed"}, {"command": "go build ./...", "result": "passed"},
+		{"command": "git diff --check HEAD^ HEAD", "result": "clean"},
 	}
 }
 
-// lintRan is the gate choice a done return of the release integrator makes in the tests: it ran the epic's one Done
-// gate, lint, by default.
-func lintRan() []map[string]any {
+// requestLint selects the epic's one Done gate.
+func requestLint() []map[string]any {
 	return []map[string]any{{"gate": integrateDoneGate, "run": true, "reason": "a Done gate runs by default"}}
 }
 
@@ -166,7 +162,7 @@ func noReviews() []map[string]any {
 }
 
 // cleanReturn is a done return of the release integrator that names commit, the merge of a merge that did not
-// conflict, so it resolves no path, runs the epic's Done gate and a build, and says nothing of an earlier review.
+// conflict, so it resolves no path, requests the epic's Done gate, and says nothing of an earlier review.
 func cleanReturn(commit string) map[string]any {
 	return map[string]any{
 		"status":        "done",
@@ -174,10 +170,10 @@ func cleanReturn(commit string) map[string]any {
 		"resolutions":   []map[string]any{},
 		"other_changes": []map[string]any{},
 		"checks":        integratorChecks(),
-		"gates":         lintRan(),
+		"gates":         requestLint(),
 		"reviews":       noReviews(),
 		"unresolved":    []map[string]any{},
-		"evidence":      "the two sides add different files and touch nothing the other reads, so lint and a build hold",
+		"evidence":      "the two sides add different files and touch nothing the other reads, and request lint for the combined change",
 	}
 }
 
@@ -205,8 +201,8 @@ func (w conflictWorld) commitMerge() string {
 	return nodeGit(w.t, wt, "rev-parse", "HEAD")
 }
 
-// doneReturn is a done return of the release integrator that names commit, resolves README by keeping both sides, runs
-// the epic's Done gate and a build, and says nothing of an earlier review, with others as its other_changes.
+// doneReturn is a done return of the release integrator that names commit, resolves README by keeping both sides, requests
+// the epic's Done gate, and says nothing of an earlier review, with others as its other_changes.
 func doneReturn(commit string, others ...map[string]any) map[string]any {
 	if others == nil {
 		others = []map[string]any{}
@@ -214,7 +210,7 @@ func doneReturn(commit string, others ...map[string]any) map[string]any {
 	return map[string]any{
 		"status": "done", "commit": commit,
 		"resolutions":   []map[string]any{{"path": "README", "took": "both", "kept": "both lines stay"}},
-		"other_changes": others, "checks": integratorChecks(), "gates": lintRan(), "reviews": noReviews(),
+		"other_changes": others, "checks": integratorChecks(), "gates": requestLint(), "reviews": noReviews(),
 		"unresolved": []map[string]any{}, "evidence": "README keeps both lines",
 	}
 }
@@ -237,7 +233,7 @@ func (w *releaseWorld) checkReturn(id string, ret map[string]any) []string {
 func (w conflictWorld) endIntegrator(commit string) {
 	w.t.Helper()
 	w.endStep(w.integratorID(), "done", "done", doneReturn(commit))
-	w.pass()
+	w.passMergeGate(w.integratorID(), commit)
 }
 
 // hasLine reports whether one of failures starts with prefix.
@@ -391,10 +387,11 @@ func TestEpicBaseReleaseConflictStartsIntegratorWithMergeInProgress(t *testing.T
 // pinned under the run's release ref, and no Done gate starts. The release integrator starts with the merge in progress
 // and no unmerged path, and its prompt says no path conflicts and names each side's change. Once it commits the merge
 // and returns done, the merge, with the tip and origin's commit as its parents, is pinned and recorded as the candidate
-// with no Done gate or capture run, and the first release step starts from it.
+// after one admitted Done gate and no capture. The first release step starts from it.
 func TestReleaseCleanMergeStartsIntegrator(t *testing.T) {
 	t.Parallel()
 	w := newCleanWorld(t, nodeRequirements()...)
+	activateMerge(w.releaseWorld, w.tip)
 	w.pass()
 
 	run := runAt(t, w.s, releaseNodePath)
@@ -448,9 +445,7 @@ func TestReleaseCleanMergeStartsIntegrator(t *testing.T) {
 	}
 	merge := nodeGit(t, wt, "rev-parse", "HEAD")
 	w.endStep(w.integratorID(), "done", "done", cleanReturn(merge))
-	if logged := w.pass(); logged != "" {
-		t.Fatalf("pass logged: %s", logged)
-	}
+	w.passMergeGate(w.integratorID(), merge)
 
 	parents := strings.Fields(nodeGit(t, w.repo, "rev-list", "--parents", "-n", "1", merge))
 	if want := []string{merge, w.tip, w.origin}; !slices.Equal(parents, want) {
@@ -464,8 +459,8 @@ func TestReleaseCleanMergeStartsIntegrator(t *testing.T) {
 		!slices.Equal(candidates[0].Commits, []string{merge}) {
 		t.Errorf("candidate runs = %+v, want the merge %s from the tip %s", candidates, merge, w.tip)
 	}
-	if len(w.fakes.checks.calls) != 0 || len(w.fakes.evidence.calls) != 0 {
-		t.Errorf("checks = %+v and captures = %+v, want no Done gate or capture run on the merge",
+	if len(w.fakes.checks.calls) != 1 || len(w.fakes.evidence.calls) != 0 {
+		t.Errorf("checks = %+v and captures = %+v, want one Done gate and no capture run on the merge",
 			w.fakes.checks.calls, w.fakes.evidence.calls)
 	}
 	if step := w.started(w.stepID(1)); step.Revision != merge {
@@ -539,14 +534,12 @@ func TestReleaseIntegratorWithoutRoleStopsNamingTheMerge(t *testing.T) {
 	}
 }
 
-// TestReleaseIntegratorMergeBecomesCandidateWithNoGateOrCapture: a done return whose merge passes the return check is
-// recorded as a passed round at position 1 with the merge as its head, and the merge is pinned under the run's release
-// ref. The merge is recorded as the candidate in the same pass, though the epic has a Done gate and a Requirement whose
-// item captures: neither runs on it. The integrator's worktree is removed and the first release step starts from the
-// merge.
-func TestReleaseIntegratorMergeBecomesCandidateWithNoGateOrCapture(t *testing.T) {
+// A conflict resolution becomes a pinned candidate only after the selected
+// gate passes. The original test-first capture is not repeated on the merge.
+func TestReleaseIntegratorPinsCheckedMergeWithoutRepeatingCapture(t *testing.T) {
 	t.Parallel()
 	w := newConflictWorld(t, nodeRequirements()...)
+	activateMerge(w.releaseWorld, w.tip)
 	w.pass()
 	merge := w.commitMerge()
 	if failures := w.checkReturn(w.integratorID(), doneReturn(merge)); len(failures) != 0 {
@@ -570,8 +563,8 @@ func TestReleaseIntegratorMergeBecomesCandidateWithNoGateOrCapture(t *testing.T)
 		!slices.Equal(candidates[0].Commits, []string{merge}) {
 		t.Errorf("candidate runs = %+v, want the merge %s from the tip %s", candidates, merge, w.tip)
 	}
-	if len(w.fakes.checks.calls) != 0 || len(w.fakes.evidence.calls) != 0 {
-		t.Errorf("checks = %+v and captures = %+v, want no Done gate or capture started on the merge",
+	if len(w.fakes.checks.calls) != 1 || len(w.fakes.evidence.calls) != 0 {
+		t.Errorf("checks = %+v and captures = %+v, want one Done gate and no capture started on the merge",
 			w.fakes.checks.calls, w.fakes.evidence.calls)
 	}
 	if _, err := os.Stat(w.integratorDir()); !os.IsNotExist(err) {

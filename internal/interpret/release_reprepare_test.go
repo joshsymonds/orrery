@@ -58,6 +58,7 @@ func (w *releaseWorld) releaseVerifyRuns() []store.ReleaseRun {
 func startReleaseWithCandidate(t *testing.T, w *releaseWorld) string {
 	t.Helper()
 	w.createEpic(runEpic, store.PhaseClean, rollbackTagStep())
+	activateMerge(w, nodeGit(t, w.repo, "rev-parse", nodeBranchName))
 	w.pass()
 	candidate := w.integrateClean(w.integratorID())
 	if step := w.started(w.stepID(1)); step.Revision != candidate {
@@ -74,7 +75,7 @@ func (w *releaseWorld) releaseStepStarted(id string) bool {
 // TestReleaseRepreparesCandidateOriginMovedPastIt: a release prepared against origin's main O1 stops at its first step.
 // Origin then moves to O2, which the candidate does not contain, and ReleaseEpic resumes the release. The new attempt
 // hands the merge of O2 into the tip to the release integrator, under the generation of a candidate prepared again,
-// records the merge it makes as the candidate with no Done gate run, and starts the first step there. The candidate it
+// records the merge it makes as the candidate after its own gate run, and starts the first step there. The candidate it
 // replaces is marked stale at the new attempt, and the step is never started from it again.
 func TestReleaseRepreparesCandidateOriginMovedPastIt(t *testing.T) {
 	t.Parallel()
@@ -138,8 +139,8 @@ func TestReleaseRepreparesCandidateOriginMovedPastIt(t *testing.T) {
 		t.Errorf("candidate runs = %+v, want the new candidate %s recorded at attempt %d",
 			candidates, prepared, run.Attempt)
 	}
-	if len(w.fakes.checks.calls) != 0 {
-		t.Errorf("checks = %+v, want no Done gate run on either candidate", w.fakes.checks.calls)
+	if len(w.fakes.checks.calls) != 2 {
+		t.Errorf("checks = %+v, want one Done gate per candidate", w.fakes.checks.calls)
 	}
 }
 
@@ -171,8 +172,8 @@ func TestReleaseRepreparesKeepsCandidateOriginMainIsIn(t *testing.T) {
 	if starts := w.integratorStarts(); len(starts) != 1 {
 		t.Errorf("integrator starts = %d after the resume, want no new round", len(starts))
 	}
-	if len(w.fakes.checks.calls) != 0 {
-		t.Errorf("checks = %+v, want no Done gate run", w.fakes.checks.calls)
+	if len(w.fakes.checks.calls) != 1 {
+		t.Errorf("checks = %+v, want no repeated Done gate run", w.fakes.checks.calls)
 	}
 	if verify := w.releaseVerifyRuns(); len(verify) != 0 {
 		t.Errorf("verify runs = %+v, want none: origin's main is in the candidate", verify)
@@ -203,6 +204,7 @@ func TestReleaseRepreparesSameAttemptCandidate(t *testing.T) {
 	nodeEpicBranch(t, w.repo, "epic.txt")
 	mergeOriginCommit(t, origin, "origin-1.txt")
 	w.createEpic(runEpic, store.PhaseClean, rollbackTagStep())
+	activateMerge(w, nodeGit(t, w.repo, "rev-parse", nodeBranchName))
 	w.pass()
 	run := runAt(t, w.s, releaseNodePath)
 	if starts := w.integratorStarts(); len(starts) != 1 || starts[0].ID != w.integratorID() {
@@ -238,8 +240,8 @@ func TestReleaseRepreparesSameAttemptCandidate(t *testing.T) {
 		t.Errorf("candidate runs = %+v, want %s at position 0 and %s at position 1, both passed",
 			candidates, first, prepared)
 	}
-	if len(w.fakes.checks.calls) != 0 {
-		t.Errorf("checks = %+v, want no Done gate run on either candidate", w.fakes.checks.calls)
+	if len(w.fakes.checks.calls) != 2 {
+		t.Errorf("checks = %+v, want one Done gate per candidate", w.fakes.checks.calls)
 	}
 }
 

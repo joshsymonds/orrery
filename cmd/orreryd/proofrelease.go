@@ -13,7 +13,6 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/interpret"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -28,7 +27,7 @@ type releaseFacts interface {
 	OrdinaryEvidence(ctx context.Context, change string) (string, error)
 }
 
-// releaseReview is the private ordinary controller's integrated release review. It reads the live agreement, release
+// releaseReview is the controller's integrated release review. It reads the live agreement, release
 // selection, destination, the Change's pinned reviewers and retained before and after evidence for the release under
 // judgment, then asks one read-only verifier to review the candidate and judge every claim it was given.
 type releaseReview struct {
@@ -38,12 +37,9 @@ type releaseReview struct {
 
 var _ enginehost.ReleaseJudge = (*releaseReview)(nil)
 
-// installReleaseReview makes the integrated review the only judge of release claims, for the whole private ordinary
-// controller and every restart of it. A normal controller keeps its existing release judgment.
+// installReleaseReview binds every release judgment to this controller's live evidence.
 func (h *sessionHost) installReleaseReview(service *productionStages, st *store.Store) {
-	if ordinary.Enabled() {
-		h.proofRuns.Release = &releaseReview{stages: service, facts: st}
-	}
+	h.proofRuns.Release = &releaseReview{stages: service, facts: st}
 }
 
 // JudgeRelease checks the activation's authority, reads the brief and runs one review of every claim.
@@ -442,7 +438,7 @@ func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness str
 }
 
 // integratedDuties are the responsibilities the integrated release review always carries, whatever the roster
-// enables. The private ordinary contract disables the separate default reviewers because this one review takes them on.
+// enables. Any additional pinned obligations are joined by releaseDuties.
 func integratedDuties() []enginehost.ReleaseDuty {
 	return []enginehost.ReleaseDuty{
 		{
