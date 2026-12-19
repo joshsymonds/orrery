@@ -45,7 +45,23 @@ const integratorStepName = "release integrator"
 // was resolved, each change outside the conflicts, each command it ran to verify the merged tree with its result,
 // whether it ran or skipped each Done gate and why, whether each listed release reviewer's earlier verdict stands for
 // the merge and why, each path it stopped on with the side its decision is on, and an account of the merge.
-const IntegratorSchema = `{
+const IntegratorSchema = integratorFields + `
+          "run": {"type": "boolean", "description": "true when you ran the gate on the merged tree, false when you skipped it."},
+          "reason": {
+            "type": "string",
+            "description": "Why it ran or why it was safe to skip, naming any covering gate on this merged tree."
+          }` + integratorReviewFields
+
+// OrdinaryIntegratorSchema distinguishes engine-owned checks. A return from
+// the original assignment may have run gates itself and cannot request a second run.
+const OrdinaryIntegratorSchema = integratorFields + `
+          "run": {"type": "boolean", "description": "true to request an engine check on the committed merge, false to skip it."},
+          "reason": {
+            "type": "string",
+            "description": "Why to request this gate or why a skip is safe, naming any covering gate."
+          }` + integratorReviewFields
+
+const integratorFields = `{
   "title": "Release integrator return",
   "type": "object",
   "additionalProperties": false,
@@ -96,12 +112,9 @@ const IntegratorSchema = `{
         "additionalProperties": false,
         "required": ["gate", "run", "reason"],
         "properties": {
-          "gate": {"type": "string", "description": "The Done gate's name."},
-          "run": {"type": "boolean", "description": "true when you ran the gate on the merged tree, false when you skipped it."},
-          "reason": {
-            "type": "string",
-            "description": "Why it ran or why it was safe to skip, naming any covering gate on this merged tree."
-          }
+          "gate": {"type": "string", "description": "The Done gate's name."},`
+
+const integratorReviewFields = `
         }
       }
     },
@@ -141,20 +154,9 @@ const IntegratorSchema = `{
   }
 }`
 
-// OrdinaryIntegratorSchema distinguishes engine-owned checks. A return from the old
-// assignment may have run the gates itself and cannot request a second run.
-func OrdinaryIntegratorSchema() string {
-	return strings.NewReplacer(
-		"true when you ran the gate on the merged tree, false when you skipped it.",
-		"true to request an engine check on the committed merge, false to skip it.",
-		"Why it ran or why it was safe to skip, naming any covering gate on this merged tree.",
-		"Why to request this gate or why a skip is safe, naming any covering gate.",
-	).Replace(IntegratorSchema)
-}
-
 func integratorSchema() string {
 	if ordinary.Enabled() {
-		return OrdinaryIntegratorSchema()
+		return OrdinaryIntegratorSchema
 	}
 	return IntegratorSchema
 }
@@ -505,6 +507,8 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	default:
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
 	}
+	// A private return requests checks. Reporting them as run would mislead
+	// the Director when the release stopped before admission.
 	if !run.Passed && !ordinary.Enabled() {
 		run.Reason = withLines(run.Reason, givenGateLines(row.ID, ret))
 	}
@@ -1013,7 +1017,7 @@ func ReadoptCheck(
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}
-		if row.Schema != IntegratorSchema && row.Schema != OrdinaryIntegratorSchema() {
+		if row.Schema != IntegratorSchema && row.Schema != OrdinaryIntegratorSchema {
 			return nil, nil
 		}
 		flow, err := epics.EpicFlow(ctx, row.Epic)

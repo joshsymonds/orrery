@@ -36,29 +36,29 @@ func privateMergeWorld(t *testing.T) (conflictWorld, *mergeLedger) {
 	l := &mergeLedger{
 		releaseLedger: activateRelease(w),
 		spec: proof.ActivationSpec{
-			Actor:             "director",
-			Authority:         "reviewed",
-			Design:            "D1",
-			Change:            runEpic,
-			Repository:        w.repo,
-			Original:          rev,
-			Effective:         rev,
-			Authorized:        rev,
-			DeclarationDigest: "pin",
-			PolicyDigest:      "policy",
-			Snapshot:          "snapshot",
-			AgreementBase:     tip,
-			ExecutionBase:     tip,
-			TargetRef:         "refs/heads/main",
+			Actor:         "director",
+			Authority:     "reviewed",
+			Design:        "D1",
+			Change:        runEpic,
+			Repository:    w.repo,
+			Original:      rev,
+			Effective:     rev,
+			Authorized:    rev,
+			Snapshot:      "snapshot",
+			AgreementBase: tip,
+			ExecutionBase: tip,
+			TargetRef:     "refs/heads/main",
 		},
 	}
 	w.runner.proofStages = enginehost.NewProofStages(l)
+	epic := w.flowOf(runEpic).Epic
+	l.spec.DeclarationDigest, l.spec.PolicyDigest = epic.ProofPin.SHA256, epic.ProofStages.SHA256
 	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}, l
 }
 
 func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
-	for _, outcome := range []string{"failed", "unadmitted", "revoked", "passed"} {
+	for _, outcome := range []string{"failed", "unadmitted", "revoked", "owner stop", "passed"} {
 		t.Run(outcome, func(t *testing.T) {
 			w, ledger := privateMergeWorld(t)
 			w.pass()
@@ -89,6 +89,19 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 			}
 			if _, err := w.runner.releaseLaunch(t.Context(), c); err != nil {
 				t.Fatalf("authorized launch: %v", err)
+			}
+			if outcome == "owner stop" {
+				if _, err := w.s.StopEpic(
+					t.Context(),
+					runEpic,
+					store.Maker{By: store.MakerOwner},
+					runClock(),
+				); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.runner.releaseLaunch(t.Context(), c); err == nil {
+					t.Error("queued launch survived owner stop")
+				}
 			}
 			if outcome == "revoked" {
 				ledger.spec.Authorized.Plan++
@@ -189,7 +202,7 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	}) {
 		t.Fatalf("lost or reran gate on restart: %+v", flow.Releases)
 	}
-	run := flow.Runs[slices.IndexFunc(flow.Runs, func(r store.NodeRun) bool { return r.Kind == kindRelease })]
+	run := runAt(t, db, releaseNodePath)
 	spec := ledger.spec
 	spec.Candidate, spec.Node, spec.Attempt, spec.Round, spec.Generation = head, run.Path, run.Attempt, run.Round, run.Mark
 	selection, err := flow.ReleaseSelection(run.Path, run.Attempt, run.Round, run.Mark)
@@ -202,7 +215,11 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].ID != c.ID {
 		t.Fatalf("recovered credit: %+v %v", got, err)
 	}
-	for _, update := range []string{"missing", "candidate", "authority", "policy", "snapshot", "plan", "target", "selection", "invocation", "gates", "legacy", "step", "holder", "failed", "duplicate"} {
+	for _, update := range []string{
+		"missing", "candidate", "authority", "policy", "snapshot", "plan", "target", "selection",
+		"invocation", "gates", "legacy", "step", "holder", "failed", "duplicate", "pin", "paused",
+		"stage policy", "other epoch",
+	} {
 		t.Run(update, func(t *testing.T) {
 			changed := flow
 			changed.Checks = slices.Clone(flow.Checks)
@@ -217,6 +234,14 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 				other.Actor = "another"
 			case "policy":
 				other.PolicyDigest = "changed"
+			case "pin":
+				changed.Epic.ProofPin = nil
+			case "paused":
+				changed.Epic.Paused = true
+			case "stage policy":
+				changed.Epic.ProofStages = &proof.StagePin{SHA256: "changed"}
+			case "other epoch":
+				other.Generation++
 			case "snapshot":
 				other.Snapshot = "changed"
 			case "plan":

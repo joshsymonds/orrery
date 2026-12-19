@@ -31,16 +31,45 @@ func (r *Runner) mergeAgreement(ctx context.Context, epic store.ChangeRow) (proo
 	}
 	spec, err := service.MergeAgreement(ctx, epic)
 	if err != nil {
-		return proof.ActivationSpec{}, fmt.Errorf("merge agreement: %w", err)
+		return spec, fmt.Errorf("read release agreement: %w", err)
 	}
 	return spec, nil
 }
 
-func matchesMergeAgreement(result kinds.ReleaseResult, epic store.ChangeRow, spec proof.ActivationSpec) bool {
-	return result.Error == "" && result.Origin != "" && result.Candidate == "" && result.Tip != "" &&
-		result.Tip == epic.StoredBase && spec.ExecutionBase == result.Tip &&
+// A review's frozen activation and the current Change must still have the
+// same execution, policy and publication authority.
+func mergeAuthorized(epic store.ChangeRow, spec proof.ActivationSpec) bool {
+	return releaseActive(epic) && epic.ProofPin != nil && epic.ProofStages != nil &&
 		spec.Change == epic.ID && spec.Host == epic.Host && spec.Repository == epic.Repository &&
-		spec.TargetRef != "" && strings.TrimPrefix(result.Branch, "refs/heads/") == strings.TrimPrefix(spec.TargetRef, "refs/heads/")
+		spec.ExecutionBase == epic.StoredBase && spec.AgreementBase == epic.ProofPin.Base &&
+		spec.Authority == epic.ProofPin.Authority && spec.DeclarationDigest == epic.ProofPin.SHA256 &&
+		spec.PolicyDigest == epic.ProofStages.SHA256
+}
+
+func mergePrepared(run store.NodeRun, spec proof.ActivationSpec) bool {
+	result, err := kinds.ParseReleaseResult(run.Result)
+	return err == nil && result.Error == "" && result.Origin != "" && result.Candidate == "" &&
+		result.Tip != "" && spec.ExecutionBase == result.Tip && spec.TargetRef != "" &&
+		strings.TrimPrefix(result.Branch, "refs/heads/") == strings.TrimPrefix(spec.TargetRef, "refs/heads/")
+}
+
+func mergeReturn(
+	row store.StepRow,
+	run store.NodeRun,
+	head string,
+	spec proof.ActivationSpec,
+) (integratorReturn, error) {
+	if !mergePrepared(run, spec) || row.Epic != spec.Change || row.Task != run.Path ||
+		row.Revision != spec.ExecutionBase ||
+		row.End != releaseDone ||
+		row.Schema != OrdinaryIntegratorSchema {
+		return integratorReturn{}, proof.ErrStale
+	}
+	ret, err := parseIntegratorReturn([]byte(row.Result))
+	if err != nil || ret.Status != releaseDone || head == "" || ret.Commit != head {
+		return integratorReturn{}, proof.ErrStale
+	}
+	return ret, nil
 }
 
 // mergeChecks derives every request from the pinned Done gates and the stored
@@ -58,22 +87,19 @@ func mergeChecks(
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", proof.ErrUnavailable, err)
 	}
-	result, err := kinds.ParseReleaseResult(run.Result)
-	if err != nil || !matchesMergeAgreement(result, epic, spec) ||
-		row.Epic != epic.ID || row.Task != run.Path || row.Revision != result.Tip ||
-		row.End != releaseDone || row.Schema != OrdinaryIntegratorSchema() {
+	if !mergeAuthorized(epic, spec) {
 		return nil, proof.ErrStale
 	}
-	ret, err := parseIntegratorReturn([]byte(row.Result))
-	if err != nil || ret.Status != releaseDone || head == "" || ret.Commit != head {
-		return nil, proof.ErrStale
+	ret, err := mergeReturn(row, run, head, spec)
+	if err != nil {
+		return nil, err
 	}
 	done := doneGatesOf(gates)
 	if refused := kinds.GateChoiceFailures(done, ret.Gates); len(refused) > 0 {
 		return nil, fmt.Errorf("%s: %w", strings.Join(refused, "; "), proof.ErrStale)
 	}
 	selected, _ := kinds.SettleGates(done, ret.Gates)
-	var checks []store.NodeCheck
+	checks := make([]store.NodeCheck, 0, len(selected))
 	for i, choice := range selected {
 		if !choice.Run {
 			continue
@@ -89,11 +115,7 @@ func mergeChecks(
 			return nil, fmt.Errorf("encode merge gate: %w", marshalErr)
 		}
 		checks = append(checks, store.NodeCheck{
-			ID: store.NodeWorkID(
-				step,
-				run.Attempt,
-				string(scope),
-			),
+			ID:       store.NodeWorkID(step, run.Attempt, string(scope)),
 			Epic:     epic.ID,
 			Path:     store.OrdinaryMergePath(step),
 			Revision: head,

@@ -306,8 +306,8 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 
 // releaseBeforeAfter is the retained evidence the review reads, with what each part was observed on. A candidate that
 // is the integrated head carries the integration's evidence and witness as they are. A candidate the release
-// integrator made attributes them to the integration they ran on, then gives the integrator's own report
-// of checks on the candidate itself, so no gate of the integration reads as proof of the merge.
+// integrator made attributes them to the integration they ran on, then gives the choices, observed checks and
+// integrator account for the merge separately.
 func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness string) string {
 	original := evidence + "\n" + witness
 	m := now.merge

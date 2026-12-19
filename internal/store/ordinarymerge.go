@@ -28,6 +28,11 @@ func (c NodeCheck) MatchesMergeGate(want NodeCheck) bool {
 		c.Step == "" && c.Sample == "" && !c.OnController
 }
 
+func (c NodeCheck) admittedEnd() bool {
+	return c.State == NodeEnded && !c.Ended.IsZero() && c.NotRun == "" && c.Stopped == "" && c.Grant != "" &&
+		c.Holder != ""
+}
+
 // MergeReceipt returns the one admitted result for want. A missing check may
 // be requested only while the integrator's round is still unsettled.
 func (f *EpicFlow) MergeReceipt(want NodeCheck) (NodeCheck, error) {
@@ -44,7 +49,7 @@ func (f *EpicFlow) MergeReceipt(want NodeCheck) (NodeCheck, error) {
 	switch {
 	case got.ID == "":
 		return NodeCheck{}, ErrNoNodeCheck
-	case !got.completedMergeCheck():
+	case !got.admittedEnd():
 		return NodeCheck{}, fmt.Errorf(
 			"no completed admitted check %s (%s %s %s): %w",
 			got.ID,
@@ -66,9 +71,4 @@ func (f *EpicFlow) MergeReceipt(want NodeCheck) (NodeCheck, error) {
 		)
 	}
 	return got, nil
-}
-
-func (c NodeCheck) completedMergeCheck() bool {
-	return c.State == NodeEnded && !c.Ended.IsZero() && c.NotRun == "" && c.Stopped == "" &&
-		c.Grant != "" && c.Holder != ""
 }

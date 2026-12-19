@@ -294,17 +294,23 @@ func newMergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) {
 				},
 			},
 		},
-		attempt: store.EpicFlow{Epic: store.ChangeRow{ID: "c", StoredBase: "integrated"}},
+		attempt: store.EpicFlow{Epic: store.ChangeRow{ID: "c", StoredBase: "integrated", Phase: store.PhaseReleasing,
+			ProofPin:    &proof.Pin{Authority: "reviewed", SHA256: "declaration", Base: "base"},
+			ProofStages: &proof.StagePin{SHA256: "policy"}}},
 	}
 	spec := proof.ActivationSpec{
-		Actor:         "director",
-		Change:        "c",
-		Node:          "release",
-		Candidate:     "merge",
-		Attempt:       1,
-		ExecutionBase: "integrated",
-		TargetRef:     "refs/heads/main",
-		Effective:     proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
+		Actor:             "director",
+		Authority:         "reviewed",
+		DeclarationDigest: "declaration",
+		PolicyDigest:      "policy",
+		AgreementBase:     "base",
+		Change:            "c",
+		Node:              "release",
+		Candidate:         "merge",
+		Attempt:           1,
+		ExecutionBase:     "integrated",
+		TargetRef:         "refs/heads/main",
+		Effective:         proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
 	}
 	spec.InputDigest = selectionDigest(t, facts)
 	facts.attempt.Runs = []store.NodeRun{facts.flow.Run}
@@ -315,7 +321,7 @@ func newMergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) {
 			Epic:     "c",
 			Task:     "release",
 			Revision: "integrated",
-			Schema:   interpret.OrdinaryIntegratorSchema(),
+			Schema:   interpret.OrdinaryIntegratorSchema,
 			End:      "done",
 			Result:   `{"status":"done","commit":"merge","gates":[]}`,
 		},
@@ -576,6 +582,7 @@ func TestReleaseReviewRefusesAMergedReleaseThatMovedDuringReview(t *testing.T) {
 			})
 		},
 		"integration moved": func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "newer" },
+		"policy changed":    func(f *releaseFactsFake) { f.attempt.Epic.ProofStages.SHA256 = "another" },
 	} {
 		facts, spec := newMergedRelease(t)
 		r := &releaseReview{stages: &productionStages{}, facts: facts}
@@ -596,8 +603,8 @@ func TestReleaseReviewRefusesAMergedReleaseThatMovedDuringReview(t *testing.T) {
 }
 
 // The brief of an integrated head carries its evidence as it is. The brief of the integrator's merge attributes the
-// integration's evidence, reproductions and skips to the integration they ran on, then gives the integrator's round as
-// the only record of what ran on the merge, so the integration's gate never reads as proof of the merge.
+// integration's evidence, reproductions and skips to the integration they ran on, then separates the integrator’s choices
+// from the observed result on the merge.
 func TestReleaseBeforeAfterAttributesTheIntegrationAndTheMerge(t *testing.T) {
 	t.Parallel()
 	const evidence, witness = "retained evidence", "Reproduction R1 gate check exit 0"
