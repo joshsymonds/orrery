@@ -448,6 +448,9 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	if err != nil {
 		return fmt.Errorf("read epic %s: %w", epic.ID, err)
 	}
+	if prepared, parseErr := kinds.ParseReleaseResult(act.Run.Result); parseErr == nil && prepared.Shipment != "" {
+		return r.checkShipment(ctx, flow, act.Run, prepared, position, at)
+	}
 	row, err := stepIn(flow, act.IDs[0])
 	if err != nil {
 		return err

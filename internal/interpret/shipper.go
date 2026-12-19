@@ -83,7 +83,18 @@ func (r *Runner) selectShipment(ctx context.Context, epic store.ChangeRow, act A
 	var ready []store.ShippingEntry
 	for _, e := range queue {
 		if e.Phase == store.PhaseReleasing && e.Last.State == store.ShippingSelected {
-			return e.Last.Members[0] == epic.ID, nil
+			d := e.Last
+			if len(d.Members) == 0 || d.Members[0] != epic.ID {
+				return false, nil
+			}
+			members, checkErr := store.SelectedShipping(queue, d)
+			if checkErr != nil {
+				return false, fmt.Errorf("read selected Changes: %w", checkErr)
+			}
+			if len(members) > 1 {
+				return false, r.prepareShipment(ctx, epic, d, members, at)
+			}
+			return true, nil
 		}
 		if e.Phase == store.PhaseClean && !e.Blocked {
 			return false, nil
@@ -98,7 +109,13 @@ func (r *Runner) selectShipment(ctx context.Context, epic store.ChangeRow, act A
 	return false, r.decideShipment(ctx, epic, act, at, queue, ready)
 }
 
-func (r *Runner) decideShipment(ctx context.Context, epic store.ChangeRow, act Action, at time.Time, queue, ready []store.ShippingEntry) error {
+func (r *Runner) decideShipment(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	at time.Time,
+	queue, ready []store.ShippingEntry,
+) error {
 	instructions, expiry, err := shippingInstructions(queue)
 	if err != nil {
 		return err
@@ -106,7 +123,8 @@ func (r *Runner) decideShipment(ctx context.Context, epic store.ChangeRow, act A
 	input := store.ShippingInput(queue)
 	owner := fmt.Sprintf("%x", sha256.Sum256([]byte(instructions)))
 	last := ready[0].Last
-	if last.State == store.ShippingWaiting && last.Input == input && last.Instructions == owner && at.Before(last.Reconsider) {
+	if last.State == store.ShippingWaiting && last.Input == input && last.Instructions == owner &&
+		at.Before(last.Reconsider) {
 		r.shippingDeadline(epic.ID, last)
 		return nil
 	}
@@ -132,7 +150,10 @@ func (r *Runner) decideShipment(ctx context.Context, epic store.ChangeRow, act A
 		}
 		var decision shipperReturn
 		if row.End != releaseDone || row.Epic != epic.ID || row.Schema != shipperSchema || !row.ReadOnly ||
-			json.Unmarshal([]byte(row.Result), &decision) != nil || decision.Status != releaseDone || strings.TrimSpace(decision.Reason) == "" {
+			json.Unmarshal(
+				[]byte(row.Result),
+				&decision,
+			) != nil || decision.Status != releaseDone || strings.TrimSpace(decision.Reason) == "" {
 			return r.shippingStop(ctx, epic, act, at, errors.New("no completed Shipper decision"))
 		}
 		d.Reason, d.Members = decision.Reason, decision.Members
@@ -168,17 +189,33 @@ func (r *Runner) shippingStop(ctx context.Context, epic store.ChangeRow, act Act
 	return r.stopRelease(ctx, epic, act, at)
 }
 
-func (r *Runner) startShipper(ctx context.Context, epic store.ChangeRow, act Action, at time.Time, queue []store.ShippingEntry, instructions string, d store.Shipping) error {
+func (r *Runner) startShipper(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	at time.Time,
+	queue []store.ShippingEntry,
+	instructions string,
+	d store.Shipping,
+) error {
 	role, err := roles.GetOr(r.getenv, "shipper", roleJudge)
 	if err != nil {
 		return r.shippingStop(ctx, epic, act, at, err)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `Choose what to ship now under standing release authority. Owner (17 December 2026) “a shipper decides what gets bundled together, what's coming down the pipeline, and when/why to release?” Owner (19 December 2026) “Agreed on the Shipper design.”
+	fmt.Fprintf(
+		&b,
+		`Choose what to ship now under standing release authority. Owner (17 December 2026) “a shipper decides what gets bundled together, what's coming down the pipeline, and when/why to release?” Owner (19 December 2026) “Agreed on the Shipper design.”
 Weigh dependencies, age, urgency, risk, compatibility and cost of waiting. Inspect repository history read-only as needed. Keep mandatory checks, independent review, holds and deployment verification. Never infer running builds from queued updates. Return ready Change IDs in members, first as publisher, and the reason and timing. Only bundle identical project effects on one checkout. For a wait give no members and a future Unix reconsider time with the reason and awaited event. Arrivals or changed instructions also reopen a wait. For immediate release set reconsider to 0.
 Now %d. Target %s %s at %s. Owner instructions:
 %s
-`, at.Unix(), d.Target, d.Branch, d.Origin, instructions)
+`,
+		at.Unix(),
+		d.Target,
+		d.Branch,
+		d.Origin,
+		instructions,
+	)
 	for _, e := range queue {
 		var targets []string
 		for _, step := range e.Steps {
@@ -186,9 +223,41 @@ Now %d. Target %s %s at %s. Owner instructions:
 				targets = append(targets, step.Target)
 			}
 		}
-		fmt.Fprintf(&b, "%s %q contract %s v%d plan %d, %s since %d, ready=%t, tip %s on %s, destinations %q, dependencies %s. Previous decision %s\n", e.ID, e.Title, e.Contract, e.Version, e.Plan, e.Phase, e.Since, e.Ready(), e.Tip, e.Host, targets, e.Dependencies, e.Last.Reason)
+		fmt.Fprintf(
+			&b,
+			"%s %q contract %s v%d plan %d, %s since %d, ready=%t, tip %s on %s, destinations %q, dependencies %s. Previous decision %s\n",
+			e.ID,
+			e.Title,
+			e.Contract,
+			e.Version,
+			e.Plan,
+			e.Phase,
+			e.Since,
+			e.Ready(),
+			e.Tip,
+			e.Host,
+			targets,
+			e.Dependencies,
+			e.Last.Reason,
+		)
 	}
-	_, err = r.steps.Start(ctx, enginehost.StepStart{ID: d.ID, Agent: role.Name, Prompt: withDecisions(b.String(), epic), Schema: shipperSchema, Workspace: epic.Repository, Revision: epic.StoredBase, ReadOnly: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path, Purpose: "Select reviewed contributions for publication.", Role: "shipper"})
+	_, err = r.steps.Start(
+		ctx,
+		enginehost.StepStart{
+			ID:        d.ID,
+			Agent:     role.Name,
+			Prompt:    withDecisions(b.String(), epic),
+			Schema:    shipperSchema,
+			Workspace: epic.Repository,
+			Revision:  epic.StoredBase,
+			ReadOnly:  true,
+			DoneValue: releaseDone,
+			Epic:      epic.ID,
+			Task:      act.Path,
+			Purpose:   "Select reviewed contributions for publication.",
+			Role:      "shipper",
+		},
+	)
 	if err != nil {
 		return r.shippingStop(ctx, epic, act, at, err)
 	}

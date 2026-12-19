@@ -262,8 +262,24 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.ChangeRow, act
 	if _, err := releaseStepAt(epic, position); err != nil {
 		return err
 	}
+	d, err := r.store.Shipping(ctx, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read publication decision: %w", err)
+	}
+	if len(d.Members) > 1 && d.Members[0] != epic.ID {
+		return nil
+	}
 	start := act.Items[1]
 	if position == 1 {
+		flow, readErr := r.store.ReleaseAuthority(ctx, epic.ID, act.Path, false)
+		if readErr != nil {
+			return fmt.Errorf("read interrupted publication: %w", readErr)
+		}
+		if store.ReleaseStepRunID(act.Run, flow.Releases, 1, 0) != act.IDs[0] {
+			if handled, reconcileErr := r.reconcilePush(ctx, epic, act, at); handled || reconcileErr != nil {
+				return reconcileErr
+			}
+		}
 		current, verifyErr := r.verifyCandidate(ctx, epic, act, start, at)
 		if verifyErr != nil || !current {
 			return verifyErr
@@ -591,6 +607,11 @@ func (r *Runner) recordKindStep(
 	}
 	reason := kindStepReason(check)
 	if position == 1 && reason != "" {
+		if check.NotRun == "" {
+			if handled, reconcileErr := r.reconcilePush(ctx, epic, act, at); handled || reconcileErr != nil {
+				return reconcileErr
+			}
+		}
 		host, hostErr := r.hostOf(epic)
 		if hostErr != nil {
 			return hostErr
@@ -611,7 +632,7 @@ func (r *Runner) recordKindStep(
 	if step.Kind == releasestep.KindTag && run.Passed {
 		run.Tag, _ = releasestep.ReleasedTag(check.Stdout)
 	}
-	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
+	if err = r.recordPublication(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record release step %d of epic %s: %w", position, epic.ID, err)
 	}
 	return nil

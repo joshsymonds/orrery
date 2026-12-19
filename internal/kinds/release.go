@@ -73,6 +73,10 @@ const (
 // with a collision cannot ship. The release kind reads it and the executor writes and reads it, so it is defined
 // once, here.
 type ReleaseResult struct {
+	// Combined is a clean Git merge prepared for a recorded group. Each
+	// receiver checks this same head against its own pinned policy.
+	Shipment   string   `json:"shipment,omitempty"`
+	Combined   string   `json:"combined,omitempty"`
 	Error      string   `json:"error"`
 	Behind     bool     `json:"behind"`
 	Candidate  string   `json:"candidate"`
