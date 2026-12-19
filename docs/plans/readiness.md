@@ -93,6 +93,41 @@ A [settled stage](../../internal/store/postgres/baseline.sql) currently names a 
 
 Start with a black-box challenge where one measured result supports two claims. Withdraw one, change an input, restart between observation and judgment, and move the target. Check exactly what remains valid, what runs again and why. Count queries and rows read as unrelated history grows. Compare model starts, actual commands, prompt bytes, time and outcomes. Keep mandatory checks. Prove rollback, historical reads and safe handling of work in flight before any live migration. No production data conversion is part of this experiment.
 
+### First experiment on the replacement branch
+
+The [delivery package](../../internal/delivery/assessment.go) has a standalone [PostgreSQL ledger](../../internal/delivery/ledger/schema.sql). Only a test binary can install these tables. The ordinary controller still opens its existing schema and runs its existing delivery path. This experiment establishes a storage and review interface. It gives no release authority.
+
+The [greeting test](../../internal/delivery/ledger/assessment_test.go) runs the base Go program from the Journeys fixture. It closes the PostgreSQL pool after the capture and opens another on the same private database before reviewing. The second claim finds the capture. One scripted review of both claims refutes the greeting and confirms the zero exit status. Calling review again asks no questions. Withdrawing the first claim keeps the second verdict and both historical decisions. The capture is a test file. The reviewer reads it before returning either verdict.
+
+| Challenge | Expected result |
+|---|---|
+| Target moves during a judgment | Refuse stale credit. Keep the measurement if its inputs remain valid. |
+| Target moves away and back | A superseded revision still cannot commit. |
+| Two clients revise the same claim | One revision wins. The other sees a conflict. |
+| Delivery, recipe, sample, candidate or input changes | The previous observation cannot satisfy the new request. |
+| Duplicate observation or decision arrives | Identical replay leaves one record. A conflicting replay cannot replace it. |
+| A review omits a claim or supplies the wrong identity | Reject the malformed batch before writing decisions. |
+
+Run directly on Vermissian from the development shell.
+
+```sh
+go test -race -count=1 ./internal/delivery/...
+go test -v -tags measure -count=1 -run '^TestMeasureAssessment$' ./internal/delivery/ledger
+just check-changed 2390f451c
+```
+
+The [query probe](../../internal/delivery/ledger/measure_test.go) runs the same single current-claim query before and after adding 1,024 unrelated revisions. PostgreSQL 18.6 read one claim row in both cases. At the larger size it used one index search each for the claim, observation and decision, returning one claim, its observation and no decision. This measures an individual read. Review still reads each claim and commits each decision separately. The experimental writer takes the controller's general write locks. Measure grouped reads, independent writes and delays to unrelated admission under load before adopting this path.
+
+Fable's independent review found that the capture producer could differ from the candidate author. The code now checks the author even when a reviewer collects more evidence. It records the actor, reason and time for each revision, plus observation and decision timestamps. A replayed edit leaves the revision unchanged. Rebinding identical content cannot clear a verdict. A stale claim discovered before review identifies the blocked recipient so the caller can resubmit the rest. If one moves during judgment, decisions for compatible siblings survive. A late capture recognizes a compatible winner without replacing it.
+
+### Next integration boundary
+
+Move from this storage test to the actual owner and controller in a private Journey. The [task activation](../../internal/enginehost/taskproof.go) and [prior selection](../../internal/store/proofprior.go) currently limit sharing across stages. Replace that coordination for the first compatible greeting measurement. Bind the actual recipe, candidate, reviewed inventory, sampling requirements, producer and retained artifact. Resolve the assigned reviewer from live authority. Preserve distinct test-first captures and deployment checks. Missing identity, changed behavior or a required independent sample needs its own evidence.
+
+Before controller integration, test a content-addressed capture that changes or disappears, a candidate with several authors, independent reviewers who disagree, and reuse of unchanged conclusions after a target move. The fixture currently uses a single author and a single verdict per claim revision. Keep cross-delivery reuse subject to authority, input and sampling checks. The isolated tables have no controller wake or live migration.
+
+A database reconnect does not exercise process loss. Interrupt the real controller after capture, restart it and require no duplicate measurement. Exercise a crash during a review and a target change before credit. Keep existing Journey expectations until a measured end-to-end run explains the exact changes. A shared in-flight command still needs a single durable owner under fleet admission.
+
 ## After readiness
 
 The shared Shipper, full Magnum experience, new delegation primitives, model selection experiments, broader Warden allocations and an evaluation corpus product can follow. Keep collecting examples now. Do not make those projects prerequisites for the first trustworthy delivery. See the [decision index](../decisions/README.md) for which aspects still need decisions.
