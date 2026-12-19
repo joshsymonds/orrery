@@ -40,8 +40,9 @@ func TestCommissionQueryWork(t *testing.T) {
 	t.Parallel()
 	const scan = `[{"Plan":{"Actual Rows":1,"Shared Read Blocks":7,"Plans":[{"Actual Rows":128}]}}]`
 	const seek = `[{"Plan":{"Actual Rows":1,"Shared Hit Blocks":3,"Plans":[{"Actual Rows":1,"Index Name":"history_pkey"}]}}]`
-	var events []journeys.Event
-	for i, phase := range []string{"base", "first", "fixed"} {
+	phases := []string{"base", "first", "fixed"}
+	events := make([]journeys.Event, 0, len(phases))
+	for i, phase := range phases {
 		events = append(
 			events,
 			journeys.Event{

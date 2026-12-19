@@ -386,13 +386,7 @@ func (v *verifier) observation(ctx context.Context, id string, bound []*v1.Proof
 			j.judge(missing, "no recorded command selected a test by its exact name", m.GetName(), id)
 		}
 		for _, t := range tests {
-			exit := obs.GetExitCode()
-			// A successful red reporter may wrap a failed capture. Require
-			// both the member failure and the digest-checked command status.
-			if j.red && exit == 0 && m.GetState() == v1.ProofRecord_OUTCOME_FAILED && t.exit != nil && *t.exit == 1 {
-				exit = *t.exit
-			}
-			outcome, why := assess(t.name, t.actions, m.GetState(), exit)
+			outcome, why := t.assess(m.GetState(), obs.GetExitCode(), j.red)
 			j.judge(outcome, why, m.GetName(), id)
 		}
 	}
@@ -469,7 +463,7 @@ func (v *verifier) results(
 			stdout = page.GetArtifact()
 		case strings.HasSuffix(name, "-command"):
 			var command struct{ ExitCode *int32 }
-			if err := json.Unmarshal(page.GetArtifact(), &command); err != nil {
+			if decodeErr := json.Unmarshal(page.GetArtifact(), &command); decodeErr != nil {
 				j.gapf("unreadable command %s", name)
 				continue
 			}
@@ -493,7 +487,13 @@ func (v *verifier) results(
 
 // assess is the assertion's outcome in one member: test's single terminal result, which the member's state and the
 // run's exit status must agree with.
-func assess(test string, actions []string, state v1.ProofRecord_Outcome, exit int32) (outcome, why string) {
+func (t tested) assess(state v1.ProofRecord_Outcome, exit int32, red bool) (outcome, why string) {
+	// A successful red reporter may wrap a failed capture. Require
+	// both the member failure and the digest-checked command status.
+	if red && exit == 0 && state == v1.ProofRecord_OUTCOME_FAILED && t.exit != nil && *t.exit == 1 {
+		exit = *t.exit
+	}
+	test, actions := t.name, t.actions
 	switch {
 	case len(actions) == 0:
 		return missing, test + " reported no result, and a passing package does not witness it"
