@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +23,7 @@ func SelectedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error
 	}
 	var members []ShippingEntry
 	for _, e := range queue {
-		if e.Phase == PhaseReleasing && e.Last.State == ShippingSelected && e.Last.ID != d.ID {
+		if e.Last.State == ShippingSelected && e.Last.ID != d.ID {
 			return nil, proof.ErrStale
 		}
 	}
@@ -45,6 +46,7 @@ func (e ShippingEntry) binding() string {
 	// and progress are checked separately at every effect.
 	e.Attempt, e.Mark, e.Since = 0, 0, 0
 	e.Steps = nil
+	e.Published = 0
 	e.Decisions = 0
 	// Guidance can be withdrawn separately from checkout and agreement ownership.
 	e.Direction = ShippingDirection{}
@@ -83,36 +85,34 @@ func (s *Store) PrepareShipment(ctx context.Context, d Shipping, results map[str
 	})
 }
 
-// ReturnShipment reopens the decision after a failed composition. No
-// publication is permitted before all the member preparations exist.
+// ReturnShipment withdraws only rows that still belong to this selection.
+// The invalidation itself may have parked, held or replanned a member. It
+// cannot require the old authority that would permit a publication.
 func (s *Store) ReturnShipment(ctx context.Context, d Shipping, head, reason string, at time.Time) error {
-	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
-		queue, err := shippingQueue(ctx, db, d.Members[0], at)
-		if err != nil {
-			return err
-		}
-		members, err := SelectedShipping(queue, d)
-		if err != nil {
-			return err
-		}
-		q := sqlcgen.New(db)
-		for _, e := range members {
-			n, readErr := runningReleaseRun(ctx, q, e.ID)
-			if readErr != nil {
-				return readErr
+	if d.ID == "" || d.State != ShippingSelected || len(d.Members) == 0 {
+		return proof.ErrStale
+	}
+	return s.write(ctx, func(q *sqlcgen.Queries) error {
+		for _, id := range d.Members {
+			runs, err := readReleaseRuns(ctx, q, id)
+			if err != nil {
+				return err
 			}
-			if head == "" {
-				if n.Result != "" || n.Revision != "" {
-					return proof.ErrStale
-				}
+			last, err := LastShipping(runs)
+			if err != nil {
+				return err
+			}
+			if last.ID != d.ID || last.State != ShippingSelected {
 				continue
 			}
-			if clearErr := withdrawCandidate(ctx, q, e, n, head, reason, at); clearErr != nil {
-				return clearErr
+			if !slices.Equal(last.Members, d.Members) {
+				return proof.ErrStale
+			}
+			if err = returnContribution(ctx, q, id, runs, last, head, reason, at); err != nil {
+				return err
 			}
 		}
-		d.State, d.Reason = ShippingReturned, reason
-		return writeShipping(ctx, q, members, d, at)
+		return nil
 	})
 }
 
@@ -238,39 +238,142 @@ func matchesShipmentProgress(runs []ReleaseRun, node NodeRun, e ShippingEntry, r
 	})
 }
 
-// A preparation can be withdrawn only before any successful publication.
-// Clear all selections and advance every generation in one write, so a late
-// review or grant for the old group cannot be used by the new one.
-func withdrawCandidate(
+func returnContribution(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	e ShippingEntry,
-	n NodeRun,
+	id string,
+	runs []ReleaseRun,
+	d Shipping,
 	head, reason string,
 	at time.Time,
 ) error {
-	runs, err := readReleaseRuns(ctx, q, e.ID)
+	nodes, err := readNodeRuns(ctx, q, id)
 	if err != nil {
 		return err
 	}
-	sel, err := ReleaseProofSelection(runs, n.Attempt, n.Revision)
-	if err != nil || sel.Next != 1 || sel.Head != head {
+	index := slices.IndexFunc(nodes, func(n NodeRun) bool {
+		return n.Kind == releaseKind && (n.State == NodeRunning || n.State == NodeParked)
+	})
+	if index < 0 {
 		return proof.ErrStale
 	}
-	cleared, err := q.ClearEpicNodeRevision(
-		ctx,
-		sqlcgen.ClearEpicNodeRevisionParams{Epic: e.ID, Path: n.Path, Attempt: n.Attempt},
-	)
+	n := nodes[index]
+	since := LastReplan(runs)
+	if releaseStepRun(runs, 1, true, since) {
+		// A stopped solo publisher can give up its turn, never its receipts.
+		// A published group must retain its membership for attribution.
+		if len(d.Members) != 1 || n.State != NodeParked {
+			return proof.ErrCheckRunning
+		}
+		steps, readErr := releaseStepsOf(ctx, q, id)
+		if readErr != nil {
+			return readErr
+		}
+		next := unfinishedReleaseStep(runs, len(steps))
+		if next != 0 && !releaseStepRun(runs, next, false, n.Attempt-1) {
+			if err = unpublished(ctx, q, n, runs, n.Attempt, next); err != nil {
+				return err
+			}
+		}
+		d.State = ShippingWaiting
+		d.Reason = fmt.Sprintf(
+			"Stopped after publication. Wait for resume and exclusive selection to continue at step %d.",
+			next,
+		)
+		return recordShipping(ctx, q, id, n.Attempt, d, at)
+	}
+	for _, r := range slices.Backward(runs) {
+		if r.Part != ReleasePartCandidate || !r.Passed || r.Attempt <= since {
+			continue
+		}
+		if head != "" && r.Head != head {
+			return proof.ErrStale
+		}
+		head = r.Head
+		if err = unpublished(ctx, q, n, runs, r.Attempt, 1); err != nil {
+			return err
+		}
+		break
+	}
+	if n.Result != "" || n.Revision != "" || head != "" {
+		if err = withdrawCandidate(ctx, q, id, n, head, reason, at); err != nil {
+			return err
+		}
+	}
+	d.State, d.Reason = ShippingReturned, reason
+	return recordShipping(ctx, q, id, n.Attempt, d, at)
+}
+
+func recordShipping(ctx context.Context, q *sqlcgen.Queries, id string, attempt int64, d Shipping, at time.Time) error {
+	data, err := json.Marshal(d)
 	if err != nil {
-		return fmt.Errorf("withdraw release: %w", err)
-	}
-	if cleared != 1 {
-		return proof.ErrStale
+		return fmt.Errorf("encode shipment: %w", err)
 	}
 	return appendRelease(
 		ctx,
 		q,
-		e.ID,
+		id,
+		ReleaseRun{
+			Part:     ReleasePartShipping,
+			Step:     d.ID,
+			End:      d.State,
+			Reason:   d.Reason,
+			Evidence: string(data),
+			Attempt:  attempt,
+			At:       at,
+		},
+	)
+}
+
+// A command can have published even if no release receipt exists yet.
+// Follow the same retry IDs as the launch fence. Only a definite refusal
+// before launch makes it safe for another Change to withdraw this work.
+func unpublished(ctx context.Context, q *sqlcgen.Queries, n NodeRun, runs []ReleaseRun, from, position int64) error {
+	for ; n.Attempt >= from; n.Attempt-- {
+		id := ReleaseStepWorkID(n, runs, position)
+		if _, err := q.GetStep(ctx, id); err == nil {
+			return proof.ErrCheckRunning
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read publication step: %w", err)
+		}
+		c, err := q.GetEpicNodeCheck(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read publication check: %w", err)
+		}
+		if c.State != NodeEnded || c.NotRun == "" || c.NotRun == LostAtRestart {
+			return proof.ErrCheckRunning
+		}
+	}
+	return nil
+}
+
+func withdrawCandidate(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id string,
+	n NodeRun,
+	head, reason string,
+	at time.Time,
+) error {
+	if n.State == NodeRunning {
+		cleared, err := q.ClearEpicNodeRevision(
+			ctx,
+			sqlcgen.ClearEpicNodeRevisionParams{Epic: id, Path: n.Path, Attempt: n.Attempt},
+		)
+		if err != nil {
+			return fmt.Errorf("withdraw release: %w", err)
+		}
+		if cleared != 1 {
+			return proof.ErrStale
+		}
+	}
+	return appendRelease(
+		ctx,
+		q,
+		id,
 		ReleaseRun{Part: ReleasePartVerify, Attempt: n.Attempt, Head: head, Reason: reason, At: at},
 	)
 }

@@ -2,9 +2,12 @@ package interpret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -70,6 +73,11 @@ func (r *Runner) staleShipment(
 
 func (r *Runner) reopenShipment(ctx context.Context, d store.Shipping, head, reason string, at time.Time) error {
 	if err := r.store.ReturnShipment(ctx, d, head, reason, at); err != nil {
+		if errors.Is(err, proof.ErrCheckRunning) {
+			// A published group or an unsettled command retains ownership.
+			// The next receipt or member resume wakes the waiting queue.
+			return nil
+		}
 		return fmt.Errorf("reopen selection: %w", err)
 	}
 	r.Wake(d.Members)
@@ -135,6 +143,9 @@ func (r *Runner) failedPublication(
 			return reason, handled, err
 		}
 	} else {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, at); changed || readErr != nil {
+			return reason, changed, readErr
+		}
 		d, err := r.store.Shipping(ctx, epic.ID)
 		if err != nil {
 			return reason, false, fmt.Errorf("read failed publication: %w", err)
@@ -148,4 +159,48 @@ func (r *Runner) failedPublication(
 		return reason, false, err
 	}
 	return r.staleFirstStep(ctx, host, epic, act, act.Items[1], reason, at)
+}
+
+// Check the selection on prepare and again when a candidate survives a
+// retry or upgrade. Any waiting Change may notice a held publisher. Only
+// the publisher may compose or launch, and only on its own current action.
+func (r *Runner) resumeShipping(
+	ctx context.Context, epic store.ChangeRow, act Action, queue []store.ShippingEntry, d store.Shipping, at time.Time,
+) (bool, error) {
+	members, err := store.SelectedShipping(queue, d)
+	if err != nil {
+		return false, r.reopenShipment(ctx, d, "", err.Error(), at)
+	}
+	if members[0].ID != epic.ID {
+		return false, nil
+	}
+	if act.Work != kinds.ActPrepare {
+		return true, nil
+	}
+	if shippingMandate(members, d.Members) != d.Mandate {
+		return false, r.reopenShipment(ctx, d, "", errShippingDirection.Error(), at)
+	}
+	if len(members) > 1 {
+		return false, r.prepareShipment(ctx, epic, d, members, at)
+	}
+	return true, nil
+}
+
+func (r *Runner) changedSelection(ctx context.Context, id string, at time.Time) (bool, error) {
+	queue, err := r.store.ShippingQueue(ctx, id, at)
+	if err != nil {
+		return false, fmt.Errorf("refresh publication owners: %w", err)
+	}
+	for _, e := range queue {
+		if e.ID != id {
+			continue
+		}
+		if e.Last.State != store.ShippingSelected {
+			return true, nil
+		}
+		if _, err = store.SelectedShipping(queue, e.Last); err != nil {
+			return true, r.reopenShipment(ctx, e.Last, "", err.Error(), at)
+		}
+	}
+	return false, nil
 }

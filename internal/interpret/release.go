@@ -91,6 +91,9 @@ func (r *Runner) startReleaseWork(ctx context.Context, epic store.ChangeRow, act
 	if len(act.Items) > 0 && act.Items[0] == store.ReleasePartReview {
 		return r.startReleaseReview(ctx, epic, act, at)
 	}
+	if ready, err := r.selectShipment(ctx, epic, act, at); err != nil || !ready {
+		return err
+	}
 	return r.startReleaseStep(ctx, epic, act, at)
 }
 

@@ -148,6 +148,14 @@ func (r *Runner) releaseRefusal(
 	at time.Time,
 	err error,
 ) error {
+	// A hold or binding change can race proof execution. Only recover a
+	// demonstrably invalid selection. A stale proof on an intact selection
+	// still takes the ordinary refusal path.
+	if position > 0 && errors.Is(err, proof.ErrStale) {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, at); changed || readErr != nil {
+			return readErr
+		}
+	}
 	why := "release proof: " + err.Error()
 	switch {
 	case errors.Is(err, proof.ErrCheckRunning):
