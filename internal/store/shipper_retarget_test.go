@@ -5,6 +5,15 @@ import "testing"
 // A release upgraded between effects still owns its candidate even
 // without a prior shipping decision. It cannot accept a new merge.
 func TestShipperDoesNotRegroupPublishedWork(t *testing.T) {
+	checkSoloContinuation(t, true)
+}
+
+func TestShipperDoesNotRegroupPreparedWork(t *testing.T) {
+	checkSoloContinuation(t, false)
+}
+
+func checkSoloContinuation(t *testing.T, pushed bool) {
+	t.Helper()
 	ctx := t.Context()
 	s := openEpicStore(t)
 	now := epicCreated()
@@ -18,7 +27,11 @@ func TestShipperDoesNotRegroupPublishedWork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.RecordRelease(
+	if !pushed {
+		if err := s.PrepareNode(ctx, "first", "release", 1, "head", ""); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := s.RecordRelease(
 		ctx,
 		"first",
 		ReleaseRun{Part: ReleasePartStep, Position: 1, Attempt: 1, Start: "head", Head: "head", Passed: true, At: now},
@@ -38,7 +51,7 @@ func TestShipperDoesNotRegroupPublishedWork(t *testing.T) {
 		Input:   ShippingInput(queue),
 	}
 	if err = s.DecideShipping(ctx, "second", queue, d, now); err == nil {
-		t.Fatal("new group replaced a partially published candidate")
+		t.Fatal("new group replaced an in-flight candidate")
 	}
 	d.ID = "resume"
 	d.Members = members[:1]
