@@ -247,6 +247,10 @@ func (d *delivery) reviewMerge(ctx context.Context, t *turn, moved string, event
 
 func (d *delivery) settleMerge(ctx context.Context, t *turn, broken bool, events []journeys.Event) (string, error) {
 	judge := strings.Contains(t.Prompt, "verify the combined delivered result.")
+	if broken && (!strings.Contains(t.Prompt, `kind="tell" id="epic:`+director.ChangeID+`:tell:`) ||
+		!strings.Contains(t.Prompt, "TestNeighbor") || !strings.Contains(t.Prompt, "stopped")) {
+		return "", errors.New("expected one detailed release failure handoff")
+	}
 	if err := d.checkMetrics(t); err != nil {
 		return "", err
 	}

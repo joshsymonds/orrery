@@ -29,20 +29,21 @@ const stateStopped = "stopped"
 // that are still due: limits their resumes met again with nothing showing the account usable, which the owner is told
 // of once.
 type EpicAttention struct {
-	Epic        string
-	Title       string
-	Phase       string
-	Parked      string
-	Paused      bool
-	FailedStep  int64
-	Open        []EpicQuestion
-	Tells       []EpicTell
-	LatestTell  time.Time
-	Latest      EpicTurn
-	LatestAsked int
-	Heard       bool
-	Resumes     bool
-	Stuck       []DueResume
+	Epic               string
+	Title              string
+	Phase              string
+	Parked             string
+	Paused             bool
+	FailedStep         int64
+	Open               []EpicQuestion
+	Tells              []EpicTell
+	LatestTell         time.Time
+	PendingReleaseStop bool
+	Latest             EpicTurn
+	LatestAsked        int
+	Heard              bool
+	Resumes            bool
+	Stuck              []DueResume
 }
 
 // Attention returns one entry per epic with at least one turn or at least one untold tell, ordered by epic id. An epic
@@ -131,6 +132,14 @@ func attentionOf(
 		Stuck: mapInOrder(stuck, dueResumeOf),
 	}
 	entry.LatestTell = latestOwnerTell(tells, heard)
+	// stopEpicRelease records the release_step park, detailed steerer tell and phase
+	// together. Owner notification (Told) is independent of steerer delivery.
+	if head.Phase == PhaseStopped && ParkClass(head.ParkClass) == ParkClassReleaseStep && head.Parked != "" {
+		entry.PendingReleaseStop = slices.ContainsFunc(tells, func(tell sqlcgen.EpicTell) bool {
+			return tell.At == head.PhaseAt && tell.Text == head.Parked && tell.Question == 0 &&
+				TellAudience(tell.Audience) == TellSteerer && tell.SteererDelivered == 0
+		})
+	}
 	if noEnded {
 		return entry, nil
 	}

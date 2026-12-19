@@ -110,3 +110,40 @@ func TestOrdinaryDeliveryOwnerAcceptFinishesUnpromptedAndOtherChangesStillReachT
 		t.Fatalf("delivered after the set aside = %+v, want the set aside only", deliver.delivered)
 	}
 }
+
+// An interruption after acknowledging the phase and before sending its
+// detailed tell must leave an independent delivery for the next pass.
+func TestOrdinaryDeliveryStoppedChangeKeepsItsRecoveryTell(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openRunnerStore(t)
+	plannedCallerEpic(t, s, "creator", store.PlannerTurnResult{Outcome: "wait"})
+	addCallerEngine(t, s, "creator", store.KindEngine)
+	recordRunnerCall(t, s, store.EpicCaller{Session: "creator"}, "change_create")
+	deliver := &fakeCallerDeliver{}
+	events := func() *EpicCallerEvents {
+		return ordinaryEventsOver(s, callerSenderOver(s, deliver.deliver, noWake(t)))
+	}
+	parkRoundStop(t, s, 1)
+	entry := store.EpicAttention{Epic: runnerEpicID, Phase: store.PhaseStopped, PendingReleaseStop: true}
+	if err := events().attend(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	requireMarked(t, s, store.EpicPhaseEvent(runnerEpicID, store.PhaseStopped), "creator")
+	if len(deliver.delivered) != 0 {
+		t.Fatalf("redundant phase wake: %+v", deliver.delivered)
+	}
+	pending, err := s.UndeliveredTells(ctx)
+	if err != nil || len(pending) != 1 || pending[0].Text != chainRoundReason(1) {
+		t.Fatalf("missing pending release reason: %+v, %v", pending, err)
+	}
+	if err := events().sendTells(ctx, runnerEpicID, pending); err != nil {
+		t.Fatal(err)
+	}
+	if err := events().sendTells(ctx, runnerEpicID, pending); err != nil {
+		t.Fatal(err)
+	}
+	if len(deliver.delivered) != 1 || deliver.delivered[0].Text != tellText(runnerEpicID, pending[0]) {
+		t.Fatalf("lost or repeated reason: %+v", deliver.delivered)
+	}
+}

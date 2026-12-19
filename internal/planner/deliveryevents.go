@@ -7,8 +7,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Under the private ordinary delivery two events only inform the session they
-// would prompt, so they are finished without a prompt. Both stay with the owner,
+// Under the private ordinary delivery these events only inform the session they
+// would prompt, so they are finished without a prompt. The owner keeps the underlying events,
 // and the delivery wakes the Director when there is work to judge:
 //
 //   - the owner's accept of a delivery agreement: the owner made it, the accept
@@ -16,8 +16,11 @@ import (
 //   - the release or end of a delivery Change that shipped: the owner is told
 //     by its phase tell, and the Director is woken once to verify the combined
 //     delivered result when every Change has shipped.
+//   - the bare stopped phase while its detailed release failure is queued
+//     for the steerer. The durable tell still wakes the Director, with the
+//     actual reason. An interruption before send leaves the tell pending.
 //
-// A stop, an end with gaps, a question, a park and any change another session
+// Any other stop, an end with gaps, a question, a park and any change another session
 // makes still prompt as before. The store reports no delivery outside the
 // private ordinary delivery, so every other controller prompts as before.
 
@@ -34,10 +37,9 @@ func (e *EpicCallerEvents) informationalContract(ctx context.Context, event stor
 	return agreement, nil
 }
 
-// informationalPhase reports whether the phase event of entry is the release or end of a shipped Change of the private
-// ordinary delivery.
+// informationalPhase reports whether the phase event of entry only repeats information conveyed by a separate durable event.
 func (e *EpicCallerEvents) informationalPhase(ctx context.Context, entry store.EpicAttention) (bool, error) {
-	if !store.ShippedPhase(entry.Phase) {
+	if !store.ShippedPhase(entry.Phase) && !(entry.Phase == store.PhaseStopped && entry.PendingReleaseStop) {
 		return false, nil
 	}
 	member, err := e.store.OrdinaryDeliveryMember(ctx, entry.Epic)

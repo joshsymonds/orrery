@@ -264,3 +264,32 @@ func TestAttentionFailedStepIsTheLowestFailedReleaseStep(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseStopTellPendingForSteerer(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	startRelease(t, s, releaseSteps())
+	releaseStepStop(t, s, "the candidate failed the package gate")
+	attention := func() EpicAttention {
+		t.Helper()
+		rows, err := s.Attention(t.Context())
+		if err != nil || len(rows) != 1 || rows[0].Epic != claimEpic {
+			t.Fatalf("attention: %v %v", rows, err)
+		}
+		return rows[0]
+	}
+	pending, err := s.UndeliveredTells(t.Context())
+	if err != nil || len(pending) == 0 {
+		t.Fatalf("pending stop: %v %v", pending, err)
+	}
+	stop := pending[len(pending)-1]
+	if stop.Audience != TellSteerer || !attention().PendingReleaseStop {
+		t.Fatal("missing pending release stop")
+	}
+	if err := s.MarkTellDelivered(t.Context(), claimEpic, stop.Seq); err != nil {
+		t.Fatal(err)
+	}
+	if attention().PendingReleaseStop {
+		t.Fatal("already delivered stop cannot cover a new steerer")
+	}
+}
