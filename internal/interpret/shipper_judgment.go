@@ -1,0 +1,273 @@
+package interpret
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// Finish the host's outstanding read before considering another. No Git
+// read or second session is needed for queue wakes while it is running.
+func (r *Runner) shipperJudgment(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	at time.Time,
+	queue []store.ShippingEntry,
+	instructions string,
+	host store.ShippingEntry,
+	d *store.Shipping,
+) (bool, error) {
+	row, err := r.readShippingCall(ctx, host)
+	if err != nil || (row.ID != "" && row.End == "") {
+		return false, err
+	}
+	targets, err := r.shippingTargets(ctx, queue)
+	if err != nil {
+		return false, fmt.Errorf("observe shipping targets: %w", err)
+	}
+	observations := shippingObservations(queue, targets)
+	d.Observed = fmt.Sprintf("%x", sha256.Sum256([]byte(observations)))
+	last := host.Last
+	if waitingForShipping(last, *d, at) {
+		r.shippingDeadline(epic.ID, last)
+		return false, nil
+	}
+	offered := offeredShipping(queue, host.Judgment, act.Run, d.Instructions, targets, row)
+	if offered != nil {
+		if err = checkShippingRow(row, epic.ID, act.Path); err != nil {
+			return false, r.shippingStop(ctx, epic, act, at, err)
+		}
+		if acceptShippingDecision(row, offered, targets, at, len(offered) == len(queue), d) {
+			return true, nil
+		}
+	}
+	j := host.Judgment
+	if row.ID != "" || j.ID == "" || j.ID == last.ID ||
+		j.ID != shippingCallID(act.Run, j.Position, queue, d.Instructions, observations) {
+		j.Position++
+		j.ID = shippingCallID(act.Run, j.Position, queue, d.Instructions, observations)
+		if recordErr := r.recordShippingCall(ctx, epic.ID, act.Run.Attempt, j, queue, at); recordErr != nil {
+			return false, recordErr
+		}
+	}
+	d.ID = j.ID
+	return false, r.startShipper(ctx, epic, act, at, queue, instructions, *d, observations)
+}
+
+func waitingForShipping(last, current store.Shipping, at time.Time) bool {
+	return last.State == store.ShippingWaiting && last.Input == current.Input &&
+		last.Instructions == current.Instructions &&
+		last.Observed == current.Observed &&
+		at.Before(last.Reconsider)
+}
+
+func (r *Runner) readShippingCall(ctx context.Context, host store.ShippingEntry) (store.StepRow, error) {
+	if host.Judgment.ID == "" || host.Judgment.ID == host.Last.ID {
+		return store.StepRow{}, nil
+	}
+	row, err := r.store.Step(ctx, host.Judgment.ID)
+	if errors.Is(err, store.ErrNoStep) {
+		// No step was created. Retry this same journal position on a wake.
+		return store.StepRow{}, nil
+	}
+	if err != nil {
+		return store.StepRow{}, fmt.Errorf("read Shipper judgment: %w", err)
+	}
+	return row, nil
+}
+
+func checkShippingRow(row store.StepRow, epic, path string) error {
+	if row.Epic != epic || row.Task != path || row.Schema != shipperSchema || !row.ReadOnly {
+		return errors.New("wrong owner or scope for Shipper judgment")
+	}
+	if row.End != releaseDone {
+		return fmt.Errorf("judgment ended %q: %s", row.End, row.Reason)
+	}
+	return nil
+}
+
+func offeredShipping(
+	queue []store.ShippingEntry,
+	j store.ShippingJudgment,
+	run store.NodeRun,
+	owner string,
+	targets map[string]store.Shipping,
+	row store.StepRow,
+) []store.ShippingEntry {
+	if row.ID == "" || row.End == "engine_restarted" {
+		return nil
+	}
+	offered := slices.DeleteFunc(slices.Clone(queue), func(e store.ShippingEntry) bool {
+		return e.Ready() && !slices.Contains(j.Ready, e.ID)
+	})
+	if j.ID != shippingCallID(run, j.Position, offered, owner, shippingObservations(offered, targets)) {
+		return nil
+	}
+	return offered
+}
+
+func shippingObservations(queue []store.ShippingEntry, targets map[string]store.Shipping) string {
+	var summary strings.Builder
+	for _, e := range queue {
+		if target, ok := targets[e.ID]; ok {
+			fmt.Fprintf(&summary, "%s %s at %s\n", e.ID, target.Branch, target.Origin)
+		}
+	}
+	return summary.String()
+}
+
+// A new arrival can wait for the next group. The offered contributions,
+// their previous decisions, instructions and observed Git heads must all
+// still match. A returned group therefore cannot replay an earlier answer.
+func shippingCallID(run store.NodeRun, position int64, queue []store.ShippingEntry, owner, observations string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "shipper %d %s %s %s", position, store.ShippingInput(queue), owner, observations)
+	for _, e := range queue {
+		if e.Ready() {
+			fmt.Fprintf(&b, " %q", e.Last.ID)
+		}
+	}
+	return store.NodeWorkID(run.ID, run.Attempt, b.String())
+}
+
+// Journal the offered IDs before starting. A crash between these writes
+// leaves no step and hence no answer to credit.
+func (r *Runner) recordShippingCall(
+	ctx context.Context,
+	id string,
+	attempt int64,
+	j store.ShippingJudgment,
+	queue []store.ShippingEntry,
+	at time.Time,
+) error {
+	j.Ready = nil
+	for _, e := range queue {
+		if e.Ready() {
+			j.Ready = append(j.Ready, e.ID)
+		}
+	}
+	data, err := json.Marshal(j)
+	if err != nil {
+		return fmt.Errorf("encode Shipper call: %w", err)
+	}
+	if err = r.store.RecordRelease(ctx, id, store.ReleaseRun{
+		Part:     store.ReleasePartShipper,
+		Position: j.Position,
+		Attempt:  attempt,
+		Step:     j.ID,
+		Evidence: string(data),
+		At:       at,
+	}); err != nil {
+		return fmt.Errorf("record Shipper call: %w", err)
+	}
+	return nil
+}
+
+// Label matching effect sets by their first Change. Untyped effects are
+// always solo, even if their prose is identical.
+func shippingEffects(e store.ShippingEntry, queue []store.ShippingEntry) string {
+	if !e.Ready() {
+		return "-"
+	}
+	for _, peer := range queue {
+		if peer.Ready() && peer.Last.Destination == e.Last.Destination &&
+			compatibleShipping([]store.ShippingEntry{e, peer}) {
+			return peer.ID
+		}
+	}
+	return e.ID
+}
+
+func (r *Runner) shipperCheck(queue []store.ShippingEntry) func(context.Context, json.RawMessage) []string {
+	return func(_ context.Context, raw json.RawMessage) []string {
+		if _, problem := shippingAnswer(raw, queue, r.now()); problem != "" {
+			return []string{problem}
+		}
+		return nil
+	}
+}
+
+// Recheck persisted answers as well. A readopted session may have lost
+// its in-process check, or its proposed deadline may already have passed.
+func acceptShippingDecision(
+	row store.StepRow,
+	offered []store.ShippingEntry,
+	targets map[string]store.Shipping,
+	at time.Time,
+	all bool,
+	d *store.Shipping,
+) bool {
+	decision, problem := shippingAnswer([]byte(row.Result), offered, at)
+	if problem != "" {
+		d.Reason = problem
+		return false
+	}
+	if len(decision.Members) == 0 {
+		if !all {
+			return false
+		}
+		d.State = store.ShippingWaiting
+		d.Reconsider = time.Unix(decision.Reconsider, 0).UTC()
+	} else {
+		target := targets[decision.Members[0]]
+		d.Target, d.Destination, d.Origin, d.Branch = target.Target, target.Destination, target.Origin, target.Branch
+	}
+	d.ID, d.Reason, d.Members = row.ID, decision.Reason, decision.Members
+	return true
+}
+
+func shippingAnswer(raw json.RawMessage, queue []store.ShippingEntry, at time.Time) (shipperReturn, string) {
+	var answer shipperReturn
+	if json.Unmarshal(raw, &answer) != nil || answer.Status != releaseDone || strings.TrimSpace(answer.Reason) == "" {
+		return answer, "Return status done and a reason for the group or wait."
+	}
+	if len(answer.Members) == 0 {
+		when := time.Unix(answer.Reconsider, 0).UTC()
+		if _, err := when.MarshalJSON(); err != nil || !when.After(at) {
+			return answer, fmt.Sprintf(
+				"Give a future Unix reconsider time after %d or select ready members.",
+				at.Unix(),
+			)
+		}
+		return answer, ""
+	}
+	if answer.Reconsider != 0 {
+		return answer, "Set reconsider to 0 to ship now, or return no members to wait."
+	}
+	return answer, shippingMembers(answer.Members, queue)
+}
+
+func shippingMembers(chosen []string, queue []store.ShippingEntry) string {
+	var ids []string
+	available := make(map[string]store.ShippingEntry)
+	for _, e := range queue {
+		if e.Ready() {
+			ids = append(ids, e.ID)
+			available[e.ID] = e
+		}
+	}
+	var members []store.ShippingEntry
+	for _, id := range chosen {
+		e, ok := available[id]
+		if !ok {
+			return fmt.Sprintf("Choose each ready ID at most once from %s, or wait.", strings.Join(ids, ", "))
+		}
+		delete(available, id)
+		members = append(members, e)
+		if e.Last.Destination != members[0].Last.Destination {
+			return "These Git destinations are incompatible. Select one destination or wait."
+		}
+	}
+	if len(members) > 1 && !compatibleShipping(members) {
+		return "These effects are incompatible. Choose one Change, matching effects on one checkout, or wait."
+	}
+	return ""
+}

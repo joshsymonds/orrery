@@ -1,0 +1,160 @@
+package interpret
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func TestShipperInterruptedJudgment(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	w.pass()
+	for range 2 {
+		calls := w.fakes.steps.calls
+		last := calls[len(calls)-1]
+		if err := w.s.ApplyEngine(
+			t.Context(),
+			[]store.EngineOp{store.StepEnd{ID: last.ID, End: "engine_restarted"}},
+			runClock(),
+		); err != nil {
+			t.Fatal(err)
+		}
+		log := w.pass()
+		next := w.fakes.steps.calls
+		if len(next) != len(calls)+1 || next[len(calls)].ID == last.ID || next[len(calls)].Role != "shipper" ||
+			w.flowOf(last.Epic).Epic.Phase != store.PhaseReleasing {
+			t.Fatalf(
+				"lost judgment stopped or duplicated reviewed work: %d calls, phase %s %s",
+				len(next),
+				w.flowOf(last.Epic).Epic.Phase,
+				log,
+			)
+		}
+	}
+	call := w.fakes.steps.calls[2]
+	w.endStep(
+		call.ID,
+		"done",
+		"done",
+		map[string]any{"status": "done", "members": []string{call.Epic}, "reason": "ship independently"},
+	)
+	w.pass()
+	if d, err := w.s.Shipping(
+		t.Context(),
+		call.Epic,
+	); err != nil || d.ID != call.ID ||
+		d.State != store.ShippingSelected {
+		t.Fatalf("fresh choice did not land: %+v %v", d, err)
+	}
+}
+
+func TestShipperCorrectableAnswers(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	now := runClock()
+	w.runner.now = func() time.Time { return now }
+	w.pass()
+	call := w.fakes.steps.calls[0]
+	if call.ReturnCheck == nil {
+		t.Fatal("missing Shipper return check")
+	}
+	for _, tc := range []struct {
+		members []string
+		when    int64
+		reason  string
+		want    string
+	}{
+		{[]string{"absent"}, 0, "publish", runEpic},
+		{[]string{runEpic, runEpic}, 0, "publish", runEpic},
+		{[]string{runEpic, releaseSecondEpic}, 0, "publish", "incompatible"},
+		{[]string{runEpic}, 1, "publish", "0"},
+		{[]string{runEpic}, 0, " ", "reason"},
+		{[]string{}, now.Unix(), "wait", "future"},
+		{[]string{}, now.Unix() + 1, "wait", ""},
+		{[]string{releaseSecondEpic}, 0, "publish", ""},
+	} {
+		raw, err := json.Marshal(
+			shipperReturn{Status: "done", Members: tc.members, Reconsider: tc.when, Reason: tc.reason},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := call.ReturnCheck(t.Context(), raw)
+		if tc.want == "" && len(got) != 0 || !strings.Contains(strings.Join(got, " "), tc.want) {
+			t.Errorf("answer %s got %q, want %q", raw, got, tc.want)
+		}
+	}
+}
+
+func TestShipperExpiredAnswer(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	w.pass()
+	call := w.fakes.steps.calls[0]
+	w.endStep(
+		call.ID,
+		"done",
+		"done",
+		map[string]any{
+			"status":     "done",
+			"members":    []string{},
+			"reason":     "await interface",
+			"reconsider": runClock().Unix(),
+		},
+	)
+	w.pass()
+	if len(w.fakes.steps.calls) != 2 || w.fakes.steps.calls[1].Role != "shipper" ||
+		w.flowOf(call.Epic).Epic.Phase != store.PhaseReleasing {
+		t.Fatalf(
+			"elapsed answer stopped reviewed work: %d starts, phase %s",
+			len(w.fakes.steps.calls),
+			w.flowOf(call.Epic).Epic.Phase,
+		)
+	}
+}
+
+func TestShipperMissingStartOnWake(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	w.fakes.steps.refuse = errors.New("role unavailable")
+	w.pass()
+	calls := w.fakes.steps.calls
+	if len(calls) == 0 {
+		t.Fatal("no Shipper call attempted")
+	}
+	first := calls[0]
+	flow := w.flowOf(first.Epic)
+	if flow.Epic.Phase != store.PhaseReleasing || len(releaseRunsOf(flow.Releases, store.ReleasePartShipper)) != 1 {
+		t.Fatalf("missing start stopped host or repeated journal entries: %+v", flow.Releases)
+	}
+	w.fakes.steps.refuse = nil
+	w.pass()
+	next := w.fakes.steps.calls
+	if len(next) != len(calls)+1 || next[len(calls)].ID != first.ID {
+		t.Fatal("did not recover unstarted judgment under its original ID")
+	}
+}
+
+func TestShipperFinalRefusal(t *testing.T) {
+	t.Parallel()
+	w := twoReleaseWorld(t)
+	w.pass()
+	first := w.fakes.steps.calls[0]
+	if err := w.s.ApplyEngine(
+		t.Context(),
+		[]store.EngineOp{store.StepEnd{ID: first.ID, End: "failed", Reason: "refused release authority"}},
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	flow := w.flowOf(first.Epic)
+	if flow.Epic.Phase != store.PhaseStopped || !strings.Contains(flow.Epic.Parked, "refused release authority") {
+		t.Fatalf("lost final refusal: %s %q", flow.Epic.Phase, flow.Epic.Parked)
+	}
+}
