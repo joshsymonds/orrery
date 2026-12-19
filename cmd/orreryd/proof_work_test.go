@@ -33,7 +33,7 @@ type proofStepScript struct {
 }
 
 type proofStepCounts struct {
-	selection, applicability, review, recovery int
+	selection, applicability, review, assessment, recovery int
 }
 
 func (p *proofStepScript) measure(prompt string) {
@@ -76,6 +76,11 @@ func (p *proofStepScript) Start(_ context.Context, step enginehost.StepStart) (s
 		if p.offerReuse {
 			reply = selectCitedObservation(step.Prompt, reply)
 		}
+	case fields["reviewUncertainties"] != nil && fields["action"] != nil:
+		p.starts.assessment++
+		reply = `{"status":"done","reason":"matched","action":"SUCCEEDED","basis":"identical inputs",
+            "execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"completed",
+            "assertionReason":"member passed","reviewUncertainties":[]}`
 	case fields["assertion"] != nil:
 		p.starts.review++
 		reply = `{"status":"done","reason":"observed","execution":"SUCCEEDED","assertion":"SUCCEEDED",
@@ -129,8 +134,8 @@ func TestProofWorkCounts(t *testing.T) {
 		want         proofStepCounts
 		observations int64
 	}{
-		{"clean", false, proofStepCounts{selection: 1, applicability: 2, review: 2}, 1},
-		{"resume", true, proofStepCounts{selection: 1, applicability: 2, review: 2, recovery: 1}, 2},
+		{"clean", false, proofStepCounts{selection: 1, assessment: 2}, 1},
+		{"resume", true, proofStepCounts{selection: 1, assessment: 2, recovery: 1}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -145,7 +150,7 @@ func TestProofWorkCounts(t *testing.T) {
 			model.Steps = script
 			s.placement.finish = true
 			executor := &proofObservation{groupPlacement: s.placement, interrupt: tc.interrupt}
-			s.runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, s.placement, model)
+			s.runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, s.placement, &model)
 			s.runs.Services.Executor = executor
 			s.driver.Runs = s.runs
 			due := integrationObligations()
@@ -266,7 +271,7 @@ scope={required=true, phases=["check"]}
 		releaseInventoryReport(t, placement, pin, report)
 		resolver = p
 	}
-	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, resolver, model)
+	runs := enginehost.NewProofCoordinator(p.st, p.host.captures, p.check, resolver, &model)
 	runs.Services.Executor = placement
 	p.driver.Runs = runs
 	if mode != "inventory" {
@@ -389,7 +394,7 @@ func (r *recordedRelease) resumeAfterProbe(t *testing.T, req interpret.ReleaseRe
 	if !errors.Is(failure, proof.ErrStale) || !errors.Is(failure, proof.ErrUnavailable) {
 		t.Fatalf("queued release did not retain the probe failure: %v", failure)
 	}
-	checkReleaseCounts(t, 3, placement, script, 1, proofStepCounts{selection: 1, applicability: 2, review: 2})
+	checkReleaseCounts(t, 3, placement, script, 1, proofStepCounts{selection: 1, assessment: 2})
 	refused := store.ReleaseRun{
 		Part: store.ReleasePartStep, Attempt: req.Attempt, Position: 3, Start: req.Candidate, Head: req.Candidate,
 		At: routingNow(), End: "failed", Reason: failure.Error(),
@@ -456,7 +461,7 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 	if mode == "fresh" {
 		wantLaunches = 2
 	}
-	want := proofStepCounts{selection: 1, applicability: 2, review: 2}
+	want := proofStepCounts{selection: 1, assessment: 2}
 	if strings.HasPrefix(mode, "prior") {
 		want.selection = 2
 	}
@@ -479,14 +484,13 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 			mode == "external" && step == 3 {
 			wantLaunches++
 			want.selection++
-			want.applicability++
-			want.review++
+			want.assessment++
 		}
 		for _, drive := range []bool{true, false} {
 			if !drive && step == 3 && mode == "queued-probe" {
 				req = stages.resumeAfterProbe(t, req, row, placement, script)
 				wantLaunches = 2
-				want = proofStepCounts{selection: 2, applicability: 4, review: 4}
+				want = proofStepCounts{selection: 2, assessment: 4}
 			}
 			if !drive && step == 3 && mode == "inventory" {
 				stages.missingReport(t, req, row, report)
@@ -498,8 +502,7 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 					want.selection++
 				}
 				want.selection++
-				want.applicability += 2
-				want.review += 2
+				want.assessment += 2
 			}
 			if !drive && step == 3 && mode == "unchanged" {
 				p.driver.Inventory = func() proof.StageDiscovery {
@@ -594,30 +597,48 @@ func TestFulfillmentVerifierWork(t *testing.T) {
 					script.promptBytes,
 					len(script.commonPrefix),
 				)
-				if script.starts != (proofStepCounts{selection: 4, applicability: 4, review: 4}) || f.launches != want {
-					t.Fatalf("want 4 independent decisions of each kind and %d launches", want)
+				if script.starts != (proofStepCounts{selection: 4, assessment: 4}) || f.launches != want {
+					t.Fatalf("want 4 selections, 4 assessments and %d launches", want)
 				}
 			}
 		})
 	}
 }
 
+type fixtureJudge struct {
+	fixture *deliveryCase
+	steps   enginehost.EvidenceSteps
+}
+
+func (m *fixtureJudge) judge(j proof.Judgment) enginehost.ProofModel {
+	req := j.Request
+	return enginehost.ProofModel{
+		Steps:  m.steps,
+		Reader: m.fixture.st,
+		Access: enginehost.ProofRunAccess(m.fixture.st, req.Actor),
+		Start: enginehost.StepStart{
+			Role:   "evidence-judge",
+			Epic:   req.Scope.Change,
+			Caller: store.EpicCaller{Session: req.Actor},
+		},
+	}
+}
+
+func (m *fixtureJudge) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+	return m.judge(j).Decide(ctx, j)
+}
+
+func (m *fixtureJudge) AssessProof(
+	ctx context.Context,
+	j proof.Judgment,
+	expectation *proof.Record,
+) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	return m.judge(j).AssessProof(ctx, j, expectation)
+}
+
 func (fixture *deliveryCase) useJudges(t *testing.T, steps enginehost.EvidenceSteps) {
 	t.Helper()
-	model := proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
-		req := j.Request
-		judge := enginehost.ProofModel{
-			Steps:  steps,
-			Reader: fixture.st,
-			Access: enginehost.ProofRunAccess(fixture.st, req.Actor),
-			Start: enginehost.StepStart{
-				Role:   "evidence-judge",
-				Epic:   req.Scope.Change,
-				Caller: store.EpicCaller{Session: req.Actor},
-			},
-		}
-		return judge.Decide(ctx, j)
-	})
+	model := &fixtureJudge{fixture, steps}
 	svc := &fixture.stages.host.proofRuns.Services
 	svc.Model = model
 	app, ok := svc.Application.(enginehost.ProofApplicability)

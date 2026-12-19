@@ -1002,7 +1002,7 @@ func (driver *runDriver) priorReview(
 	if err != nil {
 		return nil, err
 	}
-	applied, err := driver.apply(ctx, req)
+	applied, assessed, err := driver.assess(ctx, owner, req)
 	if err != nil {
 		return nil, err
 	}
@@ -1011,7 +1011,7 @@ func (driver *runDriver) priorReview(
 		!slices.Equal(app.ObservationIds, []string{prior.Observation.Id}) {
 		return nil, proof.ErrUnavailable
 	}
-	if reviewErr := driver.review(ctx, owner, prior.Observation, applied); reviewErr != nil {
+	if reviewErr := driver.review(ctx, owner, prior.Observation, applied, assessed); reviewErr != nil {
 		if driver.auth.Access.Stage.Stage == fulfillmentStage {
 			out.reviewErr = reviewErr
 		}

@@ -50,12 +50,15 @@ type proofAnswer struct {
 	ExecutionReason string          `json:"executionReason"`
 	AssertionReason string          `json:"assertionReason"`
 	Uncertainties   []string        `json:"uncertainties"`
-	Recovery        string          `json:"recovery"`
-	Observed        string          `json:"observed"`
-	Relevant        bool            `json:"relevant"`
-	TestOnly        bool            `json:"testOnly"`
-	Unweakened      bool            `json:"unweakened"`
-	Resolved        bool            `json:"resolved"`
+
+	// ReviewUncertainties are the verdict doubts of a joint assessment, kept apart from applicability.
+	ReviewUncertainties []string `json:"reviewUncertainties"`
+	Recovery            string   `json:"recovery"`
+	Observed            string   `json:"observed"`
+	Relevant            bool     `json:"relevant"`
+	TestOnly            bool     `json:"testOnly"`
+	Unweakened          bool     `json:"unweakened"`
+	Resolved            bool     `json:"resolved"`
 }
 
 const sampleField = "separateSample"
@@ -131,7 +134,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 				},
 			}}
 		}
-		if name == "tests" {
+		if name == "tests" || name == reviewDoubtsField {
 			properties[name] = uncertainty
 		}
 	}
@@ -167,10 +170,7 @@ func proofVerdictFields(names []string, properties map[string]any) {
 			},
 		}
 	case slices.Contains(names, "execution"):
-		outcome := map[string]any{
-			nodeType: schemaString,
-			enumKey:  []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"},
-		}
+		outcome := map[string]any{nodeType: schemaString, enumKey: reviewOutcomes()}
 		properties["execution"], properties["assertion"] = outcome, outcome
 	}
 }
@@ -281,6 +281,9 @@ func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
 }
 
 const reviewFields = "execution assertion executionReason assertionReason"
+
+// reviewOutcomes are the outcomes a review verdict may take.
+func reviewOutcomes() []string { return []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", "MISSING"} }
 
 const reviewInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
 	"Each entry in uncertainties marks both verdicts unresolved and blocks release and reuse even on success. Put non-blocking caveats in reason. Explain recovery for gaps."
@@ -445,6 +448,99 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 		decision.Operation = &v1.ProofRecord_Decision_Review{Review: pair}
 	}
 	return record, nil
+}
+
+const reviewDoubtsField = "reviewUncertainties"
+
+// assessFields extend the applicability return with both verdicts. The applicability schema takes no top-level
+// uncertainties, so verdict doubts have their own field and never reach coverage.
+const assessFields = "action basis " + reviewFields + " " + reviewDoubtsField
+
+const assessInstruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. " +
+	"In action judge whether the observation applies to this receiver. " +
+	"Give the evidence for that ruling in basis. " +
+	"Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. " +
+	"If the request lists unresolved uncertainties or you find any gap, choose MISSING, explain the gap in reason " +
+	"and give execution and assertion as MISSING. No verdict is recorded without applicability. " +
+	"Judge execution separately from the exact assertion of the expectation named below. " +
+	"Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
+	"An applicable observation may still fail, contradict or lack the assertion. " +
+	"Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. " +
+	"Each entry in reviewUncertainties marks both verdicts unresolved and blocks release and reuse even on success. " +
+	"It never changes applicability. Put non-blocking caveats in reason."
+
+// AssessProof asks one read-only verifier whether an ordinary observation applies to the receiver and how execution
+// and the cited expectation's assertion turned out. The host binds every identity. A MISSING applicability returns no
+// verdict.
+func (m ProofModel) AssessProof(
+	ctx context.Context,
+	j proof.Judgment,
+	expectation *proof.Record,
+) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	if !assessBound(j, expectation) {
+		return nil, nil, proof.ErrInvalid
+	}
+	instruction := fmt.Sprintf("%s\nReview expectation %q", assessInstruction, expectation.Id)
+	answer, err := m.ask(ctx, j, instruction, assessFields, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !answer.assessed(len(j.Request.Uncertainties) == 0) {
+		return nil, nil, proof.ErrInvalid
+	}
+	decision, err := answer.decision(j)
+	if err != nil || decision.State == proofMissing {
+		return decision, nil, err
+	}
+	req := j.Request.GetRequest()
+	review := &v1.ProofRecord_Request{Receiver: req.Receiver, Operation: &v1.ProofRecord_Request_Review{
+		Review: &v1.ProofRecord_Review{
+			ObservationIds: []string{req.GetApplicability().ObservationId},
+			ExpectationIds: []string{expectation.Id},
+		},
+	}}
+	answer.Uncertainties = answer.ReviewUncertainties
+	return decision, answer.pair(review, expectation.GetExpectation().Member), nil
+}
+
+// assessBound requires the exact cited receiver expectation for a required member, and the cited observation.
+func assessBound(j proof.Judgment, expectation *proof.Record) bool {
+	req := j.Request.GetRequest()
+	app := req.GetApplicability()
+	exp := expectation.GetExpectation()
+	if app == nil || exp == nil || req.Receiver == nil || expectation.Id == "" || app.ObservationId == "" {
+		return false
+	}
+	if exp.Member == "" || strings.TrimSpace(exp.Assertion) == "" || !proto.Equal(exp.Consumer, req.Receiver) ||
+		!slices.Contains(app.GetRequired().GetMembers(), exp.Member) {
+		return false
+	}
+	cited := slices.ContainsFunc(j.Citations, func(r *proof.Record) bool { return proto.Equal(r, expectation) })
+	observed := slices.ContainsFunc(j.Citations, func(r *proof.Record) bool {
+		return r.GetId() == app.ObservationId && r.GetObservation() != nil
+	})
+	return cited && observed
+}
+
+// Check the relationship between the two decisions after step schema validation.
+// Without applicability both verdicts must be MISSING.
+func (answer proofAnswer) assessed(resolved bool) bool {
+	action := proofOutcome(answer.Action)
+	applies := action == proofIntact && resolved
+	if !applies && action != proofMissing || answer.Uncertainties != nil || answer.ReviewUncertainties == nil {
+		return false
+	}
+	if !slices.Contains(reviewOutcomes(), answer.Execution) || !slices.Contains(reviewOutcomes(), answer.Assertion) {
+		return false
+	}
+	if !applies && (proofOutcome(answer.Execution) != proofMissing || proofOutcome(answer.Assertion) != proofMissing) {
+		return false
+	}
+	texts := append(
+		[]string{answer.Basis, answer.ExecutionReason, answer.AssertionReason},
+		answer.ReviewUncertainties...,
+	)
+	return !slices.ContainsFunc(texts, func(s string) bool { return strings.TrimSpace(s) == "" })
 }
 
 func (m ProofModel) bound(req *proof.Record) bool {

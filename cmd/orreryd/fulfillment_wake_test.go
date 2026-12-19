@@ -82,7 +82,7 @@ func TestFulfillmentWake(t *testing.T) {
 				!interrupt && err != nil {
 				t.Fatalf("interrupted %d, collection: %v", len(j.interrupted), err)
 			}
-			if j.starts.review != 2 || f.placement.launches != 2 {
+			if j.starts.assessment != 2 || f.placement.launches != 2 {
 				t.Fatalf("starts %+v launches %d", j.starts, f.placement.launches)
 			}
 			select {
@@ -95,7 +95,7 @@ func TestFulfillmentWake(t *testing.T) {
 				if err := f.collector.collect(
 					ctx,
 					f.peer,
-				); err != nil || j.starts.review != 4 ||
+				); err != nil || j.starts.assessment != 4 ||
 					f.placement.launches != 2 {
 					t.Fatalf("external recovery: %v, starts %+v launches %d", err, j.starts, f.placement.launches)
 				}
@@ -272,5 +272,43 @@ func TestFulfillmentDependencyHold(t *testing.T) {
 	case extra := <-f.collector.wake:
 		t.Fatalf("unexpected wake %v", extra)
 	default:
+	}
+}
+
+// Interrupt each receiver between its committed application and its verdict.
+type unavailableVerdicts struct{ *store.Store }
+
+func (l unavailableVerdicts) AppendAuthorizedProofs(
+	ctx context.Context, access proof.Access, in proof.Append,
+) (proof.Receipt, error) {
+	for _, rec := range in.Records {
+		if rec.GetRequest().GetReview() != nil {
+			return proof.Receipt{}, proof.ErrUnavailable
+		}
+	}
+	return l.Store.AppendAuthorizedProofs(ctx, access, in)
+}
+
+func TestFulfillmentResumeMissingVerdicts(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.placement.sources = f.inputs("producer")
+	f.ship(f.owner.ID, 1, "consumer")
+	f.ship(f.peer, 1, "producer")
+	f.takeWake(t)
+	runs := f.stages.host.proofRuns
+	runs.Ledger = unavailableVerdicts{f.st}
+	first := &proofStepScript{results: map[string]string{}}
+	f.useJudges(t, first)
+	if err := f.collector.collect(t.Context(), f.peer); !errors.Is(err, proof.ErrUnavailable) ||
+		first.starts != (proofStepCounts{selection: 2, assessment: 2}) || f.placement.launches != 2 {
+		t.Fatalf("interrupted: %v, starts %+v launches %d", err, first.starts, f.placement.launches)
+	}
+	runs.Ledger = f.st
+	next := &proofStepScript{results: map[string]string{}}
+	f.useJudges(t, next)
+	if err := f.collector.collect(t.Context(), f.peer); err != nil ||
+		next.starts != (proofStepCounts{review: 2}) || f.placement.launches != 2 {
+		t.Fatalf("recovered: %v, starts %+v launches %d", err, next.starts, f.placement.launches)
 	}
 }

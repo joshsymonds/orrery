@@ -334,6 +334,23 @@ func (p *productionStages) recoveryRole() (string, error) {
 	return role.Name, nil
 }
 
+func (p *productionStages) AssessProof(
+	ctx context.Context,
+	j proof.Judgment,
+	expectation *proof.Record,
+) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
+	if err != nil {
+		return nil, nil, err
+	}
+	defer p.driver.Runs.LogProofTime(j.Request.Scope.Change, "judgment", j.Request.Id, time.Now())
+	decision, verdicts, err := m.AssessProof(ctx, j, expectation)
+	if err != nil {
+		return nil, nil, fmt.Errorf("proof assessment: %w", err)
+	}
+	return decision, verdicts, nil
+}
+
 func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
 	if err != nil {

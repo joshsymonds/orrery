@@ -3,7 +3,9 @@
 // the session and closes with the review request, its citations and its evidence. Verify reads the request from the
 // prompt. It then reads the cited expectation, observation, manifest and member outputs with the session's own
 // proof_get tool at the pinned snapshot and rules on TestGreeting at the receiver's candidate from what it read. It
-// judges only a stage review. Every other request is refused with an error, so the step ends without a result.
+// judges a stage review, or a joint request: an applicability request whose prompt also names one cited expectation
+// to review, answered with the applicability ruling and both verdicts from one set of reads. Every other request is
+// refused with an error, so the step ends without a result.
 package witness
 
 import (
@@ -16,6 +18,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -43,8 +46,9 @@ const (
 	contradictory = "CONTRADICTORY"
 )
 
-// ErrUnsupported refuses a request other than a stage review of cited observations, such as a selection, an
-// applicability or recovery ruling, a claim identification or a witness review that carries its own evidence.
+// ErrUnsupported refuses a request other than a stage review of cited observations or a joint request, such as a
+// selection, a plain applicability or recovery ruling, a claim identification or a witness review that carries its own
+// evidence.
 var ErrUnsupported = errors.New("witness: the verifier judges only a stage review of cited observations")
 
 // errUnread marks a proof_get the session refused, or answered other than at the pinned snapshot.
@@ -72,21 +76,29 @@ func Verify(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 // verify is Verify, ruling in each cited member on NamedTest, or, when selected, on every test that member's own
 // recorded commands selected by exact name.
 func verify(ctx context.Context, call Call, prompt string, selected bool) (json.RawMessage, error) {
-	snapshot, req, err := parse(prompt)
+	snapshot, req, expectation, err := parse(prompt)
 	if err != nil {
 		return nil, err
 	}
 	v := &verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot, selected: selected}
+	if expectation != "" {
+		return v.joint(ctx, req, expectation)
+	}
 	if req.GetRequest().GetReview() == nil {
 		return nil, ErrUnsupported
 	}
-	r, err := v.review(ctx, req)
+	r, err := v.review(ctx, req.GetRequest().GetReceiver(), req.GetRequest().GetReview())
 	if err != nil {
 		return nil, err
 	}
-	out, err := json.Marshal(r)
+	return encode("ruling", r)
+}
+
+// encode is the step's structured return of value, what it is naming any encoding failure.
+func encode(what string, value any) (json.RawMessage, error) {
+	out, err := json.Marshal(value)
 	if err != nil {
-		return nil, fmt.Errorf("witness: encode ruling: %w", err)
+		return nil, fmt.Errorf("witness: encode %s: %w", what, err)
 	}
 	return out, nil
 }
@@ -94,39 +106,100 @@ func verify(ctx context.Context, call Call, prompt string, selected bool) (json.
 // pinnedIndex matches the snapshot ProofModel pins in the prompt and the index page it read at that snapshot.
 var pinnedIndex = regexp.MustCompile(`Snapshot (\S+) index (.*)$`)
 
-// parse returns the pinned snapshot and the request of a stage review prompt. ProofModel closes the prompt with three
-// lines: the request in protobuf text, its citations and its evidence in JSON. A stage review carries no evidence of
-// its own.
-func parse(prompt string) (string, *v1.ProofRecord, error) {
+// parse returns the pinned snapshot, the request and, for a joint request, the expectation it names for review.
+// ProofModel closes the prompt with three lines: the request in protobuf text, its citations and its evidence in JSON.
+// A stage review or joint request carries no evidence of its own.
+func parse(prompt string) (snapshot string, req *v1.ProofRecord, expectation string, err error) {
 	malformed := errors.New("witness: the prompt names no pinned snapshot and request")
 	lines := strings.Split(strings.TrimRight(prompt, "\n"), "\n")
 	const tail = 3
 	if len(lines) <= tail {
-		return "", nil, malformed
+		return "", nil, "", malformed
 	}
 	closing := lines[len(lines)-tail:]
 	text, isRequest := strings.CutPrefix(closing[0], "Request ")
-	_, isCitations := strings.CutPrefix(closing[1], "Citations ")
+	citations, isCitations := strings.CutPrefix(closing[1], "Citations ")
 	evidence, isEvidence := strings.CutPrefix(closing[2], "Evidence ")
-	req := new(v1.ProofRecord)
+	req = new(v1.ProofRecord)
 	if !isRequest || !isCitations || !isEvidence || prototext.Unmarshal([]byte(text), req) != nil {
-		return "", nil, malformed
+		return "", nil, "", malformed
 	}
 	if strings.TrimSpace(evidence) != "null" {
-		return "", nil, ErrUnsupported
+		return "", nil, "", ErrUnsupported
 	}
-	for _, line := range slices.Backward(lines[:len(lines)-tail]) {
+	for i, line := range slices.Backward(lines[:len(lines)-tail]) {
 		match := pinnedIndex.FindStringSubmatch(line)
 		if match == nil {
 			continue
 		}
 		index := new(v1.ProofsGetResponse)
 		if prototext.Unmarshal([]byte(match[2]), index) != nil || index.GetSnapshot() != match[1] {
-			return "", nil, malformed
+			return "", nil, "", malformed
 		}
-		return match[1], req, nil
+		expectation, err = reviewed(prompt, lines[:i], req, citations)
+		if err != nil {
+			return "", nil, "", err
+		}
+		return match[1], req, expectation, nil
 	}
-	return "", nil, malformed
+	return "", nil, "", malformed
+}
+
+// The instructions a joint request carries: ProofModel's applicability and review instructions, and the line before
+// the pinned snapshot that names, in Go quoting, the expectation to review.
+const (
+	applicabilityInstruction = "Compare both exact manifests"
+	reviewInstruction        = "Judge execution separately"
+	reviewLine               = "Review expectation "
+)
+
+// reviewed returns the expectation a joint request names for review, or "" for any other request. A joint request is
+// an applicability request whose prompt carries both instructions and, before the pinned snapshot, exactly one review
+// line naming an expectation among its citations. A prompt with only some of these is malformed.
+func reviewed(prompt string, before []string, req *v1.ProofRecord, citations string) (string, error) {
+	malformed := errors.New("witness: a joint request needs both instructions, an applicability request and one " +
+		"cited expectation to review")
+	var ids []string
+	for _, line := range before {
+		quoted, named := strings.CutPrefix(line, reviewLine)
+		if !named {
+			continue
+		}
+		id, err := strconv.Unquote(quoted)
+		if err != nil || id == "" || strconv.Quote(id) != quoted {
+			return "", malformed
+		}
+		ids = append(ids, id)
+	}
+	both := strings.Contains(prompt, applicabilityInstruction) && strings.Contains(prompt, reviewInstruction)
+	if len(ids) == 0 && !both {
+		return "", nil
+	}
+	if len(ids) != 1 || !both || req.GetRequest().GetApplicability() == nil ||
+		!slices.Contains(cited(citations), ids[0]) {
+		return "", malformed
+	}
+	return ids[0], nil
+}
+
+// cited returns the record ids of a Citations line, a Go-quoted list such as ["a" "b"], or nil if it does not decode.
+func cited(list string) []string {
+	rest, opened := strings.CutPrefix(list, "[")
+	rest, closed := strings.CutSuffix(rest, "]")
+	var ids []string
+	for opened && closed && rest != "" {
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			return nil
+		}
+		id, err := strconv.Unquote(quoted)
+		if err != nil {
+			return nil
+		}
+		ids = append(ids, id)
+		rest = strings.TrimPrefix(rest[len(quoted):], " ")
+	}
+	return ids
 }
 
 // verifier reads one Change's proof at one snapshot through the step session's proof_get. A selected verifier rules on
@@ -135,6 +208,10 @@ type verifier struct {
 	call             Call
 	change, snapshot string
 	selected         bool
+	// shared holds the records this prompt's reads already answered at the snapshot, so a joint request's
+	// applicability and review checks read each once. It is nil, and nothing is shared, for any other request. A read
+	// that fails or finds nothing is never held.
+	shared map[string]*v1.ProofRecord
 }
 
 // get runs proof_get with q at the pinned snapshot. It returns errUnread when the session refuses the read or answers
@@ -162,8 +239,15 @@ func (v *verifier) get(ctx context.Context, q stepmcp.ProofQuery) (*v1.ProofsGet
 	return page, nil
 }
 
-// record reads the record id. found is false when the session did not answer it at the pinned snapshot.
+// record reads the record id, or returns the one this prompt already read when the verifier shares reads. found is
+// false when the session did not answer it at the pinned snapshot.
 func (v *verifier) record(ctx context.Context, id string) (rec *v1.ProofRecord, found bool, err error) {
+	if held, ok := v.shared[id]; ok {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, false, fmt.Errorf("witness: proof_get: %w", ctxErr)
+		}
+		return held, true, nil
+	}
 	page, err := v.get(ctx, stepmcp.ProofQuery{RecordID: id})
 	if errors.Is(err, errUnread) {
 		return nil, false, nil
@@ -175,7 +259,11 @@ func (v *verifier) record(ctx context.Context, id string) (rec *v1.ProofRecord, 
 	if i < 0 {
 		return nil, false, nil
 	}
-	return page.GetRecords()[i], true, nil
+	rec = page.GetRecords()[i]
+	if v.shared != nil {
+		v.shared[id] = rec
+	}
+	return rec, true, nil
 }
 
 // judgment collects what the reads established about one review.
@@ -197,11 +285,11 @@ func (j *judgment) gapf(format string, args ...any) {
 	j.gaps = append(j.gaps, fmt.Sprintf(format, args...))
 }
 
-// review judges a stage review: execution from the cited observations and their manifests, and the assertion from
-// NamedTest's result in the outputs of the expected member.
-func (v *verifier) review(ctx context.Context, req *v1.ProofRecord) (ruling, error) {
-	receiver := req.GetRequest().GetReceiver()
-	review := req.GetRequest().GetReview()
+// review judges review for receiver: execution from the cited observations and their manifests, and the assertion
+// from NamedTest's result in the outputs of the expected member.
+func (v *verifier) review(ctx context.Context,
+	receiver *v1.ProofRecord_Consumer, review *v1.ProofRecord_Review,
+) (ruling, error) {
 	candidate := receiver.GetScope().GetCandidate()
 	if candidate == "" || v.change == "" || len(review.GetObservationIds()) == 0 ||
 		len(review.GetExpectationIds()) == 0 {
@@ -220,7 +308,11 @@ func (v *verifier) review(ctx context.Context, req *v1.ProofRecord) (ruling, err
 			return ruling{}, readErr
 		}
 	}
-	return j.rule(receiver.GetObligation(), review.GetAssertion()), nil
+	assertion := review.GetAssertion()
+	if assertion == "" && len(bound) == 1 {
+		assertion = bound[0].GetAssertion()
+	}
+	return j.rule(receiver.GetObligation(), assertion), nil
 }
 
 // expectations reads each cited expectation and returns those bound to receiver.
@@ -446,22 +538,70 @@ func (j *judgment) rule(obligation, assertion string) ruling {
 	return r
 }
 
-// Choose inspects the single required obligation on a fresh stage inventory.
-// Selections with prior observation choices use a separate batch protocol.
-func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
-	snapshot, req, err := parse(prompt)
+// jointRuling is the step's return for a joint request: the applicability ruling and the review's verdicts, flat, with
+// the review's doubts in reviewUncertainties, kept apart from applicability, and no top-level uncertainties.
+type jointRuling struct {
+	applied
+	Execution           string   `json:"execution"`
+	Assertion           string   `json:"assertion"`
+	ExecutionReason     string   `json:"executionReason"`
+	AssertionReason     string   `json:"assertionReason"`
+	ReviewUncertainties []string `json:"reviewUncertainties"`
+}
+
+// Check coverage before reviewing the named expectation. Both judgments
+// use the same snapshot and share reads of the observation and manifest.
+func (v *verifier) joint(ctx context.Context, req *v1.ProofRecord, expectation string) (json.RawMessage, error) {
+	v.shared = map[string]*v1.ProofRecord{}
+	app := req.GetRequest().GetApplicability()
+	a, err := v.applicability(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	out := jointRuling{applied: a}
+	if a.Action != succeeded {
+		unresolved := fmt.Sprintf("observation %s does not apply to this receiver, so no verdict on expectation %s "+
+			"is resolved", app.GetObservationId(), expectation)
+		out.Execution, out.Assertion = missing, missing
+		out.ExecutionReason = unresolved + ": " + a.Reason
+		out.AssertionReason = out.ExecutionReason
+		out.ReviewUncertainties = []string{unresolved}
+		return encode("joint ruling", out)
+	}
+	r, err := v.review(ctx, req.GetRequest().GetReceiver(), &v1.ProofRecord_Review{
+		ObservationIds: []string{app.GetObservationId()}, ExpectationIds: []string{expectation},
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.Execution, out.Assertion = r.Execution, r.Assertion
+	out.ExecutionReason, out.AssertionReason = r.ExecutionReason, r.AssertionReason
+	out.ReviewUncertainties = r.Uncertainties
+	return encode("joint ruling", out)
+}
+
+// Choose inspects the single required obligation on a fresh stage inventory, rules on an applicability request, or
+// rules on a joint request as Verify does. Selections with prior observation choices use a separate batch protocol.
+func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
+	snapshot, req, expectation, err := parse(prompt)
+	if err != nil {
+		return nil, err
+	}
+	v := verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
+	if expectation != "" {
+		return v.joint(ctx, req, expectation)
+	}
 	if req.GetRequest().GetApplicability() != nil {
-		v := verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
-		return v.applicability(ctx, req)
+		a, appErr := v.applicability(ctx, req)
+		if appErr != nil {
+			return nil, appErr
+		}
+		return encode("applicability", a)
 	}
 	sel := req.GetRequest().GetSelection()
 	if len(sel.GetObligationIds()) != 1 || len(sel.GetManifestIds()) != 1 {
 		return nil, ErrUnsupported
 	}
-	v := verifier{call: call, change: req.GetScope().GetChange(), snapshot: snapshot}
 	item, found, err := v.record(ctx, sel.ObligationIds[0])
 	if err != nil {
 		return nil, err
@@ -497,14 +637,22 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	return answer, nil
 }
 
+// applied is the step's return for an applicability request.
+type applied struct {
+	Action string `json:"action"`
+	Basis  string `json:"basis"`
+	Reason string `json:"reason"`
+	Status string `json:"status"`
+}
+
 // applicability requires the observed manifest to cover this exact receiver.
 // Evidence quality and test outcomes are separate review decisions.
-func (v *verifier) applicability(ctx context.Context, req *v1.ProofRecord) (json.RawMessage, error) {
+func (v *verifier) applicability(ctx context.Context, req *v1.ProofRecord) (applied, error) {
 	app := req.GetRequest().GetApplicability()
 	id := app.GetObservationId()
 	rec, found, err := v.record(ctx, id)
 	if err != nil {
-		return nil, err
+		return applied{}, err
 	}
 	obs := rec.GetObservation()
 	j := judgment{candidate: req.GetScope().GetCandidate(), snapshot: v.snapshot}
@@ -523,22 +671,19 @@ func (v *verifier) applicability(ctx context.Context, req *v1.ProofRecord) (json
 		}
 	}
 	if readErr := v.manifest(ctx, id, app.GetSourceManifestId(), &j); readErr != nil {
-		return nil, readErr
+		return applied{}, readErr
 	}
 	if checkErr := v.compare(ctx, app, &j); checkErr != nil {
-		return nil, checkErr
+		return applied{}, checkErr
 	}
-	action, reason := succeeded, "The requested members ran against the same reviewed manifest at "+j.candidate
+	a := applied{
+		Action: succeeded, Basis: app.GetSourceManifestId(), Status: done,
+		Reason: "The requested members ran against the same reviewed manifest at " + j.candidate,
+	}
 	if len(j.gaps) > 0 {
-		action, reason = missing, strings.Join(j.gaps, ", ")
+		a.Action, a.Reason = missing, strings.Join(j.gaps, ", ")
 	}
-	out, err := json.Marshal(
-		map[string]string{"action": action, "status": done, "reason": reason, "basis": app.GetSourceManifestId()},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("applicability: %w", err)
-	}
-	return out, nil
+	return a, nil
 }
 
 func (v *verifier) expectationsPresent(ctx context.Context, obligation *v1.ProofRecord_Obligation) error {

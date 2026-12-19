@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -32,7 +33,7 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	if !withinDeliveryBudget(nil, map[string]int{}) {
 		t.Fatal("empty budget")
 	}
-	c := released.Counts{Published: 1, Checked: 2, Discover: 81, Run: 11, Gates: 1}
+	c := released.Counts{Published: 1, Checked: 2, Discover: 72, Run: 11, Gates: 1}
 	if !expectedProofWork(c) {
 		t.Fatal("lost planned work")
 	}
@@ -49,6 +50,7 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 // constrain what an actual planner or a recovering delivery can do.
 func deliveryBudget() map[string]int {
 	work := map[string]int{
+		"joint/verifier":            9,
 		"director/orrery":           8,
 		"director/tee":              1,
 		"implementer/git":           7,
@@ -58,7 +60,7 @@ func deliveryBudget() map[string]int {
 		"judge/git":                 1,
 		"planner/orrery":            4,
 		"verifier/git":              17,
-		"verifier/orrery":           117,
+		"verifier/orrery":           99,
 		"gatherer/evidence_capture": 3,
 		"gatherer/evidence_attach":  1,
 		"director/combined":         1,
@@ -69,7 +71,7 @@ func deliveryBudget() map[string]int {
 	}
 	// The four gatherers supply their own purpose. They and the integration
 	// verification choice keep their generic judges. The proof caller checks
-	// the 30 verifier decisions itself.
+	// the 21 verifier responses itself. Nine answer both questions for one capture.
 	for role, n := range map[string]int{
 		"closure": 3, "director": 1, "epic-report": 1, "epic-summary": 1, "headline": 1,
 		"implementer": 1, "judge": 5, "planner": 6, "step-judge": 5, "title": 1, "verifier": 21,
@@ -98,6 +100,9 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 			key = "start/" + e.Role
 		case e.Kind == journeys.Prompt:
 			key = "prompt/" + e.Role
+			if e.Role == "verifier" && bytes.Contains(e.Data, []byte("\nReview expectation ")) {
+				remaining["joint/verifier"]--
+			}
 		case e.Kind == journeys.Command:
 			key = e.Role + "/" + e.Name
 		default:
@@ -117,7 +122,7 @@ func withinDeliveryBudget(events []journeys.Event, remaining map[string]int) boo
 }
 
 // The 11 proof executions are observed on the executor that launched them.
-// Each observation now uses its own launch recipe, saving 11 of 92 discoveries.
+// Reusing the launch recipe saves 11 discoveries and combining judgments saves nine more.
 func expectedProofWork(c released.Counts) bool {
-	return c == (released.Counts{Published: 1, Checked: 2, Discover: 81, Run: 11, Gates: 1})
+	return c == (released.Counts{Published: 1, Checked: 2, Discover: 72, Run: 11, Gates: 1})
 }

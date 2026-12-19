@@ -355,7 +355,7 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 	if err != nil {
 		return err
 	}
-	applied, err := driver.apply(ctx, req)
+	applied, assessed, err := driver.assess(ctx, owner, req)
 	if err != nil {
 		return err
 	}
@@ -394,7 +394,7 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 	if !slices.Equal(application.ObservationIds, []string{rec.Id}) {
 		return proof.ErrIntegrity
 	}
-	return driver.review(ctx, owner, rec, applied)
+	return driver.review(ctx, owner, rec, applied, assessed)
 }
 
 func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Record) (*proof.Record, error) {
@@ -467,7 +467,49 @@ func (driver *runDriver) baselineRequest(req *proof.Record, previous string) err
 	return nil
 }
 
-func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.Record, error) {
+type observationAssessor interface {
+	AssessProof(context.Context, proof.Judgment, *proof.Record) (*proof.Record, *v1.ProofRecord_Verdicts, error)
+}
+
+// Only combine judgments assigned to the same verifier on a bound stage.
+// Install the adapter on a private copy for this receiver. Apply supplies
+// the authorized evidence and checks the inputs on both sides of the call.
+// A durable application bypasses the responder, so after an interruption
+// review can recover the missing verdict alone.
+func (driver *runDriver) assess(
+	ctx context.Context,
+	owner proof.Ownership,
+	req *proof.Record,
+) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	services := driver.host.Services
+	stage := driver.auth.Access.Stage
+	app, installed := services.Application.(ProofApplicability)
+	model, ok := services.Model.(observationAssessor)
+	var pair *v1.ProofRecord_Verdicts
+	if installed && ok && stage.Key() != "" && stage.Stage != TaskWitness && stage.Stage != TaskCandidate &&
+		reflect.ValueOf(model).Comparable() && app.Model == services.Model {
+		app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+			decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
+			if err != nil {
+				return nil, fmt.Errorf("assess observation: %w", err)
+			}
+			if decision.GetDecision().GetApplicability().GetApplicable() == proofIntact && verdicts == nil {
+				return nil, proof.ErrInvalid
+			}
+			pair = proto.CloneOf(verdicts)
+			return decision, nil
+		})
+		services.Application = app
+	}
+	applied, err := driver.apply(ctx, req, services.Application)
+	return applied, pair, err
+}
+
+func (driver *runDriver) apply(
+	ctx context.Context,
+	req *proof.Record,
+	service proof.ApplicationService,
+) (*proof.Record, error) {
 	prior, err := driver.priorApplication(ctx, req)
 	if err != nil || prior.GetState() == proofIntact {
 		return prior, err
@@ -489,7 +531,7 @@ func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.R
 	if err != nil {
 		return nil, err
 	}
-	result, _, err := driver.host.Services.Application.Apply(
+	result, _, err := service.Apply(
 		ctx,
 		driver.auth,
 		proof.Application{Judgment: proof.Judgment{Request: req}, Write: event.Write, Reassesses: previous},
@@ -500,7 +542,12 @@ func (driver *runDriver) apply(ctx context.Context, req *proof.Record) (*proof.R
 	return result, nil
 }
 
-func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs, applied *proof.Record) error {
+func (driver *runDriver) review(
+	ctx context.Context,
+	owner proof.Ownership,
+	obs, applied *proof.Record,
+	assessed *v1.ProofRecord_Verdicts,
+) error {
 	exp := owner.Expectation.GetExpectation()
 	req := driver.record(
 		applied.Id+"/review",
@@ -514,8 +561,12 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 		}
 		return driver.stageVerdict(ctx, owner, req.Id, applied.Id, prior)
 	}
-	if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
-		return checkErr
+	// A joint verdict has already been bracketed by live input checks.
+	// fileReview still checks the committed application before filing it.
+	if assessed == nil {
+		if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
+			return checkErr
+		}
 	}
 	review := &v1.ProofRecord_Review{
 		ObservationIds:  []string{obs.Id},
@@ -529,7 +580,7 @@ func (driver *runDriver) review(ctx context.Context, owner proof.Ownership, obs,
 			Operation: &v1.ProofRecord_Request_Review{Review: review},
 		},
 	}
-	choice, err := driver.reviewDecision(ctx, req, owner.Obligation, owner.Expectation, obs, applied)
+	choice, err := driver.reviewDecision(ctx, req, assessed, owner.Obligation, owner.Expectation, obs, applied)
 	if err != nil {
 		return err
 	}
@@ -642,10 +693,16 @@ type taskCommandReviewer interface {
 func (driver *runDriver) reviewDecision(
 	ctx context.Context,
 	req *proof.Record,
+	assessed *v1.ProofRecord_Verdicts,
 	citations ...*proof.Record,
 ) (*proof.Record, error) {
 	stage := driver.auth.Access.Stage.Stage
 	if stage != TaskWitness && stage != TaskCandidate {
+		if assessed != nil {
+			choice := reviewChoice(req, assessed)
+			choice.Uncertainties = assessed.GetAssertion().GetUncertainties()
+			return choice, nil
+		}
 		return driver.decide(ctx, req, citations...)
 	}
 	reviewer, ok := driver.host.Services.Model.(taskCommandReviewer)
@@ -656,6 +713,10 @@ func (driver *runDriver) reviewDecision(
 	if err != nil {
 		return nil, fmt.Errorf("review %s: %w", stage, err)
 	}
+	return reviewChoice(req, pair), nil
+}
+
+func reviewChoice(req *proof.Record, pair *v1.ProofRecord_Verdicts) *proof.Record {
 	choice := proto.CloneOf(req)
 	choice.Id += decisionSuffix
 	choice.Reason = pair.GetAssertion().GetReason()
@@ -666,7 +727,7 @@ func (driver *runDriver) reviewDecision(
 			Operation:       &v1.ProofRecord_Decision_Review{Review: pair},
 		},
 	}
-	return choice, nil
+	return choice
 }
 
 // recoveryIdentity names one judgment. The first judgment on an attempt keeps the identity it always had. A judgment
