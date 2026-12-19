@@ -22,13 +22,14 @@ type ProofReads interface {
 }
 
 type proofService struct {
-	store *store.Store
-	reads ProofReads
-	hosts hostexec.Hosts
+	store       *store.Store
+	reads       ProofReads
+	hosts       hostexec.Hosts
+	assessments DirectorAssessments
 }
 
 func newProofService(cfg ServeConfig) *proofService {
-	service := &proofService{store: cfg.Delivery, reads: cfg.Proofs, hosts: cfg.Hosts}
+	service := &proofService{store: cfg.Delivery, reads: cfg.Proofs, hosts: cfg.Hosts, assessments: cfg.Assessments}
 	// Serve can also be used with just the evidence runner, without Delivery mounted.
 	if runner, ok := cfg.Evidence.(*Evidence); ok && service.store == nil && runner != nil {
 		if backing, found := runner.store.(*store.Store); found {
@@ -53,6 +54,13 @@ func (s *proofService) Get(
 	}
 	if err = checkProofQuery(req.Msg); err != nil {
 		return nil, proofError(err)
+	}
+	if req.Msg.GetContext().GetSection() == AssessmentSection {
+		page, assessErr := s.assessmentPage(ctx, access, req.Msg)
+		if assessErr != nil {
+			return nil, proofError(assessErr)
+		}
+		return connect.NewResponse(page), nil
 	}
 	// Only the reader can resolve a selector, reauthorize both ends of a link, bind continuation to the
 	// principal and query, or verify the exact observation/output. Never turn a failed read into a fresh page.

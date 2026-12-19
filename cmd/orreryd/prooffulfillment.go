@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -128,6 +129,8 @@ type fulfillmentReceiver struct {
 	auth    proof.RunAuthority
 	claim   string
 	rows    []proof.StageProgress
+	// retired is set when this pass invalidated the receiver and requeued its Change.
+	retired bool
 }
 
 func (r *fulfillmentReceiver) gap(err error) error {
@@ -136,7 +139,12 @@ func (r *fulfillmentReceiver) gap(err error) error {
 
 // Register the entire combination before a review advances the evidence
 // snapshot. Keep the agreement and released inputs local to this pass.
-func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecord, recheck bool) error {
+func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecord, recheck bool) (err error) {
+	// The Director's assessment reads settle only when a pass that requeued nothing ends.
+	end := c.stages.assessments.collecting(d.Contract)
+	var receivers []*fulfillmentReceiver
+	requeued := false
+	defer func() { end(d.Snapshot, collected(receivers, requeued, err)) }()
 	actor, err := c.stages.st.DesignConversation(ctx, d.Design)
 	if err != nil {
 		return fmt.Errorf("fulfillment actor: %w", err)
@@ -145,7 +153,6 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 	if err != nil {
 		return fmt.Errorf("delivery inputs: %w", err)
 	}
-	var receivers []*fulfillmentReceiver
 	var gaps []error
 	for _, member := range d.Plan.Changes {
 		group, setupErr := c.member(ctx, d, member.Id, actor, inputs)
@@ -155,6 +162,7 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 			current, readErr := c.stages.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: d.Contract})
 			if readErr == nil && current.Snapshot != d.Snapshot {
 				c.signal(member.Id)
+				requeued = true
 				return nil
 			}
 			setupErr = errors.Join(setupErr, readErr)
@@ -165,6 +173,28 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 		receivers = append(receivers, group...)
 	}
 	return errors.Join(errors.Join(gaps...), c.checkClaims(ctx, receivers, inputs, recheck))
+}
+
+// collected is how a pass over a delivery ended. A pass that requeued itself or retired a receiver settles nothing,
+// and neither does an interrupted one. Otherwise it settles, with any error or outstanding obligation as the gap.
+func collected(receivers []*fulfillmentReceiver, requeued bool, err error) collectionOutcome {
+	if requeued || slices.ContainsFunc(receivers, func(r *fulfillmentReceiver) bool { return r.retired }) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return collectionOutcome{}
+	}
+	if err != nil {
+		return collectionOutcome{settled: true, gap: err.Error()}
+	}
+	var outstanding []string
+	for _, r := range receivers {
+		if due := r.missing(); len(due) > 0 {
+			outstanding = append(outstanding, fmt.Sprintf("%s claim %s: %v", r.spec.Change, r.spec.Requirement, due))
+		}
+	}
+	if len(outstanding) > 0 {
+		return collectionOutcome{settled: true, gap: "outstanding obligations " + strings.Join(outstanding, "; ")}
+	}
+	return collectionOutcome{settled: true}
 }
 
 func (c *fulfillmentCollector) checkClaims(
@@ -314,6 +344,7 @@ func (c *fulfillmentCollector) retire(ctx context.Context, r *fulfillmentReceive
 	if err := c.stages.InvalidateStage(ctx, r.auth, r.auth.Access.Stage.Activation, reason.Error()); err != nil {
 		return errors.Join(reason, err)
 	}
+	r.retired = true
 	c.enqueue(false, r.spec.Change)
 	return nil
 }

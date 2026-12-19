@@ -20,6 +20,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -43,6 +44,9 @@ type productionStages struct {
 	host      *sessionHost
 	hosts     hostexec.Hosts
 	getenv    func(string) string
+	// assessments addresses fulfillment assessments to the Design's working Director. Only the private ordinary
+	// controller has one.
+	assessments *fulfillmentDesk
 }
 
 // Reconciliation can restart a writer before captures and the warden are
@@ -66,6 +70,9 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 		DeliveryInspection: st,
 	}
 	service.discovery = new(enginehost.RecipeDiscovery)
+	if ordinary.Enabled() {
+		service.assessments = newFulfillmentDesk()
+	}
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, &stageVerifier{service})
 	h.proofRuns.WakeChecks = h.flowWake.Wake
@@ -344,6 +351,9 @@ func (p *stageVerifier) AssessProof(
 	j proof.Judgment,
 	expectation *proof.Record,
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	if ordinary.Enabled() && j.Stage.Stage == fulfillmentStage {
+		return p.ordinaryFulfillment(ctx, j, expectation)
+	}
 	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
 	if err != nil {
 		return nil, nil, err

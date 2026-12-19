@@ -1737,6 +1737,10 @@ func (h *sessionHost) serveConfig(
 	}
 	if h.proofStages != nil {
 		cfg.ProofStages = h.proofStages
+		// A nil *fulfillmentDesk in the interface would not refuse the Director's assessments as unavailable.
+		if h.proofStages.assessments != nil {
+			cfg.Assessments = h.proofStages.assessments
+		}
 	}
 	if h.machines != nil {
 		cfg.Machines = h.machines

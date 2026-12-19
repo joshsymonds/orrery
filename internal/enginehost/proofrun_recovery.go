@@ -558,6 +558,7 @@ func (driver *runDriver) jointAssessment(ctx context.Context, app ProofApplicabi
 	owner proof.Ownership, application proof.Application) (*proof.Record, *pendingReview, error) {
 	var pair *v1.ProofRecord_Verdicts
 	app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		j.Stage = driver.auth.Access.Stage
 		decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
 		if err != nil {
 			return nil, fmt.Errorf("assess observation: %w", err)

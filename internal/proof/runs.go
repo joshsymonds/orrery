@@ -147,6 +147,8 @@ type PhysicalExecutor interface {
 
 // Judgment supplies an R1 request and the exact authorized records it cites.
 type Judgment struct {
+	// Stage is the controller's receiving stage, independent of the observation's origin.
+	Stage     StageKey
 	Request   *Record
 	Citations []*Record
 }

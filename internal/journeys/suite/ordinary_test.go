@@ -65,6 +65,14 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		t.Structured = plan
 		return string(plan), err
 	}
+	if t.role == "implementer" {
+		raw, err := ordinaryWriter(ctx, t)
+		if err != nil {
+			return "", err
+		}
+		t.Structured = raw
+		return string(raw), observeParticipant(t, string(raw))
+	}
 	if t.role == "verifier" {
 		if !d.inspected.Swap(true) {
 			if err := inspect(ctx, d.rt, t.rec, t); err != nil {

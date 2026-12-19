@@ -83,10 +83,13 @@ type ServeConfig struct {
 	// Delivery holds agreements, their plans and the executions they authorize. Nil refuses both calls.
 	Delivery *store.Store
 	// Proofs defaults to the Delivery store. Override both read paths together, never the caller's identity.
-	Proofs    ProofReads
-	Stage     enginev1connect.StageHandler
-	PaneSends PaneSendRecorder
-	Accounts  *Accounts
+	Proofs ProofReads
+	// Assessments addresses fulfillment assessments to the Design's working Director. Only the private ordinary
+	// controller sets it; nil refuses the assessment context and the assess action as unavailable.
+	Assessments DirectorAssessments
+	Stage       enginev1connect.StageHandler
+	PaneSends   PaneSendRecorder
+	Accounts    *Accounts
 	// Fleet is the Fleet service's router, desk and keeper. A nil Fleet refuses ReportSeen and WatchDesk as unavailable,
 	// and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
 	Fleet *Fleet
@@ -254,7 +257,7 @@ func newDeliveryService(cfg ServeConfig) *deliveryService {
 		placement: cfg.Placement, roots: cfg.Roots, delivery: cfg.Delivery,
 	}
 	contracts := &contractService{contracts: cfg.Contracts, delivery: cfg.Delivery != nil}
-	return &deliveryService{store: cfg.Delivery, contracts: contracts, epics: epics}
+	return &deliveryService{store: cfg.Delivery, contracts: contracts, epics: epics, assessments: cfg.Assessments}
 }
 
 func mountDelivery(mux *http.ServeMux, cfg ServeConfig) {

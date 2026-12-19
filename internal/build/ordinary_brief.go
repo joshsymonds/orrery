@@ -58,9 +58,9 @@ func OrdinaryBrief(
 	lines = append(lines, previousAttemptLines(previous)...)
 	lines = append(lines, worktreeLines(task.Build.Base)...)
 	lines = append(lines,
-		"Work test first: write or change the test the claim names, run the capture and see it fail for the "+
-			"reason the claim gives, then make the change and run the capture until it passes. Run every capture "+
-			"through `orrery command run`.",
+		"Work test first. Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
+			"write it first and run it through orrery command run before the fix. Reuse an applicable receipt. "+
+			"Return your commit for the engine to measure it. Explain any additional runs.",
 		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+
 			"status done with commit set to the full id of HEAD and a short summary that names anything you doubt.",
 			task.Build.Base),

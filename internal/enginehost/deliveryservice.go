@@ -29,9 +29,10 @@ const (
 // deliveryService answers the same public protocol on the session socket. Only the daemon resolves the caller and
 // prepares executions after initial acceptance has been committed.
 type deliveryService struct {
-	store     *store.Store
-	contracts *contractService
-	epics     *epicService
+	store       *store.Store
+	contracts   *contractService
+	epics       *epicService
+	assessments DirectorAssessments
 }
 
 func (s *deliveryService) Get(
@@ -100,6 +101,9 @@ func (s *deliveryService) Decide(
 			connect.CodeAborted,
 			"agreement, plan or outstanding question moved; read delivery again",
 		)
+	}
+	if msg.GetAction() == deliveryAssess {
+		return s.assess(ctx, msg, session, current)
 	}
 	if validationErr := s.validateAgreement(ctx, msg); validationErr != nil {
 		return nil, validationErr
@@ -227,8 +231,9 @@ func (s *deliveryService) authority(
 		}
 		return actor, session, directorErr
 	}
-	if msg.GetAction() == deliveryJudge {
-		return "", "", refuseEpic(connect.CodePermissionDenied, "only the Design's working Director can judge delivery")
+	if msg.GetAction() == deliveryJudge || msg.GetAction() == deliveryAssess {
+		return "", "", refuseEpic(connect.CodePermissionDenied,
+			"only the Design's working Director can judge or assess delivery")
 	}
 	if roleErr := s.store.CheckDeliveryOrchestrator(ctx, session, current); roleErr != nil {
 		return "", "", deliveryError(roleErr)
@@ -241,8 +246,9 @@ func (s *deliveryService) publicAuthority(
 	header http.Header,
 	msg *v1.DeliveryDecideRequest,
 ) (string, string, error) {
-	if msg.GetAction() == deliveryJudge {
-		return "", "", refuseEpic(connect.CodePermissionDenied, "only the Design's working Director can judge delivery")
+	if msg.GetAction() == deliveryJudge || msg.GetAction() == deliveryAssess {
+		return "", "", refuseEpic(connect.CodePermissionDenied,
+			"only the Design's working Director can judge or assess delivery")
 	}
 	if err := s.verifyOwner(ctx, header); err != nil {
 		return "", "", err
@@ -294,11 +300,11 @@ func (s *deliveryService) directorAuthority(
 	if maker.By != store.MakerConversation {
 		return "", refuseEpic(connect.CodePermissionDenied, "only a conversation can act as the design's Director")
 	}
-	if msg.GetAction() == deliveryJudge {
+	if msg.GetAction() == deliveryJudge || msg.GetAction() == deliveryAssess {
 		if current.GetAcceptedPlan() == 0 {
 			return "", refuseEpic(connect.CodePermissionDenied, "the Director judges the delivered work after begin")
 		}
-		return deliveryJudge, nil
+		return msg.GetAction(), nil
 	}
 	return "director", nil
 }

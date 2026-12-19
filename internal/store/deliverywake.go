@@ -6,10 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -36,6 +36,9 @@ func deliveryEnded(ctx context.Context, queries *sqlcgen.Queries, change string,
 	}
 	if next.State == PhaseVerifying {
 		ctx = withHousekeepMark(ctx, hookFulfillmentReady, change)
+		if ordinary.Enabled() {
+			return enterOrdinaryVerifying(ctx, queries, plan.Contract, plan.Version, plan.Revision, next.At)
+		}
 	}
 	return setDeliveryAttention(ctx, queries, next)
 }
@@ -143,6 +146,9 @@ func updateDeliveryAttention(
 			)
 		}
 	}
+	if ordinary.Enabled() {
+		return setOrdinaryAttention(ctx, queries, record, next)
+	}
 	return setDeliveryAttention(ctx, queries, next)
 }
 
@@ -175,7 +181,7 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 			at,
 		)
 	case record.GetState() == deliveryFulfilled && last.GetAction() == deliveryJudge:
-		return insertTell(
+		return insertFulfilledTell(
 			ctx,
 			queries,
 			id,
@@ -314,16 +320,13 @@ func (s *Store) FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord,
 		if err != nil {
 			return err
 		}
-		key, _, _ := strings.Cut(delivery.Snapshot, ".")
-		if current.State != PhaseVerifying || current.Plan.Revision != delivery.Plan.Revision ||
-			current.Version != delivery.Version ||
-			!strings.HasPrefix(current.Snapshot, key+".") {
+		if !sameCombination(current, delivery) {
 			return nil
 		}
 		return setDeliveryAttention(ctx, sqlcgen.New(db), sqlcgen.SetDeliveryAttentionParams{
 			Contract: delivery.Contract,
 			State:    PhaseVerifying,
-			Snapshot: current.Snapshot,
+			Snapshot: attentionSnapshot(current.Snapshot),
 			At:       at.Unix(),
 			Words: compositionBrief(
 				delivery.Contract,
