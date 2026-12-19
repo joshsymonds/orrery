@@ -1,0 +1,247 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
+)
+
+// OrdinaryReceiptPath is the node check path of the engine-run capture of proof pos of task seq at its reopen
+// generation, in phase red or green, under the private ordinary delivery. The builder stores each red and green run of
+// an ordinary task as a node check under this path, and the readers below find the receipts by it.
+func OrdinaryReceiptPath(seq, generation int64, phase string, pos int64) string {
+	return fmt.Sprintf("T%d/ordinary/g%d/%s/%d", seq, generation, phase, pos)
+}
+
+// OrdinaryCaptures reports whether every proof of task is a capture the engine can run itself, so the private
+// ordinary delivery runs its red and green as node checks with no gatherer and no evidence judge. A closure task, a
+// task whose primary item or checking item supplies files, and a task with an additional supplied item that is due
+// before release are not: they keep the legacy evidence path.
+func (task ChangeTask) OrdinaryCaptures() bool {
+	if task.Evidence.Kind == evidence.KindClosure || len(task.Evidence.Capture) == 0 {
+		return false
+	}
+	if version, ok := task.Checking(); ok && version.Evidence != nil && len(version.Evidence.Capture) == 0 {
+		return false
+	}
+	for _, item := range task.AdditionalEvidence {
+		if !item.AfterRelease && len(item.Capture) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// ordinaryItem returns the item proof pos of task is held to in phase (RunItem at that position).
+func (task ChangeTask) ordinaryItem(phase string, pos int64) evidence.Item {
+	at := task
+	at.Build.ProofPos = pos
+	return at.RunItem(phase)
+}
+
+// OrdinaryBaseline returns the red receipt of each proof position of task among checks, the checks of its epic in
+// created order: the newest check under the position's path at the task's base, of the position's capture, that ran
+// (ranCheck). A position with none, as an item due after release has, holds the zero NodeCheck.
+func OrdinaryBaseline(checks []NodeCheck, task ChangeTask) []NodeCheck {
+	return ordinaryReceipts(checks, task, evidence.PhaseRed, task.Build.Base, ranCheck)
+}
+
+// OrdinaryCandidate returns the green receipt of each proof position of task among checks, as OrdinaryBaseline does
+// for red: the newest check at the task's revision that ran and passed, exit 0 within its limit.
+func OrdinaryCandidate(checks []NodeCheck, task ChangeTask) []NodeCheck {
+	return ordinaryReceipts(checks, task, evidence.PhaseGreen, task.Build.Revision, func(check NodeCheck) bool {
+		return ranCheck(check) && check.Exit == 0 && !check.TimedOut
+	})
+}
+
+func ordinaryReceipts(
+	checks []NodeCheck, task ChangeTask, phase, revision string, keep func(NodeCheck) bool,
+) []NodeCheck {
+	receipts := make([]NodeCheck, 1+len(task.AdditionalEvidence))
+	if revision == "" {
+		return receipts
+	}
+	for pos := range receipts {
+		item := task.ordinaryItem(phase, int64(pos))
+		path := OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos))
+		for _, check := range checks {
+			if check.Path == path && check.Revision == revision && slices.Equal(check.Argv, item.Capture) &&
+				keep(check) {
+				receipts[pos] = check
+			}
+		}
+	}
+	return receipts
+}
+
+// ranCheck reports whether check ended having run its command: it ran, and did not exit EnvironmentExit, its gate's
+// word that its environment failed it.
+func ranCheck(check NodeCheck) bool {
+	return check.State == NodeEnded && check.NotRun == "" && !EnvironmentExited(check.Exit, check.TimedOut)
+}
+
+// OrdinaryEvidence returns what the private ordinary delivery's independent reviewer reads of change: each delivered
+// task's claim, requirements and command, its base and candidate commit, and the immutable red and green receipts the
+// engine ran for it, with their ids, revisions, exits and output tails. It leaves out the implementer's own account, so
+// the reviewer forms its challenges from the claims and the receipts. It fails, naming every gap, when a task is still
+// open, when a delivered task lacks a red receipt at its base or a passing green receipt at its candidate, or when no
+// task was delivered. A task the planner ended otherwise is listed as not delivered.
+func (s *Store) OrdinaryEvidence(ctx context.Context, change string) (string, error) {
+	epic, err := s.Epic(ctx, change)
+	if err != nil {
+		return "", fmt.Errorf("ordinary evidence of %s: %w", change, err)
+	}
+	checks, err := s.NodeChecks(ctx, change)
+	if err != nil {
+		return "", fmt.Errorf("ordinary evidence of %s: read node checks: %w", change, err)
+	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "Change %s: %s\n", epic.ID, epic.Title)
+	fmt.Fprintf(&text, "Integrated candidate: %s\n", orNone(epic.Candidate))
+	var missing []string
+	delivered := 0
+	for _, task := range epic.Tasks {
+		switch task.Status {
+		case taskDone:
+			delivered++
+			missing = append(missing, writeOrdinaryTask(&text, epic, task, checks)...)
+		case taskOpen:
+			missing = append(missing, fmt.Sprintf("T%d is still open", task.Seq))
+		default:
+			fmt.Fprintf(&text, "\nT%d %s: %s, not delivered; no receipts are claimed for it\n",
+				task.Seq, task.Title, task.Status)
+		}
+	}
+	if delivered == 0 {
+		missing = append(missing, "no task was delivered")
+	}
+	if len(missing) > 0 {
+		return "", fmt.Errorf("ordinary evidence of %s is incomplete: %s", change, strings.Join(missing, "; "))
+	}
+	return text.String(), nil
+}
+
+// writeOrdinaryTask writes what OrdinaryEvidence says of task, a delivered task of epic, to text, and returns what is
+// missing of it.
+func writeOrdinaryTask(text *strings.Builder, epic ChangeRow, task ChangeTask, checks []NodeCheck) []string {
+	fmt.Fprintf(text, "\nT%d %s\n", task.Seq, task.Title)
+	for _, id := range task.Requirements {
+		i := slices.IndexFunc(epic.Requirements, func(r ChangeRequirement) bool { return r.ID == id })
+		if i < 0 {
+			fmt.Fprintf(text, "Requirement %s\n", id)
+			continue
+		}
+		fmt.Fprintf(text, "Requirement %s %s\n", id, epic.Requirements[i].Text)
+	}
+	fmt.Fprintf(text, "Task base %s, candidate %s\n", task.Build.Base, orNone(task.Build.Revision))
+	if task.Evidence.Kind == evidence.KindClosure {
+		fmt.Fprintf(text, "Closure task: it runs no red and no green. Claim: %s\n", task.Evidence.Conclusion)
+		return nil
+	}
+	if !task.OrdinaryCaptures() {
+		return writeLegacyRuns(text, task)
+	}
+	reds, greens := OrdinaryBaseline(checks, task), OrdinaryCandidate(checks, task)
+	var missing []string
+	for pos := range reds {
+		item := task.ordinaryItem(evidence.PhaseGreen, int64(pos))
+		if len(reds) > 1 {
+			fmt.Fprintf(text, "Proof %d\n", pos+1)
+		}
+		fmt.Fprintf(text, "Claim: %s\n", item.Conclusion)
+		command, _ := json.Marshal(item.Capture)
+		fmt.Fprintf(text, "Command: %s (limit %ds)\n", command, item.Limit)
+		if item.AfterRelease {
+			text.WriteString("Due after release: no receipt is claimed before it.\n")
+			continue
+		}
+		if reds[pos].ID == "" {
+			missing = append(missing, fmt.Sprintf("T%d has no red receipt at %s", task.Seq, task.Build.Base))
+		} else {
+			writeReceipt(text, evidence.PhaseRed, reds[pos])
+		}
+		if greens[pos].ID == "" {
+			missing = append(missing,
+				fmt.Sprintf("T%d has no passing green receipt at %s", task.Seq, orNone(task.Build.Revision)))
+		} else {
+			writeReceipt(text, evidence.PhaseGreen, greens[pos])
+		}
+	}
+	return missing
+}
+
+// writeLegacyRuns writes the judged evidence runs of task, a delivered task whose proofs include supplied files and so
+// kept the legacy evidence path, to text, and returns what is missing of them: each proof needs its red and green run.
+func writeLegacyRuns(text *strings.Builder, task ChangeTask) []string {
+	type proofRuns struct {
+		item       evidence.Item
+		red, green *EvidenceRun
+	}
+	proofs := []proofRuns{{item: task.Evidence, red: task.Red, green: task.Green}}
+	for i, item := range task.AdditionalEvidence {
+		proof := proofRuns{item: item}
+		if i < len(task.AdditionalRuns) {
+			proof.red, proof.green = task.AdditionalRuns[i].Red, task.AdditionalRuns[i].Green
+		}
+		proofs = append(proofs, proof)
+	}
+	var missing []string
+	for pos, proof := range proofs {
+		if len(proofs) > 1 {
+			fmt.Fprintf(text, "Proof %d\n", pos+1)
+		}
+		fmt.Fprintf(text, "Claim: %s\n", proof.item.Conclusion)
+		if proof.item.AfterRelease {
+			text.WriteString("Due after release: no run is claimed before it.\n")
+			continue
+		}
+		for _, phase := range []struct {
+			name string
+			run  *EvidenceRun
+		}{{evidence.PhaseRed, proof.red}, {evidence.PhaseGreen, proof.green}} {
+			if phase.run == nil {
+				missing = append(missing, fmt.Sprintf("T%d proof %d has no %s evidence run", task.Seq, pos+1, phase.name))
+				continue
+			}
+			run := phase.run
+			fmt.Fprintf(text, "%s evidence run %s at %s: exit %d, verdict %s, judged by its evidence judge: %s\n",
+				phase.name, run.ID, run.Revision, run.Exit, orNone(run.Verdict), run.JudgeReason)
+		}
+	}
+	return missing
+}
+
+// writeReceipt writes check, the receipt of phase, to text: its id, revision, exit, times, the key lines of its whole
+// output and the tails of its streams.
+func writeReceipt(text *strings.Builder, phase string, check NodeCheck) {
+	exit := fmt.Sprintf("exit %d", check.Exit)
+	if check.TimedOut {
+		exit += ", timed out"
+	}
+	fmt.Fprintf(text, "%s receipt %s at %s: %s, ran %s to %s\n", phase, check.ID, check.Revision, exit,
+		check.Created.UTC().Format(time.RFC3339), check.Ended.UTC().Format(time.RFC3339))
+	if len(check.KeyLines) > 0 {
+		fmt.Fprintf(text, "key lines:\n%s\n", strings.Join(check.KeyLines, "\n"))
+	}
+	for _, stream := range []struct{ name, tail string }{
+		{"stdout", failtext.Tail(check.Stdout)}, {"stderr", failtext.Tail(check.Stderr)},
+	} {
+		if stream.tail != "" {
+			fmt.Fprintf(text, "%s ends:\n%s\n", stream.name, stream.tail)
+		}
+	}
+}
+
+// orNone returns value, or "none" when it is empty.
+func orNone(value string) string {
+	if value == "" {
+		return "none"
+	}
+	return value
+}

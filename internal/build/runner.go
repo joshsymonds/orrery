@@ -247,7 +247,8 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // clock as the view's Now.
 func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, tip string) (View, error) {
 	view := View{
-		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
+		ordinary: r.ordinary,
+		Epic:     epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", TaskParked: task.Park.Parked(),
 		ReviewGates: epic.ReviewGates,
 		NoVerify:    noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
 	}
@@ -275,8 +276,12 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 // readUnit sets the parts of view that describe task's current unit: its evidence run or step by the derived id of the
 // unit, the judge step of an evidence run that ended with no verdict (runJudge), the reproduction check of a test
 // item's green unit with the judge steps of a reproduction that exited 0 without timing out, and the runs of the unit
-// at its earlier reruns (readEarlier).
+// at its earlier reruns (readEarlier). An ordinary red or green unit reads its capture check alone (readOrdinary), and
+// an ordinary task at implement reads its baseline receipts (readOrdinaryReds).
 func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
+	if ordinaryUnit(*view) {
+		return r.readOrdinary(ctx, epic.ID, task, view)
+	}
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task, task.Build)
 	if runID != "" {
 		if err := r.readUnitEvidence(ctx, view, runID); err != nil {
@@ -291,6 +296,9 @@ func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.
 		if ok {
 			view.Step = &row
 		}
+	}
+	if err := r.readOrdinaryReds(ctx, epic.ID, task, view); err != nil {
+		return err
 	}
 	if view.staged {
 		return r.readEarlier(ctx, epic, task, view)

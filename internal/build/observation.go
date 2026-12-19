@@ -60,6 +60,8 @@ func waitingFor(v View, a Action) string {
 		return "evidence " + v.Run.ID
 	case v.Repro != nil && v.Repro.Ended.IsZero():
 		return "check " + v.Repro.ID
+	case v.ordinaryCheck != nil && v.ordinaryCheck.State != store.NodeEnded:
+		return "check " + v.ordinaryCheck.ID
 	case len(v.ReproJudges) > 0 && v.ReproJudges[len(v.ReproJudges)-1].End == "":
 		return "judge " + v.ReproJudges[len(v.ReproJudges)-1].ID
 	}

@@ -1,0 +1,223 @@
+package store
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+)
+
+// ordinaryEpic is the epic the ordinary evidence tests deliver.
+const ordinaryEpic = "orrery-1a2b3c4/epic-ordinary"
+
+// ordinaryCandidate is the commit the ordinary evidence tests' implementer made on buildBase.
+const ordinaryCandidate = "c0ffee24e4bfc11691be94b7acdce4340bce6cac"
+
+// ordinaryCapture is the capture of the ordinary evidence tests' task.
+func ordinaryCapture() []string {
+	return []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."}
+}
+
+// ordinaryAt returns the second offset seconds after the ordinary evidence tests' base time.
+func ordinaryAt(offset int64) time.Time {
+	return time.Unix(1700000900+offset, 0)
+}
+
+// plannedOrdinaryEpic stores ordinaryEpic accepted and plans its one capture task, which proves R1.
+func plannedOrdinaryEpic(t *testing.T) *Store {
+	t.Helper()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	row := fullEpic(ordinaryEpic)
+	row.Base = "main"
+	createEpic(t, s, row)
+	if _, err := s.ClaimTurn(ctx, ordinaryEpic, claimedAt()); err != nil {
+		t.Fatalf("ClaimTurn: %v", err)
+	}
+	plan := PlannerTurnResult{
+		Decisions: []string{"The engine runs each capture"},
+		Tasks: []EpicTaskInput{{
+			Title: "Greet from the CLI", Deliverable: "The CLI prints the greeting", Files: []string{"greeting.go"},
+			Requirements: []string{"R1"}, Gate: "check",
+			Evidence: evidence.Item{
+				Capture: ordinaryCapture(), Limit: 600, Artifacts: []string{"out/greeting.txt"},
+				Conclusion: "TestGreeting passes", Judge: "read the output",
+			},
+		}},
+		Outline: "Greet",
+		Outcome: "work",
+	}
+	if err := s.CompleteTurn(ctx, ordinaryEpic, 1, plan, completedAt()); err != nil {
+		t.Fatalf("CompleteTurn: %v", err)
+	}
+	return s
+}
+
+// endedOrdinaryCheck stores a check of task 1 of ordinaryEpic in phase at revision, ended with exit and stdout.
+func endedOrdinaryCheck(t *testing.T, s *Store, id, phase, revision string, exit int, stdout string, at int64) {
+	t.Helper()
+	ctx := context.Background()
+	check := NodeCheck{
+		ID: id, Epic: ordinaryEpic, Path: OrdinaryReceiptPath(1, 0, phase, 0), Revision: revision,
+		Argv: ordinaryCapture(), Limit: 600,
+	}
+	if err := s.AddNodeCheck(ctx, check, ordinaryAt(at)); err != nil {
+		t.Fatalf("AddNodeCheck %s: %v", id, err)
+	}
+	if err := s.EndNodeCheck(ctx, id, NodeCheckEnd{Exit: exit, Stdout: stdout}, ordinaryAt(at+5)); err != nil {
+		t.Fatalf("EndNodeCheck %s: %v", id, err)
+	}
+}
+
+// deliverOrdinaryTask moves task 1 of ordinaryEpic from red through green to done, unreviewed, at ordinaryCandidate.
+func deliverOrdinaryTask(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
+	red := TaskBuild{Stage: "red", Base: buildBase}
+	green := TaskBuild{Stage: "green", Base: buildBase, Attempt: 1, Revision: ordinaryCandidate}
+	review := green
+	review.Stage = "review"
+	steps := []TaskBuild{{}, red, green, review}
+	for i := 1; i < len(steps); i++ {
+		if err := s.SetTaskBuild(ctx, ordinaryEpic, 1, steps[i-1], steps[i]); err != nil {
+			t.Fatalf("SetTaskBuild to %s: %v", steps[i].Stage, err)
+		}
+	}
+	if err := s.AcceptTask(ctx, ordinaryEpic, 1, review, "unreviewed"); err != nil {
+		t.Fatalf("AcceptTask: %v", err)
+	}
+}
+
+const (
+	ordinaryRedID   = "0123456789abcdef0123456789abcd01"
+	ordinaryGreenID = "0123456789abcdef0123456789abcd02"
+	ordinaryFailOut = "=== RUN   TestGreeting\n--- FAIL: TestGreeting (0.00s)\nFAIL\n"
+	ordinaryPassOut = "=== RUN   TestGreeting\n--- PASS: TestGreeting (0.00s)\nPASS\n"
+)
+
+// TestOrdinaryEvidence checks that a delivered task's engine-run red and green receipts read back as one text with
+// the task's claim, its requirement, its command, its base and candidate, and each receipt's id, revision, exit and
+// output, and with no word of the implementer's own summary.
+func TestOrdinaryEvidence(t *testing.T) {
+	t.Parallel()
+	s := plannedOrdinaryEpic(t)
+	endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
+	endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, ordinaryCandidate, 0, ordinaryPassOut, 10)
+	deliverOrdinaryTask(t, s)
+
+	text, err := s.OrdinaryEvidence(context.Background(), ordinaryEpic)
+	if err != nil {
+		t.Fatalf("OrdinaryEvidence: %v", err)
+	}
+	for _, want := range []string{
+		"T1 Greet from the CLI",
+		"R1 Stored as ordered rows",
+		"Claim: TestGreeting passes",
+		`Command: ["/usr/bin/env","go","test","-count=1","-v","-run","^TestGreeting$","."]`,
+		"base " + buildBase,
+		"candidate " + ordinaryCandidate,
+		"red receipt " + ordinaryRedID + " at " + buildBase + ": exit 1",
+		"--- FAIL: TestGreeting",
+		"green receipt " + ordinaryGreenID + " at " + ordinaryCandidate + ": exit 0",
+		"--- PASS: TestGreeting",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("OrdinaryEvidence text lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+// TestOrdinaryEvidenceRefusesMissingReceipts checks that a delivered task without a passing green receipt at its
+// candidate, or without a red receipt at its base, and a task still open, each fail the read with what is missing.
+func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, s *Store)
+		want  string
+	}{
+		{
+			name: "no green receipt",
+			setup: func(t *testing.T, s *Store) {
+				endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
+				deliverOrdinaryTask(t, s)
+			},
+			want: "T1 has no passing green receipt at " + ordinaryCandidate,
+		},
+		{
+			name: "a failing green receipt",
+			setup: func(t *testing.T, s *Store) {
+				endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
+				endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, ordinaryCandidate, 1, ordinaryFailOut, 10)
+				deliverOrdinaryTask(t, s)
+			},
+			want: "T1 has no passing green receipt at " + ordinaryCandidate,
+		},
+		{
+			name: "a green receipt at another commit",
+			setup: func(t *testing.T, s *Store) {
+				endedOrdinaryCheck(t, s, ordinaryRedID, evidence.PhaseRed, buildBase, 1, ordinaryFailOut, 0)
+				endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, buildBase, 0, ordinaryPassOut, 10)
+				deliverOrdinaryTask(t, s)
+			},
+			want: "T1 has no passing green receipt at " + ordinaryCandidate,
+		},
+		{
+			name: "no red receipt",
+			setup: func(t *testing.T, s *Store) {
+				endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, ordinaryCandidate, 0, ordinaryPassOut, 10)
+				deliverOrdinaryTask(t, s)
+			},
+			want: "T1 has no red receipt at " + buildBase,
+		},
+		{
+			name:  "an open task",
+			setup: func(*testing.T, *Store) {},
+			want:  "T1 is still open",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := plannedOrdinaryEpic(t)
+			tc.setup(t, s)
+			text, err := s.OrdinaryEvidence(ctx, ordinaryEpic)
+			if err == nil {
+				t.Fatalf("OrdinaryEvidence = %q with no error, want one naming %q", text, tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("OrdinaryEvidence error = %v, want it to name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestOrdinaryReceiptsPickTheNewestRanCheck checks that the baseline of a task is its newest red check at its base
+// under its path and capture that ran: a check that did not run, one that exited store.EnvironmentExit, one at another
+// revision and one of another capture are passed over.
+func TestOrdinaryReceiptsPickTheNewestRanCheck(t *testing.T) {
+	t.Parallel()
+	task := ChangeTask{Seq: 1, Evidence: evidence.Item{Capture: ordinaryCapture()}, Build: TaskBuild{Base: buildBase}}
+	path := OrdinaryReceiptPath(1, 0, evidence.PhaseRed, 0)
+	ran := func(id string, exit int) NodeCheck {
+		return NodeCheck{ID: id, Path: path, Revision: buildBase, Argv: ordinaryCapture(), State: NodeEnded, Exit: exit}
+	}
+	notRun := ran("not-run", 0)
+	notRun.NotRun = "no slot"
+	elsewhere := ran("elsewhere", 1)
+	elsewhere.Revision = ordinaryCandidate
+	other := ran("other-capture", 1)
+	other.Argv = []string{"make", "check"}
+	running := ran("running", 0)
+	running.State = NodeRunning
+	checks := []NodeCheck{
+		ran("first", 1), ran("newest", 1), notRun, ran("environment", EnvironmentExit), elsewhere, other, running,
+	}
+	got := OrdinaryBaseline(checks, task)
+	if len(got) != 1 || got[0].ID != "newest" {
+		t.Errorf("OrdinaryBaseline = %+v, want the check newest alone", got)
+	}
+}

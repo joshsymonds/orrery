@@ -133,6 +133,12 @@ func greenNotMet(run store.EvidenceRun) string {
 func afterGreen(task store.ChangeTask, run *store.EvidenceRun) store.TaskBuild {
 	build := task.Build
 	build.KeepProof(run.ID)
+	return greenAdvance(task, build)
+}
+
+// greenAdvance returns build, task's build with the green just decided kept as its proofs keep it, moved to the next
+// proof, or to the first review gate after the last proof.
+func greenAdvance(task store.ChangeTask, build store.TaskBuild) store.TaskBuild {
 	build.Rerun = 0
 	build.NoVerdicts = ""
 	if build.ProofPos < int64(len(task.AdditionalEvidence)) {

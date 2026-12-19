@@ -38,7 +38,8 @@ func approachAwaited(view View) bool {
 // by red at the task's base, so the build moves to red before the implementer runs. That holds whichever unit wrote the
 // version and whatever moved the build to implement since: a change of approach starts its try on implement, and a
 // send_back reopens the task there, either of which can land before the red run of a checking version settles it. It
-// holds on any try, since a change of approach starts the next try, or is the try's own, on any rung.
+// holds on any try, since a change of approach starts the next try, or is the try's own, on any rung. An ordinary task
+// (ordinaryUnit) needs the engine's baseline receipt of each proof at its current base, whatever moved it to implement.
 func checkingDue(view View) bool {
 	build := view.Task.Build
 	if build.Stage != StageImplement || view.Step != nil || build.Refs != "" {
@@ -47,9 +48,12 @@ func checkingDue(view View) bool {
 	if _, checking := view.Task.Checking(); checking {
 		return true
 	}
+	task := view.Task
+	if view.ordinary && task.OrdinaryCaptures() {
+		return !ordinaryRedsComplete(task, view.ordinaryReds)
+	}
 	// A change of approach can interrupt a run between proofs. It starts the next try at implement, as does a
 	// send_back on a new base. Do not brief a multi-proof slice with just part of its reds.
-	task := view.Task
 	if len(task.AdditionalEvidence) == 0 {
 		return false
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -75,10 +76,19 @@ const (
 // open. ReproJudges are the judge steps of a test item's reproduction that exited 0 without timing out, in judge
 // order, each one started under the unit's current rerun. RunJudge is the judge step the evidence run of the current
 // unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when the view was read.
+//
+// Under the private ordinary delivery (ordinary), an ordinary red or green unit (ordinaryUnit) reads its capture check
+// as ordinaryCheck, and the checks of its earlier reruns as ordinaryEarlier when that check did not run or exited
+// store.EnvironmentExit; an ordinary task at implement whose implementer has not started reads its baseline receipts
+// as ordinaryReds.
 type View struct {
-	staged       bool
-	proofWaiting bool
-	proofFailure string
+	staged          bool
+	proofWaiting    bool
+	proofFailure    string
+	ordinary        bool
+	ordinaryCheck   *store.NodeCheck
+	ordinaryEarlier []store.NodeCheck
+	ordinaryReds    []store.NodeCheck
 	Epic         string
 	Paused       bool
 	Parked       bool
@@ -129,7 +139,8 @@ type ActionKind string
 // Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault as the task's fault. ActBackoff
 // waits, as ActNone does, while that rerun waits out Wait, and arms a wake of the epic for when the wait ends.
 // ActResumeHeld carries out an orchestrator's ruling that resumes the implementer step an escalation holds: the step
-// is sent the ruling as its nudge, and the build returns to implement as Next, on that same step.
+// is sent the ruling as its nudge, and the build returns to implement as Next, on that same step. ActOrdinaryCheck
+// runs the capture of an ordinary red or green unit as the node check ID at Revision (decideOrdinary).
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -154,6 +165,7 @@ const (
 	ActFault         ActionKind = "fault"
 	ActBackoff       ActionKind = "backoff"
 	ActResumeHeld    ActionKind = "resume_held"
+	ActOrdinaryCheck ActionKind = "ordinary_check"
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park
@@ -427,9 +439,11 @@ type Config struct {
 // Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
 // runs a function once a duration has passed, on a goroutine of its own; New makes it time.AfterFunc. waitMu guards
 // waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run. rulingMu guards rulings, the
-// rulings on exceptional runs under way, keyed by grant.
+// rulings on exceptional runs under way, keyed by grant. ordinary is whether the controller runs the private ordinary
+// delivery (ordinary.Enabled), fixed for the process.
 type Runner struct {
 	proofStages enginehost.ProofStages
+	ordinary    bool
 
 	store     Store
 	steps     Steps
@@ -458,6 +472,7 @@ type Runner struct {
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		proofStages: enginehost.NewProofStages(cfg.ProofStages),
+		ordinary:    ordinary.Enabled(),
 
 		store: cfg.Store, steps: cfg.Steps, evidence: cfg.Evidence, checks: cfg.Checks, getenv: cfg.Getenv,
 		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,

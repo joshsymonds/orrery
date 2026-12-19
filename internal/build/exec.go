@@ -55,6 +55,8 @@ func (r *Runner) carryOut(ctx context.Context, epic store.ChangeRow, view View, 
 		return r.startUnit(ctx, epic, view, action)
 	case ActRepro:
 		return r.reproduce(ctx, epic, view, action)
+	case ActOrdinaryCheck:
+		return r.runOrdinaryCheck(ctx, epic, view, action)
 	case ActFail:
 		return r.fail(ctx, epic, view, action)
 	case ActTry:

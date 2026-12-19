@@ -41,8 +41,8 @@ type implementerReturn struct {
 // A parked build's release clears its no verdicts and the orchestrator decisions carried out, since the planner's retry
 // is new input for its unit. A task whose try waits for its change of approach before its first unit (approachAwaited),
 // and a task with a checking version moves to red before its implementer (checkingDue). A unit an
-// infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build is decided
-// by its stage (decideStage).
+// infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). An ordinary red or green
+// unit is decided by its engine-run capture (decideOrdinary). Every other build is decided by its stage (decideStage).
 func Decide(view View) Action {
 	build := view.Task.Build
 	switch build.Held {
@@ -75,6 +75,9 @@ func Decide(view View) Action {
 	}
 	if action, waiting := faultWaiting(view); waiting {
 		return action
+	}
+	if ordinaryUnit(view) {
+		return decideOrdinary(view)
 	}
 	if view.staged {
 		return decideStagedProof(view)
@@ -242,12 +245,18 @@ func decideRed(view View) Action {
 // implement after the last. A checking version applies whatever red gave (settleVersion). Its final note lands first,
 // on a move that keeps the build at red, so the settle follows on the next pass once the note is kept.
 func redOutcome(view View, run *store.EvidenceRun, outcome string) Action {
+	build := view.Task.Build
+	build.KeepProof(run.ID)
+	return redAdvance(view, build, outcome)
+}
+
+// redAdvance returns the action that moves build, view's build with the red just decided kept as its proofs keep it,
+// on from red, for outcome, as redOutcome describes.
+func redAdvance(view View, build store.TaskBuild, outcome string) Action {
 	note := ""
 	if outcome != "" {
 		note = fmt.Sprintf("%s red: %s", proofLabel(view.Task), outcome)
 	}
-	build := view.Task.Build
-	build.KeepProof(run.ID)
 	build.NoVerdicts = ""
 	version, checking := view.Task.Checking()
 	if !checking {
