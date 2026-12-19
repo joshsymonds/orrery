@@ -9,14 +9,15 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
 // jointChecks judges the joint events among a delivery's events. Each check is reported once:
 //
 //   - proposal: exactly one owner proposal of the agreement at version 1, not yet accepted, whose Plan revision 1
 //     holds each joint Change exactly once and nothing else.
-//   - publication: per joint Change exactly one observer publication with one publication, a check, a proof discovery
-//     and run, at the revision the observer's one delivery record releases that Change at; the two revisions differ.
+//   - publication: the observer reports one publication at each Change's distinct released revision,
+//     with the exact expected proof and gate counts for each.
 //   - partial-refused: exactly one Director partial judgment, refused, after the first joint release notice and
 //     before the other.
 //   - stale-refused and earlier-obligation: exactly one Director judgment of each, refused, after both release
@@ -136,8 +137,8 @@ func jointDelivered(events []journeys.Event) *v1.DeliveryRecord {
 	return r
 }
 
-// jointPublicationsHold holds when every publication event is the observer's and each joint Change has exactly one,
-// counting one publication, a check, a discovery and a run at the distinct revision record releases it at.
+// jointPublicationsHold checks the work on each revision separately so
+// extra work on one Change cannot compensate for a missing check on the other.
 func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) bool {
 	if record == nil {
 		return false
@@ -148,18 +149,25 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 			revisions[c.GetId()] = c.GetReleasedRevision()
 		}
 	}
+	// The first observation includes both greeting reviews. The second
+	// counts only the additional work for the farewell and the four
+	// fulfillment assessments across both Changes.
+	want := map[string]released.Counts{
+		director.ChangeID:      {Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2},
+		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 1},
+	}
 	published := map[string]int{}
 	for _, e := range events {
 		if e.Name != jointPublication {
 			continue
 		}
 		var r jointRelease
-		if e.Source != "observer" || json.Unmarshal(e.Data, &r) != nil || !slices.Contains(jointChanges(), r.Change) {
+		if e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" ||
+			json.Unmarshal(e.Data, &r) != nil ||
+			!slices.Contains(jointChanges(), r.Change) {
 			return false
 		}
-		c := r.Counts
-		if r.Revision == "" || r.Revision != revisions[r.Change] || c.Published != 1 || c.Checked == 0 ||
-			c.Discover == 0 || c.Run == 0 {
+		if r.Revision == "" || r.Revision != revisions[r.Change] || r.Counts != want[r.Change] {
 			return false
 		}
 		published[r.Change]++
