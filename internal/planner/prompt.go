@@ -38,7 +38,8 @@ const (
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
 // failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
 // far origin's default branch is past the epic's base, as the turn read it, and a take main that has not ended
-// (originLines). Writers is the selection guidance for eligible writer profiles.
+// (originLines). Writers is the selection guidance for eligible writer profiles. The private
+// ordinary delivery asks for a verification selection in the same turn.
 type Held struct {
 	Wait           store.Wait
 	Waiting        bool
@@ -50,6 +51,7 @@ type Held struct {
 	KnownErr       error
 	Origin         []string
 	Writers        []string
+	ordinary       bool
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
@@ -119,6 +121,7 @@ func Prompt(
 	if len(held.Writers) > 0 {
 		WriteSection(&out, "Writer profiles", held.Writers)
 	}
+	out.WriteString(selectionSection(held.ordinary, epic))
 	return out.String(), nil
 }
 

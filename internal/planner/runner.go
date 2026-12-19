@@ -375,6 +375,7 @@ func (r *Runner) startStep(
 	if err != nil {
 		return "", err
 	}
+	held.ordinary = ordinary.Enabled()
 	held.At = r.now()
 	held.Gaps = gaps
 	held.Known, held.KnownErr = r.knownFailures(ctx, row, turn.Seq)
@@ -387,9 +388,8 @@ func (r *Runner) startStep(
 	if revision == "" {
 		revision = row.StoredBase
 	}
-	prompt += selectionSection(ordinary.Enabled(), row)
 	woken := wokenTasks(row.Tasks, triggers)
-	schema, check := stepContract(ordinary.Enabled(), row,
+	schema, check := stepContract(held.ordinary, row,
 		withTaskParks(returnCheck(ctx, row, review, r.resolve, held.Waiting, givenGaps(triggers)), woken))
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
 		ID:          turnStepID(epic, turn.Seq),
