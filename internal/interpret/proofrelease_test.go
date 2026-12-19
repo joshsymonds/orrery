@@ -685,3 +685,24 @@ func TestReleaseRequestKeepsAgreementAcrossHeldStart(t *testing.T) {
 		t.Fatalf("without a proof pin: %v", err)
 	}
 }
+
+func TestUnpublishedUndeterminedResumesBeforeLanding(t *testing.T) {
+	t.Parallel()
+	w, _, _ := unpublishedWorld(t, false)
+	w.ledger.after = v1.ProofRecord_OUTCOME_UNKNOWN
+	logs := w.pass()
+	if epic := w.flowOf(runEpic).Epic; epic.Phase != store.PhaseVerifying || !epic.Landing.IsZero() {
+		t.Fatalf("phase %s, landing %v before proof: %s", epic.Phase, epic.Landing, logs)
+	}
+	if err := w.s.ReleaseEpic(t.Context(), runEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	w.ledger.after = v1.ProofRecord_OUTCOME_SUCCEEDED
+	logs = w.pass()
+	if epic := w.flowOf(
+		runEpic,
+	).Epic; epic.Phase != phaseDone || epic.Landing.IsZero() ||
+		len(w.fakes.checks.calls) != 0 {
+		t.Fatalf("phase %s, landing %v after proof: %s", epic.Phase, epic.Landing, logs)
+	}
+}
