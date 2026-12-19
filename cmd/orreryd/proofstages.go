@@ -1215,6 +1215,12 @@ func (p *productionStages) solutionClaims(
 			return nil, 0, nil
 		}
 	}
+	return p.sealedTaskClaims(ctx, epic, in)
+}
+
+func (p *productionStages) sealedTaskClaims(
+	ctx context.Context, epic store.ChangeRow, in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
 	var claims []proof.RecipeClaim
 	var limit int64
 	for _, task := range epic.Tasks {
