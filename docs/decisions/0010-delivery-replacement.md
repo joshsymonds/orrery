@@ -24,6 +24,14 @@ Build the [canonical delivery path](../direction.md) on a fresh branch. Treat th
 
 Use the same black-box cases to compare branches. Replace the superseded coordination as the experiment reaches each responsibility. Keep one path per delivery. The old revision remains available in Git. The choice of tables, APIs and migration mechanism remains open.
 
+## Cutover update · 19 December 2026
+
+While requesting final review, merge and the switch to ordinary delivery, the owner clarified:
+
+> I'm fine dumping all data out relevant to this by the way. Don't let existing data or existing schemas (or existing code) be a blocker to the correct state.
+
+This supersedes a requirement to migrate every old delivery, retain all of its history or keep the old implementation operational. Retiring affected delivery state is acceptable. Choose the schema and implementation that support the intended delivery. Identify the affected records and active work before a reset. This decision covers the delivery transition. Unrelated conversations, repositories, fleet membership, credentials, holds and budgets remain outside it. The current agreement, mandatory checks, independent review and authority still govern new work.
+
 ## Reconsideration and cutover
 
-Revisit the design if it misses held-out defects, loses attribution or recovery, couples otherwise independent work, or costs more through acceptance. Demonstrate safe handling of existing work, historical reads and rollback before changing live storage. No permission to discard history or resume live self-development follows from this decision.
+Revisit the design if it misses held-out defects, loses attribution or recovery, couples otherwise independent work, or costs more through acceptance. The original decision required continuity of existing work, historical reads and rollback. The owner’s 19 December update allows a clean transition for affected data. Keep the direct recovery path and verify what actually runs after the switch. The [merge evidence](../research/2026-12-19/merge.md) shows the project coverage gap on a fresh store.

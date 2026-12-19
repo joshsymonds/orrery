@@ -209,7 +209,7 @@ The owner requested the switch and an earlier merge after independent review.
 
 > No, we should switch Orrery. Let's be brave. Or rather, I don't really see a reason not to do it. I want to get a final review and merge this branch in before it becomes too distant to do so.
 
-Integrate the work with main now. Keep changes to shared code visible to the review, including the default controller. Four Astra leads own planner context, Director reads, repeated discovery and specialist evidence. Require reviewed counts and retained checks for the affected paths. The [compatibility check](../research/2026-12-19/merge.md) uses the repository’s real proof declarations. The switch must carry those obligations and existing work forward. Keep development and tests direct while resolving the incompatibility. Record the build and the result on each machine when switching.
+Integrate the work with main now. Keep changes to shared code visible to the review, including the default controller. Four Astra leads own planner context, Director reads, repeated discovery and specialist evidence. Require reviewed counts and retained checks for the affected paths. The [compatibility check](../research/2026-12-19/merge.md) uses the repository’s real proof declarations. The switch must carry those obligations forward. The [19 December clarification](../decisions/0010-delivery-replacement.md#cutover-update--19-december-2026) permits a reset of affected delivery data and replacement of its schema and code. Keep development and tests direct while resolving the incompatibility. Record the build and the result on each machine when switching.
 
 ### Next integration boundary
 
