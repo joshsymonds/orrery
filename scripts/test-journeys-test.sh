@@ -120,10 +120,10 @@ for p in "${pkgs[@]}"; do
     tests=(TestFake)
     if [[ $tag == orrery_private_delivery && ${ORRERY_PRIVATE_DELIVERY-} == ordinary-v1 ]]; then
         case $p in
-            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection) ;;
+            ./internal/interpret) tests=("${FAKE_MERGE_TEST-TestOrdinaryMergeWaitsForAdmittedGate}" TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant) ;;
             ./cmd/journey-eval) tests=(TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork) ;;
             ./internal/ordinary) tests=(TestEnabledTagged) ;;
-            ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}") ;;
+            ./internal/store) tests=("${FAKE_STORE_TEST-TestOrdinaryDeliveryHoldsCombinedWake}" "${FAKE_CLOSURE-TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure}") ;;
             ./internal/planner) tests=(TestOrdinaryDeliveryShippedChange) ;;
             ./cmd/orreryd)
                 read -ra tests <<<"${FAKE_ORRERYD_TESTS:?}"
@@ -265,6 +265,18 @@ for missing in TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate Tes
     fi
 done
 
+FAKE_CLOSURE=TestOrdinaryDeliverySharedDirectorNeedsIndependentClosureExtra run_journeys prove private-delivery-units
+if [[ $rc != 0 ]] && contains "$out" "No passing TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure test"; then
+    pass "a longer delivery test cannot stand in for the closure control"
+else
+    fail "private units missed the exact closure test" "$out"
+fi
+FAKE_ORRERYD_TESTS=${orreryd_tests/OnlyInThePrivateController/OnlyInThePrivateControllerExtra} run_journeys prove private-delivery-units
+if [[ $rc != 0 ]] && contains "$out" "No passing TestReleaseReviewOnlyInThePrivateController test"; then
+    pass "a longer release test cannot stand in for the private control"
+else
+    fail "private units missed the exact release control" "$out"
+fi
 FAKE_MERGE_TEST=TestFake run_journeys prove private-delivery
 if [[ $rc != 0 ]] && contains "$out" "No passing TestOrdinaryMergeWaitsForAdmittedGate test" && ! contains "$go_calls" TestJourneys; then
     pass "missing merge gate regression stops the private pack"

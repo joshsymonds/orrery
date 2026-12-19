@@ -33,6 +33,7 @@ parent=${ORRERY_JOURNEY_OUTPUT:-${TMPDIR:-/var/tmp}}
 out=$(umask 077; mktemp -d "$parent/journeys.XXXXXXXX")
 export ORRERY_JOURNEY_OUTPUT="$out"
 echo "Private journey reports in $out"
+# A trailing $ pins an individual test while other prefixes keep covering their entire family.
 # focused 'PREFIX...' PKG...: runs the top-level tests whose names start with one of the space-separated prefixes in
 # the packages, and requires a passing one for each prefix across them, since go test passes a -run matching nothing.
 focused() {
@@ -46,7 +47,7 @@ focused() {
   passed=$(jq -nRr 'inputs | fromjson? | objects | select(.Action == "pass") | .Test // empty |
     select(contains("/") | not)' "$events")
   for prefix in $prefixes; do
-    grep -q -- "^$prefix" <<<"$passed" || { echo "No passing $prefix test in $*" >&2; return 1; }
+    grep -q -- "^$prefix" <<<"$passed" || { echo "No passing ${prefix%\$} test in $*" >&2; return 1; }
   done
   echo "Focused tests passed: $(sort -u <<<"$passed" | paste -sd, -)"
 }
@@ -74,11 +75,11 @@ case $ORRERY_JOURNEY_PROOF in
     # prefix across the selected packages, the private controller's integrated release review and its keeping of Orrery's
     # own test parsimony reviewer among them. private-delivery-units, which check-changed runs, stops here.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestReleaseReview TestReleaseReviewRejectsUnobservedMergeGate TestIntegratedReviewKeepsOrreryTestParsimony TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
+      'TestEnabledTagged TestOrdinaryDeliveryHoldsCombinedWake TestOrdinaryDeliveryShippedChange TestOrdinaryFulfillment TestCollectionWithoutDirectorDesk TestOrdinaryDelivery TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure$ TestReleaseReview TestReleaseReviewOnlyInThePrivateController$ TestReleaseReviewRejectsUnobservedMergeGate$ TestIntegratedReviewKeepsOrreryTestParsimony TestOfflineWork TestReportIdentityAndVerdict TestMisattributedWork' \
       -tags=orrery_private_delivery ./internal/ordinary ./internal/store ./internal/planner ./cmd/orreryd ./cmd/journey-eval
     # Keep the default interpreter's TestReleaseReviewer cases out of the tagged controller's review selector.
     ORRERY_PRIVATE_DELIVERY=ordinary-v1 focused \
-      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection' \
+      'TestOrdinaryMergeWaitsForAdmittedGate TestOrdinaryMergeAssignsGateOnlyToEngine TestOrdinaryMergeRecoveryChecksAuthorityAndSelection TestOrdinaryMergeRejectsChangedController TestOrdinaryMergeRemoteOnlyBeforeGrant' \
       -tags=orrery_private_delivery ./internal/interpret
     # Share the compiled binaries across four isolated worlds. Check the selection as well as each result.
     if [[ $ORRERY_JOURNEY_PROOF == private-delivery ]]; then
