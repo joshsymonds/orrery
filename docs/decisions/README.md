@@ -15,6 +15,7 @@ These records preserve reasoning across Designs. The [canonical delivery path](.
 | [0007 · Warden allocations](0007-warden.md) | Deferred | Keep existing admission and resource controls. |
 | [0008 · Engineer selection](0008-engineer-selection.md) | Open | Compare strategies on quality, cost and time through acceptance. |
 | [0009 · Delivery](0009-delivery.md) | Agreed direction | Commission complete assignments, reuse observations and call models for decisions. |
+| [0010 · Delivery replacement](0010-delivery-replacement.md) | Agreed direction | Replace coordination and proof storage together on a fresh branch. |
 
 ## Keeping the record useful
 

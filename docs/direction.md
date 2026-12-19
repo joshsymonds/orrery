@@ -1,6 +1,6 @@
 # Where Orrery is going
 
-18 December 2026 · **Canonical delivery path** · [Owner decision and rationale](decisions/0009-delivery.md) · [Implementation plan](plans/delivery.md) · [How it works today](designs.md)
+18 December 2026 · **Canonical delivery path** · [Owner decision and rationale](decisions/0009-delivery.md) · [Delivery replacement](decisions/0010-delivery-replacement.md) · [Implementation plan](plans/delivery.md) · [How it works today](designs.md)
 
 The owner should be able to try the software before commissioning it, watch the agreed result take shape and inspect the evidence for what shipped. Optimize cost and elapsed time through acceptance, including waiting, checking and correcting the work. Spend intelligence where someone has a decision to make.
 

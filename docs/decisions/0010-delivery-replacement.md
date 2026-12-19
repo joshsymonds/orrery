@@ -1,0 +1,29 @@
+# 0010 · Replace delivery coordination and proof storage together
+
+18 December 2026 · Agreed direction · [Decision index](README.md) · [Implementation and constraints](../plans/readiness.md)
+
+## Owner decision
+
+After the [first measurements](../plans/readiness.md#first-measurements), the owner asked in the Phase 3 discussion:
+
+> Is this the right way to go about this? Would it be better to take a fresh branch, scoop out the offending Orrery internals, and build as much of the correct system as we can with the primitives we have now?
+
+> We can also alter the store. Nothing is set in stone here to do the right thing!
+
+The recommendation was to retain a verified comparison point, design delivery interfaces and storage together, build the ordinary path through acceptance, then challenge the result before replacing live machinery.
+
+> Agreed. Begin that work.
+
+## Why replace this part?
+
+The [first two cuts](../plans/readiness.md#first-measurements) removed 34 model starts and 11 discoveries. The remaining 30 verifier starts accounted for 134 of 187 participant commands. The [workflow](../../internal/workflow/load.go) separates work by stage. [Prior selection](../../internal/store/proofprior.go) limits which earlier observations a new recipient can consider. [Settlement](../../internal/store/postgres/baseline.sql) binds the history of requests, applications and verdicts to stages. Tuning those steps independently would preserve much of the work we want to remove.
+
+## Decision
+
+Build the [canonical delivery path](../direction.md) on a fresh branch. Treat the storage schema and workflow as changeable. Start with a complete ordinary assignment and a fresh integrated review. Carry an observation forward when the measurement remains applicable. Keep the conclusion for each claim independently inspectable and revisable. Check current authority at every effect. Retain the agreement, evidence, independent review, recovery, admission, gate and release guarantees in [0009](0009-delivery.md).
+
+Use the same black-box cases to compare branches. Replace the superseded coordination as the experiment reaches each responsibility. Keep one path per delivery. The old revision remains available in Git. The choice of tables, APIs and migration mechanism remains open.
+
+## Reconsideration and cutover
+
+Revisit the design if it misses held-out defects, loses attribution or recovery, couples otherwise independent work, or costs more through acceptance. Demonstrate safe handling of existing work, historical reads and rollback before changing live storage. No permission to discard history or resume live self-development follows from this decision.

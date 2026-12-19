@@ -16,7 +16,7 @@ Establish shared expectations and interfaces first. Astra coordinates integratio
 
 ## Work order
 
-Start 3A, 3B and 3C together. Build the corresponding Journey challenges alongside the changes. Keep existing Design, Contract, Plan, Change and Task identities, worktrees, fleet controls and durable recovery. Prefer improving a current interface over adding a second workflow.
+The [replacement decision](../decisions/0010-delivery-replacement.md) updates the sequence. We began 3A, 3B and 3C together. Use `2390f451c` as the verified comparison. Now build the ordinary path across 3A, 3B, 3D and 3E together in `phase3/delivery`. Leave the initial 3C overlap experiment isolated until the replacement has a home for late failures. Build the corresponding Journey challenges alongside the changes. Keep existing Design, Contract, Plan, Change and Task identities, worktrees, fleet controls and durable recovery. Prefer improving a current interface over adding a second workflow.
 
 | Slice | What to deliver | How to challenge it |
 |---|---|---|
@@ -77,15 +77,15 @@ On Vermissian, `just check-changed a46c34fcb` passed at `bd074129d`. The subsequ
 
 The [earlier rehearsal](../research/2026-12-17/delivery-rehearsal.md#base-cost-before-planning) overlooked a reader. The [planner](../../internal/planner/runner.go), [writer](../../internal/build/start.go) and [triage](../../internal/interpret/triage_prompt.go) read the failure ledger. [carryEnd](../../internal/interpret/runner.go) stores the node end first. A later failure ledger write can fail independently. Moving the planning dependency alone can lose the reason for a failure across a restart.
 
-Five of ten initial overlap tests failed in the separate 3C worktree (`7b038c7e0`). Keep those tests there until the behavior is implemented. Start planning during measurement, persist late failures with their source and notify a running planner when there is new information. Test interruption across that handoff. For the first increment, test waiting at the first writer that needs the result and retaining reviewer comparisons. Do not wake a planner for a clean baseline.
+Five of ten initial overlap tests failed in the separate 3C worktree (`7b038c7e0`). Keep those tests there until the behavior is implemented. Start planning during measurement, persist late failures with their source and notify a running planner when there is new information. Test interruption across that handoff. In the isolated 3C experiment, test waiting at the first writer that needs the result and retaining reviewer comparisons. Do not wake a planner for a clean baseline.
 
-## Proposed next experiment · Replace delivery coordination and proof storage together
+## Current experiment · Replace delivery coordination and proof storage together
 
 On 18 December the owner asked about building the intended system on a fresh branch using the existing primitives, and clarified the freedom to change storage.
 
 > We can also alter the store. Nothing is set in stone here to do the right thing!
 
-The scope permission is explicit. The following implementation and migration strategy remain a proposal.
+The owner accepted the recommendation on 18 December 2026. [Decision 0010](../decisions/0010-delivery-replacement.md) preserves the conversation. Schema details and the live migration plan remain open.
 
 Use the measured increment as a comparison point. In a fresh worktree, build one complete path for the ordinary greeting, from agreement through combined fulfillment. Put 3A, 3B, 3D and 3E together for this path before tuning the old workflow further. Keep the actual owner interface, PostgreSQL, processes, Git, fleet admission, publication effects, independent review and recovery in the test. Delete superseded coordination in the experiment. Keep one execution path per delivery and compare branches on the same scenarios.
 
