@@ -148,6 +148,17 @@ WHERE e.phase NOT IN ('released','done','closed_superseded','closed_shipped','cl
 AND EXISTS(SELECT FROM epic_release_steps WHERE epic=e.id)
 ORDER BY e.phase_at,e.id`
 
+// Match the aggregate in shippingRows without changing the JSON representation
+// of EpicReleaseStep in older journal entries and identity calculations.
+type shippingStep struct {
+	Step   string             `json:"step"`
+	Target string             `json:"target"`
+	Undo   string             `json:"undo"`
+	Kind   string             `json:"kind"`
+	Params releasestep.Params `json:"params"`
+	Source string             `json:"source"`
+}
+
 func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []ShippingEntry, err error) {
 	rows, err := db.QueryContext(ctx, shippingRows)
 	if err != nil {
@@ -182,8 +193,12 @@ func shippingRowsOf(ctx context.Context, db sqlcgen.DBTX, at time.Time) (all []S
 		); err != nil {
 			return nil, fmt.Errorf("scan publication queue: %w", err)
 		}
-		if err = json.Unmarshal([]byte(steps), &e.Steps); err != nil {
+		var entries []shippingStep
+		if err = json.Unmarshal([]byte(steps), &entries); err != nil {
 			return nil, fmt.Errorf("read release steps for %s: %w", e.ID, err)
+		}
+		for _, item := range entries {
+			e.Steps = append(e.Steps, EpicReleaseStep(item))
 		}
 		if instruction != "" {
 			e.DirectionBy = maker.Phrase()

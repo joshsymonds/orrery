@@ -21,33 +21,33 @@ func TestMeasureShippingQueue(t *testing.T) {
 	db := pgtest.Admin(t, fixturePath(s))
 	defer db.Close()
 	for _, size := range []int{0, 4096} {
-		err := s.writeDB(ctx, func(tx sqlcgen.DBTX) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO epic_decisions(epic,seq,client_id,text,time)
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			err := s.writeDB(ctx, func(tx sqlcgen.DBTX) error {
+				_, err := tx.ExecContext(ctx, `INSERT INTO epic_decisions(epic,seq,client_id,text,time)
  SELECT e.id,100+n,'note-'||n,'ordinary decision',1 FROM epics e CROSS JOIN generate_series(1,$1::int) n`, size)
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = db.ExecContext(ctx, "ANALYZE epic_decisions, epics, epic_release_steps"); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := s.read.QueryContext(ctx, "EXPLAIN (ANALYZE,BUFFERS,TIMING OFF) "+shippingRows)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			var line string
-			if err = rows.Scan(&line); err != nil {
+				return err
+			})
+			if err != nil {
 				t.Fatal(err)
 			}
-			t.Log(size, line)
-		}
-		if err = rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		if err = rows.Close(); err != nil {
-			t.Fatal(err)
-		}
+			if _, err = db.ExecContext(ctx, "ANALYZE epic_decisions, epics, epic_release_steps"); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := s.read.QueryContext(ctx, "EXPLAIN (ANALYZE,BUFFERS,TIMING OFF) "+shippingRows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var line string
+				if err = rows.Scan(&line); err != nil {
+					t.Fatal(err)
+				}
+				t.Log(size, line)
+			}
+			if err = rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
