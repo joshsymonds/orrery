@@ -168,10 +168,10 @@ func endingAction(outcome string, rows Rows) Action {
 	}
 }
 
-// releaseClean ends a clean epic with no release steps done, once its after-release checks hold at its stored base, the
-// commit nothing was released from, and otherwise begins its release at once.
+// Only standalone work with no proof declaration or publication can end here.
+// A delivery needs a selected candidate even when it has no effects to run.
 func releaseClean(run store.NodeRun, rows Rows) Action {
-	if len(rows.Epic.ReleaseSteps) == 0 {
+	if len(rows.Epic.ReleaseSteps) == 0 && rows.Epic.ProofPin == nil && rows.Epic.ProofStages == nil {
 		return releaseEnding(run, rows, rows.Epic.StoredBase, outcomeDone)
 	}
 	return Action{Kind: ActBegin}
@@ -251,10 +251,35 @@ func ownerStopped(rows Rows, attempt int64) bool {
 // them gated by its release reviewers, then its judge.
 func releaseRun(run store.NodeRun, rows Rows) Action {
 	candidate, ok := currentCandidate(run, rows)
+	if len(rows.Epic.ReleaseSteps) == 0 && (rows.Epic.ProofPin != nil || rows.Epic.ProofStages != nil) {
+		return reviewUnpublished(run, rows, candidate, ok)
+	}
 	if !ok {
 		return candidateAction(run, rows)
 	}
 	return walkSteps(run, rows, candidate)
+}
+
+// Delivery records the integrated revision for a done Change. Select and
+// review that exact revision, without preparing a merge for publication.
+func reviewUnpublished(run store.NodeRun, rows Rows, candidate string, selected bool) Action {
+	epic := rows.Epic
+	switch {
+	case epic.ProofPin == nil || epic.ProofStages == nil:
+		return Action{Kind: ActStop, Output: "release proof: no pinned proof policy"}
+	case ownerStopped(rows, run.Attempt):
+		return Action{Kind: ActStop, Output: "the owner stopped the release"}
+	case epic.Paused || epic.Parked != "":
+		return Action{Kind: ActNone}
+	case epic.StoredBase == "" || selected && candidate != epic.StoredBase:
+		return Action{Kind: ActStop, Output: "release candidate does not match the integrated revision"}
+	case !selected:
+		return Action{Kind: ActRecord, Revision: epic.StoredBase, Items: []string{store.ReleasePartCandidate, epic.StoredBase}}
+	}
+	if act, held := releaseReviewGate(run, rows, candidate); !held {
+		return act
+	}
+	return releaseEnding(run, rows, candidate, outcomeDone)
 }
 
 // currentCandidate returns the head of the candidate the run reuses, and whether it reuses one. That is the latest

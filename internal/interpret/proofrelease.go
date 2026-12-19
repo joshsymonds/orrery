@@ -180,6 +180,9 @@ func releaseRequest(
 		agreement = epic.WriterUpgrade.AgreementBase
 	}
 	count := int64(len(epic.ReleaseSteps))
+	if count == 0 && (selection.Head != epic.StoredBase || selection.Tip != epic.StoredBase) {
+		return ReleaseRequest{}, proof.ErrStale
+	}
 	if branch != "" && selection.Target != "refs/heads/"+branch ||
 		position == 0 && selection.Next != count+1 ||
 		position != 0 && (position != selection.Next || position > count || start != selection.Head) {
@@ -238,6 +241,15 @@ func (r *Runner) proveReleaseFrom(
 	stages, ok := r.proofStages.StageService.(ReleaseStages)
 	if !ok {
 		return "", proof.ErrUnavailable
+	}
+	// With no publishing step the ending is the first and only boundary.
+	// The candidate still owes every pre-release claim before any later checks.
+	if len(flow.Epic.ReleaseSteps) == 0 {
+		before := req
+		before.AfterRelease = false
+		if err = CheckReleaseProof(ctx, stages, before, policy, flow.Epic, drive); err != nil {
+			return "", err
+		}
 	}
 	verdict := CheckReleaseProof(ctx, stages, req, policy, flow.Epic, drive)
 	if verdict != nil && !errors.Is(verdict, errReleaseUnknown) {

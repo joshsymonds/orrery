@@ -33,8 +33,26 @@ type compositionAuthority interface {
 	DesignConversation(context.Context, string) (string, error)
 }
 
-// Use the reviewed policy validated when the execution was loaded. Older pins without a
-// lifecycle policy continue through their original verification path.
+// A declaration alone (including a writer-only upgrade) cannot authorize
+// delivery. Standalone engine work can have neither pin nor agreement.
+func (r *Runner) checkUnpinnedWork(ctx context.Context, epic store.ChangeRow) error {
+	if epic.ProofPin == nil && epic.ProofStages == nil {
+		members, ok := r.store.(enginehost.OrdinaryChanges)
+		if !ok {
+			return nil
+		}
+		member, err := members.OrdinaryDeliveryMember(ctx, epic.ID)
+		if err != nil {
+			return fmt.Errorf("read delivery membership: %w", err)
+		}
+		if !member {
+			return nil
+		}
+	}
+	return fmt.Errorf("no pinned proof policy: %w", proof.ErrUnavailable)
+}
+
+// Use the reviewed policy validated when the execution was loaded.
 func (r *Runner) compositionProof(
 	ctx context.Context,
 	epic store.ChangeRow,
@@ -43,8 +61,8 @@ func (r *Runner) compositionProof(
 ) (compositionReport, error) {
 	var report compositionReport
 	pin := epic.ProofPin
-	if epic.ProofStages == nil {
-		return report, nil
+	if pin == nil || epic.ProofStages == nil {
+		return report, r.checkUnpinnedWork(ctx, epic)
 	}
 	data := epic.ProofStages.Original
 	policy, err := proof.ParseStagePolicy(data)

@@ -273,6 +273,15 @@ func (r *Runner) endEpic(ctx context.Context, epic store.ChangeRow, act Action, 
 	if r.ending == nil {
 		return errors.New("no Ending configured")
 	}
+	if act.Outcome == phaseDone {
+		if epic.ProofPin == nil && epic.ProofStages == nil {
+			if err := r.checkUnpinnedWork(ctx, epic); err != nil {
+				return err
+			}
+		} else if ok, err := r.releaseBarrier(ctx, epic, act, 0, "", at); err != nil || !ok {
+			return err
+		}
+	}
 	if act.Outcome == phaseReleased || act.Outcome == phaseDone {
 		if err := r.store.SetEpicLanding(ctx, epic.ID, at); err != nil && !errors.Is(err, store.ErrLandingSet) {
 			return fmt.Errorf("set landing of epic %s: %w", epic.ID, err)
@@ -298,6 +307,9 @@ func (r *Runner) endEpic(ctx context.Context, epic store.ChangeRow, act Action, 
 // them at the candidate first, so the release runs the steps its candidate holds (takeProjectSteps). A candidate whose
 // file refuses is not recorded, and stops the release.
 func (r *Runner) recordCandidate(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
+	if len(epic.ReleaseSteps) == 0 {
+		return r.recordIntegratedCandidate(ctx, epic, act, at)
+	}
 	result, err := kinds.ParseReleaseResult(act.Run.Result)
 	if err != nil {
 		return fmt.Errorf("read result of node %s: %w", act.Path, err)
@@ -335,6 +347,31 @@ func (r *Runner) recordCandidate(ctx context.Context, epic store.ChangeRow, act 
 	}
 	if err = r.store.RecordCandidate(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record candidate of epic %s: %w", epic.ID, err)
+	}
+	return nil
+}
+
+// There is no publication merge. Bind the integrated head to the observed
+// target so the reviewer and the final ownership check use the same inputs.
+func (r *Runner) recordIntegratedCandidate(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return err
+	}
+	branch, origin, err := r.fetchOrigin(ctx, host, epic, releaseRef(epic, "origin"))
+	if err != nil {
+		act.Output = "read release target: " + err.Error()
+		return r.stopRelease(ctx, epic, act, at)
+	}
+	if err = r.store.PrepareNode(ctx, epic.ID, act.Path, act.Run.Attempt, epic.StoredBase, ""); err != nil {
+		return fmt.Errorf("prepare integrated candidate: %w", err)
+	}
+	run := store.ReleaseRun{
+		Attempt: act.Run.Attempt, Start: epic.StoredBase, Head: epic.StoredBase,
+		Part: store.ReleasePartCandidate, Evidence: origin + " " + branch, Passed: true, At: at,
+	}
+	if err = r.store.RecordCandidate(ctx, epic.ID, run); err != nil {
+		return fmt.Errorf("record integrated candidate: %w", err)
 	}
 	return nil
 }
