@@ -31,9 +31,9 @@ func TestStageReaders(t *testing.T) {
 		{"integrate", "docs/contract.md", "./internal/build ./internal/store", "doc-cites"},
 		{"round", "docs/usage.md", "./internal/ledger ./internal/server", "doc-cites"},
 		{"integration", "docs/accounts.md", "./internal/accountroute", "doc-cites"},
-		{"task-gate check_changed", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/reviewers", project},
-		{"release", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/reviewers", whole + project},
-		{"task-gate check_changed", ".orrery/reviewers/test_parsimony.md", "./internal/reviewers", "scan-TestIntegratedReviewKeepsOrreryTestParsimony scan-sockets scan-budget"},
+		{"task-gate check_changed", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers", project},
+		{"release", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers", whole + project},
+		{"task-gate check_changed", ".orrery/reviewers/test_parsimony.md", "./internal/journeys/suite ./internal/reviewers", "scan-TestIntegratedReviewKeepsOrreryTestParsimony scan-sockets scan-budget"},
 		{"task-gate check_changed", proof.StagePolicyPath, "./cmd/orreryd ./scripts/proofproject", "scan-TestCompositionGateParity scan-sockets scan-budget"},
 		{"task-gate check_changed", proof.DeclarationPath, "./cmd/orreryd ./internal/enginehost ./scripts/proofproject", ""},
 		{"task-gate check_changed", usageFixture, "./internal/server", web + android},
@@ -218,7 +218,7 @@ func TestFixturePackages(t *testing.T) {
 		owners[strings.TrimPrefix(pkg, "./")] = true
 	}
 	for _, tc := range []struct{ file, packages string }{
-		{".orrery/reviewers/test_parsimony.md", "./internal/reviewers"},
+		{".orrery/reviewers/test_parsimony.md", "./internal/journeys/suite ./internal/reviewers"},
 		{"scripts/release/orrery-deploy", "./cmd/orrery-deploy"},
 		{"nix/home-manager.nix", "./cmd/orrery"},
 		{"internal/planner/role.md", "./internal/build ./internal/planner"},
