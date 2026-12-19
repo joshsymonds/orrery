@@ -38,6 +38,12 @@ Fable reviewed the combined increment and then the corrections. The follow-up fo
 * The private pack keeps tagged tests separate from default interpreter tests. Missing controls, missing reports or unattributed peer work fail the comparison. Only the gate observer counts launches. Missing observations give an unknown result. Other facts, Warden rulings and unknown event kinds have separate fields.
 * A second regression reproduced an abbreviated Git ID passing the integrator’s return check and then failing selection. The private step now requests the complete ID while the integrator can still correct it. The same return with the full ID passes.
 
+## Repository test costs
+
+The broad race run at `70c278914` flagged two of 151 measured packages above twice their [advisory CPU baselines](../../../testdata/test-budget.json). The CLI package used 63 CPU seconds against 14.9 and the daemon used 535 against 48.7. This measures the whole test package. There was no paired measurement of the original checkout under the same conditions. Neither number estimates incremental cost or the cost of a delivery.
+
+That run caught a project-specific budget line in Go source and a missing fixture reader. The budget reporter now lives in the private project fixture. A change to either the reviewer file or the project declaration selects the Journeys policy input check. The broad run used the default controller. The private controller was exercised separately.
+
 ## Still open
 
 Measure why the stable path still discovers recipes 24 times. Trace gate resolution and agreement reads through settlement, review and each publication step before changing reuse. Measure database work. Challenge repeated movement during admission, an interrupted publication, refusal through correction, a representative slow PostgreSQL query and overlapping Changes. The test project still lacks the full proof stages and the five private effects for main, tag, pin, controller and fleet. Require real evaluation and member-by-member rollout evidence before recommending cutover.
