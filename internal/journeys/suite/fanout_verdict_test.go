@@ -137,7 +137,11 @@ func fanoutSet(id string, f func(*fanoutFact)) fleetEdit {
 func TestFanoutCaseRegistered(t *testing.T) {
 	t.Parallel()
 	sc := fanoutCase()
-	want := slices.Concat(newDelivery().scenario().Required, fanoutRequired())
+	want := slices.Concat(
+		newDelivery().scenario().Required,
+		fanoutRequired(),
+		[]string{"delivery-work", "verification-work"},
+	)
 	if sc.Name != "repair-fanout" || sc.Smoke || sc.Sad || !slices.Equal(sc.Groups, []string{"repair"}) ||
 		!slices.Equal(sc.Required, want) {
 		t.Errorf("%s: smoke=%v sad=%v groups=%v required=%v", sc.Name, sc.Smoke, sc.Sad, sc.Groups, sc.Required)

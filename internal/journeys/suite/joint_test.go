@@ -82,13 +82,16 @@ func jointCase() journeys.Scenario {
 	delivered := sc.Verdict
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = jointName, false, true, []string{"repair"}
 	sc.Required = append(slices.Clone(sc.Required), jointPartialCheck, jointStaleCheck, jointEarlierCheck,
-		jointCombinedCheck)
+		jointCombinedCheck, "delivery-work")
 	// The delivery judges its proposal and publication for one Change. This case judges both for two.
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		checks := slices.DeleteFunc(delivered(events), func(c journeys.Check) bool {
 			return c.Name == jointProposalCheck || c.Name == jointPublicationCheck
 		})
-		return append(checks, jointChecks(events)...)
+		return append(
+			append(checks, jointChecks(events)...),
+			journeys.Check{Name: "delivery-work", Pass: jointWork(events)},
+		)
 	}
 	// The greeting has two reviews and one fulfillment, each measuring
 	// the claim and the project test. The farewell adds two project tests
@@ -105,4 +108,49 @@ func jointRequired() []string {
 		jointProposalCheck, jointPublicationCheck, jointPartialCheck, jointStaleCheck, jointEarlierCheck,
 		jointCombinedCheck,
 	}
+}
+
+// The greeting moves once. The farewell adds one plan, writer and review.
+// The Director also answers the partial-delivery question and attempts four
+// judgments. Each pair on the assessment desk saves one proof_get.
+func jointWork(events []journeys.Event) bool {
+	budget := moveCommands(events, false, 1)
+	budget["start/planner"]++
+	budget["prompt/planner"]++
+	budget["start/implementer"]++
+	budget["prompt/implementer"]++
+	budget["implementer/git"] += 10
+	budget["implementer/tee"] += 2
+	budget["start/verifier"]++
+	budget["prompt/verifier"]++
+	budget["verifier/git"] += 10
+	budget["verifier/orrery"] += 17
+	budget["prompt/director"]++
+	delete(budget, "director/combined")
+	budget["director/judgment"] = 4
+	// Four proposal reads/writes, four calls for the partial judgment,
+	// 34 for the four answers, five desk reads and 13 final judgment calls.
+	budget["director/orrery"] = 4 + 4 + 34 + 5 + 13
+	var assessed int
+	var settled bool
+	for _, e := range events {
+		if e.Name != "assessment-page" {
+			continue
+		}
+		if settled || e.Source != "observer" || e.Role != "director" || e.Kind != journeys.Protocol || e.Bytes <= 0 {
+			return false
+		}
+		switch e.Outcome {
+		case "question":
+			assessed++
+		case "pair":
+			assessed += 2
+			budget["director/orrery"]--
+		case "settled":
+			settled = true
+		default:
+			return false
+		}
+	}
+	return settled && assessed == 4 && repairWork(events, budget)
 }

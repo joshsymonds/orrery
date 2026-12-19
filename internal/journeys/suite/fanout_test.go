@@ -32,7 +32,7 @@ func fanoutCase() journeys.Scenario {
 	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Groups = "repair-fanout", false, []string{"repair"}
-	sc.Required = slices.Concat(sc.Required, fanoutRequired())
+	sc.Required = slices.Concat(sc.Required, fanoutRequired(), []string{"delivery-work", "verification-work"})
 	setup, actor, delivered := sc.Setup, sc.Actor, sc.Verdict
 	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
 		if err := setup(ctx, rec); err != nil {
@@ -42,7 +42,12 @@ func fanoutCase() journeys.Scenario {
 	}
 	sc.Actor = func(ctx context.Context, rec journeys.Recorder) error { return fanoutOwner(ctx, rec, actor) }
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		return slices.Concat(delivered(events), fanoutChecks(events))
+		return append(
+			slices.Concat(delivered(events), fanoutChecks(events)),
+			journeys.Check{Name: "delivery-work", Pass: fanoutBudget(events)},
+			// Check all three task trees, their integrations and the release.
+			journeys.Check{Name: "verification-work", Pass: ordinaryProofWorkForGates(events, 7)},
+		)
 	}
 	return sc
 }
@@ -344,4 +349,19 @@ func (v fanoutVerdict) combined() bool {
 	return ok && published.Source == "observer" && published.Outcome == "ok" && err == nil && approved == f.Commit &&
 		len(f.Passed) == len(fanoutTests()) &&
 		!slices.ContainsFunc(fanoutTests(), func(test string) bool { return !slices.Contains(f.Passed, test) })
+}
+
+// The interface and its two dependents each need a writer. Only the
+// interface needs design judgment, and only the conflicting merge needs
+// an integrator. Release review checks the five files and the destination.
+func fanoutBudget(events []journeys.Event) bool {
+	budget := ordinaryCommands(events)
+	budget["start/implementer"], budget["prompt/implementer"] = 3, 3
+	budget["implementer/git"], budget["implementer/tee"], budget["implementer/cat"] = 21, 7, 1
+	budget["start/integrator"], budget["prompt/integrator"] = 1, 1
+	budget["integrator/git"], budget["integrator/tee"], budget["integrator/cat"] = 5, 1, 1
+	budget["start/verifier"]++
+	budget["prompt/design"] = 1
+	budget["design/git"], budget["verifier/git"] = 2, 7
+	return ordinaryAssessmentWork(events) && repairWork(events, budget)
 }

@@ -221,7 +221,13 @@ func TestBlockedproofCaseRunsInTheRepairAndRecoveryGroups(t *testing.T) {
 	want := slices.Concat(
 		newDelivery().scenario().Required,
 		blockedproofRequired(),
-		[]string{inspectionStaleCheck, "corrected-approval", "go-test-invocations"},
+		[]string{
+			inspectionStaleCheck,
+			"corrected-approval",
+			"delivery-work",
+			"verification-work",
+			"go-test-invocations",
+		},
 	)
 	for _, pack := range []string{"repair", "recovery"} {
 		got, err := registry.Pack([]journeys.Scenario{blockedproofCase()}, pack)
