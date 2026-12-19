@@ -161,6 +161,12 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		return res, errors.Join(err, bwrapErr, statusErr)
 	}
 	defer unix.Close(initFD)
+	if name == parsimonyCase {
+		if err := sendParsimony(input); err != nil {
+			cancel()
+			return res, errors.Join(err, <-done)
+		}
+	}
 	var interrupted, framed bool
 	var result *journeys.Result
 	dec := json.NewDecoder(read)

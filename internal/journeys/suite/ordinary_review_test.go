@@ -93,6 +93,7 @@ type ordinarySkip struct {
 
 // ordinaryDuty is one responsibility the review carries, as enginehost.ReleaseDuty encodes it.
 type ordinaryDuty struct {
+	Prompt  string   `json:"prompt"`
 	Name    string   `json:"name"`
 	Must    []string `json:"must"`
 	MustNot []string `json:"mustNot"`
@@ -294,6 +295,9 @@ func reviewAtOrigin(ctx context.Context, t *turn, p ordinaryPrompt) ([]byte, err
 		return nil, err
 	}
 	all := slices.Concat(challenges, reviewed)
+	if slices.ContainsFunc(p.brief.Duties, func(d ordinaryDuty) bool { return d.Name == parsimonyName }) {
+		all = append(all, parsimonyChallenge(reviewed))
+	}
 	duties := ordinaryDuties(p.brief, all)
 	if duties == nil {
 		return nil, errors.New("ordinary review: challenge has no corresponding duty in the brief")
