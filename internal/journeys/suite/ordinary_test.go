@@ -15,7 +15,7 @@ import (
 
 // ordinaryDelivery uses the same owner request, acceptance, inspection
 // challenge, independent publication observer and tool policy as proposal.
-func ordinaryDelivery() journeys.Scenario {
+func ordinaryFlow() *delivery {
 	d := newDelivery()
 	d.ordinary = true
 	d.files = project.OrdinaryFiles()
@@ -44,6 +44,11 @@ func ordinaryDelivery() journeys.Scenario {
 		}
 		return d.rt.readTranscript(ctx, rec)
 	}
+	return d
+}
+
+func ordinaryDelivery() journeys.Scenario {
+	d := ordinaryFlow()
 	sc := d.scenario()
 	sc.Name = "ordinary-delivery"
 	sc.Smoke = false
@@ -75,7 +80,7 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		if err != nil {
 			return "", err
 		}
-		if err = released.Published(ctx, findingHome, candidate); err != nil {
+		if err := released.Published(ctx, findingHome, candidate); err != nil {
 			return "", err
 		}
 		metrics, err := gateMetrics(t, d.rt.Repo, []string{gateCheckScript})
