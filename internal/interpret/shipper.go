@@ -151,8 +151,11 @@ func (r *Runner) decideShipment(
 		State:        store.ShippingSelected,
 	}
 	// Active work approaching release can make waiting worthwhile.
-	// Held work alone needs no judgment under standing authority.
-	competing := slices.ContainsFunc(queue, func(e store.ShippingEntry) bool { return e.ID != epic.ID && !e.Blocked })
+	// A held writer is not competing, but an interrupted publication
+	// that yielded the destination still matters to the next decision.
+	competing := slices.ContainsFunc(queue, func(e store.ShippingEntry) bool {
+		return e.ID != epic.ID && (!e.Blocked || e.Last.State != "")
+	})
 	if !competing && instructions == "" && last.State == store.ShippingReady && ready[0].Judgment.ID == "" {
 		d.ID = store.NodeWorkID(act.Run.ID, act.Run.Attempt, "shipper "+input+owner+last.ID)
 		d.Members = []string{epic.ID}
