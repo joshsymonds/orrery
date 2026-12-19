@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +45,7 @@ type fulfillmentDesk struct {
 	// booted is set once the collector's first pass has queued every delivery it found collecting. After it, a read of
 	// a contract no collection has queued or recorded is told none is running.
 	booted bool
+	logger *slog.Logger
 	notice deskNotice
 	now    func() time.Time
 }
@@ -525,7 +527,7 @@ func (d *fulfillmentDesk) ask(
 			waitErr = fmt.Errorf("wait for the Director's assessment: %w", ctx.Err())
 		case <-stirred:
 			stirred = d.stirred()
-			waitErr = d.current(ctx, director, j.Request)
+			waitErr = d.withdrawal(ctx, director, j.Request)
 		}
 	}
 	withdraw()
@@ -535,6 +537,19 @@ func (d *fulfillmentDesk) ask(
 	default:
 		return nil, nil, waitErr
 	}
+}
+
+// A failed read is no evidence of a changed delivery. Leave the question
+// open until a later refresh, a live authorized answer or cancellation.
+func (d *fulfillmentDesk) withdrawal(ctx context.Context, director string, request *proof.Record) error {
+	err := d.current(ctx, director, request)
+	if err == nil || errors.Is(err, errAssessmentStale) || ctx.Err() != nil {
+		return err
+	}
+	if d.logger != nil {
+		d.logger.WarnContext(ctx, "recheck fulfillment assessment", "request", request.GetId(), "error", err)
+	}
+	return nil
 }
 
 // current checks a waiting question against the delivery and Design as they are now. It returns errAssessmentStale

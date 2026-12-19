@@ -200,6 +200,13 @@ func (f *deliveryCase) shipBoth(t *testing.T) {
 // collectWithoutQuestions collects and fails rather than waits if the controller asks the Director anything.
 func (f *deliveryCase) collectWithoutQuestions(t *testing.T, judge *ordinaryJudge) {
 	t.Helper()
+	// Both assessments post to the same one-slot channel. The Director
+	// consumes the first wake and then reads every outstanding question.
+	// Only a new notification during the second pass indicates a repeat.
+	select {
+	case <-judge.asked:
+	default:
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	collected := make(chan error, 1)
@@ -235,13 +242,6 @@ func TestOrdinaryFulfillmentAsksTheDirector(t *testing.T) {
 		t.Fatalf("verifier starts %+v, launches %d", script.starts, f.placement.launches)
 	}
 	f.requireNoWakeOwed(t, judge)
-	// Both assessments post to the same one-slot channel. The Director
-	// consumes the first wake and then reads every outstanding question.
-	// Only a new notification during the second pass indicates a repeat.
-	select {
-	case <-judge.asked:
-	default:
-	}
 	f.collectWithoutQuestions(t, judge)
 	if script.starts != expectedFulfillmentStarts() || f.placement.launches != 2 {
 		t.Fatalf("settled pass: verifier starts %+v, launches %d", script.starts, f.placement.launches)
@@ -359,6 +359,71 @@ func TestOrdinaryFulfillmentRecoversAnUnansweredAssessment(t *testing.T) {
 	}
 }
 
+// A committed judgment moves the combination while collection waits for an answer.
+// No further observation of the abandoned combination is warranted.
+func TestOrdinaryFulfillmentWithdrawsAfterJudgment(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	judge := f.useDirector(t, &proofStepScript{results: map[string]string{}})
+	ctx := t.Context()
+	collected := make(chan error, 1)
+	go func() { collected <- f.collector.collect(ctx, f.peer) }()
+	<-judge.bell.raised
+	judgeInteraction(t, f.st, f.peer, nil, "undetermined", "needs_work")
+	judge.desk.Refresh()
+	if err := <-collected; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.collector.pass(ctx, f.takeWake(t)); err != nil {
+		t.Fatal(err)
+	}
+	judge.desk.mu.Lock()
+	defer judge.desk.mu.Unlock()
+	if len(judge.desk.open) != 0 || f.placement.launches != 1 {
+		t.Fatalf("after judgment: %d open questions and %d launches", len(judge.desk.open), f.placement.launches)
+	}
+}
+
+type interruptedDeskRead struct {
+	deskNotice
+	read chan struct{}
+}
+
+func (n *interruptedDeskRead) Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error) {
+	select {
+	case <-n.read:
+		return n.deskNotice.Delivery(ctx, req)
+	default:
+		close(n.read)
+		return nil, errors.New("delivery temporarily unavailable")
+	}
+}
+
+// A failed freshness read establishes nothing about whether an open question moved.
+// A later authorized answer must still reach the same collector.
+func TestOrdinaryFulfillmentKeepsTheQuestionOnReadFailure(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryCase(t, false, false)
+	f.shipBoth(t)
+	judge := f.useDirector(t, &proofStepScript{results: map[string]string{}})
+	notice := &interruptedDeskRead{judge.bell, make(chan struct{})}
+	judge.desk.notice = notice
+	ctx := t.Context()
+	collected := make(chan error, 1)
+	go func() { collected <- f.collector.collect(ctx, f.peer) }()
+	<-judge.bell.raised
+	judge.desk.Refresh()
+	<-notice.read
+	director := f.direct(ctx, judge)
+	if err := <-collected; err != nil {
+		t.Fatalf("valid assessment withdrawn on read failure: %v", err)
+	}
+	if run := <-director; run.err != nil || len(run.answered) != 2 || run.final.Gap != "" || f.placement.launches != 2 {
+		t.Fatalf("Director: %+v, launches %d", run, f.placement.launches)
+	}
+}
+
 // The Design's working conversation is replaced while a question waits on the Director it was addressed to, which can
 // no longer answer. The successor's read tells the question to check: it is withdrawn, nothing is credited, and the pass
 // requeues instead of parking the contract's lane. The next pass asks the successor, who answers, and collection settles.
@@ -393,6 +458,30 @@ func TestOrdinaryFulfillmentReaddressesAReplacedDirector(t *testing.T) {
 	if err = <-collected; err != nil {
 		t.Fatalf("a pass whose Director was replaced: %v", err)
 	}
+	first := f.withdrawnDirector(t, judge, previous)
+	if err = f.collector.pass(ctx, f.takeWake(t)); err != nil {
+		t.Fatalf("the pass after the replacement: %v", err)
+	}
+	run := <-director
+	if run.err != nil || len(run.answered) != 2 || run.final.Gap != "" {
+		t.Fatalf("successor: %+v", run)
+	}
+	// The activation includes the principal. The successor cannot spend the old
+	// reservation. Both checks run under its authority. Another pass must neither
+	// resume the abandoned question nor redo the successor's work.
+	f.collectWithoutQuestions(t, judge)
+	held, err := f.st.StageRunAuthorities(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousHeld := reservationsHeldBy(first, held)
+	if len(previousHeld) != 1 || len(held) != 3 || f.placement.launches != 3 {
+		t.Fatalf("old reservations %d, total %d, launches %d", len(previousHeld), len(held), f.placement.launches)
+	}
+}
+
+func (f *deliveryCase) withdrawnDirector(t *testing.T, judge *ordinaryJudge, previous string) proof.RunAuthority {
+	t.Helper()
 	judge.desk.mu.Lock()
 	var stranded []string
 	for _, a := range judge.desk.open {
@@ -405,13 +494,11 @@ func TestOrdinaryFulfillmentReaddressesAReplacedDirector(t *testing.T) {
 		t.Fatalf("questions still wait on the replaced Director %s: %v", previous, stranded)
 	}
 
-	if err = f.collector.pass(ctx, f.takeWake(t)); err != nil {
-		t.Fatalf("the pass after the replacement: %v", err)
+	before, err := f.st.StageRunAuthorities(t.Context())
+	if err != nil || len(before) != 1 || before[0].Access.Principal.ID != previous || f.placement.launches != 1 {
+		t.Fatalf("withdrawal: %d reservations and %d launches: %v", len(before), f.placement.launches, err)
 	}
-	run := <-director
-	if run.err != nil || len(run.answered) != 2 || run.final.Gap != "" {
-		t.Fatalf("successor: %+v", run)
-	}
+	return before[0]
 }
 
 // The private policy selects each fresh mandatory measurement directly.

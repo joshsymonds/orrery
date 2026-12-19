@@ -584,7 +584,9 @@ func (p *productionStages) collectClaims(ctx context.Context, pending, receivers
 	var due []*fulfillmentReceiver
 	var gaps []error
 	for _, r := range pending {
-		if err := r.resume(ctx, p); err != nil {
+		if err := r.resume(ctx, p); errors.Is(err, errAssessmentStale) {
+			return r.gap(err)
+		} else if err != nil {
 			gaps = append(gaps, r.gap(err))
 		} else if len(r.missing()) != 0 {
 			due = append(due, r)
@@ -603,7 +605,13 @@ func (p *productionStages) collectClaims(ctx context.Context, pending, receivers
 		runs = append(runs, func() error { return r.finish(ctx, p, run, receivers) })
 	}
 	for _, run := range runs {
-		gaps = append(gaps, run())
+		err := run()
+		gaps = append(gaps, err)
+		// A stale assessment requeues the entire combination. No other receiver
+		// in this pass can still ask a question on the old authority.
+		if errors.Is(err, errAssessmentStale) {
+			break
+		}
 	}
 	return errors.Join(gaps...)
 }
