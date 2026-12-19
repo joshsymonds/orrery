@@ -30,7 +30,7 @@ type compositionReport struct {
 
 // A failed drive wakes nobody. Give the proof error to the run's normal
 // failure path unless this drive was canceled or lost authority to settle it.
-func (report compositionReport) outcome(ctx context.Context, err error) (compositionReport, error) {
+func compositionOutcome(ctx context.Context, report compositionReport, err error) (compositionReport, error) {
 	if canceled := ctx.Err(); canceled != nil {
 		return report, fmt.Errorf("composition interrupted: %w", canceled)
 	}

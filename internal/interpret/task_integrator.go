@@ -425,7 +425,7 @@ func (r *Runner) composeTaskRound(ctx context.Context, epic store.ChangeRow, act
 	seq, commit := act.Tasks[0], act.Items[2]
 	target := compositionTarget{stage: proofRound, commit: commit, task: seq, round: round}
 	report, err := r.compositionProof(ctx, epic, act, target)
-	report, err = report.outcome(ctx, err)
+	report, err = compositionOutcome(ctx, report, err)
 	if err != nil || report.waiting {
 		return err
 	}

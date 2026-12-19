@@ -704,7 +704,7 @@ func (r *Runner) takeMainProof(
 	target := compositionTarget{stage: kindTakeMain, commit: act.Run.Revision}
 	report, err := r.compositionProof(ctx, epic, act, target)
 	if err == nil || ctx.Err() != nil {
-		return report.outcome(ctx, err)
+		return compositionOutcome(ctx, report, err)
 	}
 	// Only a refusal for the matching activation carries authority to retire its membership.
 	_, refused := errors.AsType[*enginehost.UnstartableMergeError](err)
@@ -731,7 +731,7 @@ func (r *Runner) takeMainProof(
 		}, nil
 	}
 	if !errors.Is(err, store.ErrStageRegistrationConflict) {
-		return report.outcome(ctx, err)
+		return compositionOutcome(ctx, report, err)
 	}
 	return compositionReport{
 		failed: true,

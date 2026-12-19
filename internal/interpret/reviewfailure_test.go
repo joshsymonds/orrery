@@ -204,6 +204,7 @@ func TestClosureStartWaitsForPlannerRetry(t *testing.T) {
 	r := reviewWorkRunner(s, steps, revs, reviewWorkGetenv(t))
 	script := reviewLoopFindingScript("closed")
 	reviewLoopDrive(t, s, r, script, func(t *testing.T, s *store.Store) []string {
+		t.Helper()
 		if epicOf(t, s).Parked != "" {
 			return nil
 		}
