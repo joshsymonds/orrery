@@ -313,3 +313,34 @@ func TestOrdinaryBrief(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideOrdinaryRepeatedLaunchFailure(t *testing.T) {
+	t.Parallel()
+	launch := func(id, binary string) store.NodeCheck {
+		return store.NodeCheck{
+			ID:       id,
+			Revision: decideBranch,
+			State:    store.NodeEnded,
+			NotRun:   "holder for session node-check-" + id + " ended before serving: fork/exec /node-check-worktrees/" + id + "/" + binary + ": no such file or directory",
+		}
+	}
+	current := launch("29654050086f581fa0228c19de189c7c", "tool1")
+	earlier := launch("2d9e6cb88fb190385ea642b6f7f61fac", "tool1")
+	view := ordinaryView(store.TaskBuild{Stage: StageRed, Base: decideBranch, Rerun: 1}, &current)
+	view.ordinaryEarlier = []store.NodeCheck{earlier}
+	if got := Decide(
+		view,
+	); got.Kind != ActPark || !strings.Contains(got.Reason, current.NotRun) ||
+		!strings.Contains(got.Reason, earlier.ID) {
+		t.Errorf("same failure in a new checkout: %+v", got)
+	}
+	view.ordinaryEarlier[0] = launch(earlier.ID, "tool2")
+	if got := Decide(view); got.Kind != ActMove {
+		t.Errorf("different executable: %+v", got)
+	}
+	earlier.Revision = "other"
+	view.ordinaryEarlier[0] = earlier
+	if got := Decide(view); got.Kind != ActMove {
+		t.Errorf("different commit: %+v", got)
+	}
+}

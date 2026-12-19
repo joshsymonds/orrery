@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -126,13 +127,23 @@ func ordinaryRepeated(view View) string {
 	return ""
 }
 
+// The holder session and its worktree include the new check ID on every
+// attempt. Preserve the host, executable and error details for comparison.
+func captureFailure(check store.NodeCheck) string {
+	if check.ID == "" {
+		return check.NotRun
+	}
+	return strings.ReplaceAll(check.NotRun, check.ID, "<check>")
+}
+
 // ordinaryNotRun returns the action for check, the capture of view's unit, which did not run: the unit reruns, unless
 // an earlier check of the unit did not run for the same reason at the same commit. Nothing changed between the two, so
 // the task parks for the planner, whose retry_task runs the unit again.
 func ordinaryNotRun(view View, unit string, check store.NodeCheck) Action {
 	next := view.Task.Build
+	reason := captureFailure(check)
 	for _, earlier := range view.ordinaryEarlier {
-		if earlier.NotRun != check.NotRun || earlier.Revision != check.Revision {
+		if earlier.Revision != check.Revision || captureFailure(earlier) != reason {
 			continue
 		}
 		next.Held = HeldParked
