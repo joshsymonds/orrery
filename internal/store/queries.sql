@@ -1424,9 +1424,11 @@ WITH attention AS (
 SELECT a.design, a.contract, a.words, a.at, a.held, a.state, a.event,
     s.id, s.kind, s.server, s.pane, s.state AS session_state, s.held AS session_held
 FROM attention a
-JOIN sessions s ON s.id=COALESCE(
-    (SELECT c.session FROM design_conversations c WHERE c.design=a.design ORDER BY c.seq DESC LIMIT 1),
-    (SELECT g.conversation FROM designs g WHERE g.id=a.design),
+LEFT JOIN LATERAL (
+    SELECT c.session FROM design_conversations c WHERE c.design=a.design ORDER BY c.seq DESC LIMIT 1
+) latest ON true
+LEFT JOIN designs g ON g.id=a.design
+JOIN sessions s ON s.id=COALESCE(latest.session, g.conversation,
     (SELECT v.writer FROM contract_versions v WHERE v.contract=a.design AND v.version=1
         AND NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract=v.contract))
 )
@@ -3066,10 +3068,10 @@ WITH initial AS (
 )
 SELECT sqlc.embed(design_log), s.id, s.kind, s.server, s.pane, s.state
 FROM design_log JOIN initial g ON g.id=design_log.design
-JOIN sessions s ON s.id=COALESCE(
-    (SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1),
-    g.conversation
-)
+LEFT JOIN LATERAL (
+    SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1
+) latest ON true
+JOIN sessions s ON s.id=COALESCE(latest.session, g.conversation)
 WHERE design_log.maker='owner' AND design_log.session=''
     AND design_log.what NOT IN ('accepted', 'set aside', 'reopened')
     AND NOT EXISTS (
