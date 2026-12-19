@@ -13,7 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -95,9 +94,6 @@ func (r *Runner) releaseBarrier(
 // Reconstruct ownership from the immutable work ID, never from step arguments.
 func (r *Runner) releaseLaunch(ctx context.Context, check store.NodeCheck) (string, error) {
 	if store.IsOrdinaryMergeCheck(check) {
-		if !ordinary.Enabled() {
-			return "", proof.ErrForbidden
-		}
 		return "", r.mergeLaunch(ctx, check)
 	}
 	flow, err := r.store.ReleaseAuthority(ctx, check.Epic, check.Path, true)

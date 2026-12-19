@@ -11,7 +11,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -86,11 +85,7 @@ func (r *Runner) integratorPrompt(
 		return "", err
 	}
 	var out strings.Builder
-	role := integratorRole
-	if ordinary.Enabled() {
-		role = ordinaryIntegratorRole
-	}
-	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
+	fmt.Fprintln(&out, integratorRole)
 	planner.WriteSection(&out, "Contract", contract)
 	planner.WriteSection(&out, "Decisions", planner.DecisionsSummary(epic, math.MaxInt64, ""))
 	planner.WriteSection(&out, "Merge", mergeLines(merge, result.Branch, base))
@@ -503,9 +498,8 @@ func nonEmptyLines(text string) []string {
 	return lines
 }
 
-// The ordinary controller owns every selected gate. Keep instructions for the
-// self-checking integrator out of this assignment, including on clean merges.
-const ordinaryIntegratorRole = `You are the release integrator. Preserve both the accepted contribution and the changes already on origin. Read the Contract, Decisions, Tasks, commits and changes on both sides. Inspect interactions even where Git found no conflict. Work only in the assigned worktree. Never push, tag, move a ref, abort the merge or rebase.
+// The controller owns every selected gate, including on clean merges.
+const integratorRole = `You are the release integrator. Preserve both the accepted contribution and the changes already on origin. Read the Contract, Decisions, Tasks, commits and changes on both sides. Inspect interactions even where Git found no conflict. Work only in the assigned worktree. Never push, tag, move a ref, abort the merge or rebase.
 
 The merge is in progress. HEAD is the release tip (ours) and MERGE_HEAD is origin (theirs). Read all conflicts and the base, ours and theirs versions before editing. Resolve each by intent. Keep both contributions and explain any choice of just one side. Regenerate generated files from resolved sources. Take a conflicted measurement baseline from origin unchanged and never remeasure it. Renumber the tip's migrations exactly as Migration collisions directs and update references. When the tip already holds origin there is no MERGE_HEAD and the renumbering is the only change. Keep every test. Never skip, delete or weaken a test. Explain each necessary restatement against the agreed behavior. List all changes outside conflicts, including generated files, in other_changes. Make no unrelated repairs.
 

@@ -57,6 +57,10 @@ func earlierReviews(flow store.EpicFlow, run store.NodeRun, result kinds.Release
 	count := int64(len(enabled))
 	var out []earlierReview
 	for i, reviewer := range enabled {
+		// The previous verdict covered another candidate's measurements.
+		if reviewer.GateOutput {
+			continue
+		}
 		index := int64(i + 1)
 		earlier, held := earlierReviewOf(flow, run, replaced, generation, count, index, reviewer.Name)
 		if !held {

@@ -166,6 +166,9 @@ func TestReleaseKindsGenericProjectStepsReadAtCandidate(t *testing.T) {
 				w = newSourceWorld(t, projectFile(stored), projectFile(read))
 			}
 			w.createEpic(runEpic, store.PhaseClean, withSource(store.ReleaseSourceProject, stored)...)
+			if tc.behind {
+				activateMerge(w, nodeGit(t, w.repo, "rev-parse", nodeBranchName))
+			}
 			w.pass()
 			candidate := runAt(t, w.s, releaseNodePath).Revision
 			if tc.behind {
@@ -178,7 +181,7 @@ func TestReleaseKindsGenericProjectStepsReadAtCandidate(t *testing.T) {
 				t.Errorf("release steps = %+v, want the candidate's %+v", got, wantSteps)
 			}
 			wantCheck := []store.NodeCheck{sourceCheck(w, 1, read, candidate)}
-			if !reflect.DeepEqual(w.fakes.checks.calls, wantCheck) {
+			if !reflect.DeepEqual(w.fakes.checks.calls[btoi(tc.behind):], wantCheck) {
 				t.Errorf("check starts = %+v, want the candidate's step %+v", w.fakes.checks.calls, wantCheck)
 			}
 		})

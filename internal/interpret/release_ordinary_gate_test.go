@@ -1,5 +1,3 @@
-//go:build orrery_private_delivery
-
 package interpret
 
 import (
@@ -20,18 +18,27 @@ type mergeLedger struct {
 	spec proof.ActivationSpec
 }
 
-func (l *mergeLedger) MergeAgreement(context.Context, store.ChangeRow) (proof.ActivationSpec, error) {
-	return l.spec, nil
+func (l *mergeLedger) MergeAgreement(_ context.Context, epic store.ChangeRow) (proof.ActivationSpec, error) {
+	spec := l.spec
+	spec.ExecutionBase = epic.StoredBase
+	return spec, nil
 }
 
-func privateMergeWorld(t *testing.T) (conflictWorld, *mergeLedger) {
+func newMergeGateWorld(t *testing.T) (conflictWorld, *mergeLedger) {
 	t.Helper()
 	w := newReleaseWorld(t, &recordingEnding{})
 	w.gates = alwaysLintGates()
 	remote := mergeRemote(t, w.repo)
 	tip := nodeEpicBranch(t, w.repo, "README")
 	origin := mergeOriginCommit(t, remote, "README")
-	w.createEpicOn(releaseFlow, tip, runEpic, store.PhaseClean, tagStep())
+	w.createEpic(runEpic, store.PhaseClean, tagStep())
+	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}, activateMerge(w, tip)
+}
+
+// Give the release the proof pin and integrated revision its merge must preserve.
+func activateMerge(w *releaseWorld, tip string) *mergeLedger {
+	w.t.Helper()
+	execStoreFile(w.t, w.path, "UPDATE epics SET stored_base = $1 WHERE id = $2", tip, runEpic)
 	rev := proof.AgreementRevision{Contract: "C1", Version: 1, Plan: 1}
 	l := &mergeLedger{
 		releaseLedger: activateRelease(w),
@@ -45,7 +52,7 @@ func privateMergeWorld(t *testing.T) (conflictWorld, *mergeLedger) {
 			Effective:     rev,
 			Authorized:    rev,
 			Snapshot:      "snapshot",
-			AgreementBase: tip,
+			AgreementBase: w.flowOf(runEpic).Epic.Base,
 			ExecutionBase: tip,
 			TargetRef:     "refs/heads/main",
 		},
@@ -53,18 +60,68 @@ func privateMergeWorld(t *testing.T) (conflictWorld, *mergeLedger) {
 	w.runner.proofStages = enginehost.NewProofStages(l)
 	epic := w.flowOf(runEpic).Epic
 	l.spec.DeclarationDigest, l.spec.PolicyDigest = epic.ProofPin.SHA256, epic.ProofStages.SHA256
-	return conflictWorld{releaseWorld: w, tip: tip, origin: origin}, l
+	return l
+}
+
+// A selected gate must be admitted and completed before review or publication.
+func (w *releaseWorld) passMergeGate(id, head string) {
+	w.t.Helper()
+	if log := w.pass(); log != "" {
+		w.t.Fatal(log)
+	}
+	calls := w.fakes.checks.calls
+	if len(calls) == 0 {
+		w.t.Fatalf("missing merge gate on %s: %+v", head, w.flowOf(runEpic).Releases)
+	}
+	check := calls[len(calls)-1]
+	if check.Gate != integrateDoneGate || check.Path != store.OrdinaryMergePath(id) || check.Revision != head {
+		w.t.Fatalf("want lint for %s at %s, got %+v", id, head, check)
+	}
+	if err := w.s.SetNodeCheckGrant(w.t.Context(), check.ID, "grant-"+check.ID, "holder-"+check.ID); err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.runner.releaseLaunch(w.t.Context(), check); err != nil {
+		w.t.Fatal(err)
+	}
+	w.endCheck(check.ID, 0, "lint on "+head, "")
+	if log := w.pass(); log != "" {
+		w.t.Fatal(log)
+	}
+}
+
+func TestReleaseSpecialistReceivesMergeGate(t *testing.T) {
+	t.Parallel()
+	w := newReleaseWorld(t, &recordingEnding{})
+	remote := mergeRemote(t, w.repo)
+	tip := nodeEpicBranch(t, w.repo, "epic.txt")
+	mergeOriginCommit(t, remote, "origin.txt")
+	roster := defaultReleaseReviewer(t, true)
+	roster[0].GateOutput = true
+	reviewer := &releaseReviewers{}
+	w.runner.reviewers = reviewer
+	w.createReviewedEpic(roster, tagStep())
+	activateMerge(w, tip)
+	w.pass()
+	head := w.commitCleanMerge()
+	id := w.integratorID()
+	w.endStep(id, "done", "done", cleanReturn(head))
+	w.passMergeGate(id, head)
+	if len(reviewer.calls) != 1 || len(reviewer.calls[0].doneGates) != 1 ||
+		reviewer.calls[0].doneGates[0].Stdout != "lint on "+head || w.releaseStepStarted(w.stepID(1)) {
+		t.Fatalf("review must see the admitted merge result before publication: %+v", reviewer.calls)
+	}
 }
 
 func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
 	for _, outcome := range []string{"failed", "unadmitted", "revoked", "owner stop", "passed"} {
 		t.Run(outcome, func(t *testing.T) {
-			w, ledger := privateMergeWorld(t)
+			w, ledger := newMergeGateWorld(t)
 			w.pass()
 			id := w.integratorID()
 			head := w.commitMerge()
-			w.endStep(id, "done", "done", doneReturn(head))
+			claimed := doneReturn(head)
+			claimed["checks"] = []map[string]any{{"command": "./bin/lint", "result": "passed"}}
+			w.endStep(id, "done", "done", claimed)
 			if log := w.pass(); log != "" {
 				t.Fatal(log)
 			}
@@ -152,7 +209,6 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 }
 
 func TestOrdinaryMergeAssignsGateOnlyToEngine(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
 	w := newAlwaysWorld(t)
 	w.pass()
 	start := w.started(w.integratorID())
@@ -172,8 +228,7 @@ func TestOrdinaryMergeAssignsGateOnlyToEngine(t *testing.T) {
 }
 
 func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
-	w, ledger := privateMergeWorld(t)
+	w, ledger := newMergeGateWorld(t)
 	w.pass()
 	id := w.integratorID()
 	head := w.commitMerge()
@@ -227,7 +282,7 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	}
 	for _, update := range []string{
 		"missing", "candidate", "authority", "policy", "snapshot", "plan", "target", "selection",
-		"invocation", "gates", "legacy", "step", "holder", "failed", "duplicate", "pin", "paused",
+		"invocation", "gates", "schema", "step", "holder", "failed", "duplicate", "pin", "paused",
 		"stage policy", "other epoch",
 	} {
 		t.Run(update, func(t *testing.T) {
@@ -264,8 +319,8 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 				changed.Checks[0].Argv = []string{"true"}
 			case "gates":
 				changed.Epic.DoneGates = nil
-			case "legacy":
-				changed.Steps[slices.IndexFunc(changed.Steps, func(row store.StepRow) bool { return row.ID == id })].Schema = IntegratorSchema
+			case "schema":
+				changed.Steps[slices.IndexFunc(changed.Steps, func(row store.StepRow) bool { return row.ID == id })].Schema = "{}"
 			case "step":
 				changed.Steps = nil
 			case "holder":
@@ -282,25 +337,23 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	}
 }
 
-func TestOrdinaryMergeRejectsChangedController(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
-	w, _ := privateMergeWorld(t)
+func TestMergeRejectsChangedAssignment(t *testing.T) {
+	w, _ := newMergeGateWorld(t)
 	w.pass()
 	id := w.integratorID()
 	head := w.commitMerge()
 	w.endStep(id, "done", "done", doneReturn(head))
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "")
+	execStoreFile(t, w.path, "UPDATE steps SET output_schema = '{}' WHERE id = $1", id)
 	w.pass()
 	flow := w.flowOf(runEpic)
 	if flow.Epic.Phase != store.PhaseStopped || len(flow.Checks) != 0 ||
 		slices.ContainsFunc(flow.Releases, func(r store.ReleaseRun) bool { return r.Passed }) {
-		t.Fatalf("changed controller credited an unchecked merge in phase %s", flow.Epic.Phase)
+		t.Fatalf("changed assignment credited an unchecked merge in phase %s", flow.Epic.Phase)
 	}
 }
 
 func TestOrdinaryMergeRemoteOnlyBeforeGrant(t *testing.T) {
-	t.Setenv("ORRERY_PRIVATE_DELIVERY", "ordinary-v1")
-	w, _ := privateMergeWorld(t)
+	w, _ := newMergeGateWorld(t)
 	w.pass()
 	id := w.integratorID()
 	head := w.commitMerge()
