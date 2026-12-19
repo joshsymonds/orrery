@@ -186,20 +186,37 @@ func TestUnpublishedTargetMovedDuringReview(t *testing.T) {
 	logs := w.pass()
 	flow := w.flowOf(runEpic)
 	attempt := runAt(t, w.s, releaseNodePath).Attempt
-	if flow.Epic.Phase != phaseDone || moved == "" || store.ReleaseGeneration(flow.Releases, attempt) != 1 ||
-		!slices.ContainsFunc(w.ledger.requests, func(req ReleaseRequest) bool {
-			return !req.AfterRelease && req.Generation == 1 && req.Origin == moved && req.Candidate == head
+	if flow.Epic.Phase != phaseDone || moved == "" || store.ReleaseGeneration(flow.Releases, attempt) != 0 ||
+		!slices.Equal(w.ledger.drives, []string{"suite", "published"}) ||
+		slices.ContainsFunc(w.ledger.requests, func(req ReleaseRequest) bool {
+			return req.Generation != 0 || req.Candidate != head
 		}) {
 		t.Fatalf(
-			"phase %s, candidates %+v, want fresh review against %s: %s",
+			"phase %s, candidates %+v, drives %v, want only one review: %s",
 			flow.Epic.Phase,
 			flow.Releases,
-			moved,
+			w.ledger.drives,
 			logs,
 		)
 	}
 	if len(w.fakes.steps.calls) != 0 || len(w.fakes.checks.calls) != 0 ||
 		nodeGit(t, origin, "rev-parse", "main") != moved {
 		t.Fatal("unexpected merge or publication")
+	}
+}
+
+func TestReleaseWaitsForRecoveringCheck(t *testing.T) {
+	t.Parallel()
+	w, _, _ := unpublishedWorld(t, false)
+	w.ledger.waiting = true
+	logs := w.pass()
+	row := w.flowOf(runEpic).Epic
+	if row.Phase != store.PhaseReleasing || !row.Landing.IsZero() || len(w.ledger.drives) != 0 {
+		t.Fatalf("recovering check ended release in %s: %s", row.Phase, logs)
+	}
+	w.ledger.waiting = false
+	logs = w.pass()
+	if w.flowOf(runEpic).Epic.Phase != phaseDone || !slices.Equal(w.ledger.drives, []string{"suite", "published"}) {
+		t.Fatalf("recovery did not complete once: %v %s", w.ledger.drives, logs)
 	}
 }

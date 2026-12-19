@@ -76,6 +76,9 @@ func (r *Runner) releaseBarrier(
 	}
 	why := "release proof: " + err.Error()
 	switch {
+	case errors.Is(err, proof.ErrCheckRunning):
+		// The peer recovery watch wakes this Change on settlement.
+		return false, nil
 	case errors.Is(err, errReleaseMoved) && (position == 1 || act.Outcome == phaseDone):
 		if act.Outcome == phaseDone {
 			start = epic.StoredBase
@@ -347,11 +350,12 @@ func (r *Runner) liveRelease(
 	if err != nil {
 		return "", err
 	}
-	// Without a publication there is no completed push to reconcile.
-	if target != req.Branch || len(flow.Epic.ReleaseSteps) == 0 && origin != req.Origin {
+	if target != req.Branch {
 		return "", errReleaseMoved
 	}
-	if origin != req.Origin {
+	// Without a publication the reviewed revision is the integrated head.
+	// An unrelated push to the same branch changes no publication lease.
+	if len(flow.Epic.ReleaseSteps) != 0 && origin != req.Origin {
 		// A completed push can be replayed as a no-op. Later steps can
 		// observe the published candidate or a descendant of it.
 		held, checkErr := isAncestor(ctx, host, req.Repository, req.Candidate, origin)

@@ -20,6 +20,7 @@ import (
 )
 
 type releaseLedger struct {
+	waiting bool
 	proof.UnavailableStages
 	mu                          sync.Mutex
 	requests                    []ReleaseRequest
@@ -164,6 +165,9 @@ func (l *releaseLedger) ProveRelease(
 ) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.waiting {
+		return proof.ErrCheckRunning
+	}
 	l.drives = append(l.drives, key.Gate)
 	if key.Gate == "published" && (!auth.Fresh || auth.FreshnessID != key.Key()) {
 		return proof.ErrStale
