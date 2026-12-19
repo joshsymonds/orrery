@@ -29,21 +29,21 @@ The [activation switch](../../../internal/ordinary/experiment.go) applies to the
 
 ## What changed in the six Journeys
 
-At `1d74b9e8a` the [comparison](merge-runs.csv) passed all 157 checks. The six worlds ran in 40 seconds on Vermissian including the shared build, excluding the earlier unit tests. Run `scripts/test-journeys prove private-delivery` in a clean development checkout. The [per-role measurements](merge-roles.csv) separate starts, prompts and command replies. Each case had one acceptance and no subsequent owner intervention. The failed merge case requires a safe stop and handoff.
+At `3c2720a1f` the [comparison](merge-runs.csv) passed all 157 checks. The six worlds ran in 40 seconds on Vermissian including the shared build, excluding the earlier unit tests. Run `scripts/test-journeys prove private-delivery` in a clean development checkout. The [per-role measurements](merge-roles.csv) separate starts, prompts and command replies. Each case had one acceptance and no subsequent owner intervention. The failed merge case requires a safe stop and handoff.
 
 | Case | Starts / prompts | Prompt bytes | Commands | Gates | Discoveries / runs |
 |---|---:|---:|---:|---:|---:|
 | Stable | 4 / 5 | 72,027 | 62 | 1 | 20 / 4 |
-| Specialist | 5 / 6 | 83,306 | 67 | 4 | 20 / 4 |
+| Specialist | 5 / 6 | 83,430 | 67 | 4 | 20 / 4 |
 | One competing push | 6 / 7 | 101,076 | 91 | 2 | 28 / 6 |
 | Failing merge | 5 / 6 | 77,559 | 43 | 2 | 8 / 2 |
 | Two competing pushes | 8 / 9 | 129,992 | 120 | 3 | 36 / 8 |
 | Interrupted reviewer | 5 / 6 | 94,906 | 62 | 1 | 22 / 4 |
 
 * **Planner.** The first private planning turn omits recovery instructions when the Change is new. Stable input fell from 57,798 to 43,164 bytes. A recovery turn still receives the full role. The [earlier stable comparison](readiness.md) used 86,443 prompt bytes overall.
-* **Director.** The same three assessment pages shrank from 38,158 to 28,556 bytes. The typed record and related keys now supply the request and citations once. The Director still reads the pinned evidence before answering. Total Director command replies fell from 85,340 to 75,710 bytes.
+* **Director.** The same three assessment pages shrank from 38,158 to 28,556 bytes. The typed record and related keys now supply the request and citations once. The Director still reads the pinned evidence before answering. Total Director command replies fell from 85,340 to 75,742 bytes.
 * **Discovery.** Immediate mandatory selection and reservation share an inventory. Stable delivery still has four measurements. Each discovers inputs at inventory, launch and before and after judgment. Two publication inspections each check two sources. That accounts for 20 discoveries. Each additional clean merge adds two measurements and eight discoveries. The interrupted reviewer checks two inputs again. Drift outside the inventory key may first surface at launch. A reservation conveys no passing result.
-* **Specialist.** The specialist still reviews both gates and the base cost against the project’s assertions. For a matching candidate the integrated reviewer receives the prior step and verdict and keeps its five core duties. Its prompt shrank from 32,619 to 23,035 bytes. A different merge requires its own gate evidence. A second private push invalidated the first merge under review. Both destination histories excluded the stale merge and both neighboring changes survived.
+* **Specialist.** The specialist still reviews both gates and the base cost against the project’s assertions. For a matching candidate the integrated reviewer receives the prior step and verdict and keeps its five core duties. Its prompt shrank from 32,619 to 23,157 bytes. A different merge requires its own gate evidence. A second private push invalidated the first merge under review. Both destination histories excluded the stale merge and both neighboring changes survived.
 
 The comparison uses scripted peers and fixture admission. It establishes no provider price, cache rate or Warden cost. Two competing Git pushes exercise review invalidation. [Representative readiness](../../plans/readiness.md#what-counts-as-ready) also requires independent Changes sharing an interface, a publication interruption, a query under load and per-member rollout evidence.
 
@@ -66,3 +66,25 @@ Fable reviewed the combined branch at `e73ba4ab7`. The assembled normal integrat
 * A blocked notification write held the fulfillment desk lock across unrelated contracts. Other contracts can now read and answer while the write waits. A concurrent authority check can withdraw a stale answer. The shutdown test separately retains an accepted answer when the check was interrupted.
 * Changes to the build, proof, planner and session host could evade private checks. The changed gate now runs focused tagged tests for those paths, including the engine host, builder and integration logic. Two test fixtures that copied live mutexes were corrected when the wider vet checks found them.
 * The independent release reviewer still judges the integrated result. The Director judges the combined delivered promises. The two roles have distinct evidence and decisions. Real provider quality, caching, deployment and cost remain unmeasured here.
+
+Fable then reviewed the database, reservation and Director changes separately from the final review of the planner, specialist, recovery and test selection. The last review caught a missing test selector. The Journey pack now requires passing desk and release brief tests. The specialist tests reproduced three defects before the fix in `c2da5b2fb`.
+
+* A stale, failed or unidentified specialist could reach the model if supplied in the brief. The host now validates each credited step before starting review.
+* Both decisions in a two-claim review lost the specialist attribution. Each now records the duty and step. The reviewer receives guidance about the prior decision and gate evidence when present.
+* A composition binding could stand in for missing gate output. The specialist now needs the kept result. The tagged interpreter test compares its input with the release reviewer’s evidence and rejects a failed integration. A `take_main` revision without a passing integration still cannot provide this witness. The current private policy excludes that path.
+
+The follow-up review also identified limits on reuse and dispatch. The SQL joins can leave a delivery with no resolvable session invisible. Drift outside a reservation’s key can leave a stale reservation when launch refuses it. The launch test demonstrates refusal. It does not prove subsequent cleanup under a changing toolchain. Neither case justifies accepting missing proof.
+
+## Verification at integration
+
+The first repository gate stopped at lint. After corrections, `just check-changed 3f6461d7f` at `e342370dc` ran 151 packages with the race detector. Five packages exceeded twice their recorded CPU baseline. The advisory measures test processes and their children, separately from delivery wall time. Attribution to individual changes needs a matched comparison.
+
+| Package | CPU seconds | Baseline |
+|---|---:|---:|
+| `cmd/orrery` | 77 | 15 |
+| `cmd/orreryd` | 690 | 49 |
+| `internal/journeys/project` | 19 | 8 |
+| `internal/planner` | 23 | 11 |
+| `internal/stepmcp` | 62 | 28 |
+
+The full gate passed in 525 seconds, including lint, SQL generation comparison, 49 PostgreSQL tests, the tagged units and both test selection self-tests. After the final specialist corrections, targeted race tests on the default build and tagged lint on the three affected packages passed. A broad local selector initially ran two default review tests with private delivery enabled. Both expected a separate review step. They passed in default mode, and the tagged specialist test passed with the private controller selected. The repository selector already separates these modes.
