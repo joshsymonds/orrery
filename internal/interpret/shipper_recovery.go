@@ -142,17 +142,8 @@ func (r *Runner) failedPublication(
 		if handled, err := r.reconcilePush(ctx, epic, act, at); handled || err != nil {
 			return reason, handled, err
 		}
-	} else {
-		if changed, readErr := r.changedSelection(ctx, epic.ID, at); changed || readErr != nil {
-			return reason, changed, readErr
-		}
-		d, err := r.store.Shipping(ctx, epic.ID)
-		if err != nil {
-			return reason, false, fmt.Errorf("read failed publication: %w", err)
-		}
-		if changed, changeErr := r.changedMandate(ctx, d, act.Items[1], at); changed || changeErr != nil {
-			return reason, changed, changeErr
-		}
+	} else if changed, err := r.changedSelection(ctx, epic.ID, act.Items[1], at); changed || err != nil {
+		return reason, changed, err
 	}
 	host, err := r.hostOf(epic)
 	if err != nil {
@@ -186,7 +177,7 @@ func (r *Runner) resumeShipping(
 	return true, nil
 }
 
-func (r *Runner) changedSelection(ctx context.Context, id string, at time.Time) (bool, error) {
+func (r *Runner) changedSelection(ctx context.Context, id, deniedHead string, at time.Time) (bool, error) {
 	queue, err := r.store.ShippingQueue(ctx, id, at)
 	if err != nil {
 		return false, fmt.Errorf("refresh publication owners: %w", err)
@@ -198,8 +189,12 @@ func (r *Runner) changedSelection(ctx context.Context, id string, at time.Time) 
 		if e.Last.State != store.ShippingSelected {
 			return true, nil
 		}
-		if _, err = store.SelectedShipping(queue, e.Last); err != nil {
-			return true, r.reopenShipment(ctx, e.Last, "", err.Error(), at)
+		members, selErr := store.SelectedShipping(queue, e.Last)
+		if selErr != nil {
+			return true, r.reopenShipment(ctx, e.Last, deniedHead, selErr.Error(), at)
+		}
+		if deniedHead != "" && shippingMandate(members, e.Last.Members) != e.Last.Mandate {
+			return true, r.reopenShipment(ctx, e.Last, deniedHead, errShippingDirection.Error(), at)
 		}
 	}
 	return false, nil
@@ -229,7 +224,7 @@ func (r *Runner) displacedPush(
 	if err != nil {
 		return false, fmt.Errorf("read interrupted publication: %w", err)
 	}
-	reason := ""
+	var reason string
 	switch {
 	case d.Origin != "" && (branch != d.Branch || head != d.Origin):
 		reason = "Destination moved and does not contain the interrupted push."

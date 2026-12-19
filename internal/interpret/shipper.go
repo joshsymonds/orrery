@@ -263,6 +263,8 @@ Now %s (Unix %d). Current Git targets by Change:
 				e.ID,
 				e.Published,
 			)
+		} else if e.Prepared {
+			fmt.Fprintf(&b, "%s has an existing candidate. Select it alone to continue.\n", e.ID)
 		}
 		var targets []string
 		for _, step := range e.Steps {

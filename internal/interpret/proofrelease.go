@@ -152,7 +152,7 @@ func (r *Runner) releaseRefusal(
 	// demonstrably invalid selection. A stale proof on an intact selection
 	// still takes the ordinary refusal path.
 	if position > 0 && errors.Is(err, proof.ErrStale) {
-		if changed, readErr := r.changedSelection(ctx, epic.ID, at); changed || readErr != nil {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, "", at); changed || readErr != nil {
 			return readErr
 		}
 	}
