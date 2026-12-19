@@ -143,7 +143,7 @@ func scanUsage(ctx context.Context, tx *sql.Tx, query, arg string, scan func(*sq
 // stored integration round or evidence item; keep everything else at change scope. Each step occurs
 // once even if the same integration step was recorded in multiple rounds.
 const outcomeSteps = `WITH tasks AS (
-    SELECT epic, seq, 'T'||seq AS label, status, turn, writer, writer_reason
+    SELECT epic, seq, 'T'||seq AS label, status, turn, revises, writer, writer_reason
     FROM epic_tasks WHERE $1::text = '' OR epic = $1::text
 ), integrations AS (
     SELECT epic, step, 'T'||MIN(task) AS label FROM integrate_rounds
@@ -193,10 +193,11 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
         (SELECT COALESCE(json_agg(requirement)::text,'[]') FROM (
             SELECT requirement FROM epic_task_requirements WHERE epic = t.epic AND task = t.seq
             UNION SELECT requirement FROM epic_task_contributes WHERE epic = t.epic AND task = t.seq)),
-        -- Version one lives on the task. As in store.overlayVersions, a later
-        -- version changes the assignment only when applied with a writer.
+        -- A reopened design inherits its writer and reason from the revised
+        -- task. The reopening turn did not make the selection.
         (SELECT COALESCE(json_agg(choice ORDER BY choice.version)::text,'[]') FROM (
-            SELECT 1 AS version, 'planner' AS source, COALESCE(p.step,'') AS step,
+            SELECT 1 AS version, CASE WHEN t.revises = 0 THEN 'planner' ELSE 'inherited' END AS source,
+                COALESCE(p.step,'') AS step,
                 t.writer, t.writer_reason AS reason WHERE t.writer <> ''
             UNION ALL
             SELECT version, source, step, writer, writer_reason FROM epic_task_versions
@@ -206,7 +207,7 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
         (SELECT COUNT(*) FROM epic_task_reviews WHERE epic = t.epic AND task = t.seq AND verdict = 'fails'),
         (SELECT COUNT(*) FROM epic_task_findings WHERE epic = t.epic AND task = t.seq), COALESCE(c.rounds,0)
     FROM tasks t
-    LEFT JOIN epic_turns p ON p.epic = t.epic AND p.seq = t.turn
+    LEFT JOIN epic_turns p ON t.revises = 0 AND p.epic = t.epic AND p.seq = t.turn
     LEFT JOIN corrections c ON c.epic = t.epic AND c.seq = t.seq
 )
 SELECT s.epic, COALESCE(a.design, d.design, old.id, ''), COALESCE(m.contract, old.id, ''),
