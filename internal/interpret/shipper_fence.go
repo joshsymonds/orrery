@@ -72,8 +72,8 @@ func (r *Runner) checkPeer(
 	if a.Epic.ProofStages == nil || !sameReleaseSteps(peer.Steps, a.Epic.ReleaseSteps) || !releaseActive(a.Epic) {
 		return proof.ErrStale
 	}
-	if err := checkPeerCandidate(a, peer, position, start); err != nil {
-		return err
+	if candidateErr := checkPeerCandidate(a, peer, position, start); candidateErr != nil {
+		return candidateErr
 	}
 	if position == 1 && !kinds.ReleaseReviewsHeld(a.Run, a.Epic, a.Releases, start) {
 		act := peerReleaseAction(a)
