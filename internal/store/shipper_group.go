@@ -24,11 +24,6 @@ func SelectedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error
 		return nil, proof.ErrStale
 	}
 	var members []ShippingEntry
-	for _, e := range queue {
-		if e.Last.State == ShippingSelected && e.Last.ID != d.ID {
-			return nil, proof.ErrStale
-		}
-	}
 	for _, id := range d.Members {
 		i := slices.IndexFunc(queue, func(e ShippingEntry) bool { return e.ID == id })
 		if i < 0 {
@@ -39,6 +34,13 @@ func SelectedShipping(queue []ShippingEntry, d Shipping) ([]ShippingEntry, error
 			return nil, fmt.Errorf("shipping contribution %s changed or held: %w", id, proof.ErrStale)
 		}
 		members = append(members, e)
+	}
+	// A waiter may share different resources with two independent
+	// groups. Only a conflict with a selected member can displace it.
+	for _, e := range queue {
+		if e.Last.State == ShippingSelected && e.Last.ID != d.ID && slices.ContainsFunc(members, e.Conflicts) {
+			return nil, proof.ErrStale
+		}
 	}
 	return members, nil
 }
