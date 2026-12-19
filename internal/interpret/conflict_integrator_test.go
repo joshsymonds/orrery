@@ -116,18 +116,6 @@ func (w roundWorld) gateAt(revision string) string {
 	return ""
 }
 
-// captureAt returns the id of the first capture started at revision.
-func (w roundWorld) captureAt(revision string) string {
-	w.t.Helper()
-	for _, call := range w.fakes.evidence.calls {
-		if call.revision == revision {
-			return call.id
-		}
-	}
-	w.t.Fatalf("no capture started at %s", revision)
-	return ""
-}
-
 // endGateAt ends the Done gate check started at revision with exit and stderr.
 func (w roundWorld) endGateAt(revision string, exit int, stderr string) {
 	w.t.Helper()
@@ -190,8 +178,8 @@ func TestConflictIntegratorStartsOneStepInTheMergeWorktree(t *testing.T) {
 	}
 }
 
-// TestConflictIntegratorMergedRoundComposesTheTask: a merged return whose commit passes runs the Done gate and then the
-// capture at the commit, and once both pass the commit composes task 2 into the candidate. The commit is pinned, its
+// TestConflictIntegratorMergedRoundComposesTheTask: the merged commit composes task 2 into the candidate
+// once the selected Done gate passes. The commit is pinned, its
 // parents are the candidate and then task 2, and the worktree is removed. The batch then ends its own gates at the
 // commit, the epic's branch moves there, and task 2 is not sent back.
 func TestConflictIntegratorMergedRoundComposesTheTask(t *testing.T) {
@@ -223,8 +211,9 @@ func TestConflictIntegratorMergedRoundComposesTheTask(t *testing.T) {
 	}
 	w.endGateAt(head, 0, "")
 	w.pass()
-	nodeEndEvidence(t, w.s, w.captureAt(head))
-	w.pass()
+	if len(w.fakes.evidence.calls) != 0 {
+		t.Fatal("unexpected round capture")
+	}
 
 	if got := w.roundRecord(1); got.Outcome != "composed" {
 		t.Errorf("round 1 outcome = %q, want composed", got.Outcome)
@@ -240,8 +229,6 @@ func TestConflictIntegratorMergedRoundComposesTheTask(t *testing.T) {
 		t.Errorf("batch result = %s, want task 2 composed into %s", run.Result, head)
 	}
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	w.pass()
 	if tip := w.git("rev-parse", integrateBranch); tip != head {
 		t.Errorf("branch = %s, want it advanced to the composed commit %s", tip, head)
@@ -278,45 +265,12 @@ func TestConflictIntegratorFailedGateStartsTheNextRound(t *testing.T) {
 	w.pass()
 	w.endGateAt(head2, 0, "")
 	w.pass()
-	nodeEndEvidence(t, w.s, w.captureAt(head2))
-	w.pass()
+
 	if got := w.roundRecord(2); got.Outcome != "composed" || got.Head != head2 {
 		t.Errorf("round 2 = %+v, want composed at %s", got, head2)
 	}
 	if n := len(w.roundStarts()); n != 2 {
 		t.Errorf("task integrator steps = %d, want two", n)
-	}
-}
-
-// TestConflictIntegratorUnjudgedCaptureStartsTheNextRound: a capture that did not run on a round's commit fails the round
-// with the capture's reason, and the next round starts with it.
-func TestConflictIntegratorUnjudgedCaptureStartsTheNextRound(t *testing.T) {
-	t.Parallel()
-	w := newRoundWorld(t)
-	head1 := w.mergeRound(w.roundStart(1), "both\n")
-	endTaskStep(t, w.s, w.roundID(1), "done", "done", taskReturn(verdictMerged, head1, ""))
-	w.pass()
-	w.endGateAt(head1, 0, "")
-	w.pass()
-	id := w.captureAt(head1)
-	if err := w.s.RecordEvidenceCapture(t.Context(), id, store.EvidenceCapture{
-		NotCaptured: "the scripts/check did not start", At: runClock(),
-	}); err != nil {
-		t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
-	}
-	w.pass()
-
-	if got := w.roundRecord(1); got.Outcome != "failed" ||
-		!strings.Contains(got.Failure, "The capture of R1 did not run on commit "+head1) {
-		t.Errorf("round 1 = %+v, want failed on its capture at %s", got, head1)
-	}
-	if prompt := w.roundStart(
-		2,
-	).Prompt; !strings.Contains(
-		prompt,
-		"\n## Previous attempt\nThe capture of R1 did not run",
-	) {
-		t.Errorf("round 2 prompt lacks round 1's capture failure:\n%s", prompt)
 	}
 }
 
@@ -335,7 +289,7 @@ func (w roundWorld) failRound(round int, text string, exit int, stderr string) s
 
 // TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier: three rounds whose commits fail their Done gate, each with
 // another exit, start a fourth round, since no count ends the rounds. A fourth that fails as the second did, the same
-// gate with the same exit, ends them, though its gate's output, its commit and its verification step and lines all
+// gate with the same exit, ends them, though its gate's output, its commit and its verification lines all
 // differ from the second's: rounds compare what failed, not the text of the failure. The task is then left out, and
 // the batch goes on at its candidate: the Done gate walks there, and the task is sent back.
 func TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier(t *testing.T) {
@@ -361,8 +315,6 @@ func TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier(t *testing.T) {
 	}
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 	if tip := w.git("rev-parse", integrateBranch); tip != candidate {
 		t.Errorf("branch = %s, want the batch's candidate %s", tip, candidate)
 	}
@@ -387,8 +339,6 @@ func TestConflictIntegratorClashLeavesTheTaskOutAndSendsItBack(t *testing.T) {
 		t.Errorf("task integrator steps = %d, want one: a clash ends the rounds", n)
 	}
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	w.pass()
 	if tip := w.git("rev-parse", integrateBranch); tip != candidate {
 		t.Errorf("branch = %s, want the batch's candidate %s", tip, candidate)

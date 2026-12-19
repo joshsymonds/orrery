@@ -4,35 +4,16 @@ import (
 	"encoding/json"
 )
 
-// testVerifyStep is the step the verifications the shared results record name.
-const testVerifyStep = "verify-step"
-
-// asBefore returns result, an integrate run's result, with a batch verification recorded that names no gate and no
-// Requirement: every Done gate runs, since a gate the record does not name runs, and the batch captures its floor
-// alone, so the batch decides as it did before a verification choice was made, and the choice adds no line to its
-// output. Each of rounds, a task and its round, is recorded too, as roundAsBefore records it.
-func asBefore(result string, rounds ...[2]int64) string {
-	verified := Verification{Step: testVerifyStep}
-	return withRecorded(result, &verified, roundsAsBefore(rounds...))
-}
-
-// roundsAsBefore returns the fallback verification of each of rounds, a task and its round: every Done gate runs and
-// every Requirement that names an evidence item is captured, as a round did before a verification choice was made. Its
-// output line says it fell back.
-func roundsAsBefore(rounds ...[2]int64) []RoundVerification {
-	out := make([]RoundVerification, 0, len(rounds))
+// withPlanner records a planner turn for a batch and any conflict rounds. These fixtures exercise
+// mandatory execution of all gates that are absent from the record.
+func withPlanner(result string, rounds ...[2]int64) string {
+	choice := Verification{Step: PlannedSource(plannedTurn()), Turn: 1, Deferred: DeferredToRelease}
+	var recorded []RoundVerification
 	for _, round := range rounds {
-		out = append(out, RoundVerification{
-			Task: round[0], Round: round[1],
-			Verification: Verification{Step: testVerifyStep, Fallback: "the test runs everything"},
-		})
+		recorded = append(recorded, RoundVerification{Task: round[0], Round: round[1], Verification: choice})
 	}
-	return out
+	return withRecorded(result, &choice, recorded)
 }
-
-// roundFallbackLine is the output line of a round verification roundsAsBefore records.
-const roundFallbackLine = "verification " + testVerifyStep +
-	" fell back to every Done gate and the default captures: the test runs everything"
 
 // withRecorded returns result with batch recorded as its verification, when it is not nil, and rounds as its round
 // verifications. A result that is not a JSON object is returned as it is.

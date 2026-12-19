@@ -152,10 +152,10 @@ func (w *integrateWorld) commit(parent, file, text string) string {
 	return head
 }
 
-// planTurn completes a turn that plans tasks 1 and 2, or 3 and 4 after a first turn, and carries their builds out.
+// planTurn leaves the plan open for another turn after these two tasks integrate.
 func (w *integrateWorld) planTurn() {
 	w.t.Helper()
-	completeTurn(w.t, w.s, runPlan("complete"))
+	completeTurn(w.t, w.s, runPlan("work"))
 	w.pass()
 }
 
@@ -186,12 +186,6 @@ func (w *integrateWorld) candidate(path string) string {
 func (w *integrateWorld) endGate(path string, exit int, stderr string) {
 	w.t.Helper()
 	nodeEndCheck(w.t, w.s, workID(w.t, w.s, path, "done 1"), exit, stderr)
-}
-
-// endCapture ends the capture of R1 of the batch at path as a passing judge holds it.
-func (w *integrateWorld) endCapture(path string) {
-	w.t.Helper()
-	nodeEndEvidence(w.t, w.s, workID(w.t, w.s, path, "capture R1"))
 }
 
 // endRed ends the red capture of R1 at the built-in epic's red node run as its judge finds the conclusion fails. That
@@ -236,14 +230,12 @@ func (w *integrateWorld) toGate() string {
 	return w.candidate(integrateBatch)
 }
 
-// toCaptured runs the first batch through its Done gate and the capture of R1, both passing, and returns its candidate.
+// toGatePassed runs the first batch through its passing Done gate, and returns its candidate.
 // The pass after it checks the refs and advances the branch.
-func (w *integrateWorld) toCaptured() string {
+func (w *integrateWorld) toGatePassed() string {
 	w.t.Helper()
 	candidate := w.toGate()
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	return candidate
 }
 
@@ -266,12 +258,12 @@ func (w *integrateWorld) requireParked(reason string, pending int) {
 }
 
 // integrateBatchGreenAdvancesBranchAndStoredBase: two accepted tasks compose to two commits on the stored base. The
-// Done gate, then the capture of the Requirement, run at the candidate. Once both are green the epic's branch moves to
+// Done gate runs at the candidate. Once it passes the epic's branch moves to
 // the candidate, the stored base follows it, and the planner's trigger is pending.
 func integrateBatchGreenAdvancesBranchAndStoredBase(images *worldImages) func(t *testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
-		w, candidate := images.integrateWorld(t, atCaptured)
+		w, candidate := images.integrateWorld(t, atGatePassed)
 
 		wantChecks := []store.NodeCheck{{
 			ID: workID(t, w.s, integrateBatch, "done 1"), Epic: runEpic, Path: integrateBatch, Revision: candidate,
@@ -281,12 +273,8 @@ func integrateBatchGreenAdvancesBranchAndStoredBase(images *worldImages) func(t 
 		if !reflect.DeepEqual(w.fakes.checks.calls, wantChecks) {
 			t.Errorf("checks run = %+v, want %+v", w.fakes.checks.calls, wantChecks)
 		}
-		wantEvidence := []evidenceCall{{
-			id: workID(t, w.s, integrateBatch, "capture R1"), epic: runEpic, item: "R1", revision: candidate,
-			phase: evidence.PhaseGreen,
-		}}
-		if !reflect.DeepEqual(w.fakes.evidence.calls, wantEvidence) {
-			t.Errorf("evidence runs = %+v, want %+v", w.fakes.evidence.calls, wantEvidence)
+		if len(w.fakes.evidence.calls) != 0 || len(w.fakes.steps.calls) != 0 {
+			t.Fatal("unexpected integration capture or judge")
 		}
 
 		pending := w.pending()
@@ -329,7 +317,7 @@ func integrateFailedGateKeepsBranchAndNextBatchComposesOnCandidate(images *world
 		w.pass()
 
 		run := runAt(t, w.s, integrateBatch)
-		output := "Done gate lint failed; " + refusedTriage + "\n" + noRoleFallbackLine(run)
+		output := "Done gate lint failed; " + refusedTriage + "\n" + lintChoiceLine
 		if run.State != store.NodeEnded || run.Outcome != "failed" || run.Output != output {
 			t.Errorf("batch = %+v, want ended failed on the failed gate with output %q", run, output)
 		}
@@ -361,8 +349,6 @@ func integrateFailedGateKeepsBranchAndNextBatchComposesOnCandidate(images *world
 		next := w.candidate(integrateNextBatch)
 		w.endGate(integrateNextBatch, 0, "")
 		w.pass()
-		w.endCapture(integrateNextBatch)
-		w.pass()
 
 		if epic := epicOf(t, w.s); epic.StoredBase != next || epic.Candidate != "" {
 			t.Errorf("stored base %q and candidate %q, want %q and none", epic.StoredBase, epic.Candidate, next)
@@ -387,7 +373,7 @@ func integrateMovedOrCheckedOutBranchParksBatch(images *worldImages) func(t *tes
 		t.Parallel()
 		t.Run("moved", func(t *testing.T) {
 			t.Parallel()
-			w, _ := images.integrateWorld(t, atCaptured)
+			w, _ := images.integrateWorld(t, atGatePassed)
 			moved := w.commit(w.base, "e.go", "moved\n")
 			w.git("update-ref", integrateBranch, moved)
 			refs := w.git("for-each-ref")
@@ -407,7 +393,7 @@ func integrateMovedOrCheckedOutBranchParksBatch(images *worldImages) func(t *tes
 		})
 		t.Run("checked out in a worktree", func(t *testing.T) {
 			t.Parallel()
-			w, _ := images.integrateWorld(t, atCaptured)
+			w, _ := images.integrateWorld(t, atGatePassed)
 			worktree := filepath.Join(t.TempDir(), "epic")
 			w.git("worktree", "add", "-q", worktree, nodeBranchName)
 			refs := w.git("for-each-ref")
@@ -430,7 +416,7 @@ func integrateMovedOrCheckedOutBranchParksBatch(images *worldImages) func(t *tes
 func integrateCutAdvanceEndsPassedOnce(images *worldImages) func(t *testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
-		w, candidate := images.integrateWorld(t, atCaptured)
+		w, candidate := images.integrateWorld(t, atGatePassed)
 		w.git("update-ref", integrateBranch, candidate, w.base)
 		pending := w.pending()
 		w.pass()
@@ -481,15 +467,13 @@ func TestIntegrateConflictLeavesTaskOutAndNoTrigger(t *testing.T) {
 	w.pass()
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 
 	if got := w.git("rev-list", "--count", w.base+".."+candidate); got != "2" {
 		t.Errorf("commits on the stored base = %s, want T1's commit and its merge", got)
 	}
 	const conflict = "T2 conflicts with the candidate at b.go"
 	run := runAt(t, w.s, integrateBatch)
-	output := "R1 green\n" + conflict + "\n" + asBeforeLines
+	output := "no Requirement is proven at integration; the release proves R1 on the integrated candidate\n" + conflict + "\n" + lintChoiceLine
 	if run.State != store.NodeEnded || run.Outcome != "passed" || run.Output != output {
 		t.Errorf("batch = %+v, want ended passed with output %q", run, output)
 	}
@@ -548,8 +532,6 @@ func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {
 	candidate := w.candidate(batch)
 	w.endGate(batch, 0, "")
 	w.pass()
-	w.endCapture(batch)
-	w.pass()
 	if run := runAt(t, s, batch); run.State != store.NodeEnded || run.Outcome != "passed" {
 		t.Fatalf("batch = %+v, want ended passed", run)
 	}
@@ -557,12 +539,9 @@ func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {
 		t.Fatalf("stored base %q and candidate %q, want %q and none", epic.StoredBase, epic.Candidate, candidate)
 	}
 
-	completeTurn(
-		t,
-		s,
-		store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
-	)
-	w.pass()
+	if w.pending() != 0 {
+		t.Fatal("unexpected confirmation turn")
+	}
 	plan := runAt(t, s, "plan")
 	if plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Errorf("plan = %+v, want ended complete", plan)
@@ -605,7 +584,7 @@ func integrateBatchOnAnOlderBaseNeverMovesTheBranchBack(images *worldImages) fun
 	return func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
-		w, candidate := images.integrateWorld(t, atCaptured)
+		w, candidate := images.integrateWorld(t, atGatePassed)
 		newer := w.commit(w.base, "newer.go", "newer\n")
 		const overtaking = "plan/S7/integrate"
 		if err := w.s.StartNodes(ctx, runEpic, []store.NodeRun{{

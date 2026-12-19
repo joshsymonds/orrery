@@ -22,7 +22,7 @@ type Node struct {
 // checks, its evidence runs and its agent steps, how many of its triggers and amend_evidence actions are pending, how
 // many of the actions its planner returned are pending, its end-of-epic review, the epic-stage reviewers enabled for it
 // in merged order, its release runs, its integrate rounds, the rounds of each conflicting task's integrator, and its
-// rulings, the rulings of the judges of its reproductions that ran and exited 0 without timing out, and its gate
+// rulings, the rulings on evidence amendment reproductions, and its gate
 // triages, the verdict a triage step gave on each gate check that ran and failed.
 type Rows struct {
 	Epic     store.ChangeRow
@@ -84,11 +84,9 @@ type ActionKind string
 // tell, and IDs[0] the stopped step (reviewPass.pending). ActWake wakes the planner for a build that waits on a lost
 // dependency, with the trigger whose id is IDs[0] and whose cause is Reason (awaitDependencies).
 // ActTaskIntegrator carries out one step of a conflicting task's integrator round of an integrate run, as the first of
-// its Items says: TaskStart, TaskRecord, TaskCompose or TaskFail. ActReproJudge carries out one step of the judge of an
-// integrate run's reproduction, as the first of its Items says: ReproJudgeStart or ReproJudgeRecord. ActTriage carries
+// its Items says: TaskStart, TaskRecord, TaskCompose or TaskFail. ActTriage carries
 // out one step of the triage of a gate check that ran and failed, as the first of its Items says: TriageStart or
-// TriageRecord (see triageAction). ActVerify carries out one step of the verification choice of an integrate run's
-// candidate or of a task integrator round's merged commit, as the first of its Items says: VerifyStart or VerifyRecord.
+// TriageRecord (see triageAction). ActVerify records the planner selection for a batch or merged round.
 // ActResolve carries out one step of the resolver of a take main run whose merge conflicts, as the first of its Items
 // says: ResolveStart or ResolveRecord.
 const (
@@ -104,7 +102,6 @@ const (
 	ActStopTry        ActionKind = "stop_try"
 	ActWake           ActionKind = "wake"
 	ActTaskIntegrator ActionKind = "task_integrator"
-	ActReproJudge     ActionKind = "repro_judge"
 	ActTriage         ActionKind = "triage"
 	ActVerify         ActionKind = "verify"
 	ActResolve        ActionKind = "resolve"
@@ -116,8 +113,8 @@ const (
 // are the steps a start of a review or closure run starts, in the order of IDs. Verdicts, Ledger, Round, Closures and
 // Phase are what a review, closure or conclusion ends with. Gaps are the due gaps a conclusion's gap round gives each a
 // planner turn, and Question is the gaps question an ending with gaps opens. Revision, when set, is the revision
-// the work runs at in place of the run's own: an integrate run walks the verification choice, the Done gates and the
-// captures of a merge its task integrator committed at that commit, and a release run records the merge its release
+// the work runs at in place of the run's own: an integrate run checks the selected Done gates at the merge
+// commit its task integrator produced, and a release run records the merge its release
 // integrator committed as the candidate there.
 type Action struct {
 	Kind     ActionKind
@@ -157,13 +154,7 @@ var _ Idler = Release{}
 // Plan is the plan kind. Its run ends complete once the epic's last turn, above the turn the run started after, has
 // succeeded with outcome complete, and no turn runs, no task is open, no trigger is pending and no planner action is
 // pending.
-//
-// Ordinary is the private ordinary delivery's plan (ordinary.go). It decides as any plan does. The interpreter reads it
-// to close the plan on the planner's complete turn once the batch that integrates its work passes (ClosesPlan), with no
-// planner turn to confirm it, and to end it built on integrated work (IntegratedUnbuilt) that the release then proves.
-type Plan struct {
-	Ordinary bool
-}
+type Plan struct{}
 
 // Build is the build kind. Its run is one planned task: it runs while the task is open on an epic with a base whose phase
 // is not ended, and ends once the task is no longer open. A task that has not started, one whose build has no stage yet,

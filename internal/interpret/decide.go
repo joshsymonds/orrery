@@ -23,8 +23,7 @@ type ActionKind string
 // of a conclusion run's review, the run that runs a reviewer again, with the verdict and findings it settled.
 // ActRebuild starts the ended build run of an open task again, as a send_back that reopens a done task needs.
 // ActWake adds its Trigger once, which wakes the planner, as a build kind does for a task that waits on a lost
-// dependency. ActRecapture captures the items of the Requirements it names once more at the epic's stored base, as a
-// plan whose epic is not built does before it parks the epic. ActTakeMain ends a take main run that ended without an
+// dependency. ActTakeMain ends a take main run that ended without an
 // advance, with its Outcome and Output, its Tell and its Trigger.
 const (
 	ActStart     ActionKind = "start"
@@ -45,7 +44,6 @@ const (
 	ActRun       ActionKind = "run"
 	ActRebuild   ActionKind = "rebuild"
 	ActWake      ActionKind = "wake"
-	ActRecapture ActionKind = "recapture"
 	ActTakeMain  ActionKind = "take_main"
 )
 
@@ -55,9 +53,9 @@ const (
 // child its Task. ParkNode parks the node run at Path, whose Attempt ended with Outcome and Output, for Reason. An end
 // that carries Tell also tells the owner it, as an evidence node at base does when it found Requirements met at the
 // base and ends passed, so the epic goes on. Batch ends the integrate run Run at Path, whose Attempt ended with Outcome
-// and Output, with Trigger. ParkEpic parks the epic for Reason, with Trigger. Recapture names its Requirements in Items. Work carries a check or release node
+// and Output, with Trigger. ParkEpic parks the epic for Reason, with Trigger. Work carries a check or release node
 // run's work: Work is the kind's action, prepare, start, capture, repro, refs, advance, take, integrator, step, judge,
-// record, stop, ending, free, replan, resume, task_integrator, repro_judge or verify, and Def, Run, IDs, Items, Tasks and
+// record, stop, ending, free, replan, resume, task_integrator, or verify, and Def, Run, IDs, Items, Tasks and
 // Units are what it is for. An
 // advance and a stop carry their Output, an ending its Outcome, an integrator the failure its round mends as its
 // Output, an integrate run's advance the Trigger its passed batch writes, a replan the plan run it starts as its Runs,
@@ -190,14 +188,12 @@ func Rests(flow workflow.Workflow, rows kinds.Rows, reg map[string]kinds.Kind) b
 }
 
 // pass is one Decide call: the epic's rows, the registered kinds, the node runs of the rows by path, and the workflow
-// being walked, whose plan a release's replan runs (replanPlan). ordinary is set when the registered plan kind is the
-// private ordinary delivery's (kinds.Plan.Ordinary), which closes a declared plan on its integrated work.
+// being walked, whose plan a release's replan runs (replanPlan).
 type pass struct {
-	rows     kinds.Rows
-	reg      map[string]kinds.Kind
-	byPath   map[string]store.NodeRun
-	flow     workflow.Workflow
-	ordinary bool
+	rows   kinds.Rows
+	reg    map[string]kinds.Kind
+	byPath map[string]store.NodeRun
+	flow   workflow.Workflow
 }
 
 // newPass returns the pass over rows and reg, walking flow.
@@ -206,8 +202,7 @@ func newPass(rows kinds.Rows, reg map[string]kinds.Kind, flow workflow.Workflow)
 	for _, run := range rows.Runs {
 		byPath[run.Path] = run
 	}
-	plan, isPlan := reg[kindPlan].(kinds.Plan)
-	return pass{rows: rows, reg: reg, byPath: byPath, flow: flow, ordinary: isPlan && plan.Ordinary}
+	return pass{rows: rows, reg: reg, byPath: byPath, flow: flow}
 }
 
 // scope is where a list of nodes sits: each node's path starts with prefix, its node runs are in round, and the list
@@ -392,7 +387,7 @@ func (p pass) running(def workflow.Node, run store.NodeRun, at scope) []Action {
 		return p.end(def, run, act, at)
 	case kinds.ActPrepare, kinds.ActStart, kinds.ActCapture, kinds.ActRepro, kinds.ActRefs, kinds.ActAdvance,
 		kinds.ActBegin, kinds.ActIntegrator, kinds.ActStep, kinds.ActJudge, kinds.ActRecord, kinds.ActStop,
-		kinds.ActEnding, kinds.ActResume, kinds.ActTaskIntegrator, kinds.ActReproJudge, kinds.ActTriage,
+		kinds.ActEnding, kinds.ActResume, kinds.ActTaskIntegrator, kinds.ActTriage,
 		kinds.ActVerify, kinds.ActAfterRelease, kinds.ActVerifying:
 		return []Action{p.work(def, run, act)}
 	case kinds.ActReplan:
@@ -433,27 +428,16 @@ func (p pass) bodyRunning(path string) bool {
 	})
 }
 
-// complete decides a plan run whose kind ends it and whose walks have settled. A plan body that holds an
-// integrate node ends built when every Requirement is built or held by a task that ended as a gap, so a plan whose only
-// unbuilt Requirements are gapped ends built and does not park. Otherwise it first captures once more, at the stored
-// base, each item no run there captured green (kinds.Recapture); its kind keeps the plan running while those captures
-// run, as it does for any amendment under way. A run that never captured a Requirement at the stored base shows nothing
-// wrong with it, and the planner should not have to work around that. Once nothing is left to recapture, it parks the
-// epic, and wakes the planner with a trigger whose cause names what is unbuilt. Any other plan ends as it did.
+// complete ends an integrating plan built on claimed, integrated work. Missing claims wake
+// the planner. The release proves the Requirements on the integrated candidate.
 func (p pass) complete(def workflow.Node, run store.NodeRun, act kinds.Action) []Action {
 	ends := p.endsUnder(run.Path, act.Outcome, act.Output)
 	if !slices.ContainsFunc(def.Body, func(node workflow.Node) bool { return node.Kind == kindIntegrate }) {
 		return []Action{{Kind: ActEnd, Ends: ends}}
 	}
-	if p.ordinary {
-		return p.completeIntegrated(run, ends)
-	}
-	missing := kinds.Unbuilt(p.rows)
+	missing := kinds.IntegratedUnbuilt(p.rows)
 	if len(missing) == 0 {
 		return []Action{{Kind: ActEnd, Ends: ends, Built: true}}
-	}
-	if recapture := kinds.Recapture(p.rows); len(recapture) > 0 {
-		return []Action{{Kind: ActRecapture, Items: recapture}}
 	}
 	reason := "epic not built: " + strings.Join(missing, "; ")
 	id := store.NodeRunID(p.rows.Epic.ID, run.Path, run.Round, fmt.Sprintf("unbuilt after turn %d", p.highestTurn()))
@@ -641,13 +625,13 @@ func (p pass) metAtBase(def workflow.Node, run store.NodeRun) []string {
 // batch decides the end of an integrate run. An empty batch ends with no revision, since it claimed no batch, and it
 // writes no trigger. A failed batch ends with a trigger that wakes the planner. A passed batch ends with one only when
 // it leaves no work behind (leavesWork), so the planner is not woken while a task of the epic is open or unintegrated,
-// and, in the ordinary delivery, only when it does not close a plan the planner already declared complete
-// (closesPlan).
+// and only when it does not close a plan the planner already declared complete
+// (kinds.ClosesPlan).
 func (p pass) batch(run store.NodeRun, act kinds.Action) Action {
 	out := Action{
 		Kind: ActBatch, Path: run.Path, Attempt: run.Attempt, Outcome: act.Outcome, Output: act.Output, Run: run,
 	}
-	if run.Revision != "" && (act.Outcome != outcomePassed || (!p.leavesWork(run) && !p.closesPlan(run))) {
+	if run.Revision != "" && (act.Outcome != outcomePassed || (!p.leavesWork(run) && !kinds.ClosesPlan(run, p.rows))) {
 		out.Trigger = p.batchTrigger(run, act.Outcome, act.Output)
 	}
 	return out
@@ -702,7 +686,7 @@ func (p pass) batchTrigger(run store.NodeRun, outcome, output string) *store.Nod
 
 // work returns the work action of a check or release node run: the kind's action, and the ids, items, tasks,
 // units, output, outcome and reason the work is for. An integrate run's advance also carries the trigger its passed
-// batch writes, only when the batch leaves no work behind (leavesWork) and closes no declared plan (closesPlan). An
+// batch writes, only when the batch leaves no work behind (leavesWork) and closes no declared plan (kinds.ClosesPlan). An
 // action that names a revision runs at it: the run it carries holds that revision in place of its own.
 func (p pass) work(def workflow.Node, run store.NodeRun, act kinds.Action) Action {
 	if act.Revision != "" {
@@ -713,7 +697,8 @@ func (p pass) work(def workflow.Node, run store.NodeRun, act kinds.Action) Actio
 		Items: act.Items, Tasks: act.Tasks, Units: act.Units, Outcome: act.Outcome, Output: act.Output,
 		Reason: act.Reason,
 	}
-	if act.Kind == kinds.ActAdvance && def.Kind == kindIntegrate && !p.leavesWork(run) && !p.closesPlan(run) {
+	if act.Kind == kinds.ActAdvance && def.Kind == kindIntegrate && !p.leavesWork(run) &&
+		!kinds.ClosesPlan(run, p.rows) {
 		out.Trigger = p.batchTrigger(run, outcomePassed, act.Output)
 	}
 	return out
@@ -900,7 +885,7 @@ func (p pass) decideChildren(build workflow.Node, prefix string) []Action {
 }
 
 func (p pass) waitingForMergeCheck(def workflow.Node, act kinds.Action) bool {
-	if !p.ordinary || def.Kind != kindRelease || act.Kind != kinds.ActRecord ||
+	if def.Kind != kindRelease || act.Kind != kinds.ActRecord ||
 		len(act.Items) == 0 || act.Items[0] != store.ReleasePartIntegrator {
 		return false
 	}

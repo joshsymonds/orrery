@@ -32,7 +32,7 @@ func TestFeatureInFlightEpicIntegratesAndReleases(t *testing.T) {
 
 	first := w.commit(w.base, "internal/a/x.go", "one\n")
 	second := w.commit(w.base, "b.go", "two\n")
-	completeTurn(t, w.s, runPlan("complete"))
+	completeTurn(t, w.s, runPlan("work"))
 	w.pass()
 	w.git("update-ref", "refs/orrery/epic-runner/T1", first)
 	w.git("update-ref", "refs/orrery/epic-runner/T2", second)
@@ -41,8 +41,6 @@ func TestFeatureInFlightEpicIntegratesAndReleases(t *testing.T) {
 	w.pass()
 	candidate := w.candidate(integrateBatch)
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	w.pass()
 
 	if run := runAt(t, w.s, integrateBatch); run.State != store.NodeEnded || run.Outcome != "passed" {

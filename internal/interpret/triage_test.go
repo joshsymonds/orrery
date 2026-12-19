@@ -182,8 +182,6 @@ func TestTriageEnvironmentRerunsTheDoneGate(t *testing.T) {
 	}
 	nodeEndCheck(t, w.s, rerun, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 	if tip := w.git("rev-parse", integrateBranch); tip != candidate {
 		t.Errorf("branch = %s, want it advanced to the candidate %s", tip, candidate)
 	}
@@ -213,7 +211,7 @@ func TestTriageChangeFailsTheDoneGateWithItsCitation(t *testing.T) {
 
 	w.answerTriage(candidate, kinds.TriageChange, "", "--- FAIL: TestX (0.10s)")
 	run := runAt(t, w.s, integrateBatch)
-	want := `Done gate lint failed; triage: change, citing "--- FAIL: TestX (0.10s)": judged so` + "\n" + asBeforeLines
+	want := `Done gate lint failed; triage: change, citing "--- FAIL: TestX (0.10s)": judged so` + "\n" + lintChoiceLine
 	if run.State != store.NodeEnded || run.Outcome != outcomeFailed || run.Output != want {
 		t.Errorf("batch = %+v, want ended failed with output %q", run, want)
 	}

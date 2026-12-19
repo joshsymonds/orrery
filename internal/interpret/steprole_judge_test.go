@@ -8,10 +8,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The judge-side interpret steps start under the role their name gives them in the role file: the gate triages, the
-// verification step and the review verifier. A triage and the verification step fall back to the judge role only when
-// their own role has no table in the file, so each test here writes the one table its scenario names.
-
 // TestStepRoleJudgeTriageStartsUnderTheTriageRole: a role file with a triage table and no judge table starts a check's
 // triage under the triage role, which is the only role it reads.
 func TestStepRoleJudgeTriageStartsUnderTheTriageRole(t *testing.T) {
@@ -63,28 +59,6 @@ func TestStepRoleJudgeStepGateTriageFallsBackToJudgeWhenNoTriageTable(t *testing
 	}
 	if agent := onlyStepGateStart(t, rig.steps).Agent; agent != roleJudge {
 		t.Errorf("triage agent = %q, want the judge role %q", agent, roleJudge)
-	}
-}
-
-// TestStepRoleJudgeVerifyStartsUnderTheVerifyRole: a role file with a verify table and no judge table starts a claimed
-// batch's verification step under the verify role.
-func TestStepRoleJudgeVerifyStartsUnderTheVerifyRole(t *testing.T) {
-	t.Parallel()
-	w := newVerifyWorld(t, claudeRole(roleVerify))
-	id := kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0)
-	if agent := verifyStart(t, w, id).Agent; agent != roleVerify {
-		t.Errorf("verification agent = %q, want the verify role %q", agent, roleVerify)
-	}
-}
-
-// TestStepRoleJudgeVerifyFallsBackToJudgeWhenNoVerifyTable: a role file with a judge table and no verify table starts a
-// claimed batch's verification step under the judge role.
-func TestStepRoleJudgeVerifyFallsBackToJudgeWhenNoVerifyTable(t *testing.T) {
-	t.Parallel()
-	w := newVerifyWorld(t, claudeRole(roleJudge))
-	id := kinds.VerifyID(runAt(t, w.s, integrateBatch), 0, 0)
-	if agent := verifyStart(t, w, id).Agent; agent != roleJudge {
-		t.Errorf("verification agent = %q, want the judge role %q", agent, roleJudge)
 	}
 }
 

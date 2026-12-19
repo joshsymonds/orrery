@@ -35,6 +35,9 @@ func ordinaryIntegration(rows Rows) (store.NodeRun, *Verification) {
 			continue
 		}
 		choice, _ := recordedVerifications(run.Result)
+		if choice == nil || choice.Unplanned != "" {
+			return store.NodeRun{}, nil
+		}
 		return run, choice
 	}
 	return store.NodeRun{}, nil

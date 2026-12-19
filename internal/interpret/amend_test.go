@@ -298,7 +298,7 @@ func amendmentRecomputesGreenAtTheStoredBase(images *worldImages) func(t *testin
 	return func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
-		w, candidate := images.integrateWorld(t, atCaptured)
+		w, candidate := images.integrateWorld(t, atGatePassed)
 		w.pass()
 		if stored := epicOf(t, w.s).StoredBase; stored != candidate {
 			t.Fatalf("stored base = %s, want the candidate %s", stored, candidate)
@@ -372,7 +372,7 @@ func amendmentRecomputesGreenAtTheStoredBase(images *worldImages) func(t *testin
 			t.Fatalf("EpicFlow: %v", err)
 		}
 		rows := kinds.Rows{Epic: flow.Epic, Runs: flow.Runs, Checks: flow.Checks, Evidence: flow.Evidence}
-		if missing := kinds.Unbuilt(rows); len(missing) != 0 {
+		if missing := kinds.IntegratedUnbuilt(rows); len(missing) != 0 || !kinds.GreenAt(rows, candidate)["R1"] {
 			t.Errorf("Unbuilt after the amendment = %q, want R1's proof found", missing)
 		}
 	}

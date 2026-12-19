@@ -26,20 +26,14 @@ func undeterminedRun(id string) store.EvidenceRun {
 // cause.
 func TestJudgeUndeterminedCapture(t *testing.T) {
 	t.Parallel()
-	node := batchNode(testRev, composedOne(), true)
+	node := checkedMerge()
 	carried := "R1 green: the judge found undetermined its exit-0 capture (" + judgeMissing +
 		"), so its verdict at the stored base base-1 carries"
-	checkDecisions(t, Integrate{}, []decideCase{
+	checkDecisions(t, TakeMain{}, []decideCase{
 		{
 			"a Requirement green at the base carries", node,
-			restingRows(gatesPassed(), undeterminedRun(workID("capture R1")), greenCapture("capture R2", true)),
-			Action{Kind: ActAdvance, Output: carried + "\nR2 green\nR3 not yet green"},
-		},
-		{
-			"a Requirement not green at the base is not yet green, with what was missing", node,
-			restingRows(gatesPassed(), greenCapture("capture R1", true), undeterminedRun(workID("capture R2"))),
-			Action{Kind: ActAdvance, Output: "R1 green\nR2 not yet green: its capture exited 0 and was judged " +
-				"undetermined: " + judgeMissing + "\nR3 not yet green"},
+			restingRows(gatesPassed(), undeterminedRun(workID("capture R1"))),
+			Action{Kind: ActAdvance, Output: mergedLine + carried + "\nR2 not yet green\nR3 not yet green"},
 		},
 	})
 }
@@ -51,7 +45,7 @@ func TestJudgeUndeterminedGreenAtNeedsTheBase(t *testing.T) {
 	t.Parallel()
 	batch, green := greenBatch()
 	passing := store.NodeRun{
-		ID: "carry-run", Kind: "integrate", Attempt: 1, State: store.NodeEnded, Outcome: outcomePassed,
+		ID: "carry-run", Kind: kindTakeMain, Attempt: 1, State: store.NodeEnded, Outcome: outcomePassed,
 		Revision: "cand-1",
 	}
 	rows := Rows{

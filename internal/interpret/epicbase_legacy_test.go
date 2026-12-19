@@ -45,11 +45,8 @@ func legacyEpicRows(runs ...store.NodeRun) kinds.Rows {
 	return kinds.Rows{Epic: epic, Runs: append([]store.NodeRun{runningPlan(1)}, runs...)}
 }
 
-// TestEpicBaseLegacyPlanEndsBuiltWhenNoSyncHoldsIt: an epic shaped as the migration leaves it, whose sync run ended
-// skipped, has its plan end. The passed sync run that moved its stored base counts as the capture that makes R1 green
-// at that base, so the plan ends built. The plan does not end while a sync run still runs under it, and it parks
-// unbuilt when that sync's capture of R1 is missing.
-func TestEpicBaseLegacyPlanEndsBuiltWhenNoSyncHoldsIt(t *testing.T) {
+// A migrated sync's capture cannot stand in for an integrated claim.
+func TestEpicBaseLegacySyncDoesNotEstablishAnIntegratedClaim(t *testing.T) {
 	t.Parallel()
 	redNode := workflow.Node{ID: "red", Kind: "evidence", Settings: &workflow.Settings{At: "base"}}
 	flow := append([]workflow.Node{redNode}, planWithChecks(batchNode())...)
@@ -61,22 +58,14 @@ func TestEpicBaseLegacyPlanEndsBuiltWhenNoSyncHoldsIt(t *testing.T) {
 	passed.Output = "merged"
 	redOfR1 := redRun(red, "R1", evidence.VerdictFails, true)
 	captured := captureRun(passed, "R1")
-	unbuiltR1 := "epic not built: R1 is not green at the stored base " + legacyStored
-	// recapture is orreryd's recapture of R1 at the stored base, applied, whose green run captured nothing.
-	recapture := recaptureOfR1(store.AmendmentApplied)
-	recapture.StoredBase = legacyStored
-	recapturedNothing := store.EvidenceRun{
-		ID: recaptureGreen, Item: "R1", Revision: legacyStored, Phase: evidence.PhaseGreen, State: "ended",
-		NotCaptured: "the capture command is missing",
-	}
 	requirements := []store.ChangeRequirement{itemRequirement("R1")}
 	decideCases(t, []decideCase{
 		{
-			name: "skipped and passed syncs end the plan built, with R1 green at the stored base",
+			name: "a prior sync capture alone cannot establish an integrated claim",
 			flow: flow,
 			rows: withEvidence(legacyEpicRows(red, skipped, passed), requirements, redOfR1, captured),
 			reg:  reg,
-			want: []Action{{Kind: ActEnd, Ends: []store.NodeEnd{{Path: "plan", Outcome: "complete"}}, Built: true}},
+			want: []Action{{Kind: ActParkEpic, Reason: unclaimedR1, Trigger: unbuiltTrigger(unclaimedR1)}},
 		},
 		{
 			name: "a sync run still running holds the plan",
@@ -85,25 +74,6 @@ func TestEpicBaseLegacyPlanEndsBuiltWhenNoSyncHoldsIt(t *testing.T) {
 				requirements, redOfR1, captured),
 			reg:  reg,
 			want: []Action{{Kind: ActRun, Path: "plan", NodeKind: "plan"}},
-		},
-		{
-			name: "a passed sync without R1's capture at the stored base recaptures R1 there",
-			flow: flow,
-			rows: withEvidence(legacyEpicRows(red, skipped, passed), requirements, redOfR1),
-			reg:  reg,
-			want: []Action{{Kind: ActRecapture, Items: []string{"R1"}}},
-		},
-		{
-			name: "a passed sync whose recapture of R1 did not pass leaves the epic unbuilt",
-			flow: flow,
-			rows: recapturing(
-				withEvidence(legacyEpicRows(red, skipped, passed), requirements, redOfR1, recapturedNothing),
-				recapture,
-			),
-			reg: reg,
-			want: []Action{{
-				Kind: ActParkEpic, Reason: unbuiltR1, Trigger: unbuiltTrigger(unbuiltR1),
-			}},
 		},
 	})
 }

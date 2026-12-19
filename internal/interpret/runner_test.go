@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 	"github.com/joshsymonds/orrery/internal/workflow"
@@ -238,13 +240,55 @@ func runPlan(outcome string) store.PlannerTurnResult {
 	}
 }
 
-// completeTurn claims the test epic's next turn and completes it with plan.
+// completeTurn records the planner's selection on the step that commissioned the tasks.
 func completeTurn(t *testing.T, s *store.Store, plan store.PlannerTurnResult) {
+	t.Helper()
+	completeWithSelection(t, s, plan, allDoneGates(t, s))
+}
+
+const lintChoiceLine = "verification ran Done gate lint: check the candidate"
+
+func allDoneGates(t *testing.T, s *store.Store) string {
+	t.Helper()
+	gates := []kinds.GateChoice{}
+	for _, name := range epicOf(t, s).DoneGates {
+		gates = append(gates, kinds.GateChoice{Gate: name, Run: true, Reason: "check the candidate"})
+	}
+	data, err := json.Marshal(map[string]any{"gates": gates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func storeTurnSelection(t *testing.T, s *store.Store, seq int64, plan store.PlannerTurnResult, selection string) {
+	t.Helper()
+	step := fmt.Sprintf("planner-step-%d", seq)
+	result, err := json.Marshal(map[string]string{"outcome": plan.Outcome, "verification": selection})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ApplyEngine(t.Context(), []store.EngineOp{
+		store.StepAdd{ID: step, Agent: "planner", Epic: runEpic, ReadOnly: true, DoneValue: "done"},
+		store.StepReturn{ID: step, Result: string(result)},
+		store.StepEnd{ID: step, End: "done", Status: "done"},
+	}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetTurnStep(t.Context(), runEpic, seq, step); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func completeWithSelection(t *testing.T, s *store.Store, plan store.PlannerTurnResult, selection string) {
 	t.Helper()
 	ctx := context.Background()
 	turn, err := s.ClaimTurn(ctx, runEpic, runClock())
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
+	}
+	if len(plan.Tasks) > 0 {
+		storeTurnSelection(t, s, turn.Seq, plan, selection)
 	}
 	if err = s.CompleteTurn(ctx, runEpic, turn.Seq, plan, runClock()); err != nil {
 		t.Fatalf("CompleteTurn of turn %d: %v", turn.Seq, err)

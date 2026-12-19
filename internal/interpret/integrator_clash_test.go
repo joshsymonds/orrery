@@ -64,8 +64,6 @@ func TestIntegratorClashSendsTheTaskBackWithItsExplanationAndTheDiff(t *testing.
 	w.pass()
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 
 	reason := clashSentBackReason(t, w.s)
 	if !strings.Contains(reason, "task integrator round 1 clashed: both sides decide the title") {
@@ -88,8 +86,6 @@ func TestIntegratorClashRepeatedFailedRoundSendsTheTaskBack(t *testing.T) {
 	w.failRound(1, "round 1\n", 1, "still red after 1.2s")
 	second := w.failRound(2, "round 2\n", 1, "still red after 2.4s")
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	w.pass()
 
 	reason := clashSentBackReason(t, w.s)
@@ -134,8 +130,6 @@ func TestIntegratorClashRepeatedEndedStepSendsTheTaskBack(t *testing.T) {
 	w.pass()
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 
 	reason := clashSentBackReason(t, w.s)
 	want := "task integrator round 2 ended as round 1 did, with no change: round 2 gave no verdict: " +
@@ -175,8 +169,6 @@ func TestIntegratorClashReasonIsCutToItsBounds(t *testing.T) {
 		taskReturn(verdictClash, "", strings.Repeat("e", 1000)))
 	w.pass()
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	w.pass()
 
 	reason := clashSentBackReason(t, w.s)

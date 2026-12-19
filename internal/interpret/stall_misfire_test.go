@@ -135,8 +135,10 @@ func TestEpicStallMisfireGatewayIntegrateMidBatch(t *testing.T) {
 	requireNoMisfire(t, w.s, 1, "a pass whose gate check ended between its walk and its stall check")
 
 	w.pass()
-	rw.captureAt(head)
-	requireNoMisfire(t, w.s, 1, "the pass that started the captures at round 1's commit")
+	if record := rw.roundRecord(1); record.Outcome != "composed" {
+		t.Fatal(record)
+	}
+	requireNoMisfire(t, w.s, 1, "the pass that composed round 1")
 }
 
 // stageStep returns a stage that stores a running step labeled with the test epic and task.

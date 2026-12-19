@@ -13,45 +13,21 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The private ordinary delivery's plan closure and integration verification. Its plan closes on the planner's complete
-// turn once the batch that integrates its work passes, with no planner turn to confirm it, and its integrate runs record
-// the verification the planner selected with that work in place of starting a verification step.
-
 // turnSucceeded is the state of a planner turn whose return the planner runner stored.
 const turnSucceeded = "succeeded"
-
-// closesPlan reports whether the passed batch of run closes the plan the planner already declared complete
-// (kinds.ClosesPlan), so its end writes no trigger. Only the ordinary delivery closes a plan so.
-func (p pass) closesPlan(run store.NodeRun) bool {
-	return p.ordinary && kinds.ClosesPlan(run, p.rows)
-}
-
-// completeIntegrated decides the end of an ordinary plan run whose kind ends it and whose walks have settled: built when
-// every Requirement is claimed by integrated work (kinds.IntegratedUnbuilt), which the release then proves, and otherwise
-// the park that wakes the planner with what is unbuilt. Nothing is recaptured: integration captures nothing.
-func (p pass) completeIntegrated(run store.NodeRun, ends []store.NodeEnd) []Action {
-	missing := kinds.IntegratedUnbuilt(p.rows)
-	if len(missing) == 0 {
-		return []Action{{Kind: ActEnd, Ends: ends, Built: true}}
-	}
-	reason := "epic not built: " + strings.Join(missing, "; ")
-	id := store.NodeRunID(p.rows.Epic.ID, run.Path, run.Round, fmt.Sprintf("unbuilt after turn %d", p.highestTurn()))
-	trigger := &store.NodeTrigger{ID: triggerPrefix + id, Cause: reason}
-	return []Action{{Kind: ActParkEpic, Reason: reason, Trigger: trigger}}
-}
 
 // plannerTurns is what plannedSelection reads of a planner turn's step: the store's step row by id.
 type plannerTurns interface {
 	Step(ctx context.Context, id string) (store.StepRow, error)
 }
 
-// recordPlanned records the verification of act's target from the selection the planner returned
-// (plannedVerification), with each Done gate's always-ness read as its check resolves it and within the scope of the
-// target, as recordVerify records a step's choice. A store read that fails returns its error, and the next pass tries
-// again.
-func (r *Runner) recordPlanned(
-	ctx context.Context, epic store.ChangeRow, act Action, target verifyTarget, at time.Time,
-) error {
+// verify records the planner selection for the batch or merged round. A failed store read
+// leaves the record untouched so the next pass retries.
+func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
+	target, err := verifyTargetOf(act)
+	if err != nil {
+		return err
+	}
 	scope := kinds.VerifyScopeOf(act.Run, kinds.Rows{Epic: epic}, target.seq)
 	gates := func() []kinds.DoneGate { return doneGatesOf(r.resolveDoneGates(ctx, epic)) }
 	chosen, err := plannedVerification(ctx, r.store, epic.Turns, act.Run.Result, gates, scope)
@@ -65,8 +41,8 @@ func (r *Runner) recordPlanned(
 // the planner's selection (kinds.SettlePlannedVerification) against gates, read only when a selection is, and scope.
 // The selection is read from the turn the run's first record read (kinds.PlannedTurn), so every record of one attempt
 // runs under one selection, and otherwise from the latest succeeded turn that returned one (plannedSelection). A turn
-// that cannot be read, or no turn with a selection, records the verification as unplanned with why, never the
-// fallback, so the integrate run fails with it and the planner is woken to choose.
+// that cannot be read, or no turn with a selection, records the verification as unplanned with why. The run fails
+// and wakes the planner to choose again.
 func plannedVerification(
 	ctx context.Context, steps plannerTurns, turns []store.EpicTurn, result string, gates func() []kinds.DoneGate,
 	scope kinds.VerifyScope,

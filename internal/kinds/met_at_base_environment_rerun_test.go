@@ -69,7 +69,7 @@ func TestMetAtBaseQuestionEnvironmentExitRerunJudgedHolds(t *testing.T) {
 }
 
 // TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase checks that when a red run exited store.EnvironmentExit and its
-// rerun passed at the epic's base on an evidence node run that ended passed, Unbuilt does not say the Requirement has no
+// rerun passed at the epic's base on an evidence node run that ended passed, MetAtBase does not say the Requirement has no
 // red at the epic's base. The Requirement is green at the stored base, so it lacks no proof at all.
 func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 	t.Parallel()
@@ -87,8 +87,8 @@ func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 		Runs:     []store.NodeRun{envNodeRunAtBase(), integrated},
 		Evidence: []store.EvidenceRun{envRedExited("R1"), envRedPassed("R1 rerun"), green},
 	}
-	if got := Unbuilt(rows); got != nil {
-		t.Errorf("Unbuilt() = %v, want nil: the rerun passed at the epic's base", got)
+	if got := MetAtBase(Node{Run: envNodeRunAtBase()}, rows); got != nil {
+		t.Errorf("MetAtBase() = %v, want nil: the rerun passed at the epic's base", got)
 	}
 	if got := MetAtBase(node, rows); got != nil {
 		t.Errorf("MetAtBase() = %v, want nil: the rerun passed, so it does not hold at the base", got)
@@ -139,7 +139,7 @@ func TestMetAtBaseQuestionEnvironmentExitNoRerun(t *testing.T) {
 }
 
 // TestMetAtBaseQuestionEnvironmentExitFirstRunPassedIsRedAtBase checks that a first red run with no rerun that passed at
-// the epic's base still counts as red at the base, so Unbuilt does not name the Requirement for it.
+// the epic's base still counts as red at the base, so MetAtBase does not name the Requirement for it.
 func TestMetAtBaseQuestionEnvironmentExitFirstRunPassedIsRedAtBase(t *testing.T) {
 	t.Parallel()
 	r1 := store.ChangeRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
@@ -155,7 +155,7 @@ func TestMetAtBaseQuestionEnvironmentExitFirstRunPassedIsRedAtBase(t *testing.T)
 		Runs:     []store.NodeRun{envNodeRunAtBase(), integrated},
 		Evidence: []store.EvidenceRun{envRedPassed("R1"), green},
 	}
-	if got := Unbuilt(rows); got != nil {
-		t.Errorf("Unbuilt() = %v, want nil: the first red run passed at the epic's base", got)
+	if got := MetAtBase(Node{Run: envNodeRunAtBase()}, rows); got != nil {
+		t.Errorf("MetAtBase() = %v, want nil: the first red run passed at the epic's base", got)
 	}
 }

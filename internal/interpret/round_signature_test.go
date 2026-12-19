@@ -127,8 +127,6 @@ func TestTaskRoundsLostAtARestartTwiceWakeThePlanner(t *testing.T) {
 	}
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 	if status := taskStatus(t, w.s, 2); status != taskOpen {
 		t.Errorf("task 2 status = %q, want open: sent back", status)
 	}

@@ -23,7 +23,7 @@ func plannedTurn() store.EpicTurn {
 // plannedScope is integrateEpic's scope for its batch of T1.
 func plannedScope() VerifyScope {
 	return VerifyScope{
-		Tests: []string{"R1"}, Items: []string{"R1", "R2"}, Floor: []string{"R1", "R2"}, Fallback: []string{"R1", "R2"},
+		Tests: []string{"R1"},
 	}
 }
 
@@ -71,9 +71,6 @@ func TestSettlePlannedVerificationIgnoresRequirementCaptures(t *testing.T) {
 	selection := `{"gates":[{"gate":"just check","run":true,"reason":"go"},{"gate":"just lint","run":true,` +
 		`"reason":"go"}],"requirements":[{"requirement":"R1","capture":true,"reason":"T1 claims it"}]}`
 	settled := SettlePlannedVerification(plannedTurn(), selection, plannedGates(), plannedScope())
-	if len(settled.Requirements) != 0 {
-		t.Errorf("requirements recorded %+v, want none", settled.Requirements)
-	}
 	want := []string{
 		"Requirement R1: integration captures no Requirement, and the release proves each on the integrated candidate",
 	}
@@ -119,7 +116,7 @@ func TestPlannedTurn(t *testing.T) {
 		want         int64
 	}{
 		{"nothing recorded", conflicted, 0},
-		{"a step's choice", composedOne(), 0},
+		{"another settled selection", composedOne(), 1},
 		{"the batch's record", withRecorded(conflicted, &batch, nil), 4},
 		{
 			"the first round's record wins over the batch's",
@@ -139,11 +136,11 @@ func TestPlannedTurn(t *testing.T) {
 func TestOrdinaryIntegrateReadsThePlannersSelection(t *testing.T) {
 	t.Parallel()
 	node := batchNode(testRev, unverifiedOne, false)
-	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{{
+	checkDecisions(t, Integrate{}, []decideCase{{
 		"unrecorded selection is read from the planner",
 		node,
 		Rows{Epic: integrateEpic()},
-		Action{Kind: ActVerify, IDs: []string{VerifyID(node.Run, 0, 0)}, Items: []string{VerifyPlanned}},
+		Action{Kind: ActVerify},
 	}})
 }
 
@@ -162,7 +159,7 @@ func TestOrdinaryIntegrateRunsEveryChosenDoneGateAndCapturesNothing(t *testing.T
 		"verification ran Done gate just check: the change is Go",
 		"verification ran Done gate just lint: the change is Go",
 	}, "\n")
-	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{
+	checkDecisions(t, Integrate{}, []decideCase{
 		{
 			"first chosen gate starts",
 			batchNode(testRev, result, false),
@@ -200,7 +197,7 @@ func TestOrdinaryIntegrateFloorsThePlannersSkip(t *testing.T) {
 		{Gate: "just check", Run: true, Floor: FloorUnmentioned},
 		{Gate: "just lint", Run: false, Reason: "no lint config changed"},
 	}
-	if !reflect.DeepEqual(settled.Gates, want) || settled.Unplanned != "" || settled.Fallback != "" {
+	if !reflect.DeepEqual(settled.Gates, want) || settled.Unplanned != "" {
 		t.Fatalf("settled %+v, want gates %+v with no fallback", settled, want)
 	}
 	always := SettlePlannedVerification(
@@ -210,7 +207,7 @@ func TestOrdinaryIntegrateFloorsThePlannersSkip(t *testing.T) {
 		t.Fatalf("an always gate was skipped: %+v", always.Gates)
 	}
 	result := withRecorded(unverifiedOne, &settled, nil)
-	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{{
+	checkDecisions(t, Integrate{}, []decideCase{{
 		"the skipped gate starts no check",
 		batchNode(testRev, result, false),
 		Rows{Epic: integrateEpic(), Checks: []store.NodeCheck{passedCheck("done 1")}},
@@ -230,14 +227,14 @@ func TestOrdinaryIntegrateNeverFallsBack(t *testing.T) {
 		"no run flag": `{"gates":[{"gate":"just check","reason":"go"}]}`,
 	} {
 		settled := SettlePlannedVerification(plannedTurn(), selection, plannedGates(), plannedScope())
-		if settled.Unplanned == "" || settled.Fallback != "" || len(settled.Gates) != 0 {
+		if settled.Unplanned == "" || len(settled.Gates) != 0 {
 			t.Errorf("%s: settled %+v, want unplanned with no gate and no fallback", name, settled)
 		}
 	}
 	unplanned := Verification{Step: "planner turn 1", Unplanned: "planner turn 1 returned no verification selection"}
 	result := withRecorded(unverifiedOne, &unplanned, nil)
 	cause := "the planner chose no verification for the candidate: planner turn 1 returned no verification selection"
-	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{
+	checkDecisions(t, Integrate{}, []decideCase{
 		{
 			"unplanned checks refs",
 			batchNode(testRev, result, false),
@@ -286,14 +283,14 @@ func TestOrdinaryIntegrateRoundReadsThePlannersSelection(t *testing.T) {
 		}
 		return checks
 	}
-	checkDecisions(t, Integrate{Ordinary: true}, []decideCase{
+	checkDecisions(t, Integrate{}, []decideCase{
 		{
 			"round selection is read from the planner",
 			node,
 			Rows{Epic: epic, Rounds: []store.IntegrateRound{merged}},
 			Action{
-				Kind: ActVerify, IDs: []string{VerifyID(node.Run, 2, 1)},
-				Items: []string{VerifyPlanned, "2", "1"}, Revision: "merge-1",
+				Kind:  ActVerify,
+				Items: []string{"2", "1"}, Revision: "merge-1",
 			},
 		},
 		{
@@ -376,14 +373,31 @@ func TestPlannedSelectionRefusals(t *testing.T) {
 	}
 }
 
-// TestPublicIntegrateStillStartsTheVerificationStep: the public integrate kind is unchanged.
-func TestPublicIntegrateStillStartsTheVerificationStep(t *testing.T) {
+func TestVerificationNeedsPlannerTurn(t *testing.T) {
 	t.Parallel()
-	node := batchNode(testRev, unverifiedOne, false)
-	checkDecisions(t, Integrate{}, []decideCase{{
-		"public batch starts its verification step",
+	choice := Verification{Step: "standalone step", Deferred: DeferredToRelease, Gates: []GateChoice{
+		{Gate: "just check", Reason: "skip"}, {Gate: "just lint", Reason: "skip"},
+	}}
+	node := batchNode(testRev, verifiedOne(choice), true)
+	if act := (Integrate{}).Decide(
 		node,
 		Rows{Epic: integrateEpic()},
-		Action{Kind: ActVerify, IDs: []string{VerifyID(node.Run, 0, 0)}, Items: []string{VerifyStart}},
-	}})
+	); act.Kind != ActEnd || act.Outcome != outcomeFailed ||
+		!strings.Contains(act.Output, "planner turn") {
+		t.Errorf("batch accepted a selection without a planner turn: %+v", act)
+	}
+	node.Run.Result = withRecorded(unverifiedOne, nil, []RoundVerification{{Task: 2, Round: 1, Verification: choice}})
+	if round, _, ok := roundVerification(node.Run, 2, 1); !ok || round.Unplanned == "" {
+		t.Errorf("unbound round: %+v", round)
+	}
+	run, rows := closingRows()
+	run.Result = verifiedOne(choice)
+	if ClosesPlan(run, rows) {
+		t.Error("closed plan on unbound selection")
+	}
+	review, _ := ordinaryWitnessRows()
+	review.Runs[0].Result = verifiedOne(choice)
+	if _, _, err := OrdinaryWitness(review); err == nil || !strings.Contains(err.Error(), "no current integration") {
+		t.Errorf("unbound review witness: %v", err)
+	}
 }

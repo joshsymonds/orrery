@@ -22,7 +22,7 @@ func TestEpicBaseNoSyncOriginAheadStartsNoSync(t *testing.T) {
 	// The identity a merge of origin's main would be committed under, so that a sync that started would merge it.
 	w.git("config", "user.name", "Test")
 	w.git("config", "user.email", "test@example.invalid")
-	candidate := w.toCaptured()
+	candidate := w.toGatePassed()
 	originHead := mergeOriginCommit(t, origin, "origin.txt")
 	if got := epicOf(t, w.s).StoredBase; got != w.base {
 		t.Fatalf("stored base = %s before the batch passes, want the base %s", got, w.base)
@@ -47,8 +47,6 @@ func TestEpicBaseNoSyncOriginAheadStartsNoSync(t *testing.T) {
 	w.accept(4, candidate, two)
 	noSyncPass(t, w)
 	w.endGate(integrateNextBatch, 0, "")
-	noSyncPass(t, w)
-	w.endCapture(integrateNextBatch)
 	noSyncPass(t, w)
 	next := w.candidate(integrateNextBatch)
 	if got := epicOf(t, w.s).StoredBase; got != next {

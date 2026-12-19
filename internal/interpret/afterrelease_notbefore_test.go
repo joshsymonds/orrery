@@ -3,9 +3,7 @@ package interpret
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -82,44 +80,8 @@ func newHostedWalkWorld(t *testing.T) (*integrateWorld, *hostexectest.Recorder, 
 	}, controller, epicHost
 }
 
-// TestAfterReleaseNotBeforePromptTellsTheStep: the verification prompt of a batch whose Requirements include one marked
-// read after release gives that Requirement a line saying the release's last step reads it, so no verification captures
-// it before release, and a choice naming it captures nothing. The unmarked Requirement gets no such line, and the role
-// text says the same in its own sentence.
-func TestAfterReleaseNotBeforePromptTellsTheStep(t *testing.T) {
-	t.Parallel()
-	marked := notBeforeRequirement("R2", "the release lands", true)
-	unmarked := notBeforeRequirement("R1", "the runner runs", false)
-	prompt, err := verifyPrompt(verifyFacts{
-		what: "the candidate of " + integrateBatch, base: "base-1", head: "head-1",
-		requirements: []store.ChangeRequirement{unmarked, marked},
-	})
-	if err != nil {
-		t.Fatalf("verifyPrompt: %v", err)
-	}
-	unmarkedItem, errUnmarked := json.Marshal(unmarked.Item)
-	markedItem, errMarked := json.Marshal(marked.Item)
-	if errUnmarked != nil || errMarked != nil {
-		t.Fatalf("encode items: %v, %v", errUnmarked, errMarked)
-	}
-	want := "\n## Requirements\n" +
-		"- R1: the runner runs\n  evidence: a judge reads the run\n  kind: test\n" +
-		"  evidence item: " + string(unmarkedItem) + "\n" +
-		"- R2: the release lands\n  evidence: a judge reads the run\n  kind: test\n" +
-		"  evidence item: " + string(markedItem) + "\n" +
-		afterReleaseLine + "\n" +
-		"\n## Captured whatever you choose\n"
-	if !strings.Contains(prompt, want) {
-		t.Errorf("prompt lacks the Requirements section %q:\n%s", want, prompt)
-	}
-	const sentence = "A Requirement whose evidence item is marked read after release is read by the release's last step"
-	if !strings.Contains(verifyRole, sentence) {
-		t.Errorf("role text lacks %q:\n%s", sentence, verifyRole)
-	}
-}
-
 // walkHostedBatch walks the batch of w, a hosted world with task 1 claiming the marked R2 and task 2 the unmarked R1, to
-// passed: both tasks are planned and accepted, the batch's Done gate passes, R1's capture passes, and the pass that advances
+// passed: both tasks are planned and accepted, the batch's Done gate passes, and the pass that advances
 // the branch runs. It returns the batch's candidate.
 func walkHostedBatch(t *testing.T, w *integrateWorld) string {
 	t.Helper()
@@ -140,14 +102,12 @@ func walkHostedBatch(t *testing.T, w *integrateWorld) string {
 	candidate := w.candidate(integrateBatch)
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
-	w.endCapture(integrateBatch)
-	w.pass()
 	return candidate
 }
 
 // TestAfterReleaseNotBeforeOffControllerBatch: an epic stored on a host other than the controller's, with R2 marked read
 // after release and R1 unmarked, and a task claiming R2, walks its integrate batch to passed with no pass error, starts no
-// run of R2 before its landing, captures R1 at the candidate as before, and never has the controller's host resolve the
+// run of R2 before its landing, defers R1 to release, and never has the controller's host resolve the
 // candidate while the epic's host does. Each claim is a subtest on a world of its own.
 func TestAfterReleaseNotBeforeOffControllerBatch(t *testing.T) {
 	t.Parallel()
@@ -184,16 +144,17 @@ func TestAfterReleaseNotBeforeOffControllerBatch(t *testing.T) {
 			}
 		}
 	})
-	t.Run("captures the unmarked Requirement at the candidate as before", func(t *testing.T) {
+	t.Run("defers only the unmarked Requirement to candidate proof", func(t *testing.T) {
 		t.Parallel()
 		w, _, _ := newHostedWalkWorld(t)
-		candidate := walkHostedBatch(t, w)
-		want := []evidenceCall{{
-			id: workID(t, w.s, integrateBatch, "capture R1"), epic: runEpic, item: "R1", revision: candidate,
-			phase: evidence.PhaseGreen,
-		}}
-		if !reflect.DeepEqual(w.fakes.evidence.calls, want) {
-			t.Errorf("evidence runs = %+v, want %+v", w.fakes.evidence.calls, want)
+		walkHostedBatch(t, w)
+		if run := runAt(
+			t,
+			w.s,
+			integrateBatch,
+		); len(w.fakes.evidence.calls) != 0 ||
+			!strings.Contains(run.Output, "release proves R1 on the integrated candidate") {
+			t.Fatalf("unexpected proof: %+v", run)
 		}
 	})
 	t.Run("never asks the controller's host to resolve the candidate, which the epic's host does", func(t *testing.T) {

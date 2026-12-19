@@ -17,7 +17,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
-	"github.com/joshsymonds/orrery/internal/ordinary"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
@@ -73,7 +72,6 @@ type Store interface {
 	LabelledSteps(ctx context.Context, epic, task string) ([]store.StepRow, error)
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	ParkEpicWaking(ctx context.Context, epic, reason string, trigger store.NodeTrigger, at time.Time) error
-	RecaptureEvidence(ctx context.Context, epic string, ids []string, at time.Time) error
 	EndPlanBuilt(ctx context.Context, epic string, ends []store.NodeEnd, at time.Time) error
 	EndTakeMain(ctx context.Context, epic string, end store.TakeMainEnd, at time.Time) error
 	EpicsTakingMain(ctx context.Context) (map[string]bool, error)
@@ -370,7 +368,7 @@ func New(cfg Config) *Runner {
 		originHead: cfg.OriginHead, limitOrigin: originLimit, heldRetry: cfg.HeldRetry, listen: cfg.Drives,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
-			kindPlan:      kinds.Plan{Ordinary: ordinary.Enabled()},
+			kindPlan:      kinds.Plan{},
 			kindBuild:     kinds.Build{},
 			kindGate:      kinds.Gate{},
 			kindCommand:   kinds.Command{},
@@ -378,7 +376,7 @@ func New(cfg Config) *Runner {
 			kindOwned:     kinds.Owned{},
 			kindAgent:     kinds.Agent{},
 			kindCost:      kinds.Cost{},
-			kindIntegrate: kinds.Integrate{Ordinary: ordinary.Enabled()},
+			kindIntegrate: kinds.Integrate{},
 			kindRelease:   kinds.Release{},
 		},
 		signal:      make(chan struct{}, 1),
@@ -998,8 +996,6 @@ func (r *Runner) carry(ctx context.Context, epic store.ChangeRow, act Action) er
 		err = r.store.StartNodes(ctx, epic.ID, nil, act.Trigger, at)
 	case ActParkEpic:
 		err = r.store.ParkEpicWaking(ctx, epic.ID, act.Reason, *act.Trigger, at)
-	case ActRecapture:
-		err = r.store.RecaptureEvidence(ctx, epic.ID, act.Items, at)
 	case ActBatch:
 		err = r.endBatch(ctx, epic, act, at)
 	case ActTakeMain:

@@ -22,8 +22,8 @@ const (
 )
 
 // toFailedSecondBatch runs a world on the built-in epic until its second batch has failed its Done gate. Red is judged
-// fails at base, its cost check at base ends, and the plan's first task is built, accepted and integrated green, so R1
-// is green at the stored base. A second turn plans one more task, which is built and accepted on that stored base, and
+// fails at base, its cost check at base ends, and the plan's first task is built, accepted and integrated, so R1
+// has an integrated claim. A second turn plans one more task, which is built and accepted on that stored base, and
 // its batch's Done gate fails. It returns the world and the second batch's candidate.
 func toFailedSecondBatch(t *testing.T) (*integrateWorld, string) {
 	t.Helper()
@@ -35,15 +35,13 @@ func toFailedSecondBatch(t *testing.T) (*integrateWorld, string) {
 	w.pass()
 	completeTurn(t, w.s, store.PlannerTurnResult{
 		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask("only", "b.go")}, Outline: "one task",
-		Outcome: "complete",
+		Outcome: "work",
 	})
 	w.pass()
 	w.accept(1, w.base, w.commit(w.base, "b.go", "one\n"))
 	w.pass()
 	stored := w.candidate(firstBuiltBatch)
 	w.endGate(firstBuiltBatch, 0, "")
-	w.pass()
-	w.endCapture(firstBuiltBatch)
 	w.pass()
 	if epic := epicOf(t, w.s); epic.StoredBase != stored {
 		t.Fatalf("stored base = %q after the first batch, want its candidate %s", epic.StoredBase, stored)
@@ -65,13 +63,10 @@ func toFailedSecondBatch(t *testing.T) (*integrateWorld, string) {
 	return w, candidate
 }
 
-// greenBatch passes the Done gate and the capture of the running batch at path, a pass apart, and passes once more so
-// the batch checks its refs and advances.
+// greenBatch passes the Done gate and drives the batch through advancement.
 func (w *integrateWorld) greenBatch(path string) {
 	w.t.Helper()
 	w.endGate(path, 0, "")
-	w.pass()
-	w.endCapture(path)
 	w.pass()
 }
 
@@ -92,10 +87,8 @@ func (w *integrateWorld) requireRerunGate(path, candidate string) {
 	}
 }
 
-// requirePassedRerun fails unless the batch at path ended passed at attempt 1, the epic's branch and stored base are at
-// candidate, the epic has no candidate, and a pending trigger is the one the passed batch writes, which wakes the planner.
-// The settled passes may park the epic too, once the batch's drives have ended, so the triggers are not counted.
-func (w *integrateWorld) requirePassedRerun(path, candidate string) {
+// An orphaned rerun wakes the planner. A retry that closes its plan needs no confirmation turn.
+func (w *integrateWorld) requirePassedRerun(path, candidate string, wantWake bool) {
 	w.t.Helper()
 	if run := runAt(w.t, w.s, path); run.State != store.NodeEnded || run.Outcome != outcomePassed || run.Attempt != 1 {
 		w.t.Errorf("batch = %+v, want ended passed at attempt 1", run)
@@ -111,18 +104,19 @@ func (w *integrateWorld) requirePassedRerun(path, candidate string) {
 		w.t.Fatalf("EpicHistory: %v", err)
 	}
 	passed := "workflow node " + path + " passed:"
-	if !slices.ContainsFunc(history.Triggers, func(trigger store.EpicTrigger) bool {
+	woke := slices.ContainsFunc(history.Triggers, func(trigger store.EpicTrigger) bool {
 		return trigger.State == triggerPending && strings.HasPrefix(trigger.Cause, passed)
-	}) {
-		w.t.Errorf("no pending trigger says %q, want the passed rerun to wake the planner", passed)
+	})
+	if woke != wantWake {
+		w.t.Errorf("pending trigger for %q = %t, want %t", passed, woke, wantWake)
 	}
 }
 
 // TestPlanWaitsForTheRetryItsCompleteTurnReturns: the planner's turn after a failed batch returns complete beside a
-// retry_node of the integrate node. With R1 green at the stored base, the plan would end built at once, and the retry
+// retry_node of the integrate node. With R1 claimed by integrated work, the plan would end built at once, and the retry
 // would then set the batch running under an ended plan, where nothing decides it. The plan waits while the action is
 // pending instead. Once it is carried out, the batch reruns under its running plan, passes and advances the branch, and
-// the next complete turn ends the plan built.
+// the same complete turn ends the plan built.
 func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -149,17 +143,7 @@ func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 	w.pass()
 	w.requireRerunGate(secondBuiltBatch, candidate)
 	w.greenBatch(secondBuiltBatch)
-	w.requirePassedRerun(secondBuiltBatch, candidate)
-	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeRunning {
-		t.Errorf("plan = %+v once the rerun passed, want running until the planner's next turn", plan)
-	}
-
-	completeTurn(
-		t,
-		w.s,
-		store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
-	)
-	w.pass()
+	w.requirePassedRerun(secondBuiltBatch, candidate, false)
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Errorf("plan = %+v, want ended complete", plan)
 	}
@@ -168,13 +152,13 @@ func TestPlanWaitsForTheRetryItsCompleteTurnReturns(t *testing.T) {
 	}
 }
 
-// toOrphanedRerun runs toFailedSecondBatch, ends the plan built on a complete turn, since R1 is green at the stored
-// base, and then reruns the failed batch by the owner's retry of the integrate node, so the batch runs under the plan
+// toOrphanedRerun runs toFailedSecondBatch, ends the plan built on a complete turn, since R1 has an integrated
+// claim, and then reruns the failed batch by the owner's retry of the integrate node, so the batch runs under the plan
 // that ended. It returns the world and the second batch's candidate.
 func toOrphanedRerun(t *testing.T) (*integrateWorld, string) {
 	t.Helper()
 	w, candidate := toFailedSecondBatch(t)
-	completeTurn(t, w.s, store.PlannerTurnResult{Decisions: []string{}, Outline: "R1 is green", Outcome: "complete"})
+	completeTurn(t, w.s, store.PlannerTurnResult{Decisions: []string{}, Outline: "R1 has landed", Outcome: "complete"})
 	w.pass()
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Fatalf("plan = %+v, want ended complete", plan)
@@ -192,7 +176,7 @@ func toOrphanedRerun(t *testing.T) (*integrateWorld, string) {
 }
 
 // TestOrphanedBatchRerunIsDrivenToItsEnd: a batch rerun under its ended plan, the plan's walk passed, runs its Done gate
-// and capture at its candidate under its new attempt, and advances the epic's branch, as its plan would have driven it.
+// at its candidate under its new attempt, and advances the epic's branch, as its plan would have driven it.
 // The review that runs after the plan holds while it runs.
 func TestOrphanedBatchRerunIsDrivenToItsEnd(t *testing.T) {
 	t.Parallel()
@@ -202,7 +186,7 @@ func TestOrphanedBatchRerunIsDrivenToItsEnd(t *testing.T) {
 	w.pass()
 	w.requireRerunGate(secondBuiltBatch, candidate)
 	w.greenBatch(secondBuiltBatch)
-	w.requirePassedRerun(secondBuiltBatch, candidate)
+	w.requirePassedRerun(secondBuiltBatch, candidate, true)
 	if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 		t.Errorf("plan = %+v, want it kept ended complete", plan)
 	}
@@ -213,7 +197,7 @@ func TestOrphanedBatchRerunIsDrivenToItsEnd(t *testing.T) {
 
 // TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere: the owner lands the failed batch's candidate by hand, as
 // the epic's branch and stored base with no candidate, after its rerun was set running under the ended plan. The rerun
-// runs its Done gate and capture there and ends passed without moving the branch, so R1 is green at the stored base
+// runs its Done gate and capture there and ends passed without moving the branch, so R1 has landed at the stored base
 // and nothing is left unbuilt.
 func TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere(t *testing.T) {
 	t.Parallel()
@@ -238,16 +222,16 @@ func TestOrphanedBatchRerunAtTheLandedStoredBaseEndsGreenThere(t *testing.T) {
 	w.pass()
 	w.requireRerunGate(secondBuiltBatch, candidate)
 	w.greenBatch(secondBuiltBatch)
-	w.requirePassedRerun(secondBuiltBatch, candidate)
+	w.requirePassedRerun(secondBuiltBatch, candidate, true)
 	read, err := w.s.EpicFlow(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("EpicFlow: %v", err)
 	}
 	rows := flowRows(read)
-	if green := kinds.GreenAt(rows, candidate); !green["R1"] {
-		t.Errorf("green at the stored base %s = %v, want R1", candidate, green)
+	if green := kinds.GreenAt(rows, candidate); green["R1"] {
+		t.Fatal("integration alone proved R1")
 	}
-	if unbuilt := kinds.Unbuilt(rows); len(unbuilt) != 0 {
+	if unbuilt := kinds.IntegratedUnbuilt(rows); len(unbuilt) != 0 {
 		t.Errorf("unbuilt = %q, want none", unbuilt)
 	}
 }

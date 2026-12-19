@@ -80,7 +80,7 @@ func (w *integrateWorld) toReproGate() string {
 }
 
 // toBuiltReproduction runs a built-in repro world until the reproduction of its batch is running. Red is judged fails
-// at base, the plan's one task is built and accepted, and the batch's Done gate and capture pass.
+// at base, the plan's one task is built and accepted, and the batch's Done gate passes.
 func toBuiltReproduction(t *testing.T) *integrateWorld {
 	t.Helper()
 	w := newReproWorld(t, pinnedTo(builtinPin(t)), viaRunnerPass())
@@ -99,8 +99,6 @@ func toBuiltReproduction(t *testing.T) *integrateWorld {
 	w.pass()
 	w.endGate(reproBuiltBatch, 0, "")
 	w.pass()
-	w.endCapture(reproBuiltBatch)
-	w.pass()
 	return w
 }
 
@@ -115,7 +113,7 @@ func reproCheckOf(t *testing.T, w *integrateWorld) string {
 	return id
 }
 
-// TestReproductionChecksCaptureAtOverlayOfBase: once the batch's Done gate and capture pass, the next pass makes the
+// TestReproductionChecksCaptureAtOverlayOfBase: once the batch's Done gate passes, the next pass makes the
 // overlay of the epic's base with the candidate's test file, pins it under the repro ref of its work, and runs the test
 // item's capture at the overlay as the reproduction check, under the work id with the item's capture and limit.
 func TestReproductionChecksCaptureAtOverlayOfBase(t *testing.T) {
@@ -123,8 +121,6 @@ func TestReproductionChecksCaptureAtOverlayOfBase(t *testing.T) {
 	w := newReproWorld(t)
 	candidate := w.toReproGate()
 	w.endGate(integrateBatch, 0, "")
-	w.pass()
-	w.endCapture(integrateBatch)
 	ran := len(w.fakes.checks.calls)
 
 	w.pass()
@@ -157,10 +153,6 @@ func TestReproductionChecksCaptureAtOverlayOfBase(t *testing.T) {
 	}
 }
 
-// TestBuiltInReproductionDecidesBuilt: on the built-in epic whose red is judged fails, a reproduction whatever it exits,
-// and whatever its judge rules, holds nothing against the plan's completion. Each lets the plan end built with the epic
-// not parked: a reproduction that exits 0 goes to its judge, whose ruling that it contradicts red the owner is not
-// asked about, and one that exits 1 agrees with red and needs no judge.
 func TestBuiltInReproductionDecidesBuilt(t *testing.T) {
 	t.Parallel()
 	for _, exit := range []int{0, 1} {
@@ -169,17 +161,20 @@ func TestBuiltInReproductionDecidesBuilt(t *testing.T) {
 			w := toBuiltReproduction(t)
 			nodeEndCheck(t, w.s, reproCheckOf(t, w), exit, "")
 			w.pass()
-			if exit == 0 {
-				judge := kinds.ReproJudgeID(runAt(t, w.s, reproBuiltBatch), "R1", 0)
-				endTaskStep(t, w.s, judge, judgeGateFailed, "failed", judgeFails("it asserts nothing the base lacks"))
-				w.pass()
+			if rulings := rulingsOf(t, w.s); len(rulings) != 0 {
+				t.Fatalf("unexpected judge rulings: %+v", rulings)
 			}
-			completeTurn(
-				t,
-				w.s,
-				store.PlannerTurnResult{Decisions: []string{}, Outline: "the batch is green", Outcome: "complete"},
-			)
-			w.pass()
+			flow, err := w.s.EpicFlow(t.Context(), runEpic)
+			if err != nil {
+				t.Fatal(err)
+			}
+			facts, _, err := kinds.OrdinaryWitness(flowRows(flow))
+			if err != nil || !strings.Contains(facts, fmt.Sprintf("exit %d", exit)) {
+				t.Fatalf("independent witness %q: %v", facts, err)
+			}
+			if len(flow.Epic.Turns) != 1 {
+				t.Fatalf("unexpected confirmation turn: %+v", flow.Epic.Turns)
+			}
 
 			if plan := runAt(t, w.s, "plan"); plan.State != store.NodeEnded || plan.Outcome != "complete" {
 				t.Errorf("plan = %+v, want ended complete", plan)
