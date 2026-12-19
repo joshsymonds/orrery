@@ -44,7 +44,7 @@ func (f *EpicFlow) MergeReceipt(want NodeCheck) (NodeCheck, error) {
 	switch {
 	case got.ID == "":
 		return NodeCheck{}, ErrNoNodeCheck
-	case got.State != NodeEnded || got.Ended.IsZero() || got.NotRun != "" || got.Stopped != "" || got.Grant == "" || got.Holder == "":
+	case !got.completedMergeCheck():
 		return NodeCheck{}, fmt.Errorf(
 			"no completed admitted check %s (%s %s %s): %w",
 			got.ID,
@@ -66,4 +66,9 @@ func (f *EpicFlow) MergeReceipt(want NodeCheck) (NodeCheck, error) {
 		)
 	}
 	return got, nil
+}
+
+func (c NodeCheck) completedMergeCheck() bool {
+	return c.State == NodeEnded && !c.Ended.IsZero() && c.NotRun == "" && c.Stopped == "" &&
+		c.Grant != "" && c.Holder != ""
 }

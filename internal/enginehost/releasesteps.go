@@ -69,13 +69,8 @@ func (n *NodeChecks) SetReleaseFence(f func(context.Context, store.NodeCheck) (s
 // release credential. Use the release run's immutable work ID and verify its
 // entire invocation against the stored step before exposing that context.
 func (n *NodeChecks) prepareCheck(ctx context.Context, gate *gateRun, check store.NodeCheck) error {
-	merge := store.IsOrdinaryMergeCheck(check)
-	if merge && (n.releaseFence == nil || check.Gate == "" || check.Step != "") {
-		return fmt.Errorf("merge gate %s lacks a release fence", check.ID)
-	}
-	step := releaseStepArgv(check.Argv) && check.Step == "" && check.Gate == ""
-	if merge || step && n.releaseFence != nil {
-		gate.releaseFence = func(ctx context.Context) (string, error) { return n.releaseFence(ctx, check) }
+	if err := n.setCheckFence(gate, check); err != nil {
+		return err
 	}
 	ruled := FleetRuled(n.pools)
 	if check.Step != "" {
@@ -228,6 +223,18 @@ func verifyMergeCheckout(ctx context.Context, plan gatePlan, revision string) er
 	}
 	if dirty != "" {
 		return fmt.Errorf("merge gate checkout at %s changed before launch", revision)
+	}
+	return nil
+}
+
+func (n *NodeChecks) setCheckFence(gate *gateRun, check store.NodeCheck) error {
+	merge := store.IsOrdinaryMergeCheck(check)
+	if merge && (n.releaseFence == nil || check.Gate == "" || check.Step != "") {
+		return fmt.Errorf("merge gate %s lacks a release fence", check.ID)
+	}
+	step := releaseStepArgv(check.Argv) && check.Step == "" && check.Gate == ""
+	if merge || step && n.releaseFence != nil {
+		gate.releaseFence = func(ctx context.Context) (string, error) { return n.releaseFence(ctx, check) }
 	}
 	return nil
 }

@@ -267,6 +267,16 @@ func (p *productionStages) MergeAgreement(ctx context.Context, epic store.Change
 	return spec, err
 }
 
+func claimSolutions(epic store.ChangeRow) []string {
+	var ids []string
+	for _, ob := range epic.ProofPin.Effective.Obligations {
+		if slices.Contains(ob.Scope.Phases, "claim") && !ob.Scope.AfterRelease {
+			ids = append(ids, ob.ID)
+		}
+	}
+	return ids
+}
+
 func (p *productionStages) ResolveRelease(
 	ctx context.Context,
 	request interpret.ReleaseRequest,
@@ -304,11 +314,7 @@ func (p *productionStages) ResolveRelease(
 	spec.Candidate = selection.Head
 	spec.Provisional = selection.Head != epic.Candidate && selection.Head != epic.StoredBase
 	if !request.AfterRelease {
-		for _, ob := range epic.ProofPin.Effective.Obligations {
-			if slices.Contains(ob.Scope.Phases, "claim") && !ob.Scope.AfterRelease {
-				plan.Solutions = append(plan.Solutions, ob.ID)
-			}
-		}
+		plan.Solutions = claimSolutions(epic)
 	}
 	if ordinary.Enabled() && selection.Head != epic.StoredBase {
 		live, readErr := p.st.EpicFlow(ctx, epic.ID)
@@ -316,7 +322,7 @@ func (p *productionStages) ResolveRelease(
 			return plan, fmt.Errorf("release gates: %w", readErr)
 		}
 		if _, gateErr := interpret.MergeGateEvidence(ctx, p.hosts, live, flow.Run, spec); gateErr != nil {
-			return plan, gateErr
+			return plan, fmt.Errorf("release gate evidence: %w", gateErr)
 		}
 	}
 	plan.Spec, plan.Authority = spec, auth

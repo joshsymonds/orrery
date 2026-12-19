@@ -209,7 +209,8 @@ func TestGateVerdict(t *testing.T) {
 // gateFailed is the names of the failed checks, after checking that checks are gateRequired in order.
 func gateFailed(t *testing.T, checks []journeys.Check) []string {
 	t.Helper()
-	var names, failed []string
+	names := make([]string, 0, len(checks))
+	var failed []string
 	for _, check := range checks {
 		names = append(names, check.Name)
 		if !check.Pass {

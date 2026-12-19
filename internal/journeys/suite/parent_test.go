@@ -170,7 +170,7 @@ func TestPrivateControllerComparison(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(got))
 	for _, sc := range got {
 		names = append(names, sc.Name)
 	}

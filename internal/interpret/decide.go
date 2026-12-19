@@ -381,16 +381,8 @@ func (p pass) running(def workflow.Node, run store.NodeRun, at scope) []Action {
 		return nil
 	}
 	act := kind.Decide(kinds.Node{Def: def, Run: run}, p.rows)
-	if p.ordinary && def.Kind == kindRelease && act.Kind == kinds.ActRecord && len(act.Items) > 0 &&
-		act.Items[0] == store.ReleasePartIntegrator {
-		path := store.OrdinaryMergePath(act.IDs[0])
-		if p.rows.Epic.Paused || p.rows.Epic.Parked != "" ||
-			slices.ContainsFunc(
-				p.rows.Checks,
-				func(c store.NodeCheck) bool { return c.Path == path && c.State == store.NodeRunning },
-			) {
-			return nil
-		}
+	if p.waitingForMergeCheck(def, act) {
+		return nil
 	}
 	if def.Kind == kindPlan {
 		return p.plan(def, run, act)
@@ -905,4 +897,15 @@ func (p pass) decideChildren(build workflow.Node, prefix string) []Action {
 		acts = append(acts, Action{Kind: ActEnd, Ends: ends})
 	}
 	return acts
+}
+
+func (p pass) waitingForMergeCheck(def workflow.Node, act kinds.Action) bool {
+	if !p.ordinary || def.Kind != kindRelease || act.Kind != kinds.ActRecord ||
+		len(act.Items) == 0 || act.Items[0] != store.ReleasePartIntegrator {
+		return false
+	}
+	path := store.OrdinaryMergePath(act.IDs[0])
+	return p.rows.Epic.Paused || p.rows.Epic.Parked != "" || slices.ContainsFunc(
+		p.rows.Checks, func(c store.NodeCheck) bool { return c.Path == path && c.State == store.NodeRunning },
+	)
 }
