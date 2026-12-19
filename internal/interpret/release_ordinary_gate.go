@@ -188,7 +188,11 @@ func MergeGateEvidence(
 ) ([]store.NodeCheck, error) {
 	selection, err := flow.ReleaseSelection(spec.Node, spec.Attempt, spec.Round, spec.Generation)
 	if err != nil || selection.Digest != spec.InputDigest || selection.Head != spec.Candidate ||
-		!slices.Contains(flow.Runs, run) || run.Path != spec.Node {
+		!slices.Contains(flow.Runs, run) || run.Path != spec.Node || run.Attempt != spec.Attempt {
+		return nil, proof.ErrStale
+	}
+	original, _, ok := kinds.IntegratorPrepare(run, selection)
+	if !ok {
 		return nil, proof.ErrStale
 	}
 	var gates []resolvedGate
@@ -202,7 +206,7 @@ func MergeGateEvidence(
 		}
 		gates = resolveGatesOn(ctx, host, nil, flow.Epic)
 	}
-	checks, err := mergeChecks(flow, run, selection.Candidate, spec, gates)
+	checks, err := mergeChecks(flow, original, selection.Candidate, spec, gates)
 	if err != nil {
 		return nil, err
 	}

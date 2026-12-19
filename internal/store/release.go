@@ -130,6 +130,20 @@ func recordRelease(ctx context.Context, queries *sqlcgen.Queries, epic string, r
 func (s *Store) RecordCandidate(ctx context.Context, epic string, run ReleaseRun) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		run.Part = ReleasePartCandidate
+		// A resume clears the node result. Keep its exact bytes with the merge
+		// selection because they are part of the admitted check's identity.
+		// A Git ref cannot contain a newline, so the first line still names
+		// generation, origin and target for both old and new selections.
+		if run.Passed && run.Evidence != "" && len(run.Commits) != 0 {
+			node, err := runningReleaseRun(ctx, queries, epic)
+			if err != nil {
+				return err
+			}
+			if node.Attempt != run.Attempt || node.Revision != run.Head || node.Result == "" {
+				return proof.ErrStale
+			}
+			run.Evidence += "\n" + node.Result
+		}
 		return appendRelease(ctx, queries, epic, run)
 	})
 }
@@ -552,6 +566,11 @@ type ReleaseSelection struct {
 	// the contiguous chain of successful writing steps since selection.
 	Candidate, Head, Tip, Origin, Target, Digest string
 	Next                                         int64
+	// The selected candidate can predate the running attempt. Only its
+	// own prepare and integrator commit can identify the original merge.
+	CandidateAttempt int64
+	Prepare          string
+	IntegratorCommit bool
 }
 
 // ReleaseSelection reads the selection belonging to this exact running node.
@@ -610,7 +629,8 @@ func candidateSelection(
 	attempt int64,
 	revision string,
 ) (ReleaseSelection, error) {
-	generation, parents, _ := strings.Cut(candidate.Evidence, " ")
+	header, prepare, _ := strings.Cut(candidate.Evidence, "\n")
+	generation, parents, _ := strings.Cut(header, " ")
 	origin, target, ok := strings.Cut(parents, " ")
 	if !ok || origin == "" || target == "" || candidate.Head == "" || candidate.Start == "" ||
 		generation != strconv.FormatInt(ReleaseGeneration(runs, candidate.Attempt), 10) ||
@@ -620,6 +640,8 @@ func candidateSelection(
 	}
 	return ReleaseSelection{
 		Tip: candidate.Start, Origin: origin, Target: target, Candidate: candidate.Head, Head: candidate.Head,
+		CandidateAttempt: candidate.Attempt, Prepare: prepare,
+		IntegratorCommit: slices.Equal(candidate.Commits, []string{candidate.Head}),
 	}, nil
 }
 
