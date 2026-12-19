@@ -12,19 +12,30 @@ import (
 
 type unreadableBuild struct{ *store.Store }
 
-func (unreadableBuild) EvidenceRun(context.Context, string) (store.EvidenceRun, error) {
-	return store.EvidenceRun{}, errors.New("evidence unavailable")
+func (unreadableBuild) NodeCheck(context.Context, string) (store.NodeCheck, error) {
+	return store.NodeCheck{}, errors.New("capture receipt unavailable")
 }
 
 func TestBuildReadFailureWakesPlannerOnce(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	s, _ := openNodeStore(t)
+	checkBuildBlockage(t, s, unreadableBuild{s}, "capture receipt unavailable")
+}
+
+func TestBuildMissingChecksWakesPlannerOnce(t *testing.T) {
+	t.Parallel()
+	s, _ := openNodeStore(t)
+	checkBuildBlockage(t, s, s, "no checks to run an ordinary capture")
+}
+
+func checkBuildBlockage(t *testing.T, s *store.Store, builderStore build.Store, problem string) {
+	t.Helper()
+	ctx := t.Context()
 	repo, base := nodeRepo(t)
 	createBuildEpic(t, s, driveHeld, "", repo, base)
 	pass := func(wantWake bool) {
 		rig := newDriveRig(t, s, nil, nil)
-		rig.runner.builder = build.New(build.Config{Store: unreadableBuild{s}, Now: runClock})
+		rig.runner.builder = build.New(build.Config{Store: builderStore, Now: runClock})
 		defer s.ListenEpicsChanged(rig.runner.Wake)()
 		rig.pass(ctx, driveHeld)
 		if got := rig.runner.takeWoken(); (len(got) > 0) != wantWake {
@@ -33,7 +44,7 @@ func TestBuildReadFailureWakesPlannerOnce(t *testing.T) {
 	}
 	pass(true)
 	rig := newDriveRig(t, s, nil, nil)
-	rig.runner.builder = build.New(build.Config{Store: unreadableBuild{s}, Now: runClock})
+	rig.runner.builder = build.New(build.Config{Store: builderStore, Now: runClock})
 	rig.runner.planner = &claimingPlanner{fakePlanner: &fakePlanner{}, t: t, store: s, claims: true}
 	rig.pass(ctx, driveHeld)
 	epic, err := s.Epic(ctx, driveHeld)
@@ -45,7 +56,7 @@ func TestBuildReadFailureWakesPlannerOnce(t *testing.T) {
 	if err != nil || len(triggers) != 1 {
 		t.Fatalf("want one digest: %+v, %v", triggers, err)
 	}
-	for _, part := range []string{"T1", "T2", base, "evidence unavailable"} {
+	for _, part := range []string{"T1", "T2", base, problem} {
 		if !strings.Contains(triggers[0].Cause, part) {
 			t.Fatalf("missing %s in %s", part, triggers[0].Cause)
 		}
