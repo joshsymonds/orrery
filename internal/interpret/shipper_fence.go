@@ -78,8 +78,8 @@ func (r *Runner) checkPeer(
 	if position == 1 && peerReleaseAction(a).Kind == kinds.ActStop {
 		return proof.ErrCheckRunning
 	}
-	if err := checkPeerCandidate(a, peer, position, start); err != nil {
-		return err
+	if candidateErr := checkPeerCandidate(a, peer, position, start); candidateErr != nil {
+		return candidateErr
 	}
 	if position == 1 && !kinds.ReleaseReviewsHeld(a.Run, a.Epic, a.Releases, start) {
 		act := peerReleaseAction(a)
