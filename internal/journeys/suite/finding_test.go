@@ -68,7 +68,7 @@ type findingReplacement struct {
 // the finding, the engine hands it back, the writer corrects it, and the corrected revision is released and proved
 // afresh. The delivery's own checks stay required.
 func findingCase() journeys.Scenario {
-	d := newDelivery()
+	d := findingDelivery()
 	f := &findingPlay{d: d}
 	d.participant = f.play
 	d.finish = f.finish
@@ -98,13 +98,18 @@ func findingRequired() []string {
 
 // findingChecks judges the case's own events, by the rules TestFindingVerdictRejectsEachFault states.
 func findingChecks(events []journeys.Event) []journeys.Check {
-	s := findingScan{events: events}
+	s := findingScan{events: events, approval: -1}
+	if candidate, err := approvedCandidate(events); err == nil {
+		s.approved = candidate
+	}
 	for i, e := range events {
 		switch e.Name {
 		case findingSeeded:
 			s.seeded = append(s.seeded, i)
 		case findingReview:
 			s.reviews = append(s.reviews, i)
+		case ordinaryReviewEvent:
+			s.approval = i
 		case findingRetry:
 			s.retries = append(s.retries, i)
 		case findingCorrected:
@@ -112,9 +117,7 @@ func findingChecks(events []journeys.Event) []journeys.Check {
 		case findingReplaced:
 			s.replaced = append(s.replaced, i)
 		case "publication":
-			if e.Source == "observer" && e.Outcome == "ok" {
-				s.published = append(s.published, i)
-			}
+			s.published = append(s.published, i)
 		}
 	}
 	return []journeys.Check{
@@ -132,6 +135,8 @@ type findingScan struct {
 	events                              []journeys.Event
 	seeded, reviews, retries, corrected []int
 	replaced, published                 []int
+	approval                            int
+	approved                            string
 }
 
 // first is the position of the first of at and the run it records, -1 and the zero run when there is none. A run that
@@ -162,7 +167,7 @@ func (s findingScan) verdict(i int) (findingVerdict, bool) {
 func (s findingScan) seededDefect() bool {
 	i, run := s.first(s.seeded)
 	return len(s.seeded) == 1 && s.observed(i) && run.Base != "" && run.Commit != "" && run.Commit != run.Base &&
-		run.Test && run.Output != findingHello
+		run.Test && run.Output == "before\nhello\n"
 }
 
 // reviewFinding passes when the first seeded commit has exactly one review, a failing one from a reviewer after its
@@ -184,7 +189,7 @@ func (s findingScan) reviewFinding() bool {
 	e := s.events[found]
 	v, _ := s.verdict(found)
 	return found > at && e.Source == "reviewer" && e.Kind == journeys.Ruling && e.Outcome == "fails" &&
-		v.Base == run.Base && v.Finding != ""
+		e.Role == findingReviewer && v.Base == run.Base && v.Finding == findingPrintsBefore
 }
 
 // handedBack passes when the writer received exactly one retry, after the first failing review, citing its finding.
@@ -212,15 +217,15 @@ func (s findingScan) correction() bool {
 		run.Output == findingHello
 }
 
-// reReview passes when every review of a commit other than the seeded one holds with no finding, and a reviewer held
-// the first corrected commit after it was observed.
+// The CLI specialist must judge the correction exactly once, before the integrated verifier approves both claims.
+// Any other reviewer of the corrected work must also hold it without findings.
 func (s findingScan) reReview() bool {
 	_, seeded := s.first(s.seeded)
 	at, fixed := s.first(s.corrected)
-	if fixed.Commit == "" {
+	if fixed.Commit == "" || s.approved == "" || s.approved == seeded.Commit {
 		return false
 	}
-	held := false
+	held := 0
 	for _, i := range s.reviews {
 		e := s.events[i]
 		v, ok := s.verdict(i)
@@ -229,32 +234,37 @@ func (s findingScan) reReview() bool {
 			return false
 		case seeded.Commit != "" && v.Commit == seeded.Commit:
 			continue
-		case e.Outcome != "holds" || v.Finding != "":
+		case e.Outcome != "holds" || v.Finding != "" || e.Source != "reviewer" || e.Kind != journeys.Ruling:
 			return false
+		case e.Role == findingReviewer:
+			if i <= at || i >= s.approval || v.Commit != fixed.Commit || v.Base != fixed.Base {
+				return false
+			}
+			held++
 		}
-		held = held || (i > at && v.Commit == fixed.Commit && e.Source == "reviewer" && e.Kind == journeys.Ruling)
 	}
-	return held
+	return held == 1
 }
 
-// replacement passes when the observer read the fulfilled delivery exactly once, after the first publication, naming
+// replacement passes when the observer read the fulfilled delivery exactly once, after the approved publication, naming
 // the observed seeded and corrected commits and a released revision other than the seeded one that contains the
 // correction, with every cited run at that revision.
 func (s findingScan) replacement() bool {
-	if len(s.replaced) != 1 || len(s.published) == 0 {
+	if len(s.replaced) != 1 || len(s.published) != 1 || !s.observed(s.published[0]) ||
+		s.approval >= s.published[0] {
 		return false
 	}
 	i := s.replaced[0]
 	e := s.events[i]
 	var r findingReplacement
-	if json.Unmarshal(e.Data, &r) != nil || i < s.published[0] || e.Source != "observer" || e.Outcome != "ok" {
+	if json.Unmarshal(e.Data, &r) != nil || i < s.published[0] || !s.observed(i) {
 		return false
 	}
 	_, seeded := s.first(s.seeded)
 	_, fixed := s.first(s.corrected)
 	stale := slices.ContainsFunc(r.Cited, func(rev string) bool { return rev != r.Released })
 	return seeded.Commit != "" && fixed.Commit != "" && r.Seeded == seeded.Commit && r.Corrected == fixed.Commit &&
-		r.Released != "" && r.Released != r.Seeded && len(r.Cited) > 0 && !stale && r.Descends
+		r.Released != "" && r.Released == s.approved && r.Released != r.Seeded && len(r.Cited) > 0 && !stale && r.Descends
 }
 
 // finish proves and reads the delivery as the successful delivery does, then reads what its fulfillment cites.

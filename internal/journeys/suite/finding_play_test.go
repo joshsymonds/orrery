@@ -9,10 +9,12 @@ import (
 	"go/parser"
 	"go/token"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/build"
+	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
@@ -46,17 +48,18 @@ func init() {
 var (
 	// findingCited is the line of a writer's brief that hands back the confirmed finding of its previous try.
 	findingCited = regexp.MustCompile(`(?m)^From your previous try on this task: confirmed: (\S+) `)
-	// findingReviewed is the range a review prompt names, as reviewGreeting reads it.
+	// findingReviewed is the range a review prompt names, used by the project specialist checks.
 	findingReviewed = regexp.MustCompile(`The change under review is [^\n]*?([a-f0-9]{40})[.][.]([a-f0-9]{40})[;,]`)
 	// findingVerifying is the range a finding's verifier prompt names.
 	findingVerifying = regexp.MustCompile(`The change is ([a-f0-9]{40})[.][.]([a-f0-9]{40}); this worktree`)
 )
 
-// findingPlay scripts the case's turns: the writer's two tries, every reviewer, the finding's verifier and the
+// findingPlay scripts the case's turns: the writer's two tries, the CLI reviewer, the finding's verifier and the
 // orchestrator of the failed try. seeded and fixed are the observer's runs of the writer's two commits.
 type findingPlay struct {
 	d             *delivery
 	mu            sync.Mutex
+	baseline      ordinaryWriterBrief
 	seeded, fixed findingRun
 }
 
@@ -64,10 +67,21 @@ func (f *findingPlay) play(ctx context.Context, t *turn) (string, error) {
 	switch {
 	case t.role == findingWriter:
 		return f.write(ctx, t)
-	case strings.HasPrefix(t.role, "orrery-reviewer-"):
-		return f.review(ctx, t)
-	case findingHeldTo(t, build.VerifierSchema) && strings.Contains(t.Prompt, "\nFinding "+findingPrintsBefore+": "):
-		return findingVerify(t)
+	case t.role == findingReviewer:
+		return findingReviewCLI(t)
+	case t.role == ordinaryVerifier && findingHeldTo(t, build.VerifierSchema):
+		return f.verify(t)
+	case t.role == ordinaryVerifier && ordinaryReviewPrompt(t.Prompt):
+		p, err := parseOrdinaryReview(t.Prompt)
+		if err != nil {
+			return "", err
+		}
+		f.mu.Lock()
+		baseline, fixed := f.baseline, f.fixed
+		f.mu.Unlock()
+		if !findingReceipts(p.brief.BeforeAfter, baseline, fixed.Commit) {
+			return "", errors.New("finding: release review lacks the original baseline and corrected capture")
+		}
 	case findingHeldTo(t, build.OrchestratorSchema) && t.role == "planner":
 		return findingOrchestrate(t)
 	}
@@ -91,34 +105,54 @@ func findingTitle(schema []byte) string {
 	return s.Title
 }
 
-// write is the writer's turn. The first try commits findingSource. The second must be the engine's handback of the
-// confirmed finding, which it reports, and corrects greeting.go from wherever the engine left the worktree.
+// Both attempts must see the same failing baseline. Change only the first writer's implementation,
+// leaving the ordinary test-first edit, commit and return intact.
 func (f *findingPlay) write(ctx context.Context, t *turn) (string, error) {
+	brief, err := readOrdinaryBrief(t.Prompt)
+	if err != nil {
+		return "", fmt.Errorf("finding: writer brief: %w", err)
+	}
 	f.mu.Lock()
-	seeded, fixed := f.seeded, f.fixed
+	seeded, fixed, baseline := f.seeded, f.fixed, f.baseline
 	f.mu.Unlock()
+	var raw []byte
+	name := findingSeeded
 	switch {
 	case seeded.Commit == "":
-		base, err := findingGit(t, "rev-parse", "HEAD")
-		if err != nil {
-			return "", err
-		}
-		raw, err := workflow.Write(t.call, findingSource)
-		if err != nil {
-			return "", err
-		}
-		run, err := f.observe(ctx, t, findingSeeded, base, raw)
-		if err != nil {
-			return "", err
-		}
-		f.mu.Lock()
-		f.seeded = run
-		f.mu.Unlock()
-		t.Structured = raw
-		return string(raw), nil
+		raw, err = ordinaryWrite(ctx, t, func(input []byte, argv ...string) ([]byte, error) {
+			if slices.Equal(argv, []string{"tee", "--", workflow.GreetingFile}) {
+				input = []byte(findingSource)
+			}
+			return t.call(input, argv...)
+		})
 	case fixed.Commit != "":
 		return "", errors.New("finding: a writer turn after the correction")
+	case brief != baseline:
+		return "", errors.New("finding: the retry lost the original failing baseline")
+	default:
+		name = findingCorrected
+		raw, err = findingCorrect(t, seeded.Commit)
 	}
+	if err != nil {
+		return "", err
+	}
+	run, err := f.observe(ctx, t, name, brief.base, raw)
+	if err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	if name == findingSeeded {
+		f.baseline, f.seeded = brief, run
+	} else {
+		f.fixed = run
+	}
+	f.mu.Unlock()
+	t.Structured = raw
+	return string(raw), observeParticipant(t, string(raw))
+}
+
+// The orchestrator returns the same task and worktree to the writer.
+func findingCorrect(t *turn, seeded string) ([]byte, error) {
 	cited := ""
 	if m := findingCited.FindStringSubmatch(t.Prompt); m != nil {
 		cited = m[1]
@@ -128,37 +162,19 @@ func (f *findingPlay) write(ctx context.Context, t *turn) (string, error) {
 		Role: t.role, Attempt: t.Attempt, Host: t.Host, Data: []byte(cited),
 	})
 	if cited != findingPrintsBefore {
-		return "", errors.New("finding: the retry's brief does not hand back the confirmed finding")
+		return nil, errors.New("finding: the retry's brief does not hand back the confirmed finding")
 	}
 	head, err := findingGit(t, "rev-parse", "HEAD")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var raw []byte
-	switch head {
-	case seeded.Commit:
-		raw, err = findingRewrite(t)
-	case seeded.Base:
-		raw, err = workflow.Write(t.call, project.Fixed)
-	default:
-		err = fmt.Errorf("finding: the retry starts at %s, neither the seeded commit nor its base", head)
+	if head != seeded {
+		return nil, fmt.Errorf("finding: the retry starts at %s, want the rejected commit %s", head, seeded)
 	}
-	if err != nil {
-		return "", err
-	}
-	run, err := f.observe(ctx, t, findingCorrected, seeded.Base, raw)
-	if err != nil {
-		return "", err
-	}
-	f.mu.Lock()
-	f.fixed = run
-	f.mu.Unlock()
-	t.Structured = raw
-	return string(raw), nil
+	return findingRewrite(t)
 }
 
-// findingRewrite replaces greeting.go at the seeded commit with project.Fixed, commits it and returns the writer's
-// return, as workflow.Write does for a try that starts at the base.
+// Replace the premature print and retain the CLI example appended on the first try.
 func findingRewrite(t *turn) ([]byte, error) {
 	dirty, err := findingGit(t, "status", "--porcelain")
 	if err != nil {
@@ -196,31 +212,31 @@ func findingGit(t *turn, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// review is every reviewer's turn. It reads greeting.go at the reviewed commit and raises findingPrintsBefore when an
-// init prints; otherwise the successful delivery's reviewer judges the diff. Either way it reports the review it
-// returned.
-func (f *findingPlay) review(ctx context.Context, t *turn) (string, error) {
-	m := findingReviewed.FindStringSubmatch(t.Prompt)
-	_, list, listed := strings.Cut(t.Prompt, "\nAssertions:\n")
-	block, _, _ := strings.Cut(list, "\n\n")
-	if m == nil || !listed || block == "" {
-		return "", errors.New("finding: missing review range or assertions")
+// The project specialist reads startup code at each revision. Once init no longer prints,
+// check the complete diff, including the preserved test and executable example.
+func findingReviewCLI(t *turn) (string, error) {
+	base, commit, count, err := t.reviewRange()
+	if err != nil || count != 1 || !findingHeldTo(t, gates.VerdictSchema) ||
+		!strings.Contains(t.Prompt, "\n1. must: "+findingAssertion+"\n") {
+		return "", errors.New("finding: missing CLI review range, assertion or verdict schema")
 	}
-	verdict := findingVerdict{Base: m[1], Commit: m[2]}
-	line, err := findingPrints(t, verdict.Commit)
+	line, err := findingPrints(t, commit)
 	if err != nil {
 		return "", err
 	}
-	failed := line > 0
-	if failed {
-		t.Structured, err = findingRaise(t, verdict.Base, verdict.Commit, line, strings.Count(block, "\n")+1)
-		verdict.Finding = findingPrintsBefore
-	} else if _, err = f.d.standard(ctx, t); err == nil {
-		verdict.Finding, failed, err = findingRaised(t.Structured)
+	if line > 0 {
+		t.Structured, err = findingRaise(t, base, commit, line)
+	} else {
+		t.Structured, _, err = workflow.ReviewWithPaths(t.call, base, commit, count)
 	}
 	if err != nil {
 		return "", err
 	}
+	id, failed, err := findingRaised(t.Structured)
+	if err != nil {
+		return "", err
+	}
+	verdict := findingVerdict{Base: base, Commit: commit, Finding: id}
 	data, err := json.Marshal(verdict)
 	if err != nil {
 		return "", err
@@ -250,10 +266,10 @@ func findingRaised(raw []byte) (string, bool, error) {
 	if err := json.Unmarshal(raw, &ret); err != nil {
 		return "", false, fmt.Errorf("finding: the review's return: %w", err)
 	}
-	failed := len(ret.Findings) > 0
-	for _, r := range ret.Results {
-		failed = failed || r.Result == "fails"
+	if len(ret.Results) != 1 {
+		return "", false, errors.New("finding: expected one CLI assertion")
 	}
+	failed := len(ret.Findings) > 0 || ret.Results[0].Result != "holds"
 	if len(ret.Findings) == 0 {
 		return "", failed, nil
 	}
@@ -301,22 +317,14 @@ func findingInitPrint(fset *token.FileSet, file *ast.File) int {
 	return line
 }
 
-// findingRaise returns the review that fails the first of assertions with findingPrintsBefore, citing the diff of
-// greeting.go from base to commit, and holds the others.
-func findingRaise(t *turn, base, commit string, line, assertions int) ([]byte, error) {
+// Cite the exact changed line in the startup path and the diff that introduced it.
+func findingRaise(t *turn, base, commit string, line int) ([]byte, error) {
 	diff, err := findingGit(t, "diff", "--no-color", base, commit, "--", workflow.GreetingFile)
 	if err != nil {
 		return nil, err
 	}
 	claim := fmt.Sprintf("%s:%d prints from init, which runs before main, so the program prints before and then "+
 		"the greeting instead of exactly hello.", workflow.GreetingFile, line)
-	held := fmt.Sprintf("%s..%s changes only %s and %s; the init is the only departure.", base, commit,
-		workflow.GreetingFile, workflow.TestFile)
-	results := make([]map[string]string, assertions)
-	for i := range results {
-		results[i] = map[string]string{"result": "holds", "evidence": held}
-	}
-	results[0] = map[string]string{"result": "fails", "evidence": claim}
 	return json.Marshal(map[string]any{
 		"status": "done",
 		"findings": []map[string]string{{
@@ -330,16 +338,19 @@ func findingRaise(t *turn, base, commit string, line, assertions int) ([]byte, e
 		"observations":         []any{},
 		"missing_evidence":     []string{},
 		"test_runner_requests": []any{},
-		"results":              results,
+		"results":              []map[string]string{{"result": "fails", "evidence": claim}},
 	})
 }
 
-// findingVerify is the finding's verifier. It reads greeting.go at the revision its prompt names on its own and
-// confirms the finding when an init prints there.
-func findingVerify(t *turn) (string, error) {
+// Independently check the finding against the exact task range before confirming it.
+func (f *findingPlay) verify(t *turn) (string, error) {
 	m := findingVerifying.FindStringSubmatch(t.Prompt)
-	if m == nil {
-		return "", errors.New("finding: the verifier's prompt names no range")
+	f.mu.Lock()
+	seeded := f.seeded
+	f.mu.Unlock()
+	if m == nil || m[1] != seeded.Base || m[2] != seeded.Commit ||
+		!strings.Contains(t.Prompt, "\nFinding "+findingPrintsBefore+": ") {
+		return "", errors.New("finding: the verifier did not receive the seeded finding and range")
 	}
 	line, err := findingPrints(t, m[2])
 	if err != nil {
@@ -392,4 +403,36 @@ func findingOrchestrate(t *turn) (string, error) {
 		return "", err
 	}
 	return string(t.Structured), nil
+}
+
+const (
+	findingReviewer  = "orrery-reviewer-cli_output"
+	findingAssertion = "The program prints exactly hello and one newline, including any output before main."
+)
+
+// The task gate catches output the example cannot see because init runs before the example starts capturing stdout.
+// The release verifier still judges the integrated candidate and both of the project's claims.
+func findingDelivery() *delivery {
+	d := newDelivery()
+	d.files[".orrery/project.toml"] += `
+[[reviewers]]
+name = "cli_output"
+stage = ["task"]
+model = "sonnet"
+tools = ["Read", "Bash"]
+verify = true
+prompt = "Inspect program startup and the complete output of the greeting CLI."
+must = ["` + findingAssertion + `"]
+`
+	return d
+}
+
+var findingReceipt = regexp.MustCompile(`(?m)^(red|green) receipt ([0-9a-f]{32}) at ([0-9a-f]{40}): exit ([0-9]+),`)
+
+// The single task reuses its failing baseline and replaces the first passing capture with one at the correction.
+func findingReceipts(evidence string, brief ordinaryWriterBrief, fixed string) bool {
+	runs := findingReceipt.FindAllStringSubmatch(evidence, -1)
+	return len(runs) == 2 && runs[0][1] == "red" && runs[0][2] == brief.receipt &&
+		runs[0][3] == brief.base && runs[0][4] == "1" && runs[1][1] == "green" &&
+		runs[1][2] != brief.receipt && runs[1][3] == fixed && runs[1][4] == "0"
 }
