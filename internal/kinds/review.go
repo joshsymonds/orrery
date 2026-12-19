@@ -60,8 +60,7 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 		id := reviewTryID(run, part, try)
 		i := slices.IndexFunc(rows.Steps, func(step store.StepRow) bool { return step.ID == id })
 		if i < 0 {
-			chain.start = id
-			return chain
+			return chain.next(id, run.Result)
 		}
 		step := rows.Steps[i]
 		chain.last = id
@@ -94,6 +93,37 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 		}
 		earlier[signature] = step
 	}
+}
+
+// ReviewStartFailures reads the reasons units could not start. The run result is
+// keyed by try ID, so a later review of the same specialist starts independently.
+func ReviewStartFailures(result string) (map[string]string, error) {
+	if result == "" {
+		return make(map[string]string), nil
+	}
+	var failures map[string]string
+	if err := json.Unmarshal([]byte(result), &failures); err != nil {
+		return nil, fmt.Errorf("read review start failures: %w", err)
+	}
+	if failures == nil {
+		return nil, fmt.Errorf("expected review start failures by try ID, got null")
+	}
+	return failures, nil
+}
+
+// A refused try has no step. Settle its gap without discarding the last real
+// step in the chain, if any.
+func (chain tries) next(id, result string) tries {
+	failures, err := ReviewStartFailures(result)
+	switch {
+	case err != nil:
+		chain.gap = err.Error()
+	case failures[id] != "":
+		chain.gap = failures[id]
+	default:
+		chain.start = id
+	}
+	return chain
 }
 
 // restartGap returns the reason a part is a gap when two of its tries in a row were lost at a restart at the same

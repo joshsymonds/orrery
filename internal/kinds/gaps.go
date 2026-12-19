@@ -31,7 +31,7 @@ func GapList(review store.Review, tasks []store.ChangeTask) []Gap {
 func reviewGaps(review store.Review) []Gap {
 	var gaps []Gap
 	if review.Frozen == "" {
-		gaps = append(gaps, Gap{Key: "review", Reason: "no review ran"})
+		gaps = append(gaps, Gap{Key: "review", Reason: cmp.Or(review.PrepareFailure, "no review ran")})
 	}
 	for _, verdict := range review.Verdicts {
 		if verdict.Verdict == reviewVerdictGap {
