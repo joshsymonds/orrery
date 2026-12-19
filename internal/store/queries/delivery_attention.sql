@@ -16,15 +16,18 @@ ON CONFLICT(contract) DO UPDATE SET generation=delivery_attention.generation+1,
 WHERE delivery_attention.state<>excluded.state;
 
 -- name: ListConsumedDeliveryWakes :many
--- The verifying deliveries whose current wake was delivered to session, with
--- the design whose working conversation is their Director. The event id is the
--- one deliveryAttentionEvent gives. Each probe is one caller_events key.
+-- A mark follows one generation and recipient. Drop former Directors before
+-- opening a write per candidate. The write checks the Director again.
 SELECT a.design, d.contract, d.generation, d.snapshot, d.words
 FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
-WHERE d.state='verifying' AND d.words<>'' AND EXISTS (
-    SELECT 1 FROM caller_events e
-    WHERE e.event='delivery:' || d.contract || ':' || d.generation AND e.session=sqlc.arg(session)
-);
+JOIN caller_events e ON e.event='delivery:' || d.contract || ':' || d.generation
+WHERE d.state='verifying' AND d.words<>'' AND e.session=sqlc.arg(session)
+    AND e.session=COALESCE(
+        (SELECT c.session FROM design_conversations c WHERE c.design=a.design ORDER BY c.seq DESC LIMIT 1),
+        (SELECT g.conversation FROM designs g WHERE g.id=a.design),
+        (SELECT v.writer FROM contract_versions v WHERE v.contract=a.design AND v.version=1
+            AND NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract=v.contract))
+    );
 
 -- name: ReadyDeliveryAttention :exec
 -- Give a verifying delivery the words of a settled collection. The same words

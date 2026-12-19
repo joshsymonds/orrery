@@ -212,12 +212,11 @@ func buildEvents(ctx context.Context, q *sqlcgen.Queries, events []DesignEvent) 
 			head.Attention,
 			strings.Join(problems, "\n"),
 		)
-		events, err = appendDeliveryEvent(
+		events, err = appendBuildEvent(
 			ctx,
 			q,
 			events,
 			"delivery:"+head.Contract+":"+head.ChangeID+":"+head.Episode,
-			false,
 			DesignLogLine{
 				Design: head.Design,
 				Maker:  LogMakerOrreryd,
@@ -230,6 +229,47 @@ func buildEvents(ctx context.Context, q *sqlcgen.Queries, events []DesignEvent) 
 		if err != nil {
 			return nil, err
 		}
+	}
+	return events, nil
+}
+
+func appendBuildEvent(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	events []DesignEvent,
+	id string,
+	line DesignLogLine,
+) ([]DesignEvent, error) {
+	working, readErr := readDesignConversation(ctx, queries, line.Design)
+	if readErr != nil {
+		return nil, readErr
+	}
+	session, readErr := queries.GetSession(ctx, working)
+	if errors.Is(readErr, sql.ErrNoRows) {
+		return events, nil
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("read delivery recipient: %w", readErr)
+	}
+	marked, markErr := callerEventMarkedIn(ctx, queries, id, working)
+	if markErr != nil {
+		return nil, markErr
+	}
+	if !marked {
+		events = append(
+			events,
+			DesignEvent{
+				ID: id,
+				Recipient: CallerSession{
+					ID:     session.ID,
+					Kind:   session.Kind,
+					Server: session.Server,
+					Pane:   session.Pane,
+					State:  session.State,
+				},
+				Line: line,
+			},
+		)
 	}
 	return events, nil
 }

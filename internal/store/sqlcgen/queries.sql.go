@@ -10058,30 +10058,53 @@ func (q *Queries) ListCronJobs(ctx context.Context) ([]CronJob, error) {
 }
 
 const listDeliveryAttention = `-- name: ListDeliveryAttention :many
-SELECT a.design, d.contract, d.generation, d.words, d.at, CAST('' AS TEXT) AS held, d.state
-FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
-WHERE d.words<>''
-UNION ALL
-SELECT a.design, c.contract, h.generation, h.told, h.told_at, h.epic, d.state
-FROM delivery_holds h JOIN epics e ON e.id=h.epic
-JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
-JOIN delivery_agreements a ON a.contract=c.contract
-JOIN delivery_attention d ON d.contract=c.contract
-WHERE e.phase='held' AND e.paused=0 AND h.told<>'' AND d.state='active'
-    AND h.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
-ORDER BY 5, 1, 6
+WITH attention AS (
+    SELECT a.design, d.contract, d.words, d.at, CAST('' AS TEXT) AS held, d.state,
+        CAST('delivery:' || d.contract || ':' || d.generation AS TEXT) AS event
+    FROM delivery_attention d JOIN delivery_agreements a ON a.contract=d.contract
+    WHERE d.words<>''
+    UNION ALL
+    SELECT a.design, c.contract, h.told, h.told_at, h.epic, d.state,
+        'delivery:' || c.contract || ':' || h.generation || ':' || h.epic || ':' ||
+            encode(sha256(convert_to(h.told,'UTF8')), 'hex')
+    FROM delivery_holds h JOIN epics e ON e.id=h.epic
+    JOIN delivery_changes c ON c.change_id=h.epic AND c.revision=h.revision
+    JOIN delivery_agreements a ON a.contract=c.contract
+    JOIN delivery_attention d ON d.contract=c.contract
+    WHERE e.phase='held' AND e.paused=0 AND h.told<>'' AND d.state='active'
+        AND h.revision=(SELECT MAX(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+)
+SELECT a.design, a.contract, a.words, a.at, a.held, a.state, a.event,
+    s.id, s.kind, s.server, s.pane, s.state AS session_state, s.held AS session_held
+FROM attention a
+JOIN sessions s ON s.id=COALESCE(
+    (SELECT c.session FROM design_conversations c WHERE c.design=a.design ORDER BY c.seq DESC LIMIT 1),
+    (SELECT g.conversation FROM designs g WHERE g.id=a.design),
+    (SELECT v.writer FROM contract_versions v WHERE v.contract=a.design AND v.version=1
+        AND NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract=v.contract))
+)
+WHERE NOT EXISTS (SELECT 1 FROM caller_events e WHERE e.event=a.event AND e.session=s.id)
+ORDER BY a.at, a.design, a.held
 `
 
 type ListDeliveryAttentionRow struct {
-	Design     string
-	Contract   string
-	Generation int64
-	Words      string
-	At         int64
-	Held       string
-	State      string
+	Design       string
+	Contract     string
+	Words        string
+	At           int64
+	Held         string
+	State        string
+	Event        string
+	ID           string
+	Kind         string
+	Server       string
+	Pane         string
+	SessionState string
+	SessionHeld  bool
 }
 
+// Resolve the working conversation and its marks together. Keep the hold's
+// Change and digest in its event id so existing receipts still apply.
 func (q *Queries) ListDeliveryAttention(ctx context.Context) ([]ListDeliveryAttentionRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDeliveryAttention)
 	if err != nil {
@@ -10094,11 +10117,17 @@ func (q *Queries) ListDeliveryAttention(ctx context.Context) ([]ListDeliveryAtte
 		if err := rows.Scan(
 			&i.Design,
 			&i.Contract,
-			&i.Generation,
 			&i.Words,
 			&i.At,
 			&i.Held,
 			&i.State,
+			&i.Event,
+			&i.ID,
+			&i.Kind,
+			&i.Server,
+			&i.Pane,
+			&i.SessionState,
+			&i.SessionHeld,
 		); err != nil {
 			return nil, err
 		}
@@ -16540,6 +16569,77 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 			&i.Scratch,
 			&i.Harness,
 			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwedDesignLines = `-- name: ListOwedDesignLines :many
+WITH initial AS (
+    SELECT id, conversation FROM designs
+    UNION ALL
+    SELECT c.id, v.writer FROM contracts c
+    JOIN contract_versions v ON v.contract=c.id AND v.version=1
+    WHERE NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract=c.id)
+)
+SELECT design_log.design, design_log.seq, design_log.at, design_log.maker, design_log.session, design_log.what, design_log.ids, design_log.words, design_log.place, s.id, s.kind, s.server, s.pane, s.state
+FROM design_log JOIN initial g ON g.id=design_log.design
+JOIN sessions s ON s.id=COALESCE(
+    (SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1),
+    g.conversation
+)
+WHERE design_log.maker='owner' AND design_log.session=''
+    AND design_log.what NOT IN ('accepted', 'set aside', 'reopened')
+    AND NOT EXISTS (
+        SELECT 1 FROM caller_events e
+        WHERE e.event='design:' || design_log.design || ':' || design_log.seq AND e.session=s.id
+    )
+`
+
+type ListOwedDesignLinesRow struct {
+	DesignLog DesignLog
+	ID        string
+	Kind      string
+	Server    string
+	Pane      string
+	State     string
+}
+
+// Match designLineOwed and DesignLineEvent. A standalone contract is a
+// Design of one whose opening writer is the initial conversation.
+func (q *Queries) ListOwedDesignLines(ctx context.Context) ([]ListOwedDesignLinesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOwedDesignLines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwedDesignLinesRow
+	for rows.Next() {
+		var i ListOwedDesignLinesRow
+		if err := rows.Scan(
+			&i.DesignLog.Design,
+			&i.DesignLog.Seq,
+			&i.DesignLog.At,
+			&i.DesignLog.Maker,
+			&i.DesignLog.Session,
+			&i.DesignLog.What,
+			&i.DesignLog.Ids,
+			&i.DesignLog.Words,
+			&i.DesignLog.Place,
+			&i.ID,
+			&i.Kind,
+			&i.Server,
+			&i.Pane,
+			&i.State,
 		); err != nil {
 			return nil, err
 		}
