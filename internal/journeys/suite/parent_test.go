@@ -15,6 +15,12 @@ import (
 )
 
 func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
+	// Keep the comparison report's historical name for direct calls and
+	// the private pack. Group selections run the smoke greeting once.
+	greeting := proposal
+	if explicit && (proof == "private-delivery" || proof == "ordinary-delivery" || proof == "case-ordinary-delivery") {
+		greeting = ordinaryDelivery
+	}
 	all := []journeys.Scenario{
 		session("claude"),
 		session("codex"),
@@ -28,8 +34,8 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		findingCase(),
 		jointCase(),
 		fanoutCase(),
-		countTests(proposal(), 4),
-		countTests(ordinaryDelivery(), 4),
+		countTests(greeting(), 4),
+		countGoWork(deliveryRoster(), map[string]int{"direct": 3, "recipe": 4, "gate": 2, "checkout": 1}),
 		countGoWork(
 			ordinaryParsimony(),
 			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},
@@ -106,8 +112,8 @@ func prepare(t *testing.T) runner {
 	}}
 }
 
-// The smoke delivery and the comparison must both enforce the independent
-// review, Director assessments and exact physical work of the greeting.
+// Both names of the greeting must preserve its independent review, Director
+// assessments and exact physical work, including the name used for reports.
 func TestDeliveryProposalUsesIntegratedReview(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"delivery-proposal", "ordinary-delivery"} {
@@ -116,6 +122,9 @@ func TestDeliveryProposalUsesIntegratedReview(t *testing.T) {
 			t.Fatalf("select %s: %v", name, err)
 		}
 		sc := cases[0]
+		if sc.Name != name || sc.Smoke != (name == "delivery-proposal") {
+			t.Errorf("selected %s as %s (smoke %v)", name, sc.Name, sc.Smoke)
+		}
 		for _, required := range []string{"ordinary-acceptance", "ordinary-decisions", "assessment-reads", "delivery-work", "verification-work", "owner-conversation", "go-test-invocations"} {
 			if !slices.Contains(sc.Required, required) {
 				t.Errorf("%s missing %s", name, required)
@@ -171,5 +180,39 @@ func TestPrivateControllerComparison(t *testing.T) {
 		},
 	) {
 		t.Fatalf("unexpected private comparison %v", names)
+	}
+}
+
+func TestDeliveryRosterSelection(t *testing.T) {
+	t.Parallel()
+	for _, pack := range []string{"all", "happy", "delivery", "proof", "remaining"} {
+		cases, err := selectCases(pack, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, sc := range cases {
+			switch sc.Name {
+			case "ordinary-delivery", "delivery-proposal", "delivery-roster":
+				names = append(names, sc.Name)
+			}
+			if sc.Name == "delivery-roster" {
+				for _, check := range []string{
+					"default-reviewers", "release-credits", "ordinary-acceptance", "assessment-reads",
+					"delivery-work", "verification-work", "go-test-invocations", "owner-conversation",
+				} {
+					if !slices.Contains(sc.Required, check) {
+						t.Errorf("%s missing %s", sc.Name, check)
+					}
+				}
+			}
+		}
+		want := []string{"delivery-proposal", "delivery-roster"}
+		if pack == "remaining" {
+			want = want[1:]
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("%s runs %v, want %v", pack, names, want)
+		}
 	}
 }
