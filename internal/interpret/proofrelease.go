@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/failtext"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
@@ -403,12 +404,9 @@ func (r *Runner) liveRelease(
 	if err != nil || live != req {
 		return "", proof.ErrStale
 	}
-	host, err := r.hostOf(flow.Epic)
+	host, err := r.releaseReadHost(ctx, flow.Epic, position, req)
 	if err != nil {
 		return "", err
-	}
-	if tipErr := checkReleaseTip(ctx, host, flow.Epic, req.Tip); tipErr != nil {
-		return "", tipErr
 	}
 	target, origin, err := r.fetchOrigin(ctx, host, flow.Epic, releaseRef(flow.Epic, "origin"))
 	if err != nil {
@@ -431,6 +429,34 @@ func (r *Runner) liveRelease(
 		}
 	}
 	return req.Origin, nil
+}
+
+// The first publication still needs the live Change branch. A later
+// controller step runs against the selected immutable commit, including
+// while the controller's protocol is ahead of the member it must update.
+// The member's private branch need not exist in the controller checkout.
+func (r *Runner) releaseReadHost(
+	ctx context.Context,
+	epic store.ChangeRow,
+	position int64,
+	req ReleaseRequest,
+) (hostexec.Host, error) {
+	local := position > 1 && storedOnController(epic, position) && epic.Host != r.controller
+	host, err := r.hostFor(epic, local)
+	if err != nil {
+		return nil, err
+	}
+	if !local {
+		return host, checkReleaseTip(ctx, host, epic, req.Tip)
+	}
+	resolved, err := gitOutput(ctx, host, req.Repository, "rev-parse", "--verify", req.Candidate+"^{commit}")
+	if err != nil {
+		return nil, releaseReadError{err}
+	}
+	if strings.TrimSpace(resolved) != req.Candidate {
+		return nil, proof.ErrStale
+	}
+	return host, nil
 }
 
 func checkReleasePlan(req ReleaseRequest, progress ReleasePlan) error {
