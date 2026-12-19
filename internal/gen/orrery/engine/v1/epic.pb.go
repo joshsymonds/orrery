@@ -8467,18 +8467,28 @@ func (x *ShippingEpicRequest) GetClear() bool {
 	return false
 }
 
-// Latest recorded decision and active instruction. Times use RFC 3339.
+// The current target decision and the requested Change's active instruction.
+// A selected group can occupy this target without including this Change.
+// Times use RFC 3339. Only a current wait has a reconsideration time.
 type ShippingEpicResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Decision      string                 `protobuf:"bytes,2,opt,name=decision,proto3" json:"decision,omitempty"`
-	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
-	Target        string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
-	Reason        string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
-	Members       []string               `protobuf:"bytes,6,rep,name=members,proto3" json:"members,omitempty"`
-	Reconsider    string                 `protobuf:"bytes,7,opt,name=reconsider,proto3" json:"reconsider,omitempty"`
-	Instruction   string                 `protobuf:"bytes,8,opt,name=instruction,proto3" json:"instruction,omitempty"`
-	Until         string                 `protobuf:"bytes,9,opt,name=until,proto3" json:"until,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Decision    string                 `protobuf:"bytes,2,opt,name=decision,proto3" json:"decision,omitempty"`
+	State       string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	Target      string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	Reason      string                 `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
+	Members     []string               `protobuf:"bytes,6,rep,name=members,proto3" json:"members,omitempty"`
+	Reconsider  string                 `protobuf:"bytes,7,opt,name=reconsider,proto3" json:"reconsider,omitempty"`
+	Instruction string                 `protobuf:"bytes,8,opt,name=instruction,proto3" json:"instruction,omitempty"`
+	Until       string                 `protobuf:"bytes,9,opt,name=until,proto3" json:"until,omitempty"`
+	// The Change's place in shipping: pending, waiting, queued behind another
+	// group, selected, published (first effect recorded), or inactive.
+	Status string `protobuf:"bytes,10,opt,name=status,proto3" json:"status,omitempty"`
+	// When guidance applies and how to impose a hard hold.
+	Guidance string `protobuf:"bytes,11,opt,name=guidance,proto3" json:"guidance,omitempty"`
+	// The requested Change's phase and whether a hold blocks it.
+	Phase         string `protobuf:"bytes,12,opt,name=phase,proto3" json:"phase,omitempty"`
+	Blocked       bool   `protobuf:"varint,13,opt,name=blocked,proto3" json:"blocked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8574,6 +8584,34 @@ func (x *ShippingEpicResponse) GetUntil() string {
 		return x.Until
 	}
 	return ""
+}
+
+func (x *ShippingEpicResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ShippingEpicResponse) GetGuidance() string {
+	if x != nil {
+		return x.Guidance
+	}
+	return ""
+}
+
+func (x *ShippingEpicResponse) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *ShippingEpicResponse) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
 }
 
 type EpicContract_ProofOverrides struct {
@@ -9437,7 +9475,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
 	"\vinstruction\x18\x02 \x01(\tR\vinstruction\x12\x14\n" +
 	"\x05until\x18\x03 \x01(\tR\x05until\x12\x14\n" +
-	"\x05clear\x18\x04 \x01(\bR\x05clear\"\xfa\x01\n" +
+	"\x05clear\x18\x04 \x01(\bR\x05clear\"\xde\x02\n" +
 	"\x14ShippingEpicResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bdecision\x18\x02 \x01(\tR\bdecision\x12\x14\n" +
@@ -9449,7 +9487,12 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"reconsider\x18\a \x01(\tR\n" +
 	"reconsider\x12 \n" +
 	"\vinstruction\x18\b \x01(\tR\vinstruction\x12\x14\n" +
-	"\x05until\x18\t \x01(\tR\x05until2\xbc\x0f\n" +
+	"\x05until\x18\t \x01(\tR\x05until\x12\x16\n" +
+	"\x06status\x18\n" +
+	" \x01(\tR\x06status\x12\x1a\n" +
+	"\bguidance\x18\v \x01(\tR\bguidance\x12\x14\n" +
+	"\x05phase\x18\f \x01(\tR\x05phase\x12\x18\n" +
+	"\ablocked\x18\r \x01(\bR\ablocked2\xbc\x0f\n" +
 	"\x05Epics\x12W\n" +
 	"\n" +
 	"CreateEpic\x12#.orrery.engine.v1.CreateEpicRequest\x1a$.orrery.engine.v1.CreateEpicResponse\x12N\n" +

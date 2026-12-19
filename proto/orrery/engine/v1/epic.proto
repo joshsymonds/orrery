@@ -2026,7 +2026,9 @@ message ShippingEpicRequest {
   bool clear = 4;
 }
 
-// Latest recorded decision and active instruction. Times use RFC 3339.
+// The current target decision and the requested Change's active instruction.
+// A selected group can occupy this target without including this Change.
+// Times use RFC 3339. Only a current wait has a reconsideration time.
 message ShippingEpicResponse {
   string id = 1;
   string decision = 2;
@@ -2037,4 +2039,12 @@ message ShippingEpicResponse {
   string reconsider = 7;
   string instruction = 8;
   string until = 9;
+  // The Change's place in shipping: pending, waiting, queued behind another
+  // group, selected, published (first effect recorded), or inactive.
+  string status = 10;
+  // When guidance applies and how to impose a hard hold.
+  string guidance = 11;
+  // The requested Change's phase and whether a hold blocks it.
+  string phase = 12;
+  bool blocked = 13;
 }

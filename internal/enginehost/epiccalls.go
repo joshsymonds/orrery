@@ -84,36 +84,17 @@ func recordEpicCall(
 // and every message of another service.
 func epicNamedBy(msg any) string {
 	switch req := msg.(type) {
-	case *v1.CreateEpicRequest:
-		return req.GetId()
 	case *v1.AnswerEpicRequest:
 		return req.GetEpicId()
-	case *v1.GetEpicRequest:
-		return req.GetId()
-	case *v1.PauseEpicRequest:
-		return req.GetId()
-	case *v1.ResumeEpicRequest:
-		return req.GetId()
-	case *v1.StopEpicRequest:
-		return req.GetId()
-	case *v1.RetryEpicRequest:
-		return req.GetId()
-	case *v1.KickEpicRequest:
-		return req.GetId()
-	case *v1.UpgradeProofEpicRequest:
-		return req.GetId()
-	case *v1.TakeMainEpicRequest:
-		return req.GetId()
 	case *v1.ShippingEpicRequest:
 		return strings.TrimSpace(req.GetId())
-	case *v1.ReleaseEpicRequest:
-		return req.GetId()
-	case *v1.CloseEpicRequest:
-		return req.GetId()
-	case *v1.AmendEvidenceRequest:
-		return req.GetId()
-	case *v1.EscalateEpicRequest:
-		return req.GetId()
+	case *v1.CreateEpicRequest, *v1.GetEpicRequest, *v1.PauseEpicRequest, *v1.ResumeEpicRequest,
+		*v1.StopEpicRequest, *v1.RetryEpicRequest, *v1.KickEpicRequest, *v1.UpgradeProofEpicRequest,
+		*v1.TakeMainEpicRequest, *v1.ReleaseEpicRequest, *v1.CloseEpicRequest, *v1.AmendEvidenceRequest,
+		*v1.EscalateEpicRequest:
+		if named, ok := req.(interface{ GetId() string }); ok {
+			return named.GetId()
+		}
 	}
 	return ""
 }

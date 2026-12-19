@@ -122,14 +122,14 @@ func TestShippingInactiveChanges(t *testing.T) {
 		if err := st.CreateEpic(ctx, row); err != nil {
 			t.Fatal(err)
 		}
+		read, err := c.ShippingEpic(ctx, connect.NewRequest(&v1.ShippingEpicRequest{Id: row.ID}))
+		if err != nil || read.Msg.GetStatus() != "inactive" || read.Msg.GetPhase() != phase ||
+			!strings.Contains(read.Msg.GetGuidance(), want) || read.Msg.GetInstruction() != "" {
+			t.Errorf("inactive read %s: %v %v", phase, read, err)
+		}
 		for _, msg := range []*v1.ShippingEpicRequest{{Id: row.ID, Instruction: "rush"}, {Id: row.ID, Clear: true}} {
-			if _, err := c.ShippingEpic(
-				ctx,
-				connect.NewRequest(msg),
-			); connect.CodeOf(
-				err,
-			) != connect.CodeFailedPrecondition ||
-				!strings.Contains(err.Error(), want) {
+			_, err = c.ShippingEpic(ctx, connect.NewRequest(msg))
+			if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), want) {
 				t.Errorf("inactive %v: %v, want refusal naming %q", msg, err, want)
 			}
 		}

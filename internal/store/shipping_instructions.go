@@ -23,9 +23,9 @@ type ShippingDirection struct {
 // Check the same phases and release steps as the queue. A published
 // contribution remains in the queue until release completes, but a new
 // instruction cannot withdraw its first effect. A replan starts over.
-func shippingInactivity(ctx context.Context, db sqlcgen.DBTX, head sqlcgen.Epic) (string, error) {
+func shippingInactivity(ctx context.Context, db sqlcgen.DBTX, head sqlcgen.Epic) (string, bool, error) {
 	if IsClosedPhase(head.Phase) || ShippedPhase(head.Phase) {
-		return "this Change has finished shipping (" + head.Phase + ")", nil
+		return "shipping is inactive for this Change (" + head.Phase + ")", false, nil
 	}
 	var steps, published bool
 	err := db.QueryRowContext(ctx, `
@@ -34,15 +34,15 @@ SELECT EXISTS(SELECT FROM epic_release_steps WHERE epic=$1),
          AND attempt > (SELECT coalesce(max(attempt),-1) FROM epic_release_runs WHERE epic=$1 AND part='replan'))`,
 		head.ID).Scan(&steps, &published)
 	if err != nil {
-		return "", fmt.Errorf("check shipping eligibility: %w", err)
+		return "", false, fmt.Errorf("check shipping eligibility: %w", err)
 	}
 	if !steps {
-		return "this Change has no release steps", nil
+		return "this Change has no release steps", false, nil
 	}
 	if published {
-		return "the first release step already succeeded. Instructions cannot change the published group", nil
+		return "the first release step already succeeded. Instructions cannot change the published group", true, nil
 	}
-	return "", nil
+	return "", false, nil
 }
 
 // Read the latest decision first. Clearing or expiring a replacement must never
@@ -82,7 +82,8 @@ func (s *Store) ShippingInstruction(ctx context.Context, id string, at time.Time
 	if err != nil {
 		return ShippingDirection{}, err
 	}
-	if reason, err := shippingInactivity(ctx, s.read, head); err != nil || reason != "" {
+	reason, _, err := shippingInactivity(ctx, s.read, head)
+	if err != nil || reason != "" {
 		return ShippingDirection{}, err
 	}
 	return activeShipping(ctx, q, id, at)
@@ -110,15 +111,8 @@ func (s *Store) SetShippingInstruction(
 		if err != nil {
 			return err
 		}
-		if err = checkShippingOwner(maker, head); err != nil {
-			return err
-		}
-		reason, err := shippingInactivity(ctx, db, head)
-		if err != nil {
-			return err
-		}
-		if reason != "" {
-			return RefusalError(reason)
+		if checkErr := checkShippingWrite(ctx, db, head, maker); checkErr != nil {
+			return checkErr
 		}
 		current, err := activeShipping(ctx, q, id, at)
 		if err != nil || current == next {
@@ -155,10 +149,105 @@ func (s *Store) SetShippingInstruction(
 // shipping history. Only the Shipper receives the current direction.
 func (d EpicDecision) ShippingInstruction() bool { return strings.HasPrefix(d.ID, shippingPrefix) }
 
-func checkShippingOwner(maker Maker, head sqlcgen.Epic) error {
-	if !(maker.By == MakerOwner && maker.Session == "") &&
-		!(maker.By == MakerConversation && maker.Session != "" && maker.Session == head.Steerer) {
+func checkShippingWrite(ctx context.Context, db sqlcgen.DBTX, head sqlcgen.Epic, maker Maker) error {
+	owner := maker == (Maker{By: MakerOwner})
+	steerer := maker.By == MakerConversation && maker.Session != "" && maker.Session == head.Steerer
+	if !owner && !steerer {
 		return RefusalError("only the owner or this Change's steering conversation can direct shipping")
 	}
+	reason, _, err := shippingInactivity(ctx, db, head)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return RefusalError(reason)
+	}
 	return nil
+}
+
+// ShippingStatus pairs one contribution's effective direction and holds with
+// the decision occupying its target, which may belong to other Changes.
+type ShippingStatus struct {
+	Phase, Inactive    string
+	Blocked, Published bool
+	Direction          ShippingDirection
+	Decision           Shipping
+}
+
+// ShippingStatus reads the Change and the decision for its target together.
+func (s *Store) ShippingStatus(ctx context.Context, id string, at time.Time) (ShippingStatus, error) {
+	var status ShippingStatus
+	err := readEngineDBTx(ctx, s.read, func(db sqlcgen.DBTX) error {
+		q := sqlcgen.New(db)
+		head, err := epicHead(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		status.Phase = head.Phase
+		status.Inactive, status.Published, err = shippingInactivity(ctx, db, head)
+		if err != nil {
+			return err
+		}
+		if ShippedPhase(head.Phase) {
+			status.Decision, err = landedShipping(ctx, q, id)
+			return err
+		}
+		if status.Inactive != "" && !status.Published {
+			return nil
+		}
+		queue, err := shippingQueue(ctx, db, id)
+		if err != nil {
+			return err
+		}
+		status.Decision = targetDecision(queue, at)
+		for i := range queue {
+			if queue[i].ID == id {
+				status.Blocked = queue[i].Blocked
+				status.Direction = queue[i].Direction
+				break
+			}
+		}
+		if status.Published {
+			status.Direction = ShippingDirection{}
+		}
+		if status.Decision.Target == "" {
+			status.Decision.Target = head.Repository
+		}
+		return nil
+	})
+	return status, err
+}
+
+// A landed Change keeps its own selection for inspection. It must never
+// inherit a newer group occupying the same target.
+func landedShipping(ctx context.Context, q *sqlcgen.Queries, id string) (Shipping, error) {
+	runs, err := readReleaseRuns(ctx, q, id)
+	if err != nil {
+		return Shipping{}, err
+	}
+	last, err := LastShipping(runs)
+	if err != nil || last.State != ShippingSelected {
+		return Shipping{}, err
+	}
+	return last, nil
+}
+
+// Use the same election as selectShipment. A selection survives arrivals.
+// A wait belongs to the first ready Change and expires with its inputs.
+func targetDecision(queue []ShippingEntry, at time.Time) Shipping {
+	var first *Shipping
+	for i := range queue {
+		e := &queue[i]
+		if e.Phase == PhaseReleasing && e.Last.State == ShippingSelected {
+			return e.Last
+		}
+		if first == nil && e.Ready() {
+			first = &e.Last
+		}
+	}
+	if first != nil && first.State == ShippingWaiting && at.Before(first.Reconsider) &&
+		first.Input == ShippingInput(queue) {
+		return *first
+	}
+	return Shipping{}
 }
