@@ -419,6 +419,9 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row Chang
 		return err
 	}
 	if err := insertInOrder(row.Decisions, func(position int64, d EpicDecision) error {
+		if strings.HasPrefix(d.ID, shippingPrefix) {
+			return RefusalError("shipping: is reserved for change_shipping")
+		}
 		return queries.InsertEpicDecision(ctx, sqlcgen.InsertEpicDecisionParams{
 			Epic: row.ID, Seq: position, ClientID: d.ID, Text: d.Text, Time: row.Created.Unix(), Question: 0,
 			Maker: d.Maker.By, MakerSession: d.Maker.Session, Recipient: "",
@@ -1378,6 +1381,13 @@ func appendDecision(
 	recipient string,
 	at time.Time,
 ) (EpicDecision, error) {
+	if strings.HasPrefix(id, shippingPrefix) {
+		return EpicDecision{}, RefusalError("shipping: is reserved for change_shipping")
+	}
+	return insertDecision(ctx, queries, epic, id, text, question, maker, recipient, at)
+}
+
+func insertDecision(ctx context.Context, queries *sqlcgen.Queries, epic, id, text string, question int64, maker Maker, recipient string, at time.Time) (EpicDecision, error) {
 	maxSeq, err := queries.MaxEpicDecisionSeq(ctx, epic)
 	if err != nil {
 		return EpicDecision{}, fmt.Errorf("read decision count of epic %s: %w", epic, err)

@@ -9,7 +9,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Both releases reach their first push against the same main. Run each
+// The second release waits for the first before preparing its merge. Run each
 // recorded command through the real handler in a private Git worktree.
 // Model answers and the initial clean reviews use the release fixture.
 func TestOverlappingReleasePushes(t *testing.T) {
@@ -24,26 +24,27 @@ func TestOverlappingReleasePushes(t *testing.T) {
 	nodeGit(t, w.repo, "branch", "-m", nodeBranchName, "epic/peer")
 	second := nodeEpicBranch(t, w.repo, "second.txt")
 	queueReviewedPush(t, w, peer, first)
-	queueReviewedPush(t, w, runEpic, second)
-
+	w.createEpic(runEpic, store.PhaseClean, pushMainStep())
+	activateMerge(w, second)
+	w.pass()
+	if len(w.fakes.checks.calls) != 1 || len(w.fakes.steps.calls) != 1 || runAt(t, w.s, releaseNodePath).Result != "" {
+		t.Fatal("second arrival reopened or bypassed the active publication")
+	}
 	carryPush(t, w, 0, first, 0)
-	carryPush(t, w, 1, second, 1)
 	if got := nodeGit(t, origin, "rev-parse", "main"); got != first {
-		t.Fatalf("stale push changed origin: %s", got)
+		t.Fatalf("wrong first publication: %s", got)
 	}
-	stale := w.releaseVerifyRuns()
-	if len(stale) != 1 || stale[0].Head != second || stale[0].Passed {
-		t.Fatalf("stale evidence: %+v", stale)
-	}
-	round := w.generationID("integrator")
+	round := w.integratorID()
 	if calls := w.integratorStarts(); len(calls) != 1 || calls[0].ID != round {
-		t.Fatalf("unexpected merge work: %+v", calls)
+		t.Fatalf("unexpected merge work %+v %s", calls, w.logs)
 	}
-	merged := w.integrateCleanSaying(
-		round,
-		reviewSaid(true, "first.txt and second.txt have independent readers and the reviewed second.txt is unchanged"),
-	)
-	carryPush(t, w, 3, merged, 0)
+	merged := w.integrateClean(round)
+	if calls := w.fakes.steps.calls; len(calls) != 3 || calls[2].Revision != merged || !calls[2].ReadOnly {
+		t.Fatalf("missing interaction review %+v", calls)
+	}
+	w.endStep(w.fakes.steps.calls[2].ID, "done", "done", map[string]any{"status": "done"})
+	w.pass()
+	carryPush(t, w, 2, merged, 0)
 	w.pass()
 	for _, id := range []string{peer, runEpic} {
 		if got := w.flowOf(id).Epic.Phase; got != "released" {
@@ -60,25 +61,12 @@ func TestOverlappingReleasePushes(t *testing.T) {
 		t.Fatalf("origin %s missing one of %s and %s", got, first, second)
 	}
 	history := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartReview)
-	if len(history) != 2 || history[1].End != store.ReleaseCarriedEnd || history[1].Head != merged ||
-		history[1].Start != second ||
-		!history[1].Passed {
-		t.Fatalf("review evidence: %+v", history)
+	if len(history) != 1 || history[0].Head != merged || !history[0].Passed {
+		t.Fatalf("review evidence %+v", history)
 	}
-	if len(reviews.calls) != 2 || len(w.fakes.steps.calls) != 3 || len(w.fakes.checks.calls) != 4 {
-		t.Fatalf(
-			"reviews=%d model starts=%d commands=%d",
-			len(reviews.calls),
-			len(w.fakes.steps.calls),
-			len(w.fakes.checks.calls),
-		)
+	if len(reviews.calls) != 2 || len(w.fakes.steps.calls) != 3 || len(w.fakes.checks.calls) != 3 {
+		t.Fatal("expected two reviews, one merge, one gate and two pushes")
 	}
-	t.Logf(
-		"two reviews, one merge gate and three push attempts. Origin contains %s and %s at %s",
-		first,
-		second,
-		merged,
-	)
 }
 
 func queueReviewedPush(t *testing.T, w *releaseWorld, id, tip string) {
