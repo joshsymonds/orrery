@@ -96,8 +96,9 @@ func reviewRenumberedMigration(w *releaseWorld, tip, origin, moved string, ret m
 		w.t.Fatal(log)
 	}
 	flow := w.flowOf(runEpic)
+	requirePendingMergeJournal(w.t, flow.Releases, tip)
 	if len(flow.Checks) != 1 || flow.Checks[0].Revision != moved || flow.Checks[0].State != store.NodeRunning ||
-		len(flow.Releases) != 0 || w.releaseStepStarted(w.reviewID()) || w.releaseStepStarted(w.stepID(1)) {
+		w.releaseStepStarted(w.reviewID()) || w.releaseStepStarted(w.stepID(1)) {
 		w.t.Fatalf("want only a pending gate on %s, got checks %+v and releases %+v", moved, flow.Checks, flow.Releases)
 	}
 	w.passMergeGate(id, moved)

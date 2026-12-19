@@ -111,6 +111,19 @@ func TestReleaseSpecialistReceivesMergeGate(t *testing.T) {
 	}
 }
 
+// While the gate is pending, the journal can contain only the Shipper's
+// selection of this tip and an optional ready entry preceding it.
+func requirePendingMergeJournal(t *testing.T, runs []store.ReleaseRun, tip string) {
+	t.Helper()
+	if len(runs) == 2 && runs[0].Part == store.ReleasePartShipping && runs[0].End == "ready" && !runs[0].Passed {
+		runs = runs[1:]
+	}
+	if len(runs) != 1 || runs[0].Part != store.ReleasePartShipping || runs[0].End != store.ShippingSelected ||
+		runs[0].Start != tip || runs[0].Passed {
+		t.Fatalf("want only Shipper selection of %s before merge gate credit, got %+v", tip, runs)
+	}
+}
+
 func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 	for _, outcome := range []string{"failed", "unadmitted", "revoked", "owner stop", "passed"} {
 		t.Run(outcome, func(t *testing.T) {
@@ -125,12 +138,9 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 				t.Fatal(log)
 			}
 			flow := w.flowOf(runEpic)
-			if len(flow.Releases) != 0 || len(flow.Checks) != 1 {
-				t.Fatalf(
-					"integrator claimed lint passed, want pending engine check before credit, got releases=%+v checks=%+v",
-					flow.Releases,
-					flow.Checks,
-				)
+			requirePendingMergeJournal(t, flow.Releases, w.tip)
+			if len(flow.Checks) != 1 {
+				t.Fatalf("integrator claimed lint passed, want one pending engine check, got %+v", flow.Checks)
 			}
 			c := flow.Checks[0]
 			if c.Gate != "lint" || c.Path != store.OrdinaryMergePath(id) || c.Step != "" || c.Revision != head ||
@@ -250,8 +260,9 @@ func TestOrdinaryMergeRecoveryChecksAuthorityAndSelection(t *testing.T) {
 	runner := New(cfg)
 	runner.proofStages = enginehost.NewProofStages(ledger)
 	runner.passSettled(t.Context())
-	if len(fakes.checks.calls) != 0 || len(w.flowOf(runEpic).Releases) != 0 {
-		t.Fatal("restart resubmitted or credited a pending gate")
+	requirePendingMergeJournal(t, w.flowOf(runEpic).Releases, w.tip)
+	if len(fakes.checks.calls) != 0 {
+		t.Fatal("restart resubmitted a pending gate")
 	}
 	if err = db.SetNodeCheckGrant(t.Context(), c.ID, "grant", "holder"); err != nil {
 		t.Fatal(err)
