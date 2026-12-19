@@ -69,15 +69,15 @@ func ordinaryRestart() journeys.Scenario {
 			return errors.New("review never reached both measurements")
 		}
 		for _, name := range []string{blockedNodeName, blockedDaemonName} {
-			if err = d.rt.Stop(ctx, name); err != nil {
+			if err := d.rt.Stop(ctx, name); err != nil {
 				return err
 			}
 		}
-		if err = d.noPublication(ctx); err != nil {
+		if err := d.noPublication(ctx); err != nil {
 			return err
 		}
 		for _, name := range []string{blockedDaemonName, blockedNodeName} {
-			if err = d.rt.Restart(ctx, name); err != nil {
+			if err := d.rt.Restart(ctx, name); err != nil {
 				return err
 			}
 		}

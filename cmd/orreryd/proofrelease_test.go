@@ -86,7 +86,7 @@ func dutyNamed(t *testing.T, duties []enginehost.ReleaseDuty, name string) engin
 // stage becomes a duty with its own obligations and role text. A task-stage reviewer keeps its own task review.
 func TestReleaseDutiesFollowThePinnedRoster(t *testing.T) {
 	t.Parallel()
-	var contract []reviewers.Entry
+	contract := make([]reviewers.Entry, 0, 6)
 	for i, name := range []string{"floor", "conformance", "integration", "security", "release"} {
 		contract = append(contract, reviewers.Entry{Source: "change_create", Index: i, Name: name, Enabled: new(false)})
 	}

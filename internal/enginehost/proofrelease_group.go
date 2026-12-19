@@ -71,7 +71,11 @@ func (g *releaseGroup) scope(ctx context.Context, obligations []string) context.
 		}
 	}
 	g.mu.Unlock()
-	return context.WithValue(ctx, releaseGroupKey{}, releaseLaunchScope{group: g, obligations: slices.Clone(obligations)})
+	return context.WithValue(
+		ctx,
+		releaseGroupKey{},
+		releaseLaunchScope{group: g, obligations: slices.Clone(obligations)},
+	)
 }
 
 // leaveReleaseScope records that the launch ctx was scoped for delivers none of its claims itself: another drive

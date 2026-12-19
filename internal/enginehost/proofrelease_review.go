@@ -189,6 +189,10 @@ func (m ProofModel) bindRelease(brief ReleaseBrief, claims []ReleaseClaim) error
 	if brief.Change != scope.GetChange() || brief.Candidate != scope.GetCandidate() {
 		return proof.ErrInvalid
 	}
+	return brief.validateDuties()
+}
+
+func (brief ReleaseBrief) validateDuties() error {
 	if len(brief.Duties) == 0 {
 		return fmt.Errorf("release brief carries no review duty: %w", proof.ErrInvalid)
 	}

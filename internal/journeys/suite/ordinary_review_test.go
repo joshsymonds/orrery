@@ -353,7 +353,7 @@ func ordinaryRecord(ctx context.Context, call witness.Call, p ordinaryPrompt, id
 		return nil, fmt.Errorf("ordinary review: read proof record: %w", err)
 	}
 	if protojson.Unmarshal(bytes.TrimSpace(out), page) != nil || page.GetSnapshot() != p.snapshot {
-		return new(v1.ProofRecord), nil
+		return nil, errors.New("invalid or stale proof page")
 	}
 	for _, rec := range page.GetRecords() {
 		if rec.GetId() == id {
