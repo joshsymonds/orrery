@@ -164,3 +164,24 @@ func TestConcurrentReviewers(t *testing.T) {
 		t.Fatalf("concurrent findings: %+v", a.Decisions)
 	}
 }
+
+// Dropping a coauthor on a sibling or a later revision cannot make them
+// independent. The roster belongs to the candidate, across measurements.
+func TestCandidateAuthors(t *testing.T) {
+	ctx := t.Context()
+	path, _, l, _, c := assigned(t)
+	peer := ledger.New(connect(t, path))
+	other := c.Clone()
+	other.Authors = []string{"engineer"}
+	other.Reviewers = []string{"pair"}
+	other.Sample = "later"
+	if err := l.Bind(ctx, other, pin(1)); err == nil {
+		t.Error("dropped a coauthor on rebind")
+	}
+	other.ID = "sibling"
+	if err := peer.Bind(ctx, other, pin(0)); err == nil {
+		t.Error("coauthor can review a sibling")
+	}
+	other.Candidate = "another"
+	requireOK(t, peer.Bind(ctx, other, pin(0)))
+}

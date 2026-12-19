@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/delivery"
@@ -107,14 +108,33 @@ func appendRevision(
 		}
 		origin = current.DecisionRevision
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO delivery.claims
+	return insertRevision(ctx, tx, c, edit, origin, op == withdraw)
+}
+
+func insertRevision(ctx context.Context, tx *sql.Tx, c delivery.Claim, edit delivery.Edit, origin int64, withdrawn bool) error {
+	authors := slices.Sorted(slices.Values(c.Authors))
+	reviewers := slices.Sorted(slices.Values(c.Reviewers))
+	_, err := tx.ExecContext(ctx, `INSERT INTO delivery.candidates (delivery, candidate, authors)
+		VALUES ($1, $2, $3::text[]) ON CONFLICT DO NOTHING`, c.Delivery, c.Candidate, authors)
+	if err != nil {
+		return fmt.Errorf("pin candidate authors: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO delivery.claims
         (delivery,id,revision,candidate,recipe,inputs,sample,agreement,assertion,target,
-         authors,reviewers,actor,reason,withdrawn,decision_revision)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,to_jsonb($11::text[]),to_jsonb($12::text[]),$13,$14,$15,$16)`,
+         reviewers,actor,reason,withdrawn,decision_revision)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12::text[],$13,$14,$15,$16
+        FROM delivery.candidates WHERE delivery=$1 AND candidate=$4 AND authors=$11::text[]`,
 		c.Delivery, c.ID, edit.Previous+1, c.Candidate, c.Recipe, c.Inputs, c.Sample,
-		c.Agreement, c.Assertion, c.Target, c.Authors, c.Reviewers, edit.Actor, edit.Reason, op == withdraw, origin)
+		c.Agreement, c.Assertion, c.Target, authors, reviewers, edit.Actor, edit.Reason, withdrawn, origin)
 	if err != nil {
 		return fmt.Errorf("append claim revision: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count claim revisions: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("candidate authors differ from the pinned roster: %w", delivery.ErrInvalid)
 	}
 	return nil
 }
@@ -165,13 +185,14 @@ func (l *Ledger) Record(ctx context.Context, o delivery.Observation) error {
 // Resolve one revision before reading the observation and its reviewers.
 // Target moves point directly to the original decision rows.
 const readAssessment = `SELECT c.revision,c.candidate,c.recipe,c.inputs,c.sample,
-    c.agreement,c.assertion,c.target,c.authors,c.reviewers,c.withdrawn,c.actor,c.reason,c.changed_at,
+    c.agreement,c.assertion,c.target,to_jsonb(p.authors),to_jsonb(c.reviewers),c.withdrawn,c.actor,c.reason,c.changed_at,
     c.decision_revision,o.observed_at,coalesce(o.attempt,''),coalesce(o.producer,''),coalesce(o.artifact,''),
     COALESCE((SELECT jsonb_object_agg(d.reviewer,jsonb_build_object(
       'attempt',d.attempt,'reviewer',d.reviewer,'verdict',d.verdict,'reason',d.reason,'decidedAt',d.decided_at))
       FROM delivery.decisions d WHERE (d.delivery,d.id,d.revision)=(c.delivery,c.id,c.decision_revision)),'{}')
 FROM (SELECT * FROM delivery.claims WHERE delivery=$1 AND id=$2 AND revision<=$3
     ORDER BY revision DESC LIMIT 1) c
+JOIN delivery.candidates p USING (delivery,candidate)
 LEFT JOIN delivery.observations o ON (o.delivery,o.candidate,o.recipe,o.inputs,o.sample)
     =(c.delivery,c.candidate,c.recipe,c.inputs,c.sample)`
 
@@ -265,7 +286,7 @@ func (l *Ledger) write(ctx context.Context, action string, fn func(*sql.Tx) erro
 // identity is unknown and can never be shared or cited.
 func complete(fields ...string) bool {
 	for _, field := range fields {
-		if strings.TrimSpace(field) == "" {
+		if field == "" || field != strings.TrimSpace(field) {
 			return false
 		}
 	}

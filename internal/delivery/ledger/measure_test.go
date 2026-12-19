@@ -66,7 +66,7 @@ func TestMeasureAssessment(t *testing.T) {
 
 func reportRead(ctx context.Context, t *testing.T, db *sql.DB, c delivery.Claim) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, "ANALYZE delivery.claims, delivery.observations, delivery.decisions"); err != nil {
+	if _, err := db.ExecContext(ctx, "ANALYZE delivery.candidates, delivery.claims, delivery.observations, delivery.decisions"); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.QueryContext(
