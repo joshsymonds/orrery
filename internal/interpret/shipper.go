@@ -111,22 +111,28 @@ func (r *Runner) selectShipment(ctx context.Context, epic store.ChangeRow, act A
 func shippingReady(queue []store.ShippingEntry) []store.ShippingEntry {
 	var ready []store.ShippingEntry
 	for _, e := range queue {
-		if (e.Phase == store.PhaseClean && !e.Blocked) || (e.Ready() && e.Last.State == "") {
-			return nil
-		}
-		if e.Ready() {
+		if e.Ready() && e.Last.State != "" {
 			ready = append(ready, e)
 		}
 	}
 	// An arrival may sort ahead of the caller (phase_at has second
 	// resolution). Finish the call already in progress on this attempt.
 	for i, e := range ready {
-		if e.Judgment.ID != "" && e.Judgment.ID != e.Last.ID {
+		if pendingShippingCall(e) {
 			ready[0], ready[i] = e, ready[0]
-			break
+			return ready
 		}
 	}
+	if slices.ContainsFunc(queue, registeringShipment) {
+		return nil
+	}
 	return ready
+}
+
+// Complete an existing selection through later arrivals. Wait for their
+// destinations before offering new choices or recording a wait.
+func registeringShipment(e store.ShippingEntry) bool {
+	return e.Phase == store.PhaseClean && !e.Blocked || e.Ready() && e.Last.State == ""
 }
 
 func (r *Runner) decideShipment(
@@ -331,7 +337,7 @@ func (r *Runner) shippingTargets(
 	targets := make(map[string]store.Shipping)
 	seen := make(map[[2]string]store.Shipping)
 	for _, e := range queue {
-		if !e.Ready() {
+		if !e.Ready() || e.Last.State == "" {
 			continue
 		}
 		key := [2]string{e.Host, e.Repository}

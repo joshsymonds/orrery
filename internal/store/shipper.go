@@ -292,6 +292,33 @@ func ShippingInput(queue []ShippingEntry) string {
 	return proofHash(raw)
 }
 
+// The input excludes previous decisions so that recording a wait cannot
+// invalidate it. Compare those separately under the writer. A registration
+// in progress cannot receive a decision, but need not delay another group.
+func shippingCurrent(queue, seen []ShippingEntry, d Shipping) bool {
+	prior := make(map[string]string)
+	for _, e := range seen {
+		if e.Ready() {
+			prior[e.ID] = e.Last.ID
+		}
+	}
+	for _, e := range queue {
+		if e.Last.State == ShippingSelected {
+			return false
+		}
+		if !e.Ready() {
+			continue
+		}
+		if last, ok := prior[e.ID]; !ok || last != e.Last.ID {
+			return false
+		}
+		if e.Last.ID == "" && (d.State == ShippingWaiting || slices.Contains(d.Members, e.ID)) {
+			return false
+		}
+	}
+	return true
+}
+
 // DecideShipping stores a decision only if its observed queue is still current.
 func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEntry, d Shipping, at time.Time) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
@@ -299,20 +326,8 @@ func (s *Store) DecideShipping(ctx context.Context, id string, seen []ShippingEn
 		if err != nil {
 			return err
 		}
-		if d.Input == "" || d.Input != ShippingInput(queue) {
+		if d.Input == "" || d.Input != ShippingInput(queue) || !shippingCurrent(queue, seen, d) {
 			return proof.ErrStale
-		}
-		prior := make(map[string]string)
-		for _, e := range seen {
-			if e.Ready() {
-				prior[e.ID] = e.Last.ID
-			}
-		}
-		for _, e := range queue {
-			if e.Ready() && (e.Last.ID == "" || e.Last.ID != prior[e.ID]) ||
-				e.Last.State == ShippingSelected {
-				return proof.ErrStale
-			}
 		}
 		if validationErr := validateShipping(queue, d, at); validationErr != nil {
 			return validationErr

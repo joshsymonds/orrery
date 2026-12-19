@@ -26,7 +26,7 @@ func (r *Runner) shipperJudgment(
 	d *store.Shipping,
 ) (bool, error) {
 	row, err := r.readShippingCall(ctx, host)
-	if err != nil || (row.ID != "" && row.End == "") {
+	if err != nil || row.ID != "" && row.End == "" {
 		return false, err
 	}
 	targets, err := r.shippingTargets(ctx, queue)
@@ -45,12 +45,15 @@ func (r *Runner) shipperJudgment(
 		if err = checkShippingRow(row, epic.ID, act.Path); err != nil {
 			return false, r.shippingStop(ctx, epic, act, at, err)
 		}
-		if acceptShippingDecision(row, offered, targets, at, len(offered) == len(queue), d) {
+		if acceptShippingDecision(row, offered, targets, at, queue, d) {
 			return true, nil
 		}
 	}
+	if slices.ContainsFunc(queue, registeringShipment) {
+		return false, nil
+	}
 	j := host.Judgment
-	if row.ID != "" || j.ID == "" || j.ID == last.ID ||
+	if row.ID != "" || !pendingShippingCall(host) ||
 		j.ID != shippingCallID(act.Run, j.Position, queue, d.Instructions, observations) {
 		j.Position++
 		j.ID = shippingCallID(act.Run, j.Position, queue, d.Instructions, observations)
@@ -69,8 +72,12 @@ func waitingForShipping(last, current store.Shipping, at time.Time) bool {
 		at.Before(last.Reconsider)
 }
 
+func pendingShippingCall(host store.ShippingEntry) bool {
+	return host.Judgment.ID != "" && host.Judgment.ID != host.Last.ID
+}
+
 func (r *Runner) readShippingCall(ctx context.Context, host store.ShippingEntry) (store.StepRow, error) {
-	if host.Judgment.ID == "" || host.Judgment.ID == host.Last.ID {
+	if !pendingShippingCall(host) {
 		return store.StepRow{}, nil
 	}
 	row, err := r.store.Step(ctx, host.Judgment.ID)
@@ -202,7 +209,7 @@ func acceptShippingDecision(
 	offered []store.ShippingEntry,
 	targets map[string]store.Shipping,
 	at time.Time,
-	all bool,
+	queue []store.ShippingEntry,
 	d *store.Shipping,
 ) bool {
 	decision, problem := shippingAnswer([]byte(row.Result), offered, at)
@@ -211,7 +218,7 @@ func acceptShippingDecision(
 		return false
 	}
 	if len(decision.Members) == 0 {
-		if !all {
+		if len(offered) != len(queue) || slices.ContainsFunc(queue, registeringShipment) {
 			return false
 		}
 		d.State = store.ShippingWaiting
