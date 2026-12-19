@@ -9,6 +9,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/peer"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
 	"github.com/joshsymonds/orrery/internal/reviewers"
@@ -194,6 +195,11 @@ func TestLegacyVerdictRejectsDepartures(t *testing.T) {
 		{"wrong specialist step", historical, "accepted", release(legacyStep, "other")},
 		{"stale specialist verdict", historical, "accepted", release(`"revision":"`+legacyRevision, `"revision":"`+legacyBase)},
 		{"failed specialist verdict", historical, "accepted", release(`"verdict":"holds"`, `"verdict":"fails"`)},
+		{"no settled conversation", restricted, "refused", dropEvents("conversation-item")},
+		{"duplicate pause notice", restricted, "refused", func(t *testing.T, events []journeys.Event) []journeys.Event {
+			t.Helper()
+			return append(events, wakeConversation(t, "prompt", "the owner paused the epic.")...)
+		}},
 		{"pause not acknowledged", restricted, "refused", dropEvents("restricted-on-hold")},
 		{"publication not checked", restricted, "refused", dropEvents("publication-blocked")},
 		{"launched anyway", restricted, "no-launch", func(t *testing.T, events []journeys.Event) []journeys.Event {
@@ -229,7 +235,7 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 			Data:   routeJSON(t, read),
 		}
 		read.Step = "2123456789abcdef0123456789abcdef"
-		return []journeys.Event{
+		events := []journeys.Event{
 			{Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end"},
 			{Source: "owner", Kind: journeys.Intervention, Name: "hold-restricted-review", Phase: "end"},
 			one,
@@ -237,6 +243,17 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 			{Source: "director", Kind: journeys.Protocol, Name: "restricted-on-hold", Phase: "end"},
 			{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"},
 		}
+		return append(events, wakeConversation(
+			t,
+			"prompt",
+			director.Prompt,
+			"reply",
+			"Review the proposed agreement and plan.",
+			"prompt",
+			`<orrery-event kind="action" id="epic:`+director.ChangeID+`:A1">the owner paused the epic.</orrery-event>`,
+			"reply",
+			"The review is paused with the tool restriction intact.",
+		)...)
 	}
 	read.End, read.Results = "returned", `[{"result":"holds","evidence":`+string(routeJSON(t, legacyEvidence))+`}]`
 	turn := legacyTurn{

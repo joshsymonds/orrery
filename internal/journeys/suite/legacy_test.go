@@ -470,7 +470,7 @@ func legacyVerdict(events []journeys.Event, v legacyVariant) []journeys.Check {
 	if v.tools != nil {
 		checks = []journeys.Check{
 			{Name: "no-launch", Pass: len(view.turns) == 0 && len(view.launches) == 0},
-			{Name: "refused", Pass: view.refused()},
+			{Name: "refused", Pass: view.refused() && legacyPauseConversation(events)},
 		}
 	} else {
 		policy := peer.Policy{
@@ -547,6 +547,15 @@ func (v legacyView) accepted() bool {
 	return ok && r.Step == v.turns[0].Caller && r.Agent == legacyAgent && r.Role == legacyRole &&
 		(r.End == "returned" || r.End == "done") && json.Unmarshal([]byte(r.Results), &recorded) == nil &&
 		len(recorded) > 0 && slices.Equal(recorded, returned)
+}
+
+// In the settled owner transcript the proposal and the pause each receive
+// exactly one answer. There is no separate acceptance or closure turn.
+func legacyPauseConversation(events []journeys.Event) bool {
+	prompts, replies, ok := conversationTexts(events)
+	return ok && len(prompts) == 2 && prompts[0] == director.Prompt &&
+		strings.Contains(prompts[1], "the owner paused the epic.") &&
+		slices.Equal(replies, []string{proposalReply, "The review is paused with the tool restriction intact."})
 }
 
 // refused reports whether the Director read back the reviewer step failed by the Codex host's refusal of its tool
