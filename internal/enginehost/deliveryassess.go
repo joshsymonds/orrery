@@ -27,9 +27,11 @@ const deliveryAssess = "assess"
 // a fresh verifier would otherwise answer, and returns each answer to the assessment waiting for it. Only the private
 // ordinary controller installs one.
 type DirectorAssessments interface {
-	// Outstanding waits until something is addressed to director for contract, or until collection of the delivered
-	// combination named by snapshot has settled, and returns what is outstanding.
-	Outstanding(ctx context.Context, director, contract, snapshot string) (AssessmentPage, error)
+	// Outstanding waits until something is addressed to director for contract, until collection of the delivered
+	// combination current names has settled, until no collection is running for contract, or until current reports
+	// the delivery no longer verifies a shipped combination, and returns what it found. It calls current again at each
+	// change it waits through, and returns current's error.
+	Outstanding(ctx context.Context, director, contract string, current Combination) (AssessmentPage, error)
 	// Answer files director's answer to one outstanding request. A malformed answer wraps proof.ErrInvalid and leaves
 	// the request outstanding. A request not addressed to director wraps proof.ErrNotFound.
 	Answer(ctx context.Context, director, contract, request string, answer json.RawMessage) error
@@ -44,11 +46,19 @@ type OutstandingAssessment struct {
 	Schema    string
 }
 
-// AssessmentPage is what a read returns: questions to answer, or a settled collection. Gap says why a settled
-// collection left proof outstanding. A page with neither questions nor a gap means the combination was collected.
+// Combination reads, for a waiting read, the delivered combination it waits on: the delivery's current snapshot, and
+// whether the delivery still verifies a shipped combination. It checks the reader's authority each time it is called.
+type Combination func(ctx context.Context) (snapshot string, verifying bool, err error)
+
+// AssessmentPage is what a read returns: questions to answer, a settled collection, or why there is none. Gap says why
+// a settled collection left proof outstanding. Idle says no collection of the delivery is running or recorded since
+// the controller started. Closed says the delivery stopped verifying a shipped combination while the read waited. A
+// page with none of these means the combination was collected.
 type AssessmentPage struct {
 	Assessments []OutstandingAssessment
 	Gap         string
+	Idle        bool
+	Closed      bool
 }
 
 const assessmentProtocol = "Each entry is a fulfillment assessment addressed to you, the Design's working Director. " +
@@ -78,7 +88,7 @@ func (s *proofService) assessmentPage(
 	if err != nil {
 		return nil, proof.ErrUnavailable
 	}
-	if err = s.workingDirector(ctx, access.Principal, delivery.GetDesign()); err != nil {
+	if err := s.workingDirector(ctx, access.Principal, delivery.GetDesign()); err != nil {
 		return nil, err
 	}
 	page := &v1.ProofsGetResponse{Version: proof.Version, Context: &v1.ProofsGetResponse_ContextPage{}}
@@ -89,11 +99,23 @@ func (s *proofService) assessmentPage(
 		return page, nil
 	}
 	outstanding, err := s.assessments.Outstanding(ctx, access.Principal.ID, delivery.GetContract(),
-		delivery.GetSnapshot())
+		s.liveCombination(access.Principal, delivery))
+	if errors.Is(err, proof.ErrForbidden) {
+		return nil, proof.ErrForbidden
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", proof.ErrUnavailable, err.Error())
 	}
 	switch {
+	case outstanding.Closed:
+		page.Context.Availability = v1.ProofRecord_OUTCOME_NOT_APPLICABLE
+		page.Context.Reason = fmt.Sprintf("Delivery %s stopped verifying the shipped combination while you waited. "+
+			"Nothing is addressed to you. Read plan_get by contract for its state.", delivery.GetContract())
+	case outstanding.Idle:
+		page.Context.Availability = v1.ProofRecord_OUTCOME_UNAVAILABLE
+		page.Context.Reason = fmt.Sprintf("No collection of delivery %s is running, and nothing is addressed to you. "+
+			"Read the delivered proof with plan_get by contract. You are woken when an assessment is addressed to you.",
+			delivery.GetContract())
 	case len(outstanding.Assessments) > 0:
 		page.Context.Availability = v1.ProofRecord_OUTCOME_PENDING
 		page.Context.Reason = assessmentProtocol
@@ -117,6 +139,27 @@ func (s *proofService) assessmentPage(
 			"part requirement and judge the combined result."
 	}
 	return page, nil
+}
+
+// liveCombination is the combination a read by principal waits on. Its first look is the delivery the read was admitted
+// with. Each later look, after a wait, checks again that principal is the Design's working Director and reads the
+// delivery afresh, so a read follows a combination that moved and ends when its reader loses authority.
+func (s *proofService) liveCombination(principal proof.Principal, admitted *v1.DeliveryRecord) Combination {
+	first := true
+	return func(ctx context.Context) (string, bool, error) {
+		if first {
+			first = false
+			return admitted.GetSnapshot(), admitted.GetState() == store.PhaseVerifying, nil
+		}
+		if err := s.workingDirector(ctx, principal, admitted.GetDesign()); err != nil {
+			return "", false, err
+		}
+		current, err := s.store.Delivery(ctx, &v1.DeliveryGetRequest{Contract: admitted.GetContract()})
+		if err != nil {
+			return "", false, fmt.Errorf("read delivery %s: %w", admitted.GetContract(), err)
+		}
+		return current.GetSnapshot(), current.GetState() == store.PhaseVerifying, nil
+	}
 }
 
 // workingDirector admits only the Design's working conversation, reading in its own session.

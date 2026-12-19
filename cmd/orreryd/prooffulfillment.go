@@ -21,16 +21,86 @@ import (
 
 const fulfillmentStage = "fulfillment"
 
+// fulfillmentRetry is how long a wake whose reads failed waits, on the controller's clock, before it is queued again.
+const fulfillmentRetry = 5 * time.Second
+
+// collectionStore is what collection reads, and how it gives the Director its ready wake or a gap. *store.Store
+// satisfies it.
+type collectionStore interface {
+	PendingFulfillments(ctx context.Context, changes ...string) ([]string, error)
+	Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
+	FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) error
+	FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord, reason string, at time.Time) error
+}
+
 // Coalesce committed wakes. The durable attention row covers shutdown and
 // boot, including the interval between shipment and listener installation.
+// Each contract collects in its own lane, so a contract waiting on its
+// Director holds up no other.
 type fulfillmentCollector struct {
 	stages *productionStages
-	mu     sync.Mutex
-	wake   chan map[string]bool
+	store  collectionStore
+	// later runs f once fulfillmentRetry has passed on the controller's clock.
+	later func(f func())
+	// collectRound collects one round of a contract's lane. It is round outside tests.
+	collectRound func(ctx context.Context, contract string, work *fulfillmentLane) error
+	logger       *slog.Logger
+	mu           sync.Mutex
+	wake         chan map[string]bool
+	// lanes holds, for each contract a round is collecting, the work its next round takes.
+	lanes  map[string]*fulfillmentLane
+	rounds sync.WaitGroup
+}
+
+// fulfillmentLane is the work of one contract's next round: the Changes woken, or every member, and who waits.
+type fulfillmentLane struct {
+	full     bool
+	changes  map[string]bool
+	waiters  []chan<- error
+	expected []func()
+}
+
+// add joins one wake to the round. A wake naming no Change rechecks every member, and a real wake for a Change takes
+// precedence over a replacement for it.
+func (l *fulfillmentLane) add(changes map[string]bool, done chan<- error, expected func()) {
+	if len(changes) == 0 {
+		l.full = true
+	}
+	for id, recheck := range changes {
+		if l.changes == nil {
+			l.changes = make(map[string]bool)
+		}
+		l.changes[id] = l.changes[id] || recheck
+	}
+	l.waiters = append(l.waiters, done)
+	l.expected = append(l.expected, expected)
+}
+
+// woken is the wake the round answers, to queue again: nil for every member.
+func (l *fulfillmentLane) woken() map[string]bool {
+	if l.full {
+		return nil
+	}
+	return l.changes
 }
 
 func newFulfillmentCollector(p *productionStages) *fulfillmentCollector {
-	return &fulfillmentCollector{stages: p, wake: make(chan map[string]bool, 1)}
+	c := &fulfillmentCollector{
+		stages: p,
+		store:  p.st,
+		logger: slog.New(slog.DiscardHandler),
+		wake:   make(chan map[string]bool, 1),
+		lanes:  make(map[string]*fulfillmentLane),
+	}
+	c.collectRound = c.round
+	c.later = func(f func()) {
+		if p.host != nil && p.host.intervals != nil {
+			p.host.intervals.AfterFunc(fulfillmentRetry, f)
+			return
+		}
+		time.AfterFunc(fulfillmentRetry, f)
+	}
+	return c
 }
 
 func (h *sessionHost) subscribeProofFlow(st *store.Store, wake func([]string)) *fulfillmentCollector {
@@ -83,44 +153,150 @@ func (c *fulfillmentCollector) enqueue(recheck bool, ids ...string) {
 	c.wake <- pending
 }
 
+// run collects each wake without waiting for it: every contract it names joins its own lane. Once the boot pass has
+// queued every delivery it found collecting, the Director's reads of any other contract are told none is running.
 func (c *fulfillmentCollector) run(ctx context.Context, logger *slog.Logger) {
+	c.logger = logger
+	defer c.rounds.Wait()
+	booted := false
 	c.signal()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case changes := <-c.wake:
-			if err := c.pass(ctx, changes); err != nil && ctx.Err() == nil {
+			_, err := c.start(ctx, changes)
+			if err != nil && ctx.Err() == nil {
 				logger.ErrorContext(ctx, "collect fulfillment", "error", err)
+			}
+			if err == nil && !booted && len(changes) == 0 {
+				booted = true
+				c.stages.assessments.boot()
 			}
 		}
 	}
 }
 
+// pass collects one wake and waits for every round it joined.
 func (c *fulfillmentCollector) pass(ctx context.Context, changes map[string]bool) error {
-	ids, err := c.stages.st.PendingFulfillments(ctx, slices.Collect(maps.Keys(changes))...)
+	rounds, err := c.start(ctx, changes)
+	errs := []error{err}
+	for _, done := range rounds {
+		errs = append(errs, <-done)
+	}
+	return errors.Join(errs...)
+}
+
+// start lists the deliveries a wake names and joins each to its lane, returning where each round reports. A failed
+// list queues the wake again later. Every waiting read looks at its delivery again, since a wake can follow a decision
+// that ended verification.
+func (c *fulfillmentCollector) start(ctx context.Context, changes map[string]bool) ([]<-chan error, error) {
+	c.stages.assessments.refresh()
+	ids, err := c.store.PendingFulfillments(ctx, slices.Collect(maps.Keys(changes))...)
 	if err != nil {
-		return fmt.Errorf("list fulfillment: %w", err)
+		if c.stages.assessments != nil && ctx.Err() == nil {
+			c.retry(changes)
+		}
+		return nil, fmt.Errorf("list fulfillment: %w", err)
 	}
-	var gaps []error
+	// Only the private controller can park on a Director's assessment.
+	// Preserve the normal controller's serial scan and delivery order.
+	if c.stages.assessments == nil {
+		var gaps []error
+		work := &fulfillmentLane{full: len(changes) == 0, changes: changes}
+		for _, id := range ids {
+			if gap := c.collectRound(ctx, id, work); gap != nil {
+				gaps = append(gaps, gap)
+			}
+		}
+		return nil, errors.Join(gaps...)
+	}
+	rounds := make([]<-chan error, 0, len(ids))
 	for _, id := range ids {
-		delivery, readErr := c.stages.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: id})
-		if readErr != nil {
-			gaps = append(gaps, readErr)
-			continue
+		rounds = append(rounds, c.dispatch(ctx, id, changes))
+	}
+	return rounds, nil
+}
+
+// dispatch joins a wake to contract's lane, starting the lane when no round is collecting it. A wake that arrives
+// while a round collects joins the next round. The returned channel receives that round's result.
+func (c *fulfillmentCollector) dispatch(ctx context.Context, contract string, changes map[string]bool) <-chan error {
+	done := make(chan error, 1)
+	expected := c.stages.assessments.expect(contract)
+	c.mu.Lock()
+	lane, running := c.lanes[contract]
+	if !running {
+		lane = new(fulfillmentLane)
+		c.lanes[contract] = lane
+	}
+	lane.add(changes, done, expected)
+	c.mu.Unlock()
+	if !running {
+		c.rounds.Go(func() { c.drive(ctx, contract) })
+	}
+	return done
+}
+
+// drive collects contract's rounds one after another until no wake waits for another.
+func (c *fulfillmentCollector) drive(ctx context.Context, contract string) {
+	for {
+		c.mu.Lock()
+		work := c.lanes[contract]
+		if len(work.waiters) == 0 {
+			delete(c.lanes, contract)
+			c.mu.Unlock()
+			return
 		}
-		if delivery.State != store.PhaseVerifying {
-			continue
+		c.lanes[contract] = new(fulfillmentLane)
+		c.mu.Unlock()
+		err := c.collectRound(ctx, contract, work)
+		if err != nil && ctx.Err() == nil {
+			c.logger.ErrorContext(ctx, "collect fulfillment", "contract", contract, "error", err)
 		}
-		recheck := len(changes) == 0 ||
-			slices.ContainsFunc(delivery.Plan.Changes, func(member *v1.DeliveryChange) bool {
-				return changes[member.Id]
-			})
-		if gap := c.delivery(ctx, delivery, recheck); gap != nil {
-			gaps = append(gaps, gap, c.stages.st.FulfillmentGap(ctx, delivery, gap.Error(), c.stages.host.fleetNow()))
+		for _, end := range work.expected {
+			end()
+		}
+		for _, done := range work.waiters {
+			done <- err
 		}
 	}
-	return errors.Join(gaps...)
+}
+
+// round collects contract once, from a fresh read of its delivery. A failed read queues the round's wake again later.
+// A collection gap goes to the working Director.
+func (c *fulfillmentCollector) round(ctx context.Context, contract string, work *fulfillmentLane) error {
+	delivery, err := c.store.Delivery(ctx, &v1.DeliveryGetRequest{Contract: contract})
+	if err != nil {
+		if c.stages.assessments != nil && ctx.Err() == nil {
+			c.retry(work.woken())
+		}
+		return fmt.Errorf("read delivery %s: %w", contract, err)
+	}
+	if delivery.State != store.PhaseVerifying {
+		return nil
+	}
+	recheck := work.full || slices.ContainsFunc(delivery.Plan.Changes, func(member *v1.DeliveryChange) bool {
+		return work.changes[member.Id]
+	})
+	gap := c.delivery(ctx, delivery, recheck)
+	if gap == nil {
+		return nil
+	}
+	return errors.Join(gap, c.store.FulfillmentGap(ctx, delivery, gap.Error(), c.stages.host.fleetNow()))
+}
+
+// retry queues changes again once fulfillmentRetry has passed. Nil changes queue every delivery.
+func (c *fulfillmentCollector) retry(changes map[string]bool) {
+	queued := maps.Clone(changes)
+	c.later(func() {
+		if len(queued) == 0 {
+			c.signal()
+			return
+		}
+		for id, recheck := range queued {
+			c.enqueue(recheck, id)
+		}
+	})
 }
 
 type fulfillmentReceiver struct {
@@ -142,10 +318,17 @@ func (r *fulfillmentReceiver) gap(err error) error {
 // snapshot. Keep the agreement and released inputs local to this pass.
 func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecord, recheck bool) (err error) {
 	// The Director's assessment reads settle only when a pass that requeued nothing ends.
-	end := c.stages.assessments.collecting(d.Contract)
+	pass := c.stages.assessments.collecting(d)
 	var receivers []*fulfillmentReceiver
 	requeued := false
-	defer func() { end(d.Snapshot, collected(receivers, requeued, err)) }()
+	defer func() {
+		outcome := collected(receivers, requeued, err)
+		if readyErr := c.ready(ctx, d, pass, outcome); readyErr != nil {
+			err = errors.Join(err, readyErr)
+			outcome = collected(receivers, requeued, err)
+		}
+		pass.end(d.Snapshot, outcome)
+	}()
 	actor, err := c.stages.st.DesignConversation(ctx, d.Design)
 	if err != nil {
 		return fmt.Errorf("fulfillment actor: %w", err)
@@ -160,7 +343,7 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 		if errors.Is(setupErr, proof.ErrStale) {
 			// Only a different snapshot warrants automatic re-registration.
 			// A stale fence on the same snapshot needs the Director.
-			current, readErr := c.stages.st.Delivery(ctx, &v1.DeliveryGetRequest{Contract: d.Contract})
+			current, readErr := c.store.Delivery(ctx, &v1.DeliveryGetRequest{Contract: d.Contract})
 			if readErr == nil && current.Snapshot != d.Snapshot {
 				c.signal(member.Id)
 				requeued = true
@@ -173,15 +356,22 @@ func (c *fulfillmentCollector) delivery(ctx context.Context, d *v1.DeliveryRecor
 		}
 		receivers = append(receivers, group...)
 	}
-	// The Director is a participant in collection. Once the published
-	// receivers are registered the desk can serve the first question or
-	// the final state. Waiting for the verdict here would deadlock.
-	if c.stages.assessments != nil {
-		if wakeErr := c.stages.st.FulfillmentReady(ctx, d, time.Now()); wakeErr != nil {
-			return fmt.Errorf("notify fulfillment Director: %w", wakeErr)
-		}
-	}
 	return errors.Join(errors.Join(gaps...), c.checkClaims(ctx, receivers, inputs, recheck))
+}
+
+// ready gives the working Director its combined wake when a pass under the private ordinary controller settled with
+// nothing outstanding without asking it anything. A pass that asked woke the Director at its first question, through the
+// desk, and the Director reads until collection settles; a gap reaches it as the gap.
+func (c *fulfillmentCollector) ready(
+	ctx context.Context, d *v1.DeliveryRecord, pass *deskCollection, outcome collectionOutcome,
+) error {
+	if c.stages.assessments == nil || !outcome.settled || outcome.gap != "" || pass.asked() {
+		return nil
+	}
+	if err := c.store.FulfillmentReady(ctx, d, c.stages.host.fleetNow()); err != nil {
+		return fmt.Errorf("notify fulfillment Director: %w", err)
+	}
+	return nil
 }
 
 // collected is how a pass over a delivery ended. A pass that requeued itself or retired a receiver settles nothing,

@@ -71,7 +71,7 @@ func (h *sessionHost) installProofStages(st *store.Store, hosts hostexec.Hosts, 
 	}
 	service.discovery = new(enginehost.RecipeDiscovery)
 	if ordinary.Enabled() {
-		service.assessments = newFulfillmentDesk()
+		service.assessments = newFulfillmentDesk(st, h.fleetNow)
 	}
 	h.proofStages = service
 	h.proofRuns = enginehost.NewProofCoordinator(st, h.captures, service.check, service, &stageVerifier{service})

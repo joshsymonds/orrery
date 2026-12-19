@@ -229,7 +229,7 @@ func deliveryEvents(ctx context.Context, queries *sqlcgen.Queries) ([]DesignEven
 	}
 	var events []DesignEvent
 	for _, row := range rows {
-		id := fmt.Sprintf("delivery:%s:%d", row.Contract, row.Generation)
+		id := deliveryAttentionEvent(row.Contract, row.Generation)
 		ids := []string{row.Contract}
 		if row.Held != "" {
 			id += fmt.Sprintf(":%s:%x", row.Held, sha256.Sum256([]byte(row.Words)))

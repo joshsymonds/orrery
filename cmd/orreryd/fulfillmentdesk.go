@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -18,6 +19,11 @@ import (
 // conversation, instead of starting a verifier step. Only the private ordinary controller makes one. It holds nothing
 // durable: an assessment left unanswered when its pass ends is withdrawn, nothing is credited, and the next pass asks
 // again of the retained observation.
+//
+// A read in progress looks again after every change, so a question posted while the Director reads needs nothing more.
+// A question no read can return, because none is in progress or the one in progress leaves without it, gets a durable
+// wake outside a read. A read that returns the question marks that wake finished, so a wake raised while the Director
+// is in its turn, between one answer and its next read, is never sent.
 type fulfillmentDesk struct {
 	mu sync.Mutex
 	// changed is closed and replaced whenever a question or a collection changes.
@@ -25,23 +31,50 @@ type fulfillmentDesk struct {
 	open    map[uint64]*deskAssessment
 	seq     uint64
 	passes  map[string]*deskPass
+	// present counts the reads in progress by each Director on each contract.
+	present map[deskReader]int
+	// booted is set once the collector's first pass has queued every delivery it found collecting. After it, a read of
+	// a contract no collection has queued or recorded is told none is running.
+	booted bool
+	notice deskNotice
+	now    func() time.Time
 }
 
 var _ enginehost.DirectorAssessments = (*fulfillmentDesk)(nil)
+
+// deskNotice reaches the Director outside a read. *store.Store satisfies it.
+type deskNotice interface {
+	// FulfillmentAssessments raises a new durable wake for the Director of delivery and returns its event, or "" when
+	// the combination has moved.
+	FulfillmentAssessments(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) (string, error)
+	// MarkCallerEvent records event finished for session, so it is not sent.
+	MarkCallerEvent(ctx context.Context, event, session string, at time.Time) error
+}
+
+type deskReader struct{ director, contract string }
 
 type deskAssessment struct {
 	director, contract string
 	question           enginehost.OutstandingAssessment
 	answer             func(json.RawMessage) error
+	// served is set once a read has returned the question.
+	served bool
+	// wake is the event of the durable wake raised for the question, until a read returns it.
+	wake string
 }
 
-// deskPass is the collection of one contract's delivered combination. A read settles only once no pass collects and
-// the last one settled the combination it asks about.
+// deskPass is the collection of one contract's delivered combination. A read settles only once no pass collects or is
+// queued and the last one settled the combination it asks about.
 type deskPass struct {
 	active   int
+	queued   int
 	settled  bool
 	snapshot string
 	gap      string
+	// delivery is the combination the latest pass collects, which a wake outside a read names.
+	delivery *v1.DeliveryRecord
+	// posts counts the questions posted on the contract.
+	posts uint64
 }
 
 // collectionOutcome is how a pass ended. The zero value is a pass that requeued itself or was interrupted, which
@@ -51,11 +84,22 @@ type collectionOutcome struct {
 	gap     string
 }
 
-func newFulfillmentDesk() *fulfillmentDesk {
+// deskCollection is one pass's mark on the desk. A nil one, from a nil desk, marks nothing.
+type deskCollection struct {
+	desk  *fulfillmentDesk
+	pass  *deskPass
+	posts uint64
+	once  sync.Once
+}
+
+func newFulfillmentDesk(notice deskNotice, now func() time.Time) *fulfillmentDesk {
 	return &fulfillmentDesk{
 		changed: make(chan struct{}),
 		open:    make(map[uint64]*deskAssessment),
 		passes:  make(map[string]*deskPass),
+		present: make(map[deskReader]int),
+		notice:  notice,
+		now:     now,
 	}
 }
 
@@ -63,6 +107,38 @@ func newFulfillmentDesk() *fulfillmentDesk {
 func (d *fulfillmentDesk) notify() {
 	close(d.changed)
 	d.changed = make(chan struct{})
+}
+
+// refresh wakes every waiting reader to read its delivered combination again. A nil desk does nothing.
+func (d *fulfillmentDesk) refresh() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.notify()
+}
+
+// boot records that the collector's first pass has queued every delivery it found collecting. A nil desk does
+// nothing.
+func (d *fulfillmentDesk) boot() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.booted = true
+	d.notify()
+}
+
+// passOf returns the record of contract's collection, making it. Callers hold mu.
+func (d *fulfillmentDesk) passOf(contract string) *deskPass {
+	pass := d.passes[contract]
+	if pass == nil {
+		pass = new(deskPass)
+		d.passes[contract] = pass
+	}
+	return pass
 }
 
 // combination is the delivered combination a snapshot names. Evidence committed during collection advances the
@@ -73,12 +149,33 @@ func combination(snapshot string) string {
 }
 
 // look returns what is outstanding for director on contract, and whether the read can return now. A read returns once
-// a question is addressed to it or collection of the snapshot's combination has settled. Otherwise wake closes at the
-// next change.
+// a question is addressed to it, once collection of the snapshot's combination has settled, or once the boot pass has
+// passed with no collection of contract queued or recorded. Otherwise wake closes at the next change.
 func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.AssessmentPage, bool, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var page enginehost.AssessmentPage
+	for _, key := range d.addressed(director, contract) {
+		page.Assessments = append(page.Assessments, d.open[key].question)
+	}
+	if len(page.Assessments) > 0 {
+		return page, true, d.changed
+	}
+	pass := d.passes[contract]
+	if pass == nil {
+		page.Idle = d.booted
+		return page, d.booted, d.changed
+	}
+	if pass.active > 0 || pass.queued > 0 || !pass.settled || combination(pass.snapshot) != combination(snapshot) {
+		return page, false, d.changed
+	}
+	page.Gap = pass.gap
+	return page, true, d.changed
+}
+
+// addressed returns the keys of the open questions to director on contract, in the order they were posted. Callers
+// hold mu.
+func (d *fulfillmentDesk) addressed(director, contract string) []uint64 {
 	keys := make([]uint64, 0, len(d.open))
 	for key, a := range d.open {
 		if a.director == director && a.contract == contract {
@@ -86,45 +183,66 @@ func (d *fulfillmentDesk) look(director, contract, snapshot string) (enginehost.
 		}
 	}
 	slices.Sort(keys)
-	for _, key := range keys {
-		page.Assessments = append(page.Assessments, d.open[key].question)
-	}
-	if len(page.Assessments) > 0 {
-		return page, true, d.changed
-	}
-	pass := d.passes[contract]
-	if pass == nil || pass.active > 0 || !pass.settled || combination(pass.snapshot) != combination(snapshot) {
-		return page, false, d.changed
-	}
-	page.Gap = pass.gap
-	return page, true, d.changed
+	return keys
 }
 
-// collecting marks one pass over contract. The returned function ends it with the snapshot it collected and how it
-// ended. A nil desk marks nothing.
-func (d *fulfillmentDesk) collecting(contract string) func(string, collectionOutcome) {
+// expect queues a collection of contract that has not begun, so a read waits for it rather than hearing none is
+// running. The returned function ends the expectation. A nil desk queues nothing.
+func (d *fulfillmentDesk) expect(contract string) func() {
 	if d == nil {
-		return func(string, collectionOutcome) {}
+		return func() {}
 	}
 	d.mu.Lock()
-	pass := d.passes[contract]
-	if pass == nil {
-		pass = new(deskPass)
-		d.passes[contract] = pass
-	}
-	pass.active++
-	pass.settled = false
+	pass := d.passOf(contract)
+	pass.queued++
 	d.mu.Unlock()
 	var once sync.Once
-	return func(snapshot string, outcome collectionOutcome) {
+	return func() {
 		once.Do(func() {
 			d.mu.Lock()
 			defer d.mu.Unlock()
-			pass.active--
-			pass.settled, pass.snapshot, pass.gap = outcome.settled, snapshot, outcome.gap
+			pass.queued--
 			d.notify()
 		})
 	}
+}
+
+// collecting marks one pass over delivery's combination. A nil desk marks nothing.
+func (d *fulfillmentDesk) collecting(delivery *v1.DeliveryRecord) *deskCollection {
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	pass := d.passOf(delivery.GetContract())
+	pass.active++
+	pass.settled = false
+	pass.delivery = delivery
+	return &deskCollection{desk: d, pass: pass, posts: pass.posts}
+}
+
+// asked reports whether a question was posted on the contract since the pass began.
+func (c *deskCollection) asked() bool {
+	if c == nil {
+		return false
+	}
+	c.desk.mu.Lock()
+	defer c.desk.mu.Unlock()
+	return c.pass.posts != c.posts
+}
+
+// end ends the pass with the snapshot it collected and how it ended. Only the first call counts.
+func (c *deskCollection) end(snapshot string, outcome collectionOutcome) {
+	if c == nil {
+		return
+	}
+	c.once.Do(func() {
+		c.desk.mu.Lock()
+		defer c.desk.mu.Unlock()
+		c.pass.active--
+		c.pass.settled, c.pass.snapshot, c.pass.gap = outcome.settled, snapshot, outcome.gap
+		c.desk.notify()
+	})
 }
 
 // post addresses one question to director. answer files a reply and refuses a malformed one. withdraw removes the
@@ -139,6 +257,7 @@ func (d *fulfillmentDesk) post(
 	d.seq++
 	key := d.seq
 	d.open[key] = &deskAssessment{director: director, contract: contract, question: question, answer: answer}
+	d.passOf(contract).posts++
 	d.notify()
 	return func() {
 		d.mu.Lock()
@@ -150,14 +269,126 @@ func (d *fulfillmentDesk) post(
 	}
 }
 
-// Outstanding waits until a question is addressed to director or collection of snapshot's combination settles.
+// summon raises one durable wake for director's questions on contract that no read has returned and no wake covers,
+// unless a read by director is in progress to return them. It holds the desk while it writes, so no read returns a
+// question between the decision and the wake's record.
+func (d *fulfillmentDesk) summon(ctx context.Context, director, contract string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.present[deskReader{director, contract}] > 0 {
+		return nil
+	}
+	var owed []*deskAssessment
+	for _, key := range d.addressed(director, contract) {
+		if a := d.open[key]; !a.served && a.wake == "" {
+			owed = append(owed, a)
+		}
+	}
+	if len(owed) == 0 {
+		return nil
+	}
+	pass := d.passes[contract]
+	if pass == nil || pass.delivery == nil || d.notice == nil {
+		return fmt.Errorf(
+			"%w: no delivered combination of %s to wake the Director about",
+			proof.ErrUnavailable,
+			contract,
+		)
+	}
+	event, err := d.notice.FulfillmentAssessments(ctx, pass.delivery, d.now())
+	if err != nil {
+		return fmt.Errorf("wake the Director for its assessments: %w", err)
+	}
+	for _, a := range owed {
+		a.wake = event
+	}
+	return nil
+}
+
+// enter counts a read by director on contract in progress.
+func (d *fulfillmentDesk) enter(reader deskReader) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.present[reader]++
+}
+
+// leave ends a read in progress. When it was the last by its Director on the contract, any question it did not return
+// is summoned outside a read.
+func (d *fulfillmentDesk) leave(ctx context.Context, reader deskReader) error {
+	d.mu.Lock()
+	d.present[reader]--
+	last := d.present[reader] == 0
+	if last {
+		delete(d.present, reader)
+	}
+	d.mu.Unlock()
+	if !last {
+		return nil
+	}
+	return d.summon(context.WithoutCancel(ctx), reader.director, reader.contract)
+}
+
+// serve marks the questions of page returned to director, after marking finished the wakes raised for them. A wake
+// that cannot be marked leaves its questions unreturned, so the wake stays owed.
+func (d *fulfillmentDesk) serve(ctx context.Context, reader deskReader, page enginehost.AssessmentPage) error {
+	ids := make([]string, 0, len(page.Assessments))
+	for _, a := range page.Assessments {
+		ids = append(ids, a.Request.GetId())
+	}
+	d.mu.Lock()
+	var served []*deskAssessment
+	var wakes []string
+	for _, key := range d.addressed(reader.director, reader.contract) {
+		a := d.open[key]
+		if !slices.Contains(ids, a.question.Request.GetId()) {
+			continue
+		}
+		served = append(served, a)
+		if a.wake != "" && !slices.Contains(wakes, a.wake) {
+			wakes = append(wakes, a.wake)
+		}
+	}
+	d.mu.Unlock()
+	for _, event := range wakes {
+		if err := d.notice.MarkCallerEvent(ctx, event, reader.director, d.now()); err != nil {
+			return fmt.Errorf("finish the assessment wake %s: %w", event, err)
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, a := range served {
+		a.served, a.wake = true, ""
+	}
+	return nil
+}
+
+// Outstanding waits until a question is addressed to director on contract, until collection of the combination current
+// names settles, until no collection is running, or until current reports the delivery no longer verifies. It reads
+// current again at each change it waits through.
 func (d *fulfillmentDesk) Outstanding(
-	ctx context.Context, director, contract, snapshot string,
-) (enginehost.AssessmentPage, error) {
+	ctx context.Context, director, contract string, current enginehost.Combination,
+) (page enginehost.AssessmentPage, err error) {
+	reader := deskReader{director, contract}
+	d.enter(reader)
+	defer func() {
+		if leaveErr := d.leave(ctx, reader); leaveErr != nil {
+			err = errors.Join(err, leaveErr)
+		}
+	}()
 	for {
-		page, ready, wake := d.look(director, contract, snapshot)
+		snapshot, verifying, readErr := current(ctx)
+		if readErr != nil {
+			return enginehost.AssessmentPage{}, fmt.Errorf("read the delivered combination: %w", readErr)
+		}
+		if !verifying {
+			return enginehost.AssessmentPage{Closed: true}, nil
+		}
+		found, ready, wake := d.look(director, contract, snapshot)
 		if ready {
-			return page, nil
+			if serveErr := d.serve(ctx, reader, found); serveErr != nil {
+				return enginehost.AssessmentPage{}, serveErr
+			}
+			return found, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -187,8 +418,9 @@ func (d *fulfillmentDesk) Answer(_ context.Context, director, contract, request 
 }
 
 // ask poses one joint fulfillment assessment to the Design's working Director and waits for the answer it accepts.
-// The model binds every identity, and checks the answer exactly as it checks a verifier's. Nothing is recorded here:
-// the caller commits the decision and verdicts with the rest of the joint write, as it does a verifier's.
+// When no read of the Director's is in progress to return the question, the Director is woken for it. The model binds
+// every identity, and checks the answer exactly as it checks a verifier's. Nothing is recorded here: the caller commits
+// the decision and verdicts with the rest of the joint write, as it does a verifier's.
 func (d *fulfillmentDesk) ask(
 	ctx context.Context,
 	m enginehost.ProofModel,
@@ -208,15 +440,19 @@ func (d *fulfillmentDesk) ask(
 		verdicts *v1.ProofRecord_Verdicts
 	}
 	answered := make(chan assessed, 1)
-	withdraw := d.post(j.Request.GetActor(), contract, question, func(raw json.RawMessage) error {
+	director := j.Request.GetActor()
+	withdraw := d.post(director, contract, question, func(raw json.RawMessage) error {
 		decision, verdicts, answerErr := m.AnswerAssessment(j, expectation, raw)
 		if answerErr != nil {
-			return answerErr
+			return fmt.Errorf("answer assessment: %w", answerErr)
 		}
 		answered <- assessed{decision, verdicts}
 		return nil
 	})
 	defer withdraw()
+	if err = d.summon(ctx, director, contract); err != nil {
+		return nil, nil, err
+	}
 	select {
 	case <-ctx.Done():
 		return nil, nil, errors.Join(errors.New("the Director has not answered the fulfillment assessment"), ctx.Err())

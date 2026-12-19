@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/ordinary"
 )
@@ -83,6 +85,59 @@ func TestOrdinaryDeliveryCollectionGapWakesAndItsResolutionWakesAgain(t *testing
 	resolved := requireDirectorWake(t, s, "writer", combinedResult)
 	if resolved.ID == gap.ID || strings.Contains(resolved.Line.Words, "Collection gap") {
 		t.Fatalf("a settled collection kept the gap: %+v", resolved)
+	}
+}
+
+// A question the Director has not read needs a wake it has not had. Each assessment wake starts a new event, even with
+// the words the Director already holds, and names the event the Director's outbox lists. A ready pass with the same
+// words adds none, and a moved combination is not woken.
+func TestOrdinaryDeliveryAssessmentsWakeAfreshEachTime(t *testing.T) {
+	requireOrdinary(t)
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	installDeliveryPin(t, s, graphFirstID, "fulfillment")
+	shipDelivery(t, s)
+	requireDesignEvents(t, s, nil)
+
+	held := currentGraph(t, s)
+	first, err := s.FulfillmentAssessments(ctx, held, steerTellAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake := requireDirectorWake(t, s, "writer", combinedResult)
+	if first == "" || wake.ID != first || !strings.Contains(wake.Line.Words, "context=assessment") {
+		t.Fatalf("first assessment wake %q, outbox %+v", first, wake)
+	}
+	// The Director read its questions in the turn that wake started.
+	if err = s.MarkCallerEvent(ctx, first, "writer", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	requireDesignEvents(t, s, nil)
+
+	second, err := s.FulfillmentAssessments(ctx, held, steerTellAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := requireDirectorWake(t, s, "writer", combinedResult)
+	if second == "" || second == first || again.ID != second || again.Line.Words != wake.Line.Words {
+		t.Fatalf("second assessment wake %q after %q, outbox %+v", second, first, again)
+	}
+
+	if err = s.FulfillmentReady(ctx, held, steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	if ready := requireDirectorWake(t, s, "writer", combinedResult); ready.ID != second {
+		t.Fatalf("a ready pass with the same words replaced the wake: %v then %v", second, ready.ID)
+	}
+
+	moved := proto.CloneOf(held)
+	moved.Version++
+	if event, err := s.FulfillmentAssessments(ctx, moved, steerTellAt()); err != nil || event != "" {
+		t.Fatalf("moved combination woke %q: %v", event, err)
+	}
+	if kept := requireDirectorWake(t, s, "writer", combinedResult); kept.ID != second {
+		t.Fatalf("a moved combination replaced the wake: %v then %v", second, kept.ID)
 	}
 }
 

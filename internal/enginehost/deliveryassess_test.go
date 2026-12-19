@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -25,12 +26,29 @@ type deskProbe struct {
 	refuse  error
 	asked   []string
 	answers []string
+	// between runs while the read waits, after its first look at the delivered combination.
+	between func(context.Context) error
 }
 
-func (p *deskProbe) Outstanding(_ context.Context, director, contract, snapshot string) (AssessmentPage, error) {
+// Outstanding reads the delivered combination twice, as a read that waited once does, and records the second.
+func (p *deskProbe) Outstanding(
+	ctx context.Context, director, contract string, current Combination,
+) (AssessmentPage, error) {
+	if _, _, err := current(ctx); err != nil {
+		return AssessmentPage{}, err
+	}
+	if p.between != nil {
+		if err := p.between(ctx); err != nil {
+			return AssessmentPage{}, err
+		}
+	}
+	snapshot, verifying, err := current(ctx)
+	if err != nil {
+		return AssessmentPage{}, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.asked = append(p.asked, director+" "+contract+" "+snapshot)
+	p.asked = append(p.asked, fmt.Sprintf("%s %s %s %t", director, contract, snapshot, verifying))
 	return p.page, nil
 }
 
@@ -43,6 +61,7 @@ func (p *deskProbe) Answer(_ context.Context, director, contract, request string
 
 type assessCase struct {
 	record   *v1.DeliveryRecord
+	store    *store.Store
 	probe    *deskProbe
 	delivery orreryv1connect.DeliveryClient
 	proofs   orreryv1connect.ProofsClient
@@ -66,7 +85,7 @@ func newAssessCase(t *testing.T, installed bool) assessCase {
 	if read.Msg.GetRecord().GetState() != store.PhaseVerifying {
 		t.Fatalf("shipped delivery is %q", read.Msg.GetRecord().GetState())
 	}
-	c := assessCase{record: read.Msg.GetRecord(), probe: &deskProbe{}}
+	c := assessCase{record: read.Msg.GetRecord(), store: f.store, probe: &deskProbe{}}
 	cfg := ServeConfig{Delivery: f.store, Contracts: contractTestContracts(f.store), Epics: f.store, Host: "controller"}
 	if installed {
 		cfg.Assessments = c.probe
@@ -139,7 +158,8 @@ func TestDirectorReadsOutstandingAssessments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := contractTestHeadless + " " + epicServiceID + " " + c.record.GetSnapshot(); len(c.probe.asked) != 1 ||
+	if want := contractTestHeadless + " " + epicServiceID + " " + c.record.GetSnapshot() + " true"; len(
+		c.probe.asked) != 1 ||
 		c.probe.asked[0] != want {
 		t.Fatalf("asked %v, want %q", c.probe.asked, want)
 	}
@@ -168,6 +188,48 @@ func TestDirectorReadsOutstandingAssessments(t *testing.T) {
 	if err != nil || page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_UNAVAILABLE ||
 		!strings.Contains(page.GetContext().GetReason(), "claim R1: recipe exited 2") {
 		t.Fatalf("gap: %v %v", page, err)
+	}
+}
+
+// A read that no collection can answer returns at once and says why, instead of waiting for nothing: no collection is
+// running for the delivery, or the delivery stopped verifying while the read waited.
+func TestDirectorReadSaysWhenNothingCollects(t *testing.T) {
+	c := newAssessCase(t, true)
+	ctx := t.Context()
+	c.probe.page = AssessmentPage{Idle: true}
+	page, err := c.read(ctx, contractTestHeadless)
+	if err != nil || len(page.GetContext().GetEntries()) != 0 ||
+		page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_UNAVAILABLE ||
+		!strings.Contains(page.GetContext().GetReason(), "No collection") ||
+		!strings.Contains(page.GetContext().GetReason(), "plan_get") {
+		t.Fatalf("idle: %v %v", page, err)
+	}
+	c.probe.page = AssessmentPage{Closed: true}
+	page, err = c.read(ctx, contractTestHeadless)
+	if err != nil || len(page.GetContext().GetEntries()) != 0 ||
+		page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_NOT_APPLICABLE ||
+		!strings.Contains(page.GetContext().GetReason(), "plan_get") {
+		t.Fatalf("closed: %v %v", page, err)
+	}
+}
+
+// Each look at the delivered combination checks the reader's authority again. When the Design's working conversation
+// moves to another session while a read waits, the read is refused instead of returning what is addressed to the
+// Director.
+func TestDirectorReadRechecksAuthority(t *testing.T) {
+	c := newAssessCase(t, true)
+	ctx := t.Context()
+	c.probe.page = AssessmentPage{Assessments: []OutstandingAssessment{{
+		Request: outstandingRequest(), Prompt: "Judge the run.", Schema: `{"type":"object"}`,
+	}}}
+	c.probe.between = func(ctx context.Context) error {
+		return c.store.ContinueDesign(ctx, c.record.GetDesign(), contractTestPane, contractTestAt())
+	}
+	if page, err := c.read(ctx, contractTestHeadless); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("a read whose reader lost authority while it waited: %v %v", page, err)
+	}
+	if len(c.probe.asked) != 0 {
+		t.Fatalf("the controller answered a read without authority: %v", c.probe.asked)
 	}
 }
 

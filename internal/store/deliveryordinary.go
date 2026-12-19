@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,8 +16,9 @@ import (
 // verification. Proof refreshes change the snapshot, never the wake: attention
 // keeps no snapshot there, and entering verifying again keeps the words the
 // Director was already given. A delivery that collects fulfillment proof is
-// held, with no words, until the collector reports the combination ready or a
-// gap. Gaps, needs_work, owner answers and revocations still wake.
+// held, with no words, until the controller addresses the Director its first
+// assessment, or the collector reports the combination ready or a gap. Gaps,
+// needs_work, owner answers and revocations still wake.
 
 // setOrdinaryAttention records next for the private ordinary delivery.
 func setOrdinaryAttention(
@@ -50,7 +52,7 @@ func enterOrdinaryVerifying(
 	if collects == 0 {
 		words = compositionBrief(contract, version, plan)
 	}
-	if err := queries.EnterDeliveryAttention(withEpicEvent(ctx), sqlcgen.EnterDeliveryAttentionParams{
+	if err = queries.EnterDeliveryAttention(withEpicEvent(ctx), sqlcgen.EnterDeliveryAttentionParams{
 		Contract: contract, State: PhaseVerifying, Words: words, At: at,
 	}); err != nil {
 		return fmt.Errorf("record attention for %s: %w", contract, err)
@@ -66,10 +68,11 @@ func attentionSnapshot(snapshot string) string {
 	return snapshot
 }
 
-// FulfillmentReady gives the working Director its combined wake once the collector has registered the receivers of
-// delivery's combination. It is the release of the hold enterOrdinaryVerifying records, and replaces a gap the same
-// combination reported earlier. A decision or a newer combination since the pass is left as it is. Outside the private
-// ordinary delivery the wake was given on entry, so this does nothing.
+// FulfillmentReady gives the working Director its combined wake once a collection of delivery's combination has
+// settled with nothing outstanding and without addressing it an assessment. It is the release of the hold
+// enterOrdinaryVerifying records, and replaces a gap the same combination reported earlier. The same words again wake no
+// one. A decision or a newer combination since the pass is left as it is. Outside the private ordinary delivery the wake
+// was given on entry, so this does nothing.
 func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) error {
 	if !ordinary.Enabled() {
 		return nil
@@ -85,12 +88,66 @@ func (s *Store) FulfillmentReady(ctx context.Context, delivery *v1.DeliveryRecor
 		return setDeliveryAttention(ctx, sqlcgen.New(db), sqlcgen.SetDeliveryAttentionParams{
 			Contract: delivery.GetContract(),
 			State:    PhaseVerifying,
-			Words: compositionBrief(delivery.GetContract(), delivery.GetVersion(), delivery.GetPlan().GetRevision()) +
-				" Before judging, read proof_get context=assessment by contract. Answer each from its cited snapshot " +
-				"with plan_decide action=assess. Read again until collection settles. Surface any gaps.",
-			At: at.Unix(),
+			Words:    assessmentBrief(delivery),
+			At:       at.Unix(),
 		})
 	})
+}
+
+// FulfillmentAssessments gives the working Director a wake to read the fulfillment assessments addressed to it for
+// delivery's combination, for a question no read of its own is present to return. Unlike FulfillmentReady it always
+// starts a new event, even with the words the Director already holds: the Director may have read and ended the turn an
+// earlier wake started, and a question it has not read needs a wake it has not had. The controller marks the event
+// finished when a read returns the question, so a wake raised while the Director is in its turn is never sent. It returns
+// the event, or "" when a decision or a newer combination has followed delivery, which leaves attention as it is. Only
+// the private ordinary controller's desk calls it.
+func (s *Store) FulfillmentAssessments(ctx context.Context, delivery *v1.DeliveryRecord, at time.Time) (string, error) {
+	contract := delivery.GetContract()
+	var event string
+	err := s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		current, err := readDelivery(ctx, db, &v1.DeliveryGetRequest{Contract: contract})
+		if err != nil {
+			return err
+		}
+		if !sameCombination(current, delivery) {
+			return nil
+		}
+		result, err := db.ExecContext(withEpicEvent(ctx), `UPDATE delivery_attention
+ SET generation=generation+1, snapshot='', words=$2, at=$3 WHERE contract=$1 AND state=$4`,
+			contract, assessmentBrief(delivery), at.Unix(), PhaseVerifying)
+		if err != nil {
+			return fmt.Errorf("wake the Director of %s for its assessments: %w", contract, err)
+		}
+		if changed, rowsErr := result.RowsAffected(); rowsErr != nil || changed != 1 {
+			return errors.Join(fmt.Errorf("delivery %s holds no verifying attention to wake its Director", contract),
+				rowsErr)
+		}
+		var generation int64
+		if err = db.QueryRowContext(ctx, `SELECT generation FROM delivery_attention WHERE contract=$1`, contract).
+			Scan(&generation); err != nil {
+			return fmt.Errorf("read the assessment wake of %s: %w", contract, err)
+		}
+		event = deliveryAttentionEvent(contract, generation)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return event, nil
+}
+
+// deliveryAttentionEvent is the id of the Director's event for one generation of a delivery's attention, as
+// deliveryEvents lists it.
+func deliveryAttentionEvent(contract string, generation int64) string {
+	return fmt.Sprintf("delivery:%s:%d", contract, generation)
+}
+
+// assessmentBrief is the Director's combined wake for a delivery whose fulfillment proof is collected through
+// assessments addressed to it.
+func assessmentBrief(delivery *v1.DeliveryRecord) string {
+	return compositionBrief(delivery.GetContract(), delivery.GetVersion(), delivery.GetPlan().GetRevision()) +
+		" Before judging, read proof_get context=assessment by contract. Answer each from its cited snapshot " +
+		"with plan_decide action=assess. Read again until collection settles. Surface any gaps."
 }
 
 // sameCombination reports whether current is still verifying the combination a collector pass read as delivery: the
