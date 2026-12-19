@@ -244,7 +244,7 @@ func sameSpecialistInput(step store.StepRow, rev reviewers.Reviewer, output stri
 }
 
 // integratorCandidate accepts a candidate other than the integrated head only as the exact passed round of the
-// release integrator for this attempt and the selected candidate's generation. The activation's execution base is
+// release integrator for the selected candidate's attempt and generation. The activation's execution base is
 // still the integrated head, and the release selection is still the one the activation was resolved on. The selected
 // tip is the integrated head, and the prepare recorded the integrator's merge of the selected origin into that tip.
 // The selected candidate record is the integrator's commit, and the round was made from that tip, committed that
@@ -264,7 +264,7 @@ func integratorCandidate(spec proof.ActivationSpec, now releaseLive) (releaseMer
 	case selected.Tip != integrated:
 		return refuse(proof.ErrStale, "its selected tip "+selected.Tip+" is not the integrated head")
 	}
-	result, ok := integratorPrepare(now.flow.Run, selected)
+	original, result, ok := kinds.IntegratorPrepare(now.flow.Run, selected)
 	if !ok {
 		return refuse(proof.ErrStale, fmt.Sprintf(
 			"the release's prepare records no integrator merge of origin %s into tip %s",
@@ -273,44 +273,22 @@ func integratorCandidate(spec proof.ActivationSpec, now releaseLive) (releaseMer
 		))
 	}
 	runs := now.flow.Releases
-	if !integratorSelected(runs, spec.Attempt, selected.Candidate) {
+	if !selected.IntegratorCommit {
 		return refuse(proof.ErrStale, fmt.Sprintf("the selected candidate is not attempt %d's integrator commit",
-			spec.Attempt))
+			original.Attempt))
 	}
-	generation := store.ReleaseGeneration(runs, spec.Attempt)
+	generation := store.ReleaseGeneration(runs, original.Attempt)
 	position := store.ReleaseIntegratorPosition(generation)
-	round, ok := integratorRound(runs, spec.Attempt, position, selected.Tip, selected.Candidate)
+	round, ok := integratorRound(runs, original.Attempt, position, selected.Tip, selected.Candidate)
 	if !ok {
 		return refuse(proof.ErrStale, fmt.Sprintf(
 			"no single passed release integrator round %d of attempt %d, generation %d, made it from tip %s",
-			position, spec.Attempt, generation, selected.Tip))
+			position, original.Attempt, generation, selected.Tip))
 	}
 	if strings.TrimSpace(round.Evidence) == "" {
 		return refuse(proof.ErrUnavailable, "its release integrator round retains no account of the merge")
 	}
 	return releaseMerge{round: round, result: result, generation: generation}, nil
-}
-
-// integratorPrepare returns the prepare result of the release node run when it hands the candidate to the release
-// integrator: no error and no candidate of its own, a merge of the selected origin into the selected tip.
-func integratorPrepare(run store.NodeRun, selected store.ReleaseSelection) (kinds.ReleaseResult, bool) {
-	result, err := kinds.ParseReleaseResult(run.Result)
-	return result, err == nil && result.Error == "" && result.Candidate == "" && result.Origin != "" &&
-		result.Origin == selected.Origin && result.Tip == selected.Tip
-}
-
-// integratorSelected reports whether the candidate record the release selection reads, the last passed one since the
-// last replan, is attempt's record of candidate as the integrator's one commit.
-func integratorSelected(runs []store.ReleaseRun, attempt int64, candidate string) bool {
-	since := store.LastReplan(runs)
-	var selected store.ReleaseRun
-	for _, run := range runs {
-		if run.Part == store.ReleasePartCandidate && run.Passed && run.Attempt > since {
-			selected = run
-		}
-	}
-	return selected.Attempt == attempt && selected.Head == candidate &&
-		slices.Equal(selected.Commits, []string{candidate})
 }
 
 // integratorRound returns the one release integrator round of attempt at position, when it passed, was made from tip

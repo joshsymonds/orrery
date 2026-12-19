@@ -19,6 +19,26 @@ func IntegratorStepID(run store.NodeRun, releases []store.ReleaseRun) string {
 	return store.NodeWorkID(gatedRun(run, generation).ID, run.Attempt, integratorWork)
 }
 
+// IntegratorPrepare identifies the work that produced the selected merge.
+// The caller must first validate the live release selection. Only the original
+// attempt can supply a live result for a candidate recorded before prepare
+// results were retained. The returned run is for looking up evidence only.
+func IntegratorPrepare(run store.NodeRun, selected store.ReleaseSelection) (store.NodeRun, ReleaseResult, bool) {
+	if run.Attempt == selected.CandidateAttempt {
+		if selected.Prepare != "" && selected.Prepare != run.Result {
+			return store.NodeRun{}, ReleaseResult{}, false
+		}
+	} else {
+		if run.Attempt < selected.CandidateAttempt || run.Result != "" || !selected.IntegratorCommit {
+			return store.NodeRun{}, ReleaseResult{}, false
+		}
+		run.Attempt, run.Result = selected.CandidateAttempt, selected.Prepare
+	}
+	result, err := ParseReleaseResult(run.Result)
+	return run, result, err == nil && result.Error == "" && result.Candidate == "" && result.Origin != "" &&
+		result.Origin == selected.Origin && result.Tip == selected.Tip && result.Branch == selected.Target
+}
+
 // integratorAction decides a releasing epic whose prepare found origin's commit not in the tip, whether git's merge of
 // the two conflicts or not. The release integrator merges origin's commit into the tip, runs the epic's Done gates on
 // the merged tree unless it shows a skip is safe, says whether each release reviewer's earlier verdict still stands
