@@ -289,3 +289,22 @@ func TestAssessmentBytesArePartOfCommandOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestOfflineWorkSpecialist(t *testing.T) {
+	t.Parallel()
+	report := handoff(t)
+	const specialist = "orrery-reviewer-test_parsimony"
+	for i, event := range report.Events {
+		if event.Role == "director" {
+			report.Events[i].Role = specialist
+		}
+	}
+	got := measure(report)
+	if len(got.Ambiguity) != 0 || got.Roles[specialist].Prompts != 2 || got.Total.Commands != 1 {
+		t.Fatalf("miscounted specialist work: %+v", got)
+	}
+	report.Events[0].Role = "not a role"
+	if len(measure(report).Ambiguity) == 0 {
+		t.Fatal("accepted a malformed role")
+	}
+}

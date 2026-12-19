@@ -178,7 +178,7 @@ type attempt struct {
 // A peer registers once before its turns. The fixture emits no process end.
 // Each command runs within a turn and its reply names the originating edge.
 func (s *summary) record(e journeys.Event) bool {
-	if e.Attempt == "" || !validLabel.MatchString(e.Role) {
+	if e.Attempt == "" || !validRole.MatchString(e.Role) {
 		return false
 	}
 	a := s.Attempts[e.Attempt]
@@ -257,6 +257,7 @@ func (s *summary) checkVerdict(r timeline.Evidence) {
 var (
 	fullRevision = regexp.MustCompile(`^[0-9a-f]{40}(-dirty)?$`)
 	validLabel   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	validRole    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 )
 
 // Count launches and input at start, even if the process never returned.
