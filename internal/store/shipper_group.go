@@ -288,9 +288,21 @@ func (request shipmentReturn) returnContribution(
 	d Shipping,
 ) error {
 	q := sqlcgen.New(db)
-	n, err := shipmentNode(ctx, q, id)
+	n, live, err := shipmentNode(ctx, q, id)
 	if err != nil {
 		return err
+	}
+	if !live {
+		// A close can end the node while its command is still running.
+		// Never rewrite a departed member's journal or surrender that work.
+		if id != d.Members[0] || n.ID == "" {
+			return nil
+		}
+		steps, readErr := releaseStepsOf(ctx, q, id)
+		if readErr != nil {
+			return readErr
+		}
+		return checkPendingEffect(ctx, q, n, runs, unfinishedReleaseStep(runs, len(steps)))
 	}
 	since := LastReplan(runs)
 	if slices.ContainsFunc(
@@ -347,13 +359,14 @@ func alreadyWithdrawn(n NodeRun, runs []ReleaseRun, candidate ReleaseRun) bool {
 	return ok && replaced && head == candidate.Head && generation == strconv.FormatInt(current-1, 10)
 }
 
-// A stopped or invalidated solo publisher can yield its turn without
-// giving up its receipts. A published group retains the selection for
-// attribution. Only the same candidate can continue after re-selection.
+// The publisher is visited first. While it owns a published group, even
+// a park must preserve the selection for attribution. Once it leaves,
+// each survivor needs a fresh solo decision for the same candidate.
 func suspendPublication(
 	ctx context.Context, db sqlcgen.DBTX, id string, n NodeRun, runs []ReleaseRun, d Shipping, at time.Time,
 ) error {
-	if len(d.Members) != 1 {
+	group := len(d.Members) > 1
+	if group && id == d.Members[0] {
 		return proof.ErrCheckRunning
 	}
 	queue, err := shippingQueue(ctx, db, id, at)
@@ -361,14 +374,18 @@ func suspendPublication(
 		return err
 	}
 	i := slices.IndexFunc(queue, func(e ShippingEntry) bool { return e.ID == id })
-	if i < 0 || n.State != NodeParked && (!queue[i].Ready() || queue[i].selectedBy(d)) {
+	if i < 0 || !group && n.State != NodeParked && (!queue[i].Ready() || queue[i].selectedBy(d)) {
 		return proof.ErrCheckRunning
 	}
 	q := sqlcgen.New(db)
 	next := unfinishedReleaseStep(runs, len(queue[i].Steps))
-	if next != 0 && !releaseStepRun(runs, next, false, n.Attempt-1) {
-		if checkErr := (shipmentReturn{}).unpublished(ctx, q, n, runs, n.Attempt, next); checkErr != nil {
-			return checkErr
+	if err = checkPendingEffect(ctx, q, n, runs, next); err != nil {
+		return err
+	}
+	if group && next != 0 && queue[i].Ready() {
+		sel, progressErr := releaseProgress(runs, n.Attempt, n.Revision)
+		if progressErr != nil || sel.Tip != queue[i].Tip || sel.Next != next {
+			return stopShipmentSurvivor(ctx, q, id, n, d, next, at)
 		}
 	}
 	d.State = ShippingWaiting
@@ -378,6 +395,32 @@ func suspendPublication(
 			"Awaiting exclusive selection to continue the published candidate at step %d.",
 			next,
 		)
+	}
+	return recordShipping(ctx, q, id, n.Attempt, d, at)
+}
+
+func checkPendingEffect(ctx context.Context, q *sqlcgen.Queries, n NodeRun, runs []ReleaseRun, next int64) error {
+	if next == 0 || releaseStepRun(runs, next, false, n.Attempt-1) {
+		return nil
+	}
+	return (shipmentReturn{}).unpublished(ctx, q, n, runs, n.Attempt, next)
+}
+
+func stopShipmentSurvivor(
+	ctx context.Context, q *sqlcgen.Queries, id string, n NodeRun, d Shipping, next int64, at time.Time,
+) error {
+	d.State = ShippingReturned
+	d.Reason = fmt.Sprintf(
+		"Publisher %s left the group. The published candidate no longer matches. Reconcile step %d before continuing.",
+		d.Members[0],
+		next,
+	)
+	parked, err := parkRunningRun(ctx, q, id, n.Path, n.Attempt, releaseStopOutcome, d.Reason)
+	if err != nil || !parked {
+		return err
+	}
+	if err = stopEpicRelease(ctx, q, id, ParkClassReleaseStep, d.Reason, at); err != nil {
+		return err
 	}
 	return recordShipping(ctx, q, id, n.Attempt, d, at)
 }
@@ -503,18 +546,28 @@ func (e ShippingEntry) selectedBy(d Shipping) bool {
 		) && d.Destination == e.Last.Destination && d.Bindings[e.ID] == e.binding()
 }
 
-func shipmentNode(ctx context.Context, q *sqlcgen.Queries, id string) (NodeRun, error) {
+func shipmentNode(ctx context.Context, q *sqlcgen.Queries, id string) (NodeRun, bool, error) {
 	nodes, err := readNodeRuns(ctx, q, id)
 	if err != nil {
-		return NodeRun{}, err
+		return NodeRun{}, false, err
 	}
-	index := slices.IndexFunc(nodes, func(n NodeRun) bool {
-		return n.Kind == releaseKind && (n.State == NodeRunning || n.State == NodeParked)
-	})
-	if index < 0 {
-		return NodeRun{}, proof.ErrStale
+	var ended NodeRun
+	for _, n := range nodes {
+		if n.Kind != releaseKind {
+			continue
+		}
+		switch n.State {
+		case NodeRunning:
+			return n, true, nil
+		case NodeParked:
+			// Closing an already parked release leaves the node parked.
+			head, readErr := epicHead(ctx, q, id)
+			return n, !IsClosedPhase(head.Phase), readErr
+		default:
+			ended = n
+		}
 	}
-	return nodes[index], nil
+	return ended, false, nil
 }
 
 // An upgrade may find a release past prepare without any selection.
