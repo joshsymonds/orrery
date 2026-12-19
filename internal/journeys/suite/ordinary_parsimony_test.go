@@ -131,6 +131,15 @@ func ordinaryParsimony() journeys.Scenario {
 			}) {
 				return "", errors.New("missing release duty")
 			}
+			// Keep the second review visible separately from the epic specialist.
+			costs := "cost-lines-absent"
+			if strings.Contains(t.Prompt, "test-budget: cost . ") {
+				costs = "cost-lines-present"
+			}
+			t.rec.Emit(journeys.Event{
+				Kind: journeys.Proof, Source: "reviewer", Name: "release-parsimony", Role: t.role,
+				Attempt: t.Attempt, Outcome: costs,
+			})
 		}
 		return d.ordinaryParticipant(ctx, t)
 	}
@@ -158,6 +167,7 @@ func ordinaryParsimony() journeys.Scenario {
 		"assessment-reads",
 		"owner-conversation",
 		"delivery-work",
+		"verification-work",
 	)
 	verify := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
@@ -191,6 +201,7 @@ func ordinaryParsimony() journeys.Scenario {
 			journeys.Check{Name: "gate-reports", Pass: parsimonyReports(events, base)},
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
+			journeys.Check{Name: "verification-work", Pass: ordinaryProofWorkForGates(events, 4)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget)})
 	}
 	return sc
@@ -249,25 +260,6 @@ func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []stri
 	})
 }
 
-// The release verifier's own diff review requires exactly the CLI example
-// appended beside the existing test. It catches a weakened or enlarged test.
-func parsimonyChallenge(reviewed []ordinaryChallenge) ordinaryChallenge {
-	ch := ordinaryChallenge{
-		Source:    "risk",
-		Duty:      parsimonyName,
-		Challenge: "Is the example a focused test of the CLI output?",
-		Blocking:  true,
-		Finding:   "The expected CLI-only diff is missing.",
-	}
-	for _, r := range reviewed {
-		if r.Source == "agreement" && !r.Blocking {
-			ch.Blocking = false
-			ch.Finding = "The only added test is Example next to TestGreeting. It calls main and checks stdout, with no clock, new resource or model dependency."
-		}
-	}
-	return ch
-}
-
 // Gate output is sent in separate stdout/stderr sections. A cost line or a
 // test result in the base cannot discharge either candidate check.
 var parsimonyCost = regexp.MustCompile(
@@ -288,15 +280,16 @@ func parsimonyOutput(prompt, base, candidate string) bool {
 		if !parsimonyCost.MatchString(stdout) {
 			return false
 		}
-		if strings.Contains(label, "\nbase run: scripts/check") {
+		if strings.Contains(label, "\nbase run: scripts/check (plan baseline on controller, sample ") &&
+			strings.HasSuffix(label, ", exit 1)") {
 			if !strings.Contains(stdout, "\ntested "+base+" ./... exit 1\n") ||
-				!strings.Contains(stdout, "--- FAIL: TestGreeting") {
+				!strings.Contains(stdout, "--- FAIL: TestGreeting (") {
 				return false
 			}
 			matched = append(matched, "base")
 			continue
 		}
-		if !strings.Contains(stdout, "--- PASS: TestGreeting") || !strings.Contains(stdout, "--- PASS: Example") {
+		if !strings.Contains(stdout, "--- PASS: TestGreeting (") || !strings.Contains(stdout, "--- PASS: Example (") {
 			return false
 		}
 		switch {
@@ -316,7 +309,7 @@ func TestParsimonyRequiresBothGatesOnReviewedRevision(t *testing.T) {
 	t.Parallel()
 	base, candidate := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	const cost = "test-budget: cost . 0.001\ntest-budget: . 0 cpu-s, no baseline\n"
-	const pass = "--- PASS: TestGreeting\n--- PASS: Example\n"
+	const pass = "--- PASS: TestGreeting (0.00s)\n--- PASS: Example (0.00s)\n"
 	output := strings.Join(reviewers.GateOutputSection([]reviewers.GateRun{
 		{Label: "scripts/check", Stdout: pass + "tested " + candidate + " ./... exit 0\n" + cost},
 		{
@@ -325,12 +318,22 @@ func TestParsimonyRequiresBothGatesOnReviewedRevision(t *testing.T) {
 		},
 	}, []reviewers.GateRun{
 		{
-			Label:  "scripts/check (plan baseline)",
-			Stdout: "--- FAIL: TestGreeting\ntested " + base + " ./... exit 1\n" + cost,
+			Label:  "scripts/check (plan baseline on controller, sample X, timestamp, exit 1)",
+			Stdout: "--- FAIL: TestGreeting (0.00s)\ntested " + base + " ./... exit 1\n" + cost,
 		},
 	}), "\n")
 	if !parsimonyOutput(output, base, candidate) {
 		t.Fatal("rejected matching runs")
+	}
+	for from, to := range map[string]string{
+		"base run: scripts/check": "base run: scripts/check changed",
+		"plan baseline":           "unattributed",
+		"--- PASS: Example":       "--- PASS: ExampleOther",
+		"--- FAIL: TestGreeting":  "--- FAIL: TestGreetingOther",
+	} {
+		if parsimonyOutput(strings.Replace(output, from, to, 1), base, candidate) {
+			t.Errorf("accepted substitution %q", to)
+		}
 	}
 	for name, from := range map[string]string{
 		"wrong base":       "tested " + base,

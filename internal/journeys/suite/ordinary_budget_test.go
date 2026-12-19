@@ -44,6 +44,10 @@ func ordinaryBudget() map[string]int {
 }
 
 func ordinaryProofWork(events []journeys.Event) bool {
+	return ordinaryProofWorkForGates(events, 1)
+}
+
+func ordinaryProofWorkForGates(events []journeys.Event, gates int) bool {
 	var seen bool
 	for _, e := range events {
 		if e.Kind != journeys.Proof || e.Name != "publication" {
@@ -51,7 +55,7 @@ func ordinaryProofWork(events []journeys.Event) bool {
 		}
 		var got released.Counts
 		if seen || e.Source != "observer" || e.Outcome != "ok" || json.Unmarshal(e.Data, &got) != nil ||
-			got != (released.Counts{Published: 1, Checked: 2, Discover: 24, Run: 4, Gates: 1}) {
+			got != (released.Counts{Published: 1, Checked: 2, Discover: 24, Run: 4, Gates: gates}) {
 			return false
 		}
 		seen = true

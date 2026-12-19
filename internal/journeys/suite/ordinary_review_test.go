@@ -295,9 +295,6 @@ func reviewAtOrigin(ctx context.Context, t *turn, p ordinaryPrompt) ([]byte, err
 		return nil, err
 	}
 	all := slices.Concat(challenges, reviewed)
-	if slices.ContainsFunc(p.brief.Duties, func(d ordinaryDuty) bool { return d.Name == parsimonyName }) {
-		all = append(all, parsimonyChallenge(reviewed))
-	}
 	duties := ordinaryDuties(p.brief, all)
 	if duties == nil {
 		return nil, errors.New("ordinary review: challenge has no corresponding duty in the brief")
@@ -470,10 +467,17 @@ func ordinaryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, e
 		beforeAfter.Blocking = true
 		beforeAfter.Finding = "missing red, green or reproduction result for " + witness.NamedTest
 	}
-	return slices.Concat(
-		[]ordinaryChallenge{agreement, risk, cost, destination, beforeAfter},
-		ordinarySkips(paths, b),
-	), nil
+	all := []ordinaryChallenge{agreement, risk, cost, destination, beforeAfter}
+	if slices.ContainsFunc(b.Duties, func(d ordinaryDuty) bool { return d.Name == parsimonyName }) {
+		// ReviewWithPaths requires exactly the CLI example appended beside the existing test.
+		example := risk
+		example.Duty, example.Challenge = parsimonyName, "Is the example a focused test of CLI output?"
+		if !example.Blocking {
+			example.Finding = "Example calls main and checks stdout. Removing Println breaks it while TestGreeting still passes. It adds no clock, resource or model dependency."
+		}
+		all = append(all, example)
+	}
+	return append(all, ordinarySkips(paths, b)...), nil
 }
 
 // A skipped Go package check must be reconsidered if the diff changes a Go file.
