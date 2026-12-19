@@ -101,9 +101,8 @@ type deskPass struct {
 	delivery *v1.DeliveryRecord
 	// waking is non-nil while the store writes a wake for this contract.
 	waking chan struct{}
-	// director received questions in this pass. ready is the event a settled read finishes.
-	director string
-	ready    string
+	// ready is the settlement event a read finishes. A new question invalidates it.
+	ready string
 }
 
 // collectionOutcome is how a pass ended. The zero value is a pass that requeued itself or was interrupted, which
@@ -271,19 +270,22 @@ func (d *fulfillmentDesk) collecting(delivery *v1.DeliveryRecord) *deskCollectio
 	pass := d.passOf(delivery.GetContract())
 	pass.active++
 	pass.settled = false
-	pass.director = ""
+	if combination(pass.snapshot) != combination(delivery.GetSnapshot()) {
+		pass.ready = ""
+	}
 	pass.delivery = delivery
 	return &deskCollection{desk: d, pass: pass}
 }
 
-// unreadBy names the Director who answered but has no read waiting for settlement.
-func (c *deskCollection) unreadBy() string {
+// A fresh settlement needs a wake if no read can carry it, including the first pass after restart.
+// Repeating a settled pass with no new questions keeps its existing event.
+func (c *deskCollection) unreadBy(director string) string {
 	c.desk.mu.Lock()
 	defer c.desk.mu.Unlock()
-	if c.desk.present[deskReader{c.pass.director, c.pass.delivery.GetContract()}] > 0 {
+	if c.pass.ready != "" || c.desk.present[deskReader{director, c.pass.delivery.GetContract()}] > 0 {
 		return ""
 	}
-	return c.pass.director
+	return director
 }
 
 // end ends the pass with the snapshot it collected and how it ended. Only the first call counts.
@@ -311,7 +313,7 @@ func (d *fulfillmentDesk) post(
 	d.seq++
 	key := d.seq
 	d.open[key] = &deskAssessment{director: director, contract: contract, question: question, answer: answer}
-	d.passOf(contract).director = director
+	d.passOf(contract).ready = ""
 	d.notify()
 	return func() {
 		d.lockAfterWake(contract)
