@@ -156,6 +156,11 @@ func commissionCase() journeys.Scenario {
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 		)
 	}
+	// Direct runs cover red, green and reproduction. The eleven recipes
+	// cover baseline, two task-gate obligations, witness and candidate,
+	// then both obligations at integration, release and fulfillment.
+	// Whole-module coverage runs at the Plan base and integration. The
+	// changed-package gate runs once on the corrected CLI.
 	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 11, "coverage": 2, "changed": 1})
 }
 
@@ -419,13 +424,7 @@ func activeRelease(ctx context.Context, rec journeys.Recorder, rev string) error
 	if err != nil {
 		return err
 	}
-	var want strings.Builder
-	for _, step := range []string{"pin", "controller", "workers"} {
-		for _, action := range []string{"check", "run", "check"} {
-			fmt.Fprintln(&want, step, action, rev)
-		}
-	}
-	if string(log) != want.String() {
+	if !deploymentOrder(log, rev) {
 		return errors.New("expected one checked execution per destination")
 	}
 	rec.Emit(wakeFact("signed-tag", rev))
@@ -471,4 +470,19 @@ func recoveredPin(events []journeys.Event, candidate string) bool {
 		order,
 		[]string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", "workers-active"},
 	)
+}
+
+func deploymentOrder(log []byte, rev string) bool {
+	var want strings.Builder
+	// The blocked holder must consume its response before the restarted
+	// controller checks the destination. The response survives this crash.
+	for _, action := range []string{"check", "run", "settled", "check"} {
+		fmt.Fprintln(&want, "pin", action, rev)
+	}
+	for _, step := range []string{"controller", "workers"} {
+		for _, action := range []string{"check", "run", "check"} {
+			fmt.Fprintln(&want, step, action, rev)
+		}
+	}
+	return string(log) == want.String()
 }
