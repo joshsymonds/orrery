@@ -59,8 +59,6 @@ func TestEpicStallMisfireGatewayIntegrateMidBatch(t *testing.T) {
 	}
 
 	w.pass()
-	w.endRed()
-	w.pass()
 	endCost(t, w.s)
 	w.pass()
 	first := w.commit(w.base, "b.go", "one\n")

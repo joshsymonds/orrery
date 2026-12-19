@@ -25,8 +25,6 @@ func TestFeatureInFlightEpicIntegratesAndReleases(t *testing.T) {
 	w.runner.logger = slog.New(slog.NewTextHandler(w.logs, nil))
 
 	w.pass()
-	w.endRed()
-	w.pass()
 	endCost(t, w.s)
 	w.pass()
 

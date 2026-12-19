@@ -79,13 +79,10 @@ func (w *integrateWorld) toReproGate() string {
 	return w.candidate(integrateBatch)
 }
 
-// toBuiltReproduction runs a built-in repro world until the reproduction of its batch is running. Red is judged fails
-// at base, the plan's one task is built and accepted, and the batch's Done gate passes.
+// toBuiltReproduction runs a built-in repro world until the reproduction of its batch is running. The plan's one task is built and accepted, and the batch's Done gate passes.
 func toBuiltReproduction(t *testing.T) *integrateWorld {
 	t.Helper()
 	w := newReproWorld(t, pinnedTo(builtinPin(t)), viaRunnerPass())
-	w.pass()
-	w.endRed()
 	w.pass()
 	endCost(t, w.s)
 	w.pass()

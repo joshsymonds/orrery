@@ -29,8 +29,6 @@ func toFailedSecondBatch(t *testing.T) (*integrateWorld, string) {
 	t.Helper()
 	w := newIntegrateWorld(t, pinnedTo(builtinPin(t)), viaRunnerPass())
 	w.pass()
-	w.endRed()
-	w.pass()
 	endCost(t, w.s)
 	w.pass()
 	completeTurn(t, w.s, store.PlannerTurnResult{

@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -35,7 +36,9 @@ func carryOutPending(t *testing.T, s *store.Store) {
 func TestEpicStallMisfireRetriedNodeCarriedOutAfterTheWalk(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	w := newIntegrateWorld(t, pinnedTo(builtinPin(t)), viaRunnerPass())
+	// This case explicitly requests an evidence node for the retried capture.
+	flow := strings.Replace(builtinPin(t).Text, "nodes:\n", "nodes:\n  - id: red\n    kind: evidence\n    at: base\n", 1)
+	w := newIntegrateWorld(t, pinnedTo(flowPin(t, flow)), viaRunnerPass())
 	planner, ok := w.runner.planner.(*fakePlanner)
 	if !ok {
 		t.Fatalf("planner = %T, want the world's *fakePlanner", w.runner.planner)

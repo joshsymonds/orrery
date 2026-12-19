@@ -122,8 +122,6 @@ func noProgressWorld(t *testing.T, errs ...error) (*integrateWorld, *startFailin
 	w.runner.stateDir = t.TempDir()
 	w.runner.getenv = integratorRoles(t)
 	w.pass()
-	w.endRed()
-	w.pass()
 	endCost(t, w.s)
 	w.pass()
 	w.toGate()

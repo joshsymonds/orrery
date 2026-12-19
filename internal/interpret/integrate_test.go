@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
@@ -186,24 +185,6 @@ func (w *integrateWorld) candidate(path string) string {
 func (w *integrateWorld) endGate(path string, exit int, stderr string) {
 	w.t.Helper()
 	nodeEndCheck(w.t, w.s, workID(w.t, w.s, path, "done 1"), exit, stderr)
-}
-
-// endRed ends the red capture of R1 at the built-in epic's red node run as its judge finds the conclusion fails. That
-// is the Requirement not met at base, which a red run passes.
-func (w *integrateWorld) endRed() {
-	w.t.Helper()
-	ctx := context.Background()
-	id := workID(w.t, w.s, "red", "R1")
-	if err := w.s.RecordEvidenceCapture(ctx, id, store.EvidenceCapture{At: runClock()}); err != nil {
-		w.t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
-	}
-	verdict := store.EvidenceVerdict{
-		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails),
-		At: runClock(),
-	}
-	if err := w.s.RecordEvidenceVerdict(ctx, id, verdict); err != nil {
-		w.t.Fatalf("RecordEvidenceVerdict %s: %v", id, err)
-	}
 }
 
 // pending returns how many triggers of the test epic are pending.
@@ -493,7 +474,7 @@ func TestIntegrateConflictLeavesTaskOutAndNoTrigger(t *testing.T) {
 }
 
 // TestBuiltInEpicReachesBuiltThenWaitsAtReview: a database epic pinned to the built-in epic, with one Requirement naming
-// an evidence item, runs red at base first: its capture is judged not met, so red passes and its cost check at base
+// an evidence item, starts with a cost check at base. The check
 // ends, and then the plan starts. The one task is planned, built and accepted, and its batch passes, so the
 // plan ends built and review starts. Review waits: after further passes it is still running, the epic is not parked,
 // and no node after it has started.
@@ -503,16 +484,8 @@ func TestBuiltInEpicReachesBuiltThenWaitsAtReview(t *testing.T) {
 	s := w.s
 
 	w.pass()
-	w.endRed()
-	w.pass()
-	if red := runAt(t, s, "red"); red.State != store.NodeEnded || red.Outcome != "passed" {
-		t.Errorf("red = %+v, want ended passed: the Requirement is not met at base", red)
-	}
-	wantEvidence := []evidenceCall{{
-		id: workID(t, s, "red", "R1"), epic: runEpic, item: "R1", revision: w.base, phase: evidence.PhaseRed,
-	}}
-	if !reflect.DeepEqual(w.fakes.evidence.calls, wantEvidence) {
-		t.Fatalf("evidence runs = %+v, want %+v", w.fakes.evidence.calls, wantEvidence)
+	if len(w.fakes.evidence.calls) != 0 {
+		t.Fatalf("unexpected duplicate baseline evidence: %+v", w.fakes.evidence.calls)
 	}
 	endCost(t, s)
 	w.pass()

@@ -130,7 +130,6 @@ func builtinPin(t *testing.T) store.EpicWorkflow {
 	return store.EpicWorkflow{
 		Name: pinned.Name, Text: pinned.Text, SHA256: pinned.SHA256,
 		Nodes: []store.EpicWorkflowNode{
-			{ID: "red", Kind: "evidence"},
 			{ID: "cost", Kind: "cost"},
 			{ID: "plan", Kind: "plan"},
 			{ID: "build", Parent: "plan", Kind: "build"},
@@ -295,10 +294,8 @@ func completeWithSelection(t *testing.T, s *store.Store, plan store.PlannerTurnR
 	}
 }
 
-// TestNewEpicOnBuiltInCapturesRedThenStartsPlan: a new epic pinned to the built-in epic gets its red run at base
-// captured and passed by the first pass, then its cost run measured at base, which a check with no Done gate records
-// as not run, then its plan run stored, the planner is passed for that epic, and no build run is handed out.
-func TestNewEpicOnBuiltInCapturesRedThenStartsPlan(t *testing.T) {
+// A Change with no Done gate proceeds directly to planning after recording the empty cost measurement.
+func TestNewEpicOnBuiltInMeasuresCostThenStartsPlan(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	// The cost node prepares its run at the epic's repository, so the epic is on a repository that exists.
@@ -332,11 +329,6 @@ func TestNewEpicOnBuiltInCapturesRedThenStartsPlan(t *testing.T) {
 		{
 			Path: "plan", ID: store.NodeRunID(runEpic, "plan", 0, "start"), Node: "plan", Kind: "plan",
 			State: store.NodeRunning, Started: runClock(),
-		},
-		{
-			Path: "red", ID: store.NodeRunID(runEpic, "red", 0, "start"), Node: "red", Kind: "evidence",
-			State: store.NodeEnded, Outcome: "passed", Output: "no Requirement names an evidence item",
-			Started: runClock(), Ended: runClock(),
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
