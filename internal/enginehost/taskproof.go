@@ -49,7 +49,7 @@ type TaskProofRequest struct {
 }
 
 // TaskProofResolver reads the retained policy and live authority. An explicit Unbound plan
-// means legacy work or an unrelated explicit gate. An activated evidence slot
+// covers a command with no task assessments in the policy or an unrelated explicit gate. An activated evidence slot
 // needs a plan even when the selection finds no applicable regression work.
 // PrepareStage drives the reviewed inventory including witness assessment.
 type TaskProofResolver interface {

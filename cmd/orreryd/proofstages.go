@@ -212,6 +212,17 @@ func (p *productionStages) ResolveTaskProof(
 	var plan enginehost.TaskProofPlan
 	plan.Binding = taskStageBinding(policy, req)
 	if plan.Binding.Stage == "" {
+		// A project may reserve assessment for the integrated candidate. The
+		// engine still records the actual red and green command receipts. Once
+		// any task evidence boundary is bound, missing siblings are an error.
+		if (req.Stage == enginehost.TaskBaseline || req.Stage == enginehost.TaskCandidate) &&
+			req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 && !slices.ContainsFunc(
+			policy.Bindings, func(b proof.StageBinding) bool {
+				return b.Stage == enginehost.TaskBaseline || b.Stage == enginehost.TaskCandidate ||
+					b.Stage == enginehost.TaskWitness
+			}) {
+			return &enginehost.TaskProofPlan{Unbound: true}, nil
+		}
 		if req.Stage == enginehost.TaskGate &&
 			!slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate }) {
 			return &enginehost.TaskProofPlan{Unbound: true}, nil
