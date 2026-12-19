@@ -30,6 +30,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		fanoutCase(),
 		countTests(proposal(), 4, 11),
 		countTests(ordinaryDelivery(), 3, 4),
+		ordinaryRefusal(),
 		adoption(),
 		dialog("happy"),
 		dialog("dropped-stream"),

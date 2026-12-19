@@ -91,7 +91,7 @@ func (d *delivery) ordinaryParticipant(ctx context.Context, t *turn) (string, er
 		return string(plan), err
 	}
 	if t.role == "implementer" {
-		raw, err := ordinaryWriter(ctx, t)
+		raw, err := ordinaryWrite(ctx, t, t.call)
 		if err != nil {
 			return "", err
 		}

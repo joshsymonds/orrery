@@ -1,0 +1,119 @@
+package suite
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/owner"
+	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
+)
+
+// Drop the executable example from the writer's commit. Every test left
+// in the package passes. The review must actually compare the diff with
+// the agreement before any publication, and the controller must act on it.
+func ordinaryRefusal() journeys.Scenario {
+	d := newDelivery()
+	d.ordinary = true
+	d.files = project.OrdinaryFiles()
+	d.propose = director.ProposeOrdinary
+	d.participant = func(ctx context.Context, t *turn) (string, error) {
+		if t.role == "implementer" {
+			write := func(input []byte, argv ...string) ([]byte, error) {
+				if slices.Equal(argv, []string{"tee", "-a", "--", workflow.TestFile}) {
+					input = bytes.Replace(input, []byte("func Example()"), []byte("func unusedExample()"), 1)
+				}
+				return t.call(input, argv...)
+			}
+			raw, err := ordinaryWrite(ctx, t, write)
+			if err != nil {
+				return "", err
+			}
+			t.Structured = raw
+			return string(raw), observeParticipant(t, string(raw))
+		}
+		return d.ordinaryParticipant(ctx, t)
+	}
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		reviewed := false
+		e, err := rec.Await(ctx, func(e journeys.Event) bool {
+			if e.Name == ordinaryReviewEvent {
+				reviewed = e.Outcome == ordinaryRefused
+				return !reviewed
+			}
+			return e.Kind == journeys.Prompt &&
+				(e.Phase == "start" && reviewed || e.Phase == "end" && e.Outcome != "ok")
+		})
+		if err != nil || !reviewed || e.Phase != "start" {
+			return errors.New("expected recovery from an independent finding")
+		}
+		r, err := owner.Read(ctx, d.rt.client, director.DesignID)
+		if err != nil || fulfilledRevision(r) != "" {
+			return errors.New("missing or unexpectedly fulfilled agreement")
+		}
+		if err := noPublication(); err != nil {
+			return err
+		}
+		rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication-blocked", Outcome: "ok"})
+		return gateFacts(ctx, d.rt, rec)
+	}
+	sc := d.scenario()
+	sc.Name = "ordinary-refusal"
+	sc.Smoke = false
+	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return s == "publication" })
+	sc.Required = append(sc.Required, "publication-blocked")
+	check := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		return append(
+			check(events),
+			journeys.Check{Name: "publication-blocked", Pass: refusedBeforePublication(events)},
+		)
+	}
+	return sc
+}
+
+func refusedBeforePublication(events []journeys.Event) bool {
+	var launches []gateLaunch
+	if !gateRead(events, gateFactsEvent, &launches) || len(gateEvery(launches, gateCheckScript, "")) != 1 ||
+		len(gateEvery(launches, gateProofScript, gateRun)) != 2 {
+		return false
+	}
+	rejected := false
+	for _, e := range events {
+		if e.Name == ordinaryReviewEvent {
+			var review ordinaryReviewed
+			if rejected || e.Outcome != ordinaryRefused || json.Unmarshal(e.Data, &review) != nil ||
+				!slices.Contains(review.Blocking, "agreement") {
+				return false
+			}
+			rejected = true
+		}
+		if e.Name == "publication-blocked" && e.Source == "observer" && e.Outcome == "ok" {
+			return rejected
+		}
+	}
+	return false
+}
+
+func noPublication() error {
+	entries, err := os.ReadDir(gateEffects)
+	if err != nil {
+		return errors.New("no effects readable")
+	}
+	for _, entry := range entries {
+		raw, err := os.ReadFile(filepath.Join(gateEffects, entry.Name()))
+		trace, ok := released.Parse(raw)
+		if err != nil || !ok || slices.Contains(trace.Argv, "scripts/publish") {
+			return errors.New("unreadable effect or premature publish")
+		}
+	}
+	return nil
+}

@@ -58,7 +58,7 @@ func readOrdinaryBrief(prompt string) (ordinaryWriterBrief, error) {
 }
 
 // The engineer reads the failed baseline before editing. The controller owns the candidate check.
-func ordinaryWriter(ctx context.Context, t *turn) ([]byte, error) {
+func ordinaryWrite(ctx context.Context, t *turn, write workflow.Call) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func ordinaryWriter(ctx context.Context, t *turn) ([]byte, error) {
 	if got := strings.TrimSpace(string(head)); got != brief.base {
 		return nil, fmt.Errorf("ordinary writer: the worktree is at %s, not at the task base %s", got, brief.base)
 	}
-	raw, err := workflow.Write(t.call, project.Fixed)
+	raw, err := workflow.Write(write, project.Fixed)
 	if err != nil {
 		return nil, fmt.Errorf("ordinary writer: %w", err)
 	}
