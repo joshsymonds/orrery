@@ -10,9 +10,11 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/encoding/prototext"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/inotify"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
@@ -315,6 +317,9 @@ func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 	if e.Name != blockedJudgment || e.Outcome != blockedHeld {
 		return fmt.Errorf("blockedproof: %s %s %s came before a held recovery", e.Source, e.Name, e.Outcome)
 	}
+	if err := awaitGreetingReview(ctx); err != nil {
+		return err
+	}
 	for _, name := range []string{blockedNodeName, blockedDaemonName} {
 		if err := b.d.rt.Stop(ctx, name); err != nil {
 			return err
@@ -329,5 +334,44 @@ func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 			return err
 		}
 	}
-	return b.d.rt.verifyDelivery(ctx, rec)
+	if err := b.d.rt.verifyDelivery(ctx, rec); err != nil {
+		return err
+	}
+	return gateFacts(ctx, b.d.rt, rec)
+}
+
+// The sibling runs concurrently with the unavailable claim. Stop only once
+// its inventory, launch and pre-review discoveries have started. Otherwise
+// the restart can interrupt the measurement instead of its pending judgment.
+func awaitGreetingReview(ctx context.Context) error {
+	watch, err := inotify.New()
+	if err != nil {
+		return err
+	}
+	defer watch.Close()
+	stop := context.AfterFunc(ctx, func() { _ = watch.Close() })
+	defer stop()
+	if _, err = watch.Add(gateEffects, unix.IN_CLOSE_WRITE); err != nil {
+		return err
+	}
+	for {
+		launches, readErr := gateLaunches(gateEffects)
+		// record-effect creates its file before writing the full trace. Closing
+		// that writer wakes the next read. Final verification checks every file.
+		if readErr != nil && !errors.Is(readErr, errGateTrace) {
+			return readErr
+		}
+		count := 0
+		for _, l := range gateEvery(launches, gateProofScript, gateDiscover) {
+			if l.Recipe == "greeting" {
+				count++
+			}
+		}
+		if count >= 3 {
+			return nil
+		}
+		if _, err = watch.Read(); err != nil {
+			return err
+		}
+	}
 }
