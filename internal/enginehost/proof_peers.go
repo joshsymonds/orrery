@@ -154,6 +154,7 @@ func (d ProofStageDriver) driveInventory(ctx context.Context, auth proof.RunAuth
 			ids[i] = in.subscription(auth, spec, i)
 		}
 		out, err := d.driveBatch(ctx, auth, key, in, rows, ids, spec.Change)
+		d.immediate = nil // A peer wake starts a new evaluation.
 		if err != nil {
 			return err
 		}

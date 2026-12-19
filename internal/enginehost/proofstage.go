@@ -35,6 +35,8 @@ const fulfillmentStage = "fulfillment"
 // ProofStageDriver adds judgment and scheduling to the host's lifecycle ports.
 // Runs owns the same authenticated model, application service and ledger used on resume.
 type ProofStageDriver struct {
+	// Set on the RunBinding copy only, never on a deferred or resumed drive.
+	immediate *RecipeInventory
 	proof.StageService
 	Inventory func() proof.StageDiscovery
 	Runs      *ProofCoordinator
@@ -94,14 +96,17 @@ func (d ProofStageDriver) ScheduleStage(
 	key proof.StageKey,
 	sets []proof.MemberSet,
 ) ([]proof.RunWork, error) {
-	if d.Scheduler == nil && d.Runs != nil {
-		d.Scheduler = d.Runs
-	}
-	if key.Key() == "" || d.Scheduler == nil {
+	if key.Key() == "" || d.Scheduler == nil && d.Runs == nil {
 		return nil, proof.ErrUnavailable
 	}
 	auth.Access.Stage = key
-	work, err := d.Scheduler.Offer(ctx, auth, sets)
+	var work []proof.RunWork
+	var err error
+	if d.Scheduler != nil {
+		work, err = d.Scheduler.Offer(ctx, auth, sets)
+	} else {
+		work, err = d.Runs.offer(ctx, auth, sets, d.immediate)
+	}
 	if err != nil {
 		return work, fmt.Errorf("stage offer: %w", err)
 	}
@@ -130,6 +135,7 @@ func (d ProofStageDriver) Drive(
 	o.review = d.Runs.reviewGroup(ctx, auth, key, in)
 	flush := func() { o.flush(ctx, false) }
 	var pending []pendingSelection
+	var forced int
 	for i, member := range in.Members {
 		p, err := d.prepareSelection(ctx, auth, key, in, member, &out[i])
 		if err != nil {
@@ -139,6 +145,9 @@ func (d ProofStageDriver) Drive(
 		p.index = i
 		if ordinary.Enabled() && out[i].Choice == nil {
 			out[i].Choice = p.onlyExecution(in)
+			if out[i].Choice != nil {
+				forced++
+			}
 		}
 		if out[i].Choice != nil {
 			o.errs[i] = d.commitSelection(ctx, key, p, &out[i])
@@ -146,6 +155,11 @@ func (d ProofStageDriver) Drive(
 			continue
 		}
 		pending = append(pending, p)
+	}
+	// A restored choice may already have waited on a review. Only a wholly
+	// forced first selection still belongs to the inventory evaluation.
+	if forced != len(in.Members) {
+		o.d.immediate = nil
 	}
 	d.decidePending(ctx, key, pending, flush, func(p pendingSelection, answer *proof.Record, err error) {
 		i := p.index
@@ -1213,7 +1227,12 @@ func (d ProofStageDriver) RunBinding(
 	due []string,
 	rows []proof.StageProgress,
 ) error {
-	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, nil)
+	var discovery proof.StageDiscovery
+	if ordinary.Enabled() && (binding.Stage == "release" || binding.Stage == fulfillmentStage) {
+		discovery = d.NewInventory().StageDiscovery
+		d.immediate, _ = discovery.(*RecipeInventory)
+	}
+	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, discovery)
 	if err != nil {
 		return err
 	}

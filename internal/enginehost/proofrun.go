@@ -194,8 +194,11 @@ func (driver *runDriver) execution(set proof.MemberSet) *proof.Record {
 	return req
 }
 
-func (driver *runDriver) reserve(ctx context.Context, set proof.MemberSet) (proof.Reservation, error) {
-	in, err := driver.host.Services.Resolver.Resolve(ctx, driver.auth, set.Inputs.InputRequest)
+func (driver *runDriver) reserve(ctx context.Context, set proof.MemberSet, inventory *RecipeInventory) (proof.Reservation, error) {
+	// Only the reservation resolver sees the completed inventory. Ownership,
+	// launch and both sides of judgment use the original context.
+	probe := inventory.reservationContext(ctx, driver.auth)
+	in, err := driver.host.Services.Resolver.Resolve(probe, driver.auth, set.Inputs.InputRequest)
 	if err != nil {
 		return proof.Reservation{}, fmt.Errorf("resolve inputs: %w", err)
 	}
@@ -222,13 +225,19 @@ func (h *ProofCoordinator) Offer(
 	auth proof.RunAuthority,
 	sets []proof.MemberSet,
 ) ([]proof.RunWork, error) {
+	return h.offer(ctx, auth, sets, nil)
+}
+
+func (h *ProofCoordinator) offer(
+	ctx context.Context, auth proof.RunAuthority, sets []proof.MemberSet, inventory *RecipeInventory,
+) ([]proof.RunWork, error) {
 	work := make([]proof.RunWork, len(sets))
 	errs := make([]error, len(sets))
 	var wg sync.WaitGroup
 	for i, set := range sets {
 		wg.Go(func() {
 			driver := runDriver{host: h, auth: auth}
-			res, err := driver.reserve(ctx, set)
+			res, err := driver.reserve(ctx, set, inventory)
 			if err == nil && res.Created {
 				err = h.drive(ctx, auth, res.Work.Fence)
 			}
