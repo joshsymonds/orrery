@@ -121,12 +121,12 @@ func planGetHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 	}
 }
 
-func (args planGetArgs) referenceResult(data []byte) (ToolResult, error) {
+func (a planGetArgs) referenceResult(data []byte) (ToolResult, error) {
 	if data == nil {
 		return ToolResult{}, errors.New("pinned file unavailable")
 	}
 	if result, ok := imageResult(data); ok {
-		if args.Offset != nil || args.Limit != nil {
+		if a.Offset != nil || a.Limit != nil {
 			return ToolResult{}, errors.New("read the image without text paging")
 		}
 		return result, nil
@@ -134,7 +134,7 @@ func (args planGetArgs) referenceResult(data []byte) (ToolResult, error) {
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return ToolResult{}, errors.New("extract binary files with orrery blueprint extract")
 	}
-	text := pageText(args.Part, string(data), pageArgs{offset: args.Offset, limit: args.Limit})
+	text := pageText(a.Part, string(data), pageArgs{offset: a.Offset, limit: a.Limit})
 	return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 }
 

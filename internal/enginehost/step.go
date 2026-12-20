@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -558,18 +559,9 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	}
 	start = s.withGuidance(ctx, hostName, host, start)
 
-	doneValue := start.DoneValue
-	if doneValue == "" {
-		doneValue = stepDefaultDone
-	}
-	gateLimit := gate.limit
-	if gateLimit == 0 {
-		gateLimit = stepDefaultGateLimit
-	}
-	modelLimit := start.ModelLimit
-	if modelLimit == 0 {
-		modelLimit = stepDefaultModelLimit
-	}
+	doneValue := cmp.Or(start.DoneValue, stepDefaultDone)
+	gateLimit := cmp.Or(gate.limit, stepDefaultGateLimit)
+	modelLimit := cmp.Or(start.ModelLimit, stepDefaultModelLimit)
 	add := withPromptRow(store.StepAdd{
 		ID: id, Agent: start.Agent, Agents: start.Agents, Prompt: start.Prompt, Schema: start.Schema,
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,

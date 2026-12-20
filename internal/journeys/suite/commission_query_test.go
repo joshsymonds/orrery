@@ -113,7 +113,7 @@ func queryCase() journeys.Scenario {
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 		)
 	}
-	return countTests(sc, 4)
+	return countTests(sc)
 }
 
 // Use the world's private locator only for setup. The project service
