@@ -247,3 +247,19 @@ func TestCommandCheckPhaseIsolation(t *testing.T) {
 		t.Fatal("required fresh observation was shareable")
 	}
 }
+
+func TestEarlyWriterSeesProofFailure(t *testing.T) {
+	c, row, tip := checkFixture(t)
+	c.cfg.TaskStages = func(context.Context) (ProofStages, error) { return NewProofStages(&returnedProof{missing: true}), nil }
+	svc := commandService{runs: c}
+	start, err := svc.StartCommand(t.Context(), reviewedStartRequest(row, "task-check", tip))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := connect.NewRequest(&v1.ReadCommandRequest{Id: start.Msg.Id, Wait: true})
+	read.Header().Set(protocol.HeaderSession, row.ID)
+	result, err := svc.ReadCommand(t.Context(), read)
+	if err != nil || result.Msg.State != commandNotRun || !strings.Contains(result.Msg.Reason, "missing regression") {
+		t.Fatalf("lost early diagnosis: %v %v", result, err)
+	}
+}
