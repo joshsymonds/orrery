@@ -327,6 +327,8 @@ func (driver *runDriver) deliver(ctx context.Context) error {
 
 func (driver *runDriver) deliverOwners(ctx context.Context) error {
 	var errs []error
+	partial := driver.work.Completed == nil && len(driver.work.Remaining) > 0 &&
+		driver.work.WorkID != "" && driver.auth.Access.Stage.Key() != ""
 	for _, owner := range driver.work.Owners {
 		exp := owner.Expectation.GetExpectation()
 		if exp == nil {
@@ -346,7 +348,16 @@ func (driver *runDriver) deliverOwners(ctx context.Context) error {
 				!slices.ContainsFunc(obs.Members, func(m *v1.ProofRecord_Member) bool { return m.Name == exp.Member }) {
 				continue
 			}
-			if err := driver.receive(ctx, owner, rec); err != nil {
+			// A replacement can only report members still in Remaining. Deliver
+			// this receiver's final report now, including a refusal. Keep the
+			// physical run open for recovery of the other members.
+			receiving := *driver
+			if partial && !slices.Contains(driver.work.Remaining, exp.Member) {
+				receiving.work.Completed = &v1.ProofRecord_Executed{
+					Attempt: driver.work.Attempt, ObservationIds: []string{rec.Id},
+				}
+			}
+			if err := receiving.receive(ctx, owner, rec); err != nil {
 				errs = append(errs, fmt.Errorf("receiver %s: %w", owner.Receiver.ConsumerId, err))
 			}
 		}
