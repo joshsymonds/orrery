@@ -185,6 +185,9 @@ message EpicContract {
   // Explicit changes to the reviewed project declaration. Absence inherits it unchanged.
   ProofOverrides proof_overrides = 22;
 
+  // Demonstrations and clarifications accepted with this agreement version.
+  repeated DesignBlueprint blueprints = 23;
+
   message ProofOverrides {
     uint32 version = 1;
     string declaration_sha256 = 2;
@@ -200,6 +203,30 @@ message EpicContract {
       optional bool after_release = 7;
     }
   }
+}
+
+// DesignBlueprint is a reference to owner-visible behavior. Resolve all paths
+// in the agreement repository at their immutable commits, never at a moving tip.
+message DesignBlueprint {
+  string id = 1;
+  uint32 revision = 2;
+  string title = 3;
+  repeated EvidenceSource references = 4;
+  repeated BlueprintScenario scenarios = 5;
+  repeated string clarifications = 6;
+}
+
+// BlueprintScenario identifies what to try, what it must show and any
+// substitutes. An open area records its uncertainty instead of taking credit.
+message BlueprintScenario {
+  string id = 1;
+  string stimulus = 2;
+  string expected = 3;
+  string simulated = 4;
+  repeated string requirements = 5;
+  string open = 6;
+  // An explicit owner observation is required for this promise.
+  bool owner_judgment = 7;
 }
 
 // EpicFailure is one failure the epic guards against.
