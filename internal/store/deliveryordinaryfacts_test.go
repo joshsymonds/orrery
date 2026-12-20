@@ -26,3 +26,39 @@ func TestOrdinaryDeliverySharedDirectorNeedsIndependentClosure(t *testing.T) {
 		t.Fatalf("used one Design to close a shared session: %+v %t %v", facts, ok, err)
 	}
 }
+
+func TestOrdinaryDeliveryHeadlineRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := graphStore(t)
+	at := time.Unix(200, 0)
+	if err := s.SetSessionHeadline(ctx, "writer", "Waiting.", "Waiting.", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyEngine(ctx, []EngineOp{
+		EngineBlock{ID: "writer", Kind: "text", Role: "assistant", MessageID: "final", Text: "Fulfilled."},
+		EngineTurnEnded{ID: "writer", Subtype: "success"},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.MissedDirectorHeadlines(ctx)
+	if err != nil || len(due) != 1 || due[0] != "writer" {
+		t.Fatalf("missed Director after restart = %v, %v", due, err)
+	}
+	if err = s.SetSessionHeadline(ctx, "writer", "Fulfilled.", "Fulfilled.", at); err != nil {
+		t.Fatal(err)
+	}
+	if due, err = s.MissedDirectorHeadlines(ctx); err != nil || len(due) != 0 {
+		t.Fatalf("already current after restart = %v, %v", due, err)
+	}
+	if err = s.SetSessionHeadline(ctx, "writer", "Earlier", "Earlier", at); err != nil {
+		t.Fatal(err)
+	}
+	other := Design{ID: "another", Title: "Another", Conversation: "writer", Created: at}
+	if err = s.CreateDesign(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if due, err = s.MissedDirectorHeadlines(ctx); err != nil || len(due) != 0 {
+		t.Fatalf("shared Director after restart = %v, %v", due, err)
+	}
+}

@@ -86,7 +86,7 @@ func (h *SessionHeadlines) ordinaryHeadline(ctx context.Context, id string) bool
 	if h.cfg.Ordinary == nil {
 		return false
 	}
-	_, ok, err := h.cfg.Ordinary.OrdinaryConversation(ctx, id)
+	ok, err := h.cfg.Ordinary.DirectsOneDesign(ctx, id)
 	if err != nil {
 		h.cfg.Logger.ErrorContext(ctx, "read the delivery of a due session", "session", id, "error", err)
 		h.wakes.keep(id)

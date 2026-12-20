@@ -76,6 +76,16 @@ func TestOrdinaryTitleComesFromTheDesignOrTheOwnersFirstPrompt(t *testing.T) {
 	}
 }
 
+type headlineDesign struct{}
+
+func (headlineDesign) DirectsOneDesign(_ context.Context, id string) (bool, error) {
+	return id == "director", nil
+}
+
+func (headlineDesign) MissedDirectorHeadlines(context.Context) ([]string, error) {
+	return []string{"director", "shared"}, nil
+}
+
 func TestOrdinaryHeadlineIsTheLatestReplyAtEachTurnEnd(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -91,7 +101,7 @@ func TestOrdinaryHeadlineIsTheLatestReplyAtEachTurnEnd(t *testing.T) {
 	haiku := &headlineFakeHaiku{err: errNoModelCall}
 	headlines := NewSessionHeadlines(SessionHeadlinesConfig{
 		Store: st, Haiku: haiku, Now: func() time.Time { return now },
-		Ordinary: &ordinaryFacts{conversations: map[string]store.OrdinaryConversation{}},
+		Ordinary: headlineDesign{},
 	})
 
 	headlines.wokenSession(ctx, "director")
@@ -114,6 +124,12 @@ func TestOrdinaryHeadlineIsTheLatestReplyAtEachTurnEnd(t *testing.T) {
 	headlines.wokenSession(ctx, "director")
 	if got := st.headlineOf("director"); got != "Contract fulfilled." {
 		t.Fatalf("headline after the answer = %q, want the new reply at once", got)
+	}
+	// The process may stop after commit but before the wake.
+	st.setTitleAndSummary("director", "Greeting", "Waiting for your observation.")
+	headlines.fullPass(ctx)
+	if got := st.summaryOf("director"); got != "Contract fulfilled." {
+		t.Fatalf("summary after restart = %q", got)
 	}
 	if n := haiku.calls(); n != 0 {
 		t.Fatalf("headline calls = %d, want none", n)

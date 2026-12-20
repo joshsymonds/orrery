@@ -40,6 +40,12 @@ type SessionHeadlineStore interface {
 	SetSessionHeadline(ctx context.Context, id, headline, summary string, at time.Time) error
 }
 
+// DirectorHeadlines supplies the membership and restart reads for reply-based summaries.
+type DirectorHeadlines interface {
+	DirectsOneDesign(ctx context.Context, session string) (bool, error)
+	MissedDirectorHeadlines(ctx context.Context) ([]string, error)
+}
+
 // SessionHeadlinesConfig configures SessionHeadlines. Store reads the due sessions and their turns and stores their
 // headlines, Haiku makes each headline call, NewTimer arms the one retry a failed read waits on, AfterFunc arms the
 // deadline of each session that waits, Now dates the headline writes and the 5-minute windows, and Logger logs a failed
@@ -50,7 +56,7 @@ type SessionHeadlineStore interface {
 type SessionHeadlinesConfig struct {
 	Store     SessionHeadlineStore
 	Haiku     haikuCaller
-	Ordinary  OrdinaryConversations
+	Ordinary  DirectorHeadlines
 	NewTimer  func(time.Duration) (<-chan time.Time, func() bool)
 	AfterFunc func(time.Duration, func()) (stop func() bool)
 	Now       func() time.Time
@@ -136,6 +142,18 @@ func (h *SessionHeadlines) fullPass(ctx context.Context) {
 	if err != nil {
 		h.cfg.Logger.ErrorContext(ctx, "read due sessions", "error", err)
 		return
+	}
+	if h.cfg.Ordinary != nil {
+		missed, readErr := h.cfg.Ordinary.MissedDirectorHeadlines(ctx)
+		if readErr != nil {
+			h.cfg.Logger.ErrorContext(ctx, "read missed Director replies", "error", readErr)
+			return
+		}
+		for _, id := range missed {
+			// Recheck membership. A shared session must never make a model
+			// call just because timestamps tied on restart.
+			h.ordinaryHeadline(ctx, id)
+		}
 	}
 	h.fullOwed = false
 	for _, row := range due {
