@@ -29,7 +29,9 @@ func ValidateDeliveryPolicy(row store.ChangeRow) error {
 }
 
 func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error {
+	named := false
 	for _, req := range row.Requirements {
+		named = named || len(req.Item.Artifacts) > 0
 		if !reviewedRequirement(req.Item) {
 			return fmt.Errorf(
 				"requirement %s needs a pre-release verifier command with test files for a test or named outputs for a capture. Separate judges and supplied files need independent evidence: %w",
@@ -47,7 +49,7 @@ func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error 
 	}
 	release, fulfillment, ok := ordinaryBindings(bindings)
 	if !ok || len(row.Requirements) == 0 || row.ProofPin == nil ||
-		!ordinaryObligations(row.ProofPin.Effective.Obligations, release, fulfillment) {
+		!ordinaryObligations(row.ProofPin.Effective, release, fulfillment, named) {
 		return fmt.Errorf(
 			"delivery must cover required claims and checks on the candidate and at fulfillment. Check the bindings in %s: %w",
 			proof.StagePolicyPath,
@@ -133,10 +135,10 @@ func equivalentBinding(b proof.StageBinding, bindings []proof.StageBinding) bool
 // ordinaryObligations requires that each boundary judge a required pre-release claim as a claim and a required
 // pre-release check as a check. Every required obligation is judged at fulfillment, and before publication too
 // unless it is due only after release.
-func ordinaryObligations(obligations []proof.Obligation, release, fulfillment proof.StageBinding) bool {
+func ordinaryObligations(declaration proof.Declaration, release, fulfillment proof.StageBinding, named bool) bool {
 	type judged struct{ stage, phase string }
 	seen := map[judged]bool{}
-	for _, ob := range obligations {
+	for _, ob := range declaration.Obligations {
 		if !ob.Scope.Required {
 			continue
 		}
@@ -146,6 +148,9 @@ func ordinaryObligations(obligations []proof.Obligation, release, fulfillment pr
 			case bound && !ob.Scope.AfterRelease:
 				if phase != "claim" {
 					phase = checkPart
+				} else if named && !discoversClaims(declaration.Recipes, ob.Recipe) {
+					// A phase label alone does not send the Requirement to a reporter.
+					continue
 				}
 				seen[judged{b.Stage, phase}] = true
 			case !bound && (b.Stage == fulfillmentStage || !ob.Scope.AfterRelease):
@@ -168,4 +173,10 @@ func judgedPhase(b proof.StageBinding, ob proof.Obligation) (string, bool) {
 		return "", false
 	}
 	return ob.Scope.Phases[i], true
+}
+
+func discoversClaims(recipes []proof.Recipe, id string) bool {
+	return slices.ContainsFunc(recipes, func(r proof.Recipe) bool {
+		return r.ID == id && len(r.Discovery) == 1 && r.Discovery[0].Kind == "claim"
+	})
 }

@@ -19,7 +19,7 @@ import (
 func (b *batch) claim(ctx context.Context, index int, claim Claim) {
 	current := b.start("accepted-claim", "accepted-claim")
 	current.record("claim", claim)
-	if len(claim.Argv) == 0 || current.runClaim(ctx, index, claim) && current.State == observed {
+	if len(claim.Argv) == 0 || current.runClaim(ctx, index, claim) {
 		current.Outputs = append(current.Outputs, claim.Evidence...)
 		current.Reason = "claim witnesses recorded for review"
 		if claim.Structured != nil && claim.Phase != "red" && !claim.Structured.SolutionReport(current.stdout) {
@@ -92,34 +92,33 @@ func commandWitness(stdout, witness string, literal bool) v1.ProofRecord_Outcome
 
 const deliveryEnv = "ORRERY_DELIVERY_"
 
-// Only accesses during this command count. Inventory and other claims
-// cannot establish that this invocation consumed an external input.
 func (s *step) runClaim(ctx context.Context, index int, claim Claim) bool {
-	var env []string
-	if len(claim.Artifacts) > 0 {
-		dir := fmt.Sprintf("claims/%d", index)
-		if err := s.artifacts.MkdirAll("claims", 0700); err != nil {
-			s.err = errors.Join(s.err, err)
-			return false
-		}
-		if err := s.artifacts.Mkdir(dir, 0700); err != nil {
-			s.err = errors.Join(s.err, err)
-			return false
-		}
-		root, err := s.artifacts.OpenRoot(dir)
-		if err != nil {
-			s.err = errors.Join(s.err, err)
-			return false
-		}
-		defer func() {
-			s.collect(root, dir, claim.Artifacts)
-			s.err = errors.Join(s.err, root.Close())
-		}()
-		env = append(env, "ORRERY_ARTIFACTS="+filepath.Join(s.req.Artifacts, dir))
+	if len(claim.Artifacts) == 0 {
+		return s.invokeClaim(ctx, nil, claim.Argv)
 	}
-	return s.invokeClaim(ctx, env, claim.Argv)
+	dir := fmt.Sprintf("claims/%d", index)
+	if err := s.artifacts.MkdirAll("claims", 0700); err != nil {
+		s.err = errors.Join(s.err, err)
+		return false
+	}
+	if err := s.artifacts.Mkdir(dir, 0700); err != nil {
+		s.err = errors.Join(s.err, err)
+		return false
+	}
+	root, err := s.artifacts.OpenRoot(dir)
+	if err != nil {
+		s.err = errors.Join(s.err, err)
+		return false
+	}
+	env := []string{"ORRERY_ARTIFACTS=" + filepath.Join(s.req.Artifacts, dir)}
+	ok := s.invokeClaim(ctx, env, claim.Argv)
+	s.collect(root, dir, claim.Artifacts)
+	s.err = errors.Join(s.err, root.Close())
+	return ok && s.State == observed
 }
 
+// Only accesses during this command count. Inventory and other claims
+// cannot establish that this invocation consumed an external input.
 func (s *step) invokeClaim(ctx context.Context, env, argv []string) bool {
 	watches := map[string]int{}
 	defer func() {

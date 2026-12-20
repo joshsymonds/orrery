@@ -34,7 +34,11 @@ func measureFile(root *os.Root, path string) (*v1.ProofRecord_Output, error) {
 		return nil, fs.ErrInvalid
 	}
 	before, err := root.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || before.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if err != nil {
+		return nil, fmt.Errorf("stat: %w", err)
+	}
+	stat, ok := before.Sys().(*syscall.Stat_t)
+	if !before.Mode().IsRegular() || !ok || stat.Nlink != 1 {
 		return nil, fmt.Errorf("expected a regular file with one link")
 	}
 	f, err := root.Open(path)
