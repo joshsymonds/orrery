@@ -35,8 +35,8 @@ func auxiliary(ctx context.Context, req Request, recipe proof.Recipe, execute Ex
 	}
 	runner := &batch{req: req, artifacts: artifacts, root: root, exec: execute, obs: obs, steps: make(map[string]*step)}
 	if recipe.ID == "claims" {
-		for _, c := range req.Claims {
-			runner.claim(ctx, c)
+		for i, c := range req.Claims {
+			runner.claim(ctx, i, c)
 		}
 	} else {
 		for _, e := range req.Expected {

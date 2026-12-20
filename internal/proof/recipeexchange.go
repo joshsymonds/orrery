@@ -89,6 +89,7 @@ type RecipeClaim struct {
 	Requirement string                    `json:"requirement"`
 	Phase       string                    `json:"phase"`
 	Argv        []string                  `json:"argv"`
+	Artifacts   []string                  `json:"artifacts,omitempty"`
 	Evidence    []*v1.ProofRecord_Output  `json:"evidence"`
 	Witnesses   []string                  `json:"witnesses"`
 }

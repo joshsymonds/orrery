@@ -320,3 +320,38 @@ func checkHelpers(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedClaimFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Phase = "claim"
+	c := Claim{Agreement: &v1.ProofRecord_Agreement{Contract: "c", Version: 1, Plan: 1}, Requirement: "R1", Argv: []string{"./draw"}, Artifacts: []string{"frames/card.txt"}}
+	f.Claims = []Claim{c, c, c}
+	f.respond = func(cmd Command) error {
+		if len(cmd.Env) != 1 || !strings.HasPrefix(cmd.Env[0], "ORRERY_ARTIFACTS=") {
+			t.Fatalf("missing isolated outputs %q", cmd.Env)
+		}
+		root := strings.TrimPrefix(cmd.Env[0], "ORRERY_ARTIFACTS=")
+		if err := os.Mkdir(filepath.Join(root, "frames"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(root, "frames", "card.txt")
+		switch len(f.calls) {
+		case 1:
+			return os.WriteFile(name, []byte("measured"), 0600)
+		case 2:
+			return os.Symlink(filepath.Join(f.Artifacts, "claims/0/frames/card.txt"), name)
+		}
+		return nil
+	}
+	obs := f.run("claims", "accepted-claim")
+	if obs.Members[0].State != observed || obs.Members[1].State != missing || obs.Members[2].State != missing || len(obs.Coverage.Gaps) != 2 {
+		t.Fatal(obs)
+	}
+	for _, out := range obs.Members[0].Outputs {
+		if out.Kind == "artifact" && out.Name == "claims/0/frames/card.txt" && string(f.read(out)) == "measured" {
+			return
+		}
+	}
+	t.Fatal("missing claim bytes", obs)
+}

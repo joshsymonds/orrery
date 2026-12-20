@@ -656,3 +656,35 @@ func TestDiscoveryCleanupAfterCancellation(t *testing.T) {
 		t.Fatalf("cleanup %v, unbounded %t, canceled %t", h.removed, h.unbounded, h.canceled)
 	}
 }
+
+func TestRequiredClaimOutput(t *testing.T) {
+	t.Parallel()
+	x := projectExchange{req: proof.RecipeRequest{
+		AttemptID: "attempt", Claims: []proof.RecipeClaim{{Artifacts: []string{"card.png"}}},
+		Expected: []proof.RecipeExpected{{Member: "accepted", Witness: "image"}},
+	}}
+	for _, tc := range []struct {
+		name, kind string
+		linked     bool
+		want       bool
+	}{
+		{"claims/0/card.png", "artifact", true, true},
+		{"claims/1/card.png", "artifact", true, false},
+		{"claims/0/card.png", "stdout", true, false},
+		{"claims/0/card.png", "artifact", false, false},
+		{"", "", false, false},
+	} {
+		m := &v1.ProofRecord_Member{Name: "accepted", Witness: "image", State: proofIntact}
+		report := &v1.ProofRecord_Observation{Integrity: proofIntact, Members: []*v1.ProofRecord_Member{m}}
+		if tc.name != "" {
+			out := &v1.ProofRecord_Output{Run: "attempt", Kind: tc.kind, Name: tc.name, Sha256: strings.Repeat("a", 64), Size: new(int64(7)), Integrity: proofIntact}
+			report.Outputs = []*v1.ProofRecord_Output{out}
+			if tc.linked {
+				m.Outputs = report.Outputs
+			}
+		}
+		if err := x.verifyReport(report); (err == nil) != tc.want {
+			t.Errorf("report %+v: %v", tc, err)
+		}
+	}
+}

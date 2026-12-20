@@ -133,8 +133,23 @@ func TestOrdinaryPolicy(t *testing.T) {
 	}
 }
 
-// TestOrdinaryPolicyRequirements: the private integrate replays only pre-release test items, and the reviewer sees
-// only their command output. Any other item would reach review without its evidence.
+func TestNamedDeliveryArtifacts(t *testing.T) {
+	t.Parallel()
+	row, _ := ordinaryFixture(t)
+	item := &row.Requirements[0].Item
+	item.Artifacts = []string{"out/report.txt", "card.png"}
+	for _, kind := range []evidence.Kind{evidence.KindTest, evidence.KindCapture} {
+		item.Kind = kind
+		if kind == evidence.KindCapture {
+			item.Tests = nil
+		}
+		if err := ValidateDeliveryPolicy(row); err != nil {
+			t.Errorf("refused reviewed %s with named outputs: %v", kind, err)
+		}
+	}
+}
+
+// A verifier must have a runnable command and an inspectable result before release.
 func TestOrdinaryPolicyRequirements(t *testing.T) {
 	t.Parallel()
 	row, bindings := ordinaryFixture(t)
@@ -146,12 +161,13 @@ func TestOrdinaryPolicyRequirements(t *testing.T) {
 			i.Kind, i.Capture, i.Limit, i.Tests = evidence.KindSupplied, nil, 0, nil
 			i.Supplied = []string{"notes.md"}
 		},
-		"no kind":            func(i *evidence.Item) { i.Kind = "" },
-		"after release":      func(i *evidence.Item) { i.AfterRelease = true },
-		"named judge":        func(i *evidence.Item) { i.Judge = "judge" },
-		"no judge":           func(i *evidence.Item) { i.Judge = "" },
-		"collected artifact": func(i *evidence.Item) { i.Artifacts = []string{"out/report.txt"} },
-		"supplied file":      func(i *evidence.Item) { i.Supplied = []string{"notes.md"} },
+		"no kind":       func(i *evidence.Item) { i.Kind = "" },
+		"after release": func(i *evidence.Item) { i.AfterRelease = true },
+		"named judge":   func(i *evidence.Item) { i.Judge = "judge" },
+		"no judge":      func(i *evidence.Item) { i.Judge = "" },
+		"escape":        func(i *evidence.Item) { i.Artifacts = []string{"../out"} },
+		"duplicate":     func(i *evidence.Item) { i.Artifacts = []string{"out", "out"} },
+		"supplied file": func(i *evidence.Item) { i.Supplied = []string{"notes.md"} },
 	} {
 		changed := ordinaryCopy(row)
 		edit(&changed.Requirements[0].Item)

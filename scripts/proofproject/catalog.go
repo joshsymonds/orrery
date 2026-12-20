@@ -147,7 +147,7 @@ func hasAgreement(claim Claim) bool {
 }
 
 func validateClaimIdentity(claim Claim) error {
-	if !hasAgreement(claim) ||
+	if !hasAgreement(claim) || len(claim.Artifacts) > 0 && len(claim.Argv) == 0 ||
 		claim.Requirement == "" && (claim.Task == "" || claim.Run == "") ||
 		claim.Phase == "" ||
 		len(claim.Witnesses) == 0 && (strings.TrimSpace(claim.Conclusion) == "" || len(claim.Argv) == 0) ||

@@ -947,6 +947,7 @@ func (p *productionStages) changeClaims(
 				Conclusion:  requirement.Item.Conclusion,
 				Phase:       phase,
 				Argv:        requirement.Item.Capture,
+				Artifacts:   requirement.Item.Artifacts,
 			},
 		)
 		limit = max(limit, requirement.Item.Limit)

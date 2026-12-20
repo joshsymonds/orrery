@@ -16,10 +16,10 @@ import (
 
 // Keep the accepted identity and all expected witnesses together with the
 // original evidence. Matching identifies observations only, never truth.
-func (b *batch) claim(ctx context.Context, claim Claim) {
+func (b *batch) claim(ctx context.Context, index int, claim Claim) {
 	current := b.start("accepted-claim", "accepted-claim")
 	current.record("claim", claim)
-	if len(claim.Argv) == 0 || current.runClaim(ctx, claim.Argv) {
+	if len(claim.Argv) == 0 || current.runClaim(ctx, index, claim) && current.State == observed {
 		current.Outputs = append(current.Outputs, claim.Evidence...)
 		current.Reason = "claim witnesses recorded for review"
 		if claim.Structured != nil && claim.Phase != "red" && !claim.Structured.SolutionReport(current.stdout) {
@@ -94,8 +94,33 @@ const deliveryEnv = "ORRERY_DELIVERY_"
 
 // Only accesses during this command count. Inventory and other claims
 // cannot establish that this invocation consumed an external input.
-func (s *step) runClaim(ctx context.Context, argv []string) bool {
+func (s *step) runClaim(ctx context.Context, index int, claim Claim) bool {
 	var env []string
+	if len(claim.Artifacts) > 0 {
+		dir := fmt.Sprintf("claims/%d", index)
+		if err := s.artifacts.MkdirAll("claims", 0700); err != nil {
+			s.err = errors.Join(s.err, err)
+			return false
+		}
+		if err := s.artifacts.Mkdir(dir, 0700); err != nil {
+			s.err = errors.Join(s.err, err)
+			return false
+		}
+		root, err := s.artifacts.OpenRoot(dir)
+		if err != nil {
+			s.err = errors.Join(s.err, err)
+			return false
+		}
+		defer func() {
+			s.collect(root, dir, claim.Artifacts)
+			s.err = errors.Join(s.err, root.Close())
+		}()
+		env = append(env, "ORRERY_ARTIFACTS="+filepath.Join(s.req.Artifacts, dir))
+	}
+	return s.invokeClaim(ctx, env, claim.Argv)
+}
+
+func (s *step) invokeClaim(ctx context.Context, env, argv []string) bool {
 	watches := map[string]int{}
 	defer func() {
 		for _, fd := range watches {
