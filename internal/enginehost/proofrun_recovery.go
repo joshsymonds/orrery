@@ -327,8 +327,6 @@ func (driver *runDriver) deliver(ctx context.Context) error {
 
 func (driver *runDriver) deliverOwners(ctx context.Context) error {
 	var errs []error
-	partial := driver.work.Completed == nil && len(driver.work.Remaining) > 0 &&
-		driver.work.WorkID != "" && driver.auth.Access.Stage.Key() != ""
 	for _, owner := range driver.work.Owners {
 		exp := owner.Expectation.GetExpectation()
 		if exp == nil {
@@ -348,16 +346,7 @@ func (driver *runDriver) deliverOwners(ctx context.Context) error {
 				!slices.ContainsFunc(obs.Members, func(m *v1.ProofRecord_Member) bool { return m.Name == exp.Member }) {
 				continue
 			}
-			// A replacement can only report members still in Remaining. Deliver
-			// this receiver's final report now, including a refusal. Keep the
-			// physical run open for recovery of the other members.
-			receiving := *driver
-			if partial && !slices.Contains(driver.work.Remaining, exp.Member) {
-				receiving.work.Completed = &v1.ProofRecord_Executed{
-					Attempt: driver.work.Attempt, ObservationIds: []string{rec.Id},
-				}
-			}
-			if err := receiving.receive(ctx, owner, rec); err != nil {
+			if err := driver.receive(ctx, owner, rec); err != nil {
 				errs = append(errs, fmt.Errorf("receiver %s: %w", owner.Receiver.ConsumerId, err))
 			}
 		}
@@ -388,9 +377,7 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 			!slices.Equal(application.RemainingObligationIds, []string{owner.Obligation.GetId()}) {
 			return proof.ErrIntegrity
 		}
-		// A replacement can still supply a report. The coordinator delivers
-		// again after durable completion and on every subsequent resume.
-		if driver.work.Completed == nil {
+		if !driver.refusalDue(owner.Expectation.GetExpectation().GetMember()) {
 			return nil
 		}
 		// A caller without a durable stage still consumes the delivery
@@ -415,6 +402,16 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 		return proof.ErrIntegrity
 	}
 	return driver.review(ctx, owner, rec, applied, assessed)
+}
+
+// Completion redelivers every report. A replacement only delivers remaining
+// members, so record a bound sibling's refusal before it leaves the group.
+func (driver *runDriver) refusalDue(member string) bool {
+	if driver.work.Completed != nil {
+		return true
+	}
+	return driver.work.WorkID != "" && driver.auth.Access.Stage.Key() != "" &&
+		len(driver.work.Remaining) > 0 && !slices.Contains(driver.work.Remaining, member)
 }
 
 func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Record) (*proof.Record, error) {
