@@ -2,8 +2,10 @@ package enginehost
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -73,20 +75,102 @@ func TestBatchAssessmentBindsEachComparison(t *testing.T) {
 func TestBatchAssessmentRejectsMalformedAnswers(t *testing.T) {
 	t.Parallel()
 	for name, edit := range map[string]func(map[string]any){
-		"duplicate":            func(a map[string]any) { claimAnswer(a, 1)["index"] = 1 },
-		"unknown":              func(a map[string]any) { claimAnswer(a, 1)["index"] = 3 },
-		"missing":              func(a map[string]any) { a["claims"] = answerList(a, "claims")[:1] },
-		"blank reason":         func(a map[string]any) { claimAnswer(a, 0)["reason"] = " " },
-		"success despite gaps": func(map[string]any) {},
-		"no verdict doubts":    func(a map[string]any) { delete(claimAnswer(a, 1), "reviewUncertainties") },
+		"duplicate": func(a map[string]any) {
+			claimAnswer(a, 0)["reason"] = " "
+			claimAnswer(a, 1)["index"] = 1
+		},
+		"unknown": func(a map[string]any) { claimAnswer(a, 1)["index"] = 3 },
+		"missing": func(a map[string]any) { a["claims"] = answerList(a, "claims")[:1] },
 	} {
 		f := assessmentFixture(t, edit)
+		got, err := f.model.AssessProofs(t.Context(), f.claims)
+		if !errors.Is(err, proof.ErrInvalid) || got != nil {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestBatchAssessmentKeepsValidSibling(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(map[string]any){
+		"blank reason":         func(row map[string]any) { row["reason"] = " " },
+		"success despite gaps": func(map[string]any) {},
+		"no verdict doubts":    func(row map[string]any) { delete(row, "reviewUncertainties") },
+	} {
+		f := assessmentFixture(t, func(a map[string]any) {
+			edit(claimAnswer(a, 1))
+			slices.Reverse(answerList(a, "claims"))
+		})
 		if name == "success despite gaps" {
 			f.claims[1].Judgment.Request.Uncertainties = []string{"missing input"}
 		}
 		got, err := f.model.AssessProofs(t.Context(), f.claims)
-		if !errors.Is(err, proof.ErrInvalid) || got != nil {
-			t.Errorf("%s: %v, %v", name, got, err)
+		if err != nil || len(got) != 2 || len(f.probe.starts) != 1 {
+			t.Errorf("%s: starts %d, answers %v: %v", name, len(f.probe.starts), got, err)
+			continue
+		}
+		valid, invalid := got[0], got[1]
+		if valid.Err != nil || valid.Decision.GetRequestId() != f.claims[0].Judgment.Request.Id ||
+			valid.Verdicts.GetAssertion().GetOutcome() != proofIntact {
+			t.Errorf("%s: lost sibling %+v", name, valid)
+		}
+		if !errors.Is(invalid.Err, proof.ErrInvalid) || invalid.Decision != nil || invalid.Verdicts != nil ||
+			!strings.Contains(invalid.Err.Error(), f.probe.starts[0].ID+" claim 2") {
+			t.Errorf("%s: bad row %+v", name, invalid)
+		}
+	}
+}
+
+func TestBatchAssessmentFallsBackOnlyBeforeAsking(t *testing.T) {
+	t.Parallel()
+	for _, separate := range []bool{true, false} {
+		f := assessmentFixture(t, func(a map[string]any) { claimAnswer(a, 1)["index"] = 1 })
+		var driver runDriver
+		driver.auth.Access.Stage = f.claims[0].Judgment.Stage
+		driver.auth.Access.Stage.Stage = TaskBaseline
+		ids := make([]string, len(f.claims))
+		for i, c := range f.claims {
+			f.claims[i].Judgment.Stage = driver.auth.Access.Stage
+			ids[i] = c.Judgment.Request.GetRequest().Receiver.Obligation
+			var previous string
+			if separate {
+				previous = "previous-" + ids[i]
+			}
+			if err := driver.baselineRequest(c.Judgment.Request, previous); err != nil {
+				t.Fatal(err)
+			}
+		}
+		group := newReleaseGroup(driver.auth.Access.Stage, ids, func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
+			out, err := f.model.AssessProofs(t.Context(), claims)
+			if err != nil {
+				return nil, fmt.Errorf("proof assessments: %w", err)
+			}
+			return out, nil
+		})
+		ctx := group.scope(t.Context(), ids)
+		var wg sync.WaitGroup
+		for i, c := range f.claims {
+			wg.Go(func() {
+				single := newAssessFixture(assessApplies)
+				d, v, err := single.model.AssessProof(ctx, c.Judgment, c.Expectation)
+				starts := single.probe.starts
+				if !separate {
+					if !errors.Is(err, proof.ErrInvalid) || len(starts) != 0 || d != nil || v != nil {
+						t.Errorf("invalid batch retried or credited: %d starts, %v, %v, %v", len(starts), d, v, err)
+					}
+					return
+				}
+				if err != nil || d.GetRequestId() != c.Judgment.Request.Id || v == nil || len(starts) != 1 ||
+					!strings.Contains(starts[0].Prompt, "previous-"+ids[i]) ||
+					strings.Contains(starts[0].Prompt, "previous-"+ids[1-i]) {
+					t.Errorf("%s: %d single starts, decision %v, verdict %v, error %v", ids[i], len(starts), d, v, err)
+				}
+			})
+		}
+		wg.Wait()
+		group.wait()
+		if separate && len(f.probe.starts) != 0 || !separate && len(f.probe.starts) != 1 {
+			t.Errorf("separate %t: %d batch starts", separate, len(f.probe.starts))
 		}
 	}
 }

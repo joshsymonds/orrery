@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -560,7 +561,8 @@ func (m ProofModel) AssessProof(
 		if !m.bound(j.Request) {
 			return nil, nil, proof.ErrForbidden
 		}
-		if v, joined := group.join(ctx, ReleaseClaim{Judgment: j, Expectation: expectation}); joined {
+		v, joined := group.join(ctx, ReleaseClaim{Judgment: j, Expectation: expectation})
+		if joined && !errors.Is(v.Err, errSeparateAssessment) {
 			return v.Decision, v.Verdicts, v.Err
 		}
 	}

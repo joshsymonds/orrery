@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -120,8 +121,8 @@ const batchQuestion = "Judge each row independently. Return exactly one claim fo
 	"Never infer one assertion from a sibling's result. Each row's uncertainties apply to that row. " + assessInstruction
 
 // AssessProofs binds a shared observation to separately cited expectations.
-// A malformed batch grants no credit. The receiver's own ledger write remains
-// the authority for a valid answer, including a refusal or failed assertion.
+// Ambiguous indexes invalidate the batch. Once bound, a defective answer
+// refuses only its own claim. Each receiver still commits independently.
 func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]ReleaseVerdict, error) {
 	if len(claims) == 0 {
 		return nil, proof.ErrInvalid
@@ -157,6 +158,10 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 	return answer.assessments(claims)
 }
 
+// Only a mismatch found before asking can send the waiting receivers back
+// to their own verifier calls. A bad answer must never trigger a second ask.
+var errSeparateAssessment = errors.New("proof requests need separate assessments")
+
 func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, error) {
 	first := claims[0].Judgment
 	shared := first.Request.GetRequest().GetApplicability()
@@ -171,11 +176,14 @@ func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, erro
 		receiver := req.GetRequest().GetReceiver()
 		app := req.GetRequest().GetApplicability()
 		id := receiver.GetObligation()
-		if !assessBound(j, c.Expectation) || id == "" || seen[id] || j.Stage != first.Stage || j.Stage.Key() == "" ||
-			!proto.Equal(req.Scope, first.Request.Scope) || req.Reason != first.Request.Reason ||
-			app.ObservationId != shared.GetObservationId() || app.SourceManifestId != shared.GetSourceManifestId() ||
-			!proto.Equal(app.Source.GetScope(), shared.GetSource().GetScope()) {
+		if !assessBound(j, c.Expectation) || id == "" || seen[id] || j.Stage.Key() == "" {
 			return nil, proof.ErrInvalid
+		}
+		if j.Stage != first.Stage || !proto.Equal(req.Scope, first.Request.Scope) || req.Reason != first.Request.Reason ||
+			app.ObservationId != shared.GetObservationId() ||
+			app.SourceManifestId != shared.GetSourceManifestId() ||
+			!proto.Equal(app.Source.GetScope(), shared.GetSource().GetScope()) {
+			return nil, errSeparateAssessment
 		}
 		seen[id] = true
 		ids := citationIDs(j)
@@ -201,9 +209,10 @@ func (answer proofAnswer) assessments(claims []ReleaseClaim) ([]ReleaseVerdict, 
 		return nil, fmt.Errorf("assessment step %s needs one answer per claim: %w", answer.step, proof.ErrInvalid)
 	}
 	out := make([]ReleaseVerdict, len(claims))
+	seen := make([]bool, len(claims))
 	for _, row := range answer.Claims {
 		i := row.Index - 1
-		if i < 0 || i >= len(out) || out[i].Decision != nil || blank(row.Reason) {
+		if i < 0 || i >= len(out) || seen[i] {
 			return nil, fmt.Errorf(
 				"assessment step %s invalid or repeated claim %d: %w",
 				answer.step,
@@ -211,10 +220,21 @@ func (answer proofAnswer) assessments(claims []ReleaseClaim) ([]ReleaseVerdict, 
 				proof.ErrInvalid,
 			)
 		}
+		seen[i] = true
+		if blank(row.Reason) {
+			out[i].Err = fmt.Errorf(
+				"assessment step %s claim %d lacks a reason: %w",
+				answer.step,
+				row.Index,
+				proof.ErrInvalid,
+			)
+			continue
+		}
 		c := claims[i]
 		decision, pair, err := row.answer().assessment(c.Judgment, c.Expectation)
 		if err != nil {
-			return nil, fmt.Errorf("assessment step %s claim %d: %w", answer.step, row.Index, err)
+			out[i].Err = fmt.Errorf("assessment step %s claim %d: %w", answer.step, row.Index, err)
+			continue
 		}
 		decision.Reason += fmt.Sprintf(" Assessment step %s, claim %d.", answer.step, row.Index)
 		out[i] = ReleaseVerdict{Decision: decision, Verdicts: pair}
