@@ -301,6 +301,11 @@ func TestOrdinaryBrief(t *testing.T) {
 		"Capture: /usr/bin/env go test -run '^TestGreeting$' .",
 		"R1: The CLI greets",
 		"test first",
+		"Inspect the baseline receipt for the named failure before editing",
+		"Reuse an applicable receipt",
+		"confirm the intended failure before the fix",
+		"Return your commit for the engine to measure",
+		"Explain any additional runs",
 		"The controller runs it after handoff.",
 		"greeting.go",
 	} {
@@ -308,9 +313,9 @@ func TestOrdinaryBrief(t *testing.T) {
 			t.Errorf("brief lacks %q:\n%s", want, brief)
 		}
 	}
-	for _, unwanted := range []string{"evidence judge", "evidence_capture", "gatherer"} {
+	for _, unwanted := range []string{"evidence judge", "evidence_capture", "gatherer", "then verify the fix"} {
 		if strings.Contains(brief, unwanted) {
-			t.Errorf("brief names %q:\n%s", unwanted, brief)
+			t.Errorf("ordinary brief includes %q", unwanted)
 		}
 	}
 }

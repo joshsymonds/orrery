@@ -58,11 +58,11 @@ func OrdinaryBrief(
 		lines = append(lines, previousTryLines(task, failure)...)
 	}
 	lines = append(lines, previousAttemptLines(previous)...)
-	lines = append(lines, worktreeLines(task.Build.Base)...)
-	lines = append(lines,
+	lines = append(lines, worktreeLines(task.Build.Base,
 		"Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
-			"write it first and run it through orrery command run before the fix. Reuse an applicable receipt. "+
-			"Return your commit for the engine to measure it. Explain any additional runs.",
+			"write it and run it through orrery command run to confirm the intended failure before the fix. "+
+			"Reuse an applicable receipt. Return your commit for the engine to measure it. Explain any additional runs.")...)
+	lines = append(lines,
 		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+
 			"status done with commit set to the full id of HEAD and a short summary that names anything you doubt.",
 			task.Build.Base),

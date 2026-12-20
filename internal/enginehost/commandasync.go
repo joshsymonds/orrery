@@ -225,30 +225,36 @@ func commandContext(reason, stream string, data []byte, from, page int64) string
 		return reason + fmt.Sprintf("Earlier %s before byte %d was not retained.", stream, from)
 	}
 	at := commandDiagnosticOffset(data, page-from)
+	if at < 0 {
+		return reason + fmt.Sprintf("No earlier %s match (command_result offset %d).", stream, from)
+	}
 	// Include the following line for assertions printed below a test name,
 	// even when the page boundary splits the diagnostic.
 	preview := data[at:min(len(data), at+keylines.LineMax)]
 	line, rest, _ := strings.Cut(strings.ToValidUTF8(string(preview), "�"), "\n")
 	detail, _, _ := strings.Cut(rest, "\n")
-	return reason + fmt.Sprintf("Earlier %s excerpt (retained from %d, command_result offset %d) %q",
-		stream, from, from+int64(at), strings.TrimSuffix(line+"\n"+detail, "\n"))
+	return reason + fmt.Sprintf(
+		"Last %s match for a failure pattern before this page (retained from %d, command_result offset %d) %q",
+		stream,
+		from,
+		from+int64(at),
+		strings.TrimSuffix(line+"\n"+detail, "\n"),
+	)
 }
 
-// Point to the first failure line or, for unfamiliar output, the first retained
-// byte. Bound both matching and previewing a single line by the key line budget.
+// Find the last matching line starting before the page, or -1. A passing
+// test's log can match the same pattern as a failing assertion.
 func commandDiagnosticOffset(data []byte, page int64) int {
-	at := 0
-	for line := range bytes.SplitAfterSeq(data, []byte{'\n'}) {
-		if int64(at) >= page {
-			break
-		}
-		lineText := bytes.TrimSuffix(line, []byte{'\n'})
-		if len(lineText) != 0 && keylines.Failure(string(lineText[:min(len(lineText), keylines.LineMax)])) {
+	for end := int(page); end > 0; {
+		at := bytes.LastIndexByte(data[:end-1], '\n') + 1
+		// The page can split a diagnostic. Read through it up to the usual line budget.
+		line, _, _ := bytes.Cut(data[at:min(len(data), at+keylines.LineMax)], []byte{'\n'})
+		if len(line) != 0 && keylines.Failure(string(line)) {
 			return at
 		}
-		at += len(line)
+		end = at
 	}
-	return 0
+	return -1
 }
 
 // Offsets address the original stream, even when the journal kept only its tail.

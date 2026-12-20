@@ -45,8 +45,7 @@ const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Cha
 	"(otherwise stored base) using git diff and read the task and evidence. For a relevant fix, preserve your work and " +
 	"request a refresh via needs_context with the task number, commits and reason. Do not merge it yourself."
 
-const writerChecks = "Work test first with focused tests. Confirm the intended failure, then verify the fix. " +
-	"Use lightweight targeted lint or preflight where available and avoid duplicate broad suites. " +
+const writerChecks = "Use lightweight targeted lint or preflight where available and avoid duplicate broad suites. " +
 	"Inspect existing results before diagnosing or rerunning a failure. If the tail is incomplete, " +
 	"page earlier output with command_result on the same id and an absolute byte offset (0 for the first retained page)."
 
@@ -192,7 +191,7 @@ func BriefAfter(
 		lines = append(lines, previousTryLines(task, failure)...)
 	}
 	lines = append(lines, previousAttemptLines(previous)...)
-	lines = append(lines, worktreeLines(task.Build.Base)...)
+	lines = append(lines, worktreeLines(task.Build.Base, "Confirm the intended failure, then verify the fix.")...)
 	if !closure {
 		lines = append(lines, "Run the Capture, when Evidence names one, and wait for it to finish before committing.")
 	}
@@ -211,11 +210,11 @@ func BriefAfter(
 	return strings.Join(lines, "\n")
 }
 
-func worktreeLines(base string) []string {
+func worktreeLines(base, verification string) []string {
 	return []string{
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", base),
-		writerChecks,
+		"Work test first with focused tests. " + verification + " " + writerChecks,
 		heavyCommandsRule,
 		writerHistoryHint,
 		siblingHint,
