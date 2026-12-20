@@ -36,6 +36,9 @@ type indexedChoice struct {
 }
 
 type proofAnswer struct {
+	step   string
+	Claims []releaseClaimAnswer `json:"claims"`
+
 	SeparateSample  *bool           `json:"separateSample"`
 	Choices         []indexedChoice `json:"choices"`
 	Tests           []string        `json:"tests"`
@@ -112,6 +115,9 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 				nodeType: schemaString,
 				enumKey:  []string{recoveryResume, "lost", "cancel", recoveryReplace},
 			}
+		}
+		if name == "claims" {
+			properties[name] = assessmentRowsSchema()
 		}
 		if name == "choices" {
 			text := properties[reasonKey]
@@ -291,6 +297,7 @@ func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
 		strings.TrimSpace(answer.Reason) == "" {
 		return proofAnswer{}, proof.ErrInvalid
 	}
+	answer.step = id
 	return answer, nil
 }
 
@@ -520,6 +527,14 @@ func (m ProofModel) AssessProof(
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
 	if !assessBound(j, expectation) {
 		return nil, nil, proof.ErrInvalid
+	}
+	if group := releaseGroupOf(ctx); group != nil && group.key == j.Stage && j.Stage.Stage != releaseStage {
+		if !m.bound(j.Request) {
+			return nil, nil, proof.ErrForbidden
+		}
+		if v, joined := group.join(ctx, ReleaseClaim{Judgment: j, Expectation: expectation}); joined {
+			return v.Decision, v.Verdicts, v.Err
+		}
 	}
 	answer, err := m.ask(ctx, j, assessQuestion(expectation), assessFields, nil)
 	if err != nil {

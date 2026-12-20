@@ -137,10 +137,14 @@ func (d ProofStageDriver) Drive(
 	flush := func() { o.flush(ctx, false) }
 	pending := o.prepareSelections(ctx)
 	d.decidePending(ctx, key, pending, flush, func(p pendingSelection, answer *proof.Record, err error) {
+		if err == nil && o.collectPrior(ctx, p, answer) {
+			return
+		}
 		i := p.index
 		o.errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
 		o.queue(i)
 	})
+	o.assessPriors(ctx)
 	o.flush(ctx, true)
 	// Nothing launches after the final flush. Release every member that never launched before waiting.
 	o.review.seal()
@@ -152,14 +156,15 @@ func (d ProofStageDriver) Drive(
 // offers schedules the physical runs of one Drive. Each offer runs concurrently and writes only the
 // outcomes and errors of the members it carries. Drive's own goroutine owns everything else.
 type offers struct {
-	d     ProofStageDriver
-	auth  proof.RunAuthority
-	key   proof.StageKey
-	in    StageInventory
-	out   []StageOutcome
-	errs  []error
-	batch []int // clean runs filed in this Drive, not yet offered
-	wg    sync.WaitGroup
+	d      ProofStageDriver
+	auth   proof.RunAuthority
+	key    proof.StageKey
+	in     StageInventory
+	out    []StageOutcome
+	errs   []error
+	priors map[string][]priorChoice // proposed reuse by retained observation
+	batch  []int                    // clean runs filed in this Drive, not yet offered
+	wg     sync.WaitGroup
 	// review collects the release claims of this Drive's launches into one integrated review. Nil elsewhere.
 	review *releaseGroup
 }

@@ -1,0 +1,223 @@
+package enginehost
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/proof"
+)
+
+// Only a joint verifier can opt in to judging several receivers together.
+// The installed release reviewer and the working Director keep their own protocols.
+type batchAssessor interface {
+	observationAssessor
+	AssessProofs(context.Context, []ReleaseClaim) ([]ReleaseVerdict, error)
+}
+
+// deliverReports groups only the owners of this physical run. No other recipe
+// has to finish first. As in release review, an owner that has already settled,
+// detached or failed before judgment leaves the group in deliver. Each owner
+// still resolves its own evidence and rechecks inputs and ownership on return.
+func (driver *runDriver) deliverReports(ctx context.Context) error {
+	if len(driver.work.Owners) <= 1 || len(driver.reports()) != 1 {
+		return driver.deliver(ctx)
+	}
+	judge := driver.batchJudge(ctx)
+	if judge == nil {
+		return driver.deliver(ctx)
+	}
+	ids := ownerObligations(driver.work)
+	group := newReleaseGroup(driver.auth.Access.Stage, ids, judge)
+	defer group.wait()
+	return driver.deliver(group.scope(ctx, ids))
+}
+
+func (driver *runDriver) batchJudge(ctx context.Context) func([]ReleaseClaim) ([]ReleaseVerdict, error) {
+	key := driver.auth.Access.Stage
+	model, ok := driver.host.Services.Model.(batchAssessor)
+	app, installed := driver.host.Services.Application.(ProofApplicability)
+	if !ok || !installed || driver.auth.Independent || driver.auth.Fresh || driver.auth.FreshnessID != "" ||
+		key.Stage == releaseStage || key.Stage == fulfillmentStage || !driver.canAssessTogether(app) {
+		return nil
+	}
+	return func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
+		return model.AssessProofs(ctx, claims)
+	}
+}
+
+// A selection can also cite a retained observation. Collect those comparisons
+// within the receiving inventory only. Never borrow the producer's verdict.
+type priorChoice struct {
+	pendingSelection
+	answer *proof.Record
+}
+
+func (o *offers) collectPrior(ctx context.Context, p pendingSelection, answer *proof.Record) bool {
+	choices := answer.GetDecision().GetSelection().GetDispositions()
+	if p.focused || p.excluded || len(choices) != 1 || choices[0].GetAction() != selectionReuse {
+		return false
+	}
+	if !reuseAllowed(o.auth, o.in.Floor, p.member, choices[0], o.in.Binding.Scope.Fresh) ||
+		p.driver.batchJudge(ctx) == nil {
+		return false
+	}
+	id := choices[0].Coverage.Members[0]
+	if o.priors == nil {
+		o.priors = make(map[string][]priorChoice)
+	}
+	o.priors[id] = append(o.priors[id], priorChoice{p, answer})
+	return true
+}
+
+func (o *offers) assessPriors(ctx context.Context) {
+	for _, id := range slices.Sorted(maps.Keys(o.priors)) {
+		choices := o.priors[id]
+		ids := make([]string, len(choices))
+		for i, c := range choices {
+			ids[i] = c.member.Set.Inputs.Receiver.Obligation
+		}
+		group := newReleaseGroup(o.key, ids, choices[0].driver.batchJudge(ctx))
+		var wg sync.WaitGroup
+		for i, c := range choices {
+			scoped := group.scope(ctx, ids[i:i+1])
+			wg.Go(func() {
+				defer group.leave(ids[i : i+1])
+				o.errs[c.index] = o.d.applySelection(
+					scoped,
+					o.key,
+					o.in,
+					c.pendingSelection,
+					c.answer,
+					nil,
+					&o.out[c.index],
+				)
+			})
+		}
+		wg.Wait()
+		group.wait()
+		// A refusal can require physical work. Queue on the Drive goroutine
+		// after each receiver has independently filed its selection.
+		for _, c := range choices {
+			o.queue(c.index)
+		}
+	}
+}
+
+type assessmentRow struct {
+	Index                                               int
+	Receiver, Source, SourceChange, Member, Expectation string
+	SourceManifest, ReceiverManifest                    string
+	Citations, Uncertainties                            []string
+}
+
+const batchQuestion = "Judge each row independently. Return exactly one claim for each index. " +
+	"Read the shared observation once and inspect the exact citations for each member. " +
+	"Never infer one assertion from a sibling's result. Each row's uncertainties apply to that row. " + assessInstruction
+
+// AssessProofs binds a shared observation to separately cited expectations.
+// A malformed batch grants no credit. The receiver's own ledger write remains
+// the authority for a valid answer, including a refusal or failed assertion.
+func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]ReleaseVerdict, error) {
+	if len(claims) == 0 {
+		return nil, proof.ErrInvalid
+	}
+	first := claims[0].Judgment
+	if len(claims) == 1 {
+		d, v, err := m.AssessProof(ctx, first, claims[0].Expectation)
+		if err != nil {
+			return nil, err
+		}
+		return []ReleaseVerdict{{Decision: d, Verdicts: v}}, nil
+	}
+	rows, err := m.assessmentRows(claims)
+	if err != nil {
+		return nil, err
+	}
+	// The stage, scope, instructions and observation are common. Keep the
+	// immutable request for each receiver in the host, as for selection.
+	summary := proto.CloneOf(first.Request)
+	summary.Id, summary.RequestId = "comparisons", "comparisons"
+	summary.Reason += " Stage " + first.Stage.Stage + "."
+	if first.Stage.Gate != "" {
+		summary.Reason += " Gate " + first.Stage.Gate + "."
+	}
+	summary.Uncertainties = nil
+	summary.GetRequest().Receiver = nil
+	app := summary.GetRequest().GetApplicability()
+	app.Source, app.Required, app.ReceiverManifestId = nil, nil, ""
+	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, batchQuestion, "claims", rows)
+	if err != nil {
+		return nil, err
+	}
+	return answer.assessments(claims)
+}
+
+func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, error) {
+	first := claims[0].Judgment
+	shared := first.Request.GetRequest().GetApplicability()
+	rows := make([]assessmentRow, len(claims))
+	seen := map[string]bool{}
+	for i, c := range claims {
+		j := c.Judgment
+		req := j.Request
+		if !m.bound(req) {
+			return nil, proof.ErrForbidden
+		}
+		receiver := req.GetRequest().GetReceiver()
+		app := req.GetRequest().GetApplicability()
+		id := receiver.GetObligation()
+		if !assessBound(j, c.Expectation) || id == "" || seen[id] || j.Stage != first.Stage || j.Stage.Key() == "" ||
+			!proto.Equal(req.Scope, first.Request.Scope) || req.Reason != first.Request.Reason ||
+			app.ObservationId != shared.GetObservationId() || app.SourceManifestId != shared.GetSourceManifestId() ||
+			!proto.Equal(app.Source.GetScope(), shared.GetSource().GetScope()) {
+			return nil, proof.ErrInvalid
+		}
+		seen[id] = true
+		ids := citationIDs(j)
+		slices.Sort(ids)
+		rows[i] = assessmentRow{
+			Index:            i + 1,
+			Receiver:         receiver.ConsumerId,
+			Member:           c.Expectation.GetExpectation().Member,
+			Expectation:      c.Expectation.Id,
+			Source:           app.Source.GetConsumerId(),
+			SourceChange:     app.Source.GetScope().GetChange(),
+			SourceManifest:   app.SourceManifestId,
+			ReceiverManifest: app.ReceiverManifestId,
+			Citations:        slices.Compact(ids),
+			Uncertainties:    req.Uncertainties,
+		}
+	}
+	return rows, nil
+}
+
+func (answer proofAnswer) assessments(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
+	if len(answer.Claims) != len(claims) || answer.Uncertainties != nil {
+		return nil, fmt.Errorf("assessment step %s needs one answer per claim: %w", answer.step, proof.ErrInvalid)
+	}
+	out := make([]ReleaseVerdict, len(claims))
+	for _, row := range answer.Claims {
+		i := row.Index - 1
+		if i < 0 || i >= len(out) || out[i].Decision != nil || blank(row.Reason) {
+			return nil, fmt.Errorf(
+				"assessment step %s invalid or repeated claim %d: %w",
+				answer.step,
+				row.Index,
+				proof.ErrInvalid,
+			)
+		}
+		c := claims[i]
+		decision, pair, err := row.answer().assessment(c.Judgment, c.Expectation)
+		if err != nil {
+			return nil, fmt.Errorf("assessment step %s claim %d: %w", answer.step, row.Index, err)
+		}
+		decision.Reason += fmt.Sprintf(" Assessment step %s, claim %d.", answer.step, row.Index)
+		out[i] = ReleaseVerdict{Decision: decision, Verdicts: pair}
+	}
+	return out, nil
+}

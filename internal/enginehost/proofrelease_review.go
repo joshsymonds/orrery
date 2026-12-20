@@ -273,34 +273,12 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 	return b.String(), nil
 }
 
-func releaseSchema(duties []ReleaseDuty) (string, error) {
-	const additionalKey, itemsKey, propertiesKey, requiredKey = "additionalProperties", "items", "properties", "required"
+func assessmentRowsSchema() map[string]any {
+	const itemsKey = "items"
 	text := map[string]string{nodeType: schemaString}
 	doubts := map[string]any{nodeType: schemaArray, itemsKey: text}
 	outcome := map[string]any{nodeType: schemaString, enumKey: reviewOutcomes()}
-	object := func(properties map[string]any) map[string]any {
-		required := make([]string, 0, len(properties))
-		for name := range properties {
-			required = append(required, name)
-		}
-		slices.Sort(required)
-		return map[string]any{
-			nodeType: schemaObject, propertiesKey: properties, requiredKey: required, additionalKey: false,
-		}
-	}
-	names := make([]string, 0, len(duties))
-	for _, d := range duties {
-		names = append(names, d.Name)
-	}
-	challenge := object(map[string]any{
-		"source":    map[string]any{nodeType: schemaString, enumKey: releaseSources()},
-		"duty":      map[string]any{nodeType: schemaString, enumKey: names},
-		"challenge": text,
-		"finding":   text,
-		"blocking":  map[string]string{nodeType: schemaBoolean},
-		"claims":    map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
-	})
-	claim := object(map[string]any{
+	claim := schemaObjectFields(map[string]any{
 		indexField:        map[string]string{nodeType: schemaInteger},
 		actionField:       map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, "SUCCEEDED"}},
 		basisField:        text,
@@ -311,11 +289,41 @@ func releaseSchema(duties []ReleaseDuty) (string, error) {
 		"assertionReason": text,
 		reviewDoubtsField: doubts,
 	})
-	root := object(map[string]any{
+	return map[string]any{nodeType: schemaArray, itemsKey: claim}
+}
+
+func schemaObjectFields(properties map[string]any) map[string]any {
+	const additionalKey, propertiesKey, requiredKey = "additionalProperties", "properties", "required"
+	required := make([]string, 0, len(properties))
+	for name := range properties {
+		required = append(required, name)
+	}
+	slices.Sort(required)
+	return map[string]any{
+		nodeType: schemaObject, propertiesKey: properties, requiredKey: required, additionalKey: false,
+	}
+}
+
+func releaseSchema(duties []ReleaseDuty) (string, error) {
+	const itemsKey = "items"
+	text := map[string]string{nodeType: schemaString}
+	names := make([]string, 0, len(duties))
+	for _, d := range duties {
+		names = append(names, d.Name)
+	}
+	challenge := schemaObjectFields(map[string]any{
+		"source":    map[string]any{nodeType: schemaString, enumKey: releaseSources()},
+		"duty":      map[string]any{nodeType: schemaString, enumKey: names},
+		"challenge": text,
+		"finding":   text,
+		"blocking":  map[string]string{nodeType: schemaBoolean},
+		"claims":    map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
+	})
+	root := schemaObjectFields(map[string]any{
 		statusField:  map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
 		"reason":     text,
 		"challenges": map[string]any{nodeType: schemaArray, itemsKey: challenge},
-		"claims":     map[string]any{nodeType: schemaArray, itemsKey: claim},
+		"claims":     assessmentRowsSchema(),
 	})
 	data, err := json.Marshal(root)
 	if err != nil {
@@ -343,6 +351,15 @@ type releaseClaimAnswer struct {
 	ExecutionReason     string   `json:"executionReason"`
 	AssertionReason     string   `json:"assertionReason"`
 	ReviewUncertainties []string `json:"reviewUncertainties"`
+}
+
+func (got releaseClaimAnswer) answer() proofAnswer {
+	return proofAnswer{
+		Status: verdictDone, Reason: got.Reason, Action: got.Action, Basis: got.Basis,
+		Execution: got.Execution, Assertion: got.Assertion,
+		ExecutionReason: got.ExecutionReason, AssertionReason: got.AssertionReason,
+		ReviewUncertainties: got.ReviewUncertainties,
+	}
 }
 
 type releaseAnswer struct {
@@ -450,12 +467,7 @@ func (a releaseAnswer) verdict(step, summary string, i int, c ReleaseClaim) Rele
 	}
 	k := slices.IndexFunc(a.Claims, func(r releaseClaimAnswer) bool { return r.Index == i })
 	got := a.Claims[k]
-	answer := proofAnswer{
-		Status: verdictDone, Reason: got.Reason, Action: got.Action, Basis: got.Basis,
-		Execution: got.Execution, Assertion: got.Assertion,
-		ExecutionReason: got.ExecutionReason, AssertionReason: got.AssertionReason,
-		ReviewUncertainties: got.ReviewUncertainties,
-	}
+	answer := got.answer()
 	if blank(answer.Reason) || !answer.assessed(len(c.Judgment.Request.Uncertainties) == 0) {
 		return refuse("the judgment is unexplained or incomplete, or claims coverage its request leaves unresolved")
 	}

@@ -24,12 +24,14 @@ import (
 // Stop at the verifier's step boundary. Count starts, not records returned
 // by a batched selection, subscriptions, model turns or billable requests.
 type proofStepScript struct {
-	mu           sync.Mutex
-	results      map[string]string
-	starts       proofStepCounts
-	offerReuse   bool
-	promptBytes  int
-	commonPrefix string
+	mu            sync.Mutex
+	results       map[string]string
+	starts        proofStepCounts
+	offerReuse    bool
+	reuseGroup    bool
+	refuseSockets bool
+	promptBytes   int
+	commonPrefix  string
 }
 
 type proofStepCounts struct {
@@ -70,11 +72,48 @@ func (p *proofStepScript) Start(_ context.Context, step enginehost.StepStart) (s
 			{"index":1,"action":"run","reason":"lint due","basis":"","observation":"","uncertainties":[],"separateSample":false},
 			{"index":2,"action":"run","reason":"sockets due","basis":"","observation":"","uncertainties":[],"separateSample":false}
 		]}`
+		if p.reuseGroup {
+			_, rows, _ := strings.Cut(step.Prompt, "\nEvidence ")
+			var choices []struct{ Prior []string }
+			if err := json.Unmarshal([]byte(rows), &choices); err != nil {
+				return "", err
+			}
+			if len(choices) == 2 && len(choices[0].Prior) == 1 && len(choices[1].Prior) == 1 {
+				reply = fmt.Sprintf(`{"status":"done","reason":"same evidence","choices":[
+					{"index":1,"action":"reuse","reason":"lint measured","basis":"same lint","observation":%q,"uncertainties":[],"separateSample":false},
+					{"index":2,"action":"reuse","reason":"sockets measured","basis":"same sockets","observation":%q,"uncertainties":[],"separateSample":false}
+				]}`, choices[0].Prior[0], choices[1].Prior[0])
+			}
+		}
 	case fields["observation"] != nil:
 		p.starts.selection++
 		reply = `{"status":"done","action":"run","reason":"due","basis":"","observation":"","uncertainties":[],"separateSample":false}`
 		if p.offerReuse {
 			reply = selectCitedObservation(step.Prompt, reply)
+		}
+	case fields["claims"] != nil:
+		p.starts.assessment++
+		reply = `{"status":"done","reason":"compared both members","claims":[
+			{"index":2,"reason":"checked sockets","action":"SUCCEEDED","basis":"same sockets inputs",
+			 "execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"completed",
+			 "assertionReason":"no sockets left","reviewUncertainties":[]},
+			{"index":1,"reason":"checked lint","action":"SUCCEEDED","basis":"same lint inputs",
+			 "execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"completed",
+			 "assertionReason":"lint passed","reviewUncertainties":[]}
+		]}`
+		if p.refuseSockets {
+			reply = strings.Replace(
+				reply,
+				`"checked sockets","action":"SUCCEEDED"`,
+				`"unmeasured sockets","action":"MISSING"`,
+				1,
+			)
+			reply = strings.Replace(
+				reply,
+				`"execution":"SUCCEEDED","assertion":"SUCCEEDED"`,
+				`"execution":"MISSING","assertion":"MISSING"`,
+				1,
+			)
 		}
 	case fields["reviewUncertainties"] != nil && fields["action"] != nil:
 		p.starts.assessment++
@@ -134,29 +173,22 @@ func TestProofWorkCounts(t *testing.T) {
 		want         proofStepCounts
 		observations int64
 	}{
-		{"clean", false, proofStepCounts{selection: 1, assessment: 2}, 1},
-		{"resume", true, proofStepCounts{selection: 1, assessment: 2, recovery: 1}, 2},
+		{"writer", false, proofStepCounts{selection: 1, assessment: 1}, 1},
+		{"clean", false, proofStepCounts{selection: 1, assessment: 1}, 1},
+		{"resume", true, proofStepCounts{selection: 1, assessment: 1, recovery: 1}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := newIntegrationGroupStage(t)
-			model, err := s.p.model(&v1.ProofRecord_Scope{
-				Change: s.spec.Change, Repository: s.spec.Repository, Candidate: s.spec.Candidate,
-			}, s.spec.Actor)
-			if err != nil {
-				t.Fatal(err)
+			var s *groupStage
+			due := integrationObligations()
+			if tc.name == "writer" {
+				s = newGroupStage(t)
+				due = groupObligations()
+			} else {
+				s = newIntegrationGroupStage(t)
 			}
 			script := &proofStepScript{results: make(map[string]string)}
-			model.Steps = script
-			s.placement.finish = true
-			executor := &proofObservation{groupPlacement: s.placement, interrupt: tc.interrupt}
-			s.runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, s.placement, &model)
-			s.runs.Services.Executor = executor
-			s.driver.Runs = s.runs
-			due := integrationObligations()
-			if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
-				t.Fatal(err)
-			}
+			executor := runScriptedGroup(t, s, script, due, tc.interrupt)
 			checkCounts := func() {
 				t.Helper()
 				script.mu.Lock()
@@ -641,4 +673,71 @@ func (m *fixtureJudge) judge(j proof.Judgment) enginehost.ProofModel {
 
 func (m *fixtureJudge) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 	return m.judge(j).Decide(ctx, j)
+}
+
+func TestBatchAssessmentAcrossPeerStages(t *testing.T) {
+	t.Parallel()
+	peers := projectPeers(t, "", "", []string{store.TakeMainKind, "integrate"})
+	due := integrationObligations()
+	p := peers[0].placement
+	p.coverage = map[string][]string{"go-selected": due}
+	script := &proofStepScript{results: make(map[string]string), reuseGroup: true}
+	for i, s := range peers {
+		runScriptedGroup(t, s, script, due, false)
+		assertGroupVerdicts(t, s, due)
+		if script.starts != (proofStepCounts{selection: i + 1, assessment: i + 1}) || p.launches.Load() != 1 {
+			t.Fatalf(
+				"stage %s: %+v, %d launches, want one assessment per stage for one physical attempt",
+				s.key.Stage,
+				script.starts,
+				p.launches.Load(),
+			)
+		}
+	}
+}
+
+func runScriptedGroup(
+	t *testing.T,
+	s *groupStage,
+	script *proofStepScript,
+	due []string,
+	interrupt bool,
+) *proofObservation {
+	t.Helper()
+	model, err := s.p.model(
+		&v1.ProofRecord_Scope{Change: s.spec.Change, Repository: s.spec.Repository, Candidate: s.spec.Candidate},
+		s.spec.Actor,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model.Steps = script
+	s.placement.finish = true
+	s.runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, s.placement, &model)
+	executor := &proofObservation{groupPlacement: s.placement, interrupt: interrupt}
+	s.runs.Services.Executor = executor
+	s.driver.Runs = s.runs
+	if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
+		t.Fatal(err)
+	}
+	return executor
+}
+
+func TestBatchAssessmentPreservesRefusal(t *testing.T) {
+	t.Parallel()
+	s := newGroupStage(t)
+	script := &proofStepScript{results: make(map[string]string), refuseSockets: true}
+	runScriptedGroup(t, s, script, groupObligations(), false)
+	rows, err := s.p.InspectDelivery(t.Context(), s.a, s.key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint, sockets := groupRow(rows, "whole-lint"), groupRow(rows, "whole-sockets")
+	if script.starts != (proofStepCounts{selection: 1, assessment: 1}) || lint == nil || !lint.Resolved() ||
+		lint.Verdicts.GetAssertion().GetReason() != "lint passed" ||
+		sockets == nil || sockets.Disposition != proof.Outstanding ||
+		sockets.ApplicationID == "" || sockets.ApplicationID == lint.ApplicationID || sockets.VerdictID != "" ||
+		!strings.Contains(sockets.Explanation, "unmeasured sockets") {
+		t.Fatalf("starts %+v, lint %+v, sockets %+v", script.starts, lint, sockets)
+	}
 }
