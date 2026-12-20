@@ -128,17 +128,17 @@ func blueprintProgress(bp *enginev1.DesignBlueprint, record *v1.DeliveryRecord) 
 	}
 	progress := make([]scenarioProgress, 0, len(bp.GetScenarios()))
 	for _, scenario := range bp.GetScenarios() {
-		item := scenarioProgress{ID: scenario.GetId(), Definition: "defined"}
 		if scenario.GetOpen() != "" {
-			item.Definition = "open"
-		} else {
-			if scenario.GetOwnerJudgment() {
-				item.OwnerObserved = &observed
-			}
-			for _, id := range scenario.GetRequirements() {
-				if row, ok := byID[id]; ok {
-					item.Verification = append(item.Verification, row)
-				}
+			progress = append(progress, scenarioProgress{ID: scenario.GetId(), Definition: "open"})
+			continue
+		}
+		item := scenarioProgress{ID: scenario.GetId(), Definition: "defined"}
+		if scenario.GetOwnerJudgment() {
+			item.OwnerObserved = &observed
+		}
+		for _, id := range scenario.GetRequirements() {
+			if row, ok := byID[id]; ok {
+				item.Verification = append(item.Verification, row)
 			}
 		}
 		progress = append(progress, item)
