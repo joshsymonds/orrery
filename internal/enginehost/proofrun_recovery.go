@@ -50,9 +50,15 @@ func (h *ProofCoordinator) Detach(
 			"Receiver cancelled this membership",
 			consumer,
 		)
+		from := owner.Request.Id
+		// A grouped request names just one primary receiver. A sibling's
+		// cancellation belongs to its own obligation in the same manifest.
+		if !proto.Equal(owner.Request.GetRequest().Receiver, consumer) && owner.Obligation != nil {
+			from = owner.Obligation.Id
+		}
 		rec.Payload = &v1.ProofRecord_Link_{
 			Link: &v1.ProofRecord_Link{
-				FromId:   owner.Request.Id,
+				FromId:   from,
 				ToId:     owner.Request.GetRequest().GetExecution().ManifestId,
 				Receiver: consumer,
 				Relation: "detached",
@@ -174,7 +180,12 @@ func (driver *runDriver) decide(
 	req *proof.Record,
 	citations ...*proof.Record,
 ) (*proof.Record, error) {
-	j := proof.Judgment{Request: proto.CloneOf(req)}
+	return driver.judge(ctx, proof.Judgment{Request: req}, citations...)
+}
+
+func (driver *runDriver) judge(ctx context.Context, j proof.Judgment, citations ...*proof.Record) (*proof.Record, error) {
+	req := j.Request
+	j.Request = proto.CloneOf(req)
 	for _, rec := range citations {
 		j.Citations = append(j.Citations, proto.CloneOf(rec))
 	}
@@ -206,11 +217,16 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 		ObservationIds: driver.reports(),
 		Interruption:   cause,
 	}
+	id := recoveryIdentity(work, cause, rec.ObservationIds)
+	next, replaceErr := work.Replacement(id + "/replacement")
+	if replaceErr != nil && !errors.Is(replaceErr, proof.ErrConflict) {
+		return fmt.Errorf("select replacement consumers: %w", replaceErr)
+	}
 	req := driver.record(
-		recoveryIdentity(work, cause, rec.ObservationIds),
+		id,
 		proofPriority+fmt.Sprintf(
-			"Choose resume, lost, cancel or replace. Unresolved members %q. Preserve retained evidence and explain uncertainty. ",
-			work.Remaining,
+			"Unresolved members with live receivers %q. Preserve retained evidence and explain uncertainty. ",
+			work.Outstanding(),
 		)+priorJudgment(work)+recoveryHistory(work),
 		work.Source.Inputs.Receiver,
 	)
@@ -227,13 +243,16 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	for _, owner := range work.Owners {
 		cites = append(cites, owner.Request, owner.Obligation, owner.Expectation)
 	}
-	choice, err := driver.decide(ctx, req, cites...)
+	choice, err := driver.judge(ctx, proof.Judgment{Request: req, NoReplacement: replaceErr != nil}, cites...)
 	if err != nil {
 		return err
 	}
 	action := choice.GetDecision().GetRecovery()
 	if action.GetPriorAttemptId() != rec.AttemptId || action.ExpectedGeneration != rec.Generation {
 		return proof.ErrStale
+	}
+	if action.Action == recoveryReplace && replaceErr != nil {
+		return proof.ErrInvalid
 	}
 	if cleanErr := driver.cleanBefore(ctx, action.Action, rec.ObservationIds); cleanErr != nil {
 		return cleanErr
@@ -244,10 +263,6 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	}
 	records := []*proof.Record{req, choice, result}
 	if action.Action == recoveryReplace {
-		next, replaceErr := work.Replacement(req.Id + "/replacement")
-		if replaceErr != nil {
-			return fmt.Errorf("select replacement consumers: %w", replaceErr)
-		}
 		records = append(records, driver.execution(next))
 	}
 	unlock := driver.host.lockChange(req.Scope.Change)

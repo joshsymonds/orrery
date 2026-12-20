@@ -22,6 +22,7 @@ type stageProbe struct {
 	mu      sync.Mutex
 	offers  map[string]proof.RunAuthority
 	prompts []string
+	schema  string
 	judged  int
 	answer  string
 }
@@ -67,6 +68,7 @@ func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
 		return "", proof.ErrForbidden
 	}
 	p.prompts = append(p.prompts, start.Prompt)
+	p.schema = start.Schema
 	p.answer = `{"status":"done","action":"reuse","reason":"same inputs","observation":"obs","basis":"covered","uncertainties":[]}`
 	switch {
 	case strings.Contains(start.Schema, `"choices"`):
@@ -77,6 +79,9 @@ func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
 		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs"}`
 	case strings.Contains(start.Prompt, "recover-"):
 		p.answer = `{"status":"done","reason":"retain measured member","action":"replace","uncertainties":[]}`
+		if !strings.Contains(start.Schema, `"replace"`) {
+			p.answer = `{"status":"done","reason":"lost while finishing","action":"lost","uncertainties":[]}`
+		}
 	case strings.Contains(start.Prompt, "/review"):
 		p.answer = `{"status":"done","reason":"member observed","execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"exit","assertionReason":"same report","uncertainties":[]}`
 	case strings.Contains(start.Prompt, "mandatory/select"):
@@ -562,5 +567,21 @@ func TestClaimBasisReturnContract(t *testing.T) {
 	bad := strings.Replace(answer, `"defect"`, `"unspecified"`, 1)
 	if err := validateReturn(schema, []byte(bad)); err == nil {
 		t.Fatal("accepted an unknown claim basis")
+	}
+}
+
+func TestRecoveryNoUnresolvedOwner(t *testing.T) {
+	t.Parallel()
+	r := newProofReplay()
+	probe := &stageProbe{}
+	r.host.Services.Model = ProofModel{Steps: probe, Reader: probe, Access: r.auth.Access, Start: StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}}}
+	r.work.Remaining = []string{"missing"}
+	r.work.Owners = r.work.Owners[:1]
+	r.work.Owners[0].Members = []string{"done"}
+	d := runDriver{host: r.host, auth: r.auth, work: r.work}
+	err := d.recover(t.Context(), "failed while finishing")
+	if len(probe.prompts) != 1 || strings.Contains(probe.schema, `"replace"`) || strings.Contains(probe.prompts[0], "replace reruns") ||
+		!strings.Contains(probe.schema, `"lost"`) {
+		t.Fatalf("wrong choices with no attached work left: %v, schema %s", err, probe.schema)
 	}
 }

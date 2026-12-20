@@ -77,7 +77,11 @@ func TestReplacementCheckpoint(t *testing.T) {
 		Run: "run", Consumers: all,
 	}
 	saved := ProofPlacement{Initial: attempt, Current: proto.CloneOf(attempt)}
-	if err := w.RestoreReplacement(); err != nil {
+	key, keyErr := proof.RunConsumerKey(keep)
+	if keyErr != nil {
+		t.Fatal(keyErr)
+	}
+	if err := w.RestoreReplacement(map[string]bool{key: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !proto.Equal(w.Source.Inputs.Receiver, keep) || len(w.Source.Execution.Consumers) != 1 {

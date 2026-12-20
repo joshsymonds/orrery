@@ -32,7 +32,7 @@ func (m ProofModel) PrepareAssessment(
 	if !assessBound(j, expectation) {
 		return OutstandingAssessment{}, proof.ErrInvalid
 	}
-	start, err := m.prepare(ctx, j.Request, assessQuestion(expectation), assessFields, "")
+	start, err := m.prepare(ctx, j, assessQuestion(expectation), assessFields, "")
 	if err != nil {
 		return OutstandingAssessment{}, err
 	}

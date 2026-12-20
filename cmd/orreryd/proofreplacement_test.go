@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -24,7 +26,7 @@ func (g partialGate) Observe(
 
 func (g partialGate) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 	rec := j.Request.GetRequest().GetRecovery()
-	if rec == nil || rec.Generation != 1 {
+	if rec == nil {
 		return g.groupPlacement.Decide(ctx, j)
 	}
 	answer := proto.CloneOf(j.Request)
@@ -76,5 +78,65 @@ func TestReviewedGroupReplacement(t *testing.T) {
 		if n := g.launches.Load(); n != 2 {
 			t.Fatalf("launched %d attempts, want original and one replacement", n)
 		}
+	}
+}
+
+type interruptedGate struct{ partialGate }
+
+func (g interruptedGate) Observe(
+	ctx context.Context, a proof.RunAuthority, w proof.RunWork, retain func(*proof.Record) error,
+) (*v1.ProofRecord_Executed, error) {
+	if w.Generation == 2 {
+		return nil, proof.ErrUnavailable
+	}
+	return g.partialGate.Observe(ctx, a, w, retain)
+}
+
+func (g interruptedGate) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+	if j.Request.GetRequest().GetRecovery().GetGeneration() == 2 {
+		return nil, proof.ErrUnavailable
+	}
+	return g.partialGate.Decide(ctx, j)
+}
+
+func TestGroupedReplacementDetach(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newGroupStage(t)
+	s.placement.finish = true
+	g := interruptedGate{partialGate{s.placement}}
+	s.runs.Services.Executor, s.runs.Services.Model = g, g
+	due := []string{"whole-lint", "whole-race", "whole-sockets", "whole-budget"}
+	g.coverage = map[string][]string{"go-whole": due}
+	if err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil); !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("stop after replacement launch: %v", err)
+	}
+	reload := func(n int) proof.RunWork {
+		t.Helper()
+		works, err := s.runs.Services.Ownership.Recoverable(ctx, s.a)
+		if err != nil || len(works) != 1 || len(works[0].Owners) != n {
+			t.Fatalf("want %d attached receivers, got %d runs: %v", n, len(works), err)
+		}
+		return works[0]
+	}
+	w := reload(3)
+	if w.Generation != 2 {
+		t.Fatalf("generation %d", w.Generation)
+	}
+	canceled := w.Owners[0]
+	if err := s.runs.Detach(ctx, s.a, w.Fence, canceled.Receiver); err != nil {
+		t.Fatal(err)
+	}
+	remaining := reload(2)
+	if !proto.Equal(w.Attempt, remaining.Attempt) || !proto.Equal(w.Source.Execution, remaining.Source.Execution) {
+		t.Fatal("detach rewrote an existing launch")
+	}
+	s.runs.Services.Model = g.partialGate
+	if err := s.runs.Resume(ctx, s.a); err != nil {
+		t.Fatal(err)
+	}
+	last := reload(2)
+	if last.Generation != 3 || len(last.Source.Execution.Members) != 2 || slices.Contains(last.Source.Execution.Members, canceled.Members[0]) || len(last.Attempt.Consumers) != 2 {
+		t.Fatalf("replacement included canceled work %v", last.Source.Execution)
 	}
 }

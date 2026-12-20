@@ -55,10 +55,8 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
 		return opErr
 	}
-	if mutation.auth.Access.Stage.Key() != "" {
-		if opErr := work.RestoreReplacement(); opErr != nil {
-			return fmt.Errorf("restore replacement: %w", opErr)
-		}
+	if opErr := mutation.restoreReplacement(ctx, &work); opErr != nil {
+		return opErr
 	}
 	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
 		return opErr
@@ -393,7 +391,7 @@ func (mutation *runMutation) replace(ctx context.Context) error {
 	if err := json.Unmarshal([]byte(key), &identity); err != nil {
 		return fmt.Errorf("decode prior key: %w", err)
 	}
-	identity.Members = work.Remaining
+	identity.Members = set.Execution.Members
 	identity.Private = set.RequestID
 	data, err := json.Marshal(identity)
 	if err != nil {
@@ -403,7 +401,7 @@ func (mutation *runMutation) replace(ctx context.Context) error {
 		return opErr
 	}
 	mutation.fence.Generation++
-	if opErr := mutation.insertRun(ctx, set, string(data), work.Remaining); opErr != nil {
+	if opErr := mutation.insertRun(ctx, set, string(data), identity.Members); opErr != nil {
 		return opErr
 	}
 	return mutation.exec(ctx, `INSERT INTO proof_run_consumers
@@ -994,4 +992,58 @@ func (mutation *runMutation) handBack(
 		}
 	}
 	return nil
+}
+
+// A saved pre-start launch is bound to the registered receivers, including
+// any cancelled since registration. Looking only at live owners would change
+// an existing placement on each cancellation.
+func (mutation *runMutation) restoreReplacement(ctx context.Context, work *proof.RunWork) error {
+	consumers := work.Source.Execution.Consumers
+	if work.Generation <= 1 || len(consumers) <= 1 || mutation.auth.Access.Stage.Key() == "" {
+		return nil
+	}
+	registered := make(map[string]bool, len(consumers))
+	if work.Attempt != nil {
+		if len(work.Attempt.Consumers) == len(consumers) {
+			return nil
+		}
+		for _, c := range work.Attempt.Consumers {
+			key, err := proof.RunConsumerKey(c)
+			if err != nil {
+				return fmt.Errorf("restore launch consumer: %w", err)
+			}
+			registered[key] = true
+		}
+	} else {
+		keys, err := mutation.registeredConsumers(ctx, work.Fence)
+		if err != nil {
+			return err
+		}
+		registered = keys
+	}
+	if err := work.RestoreReplacement(registered); err != nil {
+		return fmt.Errorf("restore replacement: %w", err)
+	}
+	return nil
+}
+
+func (mutation *runMutation) registeredConsumers(ctx context.Context, fence proof.Fence) (keys map[string]bool, err error) {
+	rows, err := mutation.tx.QueryContext(ctx, `SELECT DISTINCT consumer_key FROM proof_run_consumers
+ WHERE work_id=$1 AND generation=$2`, fence.WorkID, fence.Generation)
+	if err != nil {
+		return nil, fmt.Errorf("replacement registrations: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	keys = map[string]bool{}
+	for rows.Next() {
+		var b []byte
+		if err = rows.Scan(&b); err != nil {
+			return nil, fmt.Errorf("registration key: %w", err)
+		}
+		keys[string(b)] = true
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("registration keys: %w", err)
+	}
+	return keys, nil
 }

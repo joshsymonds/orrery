@@ -73,6 +73,14 @@ const missingOutcome = "MISSING"
 const recoveryResume = "resume"
 const recoveryReplace = "replace"
 
+func recoveryOptions(j proof.Judgment) []string {
+	actions := []string{recoveryResume, "lost", "cancel"}
+	if !j.NoReplacement {
+		actions = append(actions, recoveryReplace)
+	}
+	return actions
+}
+
 const claimsField = "claims"
 
 func proofFieldType(name string) string {
@@ -86,6 +94,11 @@ func proofFieldType(name string) string {
 
 // Keep executable data and recipient identities out of the return schema.
 func proofSchema(fields string, req *proof.Record) (string, error) {
+	return judgmentSchema(fields, proof.Judgment{Request: req})
+}
+
+func judgmentSchema(fields string, j proof.Judgment) (string, error) {
+	req := j.Request
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
 	const reasonKey = "reason"
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
@@ -119,7 +132,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		if fields == actionField {
 			properties[name] = map[string]any{
 				nodeType: schemaString,
-				enumKey:  []string{recoveryResume, "lost", "cancel", recoveryReplace},
+				enumKey:  recoveryOptions(j),
 			}
 		}
 		if name == claimsField {
@@ -210,7 +223,7 @@ func (m ProofModel) ask(
 		return zero, fmt.Errorf("allocate proof judge: %w", idErr)
 	}
 	req := judgment.Request
-	start, err := m.prepare(ctx, req, instruction, fields, stepID)
+	start, err := m.prepare(ctx, judgment, instruction, fields, stepID)
 	if err != nil {
 		return zero, err
 	}
@@ -248,9 +261,10 @@ func citationIDs(j proof.Judgment) []string {
 // the bound principal, who then answers the same question in its own session.
 func (m ProofModel) prepare(
 	ctx context.Context,
-	req *proof.Record,
+	j proof.Judgment,
 	instruction, fields, session string,
 ) (StepStart, error) {
+	req := j.Request
 	if !m.bound(req) {
 		return StepStart{}, proof.ErrForbidden
 	}
@@ -291,7 +305,7 @@ func (m ProofModel) prepare(
 		role.Query.Snapshot,
 		role.Index,
 	)
-	start.Schema, err = proofSchema(fields, req)
+	start.Schema, err = judgmentSchema(fields, j)
 	if err != nil {
 		return StepStart{}, err
 	}
@@ -427,7 +441,10 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. If the request lists unresolved uncertainties or you find any gap, choose MISSING and explain the gap in reason. Put non-blocking caveats in reason. Give the evidence for your ruling in basis."
 		fields = "action basis"
 	case req.GetRecovery() != nil:
-		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. replace reruns unresolved members against the same manifest. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
+		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
+		if !judgment.NoReplacement {
+			instruction += " replace reruns unresolved members with attached receivers against the same manifest."
+		}
 		fields = actionField
 	case req.GetReview() != nil:
 		instruction, fields = reviewInstruction, reviewFields
@@ -650,15 +667,15 @@ func (m ProofModel) IdentifyClaim(
 		return nil, "", proof.ErrUnavailable
 	}
 	return &proof.ClaimExpectation{
-		Receiver:   proto.CloneOf(receiver),
-		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
-		Conclusion: item.Conclusion,
-		Assertion:  answer.Assertion,
-		Tests:      answer.Tests,
-		Literal:    answer.Literal,
-	}, proof.Basis(
-		answer.Basis,
-	), nil
+			Receiver:   proto.CloneOf(receiver),
+			ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+			Conclusion: item.Conclusion,
+			Assertion:  answer.Assertion,
+			Tests:      answer.Tests,
+			Literal:    answer.Literal,
+		}, proof.Basis(
+			answer.Basis,
+		), nil
 }
 
 const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
