@@ -399,6 +399,26 @@ func (p *stageVerifier) AssessProof(
 	return decision, verdicts, nil
 }
 
+// AssessProofs runs the verifier for one physical attempt's compatible receivers.
+func (p *stageVerifier) AssessProofs(
+	ctx context.Context,
+	claims []enginehost.ReleaseClaim,
+) ([]enginehost.ReleaseVerdict, error) {
+	if len(claims) == 0 {
+		return nil, proof.ErrInvalid
+	}
+	req := claims[0].Judgment.Request
+	m, err := p.model(req.GetScope(), req.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	out, err := m.AssessProofs(ctx, claims)
+	if err != nil {
+		return nil, fmt.Errorf("proof assessments: %w", err)
+	}
+	return out, nil
+}
+
 func (p *productionStages) Decide(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 	m, err := p.model(j.Request.GetScope(), j.Request.GetActor())
 	if err != nil {

@@ -76,6 +76,16 @@ func (p *proofStepScript) Start(_ context.Context, step enginehost.StepStart) (s
 		if p.offerReuse {
 			reply = selectCitedObservation(step.Prompt, reply)
 		}
+	case fields["claims"] != nil:
+		p.starts.assessment++
+		reply = `{"status":"done","reason":"compared both members","claims":[
+			{"index":2,"reason":"checked sockets","action":"SUCCEEDED","basis":"same sockets inputs",
+			 "execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"completed",
+			 "assertionReason":"no sockets left","reviewUncertainties":[]},
+			{"index":1,"reason":"checked lint","action":"SUCCEEDED","basis":"same lint inputs",
+			 "execution":"SUCCEEDED","assertion":"SUCCEEDED","executionReason":"completed",
+			 "assertionReason":"lint passed","reviewUncertainties":[]}
+		]}`
 	case fields["reviewUncertainties"] != nil && fields["action"] != nil:
 		p.starts.assessment++
 		reply = `{"status":"done","reason":"matched","action":"SUCCEEDED","basis":"identical inputs",
@@ -134,12 +144,20 @@ func TestProofWorkCounts(t *testing.T) {
 		want         proofStepCounts
 		observations int64
 	}{
-		{"clean", false, proofStepCounts{selection: 1, assessment: 2}, 1},
-		{"resume", true, proofStepCounts{selection: 1, assessment: 2, recovery: 1}, 2},
+		{"writer", false, proofStepCounts{selection: 1, assessment: 1}, 1},
+		{"clean", false, proofStepCounts{selection: 1, assessment: 1}, 1},
+		{"resume", true, proofStepCounts{selection: 1, assessment: 1, recovery: 1}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := newIntegrationGroupStage(t)
+			var s *groupStage
+			due := integrationObligations()
+			if tc.name == "writer" {
+				s = newGroupStage(t)
+				due = groupObligations()
+			} else {
+				s = newIntegrationGroupStage(t)
+			}
 			model, err := s.p.model(&v1.ProofRecord_Scope{
 				Change: s.spec.Change, Repository: s.spec.Repository, Candidate: s.spec.Candidate,
 			}, s.spec.Actor)
@@ -153,7 +171,6 @@ func TestProofWorkCounts(t *testing.T) {
 			s.runs = enginehost.NewProofCoordinator(s.p.st, s.p.host.captures, s.p.check, s.placement, &model)
 			s.runs.Services.Executor = executor
 			s.driver.Runs = s.runs
-			due := integrationObligations()
 			if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
 				t.Fatal(err)
 			}
