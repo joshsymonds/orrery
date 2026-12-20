@@ -18,7 +18,7 @@ const getHash = "b7a1e0c9"
 // evidenceGetDescription is the description evidence_get advertises.
 const evidenceGetDescription = "Return one artifact of an evidence run by its path, or the run's stdout log when name is omitted, " +
 	"or its stderr log with stderr. UTF-8 bytes come back as numbered text lines: the last lines lines, 40 by default; " +
-	"before pages backward to lines numbered below it; match keeps only lines that contain it. Other bytes come back as base64."
+	"before pages backward to lines numbered below it; match keeps only lines that contain it. Image artifacts display directly. Other binary data comes back as base64."
 
 // hundredLog is a log of 100 lines, line n reading "line n", each ending in a newline.
 func hundredLog() []byte {
