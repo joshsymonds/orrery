@@ -283,12 +283,12 @@ if [ -n "$pkgs" ] || [ -n "$scan_runs" ]; then
         if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
             env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" \
                 ORRERY_TEST_CPU_FILE="$record" \
-                go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
+                scripts/test-deadline.sh go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@" | scripts/go-test-report.sh "$ORRERY_GATE_REPORT"
         else
             env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" \
                 ORRERY_TEST_CPU_FILE="$record" \
-                go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
+                scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -artifacts \
                 -outputdir "$artifacts" "$@"
         fi
     }

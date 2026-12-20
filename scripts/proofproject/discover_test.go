@@ -738,6 +738,8 @@ func TestPhysicalSelection(t *testing.T) {
 }
 
 func TestSelectedMeasurement(t *testing.T) {
+	t.Setenv("GOMAXPROCS", "4")
+	t.Setenv("ORRERY_TEST_PG_TMPDIR", "/tmp")
 	repo := fixtureRepo(t)
 	repo.write(t, "a/a.go", "package a\nconst Changed = 1\n")
 	repo.git(t, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-qam", "edit")
@@ -765,6 +767,14 @@ func TestSelectedMeasurement(t *testing.T) {
 		t.Fatal("missed new reverse dependency")
 	}
 	repo.listing = "example/a|\n"
+	for key, value := range map[string]string{"GOMAXPROCS": "8", "ORRERY_TEST_PG_TMPDIR": "/dev/shm"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if slices.Equal(first, measure(selectedRecipe)) {
+				t.Errorf("missed changed %s", key)
+			}
+		})
+	}
 	t.Setenv("GOFLAGS", "-tags=other")
 	if slices.Equal(first, measure(selectedRecipe)) {
 		t.Fatal("missed changed environment")

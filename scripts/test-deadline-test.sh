@@ -71,6 +71,57 @@ check "a failed run is recorded too, after the first" "$(cut -d' ' -f1 "$record"
 (cd "$root/tree" && ORRERY_TEST_CPU_FILE="$record" "$root/tree/scripts/test-deadline.sh" "$root/burn.test" >/dev/null)
 check "a binary at the top of the checkout is package ." "$(cut -d' ' -f1 "$record")" "."
 
+# Run a recorded batch against a synthetic host. Fake only the kernel
+# readings and go, so the command sees the wrapper's real flags and root.
+mkdir -p "$root/bin" "$root/shm" "$root/proc/self" "$root/cg/slice/test"
+printf '0::/slice/test\n' >"$root/proc/self/cgroup"
+printf 'max\n' >"$root/cg/slice/test/memory.max"
+printf 'MemAvailable: 33554432 kB\n' >"$root/proc/meminfo"
+sed -e "s|/dev/shm|$root/shm|g" -e "s|/proc/|$root/proc/|g" -e "s|/sys/fs/cgroup|$root/cg|g" \
+    "$wrapper" >"$root/batch"
+cat >"$root/bin/go" <<'EOF'
+#!/bin/sh
+printf '%s | %s\n' "${ORRERY_TEST_PG_TMPDIR-unset}" "$*"
+exit "${FAKE_EXIT:-0}"
+EOF
+cat >"$root/bin/stat" <<'EOF'
+#!/bin/sh
+printf '%s 4096 %s\n' "${TYPE:-tmpfs}" "${BLOCKS:-2097152}"
+EOF
+printf '#!/bin/sh\necho 64\n' >"$root/bin/nproc"
+chmod +x "$root/batch" "$root/bin/"*
+batch() {
+    env -u GOMAXPROCS -u ORRERY_TEST_PG_TMPDIR GOFLAGS=-trimpath PATH="$root/bin:$PATH" \
+        ORRERY_TEST_CPU_FILE="$record" "$@" "$root/batch" go test -timeout=8m -race ./pkg
+}
+
+check "64 CPUs share eight packages by eight tests and eight GiB of scratch" "$(batch)" \
+    "$root/shm | test -p=8 -parallel=8 -timeout=8m -race ./pkg"
+check "explicit scratch and smaller CPU allowance" "$(batch GOMAXPROCS=4 ORRERY_TEST_PG_TMPDIR="$root/explicit")" \
+    "$root/explicit | test -p=2 -parallel=2 -timeout=8m -race ./pkg"
+check "high core count respects the 400-client cluster" "$(batch GOMAXPROCS=512)" \
+    "unset | test -p=23 -parallel=16 -timeout=8m -race ./pkg"
+check "explicit Go flags determine scratch demand" "$(batch GOFLAGS='-p=2 -parallel=3' BLOCKS=524288)" \
+    "$root/shm | test -timeout=8m -race ./pkg"
+check "one package too many for tmpfs" "$(batch GOFLAGS='-p=3 -parallel=3' BLOCKS=524288)" \
+    "unset | test -timeout=8m -race ./pkg"
+fallback="unset | test -p=8 -parallel=8 -timeout=8m -race ./pkg"
+check "non-tmpfs" "$(batch TYPE=ext4)" "$fallback"
+check "unavailable filesystem" "$(batch BLOCKS=0)" "$fallback"
+printf '%s\n' "$((20 << 30))" >"$root/cg/slice/memory.max"
+printf '%s\n' "$((5 << 30))" >"$root/cg/slice/memory.current"
+check "ancestor cgroup headroom below demand" "$(batch)" "$fallback"
+printf '%s\n' "$((4 << 30))" >"$root/cg/slice/memory.current"
+check "sufficient cgroup headroom" "$(batch)" "$root/shm | test -p=8 -parallel=8 -timeout=8m -race ./pkg"
+printf 'MemAvailable: 2097152 kB\n' >"$root/proc/meminfo"
+check "low host memory" "$(batch)" "$fallback"
+printf 'unknown\n' >"$root/proc/meminfo"
+check "unknown host memory" "$(batch)" "$fallback"
+rc=0
+batch FAKE_EXIT=17 >/dev/null || rc=$?
+check "the batch preserves go test failure" "$rc" 17
+check "only test binaries contribute to the CPU record" "$(wc -l <"$record")" 1
+
 if [ "$failures" -ne 0 ]; then
     echo "test-deadline-test: $failures failed" >&2
     exit 1

@@ -100,9 +100,9 @@ cover:
     if [ -n "${ORRERY_GATE_REPORT:-}" ]; then
         mkdir -p -- "$(dirname -- "$ORRERY_GATE_REPORT")"
         : >"$ORRERY_GATE_REPORT"
-        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
+        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -json -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... | scripts/go-test-report.sh "$ORRERY_GATE_REPORT" || rc=$?
     else
-        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir" ORRERY_TEST_CPU_FILE="$record" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$PWD/coverage.out" -artifacts -outputdir "$artifacts" ./... || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
         exit "$rc"
@@ -410,7 +410,7 @@ test-budget-update: reap-test-tmux reap-test-holders
         mkdir "$dir/tmux$run"
         : >"$dir/run$run"
         rc=0
-        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
+        env -u TMUX -u TMUX_PANE -u ORRERY_JOURNEY_PROOF TMPDIR=/var/tmp TMUX_TMPDIR="$dir/tmux$run" ORRERY_TEST_HOLDER_DIR="$dir/tmux$run" ORRERY_TEST_CPU_FILE="$dir/run$run" scripts/test-deadline.sh go test -exec "$PWD/scripts/test-deadline.sh" -timeout=8m -count=1 -race -covermode=atomic -coverpkg=./... -coverprofile="$dir/cover$run.out" ./... || rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "test-budget-update: run $run failed (exit $rc); testdata/test-budget.json is unchanged" >&2
             exit "$rc"

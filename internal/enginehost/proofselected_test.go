@@ -20,6 +20,10 @@ import (
 func measuredRecipe(t *testing.T, whole bool) (ProjectRecipes, proof.InputRequest, proof.RunAuthority) {
 	t.Helper()
 	project, req := reducedProject(t)
+	// Check what reaches the test binary through the real batch and -exec wrapper.
+	t.Setenv("GOMAXPROCS", "4")
+	t.Setenv("FIXTURE_PG_SCRATCH", t.TempDir())
+	t.Setenv("ORRERY_TEST_PG_TMPDIR", os.Getenv("FIXTURE_PG_SCRATCH"))
 	scope := req.Receiver.Scope
 	repo := scope.Repository
 	files := map[string]string{
@@ -27,10 +31,12 @@ func measuredRecipe(t *testing.T, whole bool) (ProjectRecipes, proof.InputReques
 		"go.mod":                    "module github.com/joshsymonds/orrery\n\ngo 1.27\n",
 	}
 	fixture := `package small
-import ("testing";"os";"path/filepath";"fmt")
+import ("testing";"os";"path/filepath";"fmt";"flag")
 func TestPresent(t *testing.T){
  if err:=os.MkdirAll(filepath.Join(os.Getenv("TMUX_TMPDIR"),fmt.Sprintf("tmux-%d",os.Getuid())),0700);err!=nil{t.Fatal(err)}
  if os.TempDir()=="/tmp" {t.Fatal("shared scratch")}
+ if want:=os.Getenv("FIXTURE_PG_SCRATCH");want==""||os.Getenv("ORRERY_TEST_PG_TMPDIR")!=want {t.Fatal("lost PostgreSQL scratch")}
+ if n:=flag.Lookup("test.parallel").Value.String();n!="2" {t.Fatalf("parallel=%s, want 2 for four CPUs",n)}
  if err:=os.WriteFile(filepath.Join(t.ArtifactDir(),"note"),[]byte("evidence"),0600);err!=nil{t.Fatal(err)}
  f,err:=os.OpenFile(os.Getenv("FIXTURE_RUNS"),os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600)
  if err!=nil{t.Fatal(err)}

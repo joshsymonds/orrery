@@ -2,8 +2,8 @@
 #
 # Tests scripts/check-changed.sh without running a check: a scratch git repository holds a small Go module (base; mid,
 # which imports base; top, which imports mid; and other, which is unrelated), a commit that changes proto/, a later
-# commit that changes internal/base, a copy of check-changed.sh and of lint.sh, a stub of this test and fakes of
-# test-budget.sh and test-deadline.sh. The copy runs with fake just, golangci-lint and go first on PATH, and the copy of
+# commit that changes internal/base, copies of check-changed.sh, lint.sh and test-deadline.sh, a stub of this
+# test and a fake test-budget.sh. The copy runs with fake just, golangci-lint and go first on PATH, and the copy of
 # lint.sh runs the fake golangci-lint, so the lint call shows as a line of the run. The fake go passes every command
 # but `go test` through to the real go, and prints the `go test` call instead of running it. With -json it prints the
 # stream go test writes for a passing test, which the copy's go-test-report.sh turns into the console. Covers the base
@@ -67,6 +67,10 @@ if [ "$1" = test ]; then
     # Only the race workload uses the gate scratch and socket directories.
     if [[ " $* " == *" -race "* && ( "$TMPDIR" != /var/tmp || "$TMUX_TMPDIR" != "$TMPDIR"/orrery-tmux.* ) ]]; then
         echo "unexpected test scratch directory or socket location" >&2
+        exit 1
+    fi
+    if [[ " $* " == *" -race "* && ( " $GOFLAGS $* " != *" -p="* || " $GOFLAGS $* " != *" -parallel="* ) ]]; then
+        echo "race batch missing concurrency settings" >&2
         exit 1
     fi
     if [[ -n "$trace_tests" ]]; then echo "go test $*"; fi
@@ -201,11 +205,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 EOF
-cat >scripts/test-deadline.sh <<'EOF'
-#!/usr/bin/env bash
-# A stand-in for test-deadline.sh: it prints its call.
-echo "test-deadline $*"
-EOF
+cp "$(dirname "$checked")/test-deadline.sh" scripts/test-deadline.sh
 chmod +x scripts/*.sh
 git add -A
 git commit -q -m "scratch base"

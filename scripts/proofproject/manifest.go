@@ -251,7 +251,13 @@ func comparator(run query) *input {
 }
 
 func runtimeInputs(run query, req Request, result *manifest) error {
-	for _, key := range strings.Fields("PATH GOFLAGS GOOS GOARCH CGO_ENABLED CGO_CFLAGS CGO_LDFLAGS CC CXX GOEXPERIMENT GODEBUG GOTOOLCHAIN GOWORK ORRERY_BOX_CACHE JAVA_HOME ANDROID_HOME NODE_OPTIONS") {
+	keys := strings.Fields(
+		"PATH GOFLAGS GOOS GOARCH CGO_ENABLED CGO_CFLAGS CGO_LDFLAGS CC CXX GOEXPERIMENT GODEBUG GOTOOLCHAIN GOWORK ORRERY_BOX_CACHE JAVA_HOME ANDROID_HOME NODE_OPTIONS",
+	)
+	if result.Recipe == goWhole || result.Recipe == selectedRecipe || result.Recipe == goScans {
+		keys = append(keys, "GOMAXPROCS", "ORRERY_TEST_PG_TMPDIR")
+	}
+	for _, key := range keys {
 		value, set := os.LookupEnv(key)
 		in := record(key, digest(value), "environment (value hashed)", true)
 		if !set {

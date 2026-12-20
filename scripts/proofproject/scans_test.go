@@ -71,10 +71,11 @@ func scanWork(t *testing.T, ids ...string) *scanFixture {
 
 func (f *scanFixture) execute(ctx context.Context, cmd Command) error {
 	args := cmd.Argv
-	if args[0] != "go" {
+	if args[0] != "scripts/test-deadline.sh" {
 		return f.batchFixture.execute(ctx, cmd)
 	}
-	if len(args) < 4 || args[1] != "test" || args[len(args)-3] != "-run" || !slices.Contains(args, "-race") ||
+	if len(args) < 5 || args[1] != "go" || args[2] != "test" || args[len(args)-3] != "-run" ||
+		!slices.Contains(args, "-race") ||
 		!slices.Contains(args, "-count=1") ||
 		!slices.Contains(args, "-artifacts") ||
 		slices.Contains(args, allGo) {
