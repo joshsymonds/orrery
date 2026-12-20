@@ -47,36 +47,38 @@ func TestValidateBlueprints(t *testing.T) {
 
 func TestRefuseBlueprints(t *testing.T) {
 	t.Parallel()
-	c := demonstration()
-	b := c.Blueprints[0]
-	s := b.Scenarios[0]
+	type example struct {
+		contract  *v1.EpicContract
+		blueprint *v1.DesignBlueprint
+		scenario  *v1.BlueprintScenario
+	}
 	for _, tc := range []struct {
 		name, field string
-		change      func()
+		change      func(example)
 	}{
-		{"duplicate", "blueprints[1].id", func() { c.Blueprints = append(c.Blueprints, b) }},
-		{"empty", "id", func() { b.Id = " " }},
-		{"title", "title", func() { b.Title = "" }},
-		{"revision", "revision", func() { b.Revision = 0 }},
-		{"no files", "references", func() { b.References = nil }},
-		{"no scenarios", "scenarios", func() { b.Scenarios = nil }},
-		{"blank scenario", "scenarios[0].id", func() { s.Id = "" }},
-		{"reused scenario", "scenarios[1].id", func() { s.Id = "room" }},
-		{"open claim", "open", func() { s.Open = "Unsure" }},
-		{"open simulation", "open", func() { b.Scenarios[1].Simulated = "clock" }},
-		{"missing stimulus", "stimulus", func() { s.Stimulus = " " }},
-		{"missing result", "expected", func() { s.Expected = "" }},
-		{"unmapped", "requirements", func() { s.Requirements = nil }},
-		{"unknown", "R3", func() { s.Requirements[1] = "R3" }},
-		{"duplicate mapping", "requirements[1]", func() { s.Requirements[1] = "R1" }},
-		{"duplicate requirement", "requirements[1]", func() { c.Requirements[1].Id = "R1" }},
-		{"noncanonical", "R01", func() { c.Requirements[0].Id, s.Requirements[0] = "R01", "R01" }},
+		{"duplicate", "blueprints[1].id", func(e example) { e.contract.Blueprints = append(e.contract.Blueprints, e.blueprint) }},
+		{"empty", "id", func(e example) { e.blueprint.Id = " " }},
+		{"title", "title", func(e example) { e.blueprint.Title = "" }},
+		{"revision", "revision", func(e example) { e.blueprint.Revision = 0 }},
+		{"no files", "references", func(e example) { e.blueprint.References = nil }},
+		{"no scenarios", "scenarios", func(e example) { e.blueprint.Scenarios = nil }},
+		{"blank scenario", "scenarios[0].id", func(e example) { e.scenario.Id = "" }},
+		{"reused scenario", "scenarios[1].id", func(e example) { e.scenario.Id = "room" }},
+		{"open claim", "open", func(e example) { e.scenario.Open = "Unsure" }},
+		{"open simulation", "open", func(e example) { e.blueprint.Scenarios[1].Simulated = "clock" }},
+		{"missing stimulus", "stimulus", func(e example) { e.scenario.Stimulus = " " }},
+		{"missing result", "expected", func(e example) { e.scenario.Expected = "" }},
+		{"unmapped", "requirements", func(e example) { e.scenario.Requirements = nil }},
+		{"unknown", "R3", func(e example) { e.scenario.Requirements[1] = "R3" }},
+		{"duplicate mapping", "requirements[1]", func(e example) { e.scenario.Requirements[1] = "R1" }},
+		{"duplicate requirement", "requirements[1]", func(e example) { e.contract.Requirements[1].Id = "R1" }},
+		{"noncanonical", "R01", func(e example) { e.contract.Requirements[0].Id, e.scenario.Requirements[0] = "R01", "R01" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c = demonstration()
-			b = c.Blueprints[0]
-			s = b.Scenarios[0]
-			tc.change()
+			t.Parallel()
+			c := demonstration()
+			b := c.Blueprints[0]
+			tc.change(example{c, b, b.Scenarios[0]})
 			if err := Validate(c); err == nil || !strings.Contains(err.Error(), tc.field) {
 				t.Fatalf("got %v, want error naming %s", err, tc.field)
 			}
