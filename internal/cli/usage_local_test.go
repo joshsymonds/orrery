@@ -391,3 +391,52 @@ func TestUsageLocalDeliveryAttribution(t *testing.T) {
 		t.Fatalf("lost historical parent: %v: %s", err, out)
 	}
 }
+
+func TestUsageLocalBeforeChange(t *testing.T) {
+	path := pipelineStore(t)
+	pipelineLedger(t, ledger.Path(path))
+	seedUsageSQL(t, path, `
+ UPDATE steps SET epic='',task='',role='',prompt_bytes=123 WHERE id IN ('a','c');
+ INSERT INTO design_steps(step,design,kind,subject,repository,revision,delta,created) VALUES
+ ('a','sketch','research','','','','',1),('c','sketch','closure','','','','',2),
+ ('b','sketch','reproduce','','','','',3);`)
+	args := []string{"--local", "--store", path, "--json", "--design", "sketch"}
+	out, err := runUsage(t, args...)
+	type spend struct{ Requests int }
+	type designReport struct {
+		Rows []struct {
+			Design, Change, Phase string
+			Steps                 []struct {
+				Role        string
+				PromptBytes int
+			}
+			MissingUsageSteps int
+			Total             spend
+		}
+		Total                          spend
+		ByDesign, ByContract, ByChange map[string]spend
+	}
+	var report designReport
+	if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Rows) != 1 {
+		t.Fatalf("missing pre-Change design: %v %s", err, out)
+	}
+	row := report.Rows[0]
+	if row.Change != "" || row.Phase != "design" || row.Design != "sketch" || len(row.Steps) != 2 ||
+		row.Steps[0].Role != "research" ||
+		row.Steps[0].PromptBytes != 123 ||
+		row.Steps[1].Role != "closure" ||
+		row.MissingUsageSteps != 1 ||
+		row.Total.Requests != 3 ||
+		report.Total != row.Total ||
+		report.ByDesign["sketch"] != row.Total ||
+		len(report.ByContract)+len(report.ByChange) != 0 {
+		t.Fatalf("wrong design spend %+v", report)
+	}
+	for _, filter := range [][]string{{"--task", "T1"}, {"--requirement", "R1"}, {"--profile", "little"}, {"--contract", "sketch"}, {"--change", "e"}} {
+		filtered, filterErr := runUsage(t, append(slices.Clone(args), filter...)...)
+		var got designReport
+		if filterErr != nil || json.Unmarshal([]byte(filtered), &got) != nil || len(got.Rows) != 0 {
+			t.Errorf("design charged to %v: %v %s", filter, filterErr, filtered)
+		}
+	}
+}

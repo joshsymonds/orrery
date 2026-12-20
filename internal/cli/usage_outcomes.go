@@ -65,6 +65,7 @@ func (q *outcomeQuery) read(ctx context.Context) (report outcomeReport, err erro
 const outcomeScope = "Lifetime, known costs of finalized step requests only. Ledger prices can be estimates. " +
 	"Unpriced and unbilled counts mark missing list and billed prices. " +
 	"Multi-profile and multi-requirement rows are shared: filters select the whole task. " +
+	"Design steps without a Change are separate. Shared Director conversations are excluded. " +
 	"Change-only work (no task) is separate and excluded by task, requirement and profile filters. " +
 	"Version and plan identify the original authorization (0 if unrecorded). Parent totals exclude unlinked changes."
 
@@ -98,7 +99,7 @@ func (q *outcomeQuery) collect(ctx context.Context, tx, costs *sql.Tx) (outcomeR
 	if err != nil {
 		return report, fmt.Errorf("read tasks: %w", err)
 	}
-	if err = readOutcomeCosts(ctx, tx, costs, q.change, selected); err != nil {
+	if err = q.readOutcomeCosts(ctx, tx, costs, selected, &report); err != nil {
 		return report, fmt.Errorf("read requests: %w", err)
 	}
 	for _, row := range report.Rows {
@@ -281,7 +282,12 @@ const outcomeOwners = outcomeSteps + `, owners AS (
 SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value,
     w.revision, w.prompt_bytes, COALESCE(o.usage_key,'')
 FROM work w LEFT JOIN owners o ON o.id = w.id
-ORDER BY w.epic,w.task,w.started,w.id`
+UNION ALL
+SELECT '', d.design, d.kind, s.agent, s.id, s.started, s.ended, s.end_value,
+    s.revision, s.prompt_bytes, COALESCE(o.usage_key,'')
+FROM design_steps d JOIN steps s ON s.id = d.step LEFT JOIN owners o ON o.id = s.id
+WHERE $1::text = '' AND s.epic = '' AND d.design <> ''
+ORDER BY epic,task,started,id`
 
 // Send just the selected session keys to the separate SQLite ledger in one query.
 // json_each preserves their positions. A missing or ambiguous owner has no key
@@ -313,18 +319,28 @@ type outcomeOwner struct {
 	step outcomeStep
 }
 
-func readOutcomeCosts(
-	ctx context.Context, tx, requests *sql.Tx, epic string, selected map[outcomeKey]*outcomeRow,
+func (q *outcomeQuery) readOutcomeCosts(
+	ctx context.Context, tx, requests *sql.Tx, selected map[outcomeKey]*outcomeRow, report *outcomeReport,
 ) error {
 	var owners []outcomeOwner
 	sessions := make([]string, 0)
-	err := scanUsage(ctx, tx, outcomeOwners, epic, func(rows *sql.Rows) error {
+	err := scanUsage(ctx, tx, outcomeOwners, q.change, func(rows *sql.Rows) error {
 		var key outcomeKey
 		var step outcomeStep
 		var session string
 		if scanErr := rows.Scan(&key.epic, &key.label, &step.Role, &step.Agent, &step.ID,
 			&step.Started, &step.Ended, &step.End, &step.Revision, &step.PromptBytes, &session); scanErr != nil {
 			return fmt.Errorf("scan session owner: %w", scanErr)
+		}
+		// With no Change the second key column is the Design itself. Never
+		// allocate shared work to a later Contract, Requirement, task or profile.
+		if key.epic == "" && selected[key] == nil {
+			row := &outcomeRow{Design: key.label, Phase: "design"}
+			if !q.matchesParent(row) || !q.matches(row) {
+				return nil
+			}
+			selected[key] = row
+			report.Rows = append(report.Rows, row)
 		}
 		if row := selected[key]; row != nil {
 			owners = append(owners, outcomeOwner{row, step})

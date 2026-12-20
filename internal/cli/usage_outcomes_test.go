@@ -70,7 +70,13 @@ func TestUsageIndependentSnapshots(t *testing.T) {
           (3,'shared','m',2,20,0),(4,'','m',2,40,0);`)
 	row := &outcomeRow{}
 	selected := map[outcomeKey]*outcomeRow{{"e", ""}: row}
-	if err := readOutcomeCosts(t.Context(), controller, requests, "e", selected); err != nil {
+	if err := (&outcomeQuery{change: "e"}).readOutcomeCosts(
+		t.Context(),
+		controller,
+		requests,
+		selected,
+		&outcomeReport{},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if row.Total.Requests != 1 || row.Total.ListNano != 7 || row.MissingUsageSteps != 1 ||

@@ -249,7 +249,7 @@ func (r *outcomeReport) writeText(out io.Writer) error {
 			row.AuthorizedPlan,
 		)
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n",
-			row.Change, row.Phase, orNone(row.ReleaseTag), orNone(row.Task), orNone(row.Status),
+			orNone(row.Change), row.Phase, orNone(row.ReleaseTag), orNone(row.Task), orNone(row.Status),
 			orNone(strings.Join(row.Requirements, ",")), orNone(strings.Join(row.Profiles, ",")),
 			row.Attempts, row.Reviews, row.FailedReviews, row.Findings, row.CorrectionRounds,
 			row.Recoveries, span, row.Gates, row.GateRetries, row.GateRunUsec, row.GateCPUUsec,
@@ -258,7 +258,7 @@ func (r *outcomeReport) writeText(out io.Writer) error {
 	fmt.Fprintln(table, "\nCHANGE\tTASK\tROLE\tAGENT\tMODEL\tEFFORT\t"+outcomeColumns)
 	for _, row := range r.Rows {
 		for _, cost := range row.Costs {
-			fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.Change, orNone(row.Task), orNone(cost.Role),
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", orNone(row.Change), orNone(row.Task), orNone(cost.Role),
 				orNone(cost.Agent), orNone(cost.Model), orNone(cost.Effort), cost.cells())
 		}
 	}
