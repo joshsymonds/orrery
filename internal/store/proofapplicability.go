@@ -260,7 +260,12 @@ func (graph *proofGraph) applicationEvidence(
 	chain.Observation = graph.nodes[app.ObservationId]
 	obs := chain.Observation.GetObservation()
 	if !source.local(obs.AttemptId, "attempt") {
-		return chain, proof.ErrStale
+		if source != graph {
+			return chain, proof.ErrStale
+		}
+		if err := graph.retainedWitness(ctx, chain.Observation, req.Receiver, exp.Member); err != nil {
+			return chain, err
+		}
 	}
 	chain.Attempt = graph.nodes[obs.AttemptId]
 	if verifyErr := source.verifyObservation(ctx, app, chain); verifyErr != nil {
@@ -628,4 +633,39 @@ func (graph *proofGraph) measurementAuthority(
 		chain.NegativeControl = stage == baselineStage ||
 			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
 	}
+}
+
+// A replacement fences the previous physical attempt. Its settled siblings
+// still cite that attempt. Permit only the original stage's registered result
+// for a reported member excluded from the successor. All current authority,
+// measurement and applicability checks still apply.
+func (g *proofGraph) retainedWitness(
+	ctx context.Context, record *proof.Record, receiver *proofConsumer, member string,
+) error {
+	obs := record.GetObservation()
+	prior := g.nodes[obs.AttemptId]
+	if g.owner == nil || !g.retired[obs.AttemptId] || !g.owner.owns(obs.AttemptId) ||
+		prior.GetAttempt() == nil || !proto.Equal(prior.Scope, g.in.Scope) || !reportedMember(obs, member) {
+		return proof.ErrStale
+	}
+	key, err := proof.RunConsumerKey(receiver)
+	if err != nil {
+		return err
+	}
+	var retained bool
+	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM proof_runs r JOIN proof_run_results o USING(work_id,generation)
+ JOIN proof_run_consumers c USING(work_id,generation,member)
+ JOIN proof_runs n ON n.work_id=r.work_id AND n.generation=r.generation+1
+ WHERE r.attempt_id=$1 AND r.state='retired' AND o.observation_id=$2 AND o.member=$3
+ AND c.consumer_key=$4 AND c.detached=0
+ AND NOT EXISTS (SELECT 1 FROM proof_run_members m WHERE m.work_id=n.work_id
+ AND m.generation=n.generation AND m.member=o.member))`, obs.AttemptId, record.Id, member, []byte(key)).Scan(&retained)
+	if err != nil {
+		return fmt.Errorf("check retained replacement witness: %w", err)
+	}
+	if !retained {
+		return proof.ErrStale
+	}
+	return nil
 }
