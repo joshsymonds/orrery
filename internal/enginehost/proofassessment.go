@@ -3,7 +3,9 @@ package enginehost
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"sync"
 
 	"google.golang.org/protobuf/proto"
 
@@ -22,26 +24,95 @@ type batchAssessor interface {
 // detached or failed before judgment leaves the group in deliver. Each owner
 // still resolves its own evidence and rechecks inputs and ownership on return.
 func (driver *runDriver) deliverReports(ctx context.Context) error {
-	key := driver.auth.Access.Stage
-	model, ok := driver.host.Services.Model.(batchAssessor)
-	app, installed := driver.host.Services.Application.(ProofApplicability)
-	if !ok || !installed || len(driver.work.Owners) < 2 || driver.auth.Independent || driver.auth.Fresh ||
-		key.Stage == releaseStage || key.Stage == fulfillmentStage || !driver.canAssessTogether(app) {
+	if len(driver.work.Owners) <= 1 || len(driver.reports()) != 1 {
+		return driver.deliver(ctx)
+	}
+	judge := driver.batchJudge(ctx)
+	if judge == nil {
 		return driver.deliver(ctx)
 	}
 	ids := ownerObligations(driver.work)
-	group := newReleaseGroup(key, ids, func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
-		return model.AssessProofs(ctx, claims)
-	})
+	group := newReleaseGroup(driver.auth.Access.Stage, ids, judge)
 	defer group.wait()
 	return driver.deliver(group.scope(ctx, ids))
 }
 
+func (driver *runDriver) batchJudge(ctx context.Context) func([]ReleaseClaim) ([]ReleaseVerdict, error) {
+	key := driver.auth.Access.Stage
+	model, ok := driver.host.Services.Model.(batchAssessor)
+	app, installed := driver.host.Services.Application.(ProofApplicability)
+	if !ok || !installed || driver.auth.Independent || driver.auth.Fresh || driver.auth.FreshnessID != "" ||
+		key.Stage == releaseStage || key.Stage == fulfillmentStage || !driver.canAssessTogether(app) {
+		return nil
+	}
+	return func(claims []ReleaseClaim) ([]ReleaseVerdict, error) {
+		return model.AssessProofs(ctx, claims)
+	}
+}
+
+// A selection can also cite a retained observation. Collect those comparisons
+// within the receiving inventory only. Never borrow the producer's verdict.
+type priorChoice struct {
+	pendingSelection
+	answer *proof.Record
+}
+
+func (o *offers) collectPrior(ctx context.Context, p pendingSelection, answer *proof.Record) bool {
+	choices := answer.GetDecision().GetSelection().GetDispositions()
+	if p.focused || p.excluded || len(choices) != 1 || choices[0].GetAction() != selectionReuse {
+		return false
+	}
+	if !reuseAllowed(o.auth, o.in.Floor, p.member, choices[0], o.in.Binding.Scope.Fresh) ||
+		p.driver.batchJudge(ctx) == nil {
+		return false
+	}
+	id := choices[0].Coverage.Members[0]
+	if o.priors == nil {
+		o.priors = make(map[string][]priorChoice)
+	}
+	o.priors[id] = append(o.priors[id], priorChoice{p, answer})
+	return true
+}
+
+func (o *offers) assessPriors(ctx context.Context) {
+	for _, id := range slices.Sorted(maps.Keys(o.priors)) {
+		choices := o.priors[id]
+		ids := make([]string, len(choices))
+		for i, c := range choices {
+			ids[i] = c.member.Set.Inputs.Receiver.Obligation
+		}
+		group := newReleaseGroup(o.key, ids, choices[0].driver.batchJudge(ctx))
+		var wg sync.WaitGroup
+		for i, c := range choices {
+			scoped := group.scope(ctx, ids[i:i+1])
+			wg.Go(func() {
+				defer group.leave(ids[i : i+1])
+				o.errs[c.index] = o.d.applySelection(
+					scoped,
+					o.key,
+					o.in,
+					c.pendingSelection,
+					c.answer,
+					nil,
+					&o.out[c.index],
+				)
+			})
+		}
+		wg.Wait()
+		group.wait()
+		// A refusal can require physical work. Queue on the Drive goroutine
+		// after each receiver has independently filed its selection.
+		for _, c := range choices {
+			o.queue(c.index)
+		}
+	}
+}
+
 type assessmentRow struct {
-	Index                                      int
-	Receiver, Member, Expectation, Observation string
-	SourceManifest, ReceiverManifest           string
-	Citations, Uncertainties                   []string
+	Index                                               int
+	Receiver, Source, SourceChange, Member, Expectation string
+	SourceManifest, ReceiverManifest                    string
+	Citations, Uncertainties                            []string
 }
 
 const batchQuestion = "Judge each row independently. Return exactly one claim for each index. " +
@@ -71,6 +142,10 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 	// immutable request for each receiver in the host, as for selection.
 	summary := proto.CloneOf(first.Request)
 	summary.Id, summary.RequestId = "comparisons", "comparisons"
+	summary.Reason += " Stage " + first.Stage.Stage + "."
+	if first.Stage.Gate != "" {
+		summary.Reason += " Gate " + first.Stage.Gate + "."
+	}
 	summary.Uncertainties = nil
 	summary.GetRequest().Receiver = nil
 	app := summary.GetRequest().GetApplicability()
@@ -84,6 +159,7 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 
 func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, error) {
 	first := claims[0].Judgment
+	shared := first.Request.GetRequest().GetApplicability()
 	rows := make([]assessmentRow, len(claims))
 	seen := map[string]bool{}
 	for i, c := range claims {
@@ -97,7 +173,8 @@ func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, erro
 		id := receiver.GetObligation()
 		if !assessBound(j, c.Expectation) || id == "" || seen[id] || j.Stage != first.Stage || j.Stage.Key() == "" ||
 			!proto.Equal(req.Scope, first.Request.Scope) || req.Reason != first.Request.Reason ||
-			app.ObservationId != first.Request.GetRequest().GetApplicability().GetObservationId() {
+			app.ObservationId != shared.GetObservationId() || app.SourceManifestId != shared.GetSourceManifestId() ||
+			!proto.Equal(app.Source.GetScope(), shared.GetSource().GetScope()) {
 			return nil, proof.ErrInvalid
 		}
 		seen[id] = true
@@ -108,7 +185,8 @@ func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, erro
 			Receiver:         receiver.ConsumerId,
 			Member:           c.Expectation.GetExpectation().Member,
 			Expectation:      c.Expectation.Id,
-			Observation:      app.ObservationId,
+			Source:           app.Source.GetConsumerId(),
+			SourceChange:     app.Source.GetScope().GetChange(),
 			SourceManifest:   app.SourceManifestId,
 			ReceiverManifest: app.ReceiverManifestId,
 			Citations:        slices.Compact(ids),

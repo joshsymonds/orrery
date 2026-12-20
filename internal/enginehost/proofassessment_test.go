@@ -18,11 +18,12 @@ func assessmentFixture(t *testing.T, edit func(map[string]any)) *releaseFixture 
 	}))
 	key := releaseKey(t)
 	key.Stage = TaskGate
-	for _, c := range f.claims {
-		c.Judgment.Request.GetRequest().GetApplicability().ObservationId = "shared"
-		c.Judgment.Citations[1].Id = "shared"
-	}
-	for i := range f.claims {
+	shared := f.claims[0].Judgment.Citations[1]
+	shared.Id = "shared"
+	for i, c := range f.claims {
+		app := c.Judgment.Request.GetRequest().GetApplicability()
+		app.ObservationId, app.SourceManifestId = shared.Id, shared.GetObservation().ManifestId
+		c.Judgment.Citations[1] = shared
 		f.claims[i].Judgment.Stage = key
 	}
 	return f
@@ -87,5 +88,65 @@ func TestBatchAssessmentRejectsMalformedAnswers(t *testing.T) {
 		if !errors.Is(err, proof.ErrInvalid) || got != nil {
 			t.Errorf("%s: %v, %v", name, got, err)
 		}
+	}
+}
+
+func TestBatchAssessmentChecksBindingsBeforeStarting(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(*ReleaseClaim){
+		"actor":            func(c *ReleaseClaim) { c.Judgment.Request.Actor = "another" },
+		"stage":            func(c *ReleaseClaim) { c.Judgment.Stage.Gate = "another" },
+		"candidate":        func(c *ReleaseClaim) { c.Judgment.Request.Scope.Candidate = "another" },
+		"missing citation": func(c *ReleaseClaim) { c.Judgment.Citations = c.Judgment.Citations[:1] },
+		"other observation": func(c *ReleaseClaim) {
+			c.Judgment.Request.GetRequest().GetApplicability().ObservationId = "other"
+			c.Judgment.Citations[1] = releaseClaimFor("another", "member").Judgment.Citations[1]
+			c.Judgment.Citations[1].Id = "other"
+		},
+		"source manifest":     func(c *ReleaseClaim) { c.Judgment.Request.GetRequest().GetApplicability().SourceManifestId = "other" },
+		"repeated obligation": func(c *ReleaseClaim) { c.Judgment.Request.GetRequest().Receiver.Obligation = "accepted-claim" },
+	} {
+		f := assessmentFixture(t, func(map[string]any) {})
+		edit(&f.claims[1])
+		if got, err := f.model.AssessProofs(
+			t.Context(),
+			f.claims,
+		); err == nil || got != nil ||
+			len(f.probe.starts) != 0 {
+			t.Errorf("%s admitted: %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestBatchAssessmentRespectsSeparateJudgesAndSamples(t *testing.T) {
+	t.Parallel()
+	model := &newAssessFixture(assessApplies).model
+	host := &ProofCoordinator{Services: ProofRunServices{Model: model, Application: ProofApplicability{Model: model}}}
+	driver := runDriver{host: host}
+	key := releaseKey(t)
+	key.Stage = TaskGate
+	driver.auth.Access.Stage = key
+	if driver.batchJudge(t.Context()) == nil {
+		t.Fatal("shared task gate cannot batch")
+	}
+	for _, stage := range []string{TaskWitness, TaskCandidate, releaseStage, fulfillmentStage} {
+		driver.auth.Access.Stage.Stage = stage
+		if driver.batchJudge(t.Context()) != nil {
+			t.Errorf("%s lost its own judge", stage)
+		}
+	}
+	driver.auth.Access.Stage = key
+	for _, a := range []proof.RunAuthority{{Fresh: true}, {Independent: true}, {FreshnessID: "separate"}} {
+		a.Access.Stage = key
+		driver.auth = a
+		if driver.batchJudge(t.Context()) != nil {
+			t.Errorf("batched separate sample %+v", a)
+		}
+	}
+	driver.auth = proof.RunAuthority{}
+	driver.auth.Access.Stage = key
+	host.Services.Application = ProofApplicability{Model: &newAssessFixture(assessApplies).model}
+	if driver.batchJudge(t.Context()) != nil {
+		t.Fatal("batched across different verifiers")
 	}
 }
