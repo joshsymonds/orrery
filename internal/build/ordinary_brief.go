@@ -40,7 +40,7 @@ func OrdinaryBrief(
 		[]string{
 			"Outside those test changes, orreryd's guard refuses a commit that changes a file a capture runs.",
 			fmt.Sprintf(
-				"Required gate %s: %s. The controller runs it after handoff. Inspect any failures returned to you.",
+				"Required gate %s: %s. The controller runs it after handoff. Do not run the gate yourself.",
 				task.Gate,
 				shellWords(gate.Argv),
 			),
@@ -60,7 +60,7 @@ func OrdinaryBrief(
 	lines = append(lines, previousAttemptLines(previous)...)
 	lines = append(lines, worktreeLines(task.Build.Base)...)
 	lines = append(lines,
-		"Work test first. Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
+		"Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
 			"write it first and run it through orrery command run before the fix. Reuse an applicable receipt. "+
 			"Return your commit for the engine to measure it. Explain any additional runs.",
 		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+

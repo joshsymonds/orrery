@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 
@@ -175,6 +176,83 @@ func TestCommandAsyncPages(t *testing.T) {
 	if err != nil || reply.Msg.GetStdoutFrom() != 100 || !strings.HasPrefix(data, reply.Msg.GetStdout()) ||
 		reply.Msg.GetStdout() == "" {
 		t.Fatalf("page %v", err)
+	}
+}
+
+func TestCommandFailureContext(t *testing.T) {
+	t.Parallel()
+	f, s, id := asyncFixture(t)
+	ctx := t.Context()
+	prefix := strings.Repeat("setup\n", 1000)
+	tail := strings.Repeat("progress\n", 1000)
+	out := prefix + "--- FAIL: TestGreeting\n    greeting_test.go:19: got empty greeting\n" + tail
+	errout := gateRedactTail("x.go:5:8: invalid value "+gateStraddleToken+"\n"+tail, commandRunTail)
+	end := store.CommandEnd{
+		State: commandExited, Exit: 1, Ended: commandStartTime(),
+		Stdout: []byte(out), StdoutFrom: 100, Stderr: []byte(errout),
+	}
+	if err := f.store.RecordCommandEnd(ctx, 1, end); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadCommand(ctx, commandRead(id, "other", false)); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("foreign result: %v", err)
+	}
+	wait, err := s.ReadCommand(ctx, commandRead(id, commandStartStep, true))
+	if err != nil || wait.Msg.GetReason() != "" || wait.Msg.GetStdout() != "" || wait.Msg.GetStderr() != "" {
+		t.Fatalf("wait leaked output: %v %v", wait, err)
+	}
+	req := commandRead(id, commandStartStep, false)
+	res, err := s.ReadCommand(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Msg
+	if got.GetStdout() != out[len(out)-4096:] || got.GetStderr() != errout[len(errout)-4096:] ||
+		got.GetStdoutFrom() != int64(len(out)+100-4096) || got.GetStderrTotal() != int64(len(errout)) ||
+		got.GetAccounting() == nil || got.GetExit() != 1 {
+		t.Fatal("failure context displaced the original pages, exit or accounting")
+	}
+	if strings.Contains(got.GetReason(), gateStraddleToken) {
+		t.Fatal("failure context leaked a credential")
+	}
+	for _, want := range []string{"command_result", "stdout", "offset 6100", "TestGreeting", "got empty greeting",
+		"stderr", "offset 0", "invalid value [redacted]"} {
+		if !strings.Contains(got.GetReason(), want) {
+			t.Errorf("default result lacks %q in %q", want, got.GetReason())
+		}
+	}
+	for _, offset := range []int64{0, 6100} {
+		req.Msg.Offset = &offset
+		page, err := s.ReadCommand(ctx, req)
+		first := max(offset, 100)
+		if err != nil || page.Msg.GetReason() != "" || page.Msg.GetStdoutFrom() != first ||
+			page.Msg.GetStdout() != out[first-100:first-100+4096] {
+			t.Fatalf("explicit offset %d: changed page or repeated context, %v", offset, err)
+		}
+	}
+}
+
+func TestCommandFailureContextBounds(t *testing.T) {
+	t.Parallel()
+	run := store.CommandRun{State: store.CommandEnded, End: store.CommandEnd{
+		State: commandLimit, Reason: "timed out", StdoutFrom: 37,
+		Stdout: []byte("custom failure\xff" + strings.Repeat("x", commandRunTail-len("custom failure\xff"))),
+		Stderr: []byte("last message"), StderrFrom: 100,
+	}}
+	reply, err := commandSummary(run, &v1.ReadCommandRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := reply.GetReason()
+	if !strings.HasPrefix(reason, run.End.Reason) || !strings.Contains(reason, "offset 37") ||
+		!strings.Contains(reason, "custom failure") || !strings.Contains(reason, "before byte 100 was not retained") ||
+		!utf8.ValidString(reason) || len(reason) >= 4096 {
+		t.Fatalf("missing or unbounded fallback, %d bytes", len(reason))
+	}
+	run.End.State = commandExited
+	reply, err = commandSummary(run, &v1.ReadCommandRequest{})
+	if err != nil || reply.GetReason() != run.End.Reason {
+		t.Fatalf("successful result changed: %v", err)
 	}
 }
 
