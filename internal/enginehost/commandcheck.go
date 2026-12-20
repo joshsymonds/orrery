@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -42,7 +43,7 @@ type liveCheck struct {
 
 type checkWait struct {
 	key  string
-	wait func(context.Context) bool
+	wait func(context.Context) (bool, error)
 }
 
 // BeginCompositionCheck exposes only the current provisional node to observers.
@@ -96,12 +97,12 @@ func (c *CommandRuns) compositionWait(change, gate, commit, repo string) (checkW
 	if found == nil {
 		return checkWait{}, proof.ErrUnavailable
 	}
-	return checkWait{key: found.key, wait: func(ctx context.Context) bool {
+	return checkWait{key: found.key, wait: func(ctx context.Context) (bool, error) {
 		select {
 		case <-ctx.Done():
-			return false
+			return false, nil
 		case <-found.done:
-			return found.passed
+			return found.passed, nil
 		}
 	}}, nil
 }
@@ -165,9 +166,9 @@ func (c *CommandRuns) writerWait(
 	if err != nil {
 		return checkWait{}, err
 	}
-	return checkWait{key: key.Key(), wait: func(waitCtx context.Context) bool {
+	return checkWait{key: key.Key(), wait: func(waitCtx context.Context) (bool, error) {
 		got, gateErr := stages.RequireTaskProof(waitCtx, req, plan)
-		return gateErr == nil && got == key.Key()
+		return gateErr == nil && got == key.Key(), gateErr
 	}}, nil
 }
 
@@ -255,8 +256,12 @@ func (c *CommandRuns) recordCheck(ctx context.Context, r store.CommandRun, w che
 		settleErr := c.settle(bg, r, func(runCtx context.Context) (store.CommandEnd, bool) {
 			waitCtx, cancel := context.WithTimeout(runCtx, r.Limit)
 			defer cancel()
-			passed := w.wait(waitCtx)
-			return checkEnd(waitCtx, passed, w.key), false
+			passed, cause := w.wait(waitCtx)
+			end := checkEnd(waitCtx, passed, w.key)
+			if end.State == commandNotRun && cause != nil {
+				end.Reason += ": " + stepJudgeHead(redact.Text(cause.Error()))
+			}
+			return end, false
 		})
 		if settleErr != nil {
 			c.cfg.Logger.ErrorContext(bg, "settle check", "id", id, "err", settleErr)

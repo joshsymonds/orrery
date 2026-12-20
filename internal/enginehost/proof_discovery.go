@@ -2,7 +2,9 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -27,7 +29,7 @@ type recipeProbe struct {
 
 func (d *RecipeDiscovery) resolve(
 	ctx context.Context,
-	key string,
+	key, receiver string,
 	measure func(context.Context) (*v1.ProofRecord_Manifest, error),
 ) (*v1.ProofRecord_Manifest, error) {
 	if err := ctx.Err(); err != nil {
@@ -57,7 +59,10 @@ func (d *RecipeDiscovery) resolve(
 	d.mu.Unlock()
 	select {
 	case <-p.ready:
-		return proto.CloneOf(p.result), p.err
+		if p.err != nil {
+			return nil, &discoveryError{p, receiver}
+		}
+		return proto.CloneOf(p.result), nil
 	case <-ctx.Done():
 		d.mu.Lock()
 		p.callers--
@@ -68,4 +73,61 @@ func (d *RecipeDiscovery) resolve(
 		d.mu.Unlock()
 		return nil, fmt.Errorf("discover: %w", ctx.Err())
 	}
+}
+
+// Each receiver still fails independently. Only errors from the very same
+// concurrent probe may share a diagnostic, even if two probes fail alike.
+type discoveryError struct {
+	probe    *recipeProbe
+	receiver string
+}
+
+func (e *discoveryError) Error() string { return e.probe.err.Error() }
+func (e *discoveryError) Unwrap() error { return e.probe.err }
+
+// Delivery joins receivers, each of which joins its reports. Group only an
+// unbroken chain of wrappers leading to one probe. Keep other causes intact,
+// including a measurement and several removals failing within that probe.
+func deliveryErrors(err error) error {
+	if _, ok := errors.AsType[*discoveryError](err); !ok {
+		return err
+	}
+	var causes []error
+	receivers := make(map[*recipeProbe][]string)
+	indices := make(map[*recipeProbe]int)
+	var collect func(error)
+	collect = func(branch error) {
+		if joined, ok := any(branch).(interface{ Unwrap() []error }); ok {
+			for _, child := range joined.Unwrap() {
+				collect(child)
+			}
+			return
+		}
+		if failed := singleDiscoveryError(branch); failed != nil {
+			probe := failed.probe
+			receivers[probe] = append(receivers[probe], failed.receiver)
+			if _, seen := indices[probe]; seen {
+				return
+			}
+			indices[probe] = len(causes)
+		}
+		causes = append(causes, branch)
+	}
+	collect(err)
+	for probe, names := range receivers {
+		if len(names) > 1 {
+			causes[indices[probe]] = fmt.Errorf("discovery for %s: %w", strings.Join(names, ", "), probe.err)
+		}
+	}
+	return errors.Join(causes...)
+}
+
+// Unwrap stops at a join, whose other branches must stay visible.
+func singleDiscoveryError(err error) *discoveryError {
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		if failed, ok := any(cause).(*discoveryError); ok {
+			return failed
+		}
+	}
+	return nil
 }

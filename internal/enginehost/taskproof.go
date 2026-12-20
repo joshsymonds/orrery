@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -204,7 +205,7 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 	if err != nil {
 		return "", fmt.Errorf("inspect %s: %w", req.Stage, err)
 	}
-	if checkErr := req.checkDelivery(key, plan.Obligations, rows, refusals); checkErr != nil {
+	if checkErr := req.checkDelivery(ctx, key, plan, rows, refusals); checkErr != nil {
 		return key.Key(), checkErr
 	}
 	if req.Stage == TaskWitness {
@@ -214,9 +215,19 @@ func (s ProofStages) RequireTaskProof(ctx context.Context, req TaskProofRequest,
 }
 
 func (req TaskProofRequest) checkDelivery(
-	key proof.StageKey, due []string, rows []proof.StageProgress, refusals []*baselineRefusalError,
+	ctx context.Context,
+	key proof.StageKey,
+	plan *TaskProofPlan,
+	rows []proof.StageProgress,
+	refusals []*baselineRefusalError,
 ) error {
+	due := plan.Obligations
 	err := req.check(key, due, rows)
+	if err != nil && req.Stage == TaskGate && !errors.Is(err, proof.ErrStale) {
+		if detail := req.gateDiagnostics(ctx, plan.Authority, key, due, rows); detail != "" {
+			return fmt.Errorf("%w%s", err, detail)
+		}
+	}
 	if errors.Is(err, proof.ErrUnavailable) || errors.Is(err, proof.ErrMissingProgress) {
 		if gap := unresolvedBaseline(refusals, due, rows); gap != nil {
 			return fmt.Errorf("%w: %w", ErrBaselineRefused, gap)
@@ -275,18 +286,20 @@ func (req TaskProofRequest) check(key proof.StageKey, due []string, rows []proof
 			return err
 		}
 	}
+	var missing []string
 	for _, id := range due {
 		if !seen[id] {
-			return fmt.Errorf("%s missing %s: %w", req.Stage, id, proof.ErrMissingProgress)
+			missing = append(missing, id)
 		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s missing %s: %w", req.Stage, strings.Join(missing, ", "), proof.ErrMissingProgress)
 	}
 	return nil
 }
 
-func (req TaskProofRequest) matchReceiver(progress proof.StageProgress) error {
-	pair := progress.Verdicts
-	receiver := pair.GetReceiver()
-	if receiver.GetScope().GetChange() != req.Change || receiver.GetObligation() != progress.Obligation ||
+func (req TaskProofRequest) matchConsumer(receiver *v1.ProofRecord_Consumer) error {
+	if receiver.GetScope().GetChange() != req.Change ||
 		receiver.GetTask() != req.Task || receiver.GetTaskVersion() != req.Version || receiver.GetTaskTry() != req.Try ||
 		(req.Slot != nil && (receiver.Slot == nil || *receiver.Slot != *req.Slot)) {
 		return proof.ErrStale
@@ -315,7 +328,11 @@ func (req TaskProofRequest) matchPhase(receiver *v1.ProofRecord_Consumer) error 
 }
 
 func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
-	if err := req.matchReceiver(progress); err != nil {
+	receiver := progress.Verdicts.GetReceiver()
+	if receiver.GetObligation() != progress.Obligation {
+		return proof.ErrStale
+	}
+	if err := req.matchConsumer(receiver); err != nil {
 		return err
 	}
 	execution, assertion := progress.Verdicts.Execution, progress.Verdicts.Assertion

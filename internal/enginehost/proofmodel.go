@@ -208,6 +208,11 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, err
 	}
+	if req.GetRequest().GetRecovery() != nil {
+		if diagnostics := m.recoveryDiagnostics(ctx, judgment); diagnostics != "" {
+			extra = diagnostics
+		}
+	}
 	detail, err := json.Marshal(extra)
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)

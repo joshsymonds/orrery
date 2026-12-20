@@ -1640,10 +1640,14 @@ func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.
 // line: a longer tail loses its oldest bytes and the line they cut, so the check keeps whole lines. A tail with no line
 // break in its newest bytes keeps them from the start of a character.
 func stepCheckTail(tail string) string {
-	if len(tail) <= stepGateCheckTail {
+	return checkTailBytes(tail, stepGateCheckTail)
+}
+
+func checkTailBytes(tail string, limit int) string {
+	if len(tail) <= limit {
 		return tail
 	}
-	newest := tail[len(tail)-stepGateCheckTail:]
+	newest := tail[len(tail)-limit:]
 	if i := strings.IndexByte(newest, '\n'); i >= 0 && i+1 < len(newest) {
 		return newest[i+1:]
 	}

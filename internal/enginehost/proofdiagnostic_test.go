@@ -1,0 +1,177 @@
+package enginehost
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+type diagnosticProbe struct {
+	*stageProbe
+	data  string
+	reads []string
+	deny  bool
+}
+
+func (p *diagnosticProbe) ReadProofs(
+	ctx context.Context,
+	access proof.Access,
+	q *v1.ProofsGetRequest,
+) (*v1.ProofsGetResponse, error) {
+	sel := q.GetArtifact()
+	if sel == nil {
+		return p.stageProbe.ReadProofs(ctx, access, q)
+	}
+	p.reads = append(p.reads, sel.ObservationId+"/"+sel.Output.Name)
+	if p.deny || access.Principal.ID != "session" || q.GetChange() != "yes" || sel.Output.Run != "run" {
+		return nil, fmt.Errorf("protected reason: %w", proof.ErrForbidden)
+	}
+	return &v1.ProofsGetResponse{Artifact: []byte(p.data)}, nil
+}
+
+func TestRecoverySeesOnlyCurrentFailedMemberOutput(t *testing.T) {
+	p := newProofReplay()
+	data := strings.Repeat(
+		"old line\n",
+		stepGateCheckTail,
+	) + "Authorization: Bearer EXAMPLEBEARERTOKEN\nfile.go:3: unused name\n"
+	probe := &diagnosticProbe{stageProbe: new(stageProbe), data: data}
+	p.host.Services.Model = ProofModel{
+		Steps:  probe,
+		Reader: probe,
+		Access: p.auth.Access,
+		Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
+	rec := p.work.Observations[0]
+	rec.Scope = p.work.Source.Inputs.Receiver.Scope
+	obs := rec.GetObservation()
+	obs.Integrity = proofMixed
+	stream := func(name string) *v1.ProofRecord_Output {
+		return &v1.ProofRecord_Output{
+			Kind:      "artifact",
+			Run:       "run",
+			Name:      name,
+			Integrity: proofIntact,
+			Size:      proto.Int64(int64(len(data))),
+			Sha256:    fmt.Sprintf("%x", sha256.Sum256([]byte(data))),
+		}
+	}
+	obs.Members[0].Outputs = []*v1.ProofRecord_Output{stream("000001-stdout")}
+	obs.Members = append(
+		obs.Members,
+		&v1.ProofRecord_Member{
+			Name:    "lint",
+			State:   v1.ProofRecord_OUTCOME_FAILED,
+			Reason:  "exit status 1",
+			Outputs: []*v1.ProofRecord_Output{stream("000002-command"), stream("000003-stdout")},
+		},
+	)
+	obs.Outputs = []*v1.ProofRecord_Output{stream("000004-stderr")}
+	old := proto.CloneOf(rec)
+	old.Id, old.GetObservation().AttemptId = "old", "previous"
+	other := proto.CloneOf(rec)
+	other.Id, other.Scope.Candidate = "other", "another"
+	p.work.Observations = []*proof.Record{old, other, rec}
+	p.work.Remaining = []string{"missing"}
+	driver := runDriver{host: p.host, auth: p.auth, work: p.work}
+	for _, deny := range []bool{false, true} {
+		probe.deny, probe.reads = deny, nil
+		err := driver.recover(t.Context(), "interruption")
+		if !errors.Is(err, proof.ErrUnavailable) || len(probe.prompts) == 0 {
+			t.Fatal(err)
+		}
+		prompt := probe.prompts[len(probe.prompts)-1]
+		if len(probe.reads) != 1 || probe.reads[0] != "obs/000003-stdout" ||
+			strings.Contains(prompt, "EXAMPLEBEARERTOKEN") || strings.Contains(prompt, "protected reason") ||
+			strings.Contains(prompt, "file.go:3: unused name") == deny || !strings.Contains(prompt, "000003-stdout") ||
+			strings.Count(prompt, "old line") > stepGateCheckTail/len("old line\n") {
+			t.Fatalf("deny=%t reads=%v prompt %.800s", deny, probe.reads, prompt)
+		}
+	}
+}
+
+func TestTaskGateReportsAllMissingProgress(t *testing.T) {
+	driver := new(returnedProof)
+	driver.missing = true
+	s := NewProofStages(driver)
+	req := TaskProofRequest{
+		Change:     "change",
+		Task:       "T2",
+		Step:       "step",
+		Gate:       "check",
+		GateDigest: "reviewed",
+		Stage:      TaskGate,
+		Base:       "base",
+		Candidate:  "tip",
+		Slot:       new(uint32),
+	}
+	plan, err := s.TaskPlan(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Obligations = append(plan.Obligations, "lint")
+	_, err = s.RequireTaskProof(t.Context(), req, plan)
+	if !errors.Is(err, proof.ErrMissingProgress) || !strings.Contains(err.Error(), "regression") ||
+		!strings.Contains(err.Error(), "lint") {
+		t.Fatalf("missing obligations: %v", err)
+	}
+}
+
+func TestGateDiagnosticScopeAndLimits(t *testing.T) {
+	p := newProofReplay()
+	c := p.work.Owners[0].Receiver
+	c.Task, c.Obligation, c.Scope.Candidate = "T1", "lint", "head"
+	req := TaskProofRequest{Change: c.Scope.Change, Candidate: "head", Task: c.Task, Stage: TaskGate, Slot: c.Slot}
+	rec := p.work.Observations[0]
+	rec.Scope = c.Scope
+	obs := rec.GetObservation()
+	obs.Integrity = proofMixed
+	m := obs.Members[0]
+	m.State, m.Reason = proofMissing, "no terminal report entry"
+	probe := &diagnosticProbe{data: "reporter: missing input"}
+	log := &v1.ProofRecord_Output{
+		Run:       "run",
+		Kind:      "stderr",
+		Size:      proto.Int64(int64(len(probe.data))),
+		Sha256:    "retained",
+		Integrity: proofIntact,
+	}
+	obs.Outputs = []*v1.ProofRecord_Output{log}
+	check := func(want bool) string {
+		t.Helper()
+		probe.reads = nil
+		d := proofDiagnostics{reader: probe, access: p.auth.Access}
+		req.gateReport(t.Context(), &d, p.work, map[string][]string{"lint": nil})
+		if d.text.Len() > stepGateCheckTail || strings.Contains(d.text.String(), probe.data) != want ||
+			(len(probe.reads) > 0) != want {
+			t.Fatalf("want preview=%t, reads %q, detail %q", want, probe.reads, d.text.String())
+		}
+		return d.text.String()
+	}
+	check(true)
+	obs.Members = append(obs.Members, &v1.ProofRecord_Member{Name: "other", State: proofIntact})
+	check(false)
+	obs.Members = obs.Members[:1]
+	req.Try++
+	check(false)
+	req.Try--
+	obs.AttemptId = "prior"
+	check(false)
+	obs.AttemptId = p.work.Attempt.AttemptId
+	log.Size = proto.Int64(stepGateLogTail + 1)
+	if detail := check(false); !strings.Contains(detail, "stderr") {
+		t.Fatal("missing oversized stream reference", detail)
+	}
+	log.Size = proto.Int64(int64(len(probe.data)))
+	log.Integrity = proofMixed
+	check(false)
+}

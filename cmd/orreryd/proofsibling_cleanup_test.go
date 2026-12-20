@@ -179,6 +179,7 @@ scope = {required=true, phases=["check", "coverage", "check-changed", "shared-in
 		t.Fatal(err)
 	}
 	step := store.StepAdd{
+		Role:       "implementer",
 		ID:         gate.Step,
 		Epic:       gate.Change,
 		Task:       gate.Task,

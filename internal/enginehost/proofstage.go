@@ -269,7 +269,10 @@ func (o *offers) launch(ctx context.Context, group []int) {
 		work, err := o.d.ScheduleStage(scoped, authority, o.key, []proof.MemberSet{set})
 		for _, i := range live {
 			o.out[i].Work = work
-			o.errs[i] = err
+		}
+		// One offer failed. Keep the work on every outcome but join the error only once.
+		if err != nil {
+			o.errs[live[0]] = fmt.Errorf("obligations %s: %w", strings.Join(obligations, ", "), err)
 		}
 	})
 }
