@@ -17,6 +17,10 @@ const ordinaryRestartCase = "ordinary-restart"
 // verifier can answer. Only that review needs a replacement process.
 func ordinaryRestart() journeys.Scenario {
 	d := newDelivery()
+	return restartReview(d, d.standard, ordinaryCommands)
+}
+
+func restartReview(d *delivery, play script, commands func([]journeys.Event) map[string]int) journeys.Scenario {
 	finish := d.finish
 	var held atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
@@ -59,7 +63,7 @@ func ordinaryRestart() journeys.Scenario {
 				return "", nil
 			}
 		}
-		return d.standard(ctx, t)
+		return play(ctx, t)
 	}
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		event, err := rec.Await(ctx, func(e journeys.Event) bool {
@@ -95,7 +99,7 @@ func ordinaryRestart() journeys.Scenario {
 	)
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		budget := ordinaryCommands(events)
+		budget := commands(events)
 		budget["start/verifier"]++
 		budget["prompt/verifier"]++
 		return append(slices.Concat(check(events), gateChecks(events), policyChecks(events)),

@@ -9,6 +9,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | Command inside the shell | Coverage |
 | --- | --- |
 | `just journeys blueprint-delivery` | Follow an accepted CLI example and open color choice through real capture, independent review, private publication and combined judgment |
+| `just journeys blueprint-restart` | Interrupt a release review, restart the controller and node and require the replacement reviewer to compare the same retained observations |
 | `just journeys blueprint-mismatch` | Keep the written tests green but omit the demonstrated punctuation. Observe the independent finding and untouched private origin |
 | `scripts/test-journeys prove commissioning` | All four representative cases below with independent work budgets |
 | `just journeys commission-cli` | Signed tag, durable pin, interrupted controller, private controller and worker activation, and fulfillment |

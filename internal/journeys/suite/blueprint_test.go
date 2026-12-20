@@ -60,17 +60,29 @@ func blueprintDelivery() journeys.Scenario {
 	d := newDelivery()
 	terminalProject(d, "hello")
 	d.participant = d.terminalTurn
-	sc := checkedProposal(d, func(events []journeys.Event) map[string]int {
-		b := ordinaryCommands(events)
-		for _, role := range []string{"planner", "implementer", "verifier", "director"} {
-			b[role+"/orrery"] += 2
-		}
-		b["verifier/orrery"]++
-		b["director/orrery"]++
-		return b
-	})
+	sc := checkedProposal(d, blueprintCommands)
 	sc.Name, sc.Smoke = "blueprint-delivery", false
 	return sc
+}
+
+func blueprintRestart() journeys.Scenario {
+	d := newDelivery()
+	terminalProject(d, "hello")
+	sc := restartReview(d, d.terminalTurn, blueprintCommands)
+	sc.Name = "blueprint-restart"
+	return sc
+}
+
+// Each recipient reads its scenario and pin. Only release and combined
+// assessment need the additional output from the retained observation.
+func blueprintCommands(events []journeys.Event) map[string]int {
+	b := ordinaryCommands(events)
+	for _, role := range []string{"planner", "implementer", "verifier", "director"} {
+		b[role+"/orrery"] += 2
+	}
+	b["verifier/orrery"]++
+	b["director/orrery"]++
+	return b
 }
 
 func (d *delivery) terminalReference(t *turn) (string, error) {
