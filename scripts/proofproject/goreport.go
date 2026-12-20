@@ -10,39 +10,42 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 const goModule = "github.com/joshsymonds/orrery"
 
 type goEvent struct {
-	Action  string `json:"action"`
-	Package string `json:"package"`
-	Test    string `json:"test"`
-	Output  string `json:"output"`
+	Action      string `json:"action"`
+	Package     string `json:"package"`
+	Test        string `json:"test"`
+	Output      string `json:"output"`
+	ImportPath  string `json:"importPath"`
+	FailedBuild string `json:"failedBuild"`
 }
 type goKey struct{ pkg, test string }
 type goReport struct {
-	events        map[goKey]*v1.ProofRecord_Member
-	details       []*v1.ProofRecord_Member
-	noTests       map[string]bool
-	hasTests      map[string]bool
-	covered       map[string]bool
-	timeouts      map[string]string
-	timeoutReason string
-	err           error
+	events       map[goKey]*v1.ProofRecord_Member
+	details      []*v1.ProofRecord_Member
+	noTests      map[string]bool
+	hasTests     map[string]bool
+	covered      map[string]bool
+	diagnostics  map[string]string
+	diagnosis    string
+	pendingBuild string
+	err          error
 }
 
 func readGoReport(files *os.Root, name string) *goReport {
 	report := &goReport{
-		events:   make(map[goKey]*v1.ProofRecord_Member),
-		noTests:  make(map[string]bool),
-		hasTests: make(map[string]bool),
-		covered:  make(map[string]bool),
-		timeouts: make(map[string]string),
+		events:      make(map[goKey]*v1.ProofRecord_Member),
+		noTests:     make(map[string]bool),
+		hasTests:    make(map[string]bool),
+		covered:     make(map[string]bool),
+		diagnostics: make(map[string]string),
 	}
 	file, err := files.Open(name)
 	if err != nil {
@@ -70,8 +73,8 @@ const (
 	incompleteNames    = 5
 )
 
-// Go's alarm aborts the test binary without finishing its children. Only a
-// terminal failure of that same package accounts for the missing events.
+// A failing binary can exit without finishing its tests. Only the package
+// failure accounts for those missing events. Each witness stays missing.
 func (report *goReport) summarize() error {
 	var names, pkgs []string
 	interrupted := make(map[string][]string)
@@ -82,8 +85,11 @@ func (report *goReport) summarize() error {
 		if member.State != goMissing && pkg != nil && pkg.State != goMissing {
 			continue
 		}
-		if reason := report.timeouts[key.pkg]; reason != "" && pkg.GetState() == goFailed {
-			member.Reason = "missing terminal event after " + reason
+		if pkg.GetState() == goFailed {
+			member.Reason = "missing terminal event in failed package"
+			if reason := report.diagnostics[key.pkg]; reason != "" {
+				member.Reason += ": " + reason
+			}
 			interrupted[key.pkg] = append(interrupted[key.pkg], key.test)
 			continue
 		}
@@ -98,8 +104,11 @@ func (report *goReport) summarize() error {
 			missingTests++
 		}
 	}
-	report.timeoutReason = report.describeTimeouts(interrupted)
+	report.diagnosis = report.describeFailures(interrupted)
 	if len(names) == 0 {
+		if report.pendingBuild != "" {
+			return fmt.Errorf("incomplete Go report: build-fail for %s without package failure", report.pendingBuild)
+		}
 		return nil
 	}
 	var missingPackages int
@@ -127,12 +136,21 @@ func goExamples(names []string, limit int) string {
 	return strings.Join(names, ", ")
 }
 
-func (report *goReport) describeTimeouts(interrupted map[string][]string) string {
-	failures := make([]string, 0, len(report.timeouts))
-	for pkg, reason := range report.timeouts {
-		if names := interrupted[pkg]; len(names) > 0 {
-			reason += fmt.Sprintf(" (%d unfinished tests: %s)", len(names), goExamples(names, incompleteNames))
+func (report *goReport) describeFailures(interrupted map[string][]string) string {
+	for pkg, names := range interrupted {
+		reason := report.diagnostics[pkg]
+		if reason == "" {
+			reason = "failed"
 		}
+		report.diagnostics[pkg] = fmt.Sprintf(
+			"%s (%d unfinished tests: %s)",
+			reason,
+			len(names),
+			goExamples(names, incompleteNames),
+		)
+	}
+	failures := make([]string, 0, len(report.diagnostics))
+	for pkg, reason := range report.diagnostics {
 		failures = append(failures, pkg+": "+reason)
 	}
 	return goExamples(failures, incompletePackages)
@@ -140,6 +158,15 @@ func (report *goReport) describeTimeouts(interrupted map[string][]string) string
 
 func (report *goReport) consume(event goEvent) error {
 	if event.Action == "build-output" {
+		return nil
+	}
+	// Build actions precede the package start. The same failed dependency
+	// can affect several packages, each with its own fail and FailedBuild.
+	if event.Action == "build-fail" {
+		if event.ImportPath == "" || event.Test != "" || event.Package != "" {
+			return fmt.Errorf("invalid Go event %q", event.Action)
+		}
+		report.pendingBuild = event.ImportPath
 		return nil
 	}
 	if event.Package == "" {
@@ -192,18 +219,22 @@ func (report *goReport) action(event goEvent, member *v1.ProofRecord_Member) err
 	member.Reason = event.Action
 	if event.Test == "" {
 		report.packageResult(event, member)
-	} else if timeout := report.timeouts[event.Package]; member.State == goFailed && timeout != "" {
-		member.Reason = "fail after " + timeout
+	} else if line := report.diagnostics[event.Package]; member.State == goFailed && line != "" {
+		member.Reason = "fail: " + line
 	}
 	return nil
 }
 
 func (report *goReport) output(event goEvent) {
-	// test2json can attribute the panic to the last running test or the package.
+	// test2json can attribute an abort to the last running test or the
+	// package. Output can also come from a nested command, so it is only
+	// diagnostic. Preserve the alarm even if a signal follows the dump.
 	line := strings.TrimRight(event.Output, "\r\n")
-	if duration, ok := strings.CutPrefix(line, "panic: test timed out after "); ok {
-		if d, err := time.ParseDuration(duration); err == nil && d > 0 {
-			report.timeouts[event.Package] = line
+	if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") ||
+		strings.HasPrefix(line, "signal: ") || strings.HasPrefix(line, "*** Test ") {
+		const alarm = "panic: test timed out after "
+		if !strings.HasPrefix(report.diagnostics[event.Package], alarm) || strings.HasPrefix(line, alarm) {
+			report.diagnostics[event.Package] = keylines.Cap([]string{line})[0]
 		}
 	} else if event.Test == "" &&
 		strings.Join(strings.Fields(line), " ") == "? "+event.Package+" [no test files]" {
@@ -214,13 +245,20 @@ func (report *goReport) output(event goEvent) {
 }
 
 func (report *goReport) packageResult(event goEvent, member *v1.ProofRecord_Member) {
-	if timeout := report.timeouts[event.Package]; timeout != "" {
-		member.Reason = timeout
-		if member.State != goFailed {
-			member.State = goConflict
-			member.Reason = event.Action + " after " + timeout
+	if member.State == goFailed {
+		if event.FailedBuild != "" {
+			// Several build actions can fail for a single package. Go names
+			// only the build that blocked it in the package terminal.
+			report.pendingBuild = ""
+			report.diagnostics[event.Package] = "build failed: " + event.FailedBuild
 		}
-	} else if report.noTests[event.Package] || report.covered[event.Package] {
+		if reason := report.diagnostics[event.Package]; reason != "" {
+			member.Reason = reason
+		}
+		return
+	}
+	delete(report.diagnostics, event.Package)
+	if report.noTests[event.Package] || report.covered[event.Package] {
 		member.Reason = "no test files"
 	}
 }
@@ -233,8 +271,8 @@ func (report *goReport) finished(pkg string) bool {
 func importPath(pkg string) string { return goModule + strings.TrimPrefix(pkg, ".") }
 
 func (report *goReport) gap(reason string) string {
-	if report.timeoutReason != "" {
-		return reason + "\n" + report.timeoutReason
+	if report.diagnosis != "" {
+		return reason + "\n" + report.diagnosis
 	}
 	return reason
 }
@@ -259,14 +297,8 @@ func (report *goReport) result(expected Expected, pattern string, runErr error) 
 			return member.State, member.Name + ": " + member.Reason
 		}
 	}
-	if report.timeoutReason != "" {
-		if runErr == nil {
-			return goConflict, "successful command reported " + report.timeoutReason
-		}
-		return goFailed, report.timeoutReason + ": " + runErr.Error()
-	}
 	if runErr != nil {
-		return goFailed, report.failureReason(runErr)
+		return goFailed, report.gap(report.failureReason(runErr))
 	}
 	return report.checkPackages()
 }
@@ -306,7 +338,7 @@ func (report *goReport) failureReason(runErr error) string {
 func (report *goReport) checkPackages() (v1.ProofRecord_Outcome, string) {
 	for key, member := range report.events {
 		if member.State == goFailed {
-			return goConflict, "successful command reported failure: " + member.Name
+			return goConflict, report.gap("successful command reported failure: " + member.Name)
 		}
 		if key.test != "" {
 			continue
