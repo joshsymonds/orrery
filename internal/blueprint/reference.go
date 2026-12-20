@@ -1,0 +1,84 @@
+package blueprint
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+)
+
+// VerifyReferences validates the agreement's Blueprints and checks that every pin is available
+// on the agreement host. Only object metadata crosses the host boundary during ingestion.
+func VerifyReferences(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
+	if err := Validate(contract); err != nil {
+		return err
+	}
+	for i, b := range contract.GetBlueprints() {
+		for j, ref := range b.GetReferences() {
+			if _, err := referenceBlob(ctx, host, contract.GetRepository(), ref); err != nil {
+				return fmt.Errorf("blueprints[%d].references[%d]: %w", i, j, err)
+			}
+		}
+	}
+	return nil
+}
+
+// ReadReference returns the raw file at a zero-based reference index in a particular agreement version.
+// The caller supplies that version. Neither the repository nor the Git path comes from the selector.
+func ReadReference(
+	ctx context.Context, host hostexec.Host, contract *v1.EpicContract, id string, index int,
+) ([]byte, error) {
+	if err := Validate(contract); err != nil {
+		return nil, err
+	}
+	for _, b := range contract.GetBlueprints() {
+		if b.GetId() != id {
+			continue
+		}
+		if index < 0 || index >= len(b.GetReferences()) {
+			return nil, fmt.Errorf("blueprint %q has no reference at index %d", id, index)
+		}
+		repo := contract.GetRepository()
+		blob, err := referenceBlob(ctx, host, repo, b.GetReferences()[index])
+		if err != nil {
+			return nil, err
+		}
+		data, err := host.Git(ctx, hostexec.GitCall{
+			Dir: repo, Args: []string{"--no-replace-objects", "--no-lazy-fetch", "cat-file", "blob", blob},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read blueprint %q reference %d: %w", id, index, err)
+		}
+		return data, nil
+	}
+	return nil, fmt.Errorf("unknown blueprint %q", id)
+}
+
+// Query the commit and its literal tree entry together. Checking the resolved name also rejects
+// an abbreviated SHA-256 or a ref masquerading as an object ID. Never follow links or run filters.
+func referenceBlob(ctx context.Context, host hostexec.Host, repo string, ref *v1.EvidenceSource) (string, error) {
+	if repo == "" {
+		return "", fmt.Errorf("missing agreement repository")
+	}
+	commit, path := ref.GetCommit(), ref.GetPath()
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir: repo,
+		Args: []string{"--no-replace-objects", "--no-lazy-fetch", "cat-file",
+			"--batch-check=%(objectname) %(objecttype) %(objectmode)"},
+		Stdin: []byte(commit + "\n" + commit + ":" + path + "\n"),
+	})
+	if err != nil {
+		return "", fmt.Errorf("inspect %s:%s: %w", commit, path, err)
+	}
+	head, entry, _ := strings.Cut(string(out), "\n")
+	if strings.TrimSpace(head) != commit+" commit" {
+		return "", fmt.Errorf("%s is not an available commit in %s", commit, repo)
+	}
+	blob, kind, _ := strings.Cut(strings.TrimSuffix(entry, "\n"), " ")
+	if !commitID.MatchString(blob) || (kind != "blob 100644" && kind != "blob 100755") {
+		return "", fmt.Errorf("%s:%s is missing or is not a regular file", commit, path)
+	}
+	return blob, nil
+}

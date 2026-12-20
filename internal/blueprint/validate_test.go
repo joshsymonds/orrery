@@ -1,0 +1,104 @@
+package blueprint
+
+import (
+	"strings"
+	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+func demonstration() *v1.EpicContract {
+	return &v1.EpicContract{
+		Requirements: []*v1.EpicRequirement{{Id: "R1"}, {Id: "R2"}},
+		Blueprints: []*v1.DesignBlueprint{{
+			Id: "stage", Title: "On stage", Revision: 1,
+			References: []*v1.EvidenceSource{{Path: "refs/Stage 1.svg", Commit: strings.Repeat("a", 40)}},
+			Scenarios: []*v1.BlueprintScenario{
+				{
+					Id:           "pause",
+					Stimulus:     "Pause",
+					Expected:     "Freeze",
+					Simulated:    "clock",
+					Requirements: []string{"R1", "R2"},
+				},
+				{Id: "room", Open: "Measure latency in the room"},
+			},
+		}},
+	}
+}
+
+func TestValidateBlueprints(t *testing.T) {
+	t.Parallel()
+	c := demonstration()
+	if err := Validate(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Requirements = nil
+	b := c.Blueprints[0]
+	b.References[0].Commit = strings.Repeat("0a", 32)
+	b.Scenarios = b.Scenarios[1:]
+	if err := Validate(c); err != nil {
+		t.Fatalf("entirely open: %v", err)
+	}
+	if err := Validate(&v1.EpicContract{Requirements: []*v1.EpicRequirement{nil}}); err != nil {
+		t.Fatalf("unrelated contract: %v", err)
+	}
+}
+
+func TestRefuseBlueprints(t *testing.T) {
+	t.Parallel()
+	c := demonstration()
+	b := c.Blueprints[0]
+	s := b.Scenarios[0]
+	for _, tc := range []struct {
+		name, field string
+		change      func()
+	}{
+		{"duplicate", "blueprints[1].id", func() { c.Blueprints = append(c.Blueprints, b) }},
+		{"empty", "id", func() { b.Id = " " }},
+		{"title", "title", func() { b.Title = "" }},
+		{"revision", "revision", func() { b.Revision = 0 }},
+		{"no files", "references", func() { b.References = nil }},
+		{"no scenarios", "scenarios", func() { b.Scenarios = nil }},
+		{"blank scenario", "scenarios[0].id", func() { s.Id = "" }},
+		{"reused scenario", "scenarios[1].id", func() { s.Id = "room" }},
+		{"open claim", "open", func() { s.Open = "Unsure" }},
+		{"open simulation", "open", func() { b.Scenarios[1].Simulated = "clock" }},
+		{"missing stimulus", "stimulus", func() { s.Stimulus = " " }},
+		{"missing result", "expected", func() { s.Expected = "" }},
+		{"unmapped", "requirements", func() { s.Requirements = nil }},
+		{"unknown", "R3", func() { s.Requirements[1] = "R3" }},
+		{"duplicate mapping", "requirements[1]", func() { s.Requirements[1] = "R1" }},
+		{"duplicate requirement", "requirements[1]", func() { c.Requirements[1].Id = "R1" }},
+		{"noncanonical", "R01", func() { c.Requirements[0].Id, s.Requirements[0] = "R01", "R01" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c = demonstration()
+			b = c.Blueprints[0]
+			s = b.Scenarios[0]
+			tc.change()
+			if err := Validate(c); err == nil || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("got %v, want error naming %s", err, tc.field)
+			}
+		})
+	}
+}
+
+func TestRefuseBlueprintPins(t *testing.T) {
+	t.Parallel()
+	c := demonstration()
+	r := c.Blueprints[0].References[0]
+	for _, name := range []string{"", ".", "..", "/absolute", "../up", "a/../b", "a/./b", "a//b", "a/", "a\x00", "a\nb", `..\x`, "C:/x", ".git/config"} {
+		r.Path = name
+		if err := Validate(c); err == nil || !strings.Contains(err.Error(), "references[0].path") {
+			t.Errorf("path %q: %v", name, err)
+		}
+	}
+	r.Path = "file"
+	for _, commit := range []string{"HEAD", "abc1234", strings.Repeat("A", 40), strings.Repeat("z", 64), strings.Repeat("a", 41)} {
+		r.Commit = commit
+		if err := Validate(c); err == nil || !strings.Contains(err.Error(), "references[0].commit") {
+			t.Errorf("commit %q: %v", commit, err)
+		}
+	}
+}

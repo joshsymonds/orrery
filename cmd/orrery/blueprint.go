@@ -1,26 +1,92 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/joshsymonds/orrery/internal/blueprint"
 	"github.com/joshsymonds/orrery/internal/blueprint/outline"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
-// blueprintCheckForm is the form `orrery blueprint` takes, for the usage error of a wrong argument list.
-const blueprintCheckForm = "check FILE"
+const blueprintForms = `check FILE
+  blueprint check-package FILE [REPOSITORY]
+  blueprint extract FILE REPOSITORY BLUEPRINT_ID INDEX OUTPUT
 
-// blueprintCommand runs `orrery blueprint check FILE`. It reads the outline in FILE and parses it with
-// outline.Parse. A valid outline exits 0 and prints nothing. An invalid one names each fault on stderr, as
-// FILE:LINE: REASON, and exits 1. A wrong argument list is a usage error. The command opens no socket and no store.
+A package is EpicContract JSON with blueprints and requirements (id alone suffices).
+check-package checks the mappings and pin format. Supply a local repository to verify the files too.
+extract copies one pinned file by zero-based reference index to a new, non-executable file.
+Both commands ignore any repository path inside FILE.`
+
+// blueprintCommand opens no socket or store. The caller chooses any local repository and output path.
 func blueprintCommand(args []string, stderr io.Writer) error {
-	if len(args) != 2 || args[0] != "check" {
-		return usagef("blueprint: want %s", blueprintCheckForm)
+	switch {
+	case len(args) == 2 && args[0] == "check":
+		return checkOutline(args[1], stderr)
+	case (len(args) == 2 || len(args) == 3) && args[0] == "check-package",
+		len(args) == 6 && args[0] == "extract":
+		if err := blueprintPackage(context.Background(), args); err != nil {
+			return fmt.Errorf("blueprint %s %s: %w", args[0], args[1], err)
+		}
+		return nil
+	default:
+		return usagef("blueprint: want %s", blueprintForms)
 	}
-	file := args[1]
+}
+
+func blueprintPackage(ctx context.Context, args []string) error {
+	data, err := os.ReadFile(filepath.Clean(args[1]))
+	if err != nil {
+		return fmt.Errorf("read package: %w", err)
+	}
+	var contract v1.EpicContract
+	if err := protojson.Unmarshal(data, &contract); err != nil {
+		return fmt.Errorf("decode EpicContract JSON: %w", err)
+	}
+	if len(contract.GetBlueprints()) == 0 {
+		return errors.New("package has no blueprints")
+	}
+	if len(args) == 2 {
+		return errors.Join(blueprint.Validate(&contract))
+	}
+	contract.Repository = args[2]
+	host := hostexec.NewLocal()
+	if args[0] == "check-package" {
+		return errors.Join(blueprint.VerifyReferences(ctx, host, &contract))
+	}
+	index, err := strconv.Atoi(args[4])
+	if err != nil {
+		return fmt.Errorf("reference index: %w", err)
+	}
+	content, err := blueprint.ReadReference(ctx, host, &contract, args[3], index)
+	if err != nil {
+		return fmt.Errorf("reference: %w", err)
+	}
+	return writeReference(args[5], content)
+}
+
+func writeReference(path string, content []byte) error {
+	file, err := os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("create reference: %w", err)
+	}
+	_, err = file.Write(content)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return fmt.Errorf("write reference: %w", errors.Join(err, os.Remove(file.Name())))
+	}
+	return nil
+}
+
+// checkOutline names each fault on stderr with its file and line.
+func checkOutline(file string, stderr io.Writer) error {
 	data, err := os.ReadFile(filepath.Clean(file))
 	if err != nil {
 		return fmt.Errorf("blueprint check: %w", err)
