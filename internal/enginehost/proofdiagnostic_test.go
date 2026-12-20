@@ -171,10 +171,14 @@ func TestGateDiagnosticScopeAndLimits(t *testing.T) {
 	check(false)
 	req.Try--
 	obs.AttemptId = "prior"
-	check(false)
+	p.work.PriorAttemptID = obs.AttemptId
+	if detail := check(false); !strings.Contains(detail, "replaced attempt") {
+		t.Error("missing note about previous generation", detail)
+	}
+	p.work.PriorAttemptID = ""
 	obs.AttemptId = p.work.Attempt.AttemptId
 	log.Size = proto.Int64(stepGateLogTail + 1)
-	if detail := check(false); !strings.Contains(detail, "stderr") {
+	if detail := check(false); !strings.Contains(detail, "stderr") || !strings.Contains(detail, "read budget") {
 		t.Fatal("missing oversized stream reference", detail)
 	}
 	log.Size = proto.Int64(int64(len(probe.data)))

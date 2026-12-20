@@ -280,7 +280,7 @@ func TestCheckKeepsNewestGateDiagnosis(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, err := f.runs.waitCommand(t.Context(), id)
-	if err != nil || run.End.State != commandNotRun ||
+	if err != nil || run.End.State != commandNotRun || !strings.Contains(run.End.Reason, "missing proof") ||
 		!strings.HasSuffix(
 			run.End.Reason,
 			"file.go:3: unused name",

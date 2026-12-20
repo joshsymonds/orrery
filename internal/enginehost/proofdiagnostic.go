@@ -18,11 +18,12 @@ import (
 // One gate log's read budget and one check tail's prompt budget cover the
 // entire diagnosis. Keep the exact selector even when a preview cannot fit.
 type proofDiagnostics struct {
-	reader   proof.Reader
-	access   proof.Access
-	read     int64
-	text     strings.Builder
-	previews []diagnosticPreview
+	reader           proof.Reader
+	access           proof.Access
+	read             int64
+	text             strings.Builder
+	previews         []diagnosticPreview
+	notedReplacement bool
 }
 
 type diagnosticPreview struct {
@@ -63,7 +64,11 @@ func (d *proofDiagnostics) finish(ctx context.Context) string {
 // run, size and digest. A preview is never evidence of a passing command.
 func (d *proofDiagnostics) preview(ctx context.Context, rec *proof.Record, out *v1.ProofRecord_Output, left int) {
 	if out.Integrity != proofIntact || out.Sha256 == "" ||
-		out.GetSize() <= 0 || out.GetSize() > stepGateLogTail-d.read {
+		out.GetSize() <= 0 {
+		return
+	}
+	if out.GetSize() > stepGateLogTail-d.read {
+		d.add(" (preview exceeds remaining read budget)")
 		return
 	}
 	d.read += out.GetSize()
@@ -231,6 +236,10 @@ func (req TaskProofRequest) gateReport(
 	work proof.RunWork,
 	failed map[string][]string,
 ) {
+	if work.PriorAttemptID != "" && !d.notedReplacement {
+		d.add("\nPreviews cover current attempts only. For a replaced attempt, inspect the original proof record.")
+		d.notedReplacement = true
+	}
 	if work.Attempt == nil {
 		return
 	}
