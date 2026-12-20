@@ -1,12 +1,14 @@
 package stepmcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -22,16 +24,17 @@ func WithDelivery(client orreryv1connect.DeliveryClient) Option {
 }
 
 type planGetArgs struct {
-	Design   string `json:"design,omitempty"`
-	Contract string `json:"contract,omitempty"`
-	Change   string `json:"change,omitempty"`
-	Version  int64  `json:"version,omitempty"`
-	Plan     int64  `json:"plan,omitempty"`
-	Snapshot string `json:"snapshot,omitempty" jsonschema:"Snapshot from a judge decision to read its exact historical proof"`
-	Part     string `json:"part,omitempty"`
-	Key      string `json:"key,omitempty"`
-	Offset   *int   `json:"offset,omitempty"`
-	Limit    *int   `json:"limit,omitempty"`
+	Reference *uint32 `json:"reference,omitempty"`
+	Design    string  `json:"design,omitempty"`
+	Contract  string  `json:"contract,omitempty"`
+	Change    string  `json:"change,omitempty"`
+	Version   int64   `json:"version,omitempty"`
+	Plan      int64   `json:"plan,omitempty"`
+	Snapshot  string  `json:"snapshot,omitempty" jsonschema:"Snapshot from a judge decision to read its exact historical proof"`
+	Part      string  `json:"part,omitempty"`
+	Key       string  `json:"key,omitempty"`
+	Offset    *int    `json:"offset,omitempty"`
+	Limit     *int    `json:"limit,omitempty"`
 }
 
 // The service, not tool input, determines the actor. Keep caller out of both schema and decoder.
@@ -53,6 +56,7 @@ const (
 	planUnavailable        = "delivery unavailable: there is no orreryd connection"
 	planIndexPart          = "index"
 	planChangePart         = "change"
+	planReferencePart      = "reference"
 	planBlueprintPart      = "blueprint"
 	planOwnerBlueprintPart = "ownerBlueprint"
 	planBodyPart           = "body"
@@ -77,7 +81,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: get,
 			Handler:     planGetHandler(client),
-			Description: "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
+			Description: "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Part reference takes the Blueprint key and zero-based reference index for the pinned file. Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
 		},
 		{
 			Name:        "plan_decide",
@@ -106,6 +110,17 @@ func planGetHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 		if err != nil {
 			return toolFailure(err), nil
 		}
+		if args.Part == planReferencePart {
+			data := got.Msg.GetReference()
+			if data == nil {
+				return ToolResult{}, errors.New("pinned file unavailable")
+			}
+			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+				return ToolResult{}, errors.New("extract binary files with orrery blueprint extract")
+			}
+			text := pageText(args.Part, string(data), pageArgs{offset: args.Offset, limit: args.Limit})
+			return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
+		}
 		text, err := args.read(got.Msg.GetRecord())
 		if err != nil {
 			return ToolResult{}, err
@@ -124,8 +139,11 @@ func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 	if err := checkPageArgs(a.Part, pageArgs{offset: a.Offset, limit: a.Limit}); err != nil {
 		return nil, err
 	}
+	if (a.Part == planReferencePart) != (a.Reference != nil) {
+		return nil, errors.New("part reference and a zero-based reference index go together")
+	}
 	switch a.Part {
-	case partRequirement, planChangePart, partDecision, planBlueprintPart, planOwnerBlueprintPart:
+	case partRequirement, planChangePart, partDecision, planBlueprintPart, planOwnerBlueprintPart, planReferencePart:
 		if a.Key == "" {
 			return nil, fmt.Errorf("part %s needs key", a.Part)
 		}
@@ -143,6 +161,9 @@ func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 		Version:  a.Version,
 		Plan:     a.Plan,
 		Snapshot: a.Snapshot,
+	}
+	if a.Reference != nil {
+		req.Reference = &v1.DeliveryGetRequest_Reference{Blueprint: a.Key, Index: a.Reference}
 	}
 	if a.Part == partRequirement {
 		req.Requirement = a.Key

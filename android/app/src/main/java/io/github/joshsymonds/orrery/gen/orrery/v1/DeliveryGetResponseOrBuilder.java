@@ -20,4 +20,15 @@ public interface DeliveryGetResponseOrBuilder extends
    * @return The record.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryRecord getRecord();
+
+  /**
+   * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+   * @return Whether the reference field is set.
+   */
+  boolean hasReference();
+  /**
+   * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+   * @return The reference.
+   */
+  com.google.protobuf.ByteString getReference();
 }

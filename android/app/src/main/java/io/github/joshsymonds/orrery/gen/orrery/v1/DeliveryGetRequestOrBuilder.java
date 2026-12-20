@@ -89,4 +89,15 @@ public interface DeliveryGetRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getSnapshotBytes();
+
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   * @return Whether the reference field is set.
+   */
+  boolean hasReference();
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   * @return The reference.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference getReference();
 }

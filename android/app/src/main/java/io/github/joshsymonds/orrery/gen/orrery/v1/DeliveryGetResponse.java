@@ -15,6 +15,7 @@ public  final class DeliveryGetResponse extends
     // @@protoc_insertion_point(message_implements:orrery.v1.DeliveryGetResponse)
     DeliveryGetResponseOrBuilder {
   private DeliveryGetResponse() {
+    reference_ = com.google.protobuf.ByteString.EMPTY;
   }
   private int bitField0_;
   public static final int RECORD_FIELD_NUMBER = 1;
@@ -62,6 +63,41 @@ public  final class DeliveryGetResponse extends
   private void clearRecord() {
     record_ = null;
     bitField0_ = (bitField0_ & ~0x00000001);
+  }
+
+  public static final int REFERENCE_FIELD_NUMBER = 2;
+  private com.google.protobuf.ByteString reference_;
+  /**
+   * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+   * @return Whether the reference field is set.
+   */
+  @java.lang.Override
+  public boolean hasReference() {
+    return ((bitField0_ & 0x00000002) != 0);
+  }
+  /**
+   * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+   * @return The reference.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString getReference() {
+    return reference_;
+  }
+  /**
+   * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+   * @param value The reference to set.
+   */
+  private void setReference(com.google.protobuf.ByteString value) {
+    java.util.Objects.requireNonNull(value);
+  bitField0_ |= 0x00000002;
+    reference_ = value;
+  }
+  /**
+   * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+   */
+  private void clearReference() {
+    bitField0_ = (bitField0_ & ~0x00000002);
+    reference_ = getDefaultInstance().getReference();
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetResponse parseFrom(
@@ -208,6 +244,42 @@ public  final class DeliveryGetResponse extends
       return this;
     }
 
+    /**
+     * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+     * @return Whether the reference field is set.
+     */
+    @java.lang.Override
+    public boolean hasReference() {
+      return instance.hasReference();
+    }
+    /**
+     * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+     * @return The reference.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString getReference() {
+      return instance.getReference();
+    }
+    /**
+     * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+     * @param value The reference to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReference(com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setReference(value);
+      return this;
+    }
+    /**
+     * <code>optional bytes reference = 2 [json_name = "reference"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReference() {
+      copyOnWrite();
+      instance.clearReference();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DeliveryGetResponse)
   }
   @java.lang.Override
@@ -226,9 +298,11 @@ public  final class DeliveryGetResponse extends
           java.lang.Object[] objects = new java.lang.Object[] {
             "bitField0_",
             "record_",
+            "reference_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0001\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u1009\u0000";
+              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
+              "\u100a\u0001";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -26,6 +26,394 @@ public  final class DeliveryGetRequest extends
     requirement_ = "";
     snapshot_ = "";
   }
+  public interface ReferenceOrBuilder extends
+      // @@protoc_insertion_point(interface_extends:orrery.v1.DeliveryGetRequest.Reference)
+      com.google.protobuf.MessageLiteOrBuilder {
+
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     * @return The blueprint.
+     */
+    java.lang.String getBlueprint();
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     * @return The bytes for blueprint.
+     */
+    com.google.protobuf.ByteString
+        getBlueprintBytes();
+
+    /**
+     * <code>optional uint32 index = 2 [json_name = "index"];</code>
+     * @return Whether the index field is set.
+     */
+    boolean hasIndex();
+    /**
+     * <code>optional uint32 index = 2 [json_name = "index"];</code>
+     * @return The index.
+     */
+    int getIndex();
+  }
+  /**
+   * <pre>
+   * Resolve only a file already named by this exact agreement.
+   * </pre>
+   *
+   * Protobuf type {@code orrery.v1.DeliveryGetRequest.Reference}
+   */
+  public  static final class Reference extends
+      com.google.protobuf.GeneratedMessageLite<
+          Reference, Reference.Builder> implements
+      // @@protoc_insertion_point(message_implements:orrery.v1.DeliveryGetRequest.Reference)
+      ReferenceOrBuilder {
+    private Reference() {
+      blueprint_ = "";
+    }
+    private int bitField0_;
+    public static final int BLUEPRINT_FIELD_NUMBER = 1;
+    private java.lang.String blueprint_;
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     * @return The blueprint.
+     */
+    @java.lang.Override
+    public java.lang.String getBlueprint() {
+      return blueprint_;
+    }
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     * @return The bytes for blueprint.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getBlueprintBytes() {
+      return com.google.protobuf.ByteString.copyFromUtf8(blueprint_);
+    }
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     * @param value The blueprint to set.
+     */
+    private void setBlueprint(
+        java.lang.String value) {
+      java.util.Objects.requireNonNull(value);
+
+      blueprint_ = value;
+    }
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     */
+    private void clearBlueprint() {
+
+      blueprint_ = getDefaultInstance().getBlueprint();
+    }
+    /**
+     * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+     * @param value The bytes for blueprint to set.
+     */
+    private void setBlueprintBytes(
+        com.google.protobuf.ByteString value) {
+      checkByteStringIsUtf8(value);
+      blueprint_ = value.toStringUtf8();
+
+    }
+
+    public static final int INDEX_FIELD_NUMBER = 2;
+    private int index_;
+    /**
+     * <code>optional uint32 index = 2 [json_name = "index"];</code>
+     * @return Whether the index field is set.
+     */
+    @java.lang.Override
+    public boolean hasIndex() {
+      return ((bitField0_ & 0x00000001) != 0);
+    }
+    /**
+     * <code>optional uint32 index = 2 [json_name = "index"];</code>
+     * @return The index.
+     */
+    @java.lang.Override
+    public int getIndex() {
+      return index_;
+    }
+    /**
+     * <code>optional uint32 index = 2 [json_name = "index"];</code>
+     * @param value The index to set.
+     */
+    private void setIndex(int value) {
+      bitField0_ |= 0x00000001;
+      index_ = value;
+    }
+    /**
+     * <code>optional uint32 index = 2 [json_name = "index"];</code>
+     */
+    private void clearIndex() {
+      bitField0_ = (bitField0_ & ~0x00000001);
+      index_ = 0;
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        java.nio.ByteBuffer data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        java.nio.ByteBuffer data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        com.google.protobuf.ByteString data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        com.google.protobuf.ByteString data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(byte[] data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        byte[] data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseDelimitedFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input);
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseDelimitedFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        com.google.protobuf.CodedInputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference parseFrom(
+        com.google.protobuf.CodedInputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static Builder newBuilder() {
+      return (Builder) DEFAULT_INSTANCE.createBuilder();
+    }
+    public static Builder newBuilder(io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference prototype) {
+      return DEFAULT_INSTANCE.createBuilder(prototype);
+    }
+
+    /**
+     * <pre>
+     * Resolve only a file already named by this exact agreement.
+     * </pre>
+     *
+     * Protobuf type {@code orrery.v1.DeliveryGetRequest.Reference}
+     */
+    public static final class Builder extends
+        com.google.protobuf.GeneratedMessageLite.Builder<
+          io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference, Builder> implements
+        // @@protoc_insertion_point(builder_implements:orrery.v1.DeliveryGetRequest.Reference)
+        io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.ReferenceOrBuilder {
+      // Construct using io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference.newBuilder()
+      private Builder() {
+        super(DEFAULT_INSTANCE);
+      }
+
+
+      /**
+       * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+       * @return The blueprint.
+       */
+      @java.lang.Override
+      public java.lang.String getBlueprint() {
+        return instance.getBlueprint();
+      }
+      /**
+       * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+       * @return The bytes for blueprint.
+       */
+      @java.lang.Override
+      public com.google.protobuf.ByteString
+          getBlueprintBytes() {
+        return instance.getBlueprintBytes();
+      }
+      /**
+       * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+       * @param value The blueprint to set.
+       * @return This builder for chaining.
+       */
+      public Builder setBlueprint(
+          java.lang.String value) {
+        copyOnWrite();
+        instance.setBlueprint(value);
+        return this;
+      }
+      /**
+       * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearBlueprint() {
+        copyOnWrite();
+        instance.clearBlueprint();
+        return this;
+      }
+      /**
+       * <code>string blueprint = 1 [json_name = "blueprint"];</code>
+       * @param value The bytes for blueprint to set.
+       * @return This builder for chaining.
+       */
+      public Builder setBlueprintBytes(
+          com.google.protobuf.ByteString value) {
+        copyOnWrite();
+        instance.setBlueprintBytes(value);
+        return this;
+      }
+
+      /**
+       * <code>optional uint32 index = 2 [json_name = "index"];</code>
+       * @return Whether the index field is set.
+       */
+      @java.lang.Override
+      public boolean hasIndex() {
+        return instance.hasIndex();
+      }
+      /**
+       * <code>optional uint32 index = 2 [json_name = "index"];</code>
+       * @return The index.
+       */
+      @java.lang.Override
+      public int getIndex() {
+        return instance.getIndex();
+      }
+      /**
+       * <code>optional uint32 index = 2 [json_name = "index"];</code>
+       * @param value The index to set.
+       * @return This builder for chaining.
+       */
+      public Builder setIndex(int value) {
+        copyOnWrite();
+        instance.setIndex(value);
+        return this;
+      }
+      /**
+       * <code>optional uint32 index = 2 [json_name = "index"];</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearIndex() {
+        copyOnWrite();
+        instance.clearIndex();
+        return this;
+      }
+
+      // @@protoc_insertion_point(builder_scope:orrery.v1.DeliveryGetRequest.Reference)
+    }
+    @java.lang.Override
+    @java.lang.SuppressWarnings({"ThrowNull"})
+    protected final java.lang.Object dynamicMethod(
+        com.google.protobuf.GeneratedMessageLite.MethodToInvoke method,
+        java.lang.Object arg0, java.lang.Object arg1) {
+      switch (method) {
+        case NEW_MUTABLE_INSTANCE: {
+          return new io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference();
+        }
+        case NEW_BUILDER: {
+          return new Builder();
+        }
+        case BUILD_MESSAGE_INFO: {
+            java.lang.Object[] objects = new java.lang.Object[] {
+              "bitField0_",
+              "blueprint_",
+              "index_",
+            };
+            java.lang.String info =
+                "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0208\u0002\u100b" +
+                "\u0000";
+            return newMessageInfo(DEFAULT_INSTANCE, info, objects);
+        }
+        case GET_DEFAULT_INSTANCE: {
+          return DEFAULT_INSTANCE;
+        }
+        case GET_PARSER: {
+          com.google.protobuf.Parser<io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference> parser = PARSER;
+          if (parser == null) {
+            synchronized (io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference.class) {
+              parser = PARSER;
+              if (parser == null) {
+                parser =
+                    new DefaultInstanceBasedParser<io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference>(
+                        DEFAULT_INSTANCE);
+                PARSER = parser;
+              }
+            }
+          }
+          return parser;
+        }
+        case GET_MEMOIZED_IS_INITIALIZED: {
+          return (byte) 1;
+        }
+        // SET_MEMOIZED_IS_INITIALIZED is never called for this message.
+        // So it can do anything. Combine with default case for smaller codegen.
+        case SET_MEMOIZED_IS_INITIALIZED:
+      }
+      // Should never happen. Generates tight code to throw an exception.
+      throw null;
+    }
+
+
+    // @@protoc_insertion_point(class_scope:orrery.v1.DeliveryGetRequest.Reference)
+    private static final io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference DEFAULT_INSTANCE;
+    static {
+      Reference defaultInstance = new Reference();
+      // New instances are implicitly immutable so no need to make
+      // immutable.
+      DEFAULT_INSTANCE = defaultInstance;
+      com.google.protobuf.GeneratedMessageLite.registerDefaultInstance(
+        Reference.class, defaultInstance);
+    }
+
+    public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference getDefaultInstance() {
+      return DEFAULT_INSTANCE;
+    }
+
+    private static volatile com.google.protobuf.Parser<Reference> PARSER;
+
+    public static com.google.protobuf.Parser<Reference> parser() {
+      return DEFAULT_INSTANCE.getParserForType();
+    }
+  }
+
+  private int bitField0_;
   public static final int DESIGN_FIELD_NUMBER = 1;
   private java.lang.String design_;
   /**
@@ -331,6 +719,53 @@ public  final class DeliveryGetRequest extends
     checkByteStringIsUtf8(value);
     snapshot_ = value.toStringUtf8();
 
+  }
+
+  public static final int REFERENCE_FIELD_NUMBER = 8;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference reference_;
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   */
+  @java.lang.Override
+  public boolean hasReference() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference getReference() {
+    return reference_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference.getDefaultInstance() : reference_;
+  }
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   */
+  private void setReference(io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference value) {
+    java.util.Objects.requireNonNull(value);
+    reference_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeReference(io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference value) {
+    java.util.Objects.requireNonNull(value);
+    if (reference_ != null &&
+        reference_ != io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference.getDefaultInstance()) {
+      reference_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference.newBuilder(reference_).mergeFrom(value).buildPartial();
+    } else {
+      reference_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+   */
+  private void clearReference() {
+    reference_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest parseFrom(
@@ -756,6 +1191,53 @@ public  final class DeliveryGetRequest extends
       return this;
     }
 
+    /**
+     * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+     */
+    @java.lang.Override
+    public boolean hasReference() {
+      return instance.hasReference();
+    }
+    /**
+     * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference getReference() {
+      return instance.getReference();
+    }
+    /**
+     * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+     */
+    public Builder setReference(io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference value) {
+      copyOnWrite();
+      instance.setReference(value);
+      return this;
+      }
+    /**
+     * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+     */
+    public Builder setReference(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference.Builder builderForValue) {
+      copyOnWrite();
+      instance.setReference(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+     */
+    public Builder mergeReference(io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference value) {
+      copyOnWrite();
+      instance.mergeReference(value);
+      return this;
+    }
+    /**
+     * <code>.orrery.v1.DeliveryGetRequest.Reference reference = 8 [json_name = "reference"];</code>
+     */
+    public Builder clearReference() {  copyOnWrite();
+      instance.clearReference();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DeliveryGetRequest)
   }
   @java.lang.Override
@@ -772,6 +1254,7 @@ public  final class DeliveryGetRequest extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "design_",
             "contract_",
             "change_",
@@ -779,10 +1262,11 @@ public  final class DeliveryGetRequest extends
             "plan_",
             "requirement_",
             "snapshot_",
+            "reference_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0000\u0001\u0007\u0007\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0002\u0005\u0002\u0006\u0208\u0007\u0208";
+              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0002\u0005\u0002\u0006\u0208\u0007\u0208\b\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

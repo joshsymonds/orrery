@@ -21,10 +21,17 @@ message DeliveryGetRequest {
   string requirement = 6;
   // Read the immutable judgment as filed instead of re-evaluating live evidence.
   string snapshot = 7;
+  // Resolve only a file already named by this exact agreement.
+  message Reference {
+    string blueprint = 1;
+    optional uint32 index = 2;
+  }
+  Reference reference = 8;
 }
 
 message DeliveryGetResponse {
   DeliveryRecord record = 1;
+  optional bytes reference = 2;
 }
 
 message DeliveryRecord {

@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/joshsymonds/orrery/internal/blueprint"
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/contracttext"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -45,10 +46,40 @@ func (s *deliveryService) Get(
 	if err != nil {
 		return nil, deliveryError(err)
 	}
+	if ref := req.Msg.GetReference(); ref != nil {
+		return s.pinnedFile(ctx, record, ref)
+	}
 	if openErr := s.attachOpenItems(ctx, req.Msg, record); openErr != nil {
 		return nil, openErr
 	}
 	return connect.NewResponse(&v1.DeliveryGetResponse{Record: record}), nil
+}
+
+// Only read a pinned file from the selected agreement version on its host.
+// Apply the same inline byte ceiling as supplied evidence before fetching the blob.
+func (s *deliveryService) pinnedFile(ctx context.Context, record *v1.DeliveryRecord, ref *v1.DeliveryGetRequest_Reference) (*connect.Response[v1.DeliveryGetResponse], error) {
+	if ref.GetBlueprint() == "" || ref.Index == nil {
+		return nil, refuseEpic(connect.CodeInvalidArgument, "give a Blueprint id and zero-based reference index")
+	}
+	if s.contracts == nil || s.contracts.contracts == nil {
+		return nil, refuseEpic(connect.CodeUnavailable, deliveryUnavailable)
+	}
+	var agreement enginev1.EpicContract
+	if err := protojson.Unmarshal([]byte(record.GetBody()), &agreement); err != nil {
+		return nil, deliveryError(err)
+	}
+	host, err := s.contracts.controllerHost()
+	if err != nil {
+		return nil, deliveryError(err)
+	}
+	data, err := blueprint.ReadReference(ctx, host, &agreement, ref.GetBlueprint(), int(ref.GetIndex()), evidenceMaxKeptBytes)
+	if err != nil {
+		return nil, refuseEpic(connect.CodeFailedPrecondition, err.Error())
+	}
+	if data == nil {
+		data = []byte{}
+	}
+	return connect.NewResponse(&v1.DeliveryGetResponse{Reference: data}), nil
 }
 
 // attachOpenItems uses the acceptance check's stage data only on live reads before Begin.

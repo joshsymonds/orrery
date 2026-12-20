@@ -32,7 +32,8 @@ type DeliveryGetRequest struct {
 	Plan        int64                  `protobuf:"varint,5,opt,name=plan,proto3" json:"plan,omitempty"`
 	Requirement string                 `protobuf:"bytes,6,opt,name=requirement,proto3" json:"requirement,omitempty"`
 	// Read the immutable judgment as filed instead of re-evaluating live evidence.
-	Snapshot      string `protobuf:"bytes,7,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Snapshot      string                        `protobuf:"bytes,7,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Reference     *DeliveryGetRequest_Reference `protobuf:"bytes,8,opt,name=reference,proto3" json:"reference,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -116,9 +117,17 @@ func (x *DeliveryGetRequest) GetSnapshot() string {
 	return ""
 }
 
+func (x *DeliveryGetRequest) GetReference() *DeliveryGetRequest_Reference {
+	if x != nil {
+		return x.Reference
+	}
+	return nil
+}
+
 type DeliveryGetResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Record        *DeliveryRecord        `protobuf:"bytes,1,opt,name=record,proto3" json:"record,omitempty"`
+	Reference     []byte                 `protobuf:"bytes,2,opt,name=reference,proto3,oneof" json:"reference,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -156,6 +165,13 @@ func (*DeliveryGetResponse) Descriptor() ([]byte, []int) {
 func (x *DeliveryGetResponse) GetRecord() *DeliveryRecord {
 	if x != nil {
 		return x.Record
+	}
+	return nil
+}
+
+func (x *DeliveryGetResponse) GetReference() []byte {
+	if x != nil {
+		return x.Reference
 	}
 	return nil
 }
@@ -1268,11 +1284,64 @@ func (x *DeliveryDecideResponse) GetRecord() *DeliveryRecord {
 	return nil
 }
 
+// Resolve only a file already named by this exact agreement.
+type DeliveryGetRequest_Reference struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Blueprint     string                 `protobuf:"bytes,1,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
+	Index         *uint32                `protobuf:"varint,2,opt,name=index,proto3,oneof" json:"index,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeliveryGetRequest_Reference) Reset() {
+	*x = DeliveryGetRequest_Reference{}
+	mi := &file_orrery_v1_delivery_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeliveryGetRequest_Reference) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeliveryGetRequest_Reference) ProtoMessage() {}
+
+func (x *DeliveryGetRequest_Reference) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_delivery_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeliveryGetRequest_Reference.ProtoReflect.Descriptor instead.
+func (*DeliveryGetRequest_Reference) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_delivery_proto_rawDescGZIP(), []int{0, 0}
+}
+
+func (x *DeliveryGetRequest_Reference) GetBlueprint() string {
+	if x != nil {
+		return x.Blueprint
+	}
+	return ""
+}
+
+func (x *DeliveryGetRequest_Reference) GetIndex() uint32 {
+	if x != nil && x.Index != nil {
+		return *x.Index
+	}
+	return 0
+}
+
 var File_orrery_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_delivery_proto_rawDesc = "" +
 	"\n" +
-	"\x18orrery/v1/delivery.proto\x12\torrery.v1\x1a\x19orrery/v1/contracts.proto\"\xcc\x01\n" +
+	"\x18orrery/v1/delivery.proto\x12\torrery.v1\x1a\x19orrery/v1/contracts.proto\"\xe3\x02\n" +
 	"\x12DeliveryGetRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x16\n" +
@@ -1280,9 +1349,17 @@ const file_orrery_v1_delivery_proto_rawDesc = "" +
 	"\aversion\x18\x04 \x01(\x03R\aversion\x12\x12\n" +
 	"\x04plan\x18\x05 \x01(\x03R\x04plan\x12 \n" +
 	"\vrequirement\x18\x06 \x01(\tR\vrequirement\x12\x1a\n" +
-	"\bsnapshot\x18\a \x01(\tR\bsnapshot\"H\n" +
+	"\bsnapshot\x18\a \x01(\tR\bsnapshot\x12E\n" +
+	"\treference\x18\b \x01(\v2'.orrery.v1.DeliveryGetRequest.ReferenceR\treference\x1aN\n" +
+	"\tReference\x12\x1c\n" +
+	"\tblueprint\x18\x01 \x01(\tR\tblueprint\x12\x19\n" +
+	"\x05index\x18\x02 \x01(\rH\x00R\x05index\x88\x01\x01B\b\n" +
+	"\x06_index\"y\n" +
 	"\x13DeliveryGetResponse\x121\n" +
-	"\x06record\x18\x01 \x01(\v2\x19.orrery.v1.DeliveryRecordR\x06record\"\xbb\x05\n" +
+	"\x06record\x18\x01 \x01(\v2\x19.orrery.v1.DeliveryRecordR\x06record\x12!\n" +
+	"\treference\x18\x02 \x01(\fH\x00R\treference\x88\x01\x01B\f\n" +
+	"\n" +
+	"_reference\"\xbb\x05\n" +
 	"\x0eDeliveryRecord\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x18\n" +
@@ -1418,45 +1495,47 @@ func file_orrery_v1_delivery_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_delivery_proto_rawDescData
 }
 
-var file_orrery_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_orrery_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_orrery_v1_delivery_proto_goTypes = []any{
-	(*DeliveryGetRequest)(nil),     // 0: orrery.v1.DeliveryGetRequest
-	(*DeliveryGetResponse)(nil),    // 1: orrery.v1.DeliveryGetResponse
-	(*DeliveryRecord)(nil),         // 2: orrery.v1.DeliveryRecord
-	(*DeliveryPlan)(nil),           // 3: orrery.v1.DeliveryPlan
-	(*DeliveryChange)(nil),         // 4: orrery.v1.DeliveryChange
-	(*DeliveryDependency)(nil),     // 5: orrery.v1.DeliveryDependency
-	(*DeliveryRequirement)(nil),    // 6: orrery.v1.DeliveryRequirement
-	(*DeliveryProof)(nil),          // 7: orrery.v1.DeliveryProof
-	(*DeliveryVerdict)(nil),        // 8: orrery.v1.DeliveryVerdict
-	(*DeliveryDecision)(nil),       // 9: orrery.v1.DeliveryDecision
-	(*DeliveryDecideRequest)(nil),  // 10: orrery.v1.DeliveryDecideRequest
-	(*DeliveryDecideResponse)(nil), // 11: orrery.v1.DeliveryDecideResponse
-	(*ContractLeft)(nil),           // 12: orrery.v1.ContractLeft
+	(*DeliveryGetRequest)(nil),           // 0: orrery.v1.DeliveryGetRequest
+	(*DeliveryGetResponse)(nil),          // 1: orrery.v1.DeliveryGetResponse
+	(*DeliveryRecord)(nil),               // 2: orrery.v1.DeliveryRecord
+	(*DeliveryPlan)(nil),                 // 3: orrery.v1.DeliveryPlan
+	(*DeliveryChange)(nil),               // 4: orrery.v1.DeliveryChange
+	(*DeliveryDependency)(nil),           // 5: orrery.v1.DeliveryDependency
+	(*DeliveryRequirement)(nil),          // 6: orrery.v1.DeliveryRequirement
+	(*DeliveryProof)(nil),                // 7: orrery.v1.DeliveryProof
+	(*DeliveryVerdict)(nil),              // 8: orrery.v1.DeliveryVerdict
+	(*DeliveryDecision)(nil),             // 9: orrery.v1.DeliveryDecision
+	(*DeliveryDecideRequest)(nil),        // 10: orrery.v1.DeliveryDecideRequest
+	(*DeliveryDecideResponse)(nil),       // 11: orrery.v1.DeliveryDecideResponse
+	(*DeliveryGetRequest_Reference)(nil), // 12: orrery.v1.DeliveryGetRequest.Reference
+	(*ContractLeft)(nil),                 // 13: orrery.v1.ContractLeft
 }
 var file_orrery_v1_delivery_proto_depIdxs = []int32{
-	2,  // 0: orrery.v1.DeliveryGetResponse.record:type_name -> orrery.v1.DeliveryRecord
-	3,  // 1: orrery.v1.DeliveryRecord.plan:type_name -> orrery.v1.DeliveryPlan
-	6,  // 2: orrery.v1.DeliveryRecord.requirements:type_name -> orrery.v1.DeliveryRequirement
-	9,  // 3: orrery.v1.DeliveryRecord.decisions:type_name -> orrery.v1.DeliveryDecision
-	3,  // 4: orrery.v1.DeliveryRecord.pending_plan:type_name -> orrery.v1.DeliveryPlan
-	12, // 5: orrery.v1.DeliveryRecord.open_items:type_name -> orrery.v1.ContractLeft
-	4,  // 6: orrery.v1.DeliveryPlan.changes:type_name -> orrery.v1.DeliveryChange
-	5,  // 7: orrery.v1.DeliveryChange.after:type_name -> orrery.v1.DeliveryDependency
-	7,  // 8: orrery.v1.DeliveryRequirement.evidence:type_name -> orrery.v1.DeliveryProof
-	8,  // 9: orrery.v1.DeliveryRequirement.verdict:type_name -> orrery.v1.DeliveryVerdict
-	3,  // 10: orrery.v1.DeliveryDecideRequest.proposed:type_name -> orrery.v1.DeliveryPlan
-	8,  // 11: orrery.v1.DeliveryDecideRequest.verdicts:type_name -> orrery.v1.DeliveryVerdict
-	2,  // 12: orrery.v1.DeliveryDecideResponse.record:type_name -> orrery.v1.DeliveryRecord
-	0,  // 13: orrery.v1.Delivery.Get:input_type -> orrery.v1.DeliveryGetRequest
-	10, // 14: orrery.v1.Delivery.Decide:input_type -> orrery.v1.DeliveryDecideRequest
-	1,  // 15: orrery.v1.Delivery.Get:output_type -> orrery.v1.DeliveryGetResponse
-	11, // 16: orrery.v1.Delivery.Decide:output_type -> orrery.v1.DeliveryDecideResponse
-	15, // [15:17] is the sub-list for method output_type
-	13, // [13:15] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	12, // 0: orrery.v1.DeliveryGetRequest.reference:type_name -> orrery.v1.DeliveryGetRequest.Reference
+	2,  // 1: orrery.v1.DeliveryGetResponse.record:type_name -> orrery.v1.DeliveryRecord
+	3,  // 2: orrery.v1.DeliveryRecord.plan:type_name -> orrery.v1.DeliveryPlan
+	6,  // 3: orrery.v1.DeliveryRecord.requirements:type_name -> orrery.v1.DeliveryRequirement
+	9,  // 4: orrery.v1.DeliveryRecord.decisions:type_name -> orrery.v1.DeliveryDecision
+	3,  // 5: orrery.v1.DeliveryRecord.pending_plan:type_name -> orrery.v1.DeliveryPlan
+	13, // 6: orrery.v1.DeliveryRecord.open_items:type_name -> orrery.v1.ContractLeft
+	4,  // 7: orrery.v1.DeliveryPlan.changes:type_name -> orrery.v1.DeliveryChange
+	5,  // 8: orrery.v1.DeliveryChange.after:type_name -> orrery.v1.DeliveryDependency
+	7,  // 9: orrery.v1.DeliveryRequirement.evidence:type_name -> orrery.v1.DeliveryProof
+	8,  // 10: orrery.v1.DeliveryRequirement.verdict:type_name -> orrery.v1.DeliveryVerdict
+	3,  // 11: orrery.v1.DeliveryDecideRequest.proposed:type_name -> orrery.v1.DeliveryPlan
+	8,  // 12: orrery.v1.DeliveryDecideRequest.verdicts:type_name -> orrery.v1.DeliveryVerdict
+	2,  // 13: orrery.v1.DeliveryDecideResponse.record:type_name -> orrery.v1.DeliveryRecord
+	0,  // 14: orrery.v1.Delivery.Get:input_type -> orrery.v1.DeliveryGetRequest
+	10, // 15: orrery.v1.Delivery.Decide:input_type -> orrery.v1.DeliveryDecideRequest
+	1,  // 16: orrery.v1.Delivery.Get:output_type -> orrery.v1.DeliveryGetResponse
+	11, // 17: orrery.v1.Delivery.Decide:output_type -> orrery.v1.DeliveryDecideResponse
+	16, // [16:18] is the sub-list for method output_type
+	14, // [14:16] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_delivery_proto_init() }
@@ -1465,13 +1544,15 @@ func file_orrery_v1_delivery_proto_init() {
 		return
 	}
 	file_orrery_v1_contracts_proto_init()
+	file_orrery_v1_delivery_proto_msgTypes[1].OneofWrappers = []any{}
+	file_orrery_v1_delivery_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_delivery_proto_rawDesc), len(file_orrery_v1_delivery_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

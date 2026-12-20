@@ -26,6 +26,9 @@ func (s *planService) Get(
 	req *connect.Request[v1.DeliveryGetRequest],
 ) (*connect.Response[v1.DeliveryGetResponse], error) {
 	s.gets = append(s.gets, req.Msg)
+	if req.Msg.GetReference() != nil {
+		return connect.NewResponse(&v1.DeliveryGetResponse{Reference: []byte("original")}), nil
+	}
 	return connect.NewResponse(&v1.DeliveryGetResponse{Record: s.record}), nil
 }
 
@@ -539,5 +542,24 @@ func TestPlanBlueprintUnreadableAgreement(t *testing.T) {
 		if got := callPlan(t, table, "plan_get", tc.args, tc.fail); !strings.Contains(got, tc.want) {
 			t.Errorf("expected %q, got %s", tc.want, got)
 		}
+	}
+}
+
+func TestPlanGetPinnedFile(t *testing.T) {
+	t.Parallel()
+	table, service := planFixture(t)
+	for _, args := range []string{
+		`{"change":"api","part":"reference","key":"terminal"}`,
+		`{"change":"api","part":"reference","reference":0}`,
+		`{"change":"api","part":"blueprint","key":"terminal","reference":0}`,
+	} {
+		callPlan(t, table, "plan_get", args, true)
+	}
+	if len(service.gets) != 0 {
+		t.Fatal("forwarded ambiguous file selector")
+	}
+	body := callPlan(t, table, "plan_get", `{"change":"api","part":"reference","version":3,"key":"terminal","reference":0}`, false)
+	if body != "original" || len(service.gets) != 1 || service.gets[0].GetVersion() != 3 || service.gets[0].GetReference().GetBlueprint() != "terminal" || service.gets[0].GetReference().Index == nil {
+		t.Fatal("lost pinned reference")
 	}
 }

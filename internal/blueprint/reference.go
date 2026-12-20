@@ -3,6 +3,7 @@ package blueprint
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -17,7 +18,7 @@ func VerifyReferences(ctx context.Context, host hostexec.Host, contract *v1.Epic
 	}
 	for i, b := range contract.GetBlueprints() {
 		for j, ref := range b.GetReferences() {
-			if _, err := referenceBlob(ctx, host, contract.GetRepository(), ref); err != nil {
+			if _, err := referenceBlob(ctx, host, contract.GetRepository(), ref, 0); err != nil {
 				return fmt.Errorf("blueprints[%d].references[%d]: %w", i, j, err)
 			}
 		}
@@ -28,7 +29,7 @@ func VerifyReferences(ctx context.Context, host hostexec.Host, contract *v1.Epic
 // ReadReference returns the raw file at a zero-based reference index in a particular agreement version.
 // The caller supplies that version. Neither the repository nor the Git path comes from the selector.
 func ReadReference(
-	ctx context.Context, host hostexec.Host, contract *v1.EpicContract, id string, index int,
+	ctx context.Context, host hostexec.Host, contract *v1.EpicContract, id string, index int, maxBytes int64,
 ) ([]byte, error) {
 	if err := Validate(contract); err != nil {
 		return nil, err
@@ -41,7 +42,7 @@ func ReadReference(
 			return nil, fmt.Errorf("blueprint %q has no reference at index %d", id, index)
 		}
 		repo := contract.GetRepository()
-		blob, err := referenceBlob(ctx, host, repo, b.GetReferences()[index])
+		blob, err := referenceBlob(ctx, host, repo, b.GetReferences()[index], maxBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +59,7 @@ func ReadReference(
 
 // Query the commit and its literal tree entry together. Checking the resolved name also rejects
 // an abbreviated SHA-256 or a ref masquerading as an object ID. Never follow links or run filters.
-func referenceBlob(ctx context.Context, host hostexec.Host, repo string, ref *v1.EvidenceSource) (string, error) {
+func referenceBlob(ctx context.Context, host hostexec.Host, repo string, ref *v1.EvidenceSource, maxBytes int64) (string, error) {
 	if repo == "" {
 		return "", fmt.Errorf("missing agreement repository")
 	}
@@ -66,19 +67,27 @@ func referenceBlob(ctx context.Context, host hostexec.Host, repo string, ref *v1
 	out, err := host.Git(ctx, hostexec.GitCall{
 		Dir: repo,
 		Args: []string{"--no-replace-objects", "--no-lazy-fetch", "cat-file",
-			"--batch-check=%(objectname) %(objecttype) %(objectmode)"},
+			"--batch-check=%(objectname) %(objecttype) %(objectmode)|%(objectsize)"},
 		Stdin: []byte(commit + "\n" + commit + ":" + path + "\n"),
 	})
 	if err != nil {
 		return "", fmt.Errorf("inspect %s:%s: %w", commit, path, err)
 	}
 	head, entry, _ := strings.Cut(string(out), "\n")
-	if strings.TrimSpace(head) != commit+" commit" {
+	if !strings.HasPrefix(head, commit+" commit ") {
 		return "", fmt.Errorf("%s is not an available commit in %s", commit, repo)
 	}
 	blob, kind, _ := strings.Cut(strings.TrimSuffix(entry, "\n"), " ")
+	kind, rawSize, _ := strings.Cut(kind, "|")
 	if !commitID.MatchString(blob) || (kind != "blob 100644" && kind != "blob 100755") {
 		return "", fmt.Errorf("%s:%s is missing or is not a regular file", commit, path)
+	}
+	size, err := strconv.ParseInt(rawSize, 10, 64)
+	if err != nil || size < 0 {
+		return "", fmt.Errorf("invalid size for %s", path)
+	}
+	if maxBytes > 0 && size > maxBytes {
+		return "", fmt.Errorf("%s exceeds the inline file limit. Use orrery blueprint extract on the pinned package", path)
 	}
 	return blob, nil
 }

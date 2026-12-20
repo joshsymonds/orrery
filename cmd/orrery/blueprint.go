@@ -66,7 +66,7 @@ func blueprintPackage(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("reference index: %w", err)
 	}
-	content, err := blueprint.ReadReference(ctx, host, &contract, args[3], index)
+	content, err := blueprint.ReadReference(ctx, host, &contract, args[3], index, 0)
 	if err != nil {
 		return fmt.Errorf("reference: %w", err)
 	}

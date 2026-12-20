@@ -70,8 +70,7 @@ func blueprintDelivery() journeys.Scenario {
 	sc := checkedProposal(d, func(events []journeys.Event) map[string]int {
 		b := ordinaryCommands(events)
 		for _, role := range []string{"planner", "implementer", "verifier", "director"} {
-			b[role+"/orrery"]++
-			b[role+"/git"]++
+			b[role+"/orrery"] += 2
 		}
 		b["verifier/orrery"]++
 		b["director/orrery"]++
@@ -105,11 +104,16 @@ func (d *delivery) terminalReference(t *turn) (string, error) {
 		return "", errors.New("demonstration changed")
 	}
 	pin := want.GetReferences()[0]
-	body, err := t.run("git", "show", pin.GetCommit()+":"+pin.GetPath())
-	if err != nil || string(body) != d.files[pin.GetPath()] {
+	selector["part"], selector["reference"] = "reference", 0
+	input, err = json.Marshal(selector)
+	if err != nil {
+		return "", err
+	}
+	body, err := t.call(input, ordinaryOrrery, "tool", "plan_get")
+	if err != nil || strings.TrimSuffix(string(body), "\n") != d.files[pin.GetPath()] {
 		return "", fmt.Errorf("%s cannot read pinned example", t.role)
 	}
-	return strings.TrimPrefix(string(body), "$ greeting\n"), nil
+	return strings.TrimPrefix(strings.TrimSuffix(string(body), "\n"), "$ greeting\n"), nil
 }
 
 func watchCapture(t *turn) *string {
