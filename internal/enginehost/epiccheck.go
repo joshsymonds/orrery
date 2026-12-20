@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/blueprint"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/gates"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
@@ -90,6 +91,11 @@ func checkContractBody(
 	}
 	if err := checkEpicSections(contract); err != nil {
 		return err
+	}
+	// Demonstrations live in the agreement repository, even when a Change runs elsewhere.
+	if err := blueprint.VerifyReferences(ctx, host, contract); err != nil {
+		field, reason, _ := strings.Cut(err.Error(), ": ")
+		return &epicFieldError{field: field, reason: reason}
 	}
 	if err := checkContractLint(contract); err != nil {
 		return err
