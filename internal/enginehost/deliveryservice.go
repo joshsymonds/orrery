@@ -157,7 +157,12 @@ func (s *deliveryService) Decide(
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.store.DecideDelivery(ctx, msg, actor, session, at, rows, s.contracts.acceptOpenOf)
+	if actor == store.MakerOwner {
+		if err = s.keepRevision(ctx, msg, current); err != nil {
+			return nil, err
+		}
+	}
+	result, err := s.store.DecideDelivery(ctx, msg, actor, session, at, rows, s.checkBegin(current))
 	if err != nil {
 		return nil, deliveryError(err)
 	}
@@ -165,6 +170,59 @@ func (s *deliveryService) Decide(
 		s.assessments.Refresh()
 	}
 	return connect.NewResponse(&v1.DeliveryDecideResponse{Record: result}), nil
+}
+
+// The store calls this only after verifying authority, including the exact
+// delivered owner message for a conversational Begin, under the writer lock.
+func (s *deliveryService) checkBegin(
+	current *v1.DeliveryRecord,
+) func(context.Context, string, []string) (store.AcceptedOpen, error) {
+	return func(ctx context.Context, id string, accepting []string) (store.AcceptedOpen, error) {
+		open, err := s.contracts.acceptOpenOf(ctx, id, accepting)
+		if err != nil {
+			return store.AcceptedOpen{}, err
+		}
+		return open, s.keepReferences(ctx, current.GetBody())
+	}
+}
+
+// Only an authenticated owner can change the pins. An answer accepts the
+// stored proposal verbatim. An ask, rejection or plan-only answer keeps nothing.
+func (s *deliveryService) keepRevision(
+	ctx context.Context, msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord,
+) error {
+	if current.GetAcceptedPlan() == 0 {
+		return nil
+	}
+	if msg.GetAction() == "revise" && current.GetPendingSeq() == 0 {
+		return s.keepReferences(ctx, msg.GetBody())
+	}
+	if msg.GetAction() == deliveryAccept && current.GetPendingSeq() != 0 &&
+		msg.GetBody() == "" && msg.GetProposed() == nil {
+		return s.keepReferences(ctx, current.GetPendingBody())
+	}
+	return nil
+}
+
+func (s *deliveryService) keepReferences(ctx context.Context, body string) error {
+	if body == "" {
+		return nil
+	}
+	var agreement enginev1.EpicContract
+	if err := protojson.Unmarshal([]byte(body), &agreement); err != nil {
+		return deliveryError(err)
+	}
+	if len(agreement.GetBlueprints()) == 0 {
+		return nil
+	}
+	host, err := s.contracts.controllerHost()
+	if err != nil {
+		return epicStoreError(err)
+	}
+	if err = blueprint.KeepReferences(ctx, host, &agreement); err != nil {
+		return refuseEpic(connect.CodeFailedPrecondition, err.Error())
+	}
+	return nil
 }
 
 func deliveryMoved(msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) bool {

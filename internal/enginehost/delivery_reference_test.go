@@ -1,6 +1,8 @@
 package enginehost
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -32,7 +34,14 @@ func proposedReference(t *testing.T, f deliveryFixture) string {
 	t.Helper()
 	repo := f.proposal.Proposed.Changes[0].Repository
 	body := referenceAgreement(t, repo, 1, "original")
-	version, err := contractVersionOf(epicServiceID, body, nil, "Display", contractTestHeadless, contractTestAt().Unix())
+	version, err := contractVersionOf(
+		epicServiceID,
+		body,
+		nil,
+		"Display",
+		contractTestHeadless,
+		contractTestAt().Unix(),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +117,8 @@ func TestDeliveryRefusesLostReferences(t *testing.T) {
 		repo := proposedReference(t, f)
 		begin := f.plan(t)
 		pruneReferences(t, repo, "original")
-		if _, err := f.owner.Decide(t.Context(), connect.NewRequest(begin)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		_, err := f.owner.Decide(t.Context(), connect.NewRequest(begin))
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Fatalf("begin after prune: %v", err)
 		}
 		f.stillProposed(t)
@@ -139,7 +149,8 @@ func TestDeliveryRefusesLostReferences(t *testing.T) {
 			t.Fatalf("answer after prune: %v", err)
 		}
 		got, err := f.store.Delivery(t.Context(), &v1.DeliveryGetRequest{Contract: epicServiceID})
-		if err != nil || got.PendingSeq != answer.Msg.PendingSeq || got.OwnerBody != active.OwnerBody || got.Version != active.Version {
+		if err != nil || got.PendingSeq != answer.Msg.PendingSeq || got.OwnerBody != active.OwnerBody ||
+			got.Version != active.Version {
 			t.Fatalf("lost proposal or changed baseline: %v, %v", got, err)
 		}
 	})
@@ -151,8 +162,32 @@ func TestDeliveryRefusesUnwritableKeepRef(t *testing.T) {
 	begin := f.plan(t)
 	// A conflicting ref prevents Git from creating the keep namespace.
 	stepGitTestRun(t, repo, "update-ref", "refs/orrery/blueprints", "main")
-	if _, err := f.owner.Decide(t.Context(), connect.NewRequest(begin)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	_, err := f.owner.Decide(t.Context(), connect.NewRequest(begin))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("begin without durable refs: %v", err)
 	}
 	f.stillProposed(t)
+}
+
+func TestDeliveryKeepRefDoesNotFollowSymbolicRefsOrRunHooks(t *testing.T) {
+	f := newDeliveryFixture(t, false)
+	repo := proposedReference(t, f)
+	begin := f.plan(t)
+	main := stepGitTestRun(t, repo, "rev-parse", "main")
+	commit := stepGitTestRun(t, repo, "rev-parse", "original")
+	keep := "refs/orrery/blueprints/" + commit
+	stepGitTestRun(t, repo, "symbolic-ref", keep, "refs/heads/main")
+	hook := filepath.Join(repo, ".git", "hooks", "reference-transaction")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.owner.Decide(t.Context(), connect.NewRequest(begin)); err != nil {
+		t.Fatal(err)
+	}
+	if got := stepGitTestRun(t, repo, "rev-parse", "main"); got != main {
+		t.Fatalf("main changed to %s", got)
+	}
+	if got := stepGitTestRun(t, repo, "rev-parse", keep); got != commit {
+		t.Fatalf("keep ref points to %s", got)
+	}
 }
