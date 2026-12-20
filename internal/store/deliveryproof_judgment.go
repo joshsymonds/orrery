@@ -40,8 +40,8 @@ func judgeDelivery(
 	if err != nil {
 		return err
 	}
-	if err := checkBlueprintJudgment(current, judged); err != nil {
-		return err
+	if reviewErr := checkBlueprintJudgment(current, judged); reviewErr != nil {
+		return reviewErr
 	}
 	body, err := protojson.Marshal(judged)
 	if err != nil {
