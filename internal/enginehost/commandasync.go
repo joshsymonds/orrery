@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -197,11 +199,56 @@ func commandSummary(run store.CommandRun, req *v1.ReadCommandRequest) (*v1.ReadC
 		}
 		reply.Exit = &code
 	}
-	if !req.GetWait() {
-		reply.Stdout, reply.StdoutFrom, reply.StdoutTotal = commandPage(end.Stdout, end.StdoutFrom, req.Offset)
-		reply.Stderr, reply.StderrFrom, reply.StderrTotal = commandPage(end.Stderr, end.StderrFrom, req.Offset)
+	if req.GetWait() {
+		return reply, nil
+	}
+	reply.Stdout, reply.StdoutFrom, reply.StdoutTotal = commandPage(end.Stdout, end.StdoutFrom, req.Offset)
+	reply.Stderr, reply.StderrFrom, reply.StderrTotal = commandPage(end.Stderr, end.StderrFrom, req.Offset)
+	if req.Offset == nil && (end.State != commandExited || end.Exit != 0) {
+		reply.Reason = commandContext(reply.Reason, "stdout", end.Stdout, end.StdoutFrom, reply.StdoutFrom)
+		reply.Reason = commandContext(reply.Reason, "stderr", end.Stderr, end.StderrFrom, reply.StderrFrom)
 	}
 	return reply, nil
+}
+
+// Keep the last page and its offsets intact. Only the default result gets a
+// preview from the caller's already redacted, retained bytes. Quote the output
+// as data and give its actual offset so the caller can inspect the surrounding page.
+func commandContext(reason, stream string, data []byte, from, page int64) string {
+	if page == 0 {
+		return reason
+	}
+	if reason != "" {
+		reason += "\n"
+	}
+	if page == from {
+		return reason + fmt.Sprintf("Earlier %s before byte %d was not retained.", stream, from)
+	}
+	at := commandDiagnosticOffset(data, page-from)
+	// Include the following line for assertions printed below a test name,
+	// even when the page boundary splits the diagnostic.
+	preview := data[at:min(len(data), at+keylines.LineMax)]
+	line, rest, _ := strings.Cut(strings.ToValidUTF8(string(preview), "�"), "\n")
+	detail, _, _ := strings.Cut(rest, "\n")
+	return reason + fmt.Sprintf("Earlier %s excerpt (retained from %d, command_result offset %d) %q",
+		stream, from, from+int64(at), strings.TrimSuffix(line+"\n"+detail, "\n"))
+}
+
+// Point to the first failure line or, for unfamiliar output, the first retained
+// byte. Bound both matching and previewing a single line by the key line budget.
+func commandDiagnosticOffset(data []byte, page int64) int {
+	at := 0
+	for line := range bytes.SplitAfterSeq(data, []byte{'\n'}) {
+		if int64(at) >= page {
+			break
+		}
+		lineText := bytes.TrimSuffix(line, []byte{'\n'})
+		if len(lineText) != 0 && keylines.Failure(string(lineText[:min(len(lineText), keylines.LineMax)])) {
+			return at
+		}
+		at += len(line)
+	}
+	return 0
 }
 
 // Offsets address the original stream, even when the journal kept only its tail.
