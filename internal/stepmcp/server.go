@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,10 +38,13 @@ type Call struct {
 
 // Content is one content block returned from a tool call.
 type Content struct {
-	// Type identifies the MCP content-block variant. The tools return text blocks.
+	// Type identifies the MCP content-block variant.
 	Type string
 	// Text is the block's text.
 	Text string
+	// Data and MIMEType carry an image without encoding it into text.
+	Data     []byte
+	MIMEType string
 }
 
 // ToolResult is the result of a tool call. A handler error is reported as a result with IsError set, so the model
@@ -199,11 +203,26 @@ func isJSONObject(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &object) == nil && object != nil
 }
 
-// toCallToolResult returns result as the SDK's tool result, with each block as a text content block.
+// imageResult presents verified bytes as native image content. Choose the
+// media type from the payload, independent of the name supplied by the caller.
+func imageResult(data []byte) (ToolResult, bool) {
+	switch media := http.DetectContentType(data); media {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return ToolResult{Content: []Content{{Type: "image", MIMEType: media, Data: data}}}, true
+	default:
+		return ToolResult{}, false
+	}
+}
+
+// toCallToolResult converts each block to the corresponding SDK content type.
 func toCallToolResult(result ToolResult) *mcp.CallToolResult {
 	content := make([]mcp.Content, 0, len(result.Content))
 	for _, block := range result.Content {
-		content = append(content, &mcp.TextContent{Text: block.Text})
+		if block.Type == "image" {
+			content = append(content, &mcp.ImageContent{MIMEType: block.MIMEType, Data: block.Data})
+		} else {
+			content = append(content, &mcp.TextContent{Text: block.Text})
+		}
 	}
 	return &mcp.CallToolResult{Content: content, IsError: result.IsError}
 }

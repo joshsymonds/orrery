@@ -2,6 +2,7 @@ package stepmcp
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -131,7 +132,7 @@ func evidenceTools(evidence enginev1connect.EvidenceClient, clock rpcretry.Clock
 			Description: "Return one artifact of an evidence run by its path, or the run's stdout log when name is omitted, " +
 				"or its stderr log with stderr. UTF-8 bytes come back as numbered text lines: the last lines lines, " +
 				"40 by default; before pages backward to lines numbered below it; match keeps only lines that contain it. " +
-				"Other bytes come back as base64.",
+				"Image artifacts display directly. Other binary data comes back as base64.",
 			InputSchema: getInput,
 			Handler:     evidenceGetHandler(evidence, clock),
 		},
@@ -245,6 +246,14 @@ func evidenceGetHandler(evidence enginev1connect.EvidenceClient, clock rpcretry.
 			})
 		if err != nil {
 			return toolFailure(err), nil
+		}
+		if args.Name != "" {
+			if result, ok := imageResult(got.Msg.GetData()); ok {
+				if got.Msg.GetHash() != fmt.Sprintf("%x", sha256.Sum256(got.Msg.GetData())) {
+					return toolFailure(errors.New("image digest differs from the retained artifact")), nil
+				}
+				return result, nil
+			}
 		}
 		return ToolResult{Content: []Content{{Type: textContentType, Text: evidenceGetText(args, got.Msg)}}}, nil
 	}

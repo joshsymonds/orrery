@@ -50,13 +50,22 @@ func proofTool(client orreryv1connect.ProofsClient) (Tool, error) {
 		Name:        "proof_get",
 		Step:        true,
 		InputSchema: schema,
-		Description: "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. A claim is not a run.",
+		Description: "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. Image artifacts display directly. A claim is not a run.",
 		Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 			var q ProofQuery
 			if err := decodeArguments(call.Arguments, &q); err != nil {
 				return ToolResult{}, err
 			}
-			text, err := q.Read(ctx, client)
+			page, err := q.page(ctx, client)
+			if err != nil {
+				return toolFailure(err), nil
+			}
+			if q.Kind == "artifact" {
+				if result, ok := imageResult(page.Artifact); ok {
+					return result, nil
+				}
+			}
+			text, err := proofPageJSON(page)
 			if err != nil {
 				return toolFailure(err), nil
 			}
@@ -67,21 +76,36 @@ func proofTool(client orreryv1connect.ProofsClient) (Tool, error) {
 
 // Read returns just the requested page as protobuf JSON, including optional empty bytes.
 func (q ProofQuery) Read(ctx context.Context, client orreryv1connect.ProofsClient) (string, error) {
-	req, err := q.request()
+	page, err := q.page(ctx, client)
 	if err != nil {
 		return "", err
 	}
+	return proofPageJSON(page)
+}
+
+func (q ProofQuery) page(ctx context.Context, client orreryv1connect.ProofsClient) (*v1.ProofsGetResponse, error) {
+	req, err := q.request()
+	if err != nil {
+		return nil, err
+	}
 	if client == nil {
-		return "", errors.New("proofs unavailable: there is no orreryd connection")
+		return nil, errors.New("proofs unavailable: there is no orreryd connection")
 	}
 	response, err := client.Get(ctx, connect.NewRequest(req))
 	if err != nil {
-		return "", fmt.Errorf("proof_get: %w", err)
+		return nil, fmt.Errorf("proof_get: %w", err)
 	}
 	if response == nil || response.Msg == nil || !proof.ContextAnswered(req, response.Msg) {
-		return "", proof.ErrUnavailable
+		return nil, proof.ErrUnavailable
 	}
-	data, err := protojson.Marshal(response.Msg)
+	if req.GetArtifact() == nil && response.Msg.Artifact != nil {
+		return nil, proof.ErrIntegrity
+	}
+	return response.Msg, nil
+}
+
+func proofPageJSON(page *v1.ProofsGetResponse) (string, error) {
+	data, err := protojson.Marshal(page)
 	if err != nil {
 		return "", fmt.Errorf("encode proof page: %w", err)
 	}
