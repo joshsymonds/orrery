@@ -696,7 +696,10 @@ func (exchange *projectExchange) verifyReport(report *v1.ProofRecord_Observation
 		}
 		refs[out.Name] = out
 	}
-	return exchange.verifyMembers(report.Members, refs)
+	if err := exchange.verifyMembers(report.Members, refs); err != nil {
+		return err
+	}
+	return exchange.verifyClaimOutputs(report, refs)
 }
 
 func (exchange *projectExchange) verifyMembers(

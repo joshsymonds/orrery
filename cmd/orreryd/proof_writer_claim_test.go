@@ -97,3 +97,33 @@ func TestCompositionClaimScope(t *testing.T) {
 		t.Errorf("a provisional release still requires both final claims: %+v %v", claims, err)
 	}
 }
+
+func TestRequirementOutputScope(t *testing.T) {
+	t.Parallel()
+	epic := store.ChangeRow{
+		Requirements: []store.ChangeRequirement{
+			{ID: "R1", Item: evidence.Item{Capture: []string{"./card"}, Artifacts: []string{"card.png"}}},
+			{ID: "R2", Item: evidence.Item{Capture: []string{"./trace"}, Artifacts: []string{"trace.txt"}}},
+		},
+		Tasks: []store.ChangeTask{{Seq: 1, Requirements: []string{"R1"}, Contributes: []string{"R2"}}},
+	}
+	in := proof.InputRequest{Receiver: &v1.ProofRecord_Consumer{Phase: "claim", Scope: &v1.ProofRecord_Scope{}}}
+	p := new(productionStages)
+	for _, stage := range []struct {
+		spec proof.ActivationSpec
+		want []string
+	}{
+		{proof.ActivationSpec{Node: "merge", Composition: &proof.Composition{Tasks: []int64{1}}}, []string{"card.png"}},
+		{proof.ActivationSpec{}, []string{"card.png", "trace.txt"}},
+		{proof.ActivationSpec{Requirement: "R2", Delivery: []proof.DeliveryMember{{Change: "delivered"}}}, []string{"trace.txt"}},
+	} {
+		claims, _, err := p.projectClaims(t.Context(), epic, stage.spec, in)
+		var got []string
+		for _, claim := range claims {
+			got = append(got, claim.Artifacts...)
+		}
+		if err != nil || !slices.Equal(got, stage.want) {
+			t.Errorf("outputs %v, want %v: %v", got, stage.want, err)
+		}
+	}
+}

@@ -30,9 +30,9 @@ func ValidateDeliveryPolicy(row store.ChangeRow) error {
 
 func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error {
 	for _, req := range row.Requirements {
-		if !ordinaryTestItem(req.Item) {
+		if !reviewedRequirement(req.Item) {
 			return fmt.Errorf(
-				"requirement %s needs a pre-release verifier test with a capture and test files. Separate judges, artifacts and supplied files need independent evidence: %w",
+				"requirement %s needs a pre-release verifier command with test files for a test or named outputs for a capture. Separate judges and supplied files need independent evidence: %w",
 				req.ID,
 				proof.ErrInvalid,
 			)
@@ -57,9 +57,11 @@ func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error 
 	return nil
 }
 
-func ordinaryTestItem(item evidence.Item) bool {
-	return item.Judge == "verifier" && item.Kind == evidence.KindTest && !item.AfterRelease &&
-		len(item.Capture) != 0 && len(item.Tests) != 0 && len(item.Artifacts) == 0 && len(item.Supplied) == 0
+func reviewedRequirement(item evidence.Item) bool {
+	if item.Judge != "verifier" || item.AfterRelease || len(item.Supplied) != 0 || len(evidence.Check(item)) != 0 {
+		return false
+	}
+	return item.Kind == evidence.KindTest || item.Kind == evidence.KindCapture && len(item.Artifacts) > 0
 }
 
 // taskEvidenceBindings distinguishes a policy that assesses captures at release from
