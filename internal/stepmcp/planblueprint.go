@@ -8,6 +8,7 @@ import (
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Read the agreement, never a Change's partial specification. An owner body
@@ -64,9 +65,10 @@ type blueprintDetail struct {
 }
 
 type scenarioProgress struct {
-	ID           string                `json:"id"`
-	Definition   string                `json:"definition"`
-	Verification []requirementProgress `json:"verification,omitempty"`
+	ID            string                `json:"id"`
+	Definition    string                `json:"definition"`
+	OwnerObserved *bool                 `json:"ownerObserved,omitempty"`
+	Verification  []requirementProgress `json:"verification,omitempty"`
 }
 
 type requirementProgress struct {
@@ -96,7 +98,7 @@ func (a planGetArgs) blueprint(record *v1.DeliveryRecord, paged pageArgs) (strin
 		detail := blueprintDetail{Version: version, Repository: agreement.GetRepository(), Blueprint: raw}
 		// Proof belongs to the selected agreement, not a different owner baseline.
 		if a.Part == planBlueprintPart {
-			detail.Progress = blueprintProgress(bp, record.GetRequirements())
+			detail.Progress = blueprintProgress(bp, record)
 		}
 		text, marshalErr := json.Marshal(detail)
 		if marshalErr != nil {
@@ -109,7 +111,9 @@ func (a planGetArgs) blueprint(record *v1.DeliveryRecord, paged pageArgs) (strin
 
 // Expose each recorded verdict independently. Applicable evidence can also
 // establish a failure, and a settled definition says nothing about delivery.
-func blueprintProgress(bp *enginev1.DesignBlueprint, requirements []*v1.DeliveryRequirement) []scenarioProgress {
+func blueprintProgress(bp *enginev1.DesignBlueprint, record *v1.DeliveryRecord) []scenarioProgress {
+	requirements := record.GetRequirements()
+	observed := store.OwnerObservedDelivery(record)
 	byID := make(map[string]requirementProgress, len(requirements))
 	for _, req := range requirements {
 		row := requirementProgress{Requirement: req.GetId(), Verdict: req.GetVerdict().GetVerdict()}
@@ -128,6 +132,9 @@ func blueprintProgress(bp *enginev1.DesignBlueprint, requirements []*v1.Delivery
 		if scenario.GetOpen() != "" {
 			item.Definition = "open"
 		} else {
+			if scenario.GetOwnerJudgment() {
+				item.OwnerObserved = &observed
+			}
 			for _, id := range scenario.GetRequirements() {
 				if row, ok := byID[id]; ok {
 					item.Verification = append(item.Verification, row)
