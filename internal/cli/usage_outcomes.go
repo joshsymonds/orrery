@@ -75,11 +75,7 @@ const outcomeScope = "Lifetime, known costs of finalized step requests only. Led
 type outcomeKey struct{ epic, label string }
 
 func (q *outcomeQuery) collect(ctx context.Context, tx, costs *sql.Tx) (outcomeReport, error) {
-	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{},
-		ByDesign: spendByID{}, ByContract: spendByID{}, ByChange: spendByID{}}
-	if q.unfiltered() {
-		report.UnattributedSteps = new(int)
-	}
+	report := q.emptyReport()
 	selected := make(map[outcomeKey]*outcomeRow)
 	linked := make(map[outcomeKey]bool)
 	parents := make(map[string]bool)
@@ -455,3 +451,12 @@ const outcomeEvidence = `SELECT r.epic, r.id,
 FROM epic_requirements r LEFT JOIN evidence_runs ev
     ON ev.epic = r.epic AND ev.item = r.id AND ev.spec = r.item AND ev.passed = 1
 WHERE $1::text = '' OR r.epic = $1::text GROUP BY r.epic, r.id, r.position ORDER BY r.epic, r.position`
+
+func (q *outcomeQuery) emptyReport() outcomeReport {
+	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{},
+		ByDesign: spendByID{}, ByContract: spendByID{}, ByChange: spendByID{}}
+	if q.unfiltered() {
+		report.UnattributedSteps = new(int)
+	}
+	return report
+}

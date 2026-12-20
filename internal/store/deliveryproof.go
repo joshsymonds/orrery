@@ -50,16 +50,8 @@ func loadDeliveryEvidence(ctx context.Context, db sqlcgen.DBTX, record *v1.Deliv
 	if err := bindDeliveryProof(ctx, db, record, changes); err != nil {
 		return err
 	}
-	// Without proof pins the snapshot has only the evidence digest. Blueprint
-	// observations need the same stable combination key as pinned deliveries.
-	if !strings.Contains(record.Snapshot, ".") {
-		body, err := decodeEpicContract(record.Body)
-		if err != nil {
-			return err
-		}
-		if len(body.GetBlueprints()) != 0 {
-			record.Snapshot = combinationKey(record, changes) + "." + record.Snapshot
-		}
+	if err := bindBlueprintCombination(record, changes); err != nil {
+		return err
 	}
 	if record.GetState() == deliveryRunning {
 		record.State = PhaseVerifying
@@ -373,4 +365,20 @@ func legacyDeliverySnapshot(record *v1.DeliveryRecord, changes map[string]*deliv
 		strings.Join(facts, "\n"),
 	)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+}
+
+// Without proof pins the snapshot has only the evidence digest. Blueprint
+// observations need the same stable combination key as pinned deliveries.
+func bindBlueprintCombination(record *v1.DeliveryRecord, changes map[string]*deliveryRevisions) error {
+	if strings.Contains(record.Snapshot, ".") {
+		return nil
+	}
+	body, err := decodeEpicContract(record.Body)
+	if err != nil {
+		return err
+	}
+	if len(body.GetBlueprints()) != 0 {
+		record.Snapshot = combinationKey(record, changes) + "." + record.Snapshot
+	}
+	return nil
 }

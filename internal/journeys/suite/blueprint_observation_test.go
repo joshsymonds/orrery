@@ -114,8 +114,8 @@ func (d *delivery) observePublished(ctx context.Context, rec journeys.Recorder) 
 	if err != nil {
 		return errors.New("owner could not answer")
 	}
-	if err = d.rt.awaitJudgment(ctx, rec); err != nil {
-		return err
+	if waitErr := d.rt.awaitJudgment(ctx, rec); waitErr != nil {
+		return waitErr
 	}
 	result, err := owner.Read(ctx, c, director.DesignID)
 	if err != nil || fulfilledRevision(result) != rev || !combinedReady(result) {
