@@ -94,7 +94,7 @@ func (s *Store) OrdinaryConversation(ctx context.Context, session string) (Ordin
 // MissedDirectorHeadlines recovers a lost turn-end wake on restart. The usual
 // due query covers strictly newer turns. Check ties only for single-Design
 // sessions where the projected reply differs from the stored summary.
-func (s *Store) MissedDirectorHeadlines(ctx context.Context) ([]string, error) {
+func (s *Store) MissedDirectorHeadlines(ctx context.Context) (ids []string, err error) {
 	rows, err := s.read.QueryContext(ctx, `WITH directors AS (
  SELECT COALESCE((SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1),
   g.conversation) AS session_id FROM designs g
@@ -107,8 +107,7 @@ func (s *Store) MissedDirectorHeadlines(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read missed Director headlines: %w", err)
 	}
-	defer rows.Close()
-	var ids []string
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
