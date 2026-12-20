@@ -103,6 +103,9 @@ func authorizeDeliveryDecision(
 	if authErr := checkDeliveryAuthority(ctx, db, current, actor, session, rows); authErr != nil {
 		return authErr
 	}
+	if err := checkBlueprintRevision(ctx, db, current, decision, actor); err != nil {
+		return err
+	}
 	if actor == StageMakerOwnerConversation {
 		if err := checkBeginMessage(ctx, db, current, decision, session); err != nil {
 			return err
@@ -231,6 +234,7 @@ func checkDeliveryAction(req *v1.DeliveryDecideRequest, current *v1.DeliveryReco
 		if begun || current.GetPlan() == nil {
 			return errors.New("begin requires an unstarted agreement with a proposed plan")
 		}
+		return validateDeliveryPlan(current.GetContract(), current.GetBody(), current.GetPlan(), nil)
 	case deliveryRevise, deliveryAsk, deliveryJudge, deliveryAccept, deliveryReject:
 		if !begun {
 			return errors.New("begin work with owner acceptance before revising or judging delivery")

@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/blueprint"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -22,6 +23,9 @@ func validateDeliveryPlan(contract, body string, plan *v1.DeliveryPlan, previous
 	agreement, err := decodeEpicContract(body)
 	if err != nil {
 		return err
+	}
+	if err = blueprint.Validate(agreement); err != nil {
+		return fmt.Errorf("agreement: %w", err)
 	}
 	if agreement.GetId() != contract {
 		return fmt.Errorf("agreement id %q does not match contract %s", agreement.GetId(), contract)
@@ -65,6 +69,9 @@ func validateDeliveryProjection(change, previous *v1.DeliveryChange, owners map[
 	specification, err := DeliverySpecification(change)
 	if err != nil {
 		return err
+	}
+	if len(specification.GetBlueprints()) != 0 {
+		return errors.New("keep blueprints in the agreement; assign only local requirements in each change")
 	}
 	// A delivered specification records what shipped. A later graph can
 	// reassign or drop those obligations without rewriting that specification.

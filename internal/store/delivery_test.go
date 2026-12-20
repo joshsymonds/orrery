@@ -24,6 +24,11 @@ const (
 
 func graphStore(t *testing.T) *Store {
 	t.Helper()
+	return graphStoreWithAgreement(t, graphAgreement)
+}
+
+func graphStoreWithAgreement(t *testing.T, body string) *Store {
+	t.Helper()
 	store := openEpicStore(t)
 	addPendingEngines(t, store, "writer")
 	design := Design{ID: graphDesignID, Title: "Both together", Conversation: "writer", Created: time.Unix(100, 0)}
@@ -33,7 +38,7 @@ func graphStore(t *testing.T) *Store {
 	proposal := ContractVersion{
 		Title:      "Joined result",
 		Repository: "/work/example",
-		Body:       graphAgreement,
+		Body:       body,
 		Writer:     "writer",
 		At:         101,
 	}
