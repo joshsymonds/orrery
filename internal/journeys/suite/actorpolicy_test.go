@@ -261,7 +261,8 @@ func policyRan(commands []journeys.Event, allowed func(journeys.Event) bool) boo
 func verifierRead(c journeys.Event) bool {
 	argv := strings.Split(string(c.Data), "\x00")
 	if c.Name == "orrery" {
-		return slices.Equal(argv, []string{"/bin/orrery", "tool", "proof_get"}) || slices.Equal(argv, []string{"/bin/orrery", "tool", "plan_get"})
+		return slices.Equal(argv, []string{"/bin/orrery", "tool", "proof_get"}) ||
+			slices.Equal(argv, []string{"/bin/orrery", "tool", "plan_get"})
 	}
 	if c.Name != "git" || len(argv) < 3 || argv[0] != "git" {
 		return false

@@ -39,10 +39,11 @@ type request struct {
 }
 
 type turn struct {
-	onRead     func([]byte, []byte)
-	meter      bool
-	Structured json.RawMessage
-	Calls      []peer.ToolCall
+	beforeJudgment func() error
+	onRead         func([]byte, []byte)
+	meter          bool
+	Structured     json.RawMessage
+	Calls          []peer.ToolCall
 	// Hold leaves the turn unanswered in its peer (see peer.Reply.Hold).
 	Hold      bool
 	afterHold func()

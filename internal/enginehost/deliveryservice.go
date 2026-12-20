@@ -57,7 +57,11 @@ func (s *deliveryService) Get(
 
 // Only read a pinned file from the selected agreement version on its host.
 // Apply the same inline byte ceiling as supplied evidence before fetching the blob.
-func (s *deliveryService) pinnedFile(ctx context.Context, record *v1.DeliveryRecord, ref *v1.DeliveryGetRequest_Reference) (*connect.Response[v1.DeliveryGetResponse], error) {
+func (s *deliveryService) pinnedFile(
+	ctx context.Context,
+	record *v1.DeliveryRecord,
+	ref *v1.DeliveryGetRequest_Reference,
+) (*connect.Response[v1.DeliveryGetResponse], error) {
 	if ref.GetBlueprint() == "" || ref.Index == nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, "give a Blueprint id and zero-based reference index")
 	}
@@ -72,7 +76,14 @@ func (s *deliveryService) pinnedFile(ctx context.Context, record *v1.DeliveryRec
 	if err != nil {
 		return nil, deliveryError(err)
 	}
-	data, err := blueprint.ReadReference(ctx, host, &agreement, ref.GetBlueprint(), int(ref.GetIndex()), evidenceMaxKeptBytes)
+	data, err := blueprint.ReadReference(
+		ctx,
+		host,
+		&agreement,
+		ref.GetBlueprint(),
+		int(ref.GetIndex()),
+		evidenceMaxKeptBytes,
+	)
 	if err != nil {
 		return nil, refuseEpic(connect.CodeFailedPrecondition, err.Error())
 	}

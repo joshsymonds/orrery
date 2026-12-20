@@ -677,7 +677,14 @@ func TestRequiredClaimOutput(t *testing.T) {
 		m := &v1.ProofRecord_Member{Name: "accepted", Witness: "image", State: proofIntact}
 		report := &v1.ProofRecord_Observation{Integrity: proofIntact, Members: []*v1.ProofRecord_Member{m}}
 		if tc.name != "" {
-			out := &v1.ProofRecord_Output{Run: "attempt", Kind: tc.kind, Name: tc.name, Sha256: strings.Repeat("a", 64), Size: new(int64(7)), Integrity: proofIntact}
+			out := &v1.ProofRecord_Output{
+				Run:       "attempt",
+				Kind:      tc.kind,
+				Name:      tc.name,
+				Sha256:    strings.Repeat("a", 64),
+				Size:      new(int64(7)),
+				Integrity: proofIntact,
+			}
 			report.Outputs = []*v1.ProofRecord_Output{out}
 			if tc.linked {
 				m.Outputs = report.Outputs

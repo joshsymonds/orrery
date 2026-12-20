@@ -30,7 +30,7 @@ type planGetArgs struct {
 	Change    string  `json:"change,omitempty"`
 	Version   int64   `json:"version,omitempty"`
 	Plan      int64   `json:"plan,omitempty"`
-	Snapshot  string  `json:"snapshot,omitempty" jsonschema:"Snapshot from a judge decision to read its exact historical proof"`
+	Snapshot  string  `json:"snapshot,omitempty"  jsonschema:"Snapshot from a judge decision to read its exact historical proof"`
 	Part      string  `json:"part,omitempty"`
 	Key       string  `json:"key,omitempty"`
 	Offset    *int    `json:"offset,omitempty"`
@@ -88,7 +88,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: decide,
 			Handler:     planDecideHandler(client),
-			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
+			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. For required owner observations use ask with the delivered snapshot and no edits. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
 		},
 	}, nil
 }
@@ -111,21 +111,7 @@ func planGetHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 			return toolFailure(err), nil
 		}
 		if args.Part == planReferencePart {
-			data := got.Msg.GetReference()
-			if data == nil {
-				return ToolResult{}, errors.New("pinned file unavailable")
-			}
-			if result, ok := imageResult(data); ok {
-				if args.Offset != nil || args.Limit != nil {
-					return ToolResult{}, errors.New("read the image without text paging")
-				}
-				return result, nil
-			}
-			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-				return ToolResult{}, errors.New("extract binary files with orrery blueprint extract")
-			}
-			text := pageText(args.Part, string(data), pageArgs{offset: args.Offset, limit: args.Limit})
-			return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
+			return args.referenceResult(got.Msg.GetReference())
 		}
 		text, err := args.read(got.Msg.GetRecord())
 		if err != nil {
@@ -133,6 +119,23 @@ func planGetHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 		}
 		return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 	}
+}
+
+func (args planGetArgs) referenceResult(data []byte) (ToolResult, error) {
+	if data == nil {
+		return ToolResult{}, errors.New("pinned file unavailable")
+	}
+	if result, ok := imageResult(data); ok {
+		if args.Offset != nil || args.Limit != nil {
+			return ToolResult{}, errors.New("read the image without text paging")
+		}
+		return result, nil
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return ToolResult{}, errors.New("extract binary files with orrery blueprint extract")
+	}
+	text := pageText(args.Part, string(data), pageArgs{offset: args.Offset, limit: args.Limit})
+	return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 }
 
 func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {

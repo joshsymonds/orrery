@@ -74,6 +74,14 @@ note = "Run the CLI example when a Go file changes."
 		}
 		return d.standard(ctx, t)
 	}
+	name := "ordinary-refusal"
+	if skip {
+		name = "ordinary-skip"
+	}
+	return d.refused(name, finding)
+}
+
+func (d *delivery) refused(name, finding string) journeys.Scenario {
 	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		reviewed := false
 		e, err := rec.Await(ctx, func(e journeys.Event) bool {
@@ -101,10 +109,7 @@ note = "Run the CLI example when a Go file changes."
 		return gateFacts(ctx, d.rt, rec)
 	}
 	sc := d.scenario()
-	sc.Name = "ordinary-refusal"
-	if skip {
-		sc.Name = "ordinary-skip"
-	}
+	sc.Name = name
 	sc.Sad = true
 	sc.Smoke = false
 	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return s == "publication" })

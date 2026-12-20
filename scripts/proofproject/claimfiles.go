@@ -51,5 +51,10 @@ func measureFile(root *os.Root, path string) (*v1.ProofRecord_Output, error) {
 	if err != nil || size != before.Size() {
 		return nil, fmt.Errorf("incomplete output")
 	}
-	return &v1.ProofRecord_Output{Kind: "artifact", Size: &size, Sha256: fmt.Sprintf("%x", h.Sum(nil)), Integrity: observed}, nil
+	return &v1.ProofRecord_Output{
+		Kind:      "artifact",
+		Size:      &size,
+		Sha256:    fmt.Sprintf("%x", h.Sum(nil)),
+		Integrity: observed,
+	}, nil
 }

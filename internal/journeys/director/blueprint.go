@@ -13,7 +13,12 @@ func Terminal(commit string) *enginev1.DesignBlueprint {
 		Id: "terminal", Title: "First launch", Revision: 1,
 		References: []*enginev1.EvidenceSource{{Commit: commit, Path: "design/terminal.txt"}},
 		Scenarios: []*enginev1.BlueprintScenario{
-			{Id: "print", Stimulus: "Run greeting without arguments.", Expected: "Match the demonstrated line, including punctuation.", Requirements: []string{requirement}},
+			{
+				Id:           "print",
+				Stimulus:     "Run greeting without arguments.",
+				Expected:     "Match the demonstrated line, including punctuation.",
+				Requirements: []string{requirement},
+			},
 			{Id: "color", Open: "Choose colors after trying a dark terminal."},
 		},
 		Clarifications: []string{"The shell prompt identifies the input. Only the next line is program output."},

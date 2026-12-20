@@ -59,7 +59,13 @@ func ReadReference(
 
 // Query the commit and its literal tree entry together. Checking the resolved name also rejects
 // an abbreviated SHA-256 or a ref masquerading as an object ID. Never follow links or run filters.
-func referenceBlob(ctx context.Context, host hostexec.Host, repo string, ref *v1.EvidenceSource, maxBytes int64) (string, error) {
+func referenceBlob(
+	ctx context.Context,
+	host hostexec.Host,
+	repo string,
+	ref *v1.EvidenceSource,
+	maxBytes int64,
+) (string, error) {
 	if repo == "" {
 		return "", fmt.Errorf("missing agreement repository")
 	}
@@ -87,7 +93,10 @@ func referenceBlob(ctx context.Context, host hostexec.Host, repo string, ref *v1
 		return "", fmt.Errorf("invalid size for %s", path)
 	}
 	if maxBytes > 0 && size > maxBytes {
-		return "", fmt.Errorf("%s exceeds the inline file limit. Use orrery blueprint extract on the pinned package", path)
+		return "", fmt.Errorf(
+			"%s exceeds the inline file limit. Use orrery blueprint extract on the pinned package",
+			path,
+		)
 	}
 	return blob, nil
 }

@@ -14,6 +14,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
@@ -43,7 +44,12 @@ func terminalProject(d *delivery, line string) {
 	d.prompt = "Make the CLI match design/terminal.txt. Leave color open."
 	d.files["design/terminal.txt"] = "$ greeting\n" + line + "\n"
 	d.files["capture_test.go"] = terminalCapture
-	d.files["greeting_test.go"] = strings.Replace(d.files["greeting_test.go"], "if got :=", "captureTerminal(t)\n\tif got :=", 1)
+	d.files["greeting_test.go"] = strings.Replace(
+		d.files["greeting_test.go"],
+		"if got :=",
+		"captureTerminal(t)\n\tif got :=",
+		1,
+	)
 	d.propose = func(ctx context.Context, call director.Call, repo, host string, when time.Time) error {
 		return director.ProposeTerminal(ctx, call, repo, host, when, *d.initial.Load())
 	}
@@ -52,21 +58,7 @@ func terminalProject(d *delivery, line string) {
 func blueprintDelivery() journeys.Scenario {
 	d := newDelivery()
 	terminalProject(d, "hello")
-	d.participant = func(ctx context.Context, t *turn) (string, error) {
-		if t.role == "director" && strings.Contains(t.Prompt, d.prompt) {
-			return d.standard(ctx, t)
-		}
-		expected, err := d.terminalReference(t)
-		if err != nil {
-			return "", err
-		}
-		observed := watchCapture(t)
-		reply, err := d.standard(ctx, t)
-		if err == nil && (t.role == "verifier" || t.role == "director") && *observed != expected {
-			return "", fmt.Errorf("%s did not compare retained CLI output", t.role)
-		}
-		return reply, err
-	}
+	d.participant = d.terminalTurn
 	sc := checkedProposal(d, func(events []journeys.Event) map[string]int {
 		b := ordinaryCommands(events)
 		for _, role := range []string{"planner", "implementer", "verifier", "director"} {
@@ -81,7 +73,13 @@ func blueprintDelivery() journeys.Scenario {
 }
 
 func (d *delivery) terminalReference(t *turn) (string, error) {
-	selector := map[string]any{"contract": director.ContractID, "version": 1, "plan": 1, "part": "blueprint", "key": "terminal"}
+	selector := map[string]any{
+		"contract": director.ContractID,
+		"version":  1,
+		"plan":     1,
+		"part":     "blueprint",
+		"key":      "terminal",
+	}
 	if t.role != "director" {
 		delete(selector, "contract")
 		selector["change"] = director.ChangeID
@@ -95,7 +93,9 @@ func (d *delivery) terminalReference(t *turn) (string, error) {
 		Blueprint json.RawMessage
 		Progress  []struct{ ID, Definition string }
 	}
-	if err != nil || json.Unmarshal(out, &page) != nil || len(page.Progress) != 2 || page.Progress[0].Definition != "defined" || page.Progress[1].Definition != "open" {
+	if err != nil || json.Unmarshal(out, &page) != nil || len(page.Progress) != 2 ||
+		page.Progress[0].Definition != "defined" ||
+		page.Progress[1].Definition != "open" {
 		return "", fmt.Errorf("%s cannot read the agreed demonstration", t.role)
 	}
 	want := director.Terminal(*d.initial.Load())
@@ -121,9 +121,88 @@ func watchCapture(t *turn) *string {
 	t.onRead = func(in, out []byte) {
 		var q stepmcp.ProofQuery
 		var reply v1.ProofsGetResponse
-		if json.Unmarshal(in, &q) == nil && q.Kind == "artifact" && q.Name == "claims/0/terminal.txt" && protojson.Unmarshal(out, &reply) == nil {
+		if json.Unmarshal(in, &q) == nil && q.Kind == "artifact" && q.Name == "claims/0/terminal.txt" &&
+			protojson.Unmarshal(out, &reply) == nil {
 			observed = string(reply.GetArtifact())
 		}
 	}
 	return &observed
+}
+
+// Same green TestGreeting and release gate. An omitted exclamation mark is
+// visible only by comparing the actual CLI transcript with the accepted pin.
+func blueprintMismatch() journeys.Scenario {
+	d := newDelivery()
+	terminalProject(d, "hello!")
+	d.participant = func(ctx context.Context, t *turn) (string, error) {
+		if t.role == "director" && !strings.Contains(t.Prompt, d.prompt) {
+			if strings.Contains(t.Prompt, "verify the combined delivered result.") {
+				return "", errors.New("mismatch reached fulfillment")
+			}
+			return "Correct the missing punctuation before publishing.", nil
+		}
+		return d.terminalTurn(ctx, t)
+	}
+	return d.refused("blueprint-mismatch", "agreement")
+}
+
+func (d *delivery) terminalTurn(ctx context.Context, t *turn) (string, error) {
+	if t.role == "director" && strings.Contains(t.Prompt, d.prompt) {
+		return d.standard(ctx, t)
+	}
+	if !strings.Contains(t.Prompt, "## Accepted Blueprints") || !strings.Contains(t.Prompt, "terminal@1") ||
+		!strings.Contains(t.Prompt, `"part":"blueprint"`) {
+		return "", fmt.Errorf("%s was not given the accepted demonstration", t.role)
+	}
+	expected, err := d.terminalReference(t)
+	if err != nil {
+		return "", err
+	}
+	switch t.role {
+	case "verifier":
+		if pubErr := d.noPublication(ctx); pubErr != nil {
+			return "", pubErr
+		}
+		raw, reviewErr := terminalReview(ctx, t, expected)
+		if reviewErr != nil {
+			return "", reviewErr
+		}
+		t.Structured = raw
+		return string(raw), observeParticipant(t, string(raw))
+	case "director":
+		observed := watchCapture(t)
+		t.beforeJudgment = func() error {
+			if *observed != expected {
+				return errors.New("combined CLI capture differs from approved example")
+			}
+			return nil
+		}
+	}
+	return d.standard(ctx, t)
+}
+
+func terminalReview(ctx context.Context, t *turn, expected string) ([]byte, error) {
+	p, err := parseOrdinaryReview(t.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	observed := watchCapture(t)
+	return reviewWithChanges(ctx, t, p, func(call witness.Call, brief ordinaryBrief) ([]ordinaryChallenge, error) {
+		checks, err := ordinaryChanges(call, brief)
+		if err != nil {
+			return nil, err
+		}
+		if *observed == "" {
+			return nil, errors.New("reviewer never received a CLI capture")
+		}
+		for _, check := range checks {
+			if check.Blocking {
+				return nil, errors.New("unexpected independent finding before comparison")
+			}
+		}
+		return append(checks, ordinaryChallenge{Source: "agreement", Duty: "conformance",
+			Challenge: "Does the program match the example, including punctuation?",
+			Finding:   fmt.Sprintf("Terminal r1 shows %q. The candidate printed %q.", expected, *observed),
+			Blocking:  *observed != expected}), nil
+	})
 }

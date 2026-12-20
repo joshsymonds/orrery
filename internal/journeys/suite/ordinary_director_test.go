@@ -64,6 +64,11 @@ func (d *delivery) ordinaryFulfill(ctx context.Context, t *turn) (string, error)
 	if want := ordinaryObligations(); !slices.Equal(assessed, want) {
 		return "", fmt.Errorf("the Director assessed obligations %v, want %v", assessed, want)
 	}
+	if t.beforeJudgment != nil {
+		if err := t.beforeJudgment(); err != nil {
+			return "", err
+		}
+	}
 	if err := director.Judge(ctx, t.call); err != nil {
 		return "", err
 	}
