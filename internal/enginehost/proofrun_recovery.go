@@ -399,9 +399,7 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 			!slices.Equal(application.RemainingObligationIds, []string{owner.Obligation.GetId()}) {
 			return proof.ErrIntegrity
 		}
-		// A replacement can still supply a report. The coordinator delivers
-		// again after durable completion and on every subsequent resume.
-		if driver.work.Completed == nil {
+		if !driver.refusalDue(owner.Expectation.GetExpectation().GetMember()) {
 			return nil
 		}
 		// A caller without a durable stage still consumes the delivery
@@ -426,6 +424,16 @@ func (driver *runDriver) receive(ctx context.Context, owner proof.Ownership, rec
 		return proof.ErrIntegrity
 	}
 	return driver.review(ctx, owner, rec, applied, assessed)
+}
+
+// Completion redelivers every report. A replacement only delivers remaining
+// members, so record a bound sibling's refusal before it leaves the group.
+func (driver *runDriver) refusalDue(member string) bool {
+	if driver.work.Completed != nil {
+		return true
+	}
+	return driver.work.WorkID != "" && driver.auth.Access.Stage.Key() != "" &&
+		len(driver.work.Remaining) > 0 && !slices.Contains(driver.work.Remaining, member)
 }
 
 func (driver *runDriver) applicationRequest(owner proof.Ownership, rec *proof.Record) (*proof.Record, error) {
