@@ -293,6 +293,10 @@ func (m ProofModel) prepare(
 	if req.GetRequest().GetRecovery() != nil {
 		role.Priorities = proofPriority + "Judge only this interrupted work. Inspect relevant observations and diagnostic outputs as needed. Treat missing artifacts as uncertainty."
 	}
+	if fields == claimFields {
+		// The general guide asks for measurement and reuse checks that belong after identification.
+		role.Priorities = proofPriority
+	}
 	if req.GetRequest().GetSelection() != nil {
 		history, readErr := role.Page(ctx, "history", "", "")
 		if readErr != nil {
@@ -636,6 +640,34 @@ func (m ProofModel) bound(req *proof.Record) bool {
 		req.Scope.GetChange() != "" && m.Start.Epic == req.Scope.Change
 }
 
+const claimFields = "assertion tests literal basis"
+
+func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
+	scope := "Identify only this item's contribution."
+	if receiver.Requirement != "" {
+		scope += fmt.Sprintf(
+			" The full Requirement %s in review.assertion gives context and may need other evidence.",
+			receiver.Requirement,
+		)
+	}
+	return fmt.Sprintf(
+		`Before running the capture, identify the specific assertion for task %s version %d try %d slot %d.
+Inspect the solution source at solution revision %s. The red receiver's scope.candidate is the task base %s. The agreement base is %s. Prior attempts and their candidate revisions are context only.
+%s Derive the assertion and every required exact test and subtest name from the authorized evidence item and solution source. Give the declared literal name=value or an empty string.
+Do not run the capture or infer expectations from results. No observed results are required. Execution and assertion verdicts come later.
+Choose the expected basis. With test overlays, defect expects failure on the base and success on the solution. Already passing at base is "already satisfied". A "preservation" control requires separate proof of the change and cannot stand alone. Without overlays, "direct" needs a distinguishing baseline and "explicit absence" proves only the stated absence.
+Explain your choice and put non-blocking caveats in reason. Leave uncertainties empty unless material unresolved ambiguity prevents identifying this witness. Each entry blocks capture. State exactly what remains unclear and what would resolve it.`,
+		receiver.Task,
+		receiver.TaskVersion,
+		receiver.TaskTry,
+		receiver.GetSlot(),
+		m.Start.Revision,
+		receiver.Scope.GetCandidate(),
+		receiver.Scope.GetBase(),
+		scope,
+	)
+}
+
 // IdentifyClaim derives expectations before discovery or execution. The caller
 // supplies the authorized item and receiver, never a report or a test inventory.
 func (m ProofModel) IdentifyClaim(
@@ -667,8 +699,8 @@ func (m ProofModel) IdentifyClaim(
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: req},
-		"Before running the capture, identify the specific assertion and every required exact test and subtest name from the authorized evidence. Inspect the test source at the solution revision where needed. Never infer requirements from observed results. Give literal name=value if declared, otherwise empty. Choose basis defect, preservation, already satisfied, direct or explicit absence. Report ambiguity in uncertainties.",
-		"assertion tests literal basis",
+		m.claimQuestion(receiver),
+		claimFields,
 		item,
 	)
 	if err != nil {

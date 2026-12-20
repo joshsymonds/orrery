@@ -1,0 +1,71 @@
+package enginehost
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const identifiedSetup = `{"status":"done","reason":"TestSetup/local is declared. Its result is still unknown.",
+	"uncertainties":[],"assertion":"local setup selects provider=local","tests":["TestSetup/local"],
+	"literal":"provider=local","basis":"defect"}`
+
+func claimFixture(probe *assessProbe) (ProofModel, *v1.ProofRecord_Consumer, evidence.Item) {
+	var access proof.Access
+	access.Principal.ID = "session"
+	model := ProofModel{
+		Steps: probe, Reader: probe, Access: access,
+		Start: StepStart{Epic: "change", Caller: store.EpicCaller{Session: "session"}, Revision: "solution-tip"},
+	}
+	receiver := &v1.ProofRecord_Consumer{
+		Scope: &v1.ProofRecord_Scope{Change: "change", Candidate: "task-base", Base: "agreement-base"},
+		Task:  "setup", TaskVersion: 3, TaskTry: 2, Slot: proto.Uint32(1), Phase: "red", Requirement: "R14",
+	}
+	item := evidence.Item{
+		Kind: evidence.KindTest, Tests: []string{"setup_test.go"},
+		Capture:    []string{"go", "test", "-run", "^TestSetup$/^local$"},
+		Conclusion: "local setup selects provider=local",
+	}
+	return model, receiver, item
+}
+
+func TestIdentifyClaimBeforeMeasurement(t *testing.T) {
+	t.Parallel()
+	probe := &assessProbe{answer: identifiedSetup}
+	model, receiver, item := claimFixture(probe)
+	const requirement = "setup supports local and remote providers"
+	claim, basis, err := model.IdentifyClaim(t.Context(), receiver, item, requirement)
+	if err != nil || basis != proof.Defect || claim == nil || claim.Conclusion != item.Conclusion ||
+		claim.Assertion != item.Conclusion || claim.Literal != "provider=local" ||
+		!slices.Equal(claim.Tests, []string{"TestSetup/local"}) || !proto.Equal(claim.Receiver, receiver) {
+		t.Fatalf("identification with advisory caveat = %+v, %q, %v", claim, basis, err)
+	}
+	start := probe.starts[0]
+	for _, want := range []string{
+		"Before running the capture, identify the specific assertion",
+		"task setup version 3 try 2 slot 1", "solution revision solution-tip",
+		"task base task-base", "agreement base is agreement-base", "scope.candidate",
+		"this item's contribution", "full Requirement R14", requirement,
+		"authorized evidence", "solution source", "Prior attempts", "context only",
+		"Do not run the capture", "No observed results are required",
+		"explicit absence", "already satisfied", "preservation", "separate proof of the change",
+		"non-blocking caveats in reason", "material unresolved ambiguity", "blocks capture",
+	} {
+		if !strings.Contains(start.Prompt, want) {
+			t.Errorf("identification prompt lacks %q", want)
+		}
+	}
+	// The scripted Journey consumes the authorized item on the final Evidence line.
+	data, err := json.Marshal(item)
+	if err != nil || !strings.HasSuffix(start.Prompt, "\nEvidence "+string(data)) {
+		t.Fatalf("missing authorized evidence item: %v", err)
+	}
+}
