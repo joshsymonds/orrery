@@ -443,6 +443,7 @@ func testRunReplacement(t *testing.T) {
 		len(w.Observations) != 1 {
 		t.Fatal(w, err)
 	}
+	testNarrowCheckpoint(t, a.store, w)
 	e, done := a.finish(t, records)
 	if err = a.runs.Complete(t.Context(), e, done); !errors.Is(err, proof.ErrStale) {
 		t.Fatal(err)
@@ -542,5 +543,33 @@ func TestProofRecoveryLookupPlan(t *testing.T) {
 	if !strings.Contains(plan, "SEARCH proof_run_events USING INDEX") ||
 		!strings.Contains(plan, "work_id = r.work_id") || !strings.Contains(plan, "generation = r.generation") {
 		t.Errorf("completion lookup must seek the matching generation:\n%s", plan)
+	}
+}
+
+func testNarrowCheckpoint(t *testing.T, s *Store, w proof.RunWork) {
+	t.Helper()
+	const capture = "old-capture"
+	proofExec(t, s, "INSERT INTO proof_placements(work_id,generation,capture,checkpoint) VALUES($1,$2,$3,$4)",
+		w.WorkID, w.Generation, capture, []byte("old"))
+	narrow := func(run, id, prior string) error {
+		return s.NarrowProofPlacement(t.Context(), w.Fence, run, id, []byte(prior), []byte("new"))
+	}
+	for _, err := range []error{
+		narrow("another", capture, "old"),
+		narrow(w.WardenRequest, "other", "old"),
+		narrow(w.WardenRequest, capture, "changed"),
+	} {
+		if !errors.Is(err, proof.ErrStale) {
+			t.Fatalf("accepted mismatched checkpoint: %v", err)
+		}
+	}
+	if err := narrow(w.WardenRequest, capture, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := narrow(w.WardenRequest, capture, "old"); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("second write: %v", err)
+	}
+	if got, err := s.ProofPlacement(t.Context(), w.Fence); err != nil || string(got) != "new" {
+		t.Fatal(string(got), err)
 	}
 }

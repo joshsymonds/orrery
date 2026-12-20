@@ -83,6 +83,9 @@ type Ownership struct {
 
 // RunWork keeps the original source even after its last consumer detaches.
 type RunWork struct {
+	// OriginalConsumers identifies a pre-fix replacement checkpoint.
+	OriginalConsumers []*v1.ProofRecord_Consumer
+
 	PriorAttemptID string
 	State          string
 	WardenRequest  string

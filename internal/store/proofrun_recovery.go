@@ -55,6 +55,11 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	if opErr := mutation.restoreOwners(ctx, &work); opErr != nil {
 		return opErr
 	}
+	if mutation.auth.Access.Stage.Key() != "" {
+		if opErr := work.RestoreReplacement(); opErr != nil {
+			return opErr
+		}
+	}
 	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
 		return opErr
 	}

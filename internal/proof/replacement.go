@@ -74,3 +74,21 @@ func (w RunWork) registeredSource(set MemberSet) (MemberSet, error) {
 	}
 	return set, nil
 }
+
+// RestoreReplacement reconstructs the launch view for older grouped requests
+// that narrowed the members but kept every consumer. Never rewrite a filed
+// request or promote a consumer that joined later into the launch.
+func (w *RunWork) RestoreReplacement() error {
+	if w.Generation <= 1 || len(w.Source.Execution.GetConsumers()) <= 1 || len(w.Owners) == 0 {
+		return nil
+	}
+	set, err := w.registeredSource(w.Source)
+	if err != nil {
+		return err
+	}
+	if len(set.Execution.Consumers) < len(w.Source.Execution.Consumers) {
+		w.OriginalConsumers = w.Source.Execution.Consumers
+		w.Source = set
+	}
+	return nil
+}

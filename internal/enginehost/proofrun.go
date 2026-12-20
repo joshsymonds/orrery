@@ -598,6 +598,12 @@ func (p *proofChecks) ProofCheck(
 		return spec, saved, err
 	}
 	if saved.Initial != nil {
+		if work.Attempt == nil && len(work.OriginalConsumers) != 0 {
+			saved, err = p.narrowPlacement(ctx, work, saved)
+			if err != nil {
+				return spec, saved, err
+			}
+		}
 		work.Attempt = saved.Initial
 	}
 	spec, err = p.recipe(ctx, auth, work)

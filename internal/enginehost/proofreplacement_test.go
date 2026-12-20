@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -55,5 +56,49 @@ func TestReplacementFollowsOutstandingWitnesses(t *testing.T) {
 				t.Errorf("replacement receiver %v, original now %v", next.Receiver, ex)
 			}
 		})
+	}
+}
+
+func TestReplacementCheckpoint(t *testing.T) {
+	t.Parallel()
+	p := newProofReplay()
+	w := p.work
+	old := w.Owners[0].Receiver
+	keep := proto.CloneOf(old)
+	keep.ConsumerId = "next"
+	all := []*v1.ProofRecord_Consumer{old, keep}
+	w.Owners = []proof.Ownership{{Receiver: keep, Members: []string{"missing"}}}
+	w.Generation = 2
+	w.Attempt = nil
+	ex := w.Source.Execution
+	ex.Generation, ex.Members, ex.Consumers = 2, []string{"missing"}, all
+	attempt := &v1.ProofRecord_Attempt{
+		AttemptId: "holder", Capture: "holder", Generation: 2, ManifestId: ex.ManifestId,
+		Run: "run", Consumers: all,
+	}
+	saved := ProofPlacement{Initial: attempt, Current: proto.CloneOf(attempt)}
+	if err := w.RestoreReplacement(); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(w.Source.Inputs.Receiver, keep) || len(w.Source.Execution.Consumers) != 1 {
+		t.Fatalf("live replacement still addresses settled witnesses: %v", w.Source.Execution)
+	}
+	narrowed, err := replacementPlacement(w, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := proto.CloneOf(attempt)
+	want.Consumers = []*v1.ProofRecord_Consumer{keep}
+	if !proto.Equal(narrowed.Initial, want) || !proto.Equal(narrowed.Current, want) ||
+		len(saved.Current.Consumers) != 2 || len(saved.Initial.Consumers) != 2 || len(ex.Consumers) != 2 {
+		t.Fatal("checkpoint did not preserve physical identity or changed the original")
+	}
+	again, err := replacementPlacement(w, narrowed)
+	if err != nil || !proto.Equal(again.Initial, want) {
+		t.Fatalf("already narrowed checkpoint: %v", err)
+	}
+	saved.Current.Consumers = []*v1.ProofRecord_Consumer{old}
+	if _, err = replacementPlacement(w, saved); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("unrelated current placement: %v", err)
 	}
 }

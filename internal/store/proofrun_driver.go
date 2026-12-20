@@ -406,3 +406,30 @@ func insertReservedCapture(
 	}
 	return insertProofCapture(ctx, db, capture, run)
 }
+
+// NarrowProofPlacement updates the exact pre-start checkpoint of a replacement.
+// A concurrent reoffer, start or retirement wins over the repair.
+func (s *Store) NarrowProofPlacement(
+	ctx context.Context, fence proof.Fence, run, capture string, prior, next []byte,
+) error {
+	if fence.Generation <= 1 || len(prior) == 0 || len(next) == 0 {
+		return proof.ErrInvalid
+	}
+	return s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		result, err := db.ExecContext(ctx, `UPDATE proof_placements p SET checkpoint=$1 FROM proof_runs r
+ WHERE p.work_id=$2 AND p.generation=$3 AND p.capture=$4 AND p.checkpoint=$5
+ AND r.work_id=p.work_id AND r.generation=p.generation AND r.warden_request=$6
+ AND r.state='reserved' AND r.attempt_id IS NULL`, next, fence.WorkID, fence.Generation, capture, prior, run)
+		if err != nil {
+			return fmt.Errorf("update replacement placement: %w", err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count replacement placements: %w", err)
+		}
+		if n != 1 {
+			return proof.ErrStale
+		}
+		return nil
+	})
+}
