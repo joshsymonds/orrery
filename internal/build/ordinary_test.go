@@ -301,6 +301,7 @@ func TestOrdinaryBrief(t *testing.T) {
 		"Capture: /usr/bin/env go test -run '^TestGreeting$' .",
 		"R1: The CLI greets",
 		"test first",
+		"The controller runs it after handoff.",
 		"greeting.go",
 	} {
 		if !strings.Contains(brief, want) {
@@ -310,6 +311,29 @@ func TestOrdinaryBrief(t *testing.T) {
 	for _, unwanted := range []string{"evidence judge", "evidence_capture", "gatherer"} {
 		if strings.Contains(brief, unwanted) {
 			t.Errorf("brief names %q:\n%s", unwanted, brief)
+		}
+	}
+}
+
+func TestWriterVerificationGuidance(t *testing.T) {
+	t.Parallel()
+	gate := gates.Gate{Name: "check", Argv: []string{"verify", "--all"}}
+	task := briefTask()
+	task.Evidence.Capture = []string{"verify", "one"}
+	for name, brief := range map[string]string{
+		"ordinary": OrdinaryBrief(briefEpic(), task, gate, nil, "failed", PreviousAttempt{}),
+		"other":    Brief(briefEpic(), task, gate, store.EvidenceRun{}, nil, nil, "failed"),
+	} {
+		for _, want := range []string{
+			"verify --all", "Do not run the gate yourself", "focused tests", "targeted lint or preflight",
+			"avoid duplicate broad suites", "before diagnosing", "command_result", "offset", "earlier output",
+		} {
+			if !strings.Contains(brief, want) {
+				t.Errorf("%s brief lacks %q", name, want)
+			}
+		}
+		if strings.Contains(brief, "scripts/in-devenv") {
+			t.Errorf("%s brief prescribes a repository-specific runner", name)
 		}
 	}
 }

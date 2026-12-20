@@ -45,6 +45,11 @@ const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Cha
 	"(otherwise stored base) using git diff and read the task and evidence. For a relevant fix, preserve your work and " +
 	"request a refresh via needs_context with the task number, commits and reason. Do not merge it yourself."
 
+const writerChecks = "Work test first with focused tests. Confirm the intended failure, then verify the fix. " +
+	"Use lightweight targeted lint or preflight where available and avoid duplicate broad suites. " +
+	"Inspect existing results before diagnosing or rerunning a failure. If the tail is incomplete, " +
+	"page earlier output with command_result on the same id and an absolute byte offset (0 for the first retained page)."
+
 // heavyCommandsRule is the brief's line on a build, a test suite or any substantial or uncertain load: it
 // runs as `orrery command run`, which waits for a machine with room, prints the command's output and exits with the
 // command's exit status.
@@ -52,8 +57,7 @@ const heavyCommandsRule = "Use the shell directly for lightweight inspection whe
 	"then read command_result. Estimates guide admission only.\n" +
 	"To stream scheduled work use " +
 	"`orrery command run --limit S -- COMMAND ARGS...` from this worktree, with the command written as it is in a " +
-	"shell there and S its limit in seconds, for example `orrery command run --limit 1800 -- " +
-	"scripts/in-devenv -c 'go test ./internal/build/'`. `orrery command run` waits for a machine with room, prints " +
+	"shell there and S its limit in seconds. `orrery command run` waits for a machine with room, prints " +
 	"the command's output and exits with the command's exit status. A pipeline is `bash -c '...'`, since the command " +
 	"runs its arguments without a shell. " +
 	"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
@@ -211,6 +215,7 @@ func worktreeLines(base string) []string {
 	return []string{
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
 			"`git log --oneline %s..HEAD` first, and continue from what is there.", base),
+		writerChecks,
 		heavyCommandsRule,
 		writerHistoryHint,
 		siblingHint,

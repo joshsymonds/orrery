@@ -105,11 +105,12 @@ const (
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
 		"..HEAD` first, and continue from what is there.\n" +
+		writerChecks + "\n" +
 		"Use the shell directly for lightweight inspection when permitted. Use command_start for builds, suites and substantial or uncertain load unless the owner explicitly authorizes direct execution within scope. Continue independently until command_end or block with command_wait, " +
 		"then read command_result. Estimates guide admission only.\n" +
 		"To stream scheduled work use `orrery command run --limit S " +
 		"-- COMMAND ARGS...` from this worktree, with the command written as it is in a shell there and S its limit in " +
-		"seconds, for example `orrery command run --limit 1800 -- scripts/in-devenv -c 'go test ./internal/build/'`. " +
+		"seconds. " +
 		"`orrery command run` waits for a machine with room, prints the command's output and exits with the command's " +
 		"exit status. A pipeline is `bash -c '...'`, since the command runs its arguments without a shell. " +
 		"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
