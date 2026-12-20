@@ -294,3 +294,58 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		}
 	}
 }
+
+// Read the example through the same strict contract file decoder as draft,
+// proposal and revision. An invented field would make the guide unusable.
+func TestBlueprintGuideExample(t *testing.T) {
+	t.Parallel()
+	_, example, ok := strings.Cut(stageGuide, "### Blueprint file example")
+	if !ok {
+		t.Fatal("missing Blueprint JSON example")
+	}
+	_, example, ok = strings.Cut(example, "```json\n")
+	if !ok {
+		t.Fatal("missing Blueprint JSON block")
+	}
+	example, _, ok = strings.Cut(example, "\n```")
+	if !ok {
+		t.Fatal("unterminated Blueprint example")
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(example), &body); err != nil {
+		t.Fatal(err)
+	}
+	agreement, _, err := readContractFile(writeContractFile(t, body, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agreement.GetBlueprints()) != 1 {
+		t.Fatal("expected one complete Blueprint")
+	}
+	bp := agreement.GetBlueprints()[0]
+	if bp.GetRevision() == 0 || len(bp.GetReferences()) == 0 || len(bp.GetClarifications()) == 0 {
+		t.Fatalf("incomplete example: %v", bp)
+	}
+	var binding, simulated, open, owner bool
+	for _, sc := range bp.GetScenarios() {
+		if sc.GetOpen() != "" {
+			open = len(sc.GetRequirements()) == 0
+			continue
+		}
+		if sc.GetStimulus() == "" || sc.GetExpected() == "" || len(sc.GetRequirements()) == 0 {
+			t.Fatalf("incomplete scenario %v", sc)
+		}
+		binding = true
+		simulated = simulated || sc.GetSimulated() != ""
+		owner = owner || sc.GetOwnerJudgment()
+	}
+	if !binding || !open || !simulated || !owner {
+		t.Fatalf("missing example scenario: %v", bp)
+	}
+	for _, phrase := range []string{"illustrative", "ownerBlueprint", "step_start", "pinned commit", "ownerJudgment",
+		"blueprint check-package", "blueprint extract", `"part":"reference","key":"meter","reference":0`} {
+		if !strings.Contains(stageGuide, phrase) {
+			t.Errorf("missing %q from design_guide", phrase)
+		}
+	}
+}

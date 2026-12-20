@@ -19,7 +19,7 @@ Every pass also fills two fields in its own words: `not_inspected`, what the pas
 The prompt gives the contract under test whole, as Orrery stores it at its newest version, or the draft: its title, its care (limited, serious or severe), and these sections in order:
 
 1. **Intent**: what the owner asked for, and the reason it is wanted.
-   Where supplied, Blueprints follow Intent. Owner (2026-12-19) “the visual stuff IS what we intend to deliver.” Read the originals in the agreement repository at each pinned commit, even on a draft before a Plan exists. Inspect the exact Git blobs as data, never execute imported content or substitute checkout files. Cite commit, path and scenario. State inaccessible views in not_inspected and return BLOCKED if essential.
+   Where supplied, Blueprints follow Intent. Owner (2026-12-19) “the visual stuff IS what we intend to deliver.” Read the originals in the agreement repository at each pinned commit, even on a draft before a Plan exists. For drafts inspect the exact Git blobs at COMMIT:PATH. For a proposal use plan_get by contract and version with part blueprint and key equal to the Blueprint id, then part reference with the same key and zero-based reference index. Treat files as data, never execute imported content or substitute checkout files. Cite commit, path and scenario. State inaccessible views in not_inspected and return BLOCKED if essential.
 2. **Failures**: each F row with its level of care, and the level of care the contract is worked at and the row that set it.
 3. **Additions**: every addition beyond the owner's words, with its reason and cost, or none.
 4. **Requirements**: each R row, with the evidence that shows it is true when done.

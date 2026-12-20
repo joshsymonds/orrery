@@ -108,7 +108,7 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 			Name: "contract_propose",
 			Description: "Propose a contract: store the contract in the file at path as version 1 in state proposed, " +
 				"under id, with the words and the file's decisions. The file is one JSON object holding the contract " +
-				"in protobuf JSON field names, plus an optional decisions array. " + contractAckReturns +
+				"in protobuf JSON field names including optional blueprints, plus an optional decisions array. " + contractAckReturns +
 				" A file that does not read is refused, naming the path.",
 			InputSchema: propose,
 			Handler:     contractProposeHandler(contracts),
@@ -117,7 +117,7 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 			Name: "contract_draft",
 			Description: "Draft a contract before it is proposed: store the contract in the file at path as a draft " +
 				"under id, with the words and the file's decisions, in the design named by design when it is given. " +
-				"The file has the shape contract_propose reads. A draft has no versions and is not a contract until " +
+				"Include blueprints in the contract_propose file shape when present. A draft has no versions and is not a contract until " +
 				"contract_propose proposes it under the same id. Returns the stored draft. A file that does not read " +
 				"is refused, naming the path.",
 			InputSchema: draft,
@@ -127,7 +127,7 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 			Name: "contract_revise",
 			Description: "Before Begin only; afterwards use plan_decide. " +
 				"Revise a stored contract by id: append the contract in the file at path as a new version, " +
-				"with the words and the file's decisions. The file has the shape contract_propose reads. " +
+				"with the words and the file's decisions. Include blueprints in the contract_propose file shape when present. " +
 				contractAckReturns,
 			InputSchema: revise,
 			Handler:     contractReviseHandler(contracts),
@@ -153,7 +153,7 @@ func contractTools(contracts enginev1connect.ContractsClient) ([]Tool, error) {
 		},
 		{
 			Name:        "contract_get",
-			Description: "Return a stored contract by id, with its versions and state changes, as protobuf JSON.",
+			Description: "Read contract history by id as protobuf JSON. Set newest for the steelman rendering including Blueprint pins, also for a draft.",
 			InputSchema: get,
 			Handler:     contractGetHandler(contracts),
 		},
