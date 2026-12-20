@@ -1,7 +1,9 @@
 package enginehost
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +37,63 @@ func claimFixture(probe *assessProbe) (ProofModel, *v1.ProofRecord_Consumer, evi
 		Conclusion: "local setup selects provider=local",
 	}
 	return model, receiver, item
+}
+
+func TestIdentifyClaimUnresolved(t *testing.T) {
+	t.Parallel()
+	const reason = "check the local selector"
+	for _, tc := range []struct {
+		name, want, field string
+		value             any
+	}{
+		{"ambiguous", "two matching subtests", "uncertainties", []string{"two matching\nsubtests"}},
+		{"missing assertion", "assertion", "assertion", " "},
+		{"no tests", "setup_test.go", "tests", []string{}},
+		{"blank test", "test", "tests", []string{" "}},
+		{"duplicate test", "TestSetup/local", "tests", []string{"TestSetup/local", "TestSetup/local"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var answer map[string]any
+			if err := json.Unmarshal([]byte(identifiedSetup), &answer); err != nil {
+				t.Fatal(err)
+			}
+			answer["reason"] = reason
+			answer[tc.field] = tc.value
+			data, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			probe := &assessProbe{answer: string(data)}
+			model, receiver, item := claimFixture(probe)
+			claim, basis, err := model.IdentifyClaim(t.Context(), receiver, item, item.Conclusion)
+			if schemaErr := validateReturn(probe.starts[0].Schema, data); schemaErr != nil {
+				t.Fatal(schemaErr)
+			}
+			_, unresolved := errors.AsType[*ClaimIdentificationError](err)
+			if claim != nil || basis != "" || !unresolved || !errors.Is(err, proof.ErrUnavailable) ||
+				!strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), reason) {
+				t.Errorf("got %+v, %q, %v, want unresolved with %q and reason", claim, basis, err, tc.want)
+			}
+		})
+	}
+}
+
+type interruptedClaimProbe struct{ assessProbe }
+
+func (*interruptedClaimProbe) Subscribe(context.Context, []string) (*StepSubscription, error) {
+	return nil, proof.ErrUnavailable
+}
+
+func TestIdentifyClaimInterrupted(t *testing.T) {
+	t.Parallel()
+	probe := &interruptedClaimProbe{}
+	model, receiver, item := claimFixture(&probe.assessProbe)
+	model.Steps = probe
+	claim, basis, err := model.IdentifyClaim(t.Context(), receiver, item, item.Conclusion)
+	_, unresolved := errors.AsType[*ClaimIdentificationError](err)
+	if claim != nil || basis != "" || unresolved || !errors.Is(err, proof.ErrUnavailable) {
+		t.Errorf("interrupted identification = %+v, %q, %v", claim, basis, err)
+	}
 }
 
 func TestIdentifyClaimBeforeMeasurement(t *testing.T) {

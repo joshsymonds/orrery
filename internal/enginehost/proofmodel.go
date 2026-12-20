@@ -642,6 +642,18 @@ func (m ProofModel) bound(req *proof.Record) bool {
 
 const claimFields = "assertion tests literal basis"
 
+// ClaimIdentificationError reports a completed judgment that cannot identify a
+// usable witness. A failure to obtain a judgment remains a separate error.
+type ClaimIdentificationError struct {
+	Reason string
+}
+
+func (e *ClaimIdentificationError) Error() string {
+	return "unresolved witness identification: " + strings.Join(strings.Fields(e.Reason), " ")
+}
+
+func (*ClaimIdentificationError) Unwrap() error { return proof.ErrUnavailable }
+
 func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
 	scope := "Identify only this item's contribution."
 	if receiver.Requirement != "" {
@@ -706,9 +718,10 @@ func (m ProofModel) IdentifyClaim(
 	if err != nil {
 		return nil, "", err
 	}
-	if len(answer.Uncertainties) != 0 || strings.TrimSpace(answer.Assertion) == "" ||
-		len(item.Tests) > 0 && len(answer.Tests) == 0 {
-		return nil, "", proof.ErrUnavailable
+	if gap := answer.claimGap(item); gap != "" {
+		return nil, "", &ClaimIdentificationError{Reason: fmt.Sprintf(
+			"task %s slot %d: %s. %s", receiver.Task, receiver.GetSlot(), gap, answer.Reason,
+		)}
 	}
 	return &proof.ClaimExpectation{
 			Receiver:   proto.CloneOf(receiver),
@@ -720,6 +733,29 @@ func (m ProofModel) IdentifyClaim(
 		}, proof.Basis(
 			answer.Basis,
 		), nil
+}
+
+// Only the verifier judges identity. Leave the overlay and literal checks to
+// the witness review, which has the measured inputs.
+func (a proofAnswer) claimGap(item evidence.Item) string {
+	if len(a.Uncertainties) > 0 {
+		return "uncertain witness identity: " + strings.Join(a.Uncertainties, ", ")
+	}
+	if strings.TrimSpace(a.Assertion) == "" {
+		return "missing assertion"
+	}
+	if len(item.Tests) > 0 && len(a.Tests) == 0 {
+		return "missing exact test names for " + strings.Join(item.Tests, ", ")
+	}
+	for i, name := range a.Tests {
+		if strings.TrimSpace(name) == "" {
+			return "empty test name"
+		}
+		if slices.Contains(a.Tests[:i], name) {
+			return fmt.Sprintf("duplicate test name %q", name)
+		}
+	}
+	return ""
 }
 
 const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
