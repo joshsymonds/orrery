@@ -372,7 +372,7 @@ func (h *ProofCoordinator) drive(ctx context.Context, auth proof.RunAuthority, f
 		return err
 	}
 	if driver.work.Completed != nil {
-		return driver.deliver(ctx)
+		return deliveryErrors(driver.deliver(ctx))
 	}
 	if driver.work.State == "lost" {
 		return driver.recover(ctx, "lost")
@@ -490,7 +490,7 @@ func (driver *runDriver) observeFresh(ctx context.Context) error {
 // is returned, so the next resume or restart cleans again before it completes.
 func (driver *runDriver) settle(ctx context.Context, ids []string) error {
 	cleanErr := driver.clean(ctx)
-	if err := driver.deliver(ctx); err != nil {
+	if err := deliveryErrors(driver.deliver(ctx)); err != nil {
 		return errors.Join(cleanErr, err)
 	}
 	if cleanErr != nil {
@@ -560,7 +560,7 @@ func (driver *runDriver) complete(ctx context.Context, ids []string) error {
 	if refreshErr := driver.refresh(ctx); refreshErr != nil {
 		return refreshErr
 	}
-	return driver.deliver(ctx)
+	return deliveryErrors(driver.deliver(ctx))
 }
 
 func (driver *runDriver) result(choice *proof.Record) *proof.Record {

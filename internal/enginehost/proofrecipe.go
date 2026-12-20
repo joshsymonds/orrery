@@ -222,7 +222,7 @@ func (project *ProjectRecipes) discover(
 				return nil, err
 			}
 			exchange = prepared
-			return exchange.inspect(ctx)
+			return exchange.inspect(ctx, in.Receiver.GetObligation())
 		},
 	)
 	resolved, err := inspect.Resolve(ctx, auth, in)
@@ -248,7 +248,7 @@ func (inv *RecipeInventory) reservationContext(ctx context.Context, auth proof.R
 	return context.WithValue(ctx, reservationInventoryKey{}, inv.first.inventory)
 }
 
-func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_Manifest, error) {
+func (exchange *projectExchange) inspect(ctx context.Context, receiver string) (*v1.ProofRecord_Manifest, error) {
 	cache := exchange.project.inventory
 	reserved, readOnly := ctx.Value(reservationInventoryKey{}).(discoveryResults)
 	if readOnly {
@@ -262,7 +262,7 @@ func (exchange *projectExchange) inspect(ctx context.Context) (*v1.ProofRecord_M
 		}
 		// The first caller may leave while another still needs the probe.
 		private := *exchange
-		return exchange.project.Discovery.resolve(ctx, string(key), private.measure)
+		return exchange.project.Discovery.resolve(ctx, string(key), receiver, private.measure)
 	}
 	if cache == nil || len(exchange.req.Manifest.RequestedOverlays) > 0 {
 		return exchange.measure(ctx)
