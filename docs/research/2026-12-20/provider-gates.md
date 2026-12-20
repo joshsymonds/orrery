@@ -66,3 +66,9 @@ go test -count=1 -run 'Test(Replacement|RecoveryNoUnresolvedOwner|BatchAssessmen
 Project recipes execute from the candidate tree. A controller update alone does not replace a pinned
 checkout's test launcher or reader. An existing Change must take the updated project code through its
 normal integration path to use those changes. No old observation gains a passing verdict from the update.
+
+Gnomon ran `just cover` on an isolated snapshot of `b122a8680` in 474 seconds including setup.
+With GOMAXPROCS 12 and four slots on each axis, the coverage floor passed at 86.6% against 80%.
+The controller took 248.753 seconds, enginehost 179.674 and store 75.273.
+The CLI and controller exceeded twice the advisory CPU baselines. The measurements above predate
+the supervisor lifetime lock, scratch cleanup and final review corrections.

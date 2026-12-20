@@ -67,6 +67,7 @@ const fixtureRole = "fixture"
 var start = sync.OnceValues(launch) //nolint:gochecknoglobals // One database supervisor per test binary.
 
 func supervisorCommand(ctx context.Context) *exec.Cmd {
+	// #nosec G204 -- only the embedded scratch.sh and constant supervisor form the script. Paths stay in the environment.
 	cmd := exec.CommandContext(ctx, "bash", "-c", scratch+supervisor)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
 	return cmd
