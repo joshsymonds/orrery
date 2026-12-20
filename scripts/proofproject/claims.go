@@ -93,15 +93,16 @@ func commandWitness(stdout, witness string, literal bool) v1.ProofRecord_Outcome
 const deliveryEnv = "ORRERY_DELIVERY_"
 
 func (s *step) runClaim(ctx context.Context, index int, claim Claim) bool {
+	const privateDir = 0700
 	if len(claim.Artifacts) == 0 {
 		return s.invokeClaim(ctx, nil, claim.Argv)
 	}
 	dir := fmt.Sprintf("claims/%d", index)
-	if err := s.artifacts.MkdirAll("claims", 0700); err != nil {
+	if err := s.artifacts.MkdirAll("claims", privateDir); err != nil {
 		s.err = errors.Join(s.err, err)
 		return false
 	}
-	if err := s.artifacts.Mkdir(dir, 0700); err != nil {
+	if err := s.artifacts.Mkdir(dir, privateDir); err != nil {
 		s.err = errors.Join(s.err, err)
 		return false
 	}
