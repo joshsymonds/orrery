@@ -1365,20 +1365,20 @@ func (d ProofStageDriver) PrepareBinding(
 	}
 	d.Runs.LogProofTime(spec.Change, "inventory", key.Key(), started)
 	return func(priors []proof.StageProgress) error {
+		var runErr error
 		if len(inventory.Members) > 0 {
-			runErr := d.driveInventory(ctx, auth, key, spec, inventory, priors)
-			return inventoryResult(pending, runErr)
+			runErr = d.driveInventory(ctx, auth, key, spec, inventory, priors)
 		}
-		return errors.Join(pending...)
+		return inventoryResult(pending, runErr)
 	}, nil
 }
 
 // Waiting for a peer must never hide an independent inventory failure.
 func inventoryResult(pending []error, err error) error {
 	if len(pending) != 0 && errors.Is(err, proof.ErrCheckRunning) {
-		return errors.Join(pending...)
+		err = nil
 	}
-	return errors.Join(append(pending, err)...)
+	return deliveryErrors(errors.Join(append(pending, err)...))
 }
 
 func stageInventoryID(key proof.StageKey, obligation, base, agreement string) string {

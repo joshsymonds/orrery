@@ -116,8 +116,14 @@ func deliveryErrors(err error) error {
 	collect(err)
 	for probe, names := range receivers {
 		if len(names) > 1 {
-			causes[indices[probe]] = fmt.Errorf("discovery for %s: %w", strings.Join(names, ", "), probe.err)
+			group := &discoveryError{probe, strings.Join(names, ", ")}
+			causes[indices[probe]] = fmt.Errorf("discovery for %s: %w", group.receiver, group)
 		}
+	}
+	// Offer and stage wrappers must still lead to the probe at the next
+	// join. A one-child errors.Join would hide it from errors.Unwrap.
+	if len(causes) == 1 {
+		return causes[0]
 	}
 	return errors.Join(causes...)
 }

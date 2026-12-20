@@ -259,7 +259,7 @@ func (c *CommandRuns) recordCheck(ctx context.Context, r store.CommandRun, w che
 			passed, cause := w.wait(waitCtx)
 			end := checkEnd(waitCtx, passed, w.key)
 			if end.State == commandNotRun && cause != nil {
-				end.Reason += ": " + stepJudgeHead(redact.Text(cause.Error()))
+				end.Reason += ": " + stepJudgeTail(redact.Text(cause.Error()))
 			}
 			return end, false
 		})
