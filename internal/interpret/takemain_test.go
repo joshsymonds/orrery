@@ -346,7 +346,8 @@ func TestTakeMainResolverFinishesAConflictedMerge(t *testing.T) {
 	w.pass()
 
 	start := w.resolverStart()
-	if start.Agent != integratorAgent || start.ID != kinds.TakeMainStepID(w.took()) || !start.Unowned {
+	if start.Role != "take-main" || start.Agent != integratorAgent || start.ID != kinds.TakeMainStepID(w.took()) ||
+		!start.Unowned {
 		t.Errorf("resolver start = %+v, want the integrator's agent under the run's step id, unowned", start)
 	}
 	for _, want := range []string{

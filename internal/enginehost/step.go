@@ -203,6 +203,7 @@ type StepGateVerdict struct {
 // the newest runs of a command in a repository, which the step watch shows its monitor (see watchJudge).
 // *store.Store satisfies it.
 type StepStore interface {
+	ChangeBlueprints(ctx context.Context, change string) (*store.BlueprintContext, error)
 	GateCostLedger
 	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	Step(ctx context.Context, id string) (store.StepRow, error)
@@ -544,6 +545,10 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer release()
 	start.ID = id
 	start, gate, offered, err := s.resolveStart(ctx, hostName, host, start)
+	if err != nil {
+		return "", err
+	}
+	start, err = s.withBlueprints(ctx, start)
 	if err != nil {
 		return "", err
 	}

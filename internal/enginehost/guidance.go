@@ -63,12 +63,17 @@ const (
 	guidanceRoleTestRunner  = "test-runner"
 )
 
-// judgesWithGuidance reports whether a step of role judges, and so ends its prompt with the owner's guidance. The five
+// judgesWithGuidance reports whether a step of role judges, and so ends its prompt with the owner's guidance. The
 // roles that carry out what another step decided do not, nor does the empty role of a session's step. Any other role
-// judges, so a role added later gets the section unless it joins those five.
+// judges, so a role added later gets the section unless it joins the exceptions.
 func judgesWithGuidance(role string) bool {
 	switch role {
-	case "", guidanceRoleImplementer, guidanceRoleAgentNode, guidanceRoleReleaseStep, guidanceRoleTestRunner,
+	case "",
+		"take-main",
+		guidanceRoleImplementer,
+		guidanceRoleAgentNode,
+		guidanceRoleReleaseStep,
+		guidanceRoleTestRunner,
 		evidenceGathererRole:
 		return false
 	}
