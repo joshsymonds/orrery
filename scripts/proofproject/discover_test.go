@@ -29,6 +29,7 @@ func TestCoverageDiscovery(t *testing.T) {
 		for file, member := range map[string]string{
 			"scripts/lint.sh":                  "lint-moved-checkout-test",
 			"scripts/go-test-report.sh":        "check-changed-test",
+			"scripts/test-deadline.sh":         "check-changed-test",
 			"internal/store/schema.sql":        "role-parity-test",
 			"scripts/box-cache.sh":             "lint-cache-test",
 			"scripts/verify/gate-tail-test.sh": "gate-tail-test",

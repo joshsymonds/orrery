@@ -47,7 +47,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 		"alerts":                                                   "^observability/",
 		"role-parity-test":                                         `^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$`,
 		"lint-cache-test":                                          `^(scripts/(lint-cache-test|box-cache)\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$`,
-		"check-changed-test":                                       `^scripts/(check-changed(-test)?|go-test-report)\.sh$`,
+		"check-changed-test":                                       `^scripts/(check-changed(-test)?|go-test-report|test-deadline)\.sh$`,
 		"lint-moved-checkout-test":                                 `^scripts/lint(-moved-checkout-test)?\.sh$`,
 		"android":                                                  `^(android/|proto/|flake\.(lock|nix)$|testdata/(magnum/binpb/|usage/replay\.json$)|internal/push/testdata/(epic|design)_payloads\.json$)`,
 	}

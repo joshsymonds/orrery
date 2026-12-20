@@ -57,7 +57,7 @@
 #   - scripts/test-journeys prove private-delivery-units, focused delivery tests,
 #     when its files changed (its store, planner and enginehost files, and cmd/orreryd's fulfillment
 #     and proofrelease files). The explicit private-delivery pack adds isolated Journeys, which this gate leaves out.
-#   - check-changed-test when scripts/check-changed.sh, scripts/go-test-report.sh, its test, justfile or
+#   - check-changed-test when scripts/check-changed.sh, its test, go-test-report.sh, test-deadline.sh, justfile or
 #     .github/workflows/ci.yml changed: it also covers the journeys recipes and the CI journeys step.
 #   - gate-tail-test when scripts/verify/gate-tail.sh or its test changed.
 #   - lint-moved-checkout-test when scripts/lint.sh or its test changed.
@@ -335,7 +335,7 @@ if has '^(internal/(build/|store/(ordinary|deliveryordinary|deliverywake|queries
     scripts/test-journeys prove private-delivery-units
 fi
 if has '^scripts/test-journeys(-test\.sh)?$'; then bash scripts/test-journeys-test.sh; fi
-if has '^(scripts/(check-changed(-test)?|go-test-report)\.sh|justfile|\.github/workflows/ci\.yml)$'; then
+if has '^(scripts/(check-changed(-test)?|go-test-report|test-deadline)\.sh|justfile|\.github/workflows/ci\.yml)$'; then
     bash scripts/check-changed-test.sh
 fi
 if has '^scripts/verify/gate-tail(-test)?\.sh$'; then just gate-tail-test; fi
