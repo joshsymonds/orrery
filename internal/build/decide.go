@@ -97,9 +97,9 @@ func decideStagedProof(view View) Action {
 	if view.proofWaiting {
 		return Action{Kind: ActNone}
 	}
-	if build.Stage == StageRed && view.proofFailure != "" {
+	if view.proofPark != "" {
 		build.Held = HeldParked
-		return Action{Kind: ActPark, Next: build, Reason: view.proofFailure}
+		return Action{Kind: ActPark, Next: build, Reason: view.proofPark}
 	}
 	if build.Stage == StageGreen {
 		if view.proofFailure != "" {

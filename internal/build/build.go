@@ -83,6 +83,7 @@ const (
 type View struct {
 	staged          bool
 	proofWaiting    bool
+	proofPark       string
 	proofFailure    string
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck

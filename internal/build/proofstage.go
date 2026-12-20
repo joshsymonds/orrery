@@ -133,7 +133,7 @@ func (r *Runner) assessTaskProof(
 	if req.Stage == enginehost.TaskBaseline {
 		if _, err := r.proofStages.RequireTaskProof(ctx, req, plan); err != nil {
 			if errors.Is(err, enginehost.ErrBaselineRefused) && ctx.Err() == nil {
-				view.proofFailure = fmt.Sprintf("%s red run %s at %s: %v. "+
+				view.proofPark = fmt.Sprintf("%s red run %s at %s: %v. "+
 					"retry_task takes a fresh measurement. change_approach can revise the proof. "+
 					"send_back reopens implementation and retains the earlier observations.", req.Task, id, req.Base, err)
 				return nil
@@ -144,6 +144,14 @@ func (r *Runner) assessTaskProof(
 	}
 	err := r.proofStages.RequireSolution(ctx, req, plan)
 	if err == nil {
+		return nil
+	}
+	// Identification happens before the witness stage is frozen. A concrete
+	// question belongs to the planner. An unavailable service has no answer.
+	if _, blocked := errors.AsType[*enginehost.ClaimIdentificationError](err); blocked && ctx.Err() == nil {
+		view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
+			"retry_task repeats this capture and asks for a fresh identification. The writer gate is retained.",
+			req.Task, req.Candidate, err)
 		return nil
 	}
 	if errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
