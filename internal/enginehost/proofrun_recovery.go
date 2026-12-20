@@ -244,14 +244,10 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	}
 	records := []*proof.Record{req, choice, result}
 	if action.Action == recoveryReplace {
-		if len(work.Remaining) == 0 {
-			return proof.ErrConflict
+		next, replaceErr := work.Replacement(req.Id + "/replacement")
+		if replaceErr != nil {
+			return replaceErr
 		}
-		next := work.Source
-		next.RequestID = req.Id + "/replacement"
-		next.Execution = proto.CloneOf(next.Execution)
-		next.Execution.Generation++
-		next.Execution.Members = slices.Clone(work.Remaining)
 		records = append(records, driver.execution(next))
 	}
 	unlock := driver.host.lockChange(req.Scope.Change)

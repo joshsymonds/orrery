@@ -359,21 +359,18 @@ func (s *ProofRunStore) Recover(
 
 func (mutation *runMutation) replace(ctx context.Context) error {
 	work := mutation.work
-	if len(work.Remaining) == 0 {
-		return proof.ErrConflict
+	set, err := work.Replacement("")
+	if err != nil {
+		return err
 	}
-	set := work.Source
 	var found bool
 	for _, record := range mutation.in.Records {
 		ex := record.GetRequest().GetExecution()
 		if ex == nil {
 			continue
 		}
-		if found || ex.Generation != work.Generation+1 || ex.ManifestId != set.Execution.ManifestId ||
-			!proto.Equal(
-				record.GetRequest().Receiver,
-				set.Inputs.Receiver,
-			) || !slices.Equal(slices.Sorted(slices.Values(ex.Members)), work.Remaining) {
+		if found || !proto.Equal(ex, set.Execution) ||
+			!proto.Equal(record.GetRequest().Receiver, set.Inputs.Receiver) {
 			return proof.ErrInvalid
 		}
 		found = true
