@@ -152,6 +152,11 @@ does not reserve space. Set `ORRERY_TEST_PG_TMPDIR` to choose the directory
 explicitly. Test clusters use a 256 MiB WAL checkpoint target. The running
 controller's database settings are unchanged.
 
+The launcher records its effective settings and scratch selection on stderr.
+The fixture locks a private, marked directory through postmaster exit.
+Later runs reclaim abandoned, unlocked fixture directories after checking
+ownership and process state. Unmarked directories remain untouched.
+
 The 8-minute guard is more than twice the slowest passing binary on either machine, so no passing run is expected to reach it. The slowest binary is `cmd/orreryd` on both. Cover's per-binary wall time is mostly contention among its parallel instrumented binaries, so it grows with the load on the machine:
 
 | Machine | Cores | Load at start | Slowest binary | Next slowest |

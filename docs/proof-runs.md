@@ -19,7 +19,7 @@ For active Changes the daemon resumes reservations first. Unattached saved decis
 can join compatible siblings before admission.
 
 For ordinary checks in the same active invocation, the verifier can cite a
-settled sibling's observation. Lookup requires a retired run in the same
+settled sibling's observation. Lookup requires a completed, retired run in the same
 isolation with identical requested and measured manifests. Both stages must
 still be authorized. Each receiver gets a new applicability decision and review
 for its exact witness. A miss leaves the check due. Claims, independent or
@@ -44,7 +44,8 @@ A refusal to apply the observation grants no verdict.
 When one observation covers several compatible receivers in the same stage,
 the verifier can assess them in one call. This includes proposed reuse of a
 single retained observation. Each row needs its own answer, uncertainties
-and citations. A malformed batch grants no credit. Each receiver commits
+and citations. A batch with missing, repeated or unknown indexes grants no credit. An
+invalid answer for one identified row leaves valid siblings intact. Each receiver commits
 independently after rechecking authority. Release review, independent
 samples, specialized judgments and Director fulfillment retain their own
 boundaries.
@@ -412,7 +413,9 @@ the outstanding selection. A stop or a loss notification alone cannot grant
 credit or choose a retry.
 
 The replacement keeps only the original consumers responsible for outstanding
-members. A settled sibling retains its cited result in the original stage
+members still needed by attached receivers. Cancellation leaves the original
+launch intact. The recovery question omits replacement when it cannot run.
+A settled sibling retains its cited result in the original stage
 when still attached and excluded from the successor. An older unstarted
 placement with the superseded consumer list can resume under the same
 grant and capture. The controller compares the saved checkpoint before

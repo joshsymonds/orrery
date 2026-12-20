@@ -11,20 +11,19 @@ import (
 )
 
 const (
-	webName        = "web"
-	sqlcDiff       = "sqlc-diff"
-	protoRecipe    = "proto"
-	allPackages    = "./..."
-	cliPackage     = "./cmd/orrery"
-	holderPackage  = "./internal/holdertest"
-	usageFixture   = "testdata/usage/replay.json"
-	scanRecipe     = "go-scans"
-	selectedRecipe = "go-selected"
+	webName          = "web"
+	sqlcDiff         = "sqlc-diff"
+	protoRecipe      = "proto"
+	allPackages      = "./..."
+	cliPackage       = "./cmd/orrery"
+	holderPackage    = "./internal/holdertest"
+	usageFixture     = "testdata/usage/replay.json"
+	scanRecipe       = "go-scans"
+	selectedRecipe   = "go-selected"
+	checkChangedTest = "check-changed-test"
 )
 
 // Keys are either catalog members or recipes whose members share a trigger.
-const checkChangedTest = "check-changed-test"
-
 func readerPatterns() map[string]*regexp.Regexp {
 	patterns := map[string]string{
 		"scan-TestProofTraceGuide":                                 `^CONTRIBUTING\.md$`,

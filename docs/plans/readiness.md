@@ -2,6 +2,8 @@
 
 18 December 2026 · Owner agreed · [Canonical path](../direction.md) · [Decision 0009](../decisions/0009-delivery.md) · [Delivery plan and measured baseline](delivery.md#phase-3--evaluate-improvements)
 
+See the [provider gate incident](../research/2026-12-20/provider-gates.md) for recovery regressions, verifier counts and disposable database measurements.
+
 **Current implementation.** The [owner’s cutover decision](../decisions/0010-delivery-replacement.md#one-controller--19-december-2026) supersedes every reference below to selecting a separate build. New work, recovery and isolated Journeys use the same controller. The [cutover measurements](../research/2026-12-19/one-controller.md) distinguish the greeting fixture from Orrery’s own project policy.
 
 The default roster has its own [Journey](../journeys.md). The comparison pack keeps its historical command name. Selecting that pack changes only which tests run. The full suite runs the smoke greeting and the interrupted review once each.

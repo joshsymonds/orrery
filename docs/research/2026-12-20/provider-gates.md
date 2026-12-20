@@ -1,0 +1,68 @@
+# Recovery of grouped proof runs
+
+20 December 2026 · [Readiness](../../plans/readiness.md) · [Proof runs](../../proof-runs.md)
+
+The owner reported that the first provider Change had 189 verifier steps and 85 completed physical executions
+after 3 hours 23 minutes. Those are different populations. A command, a model starting and a receiver getting
+credit each have their own identity. This incident does not establish how many steps an entire repaired
+provider delivery would take. The owner paused that Change. Investigation and release work ran directly.
+
+## Observed and reproduced
+
+* At `1b441f0fc`, the controller regression in `TestReviewedGroupReplacement` stopped on the second
+  launch with `proof not found`. Reducing the launch to the registered consumers exposed a second error,
+  `stale proof snapshot or generation`, when inspecting the lint judgment from the superseded attempt.
+  Now the two original citations survive inspection and replay, with exactly two launches in total.
+* A read-only inspection found three reserved generation-two captures with four consumers on the saved
+  launch and three registered. A compatible old checkpoint can be narrowed at recovery without changing
+  the grant, capture, attempt or historical request. A changed checkpoint or a started attempt cannot be
+  overwritten. Startup also selected work from an owner-paused Change. The new startup regression checks
+  pause, retained ownership and subsequent resume.
+* The original grouped cancellation failed with `proof access denied` when a sibling cited the primary
+  receiver's request. Correcting the link exposed a second failure on readback, `conflicting proof identity`.
+  The cancellation test now detaches one of three receivers, preserves the existing physical attempt and
+  launches generation three for the two remaining receivers only.
+* The five retained Go streams were verified against their stored hashes and replayed through the project
+  reader. The package timeout counts for `b235ac68c`, `bb7d9b5cb`, `a1fb472e8` and the two runs of
+  `b2d771898` were 4, 4, 10, 7 and 7. Each produced a failed measurement with intact report framing.
+  Named witnesses left unfinished still lack proof. The tests include a failed build, an interrupted
+  package, a missing terminal, a malformed record and nested test output. Raw provider evidence stays private.
+
+## Work counts
+
+The production coordinator tests use isolated PostgreSQL and scripted model returns.
+For two compatible obligations in a writer or integration stage, the previous run started one selection
+and two assessments. The repaired path starts one selection and one assessment. Both execute once.
+The interruption case adds one recovery judgment and a second observation of the same attempt.
+The peer case now takes two assessments across two stages instead of three, with one physical launch.
+The verifier still judges each assertion independently. A malformed row cannot earn credit, and a
+misbound batch is rejected. Independent samples and specialist reviews keep their own decisions.
+
+## Measurements
+
+On Gnomon, the incident had two 480-second manual gate failures in `internal/enginehost`.
+An isolated race run of the same package at `b2d771898` with the revised disposable cluster and launcher
+passed in 170.641 seconds (205.883 CPU seconds, GOMAXPROCS 8, three test slots). This test isolated
+the package. Load, cache state and concurrency differ from the incident.
+
+The first integrated `just check-changed 1b441f0fc` at `f2e44e5db` passed in 717 seconds on Vermissian.
+GOMAXPROCS 16 gave four package slots and four test slots per package. The slowest Go binary was
+`cmd/orreryd` at 285.904 seconds. `internal/enginehost` took 228.611, `internal/interpret` 204.111
+and `internal/store` 121.093. The 480-second timeout applies per binary. CPU budgets are advisory.
+The controller, CLI and Journeys project tests exceeded twice their historical CPU baselines.
+No thresholds or mandatory checks changed.
+
+## Reproduce the incident checks
+
+From the development shell in a disposable worktree, run the focused regressions before broader checks.
+
+```sh
+go test -count=1 -run 'Test(ReviewedGroupReplacement|GroupedReplacementDetach|ProofWorkCounts|BatchAssessment)' ./cmd/orreryd
+go test -count=1 -run 'Test(StartupProofRecoveryHonorsPause|ProofReservationFences|StageRunAuthorities)' ./internal/store
+go test -count=1 -run 'Test(GoTimeout|GoAborted|GoBuildFailure|GoNestedTimeout)' ./scripts/proofproject
+go test -count=1 -run 'Test(Replacement|RecoveryNoUnresolvedOwner|BatchAssessment|DiscoveryFailure|CommandFailureContext)' ./internal/enginehost
+```
+
+Project recipes execute from the candidate tree. A controller update alone does not replace a pinned
+checkout's test launcher or reader. An existing Change must take the updated project code through its
+normal integration path to use those changes. No old observation gains a passing verdict from the update.
