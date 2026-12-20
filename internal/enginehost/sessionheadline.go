@@ -142,13 +142,19 @@ func (h *SessionHeadlines) fullPass(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		h.consider(ctx, row)
+		if !h.ordinaryHeadline(ctx, row.ID) {
+			h.consider(ctx, row)
+		}
 	}
 }
 
-// wokenSession reads the session with id and considers it when it is due. A session that is not due is dropped, and a
-// failed read is logged and kept for the retry.
+// A turn-end wake can follow the previous headline within one Unix second.
+// Use the latest reply directly for a single Design. The due-time query
+// and rate limit apply to conversations that need a model.
 func (h *SessionHeadlines) wokenSession(ctx context.Context, id string) {
+	if h.ordinaryHeadline(ctx, id) {
+		return
+	}
 	row, due, err := h.cfg.Store.HeadlineDueSession(ctx, id)
 	switch {
 	case err != nil:
@@ -161,12 +167,8 @@ func (h *SessionHeadlines) wokenSession(ctx context.Context, id string) {
 
 // consider headlines the due session row when its window has passed and no failure holds it off. A session still inside
 // its window, or held, is not written: its deadline is armed for the time left, and the read that follows the deadline
-// decides again. The ordinary delivery headlines the session from its latest reply at once, with no window, as
-// no model is called (see ordinaryHeadline).
+// decides again.
 func (h *SessionHeadlines) consider(ctx context.Context, row store.HeadlineDueSession) {
-	if h.ordinaryHeadline(ctx, row) {
-		return
-	}
 	now := h.cfg.Now()
 	if windowEnd := time.Unix(row.HeadlineAt, 0).Add(sessionHeadlineInterval); now.Before(windowEnd) {
 		h.arm(row.ID, windowEnd.Sub(now))

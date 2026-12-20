@@ -79,26 +79,26 @@ func (t *SessionTitles) ordinaryTitle(ctx context.Context, row store.UntitledSes
 	return true
 }
 
-// ordinaryHeadline headlines row from its latest reply, at each turn end, and reports whether the ordinary
+// ordinaryHeadline headlines the session from its latest reply, at each turn end, and reports whether the ordinary
 // delivery handled it. The headline is the reply's first line and the summary the reply. A turn with no reply yet
 // writes nothing, and a failed read or write is logged and kept for the retry.
-func (h *SessionHeadlines) ordinaryHeadline(ctx context.Context, row store.HeadlineDueSession) bool {
+func (h *SessionHeadlines) ordinaryHeadline(ctx context.Context, id string) bool {
 	if h.cfg.Ordinary == nil {
 		return false
 	}
-	_, ok, err := h.cfg.Ordinary.OrdinaryConversation(ctx, row.ID)
+	_, ok, err := h.cfg.Ordinary.OrdinaryConversation(ctx, id)
 	if err != nil {
-		h.cfg.Logger.ErrorContext(ctx, "read the delivery of a due session", "session", row.ID, "error", err)
-		h.wakes.keep(row.ID)
+		h.cfg.Logger.ErrorContext(ctx, "read the delivery of a due session", "session", id, "error", err)
+		h.wakes.keep(id)
 		return true
 	}
 	if !ok {
 		return false
 	}
-	turns, err := h.cfg.Store.RecentTurns(ctx, row.ID, sessionHeadlineTurns)
+	turns, err := h.cfg.Store.RecentTurns(ctx, id, sessionHeadlineTurns)
 	if err != nil {
-		h.cfg.Logger.ErrorContext(ctx, "read recent turns", "session", row.ID, "error", err)
-		h.wakes.keep(row.ID)
+		h.cfg.Logger.ErrorContext(ctx, "read recent turns", "session", id, "error", err)
+		h.wakes.keep(id)
 		return true
 	}
 	reply := latestReply(turns)
@@ -107,10 +107,10 @@ func (h *SessionHeadlines) ordinaryHeadline(ctx context.Context, row store.Headl
 	}
 	first, _, _ := strings.Cut(reply, "\n")
 	if err = h.cfg.Store.SetSessionHeadline(
-		context.WithoutCancel(ctx), row.ID, metadataLine(first), reply, h.cfg.Now(),
+		context.WithoutCancel(ctx), id, metadataLine(first), reply, h.cfg.Now(),
 	); err != nil {
-		h.cfg.Logger.ErrorContext(ctx, "store session headline", "session", row.ID, "error", err)
-		h.wakes.keep(row.ID)
+		h.cfg.Logger.ErrorContext(ctx, "store session headline", "session", id, "error", err)
+		h.wakes.keep(id)
 	}
 	return true
 }

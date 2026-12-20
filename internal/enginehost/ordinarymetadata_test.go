@@ -103,10 +103,17 @@ func TestOrdinaryHeadlineIsTheLatestReplyAtEachTurnEnd(t *testing.T) {
 	}
 
 	now = start.Add(time.Second)
+	st.endTurn("director", now, store.RecentTurn{Role: "assistant", Text: "Waiting for your observation."})
+	headlines.wokenSession(ctx, "director")
+	if got := st.summaryOf("director"); got != "Waiting for your observation." {
+		t.Fatalf("summary before owner answer = %q", got)
+	}
+
+	// The registered owner can answer within the same Unix second.
 	st.endTurn("director", now, store.RecentTurn{Role: "assistant", Text: "Contract fulfilled."})
 	headlines.wokenSession(ctx, "director")
 	if got := st.headlineOf("director"); got != "Contract fulfilled." {
-		t.Fatalf("headline a second later = %q, want the new reply at once", got)
+		t.Fatalf("headline after the answer = %q, want the new reply at once", got)
 	}
 	if n := haiku.calls(); n != 0 {
 		t.Fatalf("headline calls = %d, want none", n)
