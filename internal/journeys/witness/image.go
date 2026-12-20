@@ -14,8 +14,10 @@ import (
 // isolated world. Both plan_get and proof_get must keep bytes out of stdout.
 func ReadPNG(stdout []byte) ([]byte, error) {
 	var file struct {
-		Path, SHA256, MIMEType string
-		Size                   int
+		Path     string `json:"path"`
+		SHA256   string `json:"sha256"`
+		MIMEType string `json:"mimeType"`
+		Size     int    `json:"size"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(stdout))
 	decoder.DisallowUnknownFields()
