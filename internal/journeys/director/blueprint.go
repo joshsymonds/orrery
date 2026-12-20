@@ -1,0 +1,33 @@
+package director
+
+import (
+	"context"
+	"time"
+
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+)
+
+// Terminal is the hand-authored example in the private project's initial commit.
+func Terminal(commit string) *enginev1.DesignBlueprint {
+	return &enginev1.DesignBlueprint{
+		Id: "terminal", Title: "First launch", Revision: 1,
+		References: []*enginev1.EvidenceSource{{Commit: commit, Path: "design/terminal.txt"}},
+		Scenarios: []*enginev1.BlueprintScenario{
+			{Id: "print", Stimulus: "Run greeting without arguments.", Expected: "Match the demonstrated line, including punctuation.", Requirements: []string{requirement}},
+			{Id: "color", Open: "Choose colors after trying a dark terminal."},
+		},
+		Clarifications: []string{"The shell prompt identifies the input. Only the next line is program output."},
+	}
+}
+
+// ProposeTerminal keeps the example on the canonical agreement and projects the capture into the Change.
+func ProposeTerminal(ctx context.Context, call Call, repo, host string, when time.Time, commit string) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := specification(id, repo)
+		c.Requirements[0].Item.Artifacts = []string{"terminal.txt"}
+		if id == ContractID {
+			c.Blueprints = []*enginev1.DesignBlueprint{Terminal(commit)}
+		}
+		return c
+	})
+}

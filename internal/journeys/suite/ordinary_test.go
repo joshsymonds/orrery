@@ -21,7 +21,10 @@ func ordinaryDelivery() journeys.Scenario {
 }
 
 func proposal() journeys.Scenario {
-	d := newDelivery()
+	return checkedProposal(newDelivery(), ordinaryCommands)
+}
+
+func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
 	sc := d.scenario()
 	sc.Required = slices.Concat(
 		sc.Required,
@@ -36,7 +39,7 @@ func proposal() journeys.Scenario {
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
-			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, ordinaryCommands(events))},
+			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget(events))},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},
 		)
 	}

@@ -39,6 +39,7 @@ type request struct {
 }
 
 type turn struct {
+	onRead     func([]byte, []byte)
 	meter      bool
 	Structured json.RawMessage
 	Calls      []peer.ToolCall
@@ -97,6 +98,9 @@ func (t *turn) invoke(refusal bool, input []byte, argv ...string) ([]byte, error
 	}
 	if result.Failed {
 		return result.Output, errors.New("peer command failed")
+	}
+	if t.onRead != nil && len(argv) == 3 && argv[2] == "proof_get" {
+		t.onRead(input, result.Output)
 	}
 	return result.Output, nil
 }
