@@ -3,6 +3,7 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -183,10 +184,11 @@ func TestCommandFailureContext(t *testing.T) {
 	t.Parallel()
 	f, s, id := asyncFixture(t)
 	ctx := t.Context()
-	prefix := strings.Repeat("setup\n", 1000)
-	tail := strings.Repeat("progress\n", 1000)
-	out := prefix + "--- FAIL: TestGreeting\n    greeting_test.go:19: got empty greeting\n" + tail
-	errout := gateRedactTail("x.go:5:8: invalid value "+gateStraddleToken+"\n"+tail, commandRunTail)
+	prefix := "    setup_test.go:9: passing log\n--- PASS: TestSetup\n" + strings.Repeat("setup\n", 1000)
+	tail := strings.Repeat("progress\n", 1000) + "FAIL\n"
+	out := prefix + "--- FAIL: TestGreeting\n    got empty greeting\n" + tail
+	const lintSetup = "running lint\n"
+	errout := gateRedactTail(lintSetup+"x.go:5:8: invalid value "+gateStraddleToken+"\n"+tail, commandRunTail)
 	end := store.CommandEnd{
 		State: commandExited, Exit: 1, Ended: commandStartTime(),
 		Stdout: []byte(out), StdoutFrom: 100, Stderr: []byte(errout),
@@ -215,13 +217,18 @@ func TestCommandFailureContext(t *testing.T) {
 	if strings.Contains(got.GetReason(), gateStraddleToken) {
 		t.Fatal("failure context leaked a credential")
 	}
-	for _, want := range []string{"command_result", "stdout", "offset 6100", "TestGreeting", "got empty greeting",
-		"stderr", "offset 0", "invalid value [redacted]"} {
+	if strings.Contains(got.GetReason(), "passing log") {
+		t.Errorf("preview chose a passing test: %q", got.GetReason())
+	}
+	match := int64(len(prefix) + 100)
+	for _, want := range []string{"Last stdout match", fmt.Sprintf("command_result offset %d)", match),
+		"TestGreeting", "got empty greeting", "Last stderr match",
+		fmt.Sprintf("command_result offset %d)", len(lintSetup)), "invalid value [redacted]"} {
 		if !strings.Contains(got.GetReason(), want) {
 			t.Errorf("default result lacks %q in %q", want, got.GetReason())
 		}
 	}
-	for _, offset := range []int64{0, 6100} {
+	for _, offset := range []int64{0, match} {
 		req.Msg.Offset = &offset
 		page, err := s.ReadCommand(ctx, req)
 		first := max(offset, 100)
@@ -235,9 +242,14 @@ func TestCommandFailureContext(t *testing.T) {
 func TestCommandFailureContextBounds(t *testing.T) {
 	t.Parallel()
 	run := store.CommandRun{State: store.CommandEnded, End: store.CommandEnd{
-		State: commandLimit, Reason: "timed out", StdoutFrom: 37,
-		Stdout: []byte("custom failure\xff" + strings.Repeat("x", commandRunTail-len("custom failure\xff"))),
-		Stderr: []byte("last message"), StderrFrom: 100,
+		State:      commandLimit,
+		Reason:     "timed out",
+		StdoutFrom: 37,
+		Stdout: []byte(
+			"panic: custom failure\xff" + strings.Repeat("x", commandRunTail-len("panic: custom failure\xff")),
+		),
+		Stderr:     []byte("last message"),
+		StderrFrom: 100,
 	}}
 	reply, err := commandSummary(run, &v1.ReadCommandRequest{})
 	if err != nil {
@@ -247,12 +259,77 @@ func TestCommandFailureContextBounds(t *testing.T) {
 	if !strings.HasPrefix(reason, run.End.Reason) || !strings.Contains(reason, "offset 37") ||
 		!strings.Contains(reason, "custom failure") || !strings.Contains(reason, "before byte 100 was not retained") ||
 		!utf8.ValidString(reason) || len(reason) >= 4096 {
-		t.Fatalf("missing or unbounded fallback, %d bytes", len(reason))
+		t.Fatalf("missing or unbounded match, %d bytes", len(reason))
 	}
 	run.End.State = commandExited
 	reply, err = commandSummary(run, &v1.ReadCommandRequest{})
 	if err != nil || reply.GetReason() != run.End.Reason {
 		t.Fatalf("successful result changed: %v", err)
+	}
+}
+
+func TestCommandFailureContextNoEarlierMatch(t *testing.T) {
+	t.Parallel()
+	run := store.CommandRun{State: store.CommandEnded, End: store.CommandEnd{
+		State: commandExited, Exit: 1, StdoutFrom: 37,
+		Stdout: []byte(strings.Repeat("setup\n", 1000) + "FAIL\n"),
+	}}
+	reply, err := commandSummary(run, &v1.ReadCommandRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.GetReason(); got != "No earlier stdout match (command_result offset 37)." ||
+		!strings.HasSuffix(reply.GetStdout(), "FAIL\n") {
+		t.Fatalf("expected a paging hint without an excerpt, got %q", got)
+	}
+}
+
+func TestCommandFailureContextPageBoundary(t *testing.T) {
+	t.Parallel()
+	const prefix = "setup\n"
+	data := []byte(prefix + "panic: stopped\nFAIL\n")
+	if got := commandDiagnosticOffset(data, int64(len(prefix))); got != -1 {
+		t.Fatalf("matched a line on the page at %d", got)
+	}
+	if got := commandDiagnosticOffset(data, int64(len(prefix)+1)); got != len(prefix) {
+		t.Fatalf("split diagnostic at %d, want %d", got, len(prefix))
+	}
+}
+
+// A read-only verifier cannot use command_start. It can page its own
+// permitted streaming check by the id printed by the CLI.
+func TestVerifierCommandResult(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newCommandStartFixture(t, stepGatePoolsText(gates.DefaultPool))
+	step := store.StepAdd{
+		ID: "verify", Agent: "verifier", Role: "task-verifier", ReadOnly: true,
+		Host: commandStartHost, Prompt: "verify the finding",
+	}
+	if err := f.store.ApplyEngine(ctx, []store.EngineOp{step}, commandStartTime()); err != nil {
+		t.Fatal(err)
+	}
+	s := commandService{runs: f.runs}
+	req := connect.NewRequest(&v1.RunCommandRequest{Dir: f.dir, Argv: []string{"/bin/true"}, Limit: 1})
+	req.Header().Set(protocol.HeaderSession, step.ID)
+	req.Header().Set(protocol.HeaderCommandWatch, protocol.HeaderSession)
+	resp, err := s.RunCommand(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := <-f.launched
+	end := store.CommandEnd{
+		State: commandExited, Exit: 1, Ended: commandStartTime(),
+		Stdout: []byte("FAIL\n" + strings.Repeat("progress\n", 1000)),
+	}
+	if err := f.store.RecordCommandEnd(ctx, run.ID, end); err != nil {
+		t.Fatal(err)
+	}
+	read := commandRead(resp.Msg.GetId(), step.ID, false)
+	read.Msg.Offset = new(int64)
+	page, err := s.ReadCommand(ctx, read)
+	if err != nil || !strings.HasPrefix(page.Msg.GetStdout(), "FAIL\n") || f.calls.Load() != 1 {
+		t.Fatalf("reading the original check: %v", err)
 	}
 }
 
