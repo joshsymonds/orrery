@@ -113,7 +113,7 @@
   },
   {
     "name": "plan_get",
-    "description": "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys; requirement, change and decision take key (Requirement id, Change id or 1-based decision number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
+    "description": "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
     "inputSchema": {
       "type": "object",
       "properties": {

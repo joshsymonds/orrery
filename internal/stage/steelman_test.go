@@ -527,3 +527,43 @@ func TestStageSteelmanRefusesBlankDeltaAndUnknownOrEmptyDesigns(t *testing.T) {
 		t.Fatalf("starts = %d, want none for the refused passes", len(fx.starter.starts))
 	}
 }
+
+func TestSteelmanDraftBlueprintBeforePlan(t *testing.T) {
+	t.Parallel()
+	fx := newStageSteelmanFixture(t)
+	draft := steelmanFixtureContract(steelmanIDA, "Draft")
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	draft.Blueprints = []*v1.DesignBlueprint{{
+		Id: "meter", Revision: 7, Title: "Peak hold",
+		References: []*v1.EvidenceSource{{Path: "art/peak.svg", Commit: commit}},
+		Scenarios: []*v1.BlueprintScenario{
+			{
+				Id:            "burst",
+				Stimulus:      "Play tone",
+				Expected:      "Keep red mark",
+				Simulated:     "Injected input",
+				Requirements:  []string{"R8", "R9"},
+				OwnerJudgment: true,
+			},
+			{Id: "decay", Open: "Duration undecided"},
+		},
+		Clarifications: []string{"Blue is illustrative"},
+	}}
+	if err := fx.store.DraftContract(t.Context(), store.ContractDraft{
+		ID: draft.GetId(), Design: stageDesign, Repository: "/repo", Title: draft.GetTitle(),
+		Body: steelmanBody(t, draft), Words: "words", Writer: "conversation-one", Created: stageResearchNow(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Contract: draft.GetId()}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := fx.starter.starts[0].Prompt
+	for _, want := range []string{"meter", "revision 7", "Peak hold", commit, "art/peak.svg", "burst", "Play tone",
+		"Keep red mark", "Simulated: Injected input", "Requirements: R8, R9", "ownerJudgment: required", "decay", "Duration undecided", "Blue is illustrative",
+		"pinned commit", "missing from the Requirements"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("draft steelman missing %q", want)
+		}
+	}
+}

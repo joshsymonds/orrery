@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -440,5 +441,103 @@ func TestPlanBeginOwnerMessage(t *testing.T) {
 	)
 	if len(service.decisions) != 1 || service.decisions[0].GetQuote() != "Start both." {
 		t.Fatal(service.decisions)
+	}
+}
+
+func TestPlanBlueprintProgress(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	const drawing = `{"id":"meter","revision":4,"title":"Peak hold",
+		"references":[{"commit":"0123456789abcdef0123456789abcdef01234567","path":"art/peak.svg"}],
+		"scenarios":[{"id":"burst","stimulus":"Play tone","expected":"Hold peak","simulated":"test tone",
+			"requirements":["R2","R1"],"ownerJudgment":true},{"id":"decay","open":"Duration undecided"}],
+		"clarifications":["Blue is illustrative"]}`
+	s.record.Body = `{"repository":"/art","blueprints":[{"id":"other","revision":1,"title":"Elsewhere"},` + drawing + `]}`
+	s.record.OwnerBody = `{"blueprints":[{"id":"meter","revision":2,"title":"Original pin"}]}`
+	s.record.Requirements[1].Verdict = &v1.DeliveryVerdict{Requirement: "R2", Verdict: "fails"}
+	for _, tc := range []struct {
+		args  string
+		wants []string
+	}{
+		{`{"design":"design-a"}`, []string{"2 Blueprints", "1 defined", "1 open"}},
+		{`{"design":"design-a","part":"index"}`, []string{"blueprint meter r4", "Peak hold", "ownerBlueprint meter r2"}},
+	} {
+		got := callPlan(t, table, "plan_get", tc.args, false)
+		for _, want := range tc.wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in %s", want, got)
+			}
+		}
+		if strings.Contains(got, "peak.svg") || strings.Contains(got, "illustrative") {
+			t.Errorf("reference detail in navigation: %s", got)
+		}
+	}
+
+	const args = `{"change":"api","part":"blueprint","key":"meter","version":3,"plan":5,"snapshot":"frozen"}`
+	got := callPlan(t, table, "plan_get", args, false)
+	want := &v1.DeliveryGetRequest{Change: "api", Version: 3, Plan: 5, Snapshot: "frozen"}
+	if !proto.Equal(s.gets[2], want) {
+		t.Errorf("read wrong agreement or limited its proof: %v", s.gets[2])
+	}
+	assertBlueprintJSON(t, got, `{"version":3,"repository":"/art","blueprint":`+drawing+`,"progress":[
+		{"id":"burst","definition":"defined","verification":[
+			{"requirement":"R2","applicable":1,"historical":1,"verdict":"fails"},
+			{"requirement":"R1","applicable":0,"historical":0}]},
+		{"id":"decay","definition":"open"}]}`)
+	owner := callPlan(t, table, "plan_get", `{"contract":"agreement","part":"ownerBlueprint","key":"meter"}`, false)
+	assertBlueprintJSON(t, owner, `{"version":1,"blueprint":{"id":"meter","revision":2,"title":"Original pin"}}`)
+	page := callPlan(t, table, "plan_get", strings.TrimSuffix(args, "}")+`,"offset":10,"limit":20}`, false)
+	if !strings.HasPrefix(page, got[10:30]) || !strings.Contains(page, "offset 30 continues") {
+		t.Errorf("bad blueprint page: %s", page)
+	}
+}
+
+func assertBlueprintJSON(t *testing.T, got, want string) {
+	t.Helper()
+	var actual, expected any
+	if err := json.Unmarshal([]byte(got), &actual); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(want), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(actual, expected) {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestPlanBlueprintMissing(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	callPlan(t, table, "plan_get", `{"contract":"agreement","part":"blueprint"}`, true)
+	if len(s.gets) != 0 {
+		t.Fatal("missing key reached delivery")
+	}
+	s.record.Body = `{"blueprints":[{"id":"new","revision":1}]}`
+	for _, args := range []string{
+		`{"contract":"agreement","part":"ownerBlueprint","key":"new"}`,
+		`{"contract":"agreement","part":"blueprint","key":"unknown"}`,
+	} {
+		if got := callPlan(t, table, "plan_get", args, true); !strings.Contains(got, "part index") {
+			t.Errorf("bad missing key response: %s", got)
+		}
+	}
+}
+
+func TestPlanBlueprintUnreadableAgreement(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	s.record.Body = "{"
+	for _, tc := range []struct {
+		args, want string
+		fail       bool
+	}{
+		{`{"contract":"agreement"}`, "version=3", false},
+		{`{"contract":"agreement","part":"index"}`, "blueprint index unavailable", false},
+		{`{"contract":"agreement","part":"blueprint","key":"peak"}`, "read Blueprint agreement", true},
+	} {
+		if got := callPlan(t, table, "plan_get", tc.args, tc.fail); !strings.Contains(got, tc.want) {
+			t.Errorf("expected %q, got %s", tc.want, got)
+		}
 	}
 }

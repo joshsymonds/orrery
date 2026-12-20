@@ -50,14 +50,16 @@ type planDecideArgs struct {
 }
 
 const (
-	planUnavailable     = "delivery unavailable: there is no orreryd connection"
-	planIndexPart       = "index"
-	planChangePart      = "change"
-	planBodyPart        = "body"
-	planOwnerBodyPart   = "ownerBody"
-	planPendingBodyPart = "pendingBody"
-	planPendingPlanPart = "pendingPlan"
-	planGraphPart       = "plan"
+	planUnavailable        = "delivery unavailable: there is no orreryd connection"
+	planIndexPart          = "index"
+	planChangePart         = "change"
+	planBlueprintPart      = "blueprint"
+	planOwnerBlueprintPart = "ownerBlueprint"
+	planBodyPart           = "body"
+	planOwnerBodyPart      = "ownerBody"
+	planPendingBodyPart    = "pendingBody"
+	planPendingPlanPart    = "pendingPlan"
+	planGraphPart          = "plan"
 )
 
 func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
@@ -75,7 +77,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: get,
 			Handler:     planGetHandler(client),
-			Description: "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys; requirement, change and decision take key (Requirement id, Change id or 1-based decision number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
+			Description: "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
 		},
 		{
 			Name:        "plan_decide",
@@ -123,13 +125,13 @@ func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 		return nil, err
 	}
 	switch a.Part {
-	case partRequirement, planChangePart, partDecision:
+	case partRequirement, planChangePart, partDecision, planBlueprintPart, planOwnerBlueprintPart:
 		if a.Key == "" {
 			return nil, fmt.Errorf("part %s needs key", a.Part)
 		}
 	case "", planIndexPart, planGraphPart, planBodyPart, planOwnerBodyPart, planPendingBodyPart, planPendingPlanPart:
 		if a.Key != "" {
-			return nil, errors.New("key needs part requirement, change or decision")
+			return nil, errors.New("key needs part blueprint, ownerBlueprint, requirement, change or decision")
 		}
 	default:
 		return nil, fmt.Errorf("unknown plan_get part %q", a.Part)
@@ -177,6 +179,8 @@ func (a planGetArgs) read(record *v1.DeliveryRecord) (string, error) {
 
 func (a planGetArgs) item(record *v1.DeliveryRecord, paged pageArgs) (string, error) {
 	switch a.Part {
+	case planBlueprintPart, planOwnerBlueprintPart:
+		return a.blueprint(record, paged)
 	case partRequirement:
 		for _, r := range record.GetRequirements() {
 			if r.GetId() == a.Key {
@@ -228,14 +232,26 @@ func planSummary(record *v1.DeliveryRecord) (string, error) {
 	if record == nil {
 		return "", errors.New("delivery returned no record; reread with plan_get")
 	}
-	return fmt.Sprintf("design=%s contract=%s version=%d plan=%d pendingSeq=%d state=%s\n"+
-		"ownerVersion=%d acceptedPlan=%d snapshot=%s judgment=%s\n"+
-		"%d Requirements, %d Changes, %d decisions. plan_get part index for keys; "+
-		"body, ownerBody and pendingBody for comparison.",
-		record.GetDesign(), record.GetContract(), record.GetVersion(), record.GetPlan().GetRevision(),
-		record.GetPendingSeq(), record.GetState(), record.GetOwnerVersion(), record.GetAcceptedPlan(),
-		record.GetSnapshot(), capRunes(firstLine(record.GetJudgment()), itemTextCap),
-		len(record.GetRequirements()), len(record.GetPlan().GetChanges()), len(record.GetDecisions())), nil
+	return fmt.Sprintf(
+		"design=%s contract=%s version=%d plan=%d pendingSeq=%d state=%s\n"+
+			"ownerVersion=%d acceptedPlan=%d snapshot=%s judgment=%s\n"+
+			"%d Requirements, %d Changes, %d decisions.%s plan_get part index for keys; "+
+			"body, ownerBody and pendingBody for comparison.",
+		record.GetDesign(),
+		record.GetContract(),
+		record.GetVersion(),
+		record.GetPlan().GetRevision(),
+		record.GetPendingSeq(),
+		record.GetState(),
+		record.GetOwnerVersion(),
+		record.GetAcceptedPlan(),
+		record.GetSnapshot(),
+		capRunes(firstLine(record.GetJudgment()), itemTextCap),
+		len(record.GetRequirements()),
+		len(record.GetPlan().GetChanges()),
+		len(record.GetDecisions()),
+		blueprintSummary(record.GetBody()),
+	), nil
 }
 
 func planIndex(record *v1.DeliveryRecord) []string {
@@ -244,6 +260,8 @@ func planIndex(record *v1.DeliveryRecord) []string {
 		0,
 		len(record.GetRequirements())+len(record.GetPlan().GetChanges())+len(record.GetDecisions()),
 	)
+	lines = appendBlueprintIndex(lines, planBlueprintPart, record.GetBody())
+	lines = appendBlueprintIndex(lines, planOwnerBlueprintPart, record.GetOwnerBody())
 	for _, req := range record.GetRequirements() {
 		fields := []string{partRequirement, req.GetId(), req.GetOwner(), req.GetVerdict().GetVerdict()}
 		lines = append(lines, itemLine(fields, req.GetClaim()))
