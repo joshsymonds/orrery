@@ -36,7 +36,7 @@ func deliveryEnded(ctx context.Context, queries *sqlcgen.Queries, change string,
 	}
 	if next.State == PhaseVerifying {
 		ctx = withHousekeepMark(ctx, hookFulfillmentReady, change)
-		return enterVerifying(ctx, queries, plan.Contract, plan.Version, plan.Revision, next.At)
+		return enterVerifying(ctx, queries, plan.Contract, plan.Version, plan.Revision, next.At, "")
 	}
 	return setDeliveryAttention(ctx, queries, next)
 }
@@ -132,7 +132,8 @@ func updateDeliveryAttention(
 			contract,
 		)
 	case PhaseVerifying:
-		return enterVerifying(ctx, queries, contract, record.GetVersion(), record.GetPlan().GetRevision(), next.At)
+		return enterVerifying(ctx, queries, contract, record.GetVersion(), record.GetPlan().GetRevision(),
+			next.At, observationBrief(record))
 	case deliveryRunning:
 		if last.GetActor() == MakerOwner && (last.GetAction() == deliveryReject || last.GetAction() == deliveryAccept) {
 			next.Words = fmt.Sprintf(
@@ -169,7 +170,8 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 				record.GetVersion(),
 				last.GetReason(),
 			)
-			return insertTell(ctx, queries, id, words, at)
+			// The Director just asked. Only the owner needs this prompt.
+			return insertDeliveredTell(ctx, queries, id, words, at)
 		}
 		return insertTell(
 			ctx,
@@ -320,7 +322,7 @@ func (s *Store) FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord,
 				delivery.Contract,
 				delivery.Version,
 				delivery.Plan.Revision,
-			) + " Collection gap: " + reason +
+			) + observationBrief(current) + " Collection gap: " + reason +
 				". Inspect the run and its inputs. Repair evidence or plan corrective work before claiming fulfillment.",
 		})
 	})

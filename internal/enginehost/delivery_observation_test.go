@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -114,5 +115,15 @@ func TestDeliveryBlueprintAuthenticatedObservation(t *testing.T) {
 	last := r.Decisions[len(r.Decisions)-1]
 	if r.State != "verifying" || last.Actor != "owner" || last.Snapshot != snapshot || last.Reason != answer.Reason {
 		t.Fatal(r)
+	}
+	events, err := f.store.DesignEvents(ctx)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("want one wake after the owner answered, got %+v, %v", events, err)
+	}
+	wake := events[0]
+	if wake.Recipient.ID != contractTestHeadless || wake.Line.Design != deliveryDesign ||
+		!strings.Contains(wake.Line.Words, epicServiceID) || !strings.Contains(wake.Line.Words, "accepted") ||
+		!strings.Contains(wake.Line.Words, answer.Reason) || !strings.Contains(wake.Line.Words, "plan_decide") {
+		t.Fatalf("Director did not receive the owner's observation: %+v", wake)
 	}
 }

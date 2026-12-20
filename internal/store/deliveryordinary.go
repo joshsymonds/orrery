@@ -29,6 +29,7 @@ func enterVerifying(
 	queries *sqlcgen.Queries,
 	contract string,
 	version, plan, at int64,
+	observation string,
 ) error {
 	collects, err := queries.DeliveryCollects(ctx, contract)
 	if err != nil {
@@ -36,7 +37,7 @@ func enterVerifying(
 	}
 	words := ""
 	if collects == 0 {
-		words = compositionBrief(contract, version, plan)
+		words = compositionBrief(contract, version, plan) + observation
 	}
 	if err = queries.EnterDeliveryAttention(withEpicEvent(ctx), sqlcgen.EnterDeliveryAttentionParams{
 		Contract: contract, State: PhaseVerifying, Words: words, At: at,
@@ -60,7 +61,7 @@ func (s *Store) FulfillmentReady(
 			return err
 		}
 		queries := sqlcgen.New(db)
-		event, err = ensureAssessmentEvent(ctx, db, delivery, at)
+		event, err = ensureAssessmentEvent(ctx, db, current, at)
 		if err != nil {
 			return err
 		}
@@ -71,7 +72,7 @@ func (s *Store) FulfillmentReady(
 		if err != nil || !marked {
 			return err
 		}
-		event, err = raiseAssessmentWake(ctx, db, delivery, at)
+		event, err = raiseAssessmentWake(ctx, db, current, at)
 		return err
 	})
 	if err != nil {
@@ -189,7 +190,7 @@ func (s *Store) FulfillmentAssessments(ctx context.Context, delivery *v1.Deliver
 		if !sameCombination(current, delivery) {
 			return nil
 		}
-		event, err = raiseAssessmentWake(ctx, db, delivery, at)
+		event, err = raiseAssessmentWake(ctx, db, current, at)
 		return err
 	})
 	if err != nil {
@@ -237,15 +238,15 @@ func deliveryAttentionEvent(contract string, generation int64) string {
 func assessmentBrief(delivery *v1.DeliveryRecord) string {
 	return compositionBrief(delivery.GetContract(), delivery.GetVersion(), delivery.GetPlan().GetRevision()) +
 		" Before judging, read proof_get context=assessment by contract. Answer each from its cited snapshot " +
-		"with plan_decide action=assess. Read again until collection settles. Surface any gaps."
+		"with plan_decide action=assess. Read again until collection settles. Surface any gaps." + observationBrief(delivery)
 }
 
 // sameCombination reports whether current is still verifying the combination a collector pass read as delivery: the
 // same contract version, Plan revision and snapshot key.
 func sameCombination(current, delivery *v1.DeliveryRecord) bool {
-	key, _, _ := strings.Cut(delivery.GetSnapshot(), ".")
 	return current.GetState() == PhaseVerifying &&
 		current.GetPlan().GetRevision() == delivery.GetPlan().GetRevision() &&
 		current.GetVersion() == delivery.GetVersion() &&
-		strings.HasPrefix(current.GetSnapshot(), key+".")
+		strings.Contains(current.GetSnapshot(), ".") &&
+		sameDeliveredRevisions(current.GetSnapshot(), delivery.GetSnapshot())
 }

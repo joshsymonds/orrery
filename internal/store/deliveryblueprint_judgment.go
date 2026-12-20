@@ -35,8 +35,8 @@ func askBlueprintJudgment(req *v1.DeliveryDecideRequest, current *v1.DeliveryRec
 	if len(observations) == 0 {
 		return errors.New("no agreed scenario requires owner judgment; omit snapshot for an ordinary question")
 	}
-	req.Reason = "Accept only if you personally observed all of the following in this delivery. " +
-		"Reject to leave them unconfirmed.\n" + strings.Join(observations, "\n") + "\n" + req.GetReason()
+	req.Reason = "Fulfillment waits on this. Accept only if you personally observed all of the following " +
+		"in this delivery. Reject to leave them unconfirmed.\n" + strings.Join(observations, "\n") + "\n" + req.GetReason()
 	return nil
 }
 
@@ -57,7 +57,7 @@ func answerBlueprintJudgment(req *v1.DeliveryDecideRequest, current *v1.Delivery
 	if question.GetSnapshot() == "" {
 		return nil
 	}
-	if req.GetAction() == deliveryAccept && question.GetSnapshot() != current.GetSnapshot() {
+	if req.GetAction() == deliveryAccept && !sameDeliveredRevisions(question.GetSnapshot(), current.GetSnapshot()) {
 		return fmt.Errorf(
 			"delivery changed; reject the stale question and review the new snapshot: %w",
 			ErrContractVersion,
@@ -72,7 +72,7 @@ func checkBlueprintJudgment(current, judged *v1.DeliveryRecord) error {
 	if err != nil {
 		return err
 	}
-	if len(blueprints) == 0 || ownerObservedDelivery(current) {
+	if len(blueprints) == 0 || OwnerObservedDelivery(current) {
 		return nil
 	}
 	holds := make(map[string]bool)
@@ -96,12 +96,42 @@ func checkBlueprintJudgment(current, judged *v1.DeliveryRecord) error {
 	return nil
 }
 
-func ownerObservedDelivery(current *v1.DeliveryRecord) bool {
+// OwnerObservedDelivery reports the owner's latest answer for this combination.
+// Evidence can change the Director's verdict without changing what the owner saw.
+func OwnerObservedDelivery(current *v1.DeliveryRecord) bool {
 	for _, d := range slices.Backward(current.GetDecisions()) {
-		if d.GetActor() == MakerOwner && d.GetSnapshot() == current.GetSnapshot() &&
+		if d.GetActor() == MakerOwner && sameDeliveredRevisions(d.GetSnapshot(), current.GetSnapshot()) &&
 			(d.GetAction() == deliveryAccept || d.GetAction() == deliveryReject) {
 			return d.GetAction() == deliveryAccept
 		}
 	}
 	return false
+}
+
+func sameDeliveredRevisions(a, b string) bool {
+	left, _, _ := strings.Cut(a, ".")
+	right, _, _ := strings.Cut(b, ".")
+	return left != "" && left == right
+}
+
+// A collector can resume after the owner replies. Use the decision from the
+// current read so the combined wake carries the answer that resumed verification.
+func observationBrief(record *v1.DeliveryRecord) string {
+	decisions := record.GetDecisions()
+	if len(decisions) == 0 {
+		return ""
+	}
+	last := decisions[len(decisions)-1]
+	if last.GetActor() != MakerOwner || last.GetSnapshot() == "" {
+		return ""
+	}
+	switch last.GetAction() {
+	case deliveryAccept:
+		if sameDeliveredRevisions(last.GetSnapshot(), record.GetSnapshot()) {
+			return " Owner accepted the Blueprint observation. " + last.GetReason()
+		}
+	case deliveryReject:
+		return " Owner rejected the Blueprint observation. " + last.GetReason()
+	}
+	return ""
 }
