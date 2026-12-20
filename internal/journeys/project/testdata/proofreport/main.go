@@ -96,6 +96,7 @@ type claim struct {
 	Phase       string            `json:"phase"`
 	Conclusion  string            `json:"conclusion"`
 	Argv        []string          `json:"argv"`
+	Artifacts   []string          `json:"artifacts"`
 	Evidence    []json.RawMessage `json:"evidence"`
 	Witnesses   []string          `json:"witnesses"`
 	Structured  *struct {
@@ -901,7 +902,7 @@ func (b *batch) test(ctx context.Context, req *request, item expected) error {
 	}
 	m := &member{Name: item.Member, Witness: item.Witness}
 	argv := []string{"go", "test", "-count=1", "-json", "-run", "^(" + strings.Join(tests, "|") + ")$", "."}
-	stdout, exit, err := b.command(ctx, req, m, argv, "application/x-ndjson")
+	stdout, exit, err := b.command(ctx, req, m, argv, "application/x-ndjson", "")
 	if err != nil {
 		return err
 	}
@@ -911,7 +912,7 @@ func (b *batch) test(ctx context.Context, req *request, item expected) error {
 }
 
 // claims evaluates every accepted claim against its command output. A single batch fixes the
-// checkout, environment, overlays and directory. Only byte-identical argv within it share
+// checkout, environment, overlays and directory. Only byte-identical argv without requested files share
 // an execution. Each claim retains its own identity, witnesses and reason. The batch exit is the first
 // non-zero exit of a capture, and none when a capture did not exit or was refused.
 func (b *batch) claims(ctx context.Context, req *request) error {
@@ -961,12 +962,18 @@ func (b *batch) claim(
 	if problem := untrusted(c.Argv); problem != "" {
 		detail = fmt.Sprintf("capture %q refused: %s; this reporter runs only go test of the recipe's package", c.Argv,
 			problem)
+	} else if len(c.Artifacts) > 0 {
+		var err error
+		state, detail, exit, err = b.captureFiles(ctx, req, m, i, c)
+		if err != nil {
+			return 0, "", nil, err
+		}
 	} else {
 		// An argument to exec cannot contain NUL.
 		key := strings.Join(c.Argv, "\x00")
 		result, ok := measured[key]
 		if !ok {
-			stdout, code, err := b.command(ctx, req, m, c.Argv, "text/plain")
+			stdout, code, err := b.command(ctx, req, m, c.Argv, "text/plain", "")
 			if err != nil {
 				return 0, "", nil, err
 			}
@@ -983,6 +990,68 @@ func (b *batch) claim(
 	a := c.Agreement
 	reason := fmt.Sprintf("%s v%d plan %d %s %s: %s", a.Contract, a.Version, a.Plan, who, c.Phase, detail)
 	return state, reason, exit, nil
+}
+
+// Named measurements always get a fresh directory and a distinct execution,
+// even beside an ordinary witness with exactly the same command.
+func (b *batch) captureFiles(ctx context.Context, req *request, m *member, index int, c claim) (int32, string, *int32, error) {
+	rel := fmt.Sprintf("claims/%d", index)
+	dir := filepath.Join(b.dir, rel)
+	if err := os.MkdirAll(filepath.Join(b.dir, "claims"), 0700); err != nil {
+		return 0, "", nil, err
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return 0, "", nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	defer root.Close()
+	stdout, code, err := b.command(ctx, req, m, c.Argv, "text/plain", dir)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	state, detail := c.verdict(code, string(stdout))
+	for _, path := range c.Artifacts {
+		out, err := measureFile(root, path)
+		if err != nil {
+			if state == succeeded {
+				state = missing
+			}
+			detail += fmt.Sprintf("; missing %s: %v", path, err)
+			continue
+		}
+		out.Run, out.Name = b.attempt, rel+"/"+path
+		m.Outputs = append(m.Outputs, out)
+		b.obs.Outputs = append(b.obs.Outputs, out)
+	}
+	return state, detail, code, nil
+}
+
+func measureFile(root *os.Root, path string) (*output, error) {
+	if !fs.ValidPath(path) {
+		return nil, fs.ErrInvalid
+	}
+	before, err := root.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return nil, fmt.Errorf("expected a regular file with one link")
+	}
+	f, err := root.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("file replaced")
+	}
+	h := sha256.New()
+	size, err := io.Copy(h, f)
+	if err != nil || size != before.Size() {
+		return nil, fmt.Errorf("incomplete output")
+	}
+	return &output{Kind: "artifact", Size: &size, Sha256: fmt.Sprintf("%x", h.Sum(nil)), Integrity: succeeded}, nil
 }
 
 // untrusted explains why argv is not a capture this reporter runs, or returns "" for a plain go test of the recipe's
@@ -1088,10 +1157,14 @@ func (b *batch) command(
 	req *request,
 	m *member,
 	argv []string,
-	media string,
+	media, artifacts string,
 ) ([]byte, *int32, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = filepath.Join(req.Root, filepath.FromSlash(req.recipe.Directory))
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(e string) bool { return strings.HasPrefix(e, "ORRERY_ARTIFACTS=") })
+	if artifacts != "" {
+		cmd.Env = append(cmd.Env, "ORRERY_ARTIFACTS="+artifacts)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()

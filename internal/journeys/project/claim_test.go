@@ -630,3 +630,36 @@ func TestClaimsShareOnlyTheCommandWithinOneBatch(t *testing.T) {
 		t.Fatalf("identical capture produced %d reports and %d commands, want one", len(reports), len(commands))
 	}
 }
+
+func TestClaimsCaptureFiles(t *testing.T) {
+	t.Parallel()
+	p := newProofWorld(t)
+	recipe, _ := p.c.claimsDeclared(t)
+	writeFiles(t, p.repo, map[string]string{"capture_test.go": `package main
+import ("os"; "testing")
+func TestCard(t *testing.T) {
+	root := os.Getenv("ORRERY_ARTIFACTS")
+	if root == "" { return }
+	if err := os.WriteFile(root+"/card.txt", []byte(greeting()), 0600); err != nil { t.Fatal(err) }
+	if err := os.Symlink("card.txt", root+"/alias"); err != nil { t.Fatal(err) }
+}
+`})
+	candidate := p.commit(t, p.repo, "add capture")
+	c := claim("TestCard")
+	c.Artifacts = []string{"card.txt"}
+	_, run := p.choose(t, recipe, p.claimRequest(t, candidate, []proof.RecipeClaim{claim("TestCard"), c}, nil), p.c.env, nil)
+	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
+	got, err := os.ReadFile(filepath.Join(dir, "outputs", "claims", "1", "card.txt"))
+	if err != nil || len(got) == 0 || obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
+		t.Fatalf("capture %q: %v, %v", got, err, obs)
+	}
+	c.Artifacts = []string{"alias", "absent"}
+	_, changed := p.choose(t, recipe, p.claimRequest(t, candidate, []proof.RecipeClaim{claim("TestCard"), c}, nil), p.c.env, nil)
+	if changed.Manifest.Digest == run.Manifest.Digest {
+		t.Fatal("changed outputs reused old identity")
+	}
+	bad, _ := p.observe(t, recipe, changed, p.c.env, nil)
+	if bad.Integrity == v1.ProofRecord_OUTCOME_SUCCEEDED || len(bad.Coverage.Gaps) == 0 {
+		t.Fatal("credited absent output", bad)
+	}
+}
