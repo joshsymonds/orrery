@@ -206,6 +206,8 @@ while [ "$#" -gt 0 ]; do
 done
 EOF
 cp "$(dirname "$checked")/test-deadline.sh" scripts/test-deadline.sh
+mkdir -p internal/store/pgtest
+printf '# private scratch fixture\n' >internal/store/pgtest/scratch.sh
 chmod +x scripts/*.sh
 git add -A
 git commit -q -m "scratch base"
@@ -485,14 +487,16 @@ fi
 
 # Each case below changes one file in the working tree, against HEAD, and restores it.
 base_head=$(git rev-parse HEAD)
-printf '# edit\n' >>"$repo/scripts/test-deadline.sh"
-run_check "" "$base_head"
-git checkout -q -- scripts/test-deadline.sh
-if [ "$rc" -eq 0 ] && contains "$out" "check-changed-test: stub ran" && contains "$out" "just test-deadline-test"; then
-    pass "the launcher selects both script readers"
-else
-    fail "missing launcher reader" "$out"
-fi
+for launcher in scripts/test-deadline.sh internal/store/pgtest/scratch.sh; do
+    printf '# edit\n' >>"$repo/$launcher"
+    run_check "" "$base_head"
+    git checkout -q -- "$launcher"
+    if [ "$rc" -eq 0 ] && contains "$out" "check-changed-test: stub ran" && contains "$out" "just test-deadline-test"; then
+        pass "$launcher selects both script readers"
+    else
+        fail "missing launcher reader for $launcher" "$out"
+    fi
+done
 
 for f in "${toolchain[@]}"; do
     printf 'changed\n' >>"$repo/$f"

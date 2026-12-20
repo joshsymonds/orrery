@@ -68,6 +68,9 @@ func readerPatterns() map[string]*regexp.Regexp {
 	for _, name := range strings.Fields("gate-remote lint box-cache test-deadline test-budget verify/gate-tail") {
 		patterns[path.Base(name)+"-test"] = "^scripts/" + name + `(-test)?\.sh$`
 	}
+	for _, name := range []string{"test-deadline-test", "check-changed-test"} {
+		patterns[name] += `|^internal/store/pgtest/scratch\.sh$`
+	}
 	for _, name := range strings.Fields("TestOrreryReleaseStepsProjectFileAccepted TestProjectMigrations_RepoDeclaresTheStoreMigrations TestProjectRunner_RepoProjectFileParses TestProjectReport_RepoDeclaresBothGates") {
 		patterns["scan-"+name] = `^\.orrery/project\.toml$`
 	}

@@ -30,6 +30,7 @@ func TestCoverageDiscovery(t *testing.T) {
 			"scripts/lint.sh":                  "lint-moved-checkout-test",
 			"scripts/go-test-report.sh":        "check-changed-test",
 			"scripts/test-deadline.sh":         "check-changed-test",
+			"internal/store/pgtest/scratch.sh": "check-changed-test",
 			"internal/store/schema.sql":        "role-parity-test",
 			"scripts/box-cache.sh":             "lint-cache-test",
 			"scripts/verify/gate-tail-test.sh": "gate-tail-test",
@@ -702,11 +703,12 @@ func TestStackedReleaseDelivery(t *testing.T) {
 func TestSyncReaders(t *testing.T) {
 	t.Parallel()
 	for path, member := range map[string]string{
-		"CONTRIBUTING.md":               "scan-TestProofTraceGuide",
-		"scripts/build-web.sh":          "web-proof-test",
-		"scripts/gen-stories.sh":        "web-proof-test",
-		"scripts/ensure-web-modules.sh": "web-proof-test",
-		"scripts/web-proof-test.sh":     "web-proof-test",
+		"CONTRIBUTING.md":                  "scan-TestProofTraceGuide",
+		"scripts/build-web.sh":             "web-proof-test",
+		"scripts/gen-stories.sh":           "web-proof-test",
+		"scripts/ensure-web-modules.sh":    "web-proof-test",
+		"scripts/web-proof-test.sh":        "web-proof-test",
+		"internal/store/pgtest/scratch.sh": "test-deadline-test",
 	} {
 		s := classify([]string{path}, nil)
 		if len(s.gaps) > 0 || !s.hits[member] {
