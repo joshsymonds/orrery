@@ -11,7 +11,7 @@ The owner chose [one controller](decisions/0010-delivery-replacement.md#one-cont
 ```mermaid
 flowchart TD
     Owner([Owner]) <--> Design[Director and owner try the blueprints]
-    Design --> Agreement[Accept one versioned Contract and its Plan]
+    Design --> Agreement[Accept Blueprint revisions, clarifications and delivery Plan]
     Agreement --> Plan[Planner maps contributions and dependencies]
     Plan --> Work[Orchestrate each independently shippable Change]
     Work --> Gap[Capture the baseline and failing examples]
@@ -38,7 +38,7 @@ These are responsibilities. Several can share a session. A small CLI fix can go 
 
 ### What the owner sees
 
-**One Design, one versioned Contract, several blueprints.** In Magnum, try a simulation, a terminal exchange, a graph or several views of the same behavior. Agree on the binding scenarios, illustrative details, exclusions, measurable Requirements and proposed Plan together. Pin the accepted references. Keep the original and every intervening decision available.
+**[The Blueprints are the acceptance criteria](decisions/0011-blueprint-delivery.md).** The versioned Contract explains their meaning. Preserve visual intent even when the translation misses something. An agreed area can ship while other areas stay hazy. In Magnum, try a simulation, a terminal exchange, a graph or several views of the same behavior. Agree on the binding scenarios, illustrative details, exclusions, measurable Requirements and proposed Plan together. Pin the accepted references. Keep the original and every intervening decision available.
 
 **A timeline from Start to Goal.** Select a Change to see its contribution across the affected blueprints. Distinguish running behavior from simulation. In [Dispatch](plans/delivery.md#a-walk-through-dispatch), the request can already work, the machine readings can be under review and placement can still be simulated.
 

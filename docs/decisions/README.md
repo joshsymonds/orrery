@@ -16,6 +16,7 @@ These records preserve reasoning across Designs. The [canonical delivery path](.
 | [0008 · Engineer selection](0008-engineer-selection.md) | Open | Compare strategies on quality, cost and time through acceptance. |
 | [0009 · Delivery](0009-delivery.md) | Agreed direction | Commission complete assignments, reuse observations and call models for decisions. |
 | [0010 · Delivery replacement](0010-delivery-replacement.md) | Agreed direction | Replace coordination and proof storage together on a fresh branch. |
+| [0011 · Blueprint delivery](0011-blueprint-delivery.md) | Agreed direction | The accepted demonstrations and clarifications govern their technical translation and proof. |
 
 ## Keeping the record useful
 

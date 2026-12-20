@@ -255,3 +255,7 @@ This is an illustrative scenario. The owner would decide which details bind the 
 6. **Fulfill.** Put before and delivered captures beside the original expectation. At completion the Director judges the combined result against every Requirement, citing evidence and returning gaps to planning. A material departure goes back to the owner with its consequence.
 
 For a narrow CLI fix, a pair of transcripts, a focused TDD cycle, an independent review and the normal publication checks may suffice. Scale the work to the uncertainty.
+
+## Phase 4 · Blueprint delivery
+
+The owner adopted [Blueprint authority and progressive specification](../decisions/0011-blueprint-delivery.md) on 19 December. Follow the [implementation plan and evidence](blueprint-delivery.md). Earlier proposals to make every detail explicit before beginning give way to progressive specification. The approved presentation remains authoritative.
