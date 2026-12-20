@@ -179,7 +179,8 @@ func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, erro
 		if !assessBound(j, c.Expectation) || id == "" || seen[id] || j.Stage.Key() == "" {
 			return nil, proof.ErrInvalid
 		}
-		if j.Stage != first.Stage || !proto.Equal(req.Scope, first.Request.Scope) || req.Reason != first.Request.Reason ||
+		if j.Stage != first.Stage || !proto.Equal(req.Scope, first.Request.Scope) ||
+			req.Reason != first.Request.Reason ||
 			app.ObservationId != shared.GetObservationId() ||
 			app.SourceManifestId != shared.GetSourceManifestId() ||
 			!proto.Equal(app.Source.GetScope(), shared.GetSource().GetScope()) {

@@ -118,7 +118,7 @@ func (s *step) execute(ctx context.Context) {
 		"test-budget-test",
 		"lint-moved-checkout-test":
 		s.run(ctx, "scripts/"+s.Name+".sh")
-	case "check-changed-test":
+	case checkChangedTest:
 		s.run(ctx, "bash", "scripts/check-changed-test.sh")
 	case "gate-tail-test":
 		s.run(ctx, "scripts/verify/gate-tail-test.sh")

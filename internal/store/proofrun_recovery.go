@@ -1027,7 +1027,10 @@ func (mutation *runMutation) restoreReplacement(ctx context.Context, work *proof
 	return nil
 }
 
-func (mutation *runMutation) registeredConsumers(ctx context.Context, fence proof.Fence) (keys map[string]bool, err error) {
+func (mutation *runMutation) registeredConsumers(
+	ctx context.Context,
+	fence proof.Fence,
+) (keys map[string]bool, err error) {
 	rows, err := mutation.tx.QueryContext(ctx, `SELECT DISTINCT consumer_key FROM proof_run_consumers
  WHERE work_id=$1 AND generation=$2`, fence.WorkID, fence.Generation)
 	if err != nil {

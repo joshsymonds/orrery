@@ -23,6 +23,15 @@ const decisionSuffix = "/decision"
 
 const proofPriority = `Owner (2026-12-11): "Intelligence over deterministic decision making, with my priorities explicitly provided." `
 
+// The grouped request names the primary receiver. A sibling cancels
+// through its own obligation, linked to the same manifest.
+func cancellationSource(owner proof.Ownership) string {
+	if !proto.Equal(owner.Request.GetRequest().Receiver, owner.Receiver) && owner.Obligation != nil {
+		return owner.Obligation.Id
+	}
+	return owner.Request.Id
+}
+
 // Detach cancels one membership and stops the driver when the last owner leaves.
 func (h *ProofCoordinator) Detach(
 	ctx context.Context,
@@ -50,15 +59,9 @@ func (h *ProofCoordinator) Detach(
 			"Receiver cancelled this membership",
 			consumer,
 		)
-		from := owner.Request.Id
-		// A grouped request names just one primary receiver. A sibling's
-		// cancellation belongs to its own obligation in the same manifest.
-		if !proto.Equal(owner.Request.GetRequest().Receiver, consumer) && owner.Obligation != nil {
-			from = owner.Obligation.Id
-		}
 		rec.Payload = &v1.ProofRecord_Link_{
 			Link: &v1.ProofRecord_Link{
-				FromId:   from,
+				FromId:   cancellationSource(owner),
 				ToId:     owner.Request.GetRequest().GetExecution().ManifestId,
 				Receiver: consumer,
 				Relation: "detached",
@@ -183,7 +186,11 @@ func (driver *runDriver) decide(
 	return driver.judge(ctx, proof.Judgment{Request: req}, citations...)
 }
 
-func (driver *runDriver) judge(ctx context.Context, j proof.Judgment, citations ...*proof.Record) (*proof.Record, error) {
+func (driver *runDriver) judge(
+	ctx context.Context,
+	j proof.Judgment,
+	citations ...*proof.Record,
+) (*proof.Record, error) {
 	req := j.Request
 	j.Request = proto.CloneOf(req)
 	for _, rec := range citations {

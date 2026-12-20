@@ -243,7 +243,7 @@ func TestDiscoveryFailureAcrossOffersAndBinding(t *testing.T) {
 	binding := proof.StageBinding{Stage: TaskGate, Gate: "lint", Scope: proof.Scope{Phases: []string{"check"}}}
 	var pin proof.Pin
 	pin.Effective.Recipes = []proof.Recipe{{ID: "check"}}
-	var sets []proof.MemberSet
+	sets := make([]proof.MemberSet, 0, 2)
 	for _, name := range []string{"alpha", "beta"} {
 		pin.Effective.Obligations = append(pin.Effective.Obligations, proof.Obligation{
 			ID: name, Scope: binding.Scope, Recipe: "check", Witnesses: []proof.Witness{{ID: name, Member: name}},

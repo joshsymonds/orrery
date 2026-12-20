@@ -23,6 +23,8 @@ const (
 )
 
 // Keys are either catalog members or recipes whose members share a trigger.
+const checkChangedTest = "check-changed-test"
+
 func readerPatterns() map[string]*regexp.Regexp {
 	patterns := map[string]string{
 		"scan-TestProofTraceGuide":                                 `^CONTRIBUTING\.md$`,
@@ -47,7 +49,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 		"alerts":                                                   "^observability/",
 		"role-parity-test":                                         `^(scripts/role-parity(-test)?\.sh|internal/store/schema\.sql)$`,
 		"lint-cache-test":                                          `^(scripts/(lint-cache-test|box-cache)\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$`,
-		"check-changed-test":                                       `^scripts/(check-changed(-test)?|go-test-report|test-deadline)\.sh$`,
+		checkChangedTest:                                           `^scripts/(check-changed(-test)?|go-test-report|test-deadline)\.sh$`,
 		"lint-moved-checkout-test":                                 `^scripts/lint(-moved-checkout-test)?\.sh$`,
 		"android":                                                  `^(android/|proto/|flake\.(lock|nix)$|testdata/(magnum/binpb/|usage/replay\.json$)|internal/push/testdata/(epic|design)_payloads\.json$)`,
 	}
@@ -68,7 +70,7 @@ func readerPatterns() map[string]*regexp.Regexp {
 	for _, name := range strings.Fields("gate-remote lint box-cache test-deadline test-budget verify/gate-tail") {
 		patterns[path.Base(name)+"-test"] = "^scripts/" + name + `(-test)?\.sh$`
 	}
-	for _, name := range []string{"test-deadline-test", "check-changed-test"} {
+	for _, name := range []string{"test-deadline-test", checkChangedTest} {
 		patterns[name] += `|^internal/store/pgtest/scratch\.sh$`
 	}
 	for _, name := range strings.Fields("TestOrreryReleaseStepsProjectFileAccepted TestProjectMigrations_RepoDeclaresTheStoreMigrations TestProjectRunner_RepoProjectFileParses TestProjectReport_RepoDeclaresBothGates") {

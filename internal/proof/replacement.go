@@ -38,7 +38,8 @@ func (w *RunWork) Replacement(id string) (MemberSet, error) {
 	var keep []*v1.ProofRecord_Consumer
 	for _, c := range next.Execution.Consumers {
 		for _, owner := range w.Owners {
-			if proto.Equal(owner.Receiver, c) && slices.ContainsFunc(owner.Members, func(m string) bool { return slices.Contains(due, m) }) {
+			if proto.Equal(owner.Receiver, c) &&
+				slices.ContainsFunc(owner.Members, func(m string) bool { return slices.Contains(due, m) }) {
 				keep = append(keep, c)
 				break
 			}
@@ -53,7 +54,10 @@ func (w *RunWork) Replacement(id string) (MemberSet, error) {
 
 func (set *MemberSet) restrictLaunch(keep []*v1.ProofRecord_Consumer) {
 	set.Execution.Consumers = keep
-	if !slices.ContainsFunc(keep, func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, set.Inputs.Receiver) }) {
+	if !slices.ContainsFunc(
+		keep,
+		func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, set.Inputs.Receiver) },
+	) {
 		set.Inputs.Receiver = keep[0]
 	}
 }

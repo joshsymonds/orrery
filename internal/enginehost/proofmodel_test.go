@@ -574,13 +574,19 @@ func TestRecoveryNoUnresolvedOwner(t *testing.T) {
 	t.Parallel()
 	r := newProofReplay()
 	probe := &stageProbe{}
-	r.host.Services.Model = ProofModel{Steps: probe, Reader: probe, Access: r.auth.Access, Start: StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}}}
+	r.host.Services.Model = ProofModel{
+		Steps:  probe,
+		Reader: probe,
+		Access: r.auth.Access,
+		Start:  StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},
+	}
 	r.work.Remaining = []string{"missing"}
 	r.work.Owners = r.work.Owners[:1]
 	r.work.Owners[0].Members = []string{"done"}
 	d := runDriver{host: r.host, auth: r.auth, work: r.work}
 	err := d.recover(t.Context(), "failed while finishing")
-	if len(probe.prompts) != 1 || strings.Contains(probe.schema, `"replace"`) || strings.Contains(probe.prompts[0], "replace reruns") ||
+	if len(probe.prompts) != 1 || strings.Contains(probe.schema, `"replace"`) ||
+		strings.Contains(probe.prompts[0], "replace reruns") ||
 		!strings.Contains(probe.schema, `"lost"`) {
 		t.Fatalf("wrong choices with no attached work left: %v, schema %s", err, probe.schema)
 	}

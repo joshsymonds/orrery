@@ -108,7 +108,19 @@ func TestGroupedReplacementDetach(t *testing.T) {
 	s.runs.Services.Executor, s.runs.Services.Model = g, g
 	due := []string{"whole-lint", "whole-race", "whole-sockets", "whole-budget"}
 	g.coverage = map[string][]string{"go-whole": due}
-	if err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil); !errors.Is(err, proof.ErrUnavailable) {
+	if err := s.driver.RunBinding(
+		ctx,
+		s.a,
+		s.spec,
+		s.binding,
+		*s.pin,
+		"",
+		due,
+		nil,
+	); !errors.Is(
+		err,
+		proof.ErrUnavailable,
+	) {
 		t.Fatalf("stop after replacement launch: %v", err)
 	}
 	reload := func(n int) proof.RunWork {
@@ -136,7 +148,9 @@ func TestGroupedReplacementDetach(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := reload(2)
-	if last.Generation != 3 || len(last.Source.Execution.Members) != 2 || slices.Contains(last.Source.Execution.Members, canceled.Members[0]) || len(last.Attempt.Consumers) != 2 {
+	if last.Generation != 3 || len(last.Source.Execution.Members) != 2 ||
+		slices.Contains(last.Source.Execution.Members, canceled.Members[0]) ||
+		len(last.Attempt.Consumers) != 2 {
 		t.Fatalf("replacement included canceled work %v", last.Source.Execution)
 	}
 }

@@ -175,7 +175,7 @@ func (req TaskProofRequest) gateDiagnostics(
 		if d.text.Len() >= stepGateCheckTail || ctx.Err() != nil {
 			break
 		}
-		if a.Access.Principal.ID != auth.Access.Principal.ID || a.Access.Stage != key {
+		if !diagnosticAuthority(a, auth, key) {
 			continue
 		}
 		a.Access = auth.Access
@@ -193,6 +193,10 @@ func (req TaskProofRequest) gateDiagnostics(
 		d.add(unreadable)
 	}
 	return d.finish(ctx)
+}
+
+func diagnosticAuthority(a, auth proof.RunAuthority, key proof.StageKey) bool {
+	return a.Access.Principal.ID == auth.Access.Principal.ID && a.Access.Stage == key
 }
 
 // Missing or refused delivery has no verdict to cite. For a negative

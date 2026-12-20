@@ -230,16 +230,17 @@ func (report *goReport) output(event goEvent) {
 	// package. Output can also come from a nested command, so it is only
 	// diagnostic. Preserve the alarm even if a signal follows the dump.
 	line := strings.TrimRight(event.Output, "\r\n")
-	if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") ||
-		strings.HasPrefix(line, "signal: ") || strings.HasPrefix(line, "*** Test ") {
+	switch {
+	case strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") ||
+		strings.HasPrefix(line, "signal: ") || strings.HasPrefix(line, "*** Test "):
 		const alarm = "panic: test timed out after "
 		if !strings.HasPrefix(report.diagnostics[event.Package], alarm) || strings.HasPrefix(line, alarm) {
 			report.diagnostics[event.Package] = keylines.Cap([]string{line})[0]
 		}
-	} else if event.Test == "" &&
-		strings.Join(strings.Fields(line), " ") == "? "+event.Package+" [no test files]" {
+	case event.Test == "" &&
+		strings.Join(strings.Fields(line), " ") == "? "+event.Package+" [no test files]":
 		report.noTests[event.Package] = true
-	} else if strings.HasPrefix(strings.TrimSpace(line), event.Package+"\t\tcoverage:") {
+	case strings.HasPrefix(strings.TrimSpace(line), event.Package+"\t\tcoverage:"):
 		report.covered[event.Package] = true
 	}
 }
