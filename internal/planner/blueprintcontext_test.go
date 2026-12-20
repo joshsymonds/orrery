@@ -19,11 +19,11 @@ type directorBlueprintStore struct {
 func (s *directorBlueprintStore) FulfillmentBlueprints(
 	_ context.Context,
 	contract, event string,
-) (*store.BlueprintContext, error) {
+) (store.BlueprintContext, error) {
 	if contract != "agreement" || event != "delivery:agreement:3" {
-		return nil, errors.New("wrong fulfillment identity")
+		return store.BlueprintContext{}, errors.New("wrong fulfillment identity")
 	}
-	return &store.BlueprintContext{Contract: contract, Version: 3, Plan: 5, Original: 2,
+	return store.BlueprintContext{Contract: contract, Version: 3, Plan: 5, Original: 2,
 		Blueprints: []*enginev1.DesignBlueprint{{Id: "checkout", Revision: 3, Scenarios: []*enginev1.BlueprintScenario{
 			{Id: "cart", Requirements: []string{"R1", "R2"}, OwnerJudgment: true},
 			{Id: "payment", Requirements: []string{"R3"}, Simulated: "offline gateway"},

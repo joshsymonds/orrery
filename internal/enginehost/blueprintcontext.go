@@ -61,7 +61,7 @@ func blueprintInstruction(role string) string {
 
 // FulfillmentBlueprints covers the whole Plan, including open regions that
 // have no accountable Change. The Director answers in the existing judgment.
-func FulfillmentBlueprints(agreement *store.BlueprintContext) string {
+func FulfillmentBlueprints(agreement store.BlueprintContext) string {
 	return blueprintSection(agreement, "", "Compare the actual combined release and interactions to every promise. "+
 		blueprintOutputs+"Answer any proof_get context=assessment requests before judging. "+
 		"Refresh the snapshot. Record Blueprint conformance in plan_decide judge reasons per Requirement. "+
@@ -69,8 +69,8 @@ func FulfillmentBlueprints(agreement *store.BlueprintContext) string {
 		"after-release evidence or a required owner observation. Surface unmapped promises before fulfillment.")
 }
 
-func blueprintSection(agreement *store.BlueprintContext, change, instruction string) string {
-	if agreement == nil {
+func blueprintSection(agreement store.BlueprintContext, change, instruction string) string {
+	if len(agreement.Blueprints) == 0 {
 		return ""
 	}
 	var lines []string

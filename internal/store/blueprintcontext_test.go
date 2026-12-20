@@ -28,7 +28,7 @@ func TestBlueprintContextFollowsActivePlanAndCombinedWake(t *testing.T) {
 	request := graphProposal()
 	request.Version = 2
 	proposal := decideGraph(t, s, request)
-	if got, err := s.ChangeBlueprints(ctx, graphFirstID); err != nil || got != nil {
+	if got, err := s.ChangeBlueprints(ctx, graphFirstID); err != nil || len(got.Blueprints) != 0 {
 		t.Fatalf("proposal presented as accepted: %+v, %v", got, err)
 	}
 	begin := &v1.DeliveryDecideRequest{
@@ -49,7 +49,7 @@ func TestBlueprintContextFollowsActivePlanAndCombinedWake(t *testing.T) {
 	decideGraph(t, s, replan)
 	for change, ids := range map[string][]string{graphFirstID: {"R3", "R7"}, graphSecondID: {"R7"}} {
 		got, err := s.ChangeBlueprints(ctx, change)
-		if err != nil || got == nil || got.Contract != graphContractID || got.Version != 3 || got.Plan != 2 ||
+		if err != nil || got.Contract != graphContractID || got.Version != 3 || got.Plan != 2 ||
 			got.Original != 2 || !slices.Equal(got.Requirements, ids) || len(got.Blueprints) != 1 ||
 			got.Blueprints[0].GetRevision() != 4 || got.Blueprints[0].GetScenarios()[0].GetExpected() != "show matches" {
 			t.Fatalf("context for %s = %+v, %v", change, got, err)
@@ -65,11 +65,16 @@ func TestBlueprintContextFollowsActivePlanAndCombinedWake(t *testing.T) {
 		t.Fatalf("combined wake = %+v, %v", events, err)
 	}
 	got, err := s.FulfillmentBlueprints(ctx, graphContractID, events[0].ID)
-	if err != nil || got == nil || got.Original != 2 || got.Version != 3 || got.Plan != 2 ||
+	if err != nil || got.Original != 2 || got.Version != 3 || got.Plan != 2 ||
 		len(got.Requirements) != 0 || len(got.Blueprints) != 1 {
 		t.Fatalf("combined context = %+v, %v", got, err)
 	}
-	if stale, err := s.FulfillmentBlueprints(ctx, graphContractID, "delivery:old:1"); err != nil || stale != nil {
+	if stale, err := s.FulfillmentBlueprints(
+		ctx,
+		graphContractID,
+		"delivery:old:1",
+	); err != nil ||
+		len(stale.Blueprints) != 0 {
 		t.Fatalf("unrelated wake = %+v, %v", stale, err)
 	}
 }
@@ -79,7 +84,7 @@ func TestBlueprintContextAbsentForPlainChanges(t *testing.T) {
 	s := graphStore(t)
 	beginGraph(t, s)
 	for _, change := range []string{graphFirstID, "standalone"} {
-		if got, err := s.ChangeBlueprints(t.Context(), change); err != nil || got != nil {
+		if got, err := s.ChangeBlueprints(t.Context(), change); err != nil || len(got.Blueprints) != 0 {
 			t.Fatalf("%s = %+v, %v", change, got, err)
 		}
 	}
