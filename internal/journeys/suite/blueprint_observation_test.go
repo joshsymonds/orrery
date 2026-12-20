@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
@@ -24,6 +25,7 @@ func blueprintObservation() journeys.Scenario {
 	terminalProject(d, "hello")
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		if t.role == "director" && strings.Contains(t.Prompt, observedHello) {
+			t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Protocol, Name: "answer-wake"})
 			if _, err := d.terminalReference(t); err != nil {
 				return "", err
 			}
@@ -42,12 +44,21 @@ func blueprintObservation() journeys.Scenario {
 		b["director/orrery"] += 4 // summary and question, then refreshed progress and reference.
 		var actions []string
 		for _, e := range events {
-			if e.Name == "asked" || e.Name == "observed" || e.Name == "combined" {
+			if e.Name == "asked" || e.Name == "observed" || e.Name == "answer-wake" || e.Name == "combined" {
 				actions = append(actions, e.Name)
 			}
 		}
-		return append(check(events), journeys.Check{Name: "owner-observed", Pass: strings.Join(actions, ",") == "asked,observed,combined"},
-			journeys.Check{Name: "observation-budget", Pass: withinDeliveryBudget(events, b) && ordinaryProofWork(events)})
+		return append(
+			check(events),
+			journeys.Check{
+				Name: "owner-observed",
+				Pass: strings.Join(actions, ",") == "asked,observed,answer-wake,combined",
+			},
+			journeys.Check{
+				Name: "observation-budget",
+				Pass: withinDeliveryBudget(events, b) && ordinaryProofWork(events),
+			},
+		)
 	}
 	return sc
 }
@@ -69,7 +80,16 @@ func (d *delivery) observePublished(ctx context.Context, rec journeys.Recorder) 
 		return errors.New("no outstanding owner observation")
 	}
 	rev := r.GetPlan().GetChanges()[0].GetReleasedRevision()
-	pin, err := c.Delivery.Get(ctx, connect.NewRequest(&v1.DeliveryGetRequest{Contract: r.GetContract(), Version: r.GetVersion(), Reference: &v1.DeliveryGetRequest_Reference{Blueprint: "terminal", Index: new(uint32)}}))
+	pin, err := c.Delivery.Get(
+		ctx,
+		connect.NewRequest(
+			&v1.DeliveryGetRequest{
+				Contract:  r.GetContract(),
+				Version:   r.GetVersion(),
+				Reference: &v1.DeliveryGetRequest_Reference{Blueprint: "terminal", Index: new(uint32)},
+			},
+		),
+	)
 	if err != nil || string(pin.Msg.GetReference()) != "$ greeting\nhello\n" {
 		return errors.New("owner did not receive the original")
 	}
@@ -78,7 +98,19 @@ func (d *delivery) observePublished(ctx context.Context, rec journeys.Recorder) 
 		return err
 	}
 	rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "observed"})
-	_, err = c.Delivery.Decide(ctx, connect.NewRequest(&v1.DeliveryDecideRequest{Contract: r.GetContract(), Version: r.GetVersion(), Plan: r.GetPlan().GetRevision(), PendingSeq: r.GetPendingSeq(), Action: "accept", Reason: observedHello}))
+	_, err = c.Delivery.Decide(
+		ctx,
+		connect.NewRequest(
+			&v1.DeliveryDecideRequest{
+				Contract:   r.GetContract(),
+				Version:    r.GetVersion(),
+				Plan:       r.GetPlan().GetRevision(),
+				PendingSeq: r.GetPendingSeq(),
+				Action:     "accept",
+				Reason:     observedHello,
+			},
+		),
+	)
 	if err != nil {
 		return errors.New("owner could not answer")
 	}

@@ -37,7 +37,7 @@ func enterVerifying(
 	}
 	words := ""
 	if collects == 0 {
-		words = compositionBrief(contract, version, plan) + observation
+		words = compositionBrief(contract, version, plan, observation)
 	}
 	if err = queries.EnterDeliveryAttention(withEpicEvent(ctx), sqlcgen.EnterDeliveryAttentionParams{
 		Contract: contract, State: PhaseVerifying, Words: words, At: at,
@@ -236,9 +236,14 @@ func deliveryAttentionEvent(contract string, generation int64) string {
 // assessmentBrief is the Director's combined wake for a delivery whose fulfillment proof is collected through
 // assessments addressed to it.
 func assessmentBrief(delivery *v1.DeliveryRecord) string {
-	return compositionBrief(delivery.GetContract(), delivery.GetVersion(), delivery.GetPlan().GetRevision()) +
+	return compositionBrief(
+		delivery.GetContract(),
+		delivery.GetVersion(),
+		delivery.GetPlan().GetRevision(),
+		observationBrief(delivery),
+	) +
 		" Before judging, read proof_get context=assessment by contract. Answer each from its cited snapshot " +
-		"with plan_decide action=assess. Read again until collection settles. Surface any gaps." + observationBrief(delivery)
+		"with plan_decide action=assess. Read again until collection settles. Surface any gaps."
 }
 
 // sameCombination reports whether current is still verifying the combination a collector pass read as delivery: the

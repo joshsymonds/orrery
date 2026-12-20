@@ -9,6 +9,9 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | Command inside the shell | Coverage |
 | --- | --- |
 | `just journeys blueprint-delivery` | Follow an accepted CLI example and open color choice through real capture, independent review, private publication and combined judgment |
+| `just journeys blueprint-image` | Compare a committed PNG with an independently rendered capture during release review and combined judgment |
+| `just journeys blueprint-observation` | Request the owner's own observation, check the published program and require an authenticated answer in the Director's next turn |
+| `just journeys blueprint-correction` | Detect an extra line despite green tests, confirm the finding, correct the implementation and retrieve the original finding after fulfillment |
 | `just journeys blueprint-restart` | Interrupt a release review, restart the controller and node and require the replacement reviewer to compare the same retained observations |
 | `just journeys blueprint-mismatch` | Keep the written tests green but omit the demonstrated punctuation. Observe the independent finding and untouched private origin |
 | `scripts/test-journeys prove commissioning` | All four representative cases below with independent work budgets |

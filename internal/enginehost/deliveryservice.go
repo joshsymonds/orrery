@@ -173,7 +173,12 @@ func (s *deliveryService) Decide(
 // Host Git may itself record work through the controller writer. Keep
 // objects outside the decision transaction. The transaction rechecks the
 // exact agreement, actor and message before it can authorize delivery.
-func (s *deliveryService) keepDecision(ctx context.Context, msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord, actor, session string) error {
+func (s *deliveryService) keepDecision(
+	ctx context.Context,
+	msg *v1.DeliveryDecideRequest,
+	current *v1.DeliveryRecord,
+	actor, session string,
+) error {
 	if msg.GetAction() == deliveryBegin && current.GetAcceptedPlan() == 0 {
 		if actor == store.StageMakerOwnerConversation {
 			if err := s.store.CheckBlueprintBegin(ctx, current, msg, session); err != nil {

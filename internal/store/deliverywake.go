@@ -89,15 +89,15 @@ func deliveryProofEnded(ctx context.Context, db sqlcgen.DBTX, run string, at tim
 	return nil
 }
 
-func compositionBrief(contract string, version, plan int64) string {
-	return fmt.Sprintf("Contract %s v%d, Plan %d: verify the combined delivered result. "+
+func compositionBrief(contract string, version, plan int64, observation string) string {
+	return fmt.Sprintf("Contract %s v%d, Plan %d: verify the combined delivered result.%s "+
 		"Read plan_get by contract, then each exact requirement, evidence and ownerBody. "+
 		"Owner (2026-12-11) “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.” "+
 		"Use proof_get context delivery by contract, then recordId. Check actual release revisions, "+
 		"each contributor, joint sources and uncovered regression risks. Report material effects of intervening commits outside the Plan separately, citing their revisions and any gaps in attribution. Resolve failed interactions "+
 		"or report fails or undetermined. Refresh the snapshot. "+
 		"Use plan_decide judge with that snapshot, a reason and verdict per requirement citing applicable runs. "+
-		"A shipment alone proves no claim.", contract, version, plan)
+		"A shipment alone proves no claim.", contract, version, plan, observation)
 }
 
 func collectionWake(ctx context.Context, record *v1.DeliveryRecord) context.Context {
@@ -321,8 +321,8 @@ func (s *Store) FulfillmentGap(ctx context.Context, delivery *v1.DeliveryRecord,
 			Words: compositionBrief(
 				delivery.Contract,
 				delivery.Version,
-				delivery.Plan.Revision,
-			) + observationBrief(current) + " Collection gap: " + reason +
+				delivery.Plan.Revision, observationBrief(current),
+			) + " Collection gap: " + reason +
 				". Inspect the run and its inputs. Repair evidence or plan corrective work before claiming fulfillment.",
 		})
 	})
