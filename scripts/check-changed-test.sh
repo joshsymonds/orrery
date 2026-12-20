@@ -207,7 +207,7 @@ done
 EOF
 cp "$(dirname "$checked")/test-deadline.sh" scripts/test-deadline.sh
 mkdir -p internal/store/pgtest
-printf '# private scratch fixture\n' >internal/store/pgtest/scratch.sh
+cp "$(dirname "$checked")/../internal/store/pgtest/scratch.sh" internal/store/pgtest/scratch.sh
 chmod +x scripts/*.sh
 git add -A
 git commit -q -m "scratch base"

@@ -72,3 +72,19 @@ With GOMAXPROCS 12 and four slots on each axis, the coverage floor passed at 86.
 The controller took 248.753 seconds, enginehost 179.674 and store 75.273.
 The CLI and controller exceeded twice the advisory CPU baselines. The measurements above predate
 the supervisor lifetime lock, scratch cleanup and final review corrections.
+
+## Review and release deltas
+
+Fable’s independent reviews identified the cancellation failures, an unexecutable replacement choice,
+loss of valid sibling verdicts and refused progress, premature peer reuse, repeated errors across
+reservations, misleading command excerpts, aborted binaries and the lifetime of a cluster after its
+supervisor dies. A follow-up review found no blocker. The final diagnostic regressions preserve
+both ends of a long failed check and identify missing previews without expanding the artifact read budget.
+
+The post-review gate at `ace671ed7` selected 82 Go packages since `f2e44e5db`. The race run passed
+with four package and four test slots and automatic tmpfs selection. The controller took 314.141 seconds,
+enginehost 230.476 and store 102.265. All 49 PostgreSQL checks, the launcher checks and the private
+delivery unit proof passed. The last script check failed because its test checkout had an empty scratch
+helper. Copying the actual helper fixed all cases, including selection on a change to that helper alone.
+The final text-only diagnostic changes passed the affected race tests and package lint separately.
+No single post-review invocation supplied all of this evidence.
