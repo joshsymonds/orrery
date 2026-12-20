@@ -82,9 +82,7 @@ sed -e "s|/dev/shm|$root/shm|g" -e "s|/proc/|$root/proc/|g" -e "s|/sys/fs/cgroup
     "$wrapper" >"$root/tree/scripts/batch"
 mkdir -p "$root/tree/internal/store/pgtest"
 helper="${wrapper%/scripts/*}/internal/store/pgtest/scratch.sh"
-if [[ -f $helper ]]; then
-    cp "$helper" "$root/tree/internal/store/pgtest/"
-fi
+cp "$helper" "$root/tree/internal/store/pgtest/"
 cat >"$root/bin/go" <<'EOF'
 #!/bin/sh
 printf '%s | %s\n' "${ORRERY_TEST_PG_TMPDIR-unset}" "$*"
