@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -25,12 +26,14 @@ type goEvent struct {
 }
 type goKey struct{ pkg, test string }
 type goReport struct {
-	events   map[goKey]*v1.ProofRecord_Member
-	details  []*v1.ProofRecord_Member
-	noTests  map[string]bool
-	hasTests map[string]bool
-	covered  map[string]bool
-	err      error
+	events        map[goKey]*v1.ProofRecord_Member
+	details       []*v1.ProofRecord_Member
+	noTests       map[string]bool
+	hasTests      map[string]bool
+	covered       map[string]bool
+	timeouts      map[string]string
+	timeoutReason string
+	err           error
 }
 
 func readGoReport(files *os.Root, name string) *goReport {
@@ -39,6 +42,7 @@ func readGoReport(files *os.Root, name string) *goReport {
 		noTests:  make(map[string]bool),
 		hasTests: make(map[string]bool),
 		covered:  make(map[string]bool),
+		timeouts: make(map[string]string),
 	}
 	file, err := files.Open(name)
 	if err != nil {
@@ -55,7 +59,7 @@ func readGoReport(files *os.Root, name string) *goReport {
 			report.err = err
 		}
 	}
-	report.err = errors.Join(report.err, lines.Err(), file.Close(), report.incomplete())
+	report.err = errors.Join(report.err, lines.Err(), file.Close(), report.summarize())
 	return report
 }
 
@@ -66,27 +70,35 @@ const (
 	incompleteNames    = 5
 )
 
-// incomplete summarizes unfinished members as exact counts, affected packages
-// and representative names. Its size does not grow with the number of members.
-func (report *goReport) incomplete() error {
+// Go's alarm aborts the test binary without finishing its children. Only a
+// terminal failure of that same package accounts for the missing events.
+func (report *goReport) summarize() error {
 	var names, pkgs []string
+	interrupted := make(map[string][]string)
 	seen := make(map[string]bool)
 	var missingTests, results int
 	for key, member := range report.events {
-		if member.State == goMissing || !report.finished(key.pkg) {
-			names = append(names, member.Name)
-			if !seen[key.pkg] {
-				seen[key.pkg] = true
-				pkgs = append(pkgs, key.pkg)
-			}
-			if key.test != "" && member.State == goMissing {
-				missingTests++
-			}
-			if member.State != goMissing {
-				results++
-			}
+		pkg := report.events[goKey{key.pkg, ""}]
+		if member.State != goMissing && pkg != nil && pkg.State != goMissing {
+			continue
+		}
+		if reason := report.timeouts[key.pkg]; reason != "" && pkg.GetState() == goFailed {
+			member.Reason = "missing terminal event after " + reason
+			interrupted[key.pkg] = append(interrupted[key.pkg], key.test)
+			continue
+		}
+		names = append(names, member.Name)
+		if !seen[key.pkg] {
+			seen[key.pkg] = true
+			pkgs = append(pkgs, key.pkg)
+		}
+		if member.State != goMissing {
+			results++
+		} else if key.test != "" {
+			missingTests++
 		}
 	}
+	report.timeoutReason = report.describeTimeouts(interrupted)
 	if len(names) == 0 {
 		return nil
 	}
@@ -96,23 +108,34 @@ func (report *goReport) incomplete() error {
 			missingPackages++
 		}
 	}
-	slices.Sort(names)
-	slices.Sort(pkgs)
-	shown, more := pkgs, ""
-	if len(pkgs) > incompletePackages {
-		shown = pkgs[:incompletePackages]
-		more = fmt.Sprintf(" and %d more", len(pkgs)-incompletePackages)
-	}
 	return fmt.Errorf(
-		"incomplete Go report: %d test terminals missing, %d package terminals missing, %d results under unfinished packages; %d packages: %s%s; representative names: %s",
+		"incomplete Go report: %d test terminals missing, %d package terminals missing, %d results under unfinished packages; %d packages: %s; representative names: %s",
 		missingTests,
 		missingPackages,
 		results,
 		len(pkgs),
-		strings.Join(shown, ", "),
-		more,
-		strings.Join(names[:min(len(names), incompleteNames)], ", "),
+		goExamples(pkgs, incompletePackages),
+		goExamples(names, incompleteNames),
 	)
+}
+
+func goExamples(names []string, limit int) string {
+	slices.Sort(names)
+	if len(names) > limit {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
+	}
+	return strings.Join(names, ", ")
+}
+
+func (report *goReport) describeTimeouts(interrupted map[string][]string) string {
+	var failures []string
+	for pkg, reason := range report.timeouts {
+		if names := interrupted[pkg]; len(names) > 0 {
+			reason += fmt.Sprintf(" (%d unfinished tests: %s)", len(names), goExamples(names, incompleteNames))
+		}
+		failures = append(failures, pkg+": "+reason)
+	}
+	return goExamples(failures, incompletePackages)
 }
 
 func (report *goReport) consume(event goEvent) error {
@@ -153,15 +176,7 @@ func (report *goReport) action(event goEvent, member *v1.ProofRecord_Member) err
 		// A test can announce an artifact directory before its terminal event.
 		// Preserve the raw event, never follow its path or infer an outcome.
 	case "output":
-		if event.Test == "" &&
-			strings.Join(strings.Fields(event.Output), " ") == "? "+event.Package+" [no test files]" {
-			report.noTests[event.Package] = true
-		} else if strings.HasPrefix(
-			strings.TrimSpace(event.Output),
-			event.Package+"\t\tcoverage:",
-		) {
-			report.covered[event.Package] = true
-		}
+		report.output(event)
 	case "pass":
 		member.State = goOK
 	case "fail":
@@ -171,13 +186,43 @@ func (report *goReport) action(event goEvent, member *v1.ProofRecord_Member) err
 	default:
 		return fmt.Errorf("unknown Go action %q", event.Action)
 	}
-	if member.State != goMissing {
-		member.Reason = event.Action
-		if event.Test == "" && (report.noTests[event.Package] || report.covered[event.Package]) {
-			member.Reason = "no test files"
-		}
+	if member.State == goMissing {
+		return nil
+	}
+	member.Reason = event.Action
+	if event.Test == "" {
+		report.packageResult(event, member)
+	} else if timeout := report.timeouts[event.Package]; member.State == goFailed && timeout != "" {
+		member.Reason = "fail after " + timeout
 	}
 	return nil
+}
+
+func (report *goReport) output(event goEvent) {
+	// test2json can attribute the panic to the last running test or the package.
+	line := strings.TrimRight(event.Output, "\r\n")
+	if duration, ok := strings.CutPrefix(line, "panic: test timed out after "); ok {
+		if d, err := time.ParseDuration(duration); err == nil && d > 0 {
+			report.timeouts[event.Package] = line
+		}
+	} else if event.Test == "" &&
+		strings.Join(strings.Fields(line), " ") == "? "+event.Package+" [no test files]" {
+		report.noTests[event.Package] = true
+	} else if strings.HasPrefix(strings.TrimSpace(line), event.Package+"\t\tcoverage:") {
+		report.covered[event.Package] = true
+	}
+}
+
+func (report *goReport) packageResult(event goEvent, member *v1.ProofRecord_Member) {
+	if timeout := report.timeouts[event.Package]; timeout != "" {
+		member.Reason = timeout
+		if member.State != goFailed {
+			member.State = goConflict
+			member.Reason = event.Action + " after " + timeout
+		}
+	} else if report.noTests[event.Package] || report.covered[event.Package] {
+		member.Reason = "no test files"
+	}
 }
 
 func (report *goReport) finished(pkg string) bool {
@@ -187,18 +232,46 @@ func (report *goReport) finished(pkg string) bool {
 
 func importPath(pkg string) string { return goModule + strings.TrimPrefix(pkg, ".") }
 
+func (report *goReport) gap(reason string) string {
+	if report.timeoutReason != "" {
+		return reason + "\n" + report.timeoutReason
+	}
+	return reason
+}
+
 func (report *goReport) result(expected Expected, pattern string, runErr error) (v1.ProofRecord_Outcome, string) {
 	if report.err != nil {
-		return goMissing, report.err.Error()
+		return goMissing, report.gap(report.err.Error())
 	}
 	if len(report.events) == 0 {
 		return goMissing, "empty Go report"
 	}
 	for _, pkg := range expected.Packages {
 		if pkg != allGo && !report.finished(importPath(pkg)) {
-			return goMissing, "missing package " + pkg
+			return goMissing, report.gap("missing package " + pkg)
 		}
 	}
+	if state, reason := report.requiredTests(expected, pattern); state != goOK {
+		return state, reason
+	}
+	for _, member := range report.details {
+		if member.State == goConflict {
+			return member.State, member.Name + ": " + member.Reason
+		}
+	}
+	if report.timeoutReason != "" {
+		if runErr == nil {
+			return goConflict, "successful command reported " + report.timeoutReason
+		}
+		return goFailed, report.timeoutReason + ": " + runErr.Error()
+	}
+	if runErr != nil {
+		return goFailed, report.failureReason(runErr)
+	}
+	return report.checkPackages()
+}
+
+func (report *goReport) requiredTests(expected Expected, pattern string) (v1.ProofRecord_Outcome, string) {
 	for _, name := range expected.Tests {
 		if name == "" {
 			return goMissing, "empty required test"
@@ -212,19 +285,22 @@ func (report *goReport) result(expected Expected, pattern string, runErr error) 
 		}
 	}
 	if pattern != "" {
-		if state, reason := report.match(pattern, expected.Packages); state != goOK {
-			return state, reason
-		}
+		return report.match(pattern, expected.Packages)
 	}
+	return goOK, ""
+}
+
+func (report *goReport) failureReason(runErr error) string {
+	var failed []string
 	for _, member := range report.details {
-		if member.State == goConflict {
-			return member.State, member.Name + ": " + member.Reason
+		if member.State == goFailed {
+			failed = append(failed, member.Name)
 		}
 	}
-	if runErr != nil {
-		return goFailed, runErr.Error()
+	if len(failed) == 0 {
+		return runErr.Error()
 	}
-	return report.checkPackages()
+	return "failed " + goExamples(failed, incompleteNames) + ": " + runErr.Error()
 }
 
 func (report *goReport) checkPackages() (v1.ProofRecord_Outcome, string) {
@@ -271,7 +347,7 @@ func (report *goReport) match(pattern string, pkgs []string) (v1.ProofRecord_Out
 		matched = true
 	}
 	if !matched {
-		return goMissing, "missing test " + pattern
+		return goMissing, report.gap("missing test " + pattern)
 	}
 	return goOK, ""
 }
