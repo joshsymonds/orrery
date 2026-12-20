@@ -15,7 +15,7 @@ import (
 // EpicCallerStore is the store an EpicCallerEvents reads the epics, their steerers and the marks of their events
 // through. *store.Store satisfies it.
 type EpicCallerStore interface {
-	FulfillmentBlueprints(ctx context.Context, contract, event string) (*store.BlueprintContext, error)
+	FulfillmentBlueprints(ctx context.Context, contract, event string) (store.BlueprintContext, error)
 	ActionEvents(ctx context.Context) ([]store.ActionEvent, error)
 	ShippingEvent(ctx context.Context, epic, event string, at time.Time) (store.ShippingEvent, error)
 	ContractEvents(ctx context.Context) ([]store.ContractEvent, error)

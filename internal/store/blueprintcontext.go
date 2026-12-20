@@ -15,6 +15,7 @@ import (
 
 // BlueprintContext links the effective agreement to the version accepted at Begin.
 // Requirements lists the Change's assignments. A combined review covers the whole agreement.
+// The zero value has no Blueprint work to brief.
 type BlueprintContext struct {
 	Contract                string
 	Version, Plan, Original int64
@@ -24,19 +25,19 @@ type BlueprintContext struct {
 
 // ChangeBlueprints reads the current Plan membership, even when the local specification
 // was prepared against an earlier agreement. Standalone and removed Changes have none.
-func (s *Store) ChangeBlueprints(ctx context.Context, change string) (*BlueprintContext, error) {
+func (s *Store) ChangeBlueprints(ctx context.Context, change string) (BlueprintContext, error) {
 	return s.blueprintContext(ctx, change, "", "")
 }
 
 // FulfillmentBlueprints only annotates the outstanding combined judgment. Other
 // design events and superseded generations must not acquire a new agreement.
-func (s *Store) FulfillmentBlueprints(ctx context.Context, contract, event string) (*BlueprintContext, error) {
+func (s *Store) FulfillmentBlueprints(ctx context.Context, contract, event string) (BlueprintContext, error) {
 	return s.blueprintContext(ctx, "", contract, event)
 }
 
 // Read both pins in one statement. Leave proof history, local specifications and
 // the rest of the agreement out of the result, including on the ordinary path.
-func (s *Store) blueprintContext(ctx context.Context, change, contract, event string) (*BlueprintContext, error) {
+func (s *Store) blueprintContext(ctx context.Context, change, contract, event string) (BlueprintContext, error) {
 	var result BlueprintContext
 	var drawings, assignment string
 	err := s.read.QueryRowContext(ctx, `WITH target AS (
@@ -59,23 +60,23 @@ WHERE p.revision=(SELECT MAX(revision) FROM delivery_plans WHERE contract=t.cont
  AND drawings.items IS NOT NULL`, change, contract, PhaseVerifying, event, deliveryBegin).
 		Scan(&result.Contract, &result.Version, &result.Plan, &result.Original, &drawings, &assignment)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return BlueprintContext{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read Blueprint context: %w", err)
+		return BlueprintContext{}, fmt.Errorf("read Blueprint context: %w", err)
 	}
 	body, err := decodeEpicContract(drawings)
 	if err != nil {
-		return nil, err
+		return BlueprintContext{}, err
 	}
 	result.Blueprints = body.GetBlueprints()
 	if len(result.Blueprints) == 0 {
-		return nil, nil
+		return BlueprintContext{}, nil
 	}
 	var member v1.DeliveryChange
-	if err := protojson.Unmarshal([]byte(assignment), &member); err != nil {
-		return nil, fmt.Errorf("decode Blueprint assignments: %w", err)
+	if err = protojson.Unmarshal([]byte(assignment), &member); err != nil {
+		return BlueprintContext{}, fmt.Errorf("decode Blueprint assignments: %w", err)
 	}
 	result.Requirements = slices.Concat(member.GetOwns(), member.GetContributes())
-	return &result, nil
+	return result, nil
 }

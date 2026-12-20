@@ -13,18 +13,18 @@ import (
 
 type blueprintStepStore struct {
 	*store.Store
-	context *store.BlueprintContext
+	context store.BlueprintContext
 	err     error
 	change  string
 }
 
-func (s *blueprintStepStore) ChangeBlueprints(_ context.Context, id string) (*store.BlueprintContext, error) {
+func (s *blueprintStepStore) ChangeBlueprints(_ context.Context, id string) (store.BlueprintContext, error) {
 	s.change = id
 	return s.context, s.err
 }
 
-func changeDrawings() *store.BlueprintContext {
-	return &store.BlueprintContext{
+func changeDrawings() store.BlueprintContext {
+	return store.BlueprintContext{
 		Contract: "C1", Version: 3, Plan: 5, Original: 2, Requirements: []string{"R1", "R2"},
 		Blueprints: []*enginev1.DesignBlueprint{
 			{Id: "card", Revision: 4, Title: "Card", Clarifications: []string{"Long explanation"},
