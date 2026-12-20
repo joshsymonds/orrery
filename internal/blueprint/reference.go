@@ -26,6 +26,40 @@ func VerifyReferences(ctx context.Context, host hostexec.Host, contract *v1.Epic
 	return nil
 }
 
+// KeepReferences rechecks the accepted files and roots their commits in the
+// agreement repository. Share a ref across versions and agreements using the
+// same commit. Only verified full object IDs enter the update-ref transaction.
+func KeepReferences(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
+	if err := VerifyReferences(ctx, host, contract); err != nil {
+		return err
+	}
+	var updates strings.Builder
+	seen := make(map[string]bool)
+	for _, b := range contract.GetBlueprints() {
+		for _, ref := range b.GetReferences() {
+			commit := ref.GetCommit()
+			if !seen[commit] {
+				seen[commit] = true
+				fmt.Fprintf(&updates, "update refs/orrery/blueprints/%s %s\n", commit, commit)
+			}
+		}
+	}
+	if updates.Len() == 0 {
+		return nil
+	}
+	// Neither invoke repository hooks nor follow a symbolic ref outside the keep namespace.
+	_, err := host.Git(ctx, hostexec.GitCall{
+		Dir: contract.GetRepository(),
+		Args: []string{"--no-replace-objects", "--no-lazy-fetch", "-c", "core.hooksPath=/dev/null",
+			"update-ref", "--no-deref", "--stdin"},
+		Stdin: []byte(updates.String()),
+	})
+	if err != nil {
+		return fmt.Errorf("keep Blueprint commits in %s: %w", contract.GetRepository(), err)
+	}
+	return nil
+}
+
 // ReadReference returns the raw file at a zero-based reference index in a particular agreement version.
 // The caller supplies that version. Neither the repository nor the Git path comes from the selector.
 func ReadReference(

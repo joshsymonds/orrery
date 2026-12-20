@@ -143,7 +143,7 @@ func (f deliveryFixture) plan(t *testing.T) *v1.DeliveryDecideRequest {
 	}
 	return &v1.DeliveryDecideRequest{
 		Contract: epicServiceID,
-		Version:  1,
+		Version:  f.proposal.Version,
 		Plan:     1,
 		Action:   "begin",
 		Reason:   "Build as shown.",
@@ -324,11 +324,18 @@ func TestDeliveryIdentityComesOnlyFromResolvedCaller(t *testing.T) {
 
 func TestDeliveryDirectorRecordsOwnerBeginFromInbox(t *testing.T) {
 	f := newDeliveryFixture(t, false)
+	repo := proposedReference(t, f)
 	ctx := t.Context()
 	begin := f.plan(t)
 	begin.Quote = "Agreed. Start this work."
 	req := connect.NewRequest(begin)
 	headlessCaller(req.Header())
+	if _, err := f.client.Decide(ctx, req); err == nil {
+		t.Fatal("accepted an unverified quote")
+	}
+	if refs := stepGitTestRun(t, repo, "for-each-ref", "refs/orrery/blueprints"); refs != "" {
+		t.Fatalf("unverified quote kept refs: %s", refs)
+	}
 	body, err := proto.Marshal(
 		&v1.ClientMessage{
 			Id: "approval",
@@ -381,6 +388,8 @@ func TestDeliveryDirectorRecordsOwnerBeginFromInbox(t *testing.T) {
 	if got := f.prepare(t); got.State != "active" {
 		t.Fatal(got)
 	}
+	pruneReferences(t, repo, "original")
+	checkReference(t, f, 2, "original")
 }
 
 func TestDeliveryPlanBasePinnedBeforeBegin(t *testing.T) {
