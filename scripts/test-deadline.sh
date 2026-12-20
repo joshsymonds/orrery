@@ -24,13 +24,21 @@ fi
 # at least as much memory for race binaries, backends and builds. This is
 # an estimate, not a reservation. On missing readings keep pgtest's /tmp.
 select_pg_scratch() {
-    local dir=/dev/shm type block free stats available key value unit group limit current
-    [[ -z ${ORRERY_TEST_PG_TMPDIR:-} && -d $dir && -w $dir && -x $dir ]] || return 0
+    local dir=/dev/shm type block free stats available key value unit group file limit current
+    reason=explicit
+    [[ -z ${ORRERY_TEST_PG_TMPDIR:-} ]] || return 0
+    reason=filesystem
+    [[ -d $dir && -w $dir && -x $dir ]] || return 0
+    reason=packages
     [[ $1 =~ ^[1-9][0-9]*$ ]] || return 0
     local packages=$1 gib=$((1 << 30))
+    reason=filesystem
     stats=$(stat -f -c '%T %S %a' -- "$dir" 2>/dev/null) || return 0
     read -r type block free <<<"$stats"
-    [[ $type == tmpfs ]] && (( block * free / gib >= packages )) || return 0
+    [[ $type == tmpfs && $block =~ ^[0-9]+$ && $free =~ ^[0-9]+$ ]] || return 0
+    reason=space
+    (( block * free / gib >= packages )) || return 0
+    reason=MemAvailable
     available=0
     while read -r key value unit; do
         if [[ $key == MemAvailable: && $value =~ ^[0-9]+$ && $unit == kB ]]; then
@@ -42,21 +50,25 @@ select_pg_scratch() {
 
     # tmpfs pages are charged to the process's cgroup. An unlimited
     # child can still be under a tighter slice or container limit.
+    reason=cgroup
     local root=/sys/fs/cgroup
     read -r group 2>/dev/null </proc/self/cgroup || return 0
     [[ $group == 0::/* && $group != *../* ]] || return 0
     group="$root${group#0::}"
     group=${group%/}
     while [[ -d $group ]]; do
-        if [[ -e $group/memory.max ]]; then
-            read -r limit <"$group/memory.max" || return 0
-            if [[ $limit != max ]]; then
-                read -r current <"$group/memory.current" || return 0
-                [[ $limit =~ ^[0-9]+$ && $current =~ ^[0-9]+$ ]] || return 0
-                (( (limit - current) / (2 * gib) >= packages )) || return 0
-            fi
-        fi
+        for file in memory.max memory.high; do
+            [[ -e $group/$file ]] || continue
+            reason=$file
+            read -r limit 2>/dev/null <"$group/$file" || return 0
+            [[ $limit != max ]] || continue
+            read -r current 2>/dev/null <"$group/memory.current" || return 0
+            [[ $limit =~ ^[0-9]+$ && $current =~ ^[0-9]+$ ]] || return 0
+            (( (limit - current) / (2 * gib) >= packages )) || return 0
+        done
+        reason=cgroup
         if [[ $group == "$root" ]]; then
+            reason=tmpfs
             export ORRERY_TEST_PG_TMPDIR="$dir"
             return 0
         fi
@@ -64,28 +76,62 @@ select_pg_scratch() {
     done
 }
 
-# Go defaults both package and in-package parallelism to the CPU count.
-# Split it across the two dimensions instead of squaring it. Within one
-# 400-client server allow two fully open stores (12 connections each)
-# and one admin connection per test. Preserve explicit Go settings.
+# Apply GOFLAGS first, then argv. Keep the original words for go test.
+read_parallelism() {
+    local arg value
+    while (( $# )); do
+        arg=$1
+        shift
+        case $arg in
+            -args|--args|--) break ;;
+            -p|--p|-parallel|--parallel|-test.parallel|--test.parallel)
+                value=${1:-}
+                if (( $# )); then shift; fi ;;
+            -p=*|--p=*|-parallel=*|--parallel=*|-test.parallel=*|--test.parallel=*)
+                value=${arg#*=} ;;
+            *) continue ;;
+        esac
+        case ${arg%%=*} in
+            -p|--p) packages=$value ;;
+            *) parallel=$value ;;
+        esac
+    done
+}
+
+# Split CPUs across package and in-package parallelism. Budget two open
+# stores plus one admin per test. store.Open allocates four writers,
+# readConns (4) general readers and four dedicated readers per store.
 if [[ $bin == go && ${1:-} == test ]]; then
     shift
     cpus=${GOMAXPROCS:-}
     [[ $cpus =~ ^[1-9][0-9]*$ ]] || cpus=$(nproc) || cpus=1
     slots=$(awk -v n="$cpus" 'BEGIN { s=int(sqrt(n)); print s+(s*s<n) }') || exit 1
-    parallel=$((400 / (2 * 12 + 1)))
-    if (( slots < parallel )); then parallel=$slots; fi
-    defaults=()
-    packages=$slots
-    if [[ " ${GOFLAGS:-} " =~ [[:space:]]--?p=([^[:space:]]+) ]]; then
-        packages=${BASH_REMATCH[1]}
-    else
-        defaults+=("-p=$slots")
+    # Standalone copies in projects without pgtest have no clusters to size or reap.
+    helper="${BASH_SOURCE[0]%/*}/../internal/store/pgtest/scratch.sh"
+    if [[ -f $helper ]]; then
+        source "$helper"
+        reap_pg_scratch "${ORRERY_TEST_PG_TMPDIR:-/dev/shm}"
     fi
-    if [[ ! " ${GOFLAGS:-} " =~ [[:space:]]--?(test\.)?parallel= ]]; then
+    unset packages parallel
+    read -r -a flags <<<"${GOFLAGS:-}"
+    read_parallelism "${flags[@]}" "$@"
+    defaults=()
+    if [[ ! -v packages ]]; then
+        packages=$slots
+        defaults+=("-p=$packages")
+    fi
+    if [[ ! -v parallel ]]; then
+        parallel=$slots
+        if [[ -f $helper ]]; then
+            store_connections=$((4 + 4 + 4))
+            capacity=$((pgtest_max_connections / (2 * store_connections + 1)))
+            if (( parallel > capacity )); then parallel=$capacity; fi
+        fi
         defaults+=("-parallel=$parallel")
     fi
     select_pg_scratch "$packages"
+    printf 'go test -p=%q -parallel=%q pg_scratch=%q reason=%s\n' \
+        "$packages" "$parallel" "${ORRERY_TEST_PG_TMPDIR:-/tmp}" "$reason" >&2
     exec go test "${defaults[@]}" "$@"
 fi
 

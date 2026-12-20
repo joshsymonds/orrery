@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,21 +22,37 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/postgres"
 )
 
+//go:embed scratch.sh
+var scratch string
+
 // One private cluster per test process. The helper owns the temporary
 // directory and stops the server on EOF even if the test binary panics.
 const supervisor = `
 set -eu
-root=$(mktemp -d "${ORRERY_TEST_PG_TMPDIR:-/tmp}/orrery-test.XXXXXXXX")
+parent=${ORRERY_TEST_PG_TMPDIR:-/tmp}
+reap_pg_scratch "$parent"
+root=$(mktemp -d "$parent/orrery-test.XXXXXXXX")
+# Publish only after acquiring the directory lock. pg_ctl passes this
+# descriptor on to postgres, including across a supervisor SIGKILL.
+exec 8<"$root"
+flock 8
+(umask 077; printf 'orrery-pgtest-v1 %s\n' "${root##*/}" >"$root/.pgtest")
 export PGDATA="$root/data"
-trap 'pg_ctl -D "$PGDATA" -w -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
+cleanup() {
+    pg_ctl -D "$PGDATA" -w -m immediate stop >/dev/null 2>&1 || :
+    exec 8<&-
+    reap_pg_cluster "$root" || :
+}
+trap cleanup EXIT
 initdb -U fixture --auth-local=trust --auth-host=reject --no-locale -E UTF8 >/dev/null
 # Repeated template clones generate WAL even after their databases are
 # dropped. Target a quarter of the gate's GiB per cluster for checkpoints.
 printf "max_wal_size='256MB'\n" >> "$PGDATA/postgresql.conf"
-printf "listen_addresses=''\nunix_socket_directories='%s'\nmax_connections=400\nshared_buffers='32MB'\n" "$root" >> "$PGDATA/postgresql.conf"
+printf "listen_addresses=''\nunix_socket_directories='%s'\nmax_connections=%s\nshared_buffers='32MB'\n" \
+    "$root" "$pgtest_max_connections" >> "$PGDATA/postgresql.conf"
 pg_ctl -w -l "$root/log" start >/dev/null
 printf '%s\n' "$root"
-cat >/dev/null
+cat 8<&- >/dev/null
 `
 
 type server struct {
@@ -49,14 +66,19 @@ const fixtureRole = "fixture"
 
 var start = sync.OnceValues(launch) //nolint:gochecknoglobals // One database supervisor per test binary.
 
+func supervisorCommand(ctx context.Context) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "bash", "-c", scratch+supervisor)
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
+	return cmd
+}
+
 func launch() (*server, error) {
 	rd, wr, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("create supervisor pipe: %w", err)
 	}
 	defer rd.Close()
-	cmd := exec.CommandContext(context.Background(), "sh", "-c", supervisor)
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "PG") })
+	cmd := supervisorCommand(context.Background())
 	cmd.Stdin = rd
 	out, err := cmd.StdoutPipe()
 	if err != nil {
