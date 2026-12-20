@@ -36,7 +36,7 @@ func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) 
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
-			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
+			journeys.Check{Name: "owner-conversation", Pass: conversationFor(events, d.prompt)},
 			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget(events))},

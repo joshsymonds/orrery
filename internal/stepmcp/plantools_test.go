@@ -15,6 +15,7 @@ import (
 )
 
 type planService struct {
+	image     []byte
 	record    *v1.DeliveryRecord
 	gets      []*v1.DeliveryGetRequest
 	decisions []*v1.DeliveryDecideRequest
@@ -27,6 +28,9 @@ func (s *planService) Get(
 ) (*connect.Response[v1.DeliveryGetResponse], error) {
 	s.gets = append(s.gets, req.Msg)
 	if req.Msg.GetReference() != nil {
+		if s.image != nil {
+			return connect.NewResponse(&v1.DeliveryGetResponse{Reference: s.image}), nil
+		}
 		return connect.NewResponse(&v1.DeliveryGetResponse{Reference: []byte("original")}), nil
 	}
 	return connect.NewResponse(&v1.DeliveryGetResponse{Record: s.record}), nil
@@ -561,5 +565,15 @@ func TestPlanGetPinnedFile(t *testing.T) {
 	body := callPlan(t, table, "plan_get", `{"change":"api","part":"reference","version":3,"key":"terminal","reference":0}`, false)
 	if body != "original" || len(service.gets) != 1 || service.gets[0].GetVersion() != 3 || service.gets[0].GetReference().GetBlueprint() != "terminal" || service.gets[0].GetReference().Index == nil {
 		t.Fatal("lost pinned reference")
+	}
+}
+
+func TestPlanGetImage(t *testing.T) {
+	t.Parallel()
+	table, service := planFixture(t)
+	service.image = []byte("\x89PNG\r\n\x1a\n...")
+	result, err := table.Call(t.Context(), "plan_get", json.RawMessage(`{"change":"api","part":"reference","key":"card","reference":0}`))
+	if err != nil || result.IsError || len(result.Content) != 1 || result.Content[0].Type != "image" || result.Content[0].MIMEType != "image/png" || string(result.Content[0].Data) != string(service.image) {
+		t.Fatalf("missing image: %v %v", result, err)
 	}
 }

@@ -48,6 +48,9 @@ func TestOwnerDeliveryTranscript(t *testing.T) {
 }
 
 func ownerTranscript(items []*v1.ConversationItem) bool {
+	return promptedTranscript(items, director.Prompt)
+}
+func promptedTranscript(items []*v1.ConversationItem, prompt string) bool {
 	var prompts, replies []string
 	for _, it := range items {
 		switch it.GetKind() {
@@ -57,7 +60,7 @@ func ownerTranscript(items []*v1.ConversationItem) bool {
 			replies = append(replies, it.GetText())
 		}
 	}
-	return len(prompts) == 2 && prompts[0] == director.Prompt &&
+	return len(prompts) == 2 && prompts[0] == prompt &&
 		strings.HasPrefix(prompts[1], `<orrery-event kind="design"`) && strings.Contains(prompts[1], combinedPrompt) &&
 		slices.Equal(replies, []string{proposalReply, "The released greeting is verified."})
 }
@@ -97,6 +100,9 @@ func (rt *runtime) readTranscript(ctx context.Context, rec journeys.Recorder) (e
 }
 
 func ordinaryConversation(events []journeys.Event) bool {
+	return conversationFor(events, director.Prompt)
+}
+func conversationFor(events []journeys.Event, prompt string) bool {
 	var items []*v1.ConversationItem
 	for _, e := range events {
 		if e.Source == "owner" && e.Name == "conversation-item" {
@@ -107,5 +113,5 @@ func ordinaryConversation(events []journeys.Event) bool {
 			items = append(items, item)
 		}
 	}
-	return ownerTranscript(items)
+	return promptedTranscript(items, prompt)
 }

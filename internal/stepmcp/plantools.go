@@ -115,6 +115,12 @@ func planGetHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 			if data == nil {
 				return ToolResult{}, errors.New("pinned file unavailable")
 			}
+			if result, ok := imageResult(data); ok {
+				if args.Offset != nil || args.Limit != nil {
+					return ToolResult{}, errors.New("read the image without text paging")
+				}
+				return result, nil
+			}
 			if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 				return ToolResult{}, errors.New("extract binary files with orrery blueprint extract")
 			}
