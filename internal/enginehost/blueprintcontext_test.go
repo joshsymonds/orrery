@@ -58,6 +58,7 @@ func TestBlueprintStepPrompts(t *testing.T) {
 	for _, tc := range []struct{ role, outcome string }{
 		{"planner", "cannot-proceed"}, {"implementer", "blocked"}, {"orchestrator", "Director"},
 		{"task-integrator", "clash"}, {"take-main", "clash"}, {"release-integrator", "blocked"},
+		{"task-verifier", "pinned original"}, {"closure-verifier", "pinned original"},
 		{"epic-reviewer", "finding"}, {"release-reviewer", "reviewUncertainties"},
 	} {
 		start := stepStartReadOnly(repo, "HEAD")

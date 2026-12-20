@@ -66,11 +66,13 @@ func claimOutputLinked(report *v1.ProofRecord_Observation, want proof.RecipeExpe
 			return true
 		}
 		// verifyMembers has already compared these references to the report.
-		return out.GetKind() == proofArtifactKind && out.Integrity == proofIntact && out.Size != nil &&
+		if out.GetKind() == proofArtifactKind && out.Integrity == proofIntact && out.Size != nil &&
 			out.Sha256 != "" &&
 			slices.ContainsFunc(m.Outputs, func(ref *v1.ProofRecord_Output) bool {
 				return ref.Name == out.Name && ref.Run == out.Run
-			})
+			}) {
+			return true
+		}
 	}
 	return false
 }

@@ -99,7 +99,7 @@ func safePath(name string) bool {
 func validateScenario(s *v1.BlueprintScenario, requirements map[string]bool) error {
 	if s.GetOpen() != "" {
 		if strings.TrimSpace(s.GetOpen()) == "" || s.GetStimulus() != "" || s.GetExpected() != "" ||
-			s.GetSimulated() != "" || len(s.GetRequirements()) != 0 {
+			s.GetSimulated() != "" || s.GetOwnerJudgment() || len(s.GetRequirements()) != 0 {
 			return fmt.Errorf("open: describe the uncertainty alone, without a demonstration or Requirements")
 		}
 		return nil

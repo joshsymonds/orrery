@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -424,10 +423,6 @@ func epicCall(
 func epicText(result stepmcp.ToolResult) string {
 	texts := make([]string, 0, len(result.Content))
 	for _, block := range result.Content {
-		if block.Type == "image" {
-			texts = append(texts, "data:"+block.MIMEType+";base64,"+base64.StdEncoding.EncodeToString(block.Data))
-			continue
-		}
 		texts = append(texts, block.Text)
 	}
 	return strings.Join(texts, "\n")

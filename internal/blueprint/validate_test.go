@@ -64,6 +64,7 @@ func TestRefuseBlueprints(t *testing.T) {
 		{"no scenarios", "scenarios", func(e example) { e.blueprint.Scenarios = nil }},
 		{"blank scenario", "scenarios[0].id", func(e example) { e.scenario.Id = "" }},
 		{"reused scenario", "scenarios[1].id", func(e example) { e.scenario.Id = "room" }},
+		{"open owner observation", "open", func(e example) { e.blueprint.Scenarios[1].OwnerJudgment = true }},
 		{"open claim", "open", func(e example) { e.scenario.Open = "Unsure" }},
 		{"open simulation", "open", func(e example) { e.blueprint.Scenarios[1].Simulated = "clock" }},
 		{"missing stimulus", "stimulus", func(e example) { e.scenario.Stimulus = " " }},

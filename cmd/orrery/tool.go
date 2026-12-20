@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
@@ -93,6 +97,46 @@ func callTool(
 		fmt.Fprintln(stderr, epicText(result))
 		return statusError{code: exitFailure}
 	}
-	fmt.Fprintln(stdout, epicText(result))
+	return printToolResult(stdout, result)
+}
+
+// Keep image bytes out of model text. Use a new private directory even
+// when two immutable snapshots contain an image with the same name.
+func printToolResult(stdout io.Writer, result stepmcp.ToolResult) error {
+	for _, block := range result.Content {
+		if block.Type != "image" {
+			if _, err := fmt.Fprintln(stdout, block.Text); err != nil {
+				return fmt.Errorf("print tool text: %w", err)
+			}
+			continue
+		}
+		if err := printImageFile(stdout, block); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func printImageFile(stdout io.Writer, block stepmcp.Content) error {
+	dir, err := os.MkdirTemp("", "orrery-image-")
+	if err != nil {
+		return fmt.Errorf("create private image directory: %w", err)
+	}
+	ext := strings.TrimPrefix(block.MIMEType, "image/")
+	if ext != "png" && ext != "jpeg" && ext != "gif" && ext != "webp" {
+		return errors.Join(fmt.Errorf("unexpected image type %q", block.MIMEType), os.Remove(dir))
+	}
+	path := filepath.Join(dir, "capture."+ext)
+	if err = writeReference(path, block.Data); err != nil {
+		return errors.Join(err, os.Remove(dir))
+	}
+	info := map[string]any{
+		"path":     path,
+		"mimeType": block.MIMEType,
+		"size":     len(block.Data),
+		"sha256":   fmt.Sprintf("%x", sha256.Sum256(block.Data)),
+	}
+	if err = json.NewEncoder(stdout).Encode(info); err != nil {
+		return errors.Join(fmt.Errorf("print image metadata: %w", err), os.Remove(path), os.Remove(dir))
+	}
 	return nil
 }

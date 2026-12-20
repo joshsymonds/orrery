@@ -766,6 +766,7 @@ func TestRequiredClaimOutput(t *testing.T) {
 			report.Outputs = []*v1.ProofRecord_Output{out}
 			if tc.linked {
 				m.Outputs = report.Outputs
+				report.Members = []*v1.ProofRecord_Member{{Name: m.Name, Witness: m.Witness, State: proofIntact}, m}
 			}
 		}
 		if err := x.verifyReport(report); (err == nil) != tc.want {

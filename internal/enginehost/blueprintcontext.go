@@ -46,6 +46,8 @@ func blueprintInstruction(role string) string {
 	case "release-integrator":
 		return "Check the merged experience against the scenarios. Revisit affected gates and prior reviews. " +
 			"Return blocked with evidence for an unresolved departure."
+	case "task-verifier", "closure-verifier":
+		return "Compare the finding and the actual output to the pinned original. Passing tests cannot refute a demonstrated difference."
 	case "epic-reviewer":
 		return "Derive challenges independently. Cite the scenario, observed difference and consequence in a finding."
 	case "release-reviewer":
@@ -64,7 +66,7 @@ func blueprintInstruction(role string) string {
 func FulfillmentBlueprints(agreement store.BlueprintContext) string {
 	return blueprintSection(agreement, "", "Compare the actual combined release and interactions to every promise. "+
 		blueprintOutputs+"Answer any proof_get context=assessment requests before judging. "+
-		"Refresh the snapshot. Record Blueprint conformance in plan_decide judge reasons per Requirement. "+
+		"Refresh the snapshot. For required owner observations, show the result and use plan_decide ask with the current snapshot and no edits. Check ownerObserved before asking again. Record Blueprint conformance in plan_decide judge reasons per Requirement. "+
 		"Report fails for a material discrepancy or omission despite passing tests, undetermined for missing "+
 		"after-release evidence or a required owner observation. Surface unmapped promises before fulfillment.")
 }
@@ -111,7 +113,9 @@ func blueprintSection(agreement store.BlueprintContext, change, instruction stri
 		)
 	}
 	if change != "" {
-		b.WriteString("If needed, use orrery tool plan_get with JSON on stdin. ")
+		b.WriteString(
+			"Use orrery tool plan_get with JSON on stdin if needed. For images open the private file at the returned path. ",
+		)
 	}
 	b.WriteString("\nOwner (2026-12-19) “the visual stuff IS what we intend to deliver.” " +
 		"Challenge omissions from the written terms. Justify immaterial differences. Show material departures " +
