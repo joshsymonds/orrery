@@ -60,7 +60,7 @@ func (d *RecipeDiscovery) resolve(
 	select {
 	case <-p.ready:
 		if p.err != nil {
-			return nil, &discoveryFailure{p, receiver}
+			return nil, &discoveryError{p, receiver}
 		}
 		return proto.CloneOf(p.result), nil
 	case <-ctx.Done():
@@ -77,19 +77,19 @@ func (d *RecipeDiscovery) resolve(
 
 // Each receiver still fails independently. Only errors from the very same
 // concurrent probe may share a diagnostic, even if two probes fail alike.
-type discoveryFailure struct {
+type discoveryError struct {
 	probe    *recipeProbe
 	receiver string
 }
 
-func (e *discoveryFailure) Error() string { return e.probe.err.Error() }
-func (e *discoveryFailure) Unwrap() error { return e.probe.err }
+func (e *discoveryError) Error() string { return e.probe.err.Error() }
+func (e *discoveryError) Unwrap() error { return e.probe.err }
 
 // Delivery joins receivers, each of which joins its reports. Group only an
 // unbroken chain of wrappers leading to one probe. Keep other causes intact,
 // including a measurement and several removals failing within that probe.
 func deliveryErrors(err error) error {
-	if _, ok := errors.AsType[*discoveryFailure](err); !ok {
+	if _, ok := errors.AsType[*discoveryError](err); !ok {
 		return err
 	}
 	var causes []error
@@ -103,16 +103,13 @@ func deliveryErrors(err error) error {
 			}
 			return
 		}
-		for cause := branch; cause != nil; cause = errors.Unwrap(cause) {
-			if failed, ok := any(cause).(*discoveryFailure); ok {
-				probe := failed.probe
-				receivers[probe] = append(receivers[probe], failed.receiver)
-				if _, seen := indices[probe]; seen {
-					return
-				}
-				indices[probe] = len(causes)
-				break
+		if failed := singleDiscoveryError(branch); failed != nil {
+			probe := failed.probe
+			receivers[probe] = append(receivers[probe], failed.receiver)
+			if _, seen := indices[probe]; seen {
+				return
 			}
+			indices[probe] = len(causes)
 		}
 		causes = append(causes, branch)
 	}
@@ -123,4 +120,14 @@ func deliveryErrors(err error) error {
 		}
 	}
 	return errors.Join(causes...)
+}
+
+// Unwrap stops at a join, whose other branches must stay visible.
+func singleDiscoveryError(err error) *discoveryError {
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		if failed, ok := any(cause).(*discoveryError); ok {
+			return failed
+		}
+	}
+	return nil
 }

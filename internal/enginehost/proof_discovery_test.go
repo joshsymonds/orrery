@@ -70,11 +70,20 @@ type failedDiscovery struct {
 	err   error
 }
 
-func (f *failedDiscovery) Apply(ctx context.Context, _ proof.RunAuthority, app proof.Application) (*proof.Record, proof.Receipt, error) {
-	_, err := f.probe.resolve(ctx, "suite", app.Request.GetRequest().GetReceiver().GetConsumerId(), func(context.Context) (*v1.ProofRecord_Manifest, error) {
-		<-f.ready
-		return nil, f.err
-	})
+func (f *failedDiscovery) Apply(
+	ctx context.Context,
+	_ proof.RunAuthority,
+	app proof.Application,
+) (*proof.Record, proof.Receipt, error) {
+	_, err := f.probe.resolve(
+		ctx,
+		"suite",
+		app.Request.GetRequest().GetReceiver().GetConsumerId(),
+		func(context.Context) (*v1.ProofRecord_Manifest, error) {
+			<-f.ready
+			return nil, f.err
+		},
+	)
 	return nil, proof.Receipt{}, err
 }
 
@@ -117,7 +126,9 @@ func (f failedOffer) Offer(context.Context, proof.RunAuthority, []proof.MemberSe
 func TestOneOfferFailureAcrossObligations(t *testing.T) {
 	p := newProofReplay()
 	manifest := sharedManifest("same")
-	a, err := proof.FreezeActivation(proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"})
+	a, err := proof.FreezeActivation(
+		proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +156,22 @@ func TestOneOfferFailureAcrossObligations(t *testing.T) {
 		if len(out.Work) != 1 || out.Work[0].WorkID != "shared" {
 			t.Fatalf("lost shared work: %+v", out)
 		}
+	}
+}
+
+func TestDistinctDiscoveryFailuresSurviveDelivery(t *testing.T) {
+	first, second := errors.New("same message"), errors.New("same message")
+	a, b := &recipeProbe{err: first}, &recipeProbe{err: second}
+	err := deliveryErrors(
+		errors.Join(
+			&discoveryError{a, "one"},
+			&discoveryError{a, "two"},
+			&discoveryError{b, "three"},
+			proof.ErrStale,
+		),
+	)
+	if !errors.Is(err, first) || !errors.Is(err, second) || !errors.Is(err, proof.ErrStale) ||
+		strings.Count(err.Error(), "same message") != 2 {
+		t.Fatalf("distinct failures: %v", err)
 	}
 }
