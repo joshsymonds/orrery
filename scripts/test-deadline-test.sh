@@ -82,7 +82,6 @@ sed -e "s|/dev/shm|$root/shm|g" -e "s|/proc/|$root/proc/|g" -e "s|/sys/fs/cgroup
     "$wrapper" >"$root/tree/scripts/batch"
 mkdir -p "$root/tree/internal/store/pgtest"
 helper="${wrapper%/scripts/*}/internal/store/pgtest/scratch.sh"
-cp "$helper" "$root/tree/internal/store/pgtest/"
 cat >"$root/bin/go" <<'EOF'
 #!/bin/sh
 printf '%s | %s\n' "${ORRERY_TEST_PG_TMPDIR-unset}" "$*"
@@ -113,6 +112,12 @@ batch() {
 diagnostic() {
     check "$1" "$(cat "$root/stderr")" "go test -p=$2 -parallel=$3 pg_scratch=$4 reason=$5"
 }
+
+# The selected-proof and check-changed fixtures copy just the launcher.
+check "standalone launcher preserves explicit scratch and sizes the fixture" \
+    "$(batch GOMAXPROCS=4 ORRERY_TEST_PG_TMPDIR="$root/fixture")" \
+    "$root/fixture | test -p=2 -parallel=2 -timeout=8m -race ./pkg"
+cp "$helper" "$root/tree/internal/store/pgtest/"
 
 check "64 CPUs share eight packages by eight tests and eight GiB of scratch" "$(batch)" \
     "$root/shm | test -p=8 -parallel=8 -timeout=8m -race ./pkg"
