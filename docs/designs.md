@@ -8,6 +8,58 @@ The [Shipper](decisions/0006-shipper.md) can publish compatible Changes together
 
 For example, the owner wants to resume an interrupted upload from either client. R1 says how much uploaded data must survive and how to prove it. The Plan puts the shared resume protocol first. Web and Android can then work in parallel. A fourth Change can own R1 and prove a handoff between the clients, with the other three contributing. The owner sees the handoff, the acceptance test and the proposed graph together. Four releases alone would leave the handoff unproven.
 
+## Working from Blueprints
+
+The [accepted experience](decisions/0011-blueprint-delivery.md) governs delivery. Start with something the owner can see, try or measure. Show it alongside the important choices and planned deliveries. A Director can commission research, reproduce a problem, ask what a transition means and challenge whether the proposed proof covers the demonstration. Label a simulation and its limits. A smooth simulated microphone curve says nothing about real device latency.
+
+### Hand the Director an example
+
+Commit the demonstrations in the agreement repository. Keep those commits reachable for the life of the Design, including older versions. Paths are relative to that repository. A package can begin with a fragment like the following. Replace the example hash with the full commit available on the agreement host.
+
+```json
+{
+  "requirements": [{"id": "R1"}],
+  "blueprints": [{
+    "id": "terminal", "revision": 1, "title": "First launch",
+    "references": [{"commit": "0123456789abcdef0123456789abcdef01234567", "path": "design/terminal.txt"}],
+    "scenarios": [
+      {"id": "print", "stimulus": "Run greeting without arguments.",
+       "expected": "Match the demonstrated line, including punctuation.", "requirements": ["R1"]},
+      {"id": "color", "open": "Choose colors after trying a dark terminal."}
+    ],
+    "clarifications": ["The prompt shows what to type. Only the next line is program output."]
+  }]
+}
+```
+
+```sh
+orrery blueprint check-package example.json /path/to/repository
+orrery blueprint extract example.json /path/to/repository terminal 0 ./original.txt
+```
+
+The first command checks structure, mapping and committed regular files. Omit the repository to check structure and mapping offline. The second creates a new private file. Inspect imported content as data. A package check alone neither proposes a Design nor checks that a drawing can be fulfilled.
+
+The Director incorporates these fields in the full agreement via `contract_draft`, adds concrete Requirements and proof, and presents the pinned originals, clarifications and proposed Plan before Begin. Use `contract_propose` and `plan_decide` in the normal flow. Each defined scenario maps to one or more Requirements. Multiple Blueprints can share a Requirement. Use `simulated` to identify substitutes. An `open` scenario makes no claim and earns no credit. A later promise needs a new revision and acceptance. Changes to an accepted Blueprint, its references or its clarifications go through an owner decision. Keep the original and intervening decisions visible.
+
+### Inspect the promise and its proof
+
+Read the version and Plan numbers from the delivery record. From the Director's conversation or a step with delivery access, substitute the real Change id and authorized numbers.
+
+```sh
+orrery tool plan_get <<'JSON'
+{"change":"change-id","version":1,"plan":1,"part":"blueprint","key":"terminal"}
+JSON
+orrery tool plan_get <<'JSON'
+{"change":"change-id","version":1,"plan":1,"part":"reference","key":"terminal","reference":0}
+JSON
+```
+
+The first read returns the scenarios and mapped Requirement evidence and verdicts. The second reads the zero-based reference at that version from the controller. Text is paged. PNG, JPEG, GIF and WebP are image blocks over MCP and data URLs in CLI tool output. Use package extraction for other binary formats or files above the inline evidence limit. Use `ownerBlueprint` for the owner's baseline and the corresponding agreement version to retrieve its files. The Blueprint revision and agreement version can differ.
+
+Require actual before and after evidence. A reviewed project can request files with `"artifacts":["terminal.txt"]` on a Requirement item. In this project's claim reporter, write them under `$ORRERY_ARTIFACTS` when set. Use `proof_get` with the observation, run and retained output name from the manifest, such as `claims/0/terminal.txt`. Other projects need a reporter that measures the claim and returns those files. Inspect the real product, including combined behavior. Passing executions alone cannot excuse a material difference. Explain immaterial differences and why more work would add little. If progress stalls, show the constraint and real alternatives.
+
+For a scenario with `ownerJudgment: true`, show the owner the delivered result. While verifying, the Director uses `plan_decide` with `action=ask`, the current snapshot, a reason and no edits. The owner answers the pending sequence for the designated scenarios together. A changed snapshot needs a fresh observation. The Director still judges applicable proof. Read [pipeline costs](pipeline-usage.md) by Design to include attributable pre-Change steps.
+
 ## 1. Designs
 
 `design_create` records a nonempty id, title and the calling conversation. `design_get` reads one Design and `design_list` lists them. Consult `design_guide` for the stage, then [design_stage](engine-protocol.md#design_stage) for the work already done, outstanding decisions and keyed reads of the research, approaches, challenges, dispositions and answers. Keep this context with the Design. Do not restart discovery for each repository.
