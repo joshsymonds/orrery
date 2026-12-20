@@ -55,13 +55,64 @@ func readGoReport(files *os.Root, name string) *goReport {
 			report.err = err
 		}
 	}
-	report.err = errors.Join(report.err, lines.Err(), file.Close())
+	report.err = errors.Join(report.err, lines.Err(), file.Close(), report.incomplete())
+	return report
+}
+
+const (
+	// The diagnosis names a few packages and members. Every member keeps its own
+	// result in report.details, and the raw stream is retained for inspection.
+	incompletePackages = 8
+	incompleteNames    = 5
+)
+
+// incomplete summarizes unfinished members as exact counts, affected packages
+// and representative names. Its size does not grow with the number of members.
+func (report *goReport) incomplete() error {
+	var names, pkgs []string
+	seen := make(map[string]bool)
+	var missingTests, results int
 	for key, member := range report.events {
 		if member.State == goMissing || !report.finished(key.pkg) {
-			report.err = errors.Join(report.err, fmt.Errorf("unfinished %s", member.Name))
+			names = append(names, member.Name)
+			if !seen[key.pkg] {
+				seen[key.pkg] = true
+				pkgs = append(pkgs, key.pkg)
+			}
+			if key.test != "" && member.State == goMissing {
+				missingTests++
+			}
+			if member.State != goMissing {
+				results++
+			}
 		}
 	}
-	return report
+	if len(names) == 0 {
+		return nil
+	}
+	var missingPackages int
+	for _, pkg := range pkgs {
+		if !report.finished(pkg) {
+			missingPackages++
+		}
+	}
+	slices.Sort(names)
+	slices.Sort(pkgs)
+	shown, more := pkgs, ""
+	if len(pkgs) > incompletePackages {
+		shown = pkgs[:incompletePackages]
+		more = fmt.Sprintf(" and %d more", len(pkgs)-incompletePackages)
+	}
+	return fmt.Errorf(
+		"incomplete Go report: %d test terminals missing, %d package terminals missing, %d results under unfinished packages; %d packages: %s%s; representative names: %s",
+		missingTests,
+		missingPackages,
+		results,
+		len(pkgs),
+		strings.Join(shown, ", "),
+		more,
+		strings.Join(names[:min(len(names), incompleteNames)], ", "),
+	)
 }
 
 func (report *goReport) consume(event goEvent) error {
