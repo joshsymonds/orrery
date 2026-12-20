@@ -249,7 +249,7 @@ func (h *ProofCoordinator) offer(
 		})
 	}
 	wg.Wait()
-	return work, errors.Join(errs...)
+	return work, deliveryErrors(errors.Join(errs...))
 }
 
 // Resume reclaims authorized work and finishes pending deliveries.
@@ -311,7 +311,7 @@ func (h *ProofCoordinator) driveHeld(
 	}
 	wg.Wait()
 	group.wait()
-	return errors.Join(errs...)
+	return deliveryErrors(errors.Join(errs...))
 }
 
 type proofDrive struct {

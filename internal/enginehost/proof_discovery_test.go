@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -174,4 +176,102 @@ func TestDistinctDiscoveryFailuresSurviveDelivery(t *testing.T) {
 		strings.Count(err.Error(), "same message") != 2 {
 		t.Fatalf("distinct failures: %v", err)
 	}
+}
+
+type replayRuns struct{ *proofReplay }
+
+func (r replayRuns) RecoverableRun(_ context.Context, _ proof.RunAuthority, fence proof.Fence) (proof.RunWork, error) {
+	work := r.work
+	work.Fence = fence
+	work.Owners = make([]proof.Ownership, len(r.work.Owners))
+	for i, owner := range r.work.Owners {
+		owner.Receiver = proto.CloneOf(owner.Receiver)
+		owner.Receiver.ConsumerId = fence.WorkID + "-" + owner.Receiver.ConsumerId
+		work.Owners[i] = owner
+	}
+	return work, nil
+}
+
+func TestDiscoveryFailureAcrossHeldRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newProofReplay()
+		p.auth.Access.Authorizer = new(proofService)
+		p.host.Services.Ownership = replayRuns{p}
+		candidate := errors.New("remove step worktree example/candidate")
+		reviewed := errors.New("remove step worktree example/reviewed")
+		f := &failedDiscovery{ready: make(chan struct{}), err: errors.Join(candidate, reviewed)}
+		p.host.Services.Application = f
+		held := []heldRun{{auth: p.auth, work: p.work}, {auth: p.auth, work: p.work}}
+		held[1].work.WorkID = "second"
+		done := make(chan error, 1)
+		go func() { done <- p.host.driveHeld(t.Context(), p.auth, held, false) }()
+		synctest.Wait()
+		close(f.ready)
+		err := <-done
+		for _, cause := range []error{candidate, reviewed} {
+			if !errors.Is(err, cause) || strings.Count(err.Error(), cause.Error()) != 1 {
+				t.Errorf("wanted one copy per cleanup path: %v", err)
+			}
+		}
+		for _, name := range []string{"work-yes", "work-no", "second-yes", "second-no"} {
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("lost receiver %s: %v", name, err)
+			}
+		}
+	})
+}
+
+type sharedDiscoveryFailure struct{ probe *recipeProbe }
+
+func (f sharedDiscoveryFailure) DiscoverStage(
+	_ context.Context, _ proof.RunAuthority, _ proof.StageKey, in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	return proof.ResolvedInputs{}, &discoveryError{f.probe, in.Receiver.Obligation}
+}
+
+func TestDiscoveryFailureAcrossOffersAndBinding(t *testing.T) {
+	p := newProofReplay()
+	cause := errors.New("remove step worktree example/candidate")
+	f := sharedDiscoveryFailure{&recipeProbe{err: cause}}
+	p.host.Services.Resolver = DiscoveryPass{f}
+	spec := proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"}
+	a, err := proof.FreezeActivation(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.auth.Access.Stage = proof.StageKey{Activation: a, Stage: TaskGate, Gate: "lint"}
+	binding := proof.StageBinding{Stage: TaskGate, Gate: "lint", Scope: proof.Scope{Phases: []string{"check"}}}
+	var pin proof.Pin
+	pin.Effective.Recipes = []proof.Recipe{{ID: "check"}}
+	var sets []proof.MemberSet
+	for _, name := range []string{"alpha", "beta"} {
+		pin.Effective.Obligations = append(pin.Effective.Obligations, proof.Obligation{
+			ID: name, Scope: binding.Scope, Recipe: "check", Witnesses: []proof.Witness{{ID: name, Member: name}},
+		})
+		set := p.work.Source
+		set.Inputs.Receiver = proto.CloneOf(set.Inputs.Receiver)
+		set.Inputs.Receiver.Obligation = name
+		sets = append(sets, set)
+	}
+	check := func(where string, got error) {
+		t.Helper()
+		if !errors.Is(got, cause) || strings.Count(got.Error(), cause.Error()) != 1 ||
+			!strings.Contains(got.Error(), "alpha") || !strings.Contains(got.Error(), "beta") {
+			t.Errorf("%s lost or duplicated shared failure: %v", where, got)
+		}
+	}
+	_, err = p.host.Offer(t.Context(), p.auth, sets)
+	check("offer", err)
+	d := ProofStageDriver{Runs: p.host}
+	_, offered := d.ScheduleStage(t.Context(), p.auth, p.auth.Access.Stage, sets)
+	mixed := inventoryResult([]error{&discoveryError{f.probe, "gamma"}, proof.ErrStale}, offered)
+	check("mixed inventory", mixed)
+	if !errors.Is(mixed, proof.ErrStale) || !strings.Contains(mixed.Error(), "gamma") {
+		t.Errorf("lost pending inventory error: %v", mixed)
+	}
+	run, err := d.PrepareBinding(t.Context(), p.auth, spec, binding, pin, "claim", nil, nil, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("binding", run(nil))
 }
