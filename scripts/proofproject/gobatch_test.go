@@ -85,6 +85,8 @@ func (fx *batchFixture) execute(_ context.Context, cmd Command) error {
 			_, err := io.WriteString(cmd.Stdout, fx.total)
 			return err
 		}
+		return fmt.Errorf("unwrapped test batch %v", args)
+	case "scripts/test-deadline.sh":
 		fx.dir = args[slices.Index(args, "-outputdir")+1]
 		for _, item := range cmd.Env {
 			if path, ok := strings.CutPrefix(item, "TMUX_TMPDIR="); ok {
@@ -244,6 +246,7 @@ func TestCoverageGoBatch(t *testing.T) {
 				lint = append(lint, pkg)
 			}
 			want := []string{
+				"scripts/test-deadline.sh",
 				"go",
 				"test",
 				"-json",

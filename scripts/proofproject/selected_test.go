@@ -45,7 +45,8 @@ func TestSelectedPrerequisites(t *testing.T) {
 					continue
 				}
 				count++
-				if args[0] != "go" || args[1] != "test" || args[len(args)-1] != tc.pkg ||
+				if args[0] != "scripts/test-deadline.sh" || args[1] != "go" || args[2] != "test" ||
+					args[len(args)-1] != tc.pkg ||
 					!slices.Contains(args, "-count=1") ||
 					!slices.Contains(args, "-artifacts") ||
 					!slices.Contains(args, "-json") ||

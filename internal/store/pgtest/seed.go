@@ -29,6 +29,9 @@ root=$(mktemp -d "${ORRERY_TEST_PG_TMPDIR:-/tmp}/orrery-test.XXXXXXXX")
 export PGDATA="$root/data"
 trap 'pg_ctl -D "$PGDATA" -w -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
 initdb -U fixture --auth-local=trust --auth-host=reject --no-locale -E UTF8 >/dev/null
+# Repeated template clones generate WAL even after their databases are
+# dropped. Target a quarter of the gate's GiB per cluster for checkpoints.
+printf "max_wal_size='256MB'\n" >> "$PGDATA/postgresql.conf"
 printf "listen_addresses=''\nunix_socket_directories='%s'\nmax_connections=400\nshared_buffers='32MB'\n" "$root" >> "$PGDATA/postgresql.conf"
 pg_ctl -w -l "$root/log" start >/dev/null
 printf '%s\n' "$root"

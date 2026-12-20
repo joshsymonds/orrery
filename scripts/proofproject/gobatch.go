@@ -390,6 +390,7 @@ func (b *goRun) checkSockets() error {
 
 func (b *goRun) test(ctx context.Context, id string, args ...string) (*goReport, error) {
 	argv := []string{
+		"scripts/test-deadline.sh",
 		"go",
 		goTestCmd,
 		"-json",
