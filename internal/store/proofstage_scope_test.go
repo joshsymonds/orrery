@@ -385,3 +385,25 @@ func TestStageRunAuthoritiesPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestStartupProofRecoveryHonorsPause(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f, key, spec := reservedStageRun(t)
+	for _, source := range []string{"owner", "limit", ""} {
+		proofExec(t, f.store, "UPDATE epics SET paused=1, pause_source=$2 WHERE id=$1", spec.Change, source)
+		held, err := f.store.StageRunAuthorities(ctx)
+		if err != nil || len(ofActivation(held, key.Activation)) != 0 {
+			t.Fatalf("startup selected paused work (%q): %d authorities, %v", source, len(held), err)
+		}
+		attached, err := f.store.StageRunAuthoritiesFor(ctx, key, spec.Repository)
+		if err != nil || len(attached) != 1 {
+			t.Fatalf("pause lost attached work: %d authorities, %v", len(attached), err)
+		}
+	}
+	proofExec(t, f.store, "UPDATE epics SET paused=0, pause_source='' WHERE id=$1", spec.Change)
+	held, err := f.store.StageRunAuthorities(ctx)
+	if err != nil || len(ofActivation(held, key.Activation)) != 1 {
+		t.Fatalf("resume missed original reservation: %d authorities, %v", len(held), err)
+	}
+}

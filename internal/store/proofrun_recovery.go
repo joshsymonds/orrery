@@ -582,7 +582,7 @@ func (mutation *runMutation) restoreObligation(owner *proof.Ownership) error {
 // Recoverable rechecks each actor, snapshot, activation and placement separately.
 //
 // The sweep works one Change at a time, in one snapshot. stageGroupsQuery discovers, through the recovery index's own
-// expressions, each isolation, stage and freshness that an attached run holds. A Change with no active activation is
+// expressions, each isolation, stage and freshness that an attached run holds. A paused Change or one with no active activation is
 // skipped, as before. For the others, every run with a stage is checked with the same fields the sweep has always read,
 // and the Change's pin is decoded once for all of its activations. A malformed run, activation or pin fails the sweep,
 // whichever stage it names.
@@ -644,8 +644,11 @@ func stageGroupsByChange(ctx context.Context, db sqlcgen.DBTX) (groups map[strin
 	return groups, nil
 }
 
-// activeActivationQuery reports whether a Change has an active activation.
-const activeActivationQuery = `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE change_id=$1 AND retired_reason IS NULL)`
+// activeActivationQuery checks eligibility for the startup sweep only. A pause
+// must survive restart without hiding the reservations from scoped inspection,
+// retirement, or a later explicit resume.
+const activeActivationQuery = `SELECT EXISTS(SELECT 1 FROM proof_activations WHERE change_id=$1 AND retired_reason IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM epics WHERE id=$1 AND paused<>0)`
 
 // stageGroupRowsQuery reads the runs of one group of a Change that name a stage, with the fields the sweep checks. The
 // stage is tested with IS NOT NULL on the raw value, so an explicit empty stage is read too. The freshness is compared

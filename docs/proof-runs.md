@@ -14,7 +14,8 @@ chooses a separate sample per row and explains why. A cost caveat alone need
 not split a compatible run. Old decisions with unscoped doubts remain separate.
 Freshness, coverage gaps, unknown inputs and independent measurements still
 prevent grouping. A run waits only for compatible rows already in the inventory.
-On restart the daemon resumes reservations first. Unattached saved decisions
+The startup sweep skips paused Changes and keeps their reservations attached.
+For active Changes the daemon resumes reservations first. Unattached saved decisions
 can join compatible siblings before admission.
 
 For ordinary checks in the same active invocation, the verifier can cite a
