@@ -124,6 +124,9 @@ func TestTaskGateReportsAllMissingProgress(t *testing.T) {
 		!strings.Contains(err.Error(), "lint") {
 		t.Fatalf("missing obligations: %v", err)
 	}
+	if !strings.Contains(err.Error(), "diagnosis could not be read") {
+		t.Fatalf("silent diagnostic failure: %v", err)
+	}
 }
 
 func TestGateDiagnosticScopeAndLimits(t *testing.T) {
@@ -150,14 +153,17 @@ func TestGateDiagnosticScopeAndLimits(t *testing.T) {
 		t.Helper()
 		probe.reads = nil
 		d := proofDiagnostics{reader: probe, access: p.auth.Access}
-		req.gateReport(t.Context(), &d, p.work, map[string][]string{"lint": nil})
-		if d.text.Len() > stepGateCheckTail || strings.Contains(d.text.String(), probe.data) != want ||
+		req.gateReport(&d, p.work, map[string][]string{"lint": nil})
+		detail := d.finish(t.Context())
+		if len(detail) > stepGateCheckTail || strings.Contains(detail, probe.data) != want ||
 			(len(probe.reads) > 0) != want {
-			t.Fatalf("want preview=%t, reads %q, detail %q", want, probe.reads, d.text.String())
+			t.Fatalf("want preview=%t, reads %q, detail %q", want, probe.reads, detail)
 		}
-		return d.text.String()
+		return detail
 	}
-	check(true)
+	if detail := check(true); !strings.Contains(detail, "exit=unreported timeout=unreported") {
+		t.Fatal("inferred attempt outcome", detail)
+	}
 	obs.Members = append(obs.Members, &v1.ProofRecord_Member{Name: "other", State: proofIntact})
 	check(false)
 	obs.Members = obs.Members[:1]
@@ -174,4 +180,49 @@ func TestGateDiagnosticScopeAndLimits(t *testing.T) {
 	log.Size = proto.Int64(int64(len(probe.data)))
 	log.Integrity = proofMixed
 	check(false)
+}
+
+func TestWriterGateSharesDiagnostics(t *testing.T) {
+	p := newProofReplay()
+	c := p.work.Owners[0].Receiver
+	c.Task, c.Obligation, c.Scope.Candidate = "T1", "lint", "head"
+	req := TaskProofRequest{Change: c.Scope.Change, Candidate: "head", Task: c.Task, Stage: TaskGate, Slot: c.Slot}
+	rec := p.work.Observations[0]
+	rec.Scope = c.Scope
+	obs := rec.GetObservation()
+	obs.Integrity, obs.ExitCode, obs.TimedOut, obs.Truncated = proofMixed, proto.Int32(75), proto.Bool(true), true
+	obs.Coverage = &v1.ProofRecord_Coverage{Gaps: []string{"report incomplete", "Authorization: Bearer EXAMPLEGAP"}}
+	probe := &diagnosticProbe{data: strings.Repeat("old line\n", stepGateCheckTail) + "newest line"}
+	obs.Members = nil
+	for i, name := range []string{"lint", "unit"} {
+		owner := &p.work.Owners[i]
+		owner.Receiver = proto.CloneOf(c)
+		owner.Receiver.Obligation = name
+		owner.Expectation.GetExpectation().Member = name
+		owner.Members = []string{name}
+		obs.Members = append(obs.Members, &v1.ProofRecord_Member{
+			Name: name, State: proofMissing, Reason: "no terminal report entry",
+			Outputs: []*v1.ProofRecord_Output{{
+				Run: "run", Kind: proofArtifactKind, Name: name + "-stderr",
+				Size: proto.Int64(int64(len(probe.data))), Integrity: proofIntact, Sha256: "retained",
+			}},
+		})
+	}
+	d := proofDiagnostics{reader: probe, access: p.auth.Access}
+	req.gateReport(&d, p.work, map[string][]string{"lint": nil, "unit": nil})
+	detail := d.finish(t.Context())
+	second := strings.Index(detail, "\nunit ")
+	if len(detail) > stepGateCheckTail || strings.Count(detail, "newest line") != 2 ||
+		!strings.Contains(detail, "unit-stderr") || second < 0 || second > strings.Index(detail, "lint-stderr") {
+		t.Errorf("truncated sibling diagnosis, reads=%v, detail %.300q", probe.reads, detail)
+	}
+	if strings.Count(detail, "exit=75 timeout=true truncated=true") != 1 ||
+		!strings.Contains(detail, "report incomplete") || strings.Contains(detail, "EXAMPLEGAP") {
+		t.Errorf("lost or unsafe attempt facts %.300q", detail)
+	}
+	d = proofDiagnostics{reader: probe, access: p.auth.Access}
+	req.gateReport(&d, p.work, map[string][]string{"lint": {"other"}})
+	if d.text.Len() != 0 {
+		t.Errorf("uncited facts %q", d.text.String())
+	}
 }

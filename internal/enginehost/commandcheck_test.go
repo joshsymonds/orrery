@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -261,5 +262,29 @@ func TestEarlyWriterSeesProofFailure(t *testing.T) {
 	result, err := svc.ReadCommand(t.Context(), read)
 	if err != nil || result.Msg.State != commandNotRun || !strings.Contains(result.Msg.Reason, "missing regression") {
 		t.Fatalf("lost early diagnosis: %v %v", result, err)
+	}
+}
+
+func TestCheckKeepsNewestGateDiagnosis(t *testing.T) {
+	f, argv := joinFixture(t)
+	r := store.CommandRun{
+		Caller: commandStartStep, Host: commandStartHost, Dir: f.dir, Argv: argv,
+		Created: f.runs.now(), Limit: time.Minute, State: store.CommandQueued,
+	}
+	w := checkWait{key: "stage-v1-abc", wait: func(context.Context) (bool, error) {
+		return false, errors.New("missing proof\n" + strings.Repeat("x", stepGateCheckTail) +
+			"\nAuthorization: Bearer EXAMPLEBEARERTOKEN\nfile.go:3: unused name")
+	}}
+	id, err := f.runs.recordCheck(t.Context(), r, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runs.waitCommand(t.Context(), id)
+	if err != nil || run.End.State != commandNotRun ||
+		!strings.HasSuffix(
+			run.End.Reason,
+			"file.go:3: unused name",
+		) || strings.Contains(run.End.Reason, "EXAMPLEBEARERTOKEN") {
+		t.Fatalf("lost or unsafe final line: %.100q %v", run.End.Reason, err)
 	}
 }
