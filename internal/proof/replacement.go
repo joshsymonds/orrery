@@ -12,7 +12,7 @@ import (
 // A receiver that joined later can receive evidence but does not own the
 // launch. Keep every unresolved witness, including multiple witnesses of
 // one receiver. The previous request remains immutable.
-func (w RunWork) Replacement(id string) (MemberSet, error) {
+func (w *RunWork) Replacement(id string) (MemberSet, error) {
 	if len(w.Remaining) == 0 {
 		return MemberSet{}, ErrConflict
 	}
@@ -24,7 +24,7 @@ func (w RunWork) Replacement(id string) (MemberSet, error) {
 	return w.registeredSource(next)
 }
 
-func (w RunWork) registeredSource(set MemberSet) (MemberSet, error) {
+func (w *RunWork) registeredSource(set MemberSet) (MemberSet, error) {
 	ex := set.Execution
 	if len(ex.Consumers) == 1 {
 		return set, nil
@@ -47,13 +47,7 @@ func (w RunWork) registeredSource(set MemberSet) (MemberSet, error) {
 		if err != nil {
 			return MemberSet{}, err
 		}
-		needed := false
-		for _, member := range owned[key] {
-			if _, ok := members[member]; ok {
-				members[member], needed = true, true
-			}
-		}
-		if needed {
+		if markOwned(members, owned[key]) {
 			keep = append(keep, c)
 		}
 	}
@@ -68,11 +62,24 @@ func (w RunWork) registeredSource(set MemberSet) (MemberSet, error) {
 	if len(keep) < len(ex.Consumers) {
 		set.Execution = proto.CloneOf(ex)
 		set.Execution.Consumers = keep
-		if !slices.ContainsFunc(keep, func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, set.Inputs.Receiver) }) {
+		if !slices.ContainsFunc(
+			keep,
+			func(c *v1.ProofRecord_Consumer) bool { return proto.Equal(c, set.Inputs.Receiver) },
+		) {
 			set.Inputs.Receiver = keep[0]
 		}
 	}
 	return set, nil
+}
+
+func markOwned(members map[string]bool, owned []string) bool {
+	needed := false
+	for _, member := range owned {
+		if _, ok := members[member]; ok {
+			members[member], needed = true, true
+		}
+	}
+	return needed
 }
 
 // RestoreReplacement reconstructs the launch view for older grouped requests

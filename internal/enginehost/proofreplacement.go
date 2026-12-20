@@ -18,8 +18,10 @@ func replacementPlacement(w proof.RunWork, saved ProofPlacement) (ProofPlacement
 	equal := func(a, b *v1.ProofRecord_Consumer) bool { return proto.Equal(a, b) }
 	want := w.Source.Execution.Consumers
 	for _, attempt := range []*v1.ProofRecord_Attempt{saved.Initial, saved.Current} {
-		if attempt == nil || attempt.Generation != w.Generation || attempt.ManifestId != w.Source.Execution.ManifestId ||
-			attempt.AttemptId != saved.Current.GetAttemptId() || attempt.Run != saved.Current.GetRun() ||
+		if attempt == nil || attempt.Generation != w.Generation ||
+			attempt.ManifestId != w.Source.Execution.ManifestId ||
+			attempt.AttemptId != saved.Current.GetAttemptId() ||
+			attempt.Run != saved.Current.GetRun() ||
 			!slices.EqualFunc(attempt.Consumers, saved.Current.Consumers, equal) {
 			return saved, proof.ErrStale
 		}
@@ -51,7 +53,14 @@ func (p *proofChecks) narrowPlacement(
 	if err != nil {
 		return saved, err
 	}
-	if err = p.Ledger.NarrowProofPlacement(ctx, w.Fence, saved.Current.Run, saved.Current.Capture, before, after); err != nil {
+	if err = p.Ledger.NarrowProofPlacement(
+		ctx,
+		w.Fence,
+		saved.Current.Run,
+		saved.Current.Capture,
+		before,
+		after,
+	); err != nil {
 		return saved, fmt.Errorf("narrow replacement checkpoint: %w", err)
 	}
 	return next, nil

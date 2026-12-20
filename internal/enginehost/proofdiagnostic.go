@@ -73,7 +73,7 @@ func diagnosticStream(out *v1.ProofRecord_Output) bool {
 	case proofLogKind, commandStderr:
 		return out.Name == ""
 	case proofArtifactKind:
-		return out.Name == "stdout" || out.Name == commandStderr ||
+		return out.Name == commandStdout || out.Name == commandStderr ||
 			strings.HasSuffix(out.Name, "-stdout") || strings.HasSuffix(out.Name, "-stderr")
 	}
 	return false

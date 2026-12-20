@@ -260,11 +260,8 @@ func (graph *proofGraph) applicationEvidence(
 	chain.Observation = graph.nodes[app.ObservationId]
 	obs := chain.Observation.GetObservation()
 	if !source.local(obs.AttemptId, "attempt") {
-		if source != graph {
-			return chain, proof.ErrStale
-		}
-		if err := graph.retainedWitness(ctx, chain.Observation, req.Receiver, exp.Member); err != nil {
-			return chain, err
+		if keepErr := graph.retainedWitness(ctx, source, chain.Observation, req.Receiver, exp.Member); keepErr != nil {
+			return chain, keepErr
 		}
 	}
 	chain.Attempt = graph.nodes[obs.AttemptId]
@@ -639,21 +636,21 @@ func (graph *proofGraph) measurementAuthority(
 // still cite that attempt. Permit only the original stage's registered result
 // for a reported member excluded from the successor. All current authority,
 // measurement and applicability checks still apply.
-func (g *proofGraph) retainedWitness(
-	ctx context.Context, record *proof.Record, receiver *proofConsumer, member string,
+func (graph *proofGraph) retainedWitness(
+	ctx context.Context, source *proofGraph, record *proof.Record, receiver *proofConsumer, member string,
 ) error {
 	obs := record.GetObservation()
-	prior := g.nodes[obs.AttemptId]
-	if g.owner == nil || !g.retired[obs.AttemptId] || !g.owner.owns(obs.AttemptId) ||
-		prior.GetAttempt() == nil || !proto.Equal(prior.Scope, g.in.Scope) || !reportedMember(obs, member) {
+	prior := graph.nodes[obs.AttemptId]
+	if source != graph || graph.owner == nil || !graph.retired[obs.AttemptId] || !graph.owner.owns(obs.AttemptId) ||
+		prior.GetAttempt() == nil || !proto.Equal(prior.Scope, graph.in.Scope) || !reportedMember(obs, member) {
 		return proof.ErrStale
 	}
 	key, err := proof.RunConsumerKey(receiver)
 	if err != nil {
-		return err
+		return fmt.Errorf("retained consumer: %w", err)
 	}
 	var retained bool
-	err = g.tx.QueryRowContext(ctx, `SELECT EXISTS (
+	err = graph.tx.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM proof_runs r JOIN proof_run_results o USING(work_id,generation)
  JOIN proof_run_consumers c USING(work_id,generation,member)
  JOIN proof_runs n ON n.work_id=r.work_id AND n.generation=r.generation+1

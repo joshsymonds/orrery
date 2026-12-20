@@ -32,7 +32,10 @@ func (g partialGate) Decide(ctx context.Context, j proof.Judgment) (*proof.Recor
 	answer.Payload = &v1.ProofRecord_Decision_{Decision: &v1.ProofRecord_Decision{
 		RequestRecordId: j.Request.Id,
 		Operation: &v1.ProofRecord_Decision_Recovery{Recovery: &v1.ProofRecord_RecoveryDecision{
-			Action: "replace", PriorAttemptId: rec.AttemptId, ExpectedGeneration: rec.Generation, Consumers: rec.Consumers,
+			Action:             "replace",
+			PriorAttemptId:     rec.AttemptId,
+			ExpectedGeneration: rec.Generation,
+			Consumers:          rec.Consumers,
 		}},
 	}}
 	return answer, nil
@@ -62,7 +65,10 @@ func TestReviewedGroupReplacement(t *testing.T) {
 				t.Fatalf("missing judgment for %s", member)
 			}
 			cited := row.Verdicts.Execution.ObservationIds
-			want := []string{"controlled-observation-controlled-capture-1", "controlled-observation-controlled-capture-2"}
+			want := []string{
+				"controlled-observation-controlled-capture-1",
+				"controlled-observation-controlled-capture-2",
+			}
 			if len(cited) != 1 || cited[0] != want[i] {
 				t.Fatalf("%s cited %q, want %s", member, cited, want[i])
 			}

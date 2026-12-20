@@ -44,7 +44,7 @@ func TestReplacementFollowsOutstandingWitnesses(t *testing.T) {
 			}
 			next := p.recovered.Records[3].GetRequest()
 			actual := next.GetExecution()
-			var names []string
+			names := make([]string, 0, len(actual.Consumers))
 			for _, c := range actual.Consumers {
 				names = append(names, c.Obligation)
 			}

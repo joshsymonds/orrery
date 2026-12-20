@@ -41,11 +41,11 @@ func (p failedLintPlacement) Observe(
 		Blob:  hash + ".log",
 		Size:  size,
 	}
-	path, err := store.Path(p.getenv)
-	if err != nil {
-		return nil, err
+	path, pathErr := store.Path(p.getenv)
+	if pathErr != nil {
+		return nil, pathErr
 	}
-	if err = os.WriteFile(
+	if err := os.WriteFile(
 		filepath.Join(filepath.Dir(path), "evidence", "blobs", artifact.Blob),
 		data,
 		0600,
@@ -53,7 +53,7 @@ func (p failedLintPlacement) Observe(
 		return nil, err
 	}
 	end := store.EvidenceCapture{At: routingNow(), Artifacts: []store.EvidenceArtifact{artifact}}
-	if err = p.st.KeepProofCapture(
+	if err := p.st.KeepProofCapture(
 		ctx,
 		work.Fence,
 		[]byte("placement"),
@@ -102,7 +102,7 @@ func (p failedLintPlacement) Observe(
 		Reason:    "controlled lint",
 		Payload:   &v1.ProofRecord_Observation_{Observation: obs},
 	}
-	if err = retain(rec); err != nil {
+	if err := retain(rec); err != nil {
 		return nil, err
 	}
 	return &v1.ProofRecord_Executed{Attempt: attempt, ObservationIds: []string{rec.Id}}, nil

@@ -205,7 +205,7 @@ func commandSummary(run store.CommandRun, req *v1.ReadCommandRequest) (*v1.ReadC
 	reply.Stdout, reply.StdoutFrom, reply.StdoutTotal = commandPage(end.Stdout, end.StdoutFrom, req.Offset)
 	reply.Stderr, reply.StderrFrom, reply.StderrTotal = commandPage(end.Stderr, end.StderrFrom, req.Offset)
 	if req.Offset == nil && (end.State != commandExited || end.Exit != 0) {
-		reply.Reason = commandContext(reply.Reason, "stdout", end.Stdout, end.StdoutFrom, reply.StdoutFrom)
+		reply.Reason = commandContext(reply.Reason, commandStdout, end.Stdout, end.StdoutFrom, reply.StdoutFrom)
 		reply.Reason = commandContext(reply.Reason, "stderr", end.Stderr, end.StderrFrom, reply.StderrFrom)
 	}
 	return reply, nil

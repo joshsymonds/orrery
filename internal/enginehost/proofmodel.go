@@ -73,6 +73,17 @@ const missingOutcome = "MISSING"
 const recoveryResume = "resume"
 const recoveryReplace = "replace"
 
+const claimsField = "claims"
+
+func proofFieldType(name string) string {
+	switch name {
+	case sampleField, "relevant", "testOnly", "unweakened", "resolved":
+		return schemaBoolean
+	default:
+		return schemaString
+	}
+}
+
 // Keep executable data and recipient identities out of the return schema.
 func proofSchema(fields string, req *proof.Record) (string, error) {
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
@@ -95,13 +106,8 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 		required = append(required, uncertaintyKey)
 	}
 	for _, name := range names {
-		typ := schemaString
-		switch name {
-		case sampleField, "relevant", "testOnly", "unweakened", "resolved":
-			typ = schemaBoolean
-		}
 		required = append(required, name)
-		properties[name] = map[string]string{nodeType: typ}
+		properties[name] = map[string]string{nodeType: proofFieldType(name)}
 		if application && name == actionField {
 			actions := []string{missingOutcome}
 			// CheckDecision cannot accept success with unresolved input gaps.
@@ -116,7 +122,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 				enumKey:  []string{recoveryResume, "lost", "cancel", recoveryReplace},
 			}
 		}
-		if name == "claims" {
+		if name == claimsField {
 			properties[name] = assessmentRowsSchema()
 		}
 		if name == "choices" {

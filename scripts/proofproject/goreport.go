@@ -128,7 +128,7 @@ func goExamples(names []string, limit int) string {
 }
 
 func (report *goReport) describeTimeouts(interrupted map[string][]string) string {
-	var failures []string
+	failures := make([]string, 0, len(report.timeouts))
 	for pkg, reason := range report.timeouts {
 		if names := interrupted[pkg]; len(names) > 0 {
 			reason += fmt.Sprintf(" (%d unfinished tests: %s)", len(names), goExamples(names, incompleteNames))

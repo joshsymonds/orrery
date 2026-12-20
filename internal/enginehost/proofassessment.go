@@ -150,7 +150,7 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 	summary.GetRequest().Receiver = nil
 	app := summary.GetRequest().GetApplicability()
 	app.Source, app.Required, app.ReceiverManifestId = nil, nil, ""
-	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, batchQuestion, "claims", rows)
+	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, batchQuestion, claimsField, rows)
 	if err != nil {
 		return nil, err
 	}

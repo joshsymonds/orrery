@@ -57,7 +57,7 @@ func (mutation *runMutation) readWork(ctx context.Context) error {
 	}
 	if mutation.auth.Access.Stage.Key() != "" {
 		if opErr := work.RestoreReplacement(); opErr != nil {
-			return opErr
+			return fmt.Errorf("restore replacement: %w", opErr)
 		}
 	}
 	if opErr := mutation.restoreReports(ctx, &work); opErr != nil {
@@ -364,9 +364,9 @@ func (s *ProofRunStore) Recover(
 
 func (mutation *runMutation) replace(ctx context.Context) error {
 	work := mutation.work
-	set, err := work.Replacement("")
-	if err != nil {
-		return err
+	set, selectErr := work.Replacement("")
+	if selectErr != nil {
+		return fmt.Errorf("replacement members: %w", selectErr)
 	}
 	var found bool
 	for _, record := range mutation.in.Records {

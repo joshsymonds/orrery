@@ -317,13 +317,13 @@ func releaseSchema(duties []ReleaseDuty) (string, error) {
 		"challenge": text,
 		"finding":   text,
 		"blocking":  map[string]string{nodeType: schemaBoolean},
-		"claims":    map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
+		claimsField: map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
 	})
 	root := schemaObjectFields(map[string]any{
 		statusField:  map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
 		"reason":     text,
 		"challenges": map[string]any{nodeType: schemaArray, itemsKey: challenge},
-		"claims":     assessmentRowsSchema(),
+		claimsField:  assessmentRowsSchema(),
 	})
 	data, err := json.Marshal(root)
 	if err != nil {

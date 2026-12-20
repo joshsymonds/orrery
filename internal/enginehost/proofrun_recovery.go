@@ -246,7 +246,7 @@ func (driver *runDriver) recover(ctx context.Context, cause string) error {
 	if action.Action == recoveryReplace {
 		next, replaceErr := work.Replacement(req.Id + "/replacement")
 		if replaceErr != nil {
-			return replaceErr
+			return fmt.Errorf("select replacement consumers: %w", replaceErr)
 		}
 		records = append(records, driver.execution(next))
 	}
