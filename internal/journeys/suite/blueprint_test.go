@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"strings"
 	"time"
 
@@ -151,7 +152,7 @@ func (d *delivery) terminalTurn(ctx context.Context, t *turn) (string, error) {
 		return d.standard(ctx, t)
 	}
 	if !strings.Contains(t.Prompt, "## Accepted Blueprints") || !strings.Contains(t.Prompt, "terminal@1") ||
-		!strings.Contains(t.Prompt, `"part":"blueprint"`) {
+		!strings.Contains(html.UnescapeString(t.Prompt), `"part":"blueprint"`) {
 		return "", fmt.Errorf("%s was not given the accepted demonstration", t.role)
 	}
 	expected, err := d.terminalReference(t)

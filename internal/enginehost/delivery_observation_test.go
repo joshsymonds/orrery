@@ -15,9 +15,28 @@ func TestDeliveryBlueprintAuthenticatedObservation(t *testing.T) {
 	ctx := t.Context()
 	f.proposal.Proposed.Changes[1].After = nil
 	body := contractTestBody(f.proposal.Proposed.Changes[0].Repository)
-	body.Blueprints = []*enginev1.DesignBlueprint{{Id: "display", Revision: 1, Title: "Output",
-		References: []*enginev1.EvidenceSource{{Path: "display.svg", Commit: stepGitTestCommit(t, body.Repository, map[string]string{"display.svg": "<svg/>"})}},
-		Scenarios:  []*enginev1.BlueprintScenario{{Id: "joined", Stimulus: "Open both", Expected: "Matching counts", Requirements: []string{"R1"}, OwnerJudgment: true}}}}
+	body.Blueprints = []*enginev1.DesignBlueprint{
+		{
+			Id:       "display",
+			Revision: 1,
+			Title:    "Output",
+			References: []*enginev1.EvidenceSource{
+				{
+					Path:   "display.svg",
+					Commit: stepGitTestCommit(t, body.Repository, map[string]string{"display.svg": "<svg/>"}),
+				},
+			},
+			Scenarios: []*enginev1.BlueprintScenario{
+				{
+					Id:            "joined",
+					Stimulus:      "Open both",
+					Expected:      "Matching counts",
+					Requirements:  []string{"R1"},
+					OwnerJudgment: true,
+				},
+			},
+		},
+	}
 	version, err := contractVersionOf(epicServiceID, body, nil, "search", contractTestHeadless, contractTestAt().Unix())
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +47,10 @@ func TestDeliveryBlueprintAuthenticatedObservation(t *testing.T) {
 	}
 	pin := &v1.DeliveryGetRequest_Reference{Blueprint: "display", Index: new(uint32)}
 	readFile := func(version int64) ([]byte, error) {
-		file, fileErr := f.client.Get(ctx, connect.NewRequest(&v1.DeliveryGetRequest{Contract: epicServiceID, Version: version, Reference: pin}))
+		file, fileErr := f.client.Get(
+			ctx,
+			connect.NewRequest(&v1.DeliveryGetRequest{Contract: epicServiceID, Version: version, Reference: pin}),
+		)
 		if fileErr != nil {
 			return nil, fileErr
 		}
@@ -46,7 +68,13 @@ func TestDeliveryBlueprintAuthenticatedObservation(t *testing.T) {
 	if _, err = f.client.Decide(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	base := &v1.DeliveryDecideRequest{Contract: epicServiceID, Version: 2, Plan: 1, Action: "begin", Reason: "Build both"}
+	base := &v1.DeliveryDecideRequest{
+		Contract: epicServiceID,
+		Version:  2,
+		Plan:     1,
+		Action:   "begin",
+		Reason:   "Build both",
+	}
 	if _, err = f.owner.Decide(ctx, connect.NewRequest(base)); err != nil {
 		t.Fatal(err)
 	}
