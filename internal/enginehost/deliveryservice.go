@@ -157,12 +157,10 @@ func (s *deliveryService) Decide(
 	if err != nil {
 		return nil, err
 	}
-	if actor == store.MakerOwner {
-		if keepErr := s.keepRevision(ctx, msg, current); keepErr != nil {
-			return nil, keepErr
-		}
+	if keepErr := s.keepDecision(ctx, msg, current, actor, session); keepErr != nil {
+		return nil, keepErr
 	}
-	result, err := s.store.DecideDelivery(ctx, msg, actor, session, at, rows, s.checkBegin(current))
+	result, err := s.store.DecideDelivery(ctx, msg, actor, session, at, rows, s.contracts.acceptOpenOf)
 	if err != nil {
 		return nil, deliveryError(err)
 	}
@@ -172,18 +170,24 @@ func (s *deliveryService) Decide(
 	return connect.NewResponse(&v1.DeliveryDecideResponse{Record: result}), nil
 }
 
-// The store calls this only after verifying authority, including the exact
-// delivered owner message for a conversational Begin, under the writer lock.
-func (s *deliveryService) checkBegin(
-	current *v1.DeliveryRecord,
-) func(context.Context, string, []string) (store.AcceptedOpen, error) {
-	return func(ctx context.Context, id string, accepting []string) (store.AcceptedOpen, error) {
-		open, err := s.contracts.acceptOpenOf(ctx, id, accepting)
-		if err != nil {
-			return store.AcceptedOpen{}, err
+// Host Git may itself record work through the controller writer. Keep
+// objects outside the decision transaction. The transaction rechecks the
+// exact agreement, actor and message before it can authorize delivery.
+func (s *deliveryService) keepDecision(ctx context.Context, msg *v1.DeliveryDecideRequest, current *v1.DeliveryRecord, actor, session string) error {
+	if msg.GetAction() == deliveryBegin && current.GetAcceptedPlan() == 0 {
+		if actor == store.StageMakerOwnerConversation {
+			if err := s.store.CheckBlueprintBegin(ctx, current, msg, session); err != nil {
+				return deliveryError(err)
+			}
+		} else if actor != store.MakerOwner {
+			return nil
 		}
-		return open, s.keepReferences(ctx, current.GetBody())
+		return s.keepReferences(ctx, current.GetBody())
 	}
+	if actor == store.MakerOwner {
+		return s.keepRevision(ctx, msg, current)
+	}
+	return nil
 }
 
 // Only an authenticated owner can change the pins. An answer accepts the

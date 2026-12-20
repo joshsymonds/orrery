@@ -180,3 +180,13 @@ func (s *Store) FinishDeliveryStart(
 		return setDeliveryAttention(ctx, sqlcgen.New(db), next)
 	})
 }
+
+// CheckBlueprintBegin checks the full quote before the host retains the approved files.
+// Check a copy because only the committing transaction should annotate the reason.
+func (s *Store) CheckBlueprintBegin(ctx context.Context, current *v1.DeliveryRecord, req *v1.DeliveryDecideRequest, session string) error {
+	agreement, err := decodeEpicContract(current.GetBody())
+	if err != nil || len(agreement.GetBlueprints()) == 0 {
+		return err
+	}
+	return checkBeginMessage(ctx, s.read, current, proto.CloneOf(req), session)
+}
