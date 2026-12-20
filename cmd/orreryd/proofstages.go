@@ -825,7 +825,7 @@ func (p *productionStages) identify(
 	if spec.Claim != nil {
 		return nil
 	}
-	return p.identifyAssertion(ctx, epic, req, plan)
+	return p.identifyAssertion(ctx, epic, req, plan, inputs)
 }
 
 func (p *productionStages) identifyAssertion(
@@ -833,6 +833,7 @@ func (p *productionStages) identifyAssertion(
 	epic store.ChangeRow,
 	req enginehost.TaskProofRequest,
 	plan *enginehost.TaskProofPlan,
+	inputs proof.ActivationSpec,
 ) error {
 	spec := &plan.Spec
 	claim := req.Item.Conclusion
@@ -879,6 +880,10 @@ func (p *productionStages) identifyAssertion(
 		return err
 	}
 	m.Start.Revision = req.Candidate
+	m.Start.ID, err = enginehost.WitnessStepID(inputs)
+	if err != nil {
+		return err
+	}
 	spec.Claim, spec.ClaimBasis, err = m.IdentifyClaim(ctx, receiver, req.Item, claim)
 	if err != nil {
 		return fmt.Errorf("identify task proof: %w", err)

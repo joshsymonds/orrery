@@ -219,9 +219,19 @@ func (m ProofModel) ask(
 	if !m.bound(judgment.Request) {
 		return zero, proof.ErrForbidden
 	}
-	stepID, idErr := newSessionID()
-	if idErr != nil {
-		return zero, fmt.Errorf("allocate proof judge: %w", idErr)
+	var stepID string
+	var err error
+	if m.Start.ID != "" && fields == "assertion tests literal basis" {
+		var existing bool
+		stepID, existing, err = m.witnessStep(ctx)
+		if existing {
+			return m.await(ctx, stepID)
+		}
+	} else {
+		stepID, err = newSessionID()
+	}
+	if err != nil {
+		return zero, fmt.Errorf("allocate proof judge: %w", err)
 	}
 	req := judgment.Request
 	start, err := m.prepare(ctx, judgment, instruction, fields, stepID)
@@ -669,15 +679,15 @@ func (m ProofModel) IdentifyClaim(
 		return nil, "", proof.ErrUnavailable
 	}
 	return &proof.ClaimExpectation{
-		Receiver:   proto.CloneOf(receiver),
-		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
-		Conclusion: item.Conclusion,
-		Assertion:  answer.Assertion,
-		Tests:      answer.Tests,
-		Literal:    answer.Literal,
-	}, proof.Basis(
-		answer.Basis,
-	), nil
+			Receiver:   proto.CloneOf(receiver),
+			ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+			Conclusion: item.Conclusion,
+			Assertion:  answer.Assertion,
+			Tests:      answer.Tests,
+			Literal:    answer.Literal,
+		}, proof.Basis(
+			answer.Basis,
+		), nil
 }
 
 const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
