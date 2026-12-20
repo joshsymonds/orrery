@@ -487,7 +487,7 @@ func TestPlanBlueprintProgress(t *testing.T) {
 		t.Errorf("read wrong agreement or limited its proof: %v", s.gets[2])
 	}
 	assertBlueprintJSON(t, got, `{"version":3,"repository":"/art","blueprint":`+drawing+`,"progress":[
-		{"id":"burst","definition":"defined","verification":[
+		{"id":"burst","definition":"defined","ownerObserved":false,"verification":[
 			{"requirement":"R2","applicable":1,"historical":1,"verdict":"fails"},
 			{"requirement":"R1","applicable":0,"historical":0}]},
 		{"id":"decay","definition":"open"}]}`)
@@ -496,6 +496,31 @@ func TestPlanBlueprintProgress(t *testing.T) {
 	page := callPlan(t, table, "plan_get", strings.TrimSuffix(args, "}")+`,"offset":10,"limit":20}`, false)
 	if !strings.HasPrefix(page, got[10:30]) || !strings.Contains(page, "offset 30 continues") {
 		t.Errorf("bad blueprint page: %s", page)
+	}
+}
+
+func TestPlanBlueprintObservation(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	s.record.Body = `{"blueprints":[{"id":"meter","scenarios":[
+		{"id":"burst","ownerJudgment":true},{"id":"other"}]}]}`
+	s.record.Snapshot = "release.new"
+	s.record.Decisions = []*v1.DeliveryDecision{{Actor: "owner", Action: "accept", Snapshot: "release.old"}}
+	const args = `{"contract":"agreement","part":"blueprint","key":"meter"}`
+	got := callPlan(t, table, "plan_get", args, false)
+	if !strings.Contains(got, `"ownerObserved":true`) || strings.Count(got, "ownerObserved") != 1 {
+		t.Errorf("missing or misplaced observation: %s", got)
+	}
+	s.record.Decisions = append(s.record.Decisions, &v1.DeliveryDecision{
+		Actor: "owner", Action: "reject", Snapshot: "release.new",
+	})
+	if got = callPlan(t, table, "plan_get", args, false); !strings.Contains(got, `"ownerObserved":false`) {
+		t.Errorf("later rejection ignored: %s", got)
+	}
+	s.record.Decisions = s.record.Decisions[:1]
+	s.record.Snapshot = "replacement.new"
+	if got = callPlan(t, table, "plan_get", args, false); !strings.Contains(got, `"ownerObserved":false`) {
+		t.Errorf("observation carried to another release: %s", got)
 	}
 }
 
