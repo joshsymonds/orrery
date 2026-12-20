@@ -45,11 +45,11 @@ func local(root string) Execute {
 		cmd.Args = append(cmd.Args, path)
 		cmd.Args = append(cmd.Args, command.Argv[1:]...)
 		cmd.Dir = root
-		env := slices.DeleteFunc(
+		cmd.Env = slices.DeleteFunc(
 			cmd.Environ(),
 			func(s string) bool { return strings.HasPrefix(s, "ORRERY_ARTIFACTS=") },
 		)
-		cmd.Env = append(env, command.Env...)
+		cmd.Env = append(cmd.Env, command.Env...)
 		cmd.Stdout, cmd.Stderr = command.Stdout, command.Stderr
 		if err = cmd.Run(); err != nil {
 			return fmt.Errorf("run %s: %w", command.Argv[0], err)

@@ -68,8 +68,13 @@ func TestCaptureImageTools(t *testing.T) {
 				Data                 []byte
 			}
 		}
-		if marshalErr != nil || json.Unmarshal(wire, &response) != nil || len(response.Content) != 1 ||
-			response.Content[0].Type != "image" ||
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		if err = json.Unmarshal(wire, &response); err != nil {
+			t.Fatal(err)
+		}
+		if len(response.Content) != 1 || response.Content[0].Type != "image" ||
 			response.Content[0].MimeType != "image/png" ||
 			response.Content[0].Text != "" ||
 			!bytes.Equal(response.Content[0].Data, data) {

@@ -49,7 +49,8 @@ func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error 
 	}
 	release, fulfillment, ok := ordinaryBindings(bindings)
 	if !ok || len(row.Requirements) == 0 || row.ProofPin == nil ||
-		!ordinaryObligations(row.ProofPin.Effective, release, fulfillment, named) {
+		!ordinaryObligations(row.ProofPin.Effective, release, named) ||
+		!ordinaryObligations(row.ProofPin.Effective, fulfillment, named) {
 		return fmt.Errorf(
 			"delivery must cover required claims and checks on the candidate and at fulfillment. Check the bindings in %s: %w",
 			proof.StagePolicyPath,
@@ -135,35 +136,27 @@ func equivalentBinding(b proof.StageBinding, bindings []proof.StageBinding) bool
 // ordinaryObligations requires that each boundary judge a required pre-release claim as a claim and a required
 // pre-release check as a check. Every required obligation is judged at fulfillment, and before publication too
 // unless it is due only after release.
-func ordinaryObligations(declaration proof.Declaration, release, fulfillment proof.StageBinding, named bool) bool {
-	type judged struct{ stage, phase string }
-	seen := map[judged]bool{}
+func ordinaryObligations(declaration proof.Declaration, binding proof.StageBinding, named bool) bool {
+	var claim, check bool
 	for _, ob := range declaration.Obligations {
-		if !ob.Scope.Required {
+		if !ob.Scope.Required || ob.Scope.AfterRelease && binding.Stage != fulfillmentStage {
 			continue
 		}
-		for _, b := range []proof.StageBinding{release, fulfillment} {
-			phase, bound := judgedPhase(b, ob)
-			switch {
-			case bound && !ob.Scope.AfterRelease:
-				if phase != "claim" {
-					phase = checkPart
-				} else if named && !discoversClaims(declaration.Recipes, ob.Recipe) {
-					// A phase label alone does not send the Requirement to a reporter.
-					continue
-				}
-				seen[judged{b.Stage, phase}] = true
-			case !bound && (b.Stage == fulfillmentStage || !ob.Scope.AfterRelease):
-				return false
-			}
-		}
-	}
-	for _, b := range []proof.StageBinding{release, fulfillment} {
-		if !seen[judged{b.Stage, "claim"}] || !seen[judged{b.Stage, checkPart}] {
+		phase, bound := judgedPhase(binding, ob)
+		if !bound {
 			return false
 		}
+		if ob.Scope.AfterRelease {
+			continue
+		}
+		if phase != "claim" {
+			check = true
+		} else if !named || discoversClaims(declaration.Recipes, ob.Recipe) {
+			// A phase label alone does not send named outputs to a reporter.
+			claim = true
+		}
 	}
-	return true
+	return claim && check
 }
 
 // judgedPhase is the phase a binding's inventory gives the obligation: its first phase the binding selects.
