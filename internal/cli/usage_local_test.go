@@ -396,23 +396,40 @@ func TestUsageLocalBeforeChange(t *testing.T) {
 	path := pipelineStore(t)
 	pipelineLedger(t, ledger.Path(path))
 	seedUsageSQL(t, path, `
- UPDATE steps SET epic='',task='',role='',prompt_bytes=123 WHERE id IN ('a','c');
+ INSERT INTO designs(id,title,conversation,created) VALUES
+ ('sketch','','original',1), ('empty','','',1);
+ INSERT INTO contracts(id,created) VALUES ('standalone',1);
+ INSERT INTO contract_versions(contract,version,repository,title,care,body,decisions,open_decisions,words,writer,at,changed_rows,changed_sections)
+ VALUES ('standalone',1,'','','','{}','[]',0,'','elsewhere',1,'[]','[]');
+ INSERT INTO design_conversations(design,seq,session,previous,at) VALUES
+ ('sketch',1,'director','original',2), ('sketch',2,'elsewhere','director',5);
+ INSERT INTO sessions(id,server,pane,claude_session) VALUES ('director','','','director-usage');
+ UPDATE steps SET epic='',task='',role='',prompt_bytes=123 WHERE id <> 'b';
+ UPDATE steps SET caller='elsewhere' WHERE id IN ('a','d');
+ UPDATE steps SET caller='director',started=3,ended=4 WHERE id IN ('b','review');
+ UPDATE steps SET caller='elsewhere',started=6,ended=7 WHERE id='epic-review';
+ INSERT INTO steps(id,caller,agent,prompt,output_schema,workspace,revision,worktree,done_value,read_only,
+ owned,gate,gate_limit,started,checks,result,status,end_value,reason,ended)
+ VALUES ('after-handoff','original','','','','','','','',true,'','',0,3,'','','','','',4);
  INSERT INTO design_steps(step,design,kind,subject,repository,revision,delta,created) VALUES
  ('a','sketch','research','','','','',1),('c','sketch','closure','','','','',2),
  ('b','sketch','reproduce','','','','',3);`)
-	args := []string{"--local", "--store", path, "--json", "--design", "sketch"}
+	base := []string{"--local", "--store", path}
+	args := append(slices.Clone(base), "--json", "--design", "sketch")
 	out, err := runUsage(t, args...)
-	type spend struct{ Requests int }
+	type spend struct{ Requests, ListNanoUSD int64 }
 	type designReport struct {
 		Rows []struct {
 			Design, Change, Phase string
 			Steps                 []struct {
-				Role        string
+				ID, Role    string
 				PromptBytes int
 			}
 			MissingUsageSteps int
 			Total             spend
 		}
+		Scope                          string
+		UnattributedSteps              *int
 		Total                          spend
 		ByDesign, ByContract, ByChange map[string]spend
 	}
@@ -421,16 +438,36 @@ func TestUsageLocalBeforeChange(t *testing.T) {
 		t.Fatalf("missing pre-Change design: %v %s", err, out)
 	}
 	row := report.Rows[0]
-	if row.Change != "" || row.Phase != "design" || row.Design != "sketch" || len(row.Steps) != 2 ||
+	if row.Change != "" || row.Phase != "design" || row.Design != "sketch" || len(row.Steps) != 3 ||
 		row.Steps[0].Role != "research" ||
 		row.Steps[0].PromptBytes != 123 ||
 		row.Steps[1].Role != "closure" ||
-		row.MissingUsageSteps != 1 ||
-		row.Total.Requests != 3 ||
+		row.Steps[2].ID != "review" || row.Steps[2].Role != "commissioned" ||
+		row.MissingUsageSteps != 1 || report.UnattributedSteps != nil ||
+		row.Total != (spend{Requests: 4, ListNanoUSD: 11_000_000_000}) ||
 		report.Total != row.Total ||
 		report.ByDesign["sketch"] != row.Total ||
 		len(report.ByContract)+len(report.ByChange) != 0 {
 		t.Fatalf("wrong design spend %+v", report)
+	}
+	// A step with both links stays on the Change. An explicit Design beats the caller.
+	// At step start, elsewhere worked on one Design for d and two for epic-review.
+	out, err = runUsage(t, append(slices.Clone(base), "--json")...)
+	var all designReport
+	if err != nil || json.Unmarshal([]byte(out), &all) != nil {
+		t.Fatalf("read controller totals: %v %s", err, out)
+	}
+	_, standalone := all.ByDesign["standalone"]
+	if !standalone ||
+		all.UnattributedSteps == nil || *all.UnattributedSteps != 3 || !strings.Contains(all.Scope, "unattributedSteps") ||
+		all.Total != (spend{Requests: 5, ListNanoUSD: 15_000_000_000}) ||
+		all.ByDesign["sketch"] != row.Total || len(all.ByDesign) != 2 ||
+		all.ByChange["e"].Requests != 1 {
+		t.Fatalf("wrong controller totals: %v %s", err, out)
+	}
+	out, err = runUsage(t, base...)
+	if err != nil || !strings.Contains(out, "Unattributed steps: 3") {
+		t.Errorf("missing unattributed count: %v %s", err, out)
 	}
 	for _, filter := range [][]string{{"--task", "T1"}, {"--requirement", "R1"}, {"--profile", "little"}, {"--contract", "sketch"}, {"--change", "e"}} {
 		filtered, filterErr := runUsage(t, append(slices.Clone(args), filter...)...)
