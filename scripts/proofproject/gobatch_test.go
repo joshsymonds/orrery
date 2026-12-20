@@ -314,6 +314,48 @@ func TestCoverageGoBatch(t *testing.T) {
 	})
 }
 
+// Go reports the failing build before starting the selected package. Its
+// ImportPath can name a test variant or a dependency shared by many packages.
+func TestGoBuildFailureBatch(t *testing.T) {
+	for _, path := range []string{hostPath + " [" + hostPath + ".test]", goModule + "/internal/dep"} {
+		t.Run(path, func(t *testing.T) {
+			fx := newBatchFixture(t, selectedRecipe, selectedRace, selectedBudget)
+			fx.fail = true
+			fx.req.Expected[1].Tests = []string{"TestHostSeam"}
+			fx.events = `{"ImportPath":"` + path + `","Action":"build-output","Output":"bad.go:3:32: undefined: unknown\n"}
+{"ImportPath":"` + path + `","Action":"build-fail"}
+{"Action":"start","Package":"` + hostPath + `"}
+{"Action":"output","Package":"` + hostPath + `","Output":"FAIL\t` + hostPath + ` [build failed]\n","OutputType":"frame"}
+{"Action":"fail","Package":"` + hostPath + `","Elapsed":0,"FailedBuild":"` + path + `"}
+`
+			obs := fx.run(t)
+			race := wantGo(t, obs, selectedRace, goFailed)
+			pkg := wantGo(t, obs, "package:"+hostPath, goFailed)
+			wantGo(t, obs, selectedBudget, goMissing)
+			wantGo(t, obs, hostScan, goMissing)
+			if obs.Truncated || race.Outputs[0].Integrity != goOK || !strings.Contains(pkg.Reason, path) ||
+				!strings.Contains(race.Reason, path) || !strings.Contains(race.Reason, hostPath) {
+				t.Fatalf("lost build failure: %v %v", pkg, race)
+			}
+		})
+	}
+	for _, stream := range []string{
+		`{"Action":"build-fail"}` + "\n" + passedHost,
+		passedHost + `{"Action":"build-fail","ImportPath":"other"}` + "\n",
+		`{"Action":"build-fail","ImportPath":"` + hostPath + `"}
+{"Action":"start","Package":"` + hostPath + `"}
+`,
+	} {
+		fx := newBatchFixture(t, selectedRecipe, selectedRace)
+		fx.events, fx.fail = stream, true
+		obs := fx.run(t)
+		wantGo(t, obs, selectedRace, goMissing)
+		if !obs.Truncated {
+			t.Fatal("accepted incomplete build report", obs)
+		}
+	}
+}
+
 func testGoMixed(t *testing.T) {
 	fx := newBatchFixture(t, "go-selected", "selected-race")
 	fx.events += `{"Package":"bad","Test":"TestBad","Action":"fail"}
