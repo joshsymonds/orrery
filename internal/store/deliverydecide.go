@@ -103,6 +103,9 @@ func authorizeDeliveryDecision(
 	if authErr := checkDeliveryAuthority(ctx, db, current, actor, session, rows); authErr != nil {
 		return authErr
 	}
+	if err := checkBlueprintRevision(ctx, db, current, decision, actor); err != nil {
+		return err
+	}
 	if actor == StageMakerOwnerConversation {
 		if err := checkBeginMessage(ctx, db, current, decision, session); err != nil {
 			return err
@@ -179,14 +182,20 @@ func checkDeliveryDecision(req *v1.DeliveryDecideRequest, current *v1.DeliveryRe
 			ErrContractVersion,
 		)
 	}
-	if req.GetAction() != deliveryJudge && (req.GetSnapshot() != "" || len(req.GetVerdicts()) != 0) {
+	if req.GetAction() != deliveryJudge && len(req.GetVerdicts()) != 0 {
 		return errors.New("provide proof verdicts only when judging delivery")
+	}
+	if req.GetSnapshot() != "" && req.GetAction() != deliveryJudge && req.GetAction() != deliveryAsk {
+		return errors.New("provide a snapshot only when judging delivery or requesting owner judgment")
 	}
 	if err := checkPreparationAction(req, current); err != nil {
 		return err
 	}
 	if current.GetPendingSeq() != 0 {
 		return settleDeliveryQuestion(req, current)
+	}
+	if req.GetAction() == deliveryAsk && req.GetSnapshot() != "" {
+		return askBlueprintJudgment(req, current)
 	}
 	return checkDeliveryAction(req, current)
 }
@@ -218,7 +227,7 @@ func settleDeliveryQuestion(req *v1.DeliveryDecideRequest, current *v1.DeliveryR
 	default:
 		return fmt.Errorf("answer pending decision %d with accept or reject first", current.GetPendingSeq())
 	}
-	return nil
+	return answerBlueprintJudgment(req, current)
 }
 
 func checkDeliveryAction(req *v1.DeliveryDecideRequest, current *v1.DeliveryRecord) error {
@@ -231,6 +240,8 @@ func checkDeliveryAction(req *v1.DeliveryDecideRequest, current *v1.DeliveryReco
 		if begun || current.GetPlan() == nil {
 			return errors.New("begin requires an unstarted agreement with a proposed plan")
 		}
+		_, err := reviewedBlueprints(current)
+		return err
 	case deliveryRevise, deliveryAsk, deliveryJudge, deliveryAccept, deliveryReject:
 		if !begun {
 			return errors.New("begin work with owner acceptance before revising or judging delivery")
