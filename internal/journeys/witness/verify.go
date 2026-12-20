@@ -207,9 +207,8 @@ type verifier struct {
 	shared map[string]*v1.ProofRecord
 }
 
-// get runs proof_get with q at the pinned snapshot. It returns errUnread when the session refuses the read or answers
-// at another snapshot, and the context's error once ctx ends.
-func (v *verifier) get(ctx context.Context, q stepmcp.ProofQuery) (*v1.ProofsGetResponse, error) {
+// read runs proof_get with q at the pinned snapshot in the participant's session.
+func (v *verifier) read(ctx context.Context, q stepmcp.ProofQuery) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("witness: proof_get: %w", err)
 	}
@@ -224,6 +223,14 @@ func (v *verifier) get(ctx context.Context, q stepmcp.ProofQuery) (*v1.ProofsGet
 			return nil, fmt.Errorf("witness: proof_get: %w", ctxErr)
 		}
 		return nil, errUnread
+	}
+	return out, nil
+}
+
+func (v *verifier) get(ctx context.Context, q stepmcp.ProofQuery) (*v1.ProofsGetResponse, error) {
+	out, err := v.read(ctx, q)
+	if err != nil {
+		return nil, err
 	}
 	page := new(v1.ProofsGetResponse)
 	if protojson.Unmarshal(bytes.TrimSpace(out), page) != nil || page.GetSnapshot() != v.snapshot {
@@ -443,7 +450,7 @@ func (v *verifier) results(
 	var stdout []byte
 	var selected []tested
 	for _, out := range m.GetOutputs() {
-		page, err := v.get(ctx, stepmcp.ProofQuery{
+		data, err := v.output(ctx, stepmcp.ProofQuery{
 			ObservationID: observation, Run: out.GetRun(), Kind: out.GetKind(), Name: out.GetName(),
 		})
 		if errors.Is(err, errUnread) {
@@ -453,23 +460,23 @@ func (v *verifier) results(
 		if err != nil {
 			return nil, err
 		}
-		sum := sha256.Sum256(page.GetArtifact())
+		sum := sha256.Sum256(data)
 		if hex.EncodeToString(sum[:]) != out.GetSha256() {
 			j.gapf("output %s of observation %s does not match its recorded digest", out.GetName(), observation)
 			continue
 		}
 		switch name := out.GetName(); {
 		case strings.HasSuffix(name, "-stdout"):
-			stdout = page.GetArtifact()
+			stdout = data
 		case strings.HasSuffix(name, "-command"):
 			var command struct {
 				ExitCode *int32 `json:"exitCode"`
 			}
-			if decodeErr := json.Unmarshal(page.GetArtifact(), &command); decodeErr != nil {
+			if decodeErr := json.Unmarshal(data, &command); decodeErr != nil {
 				j.gapf("unreadable command %s", name)
 				continue
 			}
-			for _, test := range selectedTests(page.GetArtifact()) {
+			for _, test := range selectedTests(data) {
 				selected = append(
 					selected,
 					tested{exit: command.ExitCode, name: test, actions: resultsOf(stdout, test)},
@@ -730,4 +737,21 @@ func (v *verifier) compare(ctx context.Context, app *v1.ProofRecord_Applicabilit
 		}
 	}
 	return nil
+}
+
+// Image replies contain a file description without an echoed snapshot.
+// results checks its bytes against the member digest read at the pinned snapshot.
+func (v *verifier) output(ctx context.Context, q stepmcp.ProofQuery) ([]byte, error) {
+	if q.Kind == "artifact" && strings.HasSuffix(q.Name, ".png") {
+		out, err := v.read(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		return ReadPNG(out)
+	}
+	page, err := v.get(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return page.GetArtifact(), nil
 }
