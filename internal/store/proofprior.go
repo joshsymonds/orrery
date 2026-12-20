@@ -243,6 +243,11 @@ func (g *proofGraph) verifyPrior(
 		!slices.Equal(app.GetObservationIds(), []string{id}) {
 		return proof.ErrStale
 	}
+	// Check the producer at selection and again at application. A replacement
+	// retires the generation before its successor supersedes the attempt.
+	if err := g.checkPriorRun(ctx, g.owner.key, id); err != nil {
+		return err
+	}
 	if creditErr := g.runCredit(ctx, id, consumer); creditErr != nil {
 		return creditErr
 	}
@@ -293,9 +298,6 @@ func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applic
 		if !ok {
 			return nil, proof.ErrForbidden
 		}
-		if err := g.checkPriorRun(ctx, key, app.ObservationId); err != nil {
-			return nil, err
-		}
 		source, err := g.siblingSource(ctx, key, app.Source, app.ObservationId)
 		if errors.Is(err, proof.ErrStale) {
 			return nil, fmt.Errorf("%w: %w", ErrStaleFulfillmentSource, err)
@@ -309,9 +311,6 @@ func (g *proofGraph) priorSource(ctx context.Context, app *v1.ProofRecord_Applic
 	for _, binding := range policy.Bindings {
 		key := proof.StageKey{Activation: g.owner.key.Activation, Stage: binding.Stage, Gate: binding.Gate}
 		if key != g.owner.key && (&stageOwner{key: key, writes: g.owner.writes}).owns(app.ObservationId) {
-			if runErr := g.checkPriorRun(ctx, key, app.ObservationId); runErr != nil {
-				return nil, runErr
-			}
 			source, sourceErr := g.siblingSource(ctx, key, app.Source, app.ObservationId)
 			if read := &g.owner.source.reading; read.activation.Key() != "" && sourceErr == nil {
 				read.observation = app.ObservationId
@@ -329,12 +328,14 @@ func shareableBinding(binding proof.StageBinding) bool {
 const completedPriorRun = ` FROM proof_runs r
  JOIN proof_run_results x ON x.work_id=r.work_id AND x.generation=r.generation
  WHERE r.state='retired' AND r.isolation=$2
+ AND EXISTS (SELECT 1 FROM proof_run_events e WHERE e.work_id=r.work_id
+ AND e.generation=r.generation AND e.event_id LIKE 'complete:%' OFFSET 0)
  AND (r.reservation::json #>> '{freshness}')='' AND (r.reservation::jsonb -> 'fresh')::boolean=FALSE
  AND (r.reservation::json #>> '{private}')='' AND r.reservation::json->'unknowns' IS NOT NULL
  AND json_array_length(COALESCE((r.reservation::json->>'unknowns')::json,'[]'::json))=0`
 
-// Check again during application. A citation alone cannot expose a private
-// attempt, an unfinished execution or a measurement from a different stage.
+// A citation alone cannot expose a private attempt, an unfinished execution
+// or a measurement from a different stage.
 func (g *proofGraph) checkPriorRun(ctx context.Context, key proof.StageKey, id string) error {
 	var ok bool
 	err := g.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+completedPriorRun+
