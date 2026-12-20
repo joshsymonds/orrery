@@ -44,6 +44,22 @@ func TestHeavyCommandsThroughOrreryDesignJudge(t *testing.T) {
 
 func TestHeavyCommandsThroughOrreryVerifier(t *testing.T) {
 	t.Parallel()
-	prompt := VerifierPrompt(verifierEpic(), verifierTask(), "base111", "rev222", verifierFinding(), nil)
-	requireHeavyCommandsText(t, "verifier prompt", prompt)
+	task := verifierTask()
+	subject := Subject{Epic: verifierEpic(), Task: &task, Base: "base111", Revision: "rev222"}
+	start := VerifierStart(subject, verifierFinding(), nil, verifyStepID, verifyAgent)
+	if !start.ReadOnly || start.Scratch {
+		t.Fatal("expected a read-only finding verifier")
+	}
+	requireHeavyCommandsText(t, "verifier prompt", start.Prompt)
+	for _, want := range []string{
+		"Inspect existing results before diagnosing or rerunning", "reviewer's key lines and tails",
+		"your own command", "command_result", "absolute byte offset", "first retained page",
+	} {
+		if !strings.Contains(VerifierCommon, want) {
+			t.Errorf("shared verifier guidance lacks %q", want)
+		}
+	}
+	if strings.Contains(start.Prompt, "command_start") {
+		t.Error("read-only verifier cannot start asynchronous commands")
+	}
 }

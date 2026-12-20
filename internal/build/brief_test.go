@@ -105,7 +105,7 @@ const (
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
 		"..HEAD` first, and continue from what is there.\n" +
-		writerChecks + "\n" +
+		"Work test first with focused tests. Confirm the intended failure, then verify the fix. " + writerChecks + "\n" +
 		"Use the shell directly for lightweight inspection when permitted. Use command_start for builds, suites and substantial or uncertain load unless the owner explicitly authorizes direct execution within scope. Continue independently until command_end or block with command_wait, " +
 		"then read command_result. Estimates guide admission only.\n" +
 		"To stream scheduled work use `orrery command run --limit S " +
