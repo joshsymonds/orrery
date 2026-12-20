@@ -65,7 +65,10 @@ func (q *outcomeQuery) read(ctx context.Context) (report outcomeReport, err erro
 const outcomeScope = "Lifetime, known costs of finalized step requests only. Ledger prices can be estimates. " +
 	"Unpriced and unbilled counts mark missing list and billed prices. " +
 	"Multi-profile and multi-requirement rows are shared: filters select the whole task. " +
-	"Design steps without a Change are separate. Shared Director conversations are excluded. " +
+	"Design steps without a Change are separate. Without an explicit link, a step counts only when its caller " +
+	"was the working conversation of exactly one Design at step start. " +
+	"Director conversations are excluded. The unfiltered unattributedSteps count covers steps without a Change " +
+	"or an identifiable Design. Their costs are excluded. " +
 	"Change-only work (no task) is separate and excluded by task, requirement and profile filters. " +
 	"Version and plan identify the original authorization (0 if unrecorded). Parent totals exclude unlinked changes."
 
@@ -74,6 +77,9 @@ type outcomeKey struct{ epic, label string }
 func (q *outcomeQuery) collect(ctx context.Context, tx, costs *sql.Tx) (outcomeReport, error) {
 	report := outcomeReport{Scope: outcomeScope, Rows: []*outcomeRow{}, Requirements: []requirementOutcome{},
 		ByDesign: spendByID{}, ByContract: spendByID{}, ByChange: spendByID{}}
+	if q.unfiltered() {
+		report.UnattributedSteps = new(int)
+	}
 	selected := make(map[outcomeKey]*outcomeRow)
 	linked := make(map[outcomeKey]bool)
 	parents := make(map[string]bool)
@@ -278,15 +284,35 @@ func scanSubject(rows *sql.Rows) (*outcomeRow, error) {
 const outcomeOwners = outcomeSteps + `, owners AS (
     SELECT MIN(id) AS id, usage_key FROM session_usage_keys WHERE usage_key <> ''
     GROUP BY usage_key HAVING COUNT(*) = 1
+), conversations AS (
+    -- As in ListOwedDesignLines, a standalone Contract starts with its opening writer.
+    SELECT id AS design, conversation AS session, created AS since, 0 AS seq FROM designs
+    UNION ALL
+    SELECT c.id, v.writer, c.created, 0 FROM contracts c
+    JOIN contract_versions v ON v.contract = c.id AND v.version = 1
+    WHERE NOT EXISTS (SELECT 1 FROM design_contracts m WHERE m.contract = c.id)
+    UNION ALL
+    SELECT design, session, at, seq FROM design_conversations
+), working AS (
+    SELECT design, session, since, LEAD(since) OVER (PARTITION BY design ORDER BY seq) AS replaced
+    FROM conversations
+), commissioned AS (
+    -- steps.caller is the starting session id. A later continuation must not move this step's costs.
+    SELECT s.id, MIN(w.design) AS design FROM steps s
+    JOIN working w ON w.session = s.caller AND w.since <= s.started AND (w.replaced IS NULL OR s.started < w.replaced)
+    WHERE $1::text = '' AND s.epic = '' AND s.caller <> ''
+    GROUP BY s.id HAVING COUNT(*) = 1
 )
 SELECT w.epic, w.task, w.role, w.agent, w.id, w.started, w.ended, w.end_value,
     w.revision, w.prompt_bytes, COALESCE(o.usage_key,'')
 FROM work w LEFT JOIN owners o ON o.id = w.id
 UNION ALL
-SELECT '', d.design, d.kind, s.agent, s.id, s.started, s.ended, s.end_value,
-    s.revision, s.prompt_bytes, COALESCE(o.usage_key,'')
-FROM design_steps d JOIN steps s ON s.id = d.step LEFT JOIN owners o ON o.id = s.id
-WHERE $1::text = '' AND s.epic = '' AND d.design <> ''
+SELECT '', COALESCE(NULLIF(d.design,''), c.design, ''), COALESCE(d.kind, NULLIF(s.role,''), 'commissioned'),
+    s.agent, s.id, s.started, s.ended, s.end_value, s.revision, s.prompt_bytes, COALESCE(o.usage_key,'')
+FROM steps s LEFT JOIN design_steps d ON d.step = s.id
+LEFT JOIN commissioned c ON c.id = s.id
+LEFT JOIN owners o ON o.id = s.id
+WHERE $1::text = '' AND s.epic = ''
 ORDER BY epic,task,started,id`
 
 // Send just the selected session keys to the separate SQLite ledger in one query.
@@ -331,6 +357,12 @@ func (q *outcomeQuery) readOutcomeCosts(
 		if scanErr := rows.Scan(&key.epic, &key.label, &step.Role, &step.Agent, &step.ID,
 			&step.Started, &step.Ended, &step.End, &step.Revision, &step.PromptBytes, &session); scanErr != nil {
 			return fmt.Errorf("scan session owner: %w", scanErr)
+		}
+		if key == (outcomeKey{}) {
+			if report.UnattributedSteps != nil {
+				(*report.UnattributedSteps)++
+			}
+			return nil
 		}
 		// With no Change the second key column is the Design itself. Never
 		// allocate shared work to a later Contract, Requirement, task or profile.

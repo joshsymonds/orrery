@@ -182,13 +182,19 @@ func (groups spendByID) write(table *tabwriter.Writer, label string) {
 }
 
 type outcomeReport struct {
-	ByDesign     spendByID            `json:"byDesign"`
-	ByContract   spendByID            `json:"byContract"`
-	ByChange     spendByID            `json:"byChange"`
-	Scope        string               `json:"scope"`
-	Rows         []*outcomeRow        `json:"rows"`
-	Requirements []requirementOutcome `json:"requirements"`
-	Total        outcomeSpend         `json:"total"`
+	UnattributedSteps *int                 `json:"unattributedSteps,omitempty"`
+	ByDesign          spendByID            `json:"byDesign"`
+	ByContract        spendByID            `json:"byContract"`
+	ByChange          spendByID            `json:"byChange"`
+	Scope             string               `json:"scope"`
+	Rows              []*outcomeRow        `json:"rows"`
+	Requirements      []requirementOutcome `json:"requirements"`
+	Total             outcomeSpend         `json:"total"`
+}
+
+func (q *outcomeQuery) unfiltered() bool {
+	return q.design == "" && q.contract == "" && q.change == "" && q.task == "" && q.requirement == "" &&
+		q.profile == ""
 }
 
 func (q *outcomeQuery) matchesParent(row *outcomeRow) bool {
@@ -220,6 +226,9 @@ const outcomeColumns = "REQUESTS\tLIST\tBILLED\tUNPRICED\tUNBILLED"
 func (r *outcomeReport) writeText(out io.Writer) error {
 	var text strings.Builder
 	fmt.Fprintln(&text, r.Scope)
+	if r.UnattributedSteps != nil {
+		fmt.Fprintf(&text, "Unattributed steps: %d\n", *r.UnattributedSteps)
+	}
 	fmt.Fprintln(&text, "ATTEMPTS counts writer steps. MISSING counts steps without attributable finalized requests.")
 	fmt.Fprintln(
 		&text,
