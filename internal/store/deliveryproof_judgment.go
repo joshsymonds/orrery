@@ -40,6 +40,9 @@ func judgeDelivery(
 	if err != nil {
 		return err
 	}
+	if err := checkBlueprintJudgment(current, judged); err != nil {
+		return err
+	}
 	body, err := protojson.Marshal(judged)
 	if err != nil {
 		return fmt.Errorf("encode delivery judgment: %w", err)

@@ -314,7 +314,7 @@ func readDeliveryDecisionRows(ctx context.Context, db sqlcgen.DBTX, record *v1.D
 			}
 		}
 		record.Decisions = append(record.Decisions, decision)
-		if record.Snapshot != "" && decision.Snapshot == record.Snapshot {
+		if record.Snapshot != "" && decision.Action == deliveryJudge && decision.Snapshot == record.Snapshot {
 			return seq, nil
 		}
 	}

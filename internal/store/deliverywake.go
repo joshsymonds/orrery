@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -161,6 +162,15 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 	contract := record.GetContract()
 	switch {
 	case last.GetAction() == deliveryAsk:
+		if last.GetSnapshot() != "" {
+			words := fmt.Sprintf(
+				"Contract %s v%d awaits your observation. %s",
+				contract,
+				record.GetVersion(),
+				last.GetReason(),
+			)
+			return insertTell(ctx, queries, id, words, at)
+		}
 		return insertTell(
 			ctx,
 			queries,
@@ -175,19 +185,11 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 		)
 	case record.GetState() == deliveryFulfilled && last.GetAction() == deliveryJudge:
 		// The Director supplied this judgment. Only the owner still needs the notice.
-		return insertDeliveredTell(
-			ctx,
-			queries,
-			id,
-			fmt.Sprintf(
-				"Contract %s v%d fulfilled (owner agreement v%d): %s",
-				contract,
-				record.GetVersion(),
-				record.GetOwnerVersion(),
-				record.GetJudgment(),
-			),
-			at,
-		)
+		words, err := fulfillmentNotice(record)
+		if err != nil {
+			return err
+		}
+		return insertDeliveredTell(ctx, queries, id, words, at)
 	case last.GetActor() != MakerOwner && len(decisions) > 1 && last.GetVersion() != decisions[len(decisions)-2].GetVersion():
 		return appendDesignLogLine(
 			ctx,
@@ -211,6 +213,29 @@ func notifyDeliveryDecision(ctx context.Context, db sqlcgen.DBTX, record *v1.Del
 	default:
 		return nil
 	}
+}
+
+// Fulfillment covers the agreed Requirements. Keep any open areas explicit
+// in the owner's receipt even when the Director gives a terse judgment.
+func fulfillmentNotice(record *v1.DeliveryRecord) (string, error) {
+	body, err := decodeEpicContract(record.GetBody())
+	if err != nil {
+		return "", err
+	}
+	words := fmt.Sprintf("Contract %s v%d fulfilled (owner agreement v%d): %s",
+		record.GetContract(), record.GetVersion(), record.GetOwnerVersion(), record.GetJudgment())
+	var open []string
+	for _, b := range body.GetBlueprints() {
+		for _, scenario := range b.GetScenarios() {
+			if scenario.GetOpen() != "" {
+				open = append(open, fmt.Sprintf("%q / %q (%s)", b.GetId(), scenario.GetId(), scenario.GetOpen()))
+			}
+		}
+	}
+	if len(open) != 0 {
+		words += "\nStill open: " + strings.Join(open, ", ")
+	}
+	return words, nil
 }
 
 // The outbox holds current work only. A mark belongs to the recipient of that
