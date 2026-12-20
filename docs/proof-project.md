@@ -70,6 +70,12 @@ exit code, absent witnesses, truncation and unavailable or mixed results
 must remain visible. The dispatcher echoes version, declaration digest and
 phase. It does no scheduling, reuse or adjudication.
 
+A Go timeout panic with a matching failed package explains unfinished tests
+in that package. The reader reports a failed run and preserves the timeout
+diagnosis. Unfinished tests cannot satisfy named claims. A malformed stream,
+an absent package result or unrelated incomplete tests still leave evidence
+missing. The timeout gives no permission to assume success or retry.
+
 Whole race, atomic coverage profile and filtered 80% floor are separate.
 Selected race even over `./...` supplies no floor. Preserve reverse imports,
 binary and fixture readers and each matching scan even under a broader run.

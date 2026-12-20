@@ -40,6 +40,14 @@ judgment over the retained observation. After commit the coordinator can
 recover both results even if the acknowledgment or progress update was lost.
 A refusal to apply the observation grants no verdict.
 
+When one observation covers several compatible receivers in the same stage,
+the verifier can assess them in one call. This includes proposed reuse of a
+single retained observation. Each row needs its own answer, uncertainties
+and citations. A malformed batch grants no credit. Each receiver commits
+independently after rechecking authority. Release review, independent
+samples, specialized judgments and Director fulfillment retain their own
+boundaries.
+
 Task witness and candidate reviews keep their specialized reviewers. These
 and earlier deliveries with a saved application can resume with just the
 missing review. The coordinator rechecks the application after that review.
@@ -401,6 +409,19 @@ The responder sees the retained evidence and remaining members. A replacement
 requires an explicit recovery decision and advances the generation with only
 the outstanding selection. A stop or a loss notification alone cannot grant
 credit or choose a retry.
+
+The replacement keeps only the original consumers responsible for outstanding
+members. A settled sibling retains its cited result in the original stage
+when still attached and excluded from the successor. An older unstarted
+placement with the superseded consumer list can resume under the same
+grant and capture. The controller compares the saved checkpoint before
+narrowing it. A mismatch leaves the placement untouched.
+
+Writers run focused tests first and hand the mandatory gate to the controller.
+A failed gate can include redacted excerpts from the authorized member's
+retained output even when progress is missing. A shared discovery or offer
+failure names its affected obligations once. Missing progress still blocks
+the gate.
 
 ## Execution replay
 

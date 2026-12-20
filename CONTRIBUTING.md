@@ -143,6 +143,15 @@ No test run has a wall-clock budget: a run is red because a test failed, never b
 
 `cover` and `check-changed` run each Go test binary through `scripts/test-deadline.sh` for the CPU record, with no deadline of their own. A binary still running at `go test`'s timeout panics and names its running tests. `go test` kills a binary a minute past its own `-timeout` whatever `-test.timeout` the `-exec` program passes, so the guard is set on `go test` itself. A hung test panics with its name and stacks while one 10-minute shell call still has room for lint, build and the other checks, so a gate with a hang inside it still ends with the names. A hang outside any test is ended by the gate that runs the check.
 
+Recorded Go gates split the available CPU count across package and test parallelism.
+The outer invocation of `scripts/test-deadline.sh` preserves explicit Go settings.
+For disposable PostgreSQL clusters it selects writable tmpfs at `/dev/shm` when
+space, available memory and visible cgroup limits permit. It estimates 1 GiB of
+scratch per concurrent package and as much additional memory. This estimate
+does not reserve space. Set `ORRERY_TEST_PG_TMPDIR` to choose the directory
+explicitly. Test clusters use a 256 MiB WAL checkpoint target. The running
+controller's database settings are unchanged.
+
 The 8-minute guard is more than twice the slowest passing binary on either machine, so no passing run is expected to reach it. The slowest binary is `cmd/orreryd` on both. Cover's per-binary wall time is mostly contention among its parallel instrumented binaries, so it grows with the load on the machine:
 
 | Machine | Cores | Load at start | Slowest binary | Next slowest |
