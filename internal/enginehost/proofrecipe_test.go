@@ -275,8 +275,8 @@ func TestReaderSelectionConflict(t *testing.T) {
 	}
 }
 
-func TestProofInteractionSources(t *testing.T) {
-	ctx := t.Context()
+func reducedClaims(t *testing.T) (ProjectRecipes, proof.InputRequest, proof.RunAuthority) {
+	t.Helper()
 	project, req := reducedProject(t)
 	scope := req.Receiver.Scope
 	auth := proof.RunAuthority{
@@ -294,6 +294,13 @@ func TestProofInteractionSources(t *testing.T) {
 			req.Requested.Coverage.Kind = "claim"
 		}
 	}
+	return project, req, auth
+}
+
+func TestProofInteractionSources(t *testing.T) {
+	ctx := t.Context()
+	project, req, auth := reducedClaims(t)
+	scope := req.Receiver.Scope
 	project.Claims = []proof.RecipeClaim{{
 		Agreement: &v1.ProofRecord_Agreement{Contract: "agreement", Version: 1, Plan: 1},
 		Phase:     "claim", Requirement: "interaction", Witnesses: []string{"matched"},
@@ -380,7 +387,7 @@ func runInteraction(
 	auth proof.RunAuthority,
 	in proof.ResolvedInputs,
 	want v1.ProofRecord_Outcome,
-) {
+) *physicalCheck {
 	t.Helper()
 	ctx := t.Context()
 	work := proof.RunWork{
@@ -411,7 +418,7 @@ func runInteraction(
 		if err == nil || !strings.Contains(err.Error(), "no measured read") {
 			t.Fatalf("expected unread peer rejection: %v", err)
 		}
-		return
+		return nil
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -426,6 +433,77 @@ func runInteraction(
 	if err = check.projectObservation(ctx, obs); err != nil || len(obs.Members) != 1 || obs.Members[0].State != want {
 		t.Fatalf("interaction %v: %v", obs, err)
 	}
+	return &check
+}
+
+func TestNamedOutputBeforeAndAfter(t *testing.T) {
+	project, req, auth := reducedClaims(t)
+	ctx := t.Context()
+	scope := req.Receiver.Scope
+	project.Claims = []proof.RecipeClaim{
+		{
+			Agreement: &v1.ProofRecord_Agreement{
+				Contract: "settings",
+				Version:  1,
+				Plan:     1,
+			},
+			Requirement: "R1",
+			Phase:       "claim",
+			Conclusion:  "Show the command environment",
+			Argv:        []string{"/bin/sh", "-ec", `cat .orrery/project.toml > "$ORRERY_ARTIFACTS/settings.txt"`},
+			Artifacts:   []string{"settings.txt"},
+		},
+	}
+	after := scope.Candidate
+	for _, point := range []struct{ revision, env string }{{scope.Base, "reviewed"}, {after, "candidate"}} {
+		scope.Candidate = point.revision
+		inputs, err := project.Resolve(ctx, auth, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := runInteraction(t, &project, auth, inputs, proofIntact)
+		checkNamedSettings(t, check, point.env)
+		if point.revision == after {
+			receiver := proof.InputRequest{Receiver: req.Receiver, Requested: inputs.Actual}
+			app := ProofApplicability{Resolver: &project}
+			if err = app.verifyInputs(ctx, auth, receiver); err != nil {
+				t.Fatal(err)
+			}
+			project.Claims[0].Artifacts = []string{"other.txt"}
+			if err = app.verifyInputs(ctx, auth, receiver); !errors.Is(err, proof.ErrStale) {
+				t.Fatalf("reused after output changed: %v", err)
+			}
+		}
+	}
+}
+
+func checkNamedSettings(t *testing.T, check *physicalCheck, env string) {
+	t.Helper()
+	const name = "claims/0/settings.txt"
+	for _, a := range check.kept.Artifacts {
+		if a.Path != name {
+			continue
+		}
+		data, err := check.capture.blobs.read(a.Blob)
+		if err != nil || !strings.Contains(string(data), "PROJECT_RECIPE_ENV="+env) {
+			t.Fatalf("wrong retained settings %q: %v", data, err)
+		}
+		// Same length, different bytes. On reattachment the original digest must still govern.
+		data[0] ^= 1
+		file := filepath.Join(check.spec.exchange.req.Artifacts, name)
+		if err = os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		obs := &v1.ProofRecord_Observation{
+			AttemptId: check.spec.exchange.req.AttemptID,
+			Coverage:  &v1.ProofRecord_Coverage{},
+		}
+		if err = check.projectObservation(t.Context(), obs); !errors.Is(err, proof.ErrIntegrity) {
+			t.Fatalf("accepted substituted output: %v", err)
+		}
+		return
+	}
+	t.Fatal("missing retained settings")
 }
 
 func TestInventoryDiscovery(t *testing.T) {
@@ -677,7 +755,14 @@ func TestRequiredClaimOutput(t *testing.T) {
 		m := &v1.ProofRecord_Member{Name: "accepted", Witness: "image", State: proofIntact}
 		report := &v1.ProofRecord_Observation{Integrity: proofIntact, Members: []*v1.ProofRecord_Member{m}}
 		if tc.name != "" {
-			out := &v1.ProofRecord_Output{Run: "attempt", Kind: tc.kind, Name: tc.name, Sha256: strings.Repeat("a", 64), Size: new(int64(7)), Integrity: proofIntact}
+			out := &v1.ProofRecord_Output{
+				Run:       "attempt",
+				Kind:      tc.kind,
+				Name:      tc.name,
+				Sha256:    strings.Repeat("a", 64),
+				Size:      new(int64(7)),
+				Integrity: proofIntact,
+			}
 			report.Outputs = []*v1.ProofRecord_Output{out}
 			if tc.linked {
 				m.Outputs = report.Outputs
@@ -686,5 +771,34 @@ func TestRequiredClaimOutput(t *testing.T) {
 		if err := x.verifyReport(report); (err == nil) != tc.want {
 			t.Errorf("report %+v: %v", tc, err)
 		}
+	}
+}
+
+func TestNamedOutputsNeedMeasuredIdentity(t *testing.T) {
+	t.Parallel()
+	item := proof.RecipeExpected{Member: "card", Witness: "card", Obligation: "draw"}
+	x := projectExchange{
+		req: proof.RecipeRequest{
+			Base:     "base",
+			Phase:    "claim",
+			Expected: []proof.RecipeExpected{item},
+			Manifest: &v1.ProofRecord_Manifest{},
+			Claims: []proof.RecipeClaim{
+				{Requirement: "R1", Argv: []string{"./draw"}, Artifacts: []string{"card.png"}},
+			},
+		},
+	}
+	m := &v1.ProofRecord_Manifest{
+		Tree:     "tree",
+		Coverage: &v1.ProofRecord_Coverage{Kind: "claim", Basis: "base", Members: []string{"card"}},
+	}
+	var err error
+	m.Digest, err = proof.ManifestDigest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := proof.RecipeResult{Manifest: m, Expected: x.req.Expected}
+	if _, err = x.selection(result, "tree"); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("accepted discovery without any output identity: %v", err)
 	}
 }

@@ -300,3 +300,14 @@ func TestOrdinaryPolicyBindings(t *testing.T) {
 		t.Error("accepted release review deferred past publication")
 	}
 }
+
+func TestNamedOutputsNeedClaimDiscovery(t *testing.T) {
+	t.Parallel()
+	row, bindings := ordinaryFixture(t)
+	row.Requirements[0].Item.Artifacts = []string{"card.png"}
+	ob := ordinaryObligation(t, row, "claim")
+	row.ProofPin.Effective.Obligations[ob].Recipe = row.ProofPin.Effective.Obligations[ordinaryObligation(t, row, "check")].Recipe
+	if ordinaryCovered(row, bindings) {
+		t.Fatal("accepted check-only reporter for a required capture")
+	}
+}

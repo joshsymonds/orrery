@@ -325,7 +325,12 @@ func TestNamedClaimFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.Phase = "claim"
-	c := Claim{Agreement: &v1.ProofRecord_Agreement{Contract: "c", Version: 1, Plan: 1}, Requirement: "R1", Argv: []string{"./draw"}, Artifacts: []string{"frames/card.txt"}}
+	c := Claim{
+		Agreement:   &v1.ProofRecord_Agreement{Contract: "c", Version: 1, Plan: 1},
+		Requirement: "R1",
+		Argv:        []string{"./draw"},
+		Artifacts:   []string{"frames/card.txt"},
+	}
 	f.Claims = []Claim{c, c, c}
 	f.respond = func(cmd Command) error {
 		if len(cmd.Env) != 1 || !strings.HasPrefix(cmd.Env[0], "ORRERY_ARTIFACTS=") {
@@ -345,7 +350,8 @@ func TestNamedClaimFiles(t *testing.T) {
 		return nil
 	}
 	obs := f.run("claims", "accepted-claim")
-	if obs.Members[0].State != observed || obs.Members[1].State != missing || obs.Members[2].State != missing || len(obs.Coverage.Gaps) != 2 {
+	if obs.Members[0].State != observed || obs.Members[1].State != missing || obs.Members[2].State != missing ||
+		len(obs.Coverage.Gaps) != 2 {
 		t.Fatal(obs)
 	}
 	for _, out := range obs.Members[0].Outputs {

@@ -647,14 +647,26 @@ func TestCard(t *testing.T) {
 	candidate := p.commit(t, p.repo, "add capture")
 	c := claim("TestCard")
 	c.Artifacts = []string{"card.txt"}
-	_, run := p.choose(t, recipe, p.claimRequest(t, candidate, []proof.RecipeClaim{claim("TestCard"), c}, nil), p.c.env, nil)
+	_, run := p.choose(
+		t,
+		recipe,
+		p.claimRequest(t, candidate, []proof.RecipeClaim{claim("TestCard"), c}, nil),
+		p.c.env,
+		nil,
+	)
 	obs, dir := p.observe(t, recipe, run, p.c.env, nil)
 	got, err := os.ReadFile(filepath.Join(dir, "outputs", "claims", "1", "card.txt"))
 	if err != nil || len(got) == 0 || obs.Integrity != v1.ProofRecord_OUTCOME_SUCCEEDED {
 		t.Fatalf("capture %q: %v, %v", got, err, obs)
 	}
 	c.Artifacts = []string{"alias", "absent"}
-	_, changed := p.choose(t, recipe, p.claimRequest(t, candidate, []proof.RecipeClaim{claim("TestCard"), c}, nil), p.c.env, nil)
+	_, changed := p.choose(
+		t,
+		recipe,
+		p.claimRequest(t, candidate, []proof.RecipeClaim{claim("TestCard"), c}, nil),
+		p.c.env,
+		nil,
+	)
 	if changed.Manifest.Digest == run.Manifest.Digest {
 		t.Fatal("changed outputs reused old identity")
 	}

@@ -450,6 +450,9 @@ func (exchange *projectExchange) selection(result proof.RecipeResult, tree strin
 		) {
 		return nil, proof.ErrIntegrity
 	}
+	if err := exchange.verifyClaimIdentity(manifest); err != nil {
+		return nil, err
+	}
 	if err := exchange.verifySelection(result); err != nil {
 		return nil, err
 	}
