@@ -15,6 +15,7 @@ import (
 // EpicCallerStore is the store an EpicCallerEvents reads the epics, their steerers and the marks of their events
 // through. *store.Store satisfies it.
 type EpicCallerStore interface {
+	FulfillmentBlueprints(ctx context.Context, contract, event string) (*store.BlueprintContext, error)
 	ActionEvents(ctx context.Context) ([]store.ActionEvent, error)
 	ShippingEvent(ctx context.Context, epic, event string, at time.Time) (store.ShippingEvent, error)
 	ContractEvents(ctx context.Context) ([]store.ContractEvent, error)
@@ -146,7 +147,17 @@ func (e *EpicCallerEvents) sendContract(ctx context.Context, event store.Contrac
 // sent again. The block's design attribute names the design.
 func (e *EpicCallerEvents) sendDesign(ctx context.Context, event store.DesignEvent) error {
 	attrs := []store.EventAttr{{Name: "design", Value: event.Line.Design}}
-	text := store.CallerEventBlock(store.CallerKindDesign, event.ID, attrs, designBody(event.Line))
+	body := designBody(event.Line)
+	if event.Line.Maker == store.LogMakerOrreryd && event.Line.What == "delivery" && len(event.Line.IDs) == 1 {
+		agreement, err := e.store.FulfillmentBlueprints(ctx, event.Line.IDs[0], event.ID)
+		if err != nil {
+			return fmt.Errorf("read Blueprints for event %s: %w", event.ID, err)
+		}
+		if section := enginehost.FulfillmentBlueprints(agreement); section != "" {
+			body += "\n\n" + section
+		}
+	}
+	text := store.CallerEventBlock(store.CallerKindDesign, event.ID, attrs, body)
 	if _, err := e.sender.Send(ctx, event.Recipient, event.ID, text); err != nil {
 		return fmt.Errorf("send design event %s of design %s to session %s: %w",
 			event.ID, event.Line.Design, event.Recipient.ID, err)

@@ -31,17 +31,25 @@ func TestBlueprintContextFollowsActivePlanAndCombinedWake(t *testing.T) {
 	if got, err := s.ChangeBlueprints(ctx, graphFirstID); err != nil || got != nil {
 		t.Fatalf("proposal presented as accepted: %+v, %v", got, err)
 	}
-	begin := &v1.DeliveryDecideRequest{Contract: graphContractID, Version: 2, Plan: 1, Action: "begin", Reason: "As drawn"}
+	begin := &v1.DeliveryDecideRequest{
+		Contract: graphContractID,
+		Version:  2,
+		Plan:     1,
+		Action:   "begin",
+		Reason:   "As drawn",
+	}
 	if _, err := s.DecideDelivery(ctx, begin, "owner", "", time.Unix(110, 0),
 		executionRows(t, proposal.Plan.Changes...), emptyDeliveryStage); err != nil {
 		t.Fatal(err)
 	}
 	replan := compactGraphRevision()
 	replan.Version = 2
+	replan.Action = "revise"
+	replan.Body = strings.Replace(body, "Two repositories", "The two connected repositories", 1)
 	decideGraph(t, s, replan)
 	for change, ids := range map[string][]string{graphFirstID: {"R3", "R7"}, graphSecondID: {"R7"}} {
 		got, err := s.ChangeBlueprints(ctx, change)
-		if err != nil || got == nil || got.Contract != graphContractID || got.Version != 2 || got.Plan != 2 ||
+		if err != nil || got == nil || got.Contract != graphContractID || got.Version != 3 || got.Plan != 2 ||
 			got.Original != 2 || !slices.Equal(got.Requirements, ids) || len(got.Blueprints) != 1 ||
 			got.Blueprints[0].GetRevision() != 4 || got.Blueprints[0].GetScenarios()[0].GetExpected() != "show matches" {
 			t.Fatalf("context for %s = %+v, %v", change, got, err)
@@ -57,7 +65,8 @@ func TestBlueprintContextFollowsActivePlanAndCombinedWake(t *testing.T) {
 		t.Fatalf("combined wake = %+v, %v", events, err)
 	}
 	got, err := s.FulfillmentBlueprints(ctx, graphContractID, events[0].ID)
-	if err != nil || got == nil || got.Plan != 2 || len(got.Requirements) != 0 || len(got.Blueprints) != 1 {
+	if err != nil || got == nil || got.Original != 2 || got.Version != 3 || got.Plan != 2 ||
+		len(got.Requirements) != 0 || len(got.Blueprints) != 1 {
 		t.Fatalf("combined context = %+v, %v", got, err)
 	}
 	if stale, err := s.FulfillmentBlueprints(ctx, graphContractID, "delivery:old:1"); err != nil || stale != nil {
