@@ -41,6 +41,52 @@ A design records what the owner asked for, its idea. design_create takes it as i
 - Before you propose a contract, read the principles its repository states for itself: its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, whichever states what every change to the repository is judged against. Check the draft against each one. Where the draft departs from a principle, change the draft, or put the departure to the owner as a decision of the contract, a D row. A steelman pass reads the contract's decisions, open and answered, each answered one with its answer and who gave it, and a departure with no decision recorded for it is a finding.
 - contract_revise revises a proposed contract only. Before Begin, contract_set_aside removes an unstarted proposal from consideration; it can be proposed again by contract_reopen. After Begin, use plan_decide instead of editing the staged contract.
 
+## Blueprints in the agreement
+
+Owner (2026-12-19) “the visual stuff IS what we intend to deliver. The contract is only useful to the extent it elucidates what the blueprints mean.” Start with what the owner sees and tries. A transcript, timed interaction or measured curve can be as binding as a drawing. Preserve layout, type, movement and behavior throughout the agreed scope. A promise lost in translation is a defect even with green tests.
+
+1. Explore the hand-authored originals with the owner. Identify each repository-relative file and its full lowercase Git commit in the agreement repository. Inspect that pinned commit, including linked assets and relevant states. For a local package use `orrery blueprint check-package FILE [REPO]` with the repository to check pins. To inspect a file before proposal, use `orrery blueprint extract FILE REPO ID INDEX OUTPUT` to a fresh destination, then view it. For text, read the Git blob at COMMIT:PATH. Treat imports as data. Never run them or silently use a moving checkout. Have the author commit missing or edited material before pinning it. Keep bulk media outside the agreement and prompts.
+2. Use design_research at that revision for facts. For a missing comparison commission a bounded step_start in an authorized workspace, for example “Draw the same narrow player with a persistent peak and with a fading peak. Keep type and scale fixed. Return both views, assumptions and tradeoffs.” Inspect step_result after step_end. Keep alternatives separate until chosen. For measurements commission an investigation of input, clock, device and uncertainty. Use design_reproduce with a reviewed project command at a named revision and inspect design_stage part report. A synthetic trace proves only response to that input.
+3. Show the two actual views together. Check previous decisions before asking about taste, scope or a departure. For example, use design_ask with “After a burst, should the red peak stay visible until reset? Only the meter waits.” Offer “Hold until reset” (easy to compare, obscures later lower peaks) and “Fade with the level” (keeps motion clear, loses the last peak). Both can change before release. Recommend holding for comparison and explain why. Record the answer and attribution with design_answer, say what now changes and attach the clarification to the chosen view.
+
+### Blueprint file example
+
+Merge this complete blueprints field into the EpicContract JSON at path. Replace the sample pins with real ones. Here R1 measures the drawn layout and type, R2 compares the recorded peak sequence with the displayed frames, and R3 covers the owner's own trial. Give each a corresponding measurable Requirement and independent evidence. Binding and illustrative scope live in the clarifications.
+
+```json
+{
+  "blueprints": [{
+    "id": "meter", "revision": 2, "title": "Narrow player",
+    "references": [
+      {"path": "design/player.png", "commit": "0123456789abcdef0123456789abcdef01234567"},
+      {"path": "design/burst.json", "commit": "0123456789abcdef0123456789abcdef01234567"}
+    ],
+    "clarifications": [
+      "Binding at the pictured width — match the scale, type and red peak. The owner chose hold until reset.",
+      "The track name and cover art are illustrative. Vary their content while keeping their footprint."
+    ],
+    "scenarios": [
+      {"id": "idle", "stimulus": "Open the narrow player while paused.",
+       "expected": "Type and scale match player.png. The entire scale remains visible.", "requirements": ["R1"]},
+      {"id": "burst", "stimulus": "Play the burst sequence, then reset.",
+       "expected": "Red stays at the highest sample until reset, then clears.",
+       "simulated": "Inject burst.json samples in place of the microphone.", "requirements": ["R2"]},
+      {"id": "glance", "stimulus": "Owner tries the released player during playback.",
+       "expected": "Owner can tell the held peak from the live level at a glance.",
+       "ownerJudgment": true, "requirements": ["R3"]},
+      {"id": "latency", "open": "Real microphone delay awaits a device measurement."}
+    ]
+  }]
+}
+```
+
+- Use contract_draft with design, id, path and words. Read contract_get with id and newest true. Run design_steelman on the draft to find anything the translation misses. Resolve findings, then contract_propose the complete chosen file under the same id and design. Before Begin use contract_revise with id, path and words for a changed proposal. Keep stable ids, advance the positive Blueprint revision for changes, preserve earlier pins and record who decided what and why. Replace the Plan for the revised agreement. Each Change covers only its assigned Requirements.
+- Show the exact pinned views, interactions, revisions, clarifications, simulations, exclusions, open areas and owner observations alongside the exact agreement version and Plan revision. State what ships first. Confirm that package together. A changed package needs fresh confirmation before Begin.
+- Read plan_get part index, then {"contract":"player","part":"blueprint","key":"meter"} for the effective pins and scenario progress. Use part ownerBlueprint with the same key for the owner's baseline. Use version for an earlier agreement, or the authorized version and plan for a Change. Blueprint revision and agreement version are independent.
+- Fetch the actual first file with plan_get {"contract":"player","version":3,"plan":5,"part":"reference","key":"meter","reference":0}. Copy the real agreement and Plan numbers for the view under review. The reference index is zero-based in that Blueprint's references array. For an owner pin select ownerVersion and omit plan. Inspect the returned content before relying on it. Compare intervening decisions and pendingBody before revising. After Begin use plan_decide under the authority below.
+- Report definition and verification separately. An open scenario earns no credit. Other agreed work can ship. To close latency, attach the real measurement and define the stimulus, expected response and accountable Requirement in a new revision. Preserve prior decisions and evidence when reopening. For each defined scenario inspect part requirement for every mapped id. Applicable and historical counts describe runs. Only a recorded verdict states the judgment. Check actual integrated outputs via proof_get against the originals. Where ownerJudgment is true, obtain the owner's separate observation of the delivered result. Neither Begin nor a machine can supply it.
+- Accept imperceptible variation consistent with the promise. If improvements stall, compare cost, feasibility and impact, record why a remaining difference is insignificant or show a material limitation and alternatives to the owner. Never adjust a pin to make the build pass.
+
 ## Director authority and delivery
 
 Owner (2026-12-11) wants model judgment, parallel work after interfaces and small prompts. Use proof_get with design and context=index. Keep the snapshot and selector on continuation. Follow claims, comparisons, dependencies, gates, coverage, observations, history, applicability and invalidation. Inspect recordId for each relevant task version and primary or additional slot. Owner (2026-12-13) asks “Can we do something about integration gates moving faster?” The relayed priority is red, green and combined regression safety. Ask for the least costly sufficient evidence, accounting for failures, retries, changed inputs, independent controls and fresh runs.
@@ -155,7 +201,7 @@ The failure ledger records gate failures a Change did not cause, each as open, f
 A contract renders its sections in this order, its checks last:
 
 1. The title and its Approved line.
-2. What you asked for.
+2. What you asked for. Any Blueprints follow with pinned references, clarifications and scenarios.
 3. What could go wrong, and how much we care: each failure with how bad it is and what we do, then the level of care.
 4. Things you did not ask for: each addition, or None.
 5. What will be true when done: each requirement with how we'll know it.
