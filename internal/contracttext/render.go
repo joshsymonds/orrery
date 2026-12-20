@@ -70,6 +70,10 @@ func Render(contract *v1.EpicContract, decisions []*v1.ContractDecision) string 
 
 	fmt.Fprintf(&doc, "## What you asked for\n%s\n\n", contract.GetIntent())
 
+	for _, blueprint := range contract.GetBlueprints() {
+		writeBlueprint(&doc, blueprint)
+	}
+
 	doc.WriteString("## What could go wrong, and how much we care\n")
 	failures := tableRows(contract.GetFailures(), func(_ int, f *v1.EpicFailure) []string {
 		return []string{f.GetId() + " " + f.GetText(), f.GetRating(), failureResponseText(f)}
@@ -134,6 +138,40 @@ func Render(contract *v1.EpicContract, decisions []*v1.ContractDecision) string 
 	}
 	fmt.Fprintf(&doc, "%s\n%s\n", checksHeading, contract.GetChecks())
 	return doc.String()
+}
+
+// The draft steelman and contract_get newest share this rendering before a Plan exists.
+// Keep the original pins and scenarios independent of the writer's translation into Requirements.
+func writeBlueprint(doc *strings.Builder, bp *v1.DesignBlueprint) {
+	fmt.Fprintf(doc, "## Blueprint %s (revision %d) — %s\n", bp.GetId(), bp.GetRevision(), bp.GetTitle())
+	for _, ref := range bp.GetReferences() {
+		fmt.Fprintf(doc, "- Reference %s:%s\n", ref.GetCommit(), ref.GetPath())
+	}
+	for _, note := range bp.GetClarifications() {
+		fmt.Fprintf(doc, "- Clarification %s\n", note)
+	}
+	for _, scenario := range bp.GetScenarios() {
+		fmt.Fprintf(doc, "- Scenario %s\n", scenario.GetId())
+		if scenario.GetOpen() != "" {
+			fmt.Fprintf(doc, "  Open: %s\n", scenario.GetOpen())
+		}
+		if scenario.GetStimulus() != "" {
+			fmt.Fprintf(doc, "  Stimulus: %s\n", scenario.GetStimulus())
+		}
+		if scenario.GetExpected() != "" {
+			fmt.Fprintf(doc, "  Expected: %s\n", scenario.GetExpected())
+		}
+		if scenario.GetSimulated() != "" {
+			fmt.Fprintf(doc, "  Simulated: %s\n", scenario.GetSimulated())
+		}
+		if scenario.GetOwnerJudgment() {
+			doc.WriteString("  ownerJudgment: required\n")
+		}
+		if ids := scenario.GetRequirements(); len(ids) > 0 {
+			fmt.Fprintf(doc, "  Requirements: %s\n", strings.Join(ids, ", "))
+		}
+	}
+	doc.WriteString("\n")
 }
 
 // careLine is the level of care the contract works at, set by the first failure rated at that level when one is.
