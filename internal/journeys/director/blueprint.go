@@ -26,13 +26,27 @@ func Terminal(commit string) *enginev1.DesignBlueprint {
 }
 
 // ProposeTerminal keeps the example on the canonical agreement and projects the capture into the Change.
-func ProposeTerminal(ctx context.Context, call Call, repo, host string, when time.Time, commit string) error {
+func ProposeTerminal(ctx context.Context, call Call, repo, host string, when time.Time, commit string, observe bool) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := specification(id, repo)
 		c.Requirements[0].Item.Artifacts = []string{"terminal.txt"}
 		if id == ContractID {
 			c.Blueprints = []*enginev1.DesignBlueprint{Terminal(commit)}
+			c.Blueprints[0].Scenarios[0].OwnerJudgment = observe
 		}
 		return c
 	})
+}
+
+// AskObservation submits a real pending question bound to the current evidence.
+func AskObservation(ctx context.Context, call Call) error {
+	current, err := readSummary(ctx, call)
+	if err != nil {
+		return err
+	}
+	_, err = tool(ctx, call, "plan_decide", planDecideArgs{
+		Contract: ContractID, Version: current.version, Plan: current.plan, PendingSeq: current.pendingSeq,
+		Action: "ask", Snapshot: current.snapshot, Reason: "Run the released greeting and compare it with the first launch example.",
+	})
+	return err
 }

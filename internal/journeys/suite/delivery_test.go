@@ -194,6 +194,12 @@ admit_limit=30
 }
 
 func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) error {
+	if err := rt.awaitJudgment(ctx, rec); err != nil {
+		return err
+	}
+	return rt.verifyPublication(ctx, rec)
+}
+func (rt *runtime) awaitJudgment(ctx context.Context, rec journeys.Recorder) error {
 	judged := false
 	event, err := rec.Await(ctx, func(e journeys.Event) bool {
 		if e.Name == "combined" && e.Source == "director" {
@@ -204,10 +210,7 @@ func (rt *runtime) verifyDelivery(ctx context.Context, rec journeys.Recorder) er
 	if err != nil || event.Outcome != "ok" {
 		return errors.New("delivery participant failed")
 	}
-	if err := rt.ordinaryIdle(ctx, rec); err != nil {
-		return err
-	}
-	return rt.verifyPublication(ctx, rec)
+	return rt.ordinaryIdle(ctx, rec)
 }
 
 func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder) error {
@@ -233,6 +236,7 @@ func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder)
 }
 
 type delivery struct {
+	observation                bool
 	initial                    atomic.Pointer[string]
 	prompt                     string
 	propose                    func(context.Context, director.Call, string, string, time.Time) error

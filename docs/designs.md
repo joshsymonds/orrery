@@ -14,7 +14,7 @@ The [accepted experience](decisions/0011-blueprint-delivery.md) governs delivery
 
 ### Hand the Director an example
 
-Commit the demonstrations in the agreement repository. Keep those commits reachable for the life of the Design, including older versions. Paths are relative to that repository. A package can begin with a fragment like the following. Replace the example hash with the full commit available on the agreement host.
+Commit the demonstrations in the agreement repository. Keep those commits reachable while drafting. At Begin and acceptance of revisions the controller retains the commits under `refs/orrery/blueprints/` in this repository. Keep these refs when moving or backing up the repository. For SVG or HTML, pin a raster capture of each binding state beside the source. Paths are relative to that repository. A package can begin with a fragment like the following. Replace the example hash with the full commit available on the agreement host.
 
 ```json
 {
@@ -54,11 +54,11 @@ orrery tool plan_get <<'JSON'
 JSON
 ```
 
-The first read returns the scenarios and mapped Requirement evidence and verdicts. The second reads the zero-based reference at that version from the controller. Text is paged. PNG, JPEG, GIF and WebP are image blocks over MCP and data URLs in CLI tool output. Use package extraction for other binary formats or files above the inline evidence limit. Use `ownerBlueprint` for the owner's baseline and the corresponding agreement version to retrieve its files. The Blueprint revision and agreement version can differ.
+The first read returns the scenarios and mapped Requirement evidence and verdicts. The second reads the zero-based reference at that version from the controller. Text is paged. PNG, JPEG, GIF and WebP are image blocks over MCP. The CLI prints a JSON receipt with the media type, byte count, SHA-256 digest and path of a private temporary file. Open the file to see the image. Remove it when finished. Use package extraction for other binary formats or files above the inline evidence limit. Use `ownerBlueprint` for the owner's baseline and the corresponding agreement version to retrieve its files. The Blueprint revision and agreement version can differ.
 
 Require actual before and after evidence. A reviewed project can request files with `"artifacts":["terminal.txt"]` on a Requirement item. In this project's claim reporter, write them under `$ORRERY_ARTIFACTS` when set. Use `proof_get` with the observation, run and retained output name from the manifest, such as `claims/0/terminal.txt`. Other projects need a reporter that measures the claim and returns those files. Inspect the real product, including combined behavior. Passing executions alone cannot excuse a material difference. Explain immaterial differences and why more work would add little. If progress stalls, show the constraint and real alternatives.
 
-For a scenario with `ownerJudgment: true`, show the owner the delivered result. While verifying, the Director uses `plan_decide` with `action=ask`, the current snapshot, a reason and no edits. The owner answers the pending sequence for the designated scenarios together. A changed snapshot needs a fresh observation. The Director still judges applicable proof. Read [pipeline costs](pipeline-usage.md) by Design to include attributable pre-Change steps.
+For a scenario with `ownerJudgment: true`, show the owner the delivered result. While verifying, the Director uses `plan_decide` with `action=ask`, the current snapshot, a reason and no edits. The owner answers the pending sequence for the designated scenarios together. Check `ownerObserved` in the scenario's progress. A new delivered combination needs a fresh observation. An unrelated proof refresh preserves that observation. The Director still judges current applicable proof. Read [pipeline costs](pipeline-usage.md) by Design to include attributable pre-Change steps.
 
 ## 1. Designs
 

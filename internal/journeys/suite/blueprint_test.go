@@ -52,7 +52,7 @@ func terminalProject(d *delivery, line string) {
 		1,
 	)
 	d.propose = func(ctx context.Context, call director.Call, repo, host string, when time.Time) error {
-		return director.ProposeTerminal(ctx, call, repo, host, when, *d.initial.Load())
+		return director.ProposeTerminal(ctx, call, repo, host, when, *d.initial.Load(), d.observation)
 	}
 }
 
@@ -104,7 +104,10 @@ func (d *delivery) terminalReference(t *turn) (string, error) {
 	out, err := t.call(input, ordinaryOrrery, "tool", "plan_get")
 	var page struct {
 		Blueprint json.RawMessage
-		Progress  []struct{ ID, Definition string }
+		Progress  []struct {
+			ID, Definition string
+			OwnerObserved  bool
+		}
 	}
 	if err != nil || json.Unmarshal(out, &page) != nil || len(page.Progress) != 2 ||
 		page.Progress[0].Definition != "defined" ||
@@ -112,6 +115,10 @@ func (d *delivery) terminalReference(t *turn) (string, error) {
 		return "", fmt.Errorf("%s cannot read the agreed demonstration", t.role)
 	}
 	want := director.Terminal(*d.initial.Load())
+	want.Scenarios[0].OwnerJudgment = d.observation
+	if page.Progress[0].OwnerObserved != strings.Contains(t.Prompt, observedHello) {
+		return "", errors.New("incorrect owner observation progress")
+	}
 	got := want.ProtoReflect().New().Interface()
 	if protojson.Unmarshal(page.Blueprint, got) != nil || !proto.Equal(want, got) {
 		return "", errors.New("demonstration changed")

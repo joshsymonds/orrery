@@ -25,7 +25,7 @@ The first fixture imports a hand-authored visual reference and behavioral exampl
 
 ## Implementation and checks
 
-Use the [Director workflow](../designs.md#working-from-blueprints) and [private Journeys](../journeys.md) to reproduce the handoff. The current package is part of the agreement. Draft review, proposal, acceptance and revision use that same body. Keep every referenced Git object available on the controller. The two file readers resolve a literal regular-file entry at a full commit without replacement objects or lazy fetch. A pin preserves identity. It does not archive unreachable objects.
+Use the [Director workflow](../designs.md#working-from-blueprints) and [private Journeys](../journeys.md) to reproduce the handoff. The current package is part of the agreement. Draft review, proposal, acceptance and revision use that same body. The controller retains accepted commit objects via local Git refs. The two file readers resolve a literal regular-file entry at a full commit without replacement objects or lazy fetch. Carry these refs with the repository on migration. A lost repository still requires a backup.
 
 The following measurements are private runs on Vermissian on 19 December 2026. Prompt bytes sum the submitted prompts, including repeated turns. They do not predict token charges, cache hit rates or the quality of live judgments. The peers are deterministic. Each world has a real PostgreSQL store, controller, owner client, processes, Git repositories and commands. The matching and mismatch runs used `0f1bf6c13`. The recovery run added the restart fixture on top of `4f24b2cb8`.
 

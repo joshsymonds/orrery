@@ -69,6 +69,16 @@ func (d *delivery) ordinaryFulfill(ctx context.Context, t *turn) (string, error)
 			return "", err
 		}
 	}
+	if d.observation {
+		if err := director.AskObservation(ctx, t.call); err != nil {
+			return "", err
+		}
+		t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Protocol, Name: "asked"})
+		return "Fulfillment waits for the observed first launch.", nil
+	}
+	return d.judgeTerminal(ctx, t)
+}
+func (d *delivery) judgeTerminal(ctx context.Context, t *turn) (string, error) {
 	if err := director.Judge(ctx, t.call); err != nil {
 		return "", err
 	}
