@@ -158,8 +158,8 @@ func (s *deliveryService) Decide(
 		return nil, err
 	}
 	if actor == store.MakerOwner {
-		if err = s.keepRevision(ctx, msg, current); err != nil {
-			return nil, err
+		if keepErr := s.keepRevision(ctx, msg, current); keepErr != nil {
+			return nil, keepErr
 		}
 	}
 	result, err := s.store.DecideDelivery(ctx, msg, actor, session, at, rows, s.checkBegin(current))

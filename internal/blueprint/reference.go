@@ -10,6 +10,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
+const (
+	noReplaceObjects = "--no-replace-objects"
+	noLazyFetch      = "--no-lazy-fetch"
+)
+
 // VerifyReferences validates the agreement's Blueprints and checks that every pin is available
 // on the agreement host. Only object metadata crosses the host boundary during ingestion.
 func VerifyReferences(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
@@ -50,7 +55,7 @@ func KeepReferences(ctx context.Context, host hostexec.Host, contract *v1.EpicCo
 	// Neither invoke repository hooks nor follow a symbolic ref outside the keep namespace.
 	_, err := host.Git(ctx, hostexec.GitCall{
 		Dir: contract.GetRepository(),
-		Args: []string{"--no-replace-objects", "--no-lazy-fetch", "-c", "core.hooksPath=/dev/null",
+		Args: []string{noReplaceObjects, noLazyFetch, "-c", "core.hooksPath=/dev/null",
 			"update-ref", "--no-deref", "--stdin"},
 		Stdin: []byte(updates.String()),
 	})
@@ -81,7 +86,7 @@ func ReadReference(
 			return nil, err
 		}
 		data, err := host.Git(ctx, hostexec.GitCall{
-			Dir: repo, Args: []string{"--no-replace-objects", "--no-lazy-fetch", "cat-file", "blob", blob},
+			Dir: repo, Args: []string{noReplaceObjects, noLazyFetch, "cat-file", "blob", blob},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("read blueprint %q reference %d: %w", id, index, err)
@@ -106,7 +111,7 @@ func referenceBlob(
 	commit, path := ref.GetCommit(), ref.GetPath()
 	out, err := host.Git(ctx, hostexec.GitCall{
 		Dir: repo,
-		Args: []string{"--no-replace-objects", "--no-lazy-fetch", "cat-file",
+		Args: []string{noReplaceObjects, noLazyFetch, "cat-file",
 			"--batch-check=%(objectname) %(objecttype) %(objectmode)|%(objectsize)"},
 		Stdin: []byte(commit + "\n" + commit + ":" + path + "\n"),
 	})
