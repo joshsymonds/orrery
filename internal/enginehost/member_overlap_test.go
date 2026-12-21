@@ -108,6 +108,7 @@ func overlappingReviews(t *testing.T, run func(*testing.T, *wardenFakeSteps, *bu
 
 func TestMemberReviewWakeCoalescing(t *testing.T) {
 	overlappingReviews(t, func(t *testing.T, steps *wardenFakeSteps, lab *burstBroker, wake func(int)) {
+		t.Helper()
 		offers := lab.offers[:cap(lab.offers)]
 		for i := 3; i <= len(offers); i++ {
 			lab.offers = offers[:i]
@@ -126,6 +127,7 @@ func TestMemberReviewWakeCoalescing(t *testing.T) {
 
 func TestMemberReviewCorrectionsOverlap(t *testing.T) {
 	overlappingReviews(t, func(t *testing.T, steps *wardenFakeSteps, lab *burstBroker, _ func(int)) {
+		t.Helper()
 		empty := wardenDoneRow(`{"status":"done","decisions":[]}`)
 		for i := range 2 {
 			steps.end(<-steps.starts, empty)

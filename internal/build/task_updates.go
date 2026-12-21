@@ -39,11 +39,14 @@ func (d *taskDrive) dispatch(ctx context.Context, update TaskUpdate) {
 		if !ok || !d.current(task) {
 			continue
 		}
-		if d.reading[seq] {
-			d.woken[seq] = true
+		// The action bound limits a single pass. An explicit fresh
+		// interpreter decision gives this assignment another turn.
+		delete(d.actions, seq)
+		if d.reading[seq] || d.queued[seq] {
+			d.woken[seq] = task
 			continue
 		}
-		if d.queued[seq] || d.observed[seq].Problem != "" {
+		if d.observed[seq].Problem != "" {
 			continue
 		}
 		d.advance(ctx, seq)

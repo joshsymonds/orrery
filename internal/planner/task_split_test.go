@@ -300,3 +300,13 @@ func TestTaskSplitPromptNamesSplitTasks(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskSplitPredictedControl(t *testing.T) {
+	t.Parallel()
+	a := splitPart("A", "internal/planner/a.go")
+	item := splitEvidence("expected control")
+	item.BaselineShows = "control succeeds"
+	a["evidence"] = item
+	ret := parseSplit(t, 2, []map[string]any{a, splitPart("B", "internal/planner/b.go")})
+	checkLines(t, checkPlan(ret, nil))
+}
