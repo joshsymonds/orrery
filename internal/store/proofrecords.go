@@ -114,25 +114,27 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
-	writerKey     proof.StageKey
-	writerGates   []writerGate
-	writerOrder   map[string]int64
-	writerReviews map[string]int64
-	batchBlobs    *proofBlobBatch
-	inventory     map[string]bool
-	owner         *stageOwner
-	policy        *proof.StagePin
-	runOp         string
-	access        proof.Access
-	reads         proofReadConfig
-	historicalRun bool
-	tx            sqlcgen.DBTX
-	q             *sqlcgen.Queries
-	in            proof.Append
-	delivery      *v1.DeliveryRecord
-	pin           proof.Pin
-	nodes         map[string]*proof.Record
-	retired       map[string]bool
+	writerKey      proof.StageKey
+	writerOffering bool
+	writerSettled  map[string]int64
+	writerGates    []writerGate
+	writerOrder    map[string]int64
+	writerReviews  map[string]int64
+	batchBlobs     *proofBlobBatch
+	inventory      map[string]bool
+	owner          *stageOwner
+	policy         *proof.StagePin
+	runOp          string
+	access         proof.Access
+	reads          proofReadConfig
+	historicalRun  bool
+	tx             sqlcgen.DBTX
+	q              *sqlcgen.Queries
+	in             proof.Append
+	delivery       *v1.DeliveryRecord
+	pin            proof.Pin
+	nodes          map[string]*proof.Record
+	retired        map[string]bool
 }
 
 func proofReceipt(seq int64, digest string) proof.Receipt {

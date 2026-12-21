@@ -536,15 +536,17 @@ func TestWriterPriorOverlap(t *testing.T) {
 			offers := reuseWriterPriors(s, "")
 			model := s.runs.Services.Model
 			var fired atomic.Bool
-			s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
-				r, err := model.Decide(ctx, j)
-				if timing == "during selection" && offers.Load() == 1 && !fired.Swap(true) {
-					if failErr := delayedFailure(); failErr != nil {
-						return nil, failErr
+			s.runs.Services.Model = proof.RespondFunc(
+				func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+					r, err := model.Decide(ctx, j)
+					if timing == "during selection" && offers.Load() == 1 && !fired.Swap(true) {
+						if failErr := delayedFailure(); failErr != nil {
+							return nil, failErr
+						}
 					}
-				}
-				return r, err
-			})
+					return r, err
+				},
+			)
 			if err := drive(); err != nil {
 				t.Fatal(err)
 			}

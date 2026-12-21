@@ -201,7 +201,7 @@ func (g *proofGraph) load(ctx context.Context) error {
 	return nil
 }
 
-// The first inventory write fences the history visible to a receiver.
+// The first inventory write orders candidate registrations.
 // Overlapping checks can commit their reviews in a different order.
 func (g *proofGraph) indexWriterStage(entry historyProof) {
 	if g.writerOrder == nil {

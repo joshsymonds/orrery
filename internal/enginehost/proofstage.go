@@ -747,7 +747,7 @@ func (d ProofStageDriver) restoreSelection(
 	// A producer may retire while the receiving review is interrupted.
 	// Reassess only a saved citation that has actually disappeared. Follow
 	// the durable selections again on restart, even across repeated losses.
-	for err == nil && saved && key.Stage == fulfillmentStage && p.lostCitation(result) {
+	for err == nil && saved && (key.Stage == fulfillmentStage || key.Stage == TaskGate) && p.lostCitation(result) {
 		id := p.member.Set.RequestID + "/reassess/" + signalIdentity(result.Id)
 		p = d.selection(
 			auth,

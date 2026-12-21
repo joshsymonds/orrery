@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -75,6 +76,10 @@ func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []w
 		}
 		source := g.registeredWriter(id, head, raw)
 		if source == nil {
+			if offering {
+				slog.WarnContext(ctx, "unreadable writer registration prevents offering prior checks", "activation", id)
+				return nil, nil
+			}
 			return nil, proof.ErrIntegrity
 		}
 		order := g.writerOrder[source.owner.key.Key()]
@@ -203,7 +208,7 @@ func (g *proofGraph) compatibleWriterChecks(chain proof.ApplicationEvidence) boo
 func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writerGate, error) {
 	// All citations in one append or inspection share its transaction.
 	// Keep their individual authority, ownership and output checks.
-	if g.writerKey == g.owner.key {
+	if g.writerKey == g.owner.key && g.writerOffering == offering {
 		return g.writerGates, nil
 	}
 	gates, err := g.writerStages(ctx, offering)
@@ -224,22 +229,31 @@ func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writer
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	rows, err := g.q.CurrentStageProgress(ctx, keys)
+	// Load the receiver in the same snapshot. A settled receipt is
+	// bounded by its own review, never by the first inventory write.
+	key := g.owner.key.Key()
+	rows, err := g.q.CurrentStageProgress(ctx, append(keys, key))
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
-	current := g.writerOrder[g.owner.key.Key()]
+	g.writerSettled = make(map[string]int64)
 	for _, row := range rows {
+		if row.StageKey == key {
+			p := progressOf(g.owner.key.Activation, row)
+			if p.Disposition == proof.Settled {
+				g.writerSettled[row.Obligation] = g.writerReviews[p.VerdictID]
+			}
+			continue
+		}
 		gate := gates[index[row.StageKey]]
 		key := gate.source.owner.key
 		progress := progressOf(key.Activation, row)
 		if progress.Key != key || row.ActivationKey != key.Activation.Key() {
 			return nil, proof.ErrIntegrity
 		}
-		if g.writerReviews[progress.VerdictID] < current {
-			gate.progress[row.Obligation] = progress
-		}
+		gate.progress[row.Obligation] = progress
 	}
+	g.writerOffering = offering
 	g.writerKey, g.writerGates = g.owner.key, gates[:len(keys)]
 	return g.writerGates, nil
 }
@@ -279,7 +293,7 @@ func (g *proofGraph) writerPrior(
 	in proof.ResolvedInputs,
 ) (proof.RecordedObservation, error) {
 	var none proof.RecordedObservation
-	source, p, withdrawn := writerProducer(gates, in.Receiver)
+	source, p, withdrawn := g.writerProducer(gates, in.Receiver)
 	if source == nil || withdrawn != "" {
 		return none, nil
 	}
@@ -308,17 +322,27 @@ func (g *proofGraph) writerPrior(
 // Never search past a failure, missing review or unresolved gate. A reused
 // judgment can only point back to the same physical observation. It never
 // substitutes for validation of that observation's actual producer.
-func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, proof.StageProgress, string) {
+func (g *proofGraph) writerProducer(
+	gates []writerGate,
+	receiver *proofConsumer,
+) (*proofGraph, proof.StageProgress, string) {
 	// Use the committed review of this obligation, never a sibling's
 	// review or wall clock. Missing progress still fences earlier work.
+	progress := func(gate writerGate) proof.StageProgress {
+		p := gate.progress[receiver.Obligation]
+		if end := g.writerSettled[receiver.Obligation]; end != 0 && g.writerReviews[p.VerdictID] >= end {
+			return proof.StageProgress{}
+		}
+		return p
+	}
 	order := func(gate writerGate) int64 {
-		return max(gate.order, gate.source.writerReviews[gate.progress[receiver.Obligation].VerdictID])
+		return max(gate.order, g.writerReviews[progress(gate).VerdictID])
 	}
 	slices.SortFunc(gates, func(a, b writerGate) int { return cmp.Compare(order(b), order(a)) })
 	var id, withdrawn string
 	for _, gate := range gates {
 		source := gate.source
-		p := gate.progress[receiver.Obligation]
+		p := progress(gate)
 		app := source.nodes[p.ApplicationID].GetResult().GetApplicability()
 		review := source.nodes[p.VerdictID]
 		if p.Disposition != proof.Settled || len(app.GetObservationIds()) != 1 ||
@@ -359,7 +383,7 @@ func (g *proofGraph) writerSource(
 	if err != nil {
 		return nil, err
 	}
-	source, p, withdrawn := writerProducer(gates, receiver)
+	source, p, withdrawn := g.writerProducer(gates, receiver)
 	if source == nil || !source.local(app.ObservationId, "observation") {
 		return nil, proof.ErrForbidden
 	}
