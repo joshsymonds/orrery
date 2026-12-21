@@ -288,7 +288,8 @@ type Broker struct {
 	telemetry map[string]hostSample
 	remote    RemoteSignals
 	stopReads map[string]context.CancelFunc
-	sampling  map[string]bool
+	sampling  map[string]uint64 // Start order distinguishes reads even at the same clock tick.
+	sampleSeq uint64
 	// sampleTimer is the armed sample of the host states, nil when none is armed.
 	sampleTimer *sampleArm
 	// machines holds the size of each machine the store's fleet_machines keeps, as Restore and CommandRecorded last read
@@ -394,15 +395,15 @@ type deadlineArm struct {
 // call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
 // req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
-	series      *commandSeries
-	seriesSince time.Time
-	review      memberReview
-	stopClaim   *fleet.AttemptClaim // this stream won the durable process-stop fence
-	withdrawn   <-chan struct{}     // ruled stream cancellation, including during probes
-	id          string
-	seq         uint64
-	req         Request
-	poolsJSON   string
+	series       *commandSeries
+	seriesSample uint64 // Earliest acceptable sample sequence, zero once read.
+	review       memberReview
+	stopClaim    *fleet.AttemptClaim // this stream won the durable process-stop fence
+	withdrawn    <-chan struct{}     // ruled stream cancellation, including during probes
+	id           string
+	seq          uint64
+	req          Request
+	poolsJSON    string
 	// expected is what the request's command is expected to cost and the machine it is judged on: read as it queues
 	// (see expectLocked), read again while it waits each time a run of its command is recorded (see CommandRecorded),
 	// and kept as it was at the grant from then on. A restored grant's is the one its row stored, unless the row stored
@@ -523,7 +524,7 @@ func NewBroker(cfg Config) *Broker {
 		telemetry:       make(map[string]hostSample),
 		remote:          cfg.Remote,
 		stopReads:       make(map[string]context.CancelFunc),
-		sampling:        make(map[string]bool),
+		sampling:        make(map[string]uint64),
 		wake:            cfg.Wake,
 		warden:          newWardenState(),
 		fleetWake:       newFleetWakeState(),
@@ -1100,6 +1101,9 @@ func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) erro
 	storeCtx := context.WithoutCancel(ctx)
 	if req.GrantID != "" {
 		return b.reclaim(ctx, storeCtx, req, send)
+	}
+	if len(req.Related) != 0 && req.Kind == KindCommand && req.fromWriter() {
+		b.prepareWriterProposal(ctx, &req)
 	}
 	queued, position, err := b.enqueue(storeCtx, req)
 	if err != nil {
@@ -1983,7 +1987,7 @@ func (b *Broker) sampleLocked(ctx context.Context) {
 	// A collection is reviewed once, but each individual admission needs
 	// a reading begun after this request, even with a warm host cache.
 	for _, entry := range b.waiting {
-		if entry.series != nil && !entry.seriesSince.IsZero() {
+		if entry.series != nil && entry.seriesSample != 0 {
 			first = append(first, entry.req.Host)
 		}
 	}
@@ -2120,10 +2124,11 @@ func (b *Broker) fireSample(ctx context.Context, arm *sampleArm) {
 // goroutine, outside the broker's lock, and ends in finishSample.
 func (b *Broker) startSamplesLocked(ctx context.Context, hosts []string) {
 	for _, host := range hosts {
-		if b.sampling[host] {
+		if b.sampling[host] != 0 {
 			continue
 		}
-		b.sampling[host] = true
+		b.sampleSeq++
+		b.sampling[host] = b.sampleSeq
 		began := b.now()
 		sampleCtx, cancel := context.WithCancel(ctx)
 		b.stopReads[host] = cancel
@@ -2152,6 +2157,7 @@ func (b *Broker) finishSample(
 ) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	seq := b.sampling[host]
 	delete(b.sampling, host)
 	delete(b.stopReads, host)
 	if b.ended != nil {
@@ -2193,11 +2199,7 @@ func (b *Broker) finishSample(
 	}
 	delete(b.telemetry, host)
 	b.samples[host] = sample
-	for _, entry := range b.waiting {
-		if entry.series != nil && entry.req.Host == host && !began.Before(entry.seriesSince) {
-			entry.seriesSince = time.Time{}
-		}
-	}
+	b.sampledSeriesLocked(host, seq)
 	b.settleLocked(ctx)
 }
 
@@ -2459,6 +2461,14 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	}
 	if err := b.storeMemberGrantLocked(ctx, queued, row); err != nil {
 		if errors.Is(err, store.ErrWriterChanged) {
+			b.logger.InfoContext(
+				ctx,
+				"Warden command series invalidated at grant",
+				"request",
+				queued.req.SignalID,
+				"err",
+				err,
+			)
 			b.revokeSeriesLocked(queued.series)
 			queued.series = nil
 			queued.req.Related = nil

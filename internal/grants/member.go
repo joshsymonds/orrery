@@ -67,6 +67,7 @@ type MemberDecision struct {
 // One offer belongs to one attached stream. It cannot survive requeue,
 // cancellation, a change of routes or size, or a daemon restart.
 type memberReview struct {
+	series      bool // This token can only lose the series it initially offered.
 	rejection   string
 	conditions  map[int]*Grant
 	after       *Grant
@@ -119,13 +120,15 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 		r.expected = w.Expected
 		r.places = slices.Clone(w.Candidates)
 	}
-	w.needsReview = r.approved == 0
+	if r.approved == 0 {
+		w.memberWait = WaitWarden
+	}
 	w.Admitted = w.Admitted || r.pack
 	b.seriesViewLocked(w, e)
 	if e.series != nil {
 		return
 	}
-	if !w.needsReview && len(w.Candidates) > 0 {
+	if r.approved != 0 && len(w.Candidates) > 0 {
 		w.Candidates = w.Candidates[r.approved-1 : r.approved]
 	}
 }
@@ -147,6 +150,7 @@ func (b *Broker) notifyMembersLocked() {
 		r.order = b.memberOfferSeq
 		r.changed = false
 		r.token = rand.Text()
+		r.series = b.seriesAvailable(e)
 		b.bindConditionsLocked(e)
 		if len(facts.reasons) == 0 {
 			facts.add(FleetWakeMember, "Member work needs a ruling")
@@ -184,7 +188,8 @@ func (b *Broker) MemberOffers() []MemberOffer {
 			Since:     e.queuedAt,
 			Expected:  e.expected,
 		}
-		if b.seriesAvailable(e) {
+		e.review.series = e.review.series && b.seriesAvailable(e)
+		if e.review.series {
 			offer.Series = cloneCommands(append([][]string{e.req.Command}, e.req.Related...))
 			offer.LimitSeconds = int64(e.req.Limit / time.Second)
 		}
@@ -298,7 +303,7 @@ func (b *Broker) memberDecisionFault(e *waiter, d MemberDecision) string {
 	if d.Choice != memberFast && d.Choice != memberRequired && d.Choice != memberSeries {
 		return ""
 	}
-	if d.Choice == memberSeries && (d.Place != 1 || !b.seriesAvailable(e)) {
+	if d.Choice == memberSeries && (d.Place != 1 || !e.review.series || !b.seriesAvailable(e)) {
 		return "local series unavailable, choose an individual ruling"
 	}
 	return b.localPlaceFault(e, d.Place)

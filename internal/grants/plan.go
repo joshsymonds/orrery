@@ -76,18 +76,18 @@ type Need struct {
 // Unsampled lists the hosts the request is read on that no sample has read or failed on yet; the request is not
 // refused while any is listed (see refusal).
 type Waiting struct {
-	needsReview bool
-	RemoteOnly  bool
-	ID          string
-	Project     string
-	Needs       []Need
-	Kind        Kind
-	Host        string
-	Expected    Expectation
-	Admitted    bool
-	Candidates  []Candidate
-	Unlisted    []string
-	Unsampled   []string
+	memberWait WaitReason
+	RemoteOnly bool
+	ID         string
+	Project    string
+	Needs      []Need
+	Kind       Kind
+	Host       string
+	Expected   Expectation
+	Admitted   bool
+	Candidates []Candidate
+	Unlisted   []string
+	Unsampled  []string
 	// A managed route awaiting Warden is neither a local fallback nor a no-fit refusal.
 	capacityPending bool
 }
@@ -240,10 +240,10 @@ type WaitReason string
 
 // Reasons a request waits. WaitGPU and WaitVRAM are a request that waits for GPUs or video memory a machine has free,
 // and WaitListing is a request that waits for a class's machines to be listed. WaitSettling is a request that waits for
-// an instance with neither a reading nor a size to end the run on it. WaitFreshReading is an unsized request that waits
-// for a reading of its machine taken after the last unsized run was granted there, and WaitNoReading is an unsized
-// request on a machine with no reading to judge it by, which waits for a ruling to admit it (see
-// hostLedger.fitsUnsized).
+// an instance with neither a reading nor a size to end the run on it. WaitFreshReading is a series command awaiting
+// its own sample or an unsized request awaiting a reading taken after the last unsized grant on its machine.
+// WaitNoReading is an unsized request on a machine with no reading to judge it by, which waits for a ruling
+// to admit it (see hostLedger.fitsUnsized).
 const (
 	WaitMemory       WaitReason = "memory"
 	WaitCores        WaitReason = "cores"
@@ -390,10 +390,7 @@ func (w Waiting) pendingReason() WaitReason {
 	if w.awaitingCapacity() {
 		return WaitCapacity
 	}
-	if w.needsReview {
-		return WaitWarden
-	}
-	return ""
+	return w.memberWait
 }
 
 // waitFor records that request waits for reason, judged on machine, which is empty for a reason no one machine holds.

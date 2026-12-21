@@ -36,7 +36,8 @@ type commandSeries struct {
 func (q Request) fromWriter() bool {
 	w, p := q.Writer, q.Provenance
 	return w.Step != "" && q.Host == w.Host && q.Workspace == w.Workspace && q.Repository == w.Workspace && q.Epic == w.Epic &&
-		q.SignalID != "" && q.SignalID == q.Ref && p.GetSession() == w.Step && p.GetRole() == w.Agent &&
+		q.SignalID != "" && q.SignalID == q.Ref && p.GetSession() == w.Step &&
+		p.GetRole() == w.Agent &&
 		p.GetProject() != "" &&
 		p.GetEnvironment() != "" &&
 		p.GetWorkload() != ""
@@ -76,6 +77,19 @@ func (b *Broker) seriesEligible(e *waiter) bool {
 		e.withinSeriesDemand() && b.seriesOrigin(e)
 }
 
+// Check for overlap before taking the broker lock. This only filters
+// proposals. AddWriterGrant rechecks the sequence atomically at admission.
+func (b *Broker) prepareWriterProposal(ctx context.Context, q *Request) {
+	runs, err := b.store.OpenStepCommands(ctx, q.Writer.Step)
+	if err != nil || len(runs) != 1 || runs[0].State != store.CommandQueued || fmt.Sprintf("c%d", runs[0].ID) != q.Ref {
+		b.logger.InfoContext(ctx, "Warden series needs a single queued writer command", "request", q.Ref, "err", err)
+		// A new proposal must not consume an earlier series even when
+		// this proposal cannot be offered.
+		q.Writer = store.CommandWriter{}
+		q.Related = nil
+	}
+}
+
 func cloneCommands(plan [][]string) [][]string {
 	copyPlan := slices.Clone(plan)
 	for i, args := range copyPlan {
@@ -104,7 +118,7 @@ func (b *Broker) issueSeriesLocked(ctx context.Context, e *waiter, d MemberDecis
 	e.req.Related = nil
 	b.series[s.writer.Step] = s
 	e.series = s
-	e.seriesSince = b.now()
+	e.seriesSample = b.sampleSeq + 1
 	s.stop = b.afterFunc(duration, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -129,7 +143,7 @@ func sameRoute(a, b Route) bool {
 
 func (s *commandSeries) matches(e *waiter) bool {
 	q := &e.req
-	return q.Writer == s.writer && q.Project == s.project && q.Provenance.Project == s.repository &&
+	return q.Writer.SameTurn(s.writer) && q.Project == s.project && q.Provenance.Project == s.repository &&
 		q.Provenance.Environment == s.environment && q.Limit == s.limit && proto.Equal(q.Submitted, s.submitted) &&
 		e.poolsJSON == s.pools && slices.Equal(s.needs, q.Needs) && slices.EqualFunc(s.routes, q.Routes, sameRoute) &&
 		len(s.remaining) > 0 && slices.Equal(s.remaining[0], q.Command)
@@ -140,7 +154,7 @@ func (s *commandSeries) matches(e *waiter) bool {
 func (b *Broker) claimSeriesLocked(e *waiter) {
 	q := e.req
 	s := b.series[q.Provenance.GetSession()]
-	if s == nil || q.Kind != KindCommand {
+	if s == nil {
 		return
 	}
 	if s.busy || len(q.Related) != 0 || !b.seriesEligible(e) || !b.now().Before(s.expires) || !s.matches(e) {
@@ -150,9 +164,17 @@ func (b *Broker) claimSeriesLocked(e *waiter) {
 	s.remaining = s.remaining[1:]
 	s.busy = true
 	e.series = s
-	e.seriesSince = b.now()
+	e.seriesSample = b.sampleSeq + 1
 	e.review.expected = e.expected
 	e.review.places = slices.Clone(s.places)
+}
+
+func (b *Broker) sampledSeriesLocked(host string, seq uint64) {
+	for _, entry := range b.waiting {
+		if entry.series != nil && entry.req.Host == host && seq >= entry.seriesSample {
+			entry.seriesSample = 0
+		}
+	}
 }
 
 func (b *Broker) seriesViewLocked(w *Waiting, e *waiter) {
@@ -161,17 +183,22 @@ func (b *Broker) seriesViewLocked(w *Waiting, e *waiter) {
 		return
 	}
 	sample := b.samples[e.req.Host]
-	if b.series[s.writer.Step] != s || !b.now().Before(s.expires) || !b.seriesEligible(e) ||
-		w.awaitingCapacity() || !slices.Equal(w.Candidates, s.places) || e.seriesSince.IsZero() && !sample.read {
+	expired := !b.now().Before(s.expires)
+	changed := !slices.Equal(w.Candidates, s.places)
+	if b.series[s.writer.Step] != s || expired || !b.seriesEligible(e) ||
+		w.awaitingCapacity() || changed || e.seriesSample == 0 && !sample.read {
+		b.logger.Info("Warden command series invalidated", "request", e.req.SignalID, "offer", s.offer,
+			"expired", expired, "host_read", sample.read, "routes_changed", changed)
 		b.revokeSeriesLocked(s)
 		e.series = nil
 		e.req.Related = nil
 		return
 	}
-	if !e.seriesSince.IsZero() {
+	if e.seriesSample != 0 {
+		w.memberWait = WaitFreshReading
 		return
 	}
-	w.needsReview = false
+	w.memberWait = ""
 	w.Admitted = false
 	if len(w.Candidates) > 0 {
 		w.Candidates = w.Candidates[:1]

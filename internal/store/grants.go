@@ -79,6 +79,15 @@ func (r StepRow) CommandWriter() CommandWriter {
 		Round: r.LoopRound, Seq: r.LoopSeq, Since: r.LoopStageFrom}
 }
 
+// SameTurn compares the persisted turn identity at the step clock's whole-second precision.
+func (w CommandWriter) SameTurn(other CommandWriter) bool {
+	if w.Since.Unix() != other.Since.Unix() {
+		return false
+	}
+	w.Since = other.Since
+	return w == other
+}
+
 // ErrWriterChanged means that the writer or the bounded ruling expired before admission.
 var ErrWriterChanged = errors.New("command writer or ruling no longer current")
 
@@ -115,7 +124,7 @@ func (s *Store) AddWriterGrant(ctx context.Context, row GrantRow, a WriterAdmiss
 		if err != nil {
 			return err
 		}
-		if writer.Step == "" || current.CommandWriter() != writer {
+		if writer.Step == "" || !current.CommandWriter().SameTurn(writer) {
 			return ErrWriterChanged
 		}
 		// Open commands sort first, then ended commands newest first. Never
