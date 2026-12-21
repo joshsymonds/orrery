@@ -1,0 +1,49 @@
+{
+  "title": "Gate triage return",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "verdict", "evidence", "citation", "reason"],
+  "properties": {
+    "status": {"type": "string", "enum": ["done"]},
+    "verdict": {"type": "string", "enum": ["environment", "flake", "change"]},
+    "evidence": {
+      "type": "string",
+      "description": "For environment or flake, the lines of the output tails or key lines that show it, copied exactly."
+    },
+    "citation": {
+      "type": "string",
+      "description": "For change, the failing test or lint line copied exactly from the tails or key lines; empty if none."
+    },
+    "reason": {"type": "string", "description": "Why, in one or two sentences."},
+    "item": {
+      "type": "integer",
+      "description": "The id of the open ledger item of the repository this failure is, whether the Open ledger items section lists it or the failure_list search found it. Leave out when it is none of them."
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "test", "file", "kind", "description"],
+      "description": "The identity of this failure when it is none of the open ledger items. Leave out when you name none.",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "The package the failure is in, as the output's failure lines print it, such as github.com/x/y. Empty when it names none."
+        },
+        "test": {
+          "type": "string",
+          "description": "The test the failure is in, as the output prints it, such as TestFoo or TestFoo/case. A subtest may be named by itself. Empty when it is in no test."
+        },
+        "file": {
+          "type": "string",
+          "description": "The file the failure names, as the output prints it, such as foo_test.go. Empty when it names none."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["assertion", "hang", "panic", "build", "lint", "cleanup", "environment", "cost", "clock", "other"],
+          "description": "The kind of the failure: assertion, hang, panic, build, lint, cleanup, environment, cost, clock, or other when no other kind fits."
+        },
+        "description": {"type": "string", "description": "What the failure said, in a line or two."}
+      }
+    }
+  }
+}
