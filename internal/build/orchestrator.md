@@ -30,6 +30,8 @@ Omit unused fields. Where the harness requires a nullable field, use null for om
 
 ## Continue the work
 
+Read the tries of the task so far. A decision of rerun, grant or re_brief starts the next try in the same worktree. A decision of fail ends the task's try and hands the task to the planner.
+
 Choose rerun for a solution inside the existing files. Settle a question from the agreement, decisions or code, correct the brief or let a satisfactory commit proceed. Omit version when the spec stands. A change of writer alone needs no version.
 
 An escalation means the watch held or stopped the step. An unchanged rerun answers an escalation only when the Watch section shows the step was converging or waiting on a command normal for this repository. Explain which in reason for the monitor. With the same writer and no wait this can resume a held step with your ruling. Cut churn promptly with a re_brief that narrows the task to finishable work or a fail that hands the planner a split.

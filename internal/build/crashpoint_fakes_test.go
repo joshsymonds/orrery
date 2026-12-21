@@ -191,7 +191,9 @@ func (w *crashWorld) finishOpen(ctx context.Context) error {
 			return err
 		}
 		ops := []store.EngineOp{
-			store.StepReturn{ID: row.ID, Result: implementerReturnJSON(commit)},
+			store.StepLoop{ID: row.ID, Round: 1},
+			store.StepReturn{ID: row.ID, Result: `{"status":"done"}`,
+				Checks: []store.StepCheck{{Round: 1, Name: "head", OK: true, Revision: commit}}},
 			store.StepEnd{ID: row.ID, End: endDone},
 		}
 		err = w.act("step return", func() error {
@@ -229,11 +231,6 @@ func crashIdentity() []string {
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid", "GIT_AUTHOR_DATE=1700000000 +0000",
 		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid", "GIT_COMMITTER_DATE=1700000000 +0000",
 	}
-}
-
-// implementerReturnJSON is the kept return of an implementer step that finished at commit.
-func implementerReturnJSON(commit string) string {
-	return fmt.Sprintf(`{"summary":"done","commit":%q}`, commit)
 }
 
 // crashPlanReturn is the planner's return for a turn that plans one task and asks the owner one question. The epic has

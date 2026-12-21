@@ -70,7 +70,12 @@ func movePolicyFor(events []journeys.Event, roles []string) []journeys.Check {
 			}
 			return policyTooled(commands, f.Role)
 		})},
-		{Name: "participant-return", Pass: v.every(policyReturned)},
+		{Name: "participant-return", Pass: v.every(func(f policyObserved) bool {
+			// A blocked integrator can omit evidence for unresolved paths.
+			// This Journey expects a completed merge on either gate outcome.
+			return policyReturned(f) && (f.Role != moveIntegrator ||
+				(slices.Contains(f.Keys, "evidence") && !slices.Contains(f.Keys, "unresolved")))
+		})},
 		{Name: "participant-recipient", Pass: len(v.wakes) > 0 && v.every(v.unannounced)},
 	})
 }
@@ -460,8 +465,11 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 		{"integrator invents commit", returned, true, fact(moveIntegration, func(x *fx) {
 			x.Keys = append(slices.Clone(x.Keys), "commit")
 		})},
-		{"integrator invents evidence", returned, true, fact(moveIntegration, func(x *fx) {
-			x.Keys = append(slices.Clone(x.Keys), "evidence")
+		{"integrator evidence missing", returned, true, fact(moveIntegration, func(x *fx) {
+			x.Keys = slices.DeleteFunc(slices.Clone(x.Keys), func(k string) bool { return k == "evidence" })
+		})},
+		{"done integrator reports unresolved paths", returned, true, fact(moveIntegration, func(x *fx) {
+			x.Keys = append(slices.Clone(x.Keys), "unresolved")
 		})},
 		{"integrator reply differs", returned, false, fact(moveIntegration, func(x *fx) { x.Echoed = false })},
 		{"merged review blocked", returned, false, fact(moveMergedReview, func(x *fx) { x.Status = "blocked" })},

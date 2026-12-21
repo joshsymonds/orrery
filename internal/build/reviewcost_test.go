@@ -50,12 +50,13 @@ func reviewEpic(name string, gateOutput bool) store.ChangeRow {
 // gateStep returns an implementer step that ran its gate once per stdout, in order.
 func gateStep(stdouts ...string) store.StepRow {
 	row := store.StepRow{Schema: ImplementerSchema, End: endDone}
-	for round, stdout := range stdouts {
+	for index, stdout := range stdouts {
+		round := index + 1
 		row.LoopRound = round
 		row.Checks = append(row.Checks,
 			store.StepCheck{Round: round, Name: "head", OK: true, Revision: "rev1"},
 			store.StepCheck{Round: round, Name: "owned", OK: true},
-			store.StepCheck{Round: round, Name: gateCheck, OK: round == len(stdouts)-1, Stdout: stdout},
+			store.StepCheck{Round: round, Name: gateCheck, OK: round == len(stdouts), Stdout: stdout},
 		)
 	}
 	return row
