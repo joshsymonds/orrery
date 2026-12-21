@@ -346,9 +346,7 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 	if req.Stage == TaskWitness {
 		ok = ok || execution.Outcome == v1.ProofRecord_OUTCOME_FAILED
 	}
-	if len(execution.ObservationIds) == 0 || len(execution.ExpectationIds) == 0 ||
-		!slices.Equal(execution.ObservationIds, assertion.ObservationIds) ||
-		!slices.Equal(execution.ExpectationIds, assertion.ExpectationIds) {
+	if !matchingVerdictEvidence(execution, assertion) {
 		return proof.ErrStale
 	}
 	doubt := reviewDoubts(execution, assertion)
@@ -362,6 +360,12 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 		return errors.New(detail)
 	}
 	return fmt.Errorf("%w: %s", ErrTaskEvidenceGap, detail)
+}
+
+func matchingVerdictEvidence(execution, assertion *v1.ProofRecord_Verdict) bool {
+	return len(execution.ObservationIds) != 0 && len(execution.ExpectationIds) != 0 &&
+		slices.Equal(execution.ObservationIds, assertion.ObservationIds) &&
+		slices.Equal(execution.ExpectationIds, assertion.ExpectationIds)
 }
 
 // ErrTaskEvidenceGap marks a settled review that could not establish the

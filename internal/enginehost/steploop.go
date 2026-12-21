@@ -918,7 +918,7 @@ func (r *stepRun) continueWith(ctx context.Context, prompt StepPrompt) bool {
 // that write (see ownerSpoke). A failed store or send ends the step failed, naming the continue fault, and returns the
 // error. A sent prompt wakes the caller events (see wakeCaller).
 func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
-	release, err := r.store.AdmitModel(ctx, r.epic)
+	release, err := admitStepModel(ctx, r.store, r.epic)
 	if err != nil {
 		if errors.Is(err, store.ErrChangePaused) {
 			r.finish(ctx, stepStoppedEnd, "", store.ChangePauseReason)

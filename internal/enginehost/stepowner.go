@@ -288,7 +288,7 @@ func (r *stepRun) probeResumeLimited(ctx context.Context, since time.Time) error
 func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
 	// Pause skips limited rows. Keep the launch and clearing the limit
 	// together so the pause sees either a held step or a stoppable one.
-	release, err := r.store.AdmitModel(ctx, r.epic)
+	release, err := admitStepModel(ctx, r.store, r.epic)
 	if err != nil {
 		return err
 	}

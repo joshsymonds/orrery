@@ -7,6 +7,8 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
+const testRunFlag = "-run"
+
 // ParallelPrompt keeps the greeting behavior fixed while changing test scheduling.
 const ParallelPrompt = "Run both independent TestGreeting cases in parallel. Preserve hello and both assertions."
 
@@ -15,7 +17,7 @@ const ParallelConclusion = "TestGreeting passes and its measured count is parall
 
 // ParallelCapture measures actual Go scheduling events in the private project.
 func ParallelCapture() []string {
-	return []string{"/usr/bin/env", "scripts/measure", "-run", "^TestGreeting$"}
+	return []string{"/usr/bin/env", "scripts/measure", testRunFlag, "^TestGreeting$"}
 }
 
 // ProposeParallel binds the same measurement to the agreement and Change.

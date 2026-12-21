@@ -150,6 +150,11 @@ func (r *Runner) assessTaskProof(
 	if err == nil {
 		return nil
 	}
+	return solutionError(ctx, view, req, err)
+}
+
+func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequest, err error) error {
+	id := req.Run
 	if issue, ok := errors.AsType[*enginehost.TaskAssessmentError](err); ok {
 		if ctx.Err() != nil || !onlyAssessmentErrors(err) {
 			return fmt.Errorf("solution %s: %w", id, err)

@@ -369,6 +369,10 @@ func (args planDecideArgs) validate() error {
 	if !slices.Contains(planActions(), any(args.Action)) {
 		return fmt.Errorf("action must be one of %v", planActions())
 	}
+	return args.validateDecision()
+}
+
+func (args planDecideArgs) validateDecision() error {
 	if args.OwnerWords != "" && args.Action != planBegin {
 		return errors.New("ownerWords is only for begin")
 	}

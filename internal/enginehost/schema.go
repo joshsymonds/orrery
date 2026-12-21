@@ -45,7 +45,7 @@ func schemaCompile(schema string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := schemaCheckNode("$", root); err != nil {
+	if err = schemaCheckNode("$", root); err != nil {
 		return nil, err
 	}
 	if root["type"] != schemaObject {

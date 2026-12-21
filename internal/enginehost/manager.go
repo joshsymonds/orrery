@@ -2246,7 +2246,14 @@ func (m *Manager) admitStoredStep(ctx context.Context, id string) (func(), error
 	if row.End != "" || row.LoopLimited {
 		return nil, ErrStepNotRunning
 	}
-	return m.store.AdmitModel(ctx, row.Epic)
+	return admitStepModel(ctx, m.store, row.Epic)
+}
+
+func (m *Manager) admitReadoption(ctx context.Context, id string) (func(), error) {
+	if m.stepRunning(id) {
+		return nil, errStepRunning
+	}
+	return m.admitStoredStep(ctx, id)
 }
 
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
@@ -2280,11 +2287,7 @@ func (m *Manager) register(
 	// A re-adopted holder of a step that already runs a live process is not registered over it: the live process is the
 	// step's current one, and the holder is the one it replaced (see errStepRunning).
 	if re != nil && sp.step {
-		if m.stepRunning(id) {
-			cancel()
-			return nil, errStepRunning
-		}
-		release, err := m.admitStoredStep(ctx, id)
+		release, err := m.admitReadoption(ctx, id)
 		if err != nil {
 			cancel()
 			return nil, err

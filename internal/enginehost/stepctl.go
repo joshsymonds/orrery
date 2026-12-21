@@ -140,7 +140,7 @@ func (s *Steps) restartAdmission(ctx context.Context, row store.StepRow) (func()
 	if row.LoopLimited {
 		return func() {}, nil
 	}
-	return s.store.AdmitModel(ctx, row.Epic)
+	return admitStepModel(ctx, s.store, row.Epic)
 }
 
 // readoptRun rebuilds the run of an open step row as Start builds the run of a started step, restoring it from the turn
@@ -511,4 +511,12 @@ func cancelOnClose(ctx context.Context, closing <-chan struct{}) (context.Contex
 		}
 	}()
 	return ctx, cancel
+}
+
+func admitStepModel(ctx context.Context, admission modelAdmission, epic string) (func(), error) {
+	release, err := admission.AdmitModel(ctx, epic)
+	if err != nil {
+		return nil, fmt.Errorf("step model admission: %w", err)
+	}
+	return release, nil
 }

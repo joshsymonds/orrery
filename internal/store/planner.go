@@ -1201,19 +1201,31 @@ func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free Turn
 				return err
 			}
 		}
-		if free.Park == "" {
-			return nil
-		}
-		void, err := parkVoided(ctx, queries, epic, turn, free.DecidedUnder)
-		if err != nil || void {
-			return err
-		}
-		if recovery {
-			return setPark(ctx, queries, epic, CapTurnText(free.Park), ParkClassOrchestrator)
-		}
-		_, err = setParked(ctx, queries, epic, ParkClassOrchestrator, "", free.Park, at)
-		return err
+		return parkFreedTurn(ctx, queries, epic, turn, free, at, recovery)
 	})
+}
+
+func parkFreedTurn(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	turn int64,
+	free TurnFree,
+	at time.Time,
+	recovery bool,
+) error {
+	if free.Park == "" {
+		return nil
+	}
+	void, err := parkVoided(ctx, queries, epic, turn, free.DecidedUnder)
+	if err != nil || void {
+		return err
+	}
+	if recovery {
+		return setPark(ctx, queries, epic, CapTurnText(free.Park), ParkClassOrchestrator)
+	}
+	_, err = setParked(ctx, queries, epic, ParkClassOrchestrator, "", free.Park, at)
+	return err
 }
 
 // parkVoided reports whether the park that frees turn seq turn of epic is void, in the caller's write. It is void when

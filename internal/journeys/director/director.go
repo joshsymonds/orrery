@@ -188,8 +188,19 @@ func greeting(id, repo string) *enginev1.EpicContract {
 		Requirements: []*enginev1.EpicRequirement{{
 			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
 			Item: &enginev1.EvidenceItem{
-				Kind: string(evidence.KindTest), Tests: []string{"greeting_test.go"}, Judge: "verifier",
-				Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", "-run", "^TestGreeting$", "."},
+				Kind:  string(evidence.KindTest),
+				Tests: []string{"greeting_test.go"},
+				Judge: "verifier",
+				Capture: []string{
+					"/usr/bin/env",
+					"go",
+					"test",
+					"-count=1",
+					"-v",
+					testRunFlag,
+					"^TestGreeting$",
+					".",
+				},
 				Limit:      proofLimit,
 				Conclusion: "TestGreeting passes: greeting returns hello",
 			},

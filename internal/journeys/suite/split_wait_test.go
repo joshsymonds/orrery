@@ -141,8 +141,9 @@ func splitFunctions() []splitFunction {
 
 func splitReturn() ([]byte, error) {
 	const why = "The count measures both functions together. Each can land independently with its own witness."
-	var children []map[string]any
-	for _, f := range splitFunctions() {
+	functions := splitFunctions()
+	children := make([]map[string]any, 0, len(functions))
+	for _, f := range functions {
 		children = append(
 			children,
 			map[string]any{

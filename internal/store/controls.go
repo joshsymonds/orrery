@@ -76,9 +76,9 @@ func (s *Store) PauseEpic(ctx context.Context, epic string, maker Maker, at time
 // appends one resume action made by maker at at. An unknown epic is ErrNoEpic. An epic that is not paused is a
 // RefusalError, and a parked one names retry, since only retry ends a park.
 func (s *Store) ResumeEpic(ctx context.Context, epic string, maker Maker, at time.Time) error {
-	release, err := s.BeginPauseDrain(ctx, epic)
-	if err != nil {
-		return err
+	release, drainErr := s.BeginPauseDrain(ctx, epic)
+	if drainErr != nil {
+		return drainErr
 	}
 	defer release()
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {

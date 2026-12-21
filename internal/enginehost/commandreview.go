@@ -50,10 +50,7 @@ func (c CommandReviewer) Review(ctx context.Context, in proof.ReviewInput) (*pro
 	if readErr != nil {
 		return nil, fmt.Errorf("read command verifier %s: %w", step.id, readErr)
 	}
-	start := model.Start
-	if row.ID != step.id || row.Epic != start.Epic || !row.ReadOnly || !row.Unjudged ||
-		row.Workspace != start.Workspace || row.Agent != start.Agent || row.Role != start.Role ||
-		!model.witnessRevision(row.Revision) {
+	if !model.matchesCommandStep(row, step.id) {
 		return nil, proof.ErrStale
 	}
 	if row.End == stepLoopEndChecksFailed {
@@ -65,4 +62,11 @@ func (c CommandReviewer) Review(ctx context.Context, in proof.ReviewInput) (*pro
 		}
 	}
 	return nil, err
+}
+
+func (m ProofModel) matchesCommandStep(row store.StepRow, id string) bool {
+	start := m.Start
+	return row.ID == id && row.Epic == start.Epic && row.ReadOnly && row.Unjudged &&
+		row.Workspace == start.Workspace && row.Agent == start.Agent && row.Role == start.Role &&
+		m.witnessRevision(row.Revision)
 }

@@ -674,12 +674,7 @@ func (driver *runDriver) review(
 	}
 	choice, err := driver.reviewDecision(ctx, req, assessed, owner.Obligation, owner.Expectation, obs, applied)
 	if err != nil {
-		if _, rejected := errors.AsType[*TaskAssessmentError](err); rejected {
-			if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
-				return checkErr
-			}
-		}
-		return err
+		return driver.reviewError(ctx, owner, applied.Id, err)
 	}
 	pair := choice.GetDecision().GetReview()
 	if !proto.Equal(pair.GetReceiver(), owner.Receiver) {
@@ -697,6 +692,15 @@ func (driver *runDriver) review(
 	result := driver.result(choice)
 	result.GetResult().Operation = &v1.ProofRecord_Result_Review{Review: pair}
 	return driver.fileReview(ctx, owner, req, choice, result, records)
+}
+
+func (driver *runDriver) reviewError(ctx context.Context, owner proof.Ownership, id string, err error) error {
+	if _, rejected := errors.AsType[*TaskAssessmentError](err); rejected {
+		if checkErr := driver.checkApplication(ctx, owner, id); checkErr != nil {
+			return checkErr
+		}
+	}
+	return err
 }
 
 func (driver *runDriver) fileReview(
@@ -831,8 +835,7 @@ func (driver *runDriver) reviewDecision(
 	if !ok {
 		return nil, proof.ErrUnavailable
 	}
-	previous, _ := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError)
-	if previous.matches(stage, req) {
+	if previous, ok := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError); ok && previous.matches(stage, req) {
 		req.Reason += fmt.Sprintf(" The previous proposal for this observation failed assessment: %q. "+
 			"Reassess the cited report. Correct the return or explain a failure, conflict or missing evidence. "+
 			"Keep all unresolved doubts explicit.", previous.Issue)

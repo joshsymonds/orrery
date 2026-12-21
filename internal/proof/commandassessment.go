@@ -62,7 +62,7 @@ func (run *WitnessRun) AssessCommand(
 	if judge == nil {
 		return nil, ErrForbidden
 	}
-	response := &commandResponse{judge: judge, injected: spec.TaskStage == "task-witness" && len(spec.Overlay) > 0}
+	response := &commandResponse{judge: judge, injected: spec.TaskStage == taskWitnessStage && len(spec.Overlay) > 0}
 	pair, err := run.ReviewCommand(ctx, response, req, spec)
 	if response.outputIssue != "" && (err == nil || errors.Is(err, ErrInvalid)) {
 		return nil, &CommandAssessmentError{Issue: response.outputIssue}
@@ -81,7 +81,7 @@ func (run *WitnessRun) hasCommandEvidence(spec ActivationSpec, execution *v1.Pro
 	if gap != "" || len(run.Report) == 0 {
 		return false
 	}
-	before := spec.TaskStage == "task-witness"
+	before := spec.TaskStage == taskWitnessStage
 	failure := before && spec.ClaimBasis == Defect
 	if run.executionGap(member, execution, failure) != "" {
 		return false

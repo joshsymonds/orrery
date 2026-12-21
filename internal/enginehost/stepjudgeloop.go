@@ -94,6 +94,11 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 		r.finish(ctx, stepLoopEndDone, status, "")
 		return false
 	}
+	return r.unmetReturn(ctx, verdict, commit)
+}
+
+func (r *stepRun) unmetReturn(ctx context.Context, verdict store.StepVerdict, commit string) bool {
+	round, reason := verdict.Round, verdict.Detail
 	verdict.Verdict = stepJudgeVerdictUnmet
 	key := r.judgedKey(ctx, commit, round, reason)
 	if r.judgedBefore(key) {

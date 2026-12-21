@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	taskWitnessPath = "task"
-	passed          = v1.ProofRecord_OUTCOME_SUCCEEDED
-	failed          = v1.ProofRecord_OUTCOME_FAILED
-	missing         = v1.ProofRecord_OUTCOME_MISSING
-	contradictory   = v1.ProofRecord_OUTCOME_CONTRADICTORY
-	redPhase        = "red"
-	greenPhase      = "green"
+	taskWitnessPath  = "task"
+	taskWitnessStage = "task-witness"
+	passed           = v1.ProofRecord_OUTCOME_SUCCEEDED
+	failed           = v1.ProofRecord_OUTCOME_FAILED
+	missing          = v1.ProofRecord_OUTCOME_MISSING
+	contradictory    = v1.ProofRecord_OUTCOME_CONTRADICTORY
+	redPhase         = "red"
+	greenPhase       = "green"
 )
 
 // WitnessRun joins a recorded attempt to authenticated output and its current
@@ -893,7 +894,7 @@ func (run *WitnessRun) ReviewCommand(
 		return nil, ErrForbidden
 	}
 	expected := spec.Claim.Receiver
-	red := spec.TaskStage == "task-witness"
+	red := spec.TaskStage == taskWitnessStage
 	if !matchingClaim(expected, receiver, spec, red) || !run.commandReferences(req) {
 		return nil, ErrStale
 	}

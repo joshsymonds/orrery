@@ -48,10 +48,10 @@ func (d *delivery) pauseMeasurement(ctx context.Context, rec journeys.Recorder) 
 	if _, err = epics.Pause(ctx, connect.NewRequest(&v1.EpicsPauseRequest{Id: director.ChangeID})); err != nil {
 		return err
 	}
-	if err = awaitOmission(ctx, rec, "measurement-paused"); err != nil {
+	if err := awaitOmission(ctx, rec, "measurement-paused"); err != nil {
 		return err
 	}
-	if err = d.rt.settleDirector(ctx, rec); err != nil {
+	if err := d.rt.settleDirector(ctx, rec); err != nil {
 		return err
 	}
 	after, err := read()
