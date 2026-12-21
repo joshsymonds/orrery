@@ -368,6 +368,17 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 // assertion. It earns no credit and does not establish an implementation failure.
 const ErrTaskEvidenceGap proof.ProtocolError = "inconclusive task evidence"
 
+// TaskAssessmentError identifies a rejected verifier return before a decision
+// was filed. The application and observation are still available for review.
+type TaskAssessmentError struct {
+	Stage, Request, Issue string
+	Observations          []string
+}
+
+func (e *TaskAssessmentError) Error() string {
+	return fmt.Sprintf("%s review %s of %s: %s", e.Stage, e.Request, strings.Join(e.Observations, ", "), e.Issue)
+}
+
 // WitnessPreparationError preserves the cause when the pre-fix assessment
 // could not even be prepared. No verdict exists against the solution.
 type WitnessPreparationError struct{ Cause error }

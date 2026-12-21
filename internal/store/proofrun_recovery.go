@@ -693,8 +693,17 @@ func changeStageRuns(
 	if err != nil {
 		return nil, err
 	}
+	// A rejected return leaves its reservation live for the planner's
+	// retry_task. Startup must not redeliver it while that decision is pending.
+	parked, err := parkedAssessments(ctx, db, change)
+	if err != nil {
+		return nil, err
+	}
 	var out []proof.RunAuthority
 	for _, owner := range owners {
+		if parked[owner.spec.Task] && (owner.spec.TaskStage == witnessStage || owner.spec.TaskStage == candidateStage) {
+			continue
+		}
 		for _, row := range rows {
 			key, ok := owner.stages[row.stage]
 			if !ok {
@@ -712,6 +721,30 @@ func changeStageRuns(
 		}
 	}
 	return out, nil
+}
+
+func parkedAssessments(ctx context.Context, db sqlcgen.DBTX, change string) (parked map[string]bool, err error) {
+	rows, err := db.QueryContext(
+		ctx,
+		`SELECT seq FROM epic_tasks WHERE epic=$1 AND held='parked' AND stage='green'`,
+		change,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list parked assessments: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	parked = make(map[string]bool)
+	for rows.Next() {
+		var seq int64
+		if err = rows.Scan(&seq); err != nil {
+			return nil, fmt.Errorf("read parked assessment: %w", err)
+		}
+		parked[taskSubject(seq)] = true
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan parked assessments: %w", err)
+	}
+	return parked, nil
 }
 
 // readStageGroup reads the stage-bearing runs of one group of a Change.

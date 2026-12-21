@@ -828,6 +828,10 @@ func (driver *runDriver) reviewDecision(
 	}
 	pair, err := reviewer.ReviewTaskCommand(ctx, driver.auth, req)
 	if err != nil {
+		if step, failed := errors.AsType[*WitnessStepError](err); failed && step.End == stepLoopEndChecksFailed {
+			return nil, &TaskAssessmentError{Stage: stage, Request: req.Id,
+				Observations: req.GetRequest().GetReview().GetObservationIds(), Issue: step.Error()}
+		}
 		return nil, fmt.Errorf("review %s: %w", stage, err)
 	}
 	return reviewChoice(req, pair), nil

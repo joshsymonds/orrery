@@ -146,6 +146,10 @@ func (r *Runner) assessTaskProof(
 	if err == nil {
 		return nil
 	}
+	if issue, ok := errors.AsType[*enginehost.TaskAssessmentError](err); ok && ctx.Err() == nil {
+		view.assessment = issue
+		return nil
+	}
 	// Identification happens before the witness stage is frozen. A concrete
 	// question belongs to the planner. An unavailable service has no answer.
 	_, ambiguous := errors.AsType[*enginehost.ClaimIdentificationError](err)
@@ -176,4 +180,36 @@ func (r *Runner) assessTaskProof(
 func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, phase string) bool {
 	return run.Epic == req.Change && run.Item == req.Task && run.Revision == req.Candidate &&
 		run.Phase == phase && run.ID == req.Run && evidence.Current(run.Spec, req.Item)
+}
+
+// The planner releases this exact review through retry_task. The existing
+// no-verdict set survives restart without changing the unit or its run ID.
+func assessmentKey(view View) string {
+	var id string
+	switch {
+	case view.ordinaryCheck != nil:
+		id = view.ordinaryCheck.ID
+	case view.Run != nil:
+		id = view.Run.ID
+	default:
+		return ""
+	}
+	return noVerdictKey(view, "task assessment", id, "rejected")
+}
+
+func parkAssessment(view View) Action {
+	next := view.Task.Build
+	next.Held = HeldParked
+	issue := view.assessment
+	next.NoVerdicts = withSeen(next.NoVerdicts, issue.Request, assessmentKey(view))
+	var id string
+	if view.ordinaryCheck != nil {
+		id = view.ordinaryCheck.ID
+	} else {
+		id = view.Run.ID
+	}
+	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
+		"%s run %s at %s has no credit. retry_task asks the verifier to reassess the same evidence without "+
+			"another capture or writer. Inspect the issue and prior attempts before deciding what would change. %v",
+		proofLabel(view.Task), id, next.Revision, issue)}
 }
