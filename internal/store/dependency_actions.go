@@ -1,0 +1,389 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
+// SplitDependent selects replacements for one existing edge. Children are
+// one-based positions in the proposal, never predicted task numbers.
+type SplitDependent struct {
+	Task     int64   `json:"task"`
+	Children []int64 `json:"children"`
+}
+
+func (a EpicActionInput) editsDependencies() bool {
+	return a.Kind == ActionReviseDependencies || a.Kind == ActionSplit && a.Dependents != nil
+}
+
+func (a EpicActionInput) hasDependencyFields() bool {
+	return a.Kind == ActionReviseDependencies || a.DependsOn != nil || a.Dependents != nil
+}
+
+func (a EpicActionInput) mixedDependencyFields() bool {
+	return a.Dependents != nil && a.Kind != ActionSplit ||
+		a.DependsOn != nil && a.Kind != ActionReviseDependencies ||
+		a.Kind == ActionReviseDependencies && a.Split != nil
+}
+
+// Keep the original arrays for ordinary splits. The object form of split_tasks
+// records the new graph inputs and exactly which edges the planner replaced.
+// A missing dependsOn must stay distinct from a deliberate empty replacement.
+type dependencyEdit struct {
+	Tasks      []SplitTask          `json:"tasks,omitempty"`
+	DependsOn  []int64              `json:"dependsOn"`
+	Dependents []SplitDependent     `json:"dependents"`
+	Before     map[int64]priorEdges `json:"before"`
+}
+
+type priorEdges struct {
+	Generation   int64  `json:"generation"`
+	Attempt      int64  `json:"attempt,omitempty"`
+	Step         string `json:"step,omitempty"`
+	Stage        string `json:"stage,omitempty"`
+	Dependencies string `json:"dependencies"`
+}
+
+func encodeTaskAction(action EpicActionInput, before map[int64]priorEdges) (string, error) {
+	if !action.editsDependencies() {
+		return encodeList(action.Split)
+	}
+	data, err := json.Marshal(dependencyEdit{
+		Tasks: action.Split, DependsOn: action.DependsOn, Dependents: action.Dependents, Before: before,
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode dependency edit: %w", err)
+	}
+	return string(data), nil
+}
+
+func decodeTaskAction(raw string) (dependencyEdit, error) {
+	if !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		tasks, err := decodeList[SplitTask](raw)
+		return dependencyEdit{Tasks: tasks}, err
+	}
+	var edit dependencyEdit
+	if err := json.Unmarshal([]byte(raw), &edit); err != nil {
+		return dependencyEdit{}, fmt.Errorf("decode dependency edit: %w", err)
+	}
+	return edit, nil
+}
+
+// CheckDependencyActions validates the whole proposal against the planner's
+// view. The same check runs on stored rows at settlement and again on use.
+func CheckDependencyActions(tasks []ChangeTask, actions []EpicActionInput) error {
+	if !slices.ContainsFunc(actions, EpicActionInput.hasDependencyFields) {
+		return nil
+	}
+	graph := make(dependencyGraph, len(tasks))
+	for i := range tasks {
+		graph[tasks[i].Seq] = &tasks[i]
+	}
+	return graph.check(actions)
+}
+
+type dependencyGraph map[int64]*ChangeTask
+
+// No graph edit may refer to a task which this return retires, or replace
+// the same list twice. Check each intermediate graph in execution order.
+func (g dependencyGraph) check(actions []EpicActionInput) error {
+	retired := map[int64]bool{}
+	revised := map[int64]bool{}
+	for i, a := range actions {
+		if a.mixedDependencyFields() {
+			return fmt.Errorf("actions[%d] %s: omit unrelated graph fields", i, a.Kind)
+		}
+		switch a.Kind {
+		case ActionSplit, ActionFailTask:
+			if retired[a.Task] {
+				return fmt.Errorf("actions[%d] retires T%d twice", i, a.Task)
+			}
+			retired[a.Task] = true
+		case ActionSendBack:
+			revised[a.Task] = true
+		}
+	}
+	for i, a := range actions {
+		if !a.editsDependencies() {
+			continue
+		}
+		var err error
+		if a.Kind == ActionSplit {
+			err = g.checkSelections(a, retired, revised)
+		} else {
+			err = g.revise(a, retired, revised)
+		}
+		if err != nil {
+			return fmt.Errorf("actions[%d] %s: %w", i, a.Kind, err)
+		}
+	}
+	return nil
+}
+
+func (g dependencyGraph) editable(seq int64, retired, revised map[int64]bool) error {
+	task := g[seq]
+	switch {
+	case seq <= 0 || task == nil || task.Status != taskOpen || retired[seq]:
+		return fmt.Errorf("T%d must be an existing open task that stays open", seq)
+	case revised[seq]:
+		return fmt.Errorf("T%d already has a dependency edit or send_back in this turn", seq)
+	case !notStarted(task.Build) || task.Build.Step != "" || task.Build.Refs != "" || task.Build.Revision != "" ||
+		task.Build.Rerun != 0 || task.Generation != 0 || task.Batch != "":
+		return fmt.Errorf("T%d has started; revise only unstarted tasks", seq)
+	}
+	revised[seq] = true
+	return nil
+}
+
+func (g dependencyGraph) revise(a EpicActionInput, retired, revised map[int64]bool) error {
+	if err := g.editable(a.Task, retired, revised); err != nil {
+		return err
+	}
+	if a.DependsOn == nil {
+		return fmt.Errorf("give depends_on, including [] to remove all prerequisites")
+	}
+	seen := map[int64]bool{}
+	for _, seq := range a.DependsOn {
+		task := g[seq]
+		switch {
+		case seq <= 0 || task == nil || retired[seq] || task.Status != taskOpen && task.Status != taskDone:
+			return fmt.Errorf("depends_on names unavailable T%d; use an open or done task", seq)
+		case seen[seq]:
+			return fmt.Errorf("depends_on repeats T%d", seq)
+		}
+		seen[seq] = true
+	}
+	// Never modify the prompt snapshot or the rows another action will compare.
+	target := *g[a.Task]
+	target.DependsOn = a.DependsOn
+	g[a.Task] = &target
+	return g.checkCycle(a.Task)
+}
+
+// A cycle introduced by a list replacement passes through its target.
+// Include live orchestrator waits. Completed waits are history.
+func (g dependencyGraph) checkCycle(target int64) error {
+	seen := map[int64]bool{}
+	queue := []int64{target}
+	for len(queue) > 0 {
+		seq := queue[0]
+		queue = queue[1:]
+		task := g[seq]
+		if task == nil || seen[seq] {
+			continue
+		}
+		seen[seq] = true
+		next := task.DependsOn
+		if task.Status == taskOpen && task.Build.Held == "waiting" {
+			after, err := decodeSeqs(task.Build.After)
+			if err != nil {
+				return fmt.Errorf("T%d after_tasks: %w", seq, err)
+			}
+			next = slices.Concat(next, after)
+		}
+		if slices.Contains(next, target) {
+			return fmt.Errorf("dependency cycle through T%d and T%d", target, seq)
+		}
+		queue = append(queue, next...)
+	}
+	return nil
+}
+
+func (g dependencyGraph) checkSelections(a EpicActionInput, retired, revised map[int64]bool) error {
+	parent := g[a.Task]
+	if parent == nil || parent.Status != taskOpen || len(a.Split) < minSplitDescendants {
+		return fmt.Errorf("split needs an open task and at least two children")
+	}
+	action := PlannerAction{EpicActionInput: a}
+	if err := checkSplitFiles(action); err != nil {
+		return err
+	}
+	if err := checkSplitClaims(action, parent.Requirements); err != nil {
+		return err
+	}
+	for _, dep := range a.Dependents {
+		if err := g.editable(dep.Task, retired, revised); err != nil {
+			return err
+		}
+		if !slices.Contains(g[dep.Task].DependsOn, a.Task) {
+			return fmt.Errorf("T%d does not depend on T%d", dep.Task, a.Task)
+		}
+		if err := dep.checkPositions(len(a.Split)); err != nil {
+			return err
+		}
+	}
+	// Each child inherits the parent's prerequisites. Selecting a nonempty
+	// subset preserves reachability through the parent.
+	return g.checkCycle(a.Task)
+}
+
+func (dep SplitDependent) checkPositions(count int) error {
+	if len(dep.Children) == 0 {
+		return fmt.Errorf("give children for T%d", dep.Task)
+	}
+	seen := map[int64]bool{}
+	for _, child := range dep.Children {
+		if child < 1 || child > int64(count) || seen[child] {
+			return fmt.Errorf("T%d children must be distinct positions from 1 to %d", dep.Task, count)
+		}
+		seen[child] = true
+	}
+	return nil
+}
+
+func (g dependencyGraph) before(a EpicActionInput) map[int64]priorEdges {
+	prior := make(map[int64]priorEdges)
+	add := func(seq int64) {
+		task := g[seq]
+		prior[seq] = priorEdges{
+			Generation: task.Generation, Dependencies: encodeSeqs(task.DependsOn),
+			Attempt: task.Build.Attempt, Step: task.Build.Step, Stage: task.Build.Stage,
+		}
+	}
+	add(a.Task)
+	for _, dep := range a.Dependents {
+		add(dep.Task)
+	}
+	return prior
+}
+
+func storedDependencyGraph(
+	ctx context.Context, q *sqlcgen.Queries, epic string, actions []EpicActionInput,
+) (dependencyGraph, error) {
+	if !slices.ContainsFunc(actions, EpicActionInput.hasDependencyFields) {
+		return nil, nil
+	}
+	rows, err := q.ListEpicTasks(ctx, epic)
+	if err != nil {
+		return nil, fmt.Errorf("read task graph of %s: %w", epic, err)
+	}
+	graph := make(dependencyGraph, len(rows))
+	for _, row := range rows {
+		deps, readErr := decodeSeqs(row.DependsOn)
+		if readErr != nil {
+			return nil, fmt.Errorf("T%d dependencies: %w", row.Seq, readErr)
+		}
+		graph[row.Seq] = &ChangeTask{Seq: row.Seq, Status: row.Status, Generation: row.Generation, DependsOn: deps,
+			Build: buildOf(row), Batch: row.Batch}
+	}
+	for _, a := range actions {
+		if a.Kind == ActionSplit && a.Dependents != nil && graph[a.Task] != nil {
+			claims, readErr := claimsOf(ctx, q, epic, a.Task)
+			if readErr != nil {
+				return nil, readErr
+			}
+			graph[a.Task].Requirements = claims
+		}
+	}
+	if err = maps.Clone(graph).check(actions); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadDependency, err)
+	}
+	if err = checkDependencySteps(ctx, q, epic, actions); err != nil {
+		return nil, err
+	}
+	return graph, nil
+}
+
+func checkDependencySteps(ctx context.Context, q *sqlcgen.Queries, epic string, actions []EpicActionInput) error {
+	var targets []int64
+	for _, a := range actions {
+		if a.Kind == ActionReviseDependencies {
+			targets = append(targets, a.Task)
+		}
+		for _, dep := range a.Dependents {
+			targets = append(targets, dep.Task)
+		}
+	}
+	for _, seq := range targets {
+		steps, err := openTaskSteps(ctx, q, epic, seq)
+		if err != nil {
+			return err
+		}
+		if len(steps) > 0 {
+			return fmt.Errorf("%w: T%d has a running step", ErrBadDependency, seq)
+		}
+	}
+	return nil
+}
+
+func recheckDependencyEdit(ctx context.Context, q *sqlcgen.Queries, head sqlcgen.Epic, action PlannerAction) error {
+	if !action.editsDependencies() {
+		return nil
+	}
+	if head.Paused != 0 || !LivePhase(head.Phase) || head.Parked != "" && ParkClass(head.ParkClass).HeldFromPlanner() {
+		return RefusalError("cannot edit dependencies while the Change is paused, held or no longer live")
+	}
+	latest, err := q.MaxEpicTurnSeq(ctx, action.Epic)
+	if err != nil {
+		return fmt.Errorf("read latest turn of %s: %w", action.Epic, err)
+	}
+	if latest > action.Turn {
+		return RefusalError("a newer planner turn has started; read the current tasks")
+	}
+	graph, err := storedDependencyGraph(ctx, q, action.Epic, []EpicActionInput{action.EpicActionInput})
+	if errors.Is(err, ErrBadDependency) {
+		return RefusalError(err.Error())
+	}
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(action.before, graph.before(action.EpicActionInput)) {
+		return RefusalError("task work or dependencies changed; read the current tasks before revising them")
+	}
+	return graph.checkAdmission(ctx, q, action)
+}
+
+// The interpreter may already have handed unblocked tasks to a build
+// drive before it drains actions. A drive has no per-task receipt until
+// the build starts. Never add a prerequisite under an admitted writer.
+func (g dependencyGraph) checkAdmission(ctx context.Context, q *sqlcgen.Queries, action PlannerAction) error {
+	if action.Kind != ActionReviseDependencies {
+		return nil
+	}
+	previous := g[action.Task].DependsOn
+	if !slices.ContainsFunc(action.DependsOn, func(seq int64) bool { return !slices.Contains(previous, seq) }) {
+		return nil
+	}
+	for _, seq := range previous {
+		if task := g[seq]; task != nil && task.Status == taskOpen {
+			// This task was still blocked when the drive was admitted.
+			return nil
+		}
+	}
+	call, err := q.GetOpenHostCall(ctx, action.Epic)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read current build drive: %w", err)
+	}
+	if call.Call == "run build" {
+		return RefusalError(fmt.Sprintf("T%d may already be admitted to the running build; check its state", action.Task))
+	}
+	return nil
+}
+
+func writeDependencies(ctx context.Context, q *sqlcgen.Queries, epic string, seq int64, deps []int64) error {
+	if err := q.SetEpicTaskDependsOn(ctx, sqlcgen.SetEpicTaskDependsOnParams{
+		DependsOn: encodeSeqs(deps), Epic: epic, Seq: seq,
+	}); err != nil {
+		return fmt.Errorf("set dependencies of T%d of %s: %w", seq, epic, err)
+	}
+	return nil
+}
+
+func splitDependencySummary(action PlannerAction) string {
+	parts := []string{fmt.Sprintf("split T%d", action.Task)}
+	for _, dep := range action.Dependents {
+		parts = append(parts, fmt.Sprintf("T%d needs children %v", dep.Task, dep.Children))
+	}
+	return strings.Join(parts, ", ")
+}

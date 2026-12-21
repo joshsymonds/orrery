@@ -26,8 +26,8 @@ const minSplitDescendants = 2
 // inserts each descendant as an open ordinary task with the next seqs, planned on the action's turn, with its title,
 // deliverable, gate, evidence item, files, test changes, claims and contributions as given, with the task's depends_on,
 // and with the task as its SplitFrom. A descendant has no build, and no build child run, as the task reopenDesign
-// inserts has none; it starts on rung 1 like any fresh task, and starting it is not done here. Both depends_on and active
-// after_tasks waits replace the task with its descendants in seq order, with no entry repeated. An
+// inserts has none; it starts on rung 1 like any fresh task, and starting it is not done here. Each depends_on edge
+// takes its selected children or all descendants by default. Active after_tasks always take all descendants. An
 // orchestrator's question the task's build holds, still open, is overtaken as `T<seq> moved on without its answer: it
 // was split into T<a>, T<b>`, since a split task never runs again (overtakeAsk). It returns the ids of the task's steps
 // with no end, for the runner to stop.
@@ -63,7 +63,7 @@ func writeSplit(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	if err != nil {
 		return err
 	}
-	if rewireErr := rewireDependents(ctx, queries, action.Epic, action.Task, seqs); rewireErr != nil {
+	if rewireErr := rewireDependents(ctx, queries, action, seqs); rewireErr != nil {
 		return rewireErr
 	}
 	return overtakeAsk(ctx, queries, action.Epic, action.Task, buildOf(task), splitHow(seqs), at)
@@ -248,6 +248,11 @@ type TaskSplits map[int64][]int64
 // Keep an incomplete split visible to the caller as an unresolved prerequisite.
 // A split can only create higher sequence numbers, so it cannot lead back to an ancestor.
 func (splits TaskSplits) Resolve(chosen []int64) []int64 {
+	return splits.resolve(chosen, minSplitDescendants)
+}
+
+// A validated edge selection may name just one child of a complete split.
+func (splits TaskSplits) resolve(chosen []int64, minimum int) []int64 {
 	var resolved []int64
 	seen := make(map[int64]bool)
 	var visit func(int64)
@@ -257,7 +262,7 @@ func (splits TaskSplits) Resolve(chosen []int64) []int64 {
 		}
 		seen[seq] = true
 		children := splits[seq]
-		if len(children) < minSplitDescendants || slices.Min(children) <= seq {
+		if len(children) < minimum || slices.Min(children) <= seq {
 			resolved = append(resolved, seq)
 			return
 		}
@@ -273,7 +278,9 @@ func (splits TaskSplits) Resolve(chosen []int64) []int64 {
 
 // rewireDependents updates plan edges and current waits independently, in the split transaction.
 // After a wait ends, after_tasks records history and must stay as it was.
-func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, epic string, task int64, seqs []int64) error {
+func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, seqs []int64) error {
+	epic, task := action.Epic, action.Task
+	selected := selectedChildren(action.Dependents, seqs)
 	tasks, err := queries.ListEpicTasks(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read tasks of epic %s: %w", epic, err)
@@ -285,11 +292,13 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, epic string
 			return fmt.Errorf("depends on of task %d of epic %s: %w", row.Seq, epic, decodeErr)
 		}
 		if slices.Contains(dependsOn, task) {
-			err = queries.SetEpicTaskDependsOn(ctx, sqlcgen.SetEpicTaskDependsOnParams{
-				DependsOn: encodeSeqs(splits.Resolve(dependsOn)), Epic: epic, Seq: row.Seq,
-			})
-			if err != nil {
-				return fmt.Errorf("set depends on of task %d of epic %s: %w", row.Seq, epic, err)
+			children := selected[row.Seq]
+			if len(children) == 0 {
+				children = seqs
+			}
+			next := TaskSplits{task: children}.resolve(dependsOn, 1)
+			if err = writeDependencies(ctx, queries, epic, row.Seq, next); err != nil {
+				return err
 			}
 		}
 		if row.Status != taskOpen || row.Held != "waiting" {
@@ -309,4 +318,16 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, epic string
 		}
 	}
 	return nil
+}
+
+// Positions have already been checked against this proposal. Resolve
+// them only after the transaction has assigned the actual task numbers.
+func selectedChildren(dependents []SplitDependent, seqs []int64) map[int64][]int64 {
+	selected := make(map[int64][]int64)
+	for _, dep := range dependents {
+		for _, pos := range dep.Children {
+			selected[dep.Task] = append(selected[dep.Task], seqs[pos-1])
+		}
+	}
+	return selected
 }
