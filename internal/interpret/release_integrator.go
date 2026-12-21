@@ -1016,7 +1016,10 @@ func ReadoptCheck(
 			return closureCheck, nil
 		case wrappedClosureSchema:
 			return build.WrappedVerifierCheck, nil
-		case TriageSchema:
+		case stepTriageSchema:
+			// The parent step owns the failed gate output in memory. Never resume without that binding.
+			return nil, fmt.Errorf("step gate triage %s needs its original parent check", row.ID)
+		case TriageSchema, unscopedTriageSchema:
 			return readoptTriageCheck(ctx, epics, row)
 		}
 		if row.Schema != OrdinaryIntegratorSchema {

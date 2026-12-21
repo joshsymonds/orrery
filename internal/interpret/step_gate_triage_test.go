@@ -125,7 +125,8 @@ func TestStepGateTriageWiredStartsATriageThatStatesTheGate(t *testing.T) {
 		t.Fatalf("TriageStepGate = %v, want the verdict its triage gave", err)
 	}
 	start := onlyStepGateStart(t, rig.steps)
-	if start.Agent != roleTriage || !start.ReadOnly || start.Schema != TriageSchema || start.Workspace != rig.repo ||
+	if start.Agent != roleTriage || !start.ReadOnly || start.Workspace != rig.repo ||
+		strings.Contains(start.Schema, `"identity"`) || !strings.Contains(start.Schema, `"item"`) ||
 		start.Revision != rig.commit || start.Epic != stepGateEpic || start.Task != stepGateTask ||
 		start.ReturnCheck == nil {
 		t.Errorf("start = %+v, want a read-only triage step at %s under %s labeled %s with a return check",
@@ -142,7 +143,7 @@ func TestStepGateTriageWiredStartsATriageThatStatesTheGate(t *testing.T) {
 			t.Errorf("prompt lacks %q:\n%s", want, start.Prompt)
 		}
 	}
-	for _, unwanted := range []string{"first run of this gate", "No run of the same command at the base"} {
+	for _, unwanted := range []string{"first run of this gate", "No run of the same command at the base", "identity:"} {
 		if strings.Contains(start.Prompt, unwanted) {
 			t.Errorf("prompt holds %q, which a step gate's facts do not state:\n%s", unwanted, start.Prompt)
 		}

@@ -230,7 +230,7 @@ func triagePrompt(facts triageFacts) string {
 // triageNodeIntro opens the prompt of a node check's triage: what its verdicts do, and what the judge weighs.
 const triageNodeIntro = "A gate failed, and you decide why: because of the change under test, because of the machine " +
 	"it ran on, or by chance. orreryd gathered the facts below; the judgement is yours.\n\n" +
-	"A verdict of environment or flake runs the gate again. A verdict of change fails the gate as it would fail " +
+	"A verdict of environment or flake requests a rerun unless the same failure has repeated. A verdict of change fails the gate as it would fail " +
 	"with no triage, and the planner decides what to do with the failure: for a Done gate that sends the work it " +
 	"checked back to be fixed. A wrong change costs a round of work, and a wrong environment or flake costs a " +
 	"rerun. The earlier runs of this gate at this commit, and what their triages found, are listed below: judge " +
@@ -242,7 +242,7 @@ const triageNodeIntro = "A gate failed, and you decide why: because of the chang
 const triageStepIntro = "A gate failed in a step that is writing a change, and you decide why: because of the change " +
 	"under test, because of the machine it ran on, or by chance. orreryd gathered the facts below; the judgement is " +
 	"yours.\n\n" +
-	"A verdict of environment or flake runs the gate again. A verdict of change sends the step back to fix its " +
+	"A verdict of environment or flake requests a rerun unless the same failure has repeated. A verdict of change sends the step back to fix its " +
 	"change, with your reason. A wrong change costs a round of the step's work, and a wrong environment or flake " +
 	"costs a rerun. When a rerun would fail the same way again, answer change and say why in your reason.\n\n"
 
@@ -446,7 +446,10 @@ func (f triageFacts) writeItems(prompt *strings.Builder) {
 	if f.ledgerErr == "" {
 		prompt.WriteString(f.ledger.OthersLine() + "\n")
 	}
-	fmt.Fprintf(prompt, triageNamingGuide, strings.Join(store.FailureKinds(), ", "))
+	prompt.WriteString(triageItemGuide)
+	if !f.step {
+		fmt.Fprintf(prompt, triageNamingGuide, strings.Join(store.FailureKinds(), ", "))
+	}
 	prompt.WriteString("\n")
 }
 
@@ -479,23 +482,16 @@ func orNone(text string) string {
 	return text
 }
 
-// triageNamingGuide is the part of the Open ledger items section that says how the triage names the failure: whatever
-// its verdict, its item when it is one of the repository's open items, listed above or found by searching the ledger,
-// or else its identity, with the kinds an identity may take, which the format's %s is, other when no kind fits. A
-// package and a test it gives must appear in the gate's output, or the identity is not kept and the failure is named by
-// its sign.
-const triageNamingGuide = `Whatever your verdict, name what failed in your return:
-- item: when the failure is one of the repository's open items, listed above or found with the commands above, that
-  item's id, as an integer. Any open item of the repository is used, listed here or not. Before you give an identity,
-  search the open items with the commands above for this failure, since a failure given a new identity when an item
-  already holds it becomes a second item.
-- identity: when it is none of them, the failure's identity: package, as the output's failure lines print it; test, as
-  the output prints it, where a subtest may be named by itself, or empty when the failure is in no test; file, the file
-  the failure names, or empty when it names none; kind, one of %s, other when no other kind fits; and description,
-  what the failure said, in a line or two.
-Leave both out when you name neither. A package and a test you give must appear in the gate's output, or the identity
-is not kept and the failure is named by its sign instead. A timed-out check whose kept output shows a package and no
-test is that package with kind hang and no test.
+const triageItemGuide = `Only environment and flake verdicts record occurrences. For these, search for a matching open item.
+If it is one of the repository's open items listed above or found with the commands above, give its integer ID in item.
+Otherwise omit item. A change verdict never names a ledger entry.
+`
+
+const triageNamingGuide = `For environment or flake with no matching item, you may instead give identity.
+Use a package from the failure output. Give test (a subtest alone is enough) and file as printed, empty if absent.
+Set kind to one of %s, other when no other kind fits. Describe the failure in description.
+For a package timeout with no test, use kind hang and an empty test.
+If no package is shown or the identity is uncertain, omit identity. The engine can use the gate signature.
 `
 
 // writeTails writes the Output tails section: the newest part of each stream of the check that orreryd kept, as
@@ -560,7 +556,7 @@ const triageGuide = `## How to decide
 Weigh the facts against each other rather than any one alone. A heavy load is no proof: a change can make a test hang,
 and a hang under load reads as a timeout. Ask whether the same gate passed at the base, whether the failing test,
 package or file is one the change touches, and whether the earlier runs of this gate failed the same way. A gate that
-failed the same way again after a rerun is less likely a flake. When the facts do not settle it, answer change.
+failed the same way again after a rerun is less likely a flake. When the facts do not settle it, answer change and explain the uncertainty. This denies an automatic retry without assigning blame.
 
 You may read files in this worktree, which is checked out at the gate's commit, run read-only git commands such as
 git log, git show and git diff, and call the failure tools the Open ledger items section names, each reached as the
@@ -568,15 +564,9 @@ MCP tool of its name or as orrery tool NAME with its JSON arguments on stdin. Do
 linters: the machine may be loaded, and the facts above are what you judge.
 
 ## Return
-Return status done, with:
-- verdict: environment, flake or change.
-- evidence: for environment or flake, the line or lines of the output tails or key lines above that show it, one per
-  line, copied exactly as they stand. Each is checked against the tails and key lines, and a verdict whose evidence is
-  not found there counts as change. Leave it empty for change.
-- citation: for change, the failing test or lint line copied exactly from the tails or key lines, such as its --- FAIL
-  line or its file:line finding. Leave it empty when they show none.
-- reason: why, in one or two sentences.
-- item or identity: as the Open ledger items section above says. Leave both out when you name neither.
+Return status done, your verdict and one actionable reason. For environment or flake, quote the complete lines
+that support a retry in evidence. For change, use citation for the failing test or lint line if present.
+Copy lines from this run's tails, key lines or recorded stop ruling. Omit unrelated fields.
 `
 
 // checkEnding names how check ended: it did not run, it was lost at a restart, a ruling stopped it, with its reason, it

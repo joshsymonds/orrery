@@ -87,12 +87,12 @@ func (t *StepGateTriage) TriageStepGate(
 	}
 	check := stepGateCheck(failure.Check, failure.Commit)
 	id, err := t.steps.Start(ctx, enginehost.StepStart{
-		Agent: role.Name, Prompt: triagePrompt(facts), Schema: TriageSchema, Workspace: epic.Repository,
+		Agent: role.Name, Prompt: triagePrompt(facts), Schema: stepTriageSchema, Workspace: epic.Repository,
 		Revision: failure.Commit, ReadOnly: true, Epic: epic.ID, Task: failure.Task,
 		Role:    "gate-triage",
 		Purpose: fmt.Sprintf("Triage the failed gate %s of step %s.", failure.Gate, failure.Step),
 		ReturnCheck: func(_ context.Context, value json.RawMessage) []string {
-			return kinds.TriageFailures(check, value)
+			return kinds.ScopedTriageFailures(check, value)
 		},
 	})
 	if err != nil {
@@ -106,6 +106,9 @@ func (t *StepGateTriage) TriageStepGate(
 		return enginehost.StepGateVerdict{}, fmt.Errorf("the triage step %s ended %s and gave no verdict", id, row.End)
 	}
 	ruling := kinds.JudgeTriage(check, row)
+	if ruling.Verdict == kinds.TriageChange {
+		return enginehost.StepGateVerdict{Verdict: ruling.Verdict, Reason: ruling.Reason}, nil
+	}
 	// A ledger whose open items cannot be read names no item, and the verdict stands without one.
 	open, err := openLedgerItems(ctx, t.store, epic.ID)
 	if err != nil {

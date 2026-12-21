@@ -7,6 +7,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // TestTriageReadoptedStepKeepsItsReturnCheck: a triage step re-adopted after a restart gets the return check its start
@@ -43,6 +44,21 @@ func TestTriageReadoptedStepKeepsItsReturnCheck(t *testing.T) {
 		}
 	}
 
+	earlier := row
+	earlier.Schema = unscopedTriageSchema
+	restored, err := readopt(t.Context(), earlier)
+	if err != nil || restored == nil {
+		t.Fatalf("restore previous triage: %v", err)
+	}
+	partial := triageReturn(t, kinds.TriageEnvironment, "nproc 32", "")
+	if len(restored(t.Context(), partial)) != 0 || len(check(t.Context(), partial)) == 0 {
+		t.Error("expected only the original offer to accept a partial line")
+	}
+	moved := row
+	moved.Revision = "different"
+	if _, err := readopt(t.Context(), moved); err == nil {
+		t.Error("restored triage for another revision")
+	}
 	row.ID = "0123456789abcdef0123456789abcdef"
 	if other, otherErr := readopt(t.Context(), row); other != nil || otherErr == nil {
 		t.Errorf("ReadoptCheck of a triage row that triages no stored check = %v, %v; want an error", other != nil,
@@ -76,5 +92,23 @@ func TestTriageReadoptedRoundStepKeepsItsReturnCheck(t *testing.T) {
 	}
 	if got := check(t.Context(), invented); len(got) != 1 {
 		t.Errorf("re-adopted check of a line the gate did not print = %q, want one failure", got)
+	}
+}
+
+func TestTriageScopedAnswers(t *testing.T) {
+	t.Parallel()
+	check := store.NodeCheck{Stderr: loadedStderr}
+	for _, raw := range []string{
+		`{"status":"done","verdict":"change","item":1,"reason":"fix"}`,
+		`{"status":"done","verdict":"change","evidence":"outside verdict","reason":"fix"}`,
+		`{"status":"done","verdict":"change","reason":" "}`,
+		`{"status":"done","verdict":"environment","evidence":"` + loadLine + `","citation":"unread","reason":"load"}`,
+		`{"status":"done","verdict":"environment","evidence":"` + loadLine + `","item":-1,"reason":"load"}`,
+		`{"status":"done","verdict":"flake","evidence":"` + loadLine + `","item":1,"identity":{},"reason":"timing"}`,
+		`{"status":"done","verdict":"flake","evidence":"` + loadLine + `","identity":{"package":"unseen","kind":"other","description":"unknown"},"reason":"timing"}`,
+	} {
+		if got := kinds.ScopedTriageFailures(check, []byte(raw)); len(got) == 0 {
+			t.Errorf("accepted %s", raw)
+		}
 	}
 }

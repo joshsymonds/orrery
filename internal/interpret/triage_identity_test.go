@@ -123,8 +123,7 @@ func TestFailureLedgerTriageNamesWhatFailed_UnreadItemsAreStated(t *testing.T) {
 
 // TestFailureLedgerTriageNamesWhatFailed_SchemaOffersItemAndIdentity: the triage's return schema offers an optional
 // item and an optional identity, whose package, test, file, kind and description are required strings and whose kind
-// is one of store.FailureKinds, with no empty kind. The return's status, verdict, evidence, citation and reason stay
-// required as they were.
+// is one of store.FailureKinds, with no empty kind. Status, verdict and reason apply to every decision.
 func TestFailureLedgerTriageNamesWhatFailed_SchemaOffersItemAndIdentity(t *testing.T) {
 	t.Parallel()
 	type property struct {
@@ -141,7 +140,7 @@ func TestFailureLedgerTriageNamesWhatFailed_SchemaOffersItemAndIdentity(t *testi
 	if err := json.Unmarshal([]byte(TriageSchema), &schema); err != nil {
 		t.Fatalf("TriageSchema is not JSON: %v", err)
 	}
-	if want := []string{"status", "verdict", "evidence", "citation", "reason"}; !slices.Equal(schema.Required, want) {
+	if want := []string{"status", "verdict", "reason"}; !slices.Equal(schema.Required, want) {
 		t.Errorf("required = %q, want %q: item and identity are optional", schema.Required, want)
 	}
 	item, ok := schema.Properties["item"]
