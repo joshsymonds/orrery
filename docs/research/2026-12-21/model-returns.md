@@ -2,6 +2,8 @@
 
 21 December 2026 · Orrery v0.87.10 (`540fbfae2`) · Research and recommendations
 
+The [implementation audit](model-interfaces.md) records which proposals landed on the implementation branch, how prompts and readers changed, and what the tests establish. The measurements below describe the original build.
+
 **Remove the extra explanation above a batch of explained verdicts first. Give engineers one way to signal each outcome. Preserve the information the next person or model actually uses.** No runtime, stored contract, role settings or policy changed in this audit.
 
 The owner prefers smaller interfaces and observed that a model will typically fill the fields it is given. I traced what happens to each group of fields after decoding. A schema check for presence alone does not justify a field. A decision, a safety check, a specific downstream reader or a visible product feature can justify one. Merely being available through `step_result` is a weaker reason. A model can still inspect the original step, and someone may have done so outside the code paths traced here.
