@@ -178,12 +178,12 @@ func reviewStageFixture(t *testing.T, reviewGates ...string) *passFixture {
 	return f
 }
 
-// redHoldsFixture returns a fixture whose task's red run ended at the base with its conclusion holding.
-func redHoldsFixture(t *testing.T) *passFixture {
+// redTimeoutFixture returns a fixture whose task's baseline timed out.
+func redTimeoutFixture(t *testing.T) *passFixture {
 	t.Helper()
 	f := newPassFixture(t)
 	f.pass()
-	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{})
+	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{TimedOut: true})
 	return f
 }
 
@@ -227,7 +227,7 @@ func TestKeyedRepeatedWritesFromStateBeforeChangeNoRow(t *testing.T) {
 			},
 			want: ActMove,
 		},
-		{name: "red holds reassessment", setup: redHoldsFixture, want: ActPark},
+		{name: "red timeout reassessment", setup: redTimeoutFixture, want: ActPark},
 		{
 			name: "accept",
 			setup: func(t *testing.T) *passFixture {

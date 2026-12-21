@@ -54,8 +54,12 @@ func OrdinaryBrief(
 	}
 	lines = append(lines, previousAttemptLines(previous)...)
 	lines = append(lines, worktreeLines(task.Build.Base,
-		"Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
-			"write it and run it to confirm the intended failure before the fix. Reuse an applicable receipt.")...)
+		"Assess all baseline receipts together before editing. Check which assertions actually ran. "+
+			"A passing control or an absent test can give exit 0. Neither demonstrates the change. "+
+			"If the base already satisfies the deliverable or contradicts the plan, return blocked before editing "+
+			"with the receipt IDs and decisive evidence. Use needs_context for uncertainty. "+
+			"Confirm the named failure. If a test is missing, write it and run it to confirm the intended failure "+
+			"before the fix. Reuse an applicable receipt.")...)
 	lines = append(
 		lines,
 		"The controller collects the required captures at the applicable revisions for independent verification. "+

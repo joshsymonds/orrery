@@ -684,15 +684,15 @@ func TestPassStartsRedAtBaseUnderRunID(t *testing.T) {
 	}
 }
 
-func TestPassRedHoldingAtBaseParksBeforeImplementation(t *testing.T) {
+func TestPassRedTimeoutParksBeforeImplementation(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
 	red := f.lastCheck()
-	f.finishCheck(red.ID, store.NodeCheckEnd{})
+	f.finishCheck(red.ID, store.NodeCheckEnd{TimedOut: true})
 	f.pass()
 	task := f.task()
-	if task.Build.Stage != StageImplement || task.Build.Held != HeldParked ||
+	if task.Build.Stage != StageRed || task.Build.Held != HeldParked ||
 		task.Park.Class != store.ParkClassTask || !strings.Contains(task.Park.Reason, red.ID) ||
 		len(f.steps.starts) != 0 || task.Build.Failure != "" {
 		t.Fatalf("expected planner reassessment before implementation: %+v", task)

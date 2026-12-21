@@ -40,8 +40,8 @@ func ordinaryCheckID(epic string, task store.ChangeTask, rerun int64) string {
 // decideOrdinary returns the action for an ordinary red or green unit. An item due after release advances with no
 // capture. A unit with no check runs its capture, unless the unit is stopped, and a running check waits. A check lost
 // at a restart reruns free (restartUnit). A check that did not run, or that exited store.EnvironmentExit, reruns the
-// unit unless it repeats an earlier run of the unit at the same commit, which parks the task for the planner. Red is
-// reassessed if it passes or times out. A failed or timed-out green ends the try.
+// unit unless it repeats an earlier run at the same commit, which parks the task for the planner. A timed-out
+// red or a passing red on a checking version needs a fresh measurement. A failed or timed-out green ends the try.
 func decideOrdinary(view View) Action {
 	build := view.Task.Build
 	if view.Task.RunItem(build.Stage).AfterRelease {
@@ -79,41 +79,43 @@ func decideOrdinary(view View) Action {
 	return Action{Kind: ActMove, Next: greenAdvance(view.Task, build)}
 }
 
-// The planned edit assumed a failing baseline. Give the planner the actual
-// receipt before starting a writer. Park at the next position so a decision
-// to continue consumes the existing receipt. A timeout has no result to
-// consume. A checking version still needs its own failing baseline before
-// settlement. In either case retry_task starts a fresh capture.
+// A bare exit cannot distinguish a passing control or an absent test from
+// work already done. The engineer assesses all receipts together before
+// editing. A timeout supplies no result and a checking version still needs
+// failing reds before settlement. Keep those parks on the exact unit.
 func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) Action {
-	outcome := ordinaryRedOutcome(check)
 	_, checking := view.Task.Checking()
-	if check.TimedOut || (checking && check.Exit == 0) {
-		build.Held = HeldParked
-		return Action{
-			Kind: ActPark,
-			Next: build,
-			Reason: fmt.Sprintf(
-				"%s red: %s. Reassess the remaining work. retry_task repeats the capture.",
-				proofLabel(view.Task),
-				outcome,
-			),
-		}
+	if !check.TimedOut && (!checking || check.Exit != 0) {
+		return redAdvance(view, build, "")
 	}
-	action := redAdvance(view, build, outcome)
-	if outcome == "" || action.Kind != ActMove {
-		return action
-	}
-	next := action.Next
-	next.Held = HeldParked
+	build.Held = HeldParked
 	return Action{
 		Kind: ActPark,
-		Next: next,
+		Next: build,
 		Reason: fmt.Sprintf(
-			"%s red: %s. Reassess the remaining work. retry_task continues from this receipt without repeating the capture.",
+			"%s red: %s. Reassess the remaining work. retry_task repeats the capture.",
 			proofLabel(view.Task),
-			outcome,
+			ordinaryRedOutcome(check),
 		),
 	}
+}
+
+// A park may have advanced to a sibling whose original measurement is
+// still waiting for assessment. Preserve its identity on release. Refused
+// measurements and checking versions require a fresh capture instead.
+func retainedBaseline(view View) bool {
+	task, check := view.Task, view.ordinaryCheck
+	if task.Build.Stage != StageRed || task.Build.ProofPos == 0 || check == nil ||
+		!task.MatchesCapture(view.Epic, *check) {
+		return false
+	}
+	_, checking := task.Checking()
+	_, refused := repeatOf(task.Build.NoVerdicts, baselineRefusalKey(view))
+	return !checking && !refused
+}
+
+func baselineRefusalKey(view View) string {
+	return noVerdictKey(view, StageRed, view.ordinaryCheck.ID, "refused")
 }
 
 // ordinaryRepeated returns the id of the first earlier check of view's unit that its check repeats, having exited
@@ -157,18 +159,12 @@ func ordinaryNotRun(view View, unit string, check store.NodeCheck) Action {
 	return Action{Kind: ActMove, Next: next}
 }
 
-// ordinaryRedOutcome returns what a red capture that ran gives as a note: that it passed or timed out at the base,
-// either of which means it does not show the change failing there, and "" when it failed there as red should.
+// ordinaryRedOutcome describes why the active red needs another measurement.
 func ordinaryRedOutcome(check store.NodeCheck) string {
-	switch {
-	case check.TimedOut:
-		return fmt.Sprintf("the capture timed out at the base (check %s), so it does not show the change failing there",
-			check.ID)
-	case check.Exit == 0:
-		return fmt.Sprintf("the capture passed at the base (exit 0, check %s), so it does not show the change failing "+
-			"there", check.ID)
+	if check.TimedOut {
+		return fmt.Sprintf("the capture timed out at the base (check %s)", check.ID)
 	}
-	return ""
+	return fmt.Sprintf("the checking version's capture passed at the base (exit 0, check %s)", check.ID)
 }
 
 // ordinaryGreenFailure returns the failure of a green capture that did not pass at the commit: its command, its exit
@@ -217,6 +213,9 @@ func ordinaryRedsComplete(task store.ChangeTask, reds []store.NodeCheck) bool {
 // check did not run or exited store.EnvironmentExit, the checks of the unit at each earlier rerun at the same attempt,
 // which it is compared with.
 func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.ChangeTask, view *View) error {
+	if task.Build.Stage == StageRed && task.RunItem(StageRed).AfterRelease {
+		return checkPriorBaselines(*view)
+	}
 	check, found, err := r.nodeCheck(ctx, ordinaryCheckID(epic, task, task.Build.Rerun))
 	if err != nil || !found {
 		return err
@@ -225,7 +224,23 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 	if check.State != store.NodeEnded {
 		return nil
 	}
-	return r.readOrdinaryResult(ctx, view)
+	if err := r.readOrdinaryResult(ctx, view); err != nil {
+		return err
+	}
+	// A serial continuation must consume the same receipt that will
+	// appear in the brief, just like the original parallel decision.
+	if task.Build.Stage != StageRed || task.Build.ProofPos == 0 || task.Build.Held != "" || unitStopped(*view) {
+		return nil
+	}
+	reds, err := r.ordinaryBaseline(ctx, epic, task)
+	if err != nil {
+		return err
+	}
+	view.ordinaryReds = reds
+	if err := currentBaseline(*view, reds[task.Build.ProofPos]); err != nil {
+		return err
+	}
+	return checkPriorBaselines(*view)
 }
 
 func (r *Runner) readOrdinaryResult(ctx context.Context, view *View) error {

@@ -98,16 +98,8 @@ func (r *Runner) currentBaselines(ctx context.Context, view *View, errs []error)
 		if errs[i] != nil {
 			return fmt.Errorf("%s: %w", proofLabel(slot.Task), errs[i])
 		}
-		check := slot.ordinaryCheck
-		if check != nil && check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut) &&
-			reds[i].ID != check.ID {
-			return fmt.Errorf(
-				"%s baseline %s superseded by %s: %w",
-				proofLabel(slot.Task),
-				check.ID,
-				reds[i].ID,
-				proof.ErrStale,
-			)
+		if err := currentBaseline(slot, reds[i]); err != nil {
+			return err
 		}
 		if i < len(view.baselines)-1 {
 			action := Decide(slot)
@@ -118,6 +110,52 @@ func (r *Runner) currentBaselines(ctx context.Context, view *View, errs []error)
 		}
 	}
 	return nil
+}
+
+func currentBaseline(slot View, latest store.NodeCheck) error {
+	check := slot.ordinaryCheck
+	if check == nil || check.NotRun != "" || store.EnvironmentExited(check.Exit, check.TimedOut) ||
+		latest.ID == check.ID {
+		return nil
+	}
+	return fmt.Errorf("%s baseline %s superseded by %s: %w",
+		proofLabel(slot.Task), check.ID, latest.ID, proof.ErrStale)
+}
+
+// A serial retry can outlive a change to the receipts selected by path.
+// Before settling a checking version, require its own failed measurements,
+// including when the final slot is deferred. Earlier slots can precede a
+// rerun of the current slot but cannot belong to another attempt or item.
+func checkPriorBaselines(view View) error {
+	task := view.Task
+	_, checking := task.Checking()
+	last := task.Build.ProofPos
+	if !checking || last != int64(len(task.AdditionalEvidence)) || last == 0 {
+		return nil
+	}
+	if len(view.ordinaryReds) != 1+len(task.AdditionalEvidence) {
+		return fmt.Errorf("checking baseline receipts for T%d: %w", task.Seq, proof.ErrMissingProgress)
+	}
+	for pos := range last {
+		task.Build.ProofPos = pos
+		if task.RunItem(StageRed).AfterRelease {
+			continue
+		}
+		red := view.ordinaryReds[pos]
+		if red.Exit == 0 || !matchesCheckingBaseline(view.Epic, task, red) {
+			return fmt.Errorf("%s checking baseline %s at %s: %w", proofLabel(task), red.ID, task.Build.Base, proof.ErrStale)
+		}
+	}
+	return nil
+}
+
+func matchesCheckingBaseline(epic string, task store.ChangeTask, check store.NodeCheck) bool {
+	for ; task.Build.Rerun >= 0; task.Build.Rerun-- {
+		if task.MatchesCapture(epic, check) {
+			return true
+		}
+	}
+	return false
 }
 
 func sameBaselineTask(before, current store.ChangeTask) bool {
