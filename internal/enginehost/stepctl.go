@@ -23,6 +23,16 @@ const stepRestartedEnd = "engine_restarted"
 // limit, so finish stops no session for it. A step that has already ended is left as it is and Stop returns nil. An open
 // row with no loop is ended the same way. An id with no row returns an error matching store.ErrNoStep.
 func (s *Steps) Stop(ctx context.Context, id string) error {
+	return s.stopStep(ctx, id, "")
+}
+
+// StopForPause records that the owner pause was already applied. A consumer
+// may see this end for the first time after a subsequent resume.
+func (s *Steps) StopForPause(ctx context.Context, id string) error {
+	return s.stopStep(ctx, id, store.ChangePauseReason)
+}
+
+func (s *Steps) stopStep(ctx context.Context, id, reason string) error {
 	defer s.calls.enter()()
 	s.mu.Lock()
 	cancel, run := s.loops[id], s.runs[id]
@@ -45,7 +55,7 @@ func (s *Steps) Stop(ctx context.Context, id string) error {
 		}
 	}
 	run.limitReleased = row.LoopLimited
-	run.finish(context.WithoutCancel(ctx), stepStoppedEnd, "", "")
+	run.finish(context.WithoutCancel(ctx), stepStoppedEnd, "", reason)
 	return nil
 }
 

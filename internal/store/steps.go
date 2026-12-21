@@ -239,6 +239,10 @@ type StepBlock struct {
 	Block EngineBlock
 }
 
+// ChangePauseReason identifies an already applied Change pause on a stopped
+// step. Other stopped steps still require the build to pause the Change.
+const ChangePauseReason = "stopped by Change pause"
+
 // StepRow is a step row. Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown,
 // LoopGateFrom is zero unless an agent gate step was resumed from a usage limit or ran test runs, and LoopStageFrom is
 // zero when the stage was stored with no start. Caller is the id of the sessions row that started the step, "" when

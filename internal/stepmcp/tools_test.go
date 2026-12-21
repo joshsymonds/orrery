@@ -923,3 +923,5 @@ func TestStepResumeRetriesOnceAfterUnavailable(t *testing.T) {
 		t.Errorf("retry waits = %d, want 1", got)
 	}
 }
+
+func (f *fakeSteps) StopForPause(ctx context.Context, id string) error { return f.Stop(ctx, id) }

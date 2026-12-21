@@ -22,6 +22,7 @@ const stepsUnavailableMessage = "step store unavailable"
 type StepCommands interface {
 	Start(ctx context.Context, start StepStart) (string, error)
 	Stop(ctx context.Context, id string) error
+	StopForPause(ctx context.Context, id string) error
 	Status(ctx context.Context, id string) (store.StepRow, error)
 	List(ctx context.Context, epic, task string) ([]store.StepRow, error)
 	Listings(ctx context.Context, epic, task string) ([]store.StepListing, error)

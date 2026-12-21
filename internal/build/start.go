@@ -203,7 +203,26 @@ func (r *Runner) previousAttempt(
 	case row.Schema != ImplementerSchema || row.End == "":
 		return PreviousAttempt{}, nil
 	}
-	return PreviousAttempt{Summary: previousReturn(row), Answer: answerTo(epic, task, row)}, nil
+	// An interruption before the replacement's first gate must not erase
+	// the diagnosis. Stay within this task version and implementation try.
+	previous := PreviousAttempt{Summary: previousReturn(row), Answer: answerTo(epic, task, row)}
+	for task.Build.Rerun > 1 && interruptedReturn(row) && lastGate(row).Name == "" {
+		task.Build.Rerun--
+		row, err = r.steps.Status(ctx, previousStepID(epic.ID, task))
+		if errors.Is(err, store.ErrNoStep) {
+			break
+		}
+		if err != nil {
+			return PreviousAttempt{}, fmt.Errorf("read interrupted writer: %w", err)
+		}
+		if row.Schema != ImplementerSchema || row.End == "" {
+			break
+		}
+		if check := lastGate(row); !check.OK && check.Detail != "" {
+			previous.Summary += ". Last gate diagnosis: " + check.Detail
+		}
+	}
+	return previous, nil
 }
 
 // previousStepID returns the id of the implementer step before the one task's build is on, or "" when the build names
@@ -228,13 +247,31 @@ func previousStepID(epic string, task store.ChangeTask) string {
 // previousReturn returns what the brief says the implementer step row returned: the summary of its kept return when
 // that reads, and otherwise its end and its reason, as `<end>: <reason>`, or its end alone when it has no reason.
 func previousReturn(row store.StepRow) string {
+	summary := row.End
 	if ret, ok := parseImplementerReturn(row.Result); ok && ret.Summary != "" {
-		return ret.Summary
+		summary = ret.Summary
+	} else if row.Reason != "" {
+		summary += ": " + row.Reason
 	}
-	if row.Reason == "" {
-		return row.End
+	if check := lastGate(row); interruptedReturn(row) && !check.OK && check.Detail != "" {
+		summary += ". Last gate diagnosis: " + check.Detail
 	}
-	return row.End + ": " + row.Reason
+	return summary
+}
+
+// A stopped writer can retain the return that failed its gate if interrupted
+// in the repair turn. That return does not supersede the failed gate.
+func interruptedReturn(row store.StepRow) bool {
+	return row.Result == "" || row.End == endStopped || row.End == endEngineRestarted
+}
+
+func lastGate(row store.StepRow) store.StepCheck {
+	for _, check := range slices.Backward(row.Checks) {
+		if check.Name == gateCheck {
+			return check
+		}
+	}
+	return store.StepCheck{}
 }
 
 // answerTo returns the text of the latest request decision epic recorded on task, when that decision was recorded at or
@@ -363,10 +400,8 @@ func (r *Runner) passedGate(ctx context.Context, epic string, task store.ChangeT
 		if row.Schema != ImplementerSchema {
 			continue
 		}
-		for _, check := range slices.Backward(row.Checks) {
-			if check.Name == gateCheck {
-				return check
-			}
+		if check := lastGate(row); check.Name != "" {
+			return check
 		}
 	}
 	return store.StepCheck{}

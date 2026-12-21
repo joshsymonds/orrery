@@ -452,3 +452,5 @@ func TestMCPRefusesArguments(t *testing.T) {
 		})
 	}
 }
+
+func (f mcpSteps) StopForPause(ctx context.Context, id string) error { return f.Stop(ctx, id) }

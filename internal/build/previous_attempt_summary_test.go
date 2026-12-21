@@ -149,3 +149,20 @@ func TestPreviousAttemptSummaryFromTheStepThatFailedTheTry(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviousAttemptGateAcrossInterruptions(t *testing.T) {
+	t.Parallel()
+	f := newImplementerFixture(t)
+	task := f.task()
+	task.Build.Rerun = 2
+	first := passStep(StageImplement, 1, 0)
+	endFakeStep(f, first, endStopped, "", passClock())
+	row := f.steps.rows[first]
+	row.Checks = []store.StepCheck{{Name: gateCheck, Detail: "no result for TestGreeting"}}
+	f.steps.rows[first] = row
+	endFakeStep(f, passStep(StageImplement, 1, 1), endEngineRestarted, "", passClock())
+	before, err := f.runner.previousAttempt(f.ctx, f.epic(), task)
+	if err != nil || !strings.Contains(before.Summary, "no result for TestGreeting") {
+		t.Fatalf("lost diagnosis: %+v, %v", before, err)
+	}
+}

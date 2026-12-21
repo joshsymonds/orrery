@@ -783,3 +783,5 @@ func runningStep(id string) *v1.Step {
 	step.Ended = 0
 	return step
 }
+
+func (f *fakeStepCommands) StopForPause(ctx context.Context, id string) error { return f.Stop(ctx, id) }

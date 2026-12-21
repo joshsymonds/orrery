@@ -498,8 +498,13 @@ func currentReview(view View) (store.TaskReview, bool) {
 }
 
 // holdStopped returns the action for a step the owner stopped: the build holds stopped until the owner resumes it.
-func holdStopped(build store.TaskBuild) Action {
+func holdStopped(build store.TaskBuild, step *store.StepRow) Action {
 	build.Held = HeldStopped
+	if step.Reason == store.ChangePauseReason {
+		// The pause was committed before this stop. Only the current hold
+		// can block release, even if resume raced with reading this end.
+		return Action{Kind: ActMove, Next: build}
+	}
 	return Action{Kind: ActPause, Next: build}
 }
 
@@ -511,7 +516,7 @@ func commonEnd(view View, step *store.StepRow) (Action, bool) {
 	case step.End == "":
 		return Action{Kind: ActNone}, true
 	case step.End == endStopped:
-		return holdStopped(view.Task.Build), true
+		return holdStopped(view.Task.Build, step), true
 	case step.End == endEngineRestarted:
 		return restartUnit(view), true
 	case step.Fault != "":

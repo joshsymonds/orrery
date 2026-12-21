@@ -64,8 +64,8 @@ func (r *pauseSteps) List(_ context.Context, epic, _ string) ([]store.StepRow, e
 	return rows, nil
 }
 
-// Stop records id, and returns the error failStop names for it.
-func (r *pauseSteps) Stop(_ context.Context, id string) error {
+// StopForPause records id. A standalone Stop would dispatch to the nil embedded interface.
+func (r *pauseSteps) StopForPause(_ context.Context, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stops = append(r.stops, id)

@@ -367,7 +367,7 @@ func decideImplement(view View) Action {
 	case enginehost.EndEscalated:
 		return request(view)
 	case endStopped:
-		return holdStopped(build)
+		return holdStopped(build, step)
 	case endEngineRestarted:
 		return restartUnit(view)
 	}

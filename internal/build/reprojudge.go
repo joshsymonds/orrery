@@ -45,7 +45,7 @@ func decideReproJudge(view View) (Action, bool) {
 		case "":
 			return Action{Kind: ActNone}, true
 		case endStopped:
-			return holdStopped(build), true
+			return holdStopped(build, &step), true
 		case endEngineRestarted:
 			return restartUnit(view), true
 		}

@@ -515,3 +515,28 @@ func TestDecideStages(t *testing.T) {
 		},
 	})
 }
+
+func TestChangePauseDoesNotPauseAgainAfterResume(t *testing.T) {
+	t.Parallel()
+	view := View{
+		Task: store.ChangeTask{Build: store.TaskBuild{Stage: StageImplement, Attempt: 1}},
+		Step: &store.StepRow{End: "stopped", Reason: "stopped by Change pause"},
+	}
+	got := Decide(view)
+	if got.Kind != ActMove || got.Next.Held != HeldStopped {
+		t.Fatalf("stop from pause replayed as another pause: %+v", got)
+	}
+	view.Task.Build = got.Next
+	view.Paused = true
+	if got = Decide(view); got.Kind != ActNone {
+		t.Fatal("lost owner hold", got)
+	}
+	view.Paused = false
+	if got = Decide(view); got.Kind != ActMove || got.Next.Rerun != 1 || got.Next.Held != "" {
+		t.Fatal("lost resume", got)
+	}
+	view.Task.Build.Held, view.Step.Reason = "", ""
+	if got = Decide(view); got.Kind != ActPause {
+		t.Fatal("ignored independent stop", got)
+	}
+}

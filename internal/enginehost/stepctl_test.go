@@ -414,3 +414,16 @@ func TestStepsReconcileEndsEveryRowWhenAWorktreeCannotBeRemoved(t *testing.T) {
 		}
 	}
 }
+
+func TestStepsStopForPausePersistsCause(t *testing.T) {
+	t.Parallel()
+	f := newStepCtlFixture(t)
+	id := f.startReadOnly(t, stepGitTestRepo(t))
+	if err := f.steps.StopForPause(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.steps.Status(t.Context(), id)
+	if err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
+		t.Fatalf("paused step: %s %q %v", row.End, row.Reason, err)
+	}
+}

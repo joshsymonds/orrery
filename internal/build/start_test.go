@@ -868,3 +868,26 @@ func TestImplementationUsesSelectedWriterAndRefusesNonWriter(t *testing.T) {
 	}
 	onlyStart(t, steps)
 }
+
+func TestInterruptedWriterReceivesLastGateDiagnosis(t *testing.T) {
+	t.Parallel()
+	row := store.StepRow{End: "stopped", Reason: "stopped by Change pause", Checks: []store.StepCheck{
+		{Name: "gate", Detail: "older failure"},
+		{Name: "gate", Detail: "TestGreeting reported no result"},
+	}}
+	if got := previousReturn(
+		row,
+	); !strings.Contains(got, "TestGreeting reported no result") ||
+		strings.Contains(got, "older failure") {
+		t.Fatalf("previous return = %q", got)
+	}
+	// The writer may already have returned once when interrupted during repair.
+	row.Result = `{"status":"done","summary":"original candidate"}`
+	if got := previousReturn(row); !strings.Contains(got, "TestGreeting reported no result") {
+		t.Fatalf("kept return hid the diagnosis: %q", got)
+	}
+	row.Checks = append(row.Checks, store.StepCheck{Name: "gate", OK: true})
+	if got := previousReturn(row); strings.Contains(got, "TestGreeting") {
+		t.Fatalf("stale diagnostic: %q", got)
+	}
+}

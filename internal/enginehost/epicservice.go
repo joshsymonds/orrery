@@ -935,7 +935,7 @@ func (s *epicService) stopRunningSteps(ctx context.Context, epic string) error {
 		if row.End != "" || row.LoopLimited {
 			continue
 		}
-		if err = s.steps.Stop(ctx, row.ID); err != nil {
+		if err = s.steps.StopForPause(ctx, row.ID); err != nil {
 			failed = append(failed, fmt.Errorf("stop step %s: %w", row.ID, err))
 		}
 	}
