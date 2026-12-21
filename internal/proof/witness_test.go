@@ -515,3 +515,31 @@ func TestClaimGapNamesMissingOrMixedResult(t *testing.T) {
 		}
 	}
 }
+
+// The authorized conclusion names the required result. The generated
+// assertion can describe how the test was selected without declaring more
+// output. Both proof 2 rejections on the provider Change included -count=1.
+func TestClaimSeparatesInvocationFromDeclaredOutput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		conclusion, assertion, literal string
+		valid                          bool
+	}{
+		{"the counter advances", "go test -count=1 -run=TestCount passes", "", true},
+		{"reports count=2", "go test -count=1 reports count=2", "count=2", true},
+		{"reports count=2", "go test -count=1 passes", "", false},
+		{"reports count=2", "go test -count=1 passes", "count=1", false},
+		{"the counter advances", "TestCount passes", "count=2", false},
+	} {
+		slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 0)
+		slot.Expected = tc.assertion
+		slot.Baseline.Expectation.GetExpectation().Assertion = "accepted-claim"
+		slot.Claim = &ClaimExpectation{
+			Receiver: slot.Receiver, ItemDigest: "authorized", Conclusion: tc.conclusion,
+			Assertion: tc.assertion, Tests: []string{"TestCount"}, Literal: tc.literal,
+		}
+		if err := slot.validateClaim(); (err == nil) != tc.valid {
+			t.Errorf("conclusion %q assertion %q literal %q: %v", tc.conclusion, tc.assertion, tc.literal, err)
+		}
+	}
+}

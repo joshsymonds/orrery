@@ -732,11 +732,12 @@ func (slot *WitnessSlot) validateClaim() error {
 }
 func (slot *WitnessSlot) validateLiteral() error {
 	claim := slot.Claim
-	for _, text := range []string{slot.Baseline.Expectation.GetExpectation().GetAssertion(), claim.Conclusion, claim.Assertion} {
-		for _, field := range strings.Fields(text) {
-			if hasValue(text, field) && field != claim.Literal {
-				return ErrInvalid
-			}
+	// Only the authorized conclusion can require a literal independently
+	// of the structured field. A verifier's explanation of the invocation
+	// (for example, go test -count=1) cannot introduce more requirements.
+	for _, field := range strings.Fields(claim.Conclusion) {
+		if hasValue(claim.Conclusion, field) && field != claim.Literal {
+			return ErrInvalid
 		}
 	}
 	if claim.Literal != "" && !hasValue(claim.Conclusion+" "+claim.Assertion, claim.Literal) {
