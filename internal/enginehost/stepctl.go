@@ -112,6 +112,17 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 	s.adopter = adopter
 	s.mu.Unlock()
 	for _, row := range open {
+		// A pause may have committed just before shutdown, before its
+		// stop pass. Do not authorize replay of the holder's pending
+		// prompts. Limited steps have no process and must keep their loop.
+		release, checkErr := s.restartAdmission(ctx, row)
+		if errors.Is(checkErr, store.ErrChangePaused) {
+			continue
+		}
+		if checkErr != nil {
+			return fmt.Errorf("readopt step %s: %w", row.ID, checkErr)
+		}
+		release()
 		run, rebuildErr := s.readoptRun(ctx, row)
 		if rebuildErr != nil {
 			s.logger.ErrorContext(ctx, "re-adopt step", "step", row.ID, "err", rebuildErr)
@@ -123,6 +134,13 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 		s.mu.Unlock()
 	}
 	return nil
+}
+
+func (s *Steps) restartAdmission(ctx context.Context, row store.StepRow) (func(), error) {
+	if row.LoopLimited {
+		return func() {}, nil
+	}
+	return s.store.AdmitModel(ctx, row.Epic)
 }
 
 // readoptRun rebuilds the run of an open step row as Start builds the run of a started step, restoring it from the turn
@@ -339,12 +357,24 @@ func (s *Steps) Reconcile(ctx context.Context) error {
 		if live {
 			continue
 		}
+		release, checkErr := s.restartAdmission(ctx, row)
+		if errors.Is(checkErr, store.ErrChangePaused) {
+			row.End, row.Reason = stepStoppedEnd, store.ChangePauseReason
+			ended = append(ended, row)
+			continue
+		}
+		if checkErr != nil {
+			return fmt.Errorf("reconcile step %s: %w", row.ID, checkErr)
+		}
 		if run != nil && (row.LoopLimited || adopter.StepLive(row.ID)) {
 			// The loop outlives Reconcile, so it runs outside the start context (see startctx.Leave), and its host work
 			// waits for the host as it does outside the start.
 			s.runLoop(startctx.Leave(ctx), row.ID, run)
+			release()
 			continue
 		}
+		release()
+		row.End = stepRestartedEnd
 		ended = append(ended, row)
 	}
 	return s.endRestarted(ctx, ended)
@@ -361,7 +391,7 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 	for _, row := range rows {
 		groups = append(groups, SessionOps{
 			ID:  row.ID,
-			Ops: []store.EngineOp{store.StepEnd{ID: row.ID, End: stepRestartedEnd}},
+			Ops: []store.EngineOp{store.StepEnd{ID: row.ID, End: row.End, Reason: row.Reason}},
 		})
 	}
 	errs, err := s.writer.CommitAll(ctx, groups)

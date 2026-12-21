@@ -403,7 +403,7 @@ func stepCommandError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrNoStep):
 		code = connect.CodeNotFound
-	case errors.Is(err, ErrStepNoTurn), errors.Is(err, ErrStepHeld), errors.Is(err, ErrStepGating),
+	case errors.Is(err, store.ErrChangePaused), errors.Is(err, ErrStepNoTurn), errors.Is(err, ErrStepHeld), errors.Is(err, ErrStepGating),
 		errors.Is(err, ErrStepNotRunning), errors.Is(err, ErrStepNotLimited), errors.Is(err, ErrNoCaller):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrBadSchema), errors.Is(err, ErrBadAgent),

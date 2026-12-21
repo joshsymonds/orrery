@@ -204,6 +204,7 @@ type StepGateVerdict struct {
 // the newest runs of a command in a repository, which the step watch shows its monitor (see watchJudge).
 // *store.Store satisfies it.
 type StepStore interface {
+	AdmitModel(ctx context.Context, change string) (func(), error)
 	ChangeBlueprints(ctx context.Context, change string) (store.BlueprintContext, error)
 	GateCostLedger
 	Epic(ctx context.Context, id string) (store.ChangeRow, error)
@@ -616,6 +617,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		ReadOnly: start.ReadOnly && !start.Scratch,
 		Role:     start.Role, Section: promptSection(start), Observer: run, Ops: []store.EngineOp{add},
 	}
+	// Do not hold admission over checkout or prompt preparation. A pause
+	// that follows launch must find a registered loop it can stop.
+	launched, err := s.store.AdmitModel(ctx, start.Epic)
+	if err != nil {
+		return s.refuseStart(ctx, id, cfg.cleanup, err)
+	}
+	defer launched()
 	if err = s.sessions.StartStep(ctx, step); err != nil {
 		return s.startFailed(ctx, id, run, err)
 	}

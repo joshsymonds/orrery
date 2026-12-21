@@ -25,6 +25,7 @@ const readConns = 4
 
 // Store is an open controller store.
 type Store struct {
+	models                                                        modelAdmissions
 	proofReads                                                    proofReadConfig
 	deliveryWake                                                  chan struct{}
 	db, read, routingRead, contextRead, historyRead, recoveryRead *pool

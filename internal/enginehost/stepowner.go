@@ -286,6 +286,13 @@ func (r *stepRun) probeResumeLimited(ctx context.Context, since time.Time) error
 // reset never ends it overtime, and stores the loop state with the step's stored rate limit deleted and its due rows closed
 // in one write. A resume that is stored wakes the caller events (see wakeCaller).
 func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
+	// Pause skips limited rows. Keep the launch and clearing the limit
+	// together so the pause sees either a held step or a stoppable one.
+	release, err := r.store.AdmitModel(ctx, r.epic)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if r.ownerNudge != "" {
 		prompt.Text = joinNudges(prompt.Text, r.ownerNudge)
 		prompt.Sender = store.PromptSenderOwner
@@ -305,7 +312,7 @@ func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
 	}
 	// The limit's stored rate limit is cleared with the loop state, before the resumed turn's end is handled, so that
 	// turn end does not read the old limit as its own.
-	err := r.writer.Commit(ctx, r.id, store.EngineRateLimitCleared{ID: r.id}, store.StepDueResumesClosed{ID: r.id},
+	err = r.writer.Commit(ctx, r.id, store.EngineRateLimitCleared{ID: r.id}, store.StepDueResumesClosed{ID: r.id},
 		r.loopState())
 	if err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record resume of step %s: %v", r.id, err))

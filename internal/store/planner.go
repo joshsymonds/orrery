@@ -1170,7 +1170,11 @@ func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason st
 // the turn ends free and the epic stays unparked. A turn that is not running, or does not exist, is ErrTurnNotRunning
 // and writes nothing.
 func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free TurnFree, at time.Time) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	var pausing string
+	if free.Pause {
+		pausing = epic
+	}
+	return s.writePausing(ctx, pausing, func(queries *sqlcgen.Queries) error {
 		recovery, endErr := endUnavailableTurn(ctx, queries, epic, turn, "free", CapTurnText(free.Reason), at)
 		if endErr != nil {
 			return endErr
