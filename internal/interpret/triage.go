@@ -3,6 +3,7 @@ package interpret
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -125,7 +126,9 @@ func (r *Runner) startTriage(ctx context.Context, epic store.ChangeRow, act Acti
 	}
 	if _, err = r.steps.Start(ctx, start); err != nil {
 		if !refusedForGood(err) {
-			r.recordTriageStart(ctx, epic.ID, act.Path, start.ID, err)
+			if !errors.Is(err, store.ErrChangePaused) {
+				r.recordTriageStart(ctx, epic.ID, act.Path, start.ID, err)
+			}
 			return fmt.Errorf("start triage %s: %w", start.ID, err)
 		}
 		r.clearTriageStart(epic.ID, start.ID)

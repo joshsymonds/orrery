@@ -304,7 +304,9 @@ func (g *Gatherers) takeUp(ctx context.Context, epic string) (store.EvidenceGath
 		return gatherer, newGathererGiven(), true, nil
 	}
 	gatherer, given, running, err := g.start(ctx, epic)
-	if err != nil {
+	// A pause that landed after awaitResume leaves the brief waiting.
+	// The serving loop retries it without reporting a failed start.
+	if err != nil && !errors.Is(err, store.ErrChangePaused) {
 		g.logFailure(ctx, err, "start evidence gatherer", "epic", epic)
 		g.recordStartFailure(ctx, epic, err)
 	}

@@ -211,6 +211,10 @@ func newOrdinaryEpicStore(flow store.EpicFlow) *ordinaryEpicStore {
 	}
 }
 
+func (*ordinaryEpicStore) AdmitModel(context.Context, string) (func(), error) {
+	return nil, errNoModelCall
+}
+
 func (*ordinaryEpicStore) UnsummarizedEpics(context.Context) ([]store.ChangeRow, error) {
 	return nil, nil
 }

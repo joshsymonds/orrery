@@ -72,6 +72,10 @@ func (r *stepRun) judgeReturn(ctx context.Context, round int, value json.RawMess
 	default:
 		met, reason, err = r.judgeCall(ctx, value, commit, checks, notes)
 	}
+	if errors.Is(err, store.ErrChangePaused) {
+		r.finish(ctx, stepStoppedEnd, "", store.ChangePauseReason)
+		return false
+	}
 	if err != nil {
 		verdict.Error = err.Error()
 		if !r.judgeRecord(ctx, verdict) {
@@ -225,7 +229,7 @@ func (r *stepRun) judgeCall(ctx context.Context, value json.RawMessage, commit s
 	}
 	gateStdout, gateStderr := judgeGateTails(checks)
 	input := stepJudgeInput(withoutGuidance(r.prompt), string(value), diffStat, gateStdout, gateStderr, notes...)
-	raw, err := r.haiku.Call(ctx, stepJudgeSchema, input)
+	raw, err := r.haiku.Call(changeCall(ctx, r.store, r.epic), stepJudgeSchema, input)
 	if err != nil {
 		return false, "", fmt.Errorf("judge call: %w", err)
 	}

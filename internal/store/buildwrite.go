@@ -87,7 +87,7 @@ func (s *Store) SetTaskBuildTelling(
 // its due rows, in one write, when the stored build is from. A task that is not open, or whose stored build is not
 // from, is ErrTaskMoved and pauses nothing.
 func (s *Store) StopTask(ctx context.Context, epic string, seq int64, from, to TaskBuild) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writePausing(ctx, epic, func(queries *sqlcgen.Queries) error {
 		if err := moveTask(ctx, queries, epic, seq, from, to); err != nil {
 			return err
 		}

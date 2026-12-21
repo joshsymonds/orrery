@@ -704,6 +704,10 @@ func endedRow(rows []store.StepRow) (store.StepRow, bool) {
 // left to come back. Any other error fails the turn with its text.
 func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) {
 	switch {
+	case errors.Is(err, store.ErrChangePaused):
+		// A pause is already durable. Return the triggers even when
+		// the owner has since resumed the Change.
+		r.release(ctx, epic, seq, store.TurnFree{Reason: stepStopped})
 	case errors.Is(err, enginehost.ErrBadAgent), errors.Is(err, roles.ErrNoRole):
 		r.release(ctx, epic, seq, store.TurnFree{Reason: err.Error(), Park: err.Error()})
 	case !errors.Is(err, holderhost.ErrUnreachable) && r.failedAlike(ctx, epic, seq, err.Error()):
@@ -817,7 +821,9 @@ func (r *Runner) settle(ctx context.Context, epic string, seq int64, id string, 
 	case stepDone:
 		return r.complete(ctx, epic, seq, ended.Result)
 	case stepStopped:
-		return r.freeTurn(ctx, epic, seq, store.TurnFree{Reason: stepStopped, Pause: true})
+		return r.freeTurn(ctx, epic, seq, store.TurnFree{
+			Reason: stepStopped, Pause: ended.Reason != store.ChangePauseReason,
+		})
 	case stepRestarted:
 		return r.freeTurn(ctx, epic, seq, store.TurnFree{Reason: stepRestarted})
 	default:

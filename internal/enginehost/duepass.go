@@ -433,7 +433,7 @@ func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume, now time.
 	}
 	switch {
 	case err == nil:
-	case errors.Is(err, ErrStepGating):
+	case errors.Is(err, ErrStepGating), errors.Is(err, store.ErrChangePaused):
 		return true
 	case row.Probe && (errors.Is(err, ErrStepNotLimited) || errors.Is(err, ErrStepNotRunning)):
 		return d.rearmProbeRow(ctx, row, now, next)

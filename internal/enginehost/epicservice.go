@@ -61,6 +61,7 @@ type EpicCommands interface {
 	) (store.EpicDecision, error)
 	OpenQuestions(ctx context.Context, epic string) ([]store.EpicQuestion, error)
 	Follows(ctx context.Context) ([]store.LabelFollow, error)
+	BeginPauseDrain(context.Context, string) (func(), error)
 	PauseEpic(ctx context.Context, epic string, maker store.Maker, at time.Time) error
 	ResumeEpic(ctx context.Context, epic string, maker store.Maker, at time.Time) error
 	StopEpic(ctx context.Context, epic string, maker store.Maker, at time.Time) (string, error)
@@ -835,10 +836,16 @@ func (s *epicService) PauseEpic(
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.epics.BeginPauseDrain(ctx, id)
+	if err != nil {
+		return nil, epicStoreError(err)
+	}
+	defer release()
 	if err = s.epics.PauseEpic(ctx, id, maker, time.Now()); err != nil {
 		return nil, epicControlError(id, err)
 	}
-	err = s.stopRunningSteps(ctx, id)
+	// Once committed the owner pause outlives the RPC.
+	err = s.stopRunningSteps(context.WithoutCancel(ctx), id)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -25,13 +26,32 @@ func (r RefusalError) Error() string {
 	return string(r)
 }
 
+// writePausing excludes launches only on the Change this write can pause.
+// An empty id denotes a write that cannot set a pause.
+func (s *Store) writePausing(ctx context.Context, epic string, fn func(*sqlcgen.Queries) error) error {
+	if epic == "" {
+		return s.write(ctx, fn)
+	}
+	release, err := s.models.acquire(ctx, epic, math.MaxInt64)
+	if err != nil {
+		return err
+	}
+	err = s.writeScoped(ctx, "", func(db sqlcgen.DBTX) error {
+		return fn(sqlcgen.New(db))
+	}, release)
+	if err != nil {
+		release()
+	}
+	return err
+}
+
 // PauseEpic pauses epic in one write, so the planner starts no turn for it, records the owner as its pause source, and
 // flags its running turn to stop, as StopEpic does, so the planner stops the turn's step once it has one. An epic a
 // usage limit paused is accepted and becomes the owner's pause, and its due rows close in the same write, so no reset
 // resumes it. The write appends one pause action made by maker at at. An unknown epic is ErrNoEpic, and an epic the
 // owner already paused, or paused with no recorded source, is a RefusalError.
 func (s *Store) PauseEpic(ctx context.Context, epic string, maker Maker, at time.Time) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+	return s.writePausing(ctx, epic, func(queries *sqlcgen.Queries) error {
 		head, err := epicHead(ctx, queries, epic)
 		if err != nil {
 			return err
@@ -56,6 +76,11 @@ func (s *Store) PauseEpic(ctx context.Context, epic string, maker Maker, at time
 // appends one resume action made by maker at at. An unknown epic is ErrNoEpic. An epic that is not paused is a
 // RefusalError, and a parked one names retry, since only retry ends a park.
 func (s *Store) ResumeEpic(ctx context.Context, epic string, maker Maker, at time.Time) error {
+	release, err := s.BeginPauseDrain(ctx, epic)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		head, err := epicHead(ctx, queries, epic)
 		if err != nil {
@@ -128,7 +153,7 @@ func (s *Store) CloseDueResume(ctx context.Context, id string) error {
 // nor stopped is a RefusalError.
 func (s *Store) StopEpic(ctx context.Context, epic string, maker Maker, at time.Time) (string, error) {
 	var step string
-	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+	err := s.writePausing(ctx, epic, func(queries *sqlcgen.Queries) error {
 		head, err := epicHead(ctx, queries, epic)
 		if err != nil {
 			return err

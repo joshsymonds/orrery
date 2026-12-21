@@ -424,7 +424,11 @@ func (q *writerQueue) gate() *semaphore.Weighted {
 // Each independent scope has a reserved connection. All other operations
 // take the three transaction locks in database order. Notify after release
 // so callbacks can safely open another transaction on the same pool.
-func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(sqlcgen.DBTX) error) error {
+// On success release any additional guards before calling listeners.
+// On error the caller still owns them.
+func (s *Store) writeScoped(
+	ctx context.Context, scope postgres.Scope, fn func(sqlcgen.DBTX) error, afterCommit ...func(),
+) error {
 	p := s.db
 	switch scope {
 	case postgres.Receipt:
@@ -465,6 +469,9 @@ func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(s
 	timer.finish(ctx)
 	if err != nil {
 		return fmt.Errorf("%w", err)
+	}
+	for _, release := range afterCommit {
+		release()
 	}
 	if w.epicEvent {
 		s.fireCallerEvent()

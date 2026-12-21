@@ -136,6 +136,7 @@ type NoticeSink interface {
 // Claude cancelled, and the tool calls, requests and long calls a turn has stored since its newest turn end, which a
 // re-adopted session's open calls are restored from (see restoreCallsLocked). *store.Store satisfies it.
 type Store interface {
+	modelAdmission
 	EngineSessions(ctx context.Context) ([]store.EngineRow, error)
 	EngineTextSessions(ctx context.Context) (map[string]bool, error)
 	QuietSessions(ctx context.Context) ([]string, error)
@@ -960,6 +961,13 @@ func (m *Manager) say(ctx context.Context, req SayRequest, sender string) error 
 
 // deliver writes the message of req to live, recorded with sender (see decide), and sends it.
 func (m *Manager) deliver(ctx context.Context, live *liveSession, req SayRequest, sender string) error {
+	if live.step {
+		release, err := m.admitStoredStep(ctx, live.id)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	sendNow, err := m.decide(ctx, live, req, sender)
 	if err != nil {
 		return err
@@ -2228,6 +2236,19 @@ func (m *Manager) stepRunning(id string) bool {
 	return m.sessions[id] != nil
 }
 
+// A direct message or delayed holder attach can arrive after the step
+// was paused. Recheck the stored label before sending or replaying prompts.
+func (m *Manager) admitStoredStep(ctx context.Context, id string) (func(), error) {
+	row, err := m.store.Step(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read step %s for admission: %w", id, err)
+	}
+	if row.End != "" || row.LoopLimited {
+		return nil, ErrStepNotRunning
+	}
+	return m.store.AdmitModel(ctx, row.Epic)
+}
+
 // register registers sess, a started session of id in dir, as live under a pump that records its events with rec. The
 // live session takes the step and observer of sp. A re-adopted session, re non-nil, is primed from its replay before its
 // pump starts, and its pump starts from the reply prime returns. A draining session with no turn running is retired at
@@ -2258,9 +2279,17 @@ func (m *Manager) register(
 	}
 	// A re-adopted holder of a step that already runs a live process is not registered over it: the live process is the
 	// step's current one, and the holder is the one it replaced (see errStepRunning).
-	if re != nil && sp.step && m.stepRunning(id) {
-		cancel()
-		return nil, errStepRunning
+	if re != nil && sp.step {
+		if m.stepRunning(id) {
+			cancel()
+			return nil, errStepRunning
+		}
+		release, err := m.admitStoredStep(ctx, id)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		defer release()
 	}
 	if err := m.submitOpening(ctx, live, sp.opening); err != nil {
 		cancel()

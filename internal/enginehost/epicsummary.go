@@ -22,6 +22,7 @@ const epicSummaryInstruction = "Summarize this epic in one or two plain sentence
 // EpicSummaryStore reads the epics that have no summary, reads one stored epic, and stores a summary for one. *store.Store
 // satisfies it.
 type EpicSummaryStore interface {
+	modelAdmission
 	UnsummarizedEpics(ctx context.Context) ([]store.ChangeRow, error)
 	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	SetEpicSummary(ctx context.Context, id, summary string) error
@@ -160,7 +161,7 @@ func (e *EpicSummaries) summarize(ctx context.Context, row store.ChangeRow) {
 	if e.ordinarySummary(ctx, row) {
 		return
 	}
-	raw, err := e.cfg.Haiku.Call(ctx, epicSummarySchema,
+	raw, err := e.cfg.Haiku.Call(changeCall(ctx, e.cfg.Store, row.ID), epicSummarySchema,
 		haikuprompt.Input(epicSummaryInstruction, haikuprompt.Part{Tag: "contract", Text: epicSummaryText(row)}))
 	if err != nil {
 		e.cfg.Logger.ErrorContext(ctx, "summarize epic", "epic", row.ID, "error", err)

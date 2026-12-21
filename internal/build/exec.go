@@ -195,6 +195,9 @@ func (r *Runner) startUnit(ctx context.Context, epic store.ChangeRow, view View,
 	id, err := r.startStep(ctx, epic, view, action)
 	var roleErr RoleError
 	switch {
+	case errors.Is(err, store.ErrChangePaused):
+		// Resume wakes the same unit, including any pending reproduction judge.
+		return false
 	case err == nil && (action.Unit == StageOrchestrate || action.Unit == unitReproJudge):
 		return true
 	case err == nil:
