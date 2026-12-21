@@ -66,7 +66,7 @@ func TestTaskLadderChangeApproachArgs(t *testing.T) {
 		{
 			name: "a node set on change_approach", kind: store.ActionChangeApproach,
 			args: approachArgs(t, map[string]any{"task": 2, "deliverable": deliverable, "node": "plan/integrate"}),
-			want: `actions[0] "change_approach" node: not used by this kind; leave it empty or 0`,
+			want: `actions[0] "change_approach" node: omit this field on this action`,
 		},
 		{
 			name: "a malformed item", kind: store.ActionChangeApproach,
@@ -78,7 +78,7 @@ func TestTaskLadderChangeApproachArgs(t *testing.T) {
 		{
 			name: "a deliverable set on a fail_task", kind: store.ActionFailTask,
 			args: approachArgs(t, map[string]any{"task": 2, "deliverable": deliverable}),
-			want: `actions[0] "fail_task" deliverable: not used by this kind; leave it empty or 0`,
+			want: `actions[0] "fail_task" deliverable: omit this field on this action`,
 		},
 	}
 	for _, tc := range cases {
@@ -134,12 +134,12 @@ func TestTaskLadderChangeApproachFiles(t *testing.T) {
 		{
 			name: "files set on a fail_task", kind: store.ActionFailTask,
 			args: approachArgs(t, map[string]any{"task": 2, "files": []string{"b.go"}}),
-			want: `actions[0] "fail_task" files: not used by this kind; leave it empty or 0`,
+			want: `actions[0] "fail_task" files: omit this field on this action`,
 		},
 		{
 			name: "remove set on a retry_epic", kind: store.ActionRetryEpic,
 			args: approachArgs(t, map[string]any{"remove": []string{"a.go"}}),
-			want: `actions[0] "retry_epic" remove: not used by this kind; leave it empty or 0`,
+			want: `actions[0] "retry_epic" remove: omit this field on this action`,
 		},
 	}
 	for _, tc := range cases {

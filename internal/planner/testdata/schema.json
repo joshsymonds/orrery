@@ -38,12 +38,6 @@
    ],
    "type": "string"
   },
-  "outline": {
-   "type": "string"
-  },
-  "question_calls": {
-   "type": "string"
-  },
   "questions": {
    "items": {
     "additionalProperties": false,
@@ -196,21 +190,15 @@
   },
   "verification": {
    "type": "string"
-  },
-  "unresolvable": {
-   "type": "string"
   }
  },
  "required": [
   "status",
   "decisions",
   "tasks",
-  "outline",
   "questions",
   "actions",
-  "question_calls",
-  "outcome",
-  "verification"
+  "outcome"
  ],
  "type": "object"
 }

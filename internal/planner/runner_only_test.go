@@ -135,7 +135,7 @@ func TestPassOnlyCarriesOutTheActionsOfAnEpicItDoesNotDecide(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = runner.complete(ctx, runnerEpicID, turn.Seq, failTaskPlan); err != nil {
+	if err = runner.complete(ctx, runnerEpicID, turn.Seq, store.StepRow{Result: failTaskPlan}); err != nil {
 		t.Fatalf("complete turn 1: %v", err)
 	}
 	before := storedEpicOf(t, s, runnerEpicID).Tasks[0].Build

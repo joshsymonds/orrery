@@ -21,7 +21,7 @@ func actionPlan(kind, args string) json.RawMessage {
 		panic(err)
 	}
 	return json.RawMessage(
-		`{"status":"done","decisions":[],"tasks":[],"verification":"","outline":"o","questions":[],` +
+		`{"status":"done","decisions":[],"tasks":[],"verification":"","questions":[],` +
 			`"actions":[{"kind":"` + kind + `","args":` + string(encoded) + `,"reason":"r"}],"outcome":"wait"}`,
 	)
 }
@@ -84,9 +84,7 @@ func TestActionArgsThatDoNotReadAreRefusedByCheck(t *testing.T) {
 	}
 }
 
-// TestWaitArgsAreReadButNoKindAcceptsThemYet checks that readArgs reads the keys of a wait into the action's fields, and
-// that checkAction refuses each of them on every kind that is checked now, as a key no kind uses, whatever its value.
-func TestWaitArgsAreReadButNoKindAcceptsThemYet(t *testing.T) {
+func TestWaitArgsAreReadOnlyOnWait(t *testing.T) {
 	t.Parallel()
 	action := EngineAction{Args: `{"for":"main","until":[{"ref":"main"}],"check":"5m","max":"1h"}`}
 	readArgs(&action)
@@ -103,7 +101,7 @@ func TestWaitArgsAreReadButNoKindAcceptsThemYet(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse(%s %s): %v", kind, tc.key, err)
 			}
-			want := fmt.Sprintf(`actions[0] "%s" args: no kind uses the key %s`, kind, tc.key)
+			want := fmt.Sprintf(`actions[0] "%s" args: omit %s on this action`, kind, tc.key)
 			if refusals := checkAction(0, ret.Actions[0]); !slices.Contains(refusals, want) {
 				t.Errorf("checkAction(%s %s) = %q, want %q", kind, tc.key, refusals, want)
 			}

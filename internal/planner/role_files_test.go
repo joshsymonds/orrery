@@ -79,7 +79,7 @@ func TestPlannerPromptsTightened(t *testing.T) {
 func TestPlannerRoleFilesIncludeWhatTheChangeReaches(t *testing.T) {
 	t.Parallel()
 	// The sentences role.md gives the planner about the files a task's change reaches beyond the ones its
-	// deliverable names, which an implementer changes and declares rather than stopping to ask for them.
+	// deliverable names, including files that may require a grant.
 	sentences := map[string]string{
 		"implementations and fakes of a changed interface": "A task's files also include every implementation and " +
 			"every fake of an interface whose methods the task adds or changes, found by searching the repository for " +
@@ -93,9 +93,8 @@ func TestPlannerRoleFilesIncludeWhatTheChangeReaches(t *testing.T) {
 			"that cause it.",
 		"documents that name a renamed or removed symbol": "A task's files also include every document that names a " +
 			"symbol the task renames or removes, found by searching the repository's documentation for that name.",
-		"why the files belong to the task": "These files are as much the task's as the ones its deliverable names. An " +
-			"implementer changes and declares any file its Deliverable needs that its list lacks, so files are named to " +
-			"show the scope of the outcome and keep its reviewers informed.",
+		"why the files belong to the task": "These files are as much the task's as the ones its deliverable names. " +
+			"Name the full scope up front. A missing file may require a grant or declaration.",
 	}
 	for name, sentence := range sentences {
 		t.Run(name, func(t *testing.T) {

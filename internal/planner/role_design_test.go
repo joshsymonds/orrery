@@ -6,11 +6,10 @@ import (
 )
 
 // TestPlannerRoleDesignTaskCarriesAKind asserts that the role text says a task carries a kind, design for a task whose
-// deliverable is the interfaces and stubs as compiling code, and empty otherwise.
+// deliverable is the interfaces and stubs as compiling code, and omitted otherwise.
 func TestPlannerRoleDesignTaskCarriesAKind(t *testing.T) {
 	t.Parallel()
-	const want = `a kind, "design" for a task whose deliverable is the interfaces and stubs as compiling code and "" ` +
-		`otherwise,`
+	const want = `Set kind to "design" for interfaces and stubs as compiling code. Omit kind for ordinary tasks.`
 	if !strings.Contains(role, want) {
 		t.Errorf("role text lacks %q", want)
 	}

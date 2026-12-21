@@ -28,8 +28,8 @@ func selectionEpic() store.ChangeRow {
 func selectionReturn(t *testing.T, tasks bool, verification string) json.RawMessage {
 	t.Helper()
 	ret := map[string]any{
-		"status": "done", "decisions": []string{}, "tasks": []any{}, "outline": "o", "questions": []any{},
-		"actions": []any{}, "question_calls": "", "outcome": "complete", "verification": verification,
+		"status": "done", "decisions": []string{}, "tasks": []any{}, "questions": []any{},
+		"actions": []any{}, "outcome": "complete", "verification": verification,
 	}
 	if tasks {
 		ret["tasks"] = []any{map[string]any{
@@ -45,29 +45,49 @@ func selectionReturn(t *testing.T, tasks bool, verification string) json.RawMess
 	return raw
 }
 
-// TestSchemaRequiresTheSelectionBeforeUnresolvable: the planner return carries verification as a
-// required string, so the model always emits it, placed so that unresolvable stays the only optional property, last.
-func TestSchemaRequiresTheSelectionBeforeUnresolvable(t *testing.T) {
+// All variants keep verification last so a no-task turn can still revise it.
+func TestPlannerTurnSchemaVariants(t *testing.T) {
 	t.Parallel()
-	var fields struct {
-		Properties json.RawMessage `json:"properties"`
-		Required   []string        `json:"required"`
-	}
-	if err := json.Unmarshal([]byte(Schema), &fields); err != nil {
-		t.Fatalf("Schema is not JSON: %v", err)
-	}
-	if !slices.Contains(fields.Required, "verification") {
-		t.Errorf("required %q lacks verification", fields.Required)
-	}
-	names, values := orderedMembers(t, "schema.properties", fields.Properties)
-	at := slices.Index(names, "verification")
-	if at < 0 || at != len(names)-2 || names[len(names)-1] != "unresolvable" {
-		t.Errorf("properties %q, want verification just before unresolvable, last", names)
-	} else {
-		var property map[string]any
-		if err := json.Unmarshal(values[at], &property); err != nil ||
-			!reflect.DeepEqual(property, map[string]any{"type": "string"}) {
-			t.Errorf("verification is %s, want a string", values[at])
+	for _, tc := range []struct {
+		held        Held
+		questions   []store.EpicQuestion
+		triggers    []store.EpicTrigger
+		calls, gaps bool
+	}{
+		{Held{}, callsQuestions()[1:3], nil, false, false},
+		{Held{}, callsQuestions(), nil, true, false},
+		{Held{}, nil, []store.EpicTrigger{gapCallTrigger("gap:x", "review")}, false, true},
+		{Held{Declarations: []store.GapDeclaration{{Gap: "review", Reason: "cannot inspect", Recommended: "correct"}}},
+			callsQuestions(), []store.EpicTrigger{{ID: "kick"}}, true, true},
+	} {
+		epic := store.ChangeRow{Questions: tc.questions}
+		schema := tc.held.fields(epic, tc.triggers).schema()
+		checkOptionalLast(t, "schema", json.RawMessage(schema))
+		var root struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+			Required   []string                   `json:"required"`
+		}
+		if err := json.Unmarshal([]byte(schema), &root); err != nil {
+			t.Fatal(err)
+		}
+		if !tc.calls && !tc.gaps && schema != Schema {
+			t.Fatal("ordinary launch differs from Schema")
+		}
+		prompt, err := Prompt(epic, 3, tc.triggers, nil, nil, tc.held, store.ParkHistory{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, active := range map[string]bool{"question_calls": tc.calls, "unresolvable": tc.gaps} {
+			if (root.Properties[name] != nil) != active || slices.Contains(root.Required, name) != active ||
+				strings.Contains(prompt, name) != active {
+				t.Errorf("%s should be offered and required only when applicable (%t)", name, active)
+			}
+		}
+		if len(tc.held.Declarations) > 0 && !strings.Contains(prompt, "review (correct): cannot inspect") {
+			t.Error("unrelated wake lost the last declaration")
+		}
+		if root.Properties["verification"] == nil || slices.Contains(root.Required, "verification") {
+			t.Error("verification must be available on every turn and conditional on work")
 		}
 	}
 }
@@ -113,7 +133,7 @@ func TestReturnCheckHoldsThePlannerToItsSelection(t *testing.T) {
 			t.Errorf("%s: refusals %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	for _, raw := range []string{`{"tasks":[]}`, `{"tasks":[],"verification":null}`, `{"tasks":[],"verification":true}`} {
+	for _, raw := range []string{`{"tasks":[],"verification":null}`, `{"tasks":[],"verification":true}`} {
 		if got := check(t.Context(), json.RawMessage(raw)); len(got) != 1 || !strings.Contains(got[0], "verification") {
 			t.Errorf("check(%s) = %q, want a single verification refusal", raw, got)
 		}
@@ -164,7 +184,7 @@ func TestParseRetainsVerificationForPlanReaders(t *testing.T) {
 func TestRoleIncludesVerificationInReturnInstructions(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{role, creationRole} {
-		if !strings.Contains(text, "verification: the required string described in the Verification section") {
+		if !strings.Contains(text, "Include verification when proposing tasks or revising the selection") {
 			t.Error("return instructions omit verification")
 		}
 	}

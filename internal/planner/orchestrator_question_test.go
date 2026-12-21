@@ -37,7 +37,7 @@ func TestOrchestratorQuestionIsStoredWithItsCatastropheAndRoutedToTheOwner(t *te
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = runner.complete(ctx, runnerEpicID, turn.Seq, validPlan); err != nil {
+	if err = runner.complete(ctx, runnerEpicID, turn.Seq, store.StepRow{Result: validPlan}); err != nil {
 		t.Fatalf("complete turn 1: %v", err)
 	}
 

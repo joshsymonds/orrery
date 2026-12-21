@@ -44,14 +44,14 @@ func TestReopenDesignActionArgsAreParsedAndChecked(t *testing.T) {
 		{
 			name: "a file set on reopen_design",
 			args: approachArgs(t, map[string]any{"task": 2, "deliverable": deliverable, "files": []string{"b.go"}}),
-			want: `actions[0] "reopen_design" files: not used by this kind; leave it empty or 0`,
+			want: `actions[0] "reopen_design" files: omit this field on this action`,
 		},
 		{
 			name: "an evidence item set on reopen_design",
 			args: approachArgs(t, map[string]any{
 				"task": 2, "deliverable": deliverable, "item": amendedItem("the revision holds"),
 			}),
-			want: `actions[0] "reopen_design" item: not used by this kind; leave it empty or 0`,
+			want: `actions[0] "reopen_design" item: omit this field on this action`,
 		},
 	}
 	for _, tc := range cases {

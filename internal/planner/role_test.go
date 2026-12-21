@@ -79,7 +79,7 @@ func TestRoleNamesContributes(t *testing.T) {
 // Requirement of the contract being claimed.
 func TestRoleSaysOutcomeCompleteNeedsEveryRequirementClaimed(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(role, "complete when every Requirement of the contract is claimed") {
+	if !strings.Contains(role, "complete when every Requirement needing a task is claimed") {
 		t.Errorf("role text does not say outcome complete needs every Requirement claimed")
 	}
 }
@@ -126,24 +126,21 @@ func TestRoleNamesTestChangesAndNoTaskSkipsItsEvidence(t *testing.T) {
 	}
 }
 
-// TestRoleBriefCarriesTaskDecisionsInTheDeliverable asserts that the role text says the implementer reads only its task,
-// so every decision it must follow goes in the Deliverable.
 func TestRoleBriefCarriesTaskDecisionsInTheDeliverable(t *testing.T) {
 	t.Parallel()
-	t.Run(
-		"the planner role says every decision the implementer must follow goes in the Deliverable",
-		func(t *testing.T) {
-			t.Parallel()
-			for _, want := range []string{
-				"implementer reads only its task",
-				"every decision it must follow goes in the Deliverable",
-			} {
-				if !strings.Contains(role, want) {
-					t.Errorf("role text lacks %q", want)
-				}
+	for _, text := range []string{role, creationRole} {
+		for _, want := range []string{
+			"Put the constraints the engineer must follow in the deliverable",
+			"split descendants, change_approach and reopen_design",
+			"send_back reasons that reach an engineer",
+			"Keep verifier-only fields and verdict instructions out of engineer assignments",
+			"Put the measurement in the evidence capture",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("role text lacks %q", want)
 			}
-		},
-	)
+		}
+	}
 }
 
 // TestRoleDeliverableStatesOutcomesAndChecksRuntimeFacts asserts that the role text says a deliverable states outcomes,
@@ -189,8 +186,8 @@ func TestRoleEvidenceShown(t *testing.T) {
 func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"So each conclusion names at least one thing the base's output cannot show",
-		"Before you return a task, read the base and confirm its conclusion is false there.",
+		"identify an observable difference that exposes the defect",
+		"If it already satisfies the claim, reassess the work.",
 		"So a task that only adds tests for behavior the base already has, rewrites a test, or fixes a flake takes " +
 			"kind capture with no tests.",
 		"A further try of a spent line is your judgment",
@@ -241,7 +238,7 @@ func TestRoleInterfaceWave(t *testing.T) {
 	prompt := promptOf(t, syntheticEpic(), 2, syntheticTriggers())
 	for _, want := range []string{
 		"Return the Change's interfaces and stubs as design tasks",
-		"A plan with no interfaces returns no design task, and says why in a decision.",
+		"With no interfaces to define, omit design tasks. Explain a non-obvious choice in decisions.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q", want)

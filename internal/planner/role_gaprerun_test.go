@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// gapRoleParagraph returns the paragraph of role.md that gives the planner the gap triggers, the line that opens with
-// "A gap trigger is one whose id starts". It fails the test when role.md has no such line.
+// gapRoleParagraph returns the paragraph of gaps.md that gives the planner the gap triggers, the line that opens with
+// "A gap trigger is one whose id starts". It fails the test when gaps.md has no such line.
 func gapRoleParagraph(t *testing.T) string {
 	t.Helper()
-	for _, line := range strings.Split(role, "\n") {
+	for _, line := range strings.Split(gapsRole, "\n") {
 		if strings.HasPrefix(line, "A gap trigger is one whose id starts") {
 			return line
 		}

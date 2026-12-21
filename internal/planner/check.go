@@ -525,7 +525,7 @@ const (
 const (
 	reasonAboveZero = "not above 0"
 	reasonNotClose  = "not superseded or abandoned"
-	reasonUnused    = "not used by this kind; leave it empty or 0"
+	reasonUnused    = "omit this field on this action"
 )
 
 // The reasons a refusal of an unresolvable list gives: the list is not a JSON array of objects, an entry's recommendation is
@@ -612,7 +612,11 @@ func checkAction(i int, action EngineAction) []string {
 			if slices.Contains(used, key) {
 				continue
 			}
-			refuse("args", "no kind uses the key "+key)
+			if slices.Contains(waitKeys(), key) {
+				refuse("args", "omit "+key+" on this action")
+			} else {
+				refuse("args", "no kind uses the key "+key)
+			}
 		}
 		checkNeededFields(action, refuse)
 		checkUnusedFields(action, used, refuse)
