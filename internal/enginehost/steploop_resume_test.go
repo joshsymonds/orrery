@@ -541,3 +541,29 @@ func TestStepLoopResumeNudgedTurnKeepsPeriodicCheckOff(t *testing.T) {
 		t.Fatalf("due = %+v after a restored nudge interrupted the running turn, want no periodic check", trip)
 	}
 }
+
+func TestResumeRoleJudgmentKeepsItsOwnChecks(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"unjudged", "checked"} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			judge := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("met", "generic judge")}}
+			want := stepLoopEndDone
+			ret := store.StepReturn{ID: stepLoopID, Result: `{"status":"DONE"}`,
+				Checks: []store.StepCheck{{Round: 1, Name: stepLoopSchemaName, OK: true}}}
+			f := newJudgeLoopFixture(t, judge, func(c *stepRunConfig) {
+				c.unjudged = role == "unjudged"
+			})
+			if role == "checked" {
+				ret.Checks = append(ret.Checks, stepLoopReturnRecord(1, nil))
+			}
+			row := f.commit(t, ret, store.StepLoop{ID: stepLoopID, Round: 1})
+			f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 4, Returned: true}, Found: true})
+			_, done := f.start(t)
+			waitRunEnd(t, done)
+			if got := f.row(t); got.End != want || len(judge.callInputs()) != 0 {
+				t.Errorf("stored %s return ended %s, want %s with no added judgment, got %d calls", role, got.End, want, len(judge.callInputs()))
+			}
+		})
+	}
+}

@@ -159,3 +159,23 @@ func TestModelSchemaComparesNumbersExactly(t *testing.T) {
 		t.Error("lost a digit of an enum member")
 	}
 }
+
+// A single unsupported keyword can turn off strict output for the whole offer.
+// Numeric policy bounds still have to be checked by the receiving role.
+func TestOneShotOffersUseTheSupportedSchemaVocabulary(t *testing.T) {
+	t.Parallel()
+	for name, schema := range map[string]string{
+		"loss": lossSchema, "judge": stepJudgeSchema, "monitor": stepMonitorSchema,
+		"escalation": stepMonitorSchemaEscalate, "title": sessionTitleSchema,
+		"headline": sessionHeadlineSchema, "summary": epicSummarySchema, "report": epicReportSchema,
+		"purpose": stepPurposeSchema,
+	} {
+		root, err := schemaRoot(schema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = schemaCheckNode("$", root); err != nil || root["additionalProperties"] != false {
+			t.Errorf("%s needs a closed structured offer: %v", name, err)
+		}
+	}
+}

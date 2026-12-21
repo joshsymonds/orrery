@@ -14,8 +14,8 @@ import (
 // resume_when_room verdict waits for, and the reason.
 const lossSchema = `{"type":"object","additionalProperties":false,"required":["choice","reason"],"properties":{` +
 	`"choice":{"type":"string","enum":["resume_now","resume_when_room","tell_owner"]},` +
-	`"maxLoadPercent":{"type":"number","minimum":0},` +
-	`"maxMemoryPercent":{"type":"number","minimum":0},` +
+	`"maxLoadPercent":{"type":"number"},` +
+	`"maxMemoryPercent":{"type":"number"},` +
 	`"reason":{"type":"string"}}}`
 
 // lossInstruction asks for the choice that happens to a lost session, naming the three choices and what each one does.

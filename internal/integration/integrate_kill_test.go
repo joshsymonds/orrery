@@ -113,15 +113,18 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate, workflow 
 	}
 	selection := fmt.Sprintf(`{"gates":[{"gate":%q,"run":true,"reason":"check the integrated candidate"}],
 		"reproductions":[{"requirement":"R1","run":true,"reason":"show that the base lacks feature.txt"}]}`, gate.Name)
-	spec, err := json.Marshal(item)
+	planned := planner.Task{
+		Writer: "implementer", WriterReason: "A single local file needs only the ordinary writer.",
+		Title: buildRigTitle, Deliverable: buildRigDeliverable, Files: []string{integrateKillFile},
+		Requirements: []string{"R1"}, Contributes: []string{}, TestChanges: []string{},
+		Gate: gate.Name, Evidence: item,
+	}
+	spec, err := json.Marshal(&planned)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := fmt.Sprintf(`{"status":"done","decisions":[],"outline":"one accepted task",
-		"tasks":[{"title":%q,"deliverable":%q,"files":[%q],"requirements":["R1"],"contributes":[],
-		"test_changes":[],"gate":%q,"evidence":%q,"depends_on":"[]"}],
-		"questions":[],"actions":[],"question_calls":"","outcome":"complete","verification":%q}`,
-		buildRigTitle, buildRigDeliverable, integrateKillFile, gate.Name, spec, selection)
+	result := fmt.Sprintf(`{"status":"done","decisions":[],"tasks":[%s],
+		"questions":[],"actions":[],"outcome":"complete","verification":%q}`, spec, selection)
 	if err = st.ApplyEngine(ctx, []store.EngineOp{
 		store.StepAdd{
 			ID:       integratePlannerStep,
@@ -142,6 +145,7 @@ func integrateKillSeed(t *testing.T, r *buildRig, gate store.EpicGate, workflow 
 		Outline: "one accepted task",
 		Outcome: "complete",
 		Tasks: []store.EpicTaskInput{{
+			Writer: planned.Writer, WriterReason: planned.WriterReason,
 			Title:        buildRigTitle,
 			Deliverable:  buildRigDeliverable,
 			Files:        []string{integrateKillFile},

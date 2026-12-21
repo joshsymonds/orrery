@@ -780,8 +780,13 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 			return r.endDoneReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 		}
 	}
-	if r.unjudged && r.role == guidanceRoleImplementer {
-		return r.endDoneReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
+	// Role checks are persisted with the return. A restart can lose the
+	// callback, but must not invent a second judge for an accepted round.
+	if r.unjudged || slices.ContainsFunc(checks, func(c store.StepCheck) bool {
+		return c.Name == stepLoopReturnName && c.OK
+	}) {
+		r.finish(ctx, stepLoopEndDone, head.Status, "")
+		return false
 	}
 	return r.judgeReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 }
