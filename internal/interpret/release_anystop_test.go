@@ -37,6 +37,7 @@ const (
 	ownerStopRefusal = "its owner stopped the release; only the owner retries it"
 	judgeStopPart    = "its release judge found the release short of its postconditions"
 	judgeSteerPart   = "ask the steerer"
+	judgeMissingTag  = "uncovered postconditions: the tag was not published"
 )
 
 // undoNoneKindStep is a release step that names the tag kind and whose undo is none, so no later step undoes it.
@@ -136,7 +137,7 @@ func anyStopCases() []anyStopCase {
 			name:     "judge verdict",
 			setup:    anyStopSetup{steps: []store.EpicReleaseStep{tagStep()}},
 			stop:     judgeStop,
-			fragment: "the judge did not release the epic",
+			fragment: judgeMissingTag,
 		},
 		{
 			name:     "integrator returned blocked",
@@ -573,7 +574,7 @@ func TestAnyStopReplansRefusesResumeAfterJudgeVerdict(t *testing.T) {
 	t.Parallel()
 	w := newStopWorld(t, anyStopSetup{steps: []store.EpicReleaseStep{tagStep()}})
 	judgeStop(w)
-	reason := w.requireStopped("the judge did not release the epic", 0)
+	reason := w.requireStopped(judgeMissingTag, 0)
 	w.carryTurn(w.plannerTurn(nil, store.EpicActionInput{
 		Kind: store.ActionResumeRelease, Reason: "the judge read the promise too narrowly",
 	}))
@@ -584,7 +585,7 @@ func TestAnyStopReplansRefusesResumeAfterJudgeVerdict(t *testing.T) {
 	}) {
 		t.Errorf("triggers = %q, want the judge's verdict and the word to ask the steerer in the refusal", causes)
 	}
-	if still := w.requireStopped("the judge did not release the epic", 0); still != reason {
+	if still := w.requireStopped(judgeMissingTag, 0); still != reason {
 		t.Errorf("stop reason = %q after the refusal, want the judge's %q", still, reason)
 	}
 
