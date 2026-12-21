@@ -737,3 +737,21 @@ func TestExceptionalRunSecondCallMergesIntoRunningRuling(t *testing.T) {
 		t.Errorf("claim after release was not claimed, want a new ruling")
 	}
 }
+
+func TestExceptionalScopedFields(t *testing.T) {
+	choices := []enginehost.ExceptionalChoice{enginehost.ExceptionalRerun, enginehost.ExceptionalLetRun}
+	schema, err := exceptionalSchema(choices)
+	if err != nil || strings.Contains(schema, `"host"`) {
+		t.Errorf("host offered without move %s %v", schema, err)
+	}
+	check := exceptionalCheck(enginehost.ExceptionalRun{}, choices, nil)
+	for _, raw := range []string{
+		`{"status":"done","choice":"rerun","reason":"retry","host":""}`,
+		`{"status":"done","choice":"rerun","reason":"retry","nextCheckSeconds":0}`,
+		`{"status":"done","choice":"let_run","reason":"moving","nextCheckSeconds":60,"host":"elsewhere"}`,
+	} {
+		if len(check(t.Context(), []byte(raw))) == 0 {
+			t.Error("accepted", raw)
+		}
+	}
+}

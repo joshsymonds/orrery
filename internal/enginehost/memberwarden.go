@@ -123,16 +123,18 @@ func readMembers(offers []grants.MemberOffer, raw json.RawMessage) ([]grants.Mem
 			}
 			if !d.Allows(o.Origin, o.Places) {
 				return nil, fmt.Errorf(
-					"row %d rejected place %d, seconds %d. Check choice, route and reason",
-					row,
-					d.Place,
-					d.Seconds,
+					"row %d rejected %s. Check the offered route, expiry and nonblank reason", row, d.Choice,
 				)
 			}
 			decisions = append(decisions, d)
 		}
 	}
 	return decisions, nil
+}
+
+func offersLocalSeries(o grants.MemberOffer) bool {
+	return len(o.Places) > 0 && o.Origin != "" && o.Places[0].Machine == o.Origin && o.Places[0].Runner == "" &&
+		visibleSeries(o)
 }
 
 func seriesChoiceValid(o grants.MemberOffer, d grants.MemberDecision, rows int) bool {
@@ -174,7 +176,7 @@ func memberStep(start *StepStart, in FleetWardenPromptInput) error {
 	start.Schema = memberSchema(in.Members)
 	var out strings.Builder
 	out.WriteString(memberInstructions)
-	if slices.ContainsFunc(in.Members, visibleSeries) {
+	if slices.ContainsFunc(in.Members, offersLocalSeries) {
 		out.WriteString(seriesInstructions)
 	}
 	fmt.Fprintf(&out, "\nOffered %d of %d pending. Row numbers apply only to this step.\n", len(in.Members), total)
