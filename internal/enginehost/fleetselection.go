@@ -69,9 +69,9 @@ func (view *fleetView) resolveProposal(value json.RawMessage) (fleetAnswer, erro
 		}
 		answer.Ack = append(answer.Ack, view.Reasons[i].ID)
 	}
-	holds := make([]string, len(view.Holds))
-	for i, h := range view.Holds {
-		holds[i] = h.ID
+	holds := make([]string, 0, len(view.Holds))
+	for _, h := range view.Holds {
+		holds = append(holds, h.ID)
 	}
 	for i, selection := range proposal.Actions {
 		action, err := view.resolveAction(selection, holds)
@@ -128,21 +128,24 @@ func (view *fleetView) resolveAction(s fleetSelection, holds []string) (fleet.Ac
 }
 
 func (view *fleetView) resolveTarget(s fleetSelection, a *fleet.Action) error {
-	if s.Target != nil {
-		if !offeredIndex(*s.Target, len(view.Waiting)) {
-			return errors.New("unknown waiting index")
-		}
-		wait := &view.Waiting[*s.Target]
-		a.Target = &wait.Version
+	if s.Target == nil {
 		if s.Placement != nil {
-			if !offeredIndex(*s.Placement, len(wait.Eligible)) {
-				return errors.New("select an exact eligible placement for this target")
-			}
-			a.Placement = &wait.Eligible[*s.Placement].Placement
+			return errors.New("placement needs a target")
 		}
-	} else if s.Placement != nil {
-		return errors.New("placement needs a target")
+		return nil
 	}
+	if !offeredIndex(*s.Target, len(view.Waiting)) {
+		return errors.New("unknown waiting index")
+	}
+	wait := &view.Waiting[*s.Target]
+	a.Target = &wait.Version
+	if s.Placement == nil {
+		return nil
+	}
+	if !offeredIndex(*s.Placement, len(wait.Eligible)) {
+		return errors.New("select an exact eligible placement for this target")
+	}
+	a.Placement = &wait.Eligible[*s.Placement].Placement
 	return nil
 }
 
@@ -211,68 +214,77 @@ func (view *fleetView) resolveScope(s fleetScopeSelection) (fleet.HoldScope, err
 	return scope, nil
 }
 
+type fleetScopeIndex struct {
+	scopes []fleet.HoldScope
+	seen   map[string]bool
+}
+
+func (index *fleetScopeIndex) add(scope fleet.HoldScope) {
+	key := fleetJSON(scope)
+	if !index.seen[key] {
+		index.seen[key] = true
+		index.scopes = append(index.scopes, scope)
+	}
+}
+
+func (index *fleetScopeIndex) request(id string) {
+	if id != "" {
+		index.add(fleet.HoldScope{RequestID: id})
+	}
+}
+
+func (index *fleetScopeIndex) machine(m *fleetv1.FleetMachine, devices []string) {
+	if !fleetIdentity(m) {
+		return
+	}
+	index.add(fleet.HoldScope{Machine: m})
+	for _, id := range devices {
+		if id != "" {
+			index.add(fleet.HoldScope{Machine: m, DeviceID: id})
+		}
+	}
+}
+
+func (index *fleetScopeIndex) members(rows []fleet.Member) {
+	for i := range rows {
+		index.add(fleet.HoldScope{Member: &rows[i]})
+	}
+}
+
 // Keep traversal order stable across pagination and re-adoption.
 func (view *fleetView) indexScopes() {
-	view.scopes = nil
-	seen := make(map[string]bool)
-	add := func(scope fleet.HoldScope) {
-		key := fleetJSON(scope)
-		if !seen[key] {
-			seen[key] = true
-			view.scopes = append(view.scopes, scope)
-		}
-	}
-	request := func(id string) {
-		if id != "" {
-			add(fleet.HoldScope{RequestID: id})
-		}
-	}
-	machine := func(m *fleetv1.FleetMachine, devices []string) {
-		if !fleetIdentity(m) {
-			return
-		}
-		add(fleet.HoldScope{Machine: m})
-		for _, id := range devices {
-			if id != "" {
-				add(fleet.HoldScope{Machine: m, DeviceID: id})
-			}
-		}
-	}
-	members := func(rows []fleet.Member) {
-		for i := range rows {
-			add(fleet.HoldScope{Member: &rows[i]})
-		}
-	}
+	index := fleetScopeIndex{seen: make(map[string]bool)}
 	for _, w := range view.Waiting {
-		request(w.Version.RequestID)
-		machine(w.Origin, nil)
+		index.request(w.Version.RequestID)
+		index.machine(w.Origin, nil)
 		for _, route := range w.Eligible {
 			place := route.Placement
-			machine(place.Destination, place.DeviceIDs)
-			members(place.Members)
+			index.machine(place.Destination, place.DeviceIDs)
+			index.members(place.Members)
 			for _, d := range route.Devices {
-				machine(place.Destination, []string{d.ID})
+				index.machine(place.Destination, []string{d.ID})
 			}
 		}
 	}
 	for _, r := range view.Running {
-		request(r.Use.Attempt.RequestID)
-		machine(r.Use.Attempt.Machine, r.Use.Placement.DeviceIDs)
-		members(r.Use.Placement.Members)
+		index.request(r.Use.Attempt.RequestID)
+		index.machine(r.Use.Attempt.Machine, r.Use.Placement.DeviceIDs)
+		index.members(r.Use.Placement.Members)
 	}
 	for _, l := range view.Leases {
-		request(l.RequestID)
-		machine(l.Lease.GetMachine(), l.Lease.GetDeviceIds())
-		members(l.Members)
+		index.request(l.RequestID)
+		index.machine(l.Lease.GetMachine(), l.Lease.GetDeviceIds())
+		index.members(l.Members)
 	}
 	for _, signal := range view.Signals {
-		machine(signal.Destination, nil)
+		index.machine(signal.Destination, nil)
 	}
 	for _, h := range view.Holds {
-		request(h.Scope.RequestID)
-		machine(h.Scope.Machine, []string{h.Scope.DeviceID})
+		index.request(h.Scope.RequestID)
+		index.machine(h.Scope.Machine, []string{h.Scope.DeviceID})
 		if h.Scope.Member != nil {
-			add(fleet.HoldScope{Member: h.Scope.Member})
+			index.add(fleet.HoldScope{Member: h.Scope.Member})
 		}
 	}
+	view.scopes = index.scopes
 }
