@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/evidence"
 )
 
 func TestRoleEvidenceExampleDecodesAsTask(t *testing.T) {
@@ -22,6 +24,9 @@ func TestRoleEvidenceExampleDecodesAsTask(t *testing.T) {
 	if err := json.Unmarshal(raw, &task); err != nil {
 		t.Fatalf("decode example: %v", err)
 	}
+	if problems := evidence.CheckTask(task.Evidence); len(problems) > 0 {
+		t.Errorf("role example fails task evidence validation: %v", problems)
+	}
 	if task.EvidenceError != "" || task.Writer != "<profile>" || task.WriterReason != "<why>" ||
 		task.Evidence.Limit != 60 || task.Evidence.Judge != "<judge>" || len(task.AdditionalEvidence) != 0 {
 		t.Fatalf("planner evidence example decoded incorrectly: %+v", task)
@@ -34,8 +39,9 @@ func TestRoleWriterAndEvidenceForOutcomesAndSplits(t *testing.T) {
 	for _, want := range []string{
 		"For every task, including each split descendant, choose writer from Writer profiles",
 		"writer_reason says why that profile fits this task",
-		`{"writer":"<profile>","writer_reason":"<why>","primary":{"kind":"capture","capture":["check"],` +
+		`{"writer":"<profile>","writer_reason":"<why>","primary":{"kind":"capture","capture":["./check"],` +
 			`"limit":60,"conclusion":"check prints saved once","judge":"<judge>"},"additional_evidence":[]}`,
+		"capture[0] must be an executable path containing /",
 		"additional_evidence is an array of further evidence items, [] for none",
 		"In a split, writer and writer_reason are fields of each descendant",
 		"evidence is the primary item object and additional_evidence is an array of objects",

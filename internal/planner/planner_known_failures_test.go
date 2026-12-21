@@ -55,10 +55,8 @@ func checkKnownSection(t *testing.T, held Held, want []string) {
 // knownRepo is the repository the Known failures section's slices are cut from.
 const knownRepo = "/work/known-repo"
 
-// knownOthers returns the line the Known failures section ends with for a slice of knownRepo that leaves others open
-// items out (store.LedgerSlice.OthersLine).
-func knownOthers(others int) string {
-	return store.LedgerSlice{Repository: knownRepo, Others: others}.OthersLine()
+func knownOthers(repo string, others int) string {
+	return fmt.Sprintf("Other open items in %s: %d. See planner/planning for targeted lookup.", repo, others)
 }
 
 // TestPlannerKnownFailuresSectionReportedByEpic checks that each item the epic reported renders on one line with its
@@ -75,20 +73,27 @@ func TestPlannerKnownFailuresSectionReportedByEpic(t *testing.T) {
 		"- item 12: package internal/planner, test TestPlannerAlpha, file internal/planner/alpha_test.go, " +
 			"kind assertion, 3 occurrences: expected 3, got 2",
 		"- item 14: package (none), test (none), file (none), kind build, 1 occurrence: go vet failed: vet: x.go:1",
-		knownOthers(5),
+		knownOthers(knownRepo, 5),
 	})
 }
 
 // TestKnownFailuresSlice_NoneListedCountsOthers checks that a section that lists no item whole still states how many
-// open items the repository holds and the commands that search them and read one.
+// open items the repository holds.
 func TestKnownFailuresSlice_NoneListedCountsOthers(t *testing.T) {
 	t.Parallel()
 	checkKnownSection(t, Held{Known: store.LedgerSlice{Repository: knownRepo, Others: 1000}}, []string{
-		"1000 other open items of the failure ledger of " + knownRepo + " are not listed here. To search them, " +
-			"failure_list with {\"repository\":\"" + knownRepo + "\",\"open\":true,\"search\":\"<word>\"} prints " +
-			"each open item whose package, test, file, sign, kind or description holds the word, with its description, " +
-			"and failure_get with {\"item\":<n>} prints one item whole, with its occurrences. Both are reached as the " +
-			"MCP tool of their name or as `orrery tool NAME` with their JSON arguments on stdin.",
+		knownOthers(knownRepo, 1000),
+	})
+}
+
+func TestPlannerKnownFailuresAllReported(t *testing.T) {
+	t.Parallel()
+	known := store.LedgerSlice{Repository: knownRepo, Items: []store.FailureItem{
+		knownItem(12, "", "", "", "build", 1, "build failed"),
+	}}
+	checkKnownSection(t, Held{Known: known}, []string{
+		"- item 12: package (none), test (none), file (none), kind build, 1 occurrence: build failed",
+		"No other item of the failure ledger of " + knownRepo + " is open.",
 	})
 }
 
@@ -130,7 +135,7 @@ func recordKnownLedger(t *testing.T, s *store.Store) {
 
 // TestKnownFailuresSlice_FirstTurnListsNone starts the first planner turn of an epic with no task over a ledger of
 // 1,000 open items of its repository, none of which it reported, and checks that the step's prompt lists none of them
-// whole and ends its Known failures section with their count and the commands that search them and read one.
+// whole and ends its Known failures section with their count.
 func TestKnownFailuresSlice_FirstTurnListsNone(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -150,7 +155,7 @@ func TestKnownFailuresSlice_FirstTurnListsNone(t *testing.T) {
 	if len(steps.starts) != 1 {
 		t.Fatalf("started %d steps, want 1", len(steps.starts))
 	}
-	want := []string{store.LedgerSlice{Repository: runnerRepo, Others: knownLedgerSize}.OthersLine()}
+	want := []string{knownOthers(runnerRepo, knownLedgerSize)}
 	if got := knownSectionLines(t, steps.starts[0].Prompt); !slices.Equal(got, want) {
 		t.Errorf("Known failures section = %q, want only %q", got, want)
 	}
@@ -184,46 +189,45 @@ func TestKnownFailuresSlice_LaterTurnListsOnlyReported(t *testing.T) {
 	lines := knownSectionLines(t, knownPrompt(t, Held{Known: known}))
 	want := []string{
 		"- item 1001: package internal/noise/p3, test TestReported, file (none), kind hang, 1 occurrence: reported here",
-		(store.LedgerSlice{Repository: runnerRepo, Others: knownLedgerSize}).OthersLine(),
+		knownOthers(runnerRepo, knownLedgerSize),
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("Known failures section = %q, want %q", lines, want)
 	}
 }
 
-// TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask asserts that the role text names the Known failures section,
-// says a listed failure the tasks run through is a task of its own planned first with no depends_on, says its evidence
-// shows the fix, and says other tasks name its id when they report it.
-func TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask(t *testing.T) {
+func TestPlannerKnownFailuresScope(t *testing.T) {
 	t.Parallel()
-	role := fullPlannerRole()
 	for _, want := range []string{
-		"The Known failures section lists whole the open items of the ledger this Change reported, each by its item id,",
-		"A listed failure that the tasks' gates or captures will run through is a task of its own, " +
-			"planned first with no depends_on, so it starts before the other tasks meet it",
-		"Its evidence shows the fix, not a lucky pass",
-		"Other tasks name its id, item <n>, when they report it.",
+		"Treat Known failures as leads",
+		"Shared gate coverage alone warrants no search, repair or dependency",
+		"cite the item and explain how current evidence shows it blocks this Change",
+		"Use depends_on only when the task cannot build or test without that work",
 	} {
-		if !strings.Contains(role, want) {
-			t.Errorf("role text lacks %q", want)
+		if !strings.Contains(brief, want) {
+			t.Errorf("shared planner brief lacks %q", want)
+		}
+	}
+	role := fullPlannerRole()
+	for _, old := range []string{
+		"Sequence an applicable repair first", "search those others first", "planned first with no depends_on",
+	} {
+		if strings.Contains(role, old) {
+			t.Errorf("planner still directs blanket search or sequencing: %q", old)
 		}
 	}
 }
 
-// TestKnownFailuresSlice_RoleNamesTheSearch asserts that the role text tells the planner the section counts the other
-// open items, and to search them with failure_list's open and search arguments, and read one with failure_get, when a
-// task's gate or capture runs code the section does not cover.
-func TestKnownFailuresSlice_RoleNamesTheSearch(t *testing.T) {
+func TestPlannerKnownFailuresTargetedLookupAndRepair(t *testing.T) {
 	t.Parallel()
-	role := fullPlannerRole()
 	for _, want := range []string{
-		"and ends with how many other items of the repository are open",
-		"When a task's gate or capture runs code the section does not cover, search those others first:",
-		"failure_list with {\"repository\":\"<path>\",\"open\":true,\"search\":\"<word>\"}",
-		"failure_get with {\"item\":<n>}",
+		`failure_list with {"repository":"<path>","open":true,"search":"<word>"}`,
+		`failure_get with {"item":<n>}`,
+		"Do not rerun a proven failure just to see it again",
+		"Run independent work alongside the repair",
+		"one passing run of a flaky test proves nothing",
+		"item <n>",
 	} {
-		if !strings.Contains(role, want) {
-			t.Errorf("role text lacks %q", want)
-		}
+		assertRoleHasSentence(t, want)
 	}
 }

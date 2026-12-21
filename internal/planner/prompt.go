@@ -1039,10 +1039,8 @@ func timeLeft(when, now time.Time) string {
 	return left.Round(time.Second).String()
 }
 
-// knownFailureLines returns the lines of the Known failures section of a turn holding held: one line per known failure,
-// an open item the epic reported, in the order the store gives them, then how many other items of the repository are open and the commands that
-// search them (store.LedgerSlice.OthersLine), or, when the read of them failed, that failure in their place. A ledger
-// with no open item gives no line.
+// knownFailureLines shows the Change's reported items and the size of the remaining ledger.
+// The guide carries lookup instructions for specific risks.
 func knownFailureLines(held Held) []string {
 	if held.KnownErr != nil {
 		return []string{"The known failures could not be read, so none is listed this turn: " +
@@ -1055,7 +1053,11 @@ func knownFailureLines(held Held) []string {
 	for _, failure := range held.Known.Items {
 		lines = append(lines, knownFailureLine(failure))
 	}
-	return append(lines, held.Known.OthersLine())
+	if held.Known.Others == 0 {
+		return append(lines, held.Known.OthersLine())
+	}
+	return append(lines, fmt.Sprintf("Other open items in %s: %d. See planner/planning for targeted lookup.",
+		oneLine(held.Known.Repository), held.Known.Others))
 }
 
 // knownFailureLine returns a known failure, an open item the epic reported, on one line, as `- item <id>: package
