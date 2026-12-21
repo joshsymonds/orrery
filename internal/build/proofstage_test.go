@@ -2,8 +2,10 @@ package build
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -16,6 +18,7 @@ import (
 
 type stagedTask struct {
 	proof.UnavailableStages
+	mu                     sync.Mutex
 	keys                   []proof.StageKey
 	spec                   proof.ActivationSpec
 	fail, missing, witness string
@@ -48,21 +51,26 @@ func (s *stagedTask) PrepareStage(
 ) (proof.StageKey, error) {
 	a, err := proof.FreezeActivation(spec)
 	key := proof.StageKey{Activation: a, Stage: b.Stage, Gate: b.Gate}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.keys = append(s.keys, key)
 	s.spec = spec
 	return key, err
 }
 
 func (s *stagedTask) InspectDelivery(
-	context.Context,
-	proof.RunAuthority,
-	proof.Activation,
+	_ context.Context,
+	_ proof.RunAuthority,
+	activation proof.Activation,
 ) ([]proof.StageProgress, error) {
-	k := s.keys[len(s.keys)-1]
+	var spec proof.ActivationSpec
+	if err := json.Unmarshal([]byte(activation.Identity()), &spec); err != nil {
+		return nil, err
+	}
+	k := proof.StageKey{Activation: activation, Stage: spec.TaskStage}
 	if k.Stage == s.missing {
 		return nil, nil
 	}
-	spec := s.spec
 	receiver := &v1.ProofRecord_Consumer{
 		Scope:       &v1.ProofRecord_Scope{Change: spec.Change, Candidate: spec.Candidate},
 		Task:        spec.Task,
@@ -205,15 +213,15 @@ func TestProofTaskStages(t *testing.T) {
 		driver := new(stagedTask)
 		f.runner.proofStages = enginehost.NewProofStages(driver)
 		f.pass()
-		f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
-		f.pass()
-		if f.task().Build.ProofPos != 2 {
-			t.Fatal("after-release item ran during build")
+		if len(f.checks.runs) != 2 {
+			t.Fatalf("expected just the two due checks, got %v", f.checks.runs)
 		}
-		f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
+		for _, check := range f.checks.runs {
+			f.finishCheck(check.ID, store.NodeCheckEnd{Exit: 1})
+		}
 		f.pass()
 		runs := store.OrdinaryBaseline(f.receipts(), f.task())
-		if runs[1].ID != "" || runs[2].ID == "" || *driver.spec.Slot != 2 || len(driver.keys) != 2 {
+		if runs[0].ID == "" || runs[1].ID != "" || runs[2].ID == "" || len(driver.keys) != 2 || len(f.steps.starts) != 1 {
 			t.Fatal("deferred item shifted later proof")
 		}
 	})

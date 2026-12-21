@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // Interrupt the first pass after durable judgment but before Decide can retain it.
@@ -187,6 +188,9 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 		task.Evidence = evidence.Item{
 			Kind: evidence.KindCapture, Capture: []string{"/bin/true"}, Limit: 60,
 			Conclusion: "The build runs", Judge: "Read the command output",
+		}
+		if setup.commandOnly {
+			task.Evidence.Capture = []string{"/bin/sh", "-c", "test -f main.go.missing"}
 		}
 	}
 	if err = p.st.CompleteTurn(ctx, row.ID, turn.Seq, plan, routingNow()); err != nil {
@@ -694,8 +698,8 @@ func (b *baselineFixture) commandReceipt(t *testing.T, phase string, exit int) s
 	return store.NodeCheck{}
 }
 
-func TestProductionTaskCommandReceipts(t *testing.T) {
-	b := newBaselineFixture(t, baselineSetup{commandOnly: true})
+func (b *baselineFixture) commandChecks(t *testing.T) *enginehost.NodeChecks {
+	t.Helper()
 	writeRoutingFile(t, filepath.Join(b.getenv("XDG_CONFIG_HOME"), "orrery", "pools.toml"), fmt.Sprintf(`[pools.gate]
 host = %q
 cap = 1
@@ -714,6 +718,12 @@ admit_limit = 60
 	})
 	t.Cleanup(checks.Close)
 	b.cfg.Checks = checks
+	return checks
+}
+
+func TestProductionTaskCommandReceipts(t *testing.T) {
+	b := newBaselineFixture(t, baselineSetup{commandOnly: true})
+	b.commandChecks(t)
 	stages := &commandStages{activationPlacement: b.activationPlacement}
 	b.cfg.ProofStages = stages
 	b.driver.Runs.Services.Model = stages
@@ -845,4 +855,73 @@ func (s *commandStages) ReviewTaskCommand(
 		return nil, proof.ErrInvalid
 	}
 	return review, nil
+}
+
+// Both independent verifiers must reach judgment before either answer is
+// released. Interrupt after settlement to exercise re-entry from the ledger.
+func TestProductionParallelBaselines(t *testing.T) {
+	b := newBaselineFixture(t, baselineSetup{commandOnly: true, additionalProof: true})
+	checks := b.commandChecks(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	arrived := make(chan uint32, 2)
+	release := make(chan struct{})
+	b.driver.Runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if j.Request.GetRequest().GetReview() != nil {
+			select {
+			case arrived <- j.Request.GetRequest().Receiver.GetSlot():
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return b.activationPlacement.Decide(ctx, j)
+	})
+	task := b.pass(t)
+	red, err := b.st.NodeChecks(ctx, b.change)
+	if err != nil || len(red) != 2 {
+		t.Fatalf("expected both captures before either ended, got %d: %v", len(red), err)
+	}
+	for slot := range 2 {
+		task.Build.ProofPos = int64(slot)
+		id := task.CaptureCheckID(b.change, 0)
+		check, checkErr := checks.Await(ctx, id)
+		if checkErr != nil || !task.MatchesCapture(b.change, check) || check.Exit != 1 || check.Grant == "" {
+			t.Fatalf("slot %d receipt %+v, err %v", slot, check, checkErr)
+		}
+	}
+	b.cfg.ProofStages = &baselineRestart{productionStages: b.productionStages, interruptDelivery: true}
+	done := make(chan store.BuildPass, 1)
+	go func() { done <- build.New(b.cfg).PassTasks(ctx, b.change, []int64{1}) }()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	seen := map[uint32]bool{}
+	for range 2 {
+		select {
+		case slot := <-arrived:
+			seen[slot] = true
+		case report := <-done:
+			t.Fatalf("returned before both judgments: %+v, slots %v", report, seen)
+		case <-guard:
+			t.Fatalf("judgments did not overlap, slots %v", seen)
+		}
+	}
+	close(release)
+	report := <-done
+	if !seen[0] || !seen[1] || len(b.build.steps) != 0 || b.currentTask(t).Build.Stage != build.StageRed ||
+		b.launches != 2 {
+		t.Fatalf("interrupted with slots %v, steps %v, launches %d, report %+v", seen, b.build.steps, b.launches, report)
+	}
+	b.cfg.ProofStages = b.productionStages
+	resumed := b.pass(t)
+	receipts, err := b.st.NodeChecks(ctx, b.change)
+	if err != nil || len(receipts) != 2 || b.launches != 2 || len(arrived) != 0 ||
+		resumed.Build.Stage != build.StageImplement || len(b.build.steps) != 1 {
+		t.Fatalf("replay: checks %d (%v), launches %d, new judgments %d, steps %v, build %+v",
+			len(receipts), err, b.launches, len(arrived), b.build.steps, resumed.Build)
+	}
 }

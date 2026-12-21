@@ -84,8 +84,10 @@ func TestProofsVersionChangeRechecksAllItems(t *testing.T) {
 	f := newPlanFixture(t, plan)
 	f.writeRoles(orchAgent, plannerAgent)
 	f.pass()
-	f.finishCheck(f.lastCheck().ID, store.NodeCheckEnd{Exit: 1})
-	f.pass()
+	if len(f.checks.runs) != 2 {
+		t.Fatalf("expected two initial red captures, got %+v", f.checks.runs)
+	}
+	f.finishCheck(f.checks.runs[0].ID, store.NodeCheckEnd{Exit: 1})
 	old := f.lastCheck()
 	f.finishCheck(old.ID, store.NodeCheckEnd{Exit: 1})
 	f.pass()
