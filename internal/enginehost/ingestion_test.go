@@ -45,7 +45,7 @@ func TestStepReturnRejectsAmbiguousValues(t *testing.T) {
 			t.Errorf("row %s cannot decode as an integer, got %v", bad, err)
 		}
 	}
-	raw := strings.Replace(memberWait, `"place":0`, `"place":1,"place":0`, 1)
+	raw := strings.Replace(memberWait, `"seconds":42`, `"place":1,"place":0,"seconds":42`, 1)
 	if err := validateReturn(
 		memberSchema((&memberLab{}).MemberOffers()),
 		[]byte(raw),
