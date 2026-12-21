@@ -35,7 +35,13 @@ type Store interface {
 	EpicReview(ctx context.Context, epic string) (store.Review, error)
 	TurnTriggers(ctx context.Context, epic string, turn int64) ([]store.EpicTrigger, error)
 	CompleteTurn(ctx context.Context, epic string, turn int64, plan store.PlannerTurnResult, at time.Time) error
-	CompleteTurnEndingWait(ctx context.Context, epic string, turn int64, plan store.PlannerTurnResult, at time.Time) error
+	CompleteTurnEndingWait(
+		ctx context.Context,
+		epic string,
+		turn int64,
+		plan store.PlannerTurnResult,
+		at time.Time,
+	) error
 	PendingActions(ctx context.Context) ([]store.PlannerAction, error)
 	CarryOutAction(ctx context.Context, action store.PlannerAction, at time.Time) ([]string, error)
 	FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error

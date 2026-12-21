@@ -72,7 +72,15 @@ func TestWaitActionHoldsThroughATurn(t *testing.T) {
 		t.Errorf("questions of the epic = %+v, want none: a wait needs no question", questions)
 	}
 
-	if err := s.WakeWait(ctx, runnerEpicID, got.Seq, 0, store.HeldReading("file landed"), true, claimedAt()); err != nil {
+	if err := s.WakeWait(
+		ctx,
+		runnerEpicID,
+		got.Seq,
+		0,
+		store.HeldReading("file landed"),
+		true,
+		claimedAt(),
+	); err != nil {
 		t.Fatal(err)
 	}
 	runner.Pass(ctx)

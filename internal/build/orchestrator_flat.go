@@ -138,7 +138,8 @@ func (q orchestratorQuestion) empty() bool {
 // empty reports whether every field of the version is zero, as a fail or an ask leaves it. A list is zero when it has
 // no entries.
 func (version orchestratorVersion) empty() bool {
-	return len(version.Changed) == 0 && version.Deliverable == "" && len(version.Files) == 0 && len(version.Remove) == 0 &&
+	return len(version.Changed) == 0 && version.Deliverable == "" && len(version.Files) == 0 &&
+		len(version.Remove) == 0 &&
 		len(version.TestChanges) == 0 &&
 		version.Gate == "" &&
 		itemEmpty(version.Evidence)

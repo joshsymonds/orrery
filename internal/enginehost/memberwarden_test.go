@@ -403,7 +403,9 @@ func TestMemberWardenStoredOffer(t *testing.T) {
 	warden := NewFleetWarden(FleetWardenConfig{})
 	defer warden.Close()
 	in := FleetWardenPromptInput{Members: lab.MemberOffers(), memberTotal: 1}
-	row := wardenDoneRow(`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"idle","seconds":0}]}`)
+	row := wardenDoneRow(
+		`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"idle","seconds":0}]}`,
+	)
 	row.Schema = storedMemberOffer
 	if err := warden.applyMemberAnswer(t.Context(), memberPass{memberBroker: lab}, in, row); err != nil {
 		t.Fatal(err)

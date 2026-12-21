@@ -48,7 +48,11 @@ func TestCompleteTurnEndsStandingWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireNoStandingWait(t, s)
-	if state, ended, by := firstWaitRow(t, s); state != "ended" || ended != at.Unix() || by != "planner turn 2 (plan complete)" {
+	if state, ended, by := firstWaitRow(
+		t,
+		s,
+	); state != "ended" || ended != at.Unix() ||
+		by != "planner turn 2 (plan complete)" {
 		t.Errorf("wait = %s at %d by %q", state, ended, by)
 	}
 	if err := s.ReachWaitDeadline(ctx, waitEpic, wait.Seq, wait.Deadline); err != nil {
@@ -74,7 +78,16 @@ func TestCompleteTurnWaitDeadline(t *testing.T) {
 		}
 		if renew {
 			q := standingWaitOf(t, s).DeadlineQuestion
-			if _, err := s.AnswerQuestion(ctx, waitEpic, "renew", "Keep waiting", q, ChoiceWait, Maker{}, at); err != nil {
+			if _, err := s.AnswerQuestion(
+				ctx,
+				waitEpic,
+				"renew",
+				"Keep waiting",
+				q,
+				ChoiceWait,
+				Maker{},
+				at,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}

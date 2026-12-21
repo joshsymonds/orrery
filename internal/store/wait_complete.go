@@ -32,7 +32,15 @@ func (s *Store) CompleteTurnEndingWait(
 				return readErr
 			}
 			if !current {
-				return endTurn(ctx, queries, epic, turn, "free", "the Change or its decisions moved on while waiting", at)
+				return endTurn(
+					ctx,
+					queries,
+					epic,
+					turn,
+					"free",
+					"the Change or its decisions moved on while waiting",
+					at,
+				)
 			}
 			by := fmt.Sprintf("planner turn %d (plan complete)", turn)
 			if err = endStandingWait(ctx, queries, epic, by, at); err != nil {
