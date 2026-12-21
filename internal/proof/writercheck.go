@@ -31,7 +31,7 @@ func measuredWriterCheck(base string, in ResolvedInputs) bool {
 	if base == "" || c.GetScope() == nil || c.Requirement != "" || !ordinaryCheckPhase(c.Phase) ||
 		m.GetCoverage().GetKind() != c.Phase || m.Coverage.Basis != base ||
 		len(in.Unknowns)+len(m.RequestedOverlays)+len(m.ActualOverlays) != 0 ||
-		len(InputGaps(m)) != 0 || !measuredCandidate(m, c, base) {
+		len(m.Config) == 0 || len(InputGaps(m)) != 0 || !measuredCandidate(m, c, base) {
 		return false
 	}
 	seal := m.Config[len(m.Config)-1]

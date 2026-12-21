@@ -1,32 +1,48 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// The receiver has already passed checkStage. A previous round cannot
-// launch or write now. Its registration must bind the exact same live task
-// snapshot and writer, with only the candidate-specific request replaced.
-func (g *proofGraph) writerStages(ctx context.Context, candidate string) (sources []*proofGraph, err error) {
+type writerGate struct {
+	source   *proofGraph
+	order    int64
+	progress map[string]proof.StageProgress
+}
+
+// Only checkStage grants live authority. A historical writer can supply a
+// physical observation, never permission to run, write or reopen its task.
+func (g *proofGraph) writerStages(ctx context.Context) (gates []writerGate, err error) {
 	want := g.owner.spec
-	if want.WriterStep == "" || !want.Provisional || want.TaskStage != "" || want.Requirement != "" ||
+	current := g.writerOrder[g.owner.key.Key()]
+	if current == 0 || want.WriterStep == "" || !want.Provisional || want.TaskStage != "" || want.Requirement != "" ||
 		len(want.Delivery)+len(want.Overlay) > 0 || want.Claim != nil || g.owner.snapshot == "" ||
 		!shareableBinding(g.owner.binding) || g.owner.binding.Scope.Always {
 		return nil, nil
 	}
-	rows, err := g.tx.QueryContext(ctx, `SELECT activation_key,candidate,identity_json FROM proof_activations
- WHERE change_id=$1 AND provisional=1 AND retired_reason IS NULL AND ($2='' OR candidate=$2)
- AND convert_from(identity_json,'UTF8')::json->>'writerStep'=$3
- ORDER BY (convert_from(identity_json,'UTF8')::json->>'round')::bigint DESC,activation_key`, want.Change, candidate, want.WriterStep)
+	rows, err := g.tx.QueryContext(
+		ctx,
+		`SELECT a.activation_key,a.candidate,a.identity_json,a.retired_reason IS NOT NULL,
+ s.id,s.revision,s.gate_name,s.gate_source,s.host,s.read_only
+ FROM proof_activations a JOIN steps s ON s.id=convert_from(a.identity_json,'UTF8')::json->>'writerStep'
+ WHERE a.change_id=$1 AND a.provisional=1 AND s.epic=$1 AND s.task=$2 AND s.gate_name=$3`,
+		want.Change,
+		want.Task,
+		g.owner.key.Gate,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("writer registrations: %w", err)
 	}
@@ -34,36 +50,100 @@ func (g *proofGraph) writerStages(ctx context.Context, candidate string) (source
 	for rows.Next() {
 		var id, head string
 		var raw []byte
-		if err = rows.Scan(&id, &head, &raw); err != nil {
+		var retired bool
+		var step sqlcgen.StepDetail
+		if err = rows.Scan(
+			&id,
+			&head,
+			&raw,
+			&retired,
+			&step.ID,
+			&step.Revision,
+			&step.GateName,
+			&step.GateSource,
+			&step.Host,
+			&step.ReadOnly,
+		); err != nil {
 			return nil, fmt.Errorf("writer registration: %w", err)
 		}
-		var spec proof.ActivationSpec
-		if json.Unmarshal(raw, &spec) != nil || spec.Candidate != head || !earlierWriter(spec, want) {
+		source := g.registeredWriter(id, head, raw, step)
+		if source == nil {
+			return nil, nil
+		}
+		order := g.writerOrder[source.owner.key.Key()]
+		if order == 0 || order >= current {
 			continue
 		}
-		activation, freezeErr := proof.FreezeActivation(spec)
-		ledger := stageLedger{snapshot: g.owner.snapshot}
-		if freezeErr != nil || id != activation.Key() || string(raw) != string(ledger.identity(activation)) {
-			continue
+		if retired || !sameWriterGate(step.GateSource, source.owner.spec, want) {
+			source = nil
 		}
-		source, owner := *g, *g.owner
-		owner.spec, owner.key.Activation = spec, activation
-		source.owner, source.access.Stage, source.in.Scope = &owner, owner.key, owner.scope()
-		sources = append(sources, &source)
+		gates = append(gates, writerGate{source: source, order: order})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("read writer registrations: %w", err)
 	}
-	return sources, nil
+	slices.SortFunc(gates, func(a, b writerGate) int { return cmp.Compare(b.order, a.order) })
+	return gates, nil
 }
 
-func earlierWriter(spec, want proof.ActivationSpec) bool {
-	if spec.Round >= want.Round || spec.InputDigest == "" || spec.ResolutionDigest == "" {
+// ResolveTaskProof binds the execution base, candidate and declared gate
+// together. Check both resolutions against the same retained gate digest.
+func sameWriterGate(raw string, old, current proof.ActivationSpec) bool {
+	var gate struct {
+		Digest string `json:"gateDigest"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(raw, "task-proof-v1:")), &gate) != nil || gate.Digest == "" {
 		return false
 	}
-	want.Round, want.Candidate = spec.Round, spec.Candidate
-	want.InputDigest, want.ResolutionDigest = spec.InputDigest, spec.ResolutionDigest
-	return reflect.DeepEqual(spec, want)
+	for _, spec := range []proof.ActivationSpec{old, current} {
+		if proofHash([]byte(spec.ExecutionBase+"\x00"+spec.Candidate+"\x00"+gate.Digest)) != spec.ResolutionDigest {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *proofGraph) registeredWriter(id, head string, raw []byte, step sqlcgen.StepDetail) *proofGraph {
+	var saved struct {
+		proof.ActivationSpec
+		Owner string `json:"ownerSHA256"`
+	}
+	if json.Unmarshal(raw, &saved) != nil || saved.Owner == "" || saved.Candidate != head ||
+		step.ReadOnly || step.Host != saved.Host || step.Revision != saved.ExecutionBase ||
+		saved.Slot == nil || validateWriterSource(step, saved.ActivationSpec) != nil {
+		return nil
+	}
+	activation, err := proof.FreezeActivation(saved.ActivationSpec)
+	ledger := stageLedger{snapshot: saved.Owner}
+	if err != nil || id != activation.Key() || string(raw) != string(ledger.identity(activation)) {
+		return nil
+	}
+	source, owner := *g, *g.owner
+	owner.spec, owner.key.Activation, owner.snapshot = saved.ActivationSpec, activation, saved.Owner
+	source.owner, source.access.Stage, source.in.Scope = &owner, owner.key, owner.scope()
+	return &source
+}
+
+// Only ordinary checks can span a task edit. The original step and frozen
+// registration independently bind the former task version, try and slot.
+// Everything outside that lifecycle, including actor, base, policy and all
+// three agreement revisions, must match the currently authorized gate.
+func (g *proofGraph) sameWriterTask(source *proofGraph) bool {
+	want, old := g.owner.spec, source.owner.spec
+	if old.InputDigest == "" || old.ResolutionDigest == "" {
+		return false
+	}
+	if old.WriterStep == want.WriterStep {
+		if source.owner.snapshot != g.owner.snapshot || old.Round > want.Round {
+			return false
+		}
+	} else {
+		want.WriterStep, want.TaskVersion, want.Try = old.WriterStep, old.TaskVersion, old.Try
+		want.Attempt, want.Generation = old.Attempt, old.Generation
+	}
+	want.Round, want.Candidate = old.Round, old.Candidate
+	want.InputDigest, want.ResolutionDigest = old.InputDigest, old.ResolutionDigest
+	return reflect.DeepEqual(old, want)
 }
 
 func writerInputs(side proof.ApplicationSide) proof.ResolvedInputs {
@@ -71,6 +151,47 @@ func writerInputs(side proof.ApplicationSide) proof.ResolvedInputs {
 		InputRequest: proof.InputRequest{Receiver: side.Obligation.GetObligation().Consumer},
 		Actual:       side.Manifest.GetManifest(),
 	}
+}
+
+func (g *proofGraph) writerHistory(ctx context.Context) ([]writerGate, error) {
+	// All citations in one append or inspection share its transaction.
+	// Keep their individual authority, ownership and output checks.
+	if g.writerKey == g.owner.key {
+		return g.writerGates, nil
+	}
+	gates, err := g.writerStages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	index := make(map[string]int)
+	for i, gate := range gates {
+		if gate.source == nil || !g.sameWriterTask(gate.source) {
+			break
+		}
+		key := gate.source.owner.key.Key()
+		keys = append(keys, key)
+		index[key] = i
+		gates[i].progress = make(map[string]proof.StageProgress)
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	rows, err := g.q.CurrentStageProgress(ctx, keys)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	for _, row := range rows {
+		gate := gates[index[row.StageKey]]
+		key := gate.source.owner.key
+		progress := progressOf(key.Activation, row)
+		if progress.Key != key || row.ActivationKey != key.Activation.Key() {
+			return nil, proof.ErrIntegrity
+		}
+		gate.progress[row.Obligation] = progress
+	}
+	g.writerKey, g.writerGates = g.owner.key, gates[:len(keys)]
+	return g.writerGates, nil
 }
 
 func (g *proofGraph) writerPriors(
@@ -82,101 +203,94 @@ func (g *proofGraph) writerPriors(
 	if auth.Isolation != g.in.Scope.Repository || auth.Independent || auth.Fresh || auth.FreshnessID != "" {
 		return nil
 	}
-	sources, err := g.writerStages(ctx, "")
-	if err != nil {
+	gates, err := g.writerHistory(ctx)
+	if err != nil || len(gates) == 0 {
 		return err
 	}
-	for _, source := range sources {
-		if len(out) == len(inputs) {
-			break
+	for id, in := range inputs {
+		if !proto.Equal(in.Receiver.GetScope(), g.in.Scope) || id != in.Receiver.GetObligation() ||
+			!g.owner.accepts(in.Receiver) {
+			continue
 		}
-		if checkErr := source.authorize(ctx, source.access, source.in.Scope, nil); checkErr != nil {
+		source, p := writerProducer(gates, in.Receiver)
+		if source == nil {
+			continue
+		}
+		app := g.nodes[p.ApplicationID].GetResult().GetApplicability()
+		obs := g.nodes[app.ObservationIds[0]]
+		m, manifestErr := source.fullManifest(ctx, obs.GetObservation().ManifestId)
+		if manifestErr != nil {
+			return manifestErr
+		}
+		before := proof.ResolvedInputs{
+			InputRequest: proof.InputRequest{Receiver: app.Receiver},
+			Actual:       m.GetManifest(),
+		}
+		if !proof.ComparableWriterChecks(g.owner.spec.ExecutionBase, before, in) {
+			continue
+		}
+		if checkErr := source.verifyPrior(ctx, &p, app.Receiver, obs.Id); checkErr != nil {
 			if unavailablePeer(checkErr) {
 				continue
 			}
 			return checkErr
 		}
-		key := source.owner.key
-		rows, readErr := g.q.CurrentStageProgress(ctx, []string{key.Key()})
-		if readErr != nil {
-			return proofLookupError(readErr)
-		}
-		for _, row := range rows {
-			in, ok := inputs[row.Obligation]
-			progress := progressOf(key.Activation, row)
-			if !ok || len(out[row.Obligation]) > 0 || progress.Key != key ||
-				row.ActivationKey != key.Activation.Key() ||
-				progress.Disposition != proof.Settled {
-				continue
-			}
-			app := g.nodes[progress.ApplicationID].GetResult().GetApplicability()
-			if len(app.GetObservationIds()) != 1 || !source.writerReceiver(app.Receiver, in.Receiver) {
-				continue
-			}
-			id := app.ObservationIds[0]
-			if !source.local(id, "observation") {
-				continue
-			}
-			obs := g.nodes[id]
-			m, manifestErr := source.fullManifest(ctx, obs.GetObservation().ManifestId)
-			if manifestErr != nil {
-				return manifestErr
-			}
-			before := proof.ResolvedInputs{
-				InputRequest: proof.InputRequest{Receiver: app.Receiver},
-				Actual:       m.GetManifest(),
-			}
-			if !proof.ComparableWriterChecks(g.owner.spec.ExecutionBase, before, in) {
-				continue
-			}
-			if checkErr := source.verifyPrior(ctx, &progress, app.Receiver, id); checkErr != nil {
-				if unavailablePeer(checkErr) {
-					continue
-				}
-				return checkErr
-			}
-			if successfulPrior(progress.Verdicts) {
-				out[row.Obligation] = []proof.RecordedObservation{
-					{Observation: obs, Attempt: g.nodes[obs.GetObservation().AttemptId]},
-				}
-			}
-		}
+		out[id] = []proof.RecordedObservation{{Observation: obs, Attempt: g.nodes[obs.GetObservation().AttemptId]}}
 	}
 	return nil
 }
 
+// Never search past a failure, missing review or unresolved gate. A reused
+// judgment can only point back to the same physical observation. It never
+// substitutes for validation of that observation's actual producer.
+func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, proof.StageProgress) {
+	var id string
+	for _, gate := range gates {
+		source := gate.source
+		p := gate.progress[receiver.Obligation]
+		app := source.nodes[p.ApplicationID].GetResult().GetApplicability()
+		review := source.nodes[p.VerdictID]
+		if p.Disposition != proof.Settled || len(app.GetObservationIds()) != 1 ||
+			!proto.Equal(review.GetResult().GetReview().GetReceiver(), app.Receiver) ||
+			!source.local(p.ApplicationID, "result") || !source.local(p.VerdictID, "result") ||
+			!source.writerReceiver(app.Receiver, receiver) || !successfulPrior(review.GetResult().GetReview()) ||
+			len(review.Uncertainties) > 0 || id != "" && id != app.ObservationIds[0] {
+			break
+		}
+		id = app.ObservationIds[0]
+		if source.local(id, "observation") {
+			return source, p
+		}
+	}
+	return nil, proof.StageProgress{}
+}
+
 func (source *proofGraph) writerReceiver(c, receiver *proofConsumer) bool {
-	if c == nil || receiver == nil || !proto.Equal(c.Scope, source.in.Scope) || c.Requirement != "" {
+	if c == nil || receiver == nil || !proto.Equal(c.Scope, source.in.Scope) || c.Requirement != "" ||
+		!source.owner.accepts(c) {
 		return false
 	}
 	want := proto.CloneOf(receiver)
-	want.Scope = source.in.Scope
+	want.Scope, want.TaskVersion, want.TaskTry = source.in.Scope, c.TaskVersion, c.TaskTry
 	ob, _, err := source.obligation(c)
 	return err == nil && !ob.Scope.Always && !ob.Scope.Fresh && !ob.Scope.AfterRelease && source.priorReceiver(c, want)
 }
 
-// Resolve the physical owner again at application, append and inspection.
-// A later review that cites the same observation is never its producer.
 func (g *proofGraph) writerSource(
 	ctx context.Context,
 	app *v1.ProofRecord_Applicability,
 	receiver *proofConsumer,
 ) (*proofGraph, error) {
-	sources, err := g.writerStages(ctx, app.Source.GetScope().GetCandidate())
+	gates, err := g.writerHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, source := range sources {
-		if !source.local(app.ObservationId, "observation") || !source.writerReceiver(app.Source, receiver) {
-			continue
-		}
-		if err = source.authorize(ctx, source.access, source.in.Scope, nil); err != nil {
-			return nil, err
-		}
-		if err = source.checkPrior(ctx, app.Source, app.ObservationId); err != nil {
-			return nil, err
-		}
-		return source, nil
+	source, p := writerProducer(gates, receiver)
+	if source == nil || !source.local(app.ObservationId, "observation") {
+		return nil, proof.ErrForbidden
 	}
-	return nil, proof.ErrForbidden
+	if err = source.verifyPrior(ctx, &p, app.Source, app.ObservationId); err != nil {
+		return nil, err
+	}
+	return source, nil
 }

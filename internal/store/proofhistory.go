@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"google.golang.org/protobuf/proto"
@@ -174,6 +175,9 @@ func (g *proofGraph) load(ctx context.Context) error {
 	if g.owner != nil {
 		g.owner.writes = make(map[string]string, len(entries))
 	}
+	if g.owner != nil && g.owner.spec.WriterStep != "" {
+		g.writerOrder = make(map[string]int64)
+	}
 	g.inventory = make(map[string]bool)
 	for _, entry := range entries {
 		// Callers can retain and modify returned messages. Keep both those
@@ -182,6 +186,14 @@ func (g *proofGraph) load(ctx context.Context) error {
 		g.nodes[record.Id] = record
 		if record.GetManifest() != nil {
 			g.inventory[record.Id] = true
+			if g.writerOrder != nil && strings.HasPrefix(entry.write, stageWritePrefix) {
+				// The first inventory write orders candidates across writer
+				// handoffs, where round numbers start over.
+				stage, _, _ := strings.Cut(strings.TrimPrefix(entry.write, stageWritePrefix), "/")
+				if g.writerOrder[stage] == 0 {
+					g.writerOrder[stage] = entry.seq
+				}
+			}
 		}
 		if g.owner != nil {
 			g.owner.writes[record.Id] = entry.write

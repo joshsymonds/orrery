@@ -114,6 +114,9 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
+	writerKey     proof.StageKey
+	writerGates   []writerGate
+	writerOrder   map[string]int64
 	batchBlobs    *proofBlobBatch
 	inventory     map[string]bool
 	owner         *stageOwner

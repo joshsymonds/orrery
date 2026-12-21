@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -55,6 +57,18 @@ func (w writerMeasurements) Resolve(
 	}
 	m.Sources = []*v1.ProofRecord_Input{input("solution", head, "checkout bytes")}
 	m.Dependencies = []*v1.ProofRecord_Input{input("index", head, "git ls-files --stage")}
+	if m.Recipe == "android" {
+		m.Config = slices.DeleteFunc(
+			m.Config,
+			func(i *v1.ProofRecord_Input) bool { return i.Name == proof.MeasurementSeal },
+		)
+		for _, name := range []string{"android/", "proto/", "flake.nix", "flake.lock", "shared test fixtures"} {
+			m.SelectionBases = append(
+				m.SelectionBases,
+				input(name, "same reader scope", "Android reader paths in candidate diff"),
+			)
+		}
+	}
 	m.Digest, err = proof.ManifestDigest(m)
 	return out, err
 }
@@ -76,7 +90,25 @@ func nextWriterCandidate(t *testing.T, s *groupStage, content string) {
 		t.Fatal(err)
 	}
 	s.spec.Round++
-	s.spec.InputDigest, s.spec.ResolutionDigest = s.spec.Candidate, s.spec.Candidate
+	step, err := s.p.st.Step(ctx, s.spec.WriterStep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req enginehost.TaskProofRequest
+	if err = json.Unmarshal([]byte(strings.TrimPrefix(step.GateSource, "task-proof-v1:")), &req); err != nil {
+		t.Fatal(err)
+	}
+	req.Candidate, req.Round = s.spec.Candidate, s.spec.Round
+	plan, err := s.p.ResolveTaskProof(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.spec.InputDigest = fmt.Sprintf("%x", sha256.Sum256(append(raw, plan.Spec.InputDigest...)))
+	s.spec.ResolutionDigest = plan.Spec.ResolutionDigest
 	s.a.Access.Stage = proof.StageKey{}
 	key, err := s.p.st.PrepareStage(ctx, s.a, s.spec, s.binding)
 	if err != nil {
@@ -85,8 +117,8 @@ func nextWriterCandidate(t *testing.T, s *groupStage, content string) {
 	s.key, s.a.Access.Stage = key, key
 }
 
-func TestWriterCandidatePriors(t *testing.T) {
-	ctx := t.Context()
+func measuredWriter(t *testing.T) *groupStage {
+	t.Helper()
 	s := newGroupStage(t)
 	s.placement.peer = true
 	w := writerMeasurements{s.placement}
@@ -95,6 +127,107 @@ func TestWriterCandidatePriors(t *testing.T) {
 	app := s.runs.Services.Application.(enginehost.ProofApplicability)
 	app.Resolver = w
 	s.runs.Services.Application = app
+	return s
+}
+
+func handoffWriter(t *testing.T, s *groupStage, change string) {
+	t.Helper()
+	ctx := t.Context()
+	prev, err := s.p.st.Step(ctx, s.spec.WriterStep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.p.st.Epic(ctx, s.spec.Change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := row.Tasks[0]
+	next := task.Build
+	next.Step = prev.ID + "-next"
+	next.Rerun++
+	var gate enginehost.TaskProofRequest
+	if err = json.Unmarshal([]byte(strings.TrimPrefix(prev.GateSource, "task-proof-v1:")), &gate); err != nil {
+		t.Fatal(err)
+	}
+	if change == "version" {
+		next.Attempt++
+		next.Rerun = 0
+		gate.Version++
+		gate.Try = next.Attempt
+	}
+	if change == "gate" {
+		gate.GateDigest = "changed declaration"
+	}
+	gate.Step, gate.Rerun = next.Step, next.Rerun
+	raw, err := json.Marshal(gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := store.StepAdd{
+		ID:         gate.Step,
+		Epic:       gate.Change,
+		Task:       gate.Task,
+		Revision:   gate.Base,
+		Host:       s.spec.Host,
+		Workspace:  s.spec.Repository,
+		Unjudged:   true,
+		Owned:      []string{"solution"},
+		GateName:   gate.Gate,
+		GateSource: "task-proof-v1:" + string(raw),
+	}
+	if err = s.p.st.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.StepEnd{ID: prev.ID, End: "done", Status: "done"}, step},
+		routingNow(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if change == "version" {
+		grant := store.TaskVersionInput{
+			Source: store.SourceGrant,
+			Step:   prev.ID,
+			Reason: "include documentation",
+			Files:  []string{"README.md"},
+		}
+		err = s.p.st.GrantTaskFiles(ctx, s.spec.Change, task.Seq, task.Build, next, grant, routingNow())
+	} else {
+		err = s.p.st.SetTaskBuild(ctx, s.spec.Change, task.Seq, task.Build, next)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.spec.WriterStep, s.spec.Round, s.spec.Attempt = next.Step, 0, next.Rerun
+	s.spec.Try, s.spec.TaskVersion = gate.Try, gate.Version
+}
+
+func TestWriterGateChangeForcesRun(t *testing.T) {
+	s := measuredWriter(t)
+	due := groupObligations()
+	assertOneGroupLaunch(t, s, "writer", due)
+	handoffWriter(t, s, "gate")
+	nextWriterCandidate(t, s, "changed gate")
+	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if j.Request.GetRequest().GetSelection() != nil {
+			for _, c := range j.Citations {
+				if c.GetObservation() != nil {
+					t.Errorf("offered %s across a changed gate", c.Id)
+				}
+			}
+		}
+		return s.placement.Decide(ctx, j)
+	})
+	if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.placement.launches.Load() != 2 {
+		t.Fatal("missing fresh execution")
+	}
+}
+
+func TestWriterCandidatePriors(t *testing.T) {
+	ctx := t.Context()
+	s := measuredWriter(t)
+	original := s.key.Activation
 	due := groupObligations()
 	assertOneGroupLaunch(t, s, "writer", due)
 	first, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
@@ -118,7 +251,10 @@ func TestWriterCandidatePriors(t *testing.T) {
 		return r, err
 	})
 	s.placement.changedTree = true
-	for i, content := range []string{"revision two", "revision three"} {
+	for i, content := range []string{"revision two", "revision three", "writer", "version"} {
+		if content == "writer" || content == "version" {
+			handoffWriter(t, s, content)
+		}
 		nextWriterCandidate(t, s, content)
 		if err = s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
 			t.Fatal(err)
@@ -144,5 +280,68 @@ func TestWriterCandidatePriors(t *testing.T) {
 				t.Fatalf("missing independent review of original observation for %s: %+v", id, now)
 			}
 		}
+	}
+
+	if err := s.p.st.InvalidateStage(ctx, s.a, original, "withdrawn"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation); err == nil {
+		t.Fatal("retired producer retained credit")
+	}
+}
+
+func TestWriterPriorStopsAtNewerFailure(t *testing.T) {
+	ctx := t.Context()
+	s := measuredWriter(t)
+	due := []string{"android-jvm-test", "assembleDebug", "lintDebug"}
+	s.placement.coverage = map[string][]string{"android": due}
+	assertOneGroupLaunch(t, s, "Android", due)
+	nextWriterCandidate(t, s, "rerun Android")
+	s.placement.failed = "android-jvm-test"
+	drive := func() {
+		t.Helper()
+		if err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drive()
+	after, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if groupRow(after, "android-jvm-test").Verdicts.Assertion.Outcome != v1.ProofRecord_OUTCOME_FAILED {
+		t.Fatal("missing failed JVM review")
+	}
+	gap := proof.StageProgress{
+		Key:         s.key,
+		Obligation:  "lintDebug",
+		Revision:    groupRow(after, "lintDebug").Revision + 1,
+		Disposition: proof.Outstanding,
+		Explanation: "lint needs another run",
+	}
+	if err = s.p.st.CompleteStage(ctx, s.a, gap); err != nil {
+		t.Fatal(err)
+	}
+	nextWriterCandidate(t, s, "repair Android")
+	s.placement.failed = ""
+	var offered atomic.Int64
+	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+		if req := j.Request.GetRequest(); req.GetSelection() != nil {
+			for _, c := range j.Citations {
+				if c.GetObservation() == nil {
+					continue
+				}
+				offered.Add(1)
+				if req.Receiver.Obligation != "assembleDebug" ||
+					c.Scope.Candidate != after[0].Verdicts.Receiver.Scope.Candidate {
+					t.Errorf("offered stale %s for %s", c.Id, req.Receiver.Obligation)
+				}
+			}
+		}
+		return s.placement.Decide(ctx, j)
+	})
+	drive()
+	if offered.Load() != 1 || s.placement.launches.Load() != 3 {
+		t.Fatalf("offers %d, launches %d", offered.Load(), s.placement.launches.Load())
 	}
 }
