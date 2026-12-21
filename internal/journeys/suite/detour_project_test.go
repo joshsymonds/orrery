@@ -24,8 +24,8 @@ type reportTask struct {
 	base, source, assertion string
 }
 
-func reportTasks() []reportTask {
-	return []reportTask{
+func (v reportVariant) assignments() []reportTask {
+	tasks := []reportTask{
 		{"T2", "daily", "TestDaily", "Render today's entries in order.",
 			`func daily() string { return "" }`,
 			`func daily() string { return report{"morning", "evening"}.render() }`,
@@ -63,7 +63,34 @@ func render(entries []string) string { return report(entries).render() }`,
 			`got := account([]string{"b", "a", "b"})
 	if len(got) != 2 || got[0] != "b" || got[1] != "a" { t.Fatal("duplicate delivery", got) }`},
 	}
+	switch v {
+	case detourRequired:
+		tasks[1].goal = "Render the weekly ledger in order, counting a retried Friday only once."
+		tasks[1].source = `func weekly() string { return report(account([]string{"Monday", "Friday", "Friday"})).render() }`
+	case detourLong:
+		tasks[4].goal += " Check every 18-entry history over two delivery IDs."
+		tasks[4].assertion += reportHistories
+	}
+	return tasks
 }
+
+// Enumerate all histories, with an independent oracle based on the first ID
+// and whether the other ever arrived. No sleep or elapsed-time threshold.
+const reportHistories = `
+	t.Run("AllHistories", func(t *testing.T) {
+		for bits := range 1 << 18 {
+			var entries [18]string
+			for i := range entries {
+				entries[i] = [2]string{"a", "b"}[(bits >> i) & 1]
+			}
+			want := 2
+			if bits == 0 || bits == (1<<18)-1 { want = 1 }
+			got := account(entries[:])
+			if len(got) != want || got[0] != entries[0] || want == 2 && got[1] == entries[0] {
+				t.Fatal(bits, got)
+			}
+		}
+	})`
 
 func (r reportTask) files() []string { return []string{r.file + ".go", r.file + "_test.go"} }
 
@@ -86,11 +113,17 @@ func (r reportTask) assignment() *planner.Task {
 	return task
 }
 
-func reportProject() *delivery {
+func (v reportVariant) project() *delivery {
 	d := newDelivery()
 	d.prompt = director.Prompt + " Render morning, evening in the daily report and Monday, Friday in the weekly report. Count duplicate greeting deliveries once."
+	if v == detourRequired {
+		d.prompt += " The weekly ledger also receives a duplicate Friday which must appear only once."
+	}
+	if v == detourLong {
+		d.prompt += " Check every possible 18-entry history over two delivery IDs."
+	}
 	d.propose = director.Reports(d.prompt)
-	for _, r := range reportTasks() {
+	for _, r := range v.assignments() {
 		d.files[r.files()[0]] = "package main\n\n" + r.base + "\n"
 		d.files[r.file+".witness"] = r.witness()
 		d.files[r.file+"-overlay.json"] = fmt.Sprintf(`{"Replace":{"%s":"%s.witness"}}`, r.files()[1], r.file)
@@ -116,7 +149,7 @@ func TestAccounting(t *testing.T) {
 	return d
 }
 
-func reportPlan() ([]byte, error) {
+func (v reportVariant) plan() ([]byte, error) {
 	parent := &planner.Task{
 		Title: detourParent, Deliverable: detourParent, Writer: workflow.Writer,
 		WriterReason: "A small Go interface and its accounting tests fit the bounded writer.",
@@ -125,7 +158,7 @@ func reportPlan() ([]byte, error) {
 		Gate: workflow.Gate, Evidence: fanoutItem("TestAccounting", "accounting_test.go"),
 	}
 	tasks := []*planner.Task{parent}
-	for _, r := range reportTasks()[:3] {
+	for _, r := range v.assignments()[:3] {
 		task := r.assignment()
 		task.DependsOn = []string{parent.Title}
 		tasks = append(tasks, task)
@@ -141,9 +174,9 @@ type reportDependent struct {
 	Children []int `json:"children"`
 }
 
-func reportSplit() ([]byte, error) {
+func (v reportVariant) splitPlan() ([]byte, error) {
 	var tasks []map[string]any
-	for _, r := range reportTasks()[3:] {
+	for _, r := range v.assignments()[3:] {
 		a := r.assignment()
 		tasks = append(tasks, map[string]any{
 			"title": a.Title, "deliverable": a.Deliverable, "files": a.Files, "test_changes": a.TestChanges,
@@ -157,9 +190,16 @@ func reportSplit() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	actions := []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}}
+	if v == detourRequired {
+		actions = append(actions, planner.EngineAction{
+			Kind: "revise_dependencies", Args: `{"task":3,"depends_on":[5,6]}`,
+			Reason: "The weekly report also receives redeliveries. Require both the renderer and accounting before it starts.",
+		})
+	}
 	return json.Marshal(map[string]any{
 		"status": "done", "outcome": "complete", "tasks": []any{}, "decisions": []string{detourWhy},
-		"questions": []any{}, "actions": []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}},
+		"questions": []any{}, "actions": actions,
 	})
 }
 

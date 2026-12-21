@@ -13,13 +13,13 @@ import (
 
 // The release reviewer must see the same immutable failures the writers
 // received and the passing results on their actual commits, even after boot.
-func reportReceipts(text string, events []journeys.Event) bool {
+func (v reportVariant) reportReceipts(text string, events []journeys.Event) bool {
 	tasks, repro, ok := strings.Cut(text, "\nReproduction ")
 	if !ok || !strings.Contains(repro, "(overlay ") || !strings.Contains(repro, "exit 1,") || !strings.Contains(repro, "--- FAIL: TestGreeting ") {
 		return false
 	}
 	seen := map[string]bool{}
-	for _, r := range reportTasks() {
+	for _, r := range v.assignments() {
 		_, body, ok := strings.Cut(tasks, "\n"+r.id+" ")
 		if !ok {
 			return false
@@ -55,9 +55,9 @@ func reportReceipts(text string, events []journeys.Event) bool {
 	return true
 }
 
-func reportReview(events []journeys.Event) func(witness.Call, ordinaryBrief) ([]ordinaryChallenge, error) {
+func (v reportVariant) reportReview(events []journeys.Event) func(witness.Call, ordinaryBrief) ([]ordinaryChallenge, error) {
 	return func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
-		if b.Origin == "" || b.AgreementBase != b.Origin || b.Target == "" || len(b.Steps) == 0 || !reportReceipts(b.BeforeAfter, events) {
+		if b.Origin == "" || b.AgreementBase != b.Origin || b.Target == "" || len(b.Steps) == 0 || !v.reportReceipts(b.BeforeAfter, events) {
 			return nil, errors.New("incomplete report review")
 		}
 		for _, s := range b.Steps {
@@ -73,7 +73,7 @@ func reportReview(events []journeys.Event) func(witness.Call, ordinaryBrief) ([]
 			return nil, err
 		}
 		want := map[string]string{}
-		for _, r := range reportTasks() {
+		for _, r := range v.assignments() {
 			want[r.files()[0]] = "package main\n\n" + r.source + "\n"
 			want[r.files()[1]] = r.testSource()
 		}
@@ -108,7 +108,7 @@ func (w *detour) admissions(t *turn) error {
 			return err
 		}
 	}
-	for _, r := range reportTasks() {
+	for _, r := range w.assignments() {
 		if err := w.checkGrants(t, r.assignment().Evidence.Capture, 2); err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func (w *detour) checkGrants(t *turn, argv []string, n int) error {
 	return nil
 }
 
-func reportWork(events []journeys.Event) bool {
+func (v reportVariant) reportWork(events []journeys.Event) bool {
 	b := ordinaryCommands(events)
 	b["director/orrery"] += 6
 	b["start/planner"], b["prompt/planner"] = 2, 2
@@ -139,6 +139,11 @@ func reportWork(events []journeys.Event) bool {
 	b["verifier/git"], b["reviewer/ordinary-review"] = 12, 1
 	b["gate/gate-observation"], b["gate/package-gate"] = 1, 10
 	b["gate/recipe-discovery"], b["gate/recipe-run"] = 20, 4
+	wantActions := 1
+	if v == detourRequired {
+		wantActions++
+		b["implementer/git"]++
+	}
 	got := map[string]int{}
 	var decisions, actions int
 	for _, e := range events {
@@ -152,7 +157,7 @@ func reportWork(events []journeys.Event) bool {
 			actions++
 		}
 	}
-	return decisions == 2 && actions == 1 && repairAttempts(events) && commissionAttribution(events) && maps.Equal(got, b)
+	return decisions == 2 && actions == wantActions && repairAttempts(events) && commissionAttribution(events) && maps.Equal(got, b)
 }
 
 func reportOrder(events []journeys.Event, names ...string) bool {
@@ -167,7 +172,10 @@ func reportOrder(events []journeys.Event, names ...string) bool {
 	return true
 }
 
-func reportsOverlap(events []journeys.Event) bool {
+func (v reportVariant) reportsOverlap(events []journeys.Event) bool {
+	if v == detourRequired {
+		return reportOrder(events, "repair-held", "written-T5", "writing-T2", "written-T2", "composed-T2", "repair-released")
+	}
 	if !reportOrder(events, "repair-held", "written-T5", "composed-T2", "composed-T3", "repair-released") {
 		return false
 	}
@@ -191,18 +199,53 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(check(events),
 			journeys.Check{Name: "recovery-progress", Pass: reportOrder(events, "report-recovery", "repair-held")},
-			journeys.Check{Name: "report-overlap", Pass: reportsOverlap(events)},
+			journeys.Check{Name: "report-overlap", Pass: w.reportsOverlap(events)},
 			journeys.Check{Name: "accounting-consumer", Pass: reportOrder(events, "repair-released", "written-T6", "base-T4", "writing-T4", "written-T4")},
 			journeys.Check{Name: "independent-review", Pass: independentApprovals(events) && reportOrder(events, "written-T4", ordinaryReviewEvent, "publication", "reports-verified", "combined")},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
-			journeys.Check{Name: "delivery-work", Pass: reportWork(events)},
+			journeys.Check{Name: "delivery-work", Pass: w.reportWork(events)},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWorkForGates(events, 10) && jointOne(events, jointNamed("reports-admitted")) >= 0},
 			journeys.Check{Name: "owner-conversation", Pass: conversationFor(events, w.prompt)},
 		)
+	}
+	if w.reportVariant != detourHappy {
+		kind := strings.TrimPrefix(sc.Name, "delivery-")
+		sc.Required = append(sc.Required, kind)
+		ordinary := sc.Verdict
+		sc.Verdict = func(events []journeys.Event) []journeys.Check {
+			return append(ordinary(events), journeys.Check{Name: kind, Pass: w.control(events)})
+		}
 	}
 	requireWardenWork(&sc)
 	return countGoWork(sc, map[string]int{
 		"direct": 5, "recipe": 4, "gate": 10, "checkout": 1, "accounting-base": 1, "greeting-capture": 2,
 		"daily-capture": 2, "weekly-capture": 2, "report-capture": 2, "accounting-capture": 2,
 	})
+}
+
+func (v reportVariant) control(events []journeys.Event) bool {
+	switch v {
+	case detourRequired:
+		return reportOrder(events, "written-T6", "base-T3", "writing-T3", "written-T3", "composed-T3", ordinaryReviewEvent)
+	case detourRestart:
+		if !reportOrder(events, "red-T5", "before-restart", "after-restart", "written-T5", "writing-T2") ||
+			!reportOrder(events, "red-T6", "before-restart", "after-restart", "written-T6", ordinaryReviewEvent) {
+			return false
+		}
+		var phases []string
+		for _, e := range events[jointOne(events, jointNamed("before-restart")):jointOne(events, jointNamed("after-restart"))] {
+			if e.Source == "fixture" && e.Kind == journeys.Process && e.Name == "daemon" {
+				if e.Phase == "exit" && e.Outcome != "killed" {
+					return false
+				}
+				phases = append(phases, e.Phase)
+			}
+		}
+		return slices.Equal(phases, []string{"exit", "start", "ready"})
+	case detourLong:
+		return reportOrder(events, "written-T6", ordinaryReviewEvent, "all-histories", "combined") &&
+			movedHead(events, "all-histories") != "" && movedHead(events, "all-histories") == movedHead(events, "reports-verified")
+	default:
+		return false
+	}
 }

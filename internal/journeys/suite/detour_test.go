@@ -20,15 +20,25 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
+type reportVariant string
+
+const (
+	detourHappy    reportVariant = "delivery-detour"
+	detourRequired reportVariant = "delivery-detour-required"
+	detourLong     reportVariant = "delivery-detour-long"
+	detourRestart  reportVariant = "delivery-detour-restart"
+)
+
 type detour struct {
+	reportVariant
 	*delivery
 	split atomic.Bool
 }
 
 // The two report writers overlap. Stagger their returns at the actual
 // integration gate so a fast runner cannot combine two batches into one.
-func deliveryDetour() journeys.Scenario {
-	w := &detour{delivery: reportProject()}
+func deliveryDetour(v reportVariant) journeys.Scenario {
+	w := &detour{reportVariant: v, delivery: v.project()}
 	w.files[gateCheckScript] = strings.Replace(w.files[gateCheckScript], "exec go test", `
 case "$(git log -1 --format=%s)" in
     "Merge T2 "*) echo T2 >"$HOME/report-gate" ;;
@@ -37,7 +47,7 @@ esac
 exec go test`, 1)
 	w.participant, w.finish = w.playReport, w.finishReports
 	sc := w.scenario()
-	sc.Name, sc.Smoke, sc.Groups = "delivery-detour", false, []string{"repair"}
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(v), false, v == detourRestart, []string{"repair", "detours"}
 	setup := sc.Setup
 	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
 		if err := setup(ctx, rec); err != nil {
@@ -52,7 +62,7 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 	var err error
 	switch {
 	case t.role == "planner" && !w.planned.Swap(true):
-		t.Structured, err = reportPlan()
+		t.Structured, err = w.plan()
 	case t.role == "planner" && !w.split.Swap(true):
 		if !reportProgress(t.Prompt) {
 			t.Hold = true
@@ -60,7 +70,7 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 			return "", nil
 		}
 		moveFact(t, "report-recovery", satisfiedNote.FindStringSubmatch(t.Prompt)[1])
-		t.Structured, err = reportSplit()
+		t.Structured, err = w.splitPlan()
 	case t.role == "implementer":
 		t.Structured, err = w.writeReport(ctx, t)
 	case t.role == "verifier" && ordinaryReviewPrompt(t.Prompt):
@@ -71,7 +81,10 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 		if parseErr != nil {
 			return "", parseErr
 		}
-		t.Structured, err = reviewWithChanges(ctx, t, p, reportReview(t.rec.Snapshot()))
+		t.Structured, err = reviewWithChanges(ctx, t, p, w.reportReview(t.rec.Snapshot()))
+		if err == nil && w.reportVariant == detourLong && strings.Contains(p.brief.BeforeAfter, "--- PASS: TestAccounting/AllHistories ") {
+			moveFact(t, "all-histories", p.brief.Candidate)
+		}
 	case t.role == "director" && strings.Contains(t.Prompt, combinedPrompt):
 		head, readErr := approvedCandidate(t.rec.Snapshot())
 		if readErr != nil || w.judged.Load() {
@@ -165,7 +178,7 @@ func (w *detour) tasks(ctx context.Context) ([]*v1.EpicBuildTask, error) {
 }
 
 func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
-	all := reportTasks()
+	all := w.assignments()
 	i := slices.IndexFunc(all, func(r reportTask) bool { return strings.Contains(t.Prompt, "You implement task "+r.id+" ") })
 	if i < 0 {
 		return nil, errors.New("unexpected writer")
@@ -202,8 +215,15 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 		return nil, err
 	}
 	moveFact(t, "written-"+r.id, commit)
-	if r.id == "T3" {
-		if err := awaitReport(ctx, t, "composed-T2"); err != nil {
+	waitFor := ""
+	switch {
+	case w.reportVariant == detourRequired && r.id == "T4":
+		waitFor = "composed-T3"
+	case w.reportVariant != detourRequired && r.id == "T3":
+		waitFor = "composed-T2"
+	}
+	if waitFor != "" {
+		if err := awaitReport(ctx, t, waitFor); err != nil {
 			return nil, err
 		}
 	}
@@ -224,24 +244,37 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			return errors.New("missing actual accounting failure")
 		}
 		t.rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Barrier, Name: "repair-held", Role: t.role, Attempt: t.Attempt, Phase: "hold"})
-		if err := awaitReport(ctx, t, "composed-T3"); err != nil {
+		waitFor := "composed-T3"
+		if w.reportVariant == detourRequired {
+			waitFor = "composed-T2"
+		}
+		if err := awaitReport(ctx, t, waitFor); err != nil {
 			return err
 		}
 		tasks, err := w.tasks(ctx)
 		if err != nil || tasks[3].GetPlace() != "planned" || tasks[3].GetStage() != "" || tasks[5].GetPlace() != "implement" {
 			return errors.New("consumer advanced during accounting repair")
 		}
+		if w.reportVariant == detourRequired && (tasks[2].GetStage() != "" || tasks[2].GetPlace() != "planned") {
+			return errors.New("weekly accounting consumer advanced before repair")
+		}
 		t.rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Barrier, Name: "repair-released", Role: t.role, Attempt: t.Attempt, Phase: "met"})
 		return nil
 	case "T5":
-		return awaitReport(ctx, t, "repair-held")
+		if err := awaitReport(ctx, t, "repair-held"); err != nil {
+			return err
+		}
+		if w.reportVariant == detourRestart {
+			return w.restartWithReceipts(ctx, t)
+		}
+		return nil
 	}
 	tasks, err := w.tasks(ctx)
 	if err != nil {
 		return err
 	}
 	deps := []string{"T5"}
-	if id == "T4" {
+	if id == "T4" || id == "T3" && w.reportVariant == detourRequired {
 		deps = append(deps, "T6")
 	} else if tasks[5].GetPlace() != "implement" || tasks[3].GetPlace() != "planned" || tasks[3].GetStage() != "" {
 		return errors.New("expected a held repair and untouched consumer")
@@ -256,11 +289,46 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		}
 	}
 	moveFact(t, "writing-"+id, head)
+	if w.reportVariant == detourRequired {
+		return nil
+	}
 	if id == "T2" {
 		return awaitReport(ctx, t, "writing-T3")
 	}
 	if id == "T3" {
 		return awaitReport(ctx, t, "writing-T2")
+	}
+	return nil
+}
+
+// Crash only the controller while both real holders have their red receipts.
+// Neither writer has edited its tree. After restart, the reports must still
+// start on T5 alone and the reviewer must match both original receipt IDs.
+func (w *detour) restartWithReceipts(ctx context.Context, t *turn) error {
+	for _, phase := range []string{"before-restart", "after-restart"} {
+		if phase == "after-restart" {
+			if err := w.rt.CrashDaemon(); err != nil {
+				return err
+			}
+			if err := w.rt.Restart(ctx, "daemon"); err != nil {
+				return err
+			}
+		}
+		tasks, err := w.tasks(ctx)
+		if err != nil {
+			return err
+		}
+		for _, task := range tasks[1:4] {
+			if task.GetPlace() != "planned" || task.GetStage() != "" {
+				return errors.New("dependent advanced without interface")
+			}
+		}
+		for _, task := range tasks[4:] {
+			if task.GetPlace() != "implement" {
+				return errors.New("lost writer during recovery")
+			}
+		}
+		moveFact(t, phase, "")
 	}
 	return nil
 }

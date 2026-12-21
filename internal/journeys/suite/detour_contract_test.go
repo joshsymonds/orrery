@@ -27,3 +27,13 @@ func TestDeliveryDetourSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryDetourVariants(t *testing.T) {
+	t.Parallel()
+	for _, suffix := range []string{"required", "restart", "long"} {
+		cases, err := selectCases("case-delivery-detour-"+suffix, true)
+		if err != nil || len(cases) != 1 || !slices.Contains(cases[0].Required, "detour-"+suffix) {
+			t.Errorf("missing %s control: %v", suffix, err)
+		}
+	}
+}
