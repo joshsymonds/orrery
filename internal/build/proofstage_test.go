@@ -225,6 +225,17 @@ func TestProofTaskStages(t *testing.T) {
 			len(f.steps.starts) != 1 {
 			t.Fatal("deferred item shifted later proof")
 		}
+		seen := make(map[uint32]bool)
+		for _, key := range driver.keys {
+			var spec proof.ActivationSpec
+			if err := json.Unmarshal([]byte(key.Activation.Identity()), &spec); err != nil || spec.Slot == nil {
+				t.Fatalf("baseline activation: %+v, %v", spec, err)
+			}
+			seen[*spec.Slot] = true
+		}
+		if !seen[0] || !seen[2] {
+			t.Fatalf("judged slots %v, want 0 and 2", seen)
+		}
 	})
 	t.Run("gate", func(t *testing.T) {
 		t.Parallel()

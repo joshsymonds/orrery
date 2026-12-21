@@ -2,7 +2,6 @@ package build
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 
@@ -40,14 +39,11 @@ func (r *Runner) readBaselines(ctx context.Context, view *View) error {
 	if !ready || unitStopped(*view) {
 		return nil
 	}
-	assessment := r.assessBaselines(ctx, slots)
-	if err := r.currentBaselines(ctx, view); err != nil || unitStopped(*view) {
-		return err
-	}
-	return assessment
+	errs := r.assessBaselines(ctx, slots)
+	return r.currentBaselines(ctx, view, errs)
 }
 
-func (r *Runner) assessBaselines(ctx context.Context, slots []View) error {
+func (r *Runner) assessBaselines(ctx context.Context, slots []View) []error {
 	var wg sync.WaitGroup
 	errs := make([]error, len(slots))
 	for i := range slots {
@@ -55,17 +51,15 @@ func (r *Runner) assessBaselines(ctx context.Context, slots []View) error {
 			continue
 		}
 		wg.Go(func() {
-			if err := r.readOrdinaryResult(ctx, &slots[i]); err != nil {
-				errs[i] = fmt.Errorf("%s: %w", proofLabel(slots[i].Task), err)
-			}
+			errs[i] = r.readOrdinaryResult(ctx, &slots[i])
 		})
 	}
 	wg.Wait()
-	return errors.Join(errs...)
+	return errs
 }
 
-// A sibling can spend time in judgment after another has settled. Check the
-// live task and the exact receipts the writer would see after that wait.
+// Judgment can outlast a change in authority. Refresh the stop flags before
+// reporting a failure or advancing the task under its original build.
 func (r *Runner) refreshBaseline(ctx context.Context, view *View) error {
 	epic, err := r.store.Epic(ctx, view.Epic)
 	if err != nil {
@@ -85,7 +79,9 @@ func (r *Runner) refreshBaseline(ctx context.Context, view *View) error {
 	return nil
 }
 
-func (r *Runner) currentBaselines(ctx context.Context, view *View) error {
+// Keep the clean prefix through the first wait, park or retry. A later
+// sibling's error matters only once every earlier proof can advance.
+func (r *Runner) currentBaselines(ctx context.Context, view *View, errs []error) error {
 	if err := r.refreshBaseline(ctx, view); err != nil || unitStopped(*view) {
 		return err
 	}
@@ -99,6 +95,9 @@ func (r *Runner) currentBaselines(ctx context.Context, view *View) error {
 	// A checking version records the primary receipt on its final red.
 	view.baselines[len(reds)-1].ordinaryReds = reds
 	for i, slot := range view.baselines {
+		if errs[i] != nil {
+			return fmt.Errorf("%s: %w", proofLabel(slot.Task), errs[i])
+		}
 		check := slot.ordinaryCheck
 		if check != nil && check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut) &&
 			reds[i].ID != check.ID {
@@ -109,6 +108,13 @@ func (r *Runner) currentBaselines(ctx context.Context, view *View) error {
 				reds[i].ID,
 				proof.ErrStale,
 			)
+		}
+		if i < len(view.baselines)-1 {
+			action := Decide(slot)
+			if action.Kind != ActMove || action.Next.ProofPos != slot.Task.Build.ProofPos+1 {
+				view.baselines = view.baselines[:i+1]
+				break
+			}
 		}
 	}
 	return nil
@@ -138,14 +144,7 @@ func decideBaselines(view View) Action {
 			return Action{Kind: ActNone}
 		}
 	}
-	var action Action
-	for _, slot := range view.baselines {
-		action = Decide(slot)
-		if action.Kind != ActMove || action.Next.ProofPos != slot.Task.Build.ProofPos+1 {
-			break
-		}
-	}
-	return action
+	return Decide(view.baselines[len(view.baselines)-1])
 }
 
 func (r *Runner) startBaselines(ctx context.Context, epic store.ChangeRow, slots []View) bool {
