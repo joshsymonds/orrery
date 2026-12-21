@@ -94,38 +94,54 @@ func WriterWorkspaceFailure(ctx context.Context, host hostexec.Host, dir, revisi
 	return ""
 }
 
+// WriterDeclarations reads only the two declaration lists from the
+// schema-checked return. A gate change never confers ownership.
+func WriterDeclarations(fields map[string]json.RawMessage) ([]store.DeclaredFile, []store.GateChange, error) {
+	var files []store.DeclaredFile
+	var gates []store.GateChange
+	if raw := fields[stepGitDeclaredFilesKey]; raw != nil {
+		if err := json.Unmarshal(raw, &files); err != nil {
+			return nil, nil, fmt.Errorf("declared files: %w", err)
+		}
+	}
+	if raw := fields["gate_changes"]; raw != nil {
+		if err := json.Unmarshal(raw, &gates); err != nil {
+			return nil, nil, fmt.Errorf("gate changes: %w", err)
+		}
+	}
+	return files, gates, nil
+}
+
 // WriterDeclarationFailure checks only fresh exceptions on done against the
 // pinned candidate, both before the gate and again at the build guard.
 // A needs_context grant request may precede the edit it would authorize.
 func WriterDeclarationFailure(
 	ctx context.Context, host hostexec.Host, repo, base, head string, value json.RawMessage,
 ) (string, error) {
-	var ret struct {
-		DeclaredFiles []store.DeclaredFile `json:"declared_files"`
-		GateChanges   []store.GateChange   `json:"gate_changes"`
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(value, &fields); err != nil {
+		return "", fmt.Errorf("read writer declarations: %w", err)
 	}
-	if err := json.Unmarshal(value, &ret); err != nil {
+	files, gates, err := WriterDeclarations(fields)
+	if err != nil || len(files)+len(gates) == 0 {
 		return "", err
-	}
-	if len(ret.DeclaredFiles)+len(ret.GateChanges) == 0 {
-		return "", nil
 	}
 	out, err := host.Git(ctx, hostexec.GitCall{
 		Dir: repo, Args: []string{"diff", "--name-only", "-z", "--no-renames", base, head},
 	})
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("read candidate diff: %w", err)
 	}
 	changed := make(map[string]bool)
 	for path := range strings.SplitSeq(string(out), "\x00") {
 		changed[path] = true
 	}
-	for _, file := range ret.DeclaredFiles {
+	for _, file := range files {
 		if !changed[file.Path] {
 			return "declared_files path absent from the checked diff: " + file.Path, nil
 		}
 	}
-	for _, file := range ret.GateChanges {
+	for _, file := range gates {
 		if !changed[file.Path] {
 			return "gate_changes path absent from the checked diff: " + file.Path, nil
 		}

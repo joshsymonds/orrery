@@ -665,9 +665,12 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 func decodeImplementerReturn(value []byte) (implementerReturn, map[string]json.RawMessage, bool) {
 	var ret implementerReturn
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(value, &ret) != nil || json.Unmarshal(value, &fields) != nil ||
-		fields["gate_changes"] != nil && json.Unmarshal(fields["gate_changes"], &ret.GateChanges) != nil ||
-		fields["declared_files"] != nil && json.Unmarshal(fields["declared_files"], &ret.DeclaredFiles) != nil {
+	if json.Unmarshal(value, &ret) != nil || json.Unmarshal(value, &fields) != nil {
+		return implementerReturn{}, nil, false
+	}
+	var err error
+	ret.DeclaredFiles, ret.GateChanges, err = enginehost.WriterDeclarations(fields)
+	if err != nil {
 		return implementerReturn{}, nil, false
 	}
 	ret.Question = strings.Join(strings.Fields(ret.Question), " ")

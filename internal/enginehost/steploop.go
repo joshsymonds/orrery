@@ -1338,17 +1338,15 @@ func (r *stepRun) checkedImplementer() bool {
 	return r.role == guidanceRoleImplementer && r.writing && r.unjudged && r.returnCheck != nil
 }
 
-// doneChecks appends the checks of a writing step's done return value to checks, and returns the holder directory of
-// the gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit
-// checks run first: the four of commitChecks, whose owned check also accepts the paths value declares in
-// declared_files, or without the owned check when the step is unowned. The gate runs only when they all pass and a gate
-// is set. A gate that cannot run is an error: errGateLost when its outcome is lost, and errGateDetach when it is left
-// running under its holder. The gate's check opens with the record of its run, stepGateRecord. The step row stores the
-// gate's grant, holder and round before the gate launches. runDoneGate re-adopts a gate the restored row stores as
-// running in this round. It returns the note a triage ruling carries into the round's send-back, empty when no triage
-// ruled (see runGateRound).
-func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, value json.RawMessage,
-	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
+// candidateChecks binds the returned declarations to this exact candidate
+// before either the proof gate or a command can be requested.
+func (r *stepRun) candidateChecks(
+	ctx context.Context,
+	round int,
+	commit string,
+	value json.RawMessage,
+	checks []store.StepCheck,
+) ([]store.StepCheck, bool) {
 	passed := true
 	var ran []stepCheck
 	switch {
@@ -1374,6 +1372,21 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 			passed = false
 		}
 	}
+	return checks, passed
+}
+
+// doneChecks appends the checks of a writing step's done return value to checks, and returns the holder directory of
+// the gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit
+// checks run first: the four of commitChecks, whose owned check also accepts the paths value declares in
+// declared_files, or without the owned check when the step is unowned. The gate runs only when they all pass and a gate
+// is set. A gate that cannot run is an error: errGateLost when its outcome is lost, and errGateDetach when it is left
+// running under its holder. The gate's check opens with the record of its run, stepGateRecord. The step row stores the
+// gate's grant, holder and round before the gate launches. runDoneGate re-adopts a gate the restored row stores as
+// running in this round. It returns the note a triage ruling carries into the round's send-back, empty when no triage
+// ruled (see runGateRound).
+func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, value json.RawMessage,
+	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
+	checks, passed := r.candidateChecks(ctx, round, commit, value, checks)
 	if passed && isTaskGate(r.gateSource) {
 		r.beginGate()
 		check := r.taskGateCheck(ctx, round, commit)

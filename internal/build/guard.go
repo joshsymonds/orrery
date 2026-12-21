@@ -59,31 +59,39 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.ChangeRow, view Vie
 		return false
 	}
 	refusals := guard.Refusals(judgments)
-	if len(refusals) == 0 {
-		if step := view.Step; step != nil && step.Schema == ImplementerSchema {
-			head := action.Next.Revision
-			if why := enginehost.WriterWorkspaceFailure(ctx, host, step.Workspace, head); why != "" {
-				return r.execute(ctx, epic, view, spend(view, why))
-			}
-			why, err := enginehost.WriterDeclarationFailure(ctx, host, epic.Repository, from.Base, head, []byte(step.Result))
-			if err != nil {
-				r.failed(ctx, epic.ID, seq, "check implementer declarations", err)
-				return false
-			}
-			if why != "" {
-				return r.execute(ctx, epic, view, spend(view, why))
-			}
+	if len(refusals) != 0 {
+		text := guardText(refusals)
+		refused := from
+		refused.Guard = text
+		if !r.written(
+			ctx,
+			epic.ID,
+			seq,
+			"store guard refusal",
+			r.store.SetTaskBuild(ctx, epic.ID, seq, from, refused),
+		) {
+			return false
 		}
+		view.Task.Build = refused
+		return r.execute(ctx, epic, view, spend(view, text))
+	}
+	step := view.Step
+	if step == nil || step.Schema != ImplementerSchema {
 		return r.storeGuarded(ctx, epic, view, action)
 	}
-	text := guardText(refusals)
-	refused := from
-	refused.Guard = text
-	if !r.written(ctx, epic.ID, seq, "store guard refusal", r.store.SetTaskBuild(ctx, epic.ID, seq, from, refused)) {
+	head := action.Next.Revision
+	if why := enginehost.WriterWorkspaceFailure(ctx, host, step.Workspace, head); why != "" {
+		return r.execute(ctx, epic, view, spend(view, why))
+	}
+	why, err := enginehost.WriterDeclarationFailure(ctx, host, epic.Repository, from.Base, head, []byte(step.Result))
+	if err != nil {
+		r.failed(ctx, epic.ID, seq, "check implementer declarations", err)
 		return false
 	}
-	view.Task.Build = refused
-	return r.execute(ctx, epic, view, spend(view, text))
+	if why != "" {
+		return r.execute(ctx, epic, view, spend(view, why))
+	}
+	return r.storeGuarded(ctx, epic, view, action)
 }
 
 // storeGuarded stores action.Next, the build of a commit the guard passed, with the declarations its return made. The
