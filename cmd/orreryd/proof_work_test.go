@@ -173,9 +173,9 @@ func TestProofWorkCounts(t *testing.T) {
 		want         proofStepCounts
 		observations int64
 	}{
-		{"writer", false, proofStepCounts{selection: 1, assessment: 1}, 1},
-		{"clean", false, proofStepCounts{selection: 1, assessment: 1}, 1},
-		{"resume", true, proofStepCounts{selection: 1, assessment: 1, recovery: 1}, 2},
+		{"writer", false, proofStepCounts{assessment: 1}, 1},
+		{"clean", false, proofStepCounts{assessment: 1}, 1},
+		{"resume", true, proofStepCounts{assessment: 1, recovery: 1}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -443,7 +443,7 @@ func (r *recordedRelease) resumeAfterProbe(t *testing.T, req interpret.ReleaseRe
 	if !errors.Is(failure, proof.ErrStale) || !errors.Is(failure, proof.ErrUnavailable) {
 		t.Fatalf("queued release did not retain the probe failure: %v", failure)
 	}
-	checkReleaseCounts(t, 3, placement, script, 1, proofStepCounts{selection: 1, assessment: 2})
+	checkReleaseCounts(t, 3, placement, script, 1, proofStepCounts{assessment: 2})
 	refused := store.ReleaseRun{
 		Part: store.ReleasePartStep, Attempt: req.Attempt, Position: 3, Start: req.Candidate, Head: req.Candidate,
 		At: routingNow(), End: "failed", Reason: failure.Error(),
@@ -510,7 +510,11 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 	if mode == "fresh" {
 		wantLaunches = 2
 	}
-	want := proofStepCounts{selection: 1, assessment: 2}
+	want := proofStepCounts{assessment: 2}
+	if strings.HasPrefix(mode, "prior") {
+		// Only the second binding has a prior to choose from.
+		want.selection++
+	}
 	for step := int64(1); step <= 5; step++ {
 		if mode == "inventory" && step == 2 {
 			if err = p.st.EndEpic(ctx, releasePeer, "done", "shipped", nil, routingNow()); err != nil {
@@ -536,15 +540,17 @@ func checkReleaseSteps(t *testing.T, mode string, p *productionStages, row store
 			if !drive && step == 3 && mode == "queued-probe" {
 				req = stages.resumeAfterProbe(t, req, row, placement, script)
 				wantLaunches = 2
-				want = proofStepCounts{selection: 2, assessment: 4}
+				want = proofStepCounts{assessment: 4}
 			}
 			if !drive && step == 3 && mode == "inventory" {
 				stages.missingReport(t, req, row, report)
 			}
 			if !drive && step == 3 && (mode == "withdrawn" || mode == "prior-withdrawn") {
 				stages.withdrawQueued(t, req, row)
+				if mode == "prior-withdrawn" {
+					want.selection++
+				}
 				wantLaunches++
-				want.selection++
 				want.assessment += 2
 			}
 			if !drive && step == 3 && mode == "unchanged" {
@@ -685,7 +691,7 @@ func TestBatchAssessmentAcrossPeerStages(t *testing.T) {
 	for i, s := range peers {
 		runScriptedGroup(t, s, script, due, false)
 		assertGroupVerdicts(t, s, due)
-		if script.starts != (proofStepCounts{selection: i + 1, assessment: i + 1}) || p.launches.Load() != 1 {
+		if script.starts != (proofStepCounts{selection: i, assessment: i + 1}) || p.launches.Load() != 1 {
 			t.Fatalf(
 				"stage %s: %+v, %d launches, want one assessment per stage for one physical attempt",
 				s.key.Stage,
@@ -733,7 +739,7 @@ func TestBatchAssessmentPreservesRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	lint, sockets := groupRow(rows, "whole-lint"), groupRow(rows, "whole-sockets")
-	if script.starts != (proofStepCounts{selection: 1, assessment: 1}) || lint == nil || !lint.Resolved() ||
+	if script.starts != (proofStepCounts{assessment: 1}) || lint == nil || !lint.Resolved() ||
 		lint.Verdicts.GetAssertion().GetReason() != "lint passed" ||
 		sockets == nil || sockets.Disposition != proof.Outstanding ||
 		sockets.ApplicationID == "" || sockets.ApplicationID == lint.ApplicationID || sockets.VerdictID != "" ||

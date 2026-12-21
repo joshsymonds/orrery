@@ -115,6 +115,9 @@ func briefClose(base string) string {
 		"exit status. A pipeline is `bash -c '...'`, since the command runs its arguments without a shell. " +
 		"Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; " +
 		"omit unknowns and revise from prior pairs, completion errors (actual minus submitted) and `run_estimates`.\n" +
+		"For a known sequence of related development commands, propose the remaining exact argv arrays in related on the first command_start. " +
+		"In the same turn use the worktree root, same limit and credible common estimates for cores, memory, gpus and vram (explicit zeros for no GPU). Omit related for unknown demand, secrets or proof checks. " +
+		"Only the first command starts. Submit each next command separately after the previous one ends, without related. Warden decides whether to cover the sequence." + "\n" +
 		writerHistoryHint + "\n" + siblingHint + "\n" +
 		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. " +
 		"Ending your turn is your return.\n"

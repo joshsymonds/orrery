@@ -88,7 +88,7 @@ func checkSkewEvidence(t *testing.T, p *productionStages, row store.ChangeRow,
 	if err = check(true); !errors.Is(err, hostexec.ErrUnknownHost) {
 		t.Fatalf("replacement proof did not require its own member: %v", err)
 	}
-	checkReleaseCounts(t, 2, placement, script, 1, proofStepCounts{selection: 1, assessment: 2})
+	checkReleaseCounts(t, 2, placement, script, 1, proofStepCounts{assessment: 2})
 	writeRoutingFile(t, report, string(data))
 	req = passSkewStep(t, p, row, 2)
 	if err = check(true); !errors.Is(err, hostexec.ErrUnknownHost) {

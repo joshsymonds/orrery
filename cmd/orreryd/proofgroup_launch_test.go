@@ -620,11 +620,19 @@ func TestReviewedGroupSamplePolicy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s := newGroupStage(t)
+			// An eligible prior gives both members a real sampling choice.
+			// A mandatory first measurement has no selection turn.
+			s := measuredWriter(t)
+			assertOneGroupLaunch(t, s, "first measurement", groupObligations())
+			nextWriterCandidate(t, s, "check sampling policy")
+			s.placement.finish = false
+			before := s.placement.launches.Load()
+			var selections atomic.Int64
 			s.runs.Services.Model = proof.RespondFunc(
 				func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 					r, err := s.placement.Decide(ctx, j)
 					if rows := r.GetDecision().GetSelection().GetDispositions(); len(rows) == 1 {
+						selections.Add(1)
 						rows[0].Uncertainties = []string{"cost unknown"}
 						rows[0].SeparateSample = tc.sample
 					}
@@ -632,8 +640,11 @@ func TestReviewedGroupSamplePolicy(t *testing.T) {
 				},
 			)
 			err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", groupObligations(), nil)
-			if !errors.Is(err, proof.ErrUnavailable) || s.placement.launches.Load() != tc.want {
-				t.Fatalf("want %d launches, got %d: %v", tc.want, s.placement.launches.Load(), err)
+			if selections.Load() != 2 {
+				t.Fatalf("got %d sampling decisions, want 2", selections.Load())
+			}
+			if !errors.Is(err, proof.ErrUnavailable) || s.placement.launches.Load()-before != tc.want {
+				t.Fatalf("want %d launches, got %d: %v", tc.want, s.placement.launches.Load()-before, err)
 			}
 		})
 	}
