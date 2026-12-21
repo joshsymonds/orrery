@@ -26,7 +26,7 @@
       "additionalProperties": false,
       "properties": {
         "argv": {
-          "description": "Executable and arguments. Use bash -c for pipelines.",
+          "description": "Executable and arguments. Use paths relative to the checkout for project tools in argv and related. Use bash -c for pipelines.",
           "items": {
             "type": "string"
           },
