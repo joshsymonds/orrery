@@ -43,6 +43,38 @@ func TestEngineerChecksBeforeRunningGate(t *testing.T) {
 	}
 }
 
+func TestEngineerCorrectsDeclarationsBeforeGate(t *testing.T) {
+	t.Parallel()
+	dir, base := stepDoneRepo(t)
+	stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "retained"})
+	pools := &fakeGatePools{}
+	gate := stepDoneScript(t, "exit 0")
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) {
+		stepDoneWriting(dir, base, []string{gate}, time.Minute, pools)(cfg)
+		cfg.unjudged, cfg.role = true, "implementer"
+		cfg.returnCheck = func(context.Context, json.RawMessage) []string { return nil }
+	})
+	_, done := f.start(t)
+	for _, value := range []string{
+		`{"status":"DONE","declared_files":[{"path":"absent","reason":"reverted"}]}`,
+		`{"status":"DONE","gate_changes":[{"path":"absent","reason":"reverted"}]}`,
+		`{"status":"DONE","gate_changes":[{"path":"pkg/owned.txt","reason":"required"}]}`,
+	} {
+		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(value)})
+	}
+	waitRunEnd(t, done)
+	row := f.row(t)
+	if row.End != stepLoopEndDone || row.LoopRound != 3 || len(pools.requested()) != 1 {
+		t.Fatalf("end %q, requests %d, checks %+v", row.End, len(pools.requested()), row.Checks)
+	}
+	for i, field := range []string{"declared_files", "gate_changes"} {
+		check := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, i+1), "declarations")
+		if check.OK || !strings.Contains(check.Detail, field+" path absent from the checked diff: absent") {
+			t.Fatalf("missing correction for %s: %+v", field, check)
+		}
+	}
+}
+
 func TestEngineerResumeStoredReturnKeepsUnjudged(t *testing.T) {
 	t.Parallel()
 	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("met", "unnecessary")}}

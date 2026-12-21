@@ -94,6 +94,45 @@ func WriterWorkspaceFailure(ctx context.Context, host hostexec.Host, dir, revisi
 	return ""
 }
 
+// WriterDeclarationFailure checks only fresh exceptions on done against the
+// pinned candidate, both before the gate and again at the build guard.
+// A needs_context grant request may precede the edit it would authorize.
+func WriterDeclarationFailure(
+	ctx context.Context, host hostexec.Host, repo, base, head string, value json.RawMessage,
+) (string, error) {
+	var ret struct {
+		DeclaredFiles []store.DeclaredFile `json:"declared_files"`
+		GateChanges   []store.GateChange   `json:"gate_changes"`
+	}
+	if err := json.Unmarshal(value, &ret); err != nil {
+		return "", err
+	}
+	if len(ret.DeclaredFiles)+len(ret.GateChanges) == 0 {
+		return "", nil
+	}
+	out, err := host.Git(ctx, hostexec.GitCall{
+		Dir: repo, Args: []string{"diff", "--name-only", "-z", "--no-renames", base, head},
+	})
+	if err != nil {
+		return "", err
+	}
+	changed := make(map[string]bool)
+	for path := range strings.SplitSeq(string(out), "\x00") {
+		changed[path] = true
+	}
+	for _, file := range ret.DeclaredFiles {
+		if !changed[file.Path] {
+			return "declared_files path absent from the checked diff: " + file.Path, nil
+		}
+	}
+	for _, file := range ret.GateChanges {
+		if !changed[file.Path] {
+			return "gate_changes path absent from the checked diff: " + file.Path, nil
+		}
+	}
+	return "", nil
+}
+
 // stepGitHeadCheck passes when HEAD is the commit that commit resolves to.
 func stepGitHeadCheck(ctx context.Context, host hostexec.Host, dir, commit string) stepCheck {
 	want, err := stepGitResolve(ctx, host, dir, commit)

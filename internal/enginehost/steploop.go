@@ -1352,6 +1352,16 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 		checks = append(checks, stepLoopRecord(round, c))
 		passed = passed && c.OK
 	}
+	if passed && r.checkedImplementer() {
+		why, err := WriterDeclarationFailure(ctx, r.host, r.dir, r.start, ran[0].Revision, value)
+		if err != nil {
+			why = "check implementer declarations: " + err.Error()
+		}
+		if why != "" {
+			checks = append(checks, store.StepCheck{Round: round, Name: "declarations", Detail: why})
+			passed = false
+		}
+	}
 	if passed && isTaskGate(r.gateSource) {
 		r.beginGate()
 		check := r.taskGateCheck(ctx, round, commit)
