@@ -296,3 +296,61 @@ func TestSelectionOffersOnlyEligibleObservations(t *testing.T) {
 		t.Errorf("single exclusion must rule out reuse: %s", prompt)
 	}
 }
+
+// A restart may find a durable reuse choice whose application is still
+// missing. A slow application must not hold a different recipe's first offer.
+func TestMandatoryGroupStartsBeforeRestoredReview(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, b := changedGate(t)
+		r := rig.replay
+		r.auth.Access.Stage = rig.key
+		model := r.host.Services.Model.(ProofModel)
+		model.Steps = b.stageProbe
+		r.host.Services.Model = model
+		prior := stageFixture("prior", r)
+		c := prior.Set.Inputs.Receiver
+		c.Phase = "check-changed"
+		c.Scope.Base, c.Scope.Candidate = exclusionCommit, exclusionCommit
+		rig.in.Members = append([]StageMember{prior}, changedReaders(t, r, "proto", 2, 0)...)
+		ctx := t.Context()
+		var saved StageOutcome
+		p, err := rig.driver.prepareSelection(ctx, r.auth, rig.key, rig.in, prior, &saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, err := (proofAnswer{Action: "reuse", Reason: "matching inputs", Basis: "covered", Observation: "obs"}).decision(
+			p.judgment,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved.Choice = answer.GetDecision().GetSelection().Dispositions[0]
+		if err := p.driver.fileSelection(ctx, prior, p.judgment.Request, saved); err != nil {
+			t.Fatal(err)
+		}
+		r.entered, r.leave = make(chan struct{}), b.release
+		var out []StageOutcome
+		go func() { out, err = rig.driver.Drive(ctx, r.auth, rig.key, rig.in) }()
+		synctest.Wait()
+		if r.calls != 1 || !slices.Equal(b.groups(), []string{"proto-0+proto-1"}) || len(rig.filing.done) != 0 {
+			t.Errorf(
+				"during restored application: calls %d, groups %v, credits %d",
+				r.calls,
+				b.groups(),
+				len(rig.filing.done),
+			)
+		}
+		close(b.release)
+		synctest.Wait()
+		if err != nil || len(b.sets) != 1 || out[0].Choice.GetAction() != "reuse" || out[0].Review == nil ||
+			len(rig.filing.done) != 1 {
+			t.Fatalf(
+				"restored choice: %+v groups %v, credits %d, err %v",
+				out[0],
+				b.groups(),
+				len(rig.filing.done),
+				err,
+			)
+		}
+	})
+}

@@ -162,9 +162,10 @@ type offers struct {
 	review *releaseGroup
 }
 
-// prepareSelections files immediate choices and returns those needing judgment.
-func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
-	var prepared, pending, restored []pendingSelection
+// Read the entire inventory before deciding which rows could share.
+// A saved reuse decision can require a model, so leave its review for later.
+func (o *offers) readSelections(ctx context.Context) ([]pendingSelection, []pendingSelection) {
+	var prepared, restored []pendingSelection
 	for i, member := range o.in.Members {
 		p, err := o.d.prepareSelection(ctx, o.auth, o.key, o.in, member, &o.out[i])
 		if err != nil {
@@ -190,6 +191,13 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 			o.siblings = append(o.siblings, i)
 		}
 	}
+	return prepared, restored
+}
+
+// prepareSelections files immediate choices and returns those needing judgment.
+func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
+	prepared, restored := o.readSelections(ctx)
+	var pending []pendingSelection
 	forced := 0
 	for _, p := range prepared {
 		i := p.index
@@ -213,9 +221,20 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 	o.flush(ctx, false)
 	for _, p := range restored {
 		i := p.index
-		o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
+		o.errs[i] = o.resumeReuse(ctx, p)
 	}
 	return pending
+}
+
+func (o *offers) resumeReuse(ctx context.Context, p pendingSelection) error {
+	out := &o.out[p.index]
+	choice := out.Choice
+	out.Choice = nil
+	p.driver.tryReuse(ctx, p.member, choice, out)
+	if out.Choice == nil {
+		return proof.ErrUnavailable
+	}
+	return o.d.commitSelection(ctx, o.key, p, out)
 }
 
 // queue holds a run filed in this Drive until compatible siblings in this inventory have been judged.
@@ -866,14 +885,7 @@ func (d ProofStageDriver) commitSelection(
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("selection: %w", err)
 	}
-	if p.saved && out.Choice.Action == selectionReuse {
-		choice := out.Choice
-		out.Choice = nil
-		driver.tryReuse(ctx, member, choice, out)
-		if out.Choice == nil {
-			return proof.ErrUnavailable
-		}
-	} else if !p.saved {
+	if !p.saved {
 		if err := driver.fileSelection(ctx, member, req, *out); err != nil {
 			return err
 		}
