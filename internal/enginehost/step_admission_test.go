@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -168,5 +171,133 @@ func TestPauseAdmissionRestart(t *testing.T) {
 	}
 	if sessions.turns.Load() != 1 || len(allDueRows(t, f.store)) != 0 {
 		t.Fatalf("resume starts=%d, due=%v", sessions.turns.Load(), allDueRows(t, f.store))
+	}
+}
+
+// A pause queued during session startup must wait for registration. Exercise
+// cancellation at that exact point, then let a real pause drain the loop.
+func TestPauseAdmissionLaunching(t *testing.T) {
+	t.Parallel()
+	f := newStepCtlFixture(t)
+	createDuePassEpic(t, f.store)
+	ctx := t.Context()
+	start := stepStartReadOnly(stepGitTestRepo(t), "HEAD")
+	start.Epic, start.ID = duePassEpic, stepLoopID
+	entered, unblock := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(unblock) })
+	defer release()
+	f.sessions.onStart = func() { close(entered); <-unblock }
+	started := make(chan error, 1)
+	go func() { _, err := f.steps.Start(ctx, start); started <- err }()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-entered:
+	case err := <-started:
+		t.Fatalf("start returned early: %v", err)
+	case <-guard:
+		t.Fatal("start never reached launch")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		pauseCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- f.store.PauseEpic(pauseCtx, duePassEpic, store.Maker{By: store.MakerOwner}, time.Now())
+		}()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("pause crossed launch: %v", err)
+		default:
+		}
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel pause: %v", err)
+		}
+	})
+	if duePassEpicPaused(t, f.store) {
+		t.Fatal("pause durable before launch completed")
+	}
+	svc := epicService{epics: f.store, steps: f.steps}
+	paused := make(chan error, 1)
+	go func() {
+		_, err := svc.PauseEpic(ctx, connect.NewRequest(&v1.PauseEpicRequest{Id: duePassEpic}))
+		paused <- err
+	}()
+	release()
+	if err := <-started; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-paused; err != nil {
+		t.Fatal(err)
+	}
+	if row, err := f.store.Step(ctx, start.ID); err != nil || row.Reason != store.ChangePauseReason || len(f.sessions.stoppedIDs()) != 1 {
+		t.Fatalf("end=%s reason=%s stops=%v err=%v", row.End, row.Reason, f.sessions.stoppedIDs(), err)
+	}
+}
+
+func TestPauseAdmissionContinuation(t *testing.T) {
+	t.Parallel()
+	f := newStepLoopFixture(t, nil)
+	f.run.epic = duePassEpic
+	createDuePassEpic(t, f.store)
+	freeDuePassTurnToLimit(t, f.store, claimDuePassTurn(t, f.store), time.Unix(probeResetUnix, 0))
+	err := f.run.continueStep(t.Context(), StepPrompt{Text: "continue", Sender: store.PromptSenderEngine})
+	if !errors.Is(err, store.ErrChangePaused) || len(f.sessions.continuedTexts()) != 0 {
+		t.Fatalf("follow-up launched %v, %v", f.sessions.continuedTexts(), err)
+	}
+	row, err := f.store.Step(t.Context(), stepLoopID)
+	if err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
+		t.Fatalf("follow-up end %q %q, %v", row.End, row.Reason, err)
+	}
+	if head, err := f.store.Epic(t.Context(), duePassEpic); err != nil || head.PauseSource != "limit" {
+		t.Fatalf("source=%q, %v", head.PauseSource, err)
+	}
+}
+
+func TestPauseAdmissionJudge(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: haikuSuccessLine}), Environ: haikuEnviron()})
+	f := newJudgeLoopFixture(t, h, func(cfg *stepRunConfig) { cfg.epic = duePassEpic })
+	createDuePassEpic(t, f.store)
+	if err := f.store.PauseEpic(t.Context(), duePassEpic, store.Maker{By: store.MakerOwner}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.run.judgeReturn(t.Context(), 1, []byte(`{"status":"DONE"}`), "", stepLoopDone, nil)
+	if _, err := os.Stat(filepath.Join(dir, "runs")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("judge ran under pause: %v", err)
+	}
+	if row, err := f.store.Step(t.Context(), stepLoopID); err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
+		t.Fatalf("judge end %q %q, %v", row.End, row.Reason, err)
+	}
+}
+
+func TestPauseAdmissionProofRefusal(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"", stepLoopID} {
+		steps := &evidenceRunSteps{judges: []evidenceRunJudge{{err: store.ErrChangePaused}}}
+		model := ProofModel{Steps: steps, Start: StepStart{ID: id, Epic: duePassEpic}}
+		_, err := model.startJudge(t.Context(), model.Start)
+		if !errors.Is(err, store.ErrChangePaused) || !errors.Is(err, proof.ErrUnavailable) {
+			t.Errorf("id=%q lost transient pause: %v", id, err)
+		}
+	}
+}
+
+func TestPauseAdmissionEvidenceRefusal(t *testing.T) {
+	t.Parallel()
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, t.TempDir(), evidenceRunItem(), evidenceRunItem())
+	steps := &taskVersionRecordingSteps{EvidenceSteps: &evidenceRunSteps{judges: []evidenceRunJudge{
+		{err: store.ErrChangePaused}, evidenceRunHolds(),
+	}}}
+	ev := evidenceRunNew(t, st, steps)
+	// The pause ended just before the launch refusal reached the judge.
+	id, reason := ev.startJudge(t.Context(), "/repo", carryTestRun("run", "rev"), 1)
+	starts := steps.recorded()
+	if id == "" || reason != "" || len(starts) != 2 || starts[0].ID != starts[1].ID {
+		t.Fatalf("judge=%q refusal=%q starts=%d", id, reason, len(starts))
 	}
 }
