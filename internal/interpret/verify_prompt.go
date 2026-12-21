@@ -22,13 +22,13 @@ func cappedLines(text string) []string {
 // doneGateLines returns each Done gate of gates, in order, as a verification reads it. A command gate is `- <name>:
 // command <argv>` with its argv as a JSON array, then its limit, the pools it needs, `always: runs on every
 // verification, whatever the choice says` when it is declared always, and its note when it has one. A gate that does
-// not resolve is `- <name>: does not resolve: <why>`, with the line that says it runs whatever the choice says.
+// not resolve is `- <name>: does not resolve: <why>`, and prevents a successful selection.
 func doneGateLines(gates []resolvedGate) []string {
 	lines := make([]string, 0, 4*len(gates))
 	for _, gate := range gates {
 		if gate.unresolved != "" {
 			lines = append(lines, fmt.Sprintf("- %s: does not resolve: %s", gate.name, gate.unresolved),
-				"  it runs whatever the choice says, and fails as a gate that does not resolve does")
+				"  this gate cannot be skipped or run until it resolves")
 			continue
 		}
 		needs := make([]string, 0, len(gate.gate.Needs))

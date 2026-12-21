@@ -29,31 +29,24 @@ var taskIntegratorRole string
 // taskWorktree is the name of the worktree a task integrator round runs in under the directory of the round.
 const taskWorktree = "wt"
 
-// The verdicts a task integrator returns: merged when it commits the task's revision merged into the candidate, and
-// clash when the two sides cannot both hold. A round is recorded with the same verdicts.
+// The verdicts a task integrator round records: merged when it commits the task's revision merged into the candidate, and
+// clash when the two sides cannot both hold.
 const (
 	verdictMerged = kinds.RoundMerged
 	verdictClash  = kinds.RoundClash
 )
 
-// TaskIntegratorSchema is the schema the task integrator returns: its status, its verdict, the merge commit when the
-// verdict is merged, the account of the merge or the reason for clash, and each change outside the conflicts.
-const TaskIntegratorSchema = `{
-  "title": "Task integrator return",
+// TaskIntegratorSchema and TakeMainSchema share one answer. A clash is a
+// non-success status so the step loop leaves the conflicted checkout intact.
+const TaskIntegratorSchema = `{"title":"Task integrator return",` + mergeAnswerSchema
+
+const mergeAnswerSchema = `
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "verdict", "commit", "explanation", "other_changes"],
+  "required": ["status", "explanation"],
   "properties": {
-    "status": {"type": "string", "enum": ["done"]},
-    "verdict": {"type": "string", "enum": ["merged", "clash"]},
-    "commit": {
-      "type": "string",
-      "description": "The full id of the merge commit when verdict is merged; empty when verdict is clash."
-    },
-    "explanation": {
-      "type": "string",
-      "description": "When verdict is clash, why both sides cannot hold, path by path; otherwise the account of the merge."
-    },
+    "status": {"type": "string", "enum": ["done", "clash"]},
+    "explanation": {"type": "string", "description": "What the merge preserves, or why both sides cannot hold, path by path."},
     "other_changes": {
       "type": "array",
       "items": {
@@ -66,35 +59,35 @@ const TaskIntegratorSchema = `{
   }
 }`
 
-// taskIntegratorReturn is the structured return of a task integrator. Its other_changes are read by
-// parseTaskIntegratorReturn, as the release integrator's are.
 type taskIntegratorReturn struct {
-	Verdict      string                 `json:"verdict"`
-	Commit       string                 `json:"commit"`
+	Status       string                 `json:"status"`
 	Explanation  string                 `json:"explanation"`
 	OtherChanges []taskIntegratorChange `json:"-"`
+	// Legacy rows name the verdict and commit. New rows bind these after decoding.
+	Verdict string `json:"verdict"`
+	Commit  string `json:"commit"`
+	legacy  bool
 }
 
-// taskIntegratorChange is one change a task integrator made outside the conflicts: the path and why the task needed it.
 type taskIntegratorChange struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
 }
 
-// parseTaskIntegratorReturn decodes raw, a task integrator's return, with its other_changes. A return that is not a
-// JSON object of that shape is an error.
-func parseTaskIntegratorReturn(raw []byte) (taskIntegratorReturn, error) {
+func parseTaskIntegratorReturn(raw []byte, legacy bool) (taskIntegratorReturn, error) {
 	var ret taskIntegratorReturn
-	if err := json.Unmarshal(raw, &ret); err != nil {
-		return taskIntegratorReturn{}, fmt.Errorf("the return is not a JSON object: %w", err)
+	if err := decodeMergeAnswer(raw, &ret, &ret.OtherChanges); err != nil {
+		return ret, err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return taskIntegratorReturn{}, fmt.Errorf("the return is not a JSON object: %w", err)
-	}
-	if changes, ok := fields[otherChangesKey]; ok {
-		if err := json.Unmarshal(changes, &ret.OtherChanges); err != nil {
-			return taskIntegratorReturn{}, fmt.Errorf("%s: %w", otherChangesKey, err)
+	ret.legacy = legacy
+	if !legacy {
+		if ret.Commit != "" || ret.Verdict != "" {
+			return ret, errors.New("commit: omit commit and verdict, return status done or clash")
+		}
+		if ret.Status == releaseDone {
+			ret.Verdict = verdictMerged
+		} else if ret.Status == verdictClash {
+			ret.Verdict = verdictClash
 		}
 	}
 	return ret, nil
@@ -127,17 +120,26 @@ func taskIntegratorCheck(
 		return nil, err
 	}
 	return func(ctx context.Context, value json.RawMessage) []string {
-		ret, decodeErr := parseTaskIntegratorReturn(value)
+		ret, decodeErr := parseTaskIntegratorReturn(value, false)
 		if decodeErr != nil {
-			return []string{"task integrator return: " + decodeErr.Error()}
+			return []string{decodeErr.Error()}
 		}
 		switch ret.Verdict {
 		case verdictMerged:
-			return integratorFailures(ctx, host, merge, tree, mergedAsIntegrator(ret))
+			head, headErr := mergeHead(ctx, host, merge.worktree)
+			if headErr != nil {
+				return []string{"head: " + headErr.Error()}
+			}
+			ret.Commit = head
+			failures := integratorFailures(ctx, host, merge, tree, mergedAsIntegrator(ret))
+			if strings.TrimSpace(ret.Explanation) == "" {
+				failures = append(failures, "explanation: describe what the resolution preserves")
+			}
+			return failures
 		case verdictClash:
 			return clashFailures(ret)
 		default:
-			return []string{fmt.Sprintf("verdict: %q is neither %s nor %s", ret.Verdict, verdictMerged, verdictClash)}
+			return []string{"status: return done or clash"}
 		}
 	}, nil
 }
@@ -149,7 +151,7 @@ func mergedAsIntegrator(ret taskIntegratorReturn) integratorReturn {
 	for _, change := range ret.OtherChanges {
 		changes = append(changes, integratorChange{Path: change.Path, Change: change.Reason})
 	}
-	return integratorReturn{Commit: ret.Commit, OtherChanges: changes}
+	return integratorReturn{Commit: ret.Commit, OtherChanges: changes, legacy: ret.legacy}
 }
 
 // clashFailures returns the lines on which the clash return ret fails: it gives no explanation, or it names a commit.
@@ -157,6 +159,9 @@ func clashFailures(ret taskIntegratorReturn) []string {
 	var failures []string
 	if strings.TrimSpace(ret.Explanation) == "" {
 		failures = append(failures, "explanation: a clash return says why both sides cannot hold")
+	}
+	if !ret.legacy && ret.OtherChanges != nil {
+		failures = append(failures, "other_changes: omit this field on clash")
 	}
 	if strings.TrimSpace(ret.Commit) != "" {
 		failures = append(failures, "commit: a clash return names no commit, so it must be empty")
@@ -270,9 +275,9 @@ func (r *Runner) taskRoundStart(
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
-		ID: act.IDs[0], Agent: role.Name, Prompt: prompt, Schema: TaskIntegratorSchema, Workspace: merge.worktree,
+		ID: act.IDs[0], Agent: role.Name, Prompt: withDecisions(prompt, epic), Schema: TaskIntegratorSchema, Workspace: merge.worktree,
 		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path, ReturnCheck: check,
-		Role:    "task-integrator",
+		Role: "task-integrator", Unjudged: true,
 		Purpose: fmt.Sprintf("Integrate T%d into %s.", task.Seq, build.Slug(epic.ID)),
 	}, nil
 }
@@ -291,7 +296,7 @@ func (r *Runner) recordTaskRound(ctx context.Context, epic store.ChangeRow, act 
 	}
 	dir := r.taskRoundDir(act.IDs[0])
 	seq := act.Tasks[0]
-	verdict, err := r.judgeTaskRound(ctx, epic, row, seq, taskMigrationCheck(act.Run.Result, row.Revision))
+	verdict, err := r.judgeTaskRound(ctx, epic, row, seq, act.Run)
 	if err != nil {
 		return err
 	}
@@ -317,31 +322,53 @@ type roundVerdict struct {
 	verdict, head, explanation, signature string
 }
 
-// decodeTaskReturn returns the return a step stored as raw, with "" as its reason, or the reason raw is not one.
-func decodeTaskReturn(raw string) (taskIntegratorReturn, string) {
-	ret, err := parseTaskIntegratorReturn([]byte(raw))
+// decodeTaskReturn preserves the old done+verdict interpretation only for
+// existing assignments. Never promote a stopped turn or an unverified HEAD.
+func decodeTaskReturn(row store.StepRow, schema, oldSchema string) (taskIntegratorReturn, string) {
+	legacy := priorSchema(row.Schema, oldSchema)
+	if !legacy && row.Schema != schema {
+		return taskIntegratorReturn{}, "the stored merge assignment changed"
+	}
+	ret, err := parseTaskIntegratorReturn([]byte(row.Result), legacy)
 	if err != nil {
-		return taskIntegratorReturn{}, err.Error()
+		return ret, err.Error()
+	}
+	if !legacy {
+		if row.Status != ret.Status || (row.End == stepReturned) != (ret.Status == verdictClash) {
+			return ret, "the stored end and merge status disagree"
+		}
+		if ret.Verdict == verdictMerged {
+			ret.Commit = checkedHead(row)
+			if ret.Commit == "" || strings.TrimSpace(ret.Explanation) == "" {
+				return ret, "a completed merge needs its checked HEAD and explanation"
+			}
+		}
 	}
 	return ret, ""
 }
 
+func returnedClash(row store.StepRow, schema string) bool {
+	return row.Schema == schema && row.End == stepReturned && row.Status == verdictClash
+}
+
 // judgeTaskRound returns the verdict the step row of the round of task seq records. A step that did not end done, or
-// whose return does not decode, is ended with how it ended. The return is checked again here, because a return stored
-// after a restart is not checked by its return check: a merged return whose commit fails the engine's checks, its
-// migration check among them (check), or a clash that names a commit or gives no explanation, is ended too.
+// whose return does not decode, is ended with how it ended. Repeat the merge and migration checks before recording,
+// including after a restart, and refuse an unsupported clash.
 func (r *Runner) judgeTaskRound(
-	ctx context.Context, epic store.ChangeRow, row store.StepRow, seq int64, check migrationCheck,
+	ctx context.Context, epic store.ChangeRow, row store.StepRow, seq int64, run store.NodeRun,
 ) (roundVerdict, error) {
-	if row.End != releaseDone {
+	if row.End != releaseDone && !returnedClash(row, TaskIntegratorSchema) {
 		return roundVerdict{
 			verdict: kinds.RoundEnded, explanation: releaseEndReason("task integrator", row),
 			signature: "end " + kinds.StepSignature(row),
 		}, nil
 	}
-	ret, reason := decodeTaskReturn(row.Result)
+	ret, reason := decodeTaskReturn(row, TaskIntegratorSchema, oldTaskSchema)
 	if reason != "" {
 		return roundVerdict{verdict: kinds.RoundEnded, explanation: reason, signature: kinds.RoundUndecodable}, nil
+	}
+	if !ret.legacy && (row.Revision != run.Revision || row.Workspace != filepath.Join(r.taskRoundDir(row.ID), taskWorktree)) {
+		return roundVerdict{verdict: kinds.RoundEnded, explanation: "the task merge assignment changed", signature: kinds.RoundUndecodable}, nil
 	}
 	task, found := taskBySeq(epic.Tasks, seq)
 	if !found {
@@ -349,7 +376,7 @@ func (r *Runner) judgeTaskRound(
 	}
 	merge := integratorMerge{
 		repo: epic.Repository, worktree: row.Workspace, tip: row.Revision, origin: task.Build.Revision,
-		migrations: check,
+		migrations: taskMigrationCheck(run.Result, row.Revision),
 	}
 	host, err := r.hostOf(epic)
 	if err != nil {
@@ -375,13 +402,13 @@ func (r *Runner) judgeTaskRound(
 	default:
 		return roundVerdict{
 			verdict:     kinds.RoundEnded,
-			explanation: fmt.Sprintf("verdict: %q is neither %s nor %s", ret.Verdict, verdictMerged, verdictClash),
+			explanation: "the return gave no merge or clash verdict",
 			signature:   kinds.RoundBadVerdict,
 		}, nil
 	}
 }
 
-// judgeMerged returns the verdict of a merged return ret: merged with the commit it names when the commit passes the
+// judgeMerged returns the verdict of a merged return ret: merged with the checked HEAD when the commit passes the
 // engine's checks, and ended with each check it fails otherwise.
 func judgeMerged(
 	ctx context.Context, host hostexec.Host, merge integratorMerge, ret taskIntegratorReturn,

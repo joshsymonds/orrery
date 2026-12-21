@@ -447,7 +447,7 @@ func TestIntegrateConflictLeavesTaskOutAndNoTrigger(t *testing.T) {
 	w.accept(2, w.base, second)
 	w.pass()
 	candidate := w.candidate(integrateBatch)
-	endTaskStep(t, w.s, workID(t, w.s, integrateBatch, "task integrator T2 1"), "done", "done",
+	endTaskStep(t, w.s, workID(t, w.s, integrateBatch, "task integrator T2 1"), "returned", "clash",
 		taskReturn(verdictClash, "", "both sides decide b.go"))
 	w.pass()
 	w.endGate(integrateBatch, 0, "")

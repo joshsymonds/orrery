@@ -38,12 +38,9 @@ const OrdinaryIntegratorSchema = `{
   "title": "Release integrator return",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "status", "commit", "resolutions", "other_changes", "checks", "gates", "reviews", "unresolved", "evidence"
-  ],
+  "required": ["status"],
   "properties": {
     "status": {"type": "string", "enum": ["done", "blocked"]},
-    "commit": {"type": "string"},
     "resolutions": {
       "type": "array",
       "items": {
@@ -67,15 +64,6 @@ const OrdinaryIntegratorSchema = `{
         "additionalProperties": false,
         "required": ["path", "change"],
         "properties": {"path": {"type": "string"}, "change": {"type": "string"}}
-      }
-    },
-    "checks": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["command", "result"],
-        "properties": {"command": {"type": "string"}, "result": {"type": "string"}}
       }
     },
     "gates": {
@@ -126,7 +114,7 @@ const OrdinaryIntegratorSchema = `{
         }
       }
     },
-    "evidence": {"type": "string"}
+    "evidence": {"type": "string", "description": "On done, what inspection established and remaining risks. On blocked without unresolved paths, the blocker and evidence."}
   }
 }`
 
@@ -143,6 +131,7 @@ type integratorReturn struct {
 		Kept string `json:"kept"`
 	} `json:"resolutions"`
 	OtherChanges []integratorChange `json:"-"`
+	legacy       bool
 	Checks       []struct {
 		Command string `json:"command"`
 		Result  string `json:"result"`
@@ -161,25 +150,33 @@ type integratorReview struct {
 	Reason   string `json:"reason"`
 }
 
-// otherChangesKey is the key of the changes a release integrator's return lists outside the conflicts, which
-// parseIntegratorReturn reads into its OtherChanges.
-const otherChangesKey = "other_changes"
+// storedIntegratorReturn binds the choice to the controller's own receipt.
+// Gate launch, recovery and publication all read the same binding.
+func storedIntegratorReturn(row store.StepRow) (integratorReturn, error) {
+	legacy := priorSchema(row.Schema, oldIntegratorSchema)
+	if !legacy && row.Schema != OrdinaryIntegratorSchema {
+		return integratorReturn{}, errors.New("unknown merge assignment")
+	}
+	ret, err := parseIntegratorReturn([]byte(row.Result))
+	ret.legacy = legacy
+	if !legacy && err == nil {
+		if ret.Commit != "" || ret.Checks != nil {
+			return ret, errors.New("unexpected commit or checks in merge answer")
+		}
+		if row.End == releaseDone {
+			ret.Commit = checkedHead(row)
+			if ret.Commit == "" || ret.Status != releaseDone {
+				return ret, errors.New("missing checked HEAD for the completed merge")
+			}
+		}
+	}
+	return ret, err
+}
 
-// parseIntegratorReturn decodes raw, a release integrator's return, with its other_changes. A return that is not a JSON
-// object of that shape is an error.
 func parseIntegratorReturn(raw []byte) (integratorReturn, error) {
 	var ret integratorReturn
-	if err := json.Unmarshal(raw, &ret); err != nil {
-		return integratorReturn{}, fmt.Errorf("the return is not a JSON object: %w", err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return integratorReturn{}, fmt.Errorf("the return is not a JSON object: %w", err)
-	}
-	if changes, ok := fields[otherChangesKey]; ok {
-		if err := json.Unmarshal(changes, &ret.OtherChanges); err != nil {
-			return integratorReturn{}, fmt.Errorf("%s: %w", otherChangesKey, err)
-		}
+	if err := decodeMergeAnswer(raw, &ret, &ret.OtherChanges); err != nil {
+		return ret, err
 	}
 	return ret, nil
 }
@@ -460,12 +457,15 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 		return err
 	}
 	merge := releaseMerge(epic.Repository, row.Workspace, result)
-	ret, decodeErr := parseIntegratorReturn([]byte(row.Result))
+	ret, decodeErr := storedIntegratorReturn(row)
 	run := store.ReleaseRun{
 		Part: store.ReleasePartIntegrator, Position: position, Attempt: act.Run.Attempt, Step: integratorStepName,
 		Start: merge.tip, End: row.End, Evidence: ret.Evidence, At: at,
 	}
-	assignmentMatches := row.Schema == OrdinaryIntegratorSchema
+	assignmentMatches := r.matchesIntegrator(flow, act, row, merge.tip)
+	if !ret.legacy && decodeErr == nil {
+		decodeErr = storedMergeShape(row, ret, merge.conflicts)
+	}
 	replan := false
 	var reviews []store.ReleaseRun
 	switch {
@@ -479,7 +479,7 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	case row.End == stepReturned && ret.Status == releaseBlocked && decodeErr == nil:
 		run.Reason = blockedReason(merge, ret)
 		replan = namesDecisions(ret)
-	case row.End == releaseDone:
+	case decodeErr != nil && (row.End == releaseDone || row.End == stepReturned):
 		run.Reason = integratorReason(merge) + "; " + decodeErr.Error()
 	default:
 		run.Reason = integratorReason(merge) + "; " + releaseEndReason("release integrator", row)
@@ -488,6 +488,28 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 		run.Reason = withLines(run.Reason, failedAssignmentLines(assignmentMatches, decodeErr, ret))
 	}
 	return r.saveIntegratorRound(ctx, epic.ID, run, replan, reviews)
+}
+
+func (r *Runner) matchesIntegrator(flow store.EpicFlow, act Action, row store.StepRow, tip string) bool {
+	if row.Revision != tip || row.Epic != flow.Epic.ID || row.Task != act.Path || row.ReadOnly ||
+		row.ID != kinds.IntegratorStepID(act.Run, flow.Releases) {
+		return false
+	}
+	if priorSchema(row.Schema, oldIntegratorSchema) {
+		return true
+	}
+	dir, err := r.integratorDir(act.Run)
+	return err == nil && row.Schema == OrdinaryIntegratorSchema && row.Workspace == filepath.Join(dir, releaseWorktree)
+}
+
+func storedMergeShape(row store.StepRow, ret integratorReturn, conflicts []string) error {
+	if row.Status != ret.Status || (row.End == stepReturned) != (ret.Status == releaseBlocked) {
+		return errors.New("stored end and merge status disagree")
+	}
+	if failures := integratorShape(ret, conflicts); len(failures) > 0 {
+		return errors.New(strings.Join(failures, "; "))
+	}
+	return nil
 }
 
 // Only an intact return for this assignment can explain a failed merge's gate choices.
@@ -529,6 +551,12 @@ func (r *Runner) passIntegrator(
 		run.Reason = integratorReason(merge) + "; the release integrator's gate choice was refused: " +
 			strings.Join(refused, "; ")
 		return run, nil, nil
+	}
+	if !ret.legacy {
+		if refused := reviewChoiceFailures(ret, reviewerNames(facts.earlier), false); len(refused) > 0 {
+			run.Reason = integratorReason(merge) + "; " + strings.Join(refused, "; ")
+			return run, nil, nil
+		}
 	}
 	head, failures, err := r.integratorCommitOf(ctx, epic, merge, ret)
 	if err != nil {
@@ -612,7 +640,7 @@ func (r *Runner) integratorCommitOf(
 	return integratorCommit(ctx, host, merge, ret)
 }
 
-// integratorCommit resolves the commit the done return ret names in the worktree of merge on host, and runs the engine's
+// integratorCommit resolves the checked commit of ret in the worktree of merge on host, and runs the engine's
 // checks on it again before it is pinned. It returns the commit and each check it fails.
 func integratorCommit(
 	ctx context.Context, host hostexec.Host, merge integratorMerge, ret integratorReturn,
@@ -625,11 +653,12 @@ func integratorCommit(
 	if len(failures) > 0 {
 		return "", failures, nil
 	}
-	head, err := gitOutput(ctx, host, merge.worktree, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil {
-		return "", nil, err
+	if !ret.legacy {
+		if why := checkoutFailure(ctx, host, merge.worktree, ret.Commit); why != "" {
+			return "", []string{"head: " + why}, nil
+		}
 	}
-	return strings.TrimSpace(head), nil, nil
+	return ret.Commit, nil, nil
 }
 
 // mergeTreeOf returns the tree git's merge of origin's commit into the release tip writes on host, with the conflicted
@@ -651,6 +680,12 @@ func mergeTreeOf(ctx context.Context, host hostexec.Host, merge integratorMerge)
 func integratorCheck(
 	ctx context.Context, host hostexec.Host, merge integratorMerge, facts integratorFacts,
 ) (func(context.Context, json.RawMessage) []string, error) {
+	return releaseMergeCheck(ctx, host, merge, facts, false)
+}
+
+func releaseMergeCheck(
+	ctx context.Context, host hostexec.Host, merge integratorMerge, facts integratorFacts, legacy bool,
+) (func(context.Context, json.RawMessage) []string, error) {
 	tree, err := mergeTreeOf(ctx, host, merge)
 	if err != nil {
 		return nil, err
@@ -660,6 +695,17 @@ func integratorCheck(
 		ret, decodeErr := parseIntegratorReturn(value)
 		if decodeErr != nil {
 			return []string{"release integrator return: " + decodeErr.Error()}
+		}
+		ret.legacy = legacy
+		if !legacy && (ret.Commit != "" || ret.Checks != nil) {
+			return []string{"omit commit and checks, the controller records both"}
+		}
+		if !legacy && ret.Status == releaseDone {
+			head, headErr := mergeHead(ctx, host, merge.worktree)
+			if headErr != nil {
+				return []string{"head: " + headErr.Error()}
+			}
+			ret.Commit = head
 		}
 		failures := integratorShape(ret, merge.conflicts)
 		if ret.Status != releaseDone {
@@ -676,7 +722,13 @@ func integratorCheck(
 // release reviewer of listed, the reviewers whose earlier verdicts the prompt lists, and none for any other reviewer,
 // so a prompt that lists none takes none.
 func integratorChoiceShape(ret integratorReturn, gates []kinds.DoneGate, listed []string) []string {
-	failures := kinds.GateChoiceFailures(gates, ret.Gates)
+	return append(kinds.GateChoiceFailures(gates, ret.Gates), reviewChoiceFailures(ret, listed, true)...)
+}
+
+// A live offer requires a decision for every earlier review. A missing
+// stored decision never carries a verdict forward. settleReviews reruns it.
+func reviewChoiceFailures(ret integratorReturn, listed []string, requireAll bool) []string {
+	var failures []string
 	counts := make(map[string]int, len(ret.Reviews))
 	for _, review := range ret.Reviews {
 		if !slices.Contains(listed, review.Reviewer) {
@@ -689,6 +741,8 @@ func integratorChoiceShape(ret integratorReturn, gates []kinds.DoneGate, listed 
 	for _, name := range listed {
 		i := slices.IndexFunc(ret.Reviews, func(review integratorReview) bool { return review.Reviewer == name })
 		switch {
+		case i < 0 && !requireAll:
+			continue
 		case i < 0:
 			failures = append(failures, fmt.Sprintf(
 				"reviews: release reviewer %s is not named; say whether its earlier verdict stands for the merge, "+
@@ -705,28 +759,66 @@ func integratorChoiceShape(ret integratorReturn, gates []kinds.DoneGate, listed 
 	return failures
 }
 
-// integratorShape returns the lines on which the shape of ret fails. A done return names its commit, has exactly one
-// resolution for each conflicted path and none for any other path, so a clean merge has none, lists at least one
-// command it ran to verify the merged tree, leaves unresolved empty and gives evidence; its gate choice and reviews are
-// integratorChoiceShape's. A blocked return names no commit, and gives unresolved or evidence.
-func integratorShape(ret integratorReturn, conflicts []string) []string {
-	if ret.Status != releaseDone {
-		var failures []string
-		if ret.Commit != "" {
-			failures = append(failures, "commit: a blocked return names no commit, so it must be empty")
-		}
-		if len(ret.Unresolved) == 0 && strings.TrimSpace(ret.Evidence) == "" {
-			failures = append(failures, "unresolved: a blocked return names each path it stopped on, or gives evidence")
-		}
+// An interaction may need a candidate change even on a clean merge.
+// Unresolved decisions therefore need not be Git conflict paths.
+func blockedFailures(ret integratorReturn) []string {
+	var failures []string
+	if ret.Commit != "" {
+		failures = append(failures, "commit: a blocked return names no commit")
+	}
+	if len(ret.Unresolved) == 0 && strings.TrimSpace(ret.Evidence) == "" {
+		failures = append(failures, "unresolved: a blocked return names each path it stopped on, or gives evidence")
+	}
+	if ret.legacy {
 		return failures
 	}
+	if ret.Resolutions != nil || ret.OtherChanges != nil || ret.Gates != nil || ret.Reviews != nil || ret.Checks != nil {
+		failures = append(failures, "blocked: omit resolutions, other_changes, gates, reviews and checks")
+	}
+	seen := make(map[string]bool)
+	for _, u := range ret.Unresolved {
+		if seen[u.Path] || strings.TrimSpace(u.Path) == "" || strings.TrimSpace(u.Candidate) == "" ||
+			strings.TrimSpace(u.Origin) == "" || strings.TrimSpace(u.Decision) == "" ||
+			(u.Side != "merge" && u.Side != "candidate") {
+			failures = append(failures, "unresolved: give each path once with both intents, decision and side")
+		}
+		seen[u.Path] = true
+	}
+	return failures
+}
+
+func integratorShape(ret integratorReturn, conflicts []string) []string {
+	if ret.Status == releaseBlocked {
+		return blockedFailures(ret)
+	}
+	if ret.Status != releaseDone {
+		return []string{"status: return done or blocked"}
+	}
 	var failures []string
-	if strings.TrimSpace(ret.Commit) == "" {
+	if ret.legacy && strings.TrimSpace(ret.Commit) == "" {
 		failures = append(failures, "commit: a done return names the full id of the merge commit")
 	}
+	failures = append(failures, resolutionFailures(ret, conflicts)...)
+	if ret.legacy && len(ret.Checks) == 0 {
+		failures = append(failures, "checks: a done return lists each command it ran to verify the merged tree")
+	}
+	if len(ret.Unresolved) > 0 || (!ret.legacy && ret.Unresolved != nil) {
+		failures = append(failures, "unresolved: omit this field on done")
+	}
+	if strings.TrimSpace(ret.Evidence) == "" {
+		failures = append(failures, "evidence: a done return gives an account of the merge")
+	}
+	return failures
+}
+
+func resolutionFailures(ret integratorReturn, conflicts []string) []string {
+	var failures []string
 	counts := make(map[string]int, len(ret.Resolutions))
 	for _, resolution := range ret.Resolutions {
 		counts[resolution.Path]++
+		if !ret.legacy && strings.TrimSpace(resolution.Kept) == "" {
+			failures = append(failures, "resolutions: explain what each side kept for "+resolution.Path)
+		}
 	}
 	for _, path := range conflicts {
 		switch counts[path] {
@@ -745,19 +837,10 @@ func integratorShape(ret integratorReturn, conflicts []string) []string {
 				resolution.Path))
 		}
 	}
-	if len(ret.Checks) == 0 {
-		failures = append(failures, "checks: a done return lists each command it ran to verify the merged tree")
-	}
-	if len(ret.Unresolved) > 0 {
-		failures = append(failures, "unresolved: a done return stopped on no path, so it must be empty")
-	}
-	if strings.TrimSpace(ret.Evidence) == "" {
-		failures = append(failures, "evidence: a done return gives an account of the merge")
-	}
 	return failures
 }
 
-// integratorFailures returns the lines on which the commit a done return ret names fails the engine's checks, in the
+// integratorFailures returns the lines on which the commit bound to ret fails the engine's checks, in the
 // worktree of merge on host, against tree, the tree git's own merge writes. HEAD is the commit. The commit's parents are
 // exactly the release tip and then origin's commit, or the tip alone for a held merge, so it is one commit on the tip
 // and the only one. git ls-files -u lists no path. No path the commit changes from either parent holds a conflict-marker
@@ -902,6 +985,16 @@ func unlistedFailure(
 	if err != nil {
 		return fmt.Sprintf("other_changes: %v", err)
 	}
+	if !ret.legacy {
+		seen := make(map[string]bool)
+		for _, change := range ret.OtherChanges {
+			if seen[change.Path] || !slices.Contains(differ, change.Path) || slices.Contains(merge.conflicts, change.Path) ||
+				strings.TrimSpace(change.Change) == "" {
+				return fmt.Sprintf("other_changes: list each changed non-conflict path once with its reason, check %q", change.Path)
+			}
+			seen[change.Path] = true
+		}
+	}
 	var unlisted []string
 	for _, path := range differ {
 		listed := slices.ContainsFunc(ret.OtherChanges, func(change integratorChange) bool {
@@ -999,7 +1092,8 @@ func cutText(text string, limit int) string {
 // epic's Done gates, resolved on the host the row's epic names in hosts at the epic's base commit as a runner resolves
 // them, and the earlier verdicts of the release reviewers the epic's rows hold. Its git runs on that host. A gate
 // triage step's is kinds.TriageFailures against the check it triages, read from the store as its start read it
-// (readoptTriageCheck). Any other row gets a nil check. A release run that is not running, an integrator row whose id
+// (readoptTriageCheck). Task and TakeMain merges restore their current round (readoptMergeCheck).
+// Any other row gets a nil check. A release run that is not running, an integrator row whose id
 // is not the id the run's round has at its attempt and generation (kinds.IntegratorStepID), such as a step an earlier
 // orreryd started under an earlier work part, a Result that merges no origin commit into the row's revision, and a
 // triage step whose check is not stored are errors, so the row is not re-adopted and ends engine_restarted: no second
@@ -1014,12 +1108,17 @@ func ReadoptCheck(
 		if row.Schema == TriageSchema {
 			return readoptTriageCheck(ctx, epics, row)
 		}
-		if row.Schema != OrdinaryIntegratorSchema {
+		legacy := priorSchema(row.Schema, oldIntegratorSchema)
+		task := row.Schema == TaskIntegratorSchema || row.Schema == TakeMainSchema
+		if row.Schema != OrdinaryIntegratorSchema && !legacy && !task {
 			return nil, nil
 		}
 		flow, err := epics.EpicFlow(ctx, row.Epic)
 		if err != nil {
 			return nil, fmt.Errorf("read epic %s: %w", row.Epic, err)
+		}
+		if task {
+			return readoptMergeCheck(ctx, hosts, flow, row)
 		}
 		i := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
 			return run.Path == row.Task && run.Kind == kindRelease && run.State == store.NodeRunning
@@ -1053,6 +1152,6 @@ func ReadoptCheck(
 			gates:   resolveGatesOn(ctx, host, nil, flow.Epic),
 			earlier: earlierReviews(flow, flow.Runs[i], result),
 		}
-		return integratorCheck(ctx, host, releaseMerge(flow.Epic.Repository, row.Workspace, result), facts)
+		return releaseMergeCheck(ctx, host, releaseMerge(flow.Epic.Repository, row.Workspace, result), facts, legacy)
 	}
 }

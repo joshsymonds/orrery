@@ -79,15 +79,19 @@ func taskMergeCommit(t *testing.T, wt, revision string) string {
 	return nodeGit(t, wt, "rev-parse", "HEAD")
 }
 
-// taskReturn returns the return of a task integrator with verdict, commit and explanation, and the changes outside the
-// conflicts it lists, each as its path and reason.
-func taskReturn(verdict, commit, explanation string, changes ...map[string]string) map[string]any {
-	if changes == nil {
-		changes = []map[string]string{}
+// taskReturn leaves Git facts to the fixture's head check.
+func taskReturn(verdict, _, explanation string, changes ...map[string]string) map[string]any {
+	if verdict == verdictMerged {
+		verdict = "done"
+		if explanation == "" {
+			explanation = "both sides kept"
+		}
 	}
-	return map[string]any{
-		"status": "done", "verdict": verdict, "commit": commit, "explanation": explanation, "other_changes": changes,
+	ret := map[string]any{"status": verdict, "explanation": explanation}
+	if changes != nil {
+		ret["other_changes"] = changes
 	}
+	return ret
 }
 
 // taskCheckOf returns the return check of the task integrator round that finishes merge.
@@ -232,6 +236,7 @@ func TestConflictIntegratorCheckRefuses(t *testing.T) {
 				resolveTaskMerge(t, wt, "both\n")
 				tree := nodeGit(t, wt, "write-tree")
 				commit := nodeGit(t, wt, "commit-tree", tree, "-p", c.revision, "-p", c.candidate, "-m", "reversed")
+				nodeGit(t, wt, "reset", "--hard", commit)
 				return taskReturn(verdictMerged, commit, "")
 			},
 		},
@@ -246,12 +251,12 @@ func TestConflictIntegratorCheckRefuses(t *testing.T) {
 			name: "clash naming a commit",
 			want: "commit: ",
 			ret: func(_ *testing.T, c taskClash, _ string) map[string]any {
-				return taskReturn(verdictClash, c.candidate, "both sides decide the title")
+				return map[string]any{"status": "clash", "commit": c.candidate, "explanation": "both sides decide the title"}
 			},
 		},
 		{
 			name: "verdict neither merged nor clash",
-			want: "verdict: ",
+			want: "status: ",
 			ret: func(_ *testing.T, _ taskClash, _ string) map[string]any {
 				return taskReturn("pending", "", "")
 			},

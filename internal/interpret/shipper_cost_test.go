@@ -108,7 +108,7 @@ func TestShipperQueueIndex(t *testing.T) {
 	}
 	for _, fact := range []string{"Choose what to ship", "\n" + runEpic + " ready=true", "\n" + releaseSecondEpic + " ready=false",
 		"tip=tip-of-offer", "API", "Client", "builder", "mobile", "published through step 1", "resume tag", "prioritize the API",
-		"change_get by id, part contract", "tasks for the tip", "decisions and turns", "plan_get by change, part change with key", "offset"} {
+		"change_get by id, part contract", "tasks for scope", "decisions and turns", "plan_get by change, part change with key", "offset"} {
 		if !strings.Contains(long, fact) {
 			t.Errorf("missing %q", fact)
 		}

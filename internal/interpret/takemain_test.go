@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -374,6 +375,17 @@ func TestTakeMainResolverFinishesAConflictedMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
 	}
+	row, err := w.s.Step(t.Context(), start.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := ReadoptCheck(w.s, hostexec.LocalHosts())(t.Context(), row)
+	if err != nil || restored == nil {
+		t.Fatalf("restore resolver check: %v", err)
+	}
+	if failures := restored(t.Context(), encoded); len(failures) != 0 {
+		t.Fatalf("restored resolver check = %q", failures)
+	}
 	if failures := start.ReturnCheck(t.Context(), encoded); len(failures) != 0 {
 		t.Fatalf("return check of the resolver's merge = %q, want it accepted", failures)
 	}
@@ -418,7 +430,7 @@ func TestTakeMainClashFailsWithThePathsAndMovesNothing(t *testing.T) {
 	pending := w.pending()
 
 	const why = "b.go: the epic needs two, origin needs origin, and the contract picks neither"
-	endTaskStep(t, w.s, start.ID, "done", "done", taskReturn(verdictClash, "", why))
+	endTaskStep(t, w.s, start.ID, "returned", "clash", taskReturn(verdictClash, "", why))
 	w.pass()
 
 	w.requireFailed(pending, "the resolver could not finish the merge: "+why, "the merge conflicts at b.go")

@@ -205,9 +205,8 @@ func TestReleaseIntegratorRecordRefusesAChoiceTheFloorsRefuse(t *testing.T) {
 	}
 }
 
-// TestReleaseIntegratorBlockedRoundCarriesItsGateChoice: a blocked round whose return names the Done gates it requested before
-// it stopped is recorded with its report and then that choice, and its stop says it too.
-func TestReleaseIntegratorBlockedRoundCarriesItsGateChoice(t *testing.T) {
+// A blocked round still sends decisions to planning but requests no checks.
+func TestReleaseIntegratorBlockedRoundOmitsGateChoice(t *testing.T) {
 	t.Parallel()
 	w := newConflictWorld(t)
 	w.pass()
@@ -215,6 +214,10 @@ func TestReleaseIntegratorBlockedRoundCarriesItsGateChoice(t *testing.T) {
 		"path": "README", "candidate": "the epic's test reads change", "origin": "main says origin",
 		"decision": "restate the epic's README test", "side": "candidate",
 	}), lintChoice(true, "check the merged README"))
+	if got := w.checkReturn(w.integratorID(), ret); !hasLine(got, "blocked:") {
+		t.Fatalf("accepted a gate request on blocked: %v", got)
+	}
+	delete(ret, "gates")
 	w.endStep(w.integratorID(), "returned", "blocked", ret)
 	w.pass()
 
@@ -223,11 +226,11 @@ func TestReleaseIntegratorBlockedRoundCarriesItsGateChoice(t *testing.T) {
 	line := "\nverification requested Done gate lint: check the merged README"
 	if len(rounds) != 1 || rounds[0].Passed ||
 		!strings.HasPrefix(rounds[0].Reason, "the release integrator stopped the merge of origin's commit") ||
-		!strings.HasSuffix(rounds[0].Reason, line) {
-		t.Fatalf("integrator runs = %+v, want the blocked report followed by %q", rounds, line)
+		strings.Contains(rounds[0].Reason, line) {
+		t.Fatalf("integrator runs = %+v, want the blocked report without %q", rounds, line)
 	}
-	if !strings.Contains(flow.Epic.Parked, line) {
-		t.Errorf("parked = %q, want it to carry %q", flow.Epic.Parked, line)
+	if strings.Contains(flow.Epic.Parked, line) {
+		t.Errorf("parked = %q, must omit %q", flow.Epic.Parked, line)
 	}
 	if !slices.ContainsFunc(flow.Releases, func(r store.ReleaseRun) bool { return r.Part == store.ReleasePartReplan }) {
 		t.Errorf("release runs = %+v, want the replan the blocked path asks for", flow.Releases)

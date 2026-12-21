@@ -144,13 +144,6 @@ func (w *releaseWorld) integrateCleanSaying(id string, reviews []map[string]any)
 	return merge
 }
 
-// The integrator inspects the commit. Only the engine can supply a gate result.
-func integratorChecks() []map[string]any {
-	return []map[string]any{
-		{"command": "git diff --check HEAD^ HEAD", "result": "clean"},
-	}
-}
-
 // requestLint selects the epic's one Done gate.
 func requestLint() []map[string]any {
 	return []map[string]any{{"gate": integrateDoneGate, "run": true, "reason": "a Done gate runs by default"}}
@@ -163,16 +156,13 @@ func noReviews() []map[string]any {
 
 // cleanReturn is a done return of the release integrator that names commit, the merge of a merge that did not
 // conflict, so it resolves no path, requests the epic's Done gate, and says nothing of an earlier review.
-func cleanReturn(commit string) map[string]any {
+func cleanReturn(_ string) map[string]any {
 	return map[string]any{
 		"status":        "done",
-		"commit":        commit,
 		"resolutions":   []map[string]any{},
 		"other_changes": []map[string]any{},
-		"checks":        integratorChecks(),
 		"gates":         requestLint(),
 		"reviews":       noReviews(),
-		"unresolved":    []map[string]any{},
 		"evidence":      "the two sides add different files and touch nothing the other reads, and request lint for the combined change",
 	}
 }
@@ -184,8 +174,7 @@ func blockedReturn(evidence string, unresolved ...map[string]any) map[string]any
 		unresolved = []map[string]any{}
 	}
 	return map[string]any{
-		"status": "blocked", "commit": "", "resolutions": []map[string]any{}, "other_changes": []map[string]any{},
-		"checks": []map[string]any{}, "gates": []map[string]any{}, "reviews": noReviews(), "unresolved": unresolved,
+		"status": "blocked", "unresolved": unresolved,
 		"evidence": evidence,
 	}
 }
@@ -203,15 +192,15 @@ func (w conflictWorld) commitMerge() string {
 
 // doneReturn is a done return of the release integrator that names commit, resolves README by keeping both sides, requests
 // the epic's Done gate, and says nothing of an earlier review, with others as its other_changes.
-func doneReturn(commit string, others ...map[string]any) map[string]any {
+func doneReturn(_ string, others ...map[string]any) map[string]any {
 	if others == nil {
 		others = []map[string]any{}
 	}
 	return map[string]any{
-		"status": "done", "commit": commit,
+		"status":        "done",
 		"resolutions":   []map[string]any{{"path": "README", "took": "both", "kept": "both lines stay"}},
-		"other_changes": others, "checks": integratorChecks(), "gates": requestLint(), "reviews": noReviews(),
-		"unresolved": []map[string]any{}, "evidence": "README keeps both lines",
+		"other_changes": others, "gates": requestLint(), "reviews": noReviews(),
+		"evidence": "README keeps both lines",
 	}
 }
 
@@ -259,7 +248,7 @@ func integratorSections() []string {
 	return []string{
 		"Contract", "Decisions", "Merge", "Conflicted paths", "Migration collisions", "Tasks", "Candidate commits",
 		"Origin commits", "Same change", "Candidate changes", "Origin changes", "Changed on both sides", "Done gates",
-		"Evidence commands", "Earlier reviews", "Origin since the reviewed candidates",
+		"Earlier reviews", "Origin since the reviewed candidates",
 	}
 }
 
@@ -369,7 +358,7 @@ func TestEpicBaseReleaseConflictStartsIntegratorWithMergeInProgress(t *testing.T
 		"## Origin changes\n- M README\n",
 		"## Changed on both sides\n- README\n",
 		"## Done gates\n- lint: command [\"./bin/lint\"]\n  limit: 60s\n  needs: lint x 2\n",
-		"## Evidence commands\n- R1: [\"scripts/check\"]\n",
+		`["scripts/check"]`,
 		"## Earlier reviews\nNone.\n",
 		"## Origin since the reviewed candidates\nNone.\n",
 	} {
@@ -433,7 +422,7 @@ func TestReleaseCleanMergeStartsIntegrator(t *testing.T) {
 		"## Candidate changes\n- A epic.txt\n",
 		"## Origin changes\n- A origin.txt\n",
 		"## Changed on both sides\nNone.\n",
-		"## Evidence commands\n- R1: [\"scripts/check\"]\n",
+		`["scripts/check"]`,
 	} {
 		if !strings.Contains(start.Prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, start.Prompt)
@@ -657,13 +646,13 @@ func TestReleaseIntegratorReturnCheckRefusesBadCommits(t *testing.T) {
 			want: "resolutions: conflicted path README has no resolution",
 		},
 		{
-			name: "no check listed",
+			name: "unresolved on success",
 			do: func(w conflictWorld) map[string]any {
 				ret := doneReturn(w.commitMerge())
-				ret["checks"] = []map[string]any{}
+				ret["unresolved"] = []map[string]any{}
 				return ret
 			},
-			want: "checks: a done return lists each command it ran to verify the merged tree",
+			want: "unresolved: omit this field on done",
 		},
 		{
 			name: "blocked naming a commit",

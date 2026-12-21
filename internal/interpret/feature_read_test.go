@@ -148,9 +148,9 @@ func TestFeatureReadReleaseJudgeStartsAtTheCandidate(t *testing.T) {
 	w.createEpicOn(releaseFlow, c.base, runEpic, store.PhaseClean, tagStep())
 	w.pass()
 	id := w.stepID(1)
-	commit := commitIn(t, w.stepWorktree(id), "step1.txt")
+	commitIn(t, w.stepWorktree(id), "step1.txt")
 	w.endStep(id, "done", "done", map[string]any{
-		"status": "done", "commit": commit, "commits": []string{commit}, "evidence": "tagged main",
+		"status": "done", "evidence": "tagged main",
 	})
 	w.pass()
 

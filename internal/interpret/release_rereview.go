@@ -24,11 +24,11 @@ const earlierReturnMax = 1200
 // candidate the carried verdict was given on, and the end and structured return of the step that gave the verdict, ""
 // when its row is not held.
 type earlierReview struct {
-	reviewer string
-	position int64
-	verdict  store.ReleaseRun
-	reviewed string
-	end, ret string
+	reviewer       string
+	position       int64
+	verdict        store.ReleaseRun
+	reviewed       string
+	step, end, ret string
 }
 
 // earlierReviews returns the earlier verdict of each enabled release reviewer, in merged order, that the round of the
@@ -110,7 +110,7 @@ func earlierReviewOf(
 		}
 		step, err := stepIn(flow, store.ReleaseReviewWorkID(run.ID, run.Attempt, given, name))
 		if err == nil {
-			earlier.end, earlier.ret = step.End, step.Result
+			earlier.step, earlier.end, earlier.ret = step.ID, step.End, step.Result
 		}
 		break
 	}
@@ -164,6 +164,10 @@ func earlierReviewLines(earlier []earlierReview) []string {
 		if ret := strings.TrimSpace(review.ret); ret != "" {
 			lines = append(lines, fmt.Sprintf("  its step ended %s and returned: %s", review.end,
 				cutText(ret, earlierReturnMax)))
+			if len(ret) > earlierReturnMax && review.step != "" {
+				lines = append(lines, "  Read the full verdict with step_result id "+review.step+
+					", then field and offset as needed.")
+			}
 		}
 	}
 	return lines

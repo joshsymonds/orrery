@@ -441,10 +441,9 @@ func TestIntegrateMigrationCollisionGoesToTheTaskIntegrator(t *testing.T) {
 	}
 
 	nodeGit(t, start.Workspace, "commit", "-q", "-m", taskMergeMessage(1, first))
-	kept := nodeGit(t, start.Workspace, "rev-parse", "HEAD")
-	merged := func(commit string, changes []map[string]any) []string {
+	merged := func(changes []map[string]any) []string {
 		encoded, err := json.Marshal(map[string]any{
-			"status": "done", "verdict": "merged", "commit": commit, "explanation": "task 1 merged",
+			"status": "done", "explanation": "task 1 merged",
 			"other_changes": changes,
 		})
 		if err != nil {
@@ -452,17 +451,17 @@ func TestIntegrateMigrationCollisionGoesToTheTaskIntegrator(t *testing.T) {
 		}
 		return start.ReturnCheck(t.Context(), encoded)
 	}
-	failures := merged(kept, []map[string]any{})
+	failures := merged([]map[string]any{})
 	if want := "migrations: " + collisionEpic + " collides with origin's " + collisionOrigin; len(failures) != 1 ||
 		!strings.HasPrefix(failures[0], want) {
 		t.Errorf("return check of the merge with the collision = %q, want the one line %q", failures, want)
 	}
 	moved := renumbered(t, start.Workspace)
-	if failures = merged(moved, renumberChanges("reason")); len(failures) != 0 {
+	if failures = merged(renumberChanges("reason")); len(failures) != 0 {
 		t.Fatalf("return check of the renumbered merge = %q, want no failure", failures)
 	}
 	endTaskStep(t, w.s, id, "done", "done", map[string]any{
-		"status": "done", "verdict": "merged", "commit": moved, "explanation": "task 1 merged",
+		"status": "done", "explanation": "task 1 merged",
 		"other_changes": renumberChanges("reason"),
 	})
 	w.pass()

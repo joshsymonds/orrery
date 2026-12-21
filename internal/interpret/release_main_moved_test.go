@@ -60,7 +60,7 @@ func TestReleaseMainMoved(t *testing.T) {
 		w.pass()
 
 		wantReason := "release step 1 failed after origin's main moved past candidate " + candidate +
-			": step ended returned with status blocked"
+			": step ended returned with status blocked: the tag was refused"
 		verify := w.releaseVerifyRuns()
 		if len(verify) != 1 || verify[0].Head != candidate || verify[0].Attempt != attempt || verify[0].Passed ||
 			verify[0].Reason != wantReason {
@@ -140,11 +140,11 @@ func TestReleaseMainMoved(t *testing.T) {
 
 		runs := releaseRunsOf(w.flowOf(runEpic).Releases, store.ReleasePartStep)
 		if len(runs) != 1 || runs[0].Passed || runs[0].Position != 1 ||
-			runs[0].Reason != "step ended returned with status blocked" {
+			runs[0].Reason != "step ended returned with status blocked: the tag was refused" {
 			t.Errorf("step runs = %+v, want the one failed run of step 1 with its reason", runs)
 		}
 		flow := w.flowOf(runEpic)
-		want := "release step 1 (target main) failed:\nlanded: none\nstep ended returned with status blocked"
+		want := "release step 1 (target main) failed:\nlanded: none\nstep ended returned with status blocked: the tag was refused"
 		if flow.Epic.Phase != store.PhaseStopped || flow.Epic.Parked != want {
 			t.Errorf("epic phase = %q and parked = %q, want stopped and parked with %q",
 				flow.Epic.Phase, flow.Epic.Parked, want)

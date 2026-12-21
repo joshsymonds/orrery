@@ -75,7 +75,7 @@ func judgeStop(w replanWorld) string {
 	w.finishStep(1, "tagged main")
 	w.pass()
 	w.endStep(w.judgeID(), "done", "done", map[string]any{
-		"status": "done", "released": false, "uncovered": []string{},
+		"status": "done", "released": false, "uncovered": []string{"the tag was not published"},
 	})
 	w.pass()
 	return ""

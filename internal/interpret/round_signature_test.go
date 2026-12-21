@@ -31,10 +31,10 @@ func TestTaskRoundSignaturesComeFromHowTheRoundEnded(t *testing.T) {
 			}
 		}},
 		{name: "a clash with no explanation", wanted: kinds.RoundClashRefused, end: func(w roundWorld) {
-			endTaskStep(w.t, w.s, w.roundID(1), "done", "done", taskReturn(verdictClash, "", ""))
+			endTaskStep(w.t, w.s, w.roundID(1), "returned", "clash", taskReturn(verdictClash, "", ""))
 		}},
 		{name: "a verdict neither merged nor clash", wanted: kinds.RoundBadVerdict, end: func(w roundWorld) {
-			endTaskStep(w.t, w.s, w.roundID(1), "done", "done", taskReturn("maybe", "", "unsure"))
+			endTaskStep(w.t, w.s, w.roundID(1), "done", "maybe", taskReturn("maybe", "", "unsure"))
 		}},
 	}
 	for _, tc := range cases {
@@ -62,6 +62,7 @@ func TestTaskRoundCommitRefusedSignatureNamesItsChecks(t *testing.T) {
 	nodeGit(t, start.Workspace, "add", "b.go")
 	tree := nodeGit(t, start.Workspace, "write-tree")
 	reversed := nodeGit(t, start.Workspace, "commit-tree", tree, "-p", w.second, "-p", candidate, "-m", "reversed")
+	nodeGit(t, start.Workspace, "reset", "--hard", reversed)
 	endTaskStep(t, w.s, w.roundID(1), "done", "done", taskReturn(verdictMerged, reversed, ""))
 	w.pass()
 	got := w.roundRecord(1)

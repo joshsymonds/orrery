@@ -49,36 +49,8 @@ func originLimit(ctx context.Context, limit time.Duration) (context.Context, con
 	return context.WithTimeoutCause(ctx, limit, errOriginLimit)
 }
 
-// TakeMainSchema is the schema the resolver of a take main run returns: its status, its verdict, the merge commit when
-// the verdict is merged, the account of the merge or the reason for clash, and each change outside the conflicts. It
-// has the parts of a task integrator's return, and is read as one (parseTaskIntegratorReturn).
-const TakeMainSchema = `{
-  "title": "Take main return",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["status", "verdict", "commit", "explanation", "other_changes"],
-  "properties": {
-    "status": {"type": "string", "enum": ["done"]},
-    "verdict": {"type": "string", "enum": ["merged", "clash"]},
-    "commit": {
-      "type": "string",
-      "description": "The full id of the merge commit when verdict is merged; empty when verdict is clash."
-    },
-    "explanation": {
-      "type": "string",
-      "description": "For clash, why both sides cannot hold, path by path; otherwise the account of the merge."
-    },
-    "other_changes": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["path", "reason"],
-        "properties": {"path": {"type": "string"}, "reason": {"type": "string"}}
-      }
-    }
-  }
-}`
+// TakeMainSchema identifies the resolver assignment separately from task integration.
+const TakeMainSchema = `{"title":"Take main return",` + mergeAnswerSchema
 
 // takeMain decides the epic's requests to take origin's default branch (store.MainTake), in the order they were asked
 // for, and reports whether a take main run is running. A request whose run has ended is settled. The first request that
@@ -466,8 +438,9 @@ func (r *Runner) resolverStart(
 	return enginehost.StepStart{
 		ID:          act.IDs[0],
 		Agent:       role.Name,
-		Prompt:      prompt,
+		Prompt:      withDecisions(prompt, epic),
 		Role:        "take-main",
+		Unjudged:    true,
 		Schema:      TakeMainSchema,
 		Workspace:   merge.worktree,
 		Revision:    merge.tip,
@@ -480,31 +453,11 @@ func (r *Runner) resolverStart(
 	}, nil
 }
 
-// resolverCheck returns the return check of a resolver step that finishes merge. A merged return's commit is checked by
-// the checks a release integrator's commit meets (integratorFailures), with its other_changes as the changes listed
-// outside the conflicts. A clash return is checked by clashFailures, and any other verdict fails. The tree git's own
-// merge writes is computed once, here.
+// resolverCheck applies the shared merge and clash checks to the recorded main assignment.
 func resolverCheck(
 	ctx context.Context, host hostexec.Host, merge integratorMerge,
 ) (func(context.Context, json.RawMessage) []string, error) {
-	tree, err := mergeTreeOf(ctx, host, merge)
-	if err != nil {
-		return nil, err
-	}
-	return func(ctx context.Context, value json.RawMessage) []string {
-		ret, decodeErr := parseTaskIntegratorReturn(value)
-		if decodeErr != nil {
-			return []string{"take main return: " + decodeErr.Error()}
-		}
-		switch ret.Verdict {
-		case verdictMerged:
-			return integratorFailures(ctx, host, merge, tree, mergedAsIntegrator(ret))
-		case verdictClash:
-			return clashFailures(ret)
-		default:
-			return []string{fmt.Sprintf("verdict: %q is neither %s nor %s", ret.Verdict, verdictMerged, verdictClash)}
-		}
-	}, nil
+	return taskIntegratorCheck(ctx, host, merge)
 }
 
 // takeMainPrompt renders the prompt of the resolver that finishes merge for epic: the role text, then the sections
@@ -568,7 +521,7 @@ func epicSided(lines []string) []string {
 // recordResolver records what the resolver step of the take main run of act returned, once the step has ended, and
 // removes the step's worktree. A merged return whose commit passes the engine's checks is pinned under the epic's take
 // main refs and becomes the run's merge and revision, which the run's checks then run at. The return is checked again
-// here, because a return stored after a restart is not checked by its return check. A step that did not end done, a
+// here before pinning, including after a restart. A step that did not end done, a
 // return that does not decode, a commit the checks refuse and a clash record why as the result's error, so the run ends
 // failed with it and the conflicted paths.
 func (r *Runner) recordResolver(
@@ -579,12 +532,15 @@ func (r *Runner) recordResolver(
 		return err
 	}
 	dir := r.taskRoundDir(act.IDs[0])
-	if row.End != releaseDone {
+	if row.End != releaseDone && !returnedClash(row, TakeMainSchema) {
 		return r.failResolver(ctx, epic, act, result, dir, releaseEndReason("the resolver", row))
 	}
-	ret, reason := decodeTaskReturn(row.Result)
+	ret, reason := decodeTaskReturn(row, TakeMainSchema, oldTakeMainSchema)
 	if reason != "" {
 		return r.failResolver(ctx, epic, act, result, dir, "the resolver's return was not read: "+reason)
+	}
+	if !ret.legacy && (row.Revision != result.Base || row.Workspace != filepath.Join(dir, taskWorktree)) {
+		return r.failResolver(ctx, epic, act, result, dir, "the resolver assignment changed")
 	}
 	if ret.Verdict != verdictMerged {
 		return r.failResolver(ctx, epic, act, result, dir, "the resolver could not finish the merge: "+ret.Explanation)

@@ -57,7 +57,7 @@ type sideCommit struct {
 // integratorPrompt renders the prompt of the round of the release integrator that makes merge, from result, what the
 // release's prepare recorded, flow, the epic's rows, and facts, what the round decides beyond its merge: the role text,
 // then the sections Contract, Decisions, Merge, Conflicted paths, Migration collisions, Tasks, Candidate commits,
-// Origin commits, Same change, Candidate changes, Origin changes, Changed on both sides, Done gates, Evidence commands,
+// Origin commits, Same change, Candidate changes, Origin changes, Changed on both sides, Done gates,
 // Earlier reviews and Origin since the reviewed candidates, each under a `## ` heading and None. when it has no lines
 // (planner.WriteSection). Merge names the branch of origin result's commit was fetched from, and Migration collisions
 // holds result's collision lines. Done gates gives each Done gate as its check resolves it (doneGateLines). Earlier
@@ -99,7 +99,6 @@ func (r *Runner) integratorPrompt(
 	planner.WriteSection(&out, "Origin changes", sides.originChanges)
 	planner.WriteSection(&out, "Changed on both sides", sides.both)
 	planner.WriteSection(&out, "Done gates", doneGateLines(facts.gates))
-	planner.WriteSection(&out, "Evidence commands", evidenceLines(epic))
 	planner.WriteSection(&out, "Earlier reviews", earlierReviewLines(facts.earlier))
 	planner.WriteSection(&out, "Origin since the reviewed candidates", since)
 	return out.String(), nil
@@ -158,7 +157,8 @@ func integratorContract(epic store.ChangeRow) ([]string, error) {
 		mustNot = append(mustNot, "- "+exclusion)
 	}
 	lines := append([]string{"Intent: " + epic.Intent}, planner.ListLines("Requirements", requirements)...)
-	return append(lines, planner.ListLines("Must Not Ship", mustNot)...), nil
+	lines = append(lines, planner.ListLines("Must Not Ship", mustNot)...)
+	return append(lines, "Change id for change_get: "+epic.ID), nil
 }
 
 // mergeLines returns the Merge section: the worktree, the release tip and origin's commit with the names git gives each
@@ -465,19 +465,6 @@ func bothLines(candidate, origin []pathChange) []string {
 	return lines
 }
 
-// evidenceLines returns each Requirement of epic whose evidence item captures a command, as `- <id>: <argv>` with its
-// argv as a JSON array: the commands the epic's own work was judged by, which the release integrator reads as
-// references for what the repository checks and how.
-func evidenceLines(epic store.ChangeRow) []string {
-	var commands []string
-	for _, requirement := range epic.Requirements {
-		if len(requirement.Item.Capture) > 0 {
-			commands = append(commands, fmt.Sprintf("- %s: %s", requirement.ID, jsonList(requirement.Item.Capture)))
-		}
-	}
-	return commands
-}
-
 // jsonList returns items as a JSON array, the form a gate's argv takes in a prompt.
 func jsonList(items []string) string {
 	encoded, err := json.Marshal(items)
@@ -501,12 +488,14 @@ func nonEmptyLines(text string) []string {
 // The controller owns every selected gate, including on clean merges.
 const integratorRole = `You are the release integrator. Preserve both the accepted contribution and the changes already on origin. Read the Contract, Decisions, Tasks, commits and changes on both sides. Inspect interactions even where Git found no conflict. Work only in the assigned worktree. Never push, tag, move a ref, abort the merge or rebase.
 
-The merge is in progress. HEAD is the release tip (ours) and MERGE_HEAD is origin (theirs). Read all conflicts and the base, ours and theirs versions before editing. Resolve each by intent. Keep both contributions and explain any choice of just one side. Regenerate generated files from resolved sources. Take a conflicted measurement baseline from origin unchanged and never remeasure it. Renumber the tip's migrations exactly as Migration collisions directs and update references. When the tip already holds origin there is no MERGE_HEAD and the renumbering is the only change. Keep every test. Never skip, delete or weaken a test. Explain each necessary restatement against the agreed behavior. List all changes outside conflicts, including generated files, in other_changes. Make no unrelated repairs.
+Unless the release tip already contains origin, a merge is in progress. HEAD is the release tip (ours) and MERGE_HEAD is origin (theirs). Read all conflicts and the base, ours and theirs versions before editing. Resolve each by intent. Keep both contributions and explain any choice of just one side. Regenerate generated files from resolved sources. Take a conflicted measurement baseline from origin unchanged and never remeasure it. Renumber the tip's migrations exactly as Migration collisions directs and update references. When the tip already holds origin there is no MERGE_HEAD and the renumbering is the only change. Keep every test. Never skip, delete or weaken a test. Explain each necessary restatement against the agreed behavior. On success list all changes outside conflicts, including generated files, in other_changes with what changed and why, once per path. Make no unrelated repairs.
 
-If an unresolved decision, missing input or broken interaction prevents a defensible merge, return blocked with an empty commit. Describe unresolved paths, each side's intent and the needed decision. Use side candidate for changes needed before merging and merge for decisions about combining the two. Include evidence even when there is no path to name.
+If an unresolved decision, missing input or broken interaction prevents a defensible merge, return status blocked. In unresolved give each affected path once, both sides' intent and the decision needed. Use side candidate for changes needed before merging and merge for decisions about combining the two. If there is no path to name, explain the blocker in evidence instead. Omit resolutions, other_changes, gates and reviews when blocked.
 
-Otherwise check for unmerged files and markers. Commit once with the given message followed by a line for each conflict resolution. Inspect the committed diff and verify the parents in order, release tip then origin, or only the tip for a renumber without a merge. List the inspection commands and results in checks. Return done with the full commit ID, resolutions, other_changes and a concise account of what you verified and what remains uncertain.
+Otherwise check for unmerged files and markers. Commit once with the given message. Inspect the committed diff and verify the parents in order, release tip then origin, or only the tip for a renumber without a merge. Return status done. In resolutions explain each conflicted path once, what you took and what you kept. In evidence say what your inspection establishes about the interaction and what remains uncertain. The controller checks HEAD and records gate executions. Omit unresolved on success.
 
-Do not run Done gates. The controller runs the gates you select in fresh checkouts of that commit after your return. In gates name every Done gate exactly once. Set run true to request execution, including every always gate. If a gate cannot resolve, return blocked. Cover all affected behavior and interactions with the least costly adequate selection. Check inputs, assertions, flags, environments and reports before relying on prior evidence. For each skip give a specific reason, naming covering gates and explaining why any unique checks are inapplicable. A skip earns no pass. Do not claim a result for a requested gate. For any other substantial work use command_start, wait for command_end or use command_wait, and read command_result. To stream an admitted command, use orrery command run --limit S -- COMMAND ARGS... from the worktree with S in seconds. It waits for a machine with room, prints the command's output and exits with the command's exit status. Run every command to its end and read its result before you return.
+Owner (17 December 2026) “We should only test deltas that we believe might have shifted.”
 
-For every reviewer in Earlier reviews, explain whether the earlier verdict still stands after the changes on origin and any resolutions. If anything may affect that verdict, set stands false. Leave unused lists empty.`
+Do not run Done gates. The controller runs the gates you select in fresh checkouts of that commit after your return. In gates name every Done gate exactly once. Set run true to request execution, including every always gate. Explain the coverage each requested gate adds. If a gate cannot resolve, return blocked. Treat Contract evidence commands as references, not additional assignments. Cover all affected behavior and interactions with the least costly adequate selection. Check inputs, assertions, flags, environments and reports before relying on prior evidence. For each skip give a specific reason, naming covering gates and explaining why any unique checks are inapplicable. A skip earns no pass. Do not claim a result for a requested gate. Use permitted lightweight inspection directly. Follow explicit owner authorization for scoped direct commands. For any other substantial work use command_start, wait for command_end or use command_wait, and read command_result. To stream an admitted command, use orrery command run --limit S -- COMMAND ARGS... from the worktree with S in seconds. It waits for a machine with room, prints the command's output and exits with the command's exit status. Run every command to its end and read its result before you return.
+
+For every reviewer in Earlier reviews, explain whether the earlier verdict still stands after the changes on origin and any resolutions. If anything may affect that verdict, set stands false. Omit lists with no entries.`

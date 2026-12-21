@@ -132,7 +132,7 @@ func TestOrdinaryMergeWaitsForAdmittedGate(t *testing.T) {
 			id := w.integratorID()
 			head := w.commitMerge()
 			claimed := doneReturn(head)
-			claimed["checks"] = []map[string]any{{"command": "./bin/lint", "result": "passed"}}
+			claimed["evidence"] = "lint passed"
 			w.endStep(id, "done", "done", claimed)
 			if log := w.pass(); log != "" {
 				t.Fatal(log)
@@ -228,11 +228,12 @@ func TestOrdinaryMergeAssignsGateOnlyToEngine(t *testing.T) {
 	}
 	id := w.integratorID()
 	head := w.commitMerge()
-	if failures := w.checkReturn(id, doneReturn(head[:12])); !strings.Contains(strings.Join(failures, "\n"), head) {
-		t.Fatalf("expected correction naming the full commit %s, got %v", head, failures)
+	answer := doneReturn(head)
+	if _, ok := answer["commit"]; ok {
+		t.Fatal("fixture still asks the model for its commit")
 	}
-	if failures := w.checkReturn(id, doneReturn(head)); len(failures) != 0 {
-		t.Fatalf("full commit rejected: %v", failures)
+	if failures := w.checkReturn(id, answer); len(failures) != 0 {
+		t.Fatalf("checked HEAD rejected: %v", failures)
 	}
 }
 

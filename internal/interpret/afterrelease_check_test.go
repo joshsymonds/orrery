@@ -62,7 +62,7 @@ func (w replanWorld) afterReleaseCheckID() string {
 func (w replanWorld) judgeReleased() {
 	w.t.Helper()
 	w.endStep(w.judgeID(), "done", "done", map[string]any{
-		"status": "done", "released": true, "uncovered": []string{},
+		"status": "done", "released": true,
 	})
 	w.pass()
 }

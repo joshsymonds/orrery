@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -40,15 +41,15 @@ const (
 // releaseDone is the end and the status a release step or judge ends done with.
 const releaseDone = "done"
 
-// releaseStepSchema is the schema a release step returns: its status, the commit HEAD is at, every commit it added and
-// the evidence of its effect.
-const releaseStepSchema = `{"type":"object","properties":{"status":{"type":"string","enum":["done","blocked"]},` +
+const releaseStepSchema = kinds.ReleaseStepSchema
+const releaseJudgeSchema = kinds.ReleaseJudgeSchema
+
+// Previously started steps have their original open schemas and commit lists.
+const legacyReleaseStepSchema = `{"type":"object","properties":{"status":{"type":"string","enum":["done","blocked"]},` +
 	`"commit":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"evidence":{"type":"string"}},` +
 	`"required":["status"]}`
 
-// releaseJudgeSchema is the schema the judge returns: whether the release is released, and each postcondition the
-// evidence does not cover.
-const releaseJudgeSchema = `{"type":"object","properties":{"status":{"type":"string","enum":["done"]},` +
+const legacyReleaseJudgeSchema = `{"type":"object","properties":{"status":{"type":"string","enum":["done"]},` +
 	`"released":{"type":"boolean"},"uncovered":{"type":"array","items":{"type":"string"}}},` +
 	`"required":["status","released","uncovered"]}`
 
@@ -421,7 +422,8 @@ func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.Chan
 		"Its target is %s, and its undo is %s.\n\n"+
 		"The release promises: %s\n\n"+
 		"This worktree is checked out detached at %s, the commit the step starts from.\n\n"+
-		"Do only this step. Do not carry out any other release step.\n\n"+
+		"Check the actual target before acting, including any partial effect of an interrupted attempt. "+
+		"Do not repeat an effect that already holds or perform the undo.\n\n"+
 		"Use the shell directly for lightweight inspection when permitted. Use command_start for builds, suites and substantial or uncertain load unless the owner explicitly authorizes direct execution within scope. Continue independently until command_end or block with command_wait, "+
 		"then read command_result. Estimates guide admission only.\n"+
 		"To stream scheduled work use `orrery command run --limit S -- "+
@@ -434,14 +436,11 @@ func releaseStepPrompt(step store.EpicReleaseStep, start string, epic store.Chan
 		"the step starts from, the step's postcondition is met: carry out nothing that would replace it with an "+
 		"older one, such as installing or deploying the step's own build over a newer one, and return status done with "+
 		"evidence naming what the target holds and that it contains the start commit.\n\n"+
-		"When the step is carried out, return status done. Return commits as the full id of every commit you "+
-		"added on top of %s, and an empty list when you added none. Return commit as the full id of HEAD. "+
-		"Return evidence showing the effect of the step: what changed and where it can be seen. If you cannot "+
-		"carry out the step, return status blocked with evidence of why.\n\n"+
-		"A judge then decides whether the release met its postconditions from the evidence its steps return and "+
-		"read-only checks of its own. So the evidence this step returns should show each postcondition this step "+
-		"affects, with the output that proves it, such as the command this step ran and that command's output.",
-		step.Step, step.Target, step.Undo, epic.ReleaseThen, start, start), epic)
+		"Return status done with evidence showing the observed effect, where to verify it and any external "+
+		"references the judge needs. Distinguish a queued update from a running build. The controller records "+
+		"local commits from Git. If blocked, return status blocked with evidence of why and any partial effects. "+
+		"A judge checks the promised postconditions using this evidence and independent read-only checks.",
+		step.Step, step.Target, step.Undo, epic.ReleaseThen, start), epic)
 }
 
 // withDecisions returns text with the epic's Decisions section after it: a line break, then a blank line, then the
@@ -500,6 +499,18 @@ func (r *Runner) recordReleaseStep(ctx context.Context, epic store.ChangeRow, ac
 	if err != nil {
 		return err
 	}
+	if row.Schema == releaseStepSchema {
+		result.Commits = nil
+		if reason == "" && head != start {
+			result.Commits, err = releaseCommits(ctx, host, wt, start, head)
+			if err != nil {
+				return err
+			}
+		}
+		if row.End == stepReturned && row.Status == releaseBlocked && strings.TrimSpace(result.Evidence) != "" {
+			reason += ": " + result.Evidence
+		}
+	}
 	if position == 1 && reason != "" {
 		var stale bool
 		if reason, stale, err = r.staleFirstStep(ctx, host, epic, act, start, reason, at); err != nil || stale {
@@ -524,6 +535,15 @@ func (r *Runner) recordReleaseStep(ctx context.Context, epic store.ChangeRow, ac
 		return fmt.Errorf("record release step %d of epic %s: %w", position, epic.ID, err)
 	}
 	return removeReleaseWorktree(ctx, host, epic, act, dir)
+}
+
+// releaseCommits includes commits made reachable by a merge in the step.
+func releaseCommits(ctx context.Context, host hostexec.Host, wt, start, head string) ([]string, error) {
+	commits, err := gitOutput(ctx, host, wt, "rev-list", "--reverse", "--topo-order", start+".."+head)
+	if err != nil {
+		return nil, fmt.Errorf("read release step commits: %w", err)
+	}
+	return strings.Fields(commits), nil
 }
 
 // removeReleaseWorktree removes the worktree of the release step act names, which is under dir.
@@ -693,6 +713,21 @@ func releaseStepEnd(
 		return "", fmt.Sprintf("step ended done, but its worktree is gone, so HEAD cannot be read: %v", err), nil
 	}
 	head = strings.TrimSpace(head)
+	switch row.Schema {
+	case releaseStepSchema:
+		if row.Status != releaseDone || row.Revision != start || row.Workspace != wt || head != checkedHead(row) || head == "" {
+			return "", "release step no longer matches its assignment or checked HEAD", nil
+		}
+		if why := checkoutFailure(ctx, host, wt, head); why != "" {
+			return "", why, nil
+		}
+		if why := kinds.ReleaseAnswerFailure(row.Schema, []byte(row.Result)); why != "" {
+			return "", why, nil
+		}
+	case legacyReleaseStepSchema:
+	default:
+		return "", "the release step assignment changed", nil
+	}
 	reason, err := releaseStepReason(ctx, host, wt, start, head, decodeReason)
 	return head, reason, err
 }
@@ -798,8 +833,8 @@ func releaseJudgePrompt(epic store.ChangeRow, runs []store.ReleaseRun) string {
 	}
 	prompt.WriteString("The release steps that passed, each with the commits it added and the evidence it returned:\n")
 	for _, run := range agentRuns {
-		fmt.Fprintf(&prompt, "- %s\n  commits: %s\n  evidence: %s\n",
-			run.Step, strings.Join(run.Commits, ", "), run.Evidence)
+		fmt.Fprintf(&prompt, "- %s (start %s, HEAD %s)\n  commits: %s\n  evidence: %s\n",
+			run.Step, run.Start, run.Head, strings.Join(run.Commits, ", "), run.Evidence)
 	}
 	if len(kindRuns) > 0 {
 		prompt.WriteString(
@@ -813,10 +848,11 @@ func releaseJudgePrompt(epic store.ChangeRow, runs []store.ReleaseRun) string {
 	}
 	prompt.WriteString(
 		"\nYou may run read-only commands, such as git ls-remote or git log, to check each postcondition the evidence " +
-			"does not cover. For each postcondition still uncovered, list it in uncovered.\n\n",
+			"does not cover. A queued update alone cannot establish a running build. For substantial or uncertain " +
+			"load use command_start, wait for command_end or command_wait and read command_result.\n\n",
 	)
 	prompt.WriteString("Return status done. Return released true only when the evidence covers every postcondition, " +
-		"and then uncovered is empty. Return released false otherwise, with uncovered naming each postcondition the " +
+		"and omit uncovered in that case. Return released false otherwise, with uncovered naming each postcondition the " +
 		"evidence does not cover.")
 	return withDecisions(prompt.String(), epic)
 }
@@ -852,9 +888,16 @@ func releaseJudgeReason(row store.StepRow, result releaseJudgeResult, decodeReas
 		return releaseEndReason("judge", row)
 	case decodeReason != "":
 		return decodeReason
+	case row.Schema != releaseJudgeSchema && row.Schema != legacyReleaseJudgeSchema:
+		return "the release judge assignment changed"
 	case len(result.Uncovered) > 0:
 		return "uncovered postconditions: " + strings.Join(result.Uncovered, "; ")
-	case !result.Released:
+	case row.Schema == releaseJudgeSchema:
+		if why := kinds.ReleaseAnswerFailure(row.Schema, []byte(row.Result)); why != "" {
+			return "the judge did not release the epic: " + why
+		}
+	}
+	if !result.Released {
 		return "the judge did not release the epic"
 	}
 	return ""
