@@ -301,8 +301,26 @@ func TestResearchAtExplicitRevisionIsUsedAsGiven(t *testing.T) {
 
 	start, row := fx.research(t, fx.repos.repo, "main")
 
-	wantRead(t, start, row, fx.repos.repo, "main", fmt.Sprintf(
+	pinned := gitOn(t, fx.repos.repo, "rev-parse", "main")
+	commitOn(t, fx.repos.repo, "later work")
+	wantRead(t, start, row, fx.repos.repo, pinned, fmt.Sprintf(
 		"Your working directory is a temporary worktree at revision main of %s on host controller, the revision the "+
 			"research named. It is 1 commit behind main, origin's default branch, and 0 commits ahead of it, counted "+
 			"against refs/remotes/origin/main as %s last fetched it.", fx.repos.repo, fx.repos.repo))
+}
+
+func TestReproductionPinsExplicitRevision(t *testing.T) {
+	t.Parallel()
+	fx := newResearchAtFixture(t)
+	pinned := gitOn(t, fx.repos.repo, "rev-parse", "main")
+	reply, err := fx.service.Reproduce(t.Context(), connect.NewRequest(&v1.ReproduceRequest{
+		Design: stageDesign, Repository: fx.repos.repo, Revision: "main", Command: "go test ./...",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply.Msg.GetStep().GetRevision() != pinned || fx.starter.starts[0].Revision != pinned {
+		t.Errorf("reproduction and design must pin %s, got %s and %s", pinned,
+			fx.starter.starts[0].Revision, reply.Msg.GetStep().GetRevision())
+	}
 }

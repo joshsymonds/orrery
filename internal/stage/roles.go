@@ -97,12 +97,18 @@ func scoutPrompt(checkout, question string) string {
 // SteelmanStart returns the start of a steelman discovery pass that tests the draft contract in prompt against
 // repository. The step is read-only, with the steelman schema and the done value "done". Its prompt is the steelman
 // contract, then prompt. The step runs under the steelman role.
-func SteelmanStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
+func SteelmanStart(
+	getenv func(string) string, repository, prompt string, contracts ...string,
+) (enginehost.StepStart, error) {
 	agent, err := roleAgent(getenv, steelmanRole)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
-	return steelmanStep(agent, repository, discoveryContract+prompt, steelmanSchema, "Challenge the draft agreement."), nil
+	schema, err := steelmanOffer(steelmanSchema, contracts, nil)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
+	return steelmanStep(agent, repository, discoveryContract+prompt, schema, "Challenge the draft agreement."), nil
 }
 
 // SteelmanClosureStart returns the start of a steelman closure pass, as SteelmanStart does for discovery, except that it
@@ -110,31 +116,56 @@ func SteelmanStart(getenv func(string) string, repository, prompt string) (engin
 func SteelmanClosureStart(
 	getenv func(string) string, repository, prompt string, offered ...string,
 ) (enginehost.StepStart, error) {
+	return steelmanClosureStart(getenv, repository, prompt, nil, offered)
+}
+
+func steelmanClosureStart(
+	getenv func(string) string, repository, prompt string, contracts, offered []string,
+) (enginehost.StepStart, error) {
 	role, err := roles.GetOr(getenv, steelmanClosureRole, steelmanRole)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("%s role: %w", steelmanClosureRole, err)
 	}
-	// Freeze the IDs with the step. A later disposition or discovery must
-	// never change the set the model was asked to judge, even on restart.
-	var schema jsonschema.Schema
-	if err := json.Unmarshal([]byte(closureSchema), &schema); err != nil {
-		return enginehost.StepStart{}, fmt.Errorf("decode closure schema: %w", err)
+	schema, err := steelmanOffer(closureSchema, contracts, offered)
+	if err != nil {
+		return enginehost.StepStart{}, err
 	}
-	if len(offered) == 0 {
-		delete(schema.Properties, "ledger")
-		schema.Properties["verdict"].Enum = []any{"READY", "CHANGE_INDUCED_CONCERN"}
-	} else {
-		id := schema.Properties["ledger"].Items.Properties["id"]
-		for _, item := range offered {
-			id.Enum = append(id.Enum, item)
+	return steelmanStep(role.Name, repository, closureContract+prompt, schema,
+		"Check revisions against the frozen ledger."), nil
+}
+
+// Freeze the packet's contract and ledger IDs in the stored offer. The
+// assignment survives later edits, dispositions and readoption unchanged.
+func steelmanOffer(template string, contracts, offered []string) (string, error) {
+	if template == steelmanSchema && len(contracts) == 0 {
+		return template, nil
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal([]byte(template), &schema); err != nil {
+		return "", fmt.Errorf("decode steelman schema: %w", err)
+	}
+	items := schema.Properties["findings"]
+	if ledger := schema.Properties["ledger"]; ledger != nil {
+		items = schema.Properties["concerns"]
+		if len(offered) == 0 {
+			delete(schema.Properties, "ledger")
+			schema.Properties["verdict"].Enum = []any{"READY", "CHANGE_INDUCED_CONCERN"}
+		} else {
+			id := ledger.Items.Properties["id"]
+			for _, item := range offered {
+				id.Enum = append(id.Enum, item)
+			}
 		}
+	}
+	contract := items.Items.Properties["affects"].Items.Properties["contract"]
+	for _, id := range contracts {
+		contract.Enum = append(contract.Enum, id)
 	}
 	raw, err := json.Marshal(&schema)
 	if err != nil {
-		return enginehost.StepStart{}, fmt.Errorf("encode closure schema: %w", err)
+		return "", fmt.Errorf("encode steelman schema: %w", err)
 	}
-	return steelmanStep(role.Name, repository, closureContract+prompt, string(raw),
-		"Check revisions against the frozen ledger."), nil
+	return string(raw), nil
 }
 
 // steelmanStep returns the start of a steelman pass under agent on prompt in repository.

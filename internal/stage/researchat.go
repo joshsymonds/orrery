@@ -29,6 +29,25 @@ type conversationCheckout struct {
 	session, host, dir, commit, why string
 }
 
+// pinRevision resolves the caller's revision once on the selected host. The
+// checkout comparison, worktree and design record then name the same commit.
+func (s *Service) pinRevision(ctx context.Context, host, workspace, revision string) (string, error) {
+	if s.cfg.Hosts == nil {
+		// A standalone starter without host access resolves its own revision.
+		return revision, nil
+	}
+	target, err := s.hostNamed(host)
+	if err == nil {
+		var commit string
+		commit, err = gitLine(ctx, target, workspace, "rev-parse", "--verify", "--end-of-options", revision+"^{commit}")
+		if err == nil {
+			return commit, nil
+		}
+	}
+	return "", errors.Join(connect.NewError(connect.CodeFailedPrecondition,
+		fmt.Errorf("host %s: resolve revision %q of %s: %w", host, revision, workspace, err)))
+}
+
 // researchAt returns where a research step of record reads repository on host, the design's step host. A revision that
 // is set is read as given, in host's checkout of repository (workspaceOn). An empty revision reads the commit checked
 // out in the checkout the design's working conversation works in, when that is a checkout of repository
@@ -45,13 +64,17 @@ func (s *Service) researchAt(
 		if err != nil {
 			return researchPlace{}, err
 		}
+		commit, err := s.pinRevision(ctx, host, workspace, revision)
+		if err != nil {
+			return researchPlace{}, err
+		}
 		source := fmt.Sprintf(
 			"Your working directory is a temporary worktree at revision %s of %s on %s, the revision the research "+
 				"named.",
 			revision, workspace, hostPhrase(host))
 		return researchPlace{
-			workspace: workspace, revision: revision,
-			checkout: s.checkoutText(ctx, host, workspace, revision, source),
+			workspace: workspace, revision: commit,
+			checkout: s.checkoutText(ctx, host, workspace, commit, source),
 		}, nil
 	}
 	found, err := s.readConversationCheckout(ctx, record.Conversation, repository)

@@ -2,8 +2,11 @@ package stage
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -31,7 +34,7 @@ func TestDesignOffersOnlyAssignedWork(t *testing.T) {
 	}{
 		{scout, []string{"checkout"}, "**Checkout:**"},
 		{discovery, []string{"pass", "ledger", "concerns", "asks_for"}, "STILL_OPEN"},
-		{closure, []string{"pass", "strongest_case", "strongest_alternative", "findings"}, "NEEDS_DECISION"},
+		{closure, []string{"ledger", "pass", "strongest_case", "strongest_alternative", "findings"}, "NEEDS_DECISION"},
 	} {
 		var offer struct {
 			Properties map[string]json.RawMessage `json:"properties"`
@@ -66,5 +69,17 @@ func TestDesignRejectedRoundIsNotAPass(t *testing.T) {
 	row.Schema = `{"title":"Steelman return"}`
 	if _, counted, err := passOf(row); err != nil || !counted {
 		t.Errorf("history reinterpreted: %v %v", counted, err)
+	}
+}
+
+func checkPacketRefs(t *testing.T, raw, list string, ids ...any) {
+	t.Helper()
+	var offer jsonschema.Schema
+	if err := json.Unmarshal([]byte(raw), &offer); err != nil {
+		t.Fatal(err)
+	}
+	ref := offer.Properties[list].Items.Properties["affects"].Items.Properties["contract"]
+	if !reflect.DeepEqual(ref.Enum, ids) {
+		t.Errorf("%s offers %v, want packet members %v", list, ref.Enum, ids)
 	}
 }

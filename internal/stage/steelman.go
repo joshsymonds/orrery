@@ -127,7 +127,7 @@ func (s *Service) startDiscovery(
 	if err != nil {
 		return nil, err
 	}
-	start, err := SteelmanStart(s.cfg.Getenv, workspace, discoveryOpening+opening+read.text)
+	start, err := SteelmanStart(s.cfg.Getenv, workspace, discoveryOpening+opening+read.text, designMembers(record)...)
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
 	}
@@ -169,11 +169,11 @@ func (s *Service) startClosure(
 			offered = append(offered, item.ID)
 		}
 	}
-	start, err := SteelmanClosureStart(
+	start, err := steelmanClosureStart(
 		s.cfg.Getenv,
 		workspace,
 		closurePrompt(opening+read.text, frozenLedgerText(shown), delta),
-		offered...,
+		designMembers(record), offered,
 	)
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
