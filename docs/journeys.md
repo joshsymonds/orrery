@@ -26,6 +26,12 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
 | `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
+| `just journeys witness-direct` | Quote consecutive lines from the passing serial and parallel captures. Require one writer, one integrated task, independent review, private publication and fulfillment |
+| `just journeys witness-token` | Same delivery with just the measured token quoted, to isolate the effect of quote length |
+| `just journeys witness-forged` | Change a test name in a real quote while preserving the measured count. Require a blocked handoff before candidate assessment |
+| `just journeys witness-ambiguous` | Print two conflicting counts and quote only the real one. Require the same hold without another capture or writer |
+| `just journeys witness-pause` | Pause while a verifier holds a real command report. Observe the same step stopped, with no credit or publication |
+| `just journeys witness-split` | Split a prerequisite while a dependent waits. At its first writer check both integrated commits and both functions in the dependent's actual Git base |
 | `just journeys witness-command` | Describe go test `-count=1` in the generated assertion. Check the verifier schema for a failed inner test with a successful collector, then require a passing candidate and one publication |
 | `just journeys witness-correction` | Inject the mistaken double success and require the same verifier to correct execution from the same report before publication |
 | `just journeys witness-retry` | Hold an ambiguous task assertion through pause and restart, require the planner to request a fresh identification, then publish and fulfill once |
@@ -112,6 +118,25 @@ To compare another run, group prompt events by role in its report directory.
 jq -r '[.Events[] | select(.Kind == "prompt" and .Phase == "start")]
   | group_by(.Role)[] | [.[0].Role, length, (map(.Bytes) | add)] | @tsv' delivery-proposal.json
 ```
+
+### Direct measurement and negative controls
+
+The [measurement project](../internal/journeys/suite/measurement_project_test.go) counts Go's `=== PAUSE` lines for two independent subtests. Both commands exit 0. The task measures the serial baseline and the writer's candidate directly on their respective trees. The starting count is zero and the delivered count must be two. The accepted Requirement also retains a named transcript and exercises the reviewed test overlay at integration.
+
+The [sanitized answers](../internal/journeys/suite/testdata/direct.jsonl) supply the short and full quote boundaries. The verifier copies consecutive lines from the current report, including the actual durations. The token control changes only the quote. The forged case changes a name while keeping the count. The ambiguous case adds a second, conflicting count to stdout so even an authentic token cannot establish a unique result.
+
+The [work checks](../internal/journeys/suite/measurement_verdict_test.go) use the following expectations for deterministic participants. Model starts are listed in Director, planner, writer and verifier order. Each case requires two persisted planner decisions and one controller action in the public history.
+
+| Case | Model starts | Prompts | Peer commands | Discoveries | Proof recipe runs | Package gates |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Direct or token | 1 / 2 / 1 / 9 | 14 | 90 or 89 | 46 | 9 | 1 |
+| Forged or ambiguous | 1 / 3 / 1 / 6 | 11 | 31 | 19 | 4 | 0 |
+| Pause | 1 / 2 / 1 / 6 | 11 | 31 | 18 | 4 | 0 |
+| Split | 1 / 2 / 3 / 0 | 6 | 18 | 0 | 0 | 4 |
+
+The second planner reassesses the passing baseline and keeps its receipt. A successful comparison requires an independent release review and one final Director judgment. Reading both assessment requests together saves one command. The 16 Go test invocations comprise 11 within recipes, three direct commands (baseline, candidate and integration reproduction), the gate and a fresh checkout.
+
+The rejected quotes stop at the next planner request, before it can authorize more work. The pause case requires the active verifier step to end with status `stopped`. Each requires two direct and four recipe tests without release review. The split case takes a different path at reassessment. It ends at the dependent's first writer after both replacement tasks integrate.
 
 ## Timing on Vermissian
 
