@@ -130,13 +130,16 @@ func TestOrchestratorScopedCatalogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, check := range []func(context.Context, json.RawMessage) []string{start.ReturnCheck, restored} {
-		for field, change := range map[string]string{
-			"version.gate:":           `"gate":"absent"`,
-			"version.evidence.judge:": `"evidence":{"kind":"capture","capture":["./check"],"limit":1,"conclusion":"x","judge":"absent"}`,
+		const proof = `"evidence":{"kind":"capture","capture":["./check"],"limit":1,"conclusion":"x","judge":`
+		for _, tc := range []struct{ change, refusal string }{
+			{`"gate":"check",` + proof + `"verifier"}`, ""},
+			{`"gate":"review"`, "version.gate: choose a command gate"},
+			{`"gate":"absent"`, "version.gate:"},
+			{proof + `"absent"}`, "version.evidence.judge:"},
 		} {
-			got := check(f.ctx, json.RawMessage(plainRerun+`,"version":{`+change+`}}`))
-			if !strings.Contains(strings.Join(got, " "), field) {
-				t.Errorf("unresolved %s: %v", field, got)
+			got := check(f.ctx, json.RawMessage(plainRerun+`,"version":{`+tc.change+`}}`))
+			if (len(got) == 0) != (tc.refusal == "") || !strings.Contains(strings.Join(got, " "), tc.refusal) {
+				t.Errorf("change %s: got %q, want %q", tc.change, got, tc.refusal)
 			}
 		}
 	}

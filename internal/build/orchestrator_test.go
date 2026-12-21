@@ -214,7 +214,7 @@ func TestOrchestratorCheckShape(t *testing.T) {
 		{
 			"a rerun naming files and a failure is refused per field",
 			orchReturn(t, map[string]any{"decision": "rerun", "version": filesVersion("b.go"), "failure": "f"}),
-			[]string{"version.files: use grant or re_brief to change files", "failure: not empty on rerun"},
+			[]string{"version.files: use grant or re_brief to change files", "failure: omit on rerun"},
 		},
 		{
 			"a rerun choosing an eligible profile passes",
@@ -232,7 +232,7 @@ func TestOrchestratorCheckShape(t *testing.T) {
 				"decision": "fail", "failure": "f", "after_tasks": []int64{2},
 				"version": map[string]any{"gate": "check"},
 			}),
-			[]string{"version: not empty on fail", "after_tasks: not empty on fail"},
+			[]string{"version: omit on fail", "after_tasks: omit on fail"},
 		},
 		{
 			"a fail with no failure is refused",
@@ -268,7 +268,7 @@ func TestOrchestratorCheckShape(t *testing.T) {
 		{
 			"a blocked return naming a decision is refused",
 			orchReturn(t, map[string]any{"status": "blocked", "decision": "rerun"}),
-			[]string{"decision: not empty on blocked"},
+			[]string{"decision: omit on blocked"},
 		},
 		{"a blocked return with evidence passes", orchReturn(t, map[string]any{"status": "blocked"}), nil},
 		{"a return that does not decode is refused", `{"status":7}`, nil},
@@ -736,7 +736,9 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 		}(),
 		"another decision": func() View {
 			view := decided(rerunRet, "c1")
-			view.Step = orchDone(orchReturn(t, map[string]any{"decision": "rerun", "version": map[string]any{"deliverable": "read b.go:3"}}))
+			view.Step = orchDone(orchReturn(t, map[string]any{
+				"decision": "rerun", "version": map[string]any{"deliverable": "read b.go:3"},
+			}))
 			return view
 		}(),
 	}

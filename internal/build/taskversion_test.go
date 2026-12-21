@@ -74,7 +74,7 @@ func versionRefusalCases() []versionCase {
 		{
 			"a grant naming files with none is refused",
 			map[string]any{"decision": "grant", "version": map[string]any{"files": []string{}}},
-			[]string{"version.files: empty, omit when adding no files"},
+			[]string{"version.files: empty on a grant"},
 		},
 		{
 			"a grant naming no files is refused",
@@ -124,14 +124,14 @@ func versionRefusalCases() []versionCase {
 			map[string]any{"decision": "fail", "failure": "f", "version": map[string]any{
 				"gate": "check-fast",
 			}},
-			[]string{"version: not empty on fail"},
+			[]string{"version: omit on fail"},
 		},
 		{
 			"an ask with a version is refused",
 			map[string]any{"decision": "ask", "question": askQuestion(), "version": map[string]any{
 				"gate": "check-fast",
 			}},
-			[]string{"version: not empty on ask"},
+			[]string{"version: omit on ask"},
 		},
 	}
 }

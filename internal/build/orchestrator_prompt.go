@@ -520,8 +520,8 @@ func captureLines(reds []store.NodeCheck) []string {
 }
 
 // gateLines returns the Gate section: the red run at the base with its exit, verdict, judge reason and the end of its
-// log, the green run when the build has one, and each run of the task's gate the implementer's step made, with its
-// output tails.
+// log, the green run when the build has one, and the task's gate runs. Failed
+// checks already have their details in Return. Point to the retained logs.
 func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *store.StepRow) []string {
 	var lines []string
 	if task.Red != nil {
@@ -542,11 +542,14 @@ func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *sto
 		if check.Name != gateCheck {
 			continue
 		}
-		result := "passed"
 		if !check.OK {
-			result = "failed"
+			lines = append(lines, fmt.Sprintf(
+				`Gate %s failed. See Return and step_check {"id":%q,"check":"gate","round":%d}`,
+				task.Gate, step.ID, check.Round,
+			))
+			continue
 		}
-		lines = append(lines, fmt.Sprintf("Gate %s in round %d %s: %s", task.Gate, check.Round, result, check.Detail))
+		lines = append(lines, fmt.Sprintf("Gate %s in round %d passed: %s", task.Gate, check.Round, check.Detail))
 		lines = appendTail(lines, "stdout", check.Stdout)
 		lines = appendTail(lines, "stderr", check.Stderr)
 	}
@@ -607,7 +610,7 @@ func historyOf(rows []store.StepRow, task store.ChangeTask) []string {
 		case ok && ret.Status == statusBlocked:
 			lines = append(lines, fmt.Sprintf("- %s: blocked, lacking: %s", row.ID, ret.Evidence))
 			continue
-		case !ok || ret.Status != statusDone:
+		case !ok:
 			lines = append(lines, fmt.Sprintf("- %s: no decision (%s)", row.ID, row.End))
 			continue
 		}

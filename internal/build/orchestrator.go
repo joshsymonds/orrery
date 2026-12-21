@@ -263,10 +263,14 @@ func decodeOrchestratorVersion(raw json.RawMessage, version *orchestratorVersion
 	return nil
 }
 
-// parseOrchestratorReturn reads the kept result under the schema offered to this step.
+// parseOrchestratorReturn reads only a settled result under the stored offer.
+// A rejected round can leave a well-formed but unactionable object in Result.
 func parseOrchestratorReturn(row *store.StepRow) (orchestratorReturn, bool) {
+	if row.End != endDone && row.End != endReturned {
+		return orchestratorReturn{}, false
+	}
 	ret, err := readOrchestratorReturn([]byte(row.Result), row.Schema == flatOrchestratorSchema)
-	return ret, err == nil
+	return ret, err == nil && (ret.Status == statusBlocked || (row.End == endDone && ret.Status == statusDone))
 }
 
 // Integration is how far a task of the epic is from the commit later tasks build on.
@@ -567,7 +571,7 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 			refusals = append(refusals, replacementFiles(ret.NeedsFiles)...)
 		}
 	case decisionAsk:
-		refusals = append(refusals, askShape(ret.Question)...)
+		refusals = append(refusals, ret.askShape()...)
 		refusals = append(refusals, ret.unused(keyVersion, "writer", keyAfterTasks, "failure", keyNeedsFiles)...)
 	default:
 		refusals = append(refusals, "decision: empty on a done return")
@@ -614,7 +618,7 @@ func (ret orchestratorReturn) versionRefusals() []string {
 		switch {
 		case len(v.Changed) == 0:
 			return []string{"version: omit when unchanged"}
-		case v.Files != nil && len(v.Files) == 0:
+		case ret.Decision != decisionGrant && v.Files != nil && len(v.Files) == 0:
 			return []string{"version.files: empty, omit when adding no files"}
 		case v.Remove != nil && len(v.Remove) == 0:
 			return []string{"version.remove: empty, omit when removing no files"}
@@ -675,7 +679,21 @@ func evidenceShape(item evidence.Item) []string {
 }
 
 // askShape requires an explanation of the owner's call and validates the question and choices.
-func askShape(question orchestratorQuestion) []string {
+func (ret orchestratorReturn) askShape() []string {
+	question := ret.Question
+	// The store checks for empty strings. Validate the visible content of
+	// new questions too, without rewriting the owner's choices or their IDs.
+	if !ret.flat {
+		question.Text = strings.TrimSpace(question.Text)
+		question.Why = strings.TrimSpace(question.Why)
+		question.Choices = slices.Clone(question.Choices)
+		for i, choice := range question.Choices {
+			question.Choices[i].Does = strings.TrimSpace(choice.Does)
+			if strings.TrimSpace(choice.ID) == "" {
+				question.Choices[i].ID = ""
+			}
+		}
+	}
 	refusals := nonEmpty("question.catastrophe", question.Catastrophe)
 	for _, line := range store.QuestionRefusals(store.EpicQuestionInput{
 		Label: question.Label, Text: question.Text, Choices: question.Choices, Recommended: question.Recommended,
@@ -702,7 +720,7 @@ func (ret orchestratorReturn) unused(names ...string) []string {
 	var refusals []string
 	for _, name := range names {
 		if ret.fields[name] != nil {
-			refusals = append(refusals, fmt.Sprintf("%s: not empty on %s", name, branch))
+			refusals = append(refusals, fmt.Sprintf("%s: omit on %s", name, branch))
 		}
 	}
 	return refusals
@@ -741,7 +759,13 @@ func stateRefusals(ret orchestratorReturn, task store.ChangeTask, peers []Peer) 
 	if len(kept)+len(files) == 0 {
 		refusals = append(refusals, "version.remove: the task would be left no files")
 	}
-	whole := slices.Concat(kept, files)
+	return append(refusals, ret.testChangeRefusals(task, slices.Concat(kept, files))...)
+}
+
+// Removing a test also affects the inherited test_changes, unless this version
+// replaces that list. The flat offer checked only explicit replacements.
+func (ret orchestratorReturn) testChangeRefusals(task store.ChangeTask, whole []string) []string {
+	var refusals []string
 	tests := ret.Version.TestChanges
 	if !ret.flat && len(ret.Version.Remove) > 0 && !slices.Contains(ret.Version.Changed, keyTestChanges) {
 		tests = task.TestChanges
@@ -919,14 +943,11 @@ func decideOrchestrate(view View) Action {
 	if !endedTry(view.Task) && view.Returned == nil {
 		return requestFallback(view)
 	}
-	if step.End == endDone || step.End == endReturned {
-		ret, ok := parseOrchestratorReturn(step)
-		switch {
-		case ok && ret.Status == statusDone && step.End == endDone:
-			return endHeld(view, carry(view, ret, fallbackOf(view)))
-		case ok && ret.Status == statusBlocked:
+	if ret, ok := parseOrchestratorReturn(step); ok {
+		if ret.Status == statusBlocked {
 			return endHeld(view, blockedPark(view, ret))
 		}
+		return endHeld(view, carry(view, ret, fallbackOf(view)))
 	}
 	return endHeld(view, orchestratorRerun(view, step.End, nil, nil))
 }
