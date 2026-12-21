@@ -29,7 +29,7 @@ func OrdinaryBrief(
 			"Task: " + task.Title,
 		},
 		taskspec.Lines(task),
-		[]string{"Deliverable: " + task.Deliverable, "Owned files:"},
+		[]string{"Deliverable: " + task.Deliverable, ownedFilesHeading},
 		bullets(task.Files),
 		[]string{
 			writerFilesRule,
@@ -56,8 +56,11 @@ func OrdinaryBrief(
 	lines = append(lines, worktreeLines(task.Build.Base,
 		"Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
 			"write it and run it to confirm the intended failure before the fix. Reuse an applicable receipt.")...)
-	lines = append(lines, "The controller collects the required captures at the applicable revisions for independent verification. "+
-		"Leave after-release proofs to the release process.")
+	lines = append(
+		lines,
+		"The controller collects the required captures at the applicable revisions for independent verification. "+
+			"Leave after-release proofs to the release process.",
+	)
 	return strings.Join(append(lines, writerReturnLines()...), "\n")
 }
 

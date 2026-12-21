@@ -115,7 +115,7 @@ func (version orchestratorVersion) flatRefusals() []string {
 		}
 	}
 	for _, item := range []field{
-		{"deliverable", version.Deliverable != ""}, {"files", len(version.Files) > 0},
+		{"deliverable", version.Deliverable != ""}, {keyFiles, len(version.Files) > 0},
 		{"test_changes", len(version.TestChanges) > 0}, {"gate", version.Gate != ""},
 		{"evidence", !itemEmpty(version.Evidence)},
 	} {
@@ -123,7 +123,7 @@ func (version orchestratorVersion) flatRefusals() []string {
 			refusals = append(refusals, fmt.Sprintf("version.%s: not empty when changed does not name it", item.name))
 		}
 	}
-	if len(version.Remove) > 0 && !slices.Contains(version.Changed, "files") {
+	if len(version.Remove) > 0 && !slices.Contains(version.Changed, keyFiles) {
 		refusals = append(refusals, "version.remove: not empty when changed does not name files")
 	}
 	return refusals
@@ -137,9 +137,10 @@ func (q orchestratorQuestion) empty() bool {
 
 // empty reports whether every field of the version is zero, as a fail or an ask leaves it. A list is zero when it has
 // no entries.
-func (v orchestratorVersion) empty() bool {
-	return len(v.Changed) == 0 && v.Deliverable == "" && len(v.Files) == 0 && len(v.Remove) == 0 &&
-		len(v.TestChanges) == 0 && v.Gate == "" && itemEmpty(v.Evidence)
+func (version orchestratorVersion) empty() bool {
+	return len(version.Changed) == 0 && version.Deliverable == "" && len(version.Files) == 0 && len(version.Remove) == 0 &&
+		len(version.TestChanges) == 0 && version.Gate == "" &&
+		itemEmpty(version.Evidence)
 }
 
 // itemEmpty reports whether every field of item is zero, as a version that does not change its evidence leaves it.

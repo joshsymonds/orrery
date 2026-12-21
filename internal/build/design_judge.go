@@ -78,7 +78,7 @@ func DesignJudgeCheck(_ context.Context, value json.RawMessage) []string {
 	if err := json.Unmarshal(value, &ret); err != nil {
 		return []string{"design judge return: " + err.Error()}
 	}
-	if ret.Status == "blocked" && ret.Verdict != designFail {
+	if ret.Status == statusBlocked && ret.Verdict != designFail {
 		return []string{"verdict: a blocked check requires fail with the missing input"}
 	}
 	for i, reason := range ret.Reasons {

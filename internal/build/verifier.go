@@ -135,7 +135,7 @@ func VerifierPrompt(
 		[]string{
 			"Deliverable: " + task.Deliverable,
 		},
-		[]string{"Owned files:"},
+		[]string{ownedFilesHeading},
 		bullets(task.Files),
 		[]string{"Test changes:"},
 		bullets(task.TestChanges),
@@ -230,7 +230,7 @@ func VerifierCheck(_ context.Context, value json.RawMessage) []string {
 	if strings.TrimSpace(ret.Evidence) == "" {
 		return []string{"evidence: cite your evidence or name what is missing and why"}
 	}
-	if ret.Status == "blocked" && ret.Result != "undetermined" {
+	if ret.Status == statusBlocked && ret.Result != "undetermined" {
 		return []string{"result: a blocked check is undetermined"}
 	}
 	return nil

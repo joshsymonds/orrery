@@ -437,12 +437,16 @@ func returnLines(step *store.StepRow) []string {
 			lines = append(lines, "Gate change: "+change.Path+" — "+change.Reason)
 		}
 	}
+	return append(lines, planner.ListLines("Send-backs", sendBacks(step.Checks))...)
+}
+
+func sendBacks(checks []store.StepCheck) []string {
 	last := 0
-	for _, check := range step.Checks {
+	for _, check := range checks {
 		last = max(last, check.Round)
 	}
 	var sent []string
-	for _, check := range step.Checks {
+	for _, check := range checks {
 		switch {
 		case check.OK || check.Name == gateCheck:
 		case check.Round == last:
@@ -456,7 +460,7 @@ func returnLines(step *store.StepRow) []string {
 			}
 		}
 	}
-	return append(lines, planner.ListLines("Send-backs", sent)...)
+	return sent
 }
 
 // earlierLineLimit is the most bytes of one failure line an earlier round's check gives.
@@ -534,7 +538,7 @@ func captureLines(reds []store.NodeCheck) []string {
 
 // gateLines returns the Gate section: the red run at the base with its exit, verdict, judge reason and the end of its
 // log, the green run when the build has one, and the task's gate runs. Failed
-// checks already have their details in Return. Point to the retained logs.
+// checks have keyed reads. Include the latest failure here exactly once.
 func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *store.StepRow) []string {
 	var lines []string
 	if task.Red != nil {
@@ -551,18 +555,33 @@ func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *sto
 	if step == nil {
 		return lines
 	}
-	for _, check := range step.Checks {
+	lastFailed := -1
+	for i, c := range step.Checks {
+		if c.Name == gateCheck && !c.OK {
+			lastFailed = i
+		}
+	}
+	for i, check := range step.Checks {
 		if check.Name != gateCheck {
 			continue
 		}
-		if !check.OK {
-			lines = append(lines, fmt.Sprintf(
-				`Gate %s failed. See Return and step_check {"id":%q,"check":"gate","round":%d}`,
-				task.Gate, step.ID, check.Round,
-			))
-			continue
+		if check.OK {
+			lines = append(lines, fmt.Sprintf("Gate %s in round %d passed: %s", task.Gate, check.Round, check.Detail))
+		} else {
+			lines = append(
+				lines,
+				fmt.Sprintf(
+					`Gate %s failed. See step_check {"id":%q,"check":"gate","round":%d}`,
+					task.Gate,
+					step.ID,
+					check.Round,
+				),
+			)
+			if i != lastFailed {
+				continue
+			}
+			lines = append(lines, check.Detail)
 		}
-		lines = append(lines, fmt.Sprintf("Gate %s in round %d passed: %s", task.Gate, check.Round, check.Detail))
 		lines = appendTail(lines, "stdout", check.Stdout)
 		lines = appendTail(lines, "stderr", check.Stderr)
 	}

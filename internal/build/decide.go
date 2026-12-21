@@ -21,8 +21,8 @@ type implementerReturn struct {
 	Status        string               `json:"status"`
 	Question      string               `json:"question"`
 	Reason        string               `json:"reason"`
-	GateChanges   []store.GateChange   `json:"gate_changes"`
-	DeclaredFiles []store.DeclaredFile `json:"declared_files"`
+	GateChanges   []store.GateChange   `json:"-"`
+	DeclaredFiles []store.DeclaredFile `json:"-"`
 	Summary       string               `json:"summary"`
 	Commit        string               `json:"commit"`
 }
@@ -30,29 +30,23 @@ type implementerReturn struct {
 // implementerCheck runs after provider omissions are restored, upkeep is separated
 // and the closed schema has checked types. An empty inactive field is still present.
 func implementerCheck(_ context.Context, value json.RawMessage) []string {
-	var ret struct {
-		Status   string               `json:"status"`
-		Question *string              `json:"question"`
-		Reason   *string              `json:"reason"`
-		Files    []store.DeclaredFile `json:"declared_files"`
-		Changes  []store.DeclaredFile `json:"gate_changes"`
-	}
-	if err := json.Unmarshal(value, &ret); err != nil {
-		return []string{err.Error()}
+	ret, fields, ok := decodeImplementerReturn(value)
+	if !ok {
+		return []string{"return a valid implementer response"}
 	}
 	var failures []string
 	if ret.Status == statusNeedsContext {
-		if ret.Question == nil || strings.TrimSpace(*ret.Question) == "" {
+		if ret.Question == "" {
 			failures = append(failures, "needs_context requires a nonblank question about the missing input")
 		}
-	} else if ret.Question != nil {
+	} else if fields["question"] != nil {
 		failures = append(failures, "omit question unless status is needs_context")
 	}
 	if ret.Status == statusBlocked {
-		if ret.Reason == nil || strings.TrimSpace(*ret.Reason) == "" {
+		if strings.TrimSpace(ret.Reason) == "" {
 			failures = append(failures, "blocked requires a nonblank reason explaining what prevents completion")
 		}
-	} else if ret.Reason != nil {
+	} else if fields["reason"] != nil {
 		failures = append(failures, "omit reason unless status is blocked")
 	}
 	check := func(name string, files []store.DeclaredFile) {
@@ -69,8 +63,12 @@ func implementerCheck(_ context.Context, value json.RawMessage) []string {
 			}
 		}
 	}
-	check("declared_files", ret.Files)
-	check("gate_changes", ret.Changes)
+	check("declared_files", ret.DeclaredFiles)
+	changes := make([]store.DeclaredFile, len(ret.GateChanges))
+	for i, file := range ret.GateChanges {
+		changes[i] = store.DeclaredFile(file)
+	}
+	check("gate_changes", changes)
 	return failures
 }
 
@@ -583,6 +581,24 @@ func declaredGrant(view View, declared []store.DeclaredFile) store.TaskVersionIn
 	}
 }
 
+func (ret implementerReturn) completed() bool {
+	return ret.Status == statusDone && ret.Commit == "" && ret.Summary == "" && ret.Question == "" && ret.Reason == ""
+}
+
+func completionRefusal(view View, step *store.StepRow) string {
+	head := step.CheckedHead()
+	if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
+		return fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
+			head, view.Task.Build.Base, view.Head)
+	}
+	if len(step.Gate) != 0 {
+		if gate := lastGate(*step); !gate.OK || gate.Round != step.LoopRound {
+			return "missing passing task gate for HEAD " + head
+		}
+	}
+	return ""
+}
+
 // decideDone guards only the candidate checked in the final round. A
 // previous dispatch may instead ask a question or name its own commit.
 func decideDone(view View, step *store.StepRow) Action {
@@ -591,18 +607,11 @@ func decideDone(view View, step *store.StepRow) Action {
 		return silentSpend(view, endText(step))
 	}
 	if step.Schema == ImplementerSchema {
-		if ret.Status != statusDone || ret.Commit != "" || ret.Summary != "" || ret.Question != "" || ret.Reason != "" {
+		if !ret.completed() {
 			return silentSpend(view, "invalid implementer completion")
 		}
-		head := step.CheckedHead()
-		if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
-			return spend(view, fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
-				head, view.Task.Build.Base, view.Head))
-		}
-		if len(step.Gate) != 0 {
-			if gate := lastGate(*step); !gate.OK || gate.Round != step.LoopRound {
-				return spend(view, "missing passing task gate for HEAD "+head)
-			}
+		if why := completionRefusal(view, step); why != "" {
+			return spend(view, why)
 		}
 	} else if ret.Question != "" {
 		return request(view)
@@ -647,10 +656,20 @@ func implementerMoves(view View) (string, []string) {
 // parseImplementerReturn also reads stored returns from before the branch check.
 // Historically a nonblank question took precedence even on done.
 func parseImplementerReturn(result string) (implementerReturn, bool) {
+	ret, _, ok := decodeImplementerReturn([]byte(result))
+	return ret, ok
+}
+
+// Retain key presence for branch checks and use the exact declaration keys
+// from the stored assignment for both fresh and historical returns.
+func decodeImplementerReturn(value []byte) (implementerReturn, map[string]json.RawMessage, bool) {
 	var ret implementerReturn
-	if err := json.Unmarshal([]byte(result), &ret); err != nil {
-		return implementerReturn{}, false
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(value, &ret) != nil || json.Unmarshal(value, &fields) != nil ||
+		fields["gate_changes"] != nil && json.Unmarshal(fields["gate_changes"], &ret.GateChanges) != nil ||
+		fields["declared_files"] != nil && json.Unmarshal(fields["declared_files"], &ret.DeclaredFiles) != nil {
+		return implementerReturn{}, nil, false
 	}
 	ret.Question = strings.Join(strings.Fields(ret.Question), " ")
-	return ret, true
+	return ret, fields, true
 }

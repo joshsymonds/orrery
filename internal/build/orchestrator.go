@@ -68,6 +68,7 @@ const taskDone = "done"
 // inside version, which the version's JSON tags cannot name.
 const (
 	keyAfterTasks  = "after_tasks"
+	keyFiles       = "files"
 	keyNeedsFiles  = "needs_files"
 	keyVersion     = "version"
 	keyTestChanges = "test_changes"
@@ -255,8 +256,8 @@ func decodeOrchestratorVersion(raw json.RawMessage, version *orchestratorVersion
 		item.Artifacts = append([]string{}, item.Artifacts...)
 		item.Supplied = append([]string{}, item.Supplied...)
 	}
-	for _, key := range []string{"deliverable", "files", keyTestChanges, "gate", "evidence"} {
-		if keys[key] != nil || (key == "files" && keys["remove"] != nil) {
+	for _, key := range []string{"deliverable", keyFiles, keyTestChanges, "gate", "evidence"} {
+		if keys[key] != nil || (key == keyFiles && keys["remove"] != nil) {
 			version.Changed = append(version.Changed, key)
 		}
 	}
@@ -653,13 +654,13 @@ func namedShape(decision string, version orchestratorVersion) []string {
 		}
 	}
 	switch {
-	case decision == decisionGrant && !slices.Contains(version.Changed, "files"):
+	case decision == decisionGrant && !slices.Contains(version.Changed, keyFiles):
 		refusals = append(refusals, "version.files: required on a grant")
 	case decision == decisionGrant && len(version.Files) == 0:
 		refusals = append(refusals, "version.files: empty on a grant")
 	case decision == decisionGrant && len(version.Remove) > 0:
 		refusals = append(refusals, "version.remove: not empty on a grant")
-	case decision == decisionRerun && slices.Contains(version.Changed, "files"):
+	case decision == decisionRerun && slices.Contains(version.Changed, keyFiles):
 		refusals = append(refusals, "version.files: use grant or re_brief to change files")
 	}
 	return refusals
@@ -715,7 +716,7 @@ func nonEmpty(field, text string) []string {
 func (ret orchestratorReturn) unused(names ...string) []string {
 	branch := ret.Decision
 	if ret.Status == statusBlocked {
-		branch = "blocked"
+		branch = statusBlocked
 	}
 	var refusals []string
 	for _, name := range names {

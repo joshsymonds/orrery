@@ -155,7 +155,7 @@ func BriefAfter(
 		taskspec.Lines(task),
 		[]string{
 			"Deliverable: " + task.Deliverable,
-			"Owned files:",
+			ownedFilesHeading,
 		},
 		bullets(task.Files),
 		[]string{
@@ -333,7 +333,10 @@ func previousAttemptLines(previous PreviousAttempt) []string {
 		lines = append(lines, "Your previous attempt returned: "+outcome)
 	}
 	if previous.Step != "" {
-		lines = append(lines, "Previous step "+previous.Step+" (step_check for diagnostics, step_result with field for the original value).")
+		lines = append(
+			lines,
+			"Previous step "+previous.Step+" (step_check for diagnostics, step_result with field for the original value).",
+		)
 	}
 	if answer := strings.Join(strings.Fields(previous.Answer), " "); answer != "" {
 		lines = append(lines, "The orchestrator answered: "+answer)
@@ -413,7 +416,7 @@ func ReviewPrompt(
 		taskspec.Lines(task),
 		[]string{
 			"Deliverable: " + task.Deliverable,
-			"Owned files:",
+			ownedFilesHeading,
 		},
 		bullets(task.Files),
 		[]string{"Test changes:"},
@@ -709,3 +712,5 @@ func logTail(log []byte) []byte {
 	}
 	return log[len(log)-redLogTailBytes:]
 }
+
+const ownedFilesHeading = "Owned files:"
