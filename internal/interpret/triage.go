@@ -23,12 +23,26 @@ const roleTriage = "triage"
 // or flake verdict, the failing line it cites for a change, its reason, and optionally the open ledger item the failure
 // is or the identity of the failure. The kind enum is store.FailureKinds, other for a failure no other kind fits, and
 // offers no empty kind, since an identity with no kind is not kept.
-const TriageSchema = `{
+const TriageSchema = triageHeader + triageRequired + triageFields +
+	triageIdentityField + triagePackageRule + triageIdentityDetails + triageEnd
+
+// Step triage records a gate signature and may select an open item. It never files a new identity.
+const stepTriageSchema = triageHeader + triageRequired + triageFields + triageEnd
+
+// Earlier steps used the same required fields on both verdict branches.
+const unscopedTriageSchema = triageHeader + `  "required": ["status", "verdict", "evidence", "citation", "reason"],
+` + triageFields + triageIdentityField + "Empty when it names none." + triageIdentityDetails + triageEnd
+
+const triageRequired = `  "required": ["status", "verdict", "reason"],
+`
+
+const triageHeader = `{
   "title": "Gate triage return",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "verdict", "evidence", "citation", "reason"],
-  "properties": {
+`
+
+const triageFields = `  "properties": {
     "status": {"type": "string", "enum": ["done"]},
     "verdict": {"type": "string", "enum": ["environment", "flake", "change"]},
     "evidence": {
@@ -43,7 +57,9 @@ const TriageSchema = `{
     "item": {
       "type": "integer",
       "description": "The id of the open ledger item of the repository this failure is, whether the Open ledger items section lists it or the failure_list search found it. Leave out when it is none of them."
-    },
+    }`
+
+const triageIdentityField = `,
     "identity": {
       "type": "object",
       "additionalProperties": false,
@@ -52,7 +68,11 @@ const TriageSchema = `{
       "properties": {
         "package": {
           "type": "string",
-          "description": "The package the failure is in, as the output's failure lines print it, such as github.com/x/y. Empty when it names none."
+          "description": "The package the failure is in, as the output's failure lines print it, such as github.com/x/y. `
+
+const triagePackageRule = "Omit identity if no package is named."
+
+const triageIdentityDetails = `"
         },
         "test": {
           "type": "string",
@@ -69,7 +89,9 @@ const TriageSchema = `{
         },
         "description": {"type": "string", "description": "What the failure said, in a line or two."}
       }
-    }
+    }`
+
+const triageEnd = `
   }
 }`
 
@@ -121,7 +143,7 @@ func (r *Runner) startTriage(ctx context.Context, epic store.ChangeRow, act Acti
 		Role:    "triage",
 		Purpose: fmt.Sprintf("Triage the failed %s of %s.", facts.what(), build.Slug(epic.ID)),
 		ReturnCheck: func(_ context.Context, value json.RawMessage) []string {
-			return kinds.TriageFailures(check, value)
+			return kinds.ScopedTriageFailures(check, value)
 		},
 	}
 	if _, err = r.steps.Start(ctx, start); err != nil {
@@ -158,9 +180,15 @@ func readoptTriageCheck(
 	if !found {
 		return nil, fmt.Errorf("triage step %s of epic %s triages no check of node run %s", row.ID, row.Epic, row.Task)
 	}
-	check, _ := checkOf(flow.Checks, id)
+	check, found := checkOf(flow.Checks, id)
+	if !found || row.Revision != "" && row.Revision != check.Revision {
+		return nil, fmt.Errorf("triage step %s does not match check %s at revision %s", row.ID, id, row.Revision)
+	}
 	return func(_ context.Context, value json.RawMessage) []string {
-		return kinds.TriageFailures(check, value)
+		if row.Schema == unscopedTriageSchema {
+			return kinds.TriageFailures(check, value)
+		}
+		return kinds.ScopedTriageFailures(check, value)
 	}, nil
 }
 

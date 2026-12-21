@@ -95,7 +95,7 @@ func checkReportedSection(t *testing.T, section, repository string, want []int64
 		"failure_list with {\"repository\":\"" + repository + "\",\"open\":true,\"search\":\"<word>\"} prints each open item",
 		"failure_get with {\"item\":<n>} prints one item whole",
 		"listed above or found with the commands above",
-		"Before you give an identity,",
+		"Only environment and flake verdicts record occurrences.",
 	} {
 		if !strings.Contains(section, phrase) {
 			t.Errorf("section lacks %q:\n%s", phrase, section)

@@ -61,6 +61,7 @@ func DesignJudgePrompt(epic store.ChangeRow, task store.ChangeTask) string {
 			requirementsHeading,
 		},
 		requirementLines(epic.Requirements, ids),
+		reviewScopeLines(epic),
 		[]string{
 			"Deliverable: " + task.Deliverable,
 			fmt.Sprintf("The change is %s..%s; this worktree is checked out at %s.",

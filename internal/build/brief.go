@@ -67,9 +67,8 @@ const declaredHeading = "Gate-needed changes declared on this task so far:"
 
 // reviewDeclaredHeading heads the list of a task's declared gate-needed changes in the prompts of its reviewers and
 // verifiers, and says when such a change is in scope.
-const reviewDeclaredHeading = "Gate-needed changes the implementer declared (each is in scope, though the " +
-	"Deliverable does not name it, when the task's gate or evidence cannot pass without it and it is no larger than " +
-	"that need):"
+const reviewDeclaredHeading = "Gate-needed changes the implementer declared (independently check necessity, " +
+	"proportionality and the owner agreement):"
 
 // reviewDeclaredFilesHeading heads the list of a task's declared files in the prompts of its reviewers and verifiers:
 // each file its implementer declared beyond its owned files, with the reason its work needs it. A change to a declared
@@ -409,6 +408,7 @@ func ReviewPrompt(
 		bullets(GateChangeItems(task.GateChanges)),
 		[]string{"Requirements:"},
 		requirementLines(epic.Requirements, task.Requirements),
+		reviewScopeLines(epic),
 		[]string{reviewEvidenceHeading},
 		reviewEvidenceLines(task),
 		[]string{change},

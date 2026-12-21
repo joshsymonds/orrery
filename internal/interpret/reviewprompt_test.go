@@ -158,10 +158,13 @@ func TestClosureStartSetsAReadOnlyStepAtTheCorrectedRevision(t *testing.T) {
 
 func TestClosurePromptNamesTheFrozenRangeTheFindingAndItsVerification(t *testing.T) {
 	t.Parallel()
-	got := closureStart(rpEpic(), "frozen111", "rev222", rpFinding(), "step-9", "verifier").Prompt
+	epic := rpEpic()
+	epic.Exclusions = []string{"do not publish"}
+	got := closureStart(epic, "frozen111", "rev222", rpFinding(), "step-9", "verifier").Prompt
 	want := strings.Join([]string{
 		closureRole(),
 		"The change is frozen111..rev222; this worktree is checked out at rev222.",
+		"Must Not Ship:", "- do not publish",
 		"Recorded decisions by maker:",
 		"- none",
 		"Finding correctness-2: the brief drops a Requirement",

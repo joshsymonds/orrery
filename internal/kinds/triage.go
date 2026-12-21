@@ -284,6 +284,68 @@ func decodeTriage(raw []byte) (triageReturn, error) {
 	return ret, nil
 }
 
+// ScopedTriageFailures checks the current offer after schema restoration. Only
+// reruns enter the ledger. A failure without a usable identity can always omit
+// both naming fields and let the recorded gate signature identify it.
+func ScopedTriageFailures(check store.NodeCheck, raw []byte) []string {
+	var ret struct {
+		triageReturn
+		Item     *int64          `json:"item"`
+		Identity *triageIdentity `json:"identity"`
+	}
+	if err := json.Unmarshal(raw, &ret); err != nil {
+		return []string{"triage return: " + err.Error()}
+	}
+	if strings.TrimSpace(ret.Reason) == "" {
+		return []string{"reason: explain the verdict or why a retry cannot help"}
+	}
+	quote := ret.Evidence
+	switch ret.Verdict {
+	case TriageChange:
+		if ret.Item != nil || ret.Identity != nil || ret.Evidence != "" {
+			return []string{"change: omit item, identity and evidence. Use citation for a failing line"}
+		}
+		quote = ret.Citation
+	case TriageEnvironment, TriageFlake:
+		if ret.Citation != "" {
+			return []string{"citation: omit for a retry. Quote the evidence instead"}
+		}
+		if ret.Item != nil && (*ret.Item <= 0 || ret.Identity != nil) {
+			return []string{"item: give one positive open item ID or an identity, or omit both"}
+		}
+		if ret.Identity != nil && !validTriageIdentity(check, ret.Identity) {
+			return []string{"identity: name the package, any test and file from the output and describe the failure, or omit identity"}
+		}
+	}
+	if failures := triageFailures(check, ret.triageReturn); len(failures) > 0 {
+		return failures
+	}
+	return checkQuotedLines(check, quote)
+}
+
+func validTriageIdentity(check store.NodeCheck, id *triageIdentity) bool {
+	names := outputNames(check)
+	_, ok := namedIdentity(names, id)
+	return ok && strings.TrimSpace(id.Description) != "" && (id.File == "" || names(id.File))
+}
+
+// A quote cannot splice streams or adjacent lines. Keep the earlier
+// whitespace-tolerant substring check for stored judgments and earlier offers.
+func checkQuotedLines(check store.NodeCheck, quote string) []string {
+	lines := make(map[string]bool)
+	for _, text := range []string{check.Stdout, check.Stderr, strings.Join(check.KeyLines, "\n"), check.StoppedLine()} {
+		for line := range strings.Lines(TriageText(text)) {
+			lines[spaced(line)] = true
+		}
+	}
+	for line := range strings.Lines(TriageText(quote)) {
+		if key := spaced(line); key != "" && !lines[key] {
+			return []string{fmt.Sprintf("quote the complete output line containing %q", key)}
+		}
+	}
+	return nil
+}
+
 // TriageFailures returns the lines on which raw, the return of the step that triages check, fails, which the step is
 // sent back to fix: it does not decode, it names no known verdict, an environment or flake verdict quotes no evidence
 // or quotes a line the check's output does not hold, or a change cites a line the output does not hold. The check's
@@ -294,6 +356,10 @@ func TriageFailures(check store.NodeCheck, raw []byte) []string {
 	if err != nil {
 		return []string{"triage return: " + err.Error()}
 	}
+	return triageFailures(check, ret)
+}
+
+func triageFailures(check store.NodeCheck, ret triageReturn) []string {
 	switch ret.Verdict {
 	case TriageEnvironment, TriageFlake:
 		return evidenceFailures(check, ret)
