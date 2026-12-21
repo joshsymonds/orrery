@@ -570,7 +570,11 @@ func actionFields(kind string) ([]string, bool) {
 	switch kind {
 	case store.ActionRetryNode:
 		return []string{argNode}, true
-	case store.ActionRetryEpic, store.ActionResumeRelease, store.ActionHandOver, store.ActionTakeMain, store.ActionPlanReview:
+	case store.ActionRetryEpic,
+		store.ActionResumeRelease,
+		store.ActionHandOver,
+		store.ActionTakeMain,
+		store.ActionPlanReview:
 		return nil, true
 	case store.ActionRetryTask:
 		return []string{argTask}, true

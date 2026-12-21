@@ -66,11 +66,7 @@ func (s *deliveryService) progress(
 		q.Requirement != "" || q.Snapshot != "" || q.Reference != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, "live progress needs a Change id alone")
 	}
-	row, err := s.store.Epic(ctx, q.Change)
-	if err != nil {
-		return nil, deliveryError(err)
-	}
-	p, err := s.store.DeliveryProgress(ctx, row, time.Now())
+	p, err := s.store.LiveDeliveryProgress(ctx, q.Change, time.Now())
 	if err != nil {
 		return nil, deliveryError(err)
 	}

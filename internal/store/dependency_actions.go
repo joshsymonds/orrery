@@ -366,7 +366,9 @@ func (g dependencyGraph) checkAdmission(ctx context.Context, q *sqlcgen.Queries,
 		return fmt.Errorf("read current build drive: %w", err)
 	}
 	if call.Call == "run build" {
-		return RefusalError(fmt.Sprintf("T%d may already be admitted to the running build; check its state", action.Task))
+		return RefusalError(
+			fmt.Sprintf("T%d may already be admitted to the running build; check its state", action.Task),
+		)
 	}
 	return nil
 }

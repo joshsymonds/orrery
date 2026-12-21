@@ -705,7 +705,8 @@ func TestPlanGetProgress(t *testing.T) {
 	t.Parallel()
 	table, s := planFixture(t)
 	text := callPlan(t, table, "plan_get", `{"change":"api","part":"progress","limit":1}`, false)
-	if !strings.Contains(text, "T2 waits on T7") || strings.Contains(text, "T4 ready") || len(s.gets) != 1 || !s.gets[0].Progress {
+	if !strings.Contains(text, "T2 waits on T7") || strings.Contains(text, "T4 ready") || len(s.gets) != 1 ||
+		!s.gets[0].Progress {
 		t.Fatalf("unexpected live page %s", text)
 	}
 	args := planGetArgs{Change: "api", Part: "progress"}

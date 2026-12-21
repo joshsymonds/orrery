@@ -402,6 +402,24 @@ func taskOf(
 	reviews []TaskReview,
 	versions []TaskVersion,
 ) (ChangeTask, error) {
+	task, err := taskDefinition(stored, files, requirements, contributes, testChanges, refused, reviews, versions)
+	if err != nil {
+		return ChangeTask{}, err
+	}
+	if proofErr := loadProofRuns(ctx, queries, &task); proofErr != nil {
+		return ChangeTask{}, proofErr
+	}
+	return task, nil
+}
+
+// Decode the current task and its applicable versions independently of the
+// evidence payloads. Live progress needs only receipt identities for ordinary tasks.
+func taskDefinition(
+	stored sqlcgen.EpicTask,
+	files, requirements, contributes, testChanges, refused []string,
+	reviews []TaskReview,
+	versions []TaskVersion,
+) (ChangeTask, error) {
 	item, err := decodeItem(stored.Evidence)
 	if err != nil {
 		return ChangeTask{}, fmt.Errorf("task %d evidence: %w", stored.Seq, err)
@@ -469,9 +487,6 @@ func taskOf(
 		return ChangeTask{}, fmt.Errorf("task %d additional evidence: %w", stored.Seq, err)
 	}
 	overlayVersions(&task)
-	if proofErr := loadProofRuns(ctx, queries, &task); proofErr != nil {
-		return ChangeTask{}, proofErr
-	}
 	return task, nil
 }
 

@@ -346,7 +346,16 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 func (v reportVariant) control(events []journeys.Event) bool {
 	switch v {
 	case detourRequired:
-		return reportOrder(events, "written-T6", "base-T3", "writing-T3", "written-T3", "composed-T3", "base-T4", ordinaryReviewEvent)
+		return reportOrder(
+			events,
+			"written-T6",
+			"base-T3",
+			"writing-T3",
+			"written-T3",
+			"composed-T3",
+			"base-T4",
+			ordinaryReviewEvent,
+		)
 	case detourRestart:
 		if !reportOrder(events, "red-T5", "before-restart", "after-restart", "written-T5", "writing-T2") ||
 			!reportOrder(events, "red-T6", "before-restart", "after-restart", "written-T6", ordinaryReviewEvent) {

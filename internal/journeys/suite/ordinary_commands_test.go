@@ -182,7 +182,12 @@ func collectGoTests(rec journeys.Recorder) error {
 				"farewell-recipe",
 				"farewell-reproduction",
 				"farewell-capture",
-				"greeting-capture", "accounting-base", "daily-capture", "weekly-capture", "report-capture", "accounting-capture",
+				"greeting-capture",
+				"accounting-base",
+				"daily-capture",
+				"weekly-capture",
+				"report-capture",
+				"accounting-capture",
 			},
 			kind,
 		) {

@@ -280,3 +280,18 @@ func TestDeliveryProgressRequiresChange(t *testing.T) {
 		t.Error("blank Change would count unrelated unlabelled steps")
 	}
 }
+
+func TestDeliveryProgressLiveRead(t *testing.T) {
+	t.Parallel()
+	s := plannedOrdinaryEpic(t)
+	ctx := t.Context()
+	row, err := s.Epic(ctx, ordinaryEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := progressAt(t, s, row, ordinaryAt(80))
+	got, err := s.LiveDeliveryProgress(ctx, ordinaryEpic, ordinaryAt(80))
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("live progress = %+v, %v, want %+v", got, err, want)
+	}
+}

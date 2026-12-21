@@ -40,7 +40,8 @@ func ExtractRepair(ctx context.Context, call Call, repo string) error {
 		return errors.New("missing original scope for the repair")
 	}
 	progress, err := tool(ctx, call, "plan_get", map[string]string{"part": "progress", "change": ChangeID})
-	if err != nil || !strings.Contains(string(progress), ChangeID) || !strings.Contains(string(progress), "model step starts") {
+	if err != nil || !strings.Contains(string(progress), ChangeID) ||
+		!strings.Contains(string(progress), "model step starts") {
 		return errors.New("missing live progress for the original Change")
 	}
 	c := specification(RepairID, repo)
@@ -65,7 +66,12 @@ func ExtractRepair(ctx context.Context, call Call, repo string) error {
 	if err != nil {
 		return err
 	}
-	_, err = tool(ctx, call, "plan_decide", planDecideArgs{Contract: ContractID, Version: current.version, Plan: current.plan,
-		Action: planAction, Reason: why, Proposed: plan})
+	_, err = tool(
+		ctx,
+		call,
+		"plan_decide",
+		planDecideArgs{Contract: ContractID, Version: current.version, Plan: current.plan,
+			Action: planAction, Reason: why, Proposed: plan},
+	)
 	return err
 }

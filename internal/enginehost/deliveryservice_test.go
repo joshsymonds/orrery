@@ -218,7 +218,12 @@ func TestDeliveryBeginPreparesAllRepositoriesThroughExecutionPath(t *testing.T) 
 			t.Fatalf("live progress: %v, %v", live, err)
 		}
 		progress.Snapshot = "past"
-		if _, err = f.client.Get(t.Context(), connect.NewRequest(progress)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		if _, err = f.client.Get(
+			t.Context(),
+			connect.NewRequest(progress),
+		); connect.CodeOf(
+			err,
+		) != connect.CodeInvalidArgument {
 			t.Fatalf("historical progress: %v", err)
 		}
 	}

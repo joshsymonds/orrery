@@ -76,9 +76,26 @@ func (s *Store) DeliveryProgress(ctx context.Context, change ChangeRow, at time.
 	if change.ID == "" {
 		return DeliveryProgress{}, ErrNoEpic
 	}
-	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	return s.deliveryProgress(ctx, change, at, false)
+}
+
+// LiveDeliveryProgress reads the operational snapshot without loading the
+// Change specification, turn decisions, reviews or historical evidence.
+func (s *Store) LiveDeliveryProgress(ctx context.Context, id string, at time.Time) (DeliveryProgress, error) {
+	return s.deliveryProgress(ctx, ChangeRow{ID: id}, at, true)
+}
+
+func (s *Store) deliveryProgress(
+	ctx context.Context, change ChangeRow, at time.Time, live bool,
+) (DeliveryProgress, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return DeliveryProgress{}, fmt.Errorf("begin progress read: %w", err)
+	}
+	if live {
+		if err = readProgressInputs(ctx, tx, &change); err != nil {
+			return DeliveryProgress{}, errors.Join(err, tx.Rollback())
+		}
 	}
 	p := DeliveryProgress{
 		Change: change.ID, Phase: change.Phase, Created: change.Created, At: at,
