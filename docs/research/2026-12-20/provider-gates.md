@@ -268,3 +268,57 @@ Vermissian at that revision passed 151 packages with four package slots
 and four test slots. The controller took 409.625 seconds, enginehost
 218.286 and store 129.632. The CLI, controller and Journeys project
 exceeded their advisory CPU baselines. Host load and cache state differed.
+
+### Provider command reviews and interrupted repairs
+
+On v0.87.7 the writer at `9814a08d3` returned an unchanged candidate. Step
+`2ba5dda0` took 176 seconds to select work from 62 items with 27 eligible
+prior observations. The stage carried 24 forward. The three Go decisions
+carried a blocking uncertainty about an earlier timeout and shared a fresh
+331-second execution. This comparison covers one selection on each version.
+
+The next failure was at a different boundary. The wrapper completed, the
+inner command exited 1 and the named pre-fix test reported the missing
+`provider_check` field. Verifiers `58052a60` and `34f69a4d` each reported
+two successes. Four host calls (886 through 889) returned the same
+unavailable-service error for one receiver. The engine lacked a decision
+to replay. The [review protocol](../../proof-records.md#staged-witness-review)
+now separates the measured execution and the verifier's judgment.
+
+Reproduce in the dev shell with these [Journeys](../../journeys.md).
+
+* `just journeys witness-command` checks the schema offered to the verifier.
+* `just journeys witness-correction` injects the two successes. The first
+  response must be corrected within that verifier session. Each case uses
+  one planner, one implementer, nine verifier starts and nine recipe runs.
+  Both reach one private publication and combined fulfillment.
+* `just journeys witness-omitted` supplies an empty Go TestMain. Before
+  repair, the writer saw the missing test, but processing its stop after
+  resume paused the Change again. The isolated case hit its four-minute
+  guard. The public Change read in a separate reproduction showed T1
+  open and paused after resume. Now the replacement writer must receive
+  that diagnosis, with two verifier starts in total and no publication.
+
+These are small fixtures. The provider Plan also combines prerequisites,
+new tests and existing passing controls in single captures. If a decoder
+exits first there is no named test result. If the existing controls pass
+on the base they cannot serve as failing witnesses. The planner should
+keep those checks and identify a discriminating measurement separately.
+`TestClaimGapNamesMissingOrMixedResult` checks how the reader distinguishes
+missing, passing, skipped and duplicate results. A full provider delivery
+with real fleet installations lies outside these fixtures.
+
+A repeat of the omitted-test case caught another interruption window.
+The replacement could receive the previous writer's original “done”
+summary without the failed check that sent it back to work.
+`TestInterruptedWriterReceivesLastGateDiagnosis` reproduces both forms
+of the interrupted row. `TestPreviousAttemptGateAcrossInterruptions`
+covers a subsequent interruption before a new gate. The latest passing
+gate supersedes a failure. After this repair three consecutive restarts
+passed in 9.58, 10.04 and 10.48 seconds.
+
+Further Journey candidates from the independent challenge are a skip
+hidden in a helper, identical test names in different packages, and a
+negative verdict crossing a target update. Each needs to distinguish the
+exact evidence the next participant can use from what requires a new
+measurement. These cases remain open.

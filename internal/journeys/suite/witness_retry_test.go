@@ -26,7 +26,7 @@ const (
 
 // Keep the greeting's mandatory gate and release checks. Bind its accepted
 // claim to the task assessments as in the commissioning project.
-func witnessRetry() journeys.Scenario {
+func witnessDelivery() *delivery {
 	d := newDelivery()
 	const decl = ".orrery/proofs.toml"
 	d.files[decl] = strings.Replace(d.files[decl], `phases=["claim"]`, `phases=["claim","red","green"]`, 1)
@@ -48,6 +48,11 @@ scope = {required=true, phases=["red"]}
 stage = "task-candidate"
 scope = {required=true, phases=["green"]}
 `
+	return d
+}
+
+func witnessRetry() journeys.Scenario {
+	d := witnessDelivery()
 	var asked, restarted, retried atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		switch {
