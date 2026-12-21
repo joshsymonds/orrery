@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/planner/guide"
 )
 
 // epicCreateArgs is the arguments of change_create, described for its input schema. The handler decodes the arguments
@@ -36,7 +37,7 @@ type epicListArgs struct{}
 // list items or text runes; their pointers distinguish an explicit zero from an omitted value.
 type epicGetArgs struct {
 	ID          string `json:"id"                    jsonschema:"the id of the stored change"`
-	Part        string `json:"part,omitempty"        jsonschema:"the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary"`
+	Part        string `json:"part,omitempty"        jsonschema:"the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; planner/<topic>, local guidance; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary"`
 	Task        string `json:"task,omitempty"        jsonschema:"the id of the task to read, such as T3: required with part task, and refused with any other part"`
 	Question    string `json:"question,omitempty"    jsonschema:"the id of the question to read, such as Q2: required with part question, and refused with any other part"`
 	Decision    string `json:"decision,omitempty"    jsonschema:"the id of the decision to read, such as DL3: required with part decision, and refused with any other part"`
@@ -407,16 +408,21 @@ func epicCreateHandler(epics enginev1connect.EpicsClient) ToolHandler {
 	}
 }
 
-// epicGetHandler answers change_get. The arguments are checked before the epic is read, which the call reads once, with its
-// history: the summary counts the history, and the history part lists it. Without a part, the answer is the summary.
+// epicGetHandler serves planner instructions locally. Only Change data needs
+// the stored Change and its history. Without a part, the answer is the summary.
 func epicGetHandler(epics enginev1connect.EpicsClient) ToolHandler {
 	return func(ctx context.Context, call Call) (ToolResult, error) {
 		var args epicGetArgs
 		if err := decodeArguments(call.Arguments, &args); err != nil {
 			return ToolResult{}, err
 		}
-		if err := checkEpicGetArgs(args); err != nil {
+		chapter, localGuide := guide.Read(args.Part)
+		if err := checkEpicGetArgs(args, localGuide); err != nil {
 			return ToolResult{}, err
+		}
+		if localGuide {
+			text := pageText(args.Part, chapter, pageArgs{offset: args.Offset, limit: args.Limit})
+			return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 		}
 		got, err := epics.GetEpic(ctx, connect.NewRequest(&v1.GetEpicRequest{Id: args.ID, History: true}))
 		if err != nil {

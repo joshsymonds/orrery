@@ -7,9 +7,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// A new Change has no failed task, review, park or release to recover. Only its
-// creation turn can omit those instructions. The rest of its input, including
-// the tool guide, agreement and verification selection, must reach it unchanged.
+// The full reference stays readable without a park loading every topic.
+// The agreement, active conditions and verification selection stay inline.
 func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 	t.Parallel()
 	epic := promptSizeEpic()
@@ -30,11 +29,13 @@ func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 	if strings.Contains(recovery, "<!-- recovery -->") || strings.Contains(initial, "<!-- recovery -->") {
 		t.Fatal("role annotations reached the planner")
 	}
-	full, body, found := strings.Cut(recovery, reading)
+	shared, body, found := strings.Cut(recovery, reading)
 	if !found || !strings.HasSuffix(initial, reading+body) || !strings.HasSuffix(initial, selectionSection(epic)) {
 		t.Fatal("creation lost or changed the turn context or verification selection")
 	}
-	t.Logf("creation omits %d role bytes", len(recovery)-len(initial))
+	if !strings.HasPrefix(initial, shared) {
+		t.Fatal("park changed shared instructions")
+	}
 	for _, guidance := range []string{
 		"A failure carries the judge's reason",
 		`A ledger trigger is one whose id starts with "ledger:".`,
@@ -48,7 +49,8 @@ func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 		"A prompt fault is",
 		"A task already ended as failed wakes you",
 	} {
-		if !strings.Contains(full, guidance) || strings.Contains(initial, guidance) {
+		if !strings.Contains(role, guidance) || strings.Contains(initial, guidance) ||
+			strings.Contains(recovery, guidance) {
 			t.Errorf("want recovery instructions only in full role: %q", guidance)
 		}
 	}
@@ -61,7 +63,7 @@ func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 		"Creating epics in parallel with interfaces and structures first",
 		"retry_task", "rerun_review", "A wait holds the Change",
 		"A task's gate is the name of a command gate", "writer_reason", "additional_evidence",
-		"a task never skips its own evidence test", "Only the owner can drop scope",
+		"A task never skips its own evidence test", "Only the owner can drop scope",
 	} {
 		if !strings.Contains(initial, guidance) {
 			t.Errorf("creation lost %q", guidance)
@@ -69,7 +71,7 @@ func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 	}
 }
 
-func TestRecoveryKeepsFullRole(t *testing.T) {
+func TestRecoveryKeepsBriefAndReference(t *testing.T) {
 	t.Parallel()
 	created := []store.EpicTrigger{{ID: "created"}}
 	for _, tc := range []struct {
@@ -94,8 +96,8 @@ func TestRecoveryKeepsFullRole(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(prompt, role) || !strings.HasSuffix(prompt, selectionSection(tc.epic)) {
-			t.Errorf("%s: want full role and verification selection", tc.name)
+		if !strings.HasPrefix(prompt, brief) || !strings.HasSuffix(prompt, selectionSection(tc.epic)) {
+			t.Errorf("%s: want shared role and verification selection", tc.name)
 		}
 	}
 }

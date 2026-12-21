@@ -78,7 +78,7 @@ func TestSummaryNamesPartsSaysThePlannerMayRunIt(t *testing.T) {
 func TestSummaryNamesPartsBeforeContract(t *testing.T) {
 	t.Parallel()
 	inOrder(t, summaryPartsPrompt(t),
-		strings.TrimRight(role, "\n"),
+		strings.TrimRight(brief, "\n"),
 		"\n## Reading the Change\n",
 		"\n## Contract\n",
 	)

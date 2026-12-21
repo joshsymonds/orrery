@@ -452,7 +452,7 @@
           "type": "integer"
         },
         "part": {
-          "description": "the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
+          "description": "the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; planner/<topic>, local guidance; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary",
           "type": "string"
         },
         "question": {

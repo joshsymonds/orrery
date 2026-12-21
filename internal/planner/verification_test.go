@@ -183,7 +183,7 @@ func TestParseRetainsVerificationForPlanReaders(t *testing.T) {
 
 func TestRoleIncludesVerificationInReturnInstructions(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{role, creationRole} {
+	for _, text := range []string{role, brief} {
 		if !strings.Contains(text, "Include verification when proposing tasks or revising the selection") {
 			t.Error("return instructions omit verification")
 		}

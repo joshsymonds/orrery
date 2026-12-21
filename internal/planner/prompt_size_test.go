@@ -242,8 +242,7 @@ func promptSizeFullRender(t *testing.T, epic store.ChangeRow) string {
 	return strings.Join(lines, "\n")
 }
 
-// Both turns used to include the full role, so the growth bound measured the additional Change context.
-// Account for exactly the recovery instructions omitted on creation and keep the same bound on everything else.
+// Both turns use one short prefix. Keep the same growth bound on live context.
 func TestPromptSize(t *testing.T) {
 	t.Parallel()
 	epic := promptSizeEpicAtTurn7()
@@ -257,14 +256,14 @@ func TestPromptSize(t *testing.T) {
 	turn7 := promptOf(t, epic, promptSizeTurn, []store.EpicTrigger{
 		{ID: "T17-failed", Cause: promptSizeFailureCause, State: "claimed", Turn: promptSizeTurn},
 	})
-	body1, initial := strings.CutPrefix(turn1, creationRole)
-	body7, recovery := strings.CutPrefix(turn7, role)
-	if !initial || !recovery || len(creationRole) >= len(role) {
-		t.Fatal("want the shorter creation role on turn 1 and the full recovery role on turn 7")
+	body1, initial := strings.CutPrefix(turn1, brief)
+	body7, recovery := strings.CutPrefix(turn7, brief)
+	if !initial || !recovery || len(brief) >= len(role) {
+		t.Fatal("want the same short instructions on both turns")
 	}
 	growth := len(body7) - len(body1)
-	t.Logf("full render %d bytes, turn 1 %d, turn 7 %d, recovery instructions %d, context growth %d",
-		len(full), len(turn1), len(turn7), len(role)-len(creationRole), growth)
+	t.Logf("full render %d bytes, turn 1 %d, turn 7 %d, on-demand guidance %d, context growth %d",
+		len(full), len(turn1), len(turn7), len(role)-len(brief), growth)
 	if growth > promptSizeGrowthBound {
 		t.Errorf("turn 7 context grew by %d bytes, want at most %d", growth, promptSizeGrowthBound)
 	}

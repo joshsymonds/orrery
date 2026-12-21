@@ -20,30 +20,13 @@ import (
 )
 
 //go:embed role.md
-var roleText string
+var brief string
 
 //go:embed question_calls.md
 var callsRole string
 
 //go:embed gaps.md
 var gapsRole string
-
-// Keep one source for both roles. Only paragraphs explicitly marked as recovery
-// instructions can be left out of the creation turn.
-//
-//nolint:gochecknoglobals // Immutable renderings of the embedded role, shared by all turns.
-var role, creationRole = plannerRoles()
-
-func plannerRoles() (string, string) {
-	const recovery = "<!-- recovery -->\n"
-	var initial []string
-	for paragraph := range strings.SplitSeq(roleText, "\n\n") {
-		if !strings.HasPrefix(paragraph, recovery) {
-			initial = append(initial, paragraph)
-		}
-	}
-	return strings.ReplaceAll(roleText, recovery, ""), strings.Join(initial, "\n\n")
-}
 
 // What a section says when it has no lines, and the states a turn is read by.
 const (
@@ -77,16 +60,6 @@ type Held struct {
 	Writers        []string
 }
 
-// A turn claims all pending triggers together. Keep the full role for any other
-// wake, a reclaimed creation trigger, or work already present when the turn reads it.
-func (held Held) turnRole(epic store.ChangeRow, turn int64, triggers []store.EpicTrigger) string {
-	if turn == 1 && len(triggers) == 1 && triggers[0].ID == "created" &&
-		epic.Parked == "" && len(epic.Tasks) == 0 && len(epic.Questions) == 0 && !held.Waiting {
-		return creationRole
-	}
-	return role
-}
-
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // step tool for the epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
@@ -108,7 +81,7 @@ func Prompt(
 	history store.ParkHistory,
 ) (string, error) {
 	var out strings.Builder
-	fmt.Fprintln(&out, strings.TrimRight(held.turnRole(epic, turn, triggers), "\n"))
+	fmt.Fprintln(&out, strings.TrimRight(brief, "\n"))
 	fields := held.fields(epic, triggers)
 	if fields.calls {
 		fmt.Fprintln(&out, "\n"+strings.TrimSpace(callsRole))

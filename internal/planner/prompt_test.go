@@ -150,7 +150,7 @@ func TestFullContractRetainsExactEvidenceAndCompactContractPointsToIt(t *testing
 func TestPromptOpensWithRoleThenEverySectionInOrder(t *testing.T) {
 	t.Parallel()
 	prompt := promptOf(t, syntheticEpic(), 2, triggersNamingT1())
-	if !strings.HasPrefix(prompt, strings.TrimRight(role, "\n")) {
+	if !strings.HasPrefix(prompt, strings.TrimRight(brief, "\n")) {
 		t.Fatalf("prompt does not open with the role text")
 	}
 	inOrder(t, prompt,

@@ -47,11 +47,16 @@ func ladderInfoDocList() []ladderInfoDoc {
 			},
 		},
 		{
-			path: "../planner/role.md",
+			path: "../planner/guide/repair.md",
 			phrases: []string{
 				"Every failure the work causes records a try",
 				"Only that turn's decision starts the next try",
 				"Only a planner action makes a gap",
+			},
+		},
+		{
+			path: "../planner/guide/actions.md",
+			phrases: []string{
 				"fail_task names an open task by its number and ends it as a gap",
 			},
 		},

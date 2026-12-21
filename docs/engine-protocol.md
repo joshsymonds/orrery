@@ -489,7 +489,9 @@ The step tool’s `tasks` page includes the live candidate and stored base when 
 
 Arguments (`stepmcp.epicGetArgs`): `id`, required. Optional: `part`, one of the parts below; `task`, with part `task`; `question`, with part `question`; `decision`, with part `decision`; `turn`, with part `turn`; and `offset` and `limit`, integers that page a part and need a part too. The schema is an object with the keys `id`, `part`, `task`, `question`, `decision`, `turn`, `offset` and `limit`, of which `id` alone is required (`stepmcp.epicGetArgs`, `stepmcp.epicToolInputs`). The arguments decode with unknown fields refused, so a call that names another key is a tool error naming that key, and no change is read (`stepmcp.decodeArguments`, `stepmcp.epicGetHandler`; see [Protocol](#protocol)).
 
-The call reads the change with `GetEpic` once, with `id` and `history` set, which fills its triggers and tells, so the summary can count them and the `history` part can list them (`proto/orrery/engine/v1/epic.proto: GetEpicRequest.history`; `stepmcp.epicGetHandler`). The arguments are checked before that read, so a refused call makes no `GetEpic` call (`stepmcp.checkEpicGetArgs`).
+**Planner guidance.** For a local reference, use `{"id":"<change id>","part":"planner/actions"}`. The other topics are `planner/planning`, `planner/files`, `planner/repair`, `planner/parks`, `planner/wait`, `planner/review`, `planner/release`, `planner/owner` and `planner/amend`. The client reads only the named topic from its embedded manual. Text paging applies. The same argument validation applies to item keys and pages. No request reaches the store, and this lookup neither confirms that the id exists nor grants any authority.
+
+For Change data the call reads the change with `GetEpic` once, with `id` and `history` set, which fills its triggers and tells, so the summary can count them and the `history` part can list them (`proto/orrery/engine/v1/epic.proto: GetEpicRequest.history`; `stepmcp.epicGetHandler`). The arguments are checked before that read, so a refused call makes no `GetEpic` call (`stepmcp.checkEpicGetArgs`).
 
 Without `part`, the result is one text block, a one-screen summary of the stored change, in place of the stored change's protobuf JSON (`stepmcp.epicGetText`, `stepmcp.epicSummary`). Its lines, in order, are these:
 
@@ -519,7 +521,7 @@ With `part`, the result is that part's text, and no part carries the stored chan
 
 **Refusals of the arguments.** Each is a tool error, and no change is read. Its text is one of these (`stepmcp.checkEpicGetArgs`, `stepmcp.checkItemArgs`, `stepmcp.needsPart`, `stepmcp.turnSeq`; `stepmcp.toolHandler`):
 
-- `part: unknown part <part>, want one of tasks, turns, decisions, questions, history, contract, workflow, report, task, question, decision, turn`, for a part that is none of those.
+- `part: unknown part <part>, want one of tasks, turns, decisions, questions, requirements, amendments, history, contract, workflow, report, task, question, decision, turn, requirement, amendment or planner/<topic>`, for a part that is none of those.
 - `part task needs task, such as T3`, `part question needs question, such as Q2`, `part decision needs decision, such as DL3`, and `part turn needs turn, such as 3`, for part `task`, `question`, `decision` or `turn` without its item.
 - `task needs part task`, or `task needs part task, not part <part>`, for `task` given with no part or with another part. `question`, `decision` and `turn` are refused the same way, each naming its own part.
 - `turn "<value>" is not a positive integer`, for part `turn` with a `turn` that is not a positive integer, such as `0`, `-1` or `three`.

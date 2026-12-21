@@ -35,7 +35,7 @@ const (
 
 // epicPartNames names the parts change_get accepts, in the order its refusal of an unknown part lists them.
 const epicPartNames = "tasks, turns, decisions, questions, requirements, amendments, history, contract, workflow, " +
-	"report, task, question, decision, turn, requirement, amendment"
+	"report, task, question, decision, turn, requirement, amendment or planner/<topic>"
 
 // The limits of change_get and design_stage. A list part's limit counts items, and a text part's or an item's limit counts
 // runes; an absent or zero limit is the default of the part's kind. itemTextCap is the rune cap of an item line's text.
@@ -46,8 +46,8 @@ const (
 )
 
 // checkEpicGetArgs refuses unknown parts, missing or mismatched item keys and invalid pages before reading the epic.
-func checkEpicGetArgs(args epicGetArgs) error {
-	if args.Part != "" && !isEpicPart(args.Part) {
+func checkEpicGetArgs(args epicGetArgs, localGuide bool) error {
+	if args.Part != "" && !localGuide && !isEpicPart(args.Part) {
 		return fmt.Errorf("part: unknown part %q, want one of %s", args.Part, epicPartNames)
 	}
 	if err := checkItemArgs(args); err != nil {

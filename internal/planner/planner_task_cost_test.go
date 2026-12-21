@@ -151,20 +151,23 @@ func TestPlannerTaskCostFullViewOfTriggeredDoneTaskShowsTheLine(t *testing.T) {
 }
 
 // TestPlannerTaskCostRoleGuidance: the role text sizes tasks by the owner's dated words on parallel fan-out, with the
-// measured cost of a task and a dependency link. Each slice owns the outcome and the tests and docs it changes.
+// cost of another dependency on the critical path. Each slice owns the outcome and the tests and docs it changes.
 func TestPlannerTaskCostRoleGuidance(t *testing.T) {
 	t.Parallel()
-	t.Run("sized by the owner's words and the measured cost", func(t *testing.T) {
+	t.Run("sized by the owner's words and the critical path", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []string{
 			"The owner said on 2026-12-11: \"Creating epics in parallel with interfaces and structures first, and " +
 				"then everything fanning out afterwards.\" Size each task by that.",
-			"Each task costs about 16 model steps and $3.50 (measured 2026-12-11), and each link of a depends_on " +
-				"chain adds a whole build, gate, review and serial integrate to the Change's critical path",
+			"Each dependency can put another build, gate, review and integration on the critical path.",
+			"Use current evidence for cost and timing.",
 		} {
 			if !strings.Contains(role, want) {
 				t.Errorf("role text lacks %q", want)
 			}
+		}
+		if strings.Contains(brief, "$3.50") || strings.Contains(brief, "about 17 minutes") {
+			t.Error("old pipeline measurements are not estimates for a new Change")
 		}
 		if strings.Contains(role, "9 files or fewer") || strings.Contains(role, "keep tasks small") {
 			t.Errorf("role text still holds the file-count rule")

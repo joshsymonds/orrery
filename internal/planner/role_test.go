@@ -128,7 +128,7 @@ func TestRoleNamesTestChangesAndNoTaskSkipsItsEvidence(t *testing.T) {
 
 func TestRoleBriefCarriesTaskDecisionsInTheDeliverable(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{role, creationRole} {
+	for _, text := range []string{role, brief} {
 		for _, want := range []string{
 			"Put the constraints the engineer must follow in the deliverable",
 			"split descendants, change_approach and reopen_design",
@@ -215,7 +215,7 @@ func TestRoleMakesReconcilingWithOriginThePlannersJob(t *testing.T) {
 			"evidence, " +
 			"reconciling is your job, not the owner's",
 		"plan a task that reconciles the Change with origin's default branch",
-		"When a Requirement's evidence no longer runs on the new base, use the proof route below",
+		"When a Requirement's evidence no longer runs on the new base, use the proof route in the planner brief",
 		"If reconciling would drop content from a Requirement, flag the threat to the Director",
 		"For a planned Change, never return amend_evidence",
 		"Read the exact canonical claim and proof with plan_get",

@@ -95,7 +95,7 @@ func TestTaskParkScopedPromptRoleNamesRetryTask(t *testing.T) {
 		t.Errorf("role text does not say %q", description)
 	}
 	prompt := promptOf(t, syntheticEpic(), 2, syntheticTriggers())
-	if !strings.HasPrefix(prompt, strings.TrimRight(role, "\n")) {
+	if !strings.HasPrefix(prompt, strings.TrimRight(brief, "\n")) {
 		t.Errorf("prompt does not open with the role text that says %q", description)
 	}
 }
