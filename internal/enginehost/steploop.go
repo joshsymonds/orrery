@@ -1312,14 +1312,13 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	passed := true
 	var ran []stepCheck
-	if r.unowned {
+	if r.checkedImplementer() && commit == "" {
+		ran = []stepCheck{{Name: stepGitHeadName, Detail: "HEAD must contain the work beyond the task base. " +
+			"Keep a retained candidate. If the base already meets the task, use needs_context to request reassessment."}}
+	} else if r.unowned {
 		ran = commitChecksWithoutOwned(ctx, r.host, r.dir, r.start, commit)
 	} else {
 		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...)
-	}
-	if r.checkedImplementer() && commit == "" {
-		ran[0].Detail = "HEAD must contain the work beyond the task base. Keep a retained candidate. " +
-			"If the base already meets the task, use needs_context to request reassessment."
 	}
 	for _, c := range ran {
 		checks = append(checks, stepLoopRecord(round, c))
@@ -1330,6 +1329,16 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 		check := r.taskGateCheck(ctx, round, commit)
 		r.endGate()
 		return append(checks, check), "", "", nil
+	}
+	// A detached gate still owns its grant when the workspace has
+	// become dirty or no longer passes the ownership check. Collect
+	// its result without using it or starting another gate.
+	if !passed && r.checkedImplementer() && r.resumeGate.Holder != "" && r.resumeGate.Round == round {
+		r.beginGate()
+		result, err := r.runDoneGate(ctx, round)
+		r.endGate()
+		r.setStage(store.StepStageChecks)
+		return checks, result.Holder, "", err
 	}
 	if !passed || len(r.gate) == 0 {
 		r.setStage(store.StepStageChecks)
@@ -1370,7 +1379,7 @@ func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (s
 		}
 		check.Detail = record + check.Detail
 		if stale {
-			check.OK, check.Detail = false, "restored gate belongs to a different HEAD. Check the current candidate again."
+			check.OK, check.Detail = false, record+"restored gate belongs to a different HEAD. Check the current candidate again."
 			return check, result.Holder, "", nil
 		}
 		rerun, note := r.triageGate(ctx, round, commit, check, result)
