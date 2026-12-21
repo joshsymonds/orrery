@@ -414,6 +414,7 @@ func TestAggregateClaimWitness(t *testing.T) {
 		{"--- PASS: TestCount\n--- PASS: TestCount/twice", "TestCount", false, false},
 		{"--- FAIL: TestCount\n--- PASS: TestCount/once\n--- FAIL: TestCount/twice", "twice", true, false},
 		{"--- PASS: TestCount\n--- PASS: TestCount/once", "unseen", false, false},
+		{"--- PASS: TestCount\n--- PASS: TestCount/once", "", false, false},
 		{"--- PASS: TestCount\n--- PASS: TestCount/once\n--- FAIL: TestCount/once", "once", false, false},
 	} {
 		run, state := &slot.Candidate, passed
@@ -656,15 +657,26 @@ parallel_cases=0`
 				want = "parallel_cases=5"
 			}
 			text := strings.Replace(excerpt, "parallel_cases=0", want, 1)
+			report := "capture output\n" + text + "\n"
+			source := fmt.Sprintf("%s at report byte %d", want, strings.Index(report, want))
 			for _, quote := range []string{text, "", want} {
-				run, req, spec := directMeasurement(red, text+"\n")
+				run, req, spec := directMeasurement(red, report)
 				spec.Claim.Tests = []string{"TestFulfillmentDependencyHold"}
+				if excerpt == long {
+					spec.Claim.Tests = append(
+						spec.Claim.Tests,
+						"TestFulfillmentWake",
+						"TestFulfillmentWake/interrupted=true",
+						"TestFulfillmentWake/interrupted=false",
+						"TestFulfillmentRegistrationWake",
+						"TestFulfillmentReplacementWake",
+						"TestFulfillmentBorrowerFirst",
+					)
+				}
 				pair, err := run.ReviewCommand(t.Context(), measurementJudge{quote: quote}, req, spec)
 				if err != nil || pair.Execution.Outcome != passed || pair.Assertion.Outcome != passed ||
-					!strings.Contains(
-						pair.Assertion.Reason,
-						want,
-					) || !slices.Equal(pair.Assertion.ObservationIds, []string{run.Observation.Id}) {
+					!strings.Contains(pair.Assertion.Reason, source) ||
+					!slices.Equal(pair.Assertion.ObservationIds, []string{run.Observation.Id}) {
 					t.Errorf("red=%t quote length %d: %v, %v", red, len(quote), pair, err)
 				}
 			}
@@ -690,17 +702,20 @@ func TestDirectMeasurementGaps(t *testing.T) {
 		{"partial", ok + target + "0", target, target + "0", false},
 		{"forged", ok + target, "made up\n" + target, "quote", false},
 		{"unrelated", ok + target, "TestCount", "quote", false},
+		{"suffix of sibling", ok + "other_" + target + " elsewhere\n" + target, target + " elsewhere", "quote", false},
+		{"prefix of sibling", ok + "other " + target + "0\n" + target, "other " + target, "multiple", false},
 		{"missing test", target, "", "no result for TestCount", false},
 		{"skipped test", "--- SKIP: TestCount\n" + target, "", "skipped", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			run, req, spec := directMeasurement(tc.red, tc.report)
 			pair, err := run.ReviewCommand(t.Context(), measurementJudge{quote: tc.quote}, req, spec)
 			if err != nil || pair.Assertion.Outcome == passed || !strings.Contains(pair.Assertion.Reason, tc.gap) ||
 				!strings.Contains(pair.Assertion.Reason, target) {
 				t.Errorf("want a gap naming %q and %q, got %v, %v", target, tc.gap, pair, err)
 			}
-			if !tc.red && tc.name != "forged" && tc.name != "unrelated" && spec.Claim.SolutionReport(tc.report) {
+			if !tc.red && tc.gap != "quote" && spec.Claim.SolutionReport(tc.report) {
 				t.Errorf("dispatcher accepted %q", tc.report)
 			}
 		})
@@ -760,10 +775,13 @@ func TestMeasuredCommandAuthority(t *testing.T) {
 		"other candidate":   func(run *WitnessRun, _ *Record) { run.Expectation.GetExpectation().Consumer.Scope.Candidate = "other" },
 		"unlinked":          func(run *WitnessRun, _ *Record) { run.Observation.GetObservation().Members[0].Outputs = nil },
 		"tampered":          func(run *WitnessRun, _ *Record) { run.Output.Sha256 = "other" },
+		"timeout":           func(run *WitnessRun, _ *Record) { run.Observation.GetObservation().TimedOut = proto.Bool(true) },
+		"other scope":       func(run *WitnessRun, _ *Record) { run.Observation.Scope = &v1.ProofRecord_Scope{Change: "elsewhere"} },
 		"stale":             func(run *WitnessRun, _ *Record) { run.Current = false },
 		"truncated":         func(run *WitnessRun, _ *Record) { run.Observation.GetObservation().Truncated = true },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			run, req, spec := directMeasurement(false, "--- PASS: TestCount\nparallel_cases=5")
 			damage(run, req)
 			pair, err := run.ReviewCommand(t.Context(), measurementJudge{quote: "parallel_cases=5"}, req, spec)
@@ -783,6 +801,7 @@ func TestMeasurementPreservesJudgment(t *testing.T) {
 		"further work":      func(a *ReviewReturn) { a.Recovery = []*v1.ProofRecord_Recovery{{Interruption: "check inputs"}} },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			run, req, spec := directMeasurement(true, "--- PASS: TestCount\nparallel_cases=0")
 			pair, err := run.ReviewCommand(t.Context(), measurementJudge{edit: edit}, req, spec)
 			if err != nil || pair.Assertion.Outcome == passed ||

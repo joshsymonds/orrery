@@ -693,6 +693,9 @@ func (c *ClaimExpectation) LiteralGap() string {
 // Check terminal results separately. A merged test summary can conceal a
 // skipped or contradictory repetition of the same name.
 func (c *ClaimExpectation) reportGap(report string, failure bool) string {
+	if len(c.Tests) == 0 {
+		return ""
+	}
 	results := map[string]string{}
 	for line := range strings.SplitSeq(report, "\n") {
 		for _, fact := range testfacts.Read(line).Tests {
@@ -730,29 +733,45 @@ func CommandOutcome(exit int32) v1.ProofRecord_Outcome {
 	return passed
 }
 
+type measuredField struct {
+	text   string
+	offset int
+}
+
 // readLiteral reads the whole report, never a verifier-selected excerpt.
 // As in the declaration, each name=value must be a complete field. Even two
 // identical fields leave the source of the measurement ambiguous.
-func readLiteral(report, target string) (string, string) {
+func readLiteral(report, target string) (measuredField, string) {
 	name, _, _ := strings.Cut(target, "=")
-	var observed string
+	var observed measuredField
+	var end int
 	for field := range strings.FieldsSeq(report) {
+		start := end + strings.Index(report[end:], field)
+		end = start + len(field)
 		key, value, ok := strings.Cut(field, "=")
 		if !ok || key != name {
 			continue
 		}
-		if observed != "" {
-			return "", fmt.Sprintf("multiple measurements %q and %q", observed, field)
+		if observed.text != "" {
+			return measuredField{}, fmt.Sprintf("multiple measurements %q and %q", observed.text, field)
 		}
 		if value == "" {
-			return "", "empty measurement " + field
+			return measuredField{}, "empty measurement " + field
 		}
-		observed = field
+		observed = measuredField{text: field, offset: start}
 	}
-	if observed == "" {
-		return "", "missing measurement for " + name
+	if observed.text == "" {
+		return measuredField{}, "missing measurement for " + name
 	}
 	return observed, ""
+}
+
+// Anchor a supplied quote to the same complete field. A substring cut from
+// another key can look like a standalone measurement in the quote alone.
+func (m measuredField) citedBy(report, quote string) bool {
+	cited, gap := readLiteral(quote, m.text)
+	start := m.offset - cited.offset
+	return gap == "" && cited.text == m.text && start >= 0 && strings.HasPrefix(report[start:], quote)
 }
 
 // A named member without an aggregate claim pins its own test and literal.
@@ -775,10 +794,6 @@ func (slot *WitnessSlot) checkReport(
 	red bool,
 	pair *v1.ProofRecord_Verdicts,
 ) string {
-	obs := run.Observation.GetObservation()
-	if !run.Current || !run.Complete || obs == nil || obs.Truncated || obs.ExitCode == nil || obs.Integrity != passed {
-		return "incomplete claim observation"
-	}
 	found, gap := claimMember(run)
 	if gap != "" {
 		return gap
@@ -786,18 +801,9 @@ func (slot *WitnessSlot) checkReport(
 	claim := slot.reportClaim(found.Name)
 	report := string(run.Report)
 	failure := red && slot.Basis == Defect
-	want := passed
-	if failure {
-		want = failed
-	}
-	exit := obs.ExitCode
-	if run.CommandExit != nil {
-		exit = run.CommandExit
-	}
 	var gaps []string
-	if actual := CommandOutcome(*exit); pair.Execution.Outcome != actual || actual != want || found.State != want {
-		gaps = append(gaps, fmt.Sprintf("inner command exit %d (%s), execution %s, member %s, claim requires %s",
-			*exit, actual, pair.Execution.Outcome, found.State, want))
+	if issue := run.executionGap(found, pair.Execution, failure); issue != "" {
+		gaps = append(gaps, issue)
 	}
 	if testGap := claim.reportGap(report, failure); testGap != "" {
 		gaps = append(gaps, testGap)
@@ -824,6 +830,26 @@ func (slot *WitnessSlot) checkReport(
 	return strings.Join(gaps, "; ")
 }
 
+func (run *WitnessRun) executionGap(
+	member *v1.ProofRecord_Member,
+	execution *v1.ProofRecord_Verdict,
+	failure bool,
+) string {
+	want := passed
+	if failure {
+		want = failed
+	}
+	exit := run.Observation.GetObservation().GetExitCode()
+	if run.CommandExit != nil {
+		exit = *run.CommandExit
+	}
+	if actual := CommandOutcome(exit); execution.Outcome != actual || actual != want || member.State != want {
+		return fmt.Sprintf("inner command exit %d (%s), execution %s, member %s, claim requires %s",
+			exit, actual, execution.Outcome, member.State, want)
+	}
+	return ""
+}
+
 func (slot *WitnessSlot) compareLiteral(
 	report, target string,
 	member *v1.ProofRecord_Member,
@@ -838,16 +864,16 @@ func (slot *WitnessSlot) compareLiteral(
 	if gap != "" {
 		return expected + ", " + gap, "no unique measurement"
 	}
-	note := expected + ", observed " + value
-	if (value != target) != different {
+	note := fmt.Sprintf("%s, observed %s at report byte %d", expected, value.text, value.offset)
+	if (value.text != target) != different {
 		return note, "measurement disagrees with expectation"
 	}
 	if slot.Claim == nil {
-		if memberValue, issue := readLiteral(member.Reason, target); issue != "" || memberValue != value {
+		if memberValue, issue := readLiteral(member.Reason, target); issue != "" || memberValue.text != value.text {
 			return note, "member reason does not confirm the measurement"
 		}
 	}
-	if quote != "" && (!strings.Contains(report, quote) || !hasValue(quote, value)) {
+	if quote != "" && !value.citedBy(report, quote) {
 		return note, "expected one contiguous quote containing the measured field"
 	}
 	return note, ""
@@ -985,6 +1011,12 @@ func commandGap(answer *ReviewReturn, red, injected bool) string {
 // StageReport has checked authority. Bind the citations the reviewer will
 // return to the exact report and attempt it was shown.
 func (run *WitnessRun) commandReferences(req *Record) bool {
+	for _, record := range []*Record{run.Expectation, run.Attempt, run.Manifest, run.Observation} {
+		if record.GetId() == "" || !proto.Equal(record.Scope, req.Scope) ||
+			record.State == v1.ProofRecord_OUTCOME_SUPERSEDED {
+			return false
+		}
+	}
 	review := req.GetRequest().GetReview()
 	obs, attempt := run.Observation.GetObservation(), run.Attempt.GetAttempt()
 	return review != nil && obs != nil && attempt != nil &&
@@ -999,14 +1031,24 @@ func (run *WitnessRun) commandReferences(req *Record) bool {
 func matchingClaim(expected, c *v1.ProofRecord_Consumer, s ActivationSpec, red bool) bool {
 	if expected.Task != c.Task || expected.TaskVersion != c.TaskVersion || expected.TaskTry != c.TaskTry ||
 		expected.Slot == nil || c.Slot == nil || expected.GetSlot() != c.GetSlot() || expected.Requirement != c.Requirement ||
-		expected.Obligation != c.Obligation || expected.Expectation != c.Expectation || expected.Scope.GetChange() != c.Scope.GetChange() ||
-		expected.Scope.GetCandidate() != s.ExecutionBase || s.EvidenceDigest != s.Claim.ItemDigest ||
-		c.Scope.GetCandidate() != s.Candidate || red && c.Phase != redPhase || !red && c.Phase != greenPhase ||
-		!red && (s.TaskStage != "task-candidate" || s.Witness == "") {
+		expected.Obligation != c.Obligation || expected.Expectation != c.Expectation ||
+		expected.Scope.GetChange() != c.Scope.GetChange() {
 		return false
 	}
-	return true
+	return s.matchesWitness(expected, c, red)
 }
+
+func (s ActivationSpec) matchesWitness(expected, c *v1.ProofRecord_Consumer, red bool) bool {
+	if expected.Scope.GetCandidate() != s.ExecutionBase || s.EvidenceDigest != s.Claim.ItemDigest ||
+		c.Scope.GetCandidate() != s.Candidate {
+		return false
+	}
+	if red {
+		return c.Phase == redPhase && s.Candidate == s.ExecutionBase
+	}
+	return c.Phase == greenPhase && s.TaskStage == "task-candidate" && s.Witness != ""
+}
+
 func (run *WitnessRun) checkOverlay(spec ActivationSpec, red bool) error {
 	manifest := run.Manifest.GetManifest()
 	if manifest == nil ||
@@ -1034,6 +1076,10 @@ func (run *WitnessRun) checkOverlay(spec ActivationSpec, red bool) error {
 
 func claimMember(run *WitnessRun) (*v1.ProofRecord_Member, string) {
 	obs := run.Observation.GetObservation()
+	if !run.Current || !run.Complete || obs == nil || obs.Truncated || obs.GetTimedOut() ||
+		obs.ExitCode == nil || obs.Integrity != passed {
+		return nil, "incomplete claim observation"
+	}
 	exp := run.Expectation.GetExpectation()
 	var found *v1.ProofRecord_Member
 	for _, m := range obs.Members {
@@ -1060,7 +1106,7 @@ func (c *ClaimExpectation) SolutionReport(report string) bool {
 		return true
 	}
 	value, gap := readLiteral(report, c.Literal)
-	return gap == "" && value == c.Literal
+	return gap == "" && value.text == c.Literal
 }
 
 func (slot *WitnessSlot) claimAuthority(path string, consumer *v1.ProofRecord_Consumer) bool {
