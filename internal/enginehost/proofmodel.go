@@ -750,15 +750,15 @@ func (m ProofModel) IdentifyClaim(
 		)}
 	}
 	return &proof.ClaimExpectation{
-		Receiver:   proto.CloneOf(receiver),
-		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
-		Conclusion: item.Conclusion,
-		Assertion:  answer.Assertion,
-		Tests:      answer.Tests,
-		Literal:    answer.Literal,
-	}, proof.Basis(
-		answer.Basis,
-	), nil
+			Receiver:   proto.CloneOf(receiver),
+			ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+			Conclusion: item.Conclusion,
+			Assertion:  answer.Assertion,
+			Tests:      answer.Tests,
+			Literal:    answer.Literal,
+		}, proof.Basis(
+			answer.Basis,
+		), nil
 }
 
 // Only the verifier judges identity. Leave the overlay and literal checks to
@@ -845,9 +845,9 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 			Risks:       sel.Risks,
 			Prior:       selectionPriorIDs(j),
 		}
-		if _, detail, ok := strings.Cut(req.Reason, "This take_main precedes"); ok {
+		if _, detail, ok := strings.Cut(req.Reason, pendingClaimReason); ok && !slices.Contains(row.Risks, req.Reason) {
 			row.Exclusion = true
-			row.Risks = append(slices.Clone(row.Risks), "This take_main precedes"+detail)
+			row.Risks = append(slices.Clone(row.Risks), pendingClaimReason+detail)
 		}
 		rows[i] = row
 	}

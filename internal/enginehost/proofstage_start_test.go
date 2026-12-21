@@ -41,6 +41,8 @@ func (b *selectionBarrier) Offer(
 }
 
 func (b *selectionBarrier) groups() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	groups := make([]string, 0, len(b.sets))
 	for _, set := range b.sets {
 		groups = append(groups, strings.Join(set.Execution.Members, "+"))
@@ -204,8 +206,8 @@ func TestMandatoryGroupsRespectSelectionAlternatives(t *testing.T) {
 		if rig.in.Members[1].ready == nil {
 			t.Fatal("missing producer subscription")
 		}
-		answers := make([]indexedChoice, 0, 4)
-		for i := range 4 {
+		answers := make([]indexedChoice, 0, 3)
+		for i := range 3 {
 			answers = append(
 				answers,
 				indexedChoice{
@@ -225,9 +227,9 @@ func TestMandatoryGroupsRespectSelectionAlternatives(t *testing.T) {
 		if got := b.groups(); !slices.Equal(got, []string{"peer-0", "sample-0", "sample-1"}) {
 			t.Errorf("during judgment got %v", got)
 		}
-		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Index":`) != 4 ||
+		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Index":`) != 3 || strings.Contains(b.prompts[0], `"Member":"mixed-0"`) ||
 			!strings.Contains(b.prompts[0], "Matching producer") {
-			t.Errorf("expected judgment for producer, both mixed siblings and unknown inputs")
+			t.Errorf("expected judgment for producer, optional mixed sibling and unknown inputs")
 		}
 		close(b.release)
 		synctest.Wait()
@@ -415,4 +417,32 @@ func TestIndependentPriorAssessments(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestIneligibleCitationCannotDelayOffer(t *testing.T) {
+	t.Parallel()
+	rig, _ := changedGate(t)
+	r := rig.replay
+	r.auth.Access.Stage = rig.key
+	m := stageFixture("mandatory", r)
+	p, err := rig.driver.prepareSelection(t.Context(), r.auth, rig.key, rig.in, m, &StageOutcome{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := (proofAnswer{Action: "reuse", Reason: "history", Basis: "covered", Observation: "other"}).decision(p.judgment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	model := &citationModel{answer: answer}
+	ProofStageDriver{}.decideBatch(t.Context(), model, []pendingSelection{p}, func() { events = append(events, "flush") }, func(pendingSelection, *proof.Record, error) { events = append(events, "apply") })
+	if !slices.Equal(events, []string{"apply", "flush"}) {
+		t.Fatal(events)
+	}
+}
+
+type citationModel struct{ answer *proof.Record }
+
+func (m *citationModel) DecideSelections(context.Context, []proof.Judgment) ([]*proof.Record, error) {
+	return []*proof.Record{m.answer}, nil
 }

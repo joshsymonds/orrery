@@ -173,6 +173,9 @@ func (o *offers) readSelections(ctx context.Context) ([]pendingSelection, []pend
 			continue
 		}
 		p.index = i
+		if p.saved {
+			o.d.immediate = nil
+		}
 		if o.out[i].Choice != nil {
 			if o.out[i].Choice.Action == selectionReuse {
 				restored = append(restored, p)
@@ -200,10 +203,6 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 	var pending []pendingSelection
 	for _, p := range prepared {
 		i := p.index
-		if o.out[i].Choice != nil && o.awaitingSibling([]int{i}) {
-			o.siblings = append(o.siblings, i)
-			o.out[i].Choice = nil
-		}
 		if o.out[i].Choice == nil {
 			pending = append(pending, p)
 			continue
@@ -211,16 +210,16 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 		o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
 		o.queue(i)
 	}
-	// Only new, immediate offers belong to the inventory evaluation.
-	if len(prepared) != len(o.in.Members) {
-		o.d.immediate = nil
-	}
 	// Even a restored citation may need a model to finish its review.
 	o.flush(ctx, false)
 	o.d.immediate = nil
 	for _, p := range restored {
-		i := p.index
-		o.errs[i] = o.resumeReuse(ctx, p)
+		choice := o.out[p.index].Choice
+		if p.driver.batchJudge(ctx) != nil {
+			o.addPrior(choice.Coverage.Members[0], priorChoice{pendingSelection: p})
+			continue
+		}
+		o.errs[p.index] = o.resumeReuse(ctx, p)
 	}
 	return pending
 }
@@ -231,7 +230,7 @@ func (o *offers) resumeReuse(ctx context.Context, p pendingSelection) error {
 	out.Choice = nil
 	p.driver.tryReuse(ctx, p.member, choice, out)
 	if out.Choice == nil {
-		return proof.ErrUnavailable
+		return fmt.Errorf("resume %s from %s: %w", choice.ObligationId, choice.Coverage.Members[0], proof.ErrUnavailable)
 	}
 	return o.d.commitSelection(ctx, o.key, p, out)
 }
@@ -500,6 +499,8 @@ func focusExclusion(p pendingSelection, first *proof.Record, out *StageOutcome) 
 		out.Choice.GetUncertainties(),
 		out.Choice.GetCoverage().GetGaps(),
 	)
+	slices.Sort(doubt)
+	doubt = slices.Compact(doubt)
 	if len(doubt) > 0 {
 		focus += ". Doubts: " + strings.Join(doubt, "; ")
 	}
@@ -594,7 +595,7 @@ func (d ProofStageDriver) decideBatch(
 	}
 	var slow []int
 	for i, p := range pending {
-		if p.excluded || reusing(err, answers, i) {
+		if p.excluded || reusing(p, err, answers, i) {
 			slow = append(slow, i)
 			continue
 		}
@@ -606,13 +607,20 @@ func (d ProofStageDriver) decideBatch(
 	}
 }
 
+func (p *pendingSelection) citesPrior(c *v1.ProofRecord_Disposition) bool {
+	ids := c.GetCoverage().GetMembers()
+	return c.GetAction() == selectionReuse && len(ids) == 1 && slices.ContainsFunc(p.member.Prior, func(prior proof.RecordedObservation) bool {
+		return prior.Observation.GetId() == ids[0]
+	})
+}
+
 // reusing reports whether answers[i] settles its selection by reuse, which needs a review.
-func reusing(err error, answers []*proof.Record, i int) bool {
+func reusing(p pendingSelection, err error, answers []*proof.Record, i int) bool {
 	if err != nil || i >= len(answers) {
 		return false
 	}
 	choices := answers[i].GetDecision().GetSelection().GetDispositions()
-	return len(choices) == 1 && choices[0].GetAction() == selectionReuse
+	return len(choices) == 1 && p.citesPrior(choices[0])
 }
 
 func validSelection(req, answer *proof.Record) bool {
@@ -710,10 +718,12 @@ func (d ProofStageDriver) selection(
 	return pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
 }
 
+const pendingClaimReason = "This take_main precedes"
+
 func exclusionReason(key proof.StageKey, member StageMember) string {
 	name := member.Expectation.GetExpectation().Member
 	if key.PendingClaim(member.Set.Inputs.Actual, member.Set.Inputs.Receiver, name) {
-		return ". This take_main precedes the first composed task. The project measured the final selector, but the frozen task inventory contains no contribution. Judge whether this claim is inapplicable to this sync alone. Explain the evidence and any uncertainty. No final claim is discharged."
+		return ". " + pendingClaimReason + " the first composed task. The project measured the final selector, but the frozen task inventory contains no contribution. Judge whether this claim is inapplicable to this sync alone. Explain the evidence and any uncertainty. No final claim is discharged."
 	}
 	return ". Reviewed discovery excludes " + name + ". Choose inapplicable only if the measured manifest establishes this exact exclusion. Explain why."
 }

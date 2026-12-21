@@ -60,19 +60,22 @@ type priorChoice struct {
 
 func (o *offers) collectPrior(ctx context.Context, p pendingSelection, answer *proof.Record) bool {
 	choices := answer.GetDecision().GetSelection().GetDispositions()
-	if p.focused || p.excluded || len(choices) != 1 || choices[0].GetAction() != selectionReuse {
+	if p.focused || p.excluded || len(choices) != 1 || !p.citesPrior(choices[0]) {
 		return false
 	}
 	if !reuseAllowed(o.auth, o.in.Floor, p.member, choices[0], o.in.Binding.Scope.Fresh) ||
 		p.driver.batchJudge(ctx) == nil {
 		return false
 	}
-	id := choices[0].Coverage.Members[0]
+	o.addPrior(choices[0].Coverage.Members[0], priorChoice{p, answer})
+	return true
+}
+
+func (o *offers) addPrior(id string, c priorChoice) {
 	if o.priors == nil {
 		o.priors = make(map[string][]priorChoice)
 	}
-	o.priors[id] = append(o.priors[id], priorChoice{p, answer})
-	return true
+	o.priors[id] = append(o.priors[id], c)
 }
 
 func (o *offers) assessPriors(ctx context.Context) {
@@ -93,6 +96,10 @@ func (o *offers) assessPriors(ctx context.Context) {
 			scoped := group.scope(ctx, ids[i:i+1])
 			wg.Go(func() {
 				defer group.leave(ids[i : i+1])
+				if c.saved {
+					o.errs[c.index] = o.resumeReuse(scoped, c.pendingSelection)
+					return
+				}
 				o.errs[c.index] = o.d.applySelection(
 					scoped,
 					o.key,

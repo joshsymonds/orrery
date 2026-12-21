@@ -93,8 +93,8 @@ func TestOrdinarySelection(t *testing.T) {
 		key: proof.StageKey{Stage: in.Binding.Stage}, out: make([]StageOutcome, 2), errs: make([]error, 2)}
 	choices := o.prepareSelections(t.Context())
 	o.wg.Wait()
-	if len(choices) != 2 || len(p.filed) != 0 {
-		t.Error("assumed no other sampling choices for sibling")
+	if len(choices) != 1 || choices[0].index != 1 || len(p.filed) != 1 || len(o.batch) != 1 {
+		t.Error("file the forced row, hold its launch for the optional sibling")
 	}
 }
 
