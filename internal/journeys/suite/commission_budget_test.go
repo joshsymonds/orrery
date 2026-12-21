@@ -15,7 +15,9 @@ func TestCommissionRejectsUnexpectedWork(t *testing.T) {
 		if candidates["start/verifier"] < 1 {
 			t.Fatal("missing verifier")
 		}
-		var events []journeys.Event
+		const discovery = "gate/recipe-discovery"
+		events := []journeys.Event{budgetExample(discovery)}
+		candidates[discovery]--
 		for key, n := range candidates {
 			for range n {
 				events = append(events, budgetExample(key))
@@ -23,6 +25,9 @@ func TestCommissionRejectsUnexpectedWork(t *testing.T) {
 		}
 		if !commissionWork(name, events) {
 			t.Fatalf("rejected %s budget", name)
+		}
+		if commissionWork(name, events[1:]) || commissionWork(name, append(events, events[0])) {
+			t.Fatalf("%s accepted a missing or extra discovery", name)
 		}
 		for _, e := range []journeys.Event{{Source: "peer", Kind: journeys.Process, Name: "model", Role: "verifier", Phase: "start"}, {Source: "peer", Kind: journeys.Command, Name: "git", Role: "verifier", Phase: "start"}, {Source: "warden", Kind: journeys.Ruling}, {Source: "owner", Kind: journeys.Intervention}} {
 			if commissionWork(name, append(events, e)) {
@@ -39,7 +44,10 @@ func commissionBudget(name string, events []journeys.Event) map[string]int {
 	b["reviewer/ordinary-review"] = 1
 	b["gate/gate-observation"] = 1
 	if name == commissionCLI {
-		b["gate/recipe-discovery"], b["gate/recipe-run"] = 71, 11
+		// The baseline and both task-gate obligations reserve directly
+		// from their inventories, saving one discovery each. All eleven
+		// recipes still run, including the witness and candidate.
+		b["gate/recipe-discovery"], b["gate/recipe-run"] = 68, 11
 		b["gate/package-gate"], b["gate/changed-package-gate"] = 2, 1
 		b["implementer/git"] = 5
 		b["verifier/git"], b["verifier/orrery"] = 24, 56
