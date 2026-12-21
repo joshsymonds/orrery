@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -82,5 +83,61 @@ func TestTaskAssessmentDisposition(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type rejectedTask struct {
+	stagedTask
+	err error
+}
+
+func (s *rejectedTask) PrepareStage(
+	context.Context, proof.RunAuthority, proof.ActivationSpec, proof.StageBinding,
+) (proof.StageKey, error) {
+	return proof.StageKey{}, s.err
+}
+
+func TestTaskAssessmentHandoff(t *testing.T) {
+	t.Parallel()
+	first := &enginehost.TaskAssessmentError{Stage: enginehost.TaskWitness, Request: "review",
+		Observations: []string{"pre-fix"}, Issue: "first return"}
+	service := &rejectedTask{}
+	r := &Runner{proofStages: enginehost.NewProofStages(service)}
+	task := store.ChangeTask{Seq: 1, Version: 4, Evidence: suppliedPlan().Tasks[0].Evidence,
+		Build: store.TaskBuild{Stage: StageGreen, Base: "base", Revision: "tip", Attempt: 2}}
+	view := View{Epic: "change", Task: task, Run: &store.EvidenceRun{ID: "run", Epic: "change", Item: "T1",
+		Spec: task.Evidence, Revision: "tip", Phase: StageGreen, Ended: passClock()}}
+	for _, cause := range []error{proof.ErrStale, proof.ErrForbidden, errors.New("transport")} {
+		service.err = errors.Join(first, cause)
+		v := view
+		if err := r.readTaskProof(t.Context(), &v, "run"); !errors.Is(err, cause) || v.assessment != nil {
+			t.Errorf("assessment masked %v: %v", cause, err)
+		}
+	}
+	service.err = errors.Join(first)
+	if err := r.readTaskProof(t.Context(), &view, "run"); err != nil {
+		t.Fatal(err)
+	}
+	park := Decide(view)
+	if park.Kind != ActPark {
+		t.Fatalf("expected planner decision, got %+v", park)
+	}
+	view.Task.Build = park.Next
+	retry := Decide(view)
+	if retry.Kind != ActMove || retry.Next.Rerun != 0 {
+		t.Fatalf("expected original receipt, got %+v", retry)
+	}
+	view.Task.Build = retry.Next
+	again := *first
+	again.Issue = "different wording"
+	service.err = &again
+	view.assessment = nil
+	if err := r.readTaskProof(t.Context(), &view, "run"); err != nil {
+		t.Fatal(err)
+	}
+	repeat := Decide(view)
+	if repeat.Kind != ActPark || !strings.Contains(repeat.Reason, first.Issue) ||
+		!strings.Contains(repeat.Reason, again.Issue) || repeat.Next.Rerun != 0 {
+		t.Errorf("need prior and current issue on same unchanged observation, got %+v", repeat)
 	}
 }

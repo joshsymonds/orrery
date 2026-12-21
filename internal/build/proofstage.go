@@ -149,7 +149,10 @@ func (r *Runner) assessTaskProof(
 	if err == nil {
 		return nil
 	}
-	if issue, ok := errors.AsType[*enginehost.TaskAssessmentError](err); ok && ctx.Err() == nil {
+	if issue, ok := errors.AsType[*enginehost.TaskAssessmentError](err); ok {
+		if ctx.Err() != nil || !onlyAssessmentErrors(err) {
+			return fmt.Errorf("solution %s: %w", id, err)
+		}
 		view.assessment = issue
 		return nil
 	}
@@ -187,6 +190,22 @@ func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, ph
 
 // The planner releases this exact review through retry_task. The existing
 // no-verdict set survives restart without changing the unit or its run ID.
+// Stage delivery can join independent failures. A rejection must never
+// turn a concurrent authority, transport or storage failure into a decision.
+func onlyAssessmentErrors(err error) bool {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		for _, cause := range joined.Unwrap() {
+			if !onlyAssessmentErrors(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	_, ok := errors.AsType[*enginehost.TaskAssessmentError](err)
+	return ok
+}
+
 func assessmentRun(view View) string {
 	if view.ordinaryCheck != nil {
 		return view.ordinaryCheck.ID
@@ -219,8 +238,18 @@ func parkAssessment(view View) Action {
 		"",
 		seen{Name: issue.Request, Key: noVerdictKey(view, "task assessment", id, "rejected"), Assessment: issue},
 	)
+	advice := "Inspect the issue and prior attempts before deciding what would change."
+	if previous := pendingAssessment(
+		view,
+	); previous != nil && previous.Request == issue.Request &&
+		previous.Stage == issue.Stage {
+		advice = fmt.Sprintf(
+			"The verifier already received %q for this observation. Identify what would change before asking again.",
+			previous.Issue,
+		)
+	}
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s run %s at %s has no credit. retry_task asks the verifier to reassess the same evidence without "+
-			"another capture or writer. Inspect the issue and prior attempts before deciding what would change. %v",
-		proofLabel(view.Task), id, next.Revision, issue)}
+			"another capture or writer. %v %s",
+		proofLabel(view.Task), id, next.Revision, issue, advice)}
 }
