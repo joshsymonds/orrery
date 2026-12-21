@@ -43,11 +43,14 @@ func TestConversationSummaryHeadlessAsks(t *testing.T) {
 	}
 
 	input := haiku.lastInput()
+	if strings.Count(input, "fix the login redirect") != 1 {
+		t.Fatal("the first request must appear once, with a reference in the recent turns")
+	}
 	parts := []string{
 		"<title>\nLogin work\n</title>",
 		"<previous_summary>\nEarlier summary of the login work.\n</previous_summary>",
 		"<first_prompt>\nfix the login redirect\n</first_prompt>",
-		"<recent_turns>\nuser: fix the login redirect\nassistant: Reading the redirect handler.\n</recent_turns>",
+		"<recent_turns>\nuser: [same text as first_prompt]\nassistant: Reading the redirect handler.\n</recent_turns>",
 		haikuprompt.ConversationSummaryInstruction,
 	}
 	last := -1

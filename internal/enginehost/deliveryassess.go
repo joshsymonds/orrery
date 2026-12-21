@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -214,12 +215,7 @@ func (s *deliveryService) assess(
 			"Director; judge the delivered proof with action judge")
 	}
 	var body assessBody
-	decoder := json.NewDecoder(strings.NewReader(msg.GetBody()))
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&body)
-	if err == nil && decoder.More() {
-		err = errors.New("one object only")
-	}
+	err := jsonwire.Unmarshal([]byte(msg.GetBody()), &body, jsonwire.RejectUnknownMembers(true))
 	object := bytes.HasPrefix(bytes.TrimSpace(body.Answer), []byte("{"))
 	if err == nil && (strings.TrimSpace(body.Request) == "" || !object) {
 		err = errors.New("give the entry key as request and the answer object")
