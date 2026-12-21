@@ -54,7 +54,14 @@ func TestMemberSeriesAnswer(t *testing.T) {
 		t.Fatal("allowed runner")
 	}
 	offers[0].Places[0].Runner = ""
-	for _, args := range [][]string{{"test", "--token", "private-value"}, {"test", strings.Repeat("x", judgeFieldBytes)}} {
+	long := strings.Repeat("x", 2*judgeFieldBytes)
+	offers[0].Series = [][]string{{"test", long}, {"bash", "-c", "a && b > f"}}
+	text, _, err := memberIndex(offers)
+	if err != nil || !strings.Contains(text, "a && b > f") || !strings.Contains(text, long) ||
+		!visibleSeries(offers[0]) {
+		t.Fatal("exact unmasked command missing")
+	}
+	for _, args := range [][]string{{"test", "--token", "private-value"}, {"test", "abc\u202e"}, {"test", strings.Repeat("x", judgeBodyBytes)}} {
 		offers[0].Series = [][]string{{"test", "first"}, args}
 		rows, _, err := memberIndex(offers)
 		if err != nil || strings.Contains(rows, "private-value") || len(offers[0].Series) != 0 ||
@@ -180,7 +187,6 @@ admit_limit = 60
 			case <-wakes:
 			case <-ctx.Done():
 				t.Fatal("missing first offer", b.MemberOffers())
-
 			}
 			offers := b.MemberOffers()
 			rows, n, idxErr := memberIndex(offers)

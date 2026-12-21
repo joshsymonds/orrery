@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/joshsymonds/orrery/internal/grants"
 )
@@ -43,7 +44,7 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 			o.Series = nil
 		}
 		profile, err := memberProfile(o)
-		if len(row)+len(profile)+len(" \n") > limit && len(o.Series) > 0 {
+		if len(o.Series) > 0 && (len(row)+len(profile)+len(" \n") > limit || !profileMatches(profile, o.Series)) {
 			// The current command can still be judged normally.
 			offers[i].Series = nil
 			o.Series = nil
@@ -83,11 +84,27 @@ func visibleSeries(o grants.MemberOffer) bool {
 		return false
 	}
 	for _, args := range o.Series {
-		if len(args) == 0 || !slices.Equal(safeArgv(args), args) || JudgeCommand(args, true) != argvText(args) {
+		if len(args) == 0 || !slices.Equal(safeArgv(args), args) || !slices.Equal(maskedCommand(args), args) ||
+			judgeSafe(argvText(args)) != argvText(args) {
 			return false
+		}
+		for _, arg := range args {
+			if strings.IndexFunc(arg, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// Check the final rendered bytes too. Sanitization of the complete profile
+// may mask fields that passed the per-argument check.
+func profileMatches(profile string, plan [][]string) bool {
+	var shown struct {
+		Series [][]string `json:"series"`
+	}
+	return json.Unmarshal([]byte(profile), &shown) == nil &&
+		slices.EqualFunc(shown.Series, plan, slices.Equal[[]string])
 }
 
 func memberProfile(o grants.MemberOffer) (string, error) {
@@ -97,7 +114,10 @@ func memberProfile(o grants.MemberOffer) (string, error) {
 	// Row-specific fields are carried separately or private to the broker.
 	// Shadow their JSON names without copying the rest of the schema.
 	o.Subscribers, o.DemandSince = 0, nil
-	body, err := json.Marshal(struct {
+	var buf strings.Builder
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(struct {
 		grants.MemberOffer
 		Series  [][]string `json:"series,omitempty"`
 		ID      string     `json:"offerId,omitempty"`
@@ -107,5 +127,5 @@ func memberProfile(o grants.MemberOffer) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("encode member offer: %w", err)
 	}
-	return judgeSafe(string(body)), nil
+	return judgeSafe(strings.TrimSuffix(buf.String(), "\n")), nil
 }

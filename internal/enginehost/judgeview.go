@@ -77,6 +77,14 @@ func JudgeText(text string, budget int) string {
 
 // JudgeCommand masks separate flag values before joining argv, including values containing spaces.
 func JudgeCommand(args []string, quoted bool) string {
+	safe := maskedCommand(args)
+	if quoted {
+		return JudgeText(argvText(safe), judgeFieldBytes)
+	}
+	return JudgeText(strings.Join(safe, " "), judgeFieldBytes)
+}
+
+func maskedCommand(args []string) []string {
 	safe := make([]string, 0, len(args))
 	hide := false
 	for _, arg := range args {
@@ -88,10 +96,7 @@ func JudgeCommand(args []string, quoted bool) string {
 		safe = append(safe, judgeSafe(arg))
 		hide = judgeSecret.MatchString(arg+" value") && !judgeSecret.MatchString(arg)
 	}
-	if quoted {
-		return JudgeText(argvText(safe), judgeFieldBytes)
-	}
-	return JudgeText(strings.Join(safe, " "), judgeFieldBytes)
+	return safe
 }
 
 func firstRows[T any](rows []T) []T { return rows[:min(len(rows), judgeRows)] }

@@ -217,7 +217,7 @@ func worktreeLines(base, verification string) []string {
 		"Work test first with focused tests. " + verification + " " + writerChecks,
 		heavyCommandsRule,
 		"For a known sequence of related development commands, propose the remaining exact argv arrays in related on the first command_start. " +
-			"Use the same worktree, limit and credible common estimates for cores, memory, gpus and vram (explicit zeros for no GPU). Omit related for unknown demand, secrets or proof checks. " +
+			"In the same turn use the worktree root, same limit and credible common estimates for cores, memory, gpus and vram (explicit zeros for no GPU). Omit related for unknown demand, secrets or proof checks. " +
 			"Only the first command starts. Submit each next command separately after the previous one ends, without related. Warden decides whether to cover the sequence.",
 		writerHistoryHint,
 		siblingHint,

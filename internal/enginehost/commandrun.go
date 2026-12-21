@@ -288,10 +288,7 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 			return grants.Request{}, fmt.Errorf("placement of command %s: %w", id, lookupErr)
 		}
 		req.Epic = step.Epic
-		if plan, ok := ctx.Value(commandPlanKey{}).(commandPlan); ok && plan.writer == step.CommandWriter() &&
-			run.Action == "" && !releaseStepArgv(run.Argv) && !FleetRuled(c.cfg.Pools) {
-			req.Writer, req.Related = plan.writer, plan.related
-		}
+		c.attachPlan(ctx, step, run, &req)
 		if run.Action != "" {
 			if checkErr := c.checkCommandAction(ctx, run); checkErr != nil {
 				return grants.Request{}, checkErr
@@ -299,6 +296,14 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 		}
 	}
 	return req, nil
+}
+
+func (c *CommandRuns) attachPlan(ctx context.Context, step store.StepRow, run store.CommandRun, req *grants.Request) {
+	plan, ok := ctx.Value(commandPlanKey{}).(commandPlan)
+	if ok && plan.writer == step.CommandWriter() && run.Action == "" && !releaseStepArgv(run.Argv) &&
+		!FleetRuled(c.cfg.Pools) {
+		req.Writer, req.Related = plan.writer, plan.related
+	}
 }
 
 // commandRoutes returns the routes a command run of repository carries: one for each runner the project file at HEAD of
