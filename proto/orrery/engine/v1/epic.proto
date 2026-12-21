@@ -428,6 +428,9 @@ message EvidenceItem {
 
   // Whether the item is read after the epic is released: only a test or capture item may be; false for every other.
   bool after_release = 10;
+
+  // A literal the planner expects at exit 0 on the task base. Never establishes a witness or candidate verdict.
+  string baseline_shows = 11;
 }
 
 // EvidenceSource is one repository-relative path an evidence item reads at a pinned commit.

@@ -1117,7 +1117,9 @@ type EvidenceItem struct {
 	// The repository-relative paths the item reads at a pinned commit; empty for an item that names none.
 	Sources []*EvidenceSource `protobuf:"bytes,9,rep,name=sources,proto3" json:"sources,omitempty"`
 	// Whether the item is read after the epic is released: only a test or capture item may be; false for every other.
-	AfterRelease  bool `protobuf:"varint,10,opt,name=after_release,json=afterRelease,proto3" json:"after_release,omitempty"`
+	AfterRelease bool `protobuf:"varint,10,opt,name=after_release,json=afterRelease,proto3" json:"after_release,omitempty"`
+	// A literal the planner expects at exit 0 on the task base. Never establishes a witness or candidate verdict.
+	BaselineShows string `protobuf:"bytes,11,opt,name=baseline_shows,json=baselineShows,proto3" json:"baseline_shows,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1220,6 +1222,13 @@ func (x *EvidenceItem) GetAfterRelease() bool {
 		return x.AfterRelease
 	}
 	return false
+}
+
+func (x *EvidenceItem) GetBaselineShows() string {
+	if x != nil {
+		return x.BaselineShows
+	}
+	return ""
 }
 
 // EvidenceSource is one repository-relative path an evidence item reads at a pinned commit.
@@ -9092,7 +9101,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	" \x01(\x01R\x05cores\x12\x16\n" +
 	"\x06memory\x18\v \x01(\tR\x06memory\x12\x10\n" +
 	"\x03gpu\x18\f \x01(\x01R\x03gpu\x12\x12\n" +
-	"\x04vram\x18\r \x01(\tR\x04vram\"\xb9\x02\n" +
+	"\x04vram\x18\r \x01(\tR\x04vram\"\xe0\x02\n" +
 	"\fEvidenceItem\x12\x18\n" +
 	"\acapture\x18\x01 \x03(\tR\acapture\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12\x1c\n" +
@@ -9106,7 +9115,8 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x05tests\x18\b \x03(\tR\x05tests\x12:\n" +
 	"\asources\x18\t \x03(\v2 .orrery.engine.v1.EvidenceSourceR\asources\x12#\n" +
 	"\rafter_release\x18\n" +
-	" \x01(\bR\fafterRelease\"<\n" +
+	" \x01(\bR\fafterRelease\x12%\n" +
+	"\x0ebaseline_shows\x18\v \x01(\tR\rbaselineShows\"<\n" +
 	"\x0eEvidenceSource\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\"d\n" +

@@ -1918,16 +1918,17 @@ func taskFindingMessage(finding store.TaskFinding) *v1.EpicTaskFinding {
 // evidenceItemMessage returns the EvidenceItem message of item.
 func evidenceItemMessage(item evidence.Item) *v1.EvidenceItem {
 	return &v1.EvidenceItem{
-		Capture:      item.Capture,
-		Limit:        item.Limit,
-		Artifacts:    item.Artifacts,
-		Supplied:     item.Supplied,
-		Conclusion:   item.Conclusion,
-		Judge:        item.Judge,
-		Kind:         string(item.Kind),
-		Tests:        item.Tests,
-		Sources:      evidenceSourceMessages(item.Sources),
-		AfterRelease: item.AfterRelease,
+		Capture:       item.Capture,
+		Limit:         item.Limit,
+		Artifacts:     item.Artifacts,
+		Supplied:      item.Supplied,
+		Conclusion:    item.Conclusion,
+		Judge:         item.Judge,
+		Kind:          string(item.Kind),
+		Tests:         item.Tests,
+		Sources:       evidenceSourceMessages(item.Sources),
+		AfterRelease:  item.AfterRelease,
+		BaselineShows: item.BaselineShows,
 	}
 }
 
