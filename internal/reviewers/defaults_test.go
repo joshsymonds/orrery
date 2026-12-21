@@ -70,7 +70,7 @@ func TestDefaultsMerge(t *testing.T) {
 			Name:    "conformance",
 			Stage:   []string{StageEpic},
 			MustNot: []string{"The change does something the contract did not ask for.", scopeRefusal},
-			Model:   "claude-fable-5-2[1m]", Effort: "high",
+			Model:   "claude-opus-5-6[1m]", Effort: "high",
 			Tools:   readOnly,
 			Limit:   1800,
 			Verify:  true,
@@ -408,8 +408,7 @@ func TestIndependentScopeReview(t *testing.T) {
 				t.Errorf("%s lacks scope refusal", r.Name)
 			}
 		}
-		if r.Name == "conformance" && r.Model != "claude-fable-5-2[1m]" ||
-			r.Name == "security" && r.Model != "claude-opus-5-6[1m]" {
+		if (r.Name == "conformance" || r.Name == "security") && r.Model != "claude-opus-5-6[1m]" {
 			t.Errorf("%s uses %s", r.Name, r.Model)
 		}
 	}

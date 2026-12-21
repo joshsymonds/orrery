@@ -60,7 +60,7 @@ func Defaults() []Entry {
 			Stage:   []string{StageEpic},
 			MustNot: []string{"The change does something the contract did not ask for.", scopeRefusal},
 			Prompt:  new(conformanceRole),
-			Model:   new("claude-fable-5-2[1m]"),
+			Model:   new(opusModel),
 			Effort:  new("high"),
 			Tools:   readOnlyTools(),
 			Verify:  new(true),
