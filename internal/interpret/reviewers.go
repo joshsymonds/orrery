@@ -152,6 +152,8 @@ func reviewedChange(base, revision string) string {
 		base, revision, revision, base, revision)
 }
 
+const mustNotShipHeading = "Must Not Ship:"
+
 // releaseReviewPrompt renders the prompt of a release review step: the epic, the promise its release makes, each release
 // step with its target, its undo and the kind it runs as when it names one, its Must Not Ship entries, the epic's
 // own change from base, where the candidate revision meets origin's main, to revision (releasedChange), and the epic's
@@ -173,7 +175,7 @@ func releaseReviewPrompt(epic store.ChangeRow, base, revision string) string {
 			"Release steps:",
 		},
 		epicStageBullets(steps),
-		[]string{"Must Not Ship:"},
+		[]string{mustNotShipHeading},
 		epicStageBullets(epic.Exclusions),
 		[]string{releasedChange(base, revision)},
 	), "\n"), epic)
@@ -206,7 +208,7 @@ func epicStageReviewPrompt(epic store.ChangeRow, base, revision string) string {
 	return strings.Join(slices.Concat(
 		[]string{fmt.Sprintf("Epic %s (%s)", epic.ID, epic.Title), "Requirements:"},
 		epicStageBullets(requirements),
-		[]string{"Must Not Ship:"},
+		[]string{mustNotShipHeading},
 		epicStageBullets(epic.Exclusions),
 		amendments,
 		[]string{build.EpicDeclaredHeading},

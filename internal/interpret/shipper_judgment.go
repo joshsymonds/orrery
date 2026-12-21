@@ -261,7 +261,12 @@ func acceptShippingDecision(
 	return true
 }
 
-func shippingAnswer(raw json.RawMessage, queue []store.ShippingEntry, at time.Time, legacy bool) (shipperReturn, string) {
+func shippingAnswer(
+	raw json.RawMessage,
+	queue []store.ShippingEntry,
+	at time.Time,
+	legacy bool,
+) (shipperReturn, string) {
 	var answer shipperReturn
 	if json.Unmarshal(raw, &answer) != nil || answer.Status != releaseDone || answer.Members == nil ||
 		strings.TrimSpace(answer.Reason) == "" {

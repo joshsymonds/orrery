@@ -452,6 +452,13 @@ func (r *Runner) recordIntegrator(ctx context.Context, epic store.ChangeRow, act
 	if result.Shipment != "" {
 		return r.checkShipment(ctx, flow, act.Run, result, position, at)
 	}
+	return r.recordMergeRound(ctx, epic, flow, act, result, position, at)
+}
+
+func (r *Runner) recordMergeRound(
+	ctx context.Context, epic store.ChangeRow, flow store.EpicFlow, act Action, result kinds.ReleaseResult,
+	position int64, at time.Time,
+) error {
 	row, err := stepIn(flow, act.IDs[0])
 	if err != nil {
 		return err
@@ -772,11 +779,17 @@ func blockedFailures(ret integratorReturn) []string {
 	if ret.legacy {
 		return failures
 	}
-	if ret.Resolutions != nil || ret.OtherChanges != nil || ret.Gates != nil || ret.Reviews != nil || ret.Checks != nil {
+	if ret.Resolutions != nil || ret.OtherChanges != nil || ret.Gates != nil || ret.Reviews != nil ||
+		ret.Checks != nil {
 		failures = append(failures, "blocked: omit resolutions, other_changes, gates, reviews and checks")
 	}
+	return append(failures, unresolvedFailures(ret.Unresolved)...)
+}
+
+func unresolvedFailures(unresolved []integratorUnresolved) []string {
+	var failures []string
 	seen := make(map[string]bool)
-	for _, u := range ret.Unresolved {
+	for _, u := range unresolved {
 		if seen[u.Path] || strings.TrimSpace(u.Path) == "" || strings.TrimSpace(u.Candidate) == "" ||
 			strings.TrimSpace(u.Origin) == "" || strings.TrimSpace(u.Decision) == "" ||
 			(u.Side != "merge" && u.Side != "candidate") {
@@ -988,9 +1001,13 @@ func unlistedFailure(
 	if !ret.legacy {
 		seen := make(map[string]bool)
 		for _, change := range ret.OtherChanges {
-			if seen[change.Path] || !slices.Contains(differ, change.Path) || slices.Contains(merge.conflicts, change.Path) ||
+			if seen[change.Path] || !slices.Contains(differ, change.Path) ||
+				slices.Contains(merge.conflicts, change.Path) ||
 				strings.TrimSpace(change.Change) == "" {
-				return fmt.Sprintf("other_changes: list each changed non-conflict path once with its reason, check %q", change.Path)
+				return fmt.Sprintf(
+					"other_changes: list each changed non-conflict path once with its reason, check %q",
+					change.Path,
+				)
 			}
 			seen[change.Path] = true
 		}
@@ -1128,38 +1145,44 @@ func ReadoptCheck(
 		if task {
 			return readoptMergeCheck(ctx, hosts, flow, row)
 		}
-		i := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
-			return run.Path == row.Task && run.Kind == kindRelease && run.State == store.NodeRunning
-		})
-		if i < 0 {
-			return nil, fmt.Errorf("epic %s has no running release run %s", row.Epic, row.Task)
-		}
-		if want := kinds.IntegratorStepID(flow.Runs[i], flow.Releases); row.ID != want {
-			return nil, fmt.Errorf(
-				"step %s is not the release integrator round %s of release run %s of epic %s at its "+
-					"attempt and generation",
-				row.ID,
-				want,
-				row.Task,
-				row.Epic,
-			)
-		}
-		result, err := kinds.ParseReleaseResult(flow.Runs[i].Result)
-		if err != nil {
-			return nil, fmt.Errorf("release run %s of epic %s: %w", row.Task, row.Epic, err)
-		}
-		if result.Origin == "" || result.Tip != row.Revision {
-			return nil, fmt.Errorf("release run %s of epic %s records no merge of origin's commit into %s", row.Task,
-				row.Epic, row.Revision)
-		}
-		host, err := hosts.Host(flow.Epic.Host)
-		if err != nil {
-			return nil, fmt.Errorf("host of epic %s: %w", row.Epic, err)
-		}
-		facts := integratorFacts{
-			gates:   resolveGatesOn(ctx, host, nil, flow.Epic),
-			earlier: earlierReviews(flow, flow.Runs[i], result),
-		}
-		return releaseMergeCheck(ctx, host, releaseMerge(flow.Epic.Repository, row.Workspace, result), facts, legacy)
+		return readoptIntegratorCheck(ctx, hosts, flow, row, legacy)
 	}
+}
+
+func readoptIntegratorCheck(
+	ctx context.Context, hosts hostexec.Hosts, flow store.EpicFlow, row store.StepRow, legacy bool,
+) (func(context.Context, json.RawMessage) []string, error) {
+	i := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
+		return run.Path == row.Task && run.Kind == kindRelease && run.State == store.NodeRunning
+	})
+	if i < 0 {
+		return nil, fmt.Errorf("epic %s has no running release run %s", row.Epic, row.Task)
+	}
+	if want := kinds.IntegratorStepID(flow.Runs[i], flow.Releases); row.ID != want {
+		return nil, fmt.Errorf(
+			"step %s is not the release integrator round %s of release run %s of epic %s at its "+
+				"attempt and generation",
+			row.ID,
+			want,
+			row.Task,
+			row.Epic,
+		)
+	}
+	result, err := kinds.ParseReleaseResult(flow.Runs[i].Result)
+	if err != nil {
+		return nil, fmt.Errorf("release run %s of epic %s: %w", row.Task, row.Epic, err)
+	}
+	if result.Origin == "" || result.Tip != row.Revision {
+		return nil, fmt.Errorf("release run %s of epic %s records no merge of origin's commit into %s", row.Task,
+			row.Epic, row.Revision)
+	}
+	host, err := hosts.Host(flow.Epic.Host)
+	if err != nil {
+		return nil, fmt.Errorf("host of epic %s: %w", row.Epic, err)
+	}
+	facts := integratorFacts{
+		gates:   resolveGatesOn(ctx, host, nil, flow.Epic),
+		earlier: earlierReviews(flow, flow.Runs[i], result),
+	}
+	return releaseMergeCheck(ctx, host, releaseMerge(flow.Epic.Repository, row.Workspace, result), facts, legacy)
 }

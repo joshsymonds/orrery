@@ -127,7 +127,7 @@ func closurePrompt(
 	}
 	var exclusions []string
 	if len(epic.Exclusions) != 0 {
-		exclusions = append([]string{"Must Not Ship:"}, epicStageBullets(epic.Exclusions)...)
+		exclusions = append([]string{mustNotShipHeading}, epicStageBullets(epic.Exclusions)...)
 	}
 	body := slices.Concat(
 		[]string{fmt.Sprintf("The change is %s..%s; this worktree is checked out at %s.", frozen, revision, revision)},
