@@ -198,7 +198,6 @@ func (o *offers) readSelections(ctx context.Context) ([]pendingSelection, []pend
 func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 	prepared, restored := o.readSelections(ctx)
 	var pending []pendingSelection
-	forced := 0
 	for _, p := range prepared {
 		i := p.index
 		if o.out[i].Choice != nil && o.awaitingSibling([]int{i}) {
@@ -209,16 +208,16 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 			pending = append(pending, p)
 			continue
 		}
-		forced++
 		o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
 		o.queue(i)
 	}
-	// Only a wholly forced first selection belongs to the inventory evaluation.
-	if forced != len(o.in.Members) {
+	// Only new, immediate offers belong to the inventory evaluation.
+	if len(prepared) != len(o.in.Members) {
 		o.d.immediate = nil
 	}
 	// Even a restored citation may need a model to finish its review.
 	o.flush(ctx, false)
+	o.d.immediate = nil
 	for _, p := range restored {
 		i := p.index
 		o.errs[i] = o.resumeReuse(ctx, p)
@@ -299,10 +298,11 @@ func (o *offers) launch(ctx context.Context, group []int) {
 		obligations[k] = o.in.Members[i].Set.Inputs.Receiver.GetObligation()
 	}
 	scoped := o.review.scope(ctx, obligations)
+	driver := o.d
 	o.wg.Go(func() {
 		// A launch that returns without reaching judgment must never hold its siblings' review.
 		defer o.review.leave(obligations)
-		work, err := o.d.ScheduleStage(scoped, authority, o.key, []proof.MemberSet{set})
+		work, err := driver.ScheduleStage(scoped, authority, o.key, []proof.MemberSet{set})
 		for _, i := range live {
 			o.out[i].Work = work
 		}

@@ -161,3 +161,47 @@ func TestOrdinaryReservationDiscovery(t *testing.T) {
 		})
 	}
 }
+
+// Stop at the reservation boundary. The actual launcher remeasures the checkout.
+type reservationProbes chan reservationProbe
+
+type reservationProbe struct {
+	id     string
+	shared bool
+}
+
+func (p reservationProbes) Resolve(
+	ctx context.Context,
+	_ proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
+	_, shared := ctx.Value(reservationInventoryKey{}).(discoveryResults)
+	p <- reservationProbe{in.Receiver.Obligation, shared}
+	return proof.ResolvedInputs{}, proof.ErrStale
+}
+
+func TestMixedGateReservationDiscovery(t *testing.T) {
+	rig, b := changedGate(t)
+	first := changedReaders(t, rig.replay, "mandatory", 1, 0)
+	last := changedReaders(t, rig.replay, "optional", 1, 0)
+	last[0].Obligation.GetObligation().Required = false
+	rig.in.Members = append(first, last...)
+	rig.driver.Scheduler = nil
+	rig.driver.immediate = &RecipeInventory{first: &ProjectRecipes{Stage: rig.key, inventory: make(discoveryResults)}}
+	probes := make(reservationProbes, 2)
+	rig.replay.host.Services.Resolver = probes
+	b.single = []string{
+		`{"status":"done","action":"run","reason":"requires a sample","observation":"","basis":"reader","uncertainties":[]}`,
+	}
+	close(b.release)
+	_, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
+	if !errors.Is(err, proof.ErrStale) || len(probes) != 2 || len(b.prompts) != 1 {
+		t.Fatalf("expected two reservations and one selection, got %d, %d: %v", len(probes), len(b.prompts), err)
+	}
+	for range 2 {
+		probe := <-probes
+		if probe.shared != (probe.id == first[0].Set.Inputs.Receiver.Obligation) {
+			t.Errorf("only the immediate reservation should reuse the inventory, got %+v", probe)
+		}
+	}
+}
