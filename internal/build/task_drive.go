@@ -22,6 +22,7 @@ type taskDrive struct {
 	r        *Runner
 	epic     store.ChangeRow
 	tip      string
+	stale    bool
 	report   store.BuildPass
 	observed map[int64]store.BuildObservation
 	actions  map[int64]int
@@ -58,11 +59,15 @@ func (d *taskDrive) run(ctx context.Context, seqs []int64) {
 		updates.initial = d.epic
 	}
 	d.dispatch(ctx, TaskUpdate{Change: updates.initial, Tasks: seqs})
-	for len(d.reading) > 0 {
+	for !d.stale && len(d.reading) > 0 {
 		select {
 		case <-ctx.Done():
 			return
-		case update := <-updates.next:
+		case update, open := <-updates.next:
+			if !open {
+				updates.next = nil
+				continue
+			}
 			if !d.refresh(ctx) {
 				return
 			}
@@ -106,7 +111,11 @@ func (d *taskDrive) refresh(ctx context.Context) bool {
 		d.report.Problem = fmt.Sprintf("read epic %s: %v", d.epic.ID, err)
 		return false
 	}
-	if !sameBuildSource(d.epic, current) || current.Branch != d.epic.Branch {
+	if !sameBuildSource(d.epic, current) || current.Branch != d.epic.Branch ||
+		current.Paused != d.epic.Paused || current.Parked != d.epic.Parked {
+		// A post-action refresh also fences the rest of the initial dispatch
+		// and any queued readers. Only the next drive may use the new source.
+		d.stale = true
 		return false
 	}
 	d.epic = current
@@ -116,7 +125,7 @@ func (d *taskDrive) refresh(ctx context.Context) bool {
 // Advance a single task until it waits, needs a proof read or yields at
 // the existing per-task action bound. Starts and branch effects stay serial.
 func (d *taskDrive) advance(ctx context.Context, seq int64) {
-	for d.actions[seq] < maxActions && d.report.Problem == "" && ctx.Err() == nil {
+	for !d.stale && d.actions[seq] < maxActions && d.report.Problem == "" && ctx.Err() == nil {
 		task, ok := taskOf(d.epic, seq)
 		if !ok || task.Status != taskOpen || kinds.Ended(d.epic.Phase) || d.epic.Phase == store.PhaseHeld {
 			return

@@ -32,8 +32,11 @@ func (h *heldAssessment) ResolveTaskProof(
 }
 
 func (h *heldAssessment) PrepareStage(
-	ctx context.Context, _ proof.RunAuthority, _ proof.ActivationSpec, _ proof.StageBinding,
+	ctx context.Context, _ proof.RunAuthority, spec proof.ActivationSpec, _ proof.StageBinding,
 ) (proof.StageKey, error) {
+	if spec.Task == "T2" {
+		return proof.StageKey{}, enginehost.ErrBaselineRefused
+	}
 	if h.calls.Add(1) == 1 {
 		owner, _ := fleetctl.OwnerOf(ctx)
 		h.entered <- owner
@@ -75,28 +78,52 @@ func TestPlannerDuringBuildAssessment(t *testing.T) {
 	}
 	<-captures.started
 	<-captures.started
-	if err := s.EndNodeCheck(ctx, checks[0].ID, store.NodeCheckEnd{Exit: 1}, runClock()); err != nil {
-		t.Fatal(err)
+	finish := func(seq int64) {
+		t.Helper()
+		id := taskOfSeq(t, s, seq).CaptureCheckID(runEpic, 0)
+		if err := s.EndNodeCheck(ctx, id, store.NodeCheckEnd{Exit: 1}, runClock()); err != nil {
+			t.Fatal(err)
+		}
 	}
+	finish(1)
 	r.takeWoken()
 	defer s.ListenEpicsChanged(r.Wake)()
 	r.Pass(ctx)
-	owner := <-held.entered
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	var owner fleetctl.Owner
+	select {
+	case owner = <-held.entered:
+	case <-guard:
+		t.Fatal("T1 did not reach judgment")
+	}
 	call, open, err := s.OpenHostCall(ctx, runEpic)
 	if err != nil || !open || owner.Epic != runEpic || owner.Seq != call.Seq || call.Call != "run build" {
 		t.Fatalf("assessment owner %+v, call %+v, open %v, err %v", owner, call, open, err)
 	}
-	// T2's park is committed after the drive's starting pass has ended.
-	parkTaskOf(t, s, 2, "inspect the receipt")
-	woken := r.takeWoken()
-	if !slices.Contains(woken, runEpic) {
-		t.Fatal("park wake held behind T1 assessment")
-	}
+	// T2's capture ends after the starting pass. Its assessment parks it
+	// and the next wake must reach the planner without releasing T1.
 	r.planner = &claimingPlanner{fakePlanner: &fakePlanner{}, t: t, store: s, claims: true}
-	r.passEpics(ctx, r.openWoken(ctx, woken))
-	turns, err := s.RunningTurns(ctx)
-	if err != nil || len(turns) != 1 || turns[0].Epic != runEpic {
-		t.Fatalf("planner did not claim T2 while T1 was blocked: %+v %v", turns, err)
+	finish(2)
+	var turns []store.EpicTurn
+	for len(turns) == 0 {
+		select {
+		case <-r.signal:
+		case <-guard:
+			t.Fatal("planner did not claim T2 while T1 was blocked")
+		}
+		woken := r.takeWoken()
+		if !slices.Contains(woken, runEpic) {
+			continue
+		}
+		r.passEpics(ctx, r.openWoken(ctx, woken))
+		turns, err = s.RunningTurns(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(turns) != 1 || turns[0].Epic != runEpic || !taskOfSeq(t, s, 2).Park.Parked() {
+		t.Fatalf("expected a single turn for parked T2, got %+v", turns)
 	}
 	if err := s.CompleteTurn(ctx, runEpic, turns[0].Seq,
 		store.PlannerTurnResult{Outcome: "work", Outline: "Independent work",
@@ -104,8 +131,6 @@ func TestPlannerDuringBuildAssessment(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Pass(ctx)
-	guard, stop := waittest.Guard(t)
-	defer stop()
 	select {
 	case task := <-captures.started:
 		if task.Path != store.OrdinaryReceiptPath(3, 0, build.StageRed, 0) {
