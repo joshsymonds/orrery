@@ -399,7 +399,7 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 }
 
 // TestGathererSchemaRequiresStatusDone checks a gatherer's return against the schema its step is started with. A return
-// with status done passes with or without a note. A return with no status, or with a status other than done, fails the schema check,
+// with status done passes with or without a note. Any missing or different status fails the schema check,
 // so the step asks again instead of ending returned past its judge and the bar on briefs no capture answers.
 func TestGathererSchemaRequiresStatusDone(t *testing.T) {
 	t.Parallel()

@@ -78,7 +78,8 @@ const stepMonitorDoingAsk = "In doing, give one line under 100 characters descri
 const stepMonitorInstruction = stepMonitorOpen + stepMonitorNudgeText + stepMonitorDoingAsk
 
 // stepMonitorEscalateBullet is the escalate verdict's line among the verdicts of a step offered it.
-const stepMonitorEscalateBullet = "- " + watchVerdictEscalate + ": hold the step for its orchestrator with this evidence.\n"
+const stepMonitorEscalateBullet = "- " + watchVerdictEscalate +
+	": hold the step for its orchestrator with this evidence.\n"
 
 // stepMonitorEscalatePolicy says when a step offered escalate is given it: a long-running command is compared with the
 // measured command durations and the rulings, and with its earlier runs, and escalated only when it runs well past its
