@@ -19,6 +19,7 @@ import (
 
 type writerGate struct {
 	retired  bool
+	blocked  bool
 	source   *proofGraph
 	order    int64
 	progress map[string]proof.StageProgress
@@ -33,7 +34,7 @@ func (owner *stageOwner) canReuseWriterChecks() bool {
 
 // Only checkStage grants live authority. A historical writer can supply a
 // physical observation, never permission to run, write or reopen its task.
-func (g *proofGraph) writerStages(ctx context.Context) (gates []writerGate, err error) {
+func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []writerGate, err error) {
 	want := g.owner.spec
 	current := g.writerOrder[g.owner.key.Key()]
 	if current == 0 || !g.owner.canReuseWriterChecks() {
@@ -77,26 +78,55 @@ func (g *proofGraph) writerStages(ctx context.Context) (gates []writerGate, err 
 			return nil, proof.ErrIntegrity
 		}
 		order := g.writerOrder[source.owner.key.Key()]
-		if order == 0 || order >= current {
+		if order >= current {
 			continue
 		}
 		spec := source.owner.spec
-		if step.ReadOnly || step.Host != spec.Host || step.Revision != spec.ExecutionBase ||
-			validateWriterSource(step, spec) != nil || !sameWriterGate(step.GateSource, spec, want) {
-			source = nil
+		if order == 0 {
+			// Registrations have no write sequence. An interrupted turn fences
+			// older offers. A later registration in this same turn cannot
+			// retroactively revoke a citation already made by this receiver.
+			turn := compareWriterTurn(spec, want)
+			if turn > 0 || turn == 0 && !offering {
+				continue
+			}
 		}
-		gates = append(gates, writerGate{source: source, order: order, retired: retired})
+		blocked := order == 0 || !sameWriterGate(step, spec, want)
+		gates = append(gates, writerGate{source: source, order: order, retired: retired, blocked: blocked})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("read writer registrations: %w", err)
 	}
-	slices.SortFunc(gates, func(a, b writerGate) int { return cmp.Compare(b.order, a.order) })
+	slices.SortFunc(gates, compareWriterGates)
 	return gates, nil
+}
+
+func compareWriterGates(a, b writerGate) int {
+	if turn := compareWriterTurn(b.source.owner.spec, a.source.owner.spec); turn != 0 {
+		return turn
+	}
+	// Within a turn an unmeasured registration has no proven predecessor.
+	if a.order == 0 || b.order == 0 {
+		return cmp.Compare(a.order, b.order)
+	}
+	return cmp.Compare(b.order, a.order)
+}
+
+// The activation binds the task generation, version, build attempt,
+// writer rerun and loop round. Round numbers restart on a handoff.
+func compareWriterTurn(a, b proof.ActivationSpec) int {
+	return cmp.Or(cmp.Compare(a.Generation, b.Generation), cmp.Compare(a.TaskVersion, b.TaskVersion),
+		cmp.Compare(a.Try, b.Try), cmp.Compare(a.Attempt, b.Attempt), cmp.Compare(a.Round, b.Round))
 }
 
 // ResolveTaskProof binds the execution base, candidate and declared gate
 // together. Check both resolutions against the same retained gate digest.
-func sameWriterGate(raw string, old, current proof.ActivationSpec) bool {
+func sameWriterGate(step sqlcgen.StepDetail, old, current proof.ActivationSpec) bool {
+	if step.ReadOnly || step.Host != old.Host || step.Revision != old.ExecutionBase ||
+		validateWriterSource(step, old) != nil {
+		return false
+	}
+	raw := step.GateSource
 	var gate struct {
 		Digest string `json:"gateDigest"`
 	}
@@ -170,20 +200,20 @@ func (g *proofGraph) compatibleWriterChecks(chain proof.ApplicationEvidence) boo
 		)
 }
 
-func (g *proofGraph) writerHistory(ctx context.Context) ([]writerGate, error) {
+func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writerGate, error) {
 	// All citations in one append or inspection share its transaction.
 	// Keep their individual authority, ownership and output checks.
 	if g.writerKey == g.owner.key {
 		return g.writerGates, nil
 	}
-	gates, err := g.writerStages(ctx)
+	gates, err := g.writerStages(ctx, offering)
 	if err != nil {
 		return nil, err
 	}
 	var keys []string
 	index := make(map[string]int)
 	for i, gate := range gates {
-		if gate.source == nil || !g.sameWriterTask(gate.source) {
+		if gate.blocked || !g.sameWriterTask(gate.source) {
 			break
 		}
 		key := gate.source.owner.key.Key()
@@ -198,6 +228,7 @@ func (g *proofGraph) writerHistory(ctx context.Context) ([]writerGate, error) {
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
+	current := g.writerOrder[g.owner.key.Key()]
 	for _, row := range rows {
 		gate := gates[index[row.StageKey]]
 		key := gate.source.owner.key
@@ -205,7 +236,9 @@ func (g *proofGraph) writerHistory(ctx context.Context) ([]writerGate, error) {
 		if progress.Key != key || row.ActivationKey != key.Activation.Key() {
 			return nil, proof.ErrIntegrity
 		}
-		gate.progress[row.Obligation] = progress
+		if g.writerReviews[progress.VerdictID] < current {
+			gate.progress[row.Obligation] = progress
+		}
 	}
 	g.writerKey, g.writerGates = g.owner.key, gates[:len(keys)]
 	return g.writerGates, nil
@@ -220,7 +253,7 @@ func (g *proofGraph) writerPriors(
 	if auth.Isolation != g.in.Scope.Repository || auth.Independent || auth.Fresh || auth.FreshnessID != "" {
 		return nil
 	}
-	gates, err := g.writerHistory(ctx)
+	gates, err := g.writerHistory(ctx, true)
 	if err != nil || len(gates) == 0 {
 		return err
 	}
@@ -276,6 +309,12 @@ func (g *proofGraph) writerPrior(
 // judgment can only point back to the same physical observation. It never
 // substitutes for validation of that observation's actual producer.
 func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, proof.StageProgress, string) {
+	// Use the committed review of this obligation, never a sibling's
+	// review or wall clock. Missing progress still fences earlier work.
+	order := func(gate writerGate) int64 {
+		return max(gate.order, gate.source.writerReviews[gate.progress[receiver.Obligation].VerdictID])
+	}
+	slices.SortFunc(gates, func(a, b writerGate) int { return cmp.Compare(order(b), order(a)) })
 	var id, withdrawn string
 	for _, gate := range gates {
 		source := gate.source
@@ -316,7 +355,7 @@ func (g *proofGraph) writerSource(
 	app *v1.ProofRecord_Applicability,
 	receiver *proofConsumer,
 ) (*proofGraph, error) {
-	gates, err := g.writerHistory(ctx)
+	gates, err := g.writerHistory(ctx, false)
 	if err != nil {
 		return nil, err
 	}

@@ -232,10 +232,8 @@ func reuseWriterPriors(s *groupStage, only string) *atomic.Int64 {
 	var offers atomic.Int64
 	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 		r, err := s.placement.Decide(ctx, j)
-		if choices := r.GetDecision().
-			GetSelection().
-			GetDispositions(); len(choices) == 1 &&
-			(only == "" || j.Request.GetRequest().Receiver.Obligation == only) {
+		choices := r.GetDecision().GetSelection().GetDispositions()
+		if len(choices) == 1 && (only == "" || j.Request.GetRequest().Receiver.Obligation == only) {
 			for _, cited := range j.Citations {
 				if cited.GetObservation() == nil {
 					continue
@@ -401,5 +399,73 @@ func TestWriterPriorStopsAtNewerFailure(t *testing.T) {
 	drive()
 	if offered.Load() != 1 || s.placement.launches.Load() != 3 {
 		t.Fatalf("offers %d, launches %d", offered.Load(), s.placement.launches.Load())
+	}
+}
+
+// Two candidates can run task-check in the same writer turn. A's negative
+// review commits after B's passing review, before the return of C.
+func TestWriterPriorReviewOrder(t *testing.T) {
+	ctx := t.Context()
+	s := measuredWriter(t)
+	due := []string{"android-jvm-test"}
+	s.placement.coverage = map[string][]string{"android": due}
+	drive := func() error {
+		return s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+	}
+	a := s.a
+	if err := drive(); !errors.Is(err, proof.ErrUnavailable) {
+		t.Fatalf("hold A at observation: %v", err)
+	}
+	s.spec.Round = 0
+	nextWriterCandidate(t, s, "B")
+	s.placement.finish = true
+	if err := drive(); err != nil {
+		t.Fatal(err)
+	}
+	s.placement.failed = due[0]
+	if err := s.runs.Resume(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.p.InspectDelivery(ctx, a, a.Access.Stage.Activation)
+	if err != nil || groupRow(rows, due[0]).Verdicts.Assertion.Outcome != v1.ProofRecord_OUTCOME_FAILED {
+		t.Fatalf("expected late failure of A: %v, %+v", err, rows)
+	}
+	s.placement.failed = ""
+	s.spec.Round = 0
+	nextWriterCandidate(t, s, "C")
+	offers := reuseWriterPriors(s, "")
+	if err = drive(); err != nil {
+		t.Fatal(err)
+	}
+	if offers.Load() != 0 || s.placement.launches.Load() != 3 {
+		t.Fatalf("returned C after A failed last: %d offers, %d launches", offers.Load(), s.placement.launches.Load())
+	}
+}
+
+func TestWriterPriorUnmeasuredRound(t *testing.T) {
+	s := measuredWriter(t)
+	due := groupObligations()
+	assertOneGroupLaunch(t, s, "writer", due)
+	nextWriterCandidate(t, s, "interrupted before discovery")
+	offers := reuseWriterPriors(s, "")
+	for _, content := range []string{"measure again", "after fresh review"} {
+		nextWriterCandidate(t, s, content)
+		if err := s.driver.RunBinding(t.Context(), s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
+			t.Fatal(err)
+		}
+		if s.placement.launches.Load() != 2 {
+			t.Fatalf("%s: got %d launches, %d offers", content, s.placement.launches.Load(), offers.Load())
+		}
+	}
+	if offers.Load() != int64(len(due)) {
+		t.Fatalf("offered %d priors after fresh review", offers.Load())
+	}
+	// Another task-check can register before the turn ends. It must
+	// not invalidate evidence already reviewed for a sibling candidate.
+	receiver := s.a
+	s.spec.Round--
+	nextWriterCandidate(t, s, "new registration in same turn")
+	if _, err := s.p.InspectDelivery(t.Context(), receiver, receiver.Access.Stage.Activation); err != nil {
+		t.Fatalf("lost reviewed receipt on registration: %v", err)
 	}
 }

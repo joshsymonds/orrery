@@ -181,7 +181,7 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 		owner:       &stageOwner{key: key, spec: spec, snapshot: "current"},
 		writerOrder: map[string]int64{key.Key(): 1},
 	}
-	if _, err = g.writerStages(t.Context()); err != nil {
+	if _, err = g.writerStages(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
 	proofExec(
@@ -190,7 +190,7 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 		"UPDATE proof_activations SET activation_key='wrong-digest' WHERE activation_key=$1",
 		activation.Key(),
 	)
-	if _, err = g.writerStages(t.Context()); !errors.Is(err, proof.ErrIntegrity) {
+	if _, err = g.writerStages(t.Context(), true); !errors.Is(err, proof.ErrIntegrity) {
 		t.Fatalf("registration digest mismatch: %v", err)
 	}
 }

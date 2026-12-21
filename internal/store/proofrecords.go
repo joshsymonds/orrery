@@ -117,6 +117,7 @@ type proofGraph struct {
 	writerKey     proof.StageKey
 	writerGates   []writerGate
 	writerOrder   map[string]int64
+	writerReviews map[string]int64
 	batchBlobs    *proofBlobBatch
 	inventory     map[string]bool
 	owner         *stageOwner

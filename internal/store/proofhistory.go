@@ -177,6 +177,7 @@ func (g *proofGraph) load(ctx context.Context) error {
 	}
 	if g.owner != nil && g.owner.spec.WriterStep != "" {
 		g.writerOrder = make(map[string]int64)
+		g.writerReviews = make(map[string]int64)
 	}
 	g.inventory = make(map[string]bool)
 	for _, entry := range entries {
@@ -187,6 +188,8 @@ func (g *proofGraph) load(ctx context.Context) error {
 		if record.GetManifest() != nil {
 			g.inventory[record.Id] = true
 			g.indexWriterStage(entry)
+		} else if g.writerReviews != nil && record.GetResult().GetReview() != nil {
+			g.writerReviews[record.Id] = entry.seq
 		}
 		if g.owner != nil {
 			g.owner.writes[record.Id] = entry.write
@@ -198,8 +201,8 @@ func (g *proofGraph) load(ctx context.Context) error {
 	return nil
 }
 
-// The first inventory write orders candidates across writer handoffs,
-// where round numbers start over.
+// The first inventory write fences the history visible to a receiver.
+// Overlapping checks can commit their reviews in a different order.
 func (g *proofGraph) indexWriterStage(entry historyProof) {
 	if g.writerOrder == nil {
 		return
