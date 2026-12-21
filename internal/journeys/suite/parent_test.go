@@ -46,6 +46,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},
 		),
 		commissionCase(),
+		witnessRetry(),
 		queryCase(),
 		overlapCase(),
 		groupedCase(),
