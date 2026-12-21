@@ -599,10 +599,10 @@ func (r *Runner) historyLines(ctx context.Context, epic string, task store.Chang
 func historyOf(rows []store.StepRow, task store.ChangeTask) []string {
 	var lines []string
 	for i, row := range rows {
-		if row.Schema != OrchestratorSchema || row.End == "" {
+		if !isOrchestratorSchema(row.Schema) || row.End == "" {
 			continue
 		}
-		ret, ok := parseOrchestratorReturn(row.Result)
+		ret, ok := parseOrchestratorReturn(&row)
 		switch {
 		case ok && ret.Status == statusBlocked:
 			lines = append(lines, fmt.Sprintf("- %s: blocked, lacking: %s", row.ID, ret.Evidence))
@@ -638,7 +638,7 @@ func changesText(changed []string) string {
 // refused it on the state then, or handed it to the planner as a repeat.
 func nextRun(rows []store.StepRow, reruns bool) string {
 	for _, row := range rows {
-		if reruns && row.Schema == OrchestratorSchema {
+		if reruns && isOrchestratorSchema(row.Schema) {
 			return "orreryd did not carry it out, and " + row.ID + " decided the request again"
 		}
 		if row.Schema != ImplementerSchema {

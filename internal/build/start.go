@@ -515,7 +515,7 @@ func (r *Runner) orchestratorStart(
 		Revision:    task.Build.Base,
 		Prompt:      prompt + "\n## Writer profiles\n" + strings.Join(profiles.WriterLines(), "\n") + "\n",
 		Schema:      OrchestratorSchema,
-		ReturnCheck: OrchestratorCheck(task, peers, profiles),
+		ReturnCheck: orchestratorCheck(task, peers, profiles, host, epic, false),
 		DoneValue:   statusDone,
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),

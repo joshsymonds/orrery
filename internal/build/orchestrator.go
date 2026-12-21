@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -72,56 +73,49 @@ const (
 	keyTestChanges = "test_changes"
 )
 
-// OrchestratorSchema is the schema an orchestrator step's return must match: one flat object, every field required and
-// left empty when its decision does not use it. A rerun, grant or re_brief decision returns version, the task's new spec
-// version, which every agent on the task reads as standing spec: a version may change any field of the task's spec but
-// never the contract. It returns writer too, who writes the next try of a failed task.
+// OrchestratorSchema describes the closed set of fields. OrchestratorCheck enforces
+// which ones belong to the selected branch after provider omissions are restored.
 const OrchestratorSchema = `{
   "title": "Implementer request decision",
-  "description": "A rerun, grant or re_brief decision returns version, the task's new spec version, which every agent on the task reads, written as standing spec. A version may change any field of the task's spec (deliverable, files, test_changes, gate, evidence; an evidence change is red-checked at the task's base) but does not itself change the agreement. For agreement decisions use plan_decide separately. files adds the files it names to the task and remove drops the files it names from the task. writer names who writes the next try of a failed task.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "evidence", "decision", "version", "writer", "after_tasks", "failure", "needs_files",
-    "question", "reason"],
+  "required": ["status"],
   "properties": {
     "status": {"type": "string", "enum": ["done", "blocked"]},
-    "evidence": {"type": "string",
-      "description": "What the request comes down to, each fact as file:line or the exact command and its output."},
-    "decision": {"type": "string", "enum": ["", "rerun", "grant", "re_brief", "cannot_meet", "fail", "ask"]},
+    "evidence": {"type": "string", "description": "Blocked only. What is missing for a decision?"},
+    "decision": {"type": "string", "enum": ["rerun", "grant", "re_brief", "cannot_meet", "fail", "ask"]},
+    "reason": {"type": "string", "description": "Done only. Ground the ruling and any writer choice in specific facts."},
+    "writer": {"type": "string", "description": "For rerun, grant or re_brief, implementer or an offered profile."},
+    "after_tasks": {"type": "array", "items": {"type": "integer"}},
     "version": {
+      "description": "Only the changes to standing task spec. Omit for an unchanged rerun.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["changed", "deliverable", "files", "remove", "test_changes", "gate", "evidence"],
       "properties": {
-        "changed": {"type": "array",
-          "items": {"type": "string", "enum": ["deliverable", "files", "test_changes", "gate", "evidence"]}},
         "deliverable": {"type": "string"},
-        "files": {"type": "array", "items": {"type": "string"}},
-        "remove": {"type": "array", "items": {"type": "string"}},
-        "test_changes": {"type": "array", "items": {"type": "string"}},
-        "gate": {"type": "string"},
+        "files": {"type": "array", "items": {"type": "string"}, "description": "Add on grant or re_brief."},
+        "remove": {"type": "array", "items": {"type": "string"}, "description": "Drop on re_brief."},
+        "test_changes": {"type": "array", "items": {"type": "string"}, "description": "Replace the list, [] clears it."},
+        "gate": {"type": "string", "description": "A defined command gate."},
         "evidence": {
+          "description": "Replace proof 1 on rerun or re_brief. Red checked at the task base.",
           "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "conclusion", "judge"],
           "properties": {
+            "kind": {"type": "string", "enum": ["test", "capture", "supplied"]},
             "capture": {"type": "array", "items": {"type": "string"}},
             "limit": {"type": "integer"},
             "artifacts": {"type": "array", "items": {"type": "string"}},
             "supplied": {"type": "array", "items": {"type": "string"}},
             "conclusion": {"type": "string"},
             "judge": {"type": "string"},
-            "kind": {"type": "string"},
             "tests": {"type": "array", "items": {"type": "string"}}
-          },
-          "required": ["capture", "limit", "artifacts", "supplied", "conclusion", "judge", "kind", "tests"],
-          "additionalProperties": false
+          }
         }
       }
     },
-    "writer": {"type": "string",
-      "description": "For rerun, grant and re_brief use implementer to retain the current writer, or name an offered writer profile. Otherwise empty."},
-    "after_tasks": {"type": "array", "items": {"type": "integer"}},
-    "failure": {"type": "string",
-      "description": "The task's failure as the planner reads it, for fail and cannot_meet; cause in the first sentence."},
+    "failure": {"type": "string", "description": "On fail or cannot_meet, the planner handoff. Lead with the cause."},
     "needs_files": {"type": "array", "items": {"type": "string"}},
     "question": {
       "type": "object",
@@ -141,14 +135,17 @@ const OrchestratorSchema = `{
         },
         "recommended": {"type": "string"},
         "why": {"type": "string"},
-        "confidence": {"type": "string", "enum": ["", "low", "medium", "high"]},
+        "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
         "catastrophe": {"type": "string",
-          "description": "On ask, explain in your own words what the owner alone must decide. Otherwise empty."}
+          "description": "On ask, explain in your own words what the owner alone must decide."}
       }
-    },
-    "reason": {"type": "string", "description": "Why this decision is right. Recorded as a decision of the epic."}
+    }
   }
 }`
+
+func isOrchestratorSchema(schema string) bool {
+	return schema == OrchestratorSchema || schema == flatOrchestratorSchema
+}
 
 // orchestratorQuestion is the question an orchestrator's ask puts to the owner.
 type orchestratorQuestion struct {
@@ -161,15 +158,9 @@ type orchestratorQuestion struct {
 	Catastrophe string             `json:"catastrophe"`
 }
 
-// empty reports whether every field of the question is empty, as a decision other than ask leaves it.
-func (q orchestratorQuestion) empty() bool {
-	return q.Label == "" && q.Text == "" && len(q.Choices) == 0 && q.Recommended == "" && q.Why == "" &&
-		q.Confidence == "" && q.Catastrophe == ""
-}
-
 // orchestratorVersion is the version an orchestrator's rerun, grant or re_brief returns: the fields it changes, and the
-// value of each. Changed names the fields, Files are the files the version adds to the task, Remove the files it drops
-// from the task, and TestChanges is read apart from its key, test_changes (decodeOrchestratorReturn).
+// value of each. Changed is derived from the keys except on historical steps.
+// Files adds paths and Remove drops them. Both count as one change to files.
 type orchestratorVersion struct {
 	Changed     []string      `json:"changed"`
 	Deliverable string        `json:"deliverable"`
@@ -180,23 +171,12 @@ type orchestratorVersion struct {
 	Evidence    evidence.Item `json:"evidence"`
 }
 
-// empty reports whether every field of the version is zero, as a fail or an ask leaves it. A list is zero when it has
-// no entries.
-func (v orchestratorVersion) empty() bool {
-	return len(v.Changed) == 0 && v.Deliverable == "" && len(v.Files) == 0 && len(v.Remove) == 0 &&
-		len(v.TestChanges) == 0 && v.Gate == "" && itemEmpty(v.Evidence)
-}
-
-// itemEmpty reports whether every field of item is zero, as a version that does not change its evidence leaves it.
-func itemEmpty(item evidence.Item) bool {
-	return len(item.Capture) == 0 && item.Limit == 0 && len(item.Artifacts) == 0 && len(item.Supplied) == 0 &&
-		item.Conclusion == "" && item.Judge == "" && item.Kind == "" && len(item.Tests) == 0
-}
-
 // orchestratorReturn is an orchestrator step's return, as OrchestratorSchema gives it. AfterTasks and NeedsFiles are
 // read apart from their keys, after_tasks and needs_files, and Version.TestChanges from its key
 // (decodeOrchestratorReturn).
 type orchestratorReturn struct {
+	fields     map[string]json.RawMessage
+	flat       bool
 	Status     string               `json:"status"`
 	Evidence   string               `json:"evidence"`
 	Decision   string               `json:"decision"`
@@ -213,7 +193,13 @@ type orchestratorReturn struct {
 // their keys when the return has them, and version's test_changes from its key. A return that is not a JSON object of
 // the schema's types is an error.
 func decodeOrchestratorReturn(raw []byte) (orchestratorReturn, error) {
-	var ret orchestratorReturn
+	return readOrchestratorReturn(raw, false)
+}
+
+// readOrchestratorReturn normalizes either stored offer into one decision. Never
+// select the historical interpretation from a field supplied by the model.
+func readOrchestratorReturn(raw []byte, flat bool) (orchestratorReturn, error) {
+	ret := orchestratorReturn{flat: flat}
 	if err := json.Unmarshal(raw, &ret); err != nil {
 		return orchestratorReturn{}, fmt.Errorf("orchestrator return: %w", err)
 	}
@@ -232,15 +218,20 @@ func decodeOrchestratorReturn(raw []byte) (orchestratorReturn, error) {
 		}
 	}
 	if value, ok := fields[keyVersion]; ok {
-		if err := decodeVersionTestChanges(value, &ret.Version); err != nil {
+		if err := decodeOrchestratorVersion(value, &ret.Version, flat); err != nil {
 			return orchestratorReturn{}, err
 		}
+	}
+	ret.fields = fields
+	if flat {
+		ret.dropPlaceholders()
 	}
 	return ret, nil
 }
 
-// decodeVersionTestChanges reads the test_changes key of raw, an orchestrator's version, into version.
-func decodeVersionTestChanges(raw json.RawMessage, version *orchestratorVersion) error {
+// decodeOrchestratorVersion derives changes in stable spec order. An explicit
+// empty test_changes replaces the list. Omission always leaves it alone.
+func decodeOrchestratorVersion(raw json.RawMessage, version *orchestratorVersion, flat bool) error {
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &keys); err != nil {
 		return fmt.Errorf("orchestrator return: %s: %w", keyVersion, err)
@@ -250,12 +241,31 @@ func decodeVersionTestChanges(raw json.RawMessage, version *orchestratorVersion)
 			return fmt.Errorf("orchestrator return: %s.%s: %w", keyVersion, keyTestChanges, err)
 		}
 	}
+	if flat {
+		return nil
+	}
+	if _, found := keys["changed"]; found {
+		return errors.New("version.changed: omit it and supply only changed fields")
+	}
+	// These lists used to be required. Keep their stored JSON and decision
+	// keys stable when a new return omits them (null and [] differ).
+	if keys["evidence"] != nil {
+		item := &version.Evidence
+		item.Capture = append([]string{}, item.Capture...)
+		item.Artifacts = append([]string{}, item.Artifacts...)
+		item.Supplied = append([]string{}, item.Supplied...)
+	}
+	for _, key := range []string{"deliverable", "files", keyTestChanges, "gate", "evidence"} {
+		if keys[key] != nil || (key == "files" && keys["remove"] != nil) {
+			version.Changed = append(version.Changed, key)
+		}
+	}
 	return nil
 }
 
-// parseOrchestratorReturn decodes an orchestrator step's kept return, and reports false when it does not decode.
-func parseOrchestratorReturn(result string) (orchestratorReturn, bool) {
-	ret, err := decodeOrchestratorReturn([]byte(result))
+// parseOrchestratorReturn reads the kept result under the schema offered to this step.
+func parseOrchestratorReturn(row *store.StepRow) (orchestratorReturn, bool) {
+	ret, err := readOrchestratorReturn([]byte(row.Result), row.Schema == flatOrchestratorSchema)
 	return ret, err == nil
 }
 
@@ -487,64 +497,101 @@ func OrchestratorCheck(
 	peers []Peer,
 	profiles roles.File,
 ) func(context.Context, json.RawMessage) []string {
-	return func(_ context.Context, value json.RawMessage) []string {
-		ret, err := decodeOrchestratorReturn(value)
+	return orchestratorCheck(task, peers, profiles, nil, store.ChangeRow{}, false)
+}
+
+// Start and readoption also resolve executable references at the Change base.
+func orchestratorCheck(
+	task store.ChangeTask, peers []Peer, profiles roles.File, host hostexec.Host, epic store.ChangeRow, flat bool,
+) func(context.Context, json.RawMessage) []string {
+	return func(ctx context.Context, value json.RawMessage) []string {
+		ret, err := readOrchestratorReturn(value, flat)
 		if err != nil {
 			return []string{err.Error()}
 		}
-		refusals := shapeRefusals(ret, profiles)
-		if len(refusals) > 0 {
+		if refusals := shapeRefusals(ret, profiles); len(refusals) > 0 {
 			return refusals
 		}
-		return stateRefusals(ret, task, peers)
-	}
-}
-
-// shapeRefusals returns one `field: reason` line for each rule of its decision's shape that ret breaks. A blocked return
-// names no decision and gives evidence. A done return names a decision and gives a reason. A rerun, grant or re_brief
-// gives a version under versionShape and a writer (writerShape), and leaves failure, needs_files and question empty. A
-// fail or a cannot_meet gives a failure and leaves version, writer, after_tasks and question empty, with needs_files
-// allowed. An ask gives every question field and leaves the rest empty.
-func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
-	if ret.Status == statusBlocked {
-		var refusals []string
-		if ret.Decision != "" {
-			refusals = append(refusals, "decision: not empty on a blocked return")
-		}
-		if strings.TrimSpace(ret.Evidence) == "" {
-			refusals = append(refusals, "evidence: empty on a blocked return")
+		refusals := stateRefusals(ret, task, peers)
+		if !flat && host != nil && len(refusals) == 0 {
+			return ret.Version.referenceRefusals(ctx, host, epic, profiles)
 		}
 		return refusals
 	}
+}
+
+func (v orchestratorVersion) referenceRefusals(
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, profiles roles.File,
+) []string {
 	var refusals []string
-	if strings.TrimSpace(ret.Reason) == "" {
-		refusals = append(refusals, "reason: empty")
+	if v.Gate != "" {
+		gate, err := ResolveGate(ctx, host, epic, v.Gate)
+		switch {
+		case err != nil:
+			refusals = append(refusals, "version.gate: "+err.Error())
+		case gate.Agent != "":
+			refusals = append(refusals, "version.gate: choose a command gate, not an agent gate")
+		}
 	}
+	if v.Evidence.Judge != "" {
+		if _, err := profiles.Get(v.Evidence.Judge); err != nil {
+			refusals = append(refusals, "version.evidence.judge: "+err.Error())
+		}
+	}
+	return refusals
+}
+
+// shapeRefusals checks presence as well as values after the step schema has
+// checked types. Even a zero value on another branch is a conflicting field.
+func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
+	if ret.Status == statusBlocked {
+		refusals := ret.unused(
+			"decision", "reason", "writer", keyVersion, keyAfterTasks, "failure", keyNeedsFiles, "question",
+		)
+		return append(refusals, nonEmpty("evidence", ret.Evidence)...)
+	}
+	if ret.Status != statusDone {
+		return []string{"status: choose done or blocked"}
+	}
+	refusals := nonEmpty("reason", ret.Reason)
+	refusals = append(refusals, ret.unused("evidence")...)
 	switch ret.Decision {
 	case decisionRerun, decisionGrant, decisionReBrief:
 		refusals = append(refusals, writerShape(profiles, ret.Writer)...)
-		refusals = append(refusals, rerunShape(ret)...)
+		refusals = append(refusals, ret.versionRefusals()...)
+		refusals = append(refusals, ret.unused("failure", keyNeedsFiles, "question")...)
 	case decisionFail, decisionCannotMeet:
 		refusals = append(refusals, nonEmpty("failure", ret.Failure)...)
-		refusals = append(refusals, emptyFields(ret.Decision,
-			field{keyVersion, !ret.Version.empty()}, field{"writer", ret.Writer != ""},
-			field{keyAfterTasks, len(ret.AfterTasks) > 0}, field{"question", !ret.Question.empty()},
-		)...)
+		refusals = append(refusals, ret.unused(keyVersion, "writer", keyAfterTasks, "question")...)
+		if !ret.flat {
+			refusals = append(refusals, replacementFiles(ret.NeedsFiles)...)
+		}
 	case decisionAsk:
 		refusals = append(refusals, askShape(ret.Question)...)
-		refusals = append(refusals, emptyFields(ret.Decision,
-			field{keyVersion, !ret.Version.empty()}, field{"writer", ret.Writer != ""},
-			field{keyAfterTasks, len(ret.AfterTasks) > 0}, field{"failure", ret.Failure != ""},
-			field{keyNeedsFiles, len(ret.NeedsFiles) > 0},
-		)...)
+		refusals = append(refusals, ret.unused(keyVersion, "writer", keyAfterTasks, "failure", keyNeedsFiles)...)
 	default:
 		refusals = append(refusals, "decision: empty on a done return")
 	}
 	return refusals
 }
 
+func replacementFiles(files []string) []string {
+	var refusals []string
+	for i, file := range files {
+		if reason := planner.FileRefusal(file); reason != "" {
+			refusals = append(refusals, fmt.Sprintf("needs_files[%d]: %s", i, reason))
+		} else if slices.Contains(files[:i], file) {
+			refusals = append(refusals, fmt.Sprintf("needs_files[%d]: named twice", i))
+		}
+	}
+	return refusals
+}
+
 // writerShape rejects unknown profiles and roles that cannot write.
 func writerShape(profiles roles.File, writer string) []string {
+	if strings.TrimSpace(writer) == "" {
+		return []string{"writer: choose implementer or an offered profile"}
+	}
 	if writer != writerImplementer {
 		if _, err := profiles.Writer(writer); err != nil {
 			return []string{"writer: " + err.Error()}
@@ -558,46 +605,30 @@ func (ret orchestratorReturn) handoff(task store.ChangeTask) bool {
 	return ret.Writer != "" && ret.Writer != writerImplementer && ret.Writer != task.Writer
 }
 
-// rerunShape returns the shape refusals of a rerun, grant or re_brief: its version (versionShape), and no failure,
-// needs_files or question.
-func rerunShape(ret orchestratorReturn) []string {
-	return append(versionShape(ret.Decision, ret.Version), emptyFields(ret.Decision,
-		field{"failure", ret.Failure != ""}, field{keyNeedsFiles, len(ret.NeedsFiles) > 0},
-		field{"question", !ret.Question.empty()},
-	)...)
-}
-
-// versionShape returns the shape refusals of the version of a rerun, grant or re_brief. Each field changed names once. A
-// field changed does not name is empty, and remove is empty unless changed names files: each file it removes is named
-// once, and is not one the version adds. The fields a version names are checked by namedShape.
-func versionShape(decision string, version orchestratorVersion) []string {
+func (ret orchestratorReturn) versionRefusals() []string {
+	v := ret.Version
 	var refusals []string
-	for i, name := range version.Changed {
-		if slices.Index(version.Changed, name) < i {
-			refusals = append(refusals, fmt.Sprintf("version.changed[%d]: %s is named twice", i, name))
-		}
-	}
-	for _, item := range []field{
-		{"deliverable", version.Deliverable != ""}, {"files", len(version.Files) > 0},
-		{"test_changes", len(version.TestChanges) > 0}, {"gate", version.Gate != ""},
-		{"evidence", !itemEmpty(version.Evidence)},
-	} {
-		if item.set && !slices.Contains(version.Changed, item.name) {
-			refusals = append(refusals, fmt.Sprintf("version.%s: not empty when changed does not name it", item.name))
-		}
-	}
-	if len(version.Remove) > 0 && !slices.Contains(version.Changed, "files") {
-		refusals = append(refusals, "version.remove: not empty when changed does not name files")
-	}
-	for i, file := range version.Remove {
+	if ret.flat {
+		refusals = v.flatRefusals()
+	} else if ret.fields[keyVersion] != nil {
 		switch {
-		case slices.Index(version.Remove, file) < i:
+		case len(v.Changed) == 0:
+			return []string{"version: omit when unchanged"}
+		case v.Files != nil && len(v.Files) == 0:
+			return []string{"version.files: empty, omit when adding no files"}
+		case v.Remove != nil && len(v.Remove) == 0:
+			return []string{"version.remove: empty, omit when removing no files"}
+		}
+	}
+	for i, file := range v.Remove {
+		switch {
+		case slices.Index(v.Remove, file) < i:
 			refusals = append(refusals, fmt.Sprintf("version.remove[%d]: %s is named twice", i, file))
-		case slices.Contains(version.Files, file):
+		case slices.Contains(v.Files, file):
 			refusals = append(refusals, fmt.Sprintf("version.remove[%d]: %s is also in version.files", i, file))
 		}
 	}
-	return append(refusals, namedShape(decision, version)...)
+	return append(refusals, namedShape(ret.Decision, v)...)
 }
 
 // namedShape returns the refusals of the fields a version names: a blank deliverable or gate, a grant that names no
@@ -619,13 +650,13 @@ func namedShape(decision string, version orchestratorVersion) []string {
 	}
 	switch {
 	case decision == decisionGrant && !slices.Contains(version.Changed, "files"):
-		refusals = append(refusals, "version.changed: files not named on a grant")
+		refusals = append(refusals, "version.files: required on a grant")
 	case decision == decisionGrant && len(version.Files) == 0:
 		refusals = append(refusals, "version.files: empty on a grant")
 	case decision == decisionGrant && len(version.Remove) > 0:
 		refusals = append(refusals, "version.remove: not empty on a grant")
 	case decision == decisionRerun && slices.Contains(version.Changed, "files"):
-		refusals = append(refusals, "version.changed: files named on a rerun")
+		refusals = append(refusals, "version.files: use grant or re_brief to change files")
 	}
 	return refusals
 }
@@ -663,18 +694,15 @@ func nonEmpty(field, text string) []string {
 	return nil
 }
 
-// field is one field of a return and whether it is set.
-type field struct {
-	name string
-	set  bool
-}
-
-// emptyFields returns one refusal for each of fields that is set, in order: a field decision does not use.
-func emptyFields(decision string, fields ...field) []string {
+func (ret orchestratorReturn) unused(names ...string) []string {
+	branch := ret.Decision
+	if ret.Status == statusBlocked {
+		branch = "blocked"
+	}
 	var refusals []string
-	for _, f := range fields {
-		if f.set {
-			refusals = append(refusals, fmt.Sprintf("%s: not empty on %s", f.name, decision))
+	for _, name := range names {
+		if ret.fields[name] != nil {
+			refusals = append(refusals, fmt.Sprintf("%s: not empty on %s", name, branch))
 		}
 	}
 	return refusals
@@ -714,9 +742,16 @@ func stateRefusals(ret orchestratorReturn, task store.ChangeTask, peers []Peer) 
 		refusals = append(refusals, "version.remove: the task would be left no files")
 	}
 	whole := slices.Concat(kept, files)
-	for i, file := range ret.Version.TestChanges {
-		if !slices.Contains(whole, file) {
+	tests := ret.Version.TestChanges
+	if !ret.flat && len(ret.Version.Remove) > 0 && !slices.Contains(ret.Version.Changed, keyTestChanges) {
+		tests = task.TestChanges
+	}
+	for i, file := range tests {
+		switch {
+		case !slices.Contains(whole, file):
 			refusals = append(refusals, fmt.Sprintf("version.test_changes[%d]: not one of the task's files", i))
+		case !ret.flat && slices.Contains(tests[:i], file):
+			refusals = append(refusals, fmt.Sprintf("version.test_changes[%d]: named twice", i))
 		}
 	}
 	return refusals
@@ -885,7 +920,7 @@ func decideOrchestrate(view View) Action {
 		return requestFallback(view)
 	}
 	if step.End == endDone || step.End == endReturned {
-		ret, ok := parseOrchestratorReturn(step.Result)
+		ret, ok := parseOrchestratorReturn(step)
 		switch {
 		case ok && ret.Status == statusDone && step.End == endDone:
 			return endHeld(view, carry(view, ret, fallbackOf(view)))
@@ -1096,9 +1131,10 @@ func decisionKey(view View, ret orchestratorReturn) string {
 		TestChanges: task.TestChanges,
 		Gate:        task.Gate,
 		Evidence:    task.Evidence,
-		After:       ret.AfterTasks,
-		Tree:        decisionTree(view),
-		Request:     requestOf(view),
+		// The historical decision key always encoded an empty wait as [].
+		After:   append([]int64{}, ret.AfterTasks...),
+		Tree:    decisionTree(view),
+		Request: requestOf(view),
 	}
 	if ret.handoff(task) {
 		spec.Writer = ret.Writer
@@ -1350,7 +1386,7 @@ func requestRefusals(view View, added []string) []string {
 }
 
 // versionInput returns the version ret stores on the task of view: the step the orchestrator ran, ret's reason and
-// files, and each field ret's changed list names, set to its value.
+// files, and each replacement explicitly present in the version.
 func versionInput(view View, ret orchestratorReturn) store.TaskVersionInput {
 	version := ret.Version
 	in := store.TaskVersionInput{
