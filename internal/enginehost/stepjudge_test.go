@@ -92,6 +92,7 @@ func TestStepJudgeInputCarriesInstructionAndSections(t *testing.T) {
 	got := stepJudgeInput("write the parser", "parser written", "parser.go | 12 +", "PASS go test", "warn: slow")
 	for _, want := range []string{
 		"mechanical checks already passed",
+		"Reporting a failing reproduction or a review finding can fulfill the task.",
 		"one-line reason",
 		"naming what is missing",
 		"lost only its middle, which does not mean the return was cut off",

@@ -273,7 +273,11 @@ func (h *SessionHeadlines) hold(id string) {
 // first prompt, and its turns oldest first, each on its own line as its role and text.
 func sessionHeadlineInput(row store.HeadlineDueSession, turns []store.RecentTurn) string {
 	lines := make([]string, 0, len(turns))
-	for _, turn := range turns {
+	for i, turn := range turns {
+		// Preserve the turn and its role even if the same request occurs again.
+		if i == 0 && turn.Role == "user" && turn.Text == row.FirstPrompt {
+			turn.Text = "[same text as first_prompt]"
+		}
 		lines = append(lines, turn.Role+": "+turn.Text)
 	}
 	return haikuprompt.Input(sessionHeadlineInstruction,

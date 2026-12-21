@@ -170,6 +170,8 @@ func TestInboxClosureJudgeRejectsBadVerdict(t *testing.T) {
 		name  string
 		reply string
 	}{
+		{"blank reason", `{"closed":true,"why":"   "}`},
+		{"missing reason", `{"closed":false}`},
 		{"not json", `not json`},
 		{"empty reply", ``},
 		{"null reply", `null`},

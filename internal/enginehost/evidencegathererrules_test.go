@@ -54,6 +54,7 @@ func TestGathererWeighsCost(t *testing.T) {
 		}
 	}
 	for _, gone := range []string{
+		"what you started, attached or joined",
 		"one capture per distinct command",
 		"run the brief's capture argv as given",
 	} {

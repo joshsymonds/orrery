@@ -34,6 +34,7 @@ const stepJudgeSectionBytes = 8 * 1024
 // only when the return itself shows the task is not finished or reports a failure. It applies to every kind of step.
 const stepJudgeInstruction = "The step's mechanical checks already passed. " +
 	"Answer unmet only when the return says part of the task is not done or reports a failure. " +
+	"Judge failure of the assignment itself. Reporting a failing reproduction or a review finding can fulfill the task. " +
 	"Give a one-line reason, naming what is missing when unmet. " +
 	"A return that omits proof, output or counts is not unmet. " +
 	"Never ask for a change the task does not name. " +

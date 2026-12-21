@@ -23,9 +23,9 @@ const lossInstruction = "A session's process was lost with its host or its holde
 	"Judge what happens to it, and answer with one choice:\n" +
 	"- resume_now: resume the session at once, when the loss gives no reason to wait.\n" +
 	"- resume_when_room: resume the session once its host has room. Give maxLoadPercent and maxMemoryPercent: " +
-	"the host load and memory, in percent, below which the host has room to run it again.\n" +
+	"nonnegative percentages. Both measurements must be at or below their limits.\n" +
 	"- tell_owner: leave the session lost and tell its owner, when nothing on the machine explains the loss.\n" +
-	"Give the reason in one or two sentences."
+	"Omit both limits for other choices. Give one short reason."
 
 // HaikuLossJudge is a LossJudge that asks Haiku for the choice on each lost session.
 type HaikuLossJudge struct {
@@ -85,32 +85,32 @@ type lossReply struct {
 }
 
 // lossVerdictOf returns the verdict raw holds. It is an error when raw is not an object, names a choice that is not one
-// of the three, gives a negative bound, or is a resume_when_room with no load or memory bound.
+// of the three, omits the reason or supplies bounds inconsistent with its choice.
 func lossVerdictOf(raw json.RawMessage) (LossVerdict, error) {
 	var reply lossReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		return LossVerdict{}, fmt.Errorf("decode loss verdict: %w", err)
 	}
-	for _, bound := range []*float64{reply.MaxLoadPercent, reply.MaxMemoryPercent} {
-		if bound != nil && *bound < 0 {
-			return LossVerdict{}, fmt.Errorf("loss verdict bound %g is negative", *bound)
-		}
+	if strings.TrimSpace(reply.Reason) == "" {
+		return LossVerdict{}, errors.New("loss verdict has no reason")
 	}
 	verdict := LossVerdict{Choice: LossChoice(reply.Choice), Reason: reply.Reason}
 	switch verdict.Choice {
 	case LossResumeNow, LossTellOwner:
+		if reply.MaxLoadPercent != nil || reply.MaxMemoryPercent != nil {
+			return LossVerdict{}, errors.New("only resume_when_room takes load and memory bounds")
+		}
 	case LossResumeWhenRoom:
 		if reply.MaxLoadPercent == nil || reply.MaxMemoryPercent == nil {
 			return LossVerdict{}, errors.New("loss verdict resume_when_room gives no load or memory bound")
 		}
-	default:
-		return LossVerdict{}, fmt.Errorf("loss verdict names unknown choice %q", reply.Choice)
-	}
-	if reply.MaxLoadPercent != nil {
 		verdict.MaxLoadPercent = *reply.MaxLoadPercent
-	}
-	if reply.MaxMemoryPercent != nil {
 		verdict.MaxMemoryPercent = *reply.MaxMemoryPercent
+		if verdict.MaxLoadPercent < 0 || verdict.MaxMemoryPercent < 0 {
+			return LossVerdict{}, errors.New("loss verdict bound is negative")
+		}
+	default:
+		return LossVerdict{}, fmt.Errorf("loss verdict names unknown choice %q", verdict.Choice)
 	}
 	return verdict, nil
 }

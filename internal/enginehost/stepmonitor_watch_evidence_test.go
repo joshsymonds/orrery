@@ -122,7 +122,7 @@ func TestStepMonitorWatchEvidenceNoWorktree(t *testing.T) {
 			r := watchEvidenceRun(clock, haiku, tc.cfg)
 			clock.set(time.Minute)
 			input := watchEvidenceCall(t, r, haiku)
-			watchLoopWantContains(t, input, "<work_since_start>\nThe step has no worktree.\n</work_since_start>")
+			watchLoopWantContains(t, input, "<work_since_start>\nNo writing diff is available.\n</work_since_start>")
 		})
 	}
 }

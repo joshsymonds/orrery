@@ -230,7 +230,7 @@ func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, do
 // start, its earlier verdicts, its long tool calls, earlier runs of its open long commands, the
 // repository's measured command durations and the rulings escalation gives its task, each read as the call is made. The
 // escalation also says whether the step is offered escalate, which sets the schema of the call and the verdicts its reply
-// may give. A read-only step has no worktree to read. A run with no Haiku caller, a failed call and an unparsable reply
+// may give. Only a writing step supplies a diff. A run with no Haiku caller, a failed call and an unparsable reply
 // each return an error and an empty reply.
 func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, error) {
 	if r.haiku == nil {

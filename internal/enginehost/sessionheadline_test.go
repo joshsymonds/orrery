@@ -583,3 +583,18 @@ func TestSessionHeadlineFailedReadAndBlankReplyAreHeldOff(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionHeadlineKeepsOpeningTurnOnce(t *testing.T) {
+	t.Parallel()
+	row := store.HeadlineDueSession{FirstPrompt: "Investigate the retry"}
+	turns := []store.RecentTurn{
+		{Role: "user", Text: row.FirstPrompt},
+		{Role: "assistant", Text: "Please clarify"},
+		{Role: "user", Text: row.FirstPrompt},
+	}
+	input := sessionHeadlineInput(row, turns)
+	if strings.Count(input, row.FirstPrompt) != 2 ||
+		!strings.Contains(input, "assistant: Please clarify\nuser: "+row.FirstPrompt) {
+		t.Fatalf("want one copy of the opening prompt and the later repeat in order, got %s", input)
+	}
+}

@@ -72,14 +72,13 @@ const stepMonitorNudgeText = "A looping or wedged verdict nudges the step: its t
 	"on, as earlier_nudges says, a looping or wedged verdict ends the step instead.\n"
 
 // stepMonitorDoingAsk asks for the doing line, which closes the instruction.
-const stepMonitorDoingAsk = "Also give doing: one line under 100 characters saying what the step is doing now."
+const stepMonitorDoingAsk = "In doing, give one line under 100 characters describing the activity behind your verdict."
 
 // stepMonitorInstruction closes the input of a step not offered escalate.
 const stepMonitorInstruction = stepMonitorOpen + stepMonitorNudgeText + stepMonitorDoingAsk
 
 // stepMonitorEscalateBullet is the escalate verdict's line among the verdicts of a step offered it.
-const stepMonitorEscalateBullet = "- " + watchVerdictEscalate + ": the step stops at once and is handed to its " +
-	"orchestrator with this evidence. Give it only as the paragraph after the nudges says.\n"
+const stepMonitorEscalateBullet = "- " + watchVerdictEscalate + ": hold the step for its orchestrator with this evidence.\n"
 
 // stepMonitorEscalatePolicy says when a step offered escalate is given it: a long-running command is compared with the
 // measured command durations and the rulings, and with its earlier runs, and escalated only when it runs well past its
@@ -112,8 +111,8 @@ var errStepMonitorVerdict = errors.New("enginehost: monitor verdict is not one o
 // errStepMonitorDoing reports a monitor reply with no doing line after trimming.
 var errStepMonitorDoing = errors.New("enginehost: monitor doing line is empty")
 
-// stepMonitorNoWorktree is the work part of a step with no worktree, which a read-only step has.
-const stepMonitorNoWorktree = "The step has no worktree."
+// stepMonitorNoWorktree is the work part when there is no writing diff to inspect.
+const stepMonitorNoWorktree = "No writing diff is available."
 
 // stepMonitorNoRulings is the rulings part of a step whose escalation gives no rulings, or has no escalation.
 const stepMonitorNoRulings = "No rulings have been given on this step's task."

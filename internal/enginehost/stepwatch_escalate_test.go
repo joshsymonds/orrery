@@ -62,7 +62,7 @@ func TestStepMonitorWatchEvidenceEscalateOffered(t *testing.T) {
 		t.Fatalf("offered step's monitor used schema %q, want the escalate schema", schema)
 	}
 	watchLoopWantContains(t, input,
-		"- escalate: the step stops at once and is handed to its orchestrator with this evidence.",
+		"- escalate: hold the step for its orchestrator with this evidence.",
 		"For this implementer step, a long-running command is not churn for its length alone.",
 		"Compare it with what this repository measured for such a command, and with the rulings on the task, ",
 		"which measured_durations and rulings give.",
