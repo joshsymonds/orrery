@@ -19,11 +19,20 @@ import (
 // for each revision, including the Git index in the dependency inventory.
 type writerMeasurements struct{ *groupPlacement }
 
-func (w writerMeasurements) DiscoverStage(ctx context.Context, a proof.RunAuthority, _ proof.StageKey, in proof.InputRequest) (proof.ResolvedInputs, error) {
+func (w writerMeasurements) DiscoverStage(
+	ctx context.Context,
+	a proof.RunAuthority,
+	_ proof.StageKey,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
 	return w.Resolve(ctx, a, in)
 }
 
-func (w writerMeasurements) Resolve(ctx context.Context, a proof.RunAuthority, in proof.InputRequest) (proof.ResolvedInputs, error) {
+func (w writerMeasurements) Resolve(
+	ctx context.Context,
+	a proof.RunAuthority,
+	in proof.InputRequest,
+) (proof.ResolvedInputs, error) {
 	out, err := w.groupPlacement.Resolve(ctx, a, in)
 	if err != nil {
 		return out, err
@@ -31,9 +40,19 @@ func (w writerMeasurements) Resolve(ctx context.Context, a proof.RunAuthority, i
 	m := out.Actual
 	head := in.Receiver.Scope.Candidate
 	input := func(name, value, from string) *v1.ProofRecord_Input {
-		return &v1.ProofRecord_Input{Name: name, Identity: value, Sha256: fmt.Sprintf("%x", sha256.Sum256([]byte(value))), Provenance: from, State: v1.ProofRecord_OUTCOME_SUCCEEDED}
+		return &v1.ProofRecord_Input{
+			Name:       name,
+			Identity:   value,
+			Sha256:     fmt.Sprintf("%x", sha256.Sum256([]byte(value))),
+			Provenance: from,
+			State:      v1.ProofRecord_OUTCOME_SUCCEEDED,
+		}
 	}
-	m.SelectionBases = []*v1.ProofRecord_Input{input("base", m.Coverage.Basis, "git"), input("HEAD", head, "git"), input("candidate", head, "git")}
+	m.SelectionBases = []*v1.ProofRecord_Input{
+		input("base", m.Coverage.Basis, "git"),
+		input("HEAD", head, "git"),
+		input("candidate", head, "git"),
+	}
 	m.Sources = []*v1.ProofRecord_Input{input("solution", head, "checkout bytes")}
 	m.Dependencies = []*v1.ProofRecord_Input{input("index", head, "git ls-files --stage")}
 	m.Digest, err = proof.ManifestDigest(m)
@@ -47,7 +66,12 @@ func nextWriterCandidate(t *testing.T, s *groupStage, content string) {
 	writeRoutingFile(t, filepath.Join(repo, "solution"), content)
 	buildWiringGit(t, repo, "commit", "-qam", content)
 	s.spec.Candidate = buildWiringGit(t, repo, "rev-parse", "HEAD")
-	loop := store.StepLoop{ID: s.spec.WriterStep, Stage: store.StepStageChecks, Round: int(s.spec.Round), StageFrom: routingNow()}
+	loop := store.StepLoop{
+		ID:        s.spec.WriterStep,
+		Stage:     store.StepStageChecks,
+		Round:     int(s.spec.Round),
+		StageFrom: routingNow(),
+	}
 	if err := s.p.st.ApplyEngine(ctx, []store.EngineOp{loop}, routingNow()); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +124,12 @@ func TestWriterCandidatePriors(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := offers.Load(); got != int64((i+1)*len(due)) || s.placement.launches.Load() != 1 {
-			t.Fatalf("round %d: offered %d priors, total physical launches %d", s.spec.Round, got, s.placement.launches.Load())
+			t.Fatalf(
+				"round %d: offered %d priors, total physical launches %d",
+				s.spec.Round,
+				got,
+				s.placement.launches.Load(),
+			)
 		}
 		after, inspectErr := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
 		if inspectErr != nil {
@@ -108,7 +137,8 @@ func TestWriterCandidatePriors(t *testing.T) {
 		}
 		for _, id := range due {
 			old, now := groupRow(first, id), groupRow(after, id)
-			if now == nil || !now.Resolved() || now.ApplicationID == old.ApplicationID || now.VerdictID == old.VerdictID ||
+			if now == nil || !now.Resolved() || now.ApplicationID == old.ApplicationID ||
+				now.VerdictID == old.VerdictID ||
 				now.Verdicts.Receiver.Scope.Candidate != s.spec.Candidate ||
 				!slices.Equal(now.Verdicts.Assertion.ObservationIds, old.Verdicts.Assertion.ObservationIds) {
 				t.Fatalf("missing independent review of original observation for %s: %+v", id, now)

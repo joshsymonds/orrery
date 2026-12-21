@@ -36,6 +36,9 @@ func (s *Store) StagePriors(
 		auth.Access,
 		proof.Append{Scope: scope, Actor: auth.Access.Principal.ID},
 		func(ctx context.Context, g *proofGraph) error {
+			if key.Stage == writerGateStage {
+				return g.writerPriors(ctx, auth, inputs, out)
+			}
 			for _, row := range candidates {
 				prior, err := g.priorCandidate(ctx, auth.Isolation, inputs[row.Obligation], row)
 				if err != nil {
@@ -75,7 +78,7 @@ func priorCandidates(
 			candidates = append(candidates, row)
 		}
 	}
-	if key.Stage == "integrate" || key.Stage == "take_main" {
+	if key.Stage == "integrate" || key.Stage == "take_main" || key.Stage == writerGateStage {
 		for _, in := range inputs {
 			scope = in.Receiver.Scope
 			break
@@ -271,6 +274,15 @@ func (g *proofGraph) peerSide(side proof.ApplicationSide) bool {
 func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.ApplicationEvidence) bool {
 	if source == g || source.owner == nil {
 		return true
+	}
+	if g.owner.key.Stage == writerGateStage && source.owner.key.Activation != g.owner.key.Activation {
+		return proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
+			proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
+			proof.ComparableWriterChecks(
+				g.owner.spec.ExecutionBase,
+				writerInputs(chain.Source),
+				writerInputs(chain.Receiver),
+			)
 	}
 	if source.in.Scope.Change != g.in.Scope.Change {
 		measurement := proof.Measurement(chain.Source.Manifest.GetManifest())

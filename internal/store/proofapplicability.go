@@ -518,6 +518,9 @@ func (graph *proofGraph) applicationSource(
 		proto.Equal(graph.in.Scope, app.Source.GetScope()) {
 		return graph, nil
 	}
+	if graph.owner != nil && graph.owner.key.Stage == writerGateStage && !graph.owner.owns(app.ObservationId) {
+		return graph.writerSource(ctx, app, receiver)
+	}
 	if graph.owner != nil && graph.priorReceiver(app.Source, receiver) && !graph.owner.owns(app.ObservationId) {
 		return graph.priorSource(ctx, app)
 	}
