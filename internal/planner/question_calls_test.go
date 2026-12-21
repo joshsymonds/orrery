@@ -211,8 +211,7 @@ func TestOpenQuestionsShowTheLastCallOfEachQuestionAPlannerTurnAsked(t *testing.
 func TestRoleTellsThePlannerToCallEachOpenQuestionEachTurn(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		`question_calls: a JSON array written as a string, like args, of your calls on the questions still open; "" ` +
-			`when none is open.`,
+		"Write question_calls as a JSON array encoded as a string.",
 		"Each turn, call every open question a planner turn asked",
 		"call, stands when the question still waits on its answer, or overtaken when the Change has gone on without it",
 		"A question this return replaces with a new one needs no call.",
@@ -221,7 +220,7 @@ func TestRoleTellsThePlannerToCallEachOpenQuestionEachTurn(t *testing.T) {
 		"a return whose outcome is complete calls no question stands: call it overtaken, or return wait.",
 		"wait only when this turn asks a catastrophe question or a question stands",
 	} {
-		if !strings.Contains(role, want) {
+		if !strings.Contains(role+callsRole, want) {
 			t.Errorf("role text lacks %q", want)
 		}
 	}

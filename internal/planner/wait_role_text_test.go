@@ -134,14 +134,14 @@ func TestWaitRoleText(t *testing.T) {
 	t.Run("role_outcome_wait", func(t *testing.T) {
 		t.Parallel()
 		waitRoleAsserts(t, role,
-			"wait only when this turn asks a catastrophe question or a question stands, or a wait stands,",
-			"a complete plan holds no wait.",
+			"wait only when this turn asks a catastrophe question or a question stands, or a wait stands.",
+			"A complete plan holds no wait or unanswered planner question.",
 			"while a wait stands a return with no action and no question keeps the park.",
 		)
 	})
 	t.Run("role_names_no_count", func(t *testing.T) {
 		t.Parallel()
-		waitRoleAsserts(t, role,
+		waitRoleAsserts(t, role+gapsRole,
 			"A gap takes as many planner turns as it needs, and no count stops it",
 			"A gap turn that changes nothing gets no further round:",
 			"You judge whether a park is the same problem back, as its chain shows it,",

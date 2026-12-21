@@ -8,12 +8,9 @@ import (
 )
 
 // checkSelection validates the selection that integration will read from the stored step.
-// A turn without new tasks can leave the required string empty to retain the previous selection.
+// Only new tasks require a fresh selection. An omitted or empty string otherwise keeps the previous one.
 func checkSelection(ret Return, epic store.ChangeRow) []string {
-	if ret.Verification == nil {
-		return []string{"verification: return a string, empty only when proposing no tasks"}
-	}
-	if strings.TrimSpace(*ret.Verification) == "" {
+	if ret.Verification == nil || strings.TrimSpace(*ret.Verification) == "" {
 		if len(ret.Tasks) == 0 {
 			return nil
 		}
@@ -44,20 +41,22 @@ func selectionSection(epic store.ChangeRow) string {
 		"provided\" (11 December 2026), and of verification: \"We should only test deltas that we believe might " +
 		"have shifted\" (17 December 2026). He agreed on 18 December 2026 to keep independent review of the " +
 		"integrated candidate even for an excellent writer.\n\n" +
-		"No verification step runs for this epic, and no planner turn confirms a clean integration. When your return " +
-		"proposes tasks, `verification` is the final selection for the candidate that integrates them, a JSON object " +
-		"written as a string: `{\"gates\":[{\"gate\":…,\"run\":…,\"reason\":…}],\"reproductions\":[{\"requirement\":…," +
+		"The engine runs the checks. No separate model selects them and no planner turn confirms a clean integration. " +
+		"When proposing tasks, include `verification`, the final selection for the integrated candidate, " +
+		"a JSON object written as a string: " +
+		"`{\"gates\":[{\"gate\":…,\"run\":…,\"reason\":…}],\"reproductions\":[{\"requirement\":…," +
 		"\"run\":…,\"reason\":…}]}`.\n\n" +
 		"- Name each Done gate once (" + named + ") with whether it runs and why. A gate declared always, or one that " +
 		"does not resolve, runs whatever you choose. Skip one only when nothing it checks can have shifted.\n" +
 		"- A reproduction replays the candidate's test files on the epic's base, and the independent reviewer judges " +
-		"its output. Every test item is reproduced unless you skip it with a reason; run at least one.\n" +
-		"- You choose before any diff exists. The independent reviewer sees each skip and its reason, and checks it " +
-		"against the actual diff.\n" +
+		"its output. Omit reproductions to run all test items. Give a reason for each explicit run or skip. " +
+		"If there are tests, run at least one.\n" +
+		"- For new work you choose before any diff exists. The independent reviewer sees each skip and its reason, " +
+		"and checks it against the actual diff.\n" +
 		"- Name no Requirement to capture: integration proves none, and the release proves each on the integrated " +
 		"candidate.\n\n" +
 		"When you return complete, the plan closes on the batch's receipts once its gates pass and its reproductions " +
-		"complete. You are woken again only for what you did not foresee: a failed gate, a reproduction that did not " +
-		"complete, a task left out, or a selection entry that could not apply. Return `\"\"` when the return proposes " +
-		"no task; your latest selection stands.\n"
+		"complete. A failed gate, a reproduction that did not " +
+		"complete, a task left out or an inapplicable selection may wake you. With no new tasks, omit verification " +
+		"to keep your latest selection or supply a full replacement to revise it.\n"
 }

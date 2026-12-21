@@ -14,7 +14,7 @@ func TestRoleSaysAReleaseItsJudgeStoppedGoesToTheSteerer(t *testing.T) {
 		"It is refused too when the release judge stopped the release with its verdict",
 		"`judge ended goal_unmet`, `uncovered postconditions` or `the judge did not release the epic`",
 		"you do not overrule the judge of your own Change, so return no resume_release for it",
-		"Ask the steerer a cannot-proceed question instead",
+		"To resume despite the verdict, ask the steerer a cannot-proceed question instead",
 		"its text names each gap the judge listed and your reading of it",
 		"its choice to resume declares releases, so its answer resumes the release, which runs the judge again",
 		"Only the steerer or the owner resumes such a release.",

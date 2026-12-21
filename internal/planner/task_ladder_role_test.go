@@ -30,8 +30,8 @@ const ladderRoleChangeApproachSentence = "change_approach writes the one change 
 
 // ladderRoleNeverReplacedSentence is the first sentence of the paragraph on failing tasks: a failing task is never
 // replaced.
-const ladderRoleNeverReplacedSentence = "A failing task is never replaced: it keeps its worktree and its work, and its " +
-	"tries are the record of its failures."
+const ladderRoleNeverReplacedSentence = "Recover an open failing task in place unless you split it. " +
+	"Until then it keeps its worktree and its work, and its tries are the record of its failures."
 
 // ladderRoleTriesSentence is the sentence on what each failure records and what it gives the orchestrator: a try, and a
 // turn that reads every try of the task in order.
@@ -60,8 +60,9 @@ const ladderRoleDescendantSentence = "An open descendant can itself be split whe
 
 // ladderRoleGapTriggerSentence is the sentence on the trigger a task ended as a gap wakes the planner with, and on what
 // a gap is.
-const ladderRoleGapTriggerSentence = "A task that ends as a gap wakes you with the trigger T<n>-gap. A gap is never " +
-	"planned again: it keeps the Requirements it claims, a plan whose only unbuilt Requirements are held by gaps ends " +
+const ladderRoleGapTriggerSentence = "A task that ends as a gap wakes you with the trigger T<n>-gap. " +
+	"Do not plan a replacement for a gap. Until send_back reopens it, it keeps the Requirements it claims. " +
+	"A plan whose only unbuilt Requirements are held by gaps ends " +
 	"without parking, and the Change ends ended_with_gaps, naming each gap."
 
 // ladderRoleClaimsSentence is the sentence on how a task that is open or ended as a gap holds its claims.

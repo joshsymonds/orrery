@@ -16,14 +16,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Schema is the JSON schema of the planner turn's return. It uses only the keywords the step schema check accepts. A
-// task's evidence and depends_on, and the return's verification, unresolvable and question_calls, are strings read as
-// JSON, as args is, because the API refuses a schema whose compiled grammar is too large: with evidence as an object, a
-// depends_on property is refused (TestPlannerSchemaMatchesFixture). An object holds at most one property it
-// does not require, and that property comes last, since the model emits no optional property that another property
-// follows (TestPlannerSchemaPutsEachOptionalPropertyLast): question_calls is required, and is "" when no question is
-// open, and unresolvable is the return's last property.
-const Schema = `{
+// Schema is the ordinary planner offer. Keep every spontaneous choice available.
+// The only optional property at each level comes last (see action_args_test.go).
+// Encoded JSON keeps the provider grammar small. Validate it after restoration.
+const Schema = planFields + verificationField + requiredFields + schemaEnd
+
+const planFields = `{
 	"type": "object",
 	"properties": {
 		"status": {"type": "string", "enum": ["done"]},
@@ -48,7 +46,6 @@ const Schema = `{
 				"additionalProperties": false
 			}
 		},
-		"outline": {"type": "string"},
 		"questions": {
 			"type": "array",
 			"items": {
@@ -94,20 +91,53 @@ const Schema = `{
 				"additionalProperties": false
 			}
 		},
-		"question_calls": {"type": "string"},
-		"outcome": {"type": "string", "enum": ["work", "wait", "complete"]},
-		"verification": {"type": "string"},
-		"unresolvable": {"type": "string"}
-	},
-	"required": ["status", "decisions", "tasks", "outline", "questions", "actions", "question_calls", "outcome", "verification"],
+		"outcome": {"type": "string", "enum": ["work", "wait", "complete"]},`
+
+const verificationField = `
+		"verification": {"type": "string"}
+	},`
+
+const requiredFields = `
+	"required": ["status", "decisions", "tasks", "questions", "actions", "outcome"`
+
+const schemaEnd = `],
 	"additionalProperties": false
 }`
+
+// The prompt and the schema use the same snapshot. A turn can be woken by
+// something else while the last turn's gap declarations still need a decision.
+type turnFields struct {
+	calls bool
+	gaps  bool
+}
+
+func (held Held) fields(epic store.ChangeRow, triggers []store.EpicTrigger) turnFields {
+	return turnFields{
+		calls: slices.ContainsFunc(epic.Questions, takesCall),
+		gaps: len(held.Declarations) != 0 || slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
+			return strings.HasPrefix(trigger.ID, gapTriggerPrefix)
+		}),
+	}
+}
+
+func (fields turnFields) schema() string {
+	properties, required := planFields, requiredFields
+	if fields.calls {
+		properties += `"question_calls": {"type": "string"},`
+		required += `, "question_calls"`
+	}
+	if fields.gaps {
+		properties += `"unresolvable": {"type": "string"},`
+		required += `, "unresolvable"`
+	}
+	return properties + verificationField + required + schemaEnd
+}
 
 // Return is the planner turn's return. Unresolvable is read by Parse from the key unresolvable, a JSON array written as a
 // string, as args is; UnresolvableError is why that string did not read as an array, and check.go refuses it.
 // QuestionCalls is read the same way from the key question_calls, and QuestionCallsError is why that string did not
-// read. Verification is the selection as written. Parse also serves readers of partial returns, so a missing
-// selection is distinguished from the explicit empty string and refused at the turn boundary.
+// read. Verification is the selection as written. Omission retains the previous selection only
+// on a turn with no new tasks. Outline is read for historical turns.
 type Return struct {
 	Status             string         `json:"status"`
 	Decisions          []string       `json:"decisions"`

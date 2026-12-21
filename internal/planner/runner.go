@@ -42,6 +42,7 @@ type Store interface {
 	RunningTurns(ctx context.Context) ([]store.EpicTurn, error)
 	RateLimit(ctx context.Context, session string) (store.RateLimit, bool, error)
 	Follows(ctx context.Context) ([]store.LabelFollow, error)
+	UnresolvableGaps(ctx context.Context, epic string) ([]store.GapDeclaration, error)
 	GapTurns(ctx context.Context, epic string) ([]store.GapTurn, error)
 	EpicPlannerActions(ctx context.Context, epic string) ([]store.PlannerAction, error)
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
@@ -390,7 +391,7 @@ func (r *Runner) startStep(
 		ID:          turnStepID(epic, turn.Seq),
 		Agent:       agent,
 		Prompt:      prompt,
-		Schema:      Schema,
+		Schema:      held.fields(row, triggers).schema(),
 		Workspace:   row.Repository,
 		Revision:    revision,
 		ReadOnly:    true,
@@ -960,9 +961,40 @@ func planOf(ret Return) store.PlannerTurnResult {
 		calls = append(calls, store.QuestionCallInput{Question: call.Question, Call: call.Call, Reason: call.Reason})
 	}
 	return store.PlannerTurnResult{
-		Decisions: ret.Decisions, Tasks: tasks, Outline: ret.Outline, Questions: questions, Outcome: ret.Outcome,
+		Decisions: ret.Decisions, Tasks: tasks, Outline: turnOutline(ret), Questions: questions, Outcome: ret.Outcome,
 		Actions: actions, Unresolvable: unresolvable, QuestionCalls: calls,
 	}
+}
+
+// turnOutline summarizes the proposals, without implying that an action
+// already ran. Keep earlier planners' own outlines intact.
+func turnOutline(ret Return) string {
+	if ret.Outline != "" {
+		return ret.Outline
+	}
+	parts := []string{ret.Outcome}
+	for _, task := range ret.Tasks {
+		parts = append(parts, task.Title)
+	}
+	for _, action := range ret.Actions {
+		label := action.Kind
+		if action.Task != 0 {
+			label += fmt.Sprintf(" T%d", action.Task)
+		} else if target := cmp.Or(action.Node, action.Reviewer, action.Requirement, action.Close, action.For); target != "" {
+			label += " " + target
+		}
+		parts = append(parts, label)
+	}
+	for _, question := range ret.Questions {
+		parts = append(parts, "ask "+question.Label)
+	}
+	for _, call := range ret.QuestionCalls {
+		parts = append(parts, call.Question+" "+call.Call)
+	}
+	for _, gap := range ret.Unresolvable {
+		parts = append(parts, "unresolvable "+gap.Gap)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // waitSpecOf returns the spec of a wait action, read from its args as ReadWaitSpec reads them with the defaults applied.
@@ -1145,6 +1177,10 @@ func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.Chang
 	if err != nil {
 		return Held{}, fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
 	}
+	declarations, err := r.store.UnresolvableGaps(ctx, epic)
+	if err != nil {
+		return Held{}, fmt.Errorf("read previous gap declarations of %s: %w", epic, err)
+	}
 	implementTimes, err := r.implementTimes(ctx, epic, tasks)
 	if err != nil {
 		return Held{}, err
@@ -1154,6 +1190,7 @@ func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.Chang
 		return Held{}, fmt.Errorf("read writers for epic %s: %w", epic, err)
 	}
 	return Held{
+		Declarations:   declarations,
 		Wait:           wait,
 		Waiting:        waiting,
 		TaskChains:     taskChains,

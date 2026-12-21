@@ -22,6 +22,12 @@ import (
 //go:embed role.md
 var roleText string
 
+//go:embed question_calls.md
+var callsRole string
+
+//go:embed gaps.md
+var gapsRole string
+
 // Keep one source for both roles. Only paragraphs explicitly marked as recovery
 // instructions can be left out of the creation turn.
 //
@@ -61,6 +67,7 @@ type Held struct {
 	Waiting        bool
 	At             time.Time
 	Gaps           []string
+	Declarations   []store.GapDeclaration
 	TaskChains     map[int64]store.ParkHistory
 	ImplementTimes map[int64]time.Duration
 	Known          store.LedgerSlice
@@ -101,6 +108,17 @@ func Prompt(
 ) (string, error) {
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(held.turnRole(epic, turn, triggers), "\n"))
+	fields := held.fields(epic, triggers)
+	if fields.calls {
+		fmt.Fprintln(&out, "\n"+strings.TrimSpace(callsRole))
+	}
+	if fields.gaps {
+		fmt.Fprintln(&out, "\n"+strings.TrimSpace(gapsRole))
+		for _, declaration := range held.Declarations {
+			fmt.Fprintf(&out, "- Previously declared %s (%s): %s\n",
+				declaration.Gap, declaration.Recommended, declaration.Reason)
+		}
+	}
 	WriteSection(&out, "Reading the Change", readingLines(epic.ID))
 	last, found := lastTurn(epic.Turns, turn)
 	contract, err := CompactContractLines(epic)

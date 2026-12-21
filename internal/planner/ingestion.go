@@ -34,12 +34,16 @@ func checkEncodedPlan(value json.RawMessage, ret Return) []string {
 		}
 	}
 	var encoded struct {
-		Tasks []struct {
+		Verification json.RawMessage `json:"verification"`
+		Tasks        []struct {
 			Evidence string `json:"evidence"`
 		} `json:"tasks"`
 	}
 	if err := jsonwire.Unmarshal(value, &encoded); err != nil {
 		return append(failures, "planner return: "+err.Error())
+	}
+	if ret.Verification == nil && len(encoded.Verification) != 0 {
+		failures = append(failures, "verification: omit or give a string")
 	}
 	for i, task := range encoded.Tasks {
 		if err := checkEncodedEvidence(task.Evidence); err != nil {
