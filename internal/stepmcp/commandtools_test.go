@@ -80,7 +80,10 @@ func TestCommandTools(t *testing.T) {
 func TestCommandRelated(t *testing.T) {
 	f := &commandPeer{starts: make(chan *v1.RunCommandRequest, 2)}
 	p := stepPeerWith(t, WithCommands(f))
-	result := p.tool("command_start", `{"dir":"/src","argv":["make","a b"],"limit":60,"cores":2,"memory":4096,"related":[["make","test"],["make","a b"]]}`)
+	result := p.tool(
+		"command_start",
+		`{"dir":"/src","argv":["make","a b"],"limit":60,"cores":2,"memory":4096,"related":[["make","test"],["make","a b"]]}`,
+	)
 	if result.isError || len(f.starts) != 1 {
 		t.Fatalf("only the requested command should start, got %+v", result)
 	}

@@ -23,13 +23,13 @@ func WithCommands(client enginev1connect.CommandsClient) Option {
 
 type commandArgs struct {
 	Related [][]string `json:"related,omitempty" jsonschema:"Optional exact future argv lists in order for Warden review. No other command starts. Use the same writer worktree, limit and estimates."`
-	Argv    []string   `json:"argv"             jsonschema:"Executable and arguments. Use bash -c for pipelines."`
-	Dir     string     `json:"dir"              jsonschema:"Absolute working directory on this session's host."`
-	Limit   int64      `json:"limit"            jsonschema:"Positive runtime limit in seconds excluding admission."`
-	Cores   *float64   `json:"cores,omitempty"  jsonschema:"Estimated CPU cores."`
-	Memory  *int64     `json:"memory,omitempty" jsonschema:"Estimated peak RAM bytes."`
-	Gpus    *int64     `json:"gpus,omitempty"   jsonschema:"Estimated GPU devices."`
-	Vram    *int64     `json:"vram,omitempty"   jsonschema:"Estimated VRAM bytes."`
+	Argv    []string   `json:"argv"              jsonschema:"Executable and arguments. Use bash -c for pipelines."`
+	Dir     string     `json:"dir"               jsonschema:"Absolute working directory on this session's host."`
+	Limit   int64      `json:"limit"             jsonschema:"Positive runtime limit in seconds excluding admission."`
+	Cores   *float64   `json:"cores,omitempty"   jsonschema:"Estimated CPU cores."`
+	Memory  *int64     `json:"memory,omitempty"  jsonschema:"Estimated peak RAM bytes."`
+	Gpus    *int64     `json:"gpus,omitempty"    jsonschema:"Estimated GPU devices."`
+	Vram    *int64     `json:"vram,omitempty"    jsonschema:"Estimated VRAM bytes."`
 }
 
 func commandTools(client enginev1connect.CommandsClient) ([]Tool, error) {
