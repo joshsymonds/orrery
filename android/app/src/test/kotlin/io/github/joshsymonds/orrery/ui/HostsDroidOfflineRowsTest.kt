@@ -41,8 +41,8 @@ import org.robolectric.annotation.GraphicsMode
  * The offline words on Android, on invented hosts and a fixed clock [NOW] that each screen takes as its now parameter. A
  * host heard 180 s before now is offline, one heard 30 s before is live and says nothing of it, and one waiting on its inbox says how many and
  * how old. The hosts view draws each host's words and keeps the meters of a host that is not offline. An inbox on an
- * offline host draws the offline words on the card head, the conversation row, the hung epic row and the step line. Checks
- * read semantics only: the text a node says, its tags, and a state glyph's words and colour.
+ * offline host draws the offline words on the card head and conversation row, without bringing back work rows.
+ * After host status lands, check the text, tags, and a state glyph's words and colour through semantics.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -226,20 +226,19 @@ class HostsDroidOfflineRowsTest {
             )
             .build()
 
-    /** The inbox's reads, served from the fake server: the host status, one conversation, and one epic with its step. */
-    private fun serveInbox(server: FakeOrreryServer) {
-        server.respond(HOST_STATUS, hostStatus())
-        server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(offlinePane()).build())
+    /** Draw the row before its host status arrives, then deliver the hosts on the next refresh. */
+    private fun showInboxRow(server: FakeOrreryServer, tag: String, host: String = OFFLINE_HOST) {
+        val pane = offlinePane().toBuilder().setHost(host)
+        server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost(SERVING).build())
+        server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
         server.respond(LIST_HEADLESS, ListHeadlessResponse.getDefaultInstance())
         server.respond(SESSIONS_LIST, ListResponse.getDefaultInstance())
         server.respond(EPICS_LIST, EpicsListResponse.newBuilder().addEpics(offlineEpic()).build())
         server.respond(CONTRACTS_LIST, ContractsListResponse.getDefaultInstance())
         server.respond(DESIGNS_LIST, DesignsListResponse.getDefaultInstance())
         server.respond(NOTICES_LIST, NoticesListResponse.getDefaultInstance())
-    }
 
-    /** Mounts the inbox on a client of [server], on the fixed clock. */
-    private fun setInbox(server: FakeOrreryServer) {
+        val state = PaneListState()
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
@@ -249,20 +248,25 @@ class HostsDroidOfflineRowsTest {
                     onStartedSession = {},
                     onOpenSettings = {},
                     now = { NOW },
+                    state = state,
                 )
             }
         }
+        composeRule.awaitExactlyOne(hasTestTag(tag))
+        composeRule.awaitUntil("the inbox applied the initial host response") { state.held?.host == SERVING }
+
+        server.respond(HOST_STATUS, hostStatus())
+        composeRule.mainClock.advanceTimeBy(TICK_MILLIS, ignoreFrameDuration = true)
+        composeRule.awaitUntil("the inbox applied status for $host") {
+            state.held?.hosts?.any { it.name == host } == true
+        }
+        composeRule.onAllNodes(hasTestTag(tag)).assertCountEquals(1)
     }
 
     @Test
     fun aBusyHostsQueueDoesNotCrowdOutTheDirectory() {
         FakeOrreryServer().use { server ->
-            serveInbox(server)
-            val pane = offlinePane().toBuilder().setHost(WAITING)
-            server.respond(PANES_LIST, PanesListResponse.newBuilder().addPanes(pane).build())
-            setInbox(server)
-
-            composeRule.awaitExactlyOne(hasTestTag("card-host:$WAITING|/home/user/lighthouse"))
+            showInboxRow(server, "card-host:$WAITING|/home/user/lighthouse", WAITING)
             assertEquals(1, countNodes(hasText("lighthouse")))
             assertEquals(1, countNodes(hasText(WAITING)))
             assertEquals(0, countNodes(hasTestTag(HOST_INBOX)))
@@ -272,10 +276,7 @@ class HostsDroidOfflineRowsTest {
     @Test
     fun aCardHeadOnAnOfflineHostDrawsTheOfflineLastHeardWords() {
         FakeOrreryServer().use { server ->
-            serveInbox(server)
-            setInbox(server)
-
-            composeRule.awaitExactlyOne(hasTestTag(CARD_HEAD))
+            showInboxRow(server, CARD_HEAD)
             under(CARD_HEAD, hasTestTag(HOST_OFFLINE)).assertCountEquals(1)
             under(CARD_HEAD, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
         }
@@ -284,10 +285,7 @@ class HostsDroidOfflineRowsTest {
     @Test
     fun aConversationRowOnAnOfflineHostDrawsOfflineAndTheLastHeardLine() {
         FakeOrreryServer().use { server ->
-            serveInbox(server)
-            setInbox(server)
-
-            composeRule.awaitExactlyOne(hasTestTag(CONVO_ROW))
+            showInboxRow(server, CONVO_ROW)
             assertEquals(listOf(OrreryTokens.Ink.three), glyphColours(CONVO_ROW, OFFLINE_GLYPH))
             under(CONVO_ROW, hasContentDescription("stopped")).assertCountEquals(0)
             under(CONVO_ROW, hasText(OFFLINE_LAST_HEARD)).assertCountEquals(1)
@@ -297,10 +295,7 @@ class HostsDroidOfflineRowsTest {
     @Test
     fun anOfflineHostDoesNotReintroduceWorkRows() {
         FakeOrreryServer().use { server ->
-            serveInbox(server)
-            setInbox(server)
-
-            composeRule.awaitExactlyOne(hasTestTag(CONVO_ROW))
+            showInboxRow(server, CONVO_ROW)
             composeRule.onAllNodes(hasTestTag(EPIC_ROW)).assertCountEquals(0)
             composeRule.onAllNodes(hasTestTag(STEP_ROW)).assertCountEquals(0)
         }
