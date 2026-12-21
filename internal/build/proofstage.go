@@ -148,13 +148,16 @@ func (r *Runner) assessTaskProof(
 	}
 	// Identification happens before the witness stage is frozen. A concrete
 	// question belongs to the planner. An unavailable service has no answer.
-	if _, blocked := errors.AsType[*enginehost.ClaimIdentificationError](err); blocked && ctx.Err() == nil {
+	_, ambiguous := errors.AsType[*enginehost.ClaimIdentificationError](err)
+	_, failed := errors.AsType[*enginehost.WitnessStepError](err)
+	if (ambiguous || failed) && ctx.Err() == nil {
 		view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
 			"retry_task repeats this capture and asks for a fresh identification. The writer gate is retained.",
 			req.Task, req.Candidate, err)
 		return nil
 	}
 	if errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
+		errors.Is(err, proof.ErrStale) || errors.Is(err, enginehost.ErrStepExists) ||
 		errors.Is(err, proof.ErrUnavailable) ||
 		ctx.Err() != nil {
 		return fmt.Errorf("solution %s: %w", id, err)

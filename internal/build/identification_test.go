@@ -31,7 +31,13 @@ func (s *ambiguousWitness) ResolveTaskProof(
 
 func TestClaimIdentificationParksOnlyThisTask(t *testing.T) {
 	t.Parallel()
-	service := &ambiguousWitness{err: new(enginehost.ClaimIdentificationError)}
+	for _, failure := range []error{new(enginehost.ClaimIdentificationError), &enginehost.WitnessStepError{Step: "verifier", End: "failed"}} {
+		checkIdentificationPark(t, failure)
+	}
+}
+func checkIdentificationPark(t *testing.T, failure error) {
+	t.Helper()
+	service := &ambiguousWitness{err: failure}
 	r := &Runner{proofStages: enginehost.NewProofStages(service)}
 	task := store.ChangeTask{Seq: 1, Version: 4, Evidence: suppliedPlan().Tasks[0].Evidence,
 		Build: store.TaskBuild{Stage: StageGreen, Base: "base", Revision: "tip", Attempt: 2}}
@@ -63,9 +69,11 @@ func TestClaimIdentificationParksOnlyThisTask(t *testing.T) {
 	if retry := Decide(held); retry.Kind != ActMove || retry.Next.Rerun != 1 || retry.Next.Held != "" {
 		t.Fatalf("retry: %+v", retry)
 	}
-	service.err = proof.ErrUnavailable
-	other := View{Epic: "change", Task: task, Run: view.Run}
-	if err := r.readTaskProof(t.Context(), &other, "run"); !errors.Is(err, proof.ErrUnavailable) {
-		t.Fatalf("infrastructure error became a verifier decision: %v", err)
+	for _, cause := range []error{proof.ErrUnavailable, proof.ErrStale, enginehost.ErrStepExists} {
+		service.err = cause
+		other := View{Epic: "change", Task: task, Run: view.Run}
+		if err := r.readTaskProof(t.Context(), &other, "run"); !errors.Is(err, cause) {
+			t.Errorf("infrastructure error %v became a verifier decision: %v", cause, err)
+		}
 	}
 }

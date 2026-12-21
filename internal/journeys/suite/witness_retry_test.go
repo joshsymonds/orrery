@@ -106,7 +106,7 @@ scope = {required=true, phases=["green"]}
 		); err != nil {
 			return err
 		}
-		if err = d.rt.settleDirector(ctx, r); err != nil {
+		if err := d.rt.settleDirector(ctx, r); err != nil {
 			return err
 		}
 		for _, name := range []string{"node", "daemon"} {

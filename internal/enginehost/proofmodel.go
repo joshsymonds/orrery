@@ -251,11 +251,7 @@ func (m ProofModel) ask(
 	// whose instructions replace the usual guide.
 	start.Prompt += fmt.Sprintf("\n%s\nRequest %s\nCitations %q\nEvidence %s",
 		proof.PageRule(req.GetScope().GetChange()), req, citationIDs(judgment), detail)
-	id, err := m.Steps.Start(ctx, start)
-	if err != nil {
-		return zero, fmt.Errorf("start proof judge: %w", err)
-	}
-	return m.await(ctx, id)
+	return m.startJudge(ctx, start)
 }
 
 func citationIDs(j proof.Judgment) []string {
@@ -358,10 +354,7 @@ func (m ProofModel) awaitResult(ctx context.Context, id string) (string, error) 
 					continue
 				}
 				if row.End != stepLoopEndDone {
-					if m.Start.ID != "" && row.End != stepStoppedEnd && row.End != stepRestartedEnd {
-						return "", identificationFailure(row)
-					}
-					return "", fmt.Errorf("%w: %s", proof.ErrUnavailable, row.Reason)
+					return "", m.judgeFailure(row)
 				}
 				return row.Result, nil
 			}

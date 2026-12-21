@@ -20,6 +20,8 @@ type witnessSteps struct {
 	rows   map[string]store.StepRow
 	starts int
 	doubts string
+	race   bool
+	fail   bool
 }
 
 func (w *witnessSteps) Start(_ context.Context, s StepStart) (string, error) {
@@ -41,6 +43,15 @@ func (w *witnessSteps) Start(_ context.Context, s StepStart) (string, error) {
 			`{"status":"done","reason":"scope","assertion":"message","basis":"defect","tests":["TestCheck"],"literal":"","uncertainties":%s}`,
 			w.doubts,
 		),
+	}
+	if w.race {
+		return "", ErrStepExists
+	}
+	if w.fail {
+		row := w.rows[s.ID]
+		row.End, row.Fault, row.Reason, row.Result = "failed", "start", "no process", ""
+		w.rows[s.ID] = row
+		return s.ID, errors.New("start failed")
 	}
 	return s.ID, nil
 }
@@ -114,13 +125,15 @@ func TestWitnessIdentity(t *testing.T) {
 	req := TaskProofRequest{Stage: TaskWitness, Task: "T1", Version: 1, Try: 1, Slot: proto.Uint32(0), Change: "change",
 		Base: "base", Candidate: "solution", Run: "green", Baseline: "red", Requirement: "R1",
 		Item: evidence.Item{Conclusion: "wire round trip"}}
+	var m ProofModel
+	receiver := &v1.ProofRecord_Consumer{Task: req.Task, Slot: req.Slot}
 	key := func(r TaskProofRequest, s proof.ActivationSpec) string {
 		t.Helper()
 		inputs, err := r.WitnessInputs(s)
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := WitnessStepID(inputs)
+		id, err := m.WitnessStepID(inputs, receiver)
 		if err != nil || checkID(id) != nil {
 			t.Fatalf("identification id %q: %v", id, err)
 		}
@@ -145,6 +158,13 @@ func TestWitnessIdentity(t *testing.T) {
 			t.Fatalf("shared across distinct requests: %+v", edited)
 		}
 	}
+	for _, start := range []StepStart{{Agent: "other"}, {Role: "other"}, {Workspace: "other"}} {
+		m.Start = start
+		if key(req, spec) == first {
+			t.Fatal("same identification with changed verifier or workspace")
+		}
+	}
+	m.Start = StepStart{}
 	spec.Actor = "replacement"
 	if key(req, spec) == first {
 		t.Fatal("shared across directors")
@@ -185,23 +205,69 @@ func TestInterruptedWitnessIdentity(t *testing.T) {
 func TestFailedWitnessStepNeedsPlanner(t *testing.T) {
 	t.Parallel()
 	const first = "12345678901234567890123456789012"
+	for _, failure := range []struct{ end, fault string }{
+		{"failed", "start"}, {"failed", ""}, {"checks_failed", ""}, {"escalated", ""}} {
+		row := store.StepRow{
+			ID:       first,
+			ReadOnly: true,
+			Unjudged: true,
+			Revision: "tip",
+			Epic:     "change",
+			End:      failure.end,
+			Fault:    failure.fault,
+			Reason:   "process lost",
+		}
+		w := &witnessSteps{rows: map[string]store.StepRow{first: row}}
+		m := ProofModel{Steps: w, Reader: w, Start: StepStart{ID: first, Revision: "tip", Epic: "change"}}
+		_, existing, err := m.witnessStep(t.Context())
+		_, process := errors.AsType[*WitnessStepError](err)
+		if existing || err == nil || !process || w.starts != 0 || !strings.Contains(err.Error(), row.Reason) ||
+			!strings.Contains(
+				err.Error(),
+				first,
+			) || !strings.Contains(err.Error(), failure.end) || !strings.Contains(err.Error(), failure.fault) {
+			t.Errorf("terminal verifier loss %s/%s: existing=%v, err=%v", failure.end, failure.fault, existing, err)
+		}
+	}
+}
+
+func TestWitnessStartRaceAndFailure(t *testing.T) {
+	t.Parallel()
+	const first = "12345678901234567890123456789012"
+	for _, fail := range []bool{true, false} {
+		w := &witnessSteps{rows: map[string]store.StepRow{}, doubts: "[]", fail: fail, race: !fail}
+		m, receiver, item := claimFixture(&assessProbe{})
+		m.Steps, m.Reader, m.Start.ID = w, w, first
+		for range 2 {
+			claim, _, err := m.IdentifyClaim(t.Context(), receiver, item, "full claim")
+			if fail {
+				if err == nil || !strings.Contains(err.Error(), first) || !strings.Contains(err.Error(), "no process") {
+					t.Errorf("lost failed start: %v", err)
+				}
+			} else if err != nil || claim == nil {
+				t.Errorf("lost concurrent step: %v", err)
+			}
+		}
+		if w.starts != 1 {
+			t.Errorf("starts=%d", w.starts)
+		}
+	}
+}
+
+func TestWitnessAbbreviatedCommit(t *testing.T) {
+	t.Parallel()
+	const first = "12345678901234567890123456789012"
 	row := store.StepRow{
 		ID:       first,
 		ReadOnly: true,
 		Unjudged: true,
-		Revision: "tip",
+		Revision: "19ffd0d9432796ed07fd2a963c04df3586f39a97",
 		Epic:     "change",
-		End:      "failed",
-		Reason:   "process lost",
+		End:      "done",
 	}
 	w := &witnessSteps{rows: map[string]store.StepRow{first: row}}
-	m := ProofModel{Steps: w, Reader: w, Start: StepStart{ID: first, Revision: "tip", Epic: "change"}}
-	_, existing, err := m.witnessStep(t.Context())
-	if existing || err == nil || !strings.Contains(err.Error(), row.Reason) || !strings.Contains(err.Error(), first) {
-		t.Fatalf(
-			"terminal step loss must be actionable instead of silently observing the failed step forever: existing=%v, err=%v",
-			existing,
-			err,
-		)
+	m := ProofModel{Steps: w, Reader: w, Start: StepStart{ID: first, Revision: "19ffd0d94", Epic: "change"}}
+	if _, ok, err := m.witnessStep(t.Context()); !ok || err != nil {
+		t.Fatalf("valid abbreviation: %v", err)
 	}
 }

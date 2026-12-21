@@ -880,7 +880,7 @@ func (p *productionStages) identifyAssertion(
 		return err
 	}
 	m.Start.Revision = req.Candidate
-	m.Start.ID, err = enginehost.WitnessStepID(inputs)
+	m.Start.ID, err = m.WitnessStepID(inputs, receiver)
 	if err != nil {
 		return fmt.Errorf("derive identification step: %w", err)
 	}

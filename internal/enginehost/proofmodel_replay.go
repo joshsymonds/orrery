@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -13,12 +16,15 @@ import (
 // WitnessStepID binds the identification to the inputs before a claim exists.
 // The step row survives the interval between the model return and either
 // preparing the witness or parking the task. Neither outcome is proof credit.
-func WitnessStepID(inputs proof.ActivationSpec) (string, error) {
+func (m ProofModel) WitnessStepID(inputs proof.ActivationSpec, receiver *v1.ProofRecord_Consumer) (string, error) {
 	activation, err := proof.FreezeActivation(inputs)
 	if err != nil {
 		return "", fmt.Errorf("freeze witness inputs: %w", err)
 	}
-	return identificationID(activation.Key()), nil
+	// Pin the substantive question, excluding volatile proof index entries and session tokens.
+	return identificationID(strings.Join([]string{
+		activation.Key(), m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(receiver), claimFields,
+	}, "\x00")), nil
 }
 
 func identificationID(input string) string {
@@ -44,7 +50,7 @@ func (m ProofModel) witnessStep(ctx context.Context) (string, bool, error) {
 		if err != nil {
 			return "", false, fmt.Errorf("read identification %s: %w", id, err)
 		}
-		if row.ID != id || row.Epic != m.Start.Epic || row.Revision != m.Start.Revision ||
+		if row.ID != id || row.Epic != m.Start.Epic || !m.witnessRevision(row.Revision) ||
 			row.Workspace != m.Start.Workspace || row.Role != m.Start.Role || row.Agent != m.Start.Agent ||
 			!row.ReadOnly || !row.Unjudged {
 			return "", false, proof.ErrStale
@@ -60,16 +66,49 @@ func (m ProofModel) witnessStep(ctx context.Context) (string, bool, error) {
 	}
 }
 
-// A final step failure is durable too. Keep the underlying cause visible to
-// the planner, which can choose a fresh attempt. Subscription errors have
-// no final row and remain resumable.
+// StepStart accepts an abbreviated commit. The stored checkout has the
+// full object id. The exact submitted spelling is bound into the step id.
+func (m ProofModel) witnessRevision(commit string) bool {
+	return m.Start.Revision != "" && strings.HasPrefix(commit, m.Start.Revision)
+}
+
+// WitnessStepError distinguishes a terminal process failure from a verifier
+// decision and from a transient failure to observe a still-running process.
+type WitnessStepError struct {
+	Step, End, Fault, Reason string
+}
+
+func (e *WitnessStepError) Error() string {
+	return fmt.Sprintf("witness verifier %s ended %s: %s", e.Step, e.End, strings.TrimSpace(e.Fault+" "+e.Reason))
+}
+
 func identificationFailure(row store.StepRow) error {
-	return &ClaimIdentificationError{
-		Reason: fmt.Sprintf(
-			"verifier step %s ended %s before returning a usable identification: %s",
-			row.ID,
-			row.End,
-			row.Reason,
-		),
+	return &WitnessStepError{Step: row.ID, End: row.End, Fault: row.Fault, Reason: row.Reason}
+}
+
+func (m ProofModel) judgeFailure(row store.StepRow) error {
+	if m.Start.ID != "" && row.End != stepStoppedEnd && row.End != stepRestartedEnd {
+		return identificationFailure(row)
 	}
+	return fmt.Errorf("%w: %s", proof.ErrUnavailable, row.Reason)
+}
+
+// A concurrent start can win after the read. A launch can also store
+// its own final failed row before returning an error. Reconcile both
+// outcomes before reporting a start failure.
+func (m ProofModel) startJudge(ctx context.Context, start StepStart) (proofAnswer, error) {
+	id, err := m.Steps.Start(ctx, start)
+	if err == nil {
+		return m.await(ctx, id)
+	}
+	if m.Start.ID != "" && (errors.Is(err, ErrStepExists) || id == start.ID) {
+		existing, found, readErr := m.witnessStep(ctx)
+		if readErr != nil {
+			return proofAnswer{}, readErr
+		}
+		if found {
+			return m.await(ctx, existing)
+		}
+	}
+	return proofAnswer{}, fmt.Errorf("start proof judge: %w", err)
 }
