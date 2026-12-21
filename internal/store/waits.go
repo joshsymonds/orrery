@@ -424,7 +424,7 @@ func endStandingWait(ctx context.Context, queries *sqlcgen.Queries, epic, endedB
 // does: the decision of action is what ended it. A wait is left as it is, since takeWait replaces a standing wait with its
 // own.
 func endWaitOfAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
-	if action.Kind == ActionWait {
+	if action.Kind == ActionWait || action.Kind == ActionPlanReview {
 		return nil
 	}
 	return endStandingWait(ctx, queries, action.Epic, actionDecisionID(action), at)

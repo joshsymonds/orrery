@@ -186,7 +186,9 @@ func checkCloses(ret Return, phase string, open []string) []string {
 // reports that a standing wait holds the epic, which keeps its park, so a return with no action and no question passes
 // then too. The line names the actions field and the reason, so the planner sees which park its return must answer.
 func checkPark(ret Return, park string, waiting bool) []string {
-	if park == "" || waiting || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
+	if park == "" || waiting || len(ret.Questions) > 0 || slices.ContainsFunc(ret.Actions, func(a EngineAction) bool {
+		return a.Kind != store.ActionPlanReview
+	}) {
 		return nil
 	}
 	return []string{
@@ -553,7 +555,7 @@ func actionKinds() []string {
 		store.ActionRetryNode, store.ActionRetryEpic, store.ActionRetryTask, store.ActionFailTask,
 		store.ActionResumeRelease, store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach,
 		store.ActionSendBack, store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit,
-		store.ActionTakeMain, store.ActionWait, store.ActionHandOver,
+		store.ActionTakeMain, store.ActionWait, store.ActionHandOver, store.ActionPlanReview,
 	}
 }
 
@@ -562,7 +564,7 @@ func actionFields(kind string) ([]string, bool) {
 	switch kind {
 	case store.ActionRetryNode:
 		return []string{argNode}, true
-	case store.ActionRetryEpic, store.ActionResumeRelease, store.ActionHandOver, store.ActionTakeMain:
+	case store.ActionRetryEpic, store.ActionResumeRelease, store.ActionHandOver, store.ActionTakeMain, store.ActionPlanReview:
 		return nil, true
 	case store.ActionRetryTask:
 		return []string{argTask}, true

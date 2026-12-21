@@ -12,6 +12,28 @@ import (
 	"github.com/lib/pq"
 )
 
+const activeReviewPlan = `-- name: ActiveReviewPlan :one
+SELECT a.design,c.contract,c.revision
+FROM delivery_changes c
+JOIN delivery_attention d ON d.contract=c.contract
+JOIN delivery_agreements a ON a.contract=c.contract
+WHERE c.change_id=$1 AND d.state='active'
+AND c.revision=(SELECT max(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+`
+
+type ActiveReviewPlanRow struct {
+	Design   string
+	Contract string
+	Revision int64
+}
+
+func (q *Queries) ActiveReviewPlan(ctx context.Context, changeID string) (ActiveReviewPlanRow, error) {
+	row := q.db.QueryRowContext(ctx, activeReviewPlan, changeID)
+	var i ActiveReviewPlanRow
+	err := row.Scan(&i.Design, &i.Contract, &i.Revision)
+	return i, err
+}
+
 const addCommandRun = `-- name: AddCommandRun :one
 INSERT INTO command_runs (caller, host, dir, repository, argv, run, limit_seconds, state, grant_id, holder, machine,
     launched, created, end_state, exit, reason, stdout, stderr, stdout_from, stderr_from, ended, legacy_watch)
@@ -16588,8 +16610,18 @@ LEFT JOIN LATERAL (
     SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1
 ) latest ON true
 JOIN sessions s ON s.id=COALESCE(latest.session, g.conversation)
-WHERE design_log.maker='owner' AND design_log.session=''
-    AND design_log.what NOT IN ('accepted', 'set aside', 'reopened')
+WHERE ((design_log.maker='owner' AND design_log.session=''
+    AND design_log.what NOT IN ('accepted', 'set aside', 'reopened'))
+    OR (design_log.maker='orreryd' AND design_log.what='plan review' AND EXISTS (
+        SELECT 1 FROM delivery_changes c
+        JOIN delivery_attention a ON a.contract=c.contract
+        JOIN epics e ON e.id=c.change_id
+        WHERE c.contract=(design_log.ids::jsonb ->> 0)
+          AND c.change_id=(design_log.ids::jsonb ->> 1)
+          AND c.revision::text=(design_log.ids::jsonb ->> 2)
+          AND c.revision=(SELECT max(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+          AND a.state='active' AND e.phase NOT IN ('done','released') AND e.phase NOT LIKE 'closed_%'
+    )))
     AND NOT EXISTS (
         SELECT 1 FROM caller_events e
         WHERE e.event='design:' || design_log.design || ':' || design_log.seq AND e.session=s.id
@@ -20502,6 +20534,17 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS BIGINT) FROM design_dispositions WHERE 
 
 func (q *Queries) NextDesignDispositionSeq(ctx context.Context, design string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, nextDesignDispositionSeq, design)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const nextDesignLogSeq = `-- name: NextDesignLogSeq :one
+SELECT CAST(COALESCE(max(seq), 0) + 1 AS BIGINT) FROM design_log WHERE design=$1
+`
+
+func (q *Queries) NextDesignLogSeq(ctx context.Context, design string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextDesignLogSeq, design)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

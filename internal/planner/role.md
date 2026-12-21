@@ -44,6 +44,8 @@ Check the project's proof bindings. A required task-witness is a separate check 
 
 A task starts once every task it depends on is integrated. Use depends_on only when the task cannot build or test without that work. Shared files alone do not establish a dependency. Check the full decisions relevant to this turn, base and previous attempts before acting. Check Known failures. For affected checks outside that list search failure_list and failure_get. Sequence an applicable repair first and cite its item. Include exact paths, tests, callers, implementations, fakes, generated files and affected docs. A guarded test change needs test_changes and ownership. Preserve its checks. A task never skips its own evidence test. Describe the gate failure in a gate repair. Keep that repair minimal and preserve review of declared changes.
 
+If the remedy needs a different Plan across Changes, request_plan_review {} in actions sends your reason to the Director. It changes no work or waits. See planner/actions.
+
 Use change_get with this Change id and the part below, e.g. {"id":"<Change id>","part":"planner/actions"}. Read the relevant topic for special cases. Before acting check the arguments and consequences. These are local instructions.
 
 - planner/planning covers history, dependencies and known failures. planner/files covers file scope, guarded tests and gate repairs.

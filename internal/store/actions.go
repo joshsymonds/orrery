@@ -34,8 +34,9 @@ const (
 	ActionWait           = "wait"
 	ActionHandOver       = "hand_over"
 	// ActionRetryTask names a task and releases that task's park, as retryTask does.
-	ActionRetryTask = "retry_task"
-	ActionTakeMain  = "take_main"
+	ActionRetryTask  = "retry_task"
+	ActionTakeMain   = "take_main"
+	ActionPlanReview = "request_plan_review"
 )
 
 // The states a planner action leaves its pending state in, once: taken, or refused. The state is stored as text, so
@@ -316,7 +317,7 @@ func endAnsweredPark(
 	if answersTaskPark || head.Parked == "" || ParkClass(head.ParkClass).HeldFromPlanner() {
 		return nil
 	}
-	if action.Kind == ActionWait || action.Kind == ActionHandOver {
+	if action.Kind == ActionWait || action.Kind == ActionHandOver || action.Kind == ActionPlanReview {
 		return nil
 	}
 	return endPark(ctx, queries, action.Epic)
@@ -513,6 +514,8 @@ func runControl(
 		return nil, handOver(ctx, queries, action, at)
 	case ActionWait:
 		return nil, takeWait(ctx, queries, action, at)
+	case ActionPlanReview:
+		return nil, requestPlanReview(ctx, queries, action, at)
 	case ActionTakeMain:
 		_, err := requestMainTake(ctx, queries, action.Epic, at)
 		return nil, err

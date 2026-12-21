@@ -56,7 +56,7 @@ func TestHandOverParkCheck(t *testing.T) {
 		want := []string{
 			`actions[0] "park_recurs" kind: not one of retry_node, retry_epic, retry_task, fail_task, ` +
 				`resume_release, close_epic, amend_evidence, change_approach, send_back, rerun_review, reopen_design, ` +
-				`split, take_main, wait, hand_over`,
+				`split, take_main, wait, hand_over, request_plan_review`,
 		}
 		if got := checkHandOverReturn(t, raw); !reflect.DeepEqual(got, want) {
 			t.Errorf("Check of a park_recurs = %q, want %q", got, want)
@@ -69,7 +69,7 @@ func TestHandOverParkCheck(t *testing.T) {
 		want := []string{
 			`actions[0] "park_new" kind: not one of retry_node, retry_epic, retry_task, fail_task, ` +
 				`resume_release, close_epic, amend_evidence, change_approach, send_back, rerun_review, reopen_design, ` +
-				`split, take_main, wait, hand_over`,
+				`split, take_main, wait, hand_over, request_plan_review`,
 		}
 		if got := checkHandOverReturn(t, raw); !reflect.DeepEqual(got, want) {
 			t.Errorf("Check of a park_new = %q, want %q", got, want)

@@ -164,6 +164,9 @@ func insertPlannerPark(
 // counts, though an earlier action of the turn may have ended the park, so an action with no park held answers the park
 // an earlier action of its turn answered.
 func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic) (int64, error) {
+	if action.Kind == ActionPlanReview {
+		return 0, nil
+	}
 	if seq, holds, err := heldTaskPark(ctx, queries, action.Epic, action.Task); err != nil || holds {
 		return seq, err
 	}

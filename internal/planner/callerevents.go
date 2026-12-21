@@ -169,7 +169,7 @@ func (e *EpicCallerEvents) sendDesign(ctx context.Context, event store.DesignEve
 // line touched when it touched any. Its words follow, cut to decisionTextRunes, when the line gave any. A line the owner
 // said in a question's thread adds the lines that tell the conversation how to answer it (see saidLines).
 func designBody(line store.DesignLogLine) string {
-	if line.Maker == store.LogMakerOrreryd && line.What == "delivery" {
+	if line.Maker == store.LogMakerOrreryd && (line.What == "delivery" || line.What == store.PlanReviewEvent) {
 		return fmt.Sprintf("Design %s: %s", line.Design, cutRunes(line.Words, decisionTextRunes))
 	}
 	first := fmt.Sprintf("Design %s: the owner %s", line.Design, line.What)
