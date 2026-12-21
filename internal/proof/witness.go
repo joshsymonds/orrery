@@ -371,41 +371,6 @@ func (run *WitnessRun) linked(member *v1.ProofRecord_Member) bool {
 	return slices.ContainsFunc(member.Outputs, func(obs *v1.ProofRecord_Output) bool { return proto.Equal(obs, out) })
 }
 
-func (run *WitnessRun) observed(test bool, value string) v1.ProofRecord_Outcome {
-	obs := run.Observation.GetObservation()
-	if !run.Current || !run.Complete || obs.Truncated || obs.ExitCode == nil || obs.Integrity != passed {
-		return missing
-	}
-	exp := run.Expectation.GetExpectation()
-	var found *v1.ProofRecord_Member
-	for _, member := range obs.Members {
-		if member.GetName() != exp.Member {
-			continue
-		}
-		if found != nil {
-			return contradictory
-		}
-		found = member
-	}
-	if found.GetWitness() != exp.Witness || !hasValue(found.GetReason(), value) || !run.linked(found) {
-		return missing
-	}
-	if test && !reported(run.Report, found) {
-		return missing
-	}
-	return found.State
-}
-
-func reported(report []byte, member *v1.ProofRecord_Member) bool {
-	for _, fact := range testfacts.Read(string(report)).Tests {
-		if fact.Name == member.Name {
-			return fact.Result == "passed" && member.State == passed ||
-				fact.Result == "failed" && member.State == failed
-		}
-	}
-	return false
-}
-
 func (b *reviewSession) record(scope *v1.ProofRecord_Scope, reason string, state v1.ProofRecord_Outcome) *Record {
 	id := fmt.Sprintf("%s/%d", b.Write.WriteID, len(b.Write.Records))
 	run := &Record{
@@ -538,6 +503,7 @@ func (slot *WitnessSlot) check(
 	red bool,
 ) v1.ProofRecord_Outcome {
 	execution, assertion := pair.Execution, pair.Assertion
+	reportGap := slot.checkReport(run, finding, red, pair)
 	if execution.Outcome == contradictory || assertion.Outcome == contradictory {
 		return contradictory
 	}
@@ -554,17 +520,17 @@ func (slot *WitnessSlot) check(
 		assertion.Reason += "; unresolved uncertainty"
 		return missing
 	}
-	reason := slot.gap(run, finding, red, execution)
-	if reason != "" {
-		assertion.Reason += "; " + reason
+	if gap := slot.gap(run, finding, red); gap != "" {
+		assertion.Reason += "; " + gap
 		assertion.Outcome = missing
-	} else {
-		assertion.Reason += fmt.Sprintf("; expected %s observed %s", slot.Expected, finding.Observed)
+	} else if reportGap != "" {
+		assertion.Reason += "; " + reportGap
+		assertion.Outcome = missing
 	}
 	return assertion.Outcome
 }
 
-func (slot *WitnessSlot) gap(run *WitnessRun, finding *Finding, red bool, execution *v1.ProofRecord_Verdict) string {
+func (slot *WitnessSlot) gap(run *WitnessRun, finding *Finding, red bool) string {
 	if finding == nil || !finding.Relevant {
 		return "missing relevant assertion"
 	}
@@ -574,41 +540,6 @@ func (slot *WitnessSlot) gap(run *WitnessRun, finding *Finding, red bool, execut
 	test := slot.Basis != Direct && slot.Basis != Absence
 	if red && (!slot.isolated(run.Manifest.GetManifest()) || test && !finding.TestOnly) {
 		return "no isolated test injection or equivalent baseline"
-	}
-	if slot.Claim != nil {
-		return slot.claimGap(run, finding, red, execution)
-	}
-	name, _, _ := strings.Cut(slot.Expected, "=")
-	if !strings.HasPrefix(finding.Observed, name+"=") || !hasValue(string(run.Report), finding.Observed) {
-		return "missing named value in linked output"
-	}
-	return slot.compare(run, finding, red, execution, test)
-}
-
-func (slot *WitnessSlot) compare(
-	run *WitnessRun,
-	finding *Finding,
-	red bool,
-	execution *v1.ProofRecord_Verdict,
-	test bool,
-) string {
-	observed := run.observed(test, finding.Observed)
-	exit := run.Observation.GetObservation().GetExitCode()
-	if red && slot.Basis == Defect {
-		if observed != failed || exit == 0 || execution.Outcome != failed || finding.Observed == slot.Expected {
-			return "missing expected failing execution"
-		}
-		return ""
-	}
-	if execution.Outcome != passed || exit != 0 || observed != passed {
-		return "missing current successful observation"
-	}
-	if red && slot.Basis == Direct {
-		if finding.Observed == slot.Expected {
-			return "direct baseline did not demonstrate the defect"
-		}
-	} else if finding.Observed != slot.Expected {
-		return "target value not observed"
 	}
 	return ""
 }
@@ -799,20 +730,61 @@ func CommandOutcome(exit int32) v1.ProofRecord_Outcome {
 	return passed
 }
 
-func (slot *WitnessSlot) claimGap(
+// readLiteral reads the whole report, never a verifier-selected excerpt.
+// As in the declaration, each name=value must be a complete field. Even two
+// identical fields leave the source of the measurement ambiguous.
+func readLiteral(report, target string) (string, string) {
+	name, _, _ := strings.Cut(target, "=")
+	var observed string
+	for field := range strings.FieldsSeq(report) {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok || key != name {
+			continue
+		}
+		if observed != "" {
+			return "", fmt.Sprintf("multiple measurements %q and %q", observed, field)
+		}
+		if value == "" {
+			return "", "empty measurement " + field
+		}
+		observed = field
+	}
+	if observed == "" {
+		return "", "missing measurement for " + name
+	}
+	return observed, ""
+}
+
+// A named member without an aggregate claim pins its own test and literal.
+func (slot *WitnessSlot) reportClaim(member string) *ClaimExpectation {
+	if slot.Claim != nil {
+		return slot.Claim
+	}
+	claim := &ClaimExpectation{Literal: slot.Expected}
+	if slot.Basis != Direct && slot.Basis != Absence {
+		claim.Tests = []string{member}
+	}
+	return claim
+}
+
+// checkReport keeps the measured comparison on the verdict with its member,
+// expectation and observation citations, even when the reviewer dissents.
+func (slot *WitnessSlot) checkReport(
 	run *WitnessRun,
 	finding *Finding,
 	red bool,
-	execution *v1.ProofRecord_Verdict,
+	pair *v1.ProofRecord_Verdicts,
 ) string {
 	obs := run.Observation.GetObservation()
-	if !run.Current || !run.Complete || obs.Truncated || obs.ExitCode == nil || obs.Integrity != passed {
+	if !run.Current || !run.Complete || obs == nil || obs.Truncated || obs.ExitCode == nil || obs.Integrity != passed {
 		return "incomplete claim observation"
 	}
 	found, gap := claimMember(run)
 	if gap != "" {
 		return gap
 	}
+	claim := slot.reportClaim(found.Name)
+	report := string(run.Report)
 	failure := red && slot.Basis == Defect
 	want := passed
 	if failure {
@@ -822,34 +794,63 @@ func (slot *WitnessSlot) claimGap(
 	if run.CommandExit != nil {
 		exit = run.CommandExit
 	}
-	gap = slot.Claim.reportGap(string(run.Report), failure)
-	if actual := CommandOutcome(*exit); execution.Outcome != actual || actual != want || found.State != want {
-		reason := fmt.Sprintf("inner command exit %d (%s), execution %s, member %s, claim requires %s",
-			*exit, actual, execution.Outcome, found.State, want)
-		if gap != "" {
-			reason += "; " + gap
+	var gaps []string
+	if actual := CommandOutcome(*exit); pair.Execution.Outcome != actual || actual != want || found.State != want {
+		gaps = append(gaps, fmt.Sprintf("inner command exit %d (%s), execution %s, member %s, claim requires %s",
+			*exit, actual, pair.Execution.Outcome, found.State, want))
+	}
+	if testGap := claim.reportGap(report, failure); testGap != "" {
+		gaps = append(gaps, testGap)
+	}
+	quote := ""
+	if finding != nil {
+		quote = finding.Observed
+	}
+	if claim.Literal != "" {
+		different := failure || red && slot.Basis == Direct
+		note, issue := slot.compareLiteral(report, claim.Literal, found, quote, different)
+		pair.Assertion.Reason += "; " + note
+		if issue != "" {
+			gaps = append(gaps, issue)
 		}
-		return reason
+	} else if quote = strings.TrimSpace(quote); quote == "" || !strings.Contains(report, quote) {
+		gaps = append(
+			gaps,
+			"missing attributable observation: observed must be one contiguous quote from the linked report",
+		)
+	} else {
+		pair.Assertion.Reason += "; observed " + quote
 	}
-	if gap != "" {
-		return gap
-	}
-	return slot.attribution(run, finding, red)
+	return strings.Join(gaps, "; ")
 }
-func (slot *WitnessSlot) attribution(run *WitnessRun, finding *Finding, red bool) string {
-	quote := strings.TrimSpace(finding.Observed)
-	if quote == "" || !strings.Contains(string(run.Report), quote) {
-		return "missing attributable observation: observed must be one contiguous quote from the linked report"
+
+func (slot *WitnessSlot) compareLiteral(
+	report, target string,
+	member *v1.ProofRecord_Member,
+	quote string,
+	different bool,
+) (string, string) {
+	expected := "expected " + target
+	if different {
+		expected = "expected a baseline different from " + target
 	}
-	if value := slot.Claim.Literal; value != "" {
-		name, _, _ := strings.Cut(value, "=")
-		different := red && (slot.Basis == Defect || slot.Basis == Direct)
-		if !strings.HasPrefix(quote, name+"=") || !hasValue(string(run.Report), quote) ||
-			(quote != value) != different {
-			return "literal claim mismatch"
+	value, gap := readLiteral(report, target)
+	if gap != "" {
+		return expected + ", " + gap, "no unique measurement"
+	}
+	note := expected + ", observed " + value
+	if (value != target) != different {
+		return note, "measurement disagrees with expectation"
+	}
+	if slot.Claim == nil {
+		if memberValue, issue := readLiteral(member.Reason, target); issue != "" || memberValue != value {
+			return note, "member reason does not confirm the measurement"
 		}
 	}
-	return ""
+	if quote != "" && (!strings.Contains(report, quote) || !hasValue(quote, value)) {
+		return note, "expected one contiguous quote containing the measured field"
+	}
+	return note, ""
 }
 
 // ReviewCommand checks the independently retained reporter and command
@@ -867,7 +868,7 @@ func (run *WitnessRun) ReviewCommand(
 	}
 	expected := spec.Claim.Receiver
 	red := spec.TaskStage == "task-witness"
-	if !matchingClaim(expected, receiver, spec, red) {
+	if !matchingClaim(expected, receiver, spec, red) || !run.commandReferences(req) {
 		return nil, ErrStale
 	}
 	slot := WitnessSlot{
@@ -949,20 +950,22 @@ func (slot *WitnessSlot) commandFinding(
 		}
 		pair.Assertion.Reason += "; requested recovery: " + recovery.Interruption
 	}
+	reportGap := slot.checkReport(run, answer.Finding, red, pair)
 	if pair.Assertion.Outcome == passed {
 		// As in WitnessSlot.check, record a completed disagreement. Re-entry
 		// finds the same decision instead of asking for another review.
-		if gap := slot.commandGap(run, answer, red, injected); gap != "" {
+		if gap := commandGap(answer, red, injected); gap != "" {
 			pair.Assertion.Outcome = missing
 			pair.Assertion.Reason += "; " + gap
-		} else {
-			pair.Assertion.Reason += ". Observed " + answer.Finding.Observed
+		} else if reportGap != "" {
+			pair.Assertion.Outcome = missing
+			pair.Assertion.Reason += "; " + reportGap
 		}
 	}
 	return pair, nil
 }
 
-func (slot *WitnessSlot) commandGap(run *WitnessRun, answer *ReviewReturn, red, injected bool) string {
+func commandGap(answer *ReviewReturn, red, injected bool) string {
 	pair, finding := answer.Verdicts[0], answer.Finding
 	switch {
 	case len(answer.Recovery) > 0:
@@ -976,14 +979,29 @@ func (slot *WitnessSlot) commandGap(run *WitnessRun, answer *ReviewReturn, red, 
 	case len(pair.Execution.Uncertainties)+len(pair.Assertion.Uncertainties) > 0:
 		return "unresolved uncertainty"
 	}
-	return slot.claimGap(run, finding, red, pair.Execution)
+	return ""
+}
+
+// StageReport has checked authority. Bind the citations the reviewer will
+// return to the exact report and attempt it was shown.
+func (run *WitnessRun) commandReferences(req *Record) bool {
+	review := req.GetRequest().GetReview()
+	obs, attempt := run.Observation.GetObservation(), run.Attempt.GetAttempt()
+	return review != nil && obs != nil && attempt != nil &&
+		slices.Equal(review.ObservationIds, []string{run.Observation.Id}) &&
+		slices.Equal(review.ExpectationIds, []string{run.Expectation.Id}) &&
+		review.ApplicabilityId == run.Applicability.GetId() &&
+		obs.AttemptId == run.Attempt.Id && attempt.AttemptId == run.Attempt.Id &&
+		obs.ManifestId == run.Manifest.GetId() &&
+		(attempt.ManifestId == "" || attempt.ManifestId == obs.ManifestId)
 }
 
 func matchingClaim(expected, c *v1.ProofRecord_Consumer, s ActivationSpec, red bool) bool {
 	if expected.Task != c.Task || expected.TaskVersion != c.TaskVersion || expected.TaskTry != c.TaskTry ||
-		expected.Slot == nil || expected.GetSlot() != c.GetSlot() || expected.Requirement != c.Requirement ||
+		expected.Slot == nil || c.Slot == nil || expected.GetSlot() != c.GetSlot() || expected.Requirement != c.Requirement ||
 		expected.Obligation != c.Obligation || expected.Expectation != c.Expectation || expected.Scope.GetChange() != c.Scope.GetChange() ||
 		expected.Scope.GetCandidate() != s.ExecutionBase || s.EvidenceDigest != s.Claim.ItemDigest ||
+		c.Scope.GetCandidate() != s.Candidate || red && c.Phase != redPhase || !red && c.Phase != greenPhase ||
 		!red && (s.TaskStage != "task-candidate" || s.Witness == "") {
 		return false
 	}
@@ -1026,7 +1044,7 @@ func claimMember(run *WitnessRun) (*v1.ProofRecord_Member, string) {
 			found = m
 		}
 	}
-	if found.GetWitness() != exp.Witness || !run.linked(found) {
+	if found == nil || found.GetWitness() != exp.Witness || !run.linked(found) {
 		return nil, "unlinked claim report"
 	}
 	return found, ""
@@ -1035,7 +1053,14 @@ func claimMember(run *WitnessRun) (*v1.ProofRecord_Member, string) {
 // SolutionReport checks declared report facts before the dispatcher combines
 // multiple command outputs. The assertion still requires a separate review.
 func (c *ClaimExpectation) SolutionReport(report string) bool {
-	return c.reportGap(report, false) == "" && (c.Literal == "" || hasValue(report, c.Literal))
+	if c.reportGap(report, false) != "" {
+		return false
+	}
+	if c.Literal == "" {
+		return true
+	}
+	value, gap := readLiteral(report, c.Literal)
+	return gap == "" && value == c.Literal
 }
 
 func (slot *WitnessSlot) claimAuthority(path string, consumer *v1.ProofRecord_Consumer) bool {

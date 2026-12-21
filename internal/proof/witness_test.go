@@ -424,7 +424,9 @@ func TestAggregateClaimWitness(t *testing.T) {
 		run.Output.Size = proto.Int64(int64(len(tc.report)))
 		run.Output.Sha256 = fmt.Sprintf("%x", sha256.Sum256(run.Report))
 		finding := &Finding{Relevant: true, Unweakened: true, TestOnly: true, Observed: tc.quote}
-		gap := slot.gap(run, finding, tc.red, &v1.ProofRecord_Verdict{Outcome: state})
+		gap := slot.checkReport(run, finding, tc.red, &v1.ProofRecord_Verdicts{
+			Execution: &v1.ProofRecord_Verdict{Outcome: state}, Assertion: &v1.ProofRecord_Verdict{Outcome: passed},
+		})
 		if (gap == "") != tc.ok {
 			t.Fatalf("%q: %s", tc.report, gap)
 		}
@@ -509,7 +511,9 @@ func TestClaimGapNamesMissingOrMixedResult(t *testing.T) {
 		run.Report = []byte(tc.report)
 		run.Output.Size = proto.Int64(int64(len(run.Report)))
 		run.Output.Sha256 = fmt.Sprintf("%x", sha256.Sum256(run.Report))
-		gap := slot.claimGap(run, &Finding{}, true, &v1.ProofRecord_Verdict{Outcome: failed})
+		gap := slot.checkReport(run, &Finding{}, true, &v1.ProofRecord_Verdicts{
+			Execution: &v1.ProofRecord_Verdict{Outcome: failed}, Assertion: &v1.ProofRecord_Verdict{Outcome: passed},
+		})
 		if !strings.Contains(gap, tc.want) {
 			t.Errorf("gap %q, want %q", gap, tc.want)
 		}
