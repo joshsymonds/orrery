@@ -62,6 +62,7 @@ func (a *modelAdmissions) acquire(ctx context.Context, change string, weight int
 // A usage limit holds new units. Only an owner pause also stops existing work.
 type ModelWork int
 
+// NewModelWork waits through any pause. ExistingStep may finish during a usage limit.
 const (
 	NewModelWork ModelWork = iota
 	ExistingStep

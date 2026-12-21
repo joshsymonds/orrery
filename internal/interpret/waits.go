@@ -269,8 +269,8 @@ func (r *Runner) taskIntegrated(ctx context.Context, epic string, seq int64) (bo
 		if tasks[leaf] == nil {
 			return false, nil
 		}
-		if ok, err := r.leafIntegrated(ctx, flow, tasks[leaf]); err != nil || !ok {
-			return false, err
+		if ok, leafErr := r.leafIntegrated(ctx, flow, tasks[leaf]); leafErr != nil || !ok {
+			return false, leafErr
 		}
 	}
 	return true, nil
