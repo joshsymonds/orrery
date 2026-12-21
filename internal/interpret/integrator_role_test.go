@@ -40,7 +40,7 @@ func TestIntegratorRolePreservesMeasurementsAndRegeneratesFromSources(t *testing
 		"Regenerate generated files from resolved sources",
 		"Renumber the tip's migrations exactly as Migration collisions directs and update references",
 		"When the tip already holds origin there is no MERGE_HEAD and the renumbering is the only change",
-		"List all changes outside conflicts, including generated files, in other_changes",
+		"list all changes outside conflicts, including generated files, in other_changes",
 	)
 	for _, project := range []string{
 		"testdata/", "test-budget.json", "remote-test-budget-update", "CPU budget",
@@ -66,10 +66,10 @@ func TestIntegratorRoleChecksTheCommittedMerge(t *testing.T) {
 	requireIntegratorInstructions(
 		t,
 		"check for unmerged files and markers",
-		"Commit once with the given message followed by a line for each conflict resolution",
+		"Commit once with the given message",
 		"Inspect the committed diff and verify the parents in order, release tip then origin, or only the tip for a renumber without a merge",
-		"List the inspection commands and results in checks",
-		"Return done with the full commit ID",
+		"In evidence say what your inspection establishes",
+		"The controller checks HEAD and records gate executions",
 	)
 	if strings.Index(integratorRole, "Commit once") > strings.Index(integratorRole, "Inspect the committed diff") {
 		t.Error("integrator instructed to inspect the diff before committing")
@@ -97,10 +97,10 @@ func TestIntegratorRoleBlocksOnUnresolvedDecisions(t *testing.T) {
 	t.Parallel()
 	requireIntegratorInstructions(
 		t,
-		"an unresolved decision, missing input or broken interaction prevents a defensible merge, return blocked with an empty commit",
-		"Describe unresolved paths, each side's intent and the needed decision",
+		"an unresolved decision, missing input or broken interaction prevents a defensible merge, return status blocked",
+		"In unresolved give each affected path once, both sides' intent and the decision needed",
 		"Use side candidate for changes needed before merging and merge for decisions about combining the two",
-		"Include evidence even when there is no path to name",
+		"If there is no path to name, explain the blocker in evidence instead",
 	)
 }
 
@@ -134,7 +134,6 @@ func TestIntegratorRoleReturnSchema(t *testing.T) {
 	}
 	for field, want := range map[string][]string{
 		"resolutions": {"path", "took", "kept"},
-		"checks":      {"command", "result"},
 		"gates":       {"gate", "run", "reason"},
 		"reviews":     {"reviewer", "stands", "reason"},
 	} {

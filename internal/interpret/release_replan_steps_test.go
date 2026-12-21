@@ -131,7 +131,7 @@ func TestReplanRerunsStepsWalkFromStepOne(t *testing.T) {
 	w.passCheck(2, "the version tag pushed at attempt 0\n")
 	w.passCheck(3, "the patch tag pushed at attempt 0\n")
 	w.endStep(w.stepID(4), "returned", "blocked", map[string]any{
-		"status": "blocked", "commits": []string{}, "evidence": "the tag was not published",
+		"status": "blocked", "evidence": "the tag was not published",
 	})
 	w.pass()
 	w.retryStop()
@@ -243,7 +243,7 @@ func TestReplanRerunsStepsJudgeReadsOnlySinceReplan(t *testing.T) {
 	w.passCheck(1, "pushed main before the replan\n")
 	w.passCheck(2, "tagged before the replan\n")
 	w.endStep(w.stepID(3), "returned", "blocked", map[string]any{
-		"status": "blocked", "commits": []string{}, "evidence": "the tag was not published",
+		"status": "blocked", "evidence": "the tag was not published",
 	})
 	w.pass()
 	w.replanFromStop()

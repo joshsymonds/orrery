@@ -60,7 +60,7 @@ func requireClashSendBack(t *testing.T, w roundWorld, reason string) {
 func TestIntegratorClashSendsTheTaskBackWithItsExplanationAndTheDiff(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
-	endTaskStep(t, w.s, w.roundID(1), "done", "done", taskReturn(verdictClash, "", "both sides decide the title"))
+	endTaskStep(t, w.s, w.roundID(1), "returned", "clash", taskReturn(verdictClash, "", "both sides decide the title"))
 	w.pass()
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
@@ -165,7 +165,7 @@ func TestIntegratorClashReasonIsCutToItsBounds(t *testing.T) {
 	w.accept(2, w.base, second)
 	w.pass()
 	rw := roundWorld{integrateWorld: w, second: second}
-	endTaskStep(t, w.s, rw.roundID(1), "done", "done",
+	endTaskStep(t, w.s, rw.roundID(1), "returned", "clash",
 		taskReturn(verdictClash, "", strings.Repeat("e", 1000)))
 	w.pass()
 	w.endGate(integrateBatch, 0, "")

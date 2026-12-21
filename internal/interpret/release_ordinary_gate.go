@@ -61,11 +61,10 @@ func mergeReturn(
 ) (integratorReturn, error) {
 	if !mergePrepared(run, spec) || row.Epic != spec.Change || row.Task != run.Path ||
 		row.Revision != spec.ExecutionBase ||
-		row.End != releaseDone ||
-		row.Schema != OrdinaryIntegratorSchema {
+		row.End != releaseDone {
 		return integratorReturn{}, proof.ErrStale
 	}
-	ret, err := parseIntegratorReturn([]byte(row.Result))
+	ret, err := storedIntegratorReturn(row)
 	if err != nil || ret.Status != releaseDone || head == "" || ret.Commit != head {
 		return integratorReturn{}, proof.ErrStale
 	}

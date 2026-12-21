@@ -122,6 +122,21 @@ func (w roundWorld) endGateAt(revision string, exit int, stderr string) {
 	nodeEndCheck(w.t, w.s, w.gateAt(revision), exit, stderr)
 }
 
+// Simulate the step loop's final round, separately from the synthetic model return.
+func fixtureReturn(t *testing.T, row store.StepRow, end, result string) []store.EngineOp {
+	t.Helper()
+	ret := store.StepReturn{ID: row.ID, Result: result}
+	if end == "done" && (row.Schema == TaskIntegratorSchema || row.Schema == TakeMainSchema ||
+		row.Schema == OrdinaryIntegratorSchema || row.Schema == releaseStepSchema) {
+		if _, err := os.Stat(row.Workspace); err == nil {
+			head := nodeGit(t, row.Workspace, "rev-parse", "HEAD")
+			ret.Checks = []store.StepCheck{{Round: 1, Name: "head", OK: true, Detail: "HEAD is " + head}}
+			return []store.EngineOp{ret, store.StepLoop{ID: row.ID, Round: 1}}
+		}
+	}
+	return []store.EngineOp{ret}
+}
+
 // endTaskStep ends the step with id as its agent did: its return stored as result when result is not nil, then its end
 // and status.
 func endTaskStep(t *testing.T, s *store.Store, id, end, status string, result map[string]any) {
@@ -132,7 +147,11 @@ func endTaskStep(t *testing.T, s *store.Store, id, end, status string, result ma
 		if err != nil {
 			t.Fatalf("encode return of step %s: %v", id, err)
 		}
-		ops = append(ops, store.StepReturn{ID: id, Result: string(encoded)})
+		row, err := s.Step(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops = append(ops, fixtureReturn(t, row, end, string(encoded))...)
 	}
 	ops = append(ops, store.StepEnd{ID: id, End: end, Status: status})
 	if err := s.ApplyEngine(t.Context(), ops, runClock()); err != nil {
@@ -329,7 +348,7 @@ func TestConflictIntegratorClashLeavesTheTaskOutAndSendsItBack(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
 	candidate := w.candidate(integrateBatch)
-	endTaskStep(t, w.s, w.roundID(1), "done", "done",
+	endTaskStep(t, w.s, w.roundID(1), "returned", "clash",
 		taskReturn(verdictClash, "", "both sides decide the title"))
 	w.pass()
 	if got := w.roundRecord(1); got.Verdict != verdictClash || got.Explanation != "both sides decide the title" {
@@ -385,6 +404,7 @@ func TestConflictIntegratorRefusedCommitStartsTheNextRound(t *testing.T) {
 	nodeGit(t, start.Workspace, "add", "b.go")
 	tree := nodeGit(t, start.Workspace, "write-tree")
 	reversed := nodeGit(t, start.Workspace, "commit-tree", tree, "-p", w.second, "-p", candidate, "-m", "reversed")
+	nodeGit(t, start.Workspace, "reset", "--hard", reversed)
 	endTaskStep(t, w.s, w.roundID(1), "done", "done", taskReturn(verdictMerged, reversed, ""))
 	w.pass()
 	got := w.roundRecord(1)

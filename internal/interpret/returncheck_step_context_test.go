@@ -86,12 +86,12 @@ func TestReturnCheckRunsUnderStepContextReleaseIntegrator(t *testing.T) {
 	c := newTaskClash(t)
 	merge := c.start(t)
 	resolveTaskMerge(t, merge.worktree, "both\n")
-	commit := taskMergeCommit(t, merge.worktree, c.revision)
+	taskMergeCommit(t, merge.worktree, c.revision)
 	host := &ctxRecordingHost{Host: hostexec.NewLocal()}
 	check, err := integratorCheck(t.Context(), host, merge, integratorFacts{})
 	if err != nil {
 		t.Fatalf("return check: %v", err)
 	}
 	host.forget()
-	checkUnderStepContext(t, host, check, map[string]any{"status": releaseDone, "commit": commit})
+	checkUnderStepContext(t, host, check, map[string]any{"status": releaseDone, "evidence": "both versions preserved"})
 }

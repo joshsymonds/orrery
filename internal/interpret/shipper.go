@@ -292,7 +292,7 @@ Now %s (Unix %d). Observed Git heads by Change:
 // Active shipping instructions and facts specific to this offer stay inline.
 func writeShippingIndex(b *strings.Builder, queue []store.ShippingEntry) {
 	b.WriteString(
-		`Queue previews. Before relying on them, read change_get by id, part contract for title, checkout, release steps and destinations, tasks for the tip, decisions and turns for history (decision or turn for full text). Only the shipping instructions above are active. Use plan_get by change, part change with key set to the same ID for dependencies and rationale. Follow each offset.
+		`Queue previews. Before relying on them, read change_get by id, part contract for title, checkout, release steps and destinations, tasks for scope, decisions and turns for history (decision or turn for full text). Only the shipping instructions above are active. Use plan_get by change, part change with key set to the same ID for dependencies and rationale. Follow each offset.
 `,
 	)
 	for _, e := range queue {

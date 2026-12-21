@@ -2,7 +2,6 @@ package interpret
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -31,12 +30,12 @@ const (
 // wantReleaseStepSchema and wantReleaseJudgeSchema are the schemas the brief fixes for a release step's return and the
 // judge's, which the tests check the starts against.
 const (
-	wantReleaseStepSchema = `{"type":"object","properties":{"status":{"type":"string","enum":["done","blocked"]},` +
-		`"commit":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"evidence":{"type":"string"}},` +
-		`"required":["status"]}`
-	wantReleaseJudgeSchema = `{"type":"object","properties":{"status":{"type":"string","enum":["done"]},` +
-		`"released":{"type":"boolean"},"uncovered":{"type":"array","items":{"type":"string"}}},` +
-		`"required":["status","released","uncovered"]}`
+	wantReleaseStepSchema = `{"type":"object","additionalProperties":false,"properties":{` +
+		`"status":{"type":"string","enum":["done","blocked"]},"evidence":{"type":"string"}},` +
+		`"required":["status","evidence"]}`
+	wantReleaseJudgeSchema = `{"type":"object","additionalProperties":false,"properties":{` +
+		`"status":{"type":"string","enum":["done"]},"released":{"type":"boolean"},` +
+		`"uncovered":{"type":"array","items":{"type":"string"}}},"required":["status","released"]}`
 )
 
 // publishStep is the second release step the step tests run: publishing the tag, which its undo takes back.
@@ -115,27 +114,17 @@ func (w *releaseWorld) stepWorktree(id string) string {
 // status.
 func (w *releaseWorld) endStep(id, end, status string, result map[string]any) {
 	w.t.Helper()
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		w.t.Fatalf("encode return of step %s: %v", id, err)
-	}
-	ops := []store.EngineOp{
-		store.StepReturn{ID: id, Result: string(encoded)},
-		store.StepEnd{ID: id, End: end, Status: status},
-	}
-	if err = w.s.ApplyEngine(w.t.Context(), ops, runClock()); err != nil {
-		w.t.Fatalf("end step %s: %v", id, err)
-	}
+	endTaskStep(w.t, w.s, id, end, status, result)
 }
 
 // finishStep does the work of the release step at position as its agent would: it commits a file in the step's
-// worktree, and ends the step done with a return that lists that commit and evidence. It returns the commit.
+// worktree, and ends the step done with evidence. It returns the commit.
 func (w *releaseWorld) finishStep(position int, evidence string) string {
 	w.t.Helper()
 	id := w.stepID(position)
 	commit := commitIn(w.t, w.stepWorktree(id), fmt.Sprintf("step%d.txt", position))
 	w.endStep(id, "done", "done", map[string]any{
-		"status": "done", "commit": commit, "commits": []string{commit}, "evidence": evidence,
+		"status": "done", "evidence": evidence,
 	})
 	return commit
 }
@@ -223,10 +212,10 @@ func TestReleaseStepStartsUnownedWritingInItsWorktree(t *testing.T) {
 	}
 }
 
-// TestReleaseStepDoneWithListedCommitRecordsPassedBeforeNextStep: a release step that ends done, listing the one commit
+// TestReleaseStepDoneRecordsCommitBeforeNextStep: a release step that ends done, with the one commit
 // it added, is recorded as passed, and the next step starts after that record, at the commit the first one ended at.
 // The first step's worktree is removed once it is recorded.
-func TestReleaseStepDoneWithListedCommitRecordsPassedBeforeNextStep(t *testing.T) {
+func TestReleaseStepDoneRecordsCommitBeforeNextStep(t *testing.T) {
 	t.Parallel()
 	w := newReleaseWorld(t, &recordingEnding{})
 	mergeRemote(t, w.repo)
@@ -285,7 +274,7 @@ func TestReleaseStepThatMergesPasses(t *testing.T) {
 	id := w.stepID(1)
 	merge := mergeSideCommit(t, w.stepWorktree(id), start)
 	w.endStep(id, "done", "done", map[string]any{
-		"status": "done", "commits": []string{merge}, "evidence": "merged the moved main",
+		"status": "done", "evidence": "merged the moved main",
 	})
 	w.pass()
 
@@ -298,10 +287,10 @@ func TestReleaseStepThatMergesPasses(t *testing.T) {
 	}
 }
 
-// TestReleaseContinueWhenListedCommitsDifferFromAdded: a release step that ends done and added commits, but lists none
+// TestReleaseLegacyContinueWhenListedCommitsDifferFromAdded: a release step that ends done and added commits, but lists none
 // of them or lists a commit it did not add, is recorded as passed, since the judge checks the postconditions itself.
 // The release continues and the next step starts.
-func TestReleaseContinueWhenListedCommitsDifferFromAdded(t *testing.T) {
+func TestReleaseLegacyContinueWhenListedCommitsDifferFromAdded(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
@@ -335,6 +324,7 @@ func TestReleaseContinueWhenListedCommitsDifferFromAdded(t *testing.T) {
 			start := runAt(t, w.s, releaseNodePath).Revision
 			id := w.stepID(1)
 			listed := tc.do(t, w.stepWorktree(id), start)
+			execStoreFile(t, w.path, "UPDATE steps SET output_schema=$1 WHERE id=$2", legacyReleaseStepSchema, id)
 			w.endStep(id, "done", "done", map[string]any{
 				"status": "done", "commits": listed, "evidence": "evidence",
 			})
@@ -361,20 +351,19 @@ func TestReleaseStepFailureStopsReleaseNamingIt(t *testing.T) {
 		name   string
 		end    string
 		status string
-		do     func(t *testing.T, wt, start string) []string
+		do     func(t *testing.T, wt string)
 		reason string
 	}{
 		{
 			name: "end returned", end: "returned", status: "blocked",
-			do:     func(*testing.T, string, string) []string { return []string{} },
+			do:     func(*testing.T, string) {},
 			reason: "step ended returned with status blocked",
 		},
 		{
 			name: "HEAD does not descend from its start", end: "done", status: "done",
-			do: func(t *testing.T, wt, _ string) []string {
+			do: func(t *testing.T, wt string) {
 				t.Helper()
 				nodeGit(t, wt, "checkout", "-q", "--detach", "main")
-				return []string{}
 			},
 			reason: "does not descend from the step's start",
 		},
@@ -387,11 +376,10 @@ func TestReleaseStepFailureStopsReleaseNamingIt(t *testing.T) {
 			nodeEpicBranch(t, w.repo, "epic.txt")
 			w.createEpic(runEpic, store.PhaseClean, tagStep(), publishStep())
 			w.pass()
-			start := runAt(t, w.s, releaseNodePath).Revision
 			id := w.stepID(1)
-			listed := tc.do(t, w.stepWorktree(id), start)
+			tc.do(t, w.stepWorktree(id))
 			w.endStep(id, tc.end, tc.status, map[string]any{
-				"status": tc.status, "commits": listed, "evidence": "evidence",
+				"status": tc.status, "evidence": "evidence",
 			})
 			w.pass()
 
@@ -436,7 +424,7 @@ func TestReleaseStepWorktreeGoneRecordsFailure(t *testing.T) {
 				t.Fatalf("remove worktree of step %s: %v", id, err)
 			}
 			w.endStep(id, tc.end, tc.status, map[string]any{
-				"status": tc.status, "commits": []string{}, "evidence": "evidence",
+				"status": tc.status, "evidence": "evidence",
 			})
 			w.pass()
 
@@ -587,7 +575,7 @@ func TestReleaseJudgeDecidesFromItsReturn(t *testing.T) {
 	}{
 		{
 			name: "released with nothing uncovered", end: "done", status: "done",
-			result:   map[string]any{"status": "done", "released": true, "uncovered": []string{}},
+			result:   map[string]any{"status": "done", "released": true},
 			released: true,
 		},
 		{
@@ -657,7 +645,7 @@ func TestReleaseJudgeDecidesFromItsReturn(t *testing.T) {
 }
 
 // TestReleasePostconditionsShown: a release step's prompt carries the release's postconditions as the contract gives
-// them, and says that a judge reads only the step's evidence, so the step's evidence must show each postcondition it
+// them, and says the judge reads its evidence and runs independent checks. The evidence must show each postcondition it
 // affects with the output that proves it.
 func TestReleasePostconditionsShown(t *testing.T) {
 	t.Parallel()
@@ -678,10 +666,7 @@ func TestReleasePostconditionsShown(t *testing.T) {
 	})
 	t.Run("a release step's prompt says its judge reads the step's evidence and checks of its own", func(t *testing.T) {
 		t.Parallel()
-		const judgeParagraph = "A judge then decides whether the release met its postconditions from the evidence " +
-			"its steps return and read-only checks of its own. So the evidence this step returns should show each " +
-			"postcondition this step affects, with the output that proves it, such as the command this step ran and " +
-			"that command's output."
+		const judgeParagraph = "A judge checks the promised postconditions using this evidence and independent read-only checks."
 		prompt := releaseStepPrompt(tagStep(), "0123abcd", store.ChangeRow{ReleaseThen: releaseThen})
 		if !strings.Contains(prompt, judgeParagraph) {
 			t.Errorf("prompt = %q, want it to hold %q", prompt, judgeParagraph)

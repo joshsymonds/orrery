@@ -56,7 +56,7 @@ func TestAfterReleaseLandingAtRelease(t *testing.T) {
 	}
 
 	w.endStep(w.judgeID(), "done", "done", map[string]any{
-		"status": "done", "released": true, "uncovered": []string{},
+		"status": "done", "released": true,
 	})
 	w.pass()
 	epic := w.flowOf(runEpic).Epic
@@ -109,7 +109,7 @@ func TestAfterReleaseLandingNotMovedByLaterRelease(t *testing.T) {
 	head := w.finishStep(1, "tagged main")
 	w.pass()
 	w.endStep(w.judgeID(), "done", "done", map[string]any{
-		"status": "done", "released": true, "uncovered": []string{},
+		"status": "done", "released": true,
 	})
 	if log := w.pass(); log != "" {
 		t.Fatal(log)
