@@ -61,5 +61,5 @@ func legacySchema(schema string) bool {
 	var root struct {
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
-	return json.Unmarshal([]byte(schema), &root) != nil || root.Properties["outline"] != nil
+	return schema == "" || (json.Unmarshal([]byte(schema), &root) == nil && root.Properties["outline"] != nil)
 }

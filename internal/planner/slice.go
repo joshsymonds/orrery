@@ -2,6 +2,7 @@ package planner
 
 import (
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strings"
@@ -137,13 +138,11 @@ func takeSelection(fields map[string]json.RawMessage, writer, why *string, proof
 
 // MarshalJSON writes the same task fields Parse reads, including the nested evidence and dependency strings.
 func (task *Task) MarshalJSON() ([]byte, error) {
-	proofs := task.AdditionalEvidence
-	if proofs == nil {
-		proofs = []evidence.Item{}
-	}
-	payload, err := json.Marshal(map[string]any{
-		writerKey: task.Writer, reasonKey: task.WriterReason, primaryKey: task.Evidence, proofsKey: proofs,
-	})
+	// Omit unused item fields and encode required lists as arrays, even
+	// when empty. Keep the same distinction when serializing a fixture.
+	payload, err := jsonwire.Marshal(map[string]any{
+		writerKey: task.Writer, reasonKey: task.WriterReason, primaryKey: task.Evidence, proofsKey: task.AdditionalEvidence,
+	}, jsonwire.Deterministic(true), jsonwire.OmitZeroStructFields(true))
 	if err != nil {
 		return nil, fmt.Errorf("task evidence: %w", err)
 	}
@@ -155,11 +154,11 @@ func (task *Task) MarshalJSON() ([]byte, error) {
 		}
 		depends = string(names)
 	}
-	raw, err := json.Marshal(map[string]any{
+	raw, err := jsonwire.Marshal(map[string]any{
 		"title": task.Title, "kind": task.Kind, "deliverable": task.Deliverable, "files": task.Files,
 		"requirements": task.Requirements, "contributes": task.Contributes, "test_changes": task.TestChanges,
 		"gate": task.Gate, "evidence": string(payload), "depends_on": depends,
-	})
+	}, jsonwire.Deterministic(true))
 	if err != nil {
 		return nil, fmt.Errorf("task: %w", err)
 	}

@@ -842,13 +842,14 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended sto
 	}
 	// Recovery can find a finished step without ever readopting it. Keep
 	// historical results intact and recheck new wire fields before settling.
+	if refusal := sliceRefusal(ret, r.resolve); refusal != "" {
+		return r.failTurn(ctx, epic, seq, refusal)
+	}
 	if !legacySchema(ended.Schema) {
 		if refusals := checkEncodedPlan(value, ret, false); len(refusals) != 0 {
 			return r.failTurn(ctx, epic, seq, strings.Join(refusals, "\n"))
 		}
-	}
-	if refusal := sliceRefusal(ret, r.resolve); refusal != "" {
-		return r.failTurn(ctx, epic, seq, refusal)
+		ret.Outline = turnOutline(ret)
 	}
 	var row store.ChangeRow
 	if ret.Verification != nil && strings.TrimSpace(*ret.Verification) != "" {
@@ -967,7 +968,7 @@ func planOf(ret Return) store.PlannerTurnResult {
 		calls = append(calls, store.QuestionCallInput{Question: call.Question, Call: call.Call, Reason: call.Reason})
 	}
 	return store.PlannerTurnResult{
-		Decisions: ret.Decisions, Tasks: tasks, Outline: turnOutline(ret), Questions: questions, Outcome: ret.Outcome,
+		Decisions: ret.Decisions, Tasks: tasks, Outline: ret.Outline, Questions: questions, Outcome: ret.Outcome,
 		Actions: actions, Unresolvable: unresolvable, QuestionCalls: calls,
 	}
 }
@@ -1128,6 +1129,9 @@ func plannerCheck(
 		}
 		refusals = checkEncodedPlan(value, ret, legacy)
 		if !legacy {
+			if waiting && len(ret.Actions) == 0 && ret.Outcome == store.PlanOutcomeComplete {
+				refusals = append(refusals, "outcome: a wait still stands, choose wait to keep it or act to end it")
+			}
 			refusals = append(refusals, checkWaitTargets(ret, epic)...)
 		}
 		return refusals

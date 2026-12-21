@@ -42,11 +42,11 @@ func TestPlannerTurnPayload(t *testing.T) {
 
 func TestPlannerTurnOutline(t *testing.T) {
 	t.Parallel()
-	raw := strings.Replace(string(actionPlan(store.ActionRetryTask, `{"task":2}`)), `"outline":"o",`, "", 1)
-	ret, err := Parse(json.RawMessage(raw))
+	ret, err := Parse(actionPlan(store.ActionRetryTask, `{"task":2}`))
 	if err != nil {
 		t.Fatal(err)
 	}
+	ret.Outline = turnOutline(ret)
 	plan := planOf(ret)
 	if !strings.Contains(plan.Outline, "retry_task T2") || len(plan.Decisions) != 0 || plan.Actions[0].Reason != "r" {
 		t.Errorf("missing action summary or repeated reasoning: %+v", plan)
