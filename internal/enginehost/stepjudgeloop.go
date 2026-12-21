@@ -234,7 +234,7 @@ func (r *stepRun) judgeCall(ctx context.Context, value json.RawMessage, commit s
 	}
 	gateStdout, gateStderr := judgeGateTails(checks)
 	input := stepJudgeInput(withoutGuidance(r.prompt), string(value), diffStat, gateStdout, gateStderr, notes...)
-	raw, err := r.haiku.Call(changeCall(ctx, r.store, r.epic), stepJudgeSchema, input)
+	raw, err := r.haiku.Call(changeCall(ctx, r.store, r.epic, store.ExistingStep), stepJudgeSchema, input)
 	if err != nil {
 		return false, "", fmt.Errorf("judge call: %w", err)
 	}

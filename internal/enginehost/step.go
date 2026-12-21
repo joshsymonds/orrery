@@ -626,7 +626,7 @@ func (s *Steps) launchStep(
 	}
 	// Do not hold admission over checkout or prompt preparation. A pause
 	// that follows launch must find a registered loop it can stop.
-	release, err := s.store.AdmitModel(ctx, start.Epic)
+	release, err := s.store.AdmitModel(ctx, start.Epic, store.NewModelWork)
 	if err != nil {
 		return s.refuseStart(ctx, id, cfg.cleanup, err)
 	}

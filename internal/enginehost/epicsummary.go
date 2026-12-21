@@ -161,7 +161,7 @@ func (e *EpicSummaries) summarize(ctx context.Context, row store.ChangeRow) {
 	if e.ordinarySummary(ctx, row) {
 		return
 	}
-	raw, err := e.cfg.Haiku.Call(changeCall(ctx, e.cfg.Store, row.ID), epicSummarySchema,
+	raw, err := e.cfg.Haiku.Call(changeCall(ctx, e.cfg.Store, row.ID, store.NewModelWork), epicSummarySchema,
 		haikuprompt.Input(epicSummaryInstruction, haikuprompt.Part{Tag: "contract", Text: epicSummaryText(row)}))
 	if err != nil {
 		e.cfg.Logger.ErrorContext(ctx, "summarize epic", "epic", row.ID, "error", err)

@@ -514,7 +514,7 @@ func cancelOnClose(ctx context.Context, closing <-chan struct{}) (context.Contex
 }
 
 func admitStepModel(ctx context.Context, admission modelAdmission, epic string) (func(), error) {
-	release, err := admission.AdmitModel(ctx, epic)
+	release, err := admission.AdmitModel(ctx, epic, store.ExistingStep)
 	if err != nil {
 		return nil, fmt.Errorf("step model admission: %w", err)
 	}

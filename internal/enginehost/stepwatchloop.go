@@ -256,7 +256,11 @@ func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, e
 		recent:    r.watch.recent(now),
 		offered:   offered,
 	}
-	raw, err := r.haiku.Call(changeCall(ctx, r.store, r.epic), stepMonitorSchemaFor(offered), stepMonitorInput(parts))
+	raw, err := r.haiku.Call(
+		changeCall(ctx, r.store, r.epic, store.ExistingStep),
+		stepMonitorSchemaFor(offered),
+		stepMonitorInput(parts),
+	)
 	if err != nil {
 		return watchReply{}, fmt.Errorf("monitor call: %w", err)
 	}

@@ -22,7 +22,7 @@ func TestPauseAdmissionWake(t *testing.T) {
 			defer cancel()
 			result := make(chan error, 1)
 			go func() {
-				release, err := s.AdmitModel(ctx, claimEpic)
+				release, err := s.AdmitModel(ctx, claimEpic, NewModelWork)
 				if release != nil {
 					release()
 				}

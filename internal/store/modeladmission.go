@@ -58,10 +58,19 @@ func (a *modelAdmissions) acquire(ctx context.Context, change string, weight int
 	}, nil
 }
 
+// ModelWork distinguishes a fresh launch from completion of an admitted step.
+// A usage limit holds new units. Only an owner pause also stops existing work.
+type ModelWork int
+
+const (
+	NewModelWork ModelWork = iota
+	ExistingStep
+)
+
 // AdmitModel checks the durable pause at launch, including after a restart.
 // Release before waiting for a model result or stopping a step. Steps may
 // carry an arbitrary label without a stored Change.
-func (s *Store) AdmitModel(ctx context.Context, change string) (func(), error) {
+func (s *Store) AdmitModel(ctx context.Context, change string, work ModelWork) (func(), error) {
 	if change == "" {
 		return func() {}, nil
 	}
@@ -70,8 +79,8 @@ func (s *Store) AdmitModel(ctx context.Context, change string) (func(), error) {
 		return nil, err
 	}
 	var paused bool
-	err = s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM epics WHERE id=$1 AND paused<>0)`, change).
-		Scan(&paused)
+	err = s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM epics WHERE id=$1 AND paused<>0
+		AND (pause_source <> $2 OR NOT $3))`, change, pauseLimit, work == ExistingStep).Scan(&paused)
 	if err != nil || paused {
 		release()
 		if err != nil {

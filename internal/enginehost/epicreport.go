@@ -215,7 +215,7 @@ func (e *EpicReports) calledWhy(
 	ctx context.Context, id, ending string, flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement,
 ) (string, bool) {
 	raw, err := e.cfg.Haiku.Call(
-		changeCall(ctx, e.cfg.Store, id), epicReportSchema, haikuprompt.Input(epicReportInstruction,
+		changeCall(ctx, e.cfg.Store, id, store.NewModelWork), epicReportSchema, haikuprompt.Input(epicReportInstruction,
 			haikuprompt.Part{Tag: "epic", Text: epicReportText(flow, shipped, notShipped)}),
 	)
 	if err != nil {

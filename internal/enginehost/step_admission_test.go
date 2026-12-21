@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -260,6 +261,22 @@ func TestPauseAdmissionContinuation(t *testing.T) {
 	f.run.epic = duePassEpic
 	createDuePassEpic(t, f.store)
 	freeDuePassTurnToLimit(t, f.store, claimDuePassTurn(t, f.store), time.Unix(probeResetUnix, 0))
+	if release, err := f.store.AdmitModel(
+		t.Context(),
+		duePassEpic,
+		store.NewModelWork,
+	); !errors.Is(
+		err,
+		store.ErrChangePaused,
+	) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("new unit during limit: %v", err)
+	}
+	if err := f.store.PauseEpic(t.Context(), duePassEpic, store.Maker{By: store.MakerOwner}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	err := f.run.continueStep(t.Context(), StepPrompt{Text: "continue", Sender: store.PromptSenderEngine})
 	if !errors.Is(err, store.ErrChangePaused) || len(f.sessions.continuedTexts()) != 0 {
 		t.Fatalf("follow-up launched %v, %v", f.sessions.continuedTexts(), err)
@@ -268,7 +285,7 @@ func TestPauseAdmissionContinuation(t *testing.T) {
 	if err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
 		t.Fatalf("follow-up end %q %q, %v", row.End, row.Reason, err)
 	}
-	if head, err := f.store.Epic(t.Context(), duePassEpic); err != nil || head.PauseSource != "limit" {
+	if head, err := f.store.Epic(t.Context(), duePassEpic); err != nil || head.PauseSource != "owner" {
 		t.Fatalf("source=%q, %v", head.PauseSource, err)
 	}
 }
@@ -367,7 +384,14 @@ func TestPauseAdmissionDrain(t *testing.T) {
 		t.Fatal("waiting for stop")
 	}
 	cancel()
-	if release, err := st.AdmitModel(t.Context(), duePassEpic); !errors.Is(err, store.ErrChangePaused) {
+	if release, err := st.AdmitModel(
+		t.Context(),
+		duePassEpic,
+		store.NewModelWork,
+	); !errors.Is(
+		err,
+		store.ErrChangePaused,
+	) {
 		if release != nil {
 			release()
 		}
@@ -418,5 +442,39 @@ func TestPauseAdmissionGatherer(t *testing.T) {
 	run, err := st.EvidenceRun(ctx, "brief-1")
 	if err != nil || run.State != store.RunWaiting || run.Gatherer != "" {
 		t.Fatalf("brief state=%s, gatherer=%q, err=%v", run.State, run.Gatherer, err)
+	}
+}
+
+func TestPauseAdmissionLimitKeepsReturn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	reply := strings.Replace(haikuSuccessLine, `{"verdict":"ok"}`, string(judgeLoopVerdict("met", "complete").raw), 1)
+	h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: reply}), Environ: haikuEnviron()})
+	f := newJudgeLoopFixture(t, h, func(cfg *stepRunConfig) { cfg.epic = duePassEpic })
+	createDuePassEpic(t, f.store)
+	freeDuePassTurnToLimit(t, f.store, claimDuePassTurn(t, f.store), time.Unix(probeResetUnix, 0))
+	f.run.judgeReturn(t.Context(), 1, []byte(`{"status":"DONE"}`), "", stepLoopDone, nil)
+	row := f.row(t)
+	if row.End != stepLoopEndDone || len(row.Verdicts) != 1 || row.Verdicts[0].Verdict != stepJudgeVerdictMet {
+		t.Fatalf("finished return lost during limit: %s %q %+v", row.End, row.Reason, row.Verdicts)
+	}
+}
+
+func TestPauseAdmissionLimitReadopts(t *testing.T) {
+	t.Parallel()
+	f := newStepCtlFixture(t)
+	createDuePassEpic(t, f.store)
+	step := store.StepAdd{ID: stepLoopID, Agent: "verifier", Workspace: duePassRepo, Prompt: "check", Schema: "{}",
+		DoneValue: "done", ReadOnly: true, Epic: duePassEpic, Task: "T1"}
+	if err := f.store.ApplyEngine(t.Context(), []store.EngineOp{step}, time.Unix(duePassStamp, 0)); err != nil {
+		t.Fatal(err)
+	}
+	freeDuePassTurnToLimit(t, f.store, claimDuePassTurn(t, f.store), time.Unix(probeResetUnix, 0))
+	adopter := &liveAdopter{live: map[string]bool{stepLoopID: true}, expected: map[string]StepObserver{}}
+	if err := f.steps.Readopt(t.Context(), adopter); err != nil {
+		t.Fatal(err)
+	}
+	if adopter.observer(stepLoopID) == nil {
+		t.Fatal("lost running holder at usage limit")
 	}
 }

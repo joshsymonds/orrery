@@ -211,7 +211,7 @@ func newOrdinaryEpicStore(flow store.EpicFlow) *ordinaryEpicStore {
 	}
 }
 
-func (*ordinaryEpicStore) AdmitModel(context.Context, string) (func(), error) {
+func (*ordinaryEpicStore) AdmitModel(context.Context, string, store.ModelWork) (func(), error) {
 	return nil, errNoModelCall
 }
 

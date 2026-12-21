@@ -201,7 +201,7 @@ func (f failingStore) EngineSession(context.Context, string) (store.EngineRow, e
 	return store.EngineRow{}, f.err
 }
 
-func (f failingStore) AdmitModel(context.Context, string) (func(), error) {
+func (f failingStore) AdmitModel(context.Context, string, store.ModelWork) (func(), error) {
 	return nil, f.err
 }
 
