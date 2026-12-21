@@ -341,6 +341,12 @@ Only the scope candidate changes, from the inventory's pre-fix commit for red to
 solution commit for green. Red checks the inspected overlay tree and manifest. Green
 checks its own manifest against the solution tree and repeats the same assertion.
 
+The authorized evidence conclusion determines required output literals. A
+generated assertion can describe invocation flags such as `-count=1` without
+adding a required observation. Preserve every declared output literal and the
+exact named test results. A bare baseline records the starting condition.
+The isolated witness must independently demonstrate the claimed difference.
+
 The adapter validates the proposed records before filing them. Equal scopes share one
 append. Distinct scopes use the write ID suffixed with `/red` and `/green`, with record
 IDs numbered across the review. All red slots commit first. Green uses the committed
@@ -428,7 +434,14 @@ needs a recorded decision and explanation. Superseded history cannot discharge a
 receiver. Settlement links a request, application and v1 review with independent
 execution and assertion verdicts, which may be negative. Reuse requires explicit
 revalidation for the receiving key with a link to its decision. Neither a matching
-digest nor a prior settlement confers credit.
+digest nor a prior settlement confers credit. Any unresolved uncertainty on
+execution or assertion blocks task credit even if both outcomes say success.
+The writer receives the doubt with the gate diagnosis.
+
+Within one append, references to the same applicability request share its
+checked inputs. Each decision, result and link must still validate its own
+bindings. A distinct request, later transaction or resumed delivery checks
+the applicable authority and evidence again.
 
 A provisional writer checks the capture authorized for its current task,
 version, generation and evidence slot. Its observation names the task and

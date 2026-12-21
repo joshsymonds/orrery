@@ -50,6 +50,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		witnessCommand(false),
 		witnessCommand(true),
 		witnessOmitted(),
+		witnessGateDoubt(),
 		queryCase(),
 		overlapCase(),
 		groupedCase(),

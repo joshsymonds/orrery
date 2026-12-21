@@ -68,12 +68,18 @@ func witnessCommand(inject bool) journeys.Scenario {
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		var verdicts []string
+		var described bool
 		counts := map[string]int{}
 		for _, e := range events {
 			if e.Source == "gate-observer" || e.Kind == journeys.Intervention || e.Kind == journeys.Recovery ||
 				e.Kind == journeys.Ruling ||
 				e.Source == "peer" && e.Phase == "start" && (e.Kind == journeys.Process || e.Kind == journeys.Prompt) {
 				counts[commissionKey(e)]++
+			}
+			if e.Source == "reviewer" && e.Name == "claim" && e.Outcome == "-" {
+				var claim struct{ Assertion, Literal string }
+				described = json.Unmarshal(e.Data, &claim) == nil && claim.Literal == "" &&
+					slices.Contains(strings.Fields(claim.Assertion), "-count=1")
 			}
 			if e.Source == "observer" && e.Name == "command-verdict" {
 				verdicts = append(verdicts, string(e.Data))
@@ -85,7 +91,7 @@ func witnessCommand(inject bool) journeys.Scenario {
 		}
 		return append(
 			check(events),
-			journeys.Check{Name: "command-verdicts", Pass: slices.Equal(verdicts,
+			journeys.Check{Name: "command-verdicts", Pass: described && slices.Equal(verdicts,
 				[]string{"FAILED-SUCCEEDED", "SUCCEEDED-SUCCEEDED"})},
 			journeys.Check{
 				Name: "command-work",

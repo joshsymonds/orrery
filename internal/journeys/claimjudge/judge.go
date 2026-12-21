@@ -212,16 +212,25 @@ func (r repo) identify(ctx context.Context, data []byte) (identification, error)
 	reason := fmt.Sprintf("The capture %q selects %s, read in %s at the solution %s. The item overlays only its "+
 		"test sources, so a failure at the base shows the defect the solution fixes.",
 		item.Capture, subject, sources, head)
-	assertion := fmt.Sprintf("%s in %s fails at the base with the solution's tests overlaid and passes at the "+
-		"solution", subject, sources)
 	return identification{
 		Status:        statusDone,
 		Reason:        reason,
 		Uncertainties: doubts,
-		Assertion:     assertion,
+		Assertion:     captureAssertion(subject, sources, item.Capture),
 		Tests:         tests,
 		Basis:         string(proof.Defect),
 	}, nil
+}
+
+func captureAssertion(subject, sources string, capture []string) string {
+	assertion := fmt.Sprintf("%s in %s fails at the base with the solution's tests overlaid and passes at the "+
+		"solution", subject, sources)
+	// Reproduce the provider verifier describing the invocation inline.
+	// This flag is part of the command, not an expected output literal.
+	if slices.Contains(capture, "-count=1") {
+		assertion += " with go test -count=1 enabled"
+	}
+	return assertion
 }
 
 // exactTests returns the one test the capture's last -run pattern selects by its exact name, or none.

@@ -26,9 +26,10 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
 | `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
-| `just journeys witness-command` | Check the actual verifier return schema for a failed inner test with a successful collector, then require a passing candidate and one publication |
+| `just journeys witness-command` | Describe go test `-count=1` in the generated assertion. Check the verifier schema for a failed inner test with a successful collector, then require a passing candidate and one publication |
 | `just journeys witness-correction` | Inject the mistaken double success and require the same verifier to correct execution from the same report before publication |
 | `just journeys witness-retry` | Hold an ambiguous task assertion through pause and restart, require the planner to request a fresh identification, then publish and fulfill once |
+| `just journeys witness-gate-doubt` | Give a required task gate a successful review with an explicit unresolved concern. The same writer must receive the concern, with no green credit, release review or publication and exactly three verifier starts |
 | `just journeys witness-omitted` | A writer's TestMain never runs the tests, so every capture exits 0 without TestGreeting. Require no credit or publication, the diagnosis to a planner or writer, and the same verdict after restart with no new verifier work |
 | `just journeys ordinary-restart` | Interrupt the reviewer and recover the same two observations in one replacement review |
 | `just journeys ordinary-move` | Advance private main during review, check the two-parent merge, review fresh evidence and publish once |

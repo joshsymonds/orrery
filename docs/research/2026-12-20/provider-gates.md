@@ -329,3 +329,45 @@ Call 1022 on v0.87.7 reported an unavailable service. The linked report
 contained each excerpt separately. The verifier now receives the exact
 quote requirement up front. `TestCommandReviewDisagreement` checks that
 a joined quote leaves the assertion missing with an actionable reason.
+
+### Attempts 8 and 9 on v0.87.8
+
+Both attempts returned the same candidate, `9814a08d3`. The verifier
+described the invocation with `-count=1` in the second generated assertion.
+The authorized conclusion required named test outcomes. There was no
+declared output literal. Scanning the generated prose for additional
+`name=value` tokens rejected the identification before command review.
+`TestClaimSeparatesInvocationFromDeclaredOutput` reproduces the rejection.
+`witness-command` and `witness-correction` now include the invocation flag
+in the verifier's assertion and still require exact red and green results.
+An inconsistent declaration in the evidence conclusion goes back to
+planning before capture with the conflicting token. The reviewed project
+expectation still binds the witness independently.
+
+On 20 December from 21:40:49 to 21:41:59 Pacific the controller logged
+11 proof-link writes taking 4.33–4.54 seconds each, each with 21
+reservation reads and 21 evidence run reads. Inbox operations waited
+13–17 seconds. The ten-second discovery cleanup for step `bd2bd9d4`
+could not enqueue its worktree removals. The connection error came from
+the writer admission queue. General writes need the proof lock too.
+No database disconnection is required to explain these timeouts.
+
+A strict application was repeatedly resolved through the request,
+decision, result and linked review. Run `TestProofApplicationOncePerWrite`
+in `internal/store` to count evidence reads and check revocation on a
+subsequent read. The same write used 12 reads before and 2 after.
+For a timing comparison, add 10,000 unique verified source inputs to
+both manifests in `resolvedDefinitions` before digesting, then measure
+only the authorized append in `TestProofApplicability/historical_source`
+on PostgreSQL. Three runs on Vermissian gave median elapsed times of
+76.8 ms and 57.8 ms, with 160 and 75 observed statements respectively.
+The fixture lacks the full live history and concurrent load. Confirm the
+remaining lock duration and inbox waits during the next large gate.
+
+The independent `witness-gate-doubt` Journey recorded a release review
+after a task verifier attached an explicit uncertainty to a success.
+The repaired path must deliver the doubt to the same writer, with no
+new verifier prompt after the doubt, no task credit and no publication.
+A later live split created T7 and T8. A T7 reviewer expected the isolated
+test on the bare base. The assessment prompt now puts the stage distinction
+before the evidence request. The verifier still decides applicability.

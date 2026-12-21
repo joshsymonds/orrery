@@ -364,7 +364,8 @@ func (w *world) review(
 	}
 	expectation := record("expectation", receiver.Scope)
 	expectation.Payload = &v1.ProofRecord_Expectation_{Expectation: &v1.ProofRecord_Expectation{
-		Consumer: receiver, Witness: member, Member: member, Assertion: claim.Assertion,
+		// The project pins the member. The generated assertion belongs to the review below.
+		Consumer: receiver, Witness: member, Member: member, Assertion: member,
 	}}
 	manifest := record("manifest", receiver.Scope)
 	manifest.Payload = &v1.ProofRecord_Manifest_{Manifest: &v1.ProofRecord_Manifest{
