@@ -95,7 +95,7 @@ func startCommand(client enginev1connect.CommandsClient) ToolHandler {
 		if len(a.Related) > 0 {
 			value, err := protocol.EncodeRelated(a.Related)
 			if err != nil {
-				return ToolResult{}, err
+				return ToolResult{}, fmt.Errorf("encode related commands: %w", err)
 			}
 			start.Header().Set(protocol.HeaderCommandRelated, value)
 		}

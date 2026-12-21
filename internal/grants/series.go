@@ -2,6 +2,7 @@ package grants
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -179,7 +180,10 @@ func (b *Broker) seriesViewLocked(w *Waiting, e *waiter) {
 func (b *Broker) storeMemberGrantLocked(ctx context.Context, e *waiter, row store.GrantRow) error {
 	s := e.series
 	if s == nil {
-		return b.store.AddGrant(ctx, row)
+		if err := b.store.AddGrant(ctx, row); err != nil {
+			return fmt.Errorf("store grant %s: %w", row.ID, err)
+		}
+		return nil
 	}
 	admission := store.WriterAdmission{
 		Writer:   s.writer,
@@ -188,7 +192,7 @@ func (b *Broker) storeMemberGrantLocked(ctx context.Context, e *waiter, row stor
 		Expires:  s.expires,
 	}
 	if err := b.store.AddWriterGrant(ctx, row, admission, b.now); err != nil {
-		return err
+		return fmt.Errorf("store grant %s: %w", row.ID, err)
 	}
 	s.previous = e.req.SignalID
 	b.logger.InfoContext(

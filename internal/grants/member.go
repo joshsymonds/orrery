@@ -365,23 +365,7 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 			continue
 		}
 		delete(byToken, d.Token)
-		b.logger.InfoContext(ctx, "Warden member ruling applied",
-			"request", cmp.Or(e.req.SignalID, e.id), "offer", d.Token, "origin", b.hostOr(e.req.Host),
-			"choice", d.Choice, "place", d.Place, "seconds", d.Seconds)
-		r := &e.review
-		r.token = ""
-		r.rejection = ""
-		switch d.Choice {
-		case memberSeries:
-			b.issueSeriesLocked(ctx, e, d)
-		case "approve", memberFast, memberRequired, memberPack:
-			r.approved = d.Place
-			r.pack = d.Choice == memberFast || d.Choice == memberPack
-		case "deny":
-			b.failLocked(ctx, e, fmt.Errorf("%w: %w: %s", ErrRefused, ErrMemberDenied, d.Reason))
-		case "wait", memberAfter:
-			b.deferMember(e, d)
-		}
+		b.applyMemberLocked(ctx, e, d)
 	}
 	b.settleLocked(ctx)
 	if invalid != nil {
@@ -391,6 +375,26 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		return ErrStaleMemberOffer
 	}
 	return nil
+}
+
+func (b *Broker) applyMemberLocked(ctx context.Context, e *waiter, d MemberDecision) {
+	b.logger.InfoContext(ctx, "Warden member ruling applied",
+		"request", cmp.Or(e.req.SignalID, e.id), "offer", d.Token, "origin", b.hostOr(e.req.Host),
+		"choice", d.Choice, "place", d.Place, "seconds", d.Seconds)
+	r := &e.review
+	r.token = ""
+	r.rejection = ""
+	switch d.Choice {
+	case memberSeries:
+		b.issueSeriesLocked(ctx, e, d)
+	case "approve", memberFast, memberRequired, memberPack:
+		r.approved = d.Place
+		r.pack = d.Choice == memberFast || d.Choice == memberPack
+	case "deny":
+		b.failLocked(ctx, e, fmt.Errorf("%w: %w: %s", ErrRefused, ErrMemberDenied, d.Reason))
+	case "wait", memberAfter:
+		b.deferMember(e, d)
+	}
 }
 
 func (b *Broker) revisit(e *waiter, token string) {

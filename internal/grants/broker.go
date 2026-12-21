@@ -2184,21 +2184,21 @@ func (b *Broker) finishSample(
 		sample.read, sample.state = true, state
 		sample.gateSliceCPUPercent = gateSliceCPUPercent(prev, sample)
 	}
-	if admission {
-		if sampled && !prev.read && sample.read {
-			b.memberRoomLocked(host)
-		}
-		delete(b.telemetry, host)
-		b.samples[host] = sample
-		for _, entry := range b.waiting {
-			if entry.series != nil && entry.req.Host == host && !began.Before(entry.seriesSince) {
-				entry.seriesSince = time.Time{}
-			}
-		}
-		b.settleLocked(ctx)
-	} else {
+	if !admission {
 		b.telemetry[host] = sample
+		return
 	}
+	if sampled && !prev.read && sample.read {
+		b.memberRoomLocked(host)
+	}
+	delete(b.telemetry, host)
+	b.samples[host] = sample
+	for _, entry := range b.waiting {
+		if entry.series != nil && entry.req.Host == host && !began.Before(entry.seriesSince) {
+			entry.seriesSince = time.Time{}
+		}
+	}
+	b.settleLocked(ctx)
 }
 
 // gateSliceCPUPercent returns the gate slice's share of the host's CPU over the interval from the sample prev to the
@@ -2472,7 +2472,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 			b.armRetryLocked()
 			return
 		}
-		b.failLocked(ctx, queued, fmt.Errorf("store grant %s: %w", id, err))
+		b.failLocked(ctx, queued, err)
 		return
 	}
 	for _, m := range assignment.Members {

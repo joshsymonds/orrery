@@ -207,20 +207,21 @@ func TestSeriesRevocation(t *testing.T) {
 				if len(storedGrants(t, l.store)) != 0 || len(l.MemberOffers()) != 0 {
 					t.Fatal("skipped fresh fit check")
 				}
-				if why == "pressure" {
-					l.timers.fireAfter(t, 120*time.Second)
-				} else {
-					var change store.EngineOp = store.StepEnd{ID: l.req.Writer.Step, End: "done"}
-					if why == "writer held" {
-						change = store.StepLoop{ID: l.req.Writer.Step, Held: true, Stage: store.StepStageHeld}
-					}
-					if err := l.store.ApplyEngine(ctx, []store.EngineOp{change}, fixedNow()); err != nil {
-						t.Fatal(err)
-					}
-					l.hosts.update(func(h *HostState) { h.MemAvailable = admitMemory })
-					l.timers.fireAfter(t, sampleInterval)
-					awaitQuiet(l.Broker, l.ends)
+			}
+			switch why {
+			case "pressure":
+				l.timers.fireAfter(t, 120*time.Second)
+			case "writer ended", "writer held":
+				var change store.EngineOp = store.StepEnd{ID: l.req.Writer.Step, End: "done"}
+				if why == "writer held" {
+					change = store.StepLoop{ID: l.req.Writer.Step, Held: true, Stage: store.StepStageHeld}
 				}
+				if err := l.store.ApplyEngine(ctx, []store.EngineOp{change}, fixedNow()); err != nil {
+					t.Fatal(err)
+				}
+				l.hosts.update(func(h *HostState) { h.MemAvailable = admitMemory })
+				l.timers.fireAfter(t, sampleInterval)
+				awaitQuiet(l.Broker, l.ends)
 			}
 			l.needsReview(t)
 		})

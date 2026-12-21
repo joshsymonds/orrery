@@ -14,8 +14,8 @@ import (
 // ordinary StartCommand. Never encode a credential or raw HTTP control byte.
 const HeaderCommandRelated = "Orrery-Command-Related"
 
-// A proposal bigger than the entire Warden prompt cannot be judged. Bound
-// even the encoded header to that budget before sending or decoding it.
+// WardenPromptBytes bounds the entire Warden prompt. An encoded proposal
+// must fit that budget before sending or decoding it.
 const WardenPromptBytes = 26 << 10
 
 var errRelated = errors.New("invalid, private or oversized related commands, omit related and submit separately")
