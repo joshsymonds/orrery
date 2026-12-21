@@ -99,6 +99,15 @@ func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) A
 			),
 		}
 	}
+	// The planner can predict a successful measurement on the unedited
+	// base. This is a routing decision only. Never apply it to a checking
+	// version, a witness or a candidate.
+	if want := view.Task.RunItem(StageRed).BaselineShows; want != "" && !checking {
+		if check.Exit == 0 && (strings.Contains(check.Stdout, want) || strings.Contains(check.Stderr, want)) {
+			return redAdvance(view, build, "")
+		}
+		outcome = fmt.Sprintf("expected exit 0 showing %q, observed exit %d (check %s)", want, check.Exit, check.ID)
+	}
 	action := redAdvance(view, build, outcome)
 	if outcome == "" || action.Kind != ActMove {
 		return action

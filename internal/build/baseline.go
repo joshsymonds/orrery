@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -111,7 +112,7 @@ func (r *Runner) currentBaselines(ctx context.Context, view *View, errs []error)
 		}
 		if i < len(view.baselines)-1 {
 			action := Decide(slot)
-			if action.Kind != ActMove || action.Next.ProofPos != slot.Task.Build.ProofPos+1 {
+			if !advancesBaseline(slot, action) {
 				view.baselines = view.baselines[:i+1]
 				break
 			}
@@ -144,7 +145,42 @@ func decideBaselines(view View) Action {
 			return Action{Kind: ActNone}
 		}
 	}
-	return Decide(view.baselines[len(view.baselines)-1])
+	return jointBaselineDecision(view.baselines)
+}
+
+// A surprise consumes a real measurement and advances the cursor. A
+// refusal, timeout or retry stays on its slot and cannot be consumed.
+func advancesBaseline(slot View, a Action) bool {
+	return (a.Kind == ActMove || a.Kind == ActPark) && a.Next.ProofPos == slot.Task.Build.ProofPos+1
+}
+
+// Group surprises only when the full set can advance to implementation.
+// Otherwise stop at the first unresolved slot, retaining later captures.
+func jointBaselineDecision(slots []View) Action {
+	last := Decide(slots[len(slots)-1])
+	if len(slots) == 1 {
+		return last
+	}
+	var reasons []string
+	for _, slot := range slots[:len(slots)-1] {
+		a := Decide(slot)
+		if a.Kind != ActPark {
+			continue
+		}
+		if last.Next.Stage != StageImplement || (last.Kind != ActPark && last.Kind != ActMove) {
+			return a
+		}
+		reasons = append(reasons, a.Reason)
+	}
+	if len(reasons) == 0 {
+		return last
+	}
+	if last.Kind == ActPark {
+		reasons = append(reasons, last.Reason)
+	}
+	next := last.Next
+	next.Held = HeldParked
+	return Action{Kind: ActPark, Next: next, Reason: strings.Join(reasons, "\n")}
 }
 
 func (r *Runner) startBaselines(ctx context.Context, epic store.ChangeRow, slots []View) bool {
