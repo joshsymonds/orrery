@@ -41,7 +41,7 @@ func TestBuildImplementerStartsWithItsBrief(t *testing.T) {
 
 	stdin := filepath.Join(dir, "fakeclaude.stdin")
 	waitUntil(t, func() bool {
-		return fileContains(t, stdin, "Owned files (change only these):")
+		return fileContains(t, stdin, "Owned files:")
 	})
 
 	if !fileContains(t, filepath.Join(dir, "fakeclaude.args"), "--agent "+buildRigRole) {
@@ -51,15 +51,15 @@ func TestBuildImplementerStartsWithItsBrief(t *testing.T) {
 		"Task: " + buildRigTitle,
 		"Deliverable: " + buildRigDeliverable,
 		// The brief's newlines are JSON escapes in the line the fake reads, so the file list is matched with them escaped.
-		`Owned files (change only these):\n- ` + buildRigFile,
+		`Owned files:\n- ` + buildRigFile,
 		"Required gate " + buildRigGate + ":",
-		"The controller runs it after handoff.",
+		"The controller handles the gate. Do not run the gate yourself.",
 		"Claim: " + buildRigRequirement,
 		"Capture: /bin/sh check-build",
 		"Baseline receipt ",
 		" at " + r.base + ": exit 1",
 		"missing wiring.go",
-		"an independent verifier judges the claims from those receipts at release",
+		"The controller collects the required captures at the applicable revisions for independent verification.",
 		"R1: " + buildRigRequirement,
 		"- " + buildRigExclusion,
 	}

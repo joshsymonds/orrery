@@ -1131,6 +1131,9 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	value := r.recordUpkeep(ctx, ended.StructuredOutput)
 	schemaErr := validateReturn(r.schema, value)
 	if schemaErr == nil {
+		value, schemaErr = r.designReturn(value)
+	}
+	if schemaErr == nil {
 		if why := kinds.ReleaseAnswerFailure(r.schema, value); why != "" {
 			schemaErr = errors.New(why)
 		}

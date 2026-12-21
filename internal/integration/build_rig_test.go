@@ -37,7 +37,7 @@ const buildRigRole = "implementer"
 
 // buildRigMarker is the word the fake claude answers with a done return. The task's deliverable carries it, so the
 // implementer's brief is the prompt the fake answers.
-const buildRigMarker = "STEPDONE"
+const buildRigMarker = "ENGINEERDONE"
 
 // The synthetic texts the epic and its task carry. The brief test checks each of them in the prompt the fake reads.
 const (

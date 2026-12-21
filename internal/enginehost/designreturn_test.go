@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
 )
 
 func designSchema(t *testing.T, path string) string {
@@ -110,4 +112,24 @@ func TestDesignReturnKeepsExistingSchemaInterpretation(t *testing.T) {
 	verifyDesignReturn(t, "steelman", earlier, history, history)
 	verifyDesignReturn(t, "", designSchema(t, "../stage/scout.json"),
 		`{"status":"done","answer":"","evidence":[]}`, `"answer":""`)
+}
+
+func TestDesignReturnCorrectionPrecedesIndependentJudge(t *testing.T) {
+	t.Parallel()
+	f := newStepLoopFixture(t, nil)
+	f.run.role = "steelman"
+	f.run.schema = designSchema(t, "../stage/steelman.json")
+	f.run.doneValue = "done"
+	f.run.haiku = &lossFakeHaiku{reply: json.RawMessage(`{"verdict":"met","reason":"complete"}`)}
+	_, done := f.start(t)
+	const ready = `{"status":"done","verdict":"READY","evidence_and_coverage":"a:1"`
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(ready + "}")})
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(ready +
+		`,"strongest_case":"simple","strongest_alternative":"faster"}`)})
+	waitRunEnd(t, done)
+	row := f.row(t)
+	if row.End != "done" || !strings.Contains(row.Result, `"pass":"discovery"`) ||
+		len(row.Verdicts) != 1 || len(f.sessions.continuedTexts()) != 1 {
+		t.Fatalf("end %s return %s verdicts %v continues %v", row.End, row.Result, row.Verdicts, f.sessions.continuedTexts())
+	}
 }

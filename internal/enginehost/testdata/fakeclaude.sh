@@ -672,8 +672,7 @@ pair() {
 }
 
 # stepdone starts a turn, waits until fakeclaude.release exists in its directory, makes an empty commit there, and ends
-# the turn with a success result whose structured output returns that commit as done, with the summary an implementer's
-# return carries.
+# the turn with a success result whose structured output returns that commit as done, unless the Engineer only returns its status.
 stepdone() {
 	turn_open
 	while [ ! -e fakeclaude.release ]; do
@@ -681,7 +680,11 @@ stepdone() {
 	done
 	git -c user.name=fake -c user.email=fake@example.invalid -c commit.gpgsign=false commit -q --allow-empty \
 		-m "fake done $n"
-	structured='{"status":"done","summary":"fake done","commit":"'"$(git rev-parse HEAD)"'"}'
+	if [ "$mode" = engineerdone ]; then
+		structured='{"status":"done"}'
+	else
+		structured='{"status":"done","summary":"fake done","commit":"'"$(git rev-parse HEAD)"'"}'
+	fi
 	turn_close
 }
 
@@ -993,6 +996,7 @@ while next; do
 				*SUBAGENT*) mode=subagent ;;
 				*PAIR*) mode=pair ;;
 				*READDONE*) mode=readdone ;;
+				*ENGINEERDONE*) mode=engineerdone ;;
 				*STEPDONE*) mode=stepdone ;;
 				*JUDGEHOLDS*) mode=judgeholds ;;
 				*JUDGERELEASED*) mode=judgereleased ;;
@@ -1047,7 +1051,7 @@ while next; do
 				subagent) subagent ;;
 				pair) pair ;;
 				readdone) readdone ;;
-				stepdone) stepdone ;;
+				engineerdone|stepdone) stepdone ;;
 				greetingreview) greetingreview ;;
 				memberadmission) memberadmission ;;
 				judgeholds) judgeholds ;;

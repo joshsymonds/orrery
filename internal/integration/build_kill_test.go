@@ -11,7 +11,7 @@ import (
 
 // TestBuildSigkillDuringImplementerStartsItOnce proves that orreryd killed while a task's implementer step runs starts
 // that step once. The restarted orreryd finds the step under its derived id and leaves it running. Once the fake claude
-// is released, the step ends done with a return that names the commit the fake made, the task reaches green at that
+// is released, the step ends done with a status-only return and a checked revision, the task reaches green at that
 // commit, and the epic holds exactly one implementer step.
 func TestBuildSigkillDuringImplementerStartsItOnce(t *testing.T) {
 	t.Parallel()
@@ -89,16 +89,22 @@ func requireBuildStepDone(t *testing.T, dir string, step *v1.Step) string {
 			failed,
 		)
 	}
-	var ret struct {
-		Status string `json:"status"`
-		Commit string `json:"commit"`
-	}
-	if err := json.Unmarshal([]byte(step.GetResult()), &ret); err != nil {
-		t.Fatalf("decode return %q: %v", step.GetResult(), err)
+	var ret map[string]string
+	if err := json.Unmarshal([]byte(step.GetResult()), &ret); err != nil || len(ret) != 1 || ret["status"] != "done" {
+		t.Fatalf("want only done, got %q: %v", step.GetResult(), err)
 	}
 	head := stepReadoptGit(t, dir, "rev-parse", "HEAD")
-	if ret.Status != "done" || ret.Commit != head {
-		t.Fatalf("return = %+v, want status done at HEAD %s", ret, head)
+	var checked string
+	if len(step.GetChecks()) != 0 {
+		round := step.GetChecks()[len(step.GetChecks())-1].GetRound()
+		for _, check := range step.GetChecks() {
+			if check.GetRound() == round && check.GetName() == "head" && check.GetOk() {
+				checked = check.GetDetail()
+			}
+		}
+	}
+	if checked != "HEAD is "+head {
+		t.Fatalf("last head check %q, want HEAD %s", checked, head)
 	}
 	gateChecks := 0
 	for _, check := range step.GetChecks() {

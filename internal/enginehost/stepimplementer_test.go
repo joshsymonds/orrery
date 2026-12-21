@@ -108,7 +108,7 @@ func testEngineerDetachedGate(t *testing.T, candidate string) {
 	_, done := f.start(t)
 	if candidate == "retained" {
 		waitRunEnd(t, done)
-		if row := f.row(t); row.End != stepLoopEndDone || CheckedHead(row) != checked {
+		if row := f.row(t); row.End != stepLoopEndDone || row.CheckedHead() != checked {
 			t.Fatalf("lost retained candidate: %s, %+v", row.End, row.Checks)
 		}
 	} else {
