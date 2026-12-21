@@ -30,7 +30,8 @@ func TestMemberAdmissionDuringSlowReview(t *testing.T) {
 	second := f.nextMemberStep()
 	for i, id := range []string{slow, interactive} {
 		prompt := f.prompt(i)
-		if !strings.Contains(prompt, fmt.Sprintf("row 1 request=%q", id)) || strings.Contains(prompt, "row 2 request=") {
+		if !strings.Contains(prompt, fmt.Sprintf("row 1 request=%q", id)) ||
+			strings.Contains(prompt, "row 2 request=") {
 			t.Fatalf("step %d did not exclusively offer %s", i+1, id)
 		}
 		if key, _, err := cmd.st.LastAttempt(ctx, id); err != nil || key.AttemptID != "" {
