@@ -75,47 +75,30 @@ func Start(getenv func(string) string, repository string, req Request) (engineho
 		Scratch:   true,
 		DoneValue: "done",
 		Role:      "test-runner",
+		Purpose:   "Reproduce at " + req.Revision + ".",
 	}, nil
 }
 
-// Output renders a kept test runner return as "exit <code>: <summary>", then its output on the lines after it, capped
-// at 64 KiB keeping the tail. A return that does not decode renders as the unreadable prefix followed by its raw text,
-// also capped.
+// Output keeps the historical exit line for every actual run and for older
+// blocked reports with a sentinel exit. A new blocker has no command result.
 func Output(result string) string {
-	code, summary, output, err := decodeReturn(result)
-	if err != nil {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(result), &fields) != nil {
 		return tail(unreadablePrefix + result)
 	}
+	var code int
+	var status, summary, output string
+	for key, dst := range map[string]any{
+		"status": &status, "exit_code": &code, "summary": &summary, "output": &output,
+	} {
+		if raw, ok := fields[key]; ok && json.Unmarshal(raw, dst) != nil {
+			return tail(unreadablePrefix + result)
+		}
+	}
+	if status == "blocked" && fields["exit_code"] == nil {
+		return tail("blocked: " + summary)
+	}
 	return tail(fmt.Sprintf("exit %d: %s\n%s", code, summary, output))
-}
-
-// decodeReturn decodes a test runner return's exit code, summary and output from its JSON object. A field the object
-// lacks keeps its zero value, as a struct decode leaves it. Text that is not a JSON object, or a field of the wrong
-// type, is an error. Fields are read by their schema names, not struct tags, because the repository's tag rule is
-// camelCase and the schema's names are snake_case.
-func decodeReturn(result string) (int, string, string, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(result), &fields); err != nil {
-		return 0, "", "", fmt.Errorf("decode return: %w", err)
-	}
-	var (
-		code            int
-		summary, output string
-	)
-	targets := []struct {
-		name string
-		dst  any
-	}{{"exit_code", &code}, {"summary", &summary}, {"output", &output}}
-	for _, target := range targets {
-		raw, ok := fields[target.name]
-		if !ok {
-			continue
-		}
-		if err := json.Unmarshal(raw, target.dst); err != nil {
-			return 0, "", "", fmt.Errorf("decode return field %s: %w", target.name, err)
-		}
-	}
-	return code, summary, output, nil
 }
 
 // tail returns the last maxOutput bytes of text, or text when it is no longer than that. The cut moves forward past

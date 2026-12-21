@@ -483,6 +483,7 @@ func countedSteelmanPasses(
 		if err != nil {
 			return nil, fmt.Errorf("read step %s of design %s: %w", step.Step, step.Design, err)
 		}
+		row.Result = designResult(row)
 		if row.End == "" || row.Result == "" {
 			continue
 		}

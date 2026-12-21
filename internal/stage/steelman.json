@@ -1,27 +1,25 @@
 {
-  "title": "Steelman return",
-  "description": "The steelman's one return per pass. Set status to blocked when verdict is BLOCKED, otherwise done.",
+  "title": "Steelman discovery",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "pass", "verdict", "evidence_and_coverage"],
+  "required": [
+    "status",
+    "evidence_and_coverage"
+  ],
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["done", "blocked"]
-    },
-    "pass": {
-      "type": "string",
-      "enum": ["discovery", "closure"]
+      "enum": [
+        "done",
+        "blocked"
+      ]
     },
     "verdict": {
       "type": "string",
       "enum": [
         "READY",
         "REVISE",
-        "NEEDS_DECISION",
-        "BLOCKED",
-        "STILL_OPEN",
-        "CHANGE_INDUCED_CONCERN"
+        "NEEDS_DECISION"
       ]
     },
     "strongest_case": {
@@ -35,11 +33,13 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "contract", "impact", "evidence", "change"],
+        "required": [
+          "contract",
+          "impact",
+          "evidence",
+          "change"
+        ],
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "contract": {
             "type": "string"
           },
@@ -57,68 +57,10 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["contract", "row"],
-              "properties": {
-                "contract": {
-                  "type": "string"
-                },
-                "row": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "ledger": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "word", "note"],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "word": {
-            "type": "string",
-            "enum": ["satisfied", "not_satisfied"]
-          },
-          "note": {
-            "type": "string"
-          }
-        }
-      }
-    },
-    "concerns": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "contract", "text"],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "contract": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "string"
-          },
-          "change": {
-            "type": "string"
-          },
-          "affects": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["contract", "row"],
+              "required": [
+                "contract",
+                "row"
+              ],
               "properties": {
                 "contract": {
                   "type": "string"
@@ -136,9 +78,6 @@
       "type": "string"
     },
     "not_inspected": {
-      "type": "string"
-    },
-    "asks_for": {
       "type": "string"
     },
     "blocked_on": {

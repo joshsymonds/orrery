@@ -155,12 +155,12 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 		"- contract-a (Contract A, revised, proposed): intent of Contract A, revised\n" +
 		"- contract-b (Contract B, proposed): intent of Contract B\n" +
 		"- draft-alpha (Alpha draft, draft): intent of Alpha draft\n\n" + siblingsCommand
-	want := steelmanContract + "Pass: discovery\n\n" +
+	want := steelmanContract + discoveryContract + "Pass: discovery\n\n" +
 		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-a, contract-b, "+
 			"draft-zeta, draft-alpha") + contracttext.Render(zeta, open) + "\n" + answered + "\n" + siblings
 	wantStart := enginehost.StepStart{
 		Agent: "steelman", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
-		DoneValue: "done", Role: "steelman",
+		DoneValue: "done", Role: "steelman", Purpose: "Challenge the draft agreement.",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
 		t.Fatalf("starts = %+v, want one discovery start with the packet", fx.starter.starts)
@@ -265,7 +265,7 @@ func TestStageSteelmanContractOfOneIsItsOwnPacket(t *testing.T) {
 	if _, err := steelmanPass(t, fx, lone.GetId(), &v1.SteelmanRequest{}); err != nil {
 		t.Fatalf("Steelman on a contract of one: %v", err)
 	}
-	want := steelmanContract + "Pass: discovery\n\n" +
+	want := steelmanContract + discoveryContract + "Pass: discovery\n\n" +
 		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-one") +
 		contracttext.Render(lone, nil)
 	if len(fx.starter.starts) != 1 || fx.starter.starts[0].Prompt != want {
@@ -310,7 +310,7 @@ func TestStageSteelmanPacketNamesEveryRepository(t *testing.T) {
 	if start.Workspace != "/other" {
 		t.Errorf("workspace = %q, want the tested contract's repository /other", start.Workspace)
 	}
-	opening := steelmanContract + "Pass: discovery\n\n" + steelmanRepositories(
+	opening := steelmanContract + discoveryContract + "Pass: discovery\n\n" + steelmanRepositories(
 		"- /other (your working directory is a checkout of it): contract-b",
 		"- /repo (checked out at /repo): contract-a",
 		"- /third (checked out at /third): draft-third",
@@ -431,7 +431,7 @@ func TestStageSteelmanClosurePromptCarriesLedgerAndDelta(t *testing.T) {
 		t.Fatalf("starts = %d, want the one closure start", len(fx.starter.starts))
 	}
 	prompt := fx.starter.starts[0].Prompt
-	if !strings.HasPrefix(prompt, steelmanContract+"Pass: closure\n\n"+
+	if !strings.HasPrefix(prompt, steelmanContract+closureContract+"Pass: closure\n\n"+
 		steelmanRepositories("- /repo (your working directory is a checkout of it): "+contract.GetId())+
 		contracttext.Render(contract, nil)) {
 		t.Fatalf("closure prompt does not open with the closure pass and the packet:\n%s", prompt)
@@ -499,7 +499,7 @@ func TestStageSteelmanFreshWithDeltaRunsDiscovery(t *testing.T) {
 		t.Fatalf("step = %v, want a discovery step, since fresh runs discovery", reply.GetStep())
 	}
 	starts := fx.starter.starts
-	if len(starts) != 1 || !strings.HasPrefix(starts[0].Prompt, steelmanContract+discoveryOpening) ||
+	if len(starts) != 1 || !strings.HasPrefix(starts[0].Prompt, steelmanContract+discoveryContract+discoveryOpening) ||
 		strings.Contains(starts[0].Prompt, "## The delta") {
 		t.Fatalf("starts = %+v, want one discovery start whose prompt holds no delta", starts)
 	}

@@ -102,7 +102,7 @@ func designMembers(record store.DesignRecord) []string {
 // counts. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, as countedSteelmanPasses
 // counts it. A kept return that does not decode is an error.
 func passOf(step store.StepRow) (string, bool, error) {
-	if step.Result == "" {
+	if step.Result = designResult(step); step.Result == "" {
 		return "", false, nil
 	}
 	ret, err := DecodeSteelman(step.Result)
@@ -162,10 +162,18 @@ func (s *Service) startClosure(
 	if err != nil {
 		return nil, err
 	}
+	shown := itemsShownTo(ledger, contract)
+	var offered []string
+	for _, item := range shown {
+		if item.Disposition == store.DispositionOpen || item.Disposition == store.DispositionAdopted {
+			offered = append(offered, item.ID)
+		}
+	}
 	start, err := SteelmanClosureStart(
 		s.cfg.Getenv,
 		workspace,
-		closurePrompt(opening+read.text, frozenLedgerText(itemsShownTo(ledger, contract)), delta),
+		closurePrompt(opening+read.text, frozenLedgerText(shown), delta),
+		offered...,
 	)
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))

@@ -151,7 +151,7 @@ func TestSteelmanStandaloneDiscoveryPerContract(t *testing.T) {
 	if second.GetStep().GetKind() != store.StepDiscovery {
 		t.Fatalf("step on %s = %v, want a discovery, since none of its reads counted", steelmanIDB, second.GetStep())
 	}
-	if !strings.HasPrefix(fx.starter.starts[1].Prompt, steelmanContract+discoveryOpening) {
+	if !strings.HasPrefix(fx.starter.starts[1].Prompt, steelmanContract+discoveryContract+discoveryOpening) {
 		t.Fatalf("the start on %s does not open as a discovery pass", steelmanIDB)
 	}
 

@@ -65,7 +65,7 @@ func TestStageSteelmanPacketGivesAnsweredDecisions(t *testing.T) {
 		"- D4 Which host?\n" +
 		"  Answer: the first\n" +
 		"  Answered by: the conversation, deciding for the owner: The owner decided\n"
-	want := steelmanContract + "Pass: discovery\n\n" +
+	want := steelmanContract + discoveryContract + "Pass: discovery\n\n" +
 		steelmanRepositories("- /repo (your working directory is a checkout of it): "+steelmanIDA) +
 		contracttext.Render(contract, open) + "\n" + answered
 	if len(fx.starter.starts) != 1 {

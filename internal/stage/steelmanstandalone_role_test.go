@@ -18,16 +18,15 @@ func TestSteelmanStandaloneRoleTextAllowsSiblingRead(t *testing.T) {
 		"- `REVISE`: concrete contract changes are required, but no choice from the person is needed.",
 		"- `NEEDS_DECISION`: at least one named choice requires the person's decision " +
 			"before the contract can be accepted.",
-		"- `BLOCKED`: required contract content or evidence is unavailable.",
+		"Orrery records BLOCKED",
 		"- `READY`: every adopted or open item is satisfied, and the delta introduced no material concern.",
 		"- `STILL_OPEN`: one or more adopted or open items are not satisfied; name the exact contract change " +
 			"or decision required in the item's note.",
 		"- `CHANGE_INDUCED_CONCERN`: the delta introduced a new material inconsistency or failure mode; " +
 			"name the changed element and its direct consequence in `concerns`.",
-		"- `BLOCKED`: an input is missing, the contract and the ledger cannot be matched, " +
-			"or the delta is too incomplete to evaluate.",
+		"Use blocked status if the ledger cannot be matched or the delta is too incomplete to evaluate.",
 	} {
-		if !strings.Contains(steelmanContract, phrase) {
+		if !strings.Contains(steelmanContract+discoveryContract+closureContract, phrase) {
 			t.Errorf("the steelman role does not say %q", phrase)
 		}
 	}
