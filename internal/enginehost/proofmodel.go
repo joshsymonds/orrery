@@ -589,11 +589,28 @@ func (m ProofModel) AssessProof(
 			return v.Decision, v.Verdicts, v.Err
 		}
 	}
-	answer, err := m.ask(ctx, j, assessQuestion(expectation), assessFields, nil)
+	question := revisionQuestion(j, assessQuestion(expectation))
+	answer, err := m.ask(ctx, j, question, assessFields, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	return answer.assessment(j, expectation)
+}
+
+// A matching selector is permission to compare two revisions. The producer's
+// result still needs a source-level justification for every receiving witness.
+func revisionQuestion(j proof.Judgment, question string) string {
+	source := j.Request.GetRequest().GetApplicability().GetSource().GetScope().GetCandidate()
+	target := j.Request.GetScope().GetCandidate()
+	if source == "" || target == "" || source == target {
+		return question
+	}
+	return fmt.Sprintf(
+		"%s\nInspect the source diff from %q to %q. For each witness explain in basis why the edits preserve coverage, including code, tests and dependencies. Matching selectors alone are insufficient. If the diff is unavailable or the witness may change, choose MISSING.",
+		question,
+		source,
+		target,
+	)
 }
 
 func assessQuestion(expectation *proof.Record) string {

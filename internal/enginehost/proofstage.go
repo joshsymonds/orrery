@@ -442,7 +442,7 @@ func (o *offers) decideSelections(ctx context.Context, pending []pendingSelectio
 		out := &o.out[i]
 		o.d.choose(ctx, &p.driver, o.in.Floor, p.member, answer, err, out, o.in.Binding.Scope.Fresh, p.excluded)
 		if p.excluded && out.Choice.GetAction() == string(kinds.ActRun) {
-			reassess = append(reassess, p.focusExclusion(answer, out))
+			reassess = append(reassess, focusExclusion(p, answer, out))
 			*out = StageOutcome{}
 			return
 		}
@@ -489,7 +489,7 @@ func exclusionProposal(member StageMember, answer *proof.Record) *v1.ProofRecord
 	return choices[0]
 }
 
-func (p pendingSelection) focusExclusion(first *proof.Record, out *StageOutcome) pendingSelection {
+func focusExclusion(p pendingSelection, first *proof.Record, out *StageOutcome) pendingSelection {
 	req := proto.CloneOf(p.judgment.Request)
 	focus := "Focused reassessment: the first answer did not settle this exclusion"
 	if reason := out.Choice.GetReason(); reason != "" {

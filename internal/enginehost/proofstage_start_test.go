@@ -41,7 +41,7 @@ func (b *selectionBarrier) Offer(
 }
 
 func (b *selectionBarrier) groups() []string {
-	var groups []string
+	groups := make([]string, 0, len(b.sets))
 	for _, set := range b.sets {
 		groups = append(groups, strings.Join(set.Execution.Members, "+"))
 	}
@@ -55,7 +55,7 @@ func changedReaders(t *testing.T, r *proofReplay, recipe string, due, excluded i
 	m := report.Manifest
 	m.Recipe, m.Coverage.Kind, m.Coverage.Members = recipe, "check-changed", nil
 	m.SelectionBases[len(m.SelectionBases)-1] = commitRow(changedPathsInput, "proto/provider.proto")
-	var names []string
+	names := make([]string, 0, due+excluded)
 	for i := range due + excluded {
 		name := fmt.Sprintf("%s-%d", recipe, i)
 		names = append(names, name)
@@ -67,7 +67,7 @@ func changedReaders(t *testing.T, r *proofReplay, recipe string, due, excluded i
 	}
 	m.Coverage.Gaps = proof.InputGaps(m)
 	seal(t, m)
-	var readers []StageMember
+	readers := make([]StageMember, 0, len(names))
 	for _, name := range names {
 		row := cleanSharedMember("gate/"+name, name, r, m, true)
 		c := row.Set.Inputs.Receiver
@@ -89,7 +89,10 @@ func changedGate(t *testing.T) (exclusionRig, *selectionBarrier) {
 		Stage: rig.key.Stage, Gate: rig.key.Gate, Scope: proof.Scope{Required: true, Phases: []string{"check-changed"}},
 	}}
 	b := &selectionBarrier{exclusionScript: rig.model, release: make(chan struct{})}
-	model := rig.replay.host.Services.Model.(ProofModel)
+	model, ok := rig.replay.host.Services.Model.(ProofModel)
+	if !ok {
+		t.Fatal("missing verifier")
+	}
 	model.Steps = b
 	rig.replay.host.Services.Model = model
 	rig.driver.Scheduler = b
@@ -111,7 +114,7 @@ func TestMandatoryGroupsStartDuringReaderSelection(t *testing.T) {
 		// 27 mandatory witnesses, 35 measured exclusions, including a
 		// non-reader on the same manifest as a required group.
 		want := map[string]int{"go-selected": 4, "repository": 2, "proto": 2, "generated": 12, "android": 3, "web": 4}
-		var groups []string
+		groups := make([]string, 0, len(want))
 		for _, recipe := range slices.Sorted(maps.Keys(want)) {
 			excluded := 0
 			if recipe == "web" {
@@ -123,7 +126,7 @@ func TestMandatoryGroupsStartDuringReaderSelection(t *testing.T) {
 		}
 		rig.in.Members = append(rig.in.Members, changedReaders(t, rig.replay, "scans", 0, 19)...)
 		rig.in.Members = append(rig.in.Members, changedReaders(t, rig.replay, "scripts", 0, 15)...)
-		var answers []indexedChoice
+		answers := make([]indexedChoice, 0, 35)
 		for i := range 35 {
 			answers = append(
 				answers,
@@ -201,7 +204,7 @@ func TestMandatoryGroupsRespectSelectionAlternatives(t *testing.T) {
 		if rig.in.Members[1].ready == nil {
 			t.Fatal("missing producer subscription")
 		}
-		var answers []indexedChoice
+		answers := make([]indexedChoice, 0, 4)
 		for i := range 4 {
 			answers = append(
 				answers,
@@ -240,7 +243,8 @@ func TestReaderReassessmentKeepsIndividualDoubts(t *testing.T) {
 	rig, b := changedGate(t)
 	close(b.release)
 	rig.in.Members = changedReaders(t, rig.replay, "scans", 0, 35)
-	var first, second []indexedChoice
+	first := make([]indexedChoice, 0, len(rig.in.Members))
+	second := make([]indexedChoice, 0, len(rig.in.Members))
 	for i := range rig.in.Members {
 		c := indexedChoice{
 			Index:         i + 1,
@@ -304,7 +308,10 @@ func TestMandatoryGroupStartsBeforeRestoredReview(t *testing.T) {
 		rig, b := changedGate(t)
 		r := rig.replay
 		r.auth.Access.Stage = rig.key
-		model := r.host.Services.Model.(ProofModel)
+		model, ok := r.host.Services.Model.(ProofModel)
+		if !ok {
+			t.Fatal("missing verifier")
+		}
 		model.Steps = b.stageProbe
 		r.host.Services.Model = model
 		prior := stageFixture("prior", r)
@@ -351,6 +358,61 @@ func TestMandatoryGroupStartsBeforeRestoredReview(t *testing.T) {
 				len(rig.filing.done),
 				err,
 			)
+		}
+	})
+}
+
+func TestIndependentPriorAssessments(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		release := make(chan struct{})
+		o := offers{priors: make(map[string][]priorChoice), out: make([]StageOutcome, 2), errs: make([]error, 2)}
+		ledgers := make([]*proofReplay, 0, 2)
+		for i, id := range []string{"go", "android"} {
+			rig, b := changedGate(t)
+			r := rig.replay
+			r.auth.Access.Stage = rig.key
+			model, ok := r.host.Services.Model.(ProofModel)
+			if !ok {
+				t.Fatal("missing verifier")
+			}
+			model.Steps = b.stageProbe
+			r.host.Services.Model = model
+			r.entered, r.leave = make(chan struct{}), release
+			ledgers = append(ledgers, r)
+			r.work.Observations[0].Id = id
+			m := stageFixture(id, r)
+			c := m.Set.Inputs.Receiver
+			c.Phase = "check-changed"
+			c.Scope.Base, c.Scope.Candidate = exclusionCommit, exclusionCommit
+			o.key = rig.key
+			o.in.Members = append(o.in.Members, m)
+			p, err := rig.driver.prepareSelection(ctx, r.auth, rig.key, rig.in, m, &o.out[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.index = i
+			answer, err := (proofAnswer{Action: "reuse", Reason: "matching inputs", Basis: "covered", Observation: id}).decision(
+				p.judgment,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.priors[id] = []priorChoice{{p, answer}}
+		}
+		go o.assessPriors(ctx)
+		synctest.Wait()
+		for _, r := range ledgers {
+			if r.calls != 1 {
+				t.Errorf("expected both observations under review, got %d calls on one", r.calls)
+			}
+		}
+		close(release)
+		synctest.Wait()
+		for i, outcome := range o.out {
+			if o.errs[i] != nil || outcome.Review == nil {
+				t.Errorf("row %d review missing: %v", i, o.errs[i])
+			}
 		}
 	})
 }

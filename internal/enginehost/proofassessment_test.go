@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
@@ -232,5 +234,29 @@ func TestBatchAssessmentRespectsSeparateJudgesAndSamples(t *testing.T) {
 	host.Services.Application = ProofApplicability{Model: &newAssessFixture(assessApplies).model}
 	if driver.batchJudge(t.Context()) != nil {
 		t.Fatal("batched across different verifiers")
+	}
+}
+
+func TestRevisionAssessmentNamesSource(t *testing.T) {
+	t.Parallel()
+	f := assessmentFixture(t, func(map[string]any) {})
+	for _, claim := range f.claims {
+		source := claim.Judgment.Request.GetRequest().GetApplicability().Source
+		source.Scope = proto.CloneOf(source.Scope)
+		source.Scope.Candidate = "prior-commit"
+	}
+	if _, err := f.model.AssessProofs(t.Context(), f.claims); err != nil {
+		t.Fatal(err)
+	}
+	single := newAssessFixture(assessApplies)
+	single.judgment.Request.GetRequest().GetApplicability().Source.Scope.Candidate = "prior-commit"
+	if _, _, err := single.assess(t); err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []StepStart{f.probe.starts[0], single.probe.starts[0]} {
+		if !strings.Contains(start.Prompt, "prior-commit") ||
+			!strings.Contains(start.Prompt, "Inspect the source diff") {
+			t.Error("missing revision comparison instruction")
+		}
 	}
 }

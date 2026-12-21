@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,7 +186,7 @@ func TestMixedGateReservationDiscovery(t *testing.T) {
 	first := changedReaders(t, rig.replay, "mandatory", 1, 0)
 	last := changedReaders(t, rig.replay, "optional", 1, 0)
 	last[0].Obligation.GetObligation().Required = false
-	rig.in.Members = append(first, last...)
+	rig.in.Members = slices.Concat(first, last)
 	rig.driver.Scheduler = nil
 	rig.driver.immediate = &RecipeInventory{first: &ProjectRecipes{Stage: rig.key, inventory: make(discoveryResults)}}
 	probes := make(reservationProbes, 2)

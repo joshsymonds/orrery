@@ -76,14 +76,19 @@ func (o *offers) collectPrior(ctx context.Context, p pendingSelection, answer *p
 }
 
 func (o *offers) assessPriors(ctx context.Context) {
-	for _, id := range slices.Sorted(maps.Keys(o.priors)) {
+	// Each group owns distinct rows. Ask about unrelated observations
+	// concurrently, then queue any physical work in stable order.
+	ordered := slices.Sorted(maps.Keys(o.priors))
+	var wg sync.WaitGroup
+	groups := make([]*releaseGroup, 0, len(ordered))
+	for _, id := range ordered {
 		choices := o.priors[id]
 		ids := make([]string, len(choices))
 		for i, c := range choices {
 			ids[i] = c.member.Set.Inputs.Receiver.Obligation
 		}
 		group := newReleaseGroup(o.key, ids, choices[0].driver.batchJudge(ctx))
-		var wg sync.WaitGroup
+		groups = append(groups, group)
 		for i, c := range choices {
 			scoped := group.scope(ctx, ids[i:i+1])
 			wg.Go(func() {
@@ -99,11 +104,11 @@ func (o *offers) assessPriors(ctx context.Context) {
 				)
 			})
 		}
-		wg.Wait()
+	}
+	wg.Wait()
+	for i, group := range groups {
 		group.wait()
-		// A refusal can require physical work. Queue on the Drive goroutine
-		// after each receiver has independently filed its selection.
-		for _, c := range choices {
+		for _, c := range o.priors[ordered[i]] {
 			o.queue(c.index)
 		}
 	}
@@ -151,7 +156,8 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 	summary.GetRequest().Receiver = nil
 	app := summary.GetRequest().GetApplicability()
 	app.Source, app.Required, app.ReceiverManifestId = nil, nil, ""
-	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, batchQuestion, claimsField, rows)
+	question := revisionQuestion(first, batchQuestion)
+	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, question, claimsField, rows)
 	if err != nil {
 		return nil, err
 	}
