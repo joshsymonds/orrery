@@ -200,7 +200,10 @@ func TestBoundedAssessmentQueue(t *testing.T) {
 				if event != "cancel" {
 					close(judgments.release)
 				}
-				<-done
+				report := <-done
+				if event == "pause" && len(report.Tasks) != len(seqs) {
+					t.Errorf("pause lost active or queued observations: %+v", report)
+				}
 				if len(judgments.starts) != taskProofReaders || len(s.parks) != want {
 					t.Fatalf("%s: admitted %v and parked %v", event, judgments.starts, s.parks)
 				}

@@ -40,6 +40,8 @@ func Observation(task store.ChangeTask, base, problem, waiting string) store.Bui
 	return o
 }
 
+const waitForRelease = "pause or park release"
+
 // waitingFor names the event that can advance a quiet unit. A view read
 // failure never reaches here, so cannot masquerade as a deliberate wait.
 func waitingFor(v View, a Action) string {
@@ -47,7 +49,7 @@ func waitingFor(v View, a Action) string {
 	case a.Kind == ActBackoff:
 		return "backoff " + a.Wait.String()
 	case unitStopped(v):
-		return "pause or park release"
+		return waitForRelease
 	case v.Task.Build.Held != "":
 		return fmt.Sprintf("hold %s %s Q%d", v.Task.Build.Held, v.Task.Build.After, v.Task.Build.Question)
 	case v.proofWaiting:

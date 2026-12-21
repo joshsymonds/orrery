@@ -120,11 +120,25 @@ func (d *taskDrive) refresh(ctx context.Context) bool {
 		current.Paused != d.epic.Paused || current.Parked != d.epic.Parked {
 		// A post-action refresh also fences the rest of the initial dispatch
 		// and any queued readers. Only the next drive may use the new source.
+		if (current.Paused || current.Parked != "") && sameBuildSource(d.epic, current) &&
+			current.Branch == d.epic.Branch {
+			d.reportHeld(current)
+		}
 		d.stale = true
 		return false
 	}
 	d.epic = current
 	return true
+}
+
+// A hold retires this drive. The caller still needs an explicit wait
+// for each unfinished assignment, even when its result was discarded.
+func (d *taskDrive) reportHeld(current store.ChangeRow) {
+	for _, task := range current.Tasks {
+		if (d.reading[task.Seq] || d.queued[task.Seq]) && d.current(task) {
+			d.observed[task.Seq] = Observation(task, current.Base, "", waitForRelease)
+		}
+	}
 }
 
 // Advance a single task until it waits, needs a proof read or yields at
