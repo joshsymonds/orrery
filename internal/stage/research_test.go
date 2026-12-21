@@ -25,7 +25,8 @@ const stageDesign = "design-one"
 
 // stageResearchReturn is a scout's return and stageResearchRunnerReturn a test runner's, as the steps keep them.
 const (
-	stageResearchReturn       = `{"status":"done","answer":"Foo calls Bar.","evidence":[],"not_inspected":"generated code"}`
+	stageResearchReturn = `{"status":"done","answer":"Foo calls Bar.","evidence":[],` +
+		`"not_inspected":"generated code"}`
 	stageResearchRunnerReturn = `{"exit_code":0,"summary":"all tests pass","output":"ok  \tpkg\t0.01s"}`
 )
 

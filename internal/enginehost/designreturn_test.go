@@ -22,7 +22,8 @@ func TestDesignReturnAtIngestion(t *testing.T) {
 	runner := designSchema(t, "../testrunner/schema.json")
 	discovery := designSchema(t, "../stage/steelman.json")
 	const research = `{"status":"done","answer":"yes","evidence":["a.go:1"]}`
-	const discoveryStart = `{"status":"done","strongest_case":"one","strongest_alternative":"two","evidence_and_coverage":"a.go:1",`
+	const discoveryStart = `{"status":"done","strongest_case":"one","strongest_alternative":"two",` +
+		`"evidence_and_coverage":"a.go:1",`
 	const finding = `"findings":[{"contract":"R1","impact":"loss","evidence":"a.go:1","change":"fix"}]}`
 	for _, tc := range []struct {
 		name, role, schema, input, want string
@@ -30,7 +31,8 @@ func TestDesignReturnAtIngestion(t *testing.T) {
 		{"source", "scout", scout, research, "actual-sha"},
 		{"invented checkout", "scout", scout, strings.TrimSuffix(research, "}") + `,"checkout":"fake"}`, ""},
 		{"blank answer", "scout", scout, strings.Replace(research, "yes", " ", 1), ""},
-		{"silent failure", "test-runner", runner, `{"status":"done","summary":"failed silently","exit_code":2,"output":""}`, "failed silently"},
+		{"silent failure", "test-runner", runner,
+			`{"status":"done","summary":"failed silently","exit_code":2,"output":""}`, "failed silently"},
 		{"no output", "test-runner", runner, `{"status":"done","summary":"failed","exit_code":2}`, ""},
 		{"no exit", "test-runner", runner, `{"status":"done","summary":"failed","output":"err"}`, ""},
 		{"blocked", "test-runner", runner, `{"status":"blocked","summary":"missing binary"}`, "missing binary"},
@@ -39,9 +41,13 @@ func TestDesignReturnAtIngestion(t *testing.T) {
 		{"ready", "steelman", discovery, discoveryStart + `"verdict":"READY"}`, `"pass":"discovery"`},
 		{"ready with finding", "steelman", discovery, discoveryStart + `"verdict":"READY",` + finding, ""},
 		{"no finding", "steelman", discovery, discoveryStart + `"verdict":"NEEDS_DECISION"}`, ""},
-		{"blocked discovery", "steelman", discovery, `{"status":"blocked","blocked_on":"missing references","evidence_and_coverage":"read draft"}`, `"verdict":"BLOCKED"`},
-		{"empty blocker", "steelman", discovery, `{"status":"blocked","blocked_on":" ","evidence_and_coverage":"read draft"}`, ""},
-		{"contradiction", "steelman", discovery, discoveryStart + `"verdict":"READY","blocked_on":"missing references"}`, ""},
+		{"blocked discovery", "steelman", discovery,
+			`{"status":"blocked","blocked_on":"missing references","evidence_and_coverage":"read draft"}`,
+			`"verdict":"BLOCKED"`},
+		{"empty blocker", "steelman", discovery,
+			`{"status":"blocked","blocked_on":" ","evidence_and_coverage":"read draft"}`, ""},
+		{"contradiction", "steelman", discovery,
+			discoveryStart + `"verdict":"READY","blocked_on":"missing references"}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -52,7 +58,8 @@ func TestDesignReturnAtIngestion(t *testing.T) {
 
 func verifyDesignReturn(t *testing.T, role, schema, input, want string) {
 	t.Helper()
-	r := newStepRun(stepRunConfig{role: role, schema: schema, start: "actual-sha", prompt: "role\n## Checkout\n\norigin behind\n\n## Question\n\nquestion"})
+	r := newStepRun(stepRunConfig{role: role, schema: schema, start: "actual-sha",
+		prompt: "role\n## Checkout\n\norigin behind\n\n## Question\n\nquestion"})
 	value := json.RawMessage(input)
 	err := validateReturn(schema, value)
 	if err == nil {
@@ -101,5 +108,6 @@ func TestDesignReturnKeepsExistingSchemaInterpretation(t *testing.T) {
 	const earlier = `{"type":"object","title":"Steelman return","properties":{"status":{"type":"string"}}}`
 	const history = `{"pass":"discovery","status":"done","verdict":"READY","asks_for":"unchanged"}`
 	verifyDesignReturn(t, "steelman", earlier, history, history)
-	verifyDesignReturn(t, "", designSchema(t, "../stage/scout.json"), `{"status":"done","answer":"","evidence":[]}`, `"answer":""`)
+	verifyDesignReturn(t, "", designSchema(t, "../stage/scout.json"),
+		`{"status":"done","answer":"","evidence":[]}`, `"answer":""`)
 }

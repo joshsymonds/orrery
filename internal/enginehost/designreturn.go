@@ -86,7 +86,9 @@ func checkSteelman(fields, offer map[string]any) error {
 		return err
 	}
 	if fields["status"] == "blocked" {
-		for _, key := range []string{"verdict", "strongest_case", "strongest_alternative", "findings", "ledger", "concerns", "asks_for"} {
+		for _, key := range []string{
+			"verdict", "strongest_case", "strongest_alternative", "findings", "ledger", "concerns", "asks_for",
+		} {
 			if _, ok := fields[key]; ok {
 				return fmt.Errorf("omit %s when blocked", key)
 			}
