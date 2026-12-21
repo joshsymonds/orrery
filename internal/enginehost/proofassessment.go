@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
-	"sync"
 
 	"google.golang.org/protobuf/proto"
 
@@ -78,14 +76,22 @@ func (o *offers) addPrior(id string, c priorChoice) {
 	o.priors[id] = append(o.priors[id], c)
 }
 
+type priorResult struct {
+	index int
+	out   StageOutcome
+	err   error
+}
+
+// A decision on one observation must not block a different recipe. Only
+// Drive mutates the inventory of pending siblings and decides what can launch.
 func (o *offers) assessPriors(ctx context.Context) {
-	// Each group owns distinct rows. Ask about unrelated observations
-	// concurrently, then queue any physical work in stable order.
-	ordered := slices.Sorted(maps.Keys(o.priors))
-	var wg sync.WaitGroup
-	groups := make([]*releaseGroup, 0, len(ordered))
-	for _, id := range ordered {
-		choices := o.priors[id]
+	if len(o.priors) == 0 {
+		return
+	}
+	done := make(chan priorResult)
+	groups := make([]*releaseGroup, 0, len(o.priors))
+	var count int
+	for _, choices := range o.priors {
 		ids := make([]string, len(choices))
 		for i, c := range choices {
 			ids[i] = c.member.Set.Inputs.Receiver.Obligation
@@ -93,31 +99,28 @@ func (o *offers) assessPriors(ctx context.Context) {
 		group := newReleaseGroup(o.key, ids, choices[0].driver.batchJudge(ctx))
 		groups = append(groups, group)
 		for i, c := range choices {
+			count++
 			scoped := group.scope(ctx, ids[i:i+1])
-			wg.Go(func() {
-				defer group.leave(ids[i : i+1])
+			result := priorResult{index: c.index, out: o.out[c.index]}
+			o.wg.Go(func() {
 				if c.saved {
-					o.errs[c.index] = o.resumeReuse(scoped, c.pendingSelection)
-					return
+					result.err = o.resumeReuse(scoped, c.pendingSelection, &result.out)
+				} else {
+					result.err = o.d.applySelection(scoped, o.key, o.in, c.pendingSelection, c.answer, nil, &result.out)
 				}
-				o.errs[c.index] = o.d.applySelection(
-					scoped,
-					o.key,
-					o.in,
-					c.pendingSelection,
-					c.answer,
-					nil,
-					&o.out[c.index],
-				)
+				group.leave(ids[i : i+1])
+				done <- result
 			})
 		}
 	}
-	wg.Wait()
-	for i, group := range groups {
-		group.wait()
-		for _, c := range o.priors[ordered[i]] {
-			o.queue(c.index)
-		}
+	for range count {
+		r := <-done
+		o.out[r.index], o.errs[r.index] = r.out, r.err
+		o.queue(r.index)
+		o.flush(ctx, false)
+	}
+	for _, g := range groups {
+		g.wait()
 	}
 }
 

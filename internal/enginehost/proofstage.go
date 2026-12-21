@@ -219,18 +219,22 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 			o.addPrior(choice.Coverage.Members[0], priorChoice{pendingSelection: p})
 			continue
 		}
-		o.errs[p.index] = o.resumeReuse(ctx, p)
+		o.errs[p.index] = o.resumeReuse(ctx, p, &o.out[p.index])
 	}
 	return pending
 }
 
-func (o *offers) resumeReuse(ctx context.Context, p pendingSelection) error {
-	out := &o.out[p.index]
+func (o *offers) resumeReuse(ctx context.Context, p pendingSelection, out *StageOutcome) error {
 	choice := out.Choice
 	out.Choice = nil
 	p.driver.tryReuse(ctx, p.member, choice, out)
 	if out.Choice == nil {
-		return fmt.Errorf("resume %s from %s: %w", choice.ObligationId, choice.Coverage.Members[0], proof.ErrUnavailable)
+		return fmt.Errorf(
+			"resume %s from %s: %w",
+			choice.ObligationId,
+			choice.Coverage.Members[0],
+			proof.ErrUnavailable,
+		)
 	}
 	return o.d.commitSelection(ctx, o.key, p, out)
 }
@@ -609,9 +613,10 @@ func (d ProofStageDriver) decideBatch(
 
 func (p *pendingSelection) citesPrior(c *v1.ProofRecord_Disposition) bool {
 	ids := c.GetCoverage().GetMembers()
-	return c.GetAction() == selectionReuse && len(ids) == 1 && slices.ContainsFunc(p.member.Prior, func(prior proof.RecordedObservation) bool {
-		return prior.Observation.GetId() == ids[0]
-	})
+	return c.GetAction() == selectionReuse && len(ids) == 1 &&
+		slices.ContainsFunc(p.member.Prior, func(prior proof.RecordedObservation) bool {
+			return prior.Observation.GetId() == ids[0]
+		})
 }
 
 // reusing reports whether answers[i] settles its selection by reuse, which needs a review.

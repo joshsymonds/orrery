@@ -615,7 +615,6 @@ func revisionQuestion(j proof.Judgment, question string) string {
 		sourceChanges(j.Citations, app.SourceManifestId, app.ReceiverManifestId),
 		changedInputs,
 	)
-
 }
 
 func assessQuestion(expectation *proof.Record) string {

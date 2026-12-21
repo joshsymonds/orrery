@@ -39,17 +39,7 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 		if o.Subscribers > 0 {
 			row += fmt.Sprintf(" subscribers=%d oldest=%v", o.Subscribers, o.DemandSince)
 		}
-		if !visibleSeries(o) {
-			offers[i].Series = nil
-			o.Series = nil
-		}
-		profile, err := memberProfile(o)
-		if len(o.Series) > 0 && (len(row)+len(profile)+len(" \n") > limit || !profileMatches(profile, o.Series)) {
-			// The current command can still be judged normally.
-			offers[i].Series = nil
-			o.Series = nil
-			profile, err = memberProfile(o)
-		}
+		profile, err := visibleProfile(&offers[i], limit-len(row)-len(" \n"))
 		if err != nil {
 			return "", 0, err
 		}
@@ -75,6 +65,22 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 		out.WriteString(row)
 	}
 	return out.String(), len(offers), nil
+}
+
+func visibleProfile(offer *grants.MemberOffer, budget int) (string, error) {
+	o := *offer
+	if !visibleSeries(o) {
+		offer.Series = nil
+		o.Series = nil
+	}
+	profile, err := memberProfile(o)
+	if len(o.Series) > 0 && (len(profile) > budget || !profileMatches(profile, o.Series)) {
+		// The current command can still be judged normally.
+		offer.Series = nil
+		o.Series = nil
+		profile, err = memberProfile(o)
+	}
+	return profile, err
 }
 
 // A masked or clipped plan cannot authorize future argv. Fall back to the

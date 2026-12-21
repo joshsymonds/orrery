@@ -13,6 +13,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -227,7 +228,8 @@ func TestMandatoryGroupsRespectSelectionAlternatives(t *testing.T) {
 		if got := b.groups(); !slices.Equal(got, []string{"peer-0", "sample-0", "sample-1"}) {
 			t.Errorf("during judgment got %v", got)
 		}
-		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Index":`) != 3 || strings.Contains(b.prompts[0], `"Member":"mixed-0"`) ||
+		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Index":`) != 3 ||
+			strings.Contains(b.prompts[0], `"Member":"mixed-0"`) ||
 			!strings.Contains(b.prompts[0], "Matching producer") {
 			t.Errorf("expected judgment for producer, optional mixed sibling and unknown inputs")
 		}
@@ -368,7 +370,9 @@ func TestIndependentPriorAssessments(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		release := make(chan struct{})
+		scheduler := &setRecorder{}
 		o := offers{priors: make(map[string][]priorChoice), out: make([]StageOutcome, 2), errs: make([]error, 2)}
+		o.d.Scheduler = scheduler
 		ledgers := make([]*proofReplay, 0, 2)
 		for i, id := range []string{"go", "android"} {
 			rig, b := changedGate(t)
@@ -381,6 +385,10 @@ func TestIndependentPriorAssessments(t *testing.T) {
 			model.Steps = b.stageProbe
 			r.host.Services.Model = model
 			r.entered, r.leave = make(chan struct{}), release
+			if i == 0 {
+				r.leave = make(chan struct{})
+				r.check = func(proof.RunAuthority, string, string, *v1.ProofRecord_Consumer) error { return proof.ErrStale }
+			}
 			ledgers = append(ledgers, r)
 			r.work.Observations[0].Id = id
 			m := stageFixture(id, r)
@@ -409,10 +417,16 @@ func TestIndependentPriorAssessments(t *testing.T) {
 				t.Errorf("expected both observations under review, got %d calls on one", r.calls)
 			}
 		}
+		close(ledgers[0].leave)
+		synctest.Wait()
+		if len(scheduler.sets) != 1 {
+			t.Errorf("independent refusal held back by another observation, offers=%d", len(scheduler.sets))
+		}
 		close(release)
 		synctest.Wait()
 		for i, outcome := range o.out {
-			if o.errs[i] != nil || outcome.Review == nil {
+			if o.errs[i] != nil || (i == 1 && outcome.Review == nil) ||
+				(i == 0 && outcome.Choice.GetAction() != "run") {
 				t.Errorf("row %d review missing: %v", i, o.errs[i])
 			}
 		}
@@ -429,13 +443,21 @@ func TestIneligibleCitationCannotDelayOffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, err := (proofAnswer{Action: "reuse", Reason: "history", Basis: "covered", Observation: "other"}).decision(p.judgment)
+	answer, err := (proofAnswer{Action: "reuse", Reason: "history", Basis: "covered", Observation: "other"}).decision(
+		p.judgment,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var events []string
 	model := &citationModel{answer: answer}
-	ProofStageDriver{}.decideBatch(t.Context(), model, []pendingSelection{p}, func() { events = append(events, "flush") }, func(pendingSelection, *proof.Record, error) { events = append(events, "apply") })
+	ProofStageDriver{}.decideBatch(
+		t.Context(),
+		model,
+		[]pendingSelection{p},
+		func() { events = append(events, "flush") },
+		func(pendingSelection, *proof.Record, error) { events = append(events, "apply") },
+	)
 	if !slices.Equal(events, []string{"apply", "flush"}) {
 		t.Fatal(events)
 	}
