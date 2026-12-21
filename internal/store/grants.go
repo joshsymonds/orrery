@@ -121,7 +121,10 @@ func (s *Store) AddWriterGrant(ctx context.Context, row GrantRow, a WriterAdmiss
 		// Open commands sort first, then ended commands newest first. Never
 		// inherit permission past another open command, stop, loss or timeout.
 		const currentAndPrevious = 2
-		runs, err := q.WriterCommands(ctx, sqlcgen.WriterCommandsParams{Session: writer.Step, MaxRows: currentAndPrevious})
+		runs, err := q.WriterCommands(
+			ctx,
+			sqlcgen.WriterCommandsParams{Session: writer.Step, MaxRows: currentAndPrevious},
+		)
 		if err != nil {
 			return fmt.Errorf("read writer command sequence: %w", err)
 		}

@@ -37,7 +37,8 @@ func (q Request) fromWriter() bool {
 	w, p := q.Writer, q.Provenance
 	return w.Step != "" && q.Host == w.Host && q.Workspace == w.Workspace && q.Repository == w.Workspace && q.Epic == w.Epic &&
 		q.SignalID != "" && q.SignalID == q.Ref && p.GetSession() == w.Step && p.GetRole() == w.Agent &&
-		p.GetProject() != "" && p.GetEnvironment() != "" &&
+		p.GetProject() != "" &&
+		p.GetEnvironment() != "" &&
 		p.GetWorkload() != ""
 }
 
