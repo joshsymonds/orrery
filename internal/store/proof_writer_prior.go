@@ -23,14 +23,19 @@ type writerGate struct {
 	progress map[string]proof.StageProgress
 }
 
+func (owner *stageOwner) canReuseWriterChecks() bool {
+	spec := owner.spec
+	return spec.WriterStep != "" && spec.Provisional && spec.TaskStage == "" && spec.Requirement == "" &&
+		len(spec.Delivery)+len(spec.Overlay) == 0 && spec.Claim == nil && owner.snapshot != "" &&
+		shareableBinding(owner.binding) && !owner.binding.Scope.Always
+}
+
 // Only checkStage grants live authority. A historical writer can supply a
 // physical observation, never permission to run, write or reopen its task.
 func (g *proofGraph) writerStages(ctx context.Context) (gates []writerGate, err error) {
 	want := g.owner.spec
 	current := g.writerOrder[g.owner.key.Key()]
-	if current == 0 || want.WriterStep == "" || !want.Provisional || want.TaskStage != "" || want.Requirement != "" ||
-		len(want.Delivery)+len(want.Overlay) > 0 || want.Claim != nil || g.owner.snapshot == "" ||
-		!shareableBinding(g.owner.binding) || g.owner.binding.Scope.Always {
+	if current == 0 || !g.owner.canReuseWriterChecks() {
 		return nil, nil
 	}
 	rows, err := g.tx.QueryContext(
@@ -106,7 +111,8 @@ func sameWriterGate(raw string, old, current proof.ActivationSpec) bool {
 func (g *proofGraph) registeredWriter(id, head string, raw []byte, step sqlcgen.StepDetail) *proofGraph {
 	var saved struct {
 		proof.ActivationSpec
-		Owner string `json:"ownerSHA256"`
+		// Unmarshal folds case. The ledger comparison below requires the original ownerSHA256 spelling.
+		Owner string `json:"ownerSha256"`
 	}
 	if json.Unmarshal(raw, &saved) != nil || saved.Owner == "" || saved.Candidate != head ||
 		step.ReadOnly || step.Host != saved.Host || step.Revision != saved.ExecutionBase ||
@@ -151,6 +157,12 @@ func writerInputs(side proof.ApplicationSide) proof.ResolvedInputs {
 		InputRequest: proof.InputRequest{Receiver: side.Obligation.GetObligation().Consumer},
 		Actual:       side.Manifest.GetManifest(),
 	}
+}
+
+func (g *proofGraph) compatibleWriterChecks(chain proof.ApplicationEvidence) bool {
+	return proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
+		proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
+		proof.ComparableWriterChecks(g.owner.spec.ExecutionBase, writerInputs(chain.Source), writerInputs(chain.Receiver))
 }
 
 func (g *proofGraph) writerHistory(ctx context.Context) ([]writerGate, error) {
@@ -212,32 +224,47 @@ func (g *proofGraph) writerPriors(
 			!g.owner.accepts(in.Receiver) {
 			continue
 		}
-		source, p := writerProducer(gates, in.Receiver)
-		if source == nil {
-			continue
+		prior, priorErr := g.writerPrior(ctx, gates, in)
+		if priorErr != nil {
+			return priorErr
 		}
-		app := g.nodes[p.ApplicationID].GetResult().GetApplicability()
-		obs := g.nodes[app.ObservationIds[0]]
-		m, manifestErr := source.fullManifest(ctx, obs.GetObservation().ManifestId)
-		if manifestErr != nil {
-			return manifestErr
+		if prior.Observation != nil {
+			out[id] = []proof.RecordedObservation{prior}
 		}
-		before := proof.ResolvedInputs{
-			InputRequest: proof.InputRequest{Receiver: app.Receiver},
-			Actual:       m.GetManifest(),
-		}
-		if !proof.ComparableWriterChecks(g.owner.spec.ExecutionBase, before, in) {
-			continue
-		}
-		if checkErr := source.verifyPrior(ctx, &p, app.Receiver, obs.Id); checkErr != nil {
-			if unavailablePeer(checkErr) {
-				continue
-			}
-			return checkErr
-		}
-		out[id] = []proof.RecordedObservation{{Observation: obs, Attempt: g.nodes[obs.GetObservation().AttemptId]}}
 	}
 	return nil
+}
+
+func (g *proofGraph) writerPrior(
+	ctx context.Context,
+	gates []writerGate,
+	in proof.ResolvedInputs,
+) (proof.RecordedObservation, error) {
+	var none proof.RecordedObservation
+	source, p := writerProducer(gates, in.Receiver)
+	if source == nil {
+		return none, nil
+	}
+	app := g.nodes[p.ApplicationID].GetResult().GetApplicability()
+	obs := g.nodes[app.ObservationIds[0]]
+	m, err := source.fullManifest(ctx, obs.GetObservation().ManifestId)
+	if err != nil {
+		return none, err
+	}
+	before := proof.ResolvedInputs{
+		InputRequest: proof.InputRequest{Receiver: app.Receiver},
+		Actual:       m.GetManifest(),
+	}
+	if !proof.ComparableWriterChecks(g.owner.spec.ExecutionBase, before, in) {
+		return none, nil
+	}
+	if checkErr := source.verifyPrior(ctx, &p, app.Receiver, obs.Id); checkErr != nil {
+		if unavailablePeer(checkErr) {
+			return none, nil
+		}
+		return none, checkErr
+	}
+	return proof.RecordedObservation{Observation: obs, Attempt: g.nodes[obs.GetObservation().AttemptId]}, nil
 }
 
 // Never search past a failure, missing review or unresolved gate. A reused
@@ -265,15 +292,15 @@ func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, p
 	return nil, proof.StageProgress{}
 }
 
-func (source *proofGraph) writerReceiver(c, receiver *proofConsumer) bool {
-	if c == nil || receiver == nil || !proto.Equal(c.Scope, source.in.Scope) || c.Requirement != "" ||
-		!source.owner.accepts(c) {
+func (g *proofGraph) writerReceiver(c, receiver *proofConsumer) bool {
+	if c == nil || receiver == nil || !proto.Equal(c.Scope, g.in.Scope) || c.Requirement != "" ||
+		!g.owner.accepts(c) {
 		return false
 	}
 	want := proto.CloneOf(receiver)
-	want.Scope, want.TaskVersion, want.TaskTry = source.in.Scope, c.TaskVersion, c.TaskTry
-	ob, _, err := source.obligation(c)
-	return err == nil && !ob.Scope.Always && !ob.Scope.Fresh && !ob.Scope.AfterRelease && source.priorReceiver(c, want)
+	want.Scope, want.TaskVersion, want.TaskTry = g.in.Scope, c.TaskVersion, c.TaskTry
+	ob, _, err := g.obligation(c)
+	return err == nil && !ob.Scope.Always && !ob.Scope.Fresh && !ob.Scope.AfterRelease && g.priorReceiver(c, want)
 }
 
 func (g *proofGraph) writerSource(
@@ -289,8 +316,8 @@ func (g *proofGraph) writerSource(
 	if source == nil || !source.local(app.ObservationId, "observation") {
 		return nil, proof.ErrForbidden
 	}
-	if err = source.verifyPrior(ctx, &p, app.Source, app.ObservationId); err != nil {
-		return nil, err
+	if checkErr := source.verifyPrior(ctx, &p, app.Source, app.ObservationId); checkErr != nil {
+		return nil, checkErr
 	}
 	return source, nil
 }

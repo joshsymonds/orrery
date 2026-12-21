@@ -124,7 +124,10 @@ func measuredWriter(t *testing.T) *groupStage {
 	w := writerMeasurements{s.placement}
 	s.driver.StageService = w
 	s.runs.Services.Resolver = w
-	app := s.runs.Services.Application.(enginehost.ProofApplicability)
+	app, ok := s.runs.Services.Application.(enginehost.ProofApplicability)
+	if !ok {
+		t.Fatalf("expected enginehost.ProofApplicability, got %T", s.runs.Services.Application)
+	}
 	app.Resolver = w
 	s.runs.Services.Application = app
 	return s

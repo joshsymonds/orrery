@@ -276,13 +276,7 @@ func (g *proofGraph) compatibleSource(source *proofGraph, chain proof.Applicatio
 		return true
 	}
 	if g.owner.key.Stage == writerGateStage && source.owner.key.Activation != g.owner.key.Activation {
-		return proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
-			proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
-			proof.ComparableWriterChecks(
-				g.owner.spec.ExecutionBase,
-				writerInputs(chain.Source),
-				writerInputs(chain.Receiver),
-			)
+		return g.compatibleWriterChecks(chain)
 	}
 	if source.in.Scope.Change != g.in.Scope.Change {
 		measurement := proof.Measurement(chain.Source.Manifest.GetManifest())

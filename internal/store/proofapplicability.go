@@ -514,26 +514,30 @@ func (graph *proofGraph) applicationSource(
 	app *v1.ProofRecord_Applicability,
 	receiver *proofConsumer,
 ) (*proofGraph, error) {
-	if graph.owner != nil && graph.local(app.ObservationId, "observation") &&
-		proto.Equal(graph.in.Scope, app.Source.GetScope()) {
+	scope := app.Source.GetScope()
+	if graph.owner == nil {
+		return graph.historical(ctx, scope)
+	}
+	if graph.local(app.ObservationId, "observation") && proto.Equal(graph.in.Scope, scope) {
 		return graph, nil
 	}
-	if graph.owner != nil && graph.owner.key.Stage == writerGateStage && !graph.owner.owns(app.ObservationId) {
-		return graph.writerSource(ctx, app, receiver)
+	stage := graph.owner.key.Stage
+	if !graph.owner.owns(app.ObservationId) {
+		if stage == writerGateStage {
+			return graph.writerSource(ctx, app, receiver)
+		}
+		if graph.priorReceiver(app.Source, receiver) {
+			return graph.priorSource(ctx, app)
+		}
 	}
-	if graph.owner != nil && graph.priorReceiver(app.Source, receiver) && !graph.owner.owns(app.ObservationId) {
-		return graph.priorSource(ctx, app)
-	}
-	if graph.owner != nil && app.Source.GetScope().GetChange() != graph.in.Scope.Change &&
-		app.Source.GetRequirement() == "" &&
-		receiver.GetRequirement() == "" &&
-		(graph.owner.key.Stage == integrateKind || graph.owner.key.Stage == TakeMainKind) {
-		if app.Source.GetScope() == nil {
+	if scope.GetChange() != graph.in.Scope.Change && app.Source.GetRequirement() == "" &&
+		receiver.GetRequirement() == "" && (stage == integrateKind || stage == TakeMainKind) {
+		if scope == nil {
 			return nil, proof.ErrForbidden
 		}
 		return graph.peerSource(ctx, app, receiver)
 	}
-	return graph.historical(ctx, app.Source.GetScope())
+	return graph.historical(ctx, scope)
 }
 
 // StageReport reads the command and stdout from the same verified member.

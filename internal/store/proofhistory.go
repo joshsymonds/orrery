@@ -186,14 +186,7 @@ func (g *proofGraph) load(ctx context.Context) error {
 		g.nodes[record.Id] = record
 		if record.GetManifest() != nil {
 			g.inventory[record.Id] = true
-			if g.writerOrder != nil && strings.HasPrefix(entry.write, stageWritePrefix) {
-				// The first inventory write orders candidates across writer
-				// handoffs, where round numbers start over.
-				stage, _, _ := strings.Cut(strings.TrimPrefix(entry.write, stageWritePrefix), "/")
-				if g.writerOrder[stage] == 0 {
-					g.writerOrder[stage] = entry.seq
-				}
-			}
+			g.indexWriterStage(entry)
 		}
 		if g.owner != nil {
 			g.owner.writes[record.Id] = entry.write
@@ -203,6 +196,22 @@ func (g *proofGraph) load(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// The first inventory write orders candidates across writer handoffs,
+// where round numbers start over.
+func (g *proofGraph) indexWriterStage(entry historyProof) {
+	if g.writerOrder == nil {
+		return
+	}
+	write, ok := strings.CutPrefix(entry.write, stageWritePrefix)
+	if !ok {
+		return
+	}
+	stage, _, _ := strings.Cut(write, "/")
+	if g.writerOrder[stage] == 0 {
+		g.writerOrder[stage] = entry.seq
+	}
 }
 
 // fullManifest resolves only historical bodies, once per graph. New records

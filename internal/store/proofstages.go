@@ -289,17 +289,19 @@ func (g *proofGraph) registerOwner(ctx context.Context) error {
 	return (stageLedger{q: g.q, snapshot: owner.snapshot, source: owner.source}).register(ctx, owner.key.Activation)
 }
 
+func matchesProofEpic(epic sqlcgen.Epic, spec proof.ActivationSpec) bool {
+	return epic.SupersededBy == "" && epic.Phase != PhaseHeld && epic.Phase != PhaseClosedAbandoned &&
+		epic.Phase != PhaseClosedSuperseded && (spec.Task != "" || epic.StoredBase == spec.ExecutionBase) &&
+		spec.InputDigest != "" && spec.ResolutionDigest != ""
+}
+
 func (g *proofGraph) liveOwner(ctx context.Context) error {
 	spec := g.owner.spec
 	epic, err := g.q.GetEpic(ctx, spec.Change)
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if epic.SupersededBy != "" || epic.Phase == PhaseHeld || epic.Phase == PhaseClosedAbandoned ||
-		epic.Phase == PhaseClosedSuperseded ||
-		spec.Task == "" && epic.StoredBase != spec.ExecutionBase ||
-		spec.InputDigest == "" ||
-		spec.ResolutionDigest == "" {
+	if !matchesProofEpic(epic, spec) {
 		return proof.ErrStale
 	}
 	if g.owner.fulfillment || g.owner.key.Stage == fulfillmentStage {
