@@ -362,7 +362,8 @@ func judgeHoldsReason(result string) string {
 func judgeFailsReason(ret verdictReturn) string {
 	first := ret.Results[0]
 	i := slices.IndexFunc(ret.Findings, func(f verdictFinding) bool {
-		return citesResult([]verdictFinding{f}, 0, first.Assertion, "")
+		return f.Citation == gateCitation(1, first.Kind, first.Assertion) ||
+			citesResult([]verdictFinding{f}, 0, first.Assertion, "")
 	})
 	if i < 0 {
 		return first.Evidence

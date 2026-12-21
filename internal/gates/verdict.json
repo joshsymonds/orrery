@@ -10,15 +10,14 @@
     },
     "findings": {
       "type": "array",
-      "description": "One candidate defect per fails result, citing that assertion. An empty array means no assertion failed.",
+      "description": "Cite each failed assertion by position. Report each distinct defect once.",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "claim", "citation", "location", "evidence", "verify_by"],
+        "required": ["claim", "citation", "location", "evidence", "verify_by"],
         "properties": {
-          "id": {"type": "string"},
           "claim": {"type": "string"},
-          "citation": {"type": "string"},
+          "citation": {"type": "string", "description": "The failed assertion number, e.g. #1."},
           "location": {"type": "string"},
           "evidence": {"type": "string"},
           "verify_by": {"type": "string"},
@@ -47,7 +46,7 @@
     },
     "test_runner_requests": {
       "type": "array",
-      "description": "Commands for the engine to run, each with sh -c in a fresh worktree at its revision, empty for the revision under review. Their output is sent back for the gate to judge again; a request already run at the same revision is not run again.",
+      "description": "Commands for the engine to run, each with sh -c in a fresh worktree at its revision, empty for the revision under review. Their output is sent back for the gate to judge again; repeated outcomes at the same revision stop reruns.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -66,8 +65,6 @@
         "additionalProperties": false,
         "required": ["result", "evidence"],
         "properties": {
-          "assertion": {"type": "string", "description": "Optional. The engine fills in the text of the assertion at this position."},
-          "kind": {"type": "string", "description": "Optional. The engine fills in the kind of the assertion at this position."},
           "result": {"type": "string", "enum": ["holds", "fails", "undetermined"]},
           "evidence": {"type": "string"}
         }

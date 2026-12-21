@@ -382,7 +382,7 @@ func TestStepsStartAgentGateFailedAssertionEndsGateFailed(t *testing.T) {
 	raw := verdictTestJSON(t, "done", []verdictTestEntry{
 		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
 		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
-	}, []verdictTestFinding{verdictTestCiting(verdictTestMust)})
+	}, []verdictTestFinding{verdictTestCiting("#1")})
 	step.Observer.Return(session.TurnEnded{StructuredOutput: raw})
 	stepStartAwait(t, engineOf(f.steps), "the step to end", func() bool {
 		row, err := f.steps.Status(t.Context(), id)
@@ -398,9 +398,9 @@ func TestStepsStartAgentGateFailedAssertionEndsGateFailed(t *testing.T) {
 		t.Fatalf("end = %q status %q reason %q, want gate_failed done with reason %q",
 			row.End, row.Status, row.Reason, reason)
 	}
-	if row.Result != string(raw) {
-		t.Errorf("result = %s, want the return kept as %s", row.Result, raw)
-	}
+	want := verdictTestHolds()
+	want[0].Result = "fails"
+	checkKeptGateResults(t, row, want)
 }
 
 func TestStepsStartGateWithoutAgentLeavesNoAgentGate(t *testing.T) {

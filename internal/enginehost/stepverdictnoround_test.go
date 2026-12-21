@@ -20,7 +20,7 @@ func verdictNoRoundFails(t *testing.T) json.RawMessage {
 			verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
 			verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
 		},
-		[]verdictTestFinding{verdictTestCiting(verdictTestMust)})
+		[]verdictTestFinding{verdictTestCiting("#1")})
 	if err := validateReturn(gates.VerdictSchema, raw); err != nil {
 		t.Fatalf("fails return does not pass the verdict schema: %v", err)
 	}

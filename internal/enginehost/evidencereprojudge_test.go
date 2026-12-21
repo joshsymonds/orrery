@@ -64,7 +64,8 @@ func TestReproJudgePromptCarriesWhatTheJudgeRulesOn(t *testing.T) {
 	}
 	wants := []string{
 		"Decide whether this reproduction contradicts red: do the tests fail to prove the change",
-		"as a refactor, rename or removal task's tests are, do not contradict red by passing there",
+		"refactor, rename or removal, do not contradict red merely by passing",
+		"A zero exit alone cannot establish that", "undetermined and name the missing evidence",
 		"on the base base-1 with only the test files of the commit commit-1 laid over it",
 		"Task T4: Rename Widget\nSpec: version 2 of T4 is this task's current spec",
 		"\nDeliverable: Rename Widget to Gadget everywhere\n",
