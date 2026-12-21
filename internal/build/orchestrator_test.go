@@ -1039,18 +1039,15 @@ func TestAnsweredFollowsReplacementsToTheirAnswerOrTheirOvertaking(t *testing.T)
 func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"An implementer declares each file it changes beyond the task's list in declared_files, with its reason, and " +
-			"that file becomes the task's own.",
-		"orreryd carries out every grant that adds files, however many came before",
-		"orreryd carries out every decision you return, however many came before, except a rerun, grant or " +
-			"re_brief that would send the implementer back exactly as one it carried out since the task last parked " +
-			"or asked did",
-		"That one is not carried out, and orreryd hands the task to the planner with that fact.",
-		"A turn that ends with no decision, or whose decision orreryd refuses when it carries it out because the " +
-			"state changed while it ran, ends no try: orreryd runs you again on the state as it is then",
-		"A turn that ends as an earlier one on the same request or failure did, the same way or refused alike, hands " +
-			"the task to the planner.",
-		"A blocked return decides nothing and ends no try: orreryd wakes the planner with your evidence",
+		"The implementer declares each additional file in declared_files with its reason.",
+		"A successful handoff passes the ownership checks and that file becomes the task's own.",
+		"Each valid grant is considered regardless of earlier grants.",
+		"There is no decision count limit.",
+		"Since the last park or ask, repeating a continuation with the same decision, writer, effective spec, waits, " +
+			"tree and request or failure sends the task to the planner without spending a try.",
+		"A turn with no decision or a ruling refused on changed state ends no try and runs again on current facts.",
+		"A repeated such end or refusal on the same state goes to the planner.",
+		"A blocked return decides nothing and ends no try.",
 	} {
 		if !strings.Contains(OrchestratorRole, want) {
 			t.Errorf("orchestrator role does not say %q", want)

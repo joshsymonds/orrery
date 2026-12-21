@@ -150,19 +150,15 @@ func TestOrchestratorWatchRoleIsSpeedFirstAndAnswersAnEscalationByItsWatch(t *te
 	t.Parallel()
 	for _, want := range []string{
 		"The Change's speed comes first.",
-		"The Watch section gives the step's start, end and wall time, its commits from the base, the long commands and " +
-			"the watch's evidence of an escalation, and each monitor verdict on the step with its trip and doing line.",
-		"The Watch section names the command_metrics tool, which gives how long each of this repository's commands has " +
-			"run, and when the Change has ruled on escalated requests, it gives those rulings.",
-		"Churning means a long time, few or no commits, or repeated commands or tests.",
-		"A long command is judged against its measured run times, which command_metrics gives, and the earlier " +
-			"rulings: a command near what this repository measured for it is normal.",
-		"A step that the Watch section shows churning is cut and re-specified: by a re_brief that narrows the task",
-		"or by a fail that hands the task to the planner to split it.",
-		"An escalation is a request whose implementer step the step watch stopped:",
+		"Watch gives available timing, recent commits, monitor trips and verdicts, escalation evidence and earlier rulings.",
+		"Compare long commands against measured run times with command_metrics.",
+		"A long command, a commit count or repeated tests alone cannot settle it.",
+		"Cut churn promptly with a re_brief that narrows the task",
+		"or a fail that hands the planner a split.",
+		"An escalation means the watch held or stopped the step.",
 		"An unchanged rerun answers an escalation only when the Watch section shows the step was converging",
 		"or waiting on a command normal for this repository.",
-		"Its reason then says which the Watch section shows, because the rerun's monitor reads that ruling.",
+		"Explain which in reason for the monitor.",
 	} {
 		if !strings.Contains(OrchestratorRole, want) {
 			t.Errorf("orchestrator role lacks %q", want)

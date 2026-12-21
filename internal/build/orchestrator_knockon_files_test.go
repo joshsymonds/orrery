@@ -21,7 +21,7 @@ func TestOrchestratorRoleVersionGivesTheFilesItsChangeReaches(t *testing.T) {
 		"every list the repository keeps by hand of the kind of thing it adds, renames or removes",
 		"every document that names a symbol it renames or removes",
 		"Search the repository for each before you say a change fits inside the task's own files, and name what " +
-			"you searched in evidence.",
+			"you searched in reason.",
 	} {
 		if !strings.Contains(OrchestratorRole, want) {
 			t.Errorf("orchestrator role lacks %q", want)
