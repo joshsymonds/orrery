@@ -46,7 +46,7 @@ func rpFinding() store.LedgerFinding {
 }
 
 // rpOneResult is a closure or verifier return that holds exactly one result.
-const rpOneResult = `{"status":"done","results":[{"id":"correctness-2","evidence":"brief.go:42","result":"open"}]}`
+const rpOneResult = `{"status":"done","evidence":"brief.go:42","result":"open"}`
 
 // rpTwoResults is a return that holds two results, which both return checks refuse.
 const rpTwoResults = `{"status":"done","results":[` +
@@ -275,25 +275,16 @@ func TestClosureCheckAcceptsExactlyOneResult(t *testing.T) {
 	}
 }
 
-func TestClosureCheckRefusesAnyCountOtherThanOne(t *testing.T) {
+func TestClosureCheckRefusesInvalidDecision(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name  string
-		value string
-		want  string
-	}{
-		{"no results key", `{"status":"done"}`, "results: want exactly one result, got 0"},
-		{"empty results", `{"status":"done","results":[]}`, "results: want exactly one result, got 0"},
-		{"two results", rpTwoResults, "results: want exactly one result, got 2"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := closureCheck(t.Context(), json.RawMessage(tt.value))
-			if len(got) != 1 || got[0] != tt.want {
-				t.Fatalf("closureCheck = %q, want [%q]", got, tt.want)
-			}
-		})
+	for _, raw := range []string{
+		`{"status":"done","results":[{"id":"another","result":"closed","evidence":"elsewhere"}]}`,
+		`{"status":"done","result":"closed","evidence":" "}`,
+		`{"status":"blocked","result":"closed","evidence":"missing input"}`,
+	} {
+		if got := closureCheck(t.Context(), json.RawMessage(raw)); len(got) == 0 {
+			t.Errorf("accepted %s", raw)
+		}
 	}
 }
 
@@ -372,4 +363,27 @@ func sentencesOf(text string) map[string]bool {
 		}
 	}
 	return sentences
+}
+
+func TestClosureCheckRestored(t *testing.T) {
+	t.Parallel()
+	check, err := ReadoptCheck(nil, nil)(t.Context(), store.StepRow{Schema: ClosureSchema})
+	if err != nil || check == nil {
+		t.Fatalf("missing restored closure check: %v", err)
+	}
+	if len(check(t.Context(), []byte(rpOneResult))) != 0 || len(check(t.Context(), []byte(rpTwoResults))) == 0 {
+		t.Error("expected only a single closure verdict")
+	}
+}
+
+func TestReadoptWrappedClosure(t *testing.T) {
+	t.Parallel()
+	check, err := ReadoptCheck(nil, nil)(t.Context(), store.StepRow{Schema: wrappedClosureSchema})
+	if err != nil || check == nil {
+		t.Fatalf("restore closure: %v", err)
+	}
+	one := []byte(`{"status":"done","results":[{"id":"F1","result":"closed","evidence":"a.go:1"}]}`)
+	if len(check(t.Context(), one)) != 0 || len(check(t.Context(), []byte(rpTwoResults))) == 0 {
+		t.Error("expected original single-entry constraint")
+	}
 }

@@ -37,6 +37,19 @@ const ClosureSchema = `{
   "title": "Closure return",
   "type": "object",
   "additionalProperties": false,
+  "required": ["status", "result", "evidence"],
+  "properties": {
+    "status": {"type": "string", "enum": ["done", "blocked"]},
+    "result": {"type": "string", "enum": ["closed", "open", "undetermined"]},
+    "evidence": {"type": "string"}
+  }
+}`
+
+// Match the exact schema retained by steps started before single finding returns.
+const wrappedClosureSchema = `{
+  "title": "Closure return",
+  "type": "object",
+  "additionalProperties": false,
   "required": ["status", "results"],
   "properties": {
     "status": {"type": "string", "enum": ["done", "blocked"]},
@@ -183,18 +196,7 @@ func costDurationLine(slowdown runcost.Slowdown) string {
 		costSeconds(slowdown.Deviation), costSeconds(slowdown.Added))
 }
 
-// closureCheck is the return check of a closure verifier step. It refuses a return that does not hold exactly one result,
-// because the step rules on one finding and a return with any other count does not say which result rules on it. A
-// value that does not parse is refused with its parse error.
-func closureCheck(_ context.Context, value json.RawMessage) []string {
-	var ret struct {
-		Results []json.RawMessage `json:"results"`
-	}
-	if err := json.Unmarshal(value, &ret); err != nil {
-		return []string{"closure return: " + err.Error()}
-	}
-	if len(ret.Results) != 1 {
-		return []string{fmt.Sprintf("results: want exactly one result, got %d", len(ret.Results))}
-	}
-	return nil
+// closureCheck shares the finding verifier's evidence and blocked checks after ClosureSchema.
+func closureCheck(ctx context.Context, value json.RawMessage) []string {
+	return build.VerifierCheck(ctx, value)
 }

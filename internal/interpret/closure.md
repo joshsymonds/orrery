@@ -12,9 +12,7 @@ The prompt may list earlier closure rounds that left this finding undetermined, 
 
 ## Results
 
-Settle the finding as closed or open from what you find at this revision. When the first look does not settle it, look further: read more of the code, trace further, run the verify-by step or a narrower check that answers it. Base the result on evidence, never on a guess.
+Settle the finding as closed or open from what you find at this revision. When the first look does not settle it, look further: read more of the code, trace further, carry out the verify-by step and investigate remaining gaps. Base the result on evidence, never on a guess.
 
 - `closed`: fresh evidence at this revision shows the finding no longer holds, because the change passes the cited assertion or the claim is false here.
 - `open`: fresh evidence at this revision shows the finding still holds, because the change still fails the cited assertion.
-
-Return `undetermined` only when the evidence at this revision cannot decide the finding. Its evidence says what you could not determine and why, so a later round can look for exactly that.

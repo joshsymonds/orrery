@@ -9,9 +9,9 @@ import (
 
 // The kept returns of closure verifier steps in these tests: each gives the first result of the finding f1.
 const (
-	closureClosedReturn = `{"status":"done","results":[{"id":"f1","evidence":"the fix holds","result":"closed"}]}`
-	closureOpenReturn   = `{"status":"done","results":[{"id":"f1","evidence":"still wrong","result":"open"}]}`
-	closureUndetReturn  = `{"status":"done","results":[{"id":"f1","evidence":"cannot tell","result":"undetermined"}]}`
+	closureClosedReturn = `{"status":"done","evidence":"the fix holds","result":"closed"}`
+	closureOpenReturn   = `{"status":"done","evidence":"still wrong","result":"open"}`
+	closureUndetReturn  = `{"status":"done","evidence":"cannot tell","result":"undetermined"}`
 )
 
 // The correction round the closure run of these tests belongs to, the path of that run, and the path and mark of the fix

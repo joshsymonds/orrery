@@ -48,7 +48,7 @@ const gateNoFindings = `{"status":"done","findings":[],"observations":[],"missin
 
 // verifiedAs returns a verifier's done return that gave result for its one finding.
 func verifiedAs(result string) string {
-	return fmt.Sprintf(`{"status":"done","results":[{"id":"F1","evidence":"the claim holds","result":%q}]}`, result)
+	return fmt.Sprintf(`{"status":"done","evidence":"the claim holds","result":%q}`, result)
 }
 
 // verifyReviews returns the one review of attempt a task has, a fails verdict with findings F1 and F2 whose verified
@@ -738,6 +738,14 @@ func TestDecideVerify(t *testing.T) {
 				},
 			},
 			want: Action{Kind: ActFinding, Finding: finding("undecided", "the claim holds"), Next: nextFinding},
+		},
+		{
+			name: "blocked keeps the assigned evidence",
+			view: View{Epic: decideEpic, Step: &store.StepRow{
+				ID: "verify-step", End: endReturned, Schema: VerifierSchema,
+				Result: `{"status":"blocked","result":"undetermined","evidence":"missing input"}`,
+			}, Task: store.ChangeTask{Seq: 3, Build: build, Reviews: verifyReviews(1, "", "")}},
+			want: Action{Kind: ActFinding, Finding: finding("undecided", "blocked: missing input"), Next: nextFinding},
 		},
 		{
 			name: "returned records the finding undecided as blocked",

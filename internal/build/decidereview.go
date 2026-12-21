@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/failtext"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -47,17 +48,6 @@ type gateReturn struct {
 // gateResult is the result a gate return gave one assertion.
 type gateResult struct {
 	Result string `json:"result"`
-}
-
-// verifierReturn is the part of a verifier step's return decideVerify reads: the results it gave its finding.
-type verifierReturn struct {
-	Results []verifierResult `json:"results"`
-}
-
-// verifierResult is the result a verifier gave one finding, and the evidence it gave for it.
-type verifierResult struct {
-	Evidence string `json:"evidence"`
-	Result   string `json:"result"`
 }
 
 // decideGreen returns the action for the green unit of a task: its evidence run at the commit, once it has ended. A
@@ -342,10 +332,15 @@ func decideVerify(view View) Action {
 	}
 	switch step.End {
 	case endDone:
-		if ret, ok := parseVerifierReturn(step.Result); ok && len(ret.Results) > 0 {
-			return verifiedAction(view, step.ID, verifiedResult(ret.Results[0].Result), ret.Results[0].Evidence)
+		if result, evidence, ok := kinds.FindingVerdict(step.Result); ok {
+			return verifiedAction(view, step.ID, verifiedResult(result), evidence)
 		}
 	case endReturned:
+		if step.Schema == VerifierSchema {
+			if _, evidence, ok := kinds.FindingVerdict(step.Result); ok {
+				return verifiedAction(view, step.ID, resultUndecided, "blocked: "+evidence)
+			}
+		}
 		return verifiedAction(view, step.ID, resultUndecided, "blocked: "+step.Reason)
 	}
 	action, earlier, again := noVerdictRerun(view, step.ID, verifyNoVerdictKey(view, step))
@@ -408,13 +403,6 @@ func failedWithFindings(ret gateReturn) bool {
 // parseGateReturn decodes a review step's kept return. It reports false when the return is not a gate return.
 func parseGateReturn(result string) (gateReturn, bool) {
 	var ret gateReturn
-	err := json.Unmarshal([]byte(result), &ret)
-	return ret, err == nil
-}
-
-// parseVerifierReturn decodes a verifier step's return. It reports false when the return is not a verifier return.
-func parseVerifierReturn(result string) (verifierReturn, bool) {
-	var ret verifierReturn
 	err := json.Unmarshal([]byte(result), &ret)
 	return ret, err == nil
 }

@@ -281,3 +281,20 @@ func TestDesignJudgeMissingRoleFileIsRoleError(t *testing.T) {
 		t.Errorf("Start calls = %d after a role file error, want none", len(steps.starts))
 	}
 }
+
+func TestDesignJudgeRequiresActionableFailureAfterRestart(t *testing.T) {
+	t.Parallel()
+	row := store.StepRow{Schema: DesignJudgeSchema}
+	check, err := ReadoptCheck(nil, nil, nil)(t.Context(), row)
+	if err != nil || check == nil {
+		t.Fatalf("missing restored design check: %v", err)
+	}
+	for _, raw := range []string{
+		`{"status":"done","verdict":"fail","reasons":[" "]}`,
+		`{"status":"blocked","verdict":"pass","reasons":["unavailable"]}`,
+	} {
+		if len(check(t.Context(), []byte(raw))) == 0 {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}

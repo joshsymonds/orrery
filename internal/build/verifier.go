@@ -82,6 +82,19 @@ const VerifierSchema = `{
   "title": "Verifier return",
   "type": "object",
   "additionalProperties": false,
+  "required": ["status", "result", "evidence"],
+  "properties": {
+    "status": {"type": "string", "enum": ["done", "blocked"]},
+    "result": {"type": "string", "enum": ["confirmed", "dropped", "undetermined"]},
+    "evidence": {"type": "string"}
+  }
+}`
+
+// Match the exact schema retained by steps started before single finding returns.
+const wrappedVerifierSchema = `{
+  "title": "Verifier return",
+  "type": "object",
+  "additionalProperties": false,
   "required": ["status", "results"],
   "properties": {
     "status": {"type": "string", "enum": ["done", "blocked"]},
@@ -181,10 +194,28 @@ func findingLines(base, revision string, finding store.TaskFinding, runs []store
 	)
 }
 
-// VerifierCheck is the return check of a verifier step. It refuses a return that does not hold exactly one result,
-// because the step rules on one finding and a return with any other count does not say which result rules on it. A
-// value that does not parse is refused with its parse error.
+// VerifierCheck checks a schema-valid decision on the step's assigned finding.
+// The closed schema fixes the result vocabulary and excludes target IDs.
 func VerifierCheck(_ context.Context, value json.RawMessage) []string {
+	var ret struct {
+		Status   string `json:"status"`
+		Result   string `json:"result"`
+		Evidence string `json:"evidence"`
+	}
+	if err := json.Unmarshal(value, &ret); err != nil {
+		return []string{"verifier return: " + err.Error()}
+	}
+	if strings.TrimSpace(ret.Evidence) == "" {
+		return []string{"evidence: cite your evidence or name what is missing and why"}
+	}
+	if ret.Status == "blocked" && ret.Result != "undetermined" {
+		return []string{"result: a blocked check is undetermined"}
+	}
+	return nil
+}
+
+// WrappedVerifierCheck restores the single-entry constraint of in-flight finding and closure steps.
+func WrappedVerifierCheck(_ context.Context, value json.RawMessage) []string {
 	var ret struct {
 		Results []json.RawMessage `json:"results"`
 	}

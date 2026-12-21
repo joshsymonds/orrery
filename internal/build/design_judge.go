@@ -41,6 +41,7 @@ const DesignJudgeSchema = `{
 
 // designJudgeReturn is the part of a design judge's kept return decideDesign reads: its verdict and its reasons.
 type designJudgeReturn struct {
+	Status  string   `json:"status"`
 	Verdict string   `json:"verdict"`
 	Reasons []string `json:"reasons"`
 }
@@ -75,6 +76,14 @@ func DesignJudgeCheck(_ context.Context, value json.RawMessage) []string {
 	var ret designJudgeReturn
 	if err := json.Unmarshal(value, &ret); err != nil {
 		return []string{"design judge return: " + err.Error()}
+	}
+	if ret.Status == "blocked" && ret.Verdict != designFail {
+		return []string{"verdict: a blocked check requires fail with the missing input"}
+	}
+	for i, reason := range ret.Reasons {
+		if strings.TrimSpace(reason) == "" {
+			return []string{fmt.Sprintf("reasons[%d]: cite the interface, evidence or missing input", i)}
+		}
 	}
 	if ret.Verdict == designFail && len(ret.Reasons) == 0 {
 		return []string{"reasons: a fail verdict gives at least one reason"}
