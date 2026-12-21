@@ -12,6 +12,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -34,7 +35,7 @@ const (
 
 	judgeRows          = 5
 	judgePreviewBytes  = 4096
-	judgeBodyBytes     = 26 << 10
+	judgeBodyBytes     = protocol.WardenPromptBytes
 	judgeGuidanceBytes = 6 << 10
 	judgeBoardBytes    = 5 << 10
 	judgeFieldBytes    = 160

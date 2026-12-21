@@ -2,6 +2,7 @@ package stepmcp
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -9,18 +10,21 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 type commandPeer struct {
 	enginev1connect.CommandsClient
-	starts chan *v1.RunCommandRequest
-	reads  chan *v1.ReadCommandRequest
+	related string
+	starts  chan *v1.RunCommandRequest
+	reads   chan *v1.ReadCommandRequest
 }
 
 func (f *commandPeer) StartCommand(
 	_ context.Context,
 	req *connect.Request[v1.StartCommandRequest],
 ) (*connect.Response[v1.StartCommandResponse], error) {
+	f.related = req.Header().Get(protocol.HeaderCommandRelated)
 	f.starts <- req.Msg.GetRun()
 	return connect.NewResponse(&v1.StartCommandResponse{Id: "c7"}), nil
 }
@@ -70,5 +74,24 @@ func TestCommandTools(t *testing.T) {
 	}
 	if r := <-f.reads; r.GetWait() || r.GetId() != "c7" || r.Offset == nil || len(f.starts) != 0 {
 		t.Fatal(r)
+	}
+}
+
+func TestCommandRelated(t *testing.T) {
+	f := &commandPeer{starts: make(chan *v1.RunCommandRequest, 2)}
+	p := stepPeerWith(t, WithCommands(f))
+	result := p.tool("command_start", `{"dir":"/src","argv":["make","a b"],"limit":60,"cores":2,"memory":4096,"related":[["make","test"],["make","a b"]]}`)
+	if result.isError || len(f.starts) != 1 {
+		t.Fatalf("only the requested command should start, got %+v", result)
+	}
+	plan, err := protocol.DecodeRelated(f.related)
+	if err != nil || !reflect.DeepEqual(plan, [][]string{{"make", "test"}, {"make", "a b"}}) {
+		t.Fatalf("wrong declaration: %v", err)
+	}
+	for _, raw := range []string{`[["cmd","--token","secret-value"]]`, `[["` + strings.Repeat("x", protocol.WardenPromptBytes) + `"]]`, `[[]]`} {
+		bad := p.tool("command_start", `{"dir":"/src","argv":["make"],"limit":60,"related":`+raw+`}`)
+		if !bad.isError || strings.Contains(bad.text, "secret-value") || len(f.starts) != 1 {
+			t.Fatal("invalid plan sent")
+		}
 	}
 }

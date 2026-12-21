@@ -52,6 +52,16 @@
           "description": "Estimated peak RAM bytes.",
           "type": "integer"
         },
+        "related": {
+          "description": "Optional exact future argv lists in order for Warden review. No other command starts. Use the same writer worktree, limit and estimates.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
         "vram": {
           "description": "Estimated VRAM bytes.",
           "type": "integer"

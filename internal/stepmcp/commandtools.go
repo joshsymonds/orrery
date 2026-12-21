@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
 const commandNext = "next"
@@ -21,13 +22,14 @@ func WithCommands(client enginev1connect.CommandsClient) Option {
 }
 
 type commandArgs struct {
-	Argv   []string `json:"argv"             jsonschema:"Executable and arguments. Use bash -c for pipelines."`
-	Dir    string   `json:"dir"              jsonschema:"Absolute working directory on this session's host."`
-	Limit  int64    `json:"limit"            jsonschema:"Positive runtime limit in seconds excluding admission."`
-	Cores  *float64 `json:"cores,omitempty"  jsonschema:"Estimated CPU cores."`
-	Memory *int64   `json:"memory,omitempty" jsonschema:"Estimated peak RAM bytes."`
-	Gpus   *int64   `json:"gpus,omitempty"   jsonschema:"Estimated GPU devices."`
-	Vram   *int64   `json:"vram,omitempty"   jsonschema:"Estimated VRAM bytes."`
+	Related [][]string `json:"related,omitempty" jsonschema:"Optional exact future argv lists in order for Warden review. No other command starts. Use the same writer worktree, limit and estimates."`
+	Argv    []string   `json:"argv"             jsonschema:"Executable and arguments. Use bash -c for pipelines."`
+	Dir     string     `json:"dir"              jsonschema:"Absolute working directory on this session's host."`
+	Limit   int64      `json:"limit"            jsonschema:"Positive runtime limit in seconds excluding admission."`
+	Cores   *float64   `json:"cores,omitempty"  jsonschema:"Estimated CPU cores."`
+	Memory  *int64     `json:"memory,omitempty" jsonschema:"Estimated peak RAM bytes."`
+	Gpus    *int64     `json:"gpus,omitempty"   jsonschema:"Estimated GPU devices."`
+	Vram    *int64     `json:"vram,omitempty"   jsonschema:"Estimated VRAM bytes."`
 }
 
 func commandTools(client enginev1connect.CommandsClient) ([]Tool, error) {
@@ -89,7 +91,15 @@ func startCommand(client enginev1connect.CommandsClient) ToolHandler {
 				return ToolResult{}, errors.New("invalid resource estimate")
 			}
 		}
-		resp, err := client.StartCommand(ctx, connect.NewRequest(&v1.StartCommandRequest{Run: req}))
+		start := connect.NewRequest(&v1.StartCommandRequest{Run: req})
+		if len(a.Related) > 0 {
+			value, err := protocol.EncodeRelated(a.Related)
+			if err != nil {
+				return ToolResult{}, err
+			}
+			start.Header().Set(protocol.HeaderCommandRelated, value)
+		}
+		resp, err := client.StartCommand(ctx, start)
 		if err != nil {
 			return toolFailure(err), nil
 		}
