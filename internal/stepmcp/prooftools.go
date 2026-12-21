@@ -50,7 +50,7 @@ func proofTool(client orreryv1connect.ProofsClient) (Tool, error) {
 		Name:        "proof_get",
 		Step:        true,
 		InputSchema: schema,
-		Description: "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. Image artifacts display directly. A claim is not a run.",
+		Description: "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, assessment for questions addressed to the working Director, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. Image artifacts display directly. A claim is not a run.",
 		Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 			var q ProofQuery
 			if err := decodeArguments(call.Arguments, &q); err != nil {

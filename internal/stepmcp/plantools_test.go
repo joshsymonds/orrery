@@ -662,3 +662,38 @@ func TestPlanDecisionSchemaAndDecoderAgree(t *testing.T) {
 		callPlan(t, table, "plan_decide", base+body+"}", false)
 	}
 }
+
+func TestDirectorAssessmentKeepsReasonsInTheAnswer(t *testing.T) {
+	t.Parallel()
+	table, service := planFixture(t)
+	tool, _ := table.Lookup("plan_decide")
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range schema.Required {
+		if key == "reason" {
+			t.Error("the tool forces an extra explanation of a proof assessment")
+		}
+	}
+	const base = `{"contract":"agreement","version":3,"plan":5,"pendingSeq":7,`
+	const body = `{"request":"a1","answer":{"reason":"The selected observation matches the released build."}}`
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callPlan(t, table, "plan_decide", base+`"action":"assess","body":`+string(encoded)+`}`, false)
+	for _, action := range []string{"plan", "judge", "retry_start"} {
+		got := callPlan(t, table, "plan_decide", base+`"action":"`+action+`"}`, true)
+		if !strings.Contains(got, "reason") {
+			t.Fatalf("%s missing reason: %s", action, got)
+		}
+	}
+	if len(service.decisions) != 1 {
+		t.Fatal(service.decisions)
+	}
+	got := service.decisions[0]
+	if got.GetReason() != "" || got.GetBody() != body || got.GetAction() != "assess" || got.GetPendingSeq() != 7 {
+		t.Fatal(got)
+	}
+}

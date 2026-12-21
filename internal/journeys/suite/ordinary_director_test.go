@@ -162,7 +162,6 @@ func answerAssessment(ctx context.Context, t *turn, e *v1.ProofsGetResponse_Entr
 	input, err := json.Marshal(map[string]any{
 		"contract": director.ContractID, "version": keys["version"], "plan": keys["plan"],
 		"pendingSeq": keys["pendingSeq"], "action": "assess", "body": string(body),
-		"reason": "Read the cited observation, manifest and outputs at the pinned snapshot.",
 	})
 	if err != nil {
 		return fmt.Errorf("encode assess decision: %w", err)
@@ -245,13 +244,14 @@ func TestDirectorAnswersStructuredAssessmentFromPinnedReads(t *testing.T) {
 		}
 	}
 	var summary, decision action
-	var input struct{ Action, Body string }
+	var input struct{ Action, Body, Reason string }
 	var body struct {
 		Request string
 		Answer  struct{ Action, Execution, Assertion string }
 	}
 	if read.Decode(&summary) != nil || read.Decode(&decision) != nil || json.Unmarshal(decision.Input, &input) != nil ||
-		json.Unmarshal([]byte(input.Body), &body) != nil || input.Action != "assess" || body.Request != "apply" ||
+		json.Unmarshal([]byte(input.Body), &body) != nil || input.Action != "assess" || input.Reason != "" ||
+		body.Request != "apply" ||
 		body.Answer.Action != "MISSING" || body.Answer.Execution != "MISSING" || body.Answer.Assertion != "MISSING" {
 		t.Fatalf("missing proof was not reported against the request: %s", decision.Input)
 	}

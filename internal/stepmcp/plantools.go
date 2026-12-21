@@ -48,9 +48,9 @@ type planDecideArgs struct {
 	Plan       *int64                `json:"plan"`
 	PendingSeq int64                 `json:"pendingSeq,omitempty"`
 	Action     string                `json:"action"`
-	Reason     string                `json:"reason"`
+	Reason     string                `json:"reason,omitempty" jsonschema:"Required except for assess. Explain the decision against the owner baseline."`
 	Proposed   json.RawMessage       `json:"proposed,omitempty"   jsonschema:"Plan object: reason, changes [{id, title, repository, host, base, target, workflow, reason, owns, contributes, after: [{change, reason}], specification: contract-body JSON string}]"`
-	Body       string                `json:"body,omitempty"       jsonschema:"Complete agreement body as a JSON string"`
+	Body       string                `json:"body,omitempty"       jsonschema:"JSON string containing the complete agreement body or, for assess, the request key and answer object"`
 	Snapshot   string                `json:"snapshot,omitempty"`
 	Verdicts   []*v1.DeliveryVerdict `json:"verdicts,omitempty"   jsonschema:"One per Requirement: holds, fails or undetermined with reason and proof run ids"`
 }
@@ -107,7 +107,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: decide,
 			Handler:     planDecideHandler(client),
-			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. For required owner observations use ask with the delivered snapshot and no edits. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
+			Description: "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. For assess send body with request and answer from proof_get context=assessment. Give reasons in the answer as requested. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. For required owner observations use ask with the delivered snapshot and no edits. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
 		},
 	}, nil
 }
@@ -363,7 +363,8 @@ func (args planDecideArgs) validate() error {
 	if args.Plan == nil || *args.Plan < 0 || args.Version < 1 || args.PendingSeq < 0 {
 		return errors.New("copy version, plan and pendingSeq from plan_get; use plan 0 for the first Plan")
 	}
-	if strings.TrimSpace(args.Contract) == "" || strings.TrimSpace(args.Reason) == "" || args.Action == "" {
+	if strings.TrimSpace(args.Contract) == "" || args.Action == "" ||
+		(args.Action != "assess" && strings.TrimSpace(args.Reason) == "") {
 		return errors.New("contract, action and reason are required")
 	}
 	if !slices.Contains(planActions(), any(args.Action)) {

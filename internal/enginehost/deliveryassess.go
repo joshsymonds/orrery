@@ -68,7 +68,7 @@ const assessmentProtocol = "Each entry is a fulfillment assessment addressed to 
 	"Its record is the request. Its reason opens with the return schema, then the question. " +
 	"Inspect the records cited in relatedKeys with proof_get at the " +
 	"snapshot the question names before ruling. Answer it with plan_decide action=assess, copying contract, version, " +
-	"plan and pendingSeq from plan_get, with a reason and body {\"request\": <entry key>, \"answer\": <object matching " +
+	"plan and pendingSeq from plan_get, with JSON string body {\"request\": <entry key>, \"answer\": <object matching " +
 	"the return schema>}. Then read this context again until it reports the collection settled."
 
 // assessmentPage serves the assessment context. Only the working conversation of the delivery's Design reads it, in
