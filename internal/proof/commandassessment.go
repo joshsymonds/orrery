@@ -18,10 +18,10 @@ func (e *CommandAssessmentError) Error() string { return "command assessment: " 
 // commandResponse remembers what the judge proposed before ReviewCommand
 // checks the proposal against the measurement and annotates the verdicts.
 type commandResponse struct {
-	judge         WitnessReviewer
-	injected      bool
-	positive      bool
-	missingReason string
+	judge       WitnessReviewer
+	injected    bool
+	positive    bool
+	outputIssue string
 }
 
 func (r *commandResponse) Review(ctx context.Context, in ReviewInput) (*ReviewReturn, error) {
@@ -35,10 +35,14 @@ func (r *commandResponse) Review(ctx context.Context, in ReviewInput) (*ReviewRe
 	pair, finding := answer.Verdicts[0], answer.Finding
 	execution, assertion := pair.GetExecution(), pair.GetAssertion()
 	switch {
+	case execution.GetOutcome() == 0:
+		r.outputIssue = "execution needs a recognized outcome for the measured command"
+	case assertion.GetOutcome() == 0:
+		r.outputIssue = "assertion needs a recognized outcome for the specified expectation"
 	case strings.TrimSpace(execution.GetReason()) == "":
-		r.missingReason = "executionReason needs the evidence for the execution outcome"
+		r.outputIssue = "executionReason needs the evidence for the execution outcome"
 	case strings.TrimSpace(assertion.GetReason()) == "":
-		r.missingReason = "assertionReason needs the evidence for the assertion outcome"
+		r.outputIssue = "assertionReason needs the evidence for the assertion outcome"
 	}
 	r.positive = assertion.GetOutcome() == passed && len(answer.Recovery) == 0 &&
 		len(execution.GetUncertainties())+len(assertion.GetUncertainties()) == 0 &&
@@ -60,8 +64,8 @@ func (run *WitnessRun) AssessCommand(
 	}
 	response := &commandResponse{judge: judge, injected: spec.TaskStage == "task-witness" && len(spec.Overlay) > 0}
 	pair, err := run.ReviewCommand(ctx, response, req, spec)
-	if response.missingReason != "" && (err == nil || errors.Is(err, ErrInvalid)) {
-		return nil, &CommandAssessmentError{Issue: response.missingReason}
+	if response.outputIssue != "" && (err == nil || errors.Is(err, ErrInvalid)) {
+		return nil, &CommandAssessmentError{Issue: response.outputIssue}
 	}
 	if err != nil || !response.positive || pair.GetAssertion().GetOutcome() != missing ||
 		!run.hasCommandEvidence(spec, pair.Execution) {
@@ -74,16 +78,38 @@ func (run *WitnessRun) AssessCommand(
 // distinguish a rejected positive attribution from missing evidence.
 func (run *WitnessRun) hasCommandEvidence(spec ActivationSpec, execution *v1.ProofRecord_Verdict) bool {
 	obs := run.Observation.GetObservation()
+	report := string(run.Report)
 	if !run.Current || !run.Complete || obs.GetTruncated() || obs.GetIntegrity() != passed || obs.ExitCode == nil ||
-		len(run.Report) == 0 {
+		strings.TrimSpace(report) == "" {
 		return false
 	}
-	failure := spec.TaskStage == "task-witness" && spec.ClaimBasis == Defect
+	before := spec.TaskStage == "task-witness"
+	failure := before && spec.ClaimBasis == Defect
 	want := passed
 	if failure {
 		want = failed
 	}
 	member, gap := claimMember(run)
-	return gap == "" && member.GetState() == want && CommandOutcome(*run.CommandExit) == want &&
-		execution.GetOutcome() == want && spec.Claim.reportGap(string(run.Report), failure) == ""
+	if gap != "" || member.GetState() != want || CommandOutcome(*run.CommandExit) != want ||
+		execution.GetOutcome() != want {
+		return false
+	}
+	if !before || spec.ClaimBasis != Direct && !failure {
+		return spec.Claim.SolutionReport(report)
+	}
+	if spec.Claim.reportGap(report, failure) != "" {
+		return false
+	}
+	// A quote cannot recover a missing discriminating pre-fix value.
+	if literal := spec.Claim.Literal; literal != "" {
+		name, _, _ := strings.Cut(literal, "=")
+		for field := range strings.FieldsSeq(report) {
+			key, value, ok := strings.Cut(field, "=")
+			if ok && key == name && value != "" && field != literal {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }

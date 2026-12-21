@@ -38,6 +38,7 @@ func TestCommandAssessmentRecovery(t *testing.T) {
 		want v1.ProofRecord_Outcome
 	}{
 		{"attribution", func(*ReviewReturn) {}, 0},
+		{"missing outcome", func(a *ReviewReturn) { a.Verdicts[0].Assertion.Outcome = 0 }, 0},
 		{"missing reason", func(a *ReviewReturn) { a.Verdicts[0].Assertion.Reason = "" }, 0},
 		{"valid", func(a *ReviewReturn) { a.Finding.Observed = "count=2" }, passed},
 		{"failed", func(a *ReviewReturn) { a.Verdicts[0].Assertion.Outcome = failed }, failed},
@@ -46,6 +47,9 @@ func TestCommandAssessmentRecovery(t *testing.T) {
 		{"doubt", func(a *ReviewReturn) { a.Verdicts[0].Execution.Uncertainties = []string{"control unclear"} }, missing},
 		{"weakened", func(a *ReviewReturn) { a.Finding.Unweakened = false }, missing},
 		{"recovery", func(a *ReviewReturn) { a.Recovery = []*v1.ProofRecord_Recovery{{Interruption: "need a sample"}} }, missing},
+		{"missing literal", func(*ReviewReturn) {}, missing},
+		{"unchanged literal", func(*ReviewReturn) {}, missing},
+		{"available literal", func(*ReviewReturn) {}, 0},
 		{"missing test", func(*ReviewReturn) {}, missing},
 		{"failed command", func(*ReviewReturn) {}, missing},
 	} {
@@ -64,11 +68,20 @@ func TestCommandAssessmentRecovery(t *testing.T) {
 				Assertion:  "inspect the total",
 				Conclusion: "the total changes",
 			}
-			if tc.name == "missing test" {
+			switch tc.name {
+			case "missing test":
 				claim.Tests = []string{"TestAbsent"}
-			}
-			if tc.name == "failed command" {
+			case "failed command":
 				run.CommandExit = proto.Int32(1)
+			case "missing literal":
+				claim.Literal = "different=1"
+			case "unchanged literal":
+				claim.Literal = "count=2"
+			case "available literal":
+				claim.Literal = "count=3"
+			}
+			if claim.Literal != "" {
+				claim.Conclusion = claim.Literal
 			}
 			spec := ActivationSpec{
 				TaskStage:      "task-witness",
