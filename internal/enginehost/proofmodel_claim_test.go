@@ -130,3 +130,15 @@ func TestIdentifyClaimBeforeMeasurement(t *testing.T) {
 		t.Fatalf("missing authorized evidence item: %v", err)
 	}
 }
+
+func TestIdentifyClaimReportsAmbiguousConclusionBeforeCapture(t *testing.T) {
+	t.Parallel()
+	probe := &assessProbe{answer: strings.Replace(identifiedSetup, `"literal":"provider=local"`, `"literal":""`, 1)}
+	model, receiver, item := claimFixture(probe)
+	item.Conclusion = "go test -count=1 -run=TestSetup passes"
+	claim, _, err := model.IdentifyClaim(t.Context(), receiver, item, item.Conclusion)
+	if _, ok := errors.AsType[*ClaimIdentificationError](err); !ok || claim != nil ||
+		!strings.Contains(err.Error(), "-count=1") {
+		t.Fatalf("need the ambiguous token before capture, got %v, %v", claim, err)
+	}
+}

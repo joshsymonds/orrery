@@ -500,3 +500,20 @@ func TestAssessProofStageAuthority(t *testing.T) {
 		t.Fatal("combined separate responders")
 	}
 }
+
+// A bare-base capture can accurately show a test is absent. Only the later
+// witness has the overlaid test that can demonstrate the attributable failure.
+func TestAssessmentLocatesBaselineBeforeRequest(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{TaskBaseline, TaskGate} {
+		f := newAssessFixture(assessApplies)
+		f.judgment.Stage.Stage = stage
+		if _, _, err := f.assess(t); err != nil {
+			t.Fatal(err)
+		}
+		instruction, _, _ := strings.Cut(f.probe.starts[0].Prompt, "\nRequest ")
+		if strings.Contains(instruction, "bare execution base") != (stage == TaskBaseline) {
+			t.Errorf("stage %s: misplaced baseline instructions", stage)
+		}
+	}
+}

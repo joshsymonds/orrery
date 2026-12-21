@@ -630,6 +630,9 @@ func (m ProofModel) AssessProof(
 // A matching selector is permission to compare two revisions. The producer's
 // result still needs a source-level justification for every receiving witness.
 func revisionQuestion(j proof.Judgment, question string) string {
+	if j.Stage.Stage == TaskBaseline {
+		question = "Judge applicability to the bare execution base. A faithful capture can apply even when the test is absent and the assertion fails. The isolated overlay and its named failures are judged later. Incomplete or unrelated evidence still blocks coverage.\n" + question
+	}
 	source := j.Request.GetRequest().GetApplicability().GetSource().GetScope().GetCandidate()
 	target := j.Request.GetScope().GetCandidate()
 	if source == "" || target == "" || source == target {
@@ -799,8 +802,8 @@ func (m ProofModel) IdentifyClaim(
 	), nil
 }
 
-// Only the verifier judges identity. Leave the overlay and literal checks to
-// the witness review, which has the measured inputs.
+// The verifier judges identity. Report inconsistent declarations before
+// capture. Only witness review can check the overlay and measured output.
 func (answer proofAnswer) claimGap(item evidence.Item) string {
 	if len(answer.Uncertainties) > 0 {
 		return "uncertain witness identity: " + strings.Join(answer.Uncertainties, ", ")
@@ -819,7 +822,8 @@ func (answer proofAnswer) claimGap(item evidence.Item) string {
 			return fmt.Sprintf("duplicate test name %q", name)
 		}
 	}
-	return ""
+	claim := proof.ClaimExpectation{Conclusion: item.Conclusion, Assertion: answer.Assertion, Literal: answer.Literal}
+	return claim.LiteralGap()
 }
 
 const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. Choose run, or reuse only with a listed eligible observation ID. Otherwise leave observation empty. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."

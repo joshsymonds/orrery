@@ -543,3 +543,17 @@ func TestClaimSeparatesInvocationFromDeclaredOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestClaimRetainsPinnedExpectationLiteral(t *testing.T) {
+	t.Parallel()
+	slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 0)
+	slot.Expected = "the counter changes"
+	slot.Claim = &ClaimExpectation{
+		Receiver: slot.Receiver, ItemDigest: "authorized", Conclusion: "increment the counter",
+		Assertion: slot.Expected, Tests: []string{"TestCount"},
+	}
+	slot.Baseline.Expectation.GetExpectation().Assertion = "requires count=2"
+	if err := slot.validateClaim(); err == nil {
+		t.Fatal("ignored the literal in the pinned baseline expectation")
+	}
+}

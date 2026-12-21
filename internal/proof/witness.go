@@ -728,22 +728,35 @@ func (slot *WitnessSlot) validateClaim() error {
 			return ErrInvalid
 		}
 	}
-	return slot.validateLiteral()
-}
-func (slot *WitnessSlot) validateLiteral() error {
-	claim := slot.Claim
-	// Only the authorized conclusion can require a literal independently
-	// of the structured field. A verifier's explanation of the invocation
-	// (for example, go test -count=1) cannot introduce more requirements.
-	for _, field := range strings.Fields(claim.Conclusion) {
-		if hasValue(claim.Conclusion, field) && field != claim.Literal {
-			return ErrInvalid
-		}
+	if gap := claim.LiteralGap(); gap != "" {
+		return fmt.Errorf("%s: %w", gap, ErrInvalid)
 	}
-	if claim.Literal != "" && !hasValue(claim.Conclusion+" "+claim.Assertion, claim.Literal) {
-		return ErrInvalid
+	if gap := pinnedLiteralGap(slot.Baseline.Expectation.GetExpectation().GetAssertion(), claim.Literal); gap != "" {
+		return fmt.Errorf("%s: %w", gap, ErrInvalid)
 	}
 	return nil
+}
+
+func pinnedLiteralGap(text, literal string) string {
+	for _, field := range strings.Fields(text) {
+		if hasValue(text, field) && field != literal {
+			return fmt.Sprintf("declared field %q disagrees with output literal %q", field, literal)
+		}
+	}
+	return ""
+}
+
+// LiteralGap checks the authorized conclusion before capture and again at
+// review. Describing a command in the generated assertion cannot introduce
+// new output requirements, even for flags such as go test -count=1.
+func (c *ClaimExpectation) LiteralGap() string {
+	if gap := pinnedLiteralGap(c.Conclusion, c.Literal); gap != "" {
+		return gap + ". Keep invocation details in the capture and specify the expected output in the conclusion"
+	}
+	if c.Literal != "" && !hasValue(c.Conclusion+" "+c.Assertion, c.Literal) {
+		return fmt.Sprintf("output literal %q is missing from the conclusion and assertion", c.Literal)
+	}
+	return ""
 }
 
 // Check terminal results separately. A merged test summary can conceal a
