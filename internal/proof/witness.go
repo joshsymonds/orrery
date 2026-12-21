@@ -484,7 +484,7 @@ func validatePair(pair *v1.ProofRecord_Verdicts, request *Record, member string)
 		return ErrForbidden
 	}
 	for _, verdict := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
-		if verdict.GetReason() == "" || verdict.Outcome <= 0 || verdict.Outcome > v1.ProofRecord_OUTCOME_SKIPPED {
+		if strings.TrimSpace(verdict.GetReason()) == "" || verdict.Outcome <= 0 || verdict.Outcome > v1.ProofRecord_OUTCOME_SKIPPED {
 			return ErrInvalid
 		}
 		if !slices.Equal(verdict.ExpectationIds, req.GetReview().ExpectationIds) ||

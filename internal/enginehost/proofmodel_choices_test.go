@@ -15,7 +15,7 @@ func TestSelectionSharedExplanation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte(`{"status":"done","reason":"scope","choices":[
+	raw := []byte(`{"status":"done","choices":[
         {"index":3,"also":[1],"action":"inapplicable","reason":"unchanged reader","observation":"",
         "basis":"shared manifest","separateSample":false,"uncertainties":["check scope"]},
         {"index":2,"action":"run","reason":"new reader","observation":"","basis":"","separateSample":true,"uncertainties":[]}]}`)

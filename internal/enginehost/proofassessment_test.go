@@ -18,6 +18,7 @@ func assessmentFixture(t *testing.T, edit func(map[string]any)) *releaseFixture 
 	t.Helper()
 	f := newReleaseFixture(editRelease(t, func(a map[string]any) {
 		delete(a, "challenges")
+		delete(a, "reason")
 		edit(a)
 	}))
 	key := releaseKey(t)
@@ -52,6 +53,9 @@ func TestBatchAssessmentBindsEachComparison(t *testing.T) {
 	start := f.probe.starts[0]
 	if err := validateReturn(start.Schema, []byte(f.probe.answer)); err != nil {
 		t.Fatal(err)
+	}
+	if validateReturn(start.Schema, []byte(`{"reason":"summary",`+f.probe.answer[1:])) == nil {
+		t.Error("schema still offers a batch reason")
 	}
 	for _, want := range []string{"proof_get", "Snapshot snap", "unmeasured toolchain", "shared", f.claims[0].Expectation.Id, f.claims[1].Expectation.Id} {
 		if !strings.Contains(start.Prompt, want) {

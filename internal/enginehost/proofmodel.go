@@ -99,17 +99,27 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 	return judgmentSchema(fields, proof.Judgment{Request: req})
 }
 
+// Only a decision with its own explanation needs a reason. The batch rows
+// and witness verdicts carry theirs individually. Use the offer, never the
+// shape of the submitted answer, to decide which contract to enforce.
+func needsProofReason(fields string) bool {
+	return fields != "choices" && fields != claimsField && !slices.Contains(strings.Fields(fields), "relevant")
+}
+
 func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	req := j.Request
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
 	const reasonKey = "reason"
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
-	properties := map[string]any{statusField: map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
-		reasonKey: map[string]string{nodeType: schemaString}}
+	text := map[string]string{nodeType: schemaString}
+	properties := map[string]any{statusField: map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}}}
 	names := strings.Fields(fields)
-	required := make([]string, 0, len(properties)+len(names))
-	required = append(required, statusField, reasonKey)
+	required := []string{statusField}
+	if needsProofReason(fields) {
+		properties[reasonKey] = text
+		required = append(required, reasonKey)
+	}
 	// Applicability has one verdict. A second free-form uncertainties field
 	// allowed a completed step to contradict SUCCEEDED after schema validation.
 	application := req.GetRequest().GetApplicability() != nil
@@ -141,7 +151,6 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 			properties[name] = assessmentRowsSchema()
 		}
 		if name == "choices" {
-			text := properties[reasonKey]
 			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
 				nodeType:      schemaObject,
 				additionalKey: false,
@@ -236,7 +245,7 @@ func (m ProofModel) ask(
 		var existing bool
 		stepID, existing, err = m.witnessStep(ctx)
 		if existing {
-			return m.await(ctx, stepID)
+			return m.await(ctx, stepID, fields)
 		}
 	} else {
 		stepID, err = newSessionID()
@@ -262,7 +271,11 @@ func (m ProofModel) ask(
 	// whose instructions replace the usual guide.
 	start.Prompt += fmt.Sprintf("\n%s\nRequest %s\nCitations %q\nEvidence %s",
 		proof.PageRule(req.GetScope().GetChange()), req, citationIDs(judgment), detail)
-	return m.startJudge(ctx, start)
+	id, err := m.startJudge(ctx, start)
+	if err != nil {
+		return zero, err
+	}
+	return m.await(ctx, id, fields)
 }
 
 func citationIDs(j proof.Judgment) []string {
@@ -334,14 +347,14 @@ func (m ProofModel) prepare(
 	return start, nil
 }
 
-func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
+func (m ProofModel) await(ctx context.Context, id, fields string) (proofAnswer, error) {
 	var answer proofAnswer
 	result, err := m.awaitResult(ctx, id)
 	if err != nil {
 		return answer, err
 	}
 	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != verdictDone ||
-		strings.TrimSpace(answer.Reason) == "" {
+		needsProofReason(fields) && blank(answer.Reason) {
 		if m.Start.ID != "" {
 			return proofAnswer{}, &WitnessStepError{Step: id, End: "done", Reason: "unusable verifier response"}
 		}
@@ -383,8 +396,10 @@ func reviewOutcomes() []string {
 	return []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", missingOutcome}
 }
 
-const reviewInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
-	"Each entry in uncertainties marks both verdicts unresolved and blocks release and reuse even on success. Put non-blocking caveats in reason. Explain recovery for gaps."
+const verdictInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
+	"Each entry in uncertainties marks both verdicts unresolved and blocks release and reuse even on success."
+
+const reviewInstruction = verdictInstruction + " Summarize the receiver decision and non-blocking caveats in reason. Explain recovery for gaps."
 
 func proofOutcome(name string) v1.ProofRecord_Outcome {
 	return v1.ProofRecord_Outcome(v1.ProofRecord_Outcome_value["OUTCOME_"+name])
@@ -415,14 +430,14 @@ func commandExecution(exit int32) string {
 
 func executionInstruction(in proof.ReviewInput) string {
 	if in.CommandExit == nil {
-		return reviewInstruction
+		return verdictInstruction
 	}
 	exit := *in.CommandExit
 	text := fmt.Sprintf("Judge execution separately from the exact assertion. "+
 		"The inner command exited %d (execution=%s). The exit settles execution alone. "+
 		"Use MISSING for insufficient evidence or CONTRADICTORY for conflicting evidence. "+
-		"Give each verdict its own reason citing evidence. Uncertainties and recovery requests block credit. "+
-		"Put other excerpts, interpretation and non-blocking caveats in reason.", exit, commandExecution(exit))
+		"Give each verdict its own reason citing evidence. Each entry in uncertainties blocks credit for both verdicts.",
+		exit, commandExecution(exit))
 	if exit != 0 && in.Witness.Path == TaskWitness && in.Witness.Basis == proof.Defect {
 		text += " An attributable failure of the required tests before the fix means execution=FAILED and assertion=SUCCEEDED."
 	}
@@ -441,7 +456,7 @@ func witnessInstruction(in proof.ReviewInput) string {
 		text += " Both commands can succeed. Judge this phase only. Red requires a discriminating baseline showing the specific gap. Green must demonstrate that the solution closes it."
 	}
 	return text + " Inspect the test assertions and the authorized conclusion. Reject unrelated failures, passing siblings, ambiguous reports and generic exit status." +
-		" Use recovery for requested further work or leave it empty. Resolve contradictions explicitly."
+		" Put non-blocking caveats in executionReason or assertionReason. A recovery request blocks credit. Use recovery for requested further work or leave it empty. Resolve contradictions explicitly."
 }
 
 // Review receives the isolated report and prior finding from WitnessBatch.
@@ -458,6 +473,9 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	)
 	if err != nil {
 		return nil, err
+	}
+	if answer.Uncertainties == nil {
+		return nil, proof.ErrInvalid
 	}
 	pair := answer.pair(in.Request.GetRequest(), in.Assertions[0].Expectation.GetMember())
 	reply := &proof.ReviewReturn{
@@ -916,7 +934,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 		proof.Judgment{Request: summary},
 		selectionInstruction+selectionRevisions(
 			js,
-		)+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Do not repeat the inventory in the top-level reason. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
+		)+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
 		"choices",
 		rows,
 	)

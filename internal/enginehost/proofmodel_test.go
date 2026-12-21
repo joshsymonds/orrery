@@ -349,7 +349,7 @@ func TestSelectionJudgePromptFollowsPages(t *testing.T) {
 	replay := newProofReplay()
 	probe := &inventoryProbe{
 		stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}},
-		answerJSON: `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[{"index":2,"action":"run","reason":"second reason","uncertainties":[],"basis":"","observation":""},{"index":1,"action":"run","reason":"first reason","uncertainties":[],"basis":"","observation":""}]}`,
+		answerJSON: `{"status":"done","choices":[{"index":2,"action":"run","reason":"second reason","uncertainties":[],"basis":"","separateSample":false,"observation":""},{"index":1,"action":"run","reason":"first reason","uncertainties":[],"basis":"","separateSample":false,"observation":""}]}`,
 	}
 	replay.host.Services.Model = ProofModel{
 		Steps:  probe,
@@ -419,9 +419,10 @@ func TestSelectionChoicesSchemaHasNoBatchUncertainties(t *testing.T) {
 		answer string
 		want   bool
 	}{
-		{"row-specific doubts", `{"status":"done","reason":"inventory","choices":[` + rowDoubt + `,` + clean + `]}`, true},
-		{"batch doubt", `{"status":"done","reason":"inventory","uncertainties":["cost unknown"],"choices":[` + rowDoubt + `,` + clean + `]}`, false},
-		{"row without doubts", `{"status":"done","reason":"inventory","choices":[{"index":1,"action":"run","reason":"r","separateSample":false,"observation":"","basis":""}]}`, false},
+		{"extra wrapper", `{"status":"done","reason":"inventory","choices":[` + clean + `]}`, false},
+		{"row-specific doubts", `{"status":"done","choices":[` + rowDoubt + `,` + clean + `]}`, true},
+		{"batch doubt", `{"status":"done","uncertainties":["cost unknown"],"choices":[` + rowDoubt + `,` + clean + `]}`, false},
+		{"row without doubts", `{"status":"done","choices":[{"index":1,"action":"run","reason":"r","separateSample":false,"observation":"","basis":""}]}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := validateReturn(schema, []byte(tc.answer)); (err == nil) != tc.want {
@@ -488,7 +489,7 @@ func TestSelectionPromptPlacesDoubtsPerRow(t *testing.T) {
 	replay := newProofReplay()
 	probe := &inventoryProbe{
 		stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}},
-		answerJSON: `{"status":"done","reason":"reviewed inventory","choices":[{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":[]},{"index":2,"action":"run","reason":"second","observation":"","basis":"","uncertainties":[]}]}`,
+		answerJSON: `{"status":"done","choices":[{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":[]},{"index":2,"action":"run","reason":"second","observation":"","basis":"","uncertainties":[]}]}`,
 	}
 	replay.host.Services.Model = ProofModel{
 		Steps:  probe,
@@ -510,6 +511,9 @@ func TestSelectionPromptPlacesDoubtsPerRow(t *testing.T) {
 	driver := ProofStageDriver{Runs: replay.host, Scheduler: probe}
 	if _, err = driver.Drive(t.Context(), replay.auth, key, in); err != nil || len(probe.prompts) != 1 {
 		t.Fatalf("want one selection judgment: prompts=%d err=%v", len(probe.prompts), err)
+	}
+	if strings.Contains(probe.prompts[0], "top-level reason") {
+		t.Error("prompt still asks for a batch reason")
 	}
 	for _, want := range []string{
 		"Uncertainties are per row",
@@ -533,7 +537,7 @@ func TestProofReviewReturnOutcomes(t *testing.T) {
 	const finding = `,"observed":"","relevant":false,"testOnly":true,"unweakened":true,"resolved":false,"recovery":""}`
 	for fields, answer := range map[string]string{
 		reviewFields: review,
-		reviewFields + " observed relevant testOnly unweakened resolved recovery": strings.TrimSuffix(review, "}") + finding,
+		reviewFields + " observed relevant testOnly unweakened resolved recovery": strings.Replace(strings.TrimSuffix(review, "}"), `"reason":"checked both",`, "", 1) + finding,
 	} {
 		schema, err := proofSchema(fields, nil)
 		if err != nil {
