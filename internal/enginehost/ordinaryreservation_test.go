@@ -56,6 +56,8 @@ func TestOrdinaryReservationDiscovery(t *testing.T) {
 		wantErr     error
 	}{
 		{"immediate", "release", 1, nil},
+		{"task gate", TaskGate, 1, nil},
+		{"baseline", TaskBaseline, 1, nil},
 		{"single receiver", fulfillmentStage, 1, nil},
 		{"deferred", fulfillmentStage, 2, nil},
 		{"judged", "release", 2, nil},

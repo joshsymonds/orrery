@@ -1243,7 +1243,8 @@ func (d ProofStageDriver) RunBinding(
 	rows []proof.StageProgress,
 ) error {
 	var discovery proof.StageDiscovery
-	if binding.Stage == releaseStage || binding.Stage == fulfillmentStage {
+	switch binding.Stage {
+	case releaseStage, fulfillmentStage, TaskGate, TaskBaseline:
 		discovery = d.NewInventory().StageDiscovery
 		if inv, ok := discovery.(*RecipeInventory); ok {
 			d.immediate = inv
