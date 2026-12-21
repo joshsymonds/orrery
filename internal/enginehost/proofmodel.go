@@ -454,7 +454,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	var instruction, fields string
 	switch {
 	case req.GetSelection() != nil:
-		instruction = selectionInstruction
+		instruction = selectionInstruction + selectionRevisions([]proof.Judgment{judgment})
 		if ids := selectionPriorIDs(judgment); len(ids) > 0 {
 			instruction += fmt.Sprintf(" Reuse only one of these eligible observation IDs verbatim: %q.", ids)
 		} else {
@@ -463,6 +463,7 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 		fields = "action observation basis " + sampleField
 	case req.GetApplicability() != nil:
 		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. If the request lists unresolved uncertainties or you find any gap, choose MISSING and explain the gap in reason. Put non-blocking caveats in reason. Give the evidence for your ruling in basis."
+		instruction = revisionQuestion(judgment, instruction)
 		fields = "action basis"
 	case req.GetRecovery() != nil:
 		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
@@ -605,12 +606,16 @@ func revisionQuestion(j proof.Judgment, question string) string {
 	if source == "" || target == "" || source == target {
 		return question
 	}
+	app := j.Request.GetRequest().GetApplicability()
 	return fmt.Sprintf(
-		"%s\nInspect the source diff from %q to %q. For each witness explain in basis why the edits preserve coverage, including code, tests and dependencies. Matching selectors alone are insufficient. If the diff is unavailable or the witness may change, choose MISSING.",
+		"%s\nInspect the source diff from %q to %q. %s %s For each witness explain in basis why the edits preserve coverage, including code, tests and dependencies. Matching selectors alone are insufficient. If the diff is unavailable or the witness may change, choose MISSING.",
 		question,
 		source,
 		target,
+		sourceChanges(j.Citations, app.SourceManifestId, app.ReceiverManifestId),
+		changedInputs,
 	)
+
 }
 
 func assessQuestion(expectation *proof.Record) string {
@@ -750,15 +755,15 @@ func (m ProofModel) IdentifyClaim(
 		)}
 	}
 	return &proof.ClaimExpectation{
-			Receiver:   proto.CloneOf(receiver),
-			ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
-			Conclusion: item.Conclusion,
-			Assertion:  answer.Assertion,
-			Tests:      answer.Tests,
-			Literal:    answer.Literal,
-		}, proof.Basis(
-			answer.Basis,
-		), nil
+		Receiver:   proto.CloneOf(receiver),
+		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+		Conclusion: item.Conclusion,
+		Assertion:  answer.Assertion,
+		Tests:      answer.Tests,
+		Literal:    answer.Literal,
+	}, proof.Basis(
+		answer.Basis,
+	), nil
 }
 
 // Only the verifier judges identity. Leave the overlay and literal checks to
@@ -858,7 +863,9 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: summary},
-		selectionInstruction+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Do not repeat the inventory in the top-level reason. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
+		selectionInstruction+selectionRevisions(
+			js,
+		)+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Do not repeat the inventory in the top-level reason. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
 		"choices",
 		rows,
 	)
