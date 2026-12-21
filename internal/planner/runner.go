@@ -1071,7 +1071,11 @@ func returnCheck(
 		refusals = append(refusals, checkQuestionCalls(ret, epic.Questions)...)
 		refusals = append(refusals, checkPark(ret, park, waiting)...)
 		refusals = append(refusals, checkTaskParks(ret, woken)...)
-		return append(refusals, checkSelection(ret, epic)...)
+		refusals = append(refusals, checkSelection(ret, epic)...)
+		if len(refusals) != 0 {
+			return refusals
+		}
+		return checkEncodedPlan(value, ret)
 	}
 }
 
