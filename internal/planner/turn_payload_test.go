@@ -76,3 +76,17 @@ func TestPlannerTurnRoleBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannerTurnShowsChoiceEffects(t *testing.T) {
+	t.Parallel()
+	question := store.EpicQuestion{State: questionOpen, Turn: 1, Seq: 1, Choices: []store.EpicChoice{
+		{ID: "later", Does: "After the other Change", Waits: `{"for":"merge","until":[{"epic":"other"}]}`},
+		{ID: "now", Does: "Proceed", Releases: true},
+	}}
+	lines := strings.Join(questionLines([]store.EpicQuestion{question}), "\n")
+	for _, want := range []string{question.Choices[0].Waits, "now: Proceed (resumes release)"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("open choice missing %s: %s", want, lines)
+		}
+	}
+}

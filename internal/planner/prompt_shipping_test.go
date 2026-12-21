@@ -26,7 +26,10 @@ func TestPlannerOmitsShippingHistoryFromNewNotes(t *testing.T) {
 	prompt := promptOf(t, epic, 2, nil)
 	_, notes, _ := strings.Cut(prompt, "## New notes\n")
 	notes, _, _ = strings.Cut(notes, "\n\n")
-	if notes != "- note (by owner): keep the schema" {
+	if strings.Count(prompt, "keep the schema") != 1 {
+		t.Error("the full new owner note must appear once")
+	}
+	if notes != "- note (by owner, see Decisions)" {
 		t.Errorf("New notes = %q, want only the unseen owner note", notes)
 	}
 	if strings.Contains(prompt, "shipping:") || strings.Contains(prompt, `"instruction":`) {

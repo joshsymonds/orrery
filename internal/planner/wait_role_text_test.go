@@ -183,8 +183,10 @@ func TestWaitRoleText(t *testing.T) {
 			"Changed since the last check:\n- "+cause,
 		)
 		idle := waitRolePrompt(t, syntheticEpic(), syntheticTriggers(), waitRoleHeld())
-		if strings.Contains(idle, waitRoleSectionWait) {
-			t.Errorf("a turn no wait woke has a Wait section")
+		waitRoleAsserts(t, idle, waitRoleSectionWait, "Waits for: the release candidate to carry the fix.")
+		plain := waitRolePrompt(t, syntheticEpic(), syntheticTriggers(), Held{})
+		if strings.Contains(plain, waitRoleSectionWait) {
+			t.Errorf("a turn without a standing wait or wait wake has a Wait section")
 		}
 		none := waitRolePrompt(t, syntheticEpic(), triggers, Held{At: waitRoleNow()})
 		waitRoleAsserts(t, none, "No wait stands for this epic: the wait this turn was woken for has ended.")
