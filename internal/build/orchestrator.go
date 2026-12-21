@@ -264,11 +264,12 @@ type Integration int
 
 // The integrations of a task. Pending is an open task, or an accepted one that no ended integrate batch has composed.
 // Integrated is a task an ended batch composed. Lost is a failed task, or one an ended batch left out, so no batch will
-// ever compose it.
+// ever compose it. A Replaced task has been split and is no longer a candidate for integration.
 const (
 	Pending Integration = iota
 	Integrated
 	Lost
+	Replaced
 )
 
 // Peer is one task of the epic as an implementer's request reads it: the task, its integration, and the paths its
@@ -315,9 +316,13 @@ func peersOf(ctx context.Context, host hostexec.Host, epic store.ChangeRow, runs
 
 // integrationOf returns task as a Peer with its integration and no changed paths. A failed task is lost, and so is a
 // task that ended as a gap. A task an ended integrate run claimed is integrated when the run composed it, and lost when
-// the run left it out. Every other task is pending.
+// the run left it out. Split tasks have replacements. Every other task is pending.
 func integrationOf(task store.ChangeTask, runs []store.NodeRun) Peer {
 	peer := Peer{Task: task, State: Pending}
+	if task.Status == store.TaskSplit {
+		peer.State = Replaced
+		return peer
+	}
 	if task.Status == taskFailed {
 		peer.State, peer.Why = Lost, "failed"
 		return peer
@@ -408,11 +413,30 @@ func Waiting(task store.ChangeTask) bool {
 	return task.Status == taskOpen && task.Build.Held == HeldWaiting
 }
 
+// peerSplits follows only recorded replacements of retired tasks in this change.
+// A missing parent stays missing even if a peer names it as its origin.
+func peerSplits(peers []Peer) store.TaskSplits {
+	splits := make(store.TaskSplits)
+	for i := range peers {
+		task := &peers[i].Task
+		if task.Status == store.TaskSplit {
+			splits[task.Seq] = nil
+		}
+	}
+	for i := range peers {
+		task := &peers[i].Task
+		if _, split := splits[task.SplitFrom]; split {
+			splits[task.SplitFrom] = append(splits[task.SplitFrom], task.Seq)
+		}
+	}
+	return splits
+}
+
 // waitsOn reports whether the task with seq among peers waits now, directly or through the tasks it waits for, on
 // target. A task waits for the tasks its after names while it waits, and an open task depends on the tasks its
 // depends_on names whether or not it waits; both count, so a task that depends on target through depends_on is waited
 // on as one that waits through after_tasks is.
-func waitsOn(peers []Peer, seq, target int64) bool {
+func waitsOn(peers []Peer, splits store.TaskSplits, seq, target int64) bool {
 	seen := map[int64]bool{}
 	queue := []int64{seq}
 	for len(queue) > 0 {
@@ -433,7 +457,7 @@ func waitsOn(peers []Peer, seq, target int64) bool {
 		if peer.Task.Status == taskOpen {
 			next = append(next, peer.Task.DependsOn...)
 		}
-		for _, n := range next {
+		for _, n := range splits.Resolve(next) {
 			if n == target {
 				return true
 			}
@@ -668,8 +692,9 @@ func stateRefusals(ret orchestratorReturn, task store.ChangeTask, peers []Peer) 
 		return nil
 	}
 	var refusals []string
+	splits := peerSplits(peers)
 	for i, seq := range ret.AfterTasks {
-		if reason := afterRefusal(seq, task.Seq, peers, ret.AfterTasks[:i]); reason != "" {
+		if reason := afterRefusal(seq, task.Seq, peers, splits, ret.AfterTasks[:i]); reason != "" {
 			refusals = append(refusals, fmt.Sprintf("after_tasks[%d]: %s", i, reason))
 		}
 	}
@@ -699,7 +724,7 @@ func stateRefusals(ret orchestratorReturn, task store.ChangeTask, peers []Peer) 
 
 // afterRefusal returns why task self may not wait for task seq, given the entries before it, or "" when it may. An
 // integrated task may be waited for: its change is already in the stored base.
-func afterRefusal(seq, self int64, peers []Peer, before []int64) string {
+func afterRefusal(seq, self int64, peers []Peer, splits store.TaskSplits, before []int64) string {
 	label := taskLabel(seq)
 	peer, ok := peerOf(peers, seq)
 	switch {
@@ -709,11 +734,13 @@ func afterRefusal(seq, self int64, peers []Peer, before []int64) string {
 		return label + " is not a task of this epic"
 	case slices.Contains(before, seq):
 		return label + " is named twice"
+	case peer.Task.Status == store.TaskSplit:
+		return label + " was split. Name the descendants this task needs"
 	case peer.State == Integrated:
 		return ""
 	case peer.State != Pending:
 		return label + " is neither open nor accepted and waiting to be integrated"
-	case waitsOn(peers, seq, self):
+	case waitsOn(peers, splits, seq, self):
 		return label + " waits on this task"
 	}
 	return ""
@@ -1414,6 +1441,8 @@ func decisionHead(seq int64, ret orchestratorReturn) string {
 // was reopened has a trigger id of its own, so it wakes the planner again. The build waits while a task it waits for
 // is pending or lost. Once every one is integrated, the build resumes on NewBase: its worktree moves there, and the build is stored
 // with that base and no hold. Its After stays, the record of the tasks it waited for.
+// A wait recorded before a split may still name the retired parent. Persist its current
+// replacements on the same move as any loss or resume, or alone while still waiting.
 func decideWait(view View) Action {
 	if unitStopped(view) {
 		return Action{Kind: ActNone}
@@ -1421,20 +1450,25 @@ func decideWait(view View) Action {
 	build := view.Task.Build
 	var woken []store.NodeTrigger
 	waiting := false
-	for _, seq := range AfterSeqs(build.After) {
+	after := peerSplits(view.Peers).Resolve(AfterSeqs(build.After))
+	for _, seq := range after {
 		peer, ok := peerOf(view.Peers, seq)
 		switch {
 		case !ok:
 			woken = append(woken, afterLost(view, store.ChangeTask{Seq: seq}, "is not a task of the epic"))
 			waiting = true
+		case peer.Task.Status == store.TaskSplit:
+			woken = append(woken, afterLost(view, peer.Task, "has an incomplete split"))
+			waiting = true
 		case peer.State == Lost:
 			woken = append(woken, afterLost(view, peer.Task, peer.Why))
 			waiting = true
 		default:
-			waiting = waiting || peer.State == Pending
+			waiting = waiting || peer.State != Integrated
 		}
 	}
 	next := build
+	next.After = afterText(after)
 	var triggers []store.NodeTrigger
 	for _, loss := range woken {
 		if slices.Contains(view.Woken, loss.ID) {
@@ -1445,7 +1479,7 @@ func decideWait(view View) Action {
 			next.Failure = joinFailure(next.Failure, loss.Cause)
 		}
 	}
-	if len(triggers) > 0 {
+	if len(triggers) > 0 || (waiting && next.After != build.After) {
 		return Action{Kind: ActMove, Next: next, Triggers: triggers}
 	}
 	if waiting {
