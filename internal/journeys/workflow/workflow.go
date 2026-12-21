@@ -171,6 +171,29 @@ func greetingPlan(taskGate string, extra []kinds.GateChoice, overlap bool) ([]by
 	return taskPlan(task, oneTask, redAtBase, extra)
 }
 
+// ControlsPlan pairs a test that the writer will introduce with an existing
+// control. Both selectors exit zero before the change for different reasons.
+func ControlsPlan() ([]byte, error) {
+	task := &planner.Task{
+		Writer: Writer, WriterReason: "A small greeting function and one new test.",
+		Title: "Return hello from greeting",
+		Deliverable: "Add TestGreeting to greeting_test.go. Show it fails for the old greeting, then " +
+			"make greeting return hello. Preserve TestNonEmpty.",
+		Files: []string{GreetingFile, TestFile}, TestChanges: []string{TestFile},
+		Requirements: []string{Requirement}, Contributes: []string{}, Gate: Gate,
+		Evidence: evidence.Item{
+			Kind: evidence.KindTest, Tests: []string{TestFile},
+			Capture: captureCommand(TestName), Limit: captureLimit, Judge: Judge,
+			Conclusion: "TestGreeting runs and passes.",
+		},
+		AdditionalEvidence: []evidence.Item{{
+			Kind: evidence.KindCapture, Capture: captureCommand("TestNonEmpty"),
+			Limit: captureLimit, Judge: Judge, Conclusion: "TestNonEmpty still runs and passes.",
+		}},
+	}
+	return taskPlan(task, "One change preserves the existing control.", "TestGreeting is absent at the base.", nil)
+}
+
 // CLIPlan keeps the named red capture and selects both reported gates.
 func CLIPlan() ([]byte, error) {
 	task := &planner.Task{
