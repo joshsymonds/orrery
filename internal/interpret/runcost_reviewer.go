@@ -20,7 +20,7 @@ import (
 // The model, tools and limit the cost reviewer runs under: sonnet, with Read and Bash, and the default limit of a reviewer in
 // seconds.
 const (
-	costReviewerModel = "sonnet"
+	costReviewerModel = "claude-sonnet-5-6[1m]"
 	costReviewerLimit = 1800
 )
 

@@ -102,7 +102,7 @@ note = "Changed packages, reverse imports including tests, binary consumers, sca
 [[reviewers]]
 name = "test_parsimony"
 stage = ["epic"]
-model = "sonnet"
+model = "claude-sonnet-5-6[1m]"
 tools = ["Read", "Bash"]
 gate_output = true
 prompt_file = ".orrery/reviewers/test_parsimony.md"

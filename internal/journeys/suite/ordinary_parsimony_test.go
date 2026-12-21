@@ -226,7 +226,7 @@ func parsimonyReasons() map[string]string {
 func (d *delivery) reviewParsimony(t *turn, policy parsimonyPolicy, rules []string) ([]byte, error) {
 	i := slices.Index(t.Args, "--agents")
 	var defs map[string]struct{ Prompt string }
-	if t.Harness != "claude" || t.Model != "sonnet" || !findingHeldTo(t, gates.VerdictSchema) ||
+	if t.Harness != "claude" || t.Model != "claude-sonnet-5-6[1m]" || !findingHeldTo(t, gates.VerdictSchema) ||
 		t.Policy.Agent != parsimonyRole || !slices.Equal(t.Policy.Tools, []string{"Read", "Bash", "StructuredOutput"}) ||
 		i < 0 || i+1 >= len(t.Args) || json.Unmarshal([]byte(t.Args[i+1]), &defs) != nil || defs[parsimonyRole].Prompt != policy.Prompt {
 		return nil, errors.New("missing project reviewer role")

@@ -64,8 +64,8 @@ func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyIsEpicGateOutputRev
 	if !rev.GateOutput {
 		t.Errorf("test_parsimony gate_output = false, want true")
 	}
-	if rev.Model != "sonnet" || !slices.Equal(rev.Tools, []string{"Read", "Bash"}) {
-		t.Errorf("test_parsimony model = %q tools = %v, want sonnet with Read and Bash", rev.Model, rev.Tools)
+	if rev.Model != "claude-sonnet-5-6[1m]" || !slices.Equal(rev.Tools, []string{"Read", "Bash"}) {
+		t.Errorf("test_parsimony model = %q tools = %v, want Sonnet 5.6 with Read and Bash", rev.Model, rev.Tools)
 	}
 }
 

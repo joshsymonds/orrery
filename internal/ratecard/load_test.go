@@ -10,7 +10,8 @@ func TestGatewayListPriceCardLoads(t *testing.T) {
 		t.Fatalf("loadCard(prices.json): %v", err)
 	}
 	for _, model := range []string{
-		"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-5-5",
+		"claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5",
+		"claude-fable-5-1", "claude-fable-5-2", "claude-haiku-5-5",
 		"gpt-6.3-astra",
 	} {
 		if _, ok := rates[model]; !ok {

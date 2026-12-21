@@ -59,7 +59,7 @@ func TestDefaultsMerge(t *testing.T) {
 				"The change breaks an existing consumer of the behavior it changes: a caller, reader or stored value " +
 					"outside the task's files that relied on the old behavior, and is still reachable, now gets a wrong result.",
 			},
-			Model:   "opus",
+			Model:   "claude-opus-5-6[1m]",
 			Effort:  "high",
 			Tools:   readOnly,
 			Limit:   1800,
@@ -96,7 +96,7 @@ func TestDefaultsMerge(t *testing.T) {
 			MustNot: []string{
 				"The change introduces a security, data-loss or resource failure with a reachable precondition.",
 			},
-			Model: "claude-opus-5-5[1m]", Effort: "high",
+			Model: "claude-opus-5-6[1m]", Effort: "high",
 			Tools:   readOnly,
 			Limit:   1800,
 			Verify:  true,
@@ -106,7 +106,7 @@ func TestDefaultsMerge(t *testing.T) {
 			Name:    "release",
 			Stage:   []string{StageRelease},
 			MustNot: []string{releaseMustNot, scopeRefusal},
-			Model:   "opus",
+			Model:   "claude-opus-5-6[1m]",
 			Tools:   readOnly,
 			Limit:   1800,
 			Enabled: true,
@@ -409,7 +409,7 @@ func TestIndependentScopeReview(t *testing.T) {
 			}
 		}
 		if r.Name == "conformance" && r.Model != "claude-fable-5-2[1m]" ||
-			r.Name == "security" && r.Model != "claude-opus-5-5[1m]" {
+			r.Name == "security" && r.Model != "claude-opus-5-6[1m]" {
 			t.Errorf("%s uses %s", r.Name, r.Model)
 		}
 	}

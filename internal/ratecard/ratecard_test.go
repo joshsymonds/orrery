@@ -107,6 +107,25 @@ func TestGatewayListPriceCardModel(t *testing.T) {
 	}
 }
 
+func TestClaude56ListPrices(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		model string
+		want  ratecard.Cost
+	}{
+		{"claude-opus-5-6", ratecard.Cost{
+			Input: 4_004_936_000, Output: 10_000_000_000, CacheRead: 400_000_000, CacheWrite: 3_100_000_000,
+		}},
+		{"claude-sonnet-5-6", ratecard.Cost{
+			Input: 2_002_468_000, Output: 5_000_000_000, CacheRead: 200_000_000, CacheWrite: 1_550_000_000,
+		}},
+	} {
+		if got, ok := ratecard.Price(tc.model, cardUsage()); !ok || got != tc.want {
+			t.Errorf("Price(%s) = %+v, %t, want %+v, true", tc.model, got, ok, tc.want)
+		}
+	}
+}
+
 // TestGatewayListPriceStoredKinds finishes a card model's request in a temp ledger with its four kinds and reads the
 // four columns back. The four stored kinds sum to the stored list_cost_nano_usd.
 func TestGatewayListPriceStoredKinds(t *testing.T) {

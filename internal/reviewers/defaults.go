@@ -22,6 +22,8 @@ var securityRole string
 //go:embed roles/release.md
 var releaseRole string
 
+const opusModel = "claude-opus-5-6[1m]"
+
 const scopeRefusal = "The cumulative effect materially departs from the owner agreement or threatens an accepted guarantee without owner authorization."
 
 // defaultsSource names the first layer in the errors a default reviewer's entry would raise.
@@ -48,7 +50,7 @@ func Defaults() []Entry {
 					"outside the task's files that relied on the old behavior, and is still reachable, now gets a wrong result.",
 			},
 			Prompt: new(floorRole),
-			Model:  new("opus"),
+			Model:  new(opusModel),
 			Effort: new("high"),
 			Tools:  readOnlyTools(),
 			Verify: new(true),
@@ -83,7 +85,7 @@ func Defaults() []Entry {
 				"The change introduces a security, data-loss or resource failure with a reachable precondition.",
 			},
 			Prompt: new(securityRole),
-			Model:  new("claude-opus-5-5[1m]"),
+			Model:  new(opusModel),
 			Effort: new("high"),
 			Tools:  readOnlyTools(),
 			Verify: new(true),
@@ -96,7 +98,7 @@ func Defaults() []Entry {
 				"The candidate carries a clear danger to the release's destination that the contract did not anticipate.",
 				scopeRefusal,
 			},
-			Prompt: new(releaseRole), Model: new("opus"), Tools: readOnlyTools(), Verify: new(false),
+			Prompt: new(releaseRole), Model: new(opusModel), Tools: readOnlyTools(), Verify: new(false),
 		},
 	}
 	for i := range entries {

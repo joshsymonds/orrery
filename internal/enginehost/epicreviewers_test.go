@@ -121,8 +121,8 @@ func TestEpicReviewersProjectOverridesAndAdds(t *testing.T) {
 	if floor.Limit != 600 {
 		t.Fatalf("floor limit = %d, want 600 from the project file", floor.Limit)
 	}
-	if floor.Model != "opus" {
-		t.Fatalf("floor model = %q, want the default opus kept", floor.Model)
+	if floor.Model != "claude-opus-5-6[1m]" {
+		t.Fatalf("floor model = %q, want the default Opus 5.6 kept", floor.Model)
 	}
 	added := epicReviewerTestNamed(t, rs, "synthetic_check")
 	if added.Agent != "code-reviewer" || !slices.Equal(added.Stage, []string{"task"}) {
