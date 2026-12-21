@@ -188,8 +188,6 @@ func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, ph
 		run.Phase == phase && run.ID == req.Run && evidence.Current(run.Spec, req.Item)
 }
 
-// The planner releases this exact review through retry_task. The existing
-// no-verdict set survives restart without changing the unit or its run ID.
 // Stage delivery can join independent failures. A rejection must never
 // turn a concurrent authority, transport or storage failure into a decision.
 func onlyAssessmentErrors(err error) bool {
@@ -216,6 +214,8 @@ func assessmentRun(view View) string {
 	return ""
 }
 
+// The planner releases this exact review through retry_task. The existing
+// no-verdict set survives restart without changing the unit or its run ID.
 func pendingAssessment(view View) *enginehost.TaskAssessmentError {
 	if view.Task.Build.Stage != StageGreen || view.Task.Build.NoVerdicts == "" {
 		return nil
@@ -239,10 +239,8 @@ func parkAssessment(view View) Action {
 		seen{Name: issue.Request, Key: noVerdictKey(view, "task assessment", id, "rejected"), Assessment: issue},
 	)
 	advice := "Inspect the issue and prior attempts before deciding what would change."
-	if previous := pendingAssessment(
-		view,
-	); previous != nil && previous.Request == issue.Request &&
-		previous.Stage == issue.Stage {
+	previous := pendingAssessment(view)
+	if previous != nil && previous.Request == issue.Request && previous.Stage == issue.Stage {
 		advice = fmt.Sprintf(
 			"The verifier already received %q for this observation. Identify what would change before asking again.",
 			previous.Issue,

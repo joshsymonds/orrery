@@ -100,6 +100,24 @@ func TestTaskAssessmentRetryUsesStoredObservation(t *testing.T) {
 				turn.Seq,
 				store.EpicActionInput{Kind: store.ActionRetryTask, Task: 1, Reason: "Inspect the individual lines"},
 			)
+			if at == enginehost.TaskWitness {
+				// Simulate a restart after the controller writes the release
+				// and before it delivers the rejected return to the verifier.
+				released := parked.Build
+				released.Held, released.Decided = "", ""
+				if err = b.st.SetTaskBuild(ctx, b.change, 1, parked.Build, released); err != nil {
+					t.Fatal(err)
+				}
+				ready, listErr := b.st.StageRunAuthorities(ctx)
+				if listErr != nil {
+					t.Fatal(listErr)
+				}
+				for _, auth := range ready {
+					if auth.Access.Stage == s.keys[n-1] {
+						t.Fatal("startup would start the verifier without the controller's diagnostic")
+					}
+				}
+			}
 			done := b.pass(t)
 			if len(s.requests) <= n || !strings.Contains(s.requests[n].Reason, assessmentProblem) {
 				t.Errorf("reassessment did not receive the rejected return's diagnostic")
