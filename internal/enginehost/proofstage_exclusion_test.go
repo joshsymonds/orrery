@@ -23,11 +23,11 @@ const exclusionCommit = "1111111111111111111111111111111111111111"
 // The verifier proposes inapplicable for the excluded reader, but leaves the
 // batch uncertainty in its answer. That proposal is not a clean exclusion.
 const (
-	exclusionBatch = `{"status":"done","reason":"inventory","uncertainties":[],"choices":[` +
-		`{"index":1,"action":"inapplicable","reason":"measured manifest rules out the reader","observation":"","basis":"measured manifest","uncertainties":["incomplete tree or coverage"]},` +
-		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","observation":"","basis":"","uncertainties":[]}]}`
-	exclusionFocusedUncertain = `{"status":"done","action":"inapplicable","reason":"still excluded by the manifest","observation":"","basis":"measured manifest","uncertainties":["incomplete tree or coverage"]}`
-	exclusionFocusedClean     = `{"status":"done","action":"inapplicable","reason":"measured manifest excludes the reader","observation":"","basis":"measured manifest","uncertainties":[]}`
+	exclusionBatch = `{"status":"done","choices":[` +
+		`{"index":1,"action":"inapplicable","reason":"measured manifest rules out the reader","separateSample":false,"basis":"measured manifest","uncertainties":["incomplete tree or coverage"]},` +
+		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","separateSample":false,"basis":"","uncertainties":[]}]}`
+	exclusionFocusedUncertain = `{"status":"done","action":"inapplicable","reason":"still excluded by the manifest","separateSample":false,"basis":"measured manifest","uncertainties":["incomplete tree or coverage"]}`
+	exclusionFocusedClean     = `{"status":"done","action":"inapplicable","reason":"measured manifest excludes the reader","separateSample":false,"basis":"measured manifest","uncertainties":[]}`
 )
 
 // exclusionScript answers each judgment from its own queue: one batch answer for a
@@ -210,13 +210,13 @@ func TestUncertainReaderExclusionSettlesOnFreshReassessment(t *testing.T) {
 
 const (
 	// The verifier chooses run for the excluded reader itself. No run can satisfy it.
-	exclusionBatchRun = `{"status":"done","reason":"inventory","uncertainties":[],"choices":[` +
-		`{"index":1,"action":"run","reason":"measured reader must run","observation":"","basis":"","uncertainties":[]},` +
-		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","observation":"","basis":"","uncertainties":[]}]}`
+	exclusionBatchRun = `{"status":"done","choices":[` +
+		`{"index":1,"action":"run","reason":"measured reader must run","separateSample":false,"basis":"","uncertainties":[]},` +
+		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","separateSample":false,"basis":"","uncertainties":[]}]}`
 	// The answer for the excluded reader has no explained choice, so it is malformed.
-	exclusionBatchMalformed = `{"status":"done","reason":"inventory","uncertainties":[],"choices":[` +
-		`{"index":1,"action":"inapplicable","reason":"","observation":"","basis":"measured manifest","uncertainties":[]},` +
-		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","observation":"","basis":"","uncertainties":[]}]}`
+	exclusionBatchMalformed = `{"status":"done","choices":[` +
+		`{"index":1,"action":"inapplicable","reason":"","separateSample":false,"basis":"measured manifest","uncertainties":[]},` +
+		`{"index":2,"action":"run","reason":"sibling reader is measured and must run","separateSample":false,"basis":"","uncertainties":[]}]}`
 )
 
 // seedLegacyRun files the run an earlier build saved for the excluded reader, the

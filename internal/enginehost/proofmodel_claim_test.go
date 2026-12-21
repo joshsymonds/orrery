@@ -146,14 +146,17 @@ func TestIdentifyClaimReportsAmbiguousConclusionBeforeCapture(t *testing.T) {
 func TestWitnessMeasurementInstructions(t *testing.T) {
 	t.Parallel()
 	const answer = `{"status":"done","execution":"SUCCEEDED","assertion":"SUCCEEDED",
-	"executionReason":"exit 0","assertionReason":"serial baseline","uncertainties":[],"observed":"",
-	"relevant":true,"testOnly":false,"unweakened":true,"resolved":false,"recovery":""}`
+	"executionReason":"exit 0","assertionReason":"serial baseline","uncertainties":[],
+	"relevant":true,"unweakened":true}`
 	for _, tc := range []struct{ path, phase, literal, report string }{
 		{TaskWitness, "red", "workers=4", "ok\nworkers=1\n"},
 		{TaskCandidate, "green", "workers=4", "ok\nworkers=4\n"},
 		{TaskWitness, "red", "", "ok\nserial\n"},
 	} {
 		probe := &assessProbe{answer: answer}
+		if tc.literal == "" {
+			probe.answer = `{"observed":"serial",` + answer[1:]
+		}
 		model, receiver, _ := claimFixture(probe)
 		receiver.Phase = tc.phase
 		req := &proof.Record{
@@ -175,25 +178,82 @@ func TestWitnessMeasurementInstructions(t *testing.T) {
 				Claim: &proof.ClaimExpectation{Literal: tc.literal}, Report: tc.report},
 		}
 		reply, err := model.Review(t.Context(), in)
-		if err != nil || reply.Finding.Observed != "" || len(probe.starts) != 1 {
+		if err != nil || reply.Finding == nil || len(probe.starts) != 1 {
 			t.Fatalf("review: %v, %v", reply, err)
 		}
 		start := probe.starts[0]
-		if err := validateReturn(start.Schema, []byte(answer)); err != nil {
+		if err := validateReturn(start.Schema, []byte(probe.answer)); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(start.Prompt, "caveats in reason") {
 			t.Error("witness prompt asks for a third reason")
 		}
+		for _, extra := range []string{`"reason":"unused"`, `"resolved":false`, `"testOnly":true`} {
+			if validateReturn(start.Schema, []byte("{"+extra+","+probe.answer[1:])) == nil {
+				t.Errorf("inapplicable field %s offered", extra)
+			}
+		}
 		if tc.literal == "" {
+			if validateReturn(start.Schema, []byte(answer)) == nil || reply.Finding.Observed != "serial" {
+				t.Error("free-text observation was optional or discarded")
+			}
 			if !strings.Contains(start.Prompt, "one contiguous quote") ||
 				strings.Contains(start.Prompt, `observed=""`) {
 				t.Error("free-form claims must cite the linked report")
 			}
-		} else if !strings.Contains(start.Prompt, `observed=""`) || !strings.Contains(start.Prompt, "discriminating baseline") ||
+		} else if !strings.Contains(start.Prompt, "whole linked report") || !strings.Contains(start.Prompt, "discriminating baseline") ||
 			!strings.Contains(start.Prompt, "Green must demonstrate") ||
 			strings.Contains(start.Prompt, "observed must be one contiguous quote") {
 			t.Errorf("expected mechanical measurement and substantive review, got %s", start.Prompt)
 		}
+	}
+}
+
+func TestWitnessOverlayResolutionAndRecovery(t *testing.T) {
+	t.Parallel()
+	const answer = `{"status":"done","execution":"FAILED","assertion":"SUCCEEDED",
+	"executionReason":"named test failed","assertionReason":"reproduced after checking the earlier report",
+	"relevant":true,"testOnly":true,"unweakened":true,"resolved":true,"observed":"FAIL",
+	"uncertainties":["clock uncertain"],"recovery":"check the clock"}`
+	probe := &assessProbe{answer: answer}
+	model, receiver, _ := claimFixture(probe)
+	in := proof.ReviewInput{
+		CheckTestOnly: true,
+		Request: &proof.Record{
+			Actor: "session", Scope: receiver.Scope,
+			Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+				Receiver: receiver, Operation: &v1.ProofRecord_Request_Review{Review: new(v1.ProofRecord_Review)},
+			}},
+		},
+		Witness: &proof.WitnessContext{
+			Basis: proof.Defect, Previous: &proof.Record{State: v1.ProofRecord_OUTCOME_CONTRADICTORY},
+		},
+		Assertions: []proof.Assertion{{
+			Receiver: receiver, Observations: []proof.RecordedObservation{{
+				Attempt: &proof.Record{Id: "attempt"}, Observation: &proof.Record{Id: "obs"},
+			}},
+		}},
+	}
+	reply, err := model.Review(t.Context(), in)
+	if err != nil || !reply.Finding.TestOnly || !reply.Finding.Resolved || len(reply.Recovery) != 1 ||
+		reply.Recovery[0].AttemptId != "attempt" || reply.Recovery[0].Interruption != "check the clock" ||
+		!slices.Equal(reply.Verdicts[0].Execution.Uncertainties, []string{"clock uncertain"}) ||
+		!slices.Equal(reply.Verdicts[0].Assertion.Uncertainties, []string{"clock uncertain"}) {
+		t.Fatalf("unbound witness finding: %v %v", reply, err)
+	}
+	start := probe.starts[0]
+	if err := validateReturn(start.Schema, []byte(answer)); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"testOnly", "resolved"} {
+		invalid := strings.Replace(answer, `"`+key+`":true,`, "", 1)
+		if !strings.Contains(start.Prompt, key) || validateReturn(start.Schema, []byte(invalid)) == nil {
+			t.Errorf("missing %s requirement", key)
+		}
+	}
+	probe.answer = `{"reason":"historical wrapper",` + answer[1:]
+	if previous, err := model.Review(t.Context(), in); err != nil ||
+		!proto.Equal(previous.Verdicts[0], reply.Verdicts[0]) || !proto.Equal(previous.Recovery[0], reply.Recovery[0]) {
+		t.Errorf("earlier witness answer changed: %v %v", previous, err)
 	}
 }

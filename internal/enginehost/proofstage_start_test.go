@@ -104,7 +104,12 @@ func changedGate(t *testing.T) (exclusionRig, *selectionBarrier) {
 
 func selectionBatch(t *testing.T, rows []indexedChoice) string {
 	t.Helper()
-	data, err := json.Marshal(proofAnswer{Status: "done", Reason: "inventory", Choices: rows})
+	for i := range rows {
+		if rows[i].SeparateSample == nil {
+			rows[i].SeparateSample = new(false)
+		}
+	}
+	data, err := json.Marshal(map[string]any{"status": "done", "choices": rows})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,6 +491,7 @@ func TestFocusedPendingClaimExclusions(t *testing.T) {
 		}
 		row := p.judgment
 		row.Request.Reason = pendingClaimReason + " the first composed task. Focused reassessment."
+		row.Exclusion = row.Request.Reason
 		row.Request.GetRequest().GetSelection().Risks = []string{row.Request.Reason}
 		rows[i] = row
 	}

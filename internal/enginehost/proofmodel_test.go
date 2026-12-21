@@ -72,9 +72,9 @@ func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
 	p.answer = `{"status":"done","action":"reuse","reason":"same inputs","observation":"obs","basis":"covered","uncertainties":[]}`
 	switch {
 	case strings.Contains(start.Schema, `"choices"`):
-		p.answer = `{"status": "done", "reason": "inventory", "uncertainties": [], "choices": [{"index": 1, "action": "skip", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 2, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 3, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 4, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}]}`
+		p.answer = `{"status": "done", "choices": [{"index": 1, "action": "skip", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 2, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 3, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 4, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}]}`
 	case strings.Contains(start.Schema, `"observed"`):
-		p.answer = `{"status":"done","reason":"conflicting reports","execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"unclear","recovery":"rerun this member","observed":"count=1","relevant":true,"unweakened":true,"resolved":false,"testOnly":true,"uncertainties":[]}`
+		p.answer = `{"status":"done","execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"unclear","recovery":"rerun this member","observed":"count=1","relevant":true,"unweakened":true,"uncertainties":[]}`
 	case strings.Contains(start.Prompt, "Compare both exact manifests"):
 		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs"}`
 	case strings.Contains(start.Prompt, "recover-"):
@@ -447,6 +447,9 @@ func TestSelectionChoicesSchemaHasNoBatchUncertainties(t *testing.T) {
 // that holds it.
 func TestSelectionRowDoubtsStayOnTheirRow(t *testing.T) {
 	js := []proof.Judgment{selectionRequest("a"), selectionRequest("b")}
+	js[1].Citations = []*proof.Record{
+		{Id: "o", Payload: &v1.ProofRecord_Observation_{Observation: new(v1.ProofRecord_Observation)}},
+	}
 	var answer proofAnswer
 	raw := `{"status":"done","reason":"inventory","choices":[` +
 		`{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":["cost unknown"]},` +
@@ -467,6 +470,9 @@ func TestSelectionRowDoubtsStayOnTheirRow(t *testing.T) {
 // batch-level doubt still reaches every row that answers it, next to that row's own doubts.
 func TestSelectionLegacyGlobalDoubtStillPropagates(t *testing.T) {
 	js := []proof.Judgment{selectionRequest("a"), selectionRequest("b")}
+	js[1].Citations = []*proof.Record{
+		{Id: "o", Payload: &v1.ProofRecord_Observation_{Observation: new(v1.ProofRecord_Observation)}},
+	}
 	var answer proofAnswer
 	raw := `{"status":"done","reason":"inventory","uncertainties":["sharing unverified"],"choices":[` +
 		`{"index":1,"action":"run","reason":"first","observation":"","basis":"","uncertainties":["cost unknown"]},` +

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -68,7 +69,8 @@ const assessmentProtocol = "Each entry is a fulfillment assessment addressed to 
 	"Its record is the request. Its reason opens with the return schema, then the question. " +
 	"Inspect the records cited in relatedKeys with proof_get at the " +
 	"snapshot the question names before ruling. Answer it with plan_decide action=assess, copying contract, version, " +
-	"plan and pendingSeq from plan_get, with a reason and body {\"request\": <entry key>, \"answer\": <object matching " +
+	"plan and pendingSeq from plan_get. If the tool requires reason, reuse answer.reason. " +
+	"Send body as JSON text {\"request\": <entry key>, \"answer\": <object matching " +
 	"the return schema>}. Then read this context again until it reports the collection settled."
 
 // assessmentPage serves the assessment context. Only the working conversation of the delivery's Design reads it, in
@@ -214,12 +216,7 @@ func (s *deliveryService) assess(
 			"Director; judge the delivered proof with action judge")
 	}
 	var body assessBody
-	decoder := json.NewDecoder(strings.NewReader(msg.GetBody()))
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&body)
-	if err == nil && decoder.More() {
-		err = errors.New("one object only")
-	}
+	err := jsonwire.Unmarshal([]byte(msg.GetBody()), &body, jsonwire.RejectUnknownMembers(true))
 	object := bytes.HasPrefix(bytes.TrimSpace(body.Answer), []byte("{"))
 	if err == nil && (strings.TrimSpace(body.Request) == "" || !object) {
 		err = errors.New("give the entry key as request and the answer object")

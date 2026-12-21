@@ -88,7 +88,10 @@ func (d ProofStageDriver) DecideStage(
 		return nil, proof.ErrForbidden
 	}
 	driver := runDriver{host: d.Runs, auth: auth}
-	return driver.decide(ctx, judgment.Request, judgment.Citations...)
+	return driver.judge(
+		ctx,
+		proof.Judgment{Request: judgment.Request, Exclusion: judgment.Exclusion},
+		judgment.Citations...)
 }
 
 // ScheduleStage offers measured member sets to the run coordinator.
@@ -688,7 +691,7 @@ func (d ProofStageDriver) selection(
 		},
 	}
 	scope := in.Binding.Scope
-	excluded := false
+	var exclusion string
 	if !slices.Contains(scope.Phases, receiver.Phase) || (scope.AfterRelease || ob.AfterRelease) && !in.Floor.Released {
 		out.Choice = &v1.ProofRecord_Disposition{
 			ObligationId: member.Obligation.Id,
@@ -704,27 +707,29 @@ func (d ProofStageDriver) selection(
 				in.Floor.Released,
 			),
 		}
-	} else {
-		excluded = readerExcluded(auth, in, member)
-		if excluded {
-			req.Reason += exclusionReason(key, member)
-			sel.Risks = nil
-		}
+	} else if readerExcluded(auth, in, member) {
+		exclusion = exclusionReason(key, member)
+		req.Reason += ". " + exclusion
+		sel.Risks = nil
 	}
 	// Offer only citations this receiver could actually send to review.
 	// A history entry or another row's observation is never an alternative.
-	if excluded || !canReuse(auth, in.Floor, member, scope.Fresh) {
+	if exclusion != "" || !canReuse(auth, in.Floor, member, scope.Fresh) {
 		member.Prior = nil
 	} else {
 		member.Prior = slices.DeleteFunc(slices.Clone(member.Prior), func(prior proof.RecordedObservation) bool {
 			return prior.Observation.GetId() == "" || priorConsumer(prior, receiver) == nil
 		})
 	}
-	j := proof.Judgment{Request: req, Citations: []*proof.Record{member.Obligation, member.Expectation}}
+	j := proof.Judgment{
+		Request:   req,
+		Exclusion: exclusion,
+		Citations: []*proof.Record{member.Obligation, member.Expectation},
+	}
 	for _, prior := range member.Prior {
 		j.Citations = append(j.Citations, prior.Observation)
 	}
-	return pendingSelection{driver: driver, member: member, judgment: j, excluded: excluded}
+	return pendingSelection{driver: driver, member: member, judgment: j, excluded: exclusion != ""}
 }
 
 const pendingClaimReason = "This take_main precedes"
@@ -732,9 +737,9 @@ const pendingClaimReason = "This take_main precedes"
 func exclusionReason(key proof.StageKey, member StageMember) string {
 	name := member.Expectation.GetExpectation().Member
 	if key.PendingClaim(member.Set.Inputs.Actual, member.Set.Inputs.Receiver, name) {
-		return ". " + pendingClaimReason + " the first composed task. The project measured the final selector, but the frozen task inventory contains no contribution. Judge whether this claim is inapplicable to this sync alone. Explain the evidence and any uncertainty. No final claim is discharged."
+		return pendingClaimReason + " the first composed task. The project measured the final selector, but the frozen task inventory contains no contribution. Judge whether this claim is inapplicable to this sync alone. Explain the evidence and any uncertainty. No final claim is discharged."
 	}
-	return ". Reviewed discovery excludes " + name + ". Choose inapplicable only if the measured manifest establishes this exact exclusion. Explain why."
+	return "Reviewed discovery excludes " + name + ". Choose inapplicable only if the measured manifest establishes this exact exclusion. Explain why."
 }
 
 // restoreSelection reads what is already saved for p's request. A saved run for a

@@ -125,27 +125,23 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	application := req.GetRequest().GetApplicability() != nil
 	// A selection batch takes its doubts per row. A batch-level field would
 	// spread one row's doubt to every selection.
-	selection := slices.Contains(names, "choices")
-	if !application && !selection {
+	batch := fields == "choices" || fields == claimsField
+	if !application && !batch {
 		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
 	}
+	// Keep optional fields closed and typed. Native Codex restores omitted keys
+	// before validation. Unpinned witnesses require observed below.
+	if slices.Contains(names, "relevant") {
+		properties["observed"] = text
+	}
 	for _, name := range names {
-		required = append(required, name)
-		properties[name] = map[string]string{nodeType: proofFieldType(name)}
-		if application && name == actionField {
-			actions := []string{missingOutcome}
-			// CheckDecision cannot accept success with unresolved input gaps.
-			if len(req.Uncertainties) == 0 {
-				actions = append(actions, "SUCCEEDED")
-			}
-			properties[name] = map[string]any{nodeType: schemaString, enumKey: actions}
+		if name != "recovery" && name != observationKey {
+			required = append(required, name)
 		}
-		if fields == actionField {
-			properties[name] = map[string]any{
-				nodeType: schemaString,
-				enumKey:  recoveryOptions(j),
-			}
+		properties[name] = map[string]string{nodeType: proofFieldType(name)}
+		if name == actionField {
+			properties[name] = map[string]any{nodeType: schemaString, enumKey: proofActions(j)}
 		}
 		if name == claimsField {
 			properties[name] = assessmentRowsSchema()
@@ -158,7 +154,6 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 					indexField,
 					actionField,
 					reasonKey,
-					observationKey,
 					basisField,
 					uncertaintyKey,
 					sampleField,
@@ -170,7 +165,10 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 						nodeType: schemaArray,
 						itemsKey: map[string]string{nodeType: schemaInteger},
 					},
-					actionField:    text,
+					actionField: map[string]any{
+						nodeType: schemaString,
+						enumKey:  []string{"run", selectionReuse, string(proof.Inapplicable)},
+					},
 					reasonKey:      text,
 					observationKey: text,
 					basisField:     text,
@@ -267,10 +265,7 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)
 	}
-	// Standalone steps get the whole request in text. Keep the paging rule here even for recovery,
-	// whose instructions replace the usual guide.
-	start.Prompt += fmt.Sprintf("\n%s\nRequest %s\nCitations %q\nEvidence %s",
-		proof.PageRule(req.GetScope().GetChange()), req, citationIDs(judgment), detail)
+	start.Prompt += fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence %s", req, citationIDs(judgment), detail)
 	id, err := m.startJudge(ctx, start)
 	if err != nil {
 		return zero, err
@@ -311,11 +306,13 @@ func (m ProofModel) prepare(
 		return StepStart{}, fmt.Errorf("judge context: %w", err)
 	}
 	if req.GetRequest().GetRecovery() != nil {
-		role.Priorities = proofPriority + "Judge only this interrupted work. Inspect relevant observations and diagnostic outputs as needed. Treat missing artifacts as uncertainty."
+		role.Priorities = proofPriority + proof.PageRule(req.Scope.Change) +
+			" Judge only this interrupted work. Treat missing artifacts as uncertainty. For diagnostic bytes use " +
+			"proof_get with observationId, run, kind and artifact name from the cited output."
 	}
 	if fields == claimFields {
 		// The general guide asks for measurement and reuse checks that belong after identification.
-		role.Priorities = proofPriority
+		role.Priorities = proofPriority + proof.PageRule(req.Scope.Change)
 	}
 	if req.GetRequest().GetSelection() != nil {
 		history, readErr := role.Page(ctx, "history", "", "")
@@ -434,7 +431,8 @@ func executionInstruction(in proof.ReviewInput) string {
 	}
 	exit := *in.CommandExit
 	text := fmt.Sprintf("Judge execution separately from the exact assertion. "+
-		"The inner command exited %d (execution=%s). The exit settles execution alone. "+
+		"The inner command exited %d (execution=%s). This does not settle the assertion. "+
+		"Judge the assertion as SUCCEEDED or FAILED on decisive evidence. "+
 		"Use MISSING for insufficient evidence or CONTRADICTORY for conflicting evidence. "+
 		"Give each verdict its own reason citing evidence. Each entry in uncertainties blocks credit for both verdicts.",
 		exit, commandExecution(exit))
@@ -444,19 +442,37 @@ func executionInstruction(in proof.ReviewInput) string {
 	return text
 }
 
-func witnessInstruction(in proof.ReviewInput) string {
-	text := executionInstruction(in)
-	claim := in.Witness.Claim
-	if claim != nil && claim.Literal != "" || claim == nil && in.Witness.Expected != "" {
-		text += ` The engine checks the declared name=value against the whole linked report. Leave observed="" or give one contiguous quote containing that complete field. Explain what the measurement establishes in assertionReason.`
+// Keep the fields and instructions together. A supplied quote for a pinned
+// literal is still checked, and even a completed report can need follow-up.
+func witnessOffer(in proof.ReviewInput) (string, string) {
+	text := executionInstruction(in) +
+		" Explain relevance to the exact claim (relevant) and whether weakening is ruled out (unweakened) in assertionReason. " +
+		"Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. " +
+		"Put non-blocking caveats in executionReason or assertionReason."
+	fields := reviewFields + " relevant unweakened"
+	w := in.Witness
+	if w.Claim != nil && w.Claim.Literal != "" || w.Claim == nil && w.Expected != "" {
+		text += " The engine checks the declared name=value against the whole linked report. Explain its significance in assertionReason. Omit observed unless citing one contiguous quote containing the complete measured field."
 	} else {
-		text += " For assertion success, observed must be one contiguous quote copied verbatim from the linked report and attributable to this assertion."
+		fields += " observed"
+		text += " For assertion success, observed must be one contiguous quote copied verbatim from the linked report and attributable to this assertion. Use an empty string if no quote is available and explain the gap."
 	}
-	if in.Witness.Basis == proof.Direct {
+	if in.CheckTestOnly {
+		fields += " testOnly"
+		text += " Set testOnly true if the pre-fix overlay introduces tests without solution code. Explain your finding in assertionReason."
+	}
+	if w.Previous.GetState() == v1.ProofRecord_OUTCOME_CONTRADICTORY {
+		fields += " resolved"
+		text += " Set resolved true if the prior contradiction is resolved. Explain why against the earlier evidence in assertionReason."
+	}
+	if w.Basis == proof.Direct {
 		text += " Both commands can succeed. Judge this phase only. Red requires a discriminating baseline showing the specific gap. Green must demonstrate that the solution closes it."
 	}
-	return text + " Inspect the test assertions and the authorized conclusion. Reject unrelated failures, passing siblings, ambiguous reports and generic exit status." +
-		" Put non-blocking caveats in executionReason or assertionReason. A recovery request blocks credit. Use recovery for requested further work or leave it empty. Resolve contradictions explicitly."
+	if len(in.Assertions[0].Observations) == 1 {
+		fields += " recovery"
+		text += " Use recovery only to request further work. Describe the interruption and what would resolve it. A request blocks credit."
+	}
+	return text, fields
 }
 
 // Review receives the isolated report and prior finding from WitnessBatch.
@@ -464,11 +480,12 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	if len(in.Assertions) != 1 || in.Witness == nil || in.Request.GetRequest().GetReview() == nil {
 		return nil, proof.ErrInvalid
 	}
+	instruction, fields := witnessOffer(in)
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: in.Request, CommandExit: in.CommandExit},
-		witnessInstruction(in),
-		reviewFields+" observed relevant testOnly unweakened resolved recovery",
+		instruction,
+		fields,
 		in.Witness,
 	)
 	if err != nil {
@@ -514,18 +531,21 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	switch {
 	case req.GetSelection() != nil:
 		instruction = selectionInstruction + selectionRevisions([]proof.Judgment{judgment})
-		if ids := selectionPriorIDs(judgment); len(ids) > 0 {
-			instruction += fmt.Sprintf(" Reuse only one of these eligible observation IDs verbatim: %q.", ids)
+		if ids := selectionPriorIDs(judgment); len(ids) > 0 && judgment.Exclusion == "" {
+			instruction += " " + reuseInstruction + fmt.Sprintf("Eligible observation IDs: %q.", ids)
 		} else {
-			instruction += " There is no valid observation ID. Reuse is unavailable."
+			if judgment.Exclusion != "" {
+				instruction += exclusionInstruction
+			}
+			instruction += "There is no valid observation ID. Reuse is unavailable."
 		}
 		fields = "action observation basis " + sampleField
 	case req.GetApplicability() != nil:
 		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. If the request lists unresolved uncertainties or you find any gap, choose MISSING and explain the gap in reason. Put non-blocking caveats in reason. Give the evidence for your ruling in basis."
 		instruction = revisionQuestion(judgment, instruction)
-		fields = "action basis"
+		fields = applicabilityFields
 	case req.GetRecovery() != nil:
-		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Explain the cause, uncertainty and what can change the outcome. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
+		instruction = "Choose one action. resume observes the same attempt again. lost records a lost attempt for later recovery. No prose changes tools, environment or placement. Warden owns placement. cancel retires this shared run for all consumers and sends the unresolved work to each affected planner for correction. Retained observations survive. Give actionable instructions in reason including the cause and what can change the outcome. List unresolved risks in uncertainties. When unchanged work cannot make progress, hand back with cancel and a concrete remedy. Never invent a successful result."
 		if !judgment.NoReplacement {
 			instruction += " replace reruns unresolved members with attached receivers against the same manifest."
 		}
@@ -538,6 +558,9 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	answer, err := m.ask(ctx, judgment, instruction, fields, nil)
 	if err != nil {
 		return nil, err
+	}
+	if req.GetSelection() != nil && !answer.offeredSelection(judgment) {
+		return nil, proof.ErrInvalid
 	}
 	return answer.decision(judgment)
 }
@@ -611,23 +634,24 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 }
 
 const reviewDoubtsField = "reviewUncertainties"
+const applicabilityFields = "action basis"
 
 // assessFields extend the applicability return with both verdicts. The applicability schema takes no top-level
 // uncertainties, so verdict doubts have their own field and never reach coverage.
-const assessFields = "action basis " + reviewFields + " " + reviewDoubtsField
+const assessFields = applicabilityFields + " " + reviewFields + " " + reviewDoubtsField
 
 const assessInstruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. " +
 	"In action judge whether the observation applies to this receiver. " +
-	"Give the evidence for that ruling in basis. " +
+	"Explain applicability in reason and cite the supporting evidence in basis. " +
 	"Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. " +
 	"If the request lists unresolved uncertainties or you find any gap, choose MISSING, explain the gap in reason " +
-	"and give execution and assertion as MISSING. No verdict is recorded without applicability. " +
-	"Judge execution separately from the exact assertion of the expectation named below. " +
+	"and give execution and assertion as MISSING. Leave their reasons empty and reviewUncertainties empty. No verdict is recorded without applicability. " +
+	"For applicable evidence only, provide both verdicts. Judge execution separately from the exact assertion of the expectation named below. " +
 	"Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
 	"An applicable observation may still fail, contradict or lack the assertion. " +
 	"Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. " +
 	"Each entry in reviewUncertainties marks both verdicts unresolved and blocks release and reuse even on success. " +
-	"It never changes applicability. Put non-blocking caveats in reason."
+	"It never changes applicability. Put non-blocking caveats with the relevant explanation."
 
 // AssessProof asks one read-only verifier whether an ordinary observation applies to the receiver and how execution
 // and the cited expectation's assertion turned out. The host binds every identity. A MISSING applicability returns no
@@ -649,8 +673,8 @@ func (m ProofModel) AssessProof(
 			return v.Decision, v.Verdicts, v.Err
 		}
 	}
-	question := revisionQuestion(j, assessQuestion(expectation))
-	answer, err := m.ask(ctx, j, question, assessFields, nil)
+	question, fields := assessmentOffer(j, expectation)
+	answer, err := m.ask(ctx, j, question, fields, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -684,8 +708,20 @@ func revisionQuestion(j proof.Judgment, question string) string {
 	)
 }
 
-func assessQuestion(expectation *proof.Record) string {
-	return fmt.Sprintf("%s\nReview expectation %q", assessInstruction, expectation.Id)
+func assessmentOffer(j proof.Judgment, expectation *proof.Record) (string, string) {
+	if len(j.Request.Uncertainties) != 0 {
+		instruction := "Compare both exact manifests, overlays, claims and witnesses. Unresolved inputs require " +
+			"action MISSING. Explain the coverage gap and what would resolve it in reason. Cite the evidence in " +
+			"basis. No verdict is recorded without applicability."
+		return revisionQuestion(
+			j,
+			fmt.Sprintf("%s\nCoverage expectation %q", instruction, expectation.Id),
+		), applicabilityFields
+	}
+	return revisionQuestion(
+		j,
+		fmt.Sprintf("%s\nReview expectation %q", assessInstruction, expectation.Id),
+	), assessFields
 }
 
 // assessBound requires the exact cited receiver expectation for a required member, and the cited observation.
@@ -856,7 +892,47 @@ func (answer proofAnswer) claimGap(item evidence.Item) string {
 	return claim.LiteralGap()
 }
 
-const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. Choose run, or reuse only with a listed eligible observation ID. Otherwise leave observation empty. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
+func proofActions(j proof.Judgment) []string {
+	req := j.Request.GetRequest()
+	switch {
+	case req.GetRecovery() != nil:
+		return recoveryOptions(j)
+	case req.GetApplicability() != nil:
+		if len(j.Request.Uncertainties) != 0 {
+			return []string{missingOutcome}
+		}
+		return []string{missingOutcome, "SUCCEEDED"}
+	default:
+		return selectionActions(j)
+	}
+}
+
+func selectionActions(j proof.Judgment) []string {
+	actions := []string{"run"}
+	if j.Exclusion != "" {
+		return append(actions, string(proof.Inapplicable))
+	}
+	if len(selectionPriorIDs(j)) > 0 {
+		actions = append(actions, selectionReuse)
+	}
+	return actions
+}
+
+// A shared choice must cite an eligible observation for each individual row.
+func (answer proofAnswer) offeredSelection(j proof.Judgment) bool {
+	if answer.Action == selectionReuse {
+		return j.Exclusion == "" && !blank(answer.Basis) && slices.Contains(selectionPriorIDs(j), answer.Observation)
+	}
+	return answer.Observation == "" && slices.Contains(selectionActions(j), answer.Action)
+}
+
+const selectionInstruction = "Choose the least costly sufficient evidence for each obligation. Inspect history, failures, unique obligations, edits and resolutions. " +
+	"Explain each choice in its own reason. Choose run for a new measurement. Set separateSample true for independent or uncertain measurement compatibility and explain why. " +
+	"A cost or failure forecast alone does not require a separate sample. Use basis for evidence of coverage or compatibility, otherwise leave it empty. "
+
+const reuseInstruction = "For reuse give the eligible observation ID verbatim in observation and demonstrate coverage in basis. Omit observation for other choices. "
+
+const exclusionInstruction = "Choose inapplicable only for a measured exclusion supported by the manifest with no unresolved doubt. Explain the exclusion. For an unsettled exclusion choose run and explain the gap. "
 
 // selectionRowDoubts tells a batch judge where doubts belong. Doubts are per row, so one row's doubt cannot reach the
 // others, and every real doubt still lands on the rows it affects.
@@ -910,18 +986,15 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 			Recipe:      ob.Recipe,
 			Member:      exp.Member,
 			Phase:       ob.Consumer.GetPhase(),
-			Exclusion:   strings.Contains(req.Reason, "Reviewed discovery excludes "),
+			Exclusion:   j.Exclusion != "",
 			Fresh:       ob.Fresh,
 			Required:    ob.Required,
 			Always:      ob.Always,
 			Risks:       sel.Risks,
 			Prior:       selectionPriorIDs(j),
 		}
-		if _, detail, ok := strings.Cut(req.Reason, pendingClaimReason); ok {
-			row.Exclusion = true
-			if !slices.Contains(row.Risks, req.Reason) {
-				row.Risks = append(slices.Clone(row.Risks), pendingClaimReason+detail)
-			}
+		if row.Exclusion && !slices.Contains(row.Risks, req.Reason) {
+			row.Risks = append(slices.Clone(row.Risks), j.Exclusion)
 		}
 		rows[i] = row
 	}
@@ -932,7 +1005,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: summary},
-		selectionInstruction+selectionRevisions(
+		selectionInstruction+reuseInstruction+exclusionInstruction+selectionRevisions(
 			js,
 		)+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
 		"choices",
@@ -986,6 +1059,9 @@ func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
 		}
 		if len(answer.Uncertainties) == 0 && c.SeparateSample != nil {
 			a.SeparateSample = new(*c.SeparateSample)
+		}
+		if !a.offeredSelection(js[i]) {
+			continue
 		}
 		if rec, err := a.decision(js[i]); err == nil {
 			out[i] = rec

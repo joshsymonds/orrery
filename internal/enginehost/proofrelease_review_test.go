@@ -189,13 +189,16 @@ func TestReleaseReviewJudgesEveryClaimInOneStart(t *testing.T) {
 		t.Fatalf("release review must be an unjudged read-only step owned by the engine: %+v", start)
 	}
 	for _, want := range []string{
-		releaseReviewMarker, "Compare both exact manifests", "Judge execution separately", "reviewUncertainties",
+		"overall release decision in reason", releaseReviewMarker, "Compare both exact manifests", "Judge execution separately", "reviewUncertainties",
 		"Snapshot snap index ", `"beforeAfter":"baseline TestGreeting FAIL; candidate TestGreeting PASS"`,
 		`"origin":"origin-head"`, `"target":"refs/heads/main"`, `"undo":"Push a revert"`, "2026-12-17",
 	} {
 		if !strings.Contains(start.Prompt, want) {
 			t.Errorf("release prompt lacks %q", want)
 		}
+	}
+	if strings.Count(start.Prompt, proof.PageRule(f.brief.Change)) != 1 {
+		t.Error("release reviewer needs one continuation rule")
 	}
 	if !strings.HasSuffix(start.Prompt, "\nEvidence null") {
 		t.Fatalf("release prompt must close with no inline evidence:\n%s", start.Prompt)

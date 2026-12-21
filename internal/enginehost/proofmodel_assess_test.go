@@ -396,8 +396,7 @@ func TestAssessProofReturnSchema(t *testing.T) {
 
 func TestAssessProofOutstandingWithNoVerdictDetails(t *testing.T) {
 	t.Parallel()
-	const missing = `{"status":"done","reason":"receiver toolchain is unknown","action":"MISSING","basis":"",
-        "execution":"MISSING","assertion":"MISSING","executionReason":"","assertionReason":"","reviewUncertainties":[]}`
+	const missing = `{"status":"done","reason":"receiver toolchain is unknown","action":"MISSING","basis":""}`
 	f := newAssessFixture(missing)
 	f.judgment.Request.Uncertainties = []string{"missing toolchain inventory"}
 	decision, verdicts, err := f.assess(t)
@@ -410,7 +409,7 @@ func TestAssessProofOutstandingWithNoVerdictDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"execution", "assertion"} {
-		wrong := strings.Replace(missing, `"`+field+`":"MISSING"`, `"`+field+`":"FAILED"`, 1)
+		wrong := `{"` + field + `":"FAILED",` + missing[1:]
 		if validateReturn(schema, json.RawMessage(wrong)) == nil {
 			t.Errorf("offered a %s verdict for unresolved coverage", field)
 		}

@@ -299,9 +299,9 @@ func driveRelease(t *testing.T, fail string) (*releaseCalls, error) {
 	t.Helper()
 	replay := newProofReplay()
 	probe := &inventoryProbe{stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}}}
-	probe.answerJSON = `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[` +
-		`{"index":1,"action":"run","reason":"alpha reason","uncertainties":[],"basis":"","observation":""},` +
-		`{"index":2,"action":"run","reason":"beta reason","uncertainties":[],"basis":"","observation":""}]}`
+	probe.answerJSON = `{"status":"done","choices":[` +
+		`{"index":1,"action":"run","reason":"alpha reason","uncertainties":[],"basis":"","separateSample":false},` +
+		`{"index":2,"action":"run","reason":"beta reason","uncertainties":[],"basis":"","separateSample":false}]}`
 	replay.host.Services.Model = ProofModel{
 		Steps: probe, Reader: probe, Access: replay.auth.Access,
 		Start: StepStart{Epic: "yes", Caller: store.EpicCaller{Session: "session"}},

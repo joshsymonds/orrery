@@ -3,14 +3,17 @@ package enginehost
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
 func TestSelectionSharedExplanation(t *testing.T) {
 	t.Parallel()
 	js := []proof.Judgment{selectionRequest("a"), selectionRequest("b"), selectionRequest("c")}
+	js[0].Exclusion, js[2].Exclusion = "excluded", "excluded"
 	schema, err := proofSchema("choices", js[0].Request)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +55,7 @@ func TestSelectionOverlappingGroups(t *testing.T) {
 	js := []proof.Judgment{selectionRequest("a"), selectionRequest("b"), selectionRequest("c"), selectionRequest("d")}
 	raw := []byte(`{"choices":[
         {"index":1,"also":[2],"action":"run","reason":"first","uncertainties":[]},
-        {"index":2,"also":[3],"action":"reuse","reason":"second","uncertainties":[]}]}`)
+        {"index":2,"also":[3],"action":"run","reason":"second","uncertainties":[]}]}`)
 	var answer proofAnswer
 	if err := json.Unmarshal(raw, &answer); err != nil {
 		t.Fatal(err)
@@ -60,5 +63,30 @@ func TestSelectionOverlappingGroups(t *testing.T) {
 	got := answer.selections(js)
 	if got[0] == nil || got[1] != nil || got[2] == nil || got[3] != nil {
 		t.Fatalf("conflicting or missing choice: %v", got)
+	}
+}
+
+func TestSelectionOfferAndRowReferences(t *testing.T) {
+	t.Parallel()
+	const run = `{"status":"done","action":"run","reason":"fresh","basis":"","separateSample":true,"uncertainties":[]}`
+	j := selectionRequest("a")
+	schema, err := judgmentSchema("action observation basis "+sampleField, j)
+	if err != nil || validateReturn(schema, []byte(run)) != nil {
+		t.Errorf("run without observation: %s, %v", schema, err)
+	}
+	for _, action := range []string{"reuse", "inapplicable", "invented"} {
+		if validateReturn(schema, []byte(strings.Replace(run, `"run"`, `"`+action+`","observation":"o"`, 1))) == nil {
+			t.Errorf("offered %s without evidence", action)
+		}
+	}
+	obs := &proof.Record{Id: "o", Payload: &v1.ProofRecord_Observation_{Observation: new(v1.ProofRecord_Observation)}}
+	j.Citations = []*proof.Record{obs}
+	answer := proofAnswer{Choices: []indexedChoice{{
+		Index: 1, Also: []int{2}, Action: "reuse", Reason: "same", Basis: "same tree", Observation: "o",
+		SeparateSample: new(false), Uncertainties: []string{},
+	}}}
+	got := answer.selections([]proof.Judgment{j, selectionRequest("b")})
+	if got[0] == nil || got[1] != nil {
+		t.Errorf("reuse must be offered for each index: %v", got)
 	}
 }
