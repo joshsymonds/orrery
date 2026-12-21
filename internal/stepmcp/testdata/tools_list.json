@@ -53,7 +53,7 @@
           "type": "integer"
         },
         "related": {
-          "description": "Optional exact future argv lists in order for Warden review. No other command starts. Use the same writer worktree, limit and estimates.",
+          "description": "Writers may propose exact future argv lists in order for Warden review on the first command only. Submit each separately without related after the previous command exits. Stay in this turn at the worktree root with the same limit and all four estimates. Omit for proofs or secrets.",
           "items": {
             "items": {
               "type": "string"
