@@ -101,6 +101,19 @@ func encode(what string, value any) (json.RawMessage, error) {
 // pinnedIndex matches the snapshot ProofModel pins in the prompt and the index page it read at that snapshot.
 var pinnedIndex = regexp.MustCompile(`Snapshot (\S+) index (.*)$`)
 
+// Receiver identifies the exact consumer addressed by this pinned witness question.
+func Receiver(prompt string) (*v1.ProofRecord_Consumer, error) {
+	_, req, _, err := parse(prompt)
+	if err != nil {
+		return nil, err
+	}
+	receiver := req.GetRequest().GetReceiver()
+	if receiver == nil {
+		return nil, errors.New("witness: missing receiver")
+	}
+	return receiver, nil
+}
+
 // parse returns the pinned snapshot, the request and, for a joint request, the expectation it names for review.
 // ProofModel closes the prompt with three lines: the request in protobuf text, its citations and its evidence in JSON.
 // A stage review or joint request carries no evidence of its own.

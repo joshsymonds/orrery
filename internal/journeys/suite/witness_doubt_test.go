@@ -14,6 +14,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
 )
 
 const gateDoubt = "Does TestGreeting cover the newline printed by the CLI?"
@@ -56,9 +57,12 @@ func witnessGateDoubt() journeys.Scenario {
 			}
 			if answer["action"] == "SUCCEEDED" && answer["assertion"] == "SUCCEEDED" &&
 				answer["execution"] == "SUCCEEDED" {
-				_, tail, _ := strings.Cut(t.Prompt, "\nRequest ")
-				request, _, _ := strings.Cut(tail, "\n")
-				if strings.Contains(request, "greeting-test") {
+				receiver, readErr := witness.Receiver(t.Prompt)
+				if readErr != nil {
+					return "", readErr
+				}
+				moveFact(t, "positive-review", receiver.GetPhase()+"/"+receiver.GetObligation())
+				if receiver.GetObligation() == "greeting-test" {
 					answer["reviewUncertainties"] = []string{gateDoubt}
 					raw, err = json.Marshal(answer)
 					moveFact(t, "gate-doubt", string(raw))
@@ -86,16 +90,16 @@ func witnessGateDoubt() journeys.Scenario {
 			check(events),
 			func(c journeys.Check) bool { return slices.Contains(skipped, c.Name) },
 		)
-		var seen []string
+		var seen, reviews []string
 		counts := map[string]int{}
 		for _, e := range events {
 			if e.Source == "reviewer" || e.Source == "gate-observer" ||
 				e.Kind == journeys.Intervention || e.Kind == journeys.Recovery || e.Kind == journeys.Ruling ||
 				e.Source == "peer" && e.Phase == "start" && (e.Kind == journeys.Process || e.Kind == journeys.Prompt) {
-				if len(seen) > 0 && e.Role == "verifier" && e.Kind == journeys.Prompt {
-					seen = append(seen, "rejudged")
-				}
 				counts[commissionKey(e)]++
+			}
+			if e.Source == "observer" && e.Name == "positive-review" {
+				reviews = append(reviews, string(e.Data))
 			}
 			if e.Source == "observer" && (strings.HasPrefix(e.Name, "gate-doubt") || omissionFault(e.Name)) {
 				seen = append(seen, e.Name)
@@ -105,7 +109,10 @@ func witnessGateDoubt() journeys.Scenario {
 			checks,
 			journeys.Check{
 				Name: "gate-doubt-blocks",
-				Pass: slices.Equal(seen, []string{"gate-doubt", "gate-doubt-held"}),
+				// Independent positive assessments may finish in either order.
+				// A second judgment of either receiver still fails this case.
+				Pass: slices.Equal(seen, []string{"gate-doubt", "gate-doubt-held"}) &&
+					len(reviews) == 2 && reviews[0] != reviews[1],
 			},
 			journeys.Check{
 				Name: "gate-doubt-work",
