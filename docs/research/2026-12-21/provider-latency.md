@@ -44,3 +44,16 @@ The 385 seconds measure the entire earlier step. The reconnect report alone cann
 * Use separate origin and destination checkouts. Verify the exact executable used and the refusal or routing of a path that exists only on the origin.
 
 Compare causal order, command counts and model starts. Elapsed time on a local fixture cannot predict production latency.
+
+## Private reproduction
+
+Run `just journeys ordinary-controls`, `just journeys ordinary-satisfied` and `just journeys witness-split` separately. These use PostgreSQL, real processes and a private repository. The model replies are scripted. The first case stops at the writer assignment. It counts physical test starts beneath the capture commands. It makes no assertion about publication time or Warden throughput.
+
+| Observation | Original controller (7dc8c91ae) | Revised controller (34b904af6) |
+| --- | --- | --- |
+| Planner starts before assignment or stop | 3 | 1 |
+| New selector invocations | 1 | 1 |
+| Preservation control invocations | 2 | 1 |
+| Writers receiving both receipts at the base | 0 | 1 |
+
+The first case lets the original Planner continue once, then rejects further unexpected work. The revised Planner predicts specific stable output for each successful measurement. The second case omits that prediction and observes reassessment with zero writer starts. The third retains splitting at an unexpected success. These counts measure routing and reuse. The new test must still demonstrate the missing behavior before the implementation.

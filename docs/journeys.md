@@ -25,6 +25,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
+| `just journeys ordinary-controls` | One planning turn predicts a missing test and a passing control. Count one physical run of each and require both receipts at the first writer, before any edit or publication. |
 | `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
 | `just journeys witness-direct` | Quote consecutive lines from the passing serial and parallel captures. Require one writer, one integrated task, independent review, private publication and fulfillment |
 | `just journeys witness-token` | Same delivery with just the measured token quoted, to isolate the effect of quote length |
