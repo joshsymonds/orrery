@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -88,6 +89,15 @@ func TestJudgeCarryVerdictReasonStored(t *testing.T) {
 		{
 			name:        "fails",
 			judge:       evidenceRunJudge{end: store.StepRow{End: stepLoopEndGateFailed, Result: fails}},
+			wantVerdict: evidence.VerdictFails,
+			wantReason:  "the link step fails: ld: undefined symbol",
+		},
+		{
+			name: "fails with a positional citation",
+			judge: evidenceRunJudge{end: store.StepRow{
+				End:    stepLoopEndGateFailed,
+				Result: strings.Replace(fails, `"citation":"the build passes"`, `"citation":"#1"`, 1),
+			}},
 			wantVerdict: evidence.VerdictFails,
 			wantReason:  "the link step fails: ld: undefined symbol",
 		},
