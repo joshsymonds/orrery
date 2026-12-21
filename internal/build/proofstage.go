@@ -163,6 +163,12 @@ func (r *Runner) assessTaskProof(
 		ctx.Err() != nil {
 		return fmt.Errorf("solution %s: %w", id, err)
 	}
+	if errors.Is(err, enginehost.ErrTaskEvidenceGap) {
+		view.proofPark = fmt.Sprintf("%s run %s at %s: %v. Review the recorded verdict with proof_get. "+
+			"retry_task takes a fresh measurement if needed. change_approach can revise the proof.",
+			proofLabel(view.Task), id, req.Candidate, err)
+		return nil
+	}
 	view.proofFailure = err.Error()
 	return nil
 }

@@ -346,21 +346,27 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 	if req.Stage == TaskWitness {
 		ok = ok || execution.Outcome == v1.ProofRecord_OUTCOME_FAILED
 	}
-	doubt := reviewDoubts(execution, assertion)
-	if !ok || assertion.Outcome != v1.ProofRecord_OUTCOME_SUCCEEDED {
-		return fmt.Errorf("%s %s execution %s (%s), assertion %s (%s), verdict %s%s", req.Stage, progress.Obligation,
-			execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID, doubt)
-	}
-	if doubt != "" {
-		return fmt.Errorf("%s %s verdict %s%s", req.Stage, progress.Obligation, progress.VerdictID, doubt)
-	}
 	if len(execution.ObservationIds) == 0 || len(execution.ExpectationIds) == 0 ||
 		!slices.Equal(execution.ObservationIds, assertion.ObservationIds) ||
 		!slices.Equal(execution.ExpectationIds, assertion.ExpectationIds) {
 		return proof.ErrStale
 	}
-	return nil
+	doubt := reviewDoubts(execution, assertion)
+	if ok && assertion.Outcome == v1.ProofRecord_OUTCOME_SUCCEEDED && doubt == "" {
+		return nil
+	}
+	detail := fmt.Sprintf("%s %s execution %s (%s), assertion %s (%s), verdict %s%s", req.Stage, progress.Obligation,
+		execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID, doubt)
+	if req.Stage == TaskGate || !ok && execution.Outcome == v1.ProofRecord_OUTCOME_FAILED ||
+		assertion.Outcome == v1.ProofRecord_OUTCOME_FAILED {
+		return errors.New(detail)
+	}
+	return fmt.Errorf("%w: %s", ErrTaskEvidenceGap, detail)
 }
+
+// ErrTaskEvidenceGap marks a settled review that could not establish the
+// assertion. It earns no credit and does not establish an implementation failure.
+const ErrTaskEvidenceGap proof.ProtocolError = "inconclusive task evidence"
 
 // WitnessPreparationError preserves the cause when the pre-fix assessment
 // could not even be prepared. No verdict exists against the solution.
