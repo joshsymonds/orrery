@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -246,8 +247,11 @@ func parkAssessment(view View) Action {
 			previous.Issue,
 		)
 	}
-	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
-		"%s run %s at %s has no credit. retry_task asks the verifier to reassess the same evidence without "+
-			"another capture or writer. %v %s",
-		proofLabel(view.Task), id, next.Revision, issue, advice)}
+	// The planner keeps the head and tail of a long park. Keep the
+	// action and observation first, and the current diagnostic last.
+	reason := fmt.Sprintf("%s run %s at %s has no credit. retry_task asks the verifier to reassess the same evidence "+
+		"without another capture or writer. %s observation %s, review %s. %s The latest review reported %s",
+		proofLabel(view.Task), id, next.Revision, issue.Stage, strings.Join(issue.Observations, ", "),
+		issue.Request, advice, issue.Issue)
+	return Action{Kind: ActPark, Next: next, Reason: reason}
 }

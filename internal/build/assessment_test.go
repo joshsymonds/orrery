@@ -100,7 +100,7 @@ func (s *rejectedTask) PrepareStage(
 func TestTaskAssessmentHandoff(t *testing.T) {
 	t.Parallel()
 	first := &enginehost.TaskAssessmentError{Stage: enginehost.TaskWitness, Request: "review",
-		Observations: []string{"pre-fix"}, Issue: "first return"}
+		Observations: []string{"pre-fix"}, Issue: "first return " + strings.Repeat("detail ", store.TurnReasonMax)}
 	service := &rejectedTask{}
 	r := &Runner{proofStages: enginehost.NewProofStages(service)}
 	task := store.ChangeTask{Seq: 1, Version: 4, Evidence: suppliedPlan().Tasks[0].Evidence,
@@ -129,7 +129,7 @@ func TestTaskAssessmentHandoff(t *testing.T) {
 	}
 	view.Task.Build = retry.Next
 	again := *first
-	again.Issue = "different wording"
+	again.Issue = strings.Repeat("explanation ", store.TurnReasonMax) + "different wording"
 	service.err = &again
 	view.assessment = nil
 	if err := r.readTaskProof(t.Context(), &view, "run"); err != nil {
@@ -138,6 +138,11 @@ func TestTaskAssessmentHandoff(t *testing.T) {
 	repeat := Decide(view)
 	if repeat.Kind != ActPark || !strings.Contains(repeat.Reason, first.Issue) ||
 		!strings.Contains(repeat.Reason, again.Issue) || repeat.Next.Rerun != 0 {
-		t.Errorf("need prior and current issue on same unchanged observation, got %+v", repeat)
+		t.Error("need prior and current issue on same unchanged observation")
+	}
+	text := store.CapTurnText(repeat.Reason)
+	if !strings.Contains(text, "different wording") || !strings.Contains(text, "retry_task") ||
+		!strings.Contains(text, "pre-fix") {
+		t.Errorf("planner lost the current rejection or action after capping the park: %s", text)
 	}
 }
