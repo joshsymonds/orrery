@@ -755,3 +755,66 @@ func TestExceptionalScopedFields(t *testing.T) {
 		}
 	}
 }
+
+const storedExceptionalOffer = `{"type":"object","additionalProperties":false,"required":["status","choice","reason"],` +
+	`"properties":{` +
+	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
+	`"choice":{"type":"string","enum":["rerun"],"description":"the choice carried out on the run"},` +
+	`"reason":{"type":"string","description":"why the run is ruled on so, which is recorded as the epic's decision"},` +
+	`"nextCheckSeconds":{"type":"integer",` +
+	`"description":"for a continuing run: the seconds until it is looked at again, above zero"},` +
+	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"}}}`
+
+func TestExceptionalStoredOffer(t *testing.T) {
+	fx := newExcFixture(t)
+	row := excDone(`{"status":"done","choice":"rerun","reason":"transient","host":"","nextCheckSeconds":0}`)
+	row.Schema = storedExceptionalOffer
+	if _, err := fx.excRule(excRun(enginehost.ExceptionalRerun), row); err != nil {
+		t.Fatal(err)
+	}
+	want := []grants.RunStop{{Grant: excGrant, Reason: "transient"}}
+	if !slices.Equal(fx.runs.stops, want) {
+		t.Fatalf("stops = %v, want %v, decisions = %+v", fx.runs.stops, want, fx.excDecisions())
+	}
+}
+
+func TestExceptionalStoredOfferLimits(t *testing.T) {
+	current, err := exceptionalSchema(excAllChoices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	minimal := excDone(`{"status":"done","choice":"rerun","reason":"transient"}`)
+	minimal.Schema = current
+	if _, why := rulingOfStep(minimal); why != "" {
+		t.Fatal(why)
+	}
+	const rerun = `{"status":"done","choice":"rerun","reason":"transient","host":"","nextCheckSeconds":0}`
+	for _, tc := range []struct{ schema, result string }{
+		{current, rerun},
+		{"", rerun},
+		{storedExceptionalOffer, strings.Replace(rerun, `"host":""`, `"host":"elsewhere"`, 1)},
+		{storedExceptionalOffer, strings.Replace(rerun, ":0", ":60", 1)},
+		{storedExceptionalOffer, `{"status":"done","choice":"stop","reason":"broken"}`},
+	} {
+		row := excDone(tc.result)
+		row.Schema = tc.schema
+		if _, why := rulingOfStep(row); why == "" {
+			t.Error("accepted", tc.result)
+		}
+	}
+
+	row := excDone(`{"status":"done","choice":"let_run","reason":"progress","host":"","nextCheckSeconds":60}`)
+	row.Schema = strings.Replace(storedExceptionalOffer, `["rerun"]`, `["let_run","rerun"]`, 1)
+	fx := newExcFixture(t)
+	if _, err = fx.excRule(excRun(enginehost.ExceptionalLetRun, enginehost.ExceptionalRerun), row); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(fx.runs.looks, []excLook{{grant: excGrant, after: time.Minute}}) {
+		t.Fatalf("looks = %+v, want one minute", fx.runs.looks)
+	}
+
+	fx = newExcFixture(t)
+	if _, err = fx.excRule(excRun(enginehost.ExceptionalRerun), row); err == nil || len(fx.runs.looks) != 0 {
+		t.Fatal("stored offer authorized a choice the run did not offer")
+	}
+}
