@@ -201,7 +201,7 @@ func TestPlannerKnownFailuresScope(t *testing.T) {
 	for _, want := range []string{
 		"Treat Known failures as leads",
 		"Shared gate coverage alone warrants no search, repair or dependency",
-		"cite the item and explain how current evidence shows it blocks this Change",
+		"cite the item and show what it blocks or repeatedly costs this Change",
 		"Use depends_on only when the task cannot build or test without that work",
 	} {
 		if !strings.Contains(brief, want) {
@@ -226,7 +226,9 @@ func TestPlannerKnownFailuresTargetedLookupAndRepair(t *testing.T) {
 		"Do not rerun a proven failure just to see it again",
 		"Run independent work alongside the repair",
 		"one passing run of a flaky test proves nothing",
-		"item <n>",
+		"Cite item <n> when reporting it",
+		"Keep every mandatory check and review",
+		"On a known:<item> wake, weigh the ongoing cost against the smallest justified repair",
 	} {
 		assertRoleHasSentence(t, want)
 	}

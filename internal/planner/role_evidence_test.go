@@ -42,6 +42,7 @@ func TestRoleWriterAndEvidenceForOutcomesAndSplits(t *testing.T) {
 		`{"writer":"<profile>","writer_reason":"<why>","primary":{"kind":"capture","capture":["./check"],` +
 			`"limit":60,"conclusion":"check prints saved once","judge":"<judge>"},"additional_evidence":[]}`,
 		"capture[0] must be an executable path containing /",
+		"Prefer a repository launcher", "where the capture runs",
 		"additional_evidence is an array of further evidence items, [] for none",
 		"In a split, writer and writer_reason are fields of each descendant",
 		"evidence is the primary item object and additional_evidence is an array of objects",

@@ -493,9 +493,8 @@ func failureHolds(row sqlcgen.FailureItem, search string) bool {
 
 // LedgerSlice is the part of the failure ledger a step's prompt lists whole: Repository, the repository whose ledger it
 // is cut from; Items, the open items an occurrence of the step's epic reported, with their occurrence counts; and
-// Others, the number of the repository's other open items, which the prompt counts and names the commands that read
-// (OthersLine). Which other item a failure is stays the step's judgement, made by reading the ledger through those
-// commands: no item is chosen for a prompt by matching its package, test or sign against anything.
+// Others, the number of other open items. Prompts can name the search tools directly (OthersLine) or point to a
+// guide. The step judges relevance. The store never selects items by matching a package, test or sign.
 type LedgerSlice struct {
 	Repository string
 	Items      []FailureItem
@@ -520,7 +519,7 @@ func (s LedgerSlice) OthersLine() string {
 }
 
 // KnownFailuresShown is the most open items a slice of the ledger lists whole. A step reads the rest through the failure
-// tools its OthersLine names, so a prompt stays small however many items an epic reported.
+// tools, so a prompt stays small however many items an epic reported.
 const KnownFailuresShown = 10
 
 // KnownFailures returns the slice of the ledger a step of epic is shown, whether a planner turn, an implementer or a
