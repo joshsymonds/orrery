@@ -31,8 +31,10 @@ type StepCheck struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail"`
-	Stdout string `json:"stdout,omitempty"`
-	Stderr string `json:"stderr,omitempty"`
+	// Revision is the full Git HEAD at a successful head check. Detail is for display only.
+	Revision string `json:"revision,omitempty"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
 	// Log is the file a failed gate check's output was kept in, under the gate state directory. Any other check has none.
 	Log  string    `json:"log,omitempty"`
 	Cost *GateCost `json:"cost,omitempty"`
@@ -313,6 +315,30 @@ type StepRow struct {
 	Role            string
 	PromptBytes     int64
 	PromptSections  []PromptSection
+}
+
+// CheckedHead returns the revision verified with this return. An older row
+// without a structured receipt cannot vouch for a new assignment.
+func (row StepRow) CheckedHead() string {
+	if row.ReadOnly || row.LoopRound < 1 {
+		return ""
+	}
+	var revision string
+	for _, check := range row.Checks {
+		if check.Round != row.LoopRound {
+			continue
+		}
+		if !check.OK {
+			return ""
+		}
+		if check.Name == "head" {
+			if revision != "" || check.Revision == "" {
+				return ""
+			}
+			revision = check.Revision
+		}
+	}
+	return revision
 }
 
 // ReadOnlyFilesystem reports whether the harness must prevent writes. Scratch

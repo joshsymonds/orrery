@@ -17,9 +17,10 @@ import (
 
 // stepCheck is one verdict on a step's done return.
 type stepCheck struct {
-	Name   string
-	OK     bool
-	Detail string
+	Name     string
+	OK       bool
+	Detail   string
+	Revision string
 }
 
 // stepGitPathLimit caps the paths a failed check names in its Detail.
@@ -94,7 +95,7 @@ func stepGitHeadCheck(ctx context.Context, host hostexec.Host, dir, commit strin
 	if got != want {
 		return stepCheck{Name: stepGitHeadName, Detail: fmt.Sprintf("HEAD is %s, want %s", got, want)}
 	}
-	return stepCheck{Name: stepGitHeadName, OK: true, Detail: "HEAD is " + got}
+	return stepCheck{Name: stepGitHeadName, OK: true, Detail: "HEAD is " + got, Revision: got}
 }
 
 // stepGitAncestryCheck passes when start is an ancestor of HEAD.

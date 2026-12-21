@@ -751,7 +751,19 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	}
 	var commit string
 	if r.writing {
-		commit = r.stepLoopCommit(ctx, head.Commit)
+		// Bind resumed judgment to the checked round. A fresh checkout cannot
+		// stand in for the return that crossed the interrupted checks.
+		commit = row.CheckedHead()
+		if commit != "" || r.schema == kinds.ReleaseStepSchema {
+			if commit == "" || !stepGitHeadCheck(ctx, r.host, r.dir, commit).OK ||
+				!stepGitCleanCheck(ctx, r.host, r.dir).OK {
+				r.finish(ctx, stepLoopEndFailed, "", "cannot restore the checked worktree for this return")
+				return false
+			}
+		} else {
+			// In-flight steps stored before structured HEAD receipts.
+			commit = r.stepLoopCommit(ctx, head.Commit)
+		}
 		if isTaskGate(r.gateSource) {
 			check := r.taskGateCheck(ctx, row.LoopRound, commit)
 			if !check.OK || !sameTaskGate(checks, check) {
@@ -1103,6 +1115,11 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	}
 	value := r.recordUpkeep(ctx, ended.StructuredOutput)
 	schemaErr := validateReturn(r.schema, value)
+	if schemaErr == nil {
+		if why := kinds.ReleaseAnswerFailure(r.schema, value); why != "" {
+			schemaErr = errors.New(why)
+		}
+	}
 	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
 	if check, moved := r.checkoutMove(ctx, round); moved {
 		checks = append(checks, check)
@@ -1580,7 +1597,8 @@ func stepGateRecordPrefix(name, source string, argv []string) (string, error) {
 }
 
 // stepLoopCommit returns the commit a done return names. A return that names no commit string, one missing, empty or
-// not a string, takes the workspace's HEAD when a writing step's HEAD has moved past start. Otherwise it returns "",
+// not a string, takes the workspace's HEAD when a writing step's HEAD has moved past start. An external release effect
+// may leave HEAD unchanged. Otherwise it returns "",
 // which the head check then fails, so the return goes back like any other failure.
 func (r *stepRun) stepLoopCommit(ctx context.Context, raw json.RawMessage) string {
 	var commit string
@@ -1588,7 +1606,7 @@ func (r *stepRun) stepLoopCommit(ctx context.Context, raw json.RawMessage) strin
 		return commit
 	}
 	head, err := stepGitResolve(ctx, r.host, r.dir, "HEAD")
-	if err != nil || head == r.start {
+	if err != nil || (head == r.start && r.schema != kinds.ReleaseStepSchema) {
 		return ""
 	}
 	return head
@@ -1611,7 +1629,7 @@ func (r *stepRun) countLinesOf(ctx context.Context, commit string) *store.StepLi
 
 // stepLoopRecord returns c as a check stored with round.
 func stepLoopRecord(round int, c stepCheck) store.StepCheck {
-	return store.StepCheck{Round: round, Name: c.Name, OK: c.OK, Detail: c.Detail}
+	return store.StepCheck{Round: round, Name: c.Name, OK: c.OK, Detail: c.Detail, Revision: c.Revision}
 }
 
 // stepLoopGateCheck returns the gate check of round for result. It passes when the gate exits 0 without passing limit.
