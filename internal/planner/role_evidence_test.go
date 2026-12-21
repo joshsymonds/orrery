@@ -62,3 +62,13 @@ func TestRoleEvidenceWrittenAsString(t *testing.T) {
 		t.Errorf("prompt still says a task's evidence is one object with kind: %q", old)
 	}
 }
+
+func TestPlannerSeparatesBaselineFromRequiredWitness(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{
+		"advisory reproduction", "refactor, rename or removal", "task-witness", "each required test and subtest must fail on the base",
+		"earlier command", "passing controls", "test overlay",
+	} {
+		assertRoleHasSentence(t, want)
+	}
+}

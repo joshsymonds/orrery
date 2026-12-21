@@ -150,6 +150,8 @@ type PhysicalExecutor interface {
 
 // Judgment supplies an R1 request and the exact authorized records it cites.
 type Judgment struct {
+	// CommandExit is the authenticated inner exit for task command reviews only.
+	CommandExit *int32
 	// NoReplacement excludes a physical retry when no outstanding launch can be registered.
 	NoReplacement bool
 	// Stage is the controller's receiving stage, independent of the observation's origin.

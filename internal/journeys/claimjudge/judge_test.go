@@ -376,7 +376,7 @@ func (w *world) review(
 	}}
 	observation := record("observation", receiver.Scope)
 	observation.Payload = &v1.ProofRecord_Observation_{Observation: &v1.ProofRecord_Observation{
-		AttemptId: attempt.Id, ManifestId: manifest.Id, ExitCode: &exit, Integrity: succeeded,
+		AttemptId: attempt.Id, ManifestId: manifest.Id, ExitCode: proto.Int32(0), Integrity: succeeded,
 		Members: []*v1.ProofRecord_Member{{
 			Name: member, Witness: member, State: state, Outputs: []*v1.ProofRecord_Output{out},
 			Reason: "go test reported",
@@ -603,5 +603,47 @@ func TestJudgeRefusesOtherForms(t *testing.T) {
 	}
 	if len(w.commands) != 0 {
 		t.Errorf("judge ran %q for forms it does not judge, want nothing", w.commands)
+	}
+}
+
+// A healthy collector can wrap a failing command. The live verifier called
+// both successful on a red witness. Replay that answer against the real schema.
+func TestCommandReviewUsesInnerExit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, greetingTest, greetingTest)
+	claim := w.identified()
+	for _, tc := range []struct {
+		red            bool
+		report         string
+		exit           int32
+		want, opposite string
+	}{
+		{true, redReport, 1, "FAILED", "SUCCEEDED"},
+		{false, greenReport, 0, "SUCCEEDED", "FAILED"},
+		{true, greenReport, 0, "SUCCEEDED", "FAILED"},
+		{false, redReport, 1, "FAILED", "SUCCEEDED"},
+	} {
+		_, err := w.review(claim, tc.red, tc.report, tc.exit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := w.steps[len(w.steps)-1].start
+		if !strings.Contains(start.Prompt, "inner command") || !strings.Contains(start.Prompt, "execution="+tc.want) {
+			t.Errorf("exit %d: missing execution guidance", tc.exit)
+		}
+		answer := w.lastReturn()
+		if answer == nil {
+			t.Fatal("missing command review")
+		}
+		for _, outcome := range []string{tc.want, tc.opposite, "MISSING", "CONTRADICTORY"} {
+			answer["execution"] = outcome
+			raw, encErr := json.Marshal(answer)
+			if encErr != nil {
+				t.Fatal(encErr)
+			}
+			if ok := validate(start.Schema, raw) == nil; ok != (outcome != tc.opposite) {
+				t.Errorf("exit %d: schema accepts execution=%s: %t", tc.exit, outcome, ok)
+			}
+		}
 	}
 }

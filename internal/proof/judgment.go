@@ -70,10 +70,12 @@ type Assertion struct {
 
 // ReviewInput groups the assertions of a pinned review request.
 type ReviewInput struct {
-	Witness    *WitnessContext
-	Context    *RoleContext
-	Request    *Record
-	Assertions []Assertion
+	// CommandExit is the authenticated inner exit for task command reviews only.
+	CommandExit *int32
+	Witness     *WitnessContext
+	Context     *RoleContext
+	Request     *Record
+	Assertions  []Assertion
 }
 
 // ReviewReturn keeps independent verdict pairs and requests for more evidence.

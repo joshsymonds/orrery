@@ -365,6 +365,11 @@ and prior results and submit a fresh review with a new write ID at the current f
    including whether the named failure actually demonstrates the defect. Skips, missing members,
    untrusted reports and unrelated failures cannot stand in for that demonstration.
 3. A defect requires a failed baseline execution and a successful assertion about the failure.
+   In a task command review the authenticated inner command determines which execution
+   result the verifier can confirm. A collector can succeed while the command exits 1.
+   The verifier can still report missing or conflicting evidence. It independently judges
+   whether the required tests demonstrate the claimed defect. A conflicting positive
+   assertion, unresolved uncertainty or recovery request leaves a recorded gap.
    The candidate must pass the matching test with the target value. Direct evidence compares
    successful measurements on the unmodified base and the candidate. An explicit absence check
    proves only absence. An already satisfied claim needs passing observations. A preservation

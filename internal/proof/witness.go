@@ -747,7 +747,7 @@ func (slot *WitnessSlot) validateLiteral() error {
 
 // Check terminal results separately. A merged test summary can conceal a
 // skipped or contradictory repetition of the same name.
-func (c *ClaimExpectation) matches(report string, failure bool) bool {
+func (c *ClaimExpectation) reportGap(report string, failure bool) string {
 	results := map[string]string{}
 	for line := range strings.SplitSeq(report, "\n") {
 		for _, fact := range testfacts.Read(line).Tests {
@@ -755,17 +755,34 @@ func (c *ClaimExpectation) matches(report string, failure bool) bool {
 				continue
 			}
 			if results[fact.Name] != "" {
-				return false
+				return "multiple results for " + fact.Name
 			}
 			results[fact.Name] = fact.Result
 		}
 	}
+	want := "passed"
+	if failure {
+		want = "failed"
+	}
 	for _, name := range c.Tests {
-		if failure && results[name] != "failed" || !failure && results[name] != "passed" {
-			return false
+		switch results[name] {
+		case "":
+			return "no result for " + name
+		case want:
+		default:
+			return fmt.Sprintf("%s %s, need %s", name, results[name], want)
 		}
 	}
-	return true
+	return ""
+}
+
+// CommandOutcome names the observed execution independently of the assertion
+// and the outer collector's own status.
+func CommandOutcome(exit int32) v1.ProofRecord_Outcome {
+	if exit != 0 {
+		return failed
+	}
+	return passed
 }
 
 func (slot *WitnessSlot) claimGap(
@@ -791,9 +808,17 @@ func (slot *WitnessSlot) claimGap(
 	if run.CommandExit != nil {
 		exit = run.CommandExit
 	}
-	if execution.Outcome != want || found.State != want || (*exit != 0) != failure ||
-		!slot.Claim.matches(string(run.Report), failure) {
-		return "required claim execution not established"
+	gap = slot.Claim.reportGap(string(run.Report), failure)
+	if actual := CommandOutcome(*exit); execution.Outcome != actual || actual != want || found.State != want {
+		reason := fmt.Sprintf("inner command exit %d (%s), execution %s, member %s, claim requires %s",
+			*exit, actual, execution.Outcome, found.State, want)
+		if gap != "" {
+			reason += "; " + gap
+		}
+		return reason
+	}
+	if gap != "" {
+		return gap
 	}
 	return slot.attribution(run, finding, red)
 }
@@ -845,7 +870,8 @@ func (run *WitnessRun) ReviewCommand(
 		return nil, overlayErr
 	}
 	input := ReviewInput{
-		Request: req,
+		CommandExit: proto.Int32(*run.CommandExit),
+		Request:     req,
 		Assertions: []Assertion{
 			{
 				Receiver:      receiver,
@@ -886,25 +912,57 @@ func (slot *WitnessSlot) commandFinding(
 	answer *ReviewReturn,
 	red, injected bool,
 ) (*v1.ProofRecord_Verdicts, error) {
-	if answer == nil || len(answer.Verdicts) != 1 || answer.Finding == nil || len(answer.Recovery) > 0 {
+	if answer == nil || len(answer.Verdicts) != 1 || answer.Finding == nil {
 		return nil, ErrUnavailable
 	}
 	pair := answer.Verdicts[0]
 	if err := validatePair(pair, req, run.Expectation.GetExpectation().Member); err != nil {
 		return nil, err
 	}
-	finding := answer.Finding
+	reported := pair.Execution.Outcome
+	if actual := CommandOutcome(*run.CommandExit); (reported == passed || reported == failed) && reported != actual {
+		pair.Execution.Reason += fmt.Sprintf(
+			"; verifier reported %s, inner command exit %d (%s)",
+			reported,
+			*run.CommandExit,
+			actual,
+		)
+		pair.Execution.Outcome = contradictory
+	}
+	for _, recovery := range answer.Recovery {
+		if strings.TrimSpace(recovery.GetInterruption()) == "" {
+			return nil, ErrInvalid
+		}
+		pair.Assertion.Reason += "; requested recovery: " + recovery.Interruption
+	}
 	if pair.Assertion.Outcome == passed {
-		if !finding.Relevant || !finding.Unweakened || red && injected && !finding.TestOnly ||
-			len(pair.Execution.Uncertainties)+len(pair.Assertion.Uncertainties) > 0 {
-			return nil, ErrUnavailable
+		// As in WitnessSlot.check, record a completed disagreement. Re-entry
+		// finds the same decision instead of asking for another review.
+		if gap := slot.commandGap(run, answer, red, injected); gap != "" {
+			pair.Assertion.Outcome = missing
+			pair.Assertion.Reason += "; " + gap
+		} else {
+			pair.Assertion.Reason += ". Observed " + answer.Finding.Observed
 		}
-		if gap := slot.claimGap(run, finding, red, pair.Execution); gap != "" {
-			return nil, fmt.Errorf("%s: %w", gap, ErrUnavailable)
-		}
-		pair.Assertion.Reason += ". Observed " + finding.Observed
 	}
 	return pair, nil
+}
+
+func (slot *WitnessSlot) commandGap(run *WitnessRun, answer *ReviewReturn, red, injected bool) string {
+	pair, finding := answer.Verdicts[0], answer.Finding
+	switch {
+	case len(answer.Recovery) > 0:
+		return "further work requested"
+	case !finding.Relevant:
+		return "missing relevant assertion"
+	case !finding.Unweakened:
+		return "assertion weakening not ruled out"
+	case red && injected && !finding.TestOnly:
+		return "test-only overlay not established"
+	case len(pair.Execution.Uncertainties)+len(pair.Assertion.Uncertainties) > 0:
+		return "unresolved uncertainty"
+	}
+	return slot.claimGap(run, finding, red, pair.Execution)
 }
 
 func matchingClaim(expected, c *v1.ProofRecord_Consumer, s ActivationSpec, red bool) bool {
@@ -963,7 +1021,7 @@ func claimMember(run *WitnessRun) (*v1.ProofRecord_Member, string) {
 // SolutionReport checks declared report facts before the dispatcher combines
 // multiple command outputs. The assertion still requires a separate review.
 func (c *ClaimExpectation) SolutionReport(report string) bool {
-	return c.matches(report, false) && (c.Literal == "" || hasValue(report, c.Literal))
+	return c.reportGap(report, false) == "" && (c.Literal == "" || hasValue(report, c.Literal))
 }
 
 func (slot *WitnessSlot) claimAuthority(path string, consumer *v1.ProofRecord_Consumer) bool {

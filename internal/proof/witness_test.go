@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -438,6 +439,76 @@ func TestSolutionReportRequiresEachResult(t *testing.T) {
 	for _, report := range []string{"TestCount/once\ncount=1", "--- PASS: TestCount/once\ncount=10", "--- PASS: TestCount/twice\ncount=1"} {
 		if claim.SolutionReport(report) {
 			t.Errorf("accepted %q", report)
+		}
+	}
+}
+
+// A verifier already in flight may have received an unconstrained schema.
+// Preserve its disagreement without granting credit or retrying a service.
+func TestCommandReviewDisagreement(t *testing.T) {
+	t.Parallel()
+	slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 0)
+	slot.Claim = &ClaimExpectation{Tests: []string{"TestCount"}}
+	run := &slot.Baseline
+	run.CommandExit = proto.Int32(1)
+	run.Observation.GetObservation().ExitCode = proto.Int32(0)
+	req := &Record{Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+		Receiver: slot.Receiver,
+		Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{
+			ObservationIds: []string{run.Observation.Id}, ExpectationIds: []string{run.Expectation.Id},
+		}},
+	}}}
+	answer, err := new(reviewProbe).Review(t.Context(), ReviewInput{
+		Witness: &WitnessContext{},
+		Assertions: []Assertion{{Receiver: slot.Receiver, ExpectationID: run.Expectation.Id,
+			Observations: []RecordedObservation{run.RecordedObservation}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, reason string
+		edit         func(*ReviewReturn)
+	}{
+		{"outer exit", "inner command exit 1", func(a *ReviewReturn) { a.Verdicts[0].Execution.Outcome = passed }},
+		{"uncertain", "unresolved uncertainty", func(a *ReviewReturn) { a.Verdicts[0].Assertion.Uncertainties = []string{"unclear"} }},
+		{"irrelevant", "relevant", func(a *ReviewReturn) { a.Finding.Relevant = false }},
+		{"weakened", "weakening", func(a *ReviewReturn) { a.Finding.Unweakened = false }},
+		{"production overlay", "test-only", func(a *ReviewReturn) { a.Finding.TestOnly = false }},
+		{"recovery", "check report", func(a *ReviewReturn) { a.Recovery = []*v1.ProofRecord_Recovery{{Interruption: "check report"}} }},
+	} {
+		finding := *answer.Finding
+		a := &ReviewReturn{Finding: &finding, Verdicts: []*v1.ProofRecord_Verdicts{proto.CloneOf(answer.Verdicts[0])}}
+		tc.edit(a)
+		pair, err := slot.commandFinding(req, run, a, true, true)
+		if err != nil || pair.Assertion.Outcome != missing || !strings.Contains(pair.Assertion.Reason, tc.reason) {
+			t.Errorf("%s: want a recorded gap, got %v, %v", tc.name, pair, err)
+		} else if tc.name == "outer exit" && (pair.Execution.Outcome != contradictory || !strings.Contains(pair.Execution.Reason, tc.reason) ||
+			!strings.Contains(pair.Execution.Reason, "FAILED")) {
+			t.Errorf("execution lacks the measured outcome: %v", pair.Execution)
+		}
+	}
+}
+
+// A provider-style command chains a decoder, a new test and existing controls.
+// A failed decoder can hide every test, and a working control can still pass.
+func TestClaimGapNamesMissingOrMixedResult(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ report, want string }{
+		{"unknown field", "no result for TestCount"},
+		{"--- FAIL: TestCount\n--- PASS: TestControl", "TestControl passed"},
+		{"--- FAIL: TestCount\n--- SKIP: TestControl", "TestControl skipped"},
+		{"--- FAIL: TestCount\n--- FAIL: TestControl\n--- PASS: TestControl", "multiple results for TestControl"},
+	} {
+		slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 0)
+		slot.Claim = &ClaimExpectation{Tests: []string{"TestCount", "TestControl"}}
+		run := &slot.Baseline
+		run.Report = []byte(tc.report)
+		run.Output.Size = proto.Int64(int64(len(run.Report)))
+		run.Output.Sha256 = fmt.Sprintf("%x", sha256.Sum256(run.Report))
+		gap := slot.claimGap(run, &Finding{}, true, &v1.ProofRecord_Verdict{Outcome: failed})
+		if !strings.Contains(gap, tc.want) {
+			t.Errorf("gap %q, want %q", gap, tc.want)
 		}
 	}
 }
