@@ -142,6 +142,9 @@ func (r *Runner) assessTaskProof(
 		}
 		return nil
 	}
+	if previous := pendingAssessment(*view); previous != nil {
+		ctx = enginehost.WithTaskAssessment(ctx, previous)
+	}
 	err := r.proofStages.RequireSolution(ctx, req, plan)
 	if err == nil {
 		return nil
@@ -184,30 +187,38 @@ func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, ph
 
 // The planner releases this exact review through retry_task. The existing
 // no-verdict set survives restart without changing the unit or its run ID.
-func assessmentKey(view View) string {
-	var id string
-	switch {
-	case view.ordinaryCheck != nil:
-		id = view.ordinaryCheck.ID
-	case view.Run != nil:
-		id = view.Run.ID
-	default:
-		return ""
+func assessmentRun(view View) string {
+	if view.ordinaryCheck != nil {
+		return view.ordinaryCheck.ID
 	}
-	return noVerdictKey(view, "task assessment", id, "rejected")
+	if view.Run != nil {
+		return view.Run.ID
+	}
+	return ""
+}
+
+func pendingAssessment(view View) *enginehost.TaskAssessmentError {
+	if view.Task.Build.Stage != StageGreen || view.Task.Build.NoVerdicts == "" {
+		return nil
+	}
+	key := noVerdictKey(view, "task assessment", assessmentRun(view), "rejected")
+	for _, entry := range seenOf(view.Task.Build.NoVerdicts) {
+		if entry.Key == key {
+			return entry.Assessment
+		}
+	}
+	return nil
 }
 
 func parkAssessment(view View) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
 	issue := view.assessment
-	next.NoVerdicts = withSeen(next.NoVerdicts, issue.Request, assessmentKey(view))
-	var id string
-	if view.ordinaryCheck != nil {
-		id = view.ordinaryCheck.ID
-	} else {
-		id = view.Run.ID
-	}
+	id := assessmentRun(view)
+	next.NoVerdicts = remember(
+		"",
+		seen{Name: issue.Request, Key: noVerdictKey(view, "task assessment", id, "rejected"), Assessment: issue},
+	)
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s run %s at %s has no credit. retry_task asks the verifier to reassess the same evidence without "+
 			"another capture or writer. Inspect the issue and prior attempts before deciding what would change. %v",

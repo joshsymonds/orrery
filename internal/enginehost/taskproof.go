@@ -371,12 +371,27 @@ const ErrTaskEvidenceGap proof.ProtocolError = "inconclusive task evidence"
 // TaskAssessmentError identifies a rejected verifier return before a decision
 // was filed. The application and observation are still available for review.
 type TaskAssessmentError struct {
-	Stage, Request, Issue string
-	Observations          []string
+	Stage        string   `json:"stage"`
+	Request      string   `json:"request"`
+	Issue        string   `json:"issue"`
+	Observations []string `json:"observations"`
 }
 
 func (e *TaskAssessmentError) Error() string {
 	return fmt.Sprintf("%s review %s of %s: %s", e.Stage, e.Request, strings.Join(e.Observations, ", "), e.Issue)
+}
+
+type taskAssessmentKey struct{}
+
+// WithTaskAssessment carries a rejected proposal to its verifier on planner
+// release. It grants no authority and does not change the activation.
+func WithTaskAssessment(ctx context.Context, issue *TaskAssessmentError) context.Context {
+	return context.WithValue(ctx, taskAssessmentKey{}, issue)
+}
+
+func (e *TaskAssessmentError) matches(stage string, request *proof.Record) bool {
+	return e != nil && e.Stage == stage && e.Request == request.Id &&
+		slices.Equal(e.Observations, request.GetRequest().GetReview().GetObservationIds())
 }
 
 // WitnessPreparationError preserves the cause when the pre-fix assessment

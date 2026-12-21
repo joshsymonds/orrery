@@ -59,13 +59,12 @@ func Decide(view View) Action {
 		if view.Parked || view.TaskParked {
 			return Action{Kind: ActNone}
 		}
-		_, reassess := repeatOf(build.NoVerdicts, assessmentKey(view))
-		build.NoVerdicts = ""
 		build.Decided = ""
-		if reassess {
+		if pendingAssessment(view) != nil {
 			build.Held = ""
 			return Action{Kind: ActMove, Next: build}
 		}
+		build.NoVerdicts = ""
 		return releaseHold(build)
 	}
 	if approachAwaited(view) {
@@ -109,6 +108,7 @@ func decideStagedProof(view View) Action {
 		return parkAssessment(view)
 	}
 	if view.proofPark != "" {
+		build.NoVerdicts = ""
 		build.Held = HeldParked
 		return Action{Kind: ActPark, Next: build, Reason: view.proofPark}
 	}

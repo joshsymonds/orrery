@@ -34,6 +34,9 @@ func (s *interruptedAssessment) ReviewTaskCommand(
 	s.requests = append(s.requests, proto.CloneOf(req))
 	s.keys = append(s.keys, key)
 	if key.Stage == s.at {
+		if key.Stage == enginehost.TaskWitness {
+			return nil, &proof.CommandAssessmentError{Issue: assessmentProblem}
+		}
 		return nil, &enginehost.WitnessStepError{Step: "assessor", End: "checks_failed", Reason: assessmentProblem}
 	}
 	return s.commandStages.ReviewTaskCommand(ctx, auth, req)
@@ -98,6 +101,13 @@ func TestTaskAssessmentRetryUsesStoredObservation(t *testing.T) {
 				store.EpicActionInput{Kind: store.ActionRetryTask, Task: 1, Reason: "Inspect the individual lines"},
 			)
 			done := b.pass(t)
+			if len(s.requests) <= n || !strings.Contains(s.requests[n].Reason, assessmentProblem) {
+				t.Errorf("reassessment did not receive the rejected return's diagnostic")
+			}
+			if at == enginehost.TaskWitness && len(s.requests) > n+1 &&
+				strings.Contains(s.requests[n+1].Reason, assessmentProblem) {
+				t.Error("candidate received feedback from a different review")
+			}
 			checks, err := b.st.NodeChecks(ctx, b.change)
 			if err != nil || done.Status != "done" || len(checks) != 2 || b.launches != 3 || len(b.build.steps) != 1 ||
 				len(s.requests) != 3 ||
