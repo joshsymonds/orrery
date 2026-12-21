@@ -189,17 +189,11 @@ func TestShipperRechecksOriginalOffer(t *testing.T) {
 					reconsider = runClock().Add(time.Hour).Unix()
 				}
 			}
-			w.endStep(
-				first.ID,
-				"done",
-				"done",
-				map[string]any{
-					"status":     "done",
-					"members":    members,
-					"reason":     "reviewed offer",
-					"reconsider": reconsider,
-				},
-			)
+			answer := map[string]any{"status": "done", "members": members, "reason": "reviewed offer"}
+			if reconsider != 0 {
+				answer["reconsider"] = reconsider
+			}
+			w.endStep(first.ID, "done", "done", answer)
 			log := w.pass()
 			calls := w.fakes.steps.calls
 			if len(calls) != 2 || calls[1].Role != "shipper" || calls[1].ID == first.ID ||

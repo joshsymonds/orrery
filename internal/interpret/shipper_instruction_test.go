@@ -181,7 +181,7 @@ func TestShipperDiscardsDecisionOnClear(t *testing.T) {
 		first.ID,
 		"done",
 		"done",
-		map[string]any{"status": "done", "members": []string{runEpic}, "reason": "rush", "reconsider": 0},
+		map[string]any{"status": "done", "members": []string{runEpic}, "reason": "rush"},
 	)
 	w.pass()
 	calls := w.fakes.steps.calls
