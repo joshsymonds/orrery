@@ -216,8 +216,24 @@ func (f *compositionFixture) InspectDelivery(
 		optional.Disposition, optional.DecisionID, optional.Explanation = proof.Inapplicable, "scope", "unaffected by origin"
 	case "red":
 		solution.Verdicts.Assertion = &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_FAILED}
+	case "rejected prior":
+		control.Verdicts.Assertion = &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_FAILED}
 	}
 	return []proof.StageProgress{control, solution, optional}, nil
+}
+
+func TestCompositionRejectsPriorWithFailedAssertion(t *testing.T) {
+	t.Parallel()
+	f, act := newComposition(t)
+	f.mode = "rejected prior"
+	if err := f.runner().advance(t.Context(), f.epic, act, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if f.batch.Outcome != outcomeFailed ||
+		!strings.Contains(f.batch.Output, "regression missing or unsuccessful evidence") ||
+		!strings.Contains(f.batch.Output, "revalidation=carried") {
+		t.Fatalf("expected failed batch with the receiving review: %+v", f.batch)
+	}
 }
 
 func TestProofIntegrationStages(t *testing.T) {

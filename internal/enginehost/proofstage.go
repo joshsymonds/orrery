@@ -1040,8 +1040,8 @@ func (driver *runDriver) tryReuse(
 		// A completed check can disprove a different claim. Preserve that
 		// verdict instead of automatically repeating the same measurement.
 		assertion := pair.GetAssertion()
-		decided := cleanVerdict(assertion) || (driver.auth.Access.Stage.Stage == fulfillmentStage &&
-			assertion.GetOutcome() == v1.ProofRecord_OUTCOME_FAILED && len(assertion.Uncertainties) == 0)
+		decided := cleanVerdict(assertion) ||
+			(assertion.GetOutcome() == v1.ProofRecord_OUTCOME_FAILED && len(assertion.Uncertainties) == 0)
 		if cleanVerdict(pair.GetExecution()) && decided && len(review.Uncertainties) == 0 {
 			out.Choice = proto.CloneOf(choice)
 			out.Choice.State = v1.ProofRecord_OUTCOME_PENDING

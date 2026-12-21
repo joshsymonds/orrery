@@ -403,13 +403,38 @@ func TestDecideReview(t *testing.T) {
 			},
 		},
 		{
-			name: "gate failed with an undetermined result gives no verdict once",
+			name: "an undetermined assertion alone does not turn a finding into a failure",
 			view: View{
 				Epic: decideEpic, ReviewGates: gates,
-				Step: reviewStep("gate_failed", gateFailedUndetermined, "limit ran out"),
+				Step: reviewStep("gate_failed", `{"status":"done","findings":[{"id":"F1"}],`+
+					`"results":[{"result":"undetermined"}]}`, "limit ran out"),
 				Task: store.ChangeTask{Seq: 3, Build: build},
 			},
 			want: Action{Kind: ActMove, Next: noVerdictOnce("gate_failed")},
+		},
+		{
+			name: "a failure beside an undetermined assertion still goes to verification",
+			view: View{
+				Epic:        decideEpic,
+				ReviewGates: gates,
+				Step: reviewStep(
+					"gate_failed",
+					gateFailedUndetermined,
+					"fails: assertion one; undetermined: assertion two",
+				),
+				Task: store.ChangeTask{Seq: 3, Build: build},
+			},
+			want: Action{
+				Kind: ActReview,
+				Review: store.TaskReview{
+					Attempt: 1, Position: 0, Gate: "lint", Step: "review-step", Verdict: verdictFails,
+					Findings: []store.TaskFinding{{
+						ID: "F1", Claim: "claim one", Citation: "assertion one", Location: "a.go:1",
+						Evidence: "seen", VerifyBy: "run one",
+					}},
+				},
+				Next: verifying,
+			},
 		},
 		{
 			name: "gate failed with a blocked return gives no verdict once",

@@ -361,7 +361,9 @@ func judgeHoldsReason(result string) string {
 // first result's evidence when no finding cites that assertion, or when the finding has neither a claim nor evidence.
 func judgeFailsReason(ret verdictReturn) string {
 	first := ret.Results[0]
-	i := slices.IndexFunc(ret.Findings, func(f verdictFinding) bool { return f.Citation == first.Assertion })
+	i := slices.IndexFunc(ret.Findings, func(f verdictFinding) bool {
+		return citesResult([]verdictFinding{f}, 0, first.Assertion, "")
+	})
 	if i < 0 {
 		return first.Evidence
 	}
