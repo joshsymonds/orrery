@@ -20,12 +20,14 @@ import (
 func TestPrepareAssessmentAsksTheVerifierQuestionWithoutAStep(t *testing.T) {
 	t.Parallel()
 	verifier := newAssessFixture(assessApplies)
+	verifier.judgment.Request.GetRequest().GetApplicability().Source.Scope.Candidate = "earlier"
 	if _, _, err := verifier.assess(t); err != nil {
 		t.Fatal(err)
 	}
 	asked := verifier.probe.starts[0]
 
 	f := newAssessFixture(assessApplies)
+	f.judgment.Request.GetRequest().GetApplicability().Source.Scope.Candidate = "earlier"
 	got, err := f.model.PrepareAssessment(t.Context(), f.judgment, f.expectation)
 	if err != nil {
 		t.Fatal(err)
@@ -33,9 +35,11 @@ func TestPrepareAssessmentAsksTheVerifierQuestionWithoutAStep(t *testing.T) {
 	if len(f.probe.starts) != 0 {
 		t.Fatalf("preparing a Director assessment started %d steps", len(f.probe.starts))
 	}
-	// A standalone step repeats the guide's paging rule and carries the request and citations in text.
-	standalone := got.Prompt + fmt.Sprintf("\n%s\nRequest %s\nCitations %q\nEvidence null",
-		proof.PageRule(got.Request.GetScope().GetChange()), got.Request, got.Citations)
+	if !strings.Contains(got.Prompt, "Inspect the source diff") ||
+		strings.Count(asked.Prompt, proof.PageRule("yes")) != 1 {
+		t.Error("missing Director revision comparison or repeated paging instructions")
+	}
+	standalone := got.Prompt + fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence null", got.Request, got.Citations)
 	if standalone != asked.Prompt || got.Schema != asked.Schema {
 		t.Fatalf("the Director's question differs from the verifier's:\n%s\n%s\nwant\n%s\n%s",
 			standalone, got.Schema, asked.Prompt, asked.Schema)
@@ -215,4 +219,40 @@ func (p *accessProbe) ReadProofs(
 ) (*v1.ProofsGetResponse, error) {
 	p.seen = append(p.seen, a)
 	return p.Reader.ReadProofs(ctx, a, q)
+}
+
+func TestKnownCoverageGapNeedsOnlyApplicability(t *testing.T) {
+	t.Parallel()
+	const gap = `{"status":"done","action":"MISSING","reason":"toolchain unknown","basis":"missing pin"}`
+	f := newAssessFixture(gap)
+	f.judgment.Request.Uncertainties = []string{"missing toolchain"}
+	d, pair, err := f.assess(t)
+	if err != nil || d.GetState() != proofMissing || pair != nil {
+		t.Errorf("unresolved input should produce only a coverage decision: %v %v %v", d, pair, err)
+	}
+	offer, err := f.model.PrepareAssessment(t.Context(), f.judgment, f.expectation)
+	if err != nil || strings.Contains(offer.Schema, "executionReason") ||
+		strings.Contains(offer.Prompt, "Judge execution separately") {
+		t.Errorf("unusable review requested: %s %v", offer.Schema, err)
+	}
+	d, pair, err = f.model.AnswerAssessment(f.judgment, f.expectation, json.RawMessage(gap))
+	if err != nil || d.GetState() != proofMissing || pair != nil {
+		t.Errorf("Director coverage gap: %v %v %v", d, pair, err)
+	}
+	for _, bad := range []string{
+		strings.Replace(gap, "MISSING", "SUCCEEDED", 1),
+		`{"execution":"SUCCEEDED",` + gap[1:],
+		`{"reviewUncertainties":[],` + gap[1:],
+	} {
+		if _, _, err = f.model.AnswerAssessment(
+			f.judgment,
+			f.expectation,
+			json.RawMessage(bad),
+		); !errors.Is(
+			err,
+			proof.ErrInvalid,
+		) {
+			t.Errorf("accepted malformed coverage answer %s: %v", bad, err)
+		}
+	}
 }

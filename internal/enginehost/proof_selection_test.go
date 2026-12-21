@@ -2,7 +2,6 @@ package enginehost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -142,20 +141,20 @@ func TestSelectionInventoryScale(t *testing.T) {
 	}
 	key := proof.StageKey{Activation: activation, Stage: "sync"}
 	in := StageInventory{Binding: proof.StageBinding{Stage: key.Stage, Scope: proof.Scope{Phases: []string{"green"}}}}
-	answer := proofAnswer{Status: "done", Reason: "compare", Uncertainties: []string{}}
+	var choices []indexedChoice
 	for i := range 64 {
 		id := fmt.Sprintf("%s/test-%d", key.Key(), i)
 		in.Members = append(in.Members, stageFixture(id, replay))
 		if i != 1 {
-			answer.Choices = append(
-				answer.Choices,
+			choices = append(
+				choices,
 				indexedChoice{Index: i + 1, Action: "run", Reason: id, Uncertainties: []string{}},
 			)
 		}
 	}
 	for _, index := range []int{0, 1, 65} {
-		answer.Choices = append(
-			answer.Choices,
+		choices = append(
+			choices,
 			indexedChoice{
 				Index:         index,
 				Action:        "reuse",
@@ -166,11 +165,7 @@ func TestSelectionInventoryScale(t *testing.T) {
 			},
 		)
 	}
-	raw, err := json.Marshal(answer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	probe.answerJSON = string(raw)
+	probe.answerJSON = selectionBatch(t, choices)
 	driver := ProofStageDriver{Runs: replay.host, Scheduler: probe}
 	out, err := driver.Drive(t.Context(), replay.auth, key, in)
 	if err != nil || len(probe.prompts) != 1 || len(probe.offers) != 64 || len(replay.filed) != 64 {

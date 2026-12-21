@@ -70,6 +70,8 @@ type Assertion struct {
 
 // ReviewInput groups the assertions of a pinned review request.
 type ReviewInput struct {
+	// CheckTestOnly requires a judgment on the isolated pre-fix overlay.
+	CheckTestOnly bool
 	// CommandExit is the authenticated inner exit for task command reviews only.
 	CommandExit *int32
 	Witness     *WitnessContext
@@ -141,8 +143,9 @@ type WitnessContext struct {
 	Instructions      string
 }
 
-// Finding makes semantic checks explicit. A positive judgment must identify
-// the observed named value in the linked report and explain it in the verdict.
+// Finding makes semantic checks explicit. A free-text assertion needs a linked
+// quote. For a pinned measurement the engine reads the entire report and checks
+// any additional quote the reviewer supplies.
 type Finding struct {
 	Observed                       string
 	Relevant, TestOnly, Unweakened bool

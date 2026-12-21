@@ -312,6 +312,9 @@ func TestDirectorAnswersAnAssessment(t *testing.T) {
 		"answer string":  `{"request":"apply-R1","answer":"done"}`,
 		"unknown field":  `{"request":"apply-R1","answer":` + answer + `,"verdict":"holds"}`,
 		"trailing value": body + `{}`,
+		"duplicate":      `{"request":"other",` + body[1:],
+		"wrong case":     strings.Replace(body, "request", "Request", 1),
+		"stray closer":   body + "]",
 	} {
 		if _, err := c.answer(ctx, contractTestHeadless, bad); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("%s: %v", name, err)

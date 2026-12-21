@@ -15,8 +15,8 @@ import (
 // assessRule is what a joint answer must satisfy beyond its schema. A refusal quotes it so the responder can correct
 // its answer.
 const assessRule = "an applicable answer (action SUCCEEDED, only on a request with no unresolved uncertainties) " +
-	"needs a non-empty basis, executionReason, assertionReason and reviewUncertainties entries, and no top-level " +
-	"uncertainties; any other answer is action MISSING with execution and assertion MISSING"
+	"needs non-empty basis, executionReason and assertionReason. List only blocking verdict doubts in " +
+	"reviewUncertainties ([] if none). A coverage gap requires action MISSING and no positive or negative verdict"
 
 // PrepareAssessment asks the joint assessment AssessProof asks, for a responder that answers in the bound principal's
 // own session instead of a fresh verifier step. It starts nothing. The question and schema are a verifier's, with
@@ -32,7 +32,8 @@ func (m ProofModel) PrepareAssessment(
 	if !assessBound(j, expectation) {
 		return OutstandingAssessment{}, proof.ErrInvalid
 	}
-	start, err := m.prepare(ctx, j, assessQuestion(expectation), assessFields, "")
+	question, fields := assessmentOffer(j, expectation)
+	start, err := m.prepare(ctx, j, question, fields, "")
 	if err != nil {
 		return OutstandingAssessment{}, err
 	}
@@ -58,15 +59,11 @@ func (m ProofModel) AnswerAssessment(
 	if !assessBound(j, expectation) {
 		return nil, nil, proof.ErrInvalid
 	}
-	schema, err := proofSchema(assessFields, j.Request)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err = validateReturn(schema, raw); err != nil {
+	if err := validateAssessment(j, raw); err != nil {
 		return nil, nil, fmt.Errorf("%w: %s", proof.ErrInvalid, err.Error())
 	}
 	var answer proofAnswer
-	if err = json.Unmarshal(raw, &answer); err != nil {
+	if err := json.Unmarshal(raw, &answer); err != nil {
 		return nil, nil, fmt.Errorf("%w: %s", proof.ErrInvalid, err.Error())
 	}
 	if answer.Status != verdictDone || strings.TrimSpace(answer.Reason) == "" {
@@ -79,12 +76,36 @@ func (m ProofModel) AnswerAssessment(
 	return decision, pair, err
 }
 
+// An outstanding Director question may have offered the full MISSING
+// verdicts before a restart. Accept that exact schema too, never a mixture.
+func validateAssessment(j proof.Judgment, raw json.RawMessage) error {
+	check := func(fields string) error {
+		schema, err := proofSchema(fields, j.Request)
+		if err != nil {
+			return err
+		}
+		return validateReturn(schema, raw)
+	}
+	if len(j.Request.Uncertainties) > 0 {
+		if err := check(applicabilityFields); err == nil {
+			return nil
+		}
+	}
+	return check(assessFields)
+}
+
 // assessment checks how the applicability ruling and both verdicts relate, then binds them to the request. A MISSING
 // applicability returns the decision and no verdict.
 func (answer proofAnswer) assessment(
 	j proof.Judgment,
 	expectation *proof.Record,
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
+	if len(j.Request.Uncertainties) > 0 && answer.Action == missingOutcome && answer.Uncertainties == nil &&
+		answer.Execution == "" && answer.Assertion == "" && answer.ExecutionReason == "" &&
+		answer.AssertionReason == "" && answer.ReviewUncertainties == nil {
+		decision, err := answer.decision(j)
+		return decision, nil, err
+	}
 	if !answer.assessed(len(j.Request.Uncertainties) == 0) {
 		return nil, nil, fmt.Errorf("%w: %s", proof.ErrInvalid, assessRule)
 	}

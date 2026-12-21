@@ -417,8 +417,9 @@ func (b *reviewSession) assess(
 		},
 	}
 	input := ReviewInput{
-		Context: b.Context,
-		Request: proto.CloneOf(request),
+		CheckTestOnly: base == nil && slot.Basis != Direct && slot.Basis != Absence,
+		Context:       b.Context,
+		Request:       proto.CloneOf(request),
 		Witness: &WitnessContext{
 			Path: path, Claim: slot.Claim,
 			Basis:        slot.Basis,
@@ -484,7 +485,8 @@ func validatePair(pair *v1.ProofRecord_Verdicts, request *Record, member string)
 		return ErrForbidden
 	}
 	for _, verdict := range []*v1.ProofRecord_Verdict{pair.Execution, pair.Assertion} {
-		if strings.TrimSpace(verdict.GetReason()) == "" || verdict.Outcome <= 0 || verdict.Outcome > v1.ProofRecord_OUTCOME_SKIPPED {
+		if strings.TrimSpace(verdict.GetReason()) == "" || verdict.Outcome <= 0 ||
+			verdict.Outcome > v1.ProofRecord_OUTCOME_SKIPPED {
 			return ErrInvalid
 		}
 		if !slices.Equal(verdict.ExpectationIds, req.GetReview().ExpectationIds) ||
@@ -921,8 +923,9 @@ func (run *WitnessRun) ReviewCommand(
 		return nil, overlayErr
 	}
 	input := ReviewInput{
-		CommandExit: proto.Int32(*run.CommandExit),
-		Request:     req,
+		CheckTestOnly: red && len(spec.Overlay) > 0,
+		CommandExit:   proto.Int32(*run.CommandExit),
+		Request:       req,
 		Assertions: []Assertion{
 			{
 				Receiver:      receiver,
