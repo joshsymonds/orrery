@@ -63,6 +63,9 @@ func TestReproJudgePromptCarriesWhatTheJudgeRulesOn(t *testing.T) {
 		t.Fatalf("ReproJudgePrompt: %v", err)
 	}
 	wants := []string{
+		"For new proof decisions only (background)",
+		"Do not use plan_get or proof_get for it",
+		"Do not request new runs for this blind review",
 		"Decide whether this reproduction contradicts red: do the tests fail to prove the change",
 		"refactor, rename or removal, do not contradict red merely by passing",
 		"A zero exit alone cannot establish that", "undetermined and name the missing evidence",

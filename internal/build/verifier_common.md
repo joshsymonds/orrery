@@ -10,6 +10,8 @@ When permitted, use the shell for lightweight inspection. For permitted builds, 
 
 ## Evidence
 
+Owner (2026-12-12) singles out cases where “the acceptance criteria or the contract itself are meaningfully changed or threatened” or implementation “would go wildly out of scope”. Judge actual consequences against the agreement. Report them through the assigned result.
+
 Check the citation: it names the review gate assertion the finding says the change fails. Carry out the verify-by step as written. Do not substitute a weaker check, assume a check that did not run passed, or treat a pattern match as proof of reachability. Cite `file:line`, or the exact command and its output.
 
 ## Return

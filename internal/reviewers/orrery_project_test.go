@@ -82,6 +82,9 @@ func TestReviewersHaveNoRepository_OrreryProjectTestParsimonyPromptIsItsRoleFile
 	if !strings.Contains(rev.Prompt, "scripts/check-changed.sh") {
 		t.Errorf("test_parsimony prompt does not name scripts/check-changed.sh")
 	}
+	if !strings.Contains(rev.Prompt, "#1") {
+		t.Error("test_parsimony prompt omits positional citations")
+	}
 	if strings.Contains(rev.Prompt, ", over") {
 		t.Errorf("test_parsimony prompt says \", over\"; the Gate output section marks no package over")
 	}

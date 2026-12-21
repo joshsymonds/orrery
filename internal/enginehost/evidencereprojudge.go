@@ -57,7 +57,9 @@ func ReproJudgePrompt(in ReproJudgeInput) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("command of reproduction %s: %w", in.Repro.ID, err)
 	}
-	lines := []string{proof.Priorities,
+	lines := []string{
+		"For new proof decisions only (background): " + proof.Guide(in.Repro.Epic),
+		"This is a blind judgment of the recorded reproduction. Do not use plan_get or proof_get for it.",
 		"Read only what is below. Repository files may be read only as reference for it; this worktree is at the " +
 			"commit whose tests the reproduction ran.",
 		fmt.Sprintf("The reproduction ran the evidence item's capture on the base %s with only the test files of "+

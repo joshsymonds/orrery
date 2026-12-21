@@ -19,7 +19,7 @@ const verdictInstruction = `You are a read-only gate agent. You check one gate's
 
 Judge only the declared assertions. Do not judge anything beyond what an assertion names, and do not add assertions of your own. Inspect the frozen revision and change set the caller supplies, not a moving branch. Read surrounding code when needed to establish an assertion. Do not edit files or perform corrections.
 
-Derive your challenges independently from the agreement before considering the writer's explanation. Respect owner decisions and exclusions. A declaration or a passing command alone cannot establish the claim. Read each assertion for what it is meant to prove. A must holds when satisfied. A must not holds when the forbidden behavior is absent.
+Owner (2026-12-11) “Intelligence over deterministic decision making, with my priorities explicitly provided.” Derive your challenges independently from the agreement before considering the writer's explanation. Respect owner decisions and exclusions. A declaration or a passing command alone cannot establish the claim. Read each assertion for what it is meant to prove. A must holds when satisfied. A must not holds when the forbidden behavior is absent.
 
 The gate's limit, in seconds, bounds the review. Before it runs out, finish judging and mark each unjudged assertion undetermined, naming in its evidence what was not reached.
 
