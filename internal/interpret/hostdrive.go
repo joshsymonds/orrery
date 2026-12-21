@@ -122,7 +122,7 @@ func (r *Runner) startDrive(ctx context.Context, spec drive) (started bool, err 
 		return false, nil
 	}
 	work, cancel := context.WithCancelCause(hostexec.OffPass(ctx))
-	if !r.beginDrive(spec.epic, cancel) {
+	if !r.beginDrive(spec, cancel) {
 		cancel(nil)
 		return false, nil
 	}
@@ -240,9 +240,22 @@ func (r *Runner) busy(ctx context.Context, epic string) bool {
 	return open
 }
 
+// A build retains the structural wake while the planner processes its triggers.
+// Runner.mu protects deferred and the entry's lifetime, just as for drives.
+type buildDrive struct {
+	deferred bool
+}
+
+func (r *Runner) activeBuild(epic string) *buildDrive {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.building[epic]
+}
+
 // beginDrive marks epic as having a drive under way, whose work cancel cancels, and reports false, marking nothing,
 // when it has one already or the Runner has stopped (see stopDrives).
-func (r *Runner) beginDrive(epic string, cancel context.CancelCauseFunc) bool {
+func (r *Runner) beginDrive(spec drive, cancel context.CancelCauseFunc) bool {
+	epic := spec.epic
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.drives[epic]; ok || r.stopped {
@@ -250,6 +263,9 @@ func (r *Runner) beginDrive(epic string, cancel context.CancelCauseFunc) bool {
 	}
 	r.drives[epic] = make(chan struct{})
 	r.cancels[epic] = cancel
+	if spec.build != nil {
+		r.building[epic] = &buildDrive{}
+	}
 	return true
 }
 
@@ -264,6 +280,10 @@ func (r *Runner) endDrive(epic string, wake bool) {
 	cancel := r.cancels[epic]
 	delete(r.cancels, epic)
 	_, held := r.woken[epic]
+	if b := r.building[epic]; b != nil {
+		held = held || b.deferred
+		delete(r.building, epic)
+	}
 	r.mu.Unlock()
 	cancel(nil)
 	if wake || held {

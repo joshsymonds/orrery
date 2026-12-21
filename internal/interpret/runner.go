@@ -339,6 +339,7 @@ type Runner struct {
 	signal         chan struct{}
 	woken          map[string]struct{}
 	drives         map[string]chan struct{}
+	building       map[string]*buildDrive
 	cancels        map[string]context.CancelCauseFunc
 	stopped        bool
 	shippingTimers map[string]string
@@ -394,6 +395,7 @@ func New(cfg Config) *Runner {
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
 		drives:      make(map[string]chan struct{}),
+		building:    make(map[string]*buildDrive),
 		cancels:     make(map[string]context.CancelCauseFunc),
 		heldPending: make(map[string]struct{}),
 		waitRefs:    cfg.WaitRefs,
@@ -623,8 +625,8 @@ func (read restRead) resting(epic store.ChangeRow, flow workflow.Workflow, reg m
 // passes every listed epic, and a wake passes the open epics it names. The standing waits are judged whatever epics the
 // pass names, so a wake that names only another epic, or only a closed one, still judges them. A closed epic and a held
 // epic are passed over: neither has a flow decision or a planner pass. A held epic the held pass starts is passed by a later
-// pass, once its drive has started it and woken it. An epic whose host drive is under way is passed over too: its wake
-// waits for the drive to end (see driveHost), so the pass goes on to the other epics. The pass runs marked as the pass's
+// pass, once its drive has started it and woken it. A build drive allows planner wakes. Every drive defers structural
+// work until it ends (see driveHost). The pass runs marked as the pass's
 // (hostexec.WithPass), so a host call made in it outside a drive is visible to a guarded Hosts. Once the planner has been
 // passed, each epic that started nothing and may stall is checked for a stall (see passStalls), with the rows its walk
 // last decided on and the revision the pass left it at.
@@ -638,7 +640,19 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.ChangeRow) {
 	planned := make(map[string]bool)
 	var candidates []stallable
 	for _, epic := range epics {
-		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld || r.busy(ctx, epic.ID) {
+		if store.IsClosedPhase(epic.Phase) || epic.Phase == store.PhaseHeld {
+			continue
+		}
+		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
+		// So does a task park whose wake trigger is pending (see taskParkWakes).
+		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
+		if r.activeBuild(epic.ID) != nil {
+			// The build still owns the branch. No structural action or stall
+			// check may race it. The planner claims from current store state.
+			planned[epic.ID] = plannerParked || hasRunningPlan(rests.states[epic.ID])
+			continue
+		}
+		if r.busy(ctx, epic.ID) {
 			continue
 		}
 		flow, loadErr := loadFlow(epic)
@@ -646,9 +660,6 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.ChangeRow) {
 			r.parkUnloaded(ctx, epic, loadErr)
 			continue
 		}
-		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
-		// So does a task park whose wake trigger is pending (see taskParkWakes).
-		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
 		var walked flowWalk
 		if !rests.resting(epic, flow, r.kinds) {
 			walked = r.walkFlow(ctx, epic, flow)
