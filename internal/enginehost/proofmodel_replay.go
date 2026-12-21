@@ -44,9 +44,9 @@ func (m ProofModel) witnessStep(ctx context.Context) (string, bool, error) {
 		if err != nil {
 			return "", false, fmt.Errorf("read identification %s: %w", id, err)
 		}
-		if row.ID != id || row.Epic != m.Start.Epic || row.Revision != m.Start.Revision || row.Workspace != m.Start.Workspace ||
-			row.Role != m.Start.Role || row.Agent != m.Start.Agent || !row.ReadOnly ||
-			!row.Unjudged {
+		if row.ID != id || row.Epic != m.Start.Epic || row.Revision != m.Start.Revision ||
+			row.Workspace != m.Start.Workspace || row.Role != m.Start.Role || row.Agent != m.Start.Agent ||
+			!row.ReadOnly || !row.Unjudged {
 			return "", false, proof.ErrStale
 		}
 		if row.End != stepStoppedEnd && row.End != stepRestartedEnd {
