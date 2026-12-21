@@ -158,8 +158,13 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 	want := steelmanContract + discoveryContract + "Pass: discovery\n\n" +
 		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-a, contract-b, "+
 			"draft-zeta, draft-alpha") + contracttext.Render(zeta, open) + "\n" + answered + "\n" + siblings
+	if len(fx.starter.starts) != 1 {
+		t.Fatal("expected one discovery start")
+	}
+	schema := fx.starter.starts[0].Schema
+	checkPacketRefs(t, schema, "findings", "contract-a", "contract-b", "draft-zeta", "draft-alpha")
 	wantStart := enginehost.StepStart{
-		Agent: "steelman", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
+		Agent: "steelman", Prompt: want, Schema: schema, Workspace: "/repo", ReadOnly: true,
 		DoneValue: "done", Role: "steelman", Purpose: "Challenge the draft agreement.",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
@@ -429,6 +434,11 @@ func TestStageSteelmanClosurePromptCarriesLedgerAndDelta(t *testing.T) {
 	}
 	if len(fx.starter.starts) != 1 {
 		t.Fatalf("starts = %d, want the one closure start", len(fx.starter.starts))
+	}
+	schema := fx.starter.starts[0].Schema
+	checkPacketRefs(t, schema, "concerns", "contract-a")
+	if !strings.Contains(schema, `"enum":["S1","S4"]`) {
+		t.Errorf("expected only adopted and open words in %s", schema)
 	}
 	prompt := fx.starter.starts[0].Prompt
 	if !strings.HasPrefix(prompt, steelmanContract+closureContract+"Pass: closure\n\n"+
