@@ -78,9 +78,23 @@ func TestPlannerDuringBuildAssessment(t *testing.T) {
 	}
 	<-captures.started
 	<-captures.started
+	currentTask := func(seq int64) store.ChangeTask {
+		t.Helper()
+		row, readErr := s.Epic(ctx, runEpic)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		for _, task := range row.Tasks {
+			if task.Seq == seq {
+				return task
+			}
+		}
+		t.Fatalf("missing task T%d", seq)
+		return store.ChangeTask{}
+	}
 	finish := func(seq int64) {
 		t.Helper()
-		id := taskOfSeq(t, s, seq).CaptureCheckID(runEpic, 0)
+		id := currentTask(seq).CaptureCheckID(runEpic, 0)
 		if err := s.EndNodeCheck(ctx, id, store.NodeCheckEnd{Exit: 1}, runClock()); err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +136,7 @@ func TestPlannerDuringBuildAssessment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(turns) != 1 || turns[0].Epic != runEpic || !taskOfSeq(t, s, 2).Park.Parked() {
+	if len(turns) != 1 || turns[0].Epic != runEpic || !currentTask(2).Park.Parked() {
 		t.Fatalf("expected a single turn for parked T2, got %+v", turns)
 	}
 	if err := s.CompleteTurn(ctx, runEpic, turns[0].Seq,

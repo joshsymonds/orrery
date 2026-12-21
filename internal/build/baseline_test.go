@@ -299,10 +299,9 @@ func TestOrdinaryBaselineRefusalRequiresFreshCapture(t *testing.T) {
 	f.finishCheck(second.ID, store.NodeCheckEnd{})
 	f.pass()
 	task := f.task()
-	if !strings.Contains(task.Park.Reason, "missing observed input") || !strings.Contains(task.Park.Reason, second.ID) ||
-		task.Build.ProofPos != 1 ||
-		task.Build.Held != HeldParked ||
-		len(f.steps.starts) != 0 {
+	refused := strings.Contains(task.Park.Reason, "missing observed input") &&
+		strings.Contains(task.Park.Reason, second.ID)
+	if !refused || task.Build.ProofPos != 1 || task.Build.Held != HeldParked || len(f.steps.starts) != 0 {
 		t.Fatalf("expected the refused application to reach the planner, got %+v", task.Park)
 	}
 	retryBaseline(t, f)
