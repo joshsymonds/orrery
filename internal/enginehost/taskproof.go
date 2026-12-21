@@ -346,15 +346,16 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 	if req.Stage == TaskWitness {
 		ok = ok || execution.Outcome == v1.ProofRecord_OUTCOME_FAILED
 	}
-	if !matchingVerdictEvidence(execution, assertion) {
-		return proof.ErrStale
-	}
+	linked := matchingVerdictEvidence(execution, assertion)
 	doubt := reviewDoubts(execution, assertion)
-	if ok && assertion.Outcome == v1.ProofRecord_OUTCOME_SUCCEEDED && doubt == "" {
+	if linked && ok && assertion.Outcome == v1.ProofRecord_OUTCOME_SUCCEEDED && doubt == "" {
 		return nil
 	}
 	detail := fmt.Sprintf("%s %s execution %s (%s), assertion %s (%s), verdict %s%s", req.Stage, progress.Obligation,
 		execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID, doubt)
+	if !linked {
+		return fmt.Errorf("%w: missing or inconsistent evidence citations: %s", ErrTaskEvidenceGap, detail)
+	}
 	if req.Stage == TaskGate || !ok && execution.Outcome == v1.ProofRecord_OUTCOME_FAILED ||
 		assertion.Outcome == v1.ProofRecord_OUTCOME_FAILED {
 		return errors.New(detail)

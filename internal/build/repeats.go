@@ -3,6 +3,7 @@ package build
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -45,7 +46,12 @@ func withSeen(set, name, key string) string {
 }
 
 func remember(set string, entry seen) string {
-	raw, err := json.Marshal(append(seenOf(set), entry))
+	entries := seenOf(set)
+	if entry.Assessment != nil {
+		// Only the current assessment is pending. Keep unrelated backstops.
+		entries = slices.DeleteFunc(entries, func(previous seen) bool { return previous.Assessment != nil })
+	}
+	raw, err := json.Marshal(append(entries, entry))
 	if err != nil {
 		return set
 	}

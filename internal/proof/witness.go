@@ -771,8 +771,17 @@ func readLiteral(report, target string) (measuredField, string) {
 // another key can look like a standalone measurement in the quote alone.
 func (m measuredField) citedBy(report, quote string) bool {
 	cited, gap := readLiteral(quote, m.text)
-	start := m.offset - cited.offset
-	return gap == "" && cited.text == m.text && start >= 0 && strings.HasPrefix(report[start:], quote)
+	if gap != "" || cited.text != m.text {
+		return false
+	}
+	// Layout may change in a model response. Keep every field contiguous
+	// and anchored on the unique measurement in the original report.
+	before := strings.Fields(report[:m.offset])
+	left := strings.Fields(quote[:cited.offset])
+	after := strings.Fields(report[m.offset:])
+	right := strings.Fields(quote[cited.offset:])
+	return len(before) >= len(left) && len(after) >= len(right) &&
+		slices.Equal(before[len(before)-len(left):], left) && slices.Equal(after[:len(right)], right)
 }
 
 // A named member without an aggregate claim pins its own test and literal.

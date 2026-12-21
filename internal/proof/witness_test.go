@@ -659,7 +659,7 @@ parallel_cases=0`
 			text := strings.Replace(excerpt, "parallel_cases=0", want, 1)
 			report := "capture output\n" + text + "\n"
 			source := fmt.Sprintf("%s at report byte %d", want, strings.Index(report, want))
-			for _, quote := range []string{text, "", want} {
+			for _, quote := range []string{text, "", want, " " + strings.Join(strings.Fields(text), "\r\n") + " "} {
 				run, req, spec := directMeasurement(red, report)
 				spec.Claim.Tests = []string{"TestFulfillmentDependencyHold"}
 				if excerpt == long {

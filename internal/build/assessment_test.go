@@ -115,6 +115,7 @@ func TestTaskAssessmentHandoff(t *testing.T) {
 		}
 	}
 	service.err = errors.Join(first)
+	view.Task.Build.NoVerdicts = withSeen("", "earlier", "unrelated")
 	if err := r.readTaskProof(t.Context(), &view, "run"); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +124,9 @@ func TestTaskAssessmentHandoff(t *testing.T) {
 		t.Fatalf("expected planner decision, got %+v", park)
 	}
 	view.Task.Build = park.Next
+	if name, ok := repeatOf(park.Next.NoVerdicts, "unrelated"); !ok || name != "earlier" {
+		t.Fatal("discarded unrelated no-verdict")
+	}
 	retry := Decide(view)
 	if retry.Kind != ActMove || retry.Next.Rerun != 0 {
 		t.Fatalf("expected original receipt, got %+v", retry)

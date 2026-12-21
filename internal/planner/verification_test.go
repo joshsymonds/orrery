@@ -173,7 +173,8 @@ func TestRoleIncludesVerificationInReturnInstructions(t *testing.T) {
 func TestPlannerChecksEncodedDecisionsBeforeSettlement(t *testing.T) {
 	t.Parallel()
 	check := returnCheck(t.Context(), selectionEpic(), store.Review{}, testResolver{}, false, nil)
-	const chosen = `{"gates":[{"gate":"check","run":true,"reason":"changed"}]}`
+	const chosen = `{"gates":[{"gate":"check","run":true,"reason":"changed"}],` +
+		`"reproductions":[{"requirement":"R1","run":true,"reason":"show the defect"}]}`
 	for _, tc := range []struct{ from, to, field string }{
 		{`"run":true`, `"run":true,"run":false`, "run"},
 		{`"run":true`, `"Run":true`, "Run"},
@@ -187,6 +188,9 @@ func TestPlannerChecksEncodedDecisionsBeforeSettlement(t *testing.T) {
 		}
 	}
 	raw := selectionReturn(t, true, chosen)
+	if failures := check(t.Context(), raw); len(failures) != 0 {
+		t.Fatalf("unmodified planner return rejected: %v", failures)
+	}
 	for _, tc := range []struct{ from, to, field string }{
 		{`\"writer\":`, `\"writer\":\"review\",\"writer\":`, "writer"},
 		{`\"limit\":`, `\"limit\":10,\"limit\":`, "limit"},

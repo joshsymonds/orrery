@@ -241,7 +241,7 @@ func parkAssessment(view View) Action {
 	issue := view.assessment
 	id := assessmentRun(view)
 	next.NoVerdicts = remember(
-		"",
+		next.NoVerdicts,
 		seen{Name: issue.Request, Key: noVerdictKey(view, "task assessment", id, "rejected"), Assessment: issue},
 	)
 	advice := "Inspect the issue and prior attempts before deciding what would change."

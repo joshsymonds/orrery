@@ -273,3 +273,17 @@ func TestTaskGateBlocksUncertainSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskVerdictMissingCitations(t *testing.T) {
+	t.Parallel()
+	req := TaskProofRequest{Change: "change", Candidate: "head", Task: "T1", Stage: TaskCandidate}
+	p := proof.StageProgress{Obligation: "test", Verdicts: &v1.ProofRecord_Verdicts{
+		Receiver: &v1.ProofRecord_Consumer{Scope: &v1.ProofRecord_Scope{Change: req.Change, Candidate: req.Candidate},
+			Task: req.Task, Obligation: "test", Phase: "green"},
+		Execution: &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_FAILED, Reason: "command failed"},
+		Assertion: &v1.ProofRecord_Verdict{Outcome: v1.ProofRecord_OUTCOME_MISSING},
+	}}
+	if err := req.verdict(p); !errors.Is(err, ErrTaskEvidenceGap) || !strings.Contains(err.Error(), "command failed") {
+		t.Fatalf("expected actionable evidence gap, got %v", err)
+	}
+}
