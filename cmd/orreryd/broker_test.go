@@ -188,7 +188,7 @@ func TestMemberBrokerWiring(t *testing.T) {
 	steps.sub.Offer(store.StepRow{
 		ID:     wardenWiringStep,
 		End:    wardenWiringEnd,
-		Result: `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"available","seconds":0}]}`,
+		Result: `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"available"}]}`,
 	})
 	select {
 	case <-granted:

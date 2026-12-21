@@ -93,7 +93,7 @@
   },
   {
     "name": "proof_get",
-    "description": "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. Image artifacts display directly. A claim is not a run.",
+    "description": "Read one proof index page by design, contract (optional version and plan) or change. Keep scope, snapshot and selector with continuation. Use context for a section (delivery by contract or design for combined verdicts and observation IDs, assessment for questions addressed to the working Director, index, claims, comparisons, dependencies, gates, coverage, observations, history, applicability or invalidation) and optional focus for an entry key. Use recordId for exact detail or superseded history, linkId for an edge, links for neighbors (reverse for incoming). For authorized bytes give observationId, run, kind (log, stderr or artifact) and artifact name. Image artifacts display directly. A claim is not a run.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -147,7 +147,7 @@
   },
   {
     "name": "plan_decide",
-    "description": "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. Give a reason against the owner baseline. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. For required owner observations use ask with the delivered snapshot and no edits. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
+    "description": "Decide as the authenticated session. Copy contract, version, plan (0 for first Plan) and pendingSeq from plan_get. For assess send body with request and answer from proof_get context=assessment. Give reasons in the answer as requested. On every Plan, lead new Change reasons with first safe use. Can evaluation ship in parallel? Review afterRelease code before its Change ships. Actions: plan (proposed graph), revise or ask (body and proposed), accept or reject (pendingSeq 0), judge (Director: snapshot and verdicts). Working Director may begin with ownerWords after explicit owner approval of the exact pair. For required owner observations use ask with the delivered snapshot and no edits. Only the owner answers pending proposals. Use retry_start after correcting a preparation failure. On conflict reread before deciding.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -157,12 +157,12 @@
         "plan": {"type": "integer"},
         "pendingSeq": {"type": "integer"},
         "action": {"type": "string", "enum": ["plan", "begin", "revise", "ask", "accept", "reject", "retry_start", "judge", "assess"]},
-        "reason": {"type": "string"},
+        "reason": {"type": "string", "description": "Required except for assess. Explain the decision against the owner baseline."},
         "proposed": {
           "type": "object",
           "description": "Plan object: reason, changes [{id, title, repository, host, base, target, workflow, reason, owns, contributes, after: [{change, reason}], specification: contract-body JSON string}]"
         },
-        "body": {"type": "string", "description": "Complete agreement body as a JSON string"},
+        "body": {"type": "string", "description": "JSON string containing the complete agreement body or, for assess, the request key and answer object"},
         "snapshot": {"type": "string"},
         "verdicts": {
           "type": "array",
@@ -180,7 +180,7 @@
           }
         }
       },
-      "required": ["contract", "version", "plan", "action", "reason"],
+      "required": ["contract", "version", "plan", "action"],
       "additionalProperties": false
     }
   },
