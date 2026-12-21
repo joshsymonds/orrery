@@ -133,10 +133,10 @@ func (r *Runner) rule(ctx context.Context, run enginehost.ExceptionalRun) error 
 		decision.Text = noChoiceText(run, why)
 		return r.recordRuling(ctx, epic.ID, decision)
 	}
+	if refused := exceptionalRefusals(ret, run, offered, r.hosts); len(refused) != 0 {
+		return fmt.Errorf("run ruling refused: %s", strings.Join(refused, "; "))
+	}
 	if ret.Choice == enginehost.ExceptionalHandoff {
-		if refused := exceptionalRefusals(ret, run, offered, r.hosts); len(refused) != 0 {
-			return fmt.Errorf("handoff refused: %s", strings.Join(refused, "; "))
-		}
 		return r.handFleet(ctx, epic, run, id, ret, decision)
 	}
 	decision.Text = rulingText(run, ret)
@@ -378,6 +378,9 @@ func moveRefusals(host, runHost string, hosts hostexec.Hosts) []string {
 	}
 	if host == runHost {
 		return []string{fmt.Sprintf("move names host %s, which is the run's own host", host)}
+	}
+	if hosts == nil {
+		return []string{"no hosts available for move"}
 	}
 	if _, err := hosts.Host(host); err != nil {
 		return []string{fmt.Sprintf("move names host %s, which orreryd does not resolve", host)}
@@ -637,6 +640,17 @@ func decodeExceptionalReturn(raw []byte) (exceptionalReturn, error) {
 	if err := json.Unmarshal(raw, &ret); err != nil {
 		return exceptionalReturn{}, fmt.Errorf("ruling return: %w", err)
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return exceptionalReturn{}, fmt.Errorf("ruling fields: %w", err)
+	}
+	if fields["host"] != nil && ret.Choice != enginehost.ExceptionalMove {
+		return exceptionalReturn{}, errors.New("only move takes host")
+	}
+	if fields["nextCheckSeconds"] != nil && ret.Choice != enginehost.ExceptionalLetRun &&
+		ret.Choice != enginehost.ExceptionalHandoff {
+		return exceptionalReturn{}, errors.New("only a continuing run takes nextCheckSeconds")
+	}
 	return ret, nil
 }
 
@@ -646,10 +660,7 @@ const exceptionalSchemaText = `{"type":"object","additionalProperties":false,"re
 	`"properties":{` +
 	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
 	`"choice":{"type":"string","enum":%s,"description":"the choice carried out on the run"},` +
-	`"reason":{"type":"string","description":"why the run is ruled on so, which is recorded as the epic's decision"},` +
-	`"nextCheckSeconds":{"type":"integer",` +
-	`"description":"for a continuing run: the seconds until it is looked at again, above zero"},` +
-	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"}}}`
+	`"reason":{"type":"string","description":"the fact behind the ruling, recorded with the Change"}%s}}`
 
 // exceptionalSchema returns the schema a ruling's return follows, which offers only the choices offered.
 func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
@@ -661,7 +672,15 @@ func exceptionalSchema(offered []enginehost.ExceptionalChoice) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("ruling schema: %w", err)
 	}
-	return fmt.Sprintf(exceptionalSchemaText, enum), nil
+	var args string
+	if slices.Contains(offered, enginehost.ExceptionalLetRun) ||
+		slices.Contains(offered, enginehost.ExceptionalHandoff) {
+		args += `,"nextCheckSeconds":{"type":"integer","description":"only while continuing, positive seconds until recheck"}`
+	}
+	if slices.Contains(offered, enginehost.ExceptionalMove) {
+		args += `,"host":{"type":"string","description":"only for move, a different known host"}`
+	}
+	return fmt.Sprintf(exceptionalSchemaText, enum, args), nil
 }
 
 // exceptionalPrompt renders the prompt of the ruling on run, of epic and task (nil when the run is for no task),
@@ -674,8 +693,9 @@ func exceptionalPrompt(
 ) (string, error) {
 	var out strings.Builder
 	out.WriteString(strings.TrimRight(exceptionalRole, "\n") + "\n")
-	out.WriteString(enginehost.WatchdogPriorities)
-	out.WriteString(run.FleetContext())
+	if slices.Contains(offered, enginehost.ExceptionalHandoff) {
+		out.WriteString(run.FleetContext())
+	}
 	taskLines, err := exceptionalTaskLines(task)
 	if err != nil {
 		return "", err
@@ -695,10 +715,7 @@ func exceptionalPrompt(
 	grant := enginehost.JudgeText(run.Run.Grant, grantBytes)
 	fmt.Fprintf(
 		&out,
-		"\nFor this grant: warden_board {\"grant\":%q}; command_metrics {\"grant\":%q}; run_estimates {\"grant\":%q}\n",
-		grant,
-		grant,
-		grant,
+		"\nFor warden_board, command_metrics or run_estimates use {\"grant\":%q}\n", grant,
 	)
 	section := func(title string, lines []string, limit int) {
 		var part strings.Builder

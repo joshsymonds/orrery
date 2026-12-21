@@ -394,6 +394,24 @@ func (f *FleetWarden) startBoundStep(
 	return step, nil
 }
 
+// Check presence, including empty strings, after the harness restores omitted fields.
+func fleetFields(value json.RawMessage, choice FleetChoice) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(value, &fields); err != nil {
+		return fmt.Errorf("read fleet fields: %w", err)
+	}
+	if (fields["instance"] != nil && choice != FleetRetire) || (fields["class"] != nil && choice != FleetLaunch) {
+		return errors.New("only launch takes class and only retire takes instance")
+	}
+	if choice != FleetTell && choice != FleetReport && (fields["cause"] != nil || fields["tell"] != nil) {
+		return errors.New("only tell and report take cause and tell")
+	}
+	if fields["cleared"] != nil && (choice == FleetTell || string(fields["cleared"]) != "true") {
+		return errors.New("use cleared:true only to clear a notice, never with tell")
+	}
+	return nil
+}
+
 // fleetReturnCheck returns the return check of a fleet warden step that read board: a return that is not a choice the
 // engine can carry out on board fails the check, with its reason, and the step is sent back to return again.
 func fleetReturnCheck(board grants.FleetBoard) func(context.Context, json.RawMessage) []string {
@@ -402,8 +420,8 @@ func fleetReturnCheck(board grants.FleetBoard) func(context.Context, json.RawMes
 		if err := json.Unmarshal(value, &ret); err != nil {
 			return []string{"return is not a fleet warden choice: " + err.Error()}
 		}
-		if ret.Cleared && ret.Choice == FleetTell {
-			return []string{"cleared: omit or set false when replacing a notice with tell"}
+		if err := fleetFields(value, ret.Choice); err != nil {
+			return []string{err.Error()}
 		}
 		if err := CheckFleetWardenReturn(board, ret); err != nil {
 			return []string{err.Error()}

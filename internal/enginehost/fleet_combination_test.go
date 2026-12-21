@@ -1141,25 +1141,9 @@ func labStep(t *testing.T) {
 	if len(page.Waiting) != 1 || len(page.Waiting[0].Eligible) != 2 || len(page.Reasons) != 1 {
 		t.Fatal("wrong step view")
 	}
-	decisionTurn(
-		t,
-		run,
-		fleetAnswer{
-			Status: "done",
-			Batch: fleet.Batch{
-				Snapshot: pin.Ref,
-				Ack:      []string{page.Reasons[0].ID},
-				Actions: []fleet.Action{
-					{
-						Kind:   fleet.Decline,
-						Target: &page.Waiting[0].Version,
-						Reason: "protect workstation",
-						Remedy: "ask after interactive work",
-					},
-				},
-			},
-		},
-	)
+	decisionTurn(t, run, fleetProposal{Status: "done", Ack: []int{0},
+		Actions: []fleetSelection{{Kind: fleet.Decline, Target: new(0), Reason: "protect workstation",
+			Remedy: new("ask after interactive work")}}})
 	<-run.ended
 	l.idle()
 	if len(l.state().Decisions) != 1 {

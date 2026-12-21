@@ -14,6 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // No Acquire or work runner. A lookup of the current head after restart would
@@ -147,13 +148,17 @@ func startDecision(t *testing.T, port *decisionPort) (*guidanceFixture, *FleetWa
 	return fixture, warden, run, started
 }
 
-func decisionTurn(t *testing.T, run *stepRun, answer fleetAnswer) {
+func decisionTurn(t *testing.T, run *stepRun, answer fleetProposal) {
 	t.Helper()
 	data, err := json.Marshal(answer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run.Return(session.TurnEnded{StructuredOutput: data})
+}
+
+func selectedAdmit(i int) fleetSelection {
+	return fleetSelection{Kind: fleet.Admit, Target: new(i), Placement: new(0), Reason: "pack compatible work"}
 }
 
 func decisionAdmit(wait fleet.WaitingRequest) fleet.Action {
@@ -206,11 +211,7 @@ func TestFleetR2_WardenBatch(t *testing.T) {
 	if id := <-steps.subscribed; id != started.ID {
 		t.Fatal("resumed another step")
 	}
-	answer := fleetAnswer{
-		Status: "done",
-		Batch:  fleet.Batch{Snapshot: page.Snapshot, Actions: []fleet.Action{}, Ack: []string{}},
-		Detail: &fleetDetail{Section: "waiting", Index: 7},
-	}
+	answer := fleetProposal{Status: "done", Detail: &fleetDetail{Section: "waiting", Index: 7}}
 	value, err := json.Marshal(answer)
 	if err != nil {
 		t.Fatal(err)
@@ -220,19 +221,21 @@ func TestFleetR2_WardenBatch(t *testing.T) {
 	}
 	decisionTurn(t, run, answer)
 	answer.Detail = nil
-	answer.Ack = []string{"arrival"}
-	answer.Actions = []fleet.Action{decisionAdmit(page.Waiting[2]), decisionAdmit(port.first.Waiting[0])}
+	answer.Ack = []int{0}
+	answer.Actions = []fleetSelection{selectedAdmit(7), selectedAdmit(0)}
+	wantBatch := fleet.Batch{Snapshot: page.Snapshot, Ack: []string{"arrival"},
+		Actions: []fleet.Action{decisionAdmit(page.Waiting[2]), decisionAdmit(port.first.Waiting[0])}}
 	answer.Status = "failed"
 	decisionTurn(t, run, answer)
 	answer.Status = "done"
-	answer.Snapshot = port.head
+	answer.Actions[0].Target = new(8)
 	decisionTurn(t, run, answer)
-	answer.Snapshot = page.Snapshot
+	answer.Actions[0].Target = new(7)
 	decisionTurn(t, run, answer)
 	<-run.ended
 	restarted.drives.Wait()
 	row := fixture.row(t, started.ID)
-	for i, want := range []string{"hold-work-7", "status", "stale"} {
+	for i, want := range []string{"hold-work-7", "status", "unknown waiting"} {
 		name := stepLoopReturnName
 		if i == 1 {
 			name = stepLoopSchemaName
@@ -242,7 +245,7 @@ func TestFleetR2_WardenBatch(t *testing.T) {
 			t.Fatalf("round %d missing %q", i+1, want)
 		}
 	}
-	if !reflect.DeepEqual(port.committed, []fleet.Batch{answer.Batch}) || len(port.submitted) != 1 {
+	if !reflect.DeepEqual(port.committed, []fleet.Batch{wantBatch}) || len(port.submitted) != 1 {
 		t.Fatalf("wrong packed batch: %+v", port.submitted)
 	}
 	if len(port.raised) != 1 || !port.raised[0].Due.After(wardenTestTime()) ||
@@ -251,7 +254,7 @@ func TestFleetR2_WardenBatch(t *testing.T) {
 	}
 	batch := port.committed[0]
 	t.Logf(
-		"resumed snapshot=%+v omitted waiting[7] detail retrieved; status and stale refusals before Apply; ack=%v",
+		"resumed snapshot=%+v omitted waiting[7] detail retrieved; status and index refusals before Apply; ack=%v",
 		batch.Snapshot,
 		batch.Ack,
 	)
@@ -382,56 +385,57 @@ func TestFleetR6_WardenActions(t *testing.T) {
 	actions := []fleet.Action{
 		{
 			Kind:     fleet.Hold,
-			HoldID:   "pressure",
+			HoldID:   "hold/fleet-7/0",
 			Reason:   "relieve host",
 			Scope:    &fleet.HoldScope{Machine: victim.Machine},
 			NextLook: &due,
 		},
-		{Kind: fleet.Shed, HoldID: "pressure", Reason: "verified restartable", Victim: &victim},
-		{Kind: fleet.Exception, HoldID: "pressure", Reason: "small", Target: &first[0].Version},
+		{Kind: fleet.Shed, HoldID: "hold/fleet-7/0", Reason: "verified restartable", Victim: &victim},
+		{Kind: fleet.Exception, HoldID: "hold/fleet-7/0", Reason: "small", Target: &first[0].Version},
 		decisionAdmit(first[0]),
 		{Kind: fleet.Defer, Target: &first[1].Version, Reason: "crowded", NextLook: &due},
 		{Kind: fleet.Decline, Target: &first[2].Version, Reason: "no route", Remedy: "restore reach"},
 		{Kind: fleet.Lift, HoldID: "prior", Reason: "cleared"},
 		{Kind: fleet.Look, Reason: "observe relief", NextLook: &due},
 	}
-	answer := fleetAnswer{
+	answer := fleetProposal{
 		Status: "done",
-		Batch:  fleet.Batch{Snapshot: port.head, Ack: []string{"arrival"}, Actions: actions},
-		Choice: &FleetWardenReturn{
-			Status:   "done",
-			Choice:   FleetTell,
-			Cause:    "spending",
-			Tell:     "Budget decision",
-			Reason:   "owner call",
-			NextLook: 60,
+		Ack:    []int{0},
+		Capacity: json.RawMessage(
+			`{"choice":"tell","cause":"spending","tell":"Budget decision","reason":"owner call","nextLook":60}`,
+		),
+		Actions: []fleetSelection{
+			{Kind: fleet.Hold, Reason: "relieve host", Scope: &fleetScopeSelection{Refs: []int{1}}, NextLook: &due},
+			{Kind: fleet.Shed, Hold: new(1), Reason: "verified restartable", Victim: new(0)},
+			{Kind: fleet.Exception, Hold: new(1), Reason: "small", Target: new(0)},
+			selectedAdmit(0),
+			{Kind: fleet.Defer, Target: new(1), Reason: "crowded", NextLook: &due},
+			{Kind: fleet.Decline, Target: new(2), Reason: "no route", Remedy: new("restore reach")},
+			{Kind: fleet.Lift, Hold: new(0), Reason: "cleared"},
+			{Kind: fleet.Look, Reason: "observe relief", NextLook: &due},
 		},
 	}
-	badVictim := victim
-	badVictim.LeaseID = "replacement"
-	substitute := *actions[3].Placement
-	substitute.RouteID = "another-route"
 	now := wardenTestTime()
 	type refusal struct {
 		index  int
 		why    string
-		change func(*fleet.Action)
+		change func(*fleetSelection)
 	}
 	refusals := []refusal{
-		{0, "scope", func(a *fleet.Action) { a.Scope = &fleet.HoldScope{} }},
-		{1, "restartable", func(a *fleet.Action) { a.Victim = &badVictim }},
-		{2, "active", func(a *fleet.Action) { a.HoldID = "operator" }},
-		{3, "exact", func(a *fleet.Action) { a.Placement = &substitute }},
-		{4, "already decided", func(a *fleet.Action) { a.Target = &first[0].Version }},
-		{5, "remedy", func(a *fleet.Action) { a.Remedy = "" }},
-		{6, ErrFleetEmptyReason.Error(), func(a *fleet.Action) { a.Reason = "" }},
-		{7, ErrFleetNextLook.Error(), func(a *fleet.Action) { a.NextLook = &now }},
+		{0, "scope", func(a *fleetSelection) { a.Scope = &fleetScopeSelection{} }},
+		{1, "restartable", func(a *fleetSelection) { a.Victim = new(1) }},
+		{2, "active", func(a *fleetSelection) { a.Hold = new(2) }},
+		{3, "exact", func(a *fleetSelection) { a.Placement = new(2) }},
+		{4, "already decided", func(a *fleetSelection) { a.Target = new(0) }},
+		{5, "remedy", func(a *fleetSelection) { a.Remedy = new("") }},
+		{6, ErrFleetEmptyReason.Error(), func(a *fleetSelection) { a.Reason = "" }},
+		{7, ErrFleetNextLook.Error(), func(a *fleetSelection) { a.NextLook = &now }},
 	}
 	restored, err := warden.ReadoptCheck(t.Context(), fixture.row(t, started.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkRestored := func(invalid fleetAnswer, why string) {
+	checkRestored := func(invalid fleetProposal, why string) {
 		t.Helper()
 		lines := restored(t.Context(), json.RawMessage(fleetJSON(invalid)))
 		if len(lines) != 1 || !strings.Contains(lines[0], why) {
@@ -440,26 +444,26 @@ func TestFleetR6_WardenActions(t *testing.T) {
 		t.Logf("refused on readoption: %s", lines[0])
 	}
 	for _, tc := range []refusal{
-		{3, "exception scope", func(a *fleet.Action) { a.Placement = &other }},
-		{0, "victim outside", func(a *fleet.Action) { a.Scope = &fleet.HoldScope{Machine: other.Destination} }},
-		{3, "conflicts", func(a *fleet.Action) { a.Kind, a.Placement, a.Remedy = fleet.Decline, nil, "change class" }},
+		{3, "exception scope", func(a *fleetSelection) { a.Placement = new(1) }},
+		{0, "victim outside", func(a *fleetSelection) { a.Scope = &fleetScopeSelection{Refs: []int{4}} }},
+		{3, "conflicts", func(a *fleetSelection) { a.Kind, a.Placement, a.Remedy = fleet.Decline, nil, new("change class") }},
 	} {
 		invalid := answer
-		invalid.Actions = append([]fleet.Action(nil), actions...)
+		invalid.Actions = append([]fleetSelection(nil), answer.Actions...)
 		tc.change(&invalid.Actions[tc.index])
 		checkRestored(invalid, tc.why)
 	}
 	for _, tc := range refusals {
 		invalid := answer
-		invalid.Actions = append([]fleet.Action(nil), actions...)
+		invalid.Actions = append([]fleetSelection(nil), answer.Actions...)
 		tc.change(&invalid.Actions[tc.index])
 		decisionTurn(t, run, invalid)
 	}
-	answer.Ack = []string{"later"}
+	answer.Ack = []int{1}
 	decisionTurn(t, run, answer)
-	answer.Ack = []string{"omitted"}
+	answer.Ack = []int{3}
 	checkRestored(answer, "unaddressed request")
-	answer.Ack = []string{"arrival", "distress"}
+	answer.Ack = []int{0, 2}
 	decisionTurn(t, run, answer)
 	<-run.ended
 	warden.drives.Wait()
@@ -476,7 +480,7 @@ func TestFleetR6_WardenActions(t *testing.T) {
 		t.Fatalf("expected future reason refusal, got %s", check.Detail)
 	}
 	t.Logf("refused ack: %s", check.Detail)
-	want := answer.Batch
+	want := fleet.Batch{Snapshot: port.head, Ack: []string{"arrival", "distress"}, Actions: actions}
 	want.Actions = append(want.Actions, fleet.Action{Kind: fleet.Look, Reason: "owner call", NextLook: &due})
 	if fleetJSON(port.committed) != fleetJSON([]fleet.Batch{want}) || len(port.submitted) != 1 ||
 		len(port.raised) != 0 {
@@ -507,19 +511,15 @@ func checkCapacityBoundary(t *testing.T) {
 	cfg.Broker = guidanceFleetBroker{board: board}
 	warden := NewFleetWarden(cfg)
 	t.Cleanup(warden.Close)
-	pin, _ := warden.choicePin(board)
+	pin, capacity := warden.choicePin(board)
 	pin.Ref = port.head
-	view := &fleetView{BoardPage: port.first, pin: pin}
-	choice := FleetWardenReturn{Status: "done", Choice: FleetLaunch, Class: "worker", Reason: "more room", NextLook: 30}
-	answer := fleetAnswer{
-		Status: "done",
-		Choice: &choice,
-		Batch:  fleet.Batch{Snapshot: port.head, Actions: []fleet.Action{admit}, Ack: []string{}},
-	}
+	view := &fleetView{BoardPage: port.first, pin: pin, capacity: capacity}
+	answer := fleetProposal{Status: "done", Actions: []fleetSelection{selectedAdmit(0)},
+		Capacity: json.RawMessage(`{"choice":"launch","class":0,"reason":"more room","nextLook":30}`)}
 	if err := validateReturn(pin.schema(), json.RawMessage(fleetJSON(answer))); err == nil {
 		t.Fatal("offered launch at class limit")
 	}
-	choice.Choice, choice.Class, choice.Instance = FleetRetire, "", instance
+	answer.Capacity = json.RawMessage(`{"choice":"retire","instance":0,"reason":"extra","nextLook":30}`)
 	if _, err := warden.decodeDecision(
 		view,
 		json.RawMessage(fleetJSON(answer)),
@@ -528,4 +528,143 @@ func checkCapacityBoundary(t *testing.T) {
 		t.Fatalf("expected retire/admit conflict: %v", err)
 	}
 	t.Logf("launch unavailable at class limit, refused retirement of admission target %s", instance)
+}
+
+func TestFleetDecisionReferences(t *testing.T) {
+	port := newDecisionPort()
+	f := NewFleetWarden(FleetWardenConfig{Now: wardenTestTime, Rulings: &FleetRulingConfig{Queue: port}})
+	t.Cleanup(f.Close)
+	view, err := f.fleetView(t.Context(), port.first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start StepStart
+	if err = f.rulingPrompt(&start, FleetWardenPromptInput{}, view); err != nil {
+		t.Fatal(err)
+	}
+	const good = `{"status":"done","ack":[0],"actions":[{"kind":"admit","reason":"pack compatible work","target":7,"placement":0}]}`
+	ret, err := f.decodeDecision(view, []byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fleet.Batch{
+		Snapshot: port.head,
+		Ack:      []string{"arrival"},
+		Actions:  []fleet.Action{decisionAdmit(port.rest.Waiting[2])},
+	}
+	if !reflect.DeepEqual(ret.Batch, want) {
+		t.Fatalf("got %+v want %+v", ret.Batch, want)
+	}
+	for _, bad := range []string{
+		strings.Replace(good, "7", "-1", 1),
+		strings.Replace(good, "7", "8", 1),
+		strings.Replace(good, "7", "7.0", 1),
+		strings.Replace(good, ":[0]", ":[1]", 1),
+		strings.Replace(good, ":[0]", ":[0,0]", 1),
+		strings.Replace(good, `"placement":0`, `"placement":1`, 1),
+		strings.Replace(good, `,"placement":0`, "", 1),
+		strings.Replace(good, `"target":7`, `"target":7,"remedy":""`, 1),
+		strings.Replace(good, `"target":7`, `"target":7,"victim":0`, 1),
+		strings.Replace(good, `"target":7`, `"target":7,"target":0`, 1),
+		fleetJSON(fleetAnswer{Status: "done", Batch: want}),
+	} {
+		if lines := start.ReturnCheck(t.Context(), []byte(bad)); len(lines) == 0 {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	view.pin.Ref.Generation++
+	if _, err = f.decodeDecision(view, []byte(good)); !errors.Is(err, fleet.ErrStaleRuling) {
+		t.Fatalf("replacement board: %v", err)
+	}
+	t.Logf("admit response bytes %d -> %d", len(fleetJSON(fleetAnswer{Status: "done", Batch: want})), len(good))
+}
+
+func TestFleetChoiceScope(t *testing.T) {
+	check := fleetReturnCheck(grants.FleetBoard{})
+	for _, extra := range []string{`"instance":""`, `"cause":"ignored"`, `"class":"worker"`, `"tell":""`} {
+		if len(
+			check(t.Context(), []byte(`{"status":"done","choice":"wait","reason":"quiet","nextLook":30,`+extra+`}`)),
+		) == 0 {
+			t.Error("fleet accepted", extra)
+		}
+	}
+}
+
+func TestFleetStoredDecision(t *testing.T) {
+	port := newDecisionPort()
+	f := NewFleetWarden(FleetWardenConfig{Now: wardenTestTime, Rulings: &FleetRulingConfig{Queue: port}})
+	t.Cleanup(f.Close)
+	// A prior step offered the snapshot and whole actions. Its own stored
+	// schema, never a new offer, decides the shape.
+	row := store.StepRow{
+		Task:   fleetWardenTask,
+		Role:   fleetWardenStepRole,
+		Prompt: fleetHeader + fleetJSON(fleetPin{Ref: port.head}),
+		Schema: `{"type":"object","required":["snapshot","actions","ack","status"],"additionalProperties":false,"properties":{"snapshot":{"type":"object"},"actions":{"type":"array","items":{"type":"object"}},"ack":{"type":"array","items":{"type":"string"}},"status":{"type":"string","enum":["done"]}}}`,
+	}
+	check, err := f.ReadoptCheck(t.Context(), row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := fleetAnswer{
+		Status: "done",
+		Batch: fleet.Batch{
+			Snapshot: port.head,
+			Actions:  []fleet.Action{decisionAdmit(port.first.Waiting[0])},
+			Ack:      []string{"arrival"},
+		},
+	}
+	if faults := check(t.Context(), []byte(fleetJSON(answer))); len(faults) != 0 {
+		t.Fatal(faults)
+	}
+	answer.Snapshot.Generation++
+	if len(check(t.Context(), []byte(fleetJSON(answer)))) == 0 {
+		t.Fatal("accepted replacement snapshot")
+	}
+	answer.Snapshot = port.head
+	route := *answer.Actions[0].Placement
+	route.RouteID = "replacement"
+	answer.Actions[0].Placement = &route
+	if len(check(t.Context(), []byte(fleetJSON(answer)))) == 0 {
+		t.Fatal("accepted replacement route")
+	}
+}
+
+func TestFleetScopedFences(t *testing.T) {
+	port := newDecisionPort()
+	v := &fleetView{BoardPage: port.first}
+	v.indexScopes()
+	scope, err := v.resolveScope(fleetScopeSelection{Refs: []int{0, 2, 3}})
+	place := v.Waiting[0].Eligible[0].Placement
+	if err != nil || scope.RequestID != "work-0" || scope.Machine != place.Destination || scope.DeviceID != "gpu" ||
+		scope.Member == nil ||
+		*scope.Member != place.Members[0] {
+		t.Fatalf("lost restriction %+v %v", scope, err)
+	}
+	for _, refs := range [][]int{{1, 2}, {3, 3}, {0, 0}, {-1}} {
+		if _, err = v.resolveScope(fleetScopeSelection{Refs: refs}); err == nil {
+			t.Errorf("accepted ambiguous scope %v", refs)
+		}
+	}
+	victim := fleet.AttemptFence{
+		RequestID: "busy",
+		GrantID:   "g",
+		AttemptID: "a",
+		HolderID:  "h",
+		Machine:   place.Destination,
+		LeaseID:   "l",
+	}
+	v.Running = []fleet.RunningAttempt{{Restartable: true, Use: fleet.Use{Attempt: victim}}}
+	if v.restartable(&victim) == nil {
+		t.Fatal("missing attempt")
+	}
+	v.Running[0].EffectUncertain = true
+	if v.restartable(&victim) != nil {
+		t.Fatal("uncertain attempt")
+	}
+	v.Running[0].EffectUncertain = false
+	victim.LeaseID = "replacement"
+	if v.restartable(&victim) != nil {
+		t.Fatal("stale lease")
+	}
 }

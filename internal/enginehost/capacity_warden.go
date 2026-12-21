@@ -145,16 +145,10 @@ func (s *capacityStep) validate(value json.RawMessage) error {
 	if err := json.Unmarshal(value, &ret); err != nil {
 		return fmt.Errorf("read fleet capacity choice: %w", err)
 	}
-	if int64(ret.NextLook) > wardenMaxCheckSeconds {
-		return errors.New("nextLook exceeds the representable delay in seconds")
-	}
-	if ret.Choice == FleetTell && ret.Cleared {
-		return errors.New("tell changes the notice; cleared goes with any other choice")
+	if err := fleetFields(value, ret.Choice); err != nil {
+		return err
 	}
 	if ret.Choice != FleetTell && ret.Choice != FleetReport {
-		if ret.Cause != "" || ret.Tell != "" {
-			return errors.New("only tell and report take cause and tell")
-		}
 		// The enum checked availability. Check the common fields without
 		// asking the legacy board to authorize a launch or named retirement.
 		ret.Choice = FleetWait

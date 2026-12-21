@@ -20,8 +20,10 @@ import (
 // offered by the step; never recover those by taking a fresh board instead.
 type fleetView struct {
 	fleet.BoardPage
-	pin      fleetPin
-	capacity fleetCapacity
+	pin          fleetPin
+	scopes       []fleet.HoldScope
+	storedSchema string
+	capacity     fleetCapacity
 }
 
 type fleetCapacity struct {
@@ -35,6 +37,7 @@ type fleetInstanceName struct {
 }
 
 type fleetPin struct {
+	Indexed  bool              `json:"indexed,omitempty"`
 	Ref      fleet.SnapshotRef `json:"snapshot"`
 	Capacity string            `json:"capacityDigest,omitempty"`
 	Choices  []FleetChoice     `json:"choices,omitempty"`
@@ -75,10 +78,23 @@ func (f *FleetWarden) decisionCheck(view *fleetView) func(context.Context, json.
 
 func (f *FleetWarden) decodeDecision(view *fleetView, value json.RawMessage) (fleetAnswer, error) {
 	var answer fleetAnswer
-	if err := validateReturn(view.pin.schema(), value); err != nil {
+	schema := view.storedSchema
+	if view.pin.Indexed {
+		if view.pin.Ref != view.Snapshot {
+			return answer, fleet.ErrStaleRuling
+		}
+		schema = view.pin.schema()
+	}
+	if err := validateReturn(schema, value); err != nil {
 		return answer, err
 	}
-	if err := json.Unmarshal(value, &answer); err != nil {
+	if view.pin.Indexed {
+		var err error
+		answer, err = view.resolveProposal(value)
+		if err != nil {
+			return answer, err
+		}
+	} else if err := json.Unmarshal(value, &answer); err != nil {
 		return answer, fmt.Errorf("decode fleet decision: %w", err)
 	}
 	if answer.Snapshot != view.Snapshot {
@@ -202,6 +218,13 @@ func (f *FleetWarden) checkBatch(view *fleetView, batch fleet.Batch) error {
 			return fmt.Errorf("action %d (%s): %w", index, action.Kind, err)
 		}
 	}
+	if view.pin.Indexed {
+		for key := range check.exceptions {
+			if _, ok := check.decided[key[1]]; !ok {
+				return errors.New("follow each exception with an admission")
+			}
+		}
+	}
 	return check.ack(batch.Ack)
 }
 
@@ -318,8 +341,8 @@ func (check *fleetValidation) exceptionTarget(id string, action fleet.Action) er
 		if key[1] != id {
 			continue
 		}
-		if action.Kind == fleet.Decline {
-			return errors.New("decline conflicts with a hold exception for the same request")
+		if action.Kind == fleet.Decline || (check.view.pin.Indexed && action.Kind != fleet.Admit) {
+			return errors.New("decision conflicts with a hold exception for the same request")
 		}
 		if action.Placement != nil && !inFleetScope(check.holds[key[0]], *action.Placement) {
 			return errors.New("placement outside the hold exception scope")

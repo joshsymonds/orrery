@@ -130,7 +130,7 @@ func checkCapacityEnvelope(t *testing.T, start StepStart) {
 		t.Fatalf("lost step envelope or guidance: %+v", start)
 	}
 	wantPromptHolds(t, start.Prompt,
-		"2026-12-12: “The work should always go to warden: warden should rule whether something is in or out.”",
+		"2026-12-12): “The work should always go to warden: warden should rule whether something is in or out.”",
 		"owner responsiveness", "priority investigation", "r9", "1m30s", "pending: "+string(grants.WaitCores),
 		"runs 1", "board b1 generation 1 revision 31", "boot-7", "op-7", "box-1", "receipt-7",
 		"attempt-3", "interrupted after loss", "effect uncertain=true", "collection=\"pending\"",
@@ -144,7 +144,7 @@ func checkCapacityEnvelope(t *testing.T, start StepStart) {
 		managedReturn("launch", 17, ""), managedReturn("retire", 17, ""), managedReturn("unknown-action", 17, ""),
 		managedReturn("reuse", 0, ""), managedReturn("reuse", 1, `,"instance":"other"`),
 		managedReturn("tell", 17, ""), managedReturn("report", 17, `,"cause":"missing words"`),
-		managedReturn("reuse", 1, `,"tell":"ignored"`),
+		managedReturn("reuse", 1, `,"tell":"ignored"`), managedReturn("reuse", 1, `,"tell":""`),
 		managedReturn("tell", 1, `,"cause":"quota","tell":"blocked","cleared":true`),
 		strings.Replace(managedReturn("wait", 17, ""), "done", "blocked", 1),
 		strings.Replace(managedReturn("reuse", 17, ""), "review pressure", " ", 1),
