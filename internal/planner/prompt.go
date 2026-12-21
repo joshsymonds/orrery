@@ -57,6 +57,7 @@ const (
 // when it holds one. At is the time the turn is prompted, from which the Wait section gives the time left to the next
 // check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
 // is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
+// Declarations are the most recent gap judgments to reconsider.
 // ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known is
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
 // failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
@@ -90,7 +91,7 @@ func (held Held) turnRole(epic store.ChangeRow, turn int64, triggers []store.Epi
 // step tool for the epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
 // known failures, the evidence amendments, the Origin section when the turn read origin's default branch, the triggers,
-// the wait the turn was woken for by a wait's trigger, the gap turns the turn was woken for when there are any, the
+// a standing wait or the wait that woke the turn, the gap turns the turn was woken for when there are any, the
 // park chain when the epic holds a planner park, then one park chain headed with its task's number for each task that
 // holds a park, the spent lines and the failed turns that ran before turn. epic is read after the turn is claimed, so
 // its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts per label,
@@ -140,7 +141,7 @@ func Prompt(
 		WriteSection(&out, "Origin", held.Origin)
 	}
 	WriteSection(&out, "Triggers", triggerLines(triggers))
-	if waitWoken(triggers) {
+	if held.Waiting || waitWoken(triggers) {
 		WriteSection(&out, "Wait", waitSectionLines(held, triggers))
 	}
 	if len(held.Gaps) > 0 {
@@ -559,7 +560,12 @@ func newNoteLines(decisions []store.EpicDecision, last store.EpicTurn, found boo
 	lines := make([]string, 0, len(decisions))
 	for _, d := range decisions {
 		if d.Seq > last.Seen && d.Question == 0 && !d.ShippingInstruction() {
-			lines = append(lines, decisionLine(d, ""))
+			if wholeDecision(d, "") {
+				lines = append(lines, fmt.Sprintf("- %s (by %s, see Decisions)", d.ID, makerWord(d.Maker)))
+			} else {
+				// The summary may shorten engine and unattributed records.
+				lines = append(lines, decisionLine(d, ""))
+			}
 		}
 	}
 	return lines
@@ -577,6 +583,9 @@ func questionLines(questions []store.EpicQuestion) []string {
 		lines = append(lines, questionHead(question))
 		for _, choice := range question.Choices {
 			lines = append(lines, choiceLine(choice))
+			if choice.Waits != "" {
+				lines = append(lines, "    waits: "+choice.Waits)
+			}
 		}
 		if question.Recommended != "" {
 			lines = append(lines, fmt.Sprintf("  recommended: %s (%s): %s",
@@ -599,13 +608,16 @@ func lastCallLine(calls []store.QuestionCall) string {
 	return fmt.Sprintf("  last call: %s at turn %d: %s", last.Call, last.Turn, last.Reason)
 }
 
-// choiceLine returns a declared choice as `  id: does`, or as `  id: does (closes a, b)` when choosing it closes the
-// findings a and b.
+// choiceLine keeps the effects of an answer visible alongside its description.
 func choiceLine(choice store.EpicChoice) string {
-	if len(choice.Closes) == 0 {
-		return fmt.Sprintf("  %s: %s", choice.ID, choice.Does)
+	line := fmt.Sprintf("  %s: %s", choice.ID, choice.Does)
+	if len(choice.Closes) > 0 {
+		line += " (closes " + strings.Join(choice.Closes, ", ") + ")"
 	}
-	return fmt.Sprintf("  %s: %s (closes %s)", choice.ID, choice.Does, strings.Join(choice.Closes, ", "))
+	if choice.Releases {
+		line += " (resumes release)"
+	}
+	return line
 }
 
 // questionHead returns question q as `- Qseq (park): text` when it is a park question, as

@@ -54,6 +54,7 @@ func TestTakeMainRoleSaysWhatTheActionDoes(t *testing.T) {
 	for _, want := range []string{
 		"hand_over {}, take_main {}, change_approach",
 		"take_main merges origin's default branch into the Change's stored base and runs every Done gate of the Change",
+		"reproduces selected tests on the incoming base for independent review",
 		"the Change's branch and stored base move to the merge and its base moves to the commit of origin's default " +
 			"branch that was merged",
 		"A merge that conflicts costs a resolver step",

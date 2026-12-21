@@ -21,7 +21,7 @@ func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held.Waiting = true
+	epic.Parked = "planner park"
 	recovery, err := Prompt(epic, 1, created, nil, nil, held, store.ParkHistory{})
 	if err != nil {
 		t.Fatal(err)
