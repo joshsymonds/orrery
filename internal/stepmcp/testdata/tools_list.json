@@ -156,7 +156,7 @@
         "version": {"type": "integer"},
         "plan": {"type": "integer"},
         "pendingSeq": {"type": "integer"},
-        "action": {"type": "string"},
+        "action": {"type": "string", "enum": ["plan", "begin", "revise", "ask", "accept", "reject", "retry_start", "judge", "assess"]},
         "reason": {"type": "string"},
         "proposed": {
           "type": "object",
@@ -171,10 +171,11 @@
             "type": "object",
             "properties": {
               "requirement": {"type": "string"},
-              "verdict": {"type": "string"},
+              "verdict": {"type": "string", "enum": ["holds", "fails", "undetermined"]},
               "reason": {"type": "string"},
               "runs": {"type": "array", "items": {"type": "string"}}
             },
+            "required": ["requirement", "verdict", "reason"],
             "additionalProperties": false
           }
         }

@@ -2,9 +2,9 @@
 package stepmcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"errors"
 	"fmt"
 	"reflect"
@@ -247,9 +247,10 @@ type idArgs struct {
 
 // decodeArguments decodes a tool's arguments, refusing unknown keys and mistyped values.
 func decodeArguments(raw json.RawMessage, into any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(into); err != nil {
+	if err := jsonwire.Unmarshal(raw, into, jsonwire.RejectUnknownMembers(true)); err != nil {
+		if detail, ok := errors.AsType[*jsonwire.SemanticError](err); ok && errors.Is(err, jsonwire.ErrUnknownName) {
+			return fmt.Errorf("decode arguments: unknown field %q: %w", detail.JSONPointer.LastToken(), err)
+		}
 		return fmt.Errorf("decode arguments: %w", err)
 	}
 	return nil
