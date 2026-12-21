@@ -64,6 +64,12 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 	case t.role == "planner" && !w.planned.Swap(true):
 		t.Structured, err = w.plan()
 	case t.role == "planner" && !w.split.Swap(true):
+		if !satisfiedNote.MatchString(t.Prompt) {
+			return "", errors.New("reassessment missing its baseline receipt")
+		}
+		if err := w.confirmRecovery(ctx); err != nil {
+			return "", err
+		}
 		if !reportProgress(t.Prompt) {
 			t.Hold = true
 			t.afterHold = func() { moveFact(t, "missing-recovery-progress", "") }
@@ -82,7 +88,8 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 			return "", parseErr
 		}
 		t.Structured, err = reviewWithChanges(ctx, t, p, w.reportReview(t.rec.Snapshot()))
-		if err == nil && w.reportVariant == detourLong && strings.Contains(p.brief.BeforeAfter, "--- PASS: TestAccounting/AllHistories ") {
+		if err == nil && w.reportVariant == detourLong &&
+			strings.Contains(p.brief.BeforeAfter, "--- PASS: TestAccounting/AllHistories ") {
 			moveFact(t, "all-histories", p.brief.Candidate)
 		}
 	case t.role == "director" && strings.Contains(t.Prompt, combinedPrompt):
@@ -102,7 +109,15 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 			if err != nil {
 				return err
 			}
-			t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok", Data: data})
+			t.rec.Emit(
+				journeys.Event{
+					Source:  "observer",
+					Kind:    journeys.Proof,
+					Name:    "publication",
+					Outcome: "ok",
+					Data:    data,
+				},
+			)
 			moveFact(t, "reports-verified", head)
 			return nil
 		}
@@ -137,7 +152,8 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 		}
 	}()
 	e, err := rec.Await(ctx, func(e journeys.Event) bool {
-		return jointTurnFailed(e) || e.Name == "missing-recovery-progress" || e.Name == "gate-order-failed" || e.Name == "combined" && e.Source == "director"
+		return jointTurnFailed(e) || e.Name == "missing-recovery-progress" || e.Name == "gate-order-failed" ||
+			e.Name == "combined" && e.Source == "director"
 	})
 	if err != nil || e.Name != "combined" {
 		return errors.New("report delivery failed before fulfillment")
@@ -146,7 +162,8 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 		return err
 	}
 	r, err := owner.Read(ctx, w.rt.client, director.DesignID)
-	if err != nil || !combinedReady(r) || fulfilledRevision(r) == "" || fulfilledRevision(r) != movedHead(rec.Snapshot(), "reports-verified") {
+	if err != nil || !combinedReady(r) || fulfilledRevision(r) == "" ||
+		fulfilledRevision(r) != movedHead(rec.Snapshot(), "reports-verified") {
 		return errors.New("fulfillment does not cite the reviewed publication")
 	}
 	return errors.Join(w.measurementHistory(ctx, rec), gateFacts(ctx, w.rt, rec))
@@ -158,6 +175,25 @@ func awaitReport(ctx context.Context, t *turn, name string) error {
 		return fmt.Errorf("missing %s", name)
 	}
 	return nil
+}
+
+// Compare the prompt's blocked work with the owner's live projection.
+func (w *detour) confirmRecovery(ctx context.Context) error {
+	resp, err := w.rt.client.Epics.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: director.ChangeID}))
+	if err != nil {
+		return err
+	}
+	tasks := resp.Msg.GetBuildTasks()
+	if len(tasks) != 4 || tasks[0].GetId() != "T1" || tasks[0].GetStage() != "implement" ||
+		tasks[0].GetTone() != "mine" {
+		return errors.New("expected the passing baseline to park T1")
+	}
+	for i, task := range tasks[1:] {
+		if task.GetId() != fmt.Sprintf("T%d", i+2) || task.GetStage() != "" || task.GetPlace() != "planned" {
+			return errors.New("dependent progressed before recovery")
+		}
+	}
+	return w.noPublication(ctx)
 }
 
 func (w *detour) tasks(ctx context.Context) ([]*v1.EpicBuildTask, error) {
@@ -179,7 +215,10 @@ func (w *detour) tasks(ctx context.Context) ([]*v1.EpicBuildTask, error) {
 
 func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 	all := w.assignments()
-	i := slices.IndexFunc(all, func(r reportTask) bool { return strings.Contains(t.Prompt, "You implement task "+r.id+" ") })
+	i := slices.IndexFunc(
+		all,
+		func(r reportTask) bool { return strings.Contains(t.Prompt, "You implement task "+r.id+" ") },
+	)
 	if i < 0 {
 		return nil, errors.New("unexpected writer")
 	}
@@ -243,7 +282,16 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		if !strings.Contains(t.Prompt, "duplicate delivery") {
 			return errors.New("missing actual accounting failure")
 		}
-		t.rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Barrier, Name: "repair-held", Role: t.role, Attempt: t.Attempt, Phase: "hold"})
+		t.rec.Emit(
+			journeys.Event{
+				Source:  "peer",
+				Kind:    journeys.Barrier,
+				Name:    "repair-held",
+				Role:    t.role,
+				Attempt: t.Attempt,
+				Phase:   "hold",
+			},
+		)
 		waitFor := "composed-T3"
 		if w.reportVariant == detourRequired {
 			waitFor = "composed-T2"
@@ -252,13 +300,23 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			return err
 		}
 		tasks, err := w.tasks(ctx)
-		if err != nil || tasks[3].GetPlace() != "planned" || tasks[3].GetStage() != "" || tasks[5].GetPlace() != "implement" {
+		if err != nil || tasks[3].GetPlace() != "planned" || tasks[3].GetStage() != "" ||
+			tasks[5].GetPlace() != "implement" {
 			return errors.New("consumer advanced during accounting repair")
 		}
 		if w.reportVariant == detourRequired && (tasks[2].GetStage() != "" || tasks[2].GetPlace() != "planned") {
 			return errors.New("weekly accounting consumer advanced before repair")
 		}
-		t.rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Barrier, Name: "repair-released", Role: t.role, Attempt: t.Attempt, Phase: "met"})
+		t.rec.Emit(
+			journeys.Event{
+				Source:  "peer",
+				Kind:    journeys.Barrier,
+				Name:    "repair-released",
+				Role:    t.role,
+				Attempt: t.Attempt,
+				Phase:   "met",
+			},
+		)
 		return nil
 	case "T5":
 		if err := awaitReport(ctx, t, "repair-held"); err != nil {
