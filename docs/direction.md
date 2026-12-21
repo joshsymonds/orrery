@@ -6,6 +6,8 @@ The owner should be able to try the software before commissioning it, watch the 
 
 The owner chose [one controller](decisions/0010-delivery-replacement.md#one-controller--19-december-2026) for delivery. Run the same code in production and in isolated Journeys. Fix gaps on that path and keep mandatory project checks in force.
 
+During [recovery](decisions/0012-delivery-recovery.md), the Planner checks what the last decision unlocked, preserves necessary repairs and revisits dependencies. The Director handles changes to the Plan across Changes.
+
 ## From design to fulfillment
 
 ```mermaid

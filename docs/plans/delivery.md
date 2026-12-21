@@ -4,6 +4,10 @@
 
 This plan follows the [canonical path](../direction.md) and [owner decision](../decisions/0009-delivery.md). It brings together the [audit](../research/2026-12-17/delivery-path-audit.md) and the [independent reviews](../research/2026-12-17/README.md). On 17 December 2026 the owner agreed to establish the baseline, prune the pipeline, build Journeys against the paths we keep, then evaluate improvements. This sequence leaves the accepted Journeys agreement and existing gates intact.
 
+## Recovery during delivery · 21 December 2026
+
+[Decision 0012](../decisions/0012-delivery-recovery.md) applies to the existing controller. Exercise selective split dependencies and unstarted task revisions, show progress at recovery, and let the Planner request a Director review. Test actual ordering through publication, plus restart, necessary waits, a long repair and an independent Plan revision. Compare the control path with [five recorded decisions](../research/2026-12-21/detour/README.md). Keep the trial data and current holds intact. No automatic time threshold or new agent.
+
 > We should prune items we simply don't intend to keep before designing a testing harness probably?
 
 Freezing today's entire pipeline would make avoidable work part of the expected result. Keep focused regression coverage during pruning. Use the simplified delivery path as the reference for the black-box suite.
