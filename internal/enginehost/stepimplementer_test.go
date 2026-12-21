@@ -68,8 +68,15 @@ func TestEngineerResumeStoredReturnKeepsUnjudged(t *testing.T) {
 	}
 }
 
-func TestEngineerDetachedGateCannotFollowMovedHead(t *testing.T) {
+func TestEngineerDetachedGate(t *testing.T) {
 	t.Parallel()
+	for _, state := range []string{"retained", "moved", "dirty"} {
+		t.Run(state, func(t *testing.T) { testEngineerDetachedGate(t, state) })
+	}
+}
+
+func testEngineerDetachedGate(t *testing.T, candidate string) {
+	t.Helper()
 	dir, base := stepDoneRepo(t)
 	checked := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "checked"})
 	state := gateShortStateDir(t)
@@ -90,13 +97,38 @@ func TestEngineerDetachedGateCannotFollowMovedHead(t *testing.T) {
 	gateWaitExit(t, holder)
 	gateWaitLockFree(t, holder)
 	f.run.gate = run.Argv
-	stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "changed"})
+	switch candidate {
+	case "moved":
+		stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "changed"})
+	case "dirty":
+		stepGitTestWrite(t, dir, stepDoneOwned, "dirty")
+	}
 	row := f.commit(t, store.StepGate{ID: stepLoopID, Grant: "grant-1", Holder: holder, Round: 1})
 	f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 3, Output: `{"status":"DONE"}`}, Found: true})
-	f.start(t)
-	f.loopSettled(t)
-	check := stepDoneCheck(t, f.row(t).Checks, stepLoopGateName)
-	if check.OK || !strings.Contains(check.Detail, "different HEAD") || !pools.ended("grant-1") {
-		t.Fatalf("stale gate receipt: %+v", check)
+	_, done := f.start(t)
+	if candidate == "retained" {
+		waitRunEnd(t, done)
+		if row := f.row(t); row.End != stepLoopEndDone || CheckedHead(row) != checked {
+			t.Fatalf("lost retained candidate: %s, %+v", row.End, row.Checks)
+		}
+	} else {
+		waitUntil(t, engineOf(f.run), "the stale gate send-back", func() bool {
+			return len(f.sessions.continuedTexts()) == 1
+		})
+		name, detail := stepLoopGateName, "different HEAD"
+		if candidate == "dirty" {
+			name, detail = stepGitCleanName, "working tree has changes"
+		}
+		check := stepDoneCheck(t, f.row(t).Checks, name)
+		if check.OK || !strings.Contains(check.Detail, detail) {
+			t.Fatalf("stale gate receipt: %+v", check)
+		}
+	}
+	requests := pools.requested()
+	if len(requests) != 2 || requests[1].GrantID != "grant-1" || !pools.ended("grant-1") {
+		t.Fatalf("want the original request and one completed reclaim, got %+v", requests)
+	}
+	if data, err := os.ReadFile(counter); err != nil || strings.TrimSpace(string(data)) != "1" {
+		t.Fatalf("want one gate launch, got %q, %v", data, err)
 	}
 }
