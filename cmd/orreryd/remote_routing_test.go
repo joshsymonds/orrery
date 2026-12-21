@@ -76,10 +76,9 @@ const (
 // parallel on the gate box ("bind: address already in use").
 const routingRelayListen = "127.0.0.1:0"
 
-// routingStepTrigger is the keyword the fake claude answers as the implementer. It is the unused $0 of the gate's argv,
-// which the implementer's brief names as the gate it runs, and which the reviewer's prompt does not carry, so the
-// reviewer is not answered as an implementer that commits.
-const routingStepTrigger = "STEPDONE"
+// The gate's unused $0 appears only in the writer brief. It selects a fake
+// Engineer that commits the file and leaves HEAD verification to the controller.
+const routingStepTrigger = "ENGINEERDONE"
 
 // The release tags the exact reviewed candidate without moving it.
 const (

@@ -280,7 +280,7 @@ case " $* " in
    exec "$fake" "$@" ;;
  *" --agent release "*)
    git tag routed HEAD
-   answer='{"status":"done","commit":"'$(git rev-parse HEAD)'","commits":[],"evidence":"JUDGERELEASED tag routed at HEAD"}' ;;
+   answer='{"status":"done","evidence":"JUDGERELEASED tag routed at HEAD"}' ;;
  *" --agent verifier "*)
    case "$*" in
      *'"challenges"'*)

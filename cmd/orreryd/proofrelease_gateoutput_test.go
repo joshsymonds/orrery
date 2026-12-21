@@ -297,8 +297,7 @@ func TestReleaseBriefGivesTheIntegratorMergeItsOwnGateOutput(t *testing.T) {
 	epic := &facts.attempt.Epic
 	epic.DoneGates = []string{"check"}
 	epic.Gates = []store.EpicGate{{Name: "check", Always: true, Argv: []string{"scripts/check"}, Limit: 437}}
-	facts.attempt.Steps[0].Result = `{"status":"done","commit":"merge",` +
-		`"gates":[{"gate":"check","run":true,"reason":"passed"}]}`
+	facts.attempt.Steps[0].Result = releaseMergeAnswer(`{"gate":"check","run":true,"reason":"passed"}`)
 	withIntegration(t, facts, gateOutputRoster(t, orreryParsimony), integrationGateTail, "")
 	facts.attempt.Review = store.Review{Frozen: "integrated", Clean: "integrated", Verdicts: []store.ReviewVerdict{{
 		Position: 1, Reviewer: orreryParsimony, Step: specialistStep, Verdict: "holds",

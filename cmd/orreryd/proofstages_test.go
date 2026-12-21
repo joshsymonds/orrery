@@ -996,11 +996,14 @@ func recordMergeReturn(t *testing.T, st *store.Store, row store.ChangeRow, origi
 	for _, gate := range row.DoneGates {
 		choices = append(choices, fmt.Sprintf(`{"gate":%q,"run":true,"reason":"required"}`, gate))
 	}
-	result := fmt.Sprintf(`{"status":"done","commit":%q,"gates":[%s]}`, head, strings.Join(choices, ","))
+	result := releaseMergeAnswer(strings.Join(choices, ","))
 	if err = st.ApplyEngine(ctx, []store.EngineOp{
 		store.StepAdd{ID: id, Epic: row.ID, Task: "publish", Revision: row.StoredBase,
 			Schema: interpret.OrdinaryIntegratorSchema, DoneValue: "done"},
-		store.StepReturn{ID: id, Result: result},
+		store.StepLoop{ID: id, Round: 1},
+		store.StepReturn{ID: id, Result: result, Checks: []store.StepCheck{
+			{Name: "head", Round: 1, OK: true, Revision: head},
+		}},
 		store.StepEnd{ID: id, End: "done", Status: "done"},
 	}, routingNow()); err != nil {
 		t.Fatal(err)

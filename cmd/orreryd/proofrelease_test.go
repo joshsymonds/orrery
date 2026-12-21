@@ -315,16 +315,24 @@ func newMergedRelease(t *testing.T) (*releaseFactsFake, proof.ActivationSpec) {
 	facts.attempt.Releases = facts.flow.Releases
 	facts.attempt.Steps = []store.StepRow{
 		{
-			ID:       kinds.IntegratorStepID(facts.flow.Run, facts.flow.Releases),
-			Epic:     "c",
-			Task:     "release",
-			Revision: "integrated",
-			Schema:   interpret.OrdinaryIntegratorSchema,
-			End:      "done",
-			Result:   `{"status":"done","commit":"merge","gates":[]}`,
+			ID:        kinds.IntegratorStepID(facts.flow.Run, facts.flow.Releases),
+			Epic:      "c",
+			Task:      "release",
+			Revision:  "integrated",
+			Schema:    interpret.OrdinaryIntegratorSchema,
+			End:       "done",
+			LoopRound: 1,
+			Checks:    []store.StepCheck{{Name: "head", Round: 1, OK: true, Revision: "merge"}},
+			Result:    releaseMergeAnswer(""),
 		},
 	}
 	return facts, spec
+}
+
+// The integrator selects gates. Its checked revision belongs to the controller.
+func releaseMergeAnswer(gates string) string {
+	return `{"status":"done","resolutions":[],"other_changes":[],"reviews":[],` +
+		`"evidence":"the two sides touch separate files","gates":[` + gates + `]}`
 }
 
 // selectionDigest is the digest of the release selection facts hold, which an activation resolved on them records.
@@ -373,6 +381,18 @@ func TestReleaseReviewJudgesOnlyTheIntegratorMergeOfAMovedTarget(t *testing.T) {
 		reason string
 	}{
 		{name: "integrator merge"},
+		{
+			name:   "merge had no controller head check",
+			facts:  func(f *releaseFactsFake) { f.attempt.Steps[0].Checks = nil },
+			want:   proof.ErrStale,
+			reason: "release merge evidence",
+		},
+		{
+			name:   "controller checked a different merge",
+			facts:  func(f *releaseFactsFake) { f.attempt.Steps[0].Checks[0].Revision = "other" },
+			want:   proof.ErrStale,
+			reason: "release merge evidence",
+		},
 		{
 			name:   "integration moved",
 			facts:  func(f *releaseFactsFake) { f.attempt.Epic.StoredBase = "newer" },
@@ -665,7 +685,7 @@ func TestReleaseReviewRejectsUnobservedMergeGate(t *testing.T) {
 	f, spec := newRemergedRelease(t)
 	f.attempt.Epic.DoneGates = []string{"check"}
 	f.attempt.Epic.Gates = []store.EpicGate{{Name: "check", Always: true, Argv: []string{"scripts/check"}, Limit: 437}}
-	f.attempt.Steps[0].Result = `{"status":"done","commit":"merge","gates":[{"gate":"check","run":true,"reason":"passed"}]}`
+	f.attempt.Steps[0].Result = releaseMergeAnswer(`{"gate":"check","run":true,"reason":"passed"}`)
 	r := &releaseReview{stages: &productionStages{hosts: hostexec.LocalHosts()}, facts: f}
 	if now, err := r.live(t.Context(), spec); !errors.Is(err, store.ErrNoNodeCheck) || now.merge != nil {
 		t.Fatalf(
