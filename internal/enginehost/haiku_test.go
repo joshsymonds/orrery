@@ -578,3 +578,13 @@ func TestHaikuValidatesStructuredOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestHaikuKeepsNumericChoices(t *testing.T) {
+	t.Parallel()
+	const schema = `{"type":"object","properties":{"id":{"type":"integer","enum":[9007199254740993]}}}`
+	fake := haikuFake{stdout: `{"type":"result","subtype":"success","structured_output":{"id":9007199254740993}}`}
+	h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, haikuDir(t), fake), Environ: haikuEnviron()})
+	if _, err := h.Call(t.Context(), schema, "input"); err != nil {
+		t.Fatal(err)
+	}
+}

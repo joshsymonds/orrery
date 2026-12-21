@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -51,24 +52,34 @@ type upkeepFinding struct {
 // returns an error wrapping ErrBadSchema when schema is not a JSON object, its properties are not an object, or it
 // declares upkeep.
 func upkeepSchema(schema string) (string, error) {
-	parsed, err := schemaValue([]byte(schema))
-	if err != nil {
-		return "", fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
+	var root map[string]json.RawMessage
+	if err := jsonwire.Unmarshal([]byte(schema), &root); err != nil {
+		return "", fmt.Errorf("%w: read root object: %w", ErrBadSchema, err)
 	}
-	root, ok := parsed.(map[string]any)
-	if !ok {
+	if root == nil {
 		return "", fmt.Errorf("%w: root must be an object", ErrBadSchema)
 	}
-	properties := map[string]any{}
-	if declared, present := root["properties"]; present {
-		if properties, ok = declared.(map[string]any); !ok {
+	var fields map[string]json.RawMessage
+	raw, declared := root["properties"]
+	if declared {
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 			return "", fmt.Errorf("%w: root properties must be an object", ErrBadSchema)
 		}
 	}
-	if _, declared := properties[upkeepKey]; declared {
+	if _, reserved := fields[upkeepKey]; reserved {
 		return "", fmt.Errorf("%w: root property %q is reserved for upkeep findings", ErrBadSchema, upkeepKey)
 	}
-	properties[upkeepKey] = upkeepNode()
+	// Prepend the auxiliary property to the validated object. Re-encoding
+	// fields through a map sorts every level and moves optional fields away
+	// from the end of the provider grammar (see planner/action_args_test.go).
+	properties, err := json.Marshal(map[string]any{upkeepKey: upkeepNode()})
+	if err != nil {
+		return "", fmt.Errorf("encode upkeep property: %w", err)
+	}
+	if len(fields) > 0 {
+		properties[len(properties)-1] = ','
+		properties = append(properties, raw[1:]...)
+	}
 	root["properties"] = properties
 	widened, err := json.Marshal(root)
 	if err != nil {

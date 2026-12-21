@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
+	"maps"
+	"math/big"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -39,13 +41,9 @@ func checkStepSchema(schema string) error {
 
 // schemaCompile parses schema, checks it against the step schema rules, and returns its root object.
 func schemaCompile(schema string) (map[string]any, error) {
-	parsed, err := schemaValue([]byte(schema))
+	root, err := schemaRoot(schema)
 	if err != nil {
-		return nil, fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
-	}
-	root, ok := parsed.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("%w: root must be an object", ErrBadSchema)
+		return nil, err
 	}
 	if err := schemaCheckNode("$", root); err != nil {
 		return nil, err
@@ -175,6 +173,18 @@ func schemaCheckStrings(path string, value any) error {
 		}
 	}
 	return nil
+}
+
+func schemaRoot(schema string) (map[string]any, error) {
+	parsed, err := schemaValue([]byte(schema))
+	if err != nil {
+		return nil, fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
+	}
+	root, ok := parsed.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: root must be an object", ErrBadSchema)
+	}
+	return root, nil
 }
 
 // schemaValue checks names before decoding to a map, where a second value
@@ -358,11 +368,34 @@ func schemaTypeIs(name string, value any) bool {
 // schemaInEnum reports whether value equals one of the enum values.
 func schemaInEnum(enum []any, value any) bool {
 	for _, item := range enum {
-		if reflect.DeepEqual(item, value) {
+		if schemaEqual(item, value) {
 			return true
 		}
 	}
 	return false
+}
+
+// Numeric enums compare by value even in nested objects. Converting through
+// float64 would make adjacent large IDs indistinguishable.
+func schemaEqual(want, got any) bool {
+	switch x := want.(type) {
+	case []any:
+		y, ok := got.([]any)
+		return ok && slices.EqualFunc(x, y, schemaEqual)
+	case map[string]any:
+		y, ok := got.(map[string]any)
+		return ok && maps.EqualFunc(x, y, schemaEqual)
+	case json.Number:
+		y, ok := got.(json.Number)
+		if !ok || x == y {
+			return ok
+		}
+		a, validA := new(big.Rat).SetString(x.String())
+		b, validB := new(big.Rat).SetString(y.String())
+		return validA && validB && a.Cmp(b) == 0
+	default:
+		return want == got
+	}
 }
 
 // schemaDescribeType names the type or type list a schema asks for, for an error message.

@@ -181,8 +181,8 @@ func (h *Haiku) run(ctx context.Context, settings, baseURL, model, schema, input
 	}
 	// One-shot schemas have no step status. Check their declared shape
 	// before any consumer can mistake a missing field for its zero value.
-	var root map[string]any
-	if err := json.Unmarshal([]byte(schema), &root); err != nil {
+	root, err := schemaRoot(schema)
+	if err != nil {
 		return nil, fmt.Errorf("haiku: decode output schema: %w", err)
 	}
 	if err := validateOutput(root, output); err != nil {

@@ -121,3 +121,41 @@ func TestFleetDetailSchemaNamesReadableSections(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Like the planner, keep optional properties last in each caller object.
+// The schema stored on the step is not the schema the provider sees.
+func TestOfferedSchemaKeepsCallerPropertyOrder(t *testing.T) {
+	t.Parallel()
+	const schema = `{"type":"object","properties":{"status":{"type":"string"},
+		"tasks":{"type":"array","items":{"type":"object","properties":{
+			"title":{"type":"string"},"kind":{"type":"string"}},"required":["title"]}},
+		"verification":{"type":"string"},"unresolvable":{"type":"string"}},
+		"required":["status","tasks","verification"]}`
+	raw, err := offeredSchema(schema, "change", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range []string{
+		`"title":{"type":"string"},"kind":`,
+		`"verification":{"type":"string"},"unresolvable":`,
+	} {
+		if !strings.Contains(raw, fields) {
+			t.Errorf("lost caller order %s in %s", fields, raw)
+		}
+	}
+}
+
+func TestModelSchemaComparesNumbersExactly(t *testing.T) {
+	t.Parallel()
+	const schema = `{"type":"object","properties":{"status":{"type":"string"},
+		"rate":{"type":"number","enum":[1.25]},"ref":{"enum":[{"id":9007199254740993}]}}}`
+	if err := validateReturn(
+		schema,
+		[]byte(`{"status":"done","rate":125e-2,"ref":{"id":9007199254740993.0}}`),
+	); err != nil {
+		t.Errorf("equivalent JSON numbers: %v", err)
+	}
+	if err := validateReturn(schema, []byte(`{"status":"done","ref":{"id":9007199254740992.0}}`)); err == nil {
+		t.Error("lost a digit of an enum member")
+	}
+}
