@@ -81,6 +81,33 @@ func commitChecksWithoutOwned(ctx context.Context, host hostexec.Host, dir, star
 	}
 }
 
+const checkedHeadPrefix = "HEAD is "
+
+// CheckedHead reads the controller's immutable candidate from the final
+// round. A previous round can describe a different version of the work.
+func CheckedHead(row store.StepRow) string {
+	for _, check := range row.Checks {
+		if check.Round == row.LoopRound && check.Name == stepGitHeadName && check.OK {
+			if head, ok := strings.CutPrefix(check.Detail, checkedHeadPrefix); ok {
+				return head
+			}
+		}
+	}
+	return ""
+}
+
+// WriterWorkspaceFailure refreshes the mutable inputs after a gate wait
+// and before accepting the guarded revision.
+func WriterWorkspaceFailure(ctx context.Context, host hostexec.Host, dir, revision string) string {
+	if check := stepGitCleanCheck(ctx, host, dir); !check.OK {
+		return check.Detail
+	}
+	if check := stepGitHeadCheck(ctx, host, dir, revision); !check.OK {
+		return check.Detail
+	}
+	return ""
+}
+
 // stepGitHeadCheck passes when HEAD is the commit that commit resolves to.
 func stepGitHeadCheck(ctx context.Context, host hostexec.Host, dir, commit string) stepCheck {
 	want, err := stepGitResolve(ctx, host, dir, commit)
@@ -94,7 +121,7 @@ func stepGitHeadCheck(ctx context.Context, host hostexec.Host, dir, commit strin
 	if got != want {
 		return stepCheck{Name: stepGitHeadName, Detail: fmt.Sprintf("HEAD is %s, want %s", got, want)}
 	}
-	return stepCheck{Name: stepGitHeadName, OK: true, Detail: "HEAD is " + got}
+	return stepCheck{Name: stepGitHeadName, OK: true, Detail: checkedHeadPrefix + got}
 }
 
 // stepGitAncestryCheck passes when start is an ancestor of HEAD.
