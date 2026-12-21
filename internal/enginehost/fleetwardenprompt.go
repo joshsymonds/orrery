@@ -60,8 +60,7 @@ type FleetOutcome struct {
 // fleetRole opens a fleet warden prompt.
 const fleetRole = `You are the fleet warden. The fleet is the machines heavy work runs on. A launched class is a group of
 machines the engine launches and retires, up to the class's most at once. A heard host is a machine that is already
-there and that no class launches. The engine places each check on the machine with the most room and counts it there,
-so you never choose where a run lands. Judge the fleet below by what work waits for and what runs on it. You are
+there and that no class launches. This step judges capacity. Work placement is a separate decision. Judge the fleet below by what work waits for and what runs on it. You are
 read-only: you change nothing except through the choice you return, and the engine carries it out. Each wake is a new
 step with no memory of earlier ones, so judge from this prompt and its read-only tools. Use machine_now by machine, command_metrics by grant,
 failure_list and failure_get by item. On a guidance wake, tell once what your choices cannot carry out.
@@ -70,7 +69,7 @@ failure_list and failure_get by item. On a guidance wake, tell once what your ch
 // fleetChoices closes a fleet warden prompt: the choices a step may make and what the engine does with each.
 const fleetChoices = `
 Return one choice as JSON, for example {"status":"done","choice":"wait","reason":"the queue is moving","nextLook":300}.
-Always return status "done", choice, the arguments of that choice, reason (why you decided as you did), and nextLook
+Omit unused fields. Return status "done", choice, its arguments, reason (why you decided as you did), and nextLook
 (a positive integer number of seconds to wait before the fleet is looked at again). Any
 choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then alerts the
 owner once that it cleared, with your reason and this board.
@@ -132,7 +131,6 @@ func FleetWardenPrompt(in FleetWardenPromptInput) string {
 }
 
 const capacityRole = `You are the fleet warden, read-only except through this ruling.
-Owner, 2026-12-12: “The work should always go to warden: warden should rule whether something is in or out.”
 Weigh “Your owner's priorities” first. Protect useful work and owner responsiveness; pack eligible work and
 retire surplus within existing authority. Judge recovery yourself. Link trouble or exit 75 isn't confirmed loss.
 Never replay an uncertain effect. Pending, ambiguous, draining and replacing all count against the same spot
@@ -146,7 +144,9 @@ func (s *capacityStep) prompt(in FleetWardenPromptInput) string {
 	out.WriteString(estimateAdvice)
 	out.WriteString(judgeDirection)
 	out.WriteString(JudgeView(in.Preview))
-	out.WriteString(wardenOwnerRole)
+	if slices.Contains(s.choices, FleetTell) {
+		out.WriteString(wardenOwnerRole)
+	}
 	out.WriteString(capacityDemand(in.Board))
 	// Legacy wake details can include the launcher's raw last lines.
 	in.Wake.Why = ""
@@ -162,14 +162,14 @@ func (s *capacityStep) prompt(in FleetWardenPromptInput) string {
 	out.WriteString(wardenReportsText(in.Home, in.Name, in.Reports))
 	out.WriteString(`
 Return JSON: status "done", one choice below for this slot and generation, reason and nextLook (positive
-integer seconds). Only tell/report take cause and tell (words). Any choice but tell may include cleared:true.
+integer seconds). Omit unused fields. Use cleared:true only to clear a standing notice, never with tell.
 `)
 	for _, choice := range s.choices {
 		switch choice {
 		case FleetTell:
-			out.WriteString("- tell: owner notice; capacity unchanged.\n")
+			out.WriteString("- tell: cause and tell (owner notice); capacity unchanged.\n")
 		case FleetReport:
-			out.WriteString("- report: failure ledger; capacity unchanged.\n")
+			out.WriteString("- report: cause and tell (fault for the failure ledger); capacity unchanged.\n")
 		default:
 			fmt.Fprintf(&out, "- %s: %s.\n", choice, capacityMeaning(fleet.CapacityAction(choice)))
 		}
@@ -527,7 +527,7 @@ func CheckFleetWardenReturn(board grants.FleetBoard, ret FleetWardenReturn) erro
 	if strings.TrimSpace(ret.Reason) == "" {
 		return ErrFleetEmptyReason
 	}
-	if ret.NextLook <= 0 {
+	if ret.NextLook <= 0 || int64(ret.NextLook) > wardenMaxCheckSeconds {
 		return fmt.Errorf("next look %d: %w", ret.NextLook, ErrFleetNextLook)
 	}
 	return nil

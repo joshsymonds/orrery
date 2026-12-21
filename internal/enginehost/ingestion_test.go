@@ -105,7 +105,7 @@ func TestFleetDetailSchemaNamesReadableSections(t *testing.T) {
 	t.Parallel()
 	schema := fleetPin{}.schema()
 	check := func(section string) error {
-		raw := `{"status":"done","snapshot":{"id":"pin","generation":1,"factsVersion":"one"},"actions":[],"ack":[],
+		raw := `{"status":"done",
 			"detail":{"section":` + schemaJSON(section) + `,"index":0}}`
 		return validateReturn(schema, []byte(raw))
 	}

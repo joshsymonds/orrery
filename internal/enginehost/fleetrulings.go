@@ -160,6 +160,12 @@ func (f *FleetWarden) restoreView(ctx context.Context, row store.StepRow) (*flee
 		return nil, err
 	}
 	view.pin = pin
+	if pin.Indexed {
+		view.indexScopes()
+	} else {
+		// Open tuple-based steps retain their original contract and interpretation.
+		view.storedSchema = row.Schema
+	}
 	if pin.Capacity != "" {
 		if f.cfg.Broker == nil {
 			return nil, fleet.ErrRulingsUnavailable
