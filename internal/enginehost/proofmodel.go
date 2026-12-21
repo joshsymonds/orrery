@@ -422,7 +422,8 @@ func witnessInstruction(in proof.ReviewInput) string {
 		"The inner command exited %d (execution=%s). The exit settles execution alone. "+
 		"Use MISSING for insufficient evidence or CONTRADICTORY for conflicting evidence. "+
 		"Give each verdict its own reason citing evidence. Uncertainties and recovery requests block credit. "+
-		"Put non-blocking caveats in reason.", exit, commandExecution(exit))
+		"For assertion success, observed must be one contiguous quote copied verbatim from the linked report. "+
+		"Put other excerpts, interpretation and non-blocking caveats in reason.", exit, commandExecution(exit))
 	if exit != 0 && in.Witness.Path == TaskWitness && in.Witness.Basis == proof.Defect {
 		text += " An attributable failure of the required tests before the fix means execution=FAILED and assertion=SUCCEEDED."
 	}

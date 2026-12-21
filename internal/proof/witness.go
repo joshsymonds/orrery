@@ -825,7 +825,7 @@ func (slot *WitnessSlot) claimGap(
 func (slot *WitnessSlot) attribution(run *WitnessRun, finding *Finding, red bool) string {
 	quote := strings.TrimSpace(finding.Observed)
 	if quote == "" || !strings.Contains(string(run.Report), quote) {
-		return "missing attributable observation"
+		return "missing attributable observation: observed must be one contiguous quote from the linked report"
 	}
 	if value := slot.Claim.Literal; value != "" {
 		name, _, _ := strings.Cut(value, "=")

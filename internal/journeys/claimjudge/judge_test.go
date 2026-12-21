@@ -631,6 +631,9 @@ func TestCommandReviewUsesInnerExit(t *testing.T) {
 		if !strings.Contains(start.Prompt, "inner command") || !strings.Contains(start.Prompt, "execution="+tc.want) {
 			t.Errorf("exit %d: missing execution guidance", tc.exit)
 		}
+		if !strings.Contains(start.Prompt, "one contiguous quote") {
+			t.Error("missing verbatim observation guidance")
+		}
 		answer := w.lastReturn()
 		if answer == nil {
 			t.Fatal("missing command review")

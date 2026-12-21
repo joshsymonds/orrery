@@ -471,6 +471,9 @@ func TestCommandReviewDisagreement(t *testing.T) {
 		edit         func(*ReviewReturn)
 	}{
 		{"outer exit", "inner command exit 1", func(a *ReviewReturn) { a.Verdicts[0].Execution.Outcome = passed }},
+		{"joined quotes", "one contiguous quote", func(a *ReviewReturn) {
+			a.Finding.Observed = "--- FAIL: TestCount (0s) / count=1"
+		}},
 		{"uncertain", "unresolved uncertainty", func(a *ReviewReturn) { a.Verdicts[0].Assertion.Uncertainties = []string{"unclear"} }},
 		{"irrelevant", "relevant", func(a *ReviewReturn) { a.Finding.Relevant = false }},
 		{"weakened", "weakening", func(a *ReviewReturn) { a.Finding.Unweakened = false }},

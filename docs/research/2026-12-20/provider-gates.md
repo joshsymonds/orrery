@@ -322,3 +322,10 @@ hidden in a helper, identical test names in different packages, and a
 negative verdict crossing a target update. Each needs to distinguish the
 exact evidence the next participant can use from what requires a new
 measurement. These cases remain open.
+
+On the next live attempt, verifier `29fcb007` got the execution and
+assertion right but combined several excerpts with slashes in `observed`.
+Call 1022 on v0.87.7 reported an unavailable service. The linked report
+contained each excerpt separately. The verifier now receives the exact
+quote requirement up front. `TestCommandReviewDisagreement` checks that
+a joined quote leaves the assertion missing with an actionable reason.
