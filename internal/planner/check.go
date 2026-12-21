@@ -898,14 +898,20 @@ func checkDescendant(
 		refusals = append(refusals, item+" gate: "+err.Error())
 	}
 	refusals = append(refusals, checkAdditional(item, descendant.Evidence, descendant.AdditionalEvidence, judge)...)
-	return append(refusals, checkItemLines(item, descendant.Evidence, judge)...)
+	return append(
+		refusals,
+		checkedItemLines(item, descendant.Evidence, judge, evidence.CheckTask(descendant.Evidence))...)
 }
 
 // checkItemLines returns the refusals of item as the item field of the action named by prefix: each line evidence.Check
 // gives, as item.<line>, and an item.judge line when judge does not resolve item's judge.
 func checkItemLines(prefix string, item evidence.Item, judge func(name string) error) []string {
+	return checkedItemLines(prefix, item, judge, evidence.Check(item))
+}
+
+func checkedItemLines(prefix string, item evidence.Item, judge func(string) error, lines []string) []string {
 	var refusals []string
-	for _, line := range evidence.Check(item) {
+	for _, line := range lines {
 		refusals = append(refusals, prefix+" "+argItem+"."+line)
 	}
 	if strings.TrimSpace(item.Judge) != "" {

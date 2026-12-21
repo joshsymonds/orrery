@@ -208,3 +208,28 @@ func TestBoundedAssessmentQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestFreshTaskAdmission(t *testing.T) {
+	t.Parallel()
+	s := assessmentTasks(3, StageGreen)
+	judgments := &taskJudgments{release: make(chan struct{})}
+	close(judgments.release)
+	r := New(Config{Store: s, ProofStages: judgments, Hosts: hostexec.Map{"": taskTip{}}, Now: passClock})
+	d := newTaskDrive(r, s.row, "base", store.BuildPass{})
+	// Simulate a stale completion and an older queued assignment. T3
+	// exhausted its prior pass before the interpreter gave it a new turn.
+	old := taskRead{task: d.epic.Tasks[0], epic: d.epic}
+	d.reading[1] = true
+	d.pending = append(d.pending, d.epic.Tasks[1])
+	d.queued[2] = true
+	d.actions[3] = maxActions
+	d.epic.Tasks[0].Title = "new first"
+	d.epic.Tasks[1].Title = "new second"
+	d.dispatch(t.Context(), TaskUpdate{Change: d.epic, Tasks: []int64{1, 2, 3}})
+	d.complete(t.Context(), old)
+	d.readers.Wait()
+	slices.Sort(judgments.starts)
+	if !slices.Equal(judgments.starts, []string{"T1", "T2", "T3"}) {
+		t.Fatalf("newly eligible tasks lost during a blocked drive: %v", judgments.starts)
+	}
+}

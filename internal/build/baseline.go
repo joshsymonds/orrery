@@ -124,7 +124,7 @@ func currentBaseline(slot View, latest store.NodeCheck) error {
 }
 
 // A serial retry can outlive a change to the receipts selected by path.
-// Before settling a checking version, require its own failed measurements,
+// Before settling a checking version, require its own applicable measurements,
 // including when the final slot is deferred. Earlier slots can precede a
 // rerun of the current slot but cannot belong to another attempt or item.
 func checkPriorBaselines(view View) error {
@@ -143,7 +143,7 @@ func checkPriorBaselines(view View) error {
 			continue
 		}
 		red := view.ordinaryReds[pos]
-		if red.Exit == 0 || !matchesCheckingBaseline(view.Epic, task, red) {
+		if !checkingMeasurement(task, red) || !matchesCheckingBaseline(view.Epic, task, red) {
 			return fmt.Errorf(
 				"%s checking baseline %s at %s: %w",
 				proofLabel(task),
@@ -206,23 +206,24 @@ func jointBaselineDecision(slots []View) Action {
 		return last
 	}
 	var reasons []string
+	var prefix store.TaskBuild
 	for _, slot := range slots[:len(slots)-1] {
 		a := Decide(slot)
 		if a.Kind != ActPark {
 			continue
 		}
-		if last.Kind != ActPark && (last.Kind != ActMove || last.Next.Stage != StageImplement) {
-			return a
-		}
+		prefix = a.Next
 		reasons = append(reasons, a.Reason)
 	}
 	if len(reasons) == 0 {
 		return last
 	}
+	next := last.Next
 	if last.Kind == ActPark {
 		reasons = append(reasons, last.Reason)
+	} else if last.Kind != ActMove || last.Next.Stage != StageImplement {
+		next = prefix
 	}
-	next := last.Next
 	next.Held = HeldParked
 	return Action{Kind: ActPark, Next: next, Reason: strings.Join(reasons, "\n")}
 }

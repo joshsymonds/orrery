@@ -87,7 +87,13 @@ func decideOrdinary(view View) Action {
 func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) Action {
 	outcome := ordinaryRedOutcome(check)
 	_, checking := view.Task.Checking()
-	if check.TimedOut || (checking && check.Exit == 0) {
+	if check.TimedOut || (checking && !checkingMeasurement(view.Task, check)) {
+		if want := view.Task.RunItem(
+			StageRed,
+		).BaselineShows; checking && build.ProofPos > 0 && want != "" &&
+			!check.TimedOut {
+			outcome = unexpectedControl(want, check)
+		}
 		build.Held = HeldParked
 		return Action{
 			Kind: ActPark,
@@ -100,13 +106,16 @@ func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) A
 		}
 	}
 	// The planner can predict a successful measurement on the unedited
-	// base. This is a routing decision only. Never apply it to a checking
-	// version, a witness or a candidate.
-	if want := view.Task.RunItem(StageRed).BaselineShows; want != "" && !checking {
-		if check.Exit == 0 && (strings.Contains(check.Stdout, want) || strings.Contains(check.Stderr, want)) {
+	// base. This is a routing decision only. Witnesses and candidates have
+	// separate decisions.
+	if checking {
+		return redAdvance(view, build, "")
+	}
+	if want := view.Task.RunItem(StageRed).BaselineShows; want != "" {
+		if predictedSuccess(check, want) {
 			return redAdvance(view, build, "")
 		}
-		outcome = fmt.Sprintf("expected exit 0 showing %q, observed exit %d (check %s)", want, check.Exit, check.ID)
+		outcome = unexpectedControl(want, check)
 	}
 	action := redAdvance(view, build, outcome)
 	if outcome == "" || action.Kind != ActMove {
@@ -123,6 +132,24 @@ func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) A
 			outcome,
 		),
 	}
+}
+
+// Require a failing primary for the new version. An additional proof
+// cannot change with the approach. Recheck its original prediction.
+func checkingMeasurement(task store.ChangeTask, check store.NodeCheck) bool {
+	if want := task.RunItem(StageRed).BaselineShows; task.Build.ProofPos > 0 && want != "" {
+		return predictedSuccess(check, want)
+	}
+	return check.Exit != 0
+}
+
+func unexpectedControl(want string, check store.NodeCheck) string {
+	return fmt.Sprintf("expected exit 0 showing %q, observed exit %d (check %s)", want, check.Exit, check.ID)
+}
+
+func predictedSuccess(check store.NodeCheck, want string) bool {
+	return !check.TimedOut && check.Exit == 0 &&
+		(strings.Contains(check.Stdout, want) || strings.Contains(check.Stderr, want))
 }
 
 // A park may have advanced to a sibling whose original measurement is
@@ -255,7 +282,7 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 	if check.State != store.NodeEnded {
 		return nil
 	}
-	if err := r.readOrdinaryResult(ctx, view); err != nil {
+	if err = r.readOrdinaryResult(ctx, view); err != nil {
 		return err
 	}
 	// A serial continuation must consume the same receipt that will
@@ -268,7 +295,7 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 		return err
 	}
 	view.ordinaryReds = reds
-	if err := currentBaseline(*view, reds[task.Build.ProofPos]); err != nil {
+	if err = currentBaseline(*view, reds[task.Build.ProofPos]); err != nil {
 		return err
 	}
 	return checkPriorBaselines(*view)

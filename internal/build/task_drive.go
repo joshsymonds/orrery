@@ -28,7 +28,7 @@ type taskDrive struct {
 	actions  map[int64]int
 	pending  []store.ChangeTask
 	queued   map[int64]bool
-	woken    map[int64]bool
+	woken    map[int64]store.ChangeTask
 	reading  map[int64]bool
 	ready    chan taskRead
 	readers  sync.WaitGroup
@@ -45,7 +45,7 @@ func newTaskDrive(r *Runner, epic store.ChangeRow, tip string, report store.Buil
 	return &taskDrive{
 		r: r, epic: epic, tip: tip, report: report,
 		observed: make(map[int64]store.BuildObservation), actions: make(map[int64]int),
-		queued: make(map[int64]bool), woken: make(map[int64]bool),
+		queued: make(map[int64]bool), woken: make(map[int64]store.ChangeTask),
 		reading: make(map[int64]bool), ready: make(chan taskRead, taskProofReaders),
 	}
 }
@@ -84,18 +84,23 @@ func (d *taskDrive) run(ctx context.Context, seqs []int64) {
 func (d *taskDrive) complete(ctx context.Context, result taskRead) {
 	seq := result.task.Seq
 	delete(d.reading, seq)
-	woken := d.woken[seq]
+	fresh, woken := d.woken[seq]
 	delete(d.woken, seq)
 	d.resume(ctx, result)
 	// A running receipt can end after its read but before the drive has
 	// consumed the result. Revisit that wait once for the coalesced wake.
-	if woken && d.current(result.task) && d.observed[seq].Waiting != "" && !result.view.proofWaiting {
+	waiting := d.observed[seq].Waiting != "" && !result.view.proofWaiting
+	if woken && d.current(fresh) && (!d.current(result.task) || waiting) {
 		d.advance(ctx, seq)
 	}
 	for len(d.pending) > 0 && len(d.reading) < taskProofReaders {
 		next := d.pending[0]
 		d.pending = d.pending[1:]
 		delete(d.queued, next.Seq)
+		if replacement, ok := d.woken[next.Seq]; ok {
+			delete(d.woken, next.Seq)
+			next = replacement
+		}
 		if d.current(next) {
 			d.advance(ctx, next.Seq)
 		}

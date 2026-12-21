@@ -65,3 +65,39 @@ func TestUnexpectedBaselinesTravelTogether(t *testing.T) {
 		t.Fatalf("unexpected work after reassessment, got %+v", f.task().Build)
 	}
 }
+
+func TestCheckingWithPreservedControl(t *testing.T) {
+	t.Parallel()
+	plan := passPlan()
+	control := redCheckItem()
+	control.BaselineShows = "control passed"
+	plan.Tasks[0].AdditionalEvidence = []evidence.Item{control}
+	f := newPlanFixture(t, plan)
+	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1})
+	approachWithItem(t, f, approachCheckItem())
+	f.pass()
+	f.finishCheck(f.checks.runs[0].ID, store.NodeCheckEnd{Exit: 1})
+	f.finishCheck(f.checks.runs[1].ID, store.NodeCheckEnd{Stdout: "control passed"})
+	f.pass()
+	if task := f.task(); task.Version != 2 || task.Park.Parked() || len(f.checks.runs) != 2 ||
+		len(f.steps.starts) != 1 {
+		t.Fatalf("unchanged control blocked the new failing primary: %+v %+v", task.Build, task.Park)
+	}
+}
+
+func TestSurprisesBeforeInterruptedCapture(t *testing.T) {
+	t.Parallel()
+	var slots []View
+	for i := range 3 {
+		red := store.TaskBuild{Stage: StageRed, Base: decideBranch, ProofPos: int64(i)}
+		v := ordinaryView(red, endedCheck([]string{"one", "two", "three"}[i], decideBranch, 0, ""))
+		v.Task.AdditionalEvidence = []evidence.Item{redCheckItem(), redCheckItem()}
+		slots = append(slots, v)
+	}
+	slots[2].ordinaryCheck.NotRun = store.LostAtRestart
+	a := jointBaselineDecision(slots)
+	if a.Kind != ActPark || a.Next.ProofPos != 2 || !strings.Contains(a.Reason, "check one") ||
+		!strings.Contains(a.Reason, "check two") {
+		t.Fatalf("expected one decision before retrying the interrupted check, got %+v", a)
+	}
+}
