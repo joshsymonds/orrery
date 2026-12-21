@@ -4,14 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // seen is one entry of a key set a build stores: the key a no-progress backstop compares, and the name of what gave
 // it, a step, an evidence run or a decision, which the text of a repeat names.
 type seen struct {
-	Name string `json:"name"`
-	Key  string `json:"key"`
+	Assessment *enginehost.TaskAssessmentError `json:"assessment,omitempty"`
+	Name       string                          `json:"name"`
+	Key        string                          `json:"key"`
 }
 
 // seenOf returns the entries of set, a key set as a build stores it: a JSON list, oldest first, or "" for none. A set
@@ -39,7 +41,11 @@ func repeatOf(set, key string) (string, bool) {
 
 // withSeen returns set with an entry of name and key added last.
 func withSeen(set, name, key string) string {
-	raw, err := json.Marshal(append(seenOf(set), seen{Name: name, Key: key}))
+	return remember(set, seen{Name: name, Key: key})
+}
+
+func remember(set string, entry seen) string {
+	raw, err := json.Marshal(append(seenOf(set), entry))
 	if err != nil {
 		return set
 	}

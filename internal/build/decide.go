@@ -38,8 +38,8 @@ type implementerReturn struct {
 // Decide returns the next action for an open task from its view. A stopped build waits until the owner releases it, and
 // a parked build waits until the epic is unparked or the park of its own task is released. A waiting build waits until
 // the tasks it waits for are integrated (decideWait), and an asked build until its question is answered (decideAsked).
-// A parked build's release clears its no verdicts and the orchestrator decisions carried out, since the planner's retry
-// is new input for its unit. A task whose try waits for its change of approach before its first unit (approachAwaited),
+// A planner retry clears past decisions and no verdicts, except a rejected assessment whose diagnostic must reach
+// the verifier on the same receipt. A task whose try waits for its change of approach before its first unit (approachAwaited),
 // and a task with a checking version moves to red before its implementer (checkingDue). A unit an
 // infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). An ordinary red or green
 // unit is decided by its engine-run capture (decideOrdinary). Every other build is decided by its stage (decideStage).
@@ -59,8 +59,12 @@ func Decide(view View) Action {
 		if view.Parked || view.TaskParked {
 			return Action{Kind: ActNone}
 		}
-		build.NoVerdicts = ""
 		build.Decided = ""
+		if pendingAssessment(view) != nil {
+			build.Held = ""
+			return Action{Kind: ActMove, Next: build}
+		}
+		build.NoVerdicts = ""
 		return releaseHold(build)
 	}
 	if approachAwaited(view) {
@@ -100,7 +104,11 @@ func decideStagedProof(view View) Action {
 	if view.proofWaiting {
 		return Action{Kind: ActNone}
 	}
+	if view.assessment != nil {
+		return parkAssessment(view)
+	}
 	if view.proofPark != "" {
+		build.NoVerdicts = ""
 		build.Held = HeldParked
 		return Action{Kind: ActPark, Next: build, Reason: view.proofPark}
 	}

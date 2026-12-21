@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -142,8 +143,18 @@ func (r *Runner) assessTaskProof(
 		}
 		return nil
 	}
+	if previous := pendingAssessment(*view); previous != nil {
+		ctx = enginehost.WithTaskAssessment(ctx, previous)
+	}
 	err := r.proofStages.RequireSolution(ctx, req, plan)
 	if err == nil {
+		return nil
+	}
+	if issue, ok := errors.AsType[*enginehost.TaskAssessmentError](err); ok {
+		if ctx.Err() != nil || !onlyAssessmentErrors(err) {
+			return fmt.Errorf("solution %s: %w", id, err)
+		}
+		view.assessment = issue
 		return nil
 	}
 	// Identification happens before the witness stage is frozen. A concrete
@@ -163,6 +174,12 @@ func (r *Runner) assessTaskProof(
 		ctx.Err() != nil {
 		return fmt.Errorf("solution %s: %w", id, err)
 	}
+	if errors.Is(err, enginehost.ErrTaskEvidenceGap) {
+		view.proofPark = fmt.Sprintf("%s run %s at %s: %v. Review the recorded verdict with proof_get. "+
+			"retry_task takes a fresh measurement if needed. change_approach can revise the proof.",
+			proofLabel(view.Task), id, req.Candidate, err)
+		return nil
+	}
 	view.proofFailure = err.Error()
 	return nil
 }
@@ -170,4 +187,71 @@ func (r *Runner) assessTaskProof(
 func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, phase string) bool {
 	return run.Epic == req.Change && run.Item == req.Task && run.Revision == req.Candidate &&
 		run.Phase == phase && run.ID == req.Run && evidence.Current(run.Spec, req.Item)
+}
+
+// Stage delivery can join independent failures. A rejection must never
+// turn a concurrent authority, transport or storage failure into a decision.
+func onlyAssessmentErrors(err error) bool {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		for _, cause := range joined.Unwrap() {
+			if !onlyAssessmentErrors(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	_, ok := errors.AsType[*enginehost.TaskAssessmentError](err)
+	return ok
+}
+
+func assessmentRun(view View) string {
+	if view.ordinaryCheck != nil {
+		return view.ordinaryCheck.ID
+	}
+	if view.Run != nil {
+		return view.Run.ID
+	}
+	return ""
+}
+
+// The planner releases this exact review through retry_task. The existing
+// no-verdict set survives restart without changing the unit or its run ID.
+func pendingAssessment(view View) *enginehost.TaskAssessmentError {
+	if view.Task.Build.Stage != StageGreen || view.Task.Build.NoVerdicts == "" {
+		return nil
+	}
+	key := noVerdictKey(view, "task assessment", assessmentRun(view), "rejected")
+	for _, entry := range seenOf(view.Task.Build.NoVerdicts) {
+		if entry.Key == key {
+			return entry.Assessment
+		}
+	}
+	return nil
+}
+
+func parkAssessment(view View) Action {
+	next := view.Task.Build
+	next.Held = HeldParked
+	issue := view.assessment
+	id := assessmentRun(view)
+	next.NoVerdicts = remember(
+		"",
+		seen{Name: issue.Request, Key: noVerdictKey(view, "task assessment", id, "rejected"), Assessment: issue},
+	)
+	advice := "Inspect the issue and prior attempts before deciding what would change."
+	previous := pendingAssessment(view)
+	if previous != nil && previous.Request == issue.Request && previous.Stage == issue.Stage {
+		advice = fmt.Sprintf(
+			"The verifier already received %q for this observation. Identify what would change before asking again.",
+			previous.Issue,
+		)
+	}
+	// The planner keeps the head and tail of a long park. Keep the
+	// action and observation first, and the current diagnostic last.
+	reason := fmt.Sprintf("%s run %s at %s has no credit. retry_task asks the verifier to reassess the same evidence "+
+		"without another capture or writer. %s observation %s, review %s. %s The latest review reported %s",
+		proofLabel(view.Task), id, next.Revision, issue.Stage, strings.Join(issue.Observations, ", "),
+		issue.Request, advice, issue.Issue)
+	return Action{Kind: ActPark, Next: next, Reason: reason}
 }

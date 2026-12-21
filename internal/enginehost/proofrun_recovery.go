@@ -674,6 +674,11 @@ func (driver *runDriver) review(
 	}
 	choice, err := driver.reviewDecision(ctx, req, assessed, owner.Obligation, owner.Expectation, obs, applied)
 	if err != nil {
+		if _, rejected := errors.AsType[*TaskAssessmentError](err); rejected {
+			if checkErr := driver.checkApplication(ctx, owner, applied.Id); checkErr != nil {
+				return checkErr
+			}
+		}
 		return err
 	}
 	pair := choice.GetDecision().GetReview()
@@ -826,11 +831,31 @@ func (driver *runDriver) reviewDecision(
 	if !ok {
 		return nil, proof.ErrUnavailable
 	}
+	previous, _ := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError)
+	if previous.matches(stage, req) {
+		req.Reason += fmt.Sprintf(" The previous proposal for this observation failed assessment: %q. "+
+			"Reassess the cited report. Correct the return or explain a failure, conflict or missing evidence. "+
+			"Keep all unresolved doubts explicit.", previous.Issue)
+	}
 	pair, err := reviewer.ReviewTaskCommand(ctx, driver.auth, req)
 	if err != nil {
+		if issue := rejectedAssessment(err); issue != "" {
+			return nil, &TaskAssessmentError{Stage: stage, Request: req.Id,
+				Observations: req.GetRequest().GetReview().GetObservationIds(), Issue: issue}
+		}
 		return nil, fmt.Errorf("review %s: %w", stage, err)
 	}
 	return reviewChoice(req, pair), nil
+}
+
+func rejectedAssessment(err error) string {
+	if issue, ok := errors.AsType[*proof.CommandAssessmentError](err); ok {
+		return issue.Error()
+	}
+	if step, failed := errors.AsType[*WitnessStepError](err); failed && step.End == stepLoopEndChecksFailed {
+		return step.Error()
+	}
+	return ""
 }
 
 func reviewChoice(req *proof.Record, pair *v1.ProofRecord_Verdicts) *proof.Record {

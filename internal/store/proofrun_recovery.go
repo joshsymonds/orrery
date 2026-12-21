@@ -693,8 +693,18 @@ func changeStageRuns(
 	if err != nil {
 		return nil, err
 	}
+	// The task controller owns rejected returns through the planner's
+	// decision and subsequent delivery of the diagnostic on retry_task.
+	assessments, err := taskAssessments(ctx, db, change)
+	if err != nil {
+		return nil, err
+	}
 	var out []proof.RunAuthority
 	for _, owner := range owners {
+		stage := owner.spec.TaskStage
+		if (stage == witnessStage || stage == candidateStage) && assessments[owner.spec.Task] == stage {
+			continue
+		}
 		for _, row := range rows {
 			key, ok := owner.stages[row.stage]
 			if !ok {
@@ -712,6 +722,43 @@ func changeStageRuns(
 		}
 	}
 	return out, nil
+}
+
+func taskAssessments(ctx context.Context, db sqlcgen.DBTX, change string) (stages map[string]string, err error) {
+	rows, err := db.QueryContext(
+		ctx,
+		`SELECT seq,no_verdicts FROM epic_tasks WHERE epic=$1 AND stage='green' AND no_verdicts<>''`,
+		change,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list parked assessments: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	stages = make(map[string]string)
+	for rows.Next() {
+		var seq int64
+		var raw []byte
+		if err = rows.Scan(&seq, &raw); err != nil {
+			return nil, fmt.Errorf("read parked assessment: %w", err)
+		}
+		var entries []struct {
+			Assessment struct {
+				Stage string `json:"stage"`
+			} `json:"assessment"`
+		}
+		if json.Unmarshal(raw, &entries) != nil {
+			continue // Like the build controller, treat an undecodable set as empty.
+		}
+		for _, entry := range entries {
+			if entry.Assessment.Stage != "" {
+				stages[taskSubject(seq)] = entry.Assessment.Stage
+			}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan parked assessments: %w", err)
+	}
+	return stages, nil
 }
 
 // readStageGroup reads the stage-bearing runs of one group of a Change.

@@ -346,20 +346,52 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 	if req.Stage == TaskWitness {
 		ok = ok || execution.Outcome == v1.ProofRecord_OUTCOME_FAILED
 	}
-	doubt := reviewDoubts(execution, assertion)
-	if !ok || assertion.Outcome != v1.ProofRecord_OUTCOME_SUCCEEDED {
-		return fmt.Errorf("%s %s execution %s (%s), assertion %s (%s), verdict %s%s", req.Stage, progress.Obligation,
-			execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID, doubt)
-	}
-	if doubt != "" {
-		return fmt.Errorf("%s %s verdict %s%s", req.Stage, progress.Obligation, progress.VerdictID, doubt)
-	}
 	if len(execution.ObservationIds) == 0 || len(execution.ExpectationIds) == 0 ||
 		!slices.Equal(execution.ObservationIds, assertion.ObservationIds) ||
 		!slices.Equal(execution.ExpectationIds, assertion.ExpectationIds) {
 		return proof.ErrStale
 	}
-	return nil
+	doubt := reviewDoubts(execution, assertion)
+	if ok && assertion.Outcome == v1.ProofRecord_OUTCOME_SUCCEEDED && doubt == "" {
+		return nil
+	}
+	detail := fmt.Sprintf("%s %s execution %s (%s), assertion %s (%s), verdict %s%s", req.Stage, progress.Obligation,
+		execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID, doubt)
+	if req.Stage == TaskGate || !ok && execution.Outcome == v1.ProofRecord_OUTCOME_FAILED ||
+		assertion.Outcome == v1.ProofRecord_OUTCOME_FAILED {
+		return errors.New(detail)
+	}
+	return fmt.Errorf("%w: %s", ErrTaskEvidenceGap, detail)
+}
+
+// ErrTaskEvidenceGap marks a settled review that could not establish the
+// assertion. It earns no credit and does not establish an implementation failure.
+const ErrTaskEvidenceGap proof.ProtocolError = "inconclusive task evidence"
+
+// TaskAssessmentError identifies a rejected verifier return before a decision
+// was filed. The application and observation are still available for review.
+type TaskAssessmentError struct {
+	Stage        string   `json:"stage"`
+	Request      string   `json:"request"`
+	Issue        string   `json:"issue"`
+	Observations []string `json:"observations"`
+}
+
+func (e *TaskAssessmentError) Error() string {
+	return fmt.Sprintf("%s review %s of %s: %s", e.Stage, e.Request, strings.Join(e.Observations, ", "), e.Issue)
+}
+
+type taskAssessmentKey struct{}
+
+// WithTaskAssessment carries a rejected proposal to its verifier on planner
+// release. It grants no authority and does not change the activation.
+func WithTaskAssessment(ctx context.Context, issue *TaskAssessmentError) context.Context {
+	return context.WithValue(ctx, taskAssessmentKey{}, issue)
+}
+
+func (e *TaskAssessmentError) matches(stage string, request *proof.Record) bool {
+	return e != nil && e.Stage == stage && e.Request == request.Id &&
+		slices.Equal(e.Observations, request.GetRequest().GetReview().GetObservationIds())
 }
 
 // WitnessPreparationError preserves the cause when the pre-fix assessment
