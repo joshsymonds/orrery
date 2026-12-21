@@ -479,9 +479,11 @@ interpretations of the wire assertion, explain the ambiguity in uncertainties.
 
 Orrery looks up the identification step by its frozen inputs. They include
 the Director, agreement and Plan, task version, slot, proof item, baseline,
-solution, overlay and rerun. Repeated wakes observe the same step. A stop
+solution, overlay, rerun, verifier role, agent, workspace and identification
+question. Repeated wakes observe the same step. A stop
 or controller interruption that yielded no answer allows a replacement.
-A completed unresolved answer parks just this task. The planner can clarify
+An unresolved answer, failed verifier launch, terminal failure or unusable
+stored result parks just this task with its diagnosis. The planner can clarify
 the proof or use `retry_task` for a fresh capture and identification.
 A completed identification still needs the isolated and candidate judgments.
 

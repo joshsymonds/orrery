@@ -53,7 +53,9 @@ func (m ProofModel) witnessStep(ctx context.Context) (string, bool, error) {
 		if row.ID != id || row.Epic != m.Start.Epic || !m.witnessRevision(row.Revision) ||
 			row.Workspace != m.Start.Workspace || row.Role != m.Start.Role || row.Agent != m.Start.Agent ||
 			!row.ReadOnly || !row.Unjudged {
-			return "", false, proof.ErrStale
+			return "", false, &WitnessStepError{
+				Step: id, End: "unusable", Reason: "stored verifier does not match the requested checkout or authority",
+			}
 		}
 		switch row.End {
 		case stepStoppedEnd, stepRestartedEnd:
@@ -72,8 +74,8 @@ func (m ProofModel) witnessRevision(commit string) bool {
 	return m.Start.Revision != "" && strings.HasPrefix(commit, m.Start.Revision)
 }
 
-// WitnessStepError distinguishes a terminal process failure from a verifier
-// decision and from a transient failure to observe a still-running process.
+// WitnessStepError reports a verifier that cannot supply a decision for this
+// request. A transient failure to observe a running process remains resumable.
 type WitnessStepError struct {
 	Step, End, Fault, Reason string
 }
@@ -109,6 +111,9 @@ func (m ProofModel) startJudge(ctx context.Context, start StepStart) (proofAnswe
 		if found {
 			return m.await(ctx, existing)
 		}
+	}
+	if m.Start.ID != "" && ctx.Err() == nil && !errors.Is(err, ErrStepExists) {
+		return proofAnswer{}, &WitnessStepError{Step: start.ID, End: "unstarted", Reason: err.Error()}
 	}
 	return proofAnswer{}, fmt.Errorf("start proof judge: %w", err)
 }

@@ -31,10 +31,14 @@ func (s *ambiguousWitness) ResolveTaskProof(
 
 func TestClaimIdentificationParksOnlyThisTask(t *testing.T) {
 	t.Parallel()
-	for _, failure := range []error{new(enginehost.ClaimIdentificationError), &enginehost.WitnessStepError{Step: "verifier", End: "failed"}} {
+	for _, failure := range []error{
+		&enginehost.ClaimIdentificationError{Reason: "no assertion"},
+		&enginehost.WitnessStepError{Step: "verifier", End: "failed", Reason: "no host"},
+	} {
 		checkIdentificationPark(t, failure)
 	}
 }
+
 func checkIdentificationPark(t *testing.T, failure error) {
 	t.Helper()
 	service := &ambiguousWitness{err: failure}
@@ -52,7 +56,7 @@ func checkIdentificationPark(t *testing.T, failure error) {
 	}
 	park := Decide(view)
 	if park.Kind != ActPark || park.Next.Held != HeldParked || park.Next.Revision != "tip" ||
-		!strings.Contains(park.Reason, "two possible wire tests") || !strings.Contains(park.Reason, "retry_task") {
+		!strings.Contains(park.Reason, failure.Error()) || !strings.Contains(park.Reason, "retry_task") {
 		t.Fatalf("wanted diagnostic park on tip, got %+v", park)
 	}
 	held := View{Epic: "change", Task: task, TaskParked: true, Run: view.Run}
@@ -69,7 +73,7 @@ func checkIdentificationPark(t *testing.T, failure error) {
 	if retry := Decide(held); retry.Kind != ActMove || retry.Next.Rerun != 1 || retry.Next.Held != "" {
 		t.Fatalf("retry: %+v", retry)
 	}
-	for _, cause := range []error{proof.ErrUnavailable, proof.ErrStale, enginehost.ErrStepExists} {
+	for _, cause := range []error{proof.ErrUnavailable, proof.ErrStale, enginehost.ErrStepExists, errors.New("overlay unavailable")} {
 		service.err = cause
 		other := View{Epic: "change", Task: task, Run: view.Run}
 		if err := r.readTaskProof(t.Context(), &other, "run"); !errors.Is(err, cause) {

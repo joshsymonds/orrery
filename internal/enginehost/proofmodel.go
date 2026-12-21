@@ -331,13 +331,16 @@ func (m ProofModel) await(ctx context.Context, id string) (proofAnswer, error) {
 	}
 	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != verdictDone ||
 		strings.TrimSpace(answer.Reason) == "" {
+		if m.Start.ID != "" {
+			return proofAnswer{}, &WitnessStepError{Step: id, End: "done", Reason: "unusable verifier response"}
+		}
 		return proofAnswer{}, proof.ErrInvalid
 	}
 	answer.step = id
 	return answer, nil
 }
 
-// awaitResult returns the structured result of a judge step that ended done. Any other end is unavailable.
+// awaitResult returns the structured result or the cause of a failed judgment.
 func (m ProofModel) awaitResult(ctx context.Context, id string) (string, error) {
 	sub, err := m.Steps.Subscribe(ctx, []string{id})
 	if err != nil {
@@ -638,7 +641,7 @@ func (m ProofModel) bound(req *proof.Record) bool {
 
 const claimFields = "assertion tests literal basis"
 
-// ClaimIdentificationError reports a final verifier response or step failure
+// ClaimIdentificationError reports a final verifier response
 // requiring a planner decision. Transient transport errors stay resumable.
 type ClaimIdentificationError struct {
 	Reason string

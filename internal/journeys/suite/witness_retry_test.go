@@ -100,11 +100,11 @@ scope = {required=true, phases=["green"]}
 		if _, err = epics.Pause(ctx, connect.NewRequest(&v1.EpicsPauseRequest{Id: director.ChangeID})); err != nil {
 			return err
 		}
-		if _, err = r.Await(
+		if e, err = r.Await(
 			ctx,
 			func(e journeys.Event) bool { return e.Name == "witness-paused" || jointTurnFailed(e) },
-		); err != nil {
-			return err
+		); err != nil || e.Name != "witness-paused" {
+			return errors.New("missing pause notice before restart")
 		}
 		if err := d.rt.settleDirector(ctx, r); err != nil {
 			return err

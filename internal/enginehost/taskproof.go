@@ -358,6 +358,13 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 	return nil
 }
 
+// WitnessPreparationError preserves the cause when the pre-fix assessment
+// could not even be prepared. No verdict exists against the solution.
+type WitnessPreparationError struct{ Cause error }
+
+func (e *WitnessPreparationError) Error() string { return "prepare witness: " + e.Cause.Error() }
+func (e *WitnessPreparationError) Unwrap() error { return e.Cause }
+
 // RequireSolution requires a discriminating pre-fix assessment for this
 // candidate before it may receive credit. The observation at task start
 // remains available to the driver as a link only.
@@ -386,7 +393,7 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	witness.Stage = TaskWitness
 	before, err := s.TaskPlan(ctx, witness)
 	if err != nil {
-		return err
+		return &WitnessPreparationError{Cause: err}
 	}
 	req.Witness, err = s.RequireTaskProof(ctx, witness, before)
 	if err != nil {

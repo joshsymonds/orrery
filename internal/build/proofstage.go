@@ -156,8 +156,9 @@ func (r *Runner) assessTaskProof(
 			req.Task, req.Candidate, err)
 		return nil
 	}
-	if errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
-		errors.Is(err, proof.ErrStale) || errors.Is(err, enginehost.ErrStepExists) ||
+	_, preparing := errors.AsType[*enginehost.WitnessPreparationError](err)
+	if preparing || errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
+		errors.Is(err, proof.ErrStale) ||
 		errors.Is(err, proof.ErrUnavailable) ||
 		ctx.Err() != nil {
 		return fmt.Errorf("solution %s: %w", id, err)

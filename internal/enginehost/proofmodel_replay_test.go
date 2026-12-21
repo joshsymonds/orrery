@@ -17,14 +17,19 @@ import (
 
 type witnessSteps struct {
 	stageProbe
-	rows   map[string]store.StepRow
-	starts int
-	doubts string
-	race   bool
-	fail   bool
+	rows    map[string]store.StepRow
+	starts  int
+	doubts  string
+	race    bool
+	fail    bool
+	refused error
+	finish  string
 }
 
 func (w *witnessSteps) Start(_ context.Context, s StepStart) (string, error) {
+	if w.refused != nil {
+		return "", w.refused
+	}
 	if _, ok := w.rows[s.ID]; ok {
 		return "", ErrStepExists
 	}
@@ -69,6 +74,10 @@ func (w *witnessSteps) Subscribe(ctx context.Context, ids []string) (*StepSubscr
 	row, err := w.Step(ctx, ids[0])
 	if err != nil {
 		return nil, err
+	}
+	if row.End == "" && w.finish != "" {
+		row.End, row.Reason = w.finish, "node unavailable"
+		w.rows[row.ID] = row
 	}
 	sub.Offer(row)
 	return sub, nil
@@ -197,7 +206,8 @@ func TestInterruptedWitnessIdentity(t *testing.T) {
 		t.Fatalf("observe live: %s %t %v", id, existing, err)
 	}
 	m.Start.Revision = "another"
-	if _, _, err := m.witnessStep(t.Context()); !errors.Is(err, proof.ErrStale) {
+	_, _, err := m.witnessStep(t.Context())
+	if _, ok := errors.AsType[*WitnessStepError](err); !ok {
 		t.Fatalf("stale step: %v", err)
 	}
 }
@@ -241,7 +251,8 @@ func TestWitnessStartRaceAndFailure(t *testing.T) {
 		for range 2 {
 			claim, _, err := m.IdentifyClaim(t.Context(), receiver, item, "full claim")
 			if fail {
-				if err == nil || !strings.Contains(err.Error(), first) || !strings.Contains(err.Error(), "no process") {
+				failure, ok := errors.AsType[*WitnessStepError](err)
+				if !ok || failure.Step != first || failure.Reason != "no process" {
 					t.Errorf("lost failed start: %v", err)
 				}
 			} else if err != nil || claim == nil {
@@ -269,5 +280,54 @@ func TestWitnessAbbreviatedCommit(t *testing.T) {
 	m := ProofModel{Steps: w, Reader: w, Start: StepStart{ID: first, Revision: "19ffd0d94", Epic: "change"}}
 	if _, ok, err := m.witnessStep(t.Context()); !ok || err != nil {
 		t.Fatalf("valid abbreviation: %v", err)
+	}
+}
+
+func TestWitnessStartRefused(t *testing.T) {
+	t.Parallel()
+	for _, refused := range []error{ErrStepExists, errors.New("cannot start provider")} {
+		w := &witnessSteps{rows: map[string]store.StepRow{}, refused: refused}
+		m, receiver, item := claimFixture(&assessProbe{})
+		m.Steps, m.Reader, m.Start.ID = w, w, identificationID("refused")
+		_, _, err := m.IdentifyClaim(t.Context(), receiver, item, "claim")
+		failure, parked := errors.AsType[*WitnessStepError](err)
+		if w.starts != 0 || len(w.rows) != 0 {
+			t.Fatal("unexpected start")
+		}
+		if errors.Is(refused, ErrStepExists) {
+			if parked || !errors.Is(err, ErrStepExists) {
+				t.Errorf("in-flight start: %v", err)
+			}
+		} else if !parked || failure.Step != m.Start.ID || !strings.Contains(failure.Reason, refused.Error()) {
+			t.Errorf("refusal without row: %v", err)
+		}
+	}
+}
+
+func TestWitnessStepEndsDuringSubscription(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{"failed", stepStoppedEnd} {
+		w := &witnessSteps{rows: map[string]store.StepRow{}, finish: end, doubts: "[]"}
+		m, receiver, item := claimFixture(&assessProbe{})
+		m.Steps, m.Reader, m.Start.ID = w, w, identificationID(end)
+		s := m.Start
+		w.rows[s.ID] = store.StepRow{ID: s.ID, ReadOnly: true, Unjudged: true, Revision: s.Revision,
+			Epic: s.Epic, Role: s.Role, Agent: s.Agent, Workspace: s.Workspace}
+		_, _, err := m.IdentifyClaim(t.Context(), receiver, item, "claim")
+		if w.starts != 0 {
+			t.Fatal("started another verifier")
+		}
+		if end == "failed" {
+			if failure, ok := errors.AsType[*WitnessStepError](err); !ok || failure.Reason != "node unavailable" {
+				t.Errorf("lost terminal status: %v", err)
+			}
+			continue
+		}
+		if !errors.Is(err, proof.ErrUnavailable) {
+			t.Fatalf("interruption: %v", err)
+		}
+		if _, _, err = m.IdentifyClaim(t.Context(), receiver, item, "claim"); err != nil || w.starts != 1 {
+			t.Errorf("replacement starts=%d err=%v", w.starts, err)
+		}
 	}
 }
