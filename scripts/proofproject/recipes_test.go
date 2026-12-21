@@ -361,3 +361,25 @@ func TestNamedClaimFiles(t *testing.T) {
 	}
 	t.Fatal("missing claim bytes", obs)
 }
+
+func TestAndroidFailedWitnessSurvivesLargeLog(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const witness = "HostsDroidOfflineRowsTest > offlineRow FAILED"
+	const location = "java.lang.AssertionError at HostsDroidOfflineRowsTest.kt:291"
+	log := witness + "\n    " + location + "\n" + strings.Repeat("OtherTest > another PASSED\n", 12000)
+	f.respond = func(cmd Command) error {
+		if err := emit(cmd, log); err != nil {
+			return err
+		}
+		return recipeExitError(1)
+	}
+	obs := f.run(androidName, "android-jvm-test")
+	m := obs.Members[0]
+	if len(f.calls) != 1 || m.State != failed || obs.GetExitCode() != 1 || !strings.Contains(m.Reason, witness) ||
+		!strings.Contains(m.Reason, "HostsDroidOfflineRowsTest.kt:291") ||
+		strings.Contains(m.Reason, "PASSED") ||
+		!strings.Contains(string(f.read(m.Outputs[0])), log) {
+		t.Fatalf("failed test missing from summary or log: %s", m.Reason)
+	}
+}

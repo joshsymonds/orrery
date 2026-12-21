@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
+	"github.com/joshsymonds/orrery/internal/redact"
 )
 
 func auxiliary(ctx context.Context, req Request, recipe proof.Recipe, execute Execute) (Result, error) {
@@ -480,6 +481,9 @@ func (s *step) android(ctx context.Context) {
 		args = append([]string{"scripts/box-cache.sh", androidName, cache}, args...)
 	}
 	if !s.run(ctx, args...) {
+		if task == "test" && s.State == failed {
+			s.Reason = gradleFailure(s.stdout, s.Reason)
+		}
 		return
 	}
 	switch task {
@@ -490,6 +494,25 @@ func (s *step) android(ctx context.Context) {
 	default:
 		s.files(path, ".apk")
 	}
+}
+
+// Gradle prints failed test names on stdout and the total on stderr.
+// Preserve a witness in the member preview even if the log exceeds the
+// reader budget. The process exit remains authoritative.
+func gradleFailure(stdout, reason string) string {
+	for line := range strings.SplitSeq(stdout, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.Contains(line, " > ") || !strings.HasSuffix(line, " FAILED") {
+			continue
+		}
+		_, rest, _ := strings.Cut(stdout, line)
+		next, _, _ := strings.Cut(strings.TrimSpace(rest), "\n")
+		if _, site, ok := strings.Cut(next, " at "); ok {
+			line += " at " + site
+		}
+		return fmt.Sprintf("%.180s (%s)", redact.Text(line), reason)
+	}
+	return reason
 }
 
 type testReport struct {
