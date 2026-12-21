@@ -125,6 +125,24 @@ func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) A
 	}
 }
 
+// A park may have advanced to a sibling whose original measurement is
+// still waiting for assessment. Preserve its identity on release. Refused
+// measurements and checking versions require a fresh capture instead.
+func retainedBaseline(view View) bool {
+	task, check := view.Task, view.ordinaryCheck
+	if task.Build.Stage != StageRed || task.Build.ProofPos == 0 || check == nil ||
+		!task.MatchesCapture(view.Epic, *check) {
+		return false
+	}
+	_, checking := task.Checking()
+	_, refused := repeatOf(task.Build.NoVerdicts, baselineRefusalKey(view))
+	return !checking && !refused
+}
+
+func baselineRefusalKey(view View) string {
+	return noVerdictKey(view, StageRed, view.ordinaryCheck.ID, "refused")
+}
+
 // ordinaryRepeated returns the id of the first earlier check of view's unit that its check repeats, having exited
 // store.EnvironmentExit the same way at the same commit (store.EnvironmentRepeated), and "" when none does.
 func ordinaryRepeated(view View) string {

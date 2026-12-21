@@ -301,7 +301,7 @@ func TestOrdinaryBrief(t *testing.T) {
 		"Capture: /usr/bin/env go test -run '^TestGreeting$' .",
 		"R1: The CLI greets",
 		"test first",
-		"Inspect the baseline receipt for the named failure before editing",
+		"Assess all baseline receipts together before editing",
 		"Reuse an applicable receipt",
 		"confirm the intended failure before the fix",
 		"The controller checks HEAD and the diff",

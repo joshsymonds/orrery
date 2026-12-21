@@ -102,6 +102,10 @@ func Decide(view View) Action {
 			return Action{Kind: ActMove, Next: build}
 		}
 		build.NoVerdicts = ""
+		if retainedBaseline(view) {
+			build.Held = ""
+			return Action{Kind: ActMove, Next: build}
+		}
 		return releaseHold(build)
 	}
 	if approachAwaited(view) {
@@ -146,6 +150,9 @@ func decideStagedProof(view View) Action {
 	}
 	if view.proofPark != "" {
 		build.NoVerdicts = ""
+		if build.Stage == StageRed && view.ordinaryCheck != nil {
+			build.NoVerdicts = withSeen("", view.ordinaryCheck.ID, baselineRefusalKey(view))
+		}
 		build.Held = HeldParked
 		return Action{Kind: ActPark, Next: build, Reason: view.proofPark}
 	}

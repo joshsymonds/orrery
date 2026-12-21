@@ -79,12 +79,14 @@ func TestPlannerInfoStillRefusesAnUnknownContribution(t *testing.T) {
 	}
 }
 
-func TestPlannerInfoRoleAsksForOneSentenceConclusionsAndSaysRedIsANote(t *testing.T) {
+func TestPlannerInfoRoleSeparatesConclusionsFromBaselineReceipts(t *testing.T) {
 	t.Parallel()
 	role := fullPlannerRole()
 	for _, want := range []string{
 		"write the conclusion as one sentence saying what the evidence proves",
-		"Red is a note, not a gate",
+		"assesses all baseline receipts together before editing",
+		"an absent test or a passing control",
+		"checking version",
 	} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
