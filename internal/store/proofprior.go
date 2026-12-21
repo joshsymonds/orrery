@@ -38,10 +38,7 @@ func (s *Store) StagePriors(
 		proof.Append{Scope: scope, Actor: auth.Access.Principal.ID},
 		func(ctx context.Context, g *proofGraph) error {
 			if key.Stage == writerGateStage {
-				g.writerLog = s.read.slow.logger
-				err := g.writerPriors(ctx, auth, inputs, out)
-				offers.Unavailable = g.writerGap
-				return err
+				return g.offerWriterChecks(ctx, s.read.slow.logger, auth, inputs, &offers)
 			}
 			for _, row := range candidates {
 				prior, err := g.priorCandidate(ctx, auth.Isolation, inputs[row.Obligation], row)

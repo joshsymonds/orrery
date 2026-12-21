@@ -238,6 +238,7 @@ Reproduce these cases alongside the commands above.
 ```sh
 go test -count=1 -run 'Test(ReleaseSourceWork|ReleaseEvidenceProtocolSkew|ReviewedGroupSamplePolicy|ProofWorkCounts|WriterPrior|BatchAssessment)' ./cmd/orreryd
 go test -count=1 -run TestWriterRegistrationIntegrity ./internal/store
+go test -count=1 -run TestWriterPriorFenceInDecision ./internal/enginehost
 ```
 
 A subsequent selection on the old controller (step `bcb2c58f`, candidate

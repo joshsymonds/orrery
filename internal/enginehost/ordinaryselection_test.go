@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,16 +143,21 @@ func TestWriterPriorFenceInDecision(t *testing.T) {
 		!strings.Contains(got.GetReason(), "unreadable registration") {
 		t.Fatalf("missing fresh run and reason: %v", got)
 	}
+	row.member.Obligation.GetObligation().Required = false
+	choice := d.selection(p.auth, p.auth.Access.Stage, in, row.member, "optional", "", &StageOutcome{})
+	if !slices.Contains(choice.judgment.Request.GetRequest().GetSelection().Risks, "unreadable registration") {
+		t.Fatal("selection judge was not told why earlier evidence is unavailable")
+	}
 }
 
 type unavailableWriterRegistration struct{ ProofRunLedger }
 
 func (unavailableWriterRegistration) StagePriors(
-	context.Context,
-	proof.RunAuthority,
-	map[string]proof.ResolvedInputs,
-	[]proof.StageProgress,
-	map[string]proof.CheckProducer,
+	ctx context.Context,
+	_ proof.RunAuthority,
+	_ map[string]proof.ResolvedInputs,
+	_ []proof.StageProgress,
+	_ map[string]proof.CheckProducer,
 ) (proof.PriorOffers, error) {
-	return proof.PriorOffers{Unavailable: "unreadable registration"}, nil
+	return proof.PriorOffers{Unavailable: "unreadable registration"}, ctx.Err()
 }

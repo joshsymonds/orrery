@@ -1,9 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -199,11 +201,15 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 		"UPDATE proof_activations SET activation_key='wrong-digest' WHERE activation_key=$1",
 		activation.Key(),
 	)
-	if gates, offerErr := g.writerStages(t.Context(), true); offerErr != nil || len(gates) != 0 {
-		t.Fatalf("corrupt registration should prevent offers and permit fresh execution: %v, %d", offerErr, len(gates))
-	}
-	if !strings.Contains(g.writerGap, "unreadable writer registration") {
-		t.Fatal("missing reason to run fresh")
+	var log bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	g.in.Scope = g.owner.scope()
+	auth := proof.RunAuthority{Isolation: spec.Repository}
+	offers := proof.PriorOffers{ByObligation: make(map[string][]proof.RecordedObservation)}
+	if offerErr := g.offerWriterChecks(t.Context(), logger, auth, nil, &offers); offerErr != nil ||
+		len(offers.ByObligation) != 0 || !strings.Contains(offers.Unavailable, "unreadable writer registration") ||
+		strings.Count(log.String(), "activation=wrong-digest") != 1 {
+		t.Fatalf("corruption: %v, offers %+v, log %s", offerErr, offers, log.String())
 	}
 	if _, err = g.writerStages(t.Context(), false); !errors.Is(err, proof.ErrIntegrity) {
 		t.Fatalf("registration digest mismatch: %v", err)

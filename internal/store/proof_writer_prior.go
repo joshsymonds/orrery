@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -247,7 +248,7 @@ func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writer
 	for _, row := range rows {
 		if row.StageKey == current {
 			p := progressOf(g.owner.key.Activation, row)
-			if !offering && p.Disposition == proof.Settled {
+			if p.Disposition == proof.Settled {
 				g.writerSettled[row.Obligation] = g.writerReviews[p.VerdictID]
 			}
 			continue
@@ -263,6 +264,19 @@ func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writer
 	g.writerOffering = offering
 	g.writerKey, g.writerGates = g.owner.key, gates[:len(keys)]
 	return g.writerGates, nil
+}
+
+func (g *proofGraph) offerWriterChecks(
+	ctx context.Context,
+	logger *slog.Logger,
+	auth proof.RunAuthority,
+	inputs map[string]proof.ResolvedInputs,
+	offers *proof.PriorOffers,
+) error {
+	g.writerLog = logger
+	err := g.writerPriors(ctx, auth, inputs, offers.ByObligation)
+	offers.Unavailable = g.writerGap
+	return err
 }
 
 func (g *proofGraph) writerPriors(
