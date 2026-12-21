@@ -460,8 +460,8 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 		{"integrator invents commit", returned, true, fact(moveIntegration, func(x *fx) {
 			x.Keys = append(slices.Clone(x.Keys), "commit")
 		})},
-		{"integrator evidence missing", returned, true, fact(moveIntegration, func(x *fx) {
-			x.Keys = slices.DeleteFunc(slices.Clone(x.Keys), func(k string) bool { return k == "evidence" })
+		{"integrator invents evidence", returned, true, fact(moveIntegration, func(x *fx) {
+			x.Keys = append(slices.Clone(x.Keys), "evidence")
 		})},
 		{"integrator reply differs", returned, false, fact(moveIntegration, func(x *fx) { x.Echoed = false })},
 		{"merged review blocked", returned, false, fact(moveMergedReview, func(x *fx) { x.Status = "blocked" })},
