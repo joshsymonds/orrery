@@ -391,3 +391,60 @@ func TestMemberScopedFields(t *testing.T) {
 		}
 	}
 }
+
+const storedMemberOffer = `{"type":"object","additionalProperties":false,"required":["status","decisions"],"properties":{
+"status":{"type":"string","enum":["done"]},"decisions":{"type":"array","items":{"type":"object","additionalProperties":false,
+"required":["rows","choice","place","reason","seconds"],"properties":{
+"rows":{"type":"array","items":{"type":"integer"}},"choice":{"type":"string","enum":["approve","deny","wait","local_fast","local_required","pack","after_release","local_series"]},
+"place":{"type":"integer"},"reason":{"type":"string"},"seconds":{"type":"integer"}}}}}}`
+
+func TestMemberWardenStoredOffer(t *testing.T) {
+	lab := &memberLab{got: make(chan []grants.MemberDecision, 1)}
+	warden := NewFleetWarden(FleetWardenConfig{})
+	defer warden.Close()
+	in := FleetWardenPromptInput{Members: lab.MemberOffers(), memberTotal: 1}
+	row := wardenDoneRow(`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"idle","seconds":0}]}`)
+	row.Schema = storedMemberOffer
+	if err := warden.applyMemberAnswer(t.Context(), memberPass{memberBroker: lab}, in, row); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-lab.got:
+		want := grants.MemberDecision{Token: in.Members[0].Token, Choice: "approve", Place: 1, Reason: "idle"}
+		if len(got) != 1 || got[0] != want {
+			t.Fatalf("broker received %+v, want %+v", got, want)
+		}
+	default:
+		t.Fatalf("stored ruling rejected: %s", warden.memberRejection.detail)
+	}
+}
+
+func TestMemberStoredOfferLimits(t *testing.T) {
+	offers := (&memberLab{}).MemberOffers()
+	offers[0].Kind = grants.KindCommand
+	offers[0].LimitSeconds = 60
+	offers[0].Series = [][]string{{"test", "first"}, {"build", "pkg"}}
+	series := strings.Replace(localSeriesAnswer, `"seconds"`, `"place":1,"seconds"`, 1)
+	wait := strings.Replace(memberWait, `"seconds"`, `"place":0,"seconds"`, 1)
+	for _, raw := range []string{series, wait} {
+		if _, err := readMemberOffer(offers, storedMemberOffer, []byte(raw)); err != nil {
+			t.Error(raw, err)
+		}
+		if _, err := readMemberOffer(offers, memberSchema(offers), []byte(raw)); err == nil {
+			t.Error("current offer accepted placeholders", raw)
+		}
+	}
+	for _, raw := range []string{
+		localSeriesAnswer, memberWait,
+		strings.Replace(wait, `"place":0`, `"place":1`, 1),
+		strings.Replace(series, `"place":1`, `"place":0`, 1),
+	} {
+		if _, err := readMemberOffer(offers, storedMemberOffer, []byte(raw)); err == nil {
+			t.Error("accepted", raw)
+		}
+	}
+	offers[0].Places[0].Runner = "remote"
+	if _, err := readMemberOffer(offers, storedMemberOffer, []byte(series)); err == nil {
+		t.Error("allowed a remote local series")
+	}
+}

@@ -322,7 +322,7 @@ func exceptionalCheck(
 	run enginehost.ExceptionalRun, offered []enginehost.ExceptionalChoice, hosts hostexec.Hosts,
 ) func(context.Context, json.RawMessage) []string {
 	return func(_ context.Context, value json.RawMessage) []string {
-		ret, err := decodeExceptionalReturn(value)
+		ret, err := decodeExceptionalReturn(value, "")
 		if err != nil {
 			return []string{err.Error()}
 		}
@@ -627,7 +627,7 @@ func rulingOfStep(row store.StepRow) (exceptionalReturn, string) {
 		}
 		return exceptionalReturn{}, why
 	}
-	ret, err := decodeExceptionalReturn([]byte(row.Result))
+	ret, err := decodeExceptionalReturn([]byte(row.Result), row.Schema)
 	if err != nil {
 		return exceptionalReturn{}, "its return does not decode: " + err.Error()
 	}
@@ -635,7 +635,7 @@ func rulingOfStep(row store.StepRow) (exceptionalReturn, string) {
 }
 
 // decodeExceptionalReturn decodes a ruling step's return from raw JSON.
-func decodeExceptionalReturn(raw []byte) (exceptionalReturn, error) {
+func decodeExceptionalReturn(raw []byte, schema string) (exceptionalReturn, error) {
 	var ret exceptionalReturn
 	if err := json.Unmarshal(raw, &ret); err != nil {
 		return exceptionalReturn{}, fmt.Errorf("ruling return: %w", err)
@@ -644,14 +644,54 @@ func decodeExceptionalReturn(raw []byte) (exceptionalReturn, error) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return exceptionalReturn{}, fmt.Errorf("ruling fields: %w", err)
 	}
-	if fields["host"] != nil && ret.Choice != enginehost.ExceptionalMove {
+	previous, err := previousExceptionalOffer(schema, ret.Choice)
+	if err != nil {
+		return exceptionalReturn{}, err
+	}
+	// The previous prompt asked for empty unused fields.
+	host, timer := fields["host"], fields["nextCheckSeconds"]
+	if ret.Choice != enginehost.ExceptionalMove && host != nil && !(previous && string(host) == `""`) {
 		return exceptionalReturn{}, errors.New("only move takes host")
 	}
-	if fields["nextCheckSeconds"] != nil && ret.Choice != enginehost.ExceptionalLetRun &&
-		ret.Choice != enginehost.ExceptionalHandoff {
+	if ret.Choice != enginehost.ExceptionalLetRun && ret.Choice != enginehost.ExceptionalHandoff &&
+		timer != nil && !(previous && string(timer) == "0") {
 		return exceptionalReturn{}, errors.New("only a continuing run takes nextCheckSeconds")
 	}
 	return ret, nil
+}
+
+const previousExceptionalSchemaText = `{"type":"object","additionalProperties":false,"required":["status","choice","reason"],` +
+	`"properties":{` +
+	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
+	`"choice":{"type":"string","enum":%s,"description":"the choice carried out on the run"},` +
+	`"reason":{"type":"string","description":"why the run is ruled on so, which is recorded as the epic's decision"},` +
+	`"nextCheckSeconds":{"type":"integer",` +
+	`"description":"for a continuing run: the seconds until it is looked at again, above zero"},` +
+	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"}}}`
+
+// Only the enum varied in the old schema. The stored offer and the run
+// must both allow the choice, even if their choices differ.
+func previousExceptionalOffer(schema string, choice enginehost.ExceptionalChoice) (bool, error) {
+	if schema == "" {
+		return false, nil
+	}
+	var offer struct {
+		Properties map[string]struct {
+			Enum []enginehost.ExceptionalChoice `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal([]byte(schema), &offer); err != nil {
+		return false, fmt.Errorf("ruling schema: %w", err)
+	}
+	choices := offer.Properties["choice"].Enum
+	if !slices.Contains(choices, choice) {
+		return false, fmt.Errorf("choice %q was not offered by the ruling step", choice)
+	}
+	enum, err := json.Marshal(choices)
+	if err != nil {
+		return false, fmt.Errorf("ruling choices: %w", err)
+	}
+	return schema == fmt.Sprintf(previousExceptionalSchemaText, enum), nil
 }
 
 // exceptionalSchemaText is the schema a ruling's return follows. Its %s is the JSON array of the choices the ruling

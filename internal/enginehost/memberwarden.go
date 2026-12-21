@@ -63,10 +63,16 @@ type memberGroup struct {
 	Seconds *int   `json:"seconds"`
 }
 
-func (group memberGroup) decision() (grants.MemberDecision, error) {
+func (group memberGroup) decision(requiredNumbers bool) (grants.MemberDecision, error) {
 	d := grants.MemberDecision{Choice: group.Choice, Reason: group.Reason}
 	if len(group.Rows) == 0 {
 		return d, errors.New("each ruling needs rows")
+	}
+	if requiredNumbers {
+		// Keep both explicit values, including place 1 for a series. Allows
+		// and seriesChoiceValid check them against each original row below.
+		d.Place, d.Seconds = *group.Place, *group.Seconds
+		return d, nil
 	}
 	placed := group.Choice != memberDeny && group.Choice != "wait" && group.Choice != "local_series"
 	timed := group.Choice == "wait" || group.Choice == "after_release" || group.Choice == "local_series"
@@ -88,12 +94,29 @@ func (group memberGroup) decision() (grants.MemberDecision, error) {
 // Row numbers have meaning only in this step's immutable offer slice. The
 // broker still gets one original, unforgeable token per named request.
 func readMembers(offers []grants.MemberOffer, raw json.RawMessage) ([]grants.MemberDecision, error) {
+	return readMemberOffer(offers, "", raw)
+}
+
+func readMemberOffer(offers []grants.MemberOffer, schema string, raw json.RawMessage) ([]grants.MemberDecision, error) {
 	var ret struct {
 		Status    string        `json:"status"`
 		Decisions []memberGroup `json:"decisions"`
 	}
-	if err := validateReturn(memberSchema(offers), raw); err != nil {
+	current := memberSchema(offers)
+	if err := validateReturn(current, raw); err != nil {
 		return nil, errors.New("return a JSON object matching the member decision schema")
+	}
+	var requiredNumbers bool
+	if schema != "" && schema != current {
+		// Only the old offer required zero placeholders for unused numbers.
+		root, err := schemaCompile(schema)
+		if err != nil || validateOutput(root, raw) != nil {
+			return nil, errors.New("return a JSON object matching the stored member decision schema")
+		}
+		decisionsSchema, _ := schemaProperty(root, "decisions")
+		items, _ := decisionsSchema["items"].(map[string]any)
+		required, _ := items["required"].([]any)
+		requiredNumbers = slices.Contains(required, "place") && slices.Contains(required, "seconds")
 	}
 	if err := json.Unmarshal(raw, &ret); err != nil {
 		return nil, errors.New("return a JSON object matching the member decision schema")
@@ -104,7 +127,7 @@ func readMembers(offers []grants.MemberOffer, raw json.RawMessage) ([]grants.Mem
 	seen := make([]bool, len(offers))
 	decisions := make([]grants.MemberDecision, 0, len(offers))
 	for _, group := range ret.Decisions {
-		d, err := group.decision()
+		d, err := group.decision(requiredNumbers)
 		if err != nil {
 			return nil, err
 		}
@@ -381,7 +404,7 @@ func (f *FleetWarden) applyMemberAnswer(
 	if row.End != stepLoopEndDone {
 		return fmt.Errorf("member step %s ended %s", row.ID, row.End)
 	}
-	decisions, err := readMembers(in.Members, []byte(row.Result))
+	decisions, err := readMemberOffer(in.Members, row.Schema, []byte(row.Result))
 	if err != nil {
 		f.rejectMembers(ctx, broker, in.Members, "", err.Error())
 		return nil
