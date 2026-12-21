@@ -26,6 +26,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
 | `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
+| `just journeys witness-retry` | Hold an ambiguous task assertion through pause and restart, require the planner to request a fresh identification, then publish and fulfill once |
 | `just journeys ordinary-restart` | Interrupt the reviewer and recover the same two observations in one replacement review |
 | `just journeys ordinary-move` | Advance private main during review, check the two-parent merge, review fresh evidence and publish once |
 | `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |

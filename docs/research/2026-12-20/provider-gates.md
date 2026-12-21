@@ -88,3 +88,25 @@ delivery unit proof passed. The last script check failed because its test checko
 helper. Copying the actual helper fixed all cases, including selection on a change to that helper alone.
 The final text-only diagnostic changes passed the affected race tests and package lint separately.
 No single post-review invocation supplied all of this evidence.
+
+## When the verifier cannot name the assertion
+
+The first provider task passed its writer gate at `19ffd0d94`. The controller started nine
+identification steps for the same task slot before the pause. Each prompt was 10,225 bytes.
+The verifier was being asked to identify a test before measurement. It raised doubts about
+unobserved output and partial coverage of R14. The controller treated a returned doubt like
+an unavailable service and asked again on the next wake.
+
+Run `just journeys witness-retry` in the development shell. Against `4e90ecfdc` the planner
+missed the question and the same identification started again before a planner retry.
+At `e7928b969` all 12 checks passed. The question survived a controller and node restart.
+The planner requested a new attempt. The first identification blocked credit, the second
+included a nonblocking note, and the same implementation reached private publication and
+combined fulfillment.
+
+The isolated run used one Director, three planner starts (including the interrupted planner),
+one implementer and ten verifier starts. Only two of those ten identified the task assertion.
+The other eight covered the baseline, gate assessments, evidence selection, command review and
+integrated review. The run took 24.08 seconds and sent 286,098 prompt bytes across all roles.
+Timing and bytes describe this run with scripted model replies. The regression checks the
+order, counts and outcome independently of machine speed.
