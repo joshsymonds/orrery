@@ -25,7 +25,7 @@ const stageDesign = "design-one"
 
 // stageResearchReturn is a scout's return and stageResearchRunnerReturn a test runner's, as the steps keep them.
 const (
-	stageResearchReturn       = `{"status":"done","answer":"Foo calls Bar.","evidence":[],"not_inspected":[]}`
+	stageResearchReturn       = `{"status":"done","answer":"Foo calls Bar.","evidence":[],"not_inspected":"generated code"}`
 	stageResearchRunnerReturn = `{"exit_code":0,"summary":"all tests pass","output":"ok  \tpkg\t0.01s"}`
 )
 
@@ -139,7 +139,7 @@ func TestStageResearchStartsScoutForDesign(t *testing.T) {
 	wantStart := enginehost.StepStart{
 		Agent: "scout", Prompt: scoutPrompt(checkout, question), Schema: scoutSchema, Workspace: "/repo",
 		Revision: "abc1234", ReadOnly: true, DoneValue: "done", Caller: store.EpicCaller{Session: "session-one"},
-		Role: "scout",
+		Role: "scout", Purpose: "Research the design question at abc1234.",
 	}
 	if len(fx.starter.starts) != 1 || !reflect.DeepEqual(fx.starter.starts[0], wantStart) {
 		t.Fatalf("starts = %+v, want one start %+v", fx.starter.starts, wantStart)

@@ -9,10 +9,10 @@ import (
 )
 
 // steelmanReturnError returns what the embedded steelman schema says of the return ret: nil when it accepts it.
-func steelmanReturnError(t *testing.T, ret string) error {
+func steelmanReturnError(t *testing.T, offer, ret string) error {
 	t.Helper()
 	var schema jsonschema.Schema
-	if err := json.Unmarshal([]byte(steelmanSchema), &schema); err != nil {
+	if err := json.Unmarshal([]byte(offer), &schema); err != nil {
 		t.Fatalf("steelman schema is not a schema: %v", err)
 	}
 	resolved, err := schema.Resolve(nil)
@@ -26,46 +26,35 @@ func steelmanReturnError(t *testing.T, ret string) error {
 	return resolved.Validate(instance)
 }
 
-// steelmanReturnWithNewFields is a closure return that holds every field the schema gained: the findings' and the
-// concerns' affected rows, a concern's evidence and change, and the pass's not_inspected, asks_for and blocked_on.
-const steelmanReturnWithNewFields = `{"status":"done","pass":"closure","verdict":"REVISE",` +
-	`"findings":[{"id":"S1","contract":"contract-a","impact":"i","evidence":"e","change":"c",` +
-	`"affects":[{"contract":"contract-a","row":"R1"}]}],` +
-	`"ledger":[{"id":"S1","word":"not_satisfied","note":"n"}],` +
-	`"concerns":[{"id":"C1","contract":"contract-a","text":"t","evidence":"e","change":"c",` +
-	`"affects":[{"contract":"contract-a","row":"P1"}]}],` +
-	`"not_inspected":"the retry path","asks_for":"revise R1","blocked_on":"",` +
-	`"evidence_and_coverage":"read the revision"}`
-
-// TestSteelmanReturnServedSchemaAcceptsNewFields checks that the embedded steelman schema accepts a return with every
-// field it gained, and refuses an affected row that lacks its contract or its row.
 func TestSteelmanReturnServedSchemaAcceptsNewFields(t *testing.T) {
 	t.Parallel()
-	if err := steelmanReturnError(t, steelmanReturnWithNewFields); err != nil {
-		t.Fatalf("schema refused a return with the new fields: %v", err)
+	start, err := SteelmanClosureStart(stageRoleHome(t, "steelman"), "/repo", "packet", "S1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, ret := range []string{
-		`{"status":"done","pass":"discovery","verdict":"REVISE","evidence_and_coverage":"e",` +
-			`"findings":[{"id":"S1","contract":"R1","impact":"i","evidence":"e","change":"c",` +
-			`"affects":[{"contract":"contract-a"}]}]}`,
-		`{"status":"done","pass":"closure","verdict":"REVISE","evidence_and_coverage":"e",` +
-			`"concerns":[{"id":"C1","contract":"R1","text":"t","affects":[{"contract":"contract-a","row":"R1","x":1}]}]}`,
+	const finding = `{"status":"done","verdict":"REVISE","evidence_and_coverage":"read source",` +
+		`"strongest_case":"case","strongest_alternative":"alternative",` +
+		`"findings":[{"contract":"R1","impact":"i","evidence":"e","change":"c",` +
+		`"affects":[{"contract":"contract-a","row":"R1"}]}]}`
+	const concern = `{"status":"done","verdict":"STILL_OPEN","evidence_and_coverage":"read revision",` +
+		`"ledger":[{"id":"S1","word":"not_satisfied","note":"n"}],` +
+		`"concerns":[{"contract":"R1","text":"t","evidence":"e","change":"c",` +
+		`"affects":[{"contract":"contract-a","row":"P1"}]}],"not_inspected":"retry","asks_for":"check R1"}`
+	for _, tc := range []struct{ schema, good, bad string }{
+		{steelmanSchema, finding, concern}, {start.Schema, concern, finding},
+		{start.Schema, concern, strings.Replace(concern, "S1", "S2", 1)},
+		{start.Schema, concern, strings.Replace(concern, `"text":"t"`, `"text":"t","id":"C1"`, 1)},
+		{start.Schema, concern, strings.Replace(concern, `"evidence":"e",`, "", 1)},
+		{steelmanSchema, finding, strings.Replace(finding, `,"row":"R1"`, "", 1)},
+		{start.Schema, concern, strings.Replace(concern, `"row":"P1"`, `"row":"P1","x":1`, 1)},
 	} {
-		if err := steelmanReturnError(t, ret); err == nil {
-			t.Errorf("schema accepted %s, want a refusal", ret)
+		if err := steelmanReturnError(t, tc.schema, tc.good); err != nil {
+			t.Fatalf("valid return: %v", err)
+		}
+		if err := steelmanReturnError(t, tc.schema, tc.bad); err == nil {
+			t.Errorf("schema accepted %s", tc.bad)
 		}
 	}
-}
-
-// steelmanSection returns the text of the steelman role file from the heading first up to the heading next.
-func steelmanSection(t *testing.T, first, next string) string {
-	t.Helper()
-	start := strings.Index(steelmanContract, first)
-	end := strings.Index(steelmanContract, next)
-	if start < 0 || end < start {
-		t.Fatalf("steelman role text has no section from %q to %q", first, next)
-	}
-	return steelmanContract[start:end]
 }
 
 // TestSteelmanReturnServedRoleTextNamesEachField checks that the steelman role text asks for each field the return
@@ -74,15 +63,15 @@ func steelmanSection(t *testing.T, first, next string) string {
 func TestSteelmanReturnServedRoleTextNamesEachField(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{"not_inspected", "blocked_on", "affects", "asks_for", "evidence", "change"} {
-		if !strings.Contains(steelmanContract, "`"+field+"`") {
+		if !strings.Contains(steelmanContract+discoveryContract+closureContract, "`"+field+"`") {
 			t.Errorf("steelman role text does not name `%s`", field)
 		}
 	}
-	discovery := steelmanSection(t, "## Discovery", "## The frozen ledger")
+	discovery := discoveryContract
 	if !strings.Contains(discovery, "`affects`") {
 		t.Errorf("discovery section does not name the affected rows of a finding as `affects`")
 	}
-	closure := steelmanSection(t, "## Closure", "## Passes and decisions")
+	closure := closureContract
 	for _, field := range []string{"asks_for", "evidence", "change", "affects"} {
 		if !strings.Contains(closure, "`"+field+"`") {
 			t.Errorf("closure section does not name `%s`", field)

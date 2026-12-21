@@ -8,6 +8,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/roles"
@@ -35,7 +38,16 @@ var scoutSchema string
 //go:embed steelman.md
 var steelmanContract string
 
-// steelmanSchema is the schema a steelman's return must match, from steelman.json.
+//go:embed discovery.md
+var discoveryContract string
+
+//go:embed closure.md
+var closureContract string
+
+//go:embed closure.json
+var closureSchema string
+
+// steelmanSchema is the discovery offer.
 //
 //go:embed steelman.json
 var steelmanSchema string
@@ -70,12 +82,15 @@ func ScoutStart(
 		ReadOnly:  true,
 		DoneValue: "done",
 		Role:      "scout",
+		Purpose:   "Research the design question at " + revision + ".",
 	}, nil
 }
 
 // scoutPrompt returns a scout's prompt: the scout contract, then checkout under a Checkout heading and question under a
 // Question heading.
 func scoutPrompt(checkout, question string) string {
+	// Keep the controller's source on one line, separate from the caller's question.
+	checkout = strings.ReplaceAll(checkout, "\n", " ")
 	return scoutContract + "\n## Checkout\n\n" + checkout + "\n\n## Question\n\n" + question
 }
 
@@ -87,25 +102,48 @@ func SteelmanStart(getenv func(string) string, repository, prompt string) (engin
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
-	return steelmanStep(agent, repository, prompt), nil
+	return steelmanStep(agent, repository, discoveryContract+prompt, steelmanSchema, "Challenge the draft agreement."), nil
 }
 
 // SteelmanClosureStart returns the start of a steelman closure pass, as SteelmanStart does for discovery, except that it
 // uses the steelman_closure table when present. Both passes are recorded as steelman.
-func SteelmanClosureStart(getenv func(string) string, repository, prompt string) (enginehost.StepStart, error) {
+func SteelmanClosureStart(
+	getenv func(string) string, repository, prompt string, offered ...string,
+) (enginehost.StepStart, error) {
 	role, err := roles.GetOr(getenv, steelmanClosureRole, steelmanRole)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("%s role: %w", steelmanClosureRole, err)
 	}
-	return steelmanStep(role.Name, repository, prompt), nil
+	// Freeze the IDs with the step. A later disposition or discovery must
+	// never change the set the model was asked to judge, even on restart.
+	var schema jsonschema.Schema
+	if err := json.Unmarshal([]byte(closureSchema), &schema); err != nil {
+		return enginehost.StepStart{}, fmt.Errorf("decode closure schema: %w", err)
+	}
+	if len(offered) == 0 {
+		delete(schema.Properties, "ledger")
+		schema.Properties["verdict"].Enum = []any{"READY", "CHANGE_INDUCED_CONCERN"}
+	} else {
+		id := schema.Properties["ledger"].Items.Properties["id"]
+		for _, item := range offered {
+			id.Enum = append(id.Enum, item)
+		}
+	}
+	raw, err := json.Marshal(&schema)
+	if err != nil {
+		return enginehost.StepStart{}, fmt.Errorf("encode closure schema: %w", err)
+	}
+	return steelmanStep(role.Name, repository, closureContract+prompt, string(raw),
+		"Check revisions against the frozen ledger."), nil
 }
 
 // steelmanStep returns the start of a steelman pass under agent on prompt in repository.
-func steelmanStep(agent, repository, prompt string) enginehost.StepStart {
+func steelmanStep(agent, repository, prompt, schema, purpose string) enginehost.StepStart {
 	return enginehost.StepStart{
 		Agent:     agent,
 		Prompt:    steelmanContract + prompt,
-		Schema:    steelmanSchema,
+		Schema:    schema,
+		Purpose:   purpose,
 		Workspace: repository,
 		ReadOnly:  true,
 		DoneValue: "done",

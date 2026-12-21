@@ -1,0 +1,111 @@
+{
+  "title": "Steelman closure",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "evidence_and_coverage"
+  ],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "done",
+        "blocked"
+      ]
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "STILL_OPEN",
+        "CHANGE_INDUCED_CONCERN"
+      ]
+    },
+    "ledger": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "word",
+          "note"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "word": {
+            "type": "string",
+            "enum": [
+              "satisfied",
+              "not_satisfied"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "concerns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "contract",
+          "text",
+          "evidence",
+          "change"
+        ],
+        "properties": {
+          "contract": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string"
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "contract",
+                "row"
+              ],
+              "properties": {
+                "contract": {
+                  "type": "string"
+                },
+                "row": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "asks_for": {
+      "type": "string"
+    },
+    "evidence_and_coverage": {
+      "type": "string"
+    },
+    "not_inspected": {
+      "type": "string"
+    },
+    "blocked_on": {
+      "type": "string"
+    }
+  }
+}

@@ -49,6 +49,7 @@ func TestStageRolesScoutStartsUnderItsRoleAgent(t *testing.T) {
 		ReadOnly:  true,
 		DoneValue: "done",
 		Role:      "scout",
+		Purpose:   "Research the design question at abc1234.",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("ScoutStart = %+v, want %+v", start, want)
@@ -68,12 +69,13 @@ func TestStageRolesSteelmanStartsUnderItsRoleAgent(t *testing.T) {
 	}
 	want := enginehost.StepStart{
 		Agent:     "steelman",
-		Prompt:    steelmanContract + packet,
+		Prompt:    steelmanContract + discoveryContract + packet,
 		Schema:    steelmanSchema,
 		Workspace: "/repo",
 		ReadOnly:  true,
 		DoneValue: "done",
 		Role:      "steelman",
+		Purpose:   "Challenge the draft agreement.",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("SteelmanStart = %+v, want %+v", start, want)
@@ -104,8 +106,9 @@ func TestStageRolesSteelmanClosureRunsUnderItsOwnRole(t *testing.T) {
 			}
 			want := enginehost.StepStart{
 				Agent:     tc.want,
-				Prompt:    steelmanContract + packet,
-				Schema:    steelmanSchema,
+				Prompt:    steelmanContract + closureContract + packet,
+				Schema:    start.Schema,
+				Purpose:   "Check revisions against the frozen ledger.",
 				Workspace: "/repo",
 				ReadOnly:  true,
 				DoneValue: "done",
@@ -213,7 +216,7 @@ func TestStageRolesSchemasRequireTheirFields(t *testing.T) {
 	}
 	required := slices.Clone(scout.Required)
 	slices.Sort(required)
-	if want := []string{"answer", "checkout", "evidence", "not_inspected", "status"}; !slices.Equal(required, want) {
+	if want := []string{"answer", "evidence", "status"}; !slices.Equal(required, want) {
 		t.Fatalf("scout schema requires %v, want %v", required, want)
 	}
 	if got := scout.Properties["status"].Enum; !slices.Equal(got, []string{"done", "blocked"}) {
@@ -231,14 +234,11 @@ func TestStageRolesSchemasRequireTheirFields(t *testing.T) {
 	}
 	required = slices.Clone(steelman.Required)
 	slices.Sort(required)
-	if want := []string{"evidence_and_coverage", "pass", "status", "verdict"}; !slices.Equal(required, want) {
+	if want := []string{"evidence_and_coverage", "status"}; !slices.Equal(required, want) {
 		t.Fatalf("steelman schema requires %v, want %v", required, want)
 	}
-	if got := steelman.Properties["pass"].Enum; !slices.Equal(got, []string{"discovery", "closure"}) {
-		t.Fatalf("steelman schema pass enum = %v, want [discovery closure]", got)
-	}
 	if got := steelman.Properties["verdict"].Enum; !slices.Equal(got, []string{
-		"READY", "REVISE", "NEEDS_DECISION", "BLOCKED", "STILL_OPEN", "CHANGE_INDUCED_CONCERN",
+		"READY", "REVISE", "NEEDS_DECISION",
 	}) {
 		t.Fatalf("steelman schema verdict enum = %v", got)
 	}
@@ -275,7 +275,7 @@ func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 		"Its `change` is to drop the edge, so the two Changes build at once",
 		"Only the owner can begin the agreement and Plan together",
 	} {
-		if !strings.Contains(steelmanContract, phrase) {
+		if !strings.Contains(steelmanContract+discoveryContract, phrase) {
 			t.Errorf("the steelman role does not say %q", phrase)
 		}
 	}
@@ -283,13 +283,7 @@ func TestSteelmanDiscoveryChecksTheDesignsOrder(t *testing.T) {
 
 func TestSteelmanDiscoveryChallengesFragmentation(t *testing.T) {
 	t.Parallel()
-	discoveryAt := strings.Index(steelmanContract, "\n## Discovery\n")
-	ledgerAt := strings.Index(steelmanContract, "\n## The frozen ledger\n")
-	if discoveryAt < 0 || ledgerAt < discoveryAt {
-		t.Fatalf("the steelman role's Discovery section does not come before The frozen ledger: at %d, %d",
-			discoveryAt, ledgerAt)
-	}
-	discovery := steelmanContract[discoveryAt:ledgerAt]
+	discovery := discoveryContract
 	for _, phrase := range []string{
 		"one coherent, independently deliverable and verifiable outcome of any size",
 		"Challenge gratuitous fragmentation",
@@ -321,20 +315,12 @@ func TestSteelmanTestsTheRepositorysStatedPrinciples(t *testing.T) {
 		steelmanContract, want) {
 		t.Errorf("the steelman role does not say %q", want)
 	}
-	discoveryAt := strings.Index(steelmanContract, "\n## Discovery\n")
-	ledgerAt := strings.Index(steelmanContract, "\n## The frozen ledger\n")
-	closureAt := strings.Index(steelmanContract, "\n## Closure\n")
-	passesAt := strings.Index(steelmanContract, "\n## Passes and decisions\n")
-	if discoveryAt < 0 || ledgerAt < discoveryAt || closureAt < ledgerAt || passesAt < closureAt {
-		t.Fatalf("the steelman role's sections are not Discovery, The frozen ledger, Closure, Passes and decisions, "+
-			"in that order: at %d, %d, %d, %d", discoveryAt, ledgerAt, closureAt, passesAt)
-	}
 	sections := []struct {
 		name    string
 		text    string
 		phrases []string
 	}{
-		{name: "Discovery", text: steelmanContract[discoveryAt:ledgerAt], phrases: []string{
+		{name: "Discovery", text: discoveryContract, phrases: []string{
 			"Read the principles the contract's repository states for itself: its CLAUDE.md, AGENTS.md or " +
 				"CONTRIBUTING.md, whichever states what every change to the repository is judged against",
 			"Test the contract against each principle",
@@ -346,7 +332,7 @@ func TestSteelmanTestsTheRepositorysStatedPrinciples(t *testing.T) {
 			"The answered decisions name who gave each answer",
 			"A repository that states no principles gives no such finding",
 		}},
-		{name: "Closure", text: steelmanContract[closureAt:passesAt], phrases: []string{
+		{name: "Closure", text: closureContract, phrases: []string{
 			"Test the delta, and only the delta, against the principles the contract's repository states for itself",
 			"A delta that makes the contract depart from one, with no decision recorded for the departure, open or " +
 				"answered, is a material concern",

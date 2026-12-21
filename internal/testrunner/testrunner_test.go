@@ -77,6 +77,7 @@ func TestTestRunnerRequestsStartIsScratchAtRevision(t *testing.T) {
 		Scratch:   true,
 		DoneValue: "done",
 		Role:      "test-runner",
+		Purpose:   "Reproduce at abc1234.",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("Start = %+v, want %+v", start, want)
@@ -106,7 +107,7 @@ func TestTestRunnerRequestsEmbeddedContractAndSchema(t *testing.T) {
 	}
 	required := slices.Clone(schema.Required)
 	slices.Sort(required)
-	if want := []string{"exit_code", "output", "status", "summary"}; !slices.Equal(required, want) {
+	if want := []string{"status", "summary"}; !slices.Equal(required, want) {
 		t.Fatalf("Schema requires %v, want %v", required, want)
 	}
 	if got := schema.Properties["status"].Enum; !slices.Equal(got, []string{"done", "blocked"}) {
@@ -143,6 +144,9 @@ func TestTestRunnerRequestsOutputOfReturn(t *testing.T) {
 	expectOutput(t,
 		`{"status":"done","exit_code":3,"output":"line one\nline two","summary":"tests failed"}`,
 		"exit 3: tests failed\nline one\nline two")
+	expectOutput(t, `{"status":"blocked","summary":"missing tool"}`, "blocked: missing tool")
+	expectOutput(t, `{"status":"blocked","exit_code":-1,"output":"","summary":"missing tool"}`,
+		"exit -1: missing tool\n")
 	expectOutput(t, "not a return", "unreadable test runner return: not a return")
 
 	// A rendered return over 64 KiB keeps its tail and drops its head.

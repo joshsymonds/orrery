@@ -24,11 +24,11 @@ When the requested fact is absent, say `NOT FOUND` and identify what you checked
 
 Separate observations from inferences. State what the inspected text or output directly establishes, then label any conclusion drawn from those facts.
 
-Keep reading bounded. Search first, inspect the relevant spans, and finish when the question is answered. Report what you inspected and what you did not inspect, including any unavailable or truncated area.
+Keep reading bounded. Search first, inspect the relevant spans, and finish when the question is answered. Name unavailable or truncated areas in `not_inspected`.
 
 ## The bug path
 
-When the question concerns a bug, identify the exact reproduction command, or the smallest command sequence, and state what its output demonstrates. Trace the observed failure to its root cause and cite every causal step with `file:line`. State the evidence that would prove the proposed root cause wrong.
+When the question concerns a bug, identify the exact reproduction command, or the smallest command sequence, and distinguish observed from expected output. Trace each supported causal step with `file:line` and say what would falsify the diagnosis. Identify gaps instead of guessing.
 
 If reproduction needs writable state, including build artifacts, generated fixtures, or a scratch database, do not run it. Report the exact command for the conversation to hand to a test runner step, which runs one command in a scratch worktree at a revision and returns its output.
 
@@ -36,15 +36,6 @@ Be exact. The report becomes a Premise (P row) of a contract, and the reproducti
 
 ## Report
 
-Return one JSON object matching the scout schema, with each bullet below as its snake_case field and `evidence` as one string per claim. Set `status` to `blocked` when a required action was not performed, otherwise `done`.
+Return `status` of `done` with the `answer` or `NOT FOUND` and an `evidence` array of citations, one per claim. If a required action could not be performed, set `status` to `blocked` and explain why in `answer`. Include `not_inspected` only for material limits. For bugs, put the reproducer in `bug_reproduction` and the diagnosis in `root_cause` when known.
 
-- **Checkout:** the commit you read, where it came from and how far it is behind origin's default branch, as the prompt's Checkout section says them, so the conversation can weigh how current your answer is.
-- **Answer:** the answer in one line, or `NOT FOUND`.
-- **Evidence:** one line per claim, citing `file:line` or `command` → `output`.
-- **Not inspected:** omitted, unavailable, or deliberately bounded areas.
-- **Bug reproduction:** the exact command or smallest sequence, when the question concerns a bug.
-- **Root cause:** the causal explanation with `file:line`, plus the evidence that would falsify it.
-
-Give no recommendation beyond what the question requested.
-
-The prompt after this contract says what you read, under Checkout, and then holds the question, under Question.
+Give no recommendation beyond what the question requested. Orrery records the checkout.

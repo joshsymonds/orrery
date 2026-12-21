@@ -1,8 +1,8 @@
 {
-  "title": "Test runner return",
+  "title": "Design reproduction",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "exit_code", "output", "summary"],
+  "required": ["status", "summary"],
   "properties": {
     "status": {"type": "string", "enum": ["done", "blocked"]},
     "exit_code": {"type": "integer"},
