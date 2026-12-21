@@ -111,12 +111,12 @@ func needsProofReason(fields string) bool {
 }
 
 func optionalProofField(name string) bool {
-	return name == "recovery" || name == "observation"
+	return name == "recovery" || name == observationKey
 }
 
 func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	req := j.Request
-	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
+	const uncertaintyKey, additionalKey = "uncertainties", "additionalProperties"
 
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
@@ -596,7 +596,7 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 			Reason:        answer.Reason,
 			Uncertainties: answer.Uncertainties,
 			Coverage: &v1.ProofRecord_Coverage{
-				Kind:    "observation",
+				Kind:    observationKey,
 				Basis:   answer.Basis,
 				Members: members,
 			},
@@ -1057,9 +1057,13 @@ func (answer proofAnswer) choiceRows(count int) []*indexedChoice {
 	return rows
 }
 
+const observationKey = "observation"
+
 func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
 	out := make([]*proof.Record, len(js))
-	for i, c := range answer.choiceRows(len(js)) {
+	rows := answer.choiceRows(len(js))
+	for i, judgment := range js {
+		c := rows[i]
 		if c == nil {
 			continue
 		}
@@ -1075,10 +1079,10 @@ func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
 		if len(answer.Uncertainties) == 0 && c.SeparateSample != nil {
 			a.SeparateSample = new(*c.SeparateSample)
 		}
-		if !a.offeredSelection(js[i]) {
+		if !a.offeredSelection(judgment) {
 			continue
 		}
-		if rec, err := a.decision(js[i]); err == nil {
+		if rec, err := a.decision(judgment); err == nil {
 			out[i] = rec
 		}
 	}

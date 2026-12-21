@@ -50,7 +50,7 @@ func memberSchema(offers []grants.MemberOffer) string {
 		choices = append(choices, "after_release")
 	}
 	if series {
-		choices = append(choices, "local_series")
+		choices = append(choices, memberSeries)
 	}
 	return fmt.Sprintf(memberSchemaFormat, schemaJSON(choices))
 }
@@ -74,15 +74,15 @@ func (group memberGroup) decision(requiredNumbers bool) (grants.MemberDecision, 
 		d.Place, d.Seconds = *group.Place, *group.Seconds
 		return d, nil
 	}
-	placed := group.Choice != memberDeny && group.Choice != "wait" && group.Choice != "local_series"
-	timed := group.Choice == "wait" || group.Choice == "after_release" || group.Choice == "local_series"
+	placed := group.Choice != memberDeny && group.Choice != "wait" && group.Choice != memberSeries
+	timed := group.Choice == "wait" || group.Choice == "after_release" || group.Choice == memberSeries
 	if placed != (group.Place != nil) || timed != (group.Seconds != nil) {
 		return d, fmt.Errorf("%s: give place only for a selected route and seconds only for wait, "+
 			"after_release or local_series", group.Choice)
 	}
 	if placed {
 		d.Place = *group.Place
-	} else if group.Choice == "local_series" {
+	} else if group.Choice == memberSeries {
 		d.Place = 1
 	}
 	if timed {
@@ -97,6 +97,24 @@ func readMembers(offers []grants.MemberOffer, raw json.RawMessage) ([]grants.Mem
 	return readMemberOffer(offers, "", raw)
 }
 
+// Only the old offer required zero placeholders for unused numbers.
+func memberRequiredNumbers(current, schema string, raw json.RawMessage) (bool, error) {
+	if schema == "" || schema == current {
+		return false, nil
+	}
+	root, err := schemaCompile(schema)
+	if err != nil || validateOutput(root, raw) != nil {
+		return false, errors.New("return a JSON object matching the stored member decision schema")
+	}
+	decisions, found := schemaProperty(root, "decisions")
+	items, hasItems := decisions["items"].(map[string]any)
+	required, hasRequired := items["required"].([]any)
+	if !found || !hasItems || !hasRequired {
+		return false, errors.New("stored member offer lacks required decision fields")
+	}
+	return slices.Contains(required, "place") && slices.Contains(required, "seconds"), nil
+}
+
 func readMemberOffer(offers []grants.MemberOffer, schema string, raw json.RawMessage) ([]grants.MemberDecision, error) {
 	var ret struct {
 		Status    string        `json:"status"`
@@ -106,17 +124,9 @@ func readMemberOffer(offers []grants.MemberOffer, schema string, raw json.RawMes
 	if err := validateReturn(current, raw); err != nil {
 		return nil, errors.New("return a JSON object matching the member decision schema")
 	}
-	var requiredNumbers bool
-	if schema != "" && schema != current {
-		// Only the old offer required zero placeholders for unused numbers.
-		root, err := schemaCompile(schema)
-		if err != nil || validateOutput(root, raw) != nil {
-			return nil, errors.New("return a JSON object matching the stored member decision schema")
-		}
-		decisionsSchema, _ := schemaProperty(root, "decisions")
-		items, _ := decisionsSchema["items"].(map[string]any)
-		required, _ := items["required"].([]any)
-		requiredNumbers = slices.Contains(required, "place") && slices.Contains(required, "seconds")
+	requiredNumbers, offerErr := memberRequiredNumbers(current, schema, raw)
+	if offerErr != nil {
+		return nil, offerErr
 	}
 	if err := json.Unmarshal(raw, &ret); err != nil {
 		return nil, errors.New("return a JSON object matching the member decision schema")
@@ -161,7 +171,7 @@ func offersLocalSeries(o grants.MemberOffer) bool {
 }
 
 func seriesChoiceValid(o grants.MemberOffer, d grants.MemberDecision, rows int) bool {
-	return d.Choice != "local_series" || (rows == 1 && d.Place == 1 && visibleSeries(o))
+	return d.Choice != memberSeries || (rows == 1 && d.Place == 1 && visibleSeries(o))
 }
 
 const memberInstructions = `You are Warden.
@@ -478,3 +488,4 @@ func (f *FleetWarden) commandDemand(ctx context.Context, offers []grants.MemberO
 }
 
 const memberDeny = "deny"
+const memberSeries = "local_series"

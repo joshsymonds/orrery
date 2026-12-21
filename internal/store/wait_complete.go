@@ -43,24 +43,12 @@ func (s *Store) CompleteTurnEndingWait(
 				)
 			}
 			by := fmt.Sprintf("planner turn %d (plan complete)", turn)
-			if err = endStandingWait(ctx, queries, epic, by, at); err != nil {
+			if err := endStandingWait(ctx, queries, epic, by, at); err != nil {
 				return err
 			}
 			plan.Outline += fmt.Sprintf(" · ended wait for %q", wait.Words)
 		}
-		rows, err := queries.CompleteEpicTurn(ctx, sqlcgen.CompleteEpicTurnParams{
-			Outline: plan.Outline, Outcome: plan.Outcome, Ended: at.Unix(), Epic: epic, Seq: turn,
-		})
-		if err != nil {
-			return fmt.Errorf("complete turn %d of epic %s: %w", turn, epic, err)
-		}
-		if rows == 0 {
-			return fmt.Errorf("turn %d of epic %s: %w", turn, epic, ErrTurnNotRunning)
-		}
-		if err = clearProbeBlind(ctx, queries, dueKindEpic, epic); err != nil {
-			return err
-		}
-		return storePlanRows(ctx, queries, epic, turn, plan, at)
+		return completeTurnIn(ctx, queries, epic, turn, plan, at)
 	})
 }
 

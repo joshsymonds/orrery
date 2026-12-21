@@ -702,21 +702,32 @@ func (s *Store) CompleteTurn(ctx context.Context, epic string, turn int64, plan 
 		return err
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		rows, err := queries.CompleteEpicTurn(ctx, sqlcgen.CompleteEpicTurnParams{
-			Outline: plan.Outline, Outcome: plan.Outcome, Ended: at.Unix(), Epic: epic, Seq: turn,
-		})
-		if err != nil {
-			return fmt.Errorf("complete turn %d of epic %s: %w", turn, epic, err)
-		}
-		if rows == 0 {
-			return fmt.Errorf("turn %d of epic %s: %w", turn, epic, ErrTurnNotRunning)
-		}
-		// The turn returned, so its planner got past any limit: a blind resume of the epic's probe rows made progress.
-		if clearErr := clearProbeBlind(ctx, queries, dueKindEpic, epic); clearErr != nil {
-			return clearErr
-		}
-		return storePlanRows(ctx, queries, epic, turn, plan, at)
+		return completeTurnIn(ctx, queries, epic, turn, plan, at)
 	})
+}
+
+func completeTurnIn(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	turn int64,
+	plan PlannerTurnResult,
+	at time.Time,
+) error {
+	rows, err := queries.CompleteEpicTurn(ctx, sqlcgen.CompleteEpicTurnParams{
+		Outline: plan.Outline, Outcome: plan.Outcome, Ended: at.Unix(), Epic: epic, Seq: turn,
+	})
+	if err != nil {
+		return fmt.Errorf("complete turn %d of epic %s: %w", turn, epic, err)
+	}
+	if rows == 0 {
+		return fmt.Errorf("turn %d of epic %s: %w", turn, epic, ErrTurnNotRunning)
+	}
+	// The turn returned, so its planner got past any limit: a blind resume of the epic's probe rows made progress.
+	if clearErr := clearProbeBlind(ctx, queries, dueKindEpic, epic); clearErr != nil {
+		return clearErr
+	}
+	return storePlanRows(ctx, queries, epic, turn, plan, at)
 }
 
 // checkPlan returns the refusal CompleteTurn gives plan before it writes: the first question that breaks a rule of

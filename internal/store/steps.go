@@ -586,8 +586,8 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 // DesignResult keeps rejected attempts in the step history without promoting
 // their raw JSON to a report or a ledger entry. Earlier offers keep their
 // original counting rules, even for steps that exhausted their checks.
-func (step StepRow) DesignResult() string {
-	checks := step.Checks
+func (row StepRow) DesignResult() string {
+	checks := row.Checks
 	for i := len(checks) - 1; i >= 0 && checks[i].Round == checks[len(checks)-1].Round; i-- {
 		if checks[i].OK {
 			continue
@@ -595,7 +595,7 @@ func (step StepRow) DesignResult() string {
 		var offer struct {
 			Title string `json:"title"`
 		}
-		if json.Unmarshal([]byte(step.Schema), &offer) == nil {
+		if json.Unmarshal([]byte(row.Schema), &offer) == nil {
 			switch offer.Title {
 			case "Design research", "Design reproduction", "Steelman discovery", "Steelman closure":
 				return ""
@@ -603,7 +603,7 @@ func (step StepRow) DesignResult() string {
 		}
 		break
 	}
-	return step.Result
+	return row.Result
 }
 
 // appendStepEndLine appends the design log line of a step's end, as StepEnd applies it: when the step has a

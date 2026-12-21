@@ -1153,10 +1153,7 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 		return false
 	}
 	value, schemaErr := r.roleAnswer(r.recordUpkeep(ctx, ended.StructuredOutput))
-	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
-	if check, moved := r.checkoutMove(ctx, round); moved {
-		checks = append(checks, check)
-	}
+	checks, ready := r.initialChecks(ctx, round, ended, value, schemaErr)
 	var head struct {
 		Status string          `json:"status"`
 		Commit json.RawMessage `json:"commit"`
@@ -1164,13 +1161,7 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	var commit, gateDir, note string
 	var verdict verdictReturn
 	var lines *store.StepLines
-	// A conflicting writer status must be corrected before it can request
-	// a gate. Other roles retain their existing post-check ordering.
-	early := r.checkedImplementer()
-	if schemaErr == nil && early {
-		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(ctx, value)))
-	}
-	if schemaErr == nil && (!early || checks[len(checks)-1].OK) {
+	if ready {
 		if err := json.Unmarshal(value, &head); err != nil {
 			r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("read status of step %s: %v", r.id, err))
 			return false
@@ -1184,7 +1175,7 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 			lines = r.countLinesOf(ctx, commit)
 		}
 	}
-	if schemaErr == nil && !early {
+	if schemaErr == nil && !r.checkedImplementer() {
 		checks, verdict, value = r.valueChecks(ctx, round, value, checks)
 	}
 	// A Stop or shutdown interrupted a check. Leave the round for restart.
@@ -1211,6 +1202,22 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	}
 	r.endNotDone(ctx, head.Status, head.Commit)
 	return false
+}
+
+// A conflicting writer status must be corrected before it can request
+// a gate. Other roles retain their existing post-check ordering.
+func (r *stepRun) initialChecks(
+	ctx context.Context, round int, ended session.TurnEnded, value json.RawMessage, schemaErr error,
+) ([]store.StepCheck, bool) {
+	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
+	if check, moved := r.checkoutMove(ctx, round); moved {
+		checks = append(checks, check)
+	}
+	if schemaErr != nil || !r.checkedImplementer() {
+		return checks, schemaErr == nil
+	}
+	check := stepLoopReturnRecord(round, r.returnCheck(ctx, value))
+	return append(checks, check), check.OK
 }
 
 // settleStored follows the store of round's return, with checks, in judge. It clears the holder directory of the gate the

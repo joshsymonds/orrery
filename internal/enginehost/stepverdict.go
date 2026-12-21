@@ -227,7 +227,7 @@ func checkGateExtras(root map[string]json.RawMessage) error {
 		return fmt.Errorf("observations: %w", err)
 	}
 	for i, obs := range observations {
-		for _, key := range []string{"location", "observation", reasonKey} {
+		for _, key := range []string{"location", observationKey, reasonKey} {
 			if strings.TrimSpace(obs[key]) == "" {
 				return fmt.Errorf("observations[%d].%s: give the supporting detail", i, key)
 			}

@@ -38,7 +38,7 @@ func (r *stepRun) designReturn(value json.RawMessage) (json.RawMessage, error) {
 	}
 	switch offer["title"] {
 	case "Design research":
-		if err = fields.requireText("answer"); err != nil {
+		if err := fields.requireText("answer"); err != nil {
 			return value, err
 		}
 		// The source is the controller's single line before the question.
@@ -182,7 +182,7 @@ func (fields designFields) checkClosure(offer map[string]any, verdict string) er
 		}
 	}
 	if asks {
-		if err = fields.requireText("asks_for"); err != nil {
+		if err := fields.requireText("asks_for"); err != nil {
 			return err
 		}
 	}
@@ -256,7 +256,7 @@ func (fields designFields) numberItems(items []designFields, key, prefix, impact
 				return fmt.Errorf("item %d affects[%d]: %w", i+1, j, err)
 			}
 		}
-		if err = item.set("id", fmt.Sprintf("%s%d", prefix, i+1)); err != nil {
+		if err := item.set("id", fmt.Sprintf("%s%d", prefix, i+1)); err != nil {
 			return err
 		}
 	}

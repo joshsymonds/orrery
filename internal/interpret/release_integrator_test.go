@@ -661,7 +661,7 @@ func TestReleaseIntegratorReturnCheckRefusesBadCommits(t *testing.T) {
 				ret["commit"] = w.tip
 				return ret
 			},
-			want: "commit: a blocked return names no commit",
+			want: "omit commit and checks, the controller records both",
 		},
 	}
 	for _, tc := range cases {

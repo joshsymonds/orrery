@@ -503,7 +503,7 @@ func (r *Runner) recordReleaseStep(ctx context.Context, epic store.ChangeRow, ac
 		End:      row.End,
 		At:       at,
 	}
-	if err = assessReleaseStep(ctx, host, wt, row, &run); err != nil {
+	if err := assessReleaseStep(ctx, host, wt, row, &run); err != nil {
 		return err
 	}
 	if position == 1 && run.Reason != "" {

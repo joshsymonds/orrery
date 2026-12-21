@@ -650,11 +650,11 @@ func decodeExceptionalReturn(raw []byte, schema string) (exceptionalReturn, erro
 	}
 	// The previous prompt asked for empty unused fields.
 	host, timer := fields["host"], fields["nextCheckSeconds"]
-	if ret.Choice != enginehost.ExceptionalMove && host != nil && !(previous && string(host) == `""`) {
+	if ret.Choice != enginehost.ExceptionalMove && host != nil && (!previous || string(host) != `""`) {
 		return exceptionalReturn{}, errors.New("only move takes host")
 	}
 	if ret.Choice != enginehost.ExceptionalLetRun && ret.Choice != enginehost.ExceptionalHandoff &&
-		timer != nil && !(previous && string(timer) == "0") {
+		timer != nil && (!previous || string(timer) != "0") {
 		return exceptionalReturn{}, errors.New("only a continuing run takes nextCheckSeconds")
 	}
 	return ret, nil
