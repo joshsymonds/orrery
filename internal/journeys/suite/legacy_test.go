@@ -71,6 +71,12 @@ const (
 var (
 	// legacyRange matches the reviewed range in an epic-stage review prompt.
 	legacyRange = regexp.MustCompile(`The change under review is ([0-9a-f]+)\.\.([0-9a-f]+);`)
+	// The first review attempt is numbered zero. Capture the failed step
+	// from the current park so the Director must read back that same step.
+	legacyPark = regexp.MustCompile(
+		`(?m)^Park: review node \S+ attempt 0 could not start reviewer 1 \(([0-9a-f]{32})\) at [0-9a-f]{40}: ` +
+			`[^\n]*` + regexp.QuoteMeta(legacyToolsRefusal) + `[^\n]*\nClass: node$`,
+	)
 	// legacyAssertion matches one numbered assertion of an agent gate's prompt.
 	legacyAssertion = regexp.MustCompile(
 		`^\d+\. (` + regexp.QuoteMeta(gates.KindMust) + `|` + regexp.QuoteMeta(gates.KindMustNot) + `): `)
@@ -417,13 +423,14 @@ func legacyRequired(v legacyVariant) []string {
 // legacyView is what a legacy reviewer case observed. launches are the reviewer's process starts; broken is set when
 // any of its events does not decode.
 type legacyView struct {
-	handoffs, holds, acknowledgments, blocked int
-	reviews                                   []ordinaryBrief
-	turns                                     []legacyTurn
-	reads                                     []legacyRead
-	diffs                                     []legacyDiff
-	launches                                  []journeys.Event
-	broken                                    bool
+	holds, acknowledgments, blocked int
+	handoffs                        []string
+	reviews                         []ordinaryBrief
+	turns                           []legacyTurn
+	reads                           []legacyRead
+	diffs                           []legacyDiff
+	launches                        []journeys.Event
+	broken                          bool
 }
 
 func legacyObserve(events []journeys.Event) legacyView {
@@ -444,7 +451,7 @@ func legacyObserve(events []journeys.Event) legacyView {
 		case e.Source == "peer" && e.Name == legacyTurnEvent:
 			err = routeAppend(e.Data, &v.turns)
 		case e.Source == "planner" && e.Name == "review-restriction" && e.Phase == "end":
-			v.handoffs++
+			v.handoffs = append(v.handoffs, string(e.Data))
 		case e.Kind == journeys.Intervention:
 			if e.Source != "owner" || e.Name != "hold-restricted-review" || e.Phase != "end" {
 				v.broken = true
@@ -561,19 +568,15 @@ func legacyPauseConversation(events []journeys.Event) bool {
 // refused reports whether the Director read back the reviewer step failed by the Codex host's refusal of its tool
 // allow list, with no return.
 func (v legacyView) refused() bool {
-	// The host rejected two distinct launches before the engine reported
-	// no progress to the planner. Neither reached a model process.
-	if len(v.reads) != 2 || v.reads[0].Step == v.reads[1].Step || v.handoffs != 1 || v.holds != 1 ||
+	// A failed start parks the review immediately. The owner pauses it
+	// at the planner handoff, before a second attempt can start.
+	if len(v.reads) != 1 || len(v.handoffs) != 1 || v.holds != 1 ||
 		v.acknowledgments != 1 || v.blocked != 1 || len(v.reviews) != 0 {
 		return false
 	}
-	for _, r := range v.reads {
-		if r.Step == "" || r.Agent != legacyAgent || r.Role != legacyRole || r.End != "failed" ||
-			!strings.Contains(r.Reason, legacyToolsRefusal) || r.Results != "" {
-			return false
-		}
-	}
-	return true
+	r := v.reads[0]
+	return r.Step != "" && r.Step == v.handoffs[0] && r.Agent == legacyAgent && r.Role == legacyRole &&
+		r.End == "failed" && strings.Contains(r.Reason, legacyToolsRefusal) && r.Results == ""
 }
 
 // legacyResult is one result of a verdict, as the reviewer returned it and as the engine records it.
@@ -684,13 +687,17 @@ func historicalReviewer(c legacyCase) journeys.Scenario {
 			}
 			return c.Review(t.rec, t)
 		}
-		if c.variant.tools != nil && t.role == "planner" && strings.Contains(t.Prompt, "gap reviewer:integration:") &&
-			strings.Contains(t.Prompt, legacyToolsRefusal) {
+		if c.variant.tools != nil && t.role == "planner" && d.planned.Load() {
+			parks := legacyPark.FindAllStringSubmatch(t.Prompt, -1)
+			if len(parks) != 1 {
+				return "", errors.New("expected one parked reviewer start with the tool restriction")
+			}
 			// Pause cancels this process. Signal only after the held reply reaches its socket.
 			t.Hold = true
 			t.afterHold = func() {
 				t.rec.Emit(journeys.Event{
 					Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end",
+					Data: []byte(parks[0][1]),
 				})
 			}
 			return "", nil
