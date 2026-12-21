@@ -29,26 +29,10 @@ func priorSchema(schema, digest string) bool {
 // stepGitHeadCheck records this receipt atomically with the result and
 // StepLoop round. Never credit a previous correction or a later checkout.
 func checkedHead(row store.StepRow) string {
-	if row.End != releaseDone || row.ReadOnly || row.LoopRound < 1 {
+	if row.End != releaseDone {
 		return ""
 	}
-	var head string
-	for _, check := range row.Checks {
-		if check.Round != row.LoopRound {
-			continue
-		}
-		if !check.OK {
-			return ""
-		}
-		if check.Name == "head" {
-			value, ok := strings.CutPrefix(check.Detail, "HEAD is ")
-			if !ok || head != "" || value == "" {
-				return ""
-			}
-			head = value
-		}
-	}
-	return head
+	return row.CheckedHead()
 }
 
 func mergeHead(ctx context.Context, host hostexec.Host, wt string) (string, error) {

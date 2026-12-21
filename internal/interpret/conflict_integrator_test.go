@@ -130,7 +130,7 @@ func fixtureReturn(t *testing.T, row store.StepRow, end, result string) []store.
 		row.Schema == OrdinaryIntegratorSchema || row.Schema == releaseStepSchema) {
 		if _, err := os.Stat(row.Workspace); err == nil {
 			head := nodeGit(t, row.Workspace, "rev-parse", "HEAD")
-			ret.Checks = []store.StepCheck{{Round: 1, Name: "head", OK: true, Detail: "HEAD is " + head}}
+			ret.Checks = []store.StepCheck{{Round: 1, Name: "head", OK: true, Revision: head}}
 			return []store.EngineOp{ret, store.StepLoop{ID: row.ID, Round: 1}}
 		}
 	}

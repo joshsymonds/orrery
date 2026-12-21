@@ -573,19 +573,14 @@ type jointRuling struct {
 // use the same snapshot and share reads of the observation and manifest.
 func (v *verifier) joint(ctx context.Context, req *v1.ProofRecord, expectation string) (json.RawMessage, error) {
 	v.shared = map[string]*v1.ProofRecord{}
-	app := req.GetRequest().GetApplicability()
 	a, err := v.applicability(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	out := jointRuling{applied: a}
 	if a.Action != succeeded {
-		unresolved := fmt.Sprintf("observation %s does not apply to this receiver, so no verdict on expectation %s "+
-			"is resolved", app.GetObservationId(), expectation)
 		out.Execution, out.Assertion = missing, missing
-		out.ExecutionReason = unresolved + ": " + a.Reason
-		out.AssertionReason = out.ExecutionReason
-		out.ReviewUncertainties = []string{unresolved}
+		out.ReviewUncertainties = []string{}
 		return encode("joint ruling", out)
 	}
 	r, err := v.review(ctx, req.GetRequest().GetReceiver(), &v1.ProofRecord_Review{

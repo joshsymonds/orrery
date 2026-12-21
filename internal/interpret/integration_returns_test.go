@@ -74,7 +74,7 @@ func TestReleaseStepRejectsMovedCheckedHead(t *testing.T) {
 	repo := mergeRepo(t)
 	start := nodeGit(t, repo, "rev-parse", "HEAD")
 	row := store.StepRow{Schema: releaseStepSchema, End: "done", Status: "done", Revision: start, Workspace: repo, Result: `{"status":"done","evidence":"observed target"}`, LoopRound: 1,
-		Checks: []store.StepCheck{{Round: 1, Name: "head", OK: true, Detail: "HEAD is " + start}}}
+		Checks: []store.StepCheck{{Round: 1, Name: "head", OK: true, Revision: start}}}
 	check := func(want bool) {
 		t.Helper()
 		_, why, err := releaseStepEnd(t.Context(), hostexec.NewLocal(), repo, start, row, "")
@@ -135,15 +135,15 @@ func TestReleaseStepCheckedRangeAndJudge(t *testing.T) {
 func TestMergeHeadReceiptIsRoundBound(t *testing.T) {
 	t.Parallel()
 	row := store.StepRow{End: "done", LoopRound: 2, Checks: []store.StepCheck{
-		{Round: 1, Name: "head", OK: true, Detail: "HEAD is earlier"},
-		{Round: 2, Name: "head", OK: true, Detail: "HEAD is current"},
+		{Round: 1, Name: "head", OK: true, Revision: "earlier"},
+		{Round: 2, Name: "head", OK: true, Revision: "current"},
 	}}
 	if checkedHead(row) != "current" {
 		t.Fatal("lost current round")
 	}
 	for _, extra := range []store.StepCheck{
 		{Round: 2, Name: "clean", OK: false},
-		{Round: 2, Name: "head", OK: true, Detail: "HEAD is different"},
+		{Round: 2, Name: "head", OK: true, Revision: "different"},
 	} {
 		copyRow := row
 		copyRow.Checks = append(copyRow.Checks, extra)

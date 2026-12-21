@@ -227,7 +227,8 @@ func TestWriteCommitsTheGivenGreeting(t *testing.T) {
 	}
 	conform(t, build.ImplementerSchema, raw)
 	head := git(t, call, "rev-parse", "HEAD")
-	if string(raw) != `{"status":"done"}` || head == base {
+	var result map[string]string
+	if err := json.Unmarshal(raw, &result); err != nil || len(result) != 1 || result["status"] != "done" || head == base {
 		t.Fatalf("writer returned %s, HEAD %s over %s", raw, head, base)
 	}
 	if changed := git(t, call, "diff", "--name-only", base, head); changed != GreetingFile+"\n"+TestFile {

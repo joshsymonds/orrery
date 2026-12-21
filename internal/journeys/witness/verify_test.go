@@ -708,7 +708,11 @@ func joint(t *testing.T, out json.RawMessage) jointReturn {
 	if err := json.Unmarshal(out, &r); err != nil || r.ReviewUncertainties == nil {
 		t.Fatalf("joint return %s: %v, reviewUncertainties must be a list", out, err)
 	}
-	if r.Status != "done" || blank(r.Reason) || blank(r.ExecutionReason) || blank(r.AssertionReason) {
+	if r.Action != "SUCCEEDED" && (r.ExecutionReason != "" || r.AssertionReason != "") {
+		t.Errorf("unexpected review of an inapplicable observation: %s", out)
+	}
+	if r.Status != "done" || blank(r.Reason) ||
+		r.Action == "SUCCEEDED" && (blank(r.ExecutionReason) || blank(r.AssertionReason)) {
 		t.Fatalf("joint return %s lacks done or a reason", out)
 	}
 	return r
@@ -787,7 +791,7 @@ func TestJointRequestRulesVerdictsOnlyForAnApplicableObservation(t *testing.T) {
 	}{
 		"manifest measured another candidate": {
 			mutate: func(_ *testing.T, f *fixture) { f.measured = elsewhere },
-			action: "MISSING", execution: "MISSING", assertion: "MISSING", reviewDoubt: true,
+			action: "MISSING", execution: "MISSING", assertion: "MISSING",
 		},
 		"TestGreeting failed": {
 			mutate: func(t *testing.T, f *fixture) {
