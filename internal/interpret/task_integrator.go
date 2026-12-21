@@ -84,9 +84,10 @@ func parseTaskIntegratorReturn(raw []byte, legacy bool) (taskIntegratorReturn, e
 		if ret.Commit != "" || ret.Verdict != "" {
 			return ret, errors.New("commit: omit commit and verdict, return status done or clash")
 		}
-		if ret.Status == releaseDone {
+		switch ret.Status {
+		case releaseDone:
 			ret.Verdict = verdictMerged
-		} else if ret.Status == verdictClash {
+		case verdictClash:
 			ret.Verdict = verdictClash
 		}
 	}

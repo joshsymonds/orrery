@@ -494,15 +494,48 @@ func (r *Runner) recordReleaseStep(ctx context.Context, epic store.ChangeRow, ac
 		return err
 	}
 	wt := filepath.Join(dir, releaseWorktree)
+	run := store.ReleaseRun{
+		Part:     store.ReleasePartStep,
+		Position: position,
+		Attempt:  act.Run.Attempt,
+		Step:     step.Step,
+		Start:    start,
+		End:      row.End,
+		At:       at,
+	}
+	if err = assessReleaseStep(ctx, host, wt, row, &run); err != nil {
+		return err
+	}
+	if position == 1 && run.Reason != "" {
+		var stale bool
+		if run.Reason, stale, err = r.staleFirstStep(ctx, host, epic, act, start, run.Reason, at); err != nil || stale {
+			return errors.Join(err, removeReleaseWorktree(ctx, host, epic, act, dir))
+		}
+	}
+	run.Passed = run.Reason == ""
+	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
+		return fmt.Errorf("record release step %d of epic %s: %w", position, epic.ID, err)
+	}
+	return removeReleaseWorktree(ctx, host, epic, act, dir)
+}
+
+// assessReleaseStep keeps earlier steps' reported commits and derives current steps' commits from the checked range.
+func assessReleaseStep(
+	ctx context.Context,
+	host hostexec.Host,
+	wt string,
+	row store.StepRow,
+	run *store.ReleaseRun,
+) error {
 	result, decodeReason := decodeReturn[releaseStepResult](row.Result)
-	head, reason, err := releaseStepEnd(ctx, host, wt, start, row, decodeReason)
+	head, reason, err := releaseStepEnd(ctx, host, wt, run.Start, row, decodeReason)
 	if err != nil {
 		return err
 	}
 	if row.Schema == releaseStepSchema {
 		result.Commits = nil
-		if reason == "" && head != start {
-			result.Commits, err = releaseCommits(ctx, host, wt, start, head)
+		if reason == "" && head != run.Start {
+			result.Commits, err = releaseCommits(ctx, host, wt, run.Start, head)
 			if err != nil {
 				return err
 			}
@@ -511,30 +544,9 @@ func (r *Runner) recordReleaseStep(ctx context.Context, epic store.ChangeRow, ac
 			reason += ": " + result.Evidence
 		}
 	}
-	if position == 1 && reason != "" {
-		var stale bool
-		if reason, stale, err = r.staleFirstStep(ctx, host, epic, act, start, reason, at); err != nil || stale {
-			return errors.Join(err, removeReleaseWorktree(ctx, host, epic, act, dir))
-		}
-	}
-	run := store.ReleaseRun{
-		Part:     store.ReleasePartStep,
-		Position: position,
-		Attempt:  act.Run.Attempt,
-		Step:     step.Step,
-		Start:    start,
-		Head:     head,
-		End:      row.End,
-		Commits:  result.Commits,
-		Evidence: result.Evidence,
-		Passed:   reason == "",
-		Reason:   reason,
-		At:       at,
-	}
-	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
-		return fmt.Errorf("record release step %d of epic %s: %w", position, epic.ID, err)
-	}
-	return removeReleaseWorktree(ctx, host, epic, act, dir)
+	run.Head, run.Commits, run.Evidence = head, result.Commits, result.Evidence
+	run.Reason = reason
+	return nil
 }
 
 // releaseCommits includes commits made reachable by a merge in the step.

@@ -16,7 +16,7 @@ import (
 // an error, so it is not re-adopted.
 func TestTriageReadoptedStepKeepsItsReturnCheck(t *testing.T) {
 	t.Parallel()
-	w, candidate, _ := longGateWorld(t)
+	w, candidate, gate := longGateWorld(t)
 	start := w.triageAt(candidate)
 	row, err := w.s.Step(t.Context(), start.ID)
 	if err != nil {
@@ -45,7 +45,10 @@ func TestTriageReadoptedStepKeepsItsReturnCheck(t *testing.T) {
 	}
 
 	earlier := row
-	earlier.Schema = unscopedTriageSchema
+	earlier.Schema = legacySchemaFixture(t, "triage")
+	if earlier.Schema != unscopedTriageSchema {
+		t.Fatal("unscoped triage schema differs from the stored offer")
+	}
 	restored, err := readopt(t.Context(), earlier)
 	if err != nil || restored == nil {
 		t.Fatalf("restore previous triage: %v", err)
@@ -53,6 +56,14 @@ func TestTriageReadoptedStepKeepsItsReturnCheck(t *testing.T) {
 	partial := triageReturn(t, kinds.TriageEnvironment, "nproc 32", "")
 	if len(restored(t.Context(), partial)) != 0 || len(check(t.Context(), partial)) == 0 {
 		t.Error("expected only the original offer to accept a partial line")
+	}
+	failed, err := w.s.NodeCheck(t.Context(), gate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier.End, earlier.Status, earlier.Result = "done", "done", string(partial)
+	if got := kinds.JudgeTriage(failed, earlier); got.Verdict != kinds.TriageEnvironment || got.Evidence != "nproc 32" {
+		t.Errorf("lost stored environment verdict: %+v", got)
 	}
 	moved := row
 	moved.Revision = "different"

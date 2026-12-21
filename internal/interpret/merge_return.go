@@ -74,13 +74,12 @@ func checkoutFailure(ctx context.Context, host hostexec.Host, wt, commit string)
 func readoptMergeCheck(
 	ctx context.Context, hosts hostexec.Hosts, flow store.EpicFlow, row store.StepRow,
 ) (func(context.Context, json.RawMessage) []string, error) {
-	mismatch := fmt.Errorf("step %s does not match the active merge of %s", row.ID, row.Task)
 	i := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
 		return run.Path == row.Task && run.State == store.NodeRunning
 	})
 	dir := filepath.Dir(row.Workspace)
 	if i < 0 || row.ReadOnly || filepath.Base(dir) != row.ID || filepath.Base(row.Workspace) != taskWorktree {
-		return nil, mismatch
+		return nil, mergeMismatch(row)
 	}
 	host, err := hosts.Host(flow.Epic.Host)
 	if err != nil {
@@ -88,20 +87,14 @@ func readoptMergeCheck(
 	}
 	run := flow.Runs[i]
 	if row.Schema == TakeMainSchema {
-		result, parseErr := kinds.ParseTakeMainResult(run.Result)
-		if parseErr != nil || run.Kind != kindTakeMain || run.Revision != "" || result.Contained || result.Error != "" ||
-			row.ID != kinds.TakeMainStepID(run) || row.Revision != result.Base ||
-			result.Origin == "" {
-			return nil, mismatch
-		}
-		return resolverCheck(ctx, host, resolverMerge(flow.Epic.Repository, dir, result))
+		return readoptResolverCheck(ctx, host, flow.Epic.Repository, run, row)
 	}
 	rows := flowRows(flow)
 	rows.Steps, rows.Epic.Paused, rows.Epic.Parked = nil, false, ""
 	act := (kinds.Integrate{}).Decide(kinds.Node{Run: run}, rows)
 	if run.Kind != kindIntegrate || act.Kind != kinds.ActTaskIntegrator || act.Items[0] != kinds.TaskStart ||
 		act.IDs[0] != row.ID || act.Items[2] != row.Revision || act.Items[3] == "" {
-		return nil, mismatch
+		return nil, mergeMismatch(row)
 	}
 	merge := taskMerge(flow.Epic.Repository, dir, row.Revision, act.Items[3])
 	merge.migrations = taskMigrationCheck(run.Result, row.Revision)
@@ -110,6 +103,21 @@ func readoptMergeCheck(
 		return nil, err
 	}
 	return taskIntegratorCheck(ctx, host, merge)
+}
+
+func readoptResolverCheck(
+	ctx context.Context, host hostexec.Host, repo string, run store.NodeRun, row store.StepRow,
+) (func(context.Context, json.RawMessage) []string, error) {
+	result, parseErr := kinds.ParseTakeMainResult(run.Result)
+	if parseErr != nil || run.Kind != kindTakeMain || run.Revision != "" || result.Contained || result.Error != "" ||
+		row.ID != kinds.TakeMainStepID(run) || row.Revision != result.Base || result.Origin == "" {
+		return nil, mergeMismatch(row)
+	}
+	return resolverCheck(ctx, host, resolverMerge(repo, filepath.Dir(row.Workspace), result))
+}
+
+func mergeMismatch(row store.StepRow) error {
+	return fmt.Errorf("step %s does not match the active merge of %s", row.ID, row.Task)
 }
 
 // Both merge offers retain the original wire spelling of other_changes.

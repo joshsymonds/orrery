@@ -1,0 +1,95 @@
+{
+  "title": "Release integrator return",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status", "commit", "resolutions", "other_changes", "checks", "gates", "reviews", "unresolved", "evidence"
+  ],
+  "properties": {
+    "status": {"type": "string", "enum": ["done", "blocked"]},
+    "commit": {"type": "string"},
+    "resolutions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "took", "kept"],
+        "properties": {
+          "path": {"type": "string"},
+          "took": {"type": "string", "enum": ["both", "origin", "candidate", "regenerated"]},
+          "kept": {
+            "type": "string",
+            "description": "What stayed from each side; when took is origin or candidate, why the other side loses nothing."
+          }
+        }
+      }
+    },
+    "other_changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "change"],
+        "properties": {"path": {"type": "string"}, "change": {"type": "string"}}
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command", "result"],
+        "properties": {"command": {"type": "string"}, "result": {"type": "string"}}
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "run", "reason"],
+        "properties": {
+          "gate": {"type": "string", "description": "The Done gate's name."},
+          "run": {"type": "boolean", "description": "true to request an engine check on the committed merge, false to skip it."},
+          "reason": {
+            "type": "string",
+            "description": "Why to request this gate or why a skip is safe, naming any covering gate."
+          }
+        }
+      }
+    },
+    "reviews": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reviewer", "stands", "reason"],
+        "properties": {
+          "reviewer": {"type": "string", "description": "A release reviewer Earlier reviews lists."},
+          "stands": {"type": "boolean", "description": "true when its earlier verdict still stands for the merge you made."},
+          "reason": {"type": "string", "description": "What in origin's change since that review bears on its verdict, or why nothing does."}
+        }
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "candidate", "origin", "decision", "side"],
+        "properties": {
+          "path": {"type": "string"},
+          "candidate": {"type": "string"},
+          "origin": {"type": "string"},
+          "decision": {"type": "string", "description": "The decision that would settle this path."},
+          "side": {
+            "type": "string",
+            "enum": ["candidate", "merge"],
+            "description": "candidate when the decision is a change to the epic's own candidate, made before the merge; merge when it is how to resolve the merge itself."
+          }
+        }
+      }
+    },
+    "evidence": {"type": "string"}
+  }
+}

@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -35,12 +36,8 @@ func TestIntegrationReturnUsesCheckout(t *testing.T) {
 	c := newTaskClash(t)
 	merge := c.start(t)
 	check := taskCheckOf(t, merge)
-	if got := check(
-		t.Context(),
-		[]byte(`{"status":"clash","explanation":"two incompatible public interfaces"}`),
-	); len(
-		got,
-	) > 0 {
+	clash := []byte(`{"status":"clash","explanation":"two incompatible public interfaces"}`)
+	if got := check(t.Context(), clash); len(got) > 0 {
 		t.Errorf("clash refused %q", got)
 	}
 	resolveTaskMerge(t, merge.worktree, "both\n")
@@ -61,14 +58,9 @@ func TestIntegrationReturnUsesCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := release(
-		t.Context(),
-		[]byte(
-			`{"status":"done","resolutions":[{"path":"notes","took":"both","kept":"both notes"},{"path":"README","took":"both","kept":"both instructions"}],"evidence":"no interface changes"}`,
-		),
-	); len(
-		got,
-	) > 0 {
+	done := []byte(`{"status":"done","resolutions":[{"path":"notes","took":"both","kept":"both notes"},` +
+		`{"path":"README","took":"both","kept":"both instructions"}],"evidence":"no interface changes"}`)
+	if got := release(t.Context(), done); len(got) > 0 {
 		t.Errorf("release merge refused %q", got)
 	}
 	for _, raw := range []string{
@@ -207,16 +199,56 @@ func TestEarlierReviewContinuation(t *testing.T) {
 	}
 }
 
+// These are the raw schema literals stored by 540fbfae2, including their exact whitespace.
+func legacySchemaFixture(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("testdata/540fbfae2/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func TestMergeLegacyVerdicts(t *testing.T) {
 	t.Parallel()
-	for _, verdict := range []string{"merged", "clash"} {
-		raw := []byte(`{"status":"done","verdict":"` + verdict + `","explanation":"original"}`)
-		ret, err := parseTaskIntegratorReturn(raw, true)
-		if err != nil || ret.Verdict != verdict || !ret.legacy {
-			t.Fatalf("legacy %q: %+v %v", verdict, ret, err)
-		}
-		if _, err := parseTaskIntegratorReturn(raw, false); err == nil {
-			t.Error("accepted legacy verdict on current offer")
-		}
+	for _, role := range []struct{ name, current, digest string }{
+		{"task_integrator", TaskIntegratorSchema, oldTaskSchema},
+		{"takemain", TakeMainSchema, oldTakeMainSchema},
+	} {
+		t.Run(role.name, func(t *testing.T) {
+			t.Parallel()
+			schema := legacySchemaFixture(t, role.name)
+			for _, want := range []struct{ verdict, commit string }{
+				{verdictMerged, "original-head"}, {verdictClash, ""},
+			} {
+				row := store.StepRow{Schema: schema, End: "done", Status: "done",
+					Result: `{"status":"done","verdict":"` + want.verdict + `","commit":"` + want.commit +
+						`","explanation":"original","other_changes":[]}`}
+				ret, reason := decodeTaskReturn(row, role.current, role.digest)
+				if reason != "" || !ret.legacy || ret.Verdict != want.verdict || ret.Commit != want.commit {
+					t.Fatalf("legacy %q: %+v %s", want.verdict, ret, reason)
+				}
+				row.Schema = role.current
+				if _, refusal := decodeTaskReturn(row, role.current, role.digest); refusal == "" {
+					t.Error("accepted legacy verdict on current offer")
+				}
+			}
+		})
+	}
+}
+
+func TestStoredLegacyReleaseIntegrator(t *testing.T) {
+	t.Parallel()
+	row := store.StepRow{Schema: legacySchemaFixture(t, "release_integrator"), End: "done", Status: "done",
+		Result: `{"status":"done","commit":"original-head","resolutions":[],"other_changes":[],
+			"checks":[{"command":"test","result":"passed"}],"gates":[],"reviews":[],"unresolved":[],"evidence":"merged"}`}
+	ret, err := storedIntegratorReturn(row)
+	if err != nil || !ret.legacy || ret.Commit != "original-head" || len(ret.Checks) != 1 ||
+		ret.Checks[0].Result != "passed" {
+		t.Fatalf("legacy release merge: %+v %v", ret, err)
+	}
+	row.Schema = OrdinaryIntegratorSchema
+	if _, err = storedIntegratorReturn(row); err == nil {
+		t.Error("accepted legacy commit and checks on current offer")
 	}
 }
