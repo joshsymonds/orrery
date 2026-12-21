@@ -417,7 +417,7 @@ func TestMemberWardenStoredOffer(t *testing.T) {
 			t.Fatalf("broker received %+v, want %+v", got, want)
 		}
 	default:
-		t.Fatalf("stored ruling rejected: %s", warden.memberRejection.detail)
+		t.Fatalf("stored ruling rejected: %s", warden.memberCorrection(in.Members))
 	}
 }
 

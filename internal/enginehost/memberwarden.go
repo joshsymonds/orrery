@@ -176,7 +176,7 @@ func seriesChoiceValid(o grants.MemberOffer, d grants.MemberDecision, rows int) 
 
 const memberInstructions = `You are Warden.
 Owner (2026-12-17): “I'd prefer machines slightly overpacked than underpacked.” Fill usable room this turn across compatible groups. PSI measures stalled tasks, not device utilization. Compare full stalls, throughput, sample interval and host vs process evidence. A prior wait is a reason to reassess what changed, never to repeat a wait blindly.
-Protect owner responsiveness and useful work. Pack compatible work and weigh queue age, demand, measured pressure and pending approvals together.
+Protect owner responsiveness and useful work. Weigh queue age, measured pressure and pending demand together. Another Warden may approve other rows concurrently. Account for that before waiving fit.
 Offers are in review order. The original queue age includes deferrals. Queue age informs who goes next. It does not create headroom. Idle cores can reflect blocked I/O. Weigh sustained CPU and I/O pressure, work already admitted and unknown costs before packing another run. A matching workload suggests comparable cost only, never permission to skip a request.
 Return status done and decisions for as many rows as you can safely judge this turn. Give the row numbers in rows, each at most once. Group only identical rulings. Omit unused fields. The same place number must be valid for every named row. Judge each request independently against existing and proposed approvals. Omitted rows return on the next turn. Give a brief reason. For approve (standard estimate checks), pack (explicitly waive the estimated fit check), local_fast (tiny work, waive estimated fit) or local_required (needs local prerequisites, standard fit), place is the 1-based position in each row's places. Both local choices require that row's origin without a runner. The existing executor runs it once. Hard limits and route restrictions always apply. For after_release choose a place showing afterGrant and positive seconds. Approve under normal fit only when that exact grant ends before expiry, otherwise look again. For wait specify positive seconds to look again. For deny explain the remedy in reason. Neither wait nor deny takes place.
 On wait the caller stays asleep on the same request. The broker wakes you on relevant release, recovered readings or after the seconds you choose to reconsider it. Do not ask the caller to resubmit.
@@ -223,13 +223,14 @@ func memberStep(start *StepStart, in FleetWardenPromptInput) error {
 	return nil
 }
 
-// Keep a single admission judge independent of slow capacity operations.
+// Keep member admission independent of slow capacity operations.
 // Split coalesced wakes under the drive lock, including those buffered during restore.
 func (f *FleetWarden) splitMembersLocked(ctx context.Context) {
+	var pending bool
 	remaining := f.pending[:0]
 	for _, wake := range f.pending {
 		if slices.Contains(wake.Reasons, grants.FleetWakeMember) {
-			f.memberPending = true
+			pending = true
 			wake.Reasons = slices.DeleteFunc(
 				slices.Clone(wake.Reasons),
 				func(r grants.FleetWakeReason) bool { return r == grants.FleetWakeMember },
@@ -241,50 +242,99 @@ func (f *FleetWarden) splitMembersLocked(ctx context.Context) {
 		remaining = append(remaining, wake)
 	}
 	f.pending = remaining
-	if !f.memberPending || f.memberCancel != nil || f.closed {
+	if !pending || f.closed {
 		return
 	}
-	drive, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	f.memberCancel = cancel
-	f.drives.Add(1)
-	go f.driveMembers(drive)
+	if f.memberCancel == nil {
+		drive, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		f.memberCancel = cancel
+		f.memberWake = make(chan struct{}, 1)
+		f.drives.Go(func() { f.driveMembers(drive) })
+	}
+	select {
+	case f.memberWake <- struct{}{}:
+	default:
+	}
 }
 
-// Skip stalled offers for the rest of this drive so later pages can run
-// without cycling back. A new drive can reconsider every live offer.
+// Leave room for one new batch while a provider is stalled. Further arrivals
+// coalesce behind the first available review, even in a burst of individual wakes.
+const memberReviewSlots = 2
+
+type memberResult struct {
+	in  FleetWardenPromptInput
+	row store.StepRow
+	err error
+}
+
+// Only the scheduler touches the excluded set. A step owns exactly the
+// rendered tokens until its answer returns. Stalled tokens stay excluded
+// for the rest of this drive, as before.
 type memberPass struct {
 	memberBroker
-	stalled map[string]bool
+	excluded map[string]bool
 }
 
 func (p memberPass) offers() []grants.MemberOffer {
 	return slices.DeleteFunc(slices.Clone(p.MemberOffers()), func(o grants.MemberOffer) bool {
-		return p.stalled[o.Token]
+		return p.excluded[o.Token]
 	})
 }
 
+// Retire an idle drive under the same lock that delivers a wake. With both
+// slots occupied leave the coalesced wake buffered until a result arrives.
+func (f *FleetWarden) memberEvents(active int) (<-chan struct{}, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed || active == 0 && len(f.memberWake) == 0 {
+		f.memberCancel()
+		f.memberCancel = nil
+		f.memberWake = nil
+		return nil, false
+	}
+	if active == memberReviewSlots {
+		return nil, true
+	}
+	return f.memberWake, true
+}
+
 func (f *FleetWarden) driveMembers(ctx context.Context) {
-	defer f.drives.Done()
 	broker, ok := f.cfg.Broker.(memberBroker)
 	pass := memberPass{broker, make(map[string]bool)}
+	// Each outstanding step can deliver its result even during Close.
+	results := make(chan memberResult, memberReviewSlots)
+	active := 0
 	for {
-		f.mu.Lock()
-		if f.closed || !f.memberPending {
-			f.memberCancel()
-			f.memberCancel = nil
-			f.mu.Unlock()
+		wake, running := f.memberEvents(active)
+		if !running {
 			return
 		}
-		f.memberPending = false
-		f.mu.Unlock()
-		if !ok {
-			continue
-		}
-		if offers := pass.offers(); len(offers) > 0 {
-			if err := f.ruleMembers(ctx, pass, offers); err != nil {
-				f.cfg.Logger.ErrorContext(ctx, "member admission pending", "err", err)
-				f.retryMembers(ctx)
+		var err error
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+			if !ok {
+				continue
 			}
+			var started bool
+			started, err = f.reviewMembers(ctx, pass, results)
+			if started {
+				active++
+			}
+		case result := <-results:
+			active--
+			for _, offer := range result.in.Members {
+				delete(pass.excluded, offer.Token)
+			}
+			err = result.err
+			if err == nil {
+				err = f.applyMemberAnswer(ctx, pass, result.in, result.row)
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			f.cfg.Logger.ErrorContext(ctx, "member admission pending", "err", err)
+			f.retryMembers(ctx)
 		}
 	}
 }
@@ -327,10 +377,17 @@ func (f *FleetWarden) rejectMembers(
 			next.page[i] = o.Token
 		}
 	}
-	prev := f.memberRejection
-	f.memberRejection = next
+	shown := f.memberCorrection(page) != ""
+	f.clearMemberCorrections(page)
+	if f.memberRejections == nil {
+		f.memberRejections = make(map[string]memberRejection)
+	}
+	if token == "" {
+		token = page[0].Token
+	}
+	f.memberRejections[token] = next
 	stalled, more := false, true
-	if prev.prompt(page) != "" {
+	if shown {
 		stalled, more = broker.retainIfUnchanged(page, next)
 	}
 	f.cfg.Logger.WarnContext(ctx, "member admission pending", "rejection", next.detail, "stalled", stalled)
@@ -354,32 +411,67 @@ func (p memberPass) retainIfUnchanged(page []grants.MemberOffer, next memberReje
 	}
 	p.RetainMemberRejection(tokens, next.detail)
 	for _, token := range tokens {
-		p.stalled[token] = true
+		p.excluded[token] = true
 	}
 	return true, len(current) > len(tokens)
 }
 
-func (f *FleetWarden) ruleMembers(ctx context.Context, broker memberPass, offers []grants.MemberOffer) error {
+// A different page can finish between a rejection and its correction.
+// Keep feedback bound to the rejected token or the exact ordered page.
+func (f *FleetWarden) memberCorrection(page []grants.MemberOffer) string {
+	for _, offer := range page {
+		if rejection, ok := f.memberRejections[offer.Token]; ok {
+			if prompt := rejection.prompt(page); prompt != "" {
+				return prompt
+			}
+		}
+	}
+	return ""
+}
+
+func (f *FleetWarden) clearMemberCorrections(page []grants.MemberOffer) {
+	for _, offer := range page {
+		delete(f.memberRejections, offer.Token)
+	}
+}
+
+func (f *FleetWarden) reviewMembers(
+	ctx context.Context, pass memberPass, results chan<- memberResult,
+) (bool, error) {
+	offers := pass.offers()
+	for token := range f.memberRejections {
+		if !pass.excluded[token] && !slices.ContainsFunc(offers, func(o grants.MemberOffer) bool {
+			return o.Token == token
+		}) {
+			delete(f.memberRejections, token)
+		}
+	}
+	if len(offers) == 0 {
+		return false, nil
+	}
 	f.commandDemand(ctx, offers)
 	rows, n, err := memberIndex(offers)
 	if err != nil {
-		return err
+		return false, err
 	}
 	in := FleetWardenPromptInput{
 		Board:       f.cfg.Broker.FleetBoard(),
 		Members:     offers[:n],
-		memberRows:  f.memberRejection.prompt(offers[:n]) + rows,
+		memberRows:  f.memberCorrection(offers[:n]) + rows,
 		memberTotal: len(offers),
 	}
-	id, err := f.startBoundStep(ctx, in, nil, nil)
-	if err != nil {
-		return err
+	for _, offer := range in.Members {
+		pass.excluded[offer.Token] = true
 	}
-	row, err := f.await(ctx, id)
-	if err != nil {
-		return err
-	}
-	return f.applyMemberAnswer(ctx, broker, in, row)
+	f.drives.Go(func() {
+		id, startErr := f.startBoundStep(ctx, in, nil, nil)
+		result := memberResult{in: in, err: startErr}
+		if startErr == nil {
+			result.row, result.err = f.await(ctx, id)
+		}
+		results <- result
+	})
+	return true, nil
 }
 
 // Only the final round can explain a failed answer. A previous invalid
@@ -436,7 +528,7 @@ func (f *FleetWarden) applyMemberAnswer(
 	} else if err != nil {
 		return fmt.Errorf("apply member decisions: %w", err)
 	}
-	f.memberRejection = memberRejection{}
+	f.clearMemberCorrections(in.Members)
 	if len(decisions) < in.memberTotal {
 		f.Wake(ctx, grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeMember}})
 	}

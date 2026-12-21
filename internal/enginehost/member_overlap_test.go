@@ -39,8 +39,21 @@ func TestMemberAdmissionDuringSlowReview(t *testing.T) {
 	}
 
 	const approve = `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"room"}]}`
+	// Holds arriving after both snapshots still control the live placement.
+	for _, m := range []string{"m1", "m2"} {
+		if err := broker.Hold(ctx, "origin", m); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.steps.end(second, wardenDoneRow(approve))
 	if err := <-observed.applied; err != nil {
+		t.Fatal(err)
+	}
+	if status := broker.Status(); len(status.Holds) != 2 || len(status.Pools) != 1 ||
+		len(status.Pools[0].Waiters) != 2 || status.Pools[0].Waiters[1].Reason != grants.WaitMembers {
+		t.Fatalf("approval should still wait for a held member: %+v", status)
+	}
+	if err := broker.Free(ctx, "origin", "m1"); err != nil {
 		t.Fatal(err)
 	}
 	checkMemberExecution(t, cmd.st, cmd.events, interactive, cmd.next())
@@ -63,7 +76,8 @@ func TestMemberAdmissionDuringSlowReview(t *testing.T) {
 	}
 }
 
-func TestMemberReviewWakeCoalescing(t *testing.T) {
+func overlappingReviews(t *testing.T, run func(*testing.T, *wardenFakeSteps, *burstBroker, func(int))) {
+	t.Helper()
 	getenv := wardenTestGetenv(t)
 	synctest.Test(t, func(t *testing.T) {
 		steps := newWardenFakeSteps()
@@ -87,6 +101,13 @@ func TestMemberReviewWakeCoalescing(t *testing.T) {
 		wake(1)
 		lab.offers = offers[:2]
 		wake(2)
+		run(t, steps, lab, wake)
+	})
+}
+
+func TestMemberReviewWakeCoalescing(t *testing.T) {
+	overlappingReviews(t, func(t *testing.T, steps *wardenFakeSteps, lab *burstBroker, wake func(int)) {
+		offers := lab.offers[:cap(lab.offers)]
 		for i := 3; i <= len(offers); i++ {
 			lab.offers = offers[:i]
 			wake(2)
@@ -98,6 +119,28 @@ func TestMemberReviewWakeCoalescing(t *testing.T) {
 		if len(starts) != 3 || !strings.Contains(starts[2].Prompt, `row 1 request="job-002"`) ||
 			!strings.Contains(starts[2].Prompt, `row 15 request="job-016"`) {
 			t.Fatal("lost, duplicated or fragmented the pending burst")
+		}
+	})
+}
+
+func TestMemberReviewCorrectionsOverlap(t *testing.T) {
+	overlappingReviews(t, func(t *testing.T, steps *wardenFakeSteps, lab *burstBroker, _ func(int)) {
+		empty := wardenDoneRow(`{"status":"done","decisions":[]}`)
+		for i := range 2 {
+			steps.end(<-steps.starts, empty)
+			synctest.Wait()
+			starts := steps.stepStarts()
+			if len(starts) != i+3 || !strings.Contains(starts[i+2].Prompt, "return at least one ruling") ||
+				!strings.Contains(starts[i+2].Prompt, lab.offers[i].RequestID) {
+				t.Fatal("missing page correction")
+			}
+		}
+		for range 2 {
+			steps.end(<-steps.starts, empty)
+			synctest.Wait()
+		}
+		if len(steps.stepStarts()) != 4 || len(lab.got) != 0 {
+			t.Fatal("lost a concurrent correction, started extra reviews or applied a rejected answer")
 		}
 	})
 }

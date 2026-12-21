@@ -125,15 +125,15 @@ type FleetWardenConfig struct {
 }
 
 // FleetWarden is the warden of the fleet. It reads the fleet's board when the grants broker wakes it for the fleet, and
-// carries out what its step decides: a launch, a retire, a wait, a tell or a report. One step runs at a time for the whole fleet,
-// each under a new session with no memory of the earlier ones. The wakes that arrive while a step runs are merged into
-// the next step. A launch runs on its class's launcher under a holder, so its end is judged when the holder ends, and
+// carries out what its step decides: a launch, a retire, a wait, a tell or a report. Capacity steps run one at a time,
+// each in a fresh session. Wakes during a capacity step merge into the next one. Member admission runs independently
+// on disjoint pages. A launch runs on its class's launcher under a holder, so its end is judged when the holder ends, and
 // Resume takes up the launches a previous orreryd left running.
 type FleetWarden struct {
-	memberPending   bool
-	memberRejection memberRejection // owned by the single member drive
-	memberCancel    context.CancelFunc
-	cfg             FleetWardenConfig
+	memberWake       chan struct{}
+	memberRejections map[string]memberRejection // owned by the single member drive
+	memberCancel     context.CancelFunc
+	cfg              FleetWardenConfig
 
 	mu      sync.Mutex
 	closed  bool
