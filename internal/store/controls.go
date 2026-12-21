@@ -36,8 +36,13 @@ func (s *Store) writePausing(ctx context.Context, epic string, fn func(*sqlcgen.
 	if err != nil {
 		return err
 	}
-	defer release()
-	return s.write(ctx, fn)
+	err = s.writeScoped(ctx, "", func(db sqlcgen.DBTX) error {
+		return fn(sqlcgen.New(db))
+	}, release)
+	if err != nil {
+		release()
+	}
+	return err
 }
 
 // PauseEpic pauses epic in one write, so the planner starts no turn for it, records the owner as its pause source, and

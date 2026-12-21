@@ -132,9 +132,22 @@ func TestPauseAdmissionRestart(t *testing.T) {
 	f.steps.sessions = sessions
 	at := time.Unix(duePassStamp, 0)
 	reset := at.Add(time.Hour)
-	ops := []store.EngineOp{}
+	ops := make([]store.EngineOp, 0, 3)
 	for _, id := range []string{"running", "limited"} {
-		ops = append(ops, store.StepAdd{ID: id, Agent: "verifier", Workspace: duePassRepo, Prompt: "check", Schema: "{}", DoneValue: "done", ReadOnly: true, Epic: duePassEpic, Task: "T1"})
+		ops = append(
+			ops,
+			store.StepAdd{
+				ID:        id,
+				Agent:     "verifier",
+				Workspace: duePassRepo,
+				Prompt:    "check",
+				Schema:    "{}",
+				DoneValue: "done",
+				ReadOnly:  true,
+				Epic:      duePassEpic,
+				Task:      "T1",
+			},
+		)
 	}
 	ops = append(ops, store.StepLoop{ID: "limited", Limited: true, LimitKind: "usage", LimitResets: reset})
 	if err := f.store.ApplyEngine(ctx, ops, at); err != nil {
@@ -154,7 +167,8 @@ func TestPauseAdmissionRestart(t *testing.T) {
 	if err := f.steps.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if row, err := f.store.Step(ctx, "running"); err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
+	row, err := f.store.Step(ctx, "running")
+	if err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
 		t.Errorf("restart end %q %q, %v", row.End, row.Reason, err)
 	}
 	now := reset.Add(dueGrace)
@@ -162,8 +176,9 @@ func TestPauseAdmissionRestart(t *testing.T) {
 	if err := f.steps.Resume(ctx, "limited"); !errors.Is(err, store.ErrChangePaused) {
 		t.Errorf("direct resume = %v", err)
 	}
-	row, err := f.store.Step(ctx, "limited")
-	if err != nil || !row.LoopLimited || row.End != "" || len(allDueRows(t, f.store)) != 1 || sessions.turns.Load() != 0 {
+	row, err = f.store.Step(ctx, "limited")
+	if err != nil || !row.LoopLimited || row.End != "" || len(allDueRows(t, f.store)) != 1 ||
+		sessions.turns.Load() != 0 {
 		t.Fatalf("limited=%v end=%q starts=%d err=%v", row.LoopLimited, row.End, sessions.turns.Load(), err)
 	}
 	svc := epicService{epics: f.store, steps: f.steps}
@@ -233,7 +248,8 @@ func TestPauseAdmissionLaunching(t *testing.T) {
 	if err := <-paused; err != nil {
 		t.Fatal(err)
 	}
-	if row, err := f.store.Step(ctx, start.ID); err != nil || row.Reason != store.ChangePauseReason || len(f.sessions.stoppedIDs()) != 1 {
+	row, err := f.store.Step(ctx, start.ID)
+	if err != nil || row.Reason != store.ChangePauseReason || len(f.sessions.stoppedIDs()) != 1 {
 		t.Fatalf("end=%s reason=%s stops=%v err=%v", row.End, row.Reason, f.sessions.stoppedIDs(), err)
 	}
 }
@@ -260,7 +276,9 @@ func TestPauseAdmissionContinuation(t *testing.T) {
 func TestPauseAdmissionJudge(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: haikuSuccessLine}), Environ: haikuEnviron()})
+	h := NewHaiku(
+		HaikuConfig{Claude: haikuWriteFake(t, dir, haikuFake{stdout: haikuSuccessLine}), Environ: haikuEnviron()},
+	)
 	f := newJudgeLoopFixture(t, h, func(cfg *stepRunConfig) { cfg.epic = duePassEpic })
 	createDuePassEpic(t, f.store)
 	if err := f.store.PauseEpic(t.Context(), duePassEpic, store.Maker{By: store.MakerOwner}, time.Now()); err != nil {
@@ -270,7 +288,8 @@ func TestPauseAdmissionJudge(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "runs")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("judge ran under pause: %v", err)
 	}
-	if row, err := f.store.Step(t.Context(), stepLoopID); err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
+	row, err := f.store.Step(t.Context(), stepLoopID)
+	if err != nil || row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
 		t.Fatalf("judge end %q %q, %v", row.End, row.Reason, err)
 	}
 }
@@ -393,7 +412,11 @@ func TestPauseAdmissionGatherer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := flow.Underway.Unserved; len(got) != 1 || !got[0].Waiting || got[0].StartFailure != "" {
-		t.Fatalf("pause changed waiting brief: %+v", got)
+	if got := flow.Underway.Unserved; len(got) != 0 {
+		t.Fatalf("pause reported a gatherer stall: %+v", got)
+	}
+	run, err := st.EvidenceRun(ctx, "brief-1")
+	if err != nil || run.State != store.RunWaiting || run.Gatherer != "" {
+		t.Fatalf("brief state=%s, gatherer=%q, err=%v", run.State, run.Gatherer, err)
 	}
 }

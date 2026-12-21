@@ -610,20 +610,27 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return s.refuseStart(ctx, id, cfg.cleanup, err)
 	}
 
+	return s.launchStep(ctx, start, cfg, offered, add)
+}
+
+func (s *Steps) launchStep(
+	ctx context.Context, start StepStart, cfg stepRunConfig, offered string, add store.StepAdd,
+) (string, error) {
+	id := start.ID
 	run := newStepRun(cfg)
 	step := StepSession{
 		ID: id, Dir: cfg.dir, Prompt: start.Prompt, Agent: start.Agent, Agents: start.Agents,
-		Schema: offered, Host: stepSessionHost(hostName, s.host), Files: host,
+		Schema: offered, Host: stepSessionHost(cfg.hostName, s.host), Files: cfg.host,
 		ReadOnly: start.ReadOnly && !start.Scratch,
 		Role:     start.Role, Section: promptSection(start), Observer: run, Ops: []store.EngineOp{add},
 	}
 	// Do not hold admission over checkout or prompt preparation. A pause
 	// that follows launch must find a registered loop it can stop.
-	launched, err := s.store.AdmitModel(ctx, start.Epic)
+	release, err := s.store.AdmitModel(ctx, start.Epic)
 	if err != nil {
 		return s.refuseStart(ctx, id, cfg.cleanup, err)
 	}
-	defer launched()
+	defer release()
 	if err = s.sessions.StartStep(ctx, step); err != nil {
 		return s.startFailed(ctx, id, run, err)
 	}

@@ -70,7 +70,8 @@ func (s *Store) AdmitModel(ctx context.Context, change string) (func(), error) {
 		return nil, err
 	}
 	var paused bool
-	err = s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM epics WHERE id=$1 AND paused<>0)`, change).Scan(&paused)
+	err = s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM epics WHERE id=$1 AND paused<>0)`, change).
+		Scan(&paused)
 	if err != nil || paused {
 		release()
 		if err != nil {

@@ -297,7 +297,7 @@ func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
 		prompt.Text = joinNudges(prompt.Text, r.ownerNudge)
 		prompt.Sender = store.PromptSenderOwner
 	}
-	if err := r.sessions.Continue(ctx, r.id, prompt); err != nil {
+	if err = r.sessions.Continue(ctx, r.id, prompt); err != nil {
 		err = fmt.Errorf("continue step %s: %w", r.id, err)
 		r.finishFault(ctx, store.StepFaultContinue, err.Error())
 		return err
