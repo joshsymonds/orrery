@@ -506,7 +506,7 @@ func TestWriterPriorInterruptedWithdrawal(t *testing.T) {
 }
 
 func TestWriterPriorOverlap(t *testing.T) {
-	for _, timing := range []string{"during selection", "after settlement"} {
+	for _, timing := range []string{"during selection", "before settlement", "after settlement"} {
 		t.Run(timing, func(t *testing.T) {
 			ctx := t.Context()
 			s := measuredWriter(t)
@@ -547,6 +547,18 @@ func TestWriterPriorOverlap(t *testing.T) {
 					return r, err
 				},
 			)
+			if timing == "before settlement" {
+				service := s.driver.StageService
+				s.driver.StageService = interruptedWriterReview{service}
+				err := drive()
+				s.driver.StageService = service
+				if !errors.Is(err, context.Canceled) || offers.Load() != 1 {
+					t.Fatalf("stop after review: %v, offers %d", err, offers.Load())
+				}
+				if err = delayedFailure(); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := drive(); err != nil {
 				t.Fatal(err)
 			}
@@ -556,6 +568,10 @@ func TestWriterPriorOverlap(t *testing.T) {
 				if err := delayedFailure(); err != nil {
 					t.Fatal(err)
 				}
+			}
+			failed, err := s.p.InspectDelivery(ctx, a, a.Access.Stage.Activation)
+			if err != nil || groupRow(failed, due[0]).Verdicts.Assertion.Outcome != v1.ProofRecord_OUTCOME_FAILED {
+				t.Fatalf("expected late failure of A: %v, %+v", err, failed)
 			}
 			rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
 			if err != nil || offers.Load() != 1 || s.placement.launches.Load() != want ||

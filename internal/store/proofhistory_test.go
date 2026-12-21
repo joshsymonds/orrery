@@ -175,14 +175,23 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := proof.StageKey{Activation: activation, Stage: writerGateStage, Gate: "check"}
+	old := proof.StageKey{Activation: activation, Stage: writerGateStage, Gate: "check"}
+	spec.Candidate = strings.Repeat("9", 40)
+	if err = bind(spec); err != nil {
+		t.Fatal(err)
+	}
+	current, err := proof.FreezeActivation(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: current, Stage: writerGateStage, Gate: "check"}
 	g := proofGraph{
 		tx:          st.read,
 		owner:       &stageOwner{key: key, spec: spec, snapshot: "current"},
-		writerOrder: map[string]int64{key.Key(): 1},
+		writerOrder: map[string]int64{old.Key(): 1, key.Key(): 2},
 	}
-	if _, err = g.writerStages(t.Context(), true); err != nil {
-		t.Fatal(err)
+	if gates, checkErr := g.writerStages(t.Context(), true); checkErr != nil || len(gates) != 1 || gates[0].order != 1 {
+		t.Fatalf("expected earlier registration before corruption: %v, %+v", checkErr, gates)
 	}
 	proofExec(
 		t,
@@ -192,6 +201,9 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 	)
 	if gates, offerErr := g.writerStages(t.Context(), true); offerErr != nil || len(gates) != 0 {
 		t.Fatalf("corrupt registration should prevent offers and permit fresh execution: %v, %d", offerErr, len(gates))
+	}
+	if !strings.Contains(g.writerGap, "unreadable writer registration") {
+		t.Fatal("missing reason to run fresh")
 	}
 	if _, err = g.writerStages(t.Context(), false); !errors.Is(err, proof.ErrIntegrity) {
 		t.Fatalf("registration digest mismatch: %v", err)

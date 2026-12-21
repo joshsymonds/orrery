@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -125,4 +126,32 @@ func TestOrdinarySelectionSampling(t *testing.T) {
 			t.Errorf("%s: forced execution dropped mandatory sampling: %+v", label, auth)
 		}
 	}
+}
+
+func TestWriterPriorFenceInDecision(t *testing.T) {
+	t.Parallel()
+	in, _, p := ordinarySelectionInventory()
+	in.Binding.Checks = []proof.BoundCheck{{Phase: "green"}}
+	p.host.Ledger = unavailableWriterRegistration{p}
+	d := ProofStageDriver{Runs:p.host}
+	if err := d.populatePriors(t.Context(), p.auth, in, nil); err != nil {
+		t.Fatal(err)
+	}
+	row := pendingSelection{member:in.Members[0]}
+	if got := row.onlyExecution(in); got.GetAction() != string(kinds.ActRun) ||
+		!strings.Contains(got.GetReason(), "unreadable registration") {
+		t.Fatalf("missing fresh run and reason: %v", got)
+	}
+}
+
+type unavailableWriterRegistration struct{ ProofRunLedger }
+
+func (unavailableWriterRegistration) StagePriors(
+	context.Context,
+	proof.RunAuthority,
+	map[string]proof.ResolvedInputs,
+	[]proof.StageProgress,
+	map[string]proof.CheckProducer,
+) (proof.PriorOffers, error) {
+	return proof.PriorOffers{Unavailable:"unreadable registration"}, nil
 }

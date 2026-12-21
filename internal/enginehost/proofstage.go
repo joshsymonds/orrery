@@ -1591,7 +1591,7 @@ func (d ProofStageDriver) populatePriors(
 	rows []proof.StageProgress,
 ) error {
 	ledger, ok := d.Runs.Ledger.(interface {
-		StagePriors(context.Context, proof.RunAuthority, map[string]proof.ResolvedInputs, []proof.StageProgress, map[string]proof.CheckProducer) (map[string][]proof.RecordedObservation, error)
+		StagePriors(context.Context, proof.RunAuthority, map[string]proof.ResolvedInputs, []proof.StageProgress, map[string]proof.CheckProducer) (proof.PriorOffers, error)
 	})
 	if !ok || auth.Independent || auth.Fresh || auth.FreshnessID != "" || in.Binding.Scope.Fresh ||
 		in.Binding.Scope.AfterRelease {
@@ -1606,7 +1606,7 @@ func (d ProofStageDriver) populatePriors(
 	if err != nil {
 		return fmt.Errorf("find prior observations: %w", err)
 	}
-	in.attachPriors(priors, waiting)
+	in.attachPriors(priors.ByObligation, waiting)
 	return nil
 }
 

@@ -632,6 +632,9 @@ func TestReviewedGroupSamplePolicy(t *testing.T) {
 				func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 					r, err := s.placement.Decide(ctx, j)
 					if rows := r.GetDecision().GetSelection().GetDispositions(); len(rows) == 1 {
+						if !slices.ContainsFunc(j.Citations, func(c *proof.Record) bool { return c.GetObservation() != nil }) {
+							t.Error("missing prior at sampling decision")
+						}
 						selections.Add(1)
 						rows[0].Uncertainties = []string{"cost unknown"}
 						rows[0].SeparateSample = tc.sample

@@ -34,6 +34,13 @@ type RecordedObservation struct {
 	Applicability *Record
 }
 
+// PriorOffers keeps the reason no evidence could be offered distinct
+// from gaps in the inputs of a new measurement.
+type PriorOffers struct {
+	ByObligation map[string][]RecordedObservation
+	Unavailable string
+}
+
 // SelectionInput binds a selection request to its alternatives and prior evidence.
 type SelectionInput struct {
 	Context     *RoleContext

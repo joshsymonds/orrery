@@ -329,8 +329,8 @@ func (peerCompletedDuringSelection) StagePriors(
 	map[string]proof.ResolvedInputs,
 	[]proof.StageProgress,
 	map[string]proof.CheckProducer,
-) (map[string][]proof.RecordedObservation, error) {
-	return map[string][]proof.RecordedObservation{}, nil
+) (proof.PriorOffers, error) {
+	return proof.PriorOffers{}, nil
 }
 
 func TestPeerSettlementDuringSelection(t *testing.T) {

@@ -24,13 +24,14 @@ func (s *Store) StagePriors(
 	inputs map[string]proof.ResolvedInputs,
 	rows []proof.StageProgress,
 	waiting map[string]proof.CheckProducer,
-) (map[string][]proof.RecordedObservation, error) {
+) (proof.PriorOffers, error) {
 	key := auth.Access.Stage
 	scope, candidates := priorCandidates(key, inputs, rows)
 	if scope == nil {
-		return map[string][]proof.RecordedObservation{}, nil
+		return proof.PriorOffers{}, nil
 	}
 	out := make(map[string][]proof.RecordedObservation)
+	offers := proof.PriorOffers{ByObligation:out}
 	err := s.withApplication(
 		ctx,
 		auth.Access,
@@ -55,7 +56,7 @@ func (s *Store) StagePriors(
 			return g.completedChecks(ctx, auth, inputs, out, waiting)
 		},
 	)
-	return out, err
+	return offers, err
 }
 
 func priorCandidates(
