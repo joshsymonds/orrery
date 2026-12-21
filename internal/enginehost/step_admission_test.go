@@ -376,3 +376,24 @@ func TestPauseAdmissionDrain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPauseAdmissionGatherer(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo, base := captureTestRepo(t)
+	st := epicTestStore(t)
+	gathererTestEpicIn(t, st, repo, base)
+	gathererTestAddBrief(t, st, "brief-1", base, []string{"cat", "marker"})
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{{err: store.ErrChangePaused}}}
+	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, gathererTestRoles)
+	if _, _, running, err := g.takeUp(ctx, gathererTestEpic); running || !errors.Is(err, store.ErrChangePaused) {
+		t.Fatalf("gatherer running=%t, error=%v", running, err)
+	}
+	flow, err := st.EpicFlow(ctx, gathererTestEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := flow.Underway.Unserved; len(got) != 1 || !got[0].Waiting || got[0].StartFailure != "" {
+		t.Fatalf("pause changed waiting brief: %+v", got)
+	}
+}
