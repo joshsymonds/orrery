@@ -135,11 +135,16 @@ func VerifierPrompt(
 		[]string{
 			"Deliverable: " + task.Deliverable,
 		},
+		[]string{"Owned files:"},
+		bullets(task.Files),
+		[]string{"Test changes:"},
+		bullets(task.TestChanges),
 		declaredFilesLines(task.DeclaredFiles),
 		[]string{reviewDeclaredHeading},
 		bullets(GateChangeItems(task.GateChanges)),
 		[]string{requirementsHeading},
 		requirementLines(epic.Requirements, task.Requirements),
+		reviewScopeLines(epic),
 		findingLines(base, revision, finding, runs),
 	)
 	return VerifierRole() + "\n" + strings.Join(body, "\n")
@@ -161,11 +166,28 @@ func epicVerifierPrompt(
 			requirementsHeading,
 		},
 		requirementLines(epic.Requirements, ids),
+		reviewScopeLines(epic),
 		[]string{EpicDeclaredHeading},
 		bullets(EpicGateChangeItems(epic.Tasks)),
 		findingLines(base, revision, finding, runs),
 	)
 	return VerifierRole() + "\n" + strings.Join(body, "\n")
+}
+
+// reviewScopeLines carries the owner's terms independently of the writer's
+// declarations. A planner or controller record cannot authorize a departure.
+func reviewScopeLines(epic store.ChangeRow) []string {
+	var lines []string
+	if len(epic.Exclusions) != 0 {
+		lines = append(lines, "Must Not Ship:")
+		lines = append(lines, bullets(epic.Exclusions)...)
+	}
+	for _, d := range epic.Decisions {
+		if d.Maker.By == store.MakerOwner {
+			lines = append(lines, "Owner "+d.ID+": "+d.Text)
+		}
+	}
+	return lines
 }
 
 // testRunsHeading opens the test runs a finding's verifier prompt carries when the reviewer that raised it asked for

@@ -93,6 +93,7 @@ func TestVerifierPromptCarriesRoleTaskRequirementsRangeAndFinding(t *testing.T) 
 		VerifierRole(),
 		"Task T4 of epic repo/epic-x (Build the task): Render brief",
 		"Deliverable: brief.go",
+		"Owned files:", "- none", "Test changes:", "- none",
 		reviewDeclared,
 		"- internal/enginehost/record.go: check_changed fails on a -race report in stoppedTasks",
 		"Requirements:",
@@ -227,6 +228,26 @@ func TestReadOnlyRolesForbidTheRecipesThatRewriteTrackedFiles(t *testing.T) {
 		}
 		if strings.Contains(role, "`just ") {
 			t.Errorf("%s role names a just recipe of one repository", name)
+		}
+	}
+}
+
+func TestReviewScopeTravelsWithTheDecision(t *testing.T) {
+	t.Parallel()
+	epic, task := verifierEpic(), verifierTask()
+	epic.Exclusions = []string{"never publish a preview"}
+	epic.Decisions = []store.EpicDecision{
+		{ID: "D1", Maker: store.Maker{By: store.MakerOwner}, Text: "keep the private mode"},
+		{ID: "D2", Maker: store.Maker{By: ""}, Text: "unrelated internal report"},
+	}
+	for name, prompt := range map[string]string{
+		"review": ReviewPrompt(epic, task, "floor", "base", "revision", store.StepCheck{}, nil),
+		"task":   VerifierPrompt(epic, task, "base", "revision", verifierFinding(), nil),
+		"epic":   epicVerifierPrompt(epic, "base", "revision", verifierFinding(), nil),
+		"design": DesignJudgePrompt(epic, task),
+	} {
+		if !strings.Contains(prompt, "never publish a preview") || !strings.Contains(prompt, "keep the private mode") || strings.Contains(prompt, "unrelated internal report") {
+			t.Errorf("%s does not isolate the owner scope", name)
 		}
 	}
 }

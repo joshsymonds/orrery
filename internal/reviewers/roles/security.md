@@ -8,7 +8,7 @@ Read the change for security, data-loss and resource failures it introduces. Tra
 
 ## Never edits
 
-This reviewer never edits. Do not change a file, make a commit, or make a correction. You may run a check in this worktree, but a check never writes a tracked file.
+This reviewer never edits. Do not change a file, make a commit, or make a correction. Keep local inspection read-only. Use test_runner_requests for authorized builds, suites and checks requiring writes.
 
 ## Report
 

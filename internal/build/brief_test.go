@@ -88,8 +88,8 @@ const briefGuardAndGate = "Outside those test changes, orreryd's guard refuses a
 	"its reason, as the owned files rule says.\n"
 
 // reviewDeclared heads the declared gate-needed changes in the prompts of a task's reviewers and verifiers.
-const reviewDeclared = "Gate-needed changes the implementer declared (each is in scope, though the Deliverable does not " +
-	"name it, when the task's gate or evidence cannot pass without it and it is no larger than that need):"
+const reviewDeclared = "Gate-needed changes the implementer declared (independently check necessity, " +
+	"proportionality and the owner agreement):"
 
 // The lines of a brief, by position: the first headLines, the standing rules after them (standingLines long, the
 // heading and its six bullets), and the last closingLines, the closing instructions. briefRest pins every other line
@@ -323,6 +323,7 @@ func TestReviewPromptNamesRangeFilesAndRequirements(t *testing.T) {
 		"Requirements:\n" +
 		"- R3: three\n" +
 		"- R1: one\n" +
+		"Must Not Ship:\n- no network\n" +
 		reviewEvidenceHeading + "\n" +
 		"- T4: the brief renders (capture: scripts/in-devenv -c 'go test -run Brief ./internal/build/')\n" +
 		"The change under review is base1..rev1; this worktree is checked out at rev1. Inspect it with `git diff base1 rev1`."
@@ -356,6 +357,7 @@ func TestReviewPromptListsOnlyTheTasksOwnEvidence(t *testing.T) {
 		"- R2: two\n" +
 		"- R3: three\n" +
 		"- R4: four\n" +
+		"Must Not Ship:\n- no network\n" +
 		reviewEvidenceHeading + "\n" +
 		"- none\n" +
 		"The change under review"

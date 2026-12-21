@@ -34,6 +34,7 @@ func TestTaskRepairsFloorPromptCarriesTheTasksChangeNotARequirementCapture(t *te
 		"- none\n" +
 		"Requirements:\n" +
 		"- R1: one\n" +
+		"Must Not Ship:\n- no network\n" +
 		reviewEvidenceHeading + "\n" +
 		"- T4: the brief renders (capture: scripts/in-devenv -c 'go test -run Brief ./internal/build/')\n" +
 		"The change under review is base-9..rev-9; this worktree is checked out at rev-9. " +

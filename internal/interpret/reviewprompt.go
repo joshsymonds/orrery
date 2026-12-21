@@ -125,11 +125,14 @@ func closurePrompt(
 	if len(decisions) == 0 {
 		decisions = []string{"- none"}
 	}
+	var exclusions []string
+	if len(epic.Exclusions) != 0 {
+		exclusions = append([]string{"Must Not Ship:"}, epicStageBullets(epic.Exclusions)...)
+	}
 	body := slices.Concat(
-		[]string{
-			fmt.Sprintf("The change is %s..%s; this worktree is checked out at %s.", frozen, revision, revision),
-			"Recorded decisions by maker:",
-		},
+		[]string{fmt.Sprintf("The change is %s..%s; this worktree is checked out at %s.", frozen, revision, revision)},
+		exclusions,
+		[]string{"Recorded decisions by maker:"},
 		decisions,
 		[]string{
 			"Finding " + finding.ID + ": " + finding.Claim,
