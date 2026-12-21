@@ -1175,12 +1175,14 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 			lines = r.countLinesOf(ctx, commit)
 		}
 	}
-	if schemaErr == nil && !r.checkedImplementer() {
-		checks, verdict, value = r.valueChecks(ctx, round, value, checks)
-	}
-	// A Stop or shutdown interrupted a check. Leave the round for restart.
-	if schemaErr == nil && ctx.Err() != nil {
-		return false
+	if schemaErr == nil {
+		if !r.checkedImplementer() {
+			checks, verdict, value = r.valueChecks(ctx, round, value, checks)
+		}
+		// A Stop or shutdown interrupted a check. Leave the round for restart.
+		if ctx.Err() != nil {
+			return false
+		}
 	}
 	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks, Lines: lines}
 	if err := r.commitReturn(ctx, round, ret); err != nil {

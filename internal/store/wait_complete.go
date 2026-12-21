@@ -43,8 +43,8 @@ func (s *Store) CompleteTurnEndingWait(
 				)
 			}
 			by := fmt.Sprintf("planner turn %d (plan complete)", turn)
-			if err := endStandingWait(ctx, queries, epic, by, at); err != nil {
-				return err
+			if waitErr := endStandingWait(ctx, queries, epic, by, at); waitErr != nil {
+				return waitErr
 			}
 			plan.Outline += fmt.Sprintf(" · ended wait for %q", wait.Words)
 		}
