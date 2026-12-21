@@ -339,7 +339,7 @@ func (s *ProofRunStore) Retain(
 	id string,
 	obs *v1.ProofRecord_Observation,
 ) error {
-	_, err := s.mutate(ctx, event, "retain", []any{id, obs}, func(mutation *runMutation) error {
+	_, err := s.mutate(ctx, event, retainOp, []any{id, obs}, func(mutation *runMutation) error {
 		work := mutation.work
 		if obs == nil || work.State != proofRunning || obs.GetAttemptId() != work.Attempt.GetAttemptId() ||
 			!proto.Equal(obs, mutation.record(id).GetObservation()) ||

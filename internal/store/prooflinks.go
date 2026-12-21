@@ -174,14 +174,14 @@ func (g *proofGraph) observation(ctx context.Context, record *proof.Record) erro
 		return proof.ErrStale
 	}
 	attempt := g.nodes[obs.AttemptId].GetAttempt()
-	if ownerErr := g.checkManaged(ctx, obs.AttemptId, "retain"); ownerErr != nil {
+	if ownerErr := g.checkManaged(ctx, obs.AttemptId, retainOp); ownerErr != nil {
 		return ownerErr
 	}
 	if obs.ManifestId != attempt.ManifestId || !validOutcome(obs.Integrity) {
 		return proof.ErrInvalid
 	}
 	for _, other := range g.nodes {
-		if g.runOp != "retain" && other != record && other.GetObservation().GetAttemptId() == obs.AttemptId {
+		if g.runOp != retainOp && other != record && other.GetObservation().GetAttemptId() == obs.AttemptId {
 			return proof.ErrConflict
 		}
 	}

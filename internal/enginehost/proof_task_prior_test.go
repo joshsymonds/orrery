@@ -98,7 +98,7 @@ func checkWriterComparison(t *testing.T, b, c proof.ResolvedInputs) {
 	if _, _, err := f.assess(t); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"small/a.go", b.Receiver.Scope.Candidate, c.Receiver.Scope.Candidate, "reopens the affected work"} {
+	for _, want := range []string{`Changed Sources (1, preview): ["small/a.go"]`, b.Receiver.Scope.Candidate, c.Receiver.Scope.Candidate, "reopens the affected work"} {
 		if !strings.Contains(f.probe.starts[0].Prompt, want) {
 			t.Errorf("missing %s from source comparison", want)
 		}

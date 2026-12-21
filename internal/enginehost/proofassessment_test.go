@@ -153,6 +153,13 @@ func TestBatchAssessmentFallsBackOnlyBeforeAsking(t *testing.T) {
 		var wg sync.WaitGroup
 		for i, c := range f.claims {
 			wg.Go(func() {
+				app := f.claims[0].Judgment.Request.GetRequest().GetApplicability()
+				if !strings.Contains(
+					f.probe.starts[0].Prompt,
+					fmt.Sprintf("Preview for manifests %q and %q", app.SourceManifestId, app.ReceiverManifestId),
+				) {
+					t.Error("source preview is not bound to its manifest pair")
+				}
 				single := newAssessFixture(assessApplies)
 				d, v, err := single.model.AssessProof(ctx, c.Judgment, c.Expectation)
 				starts := single.probe.starts
@@ -247,6 +254,13 @@ func TestRevisionAssessmentNamesSource(t *testing.T) {
 	}
 	if _, err := f.model.AssessProofs(t.Context(), f.claims); err != nil {
 		t.Fatal(err)
+	}
+	app := f.claims[0].Judgment.Request.GetRequest().GetApplicability()
+	if !strings.Contains(
+		f.probe.starts[0].Prompt,
+		fmt.Sprintf("Preview for manifests %q and %q", app.SourceManifestId, app.ReceiverManifestId),
+	) {
+		t.Error("source preview is not bound to its manifest pair")
 	}
 	single := newAssessFixture(assessApplies)
 	single.judgment.Request.GetRequest().GetApplicability().Source.Scope.Candidate = "prior-commit"

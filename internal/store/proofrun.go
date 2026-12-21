@@ -290,7 +290,7 @@ func checkRunBatch(op string, records []*proof.Record) error {
 			results++
 		}
 	}
-	if attempts > 1 || attempts == 1 && op != "start" || observations > 1 || observations == 1 && op != "retain" ||
+	if attempts > 1 || attempts == 1 && op != "start" || observations > 1 || observations == 1 && op != retainOp ||
 		op == "complete" && results != 1 {
 		return proof.ErrInvalid
 	}
@@ -314,6 +314,7 @@ func (mutation *runMutation) freshWork(ex *v1.ProofRecord_Execution) (bool, erro
 
 const (
 	proofRunning = "running"
+	retainOp     = "retain"
 	proofLost    = "lost"
 )
 

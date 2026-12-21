@@ -56,6 +56,7 @@ const (
 	typecheck       = "web-typecheck"
 	androidName     = "android"
 	lintTask        = "lintDebug"
+	jvmTask         = "test"
 	webGenerate     = "web-generate"
 	androidGenerate = "android-generate"
 	stories         = "web-stories"
@@ -470,7 +471,7 @@ func (s *step) android(ctx context.Context) {
 		path = build + "reports/lint-results-debug.xml"
 	}
 	if task == "android-jvm-test" {
-		task = "test"
+		task = jvmTask
 		path = build + "test-results"
 	}
 	if !s.remove(path) {
@@ -481,13 +482,13 @@ func (s *step) android(ctx context.Context) {
 		args = append([]string{"scripts/box-cache.sh", androidName, cache}, args...)
 	}
 	if !s.run(ctx, args...) {
-		if task == "test" && s.State == failed {
+		if task == jvmTask && s.State == failed {
 			s.Reason = gradleFailure(s.stdout, s.Reason)
 		}
 		return
 	}
 	switch task {
-	case "test":
+	case jvmTask:
 		s.jvm(path)
 	case lintTask:
 		s.file(path)

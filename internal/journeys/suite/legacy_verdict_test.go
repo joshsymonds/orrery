@@ -242,7 +242,13 @@ func legacyTrace(t *testing.T, v legacyVariant) []journeys.Event {
 	if v.tools != nil {
 		read.End, read.Reason = "failed", legacyRefusal
 		events := []journeys.Event{
-			{Source: "planner", Kind: journeys.Recovery, Name: "review-restriction", Phase: "end", Data: []byte(legacyStep)},
+			{
+				Source: "planner",
+				Kind:   journeys.Recovery,
+				Name:   "review-restriction",
+				Phase:  "end",
+				Data:   []byte(legacyStep),
+			},
 			{Source: "owner", Kind: journeys.Intervention, Name: "hold-restricted-review", Phase: "end"},
 			{Source: "director", Kind: journeys.Tool, Name: legacyReadEvent, Phase: "end", Data: routeJSON(t, read)},
 			{Source: "director", Kind: journeys.Protocol, Name: "restricted-on-hold", Phase: "end"},

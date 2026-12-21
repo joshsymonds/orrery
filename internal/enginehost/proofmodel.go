@@ -612,7 +612,12 @@ func revisionQuestion(j proof.Judgment, question string) string {
 		question,
 		source,
 		target,
-		sourceChanges(j.Citations, app.SourceManifestId, app.ReceiverManifestId),
+		fmt.Sprintf(
+			"Preview for manifests %q and %q. %s",
+			app.SourceManifestId,
+			app.ReceiverManifestId,
+			sourceChanges(j.Citations, app.SourceManifestId, app.ReceiverManifestId),
+		),
 		changedInputs,
 	)
 }
@@ -849,9 +854,11 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 			Risks:       sel.Risks,
 			Prior:       selectionPriorIDs(j),
 		}
-		if _, detail, ok := strings.Cut(req.Reason, pendingClaimReason); ok && !slices.Contains(row.Risks, req.Reason) {
+		if _, detail, ok := strings.Cut(req.Reason, pendingClaimReason); ok {
 			row.Exclusion = true
-			row.Risks = append(slices.Clone(row.Risks), pendingClaimReason+detail)
+			if !slices.Contains(row.Risks, req.Reason) {
+				row.Risks = append(slices.Clone(row.Risks), pendingClaimReason+detail)
+			}
 		}
 		rows[i] = row
 	}

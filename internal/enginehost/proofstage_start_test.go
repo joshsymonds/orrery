@@ -468,3 +468,32 @@ type citationModel struct{ answer *proof.Record }
 func (m *citationModel) DecideSelections(context.Context, []proof.Judgment) ([]*proof.Record, error) {
 	return []*proof.Record{m.answer}, nil
 }
+
+func TestFocusedPendingClaimExclusions(t *testing.T) {
+	t.Parallel()
+	rig, b := changedGate(t)
+	close(b.release)
+	b.batch = []string{exclusionBatch}
+	model, ok := rig.replay.host.Services.Model.(ProofModel)
+	if !ok {
+		t.Fatal("missing verifier")
+	}
+	rows := make([]proof.Judgment, 2)
+	for i, m := range changedReaders(t, rig.replay, "scans", 2, 0) {
+		p, err := rig.driver.prepareSelection(t.Context(), rig.replay.auth, rig.key, rig.in, m, &StageOutcome{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := p.judgment
+		row.Request.Reason = pendingClaimReason + " the first composed task. Focused reassessment."
+		row.Request.GetRequest().GetSelection().Risks = []string{row.Request.Reason}
+		rows[i] = row
+	}
+	if _, err := model.DecideSelections(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(b.prompts[0], `"Exclusion":true`) != len(rows) ||
+		strings.Count(b.prompts[0], pendingClaimReason) != len(rows) {
+		t.Fatal("each focused row needs an exclusion and one explanation")
+	}
+}

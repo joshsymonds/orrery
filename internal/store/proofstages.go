@@ -303,7 +303,7 @@ func (g *proofGraph) baselineReceipt() bool {
 		return false
 	}
 	switch g.runOp {
-	case "retain", "complete":
+	case retainOp, "complete":
 		return true
 	case "":
 		// Ownership refresh and receiver progress have no records. Only

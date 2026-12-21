@@ -157,3 +157,59 @@ gate or baseline. It now counts one. In a mixed gate only the immediate
 offer shares the inventory. After judgment, upon a fresh request and at
 launch the resolver still measures again. Authorization can still be
 withdrawn between inventory and reservation.
+
+The live gate at `1d403053d` repeated the pattern on the old controller.
+Selection step `9a092379` took 393 seconds for the same prompt size and
+returned 35,274 bytes. The writer reported one failed test out of 3,396.
+The 466-byte Gradle stderr gave the count. The 267,900-byte stdout in
+observation `1ac8eb53`, artifact `000011-stdout`, named
+`HostsDroidOfflineRowsTest.aConversationRowOnAnOfflineHostDrawsOfflineAndTheLastHeardLine`
+and an assertion at `HostsDroidOfflineRowsTest.kt:291`. The project reporter
+now includes a failing witness and location in the member reason without
+expanding the engine's read budget or changing the exit result.
+
+### Reproduction in the development shell
+
+Run these in a clean worktree with PostgreSQL fixtures. The model responses
+are scripted. The real-reporter test edits Go source inside a selected package
+and checks that the prompt identifies the edit even when the selection
+remains comparable.
+
+```sh
+go test -count=1 -run 'Test(MandatoryGroup|ReaderReassessment|OrdinaryReservation|MixedGateReservation|IndependentPrior|MeasuredWriter|RevisionAssessment|WriterCommandSeries)' ./internal/enginehost
+go test -count=1 -run 'Test(WriterCandidate|WriterPrior|ProductionParallelBaselines)' ./cmd/orreryd
+go test -count=1 -run 'Test(MemberCommandSeries|Series)' ./internal/grants
+go test -count=1 -run TestAndroidFailedWitness ./scripts/proofproject
+scripts/test-journeys all
+```
+
+Five consecutive writer candidates can share one physical run when the
+verifier establishes coverage each time. Reversing the order of two final
+judgments, retiring a producer or intermediate citation and interrupting a
+round before measurement exercise the cases where the old pass is unsafe.
+A second fixture overlaps two baseline captures and judgments during a
+change of approach. Both serial and parallel paths keep their receipts over
+a pause and start the writer once after resume.
+
+One Warden decision covered three exact commands with three separate grants
+in the broker fixture. A fourth required review. The command service ran two
+different shell commands under one ruling. Series are optional and require
+the writer to propose the actual argv and common estimates.
+
+The CLI Journey used 68 discovery calls, down from 71, with the same 11
+recipe runs. The restricted reviewer Journey now requires the planner and
+Director to identify the same single failed start. The second launch became
+obsolete when failure to start went directly to planning.
+
+The combined delivery Journey twice timed out after 240 seconds. The first
+Change had shipped. Shipper still treated the second Change's retained
+dependency list as an active hold. The controller already checks the
+predecessors before leaving the held phase. Checking the phase at shipping
+preserves the dependency record and let the unchanged 16 assertions pass
+in 24.08 seconds in isolation.
+
+The integrated run at `52fd4f1e7` passed all 48 Journeys and eight controls
+in 148.455 seconds. The combined case took 42.48 seconds in that concurrent
+run. Follow-up prompt tests cover a second judgment on pending claims,
+binding a source preview to its manifest pair and identifying a single
+changed Go path in the measured inventory.
