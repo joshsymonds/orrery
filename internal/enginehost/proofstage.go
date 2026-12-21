@@ -53,6 +53,7 @@ type StageInventory struct {
 
 // StageMember describes one authorized receiver and measured execution.
 type StageMember struct {
+	priorUnavailable        string
 	primaryPhase            bool
 	previousRevision        int64
 	watchable               bool
@@ -670,6 +671,9 @@ func (d ProofStageDriver) selection(
 		ObligationIds: []string{member.Obligation.Id},
 		ManifestIds:   []string{ex.ManifestId},
 		Risks:         slices.Clone(member.Set.Inputs.Unknowns),
+	}
+	if member.priorUnavailable != "" {
+		sel.Risks = append(sel.Risks, member.priorUnavailable)
 	}
 	if member.producer.Stage != "" {
 		sel.Risks = append(sel.Risks, focus)
@@ -1607,6 +1611,11 @@ func (d ProofStageDriver) populatePriors(
 		return fmt.Errorf("find prior observations: %w", err)
 	}
 	in.attachPriors(priors.ByObligation, waiting)
+	for i, member := range in.Members {
+		if _, eligible := inputs[member.Set.Inputs.Receiver.Obligation]; eligible {
+			in.Members[i].priorUnavailable = priors.Unavailable
+		}
+	}
 	return nil
 }
 

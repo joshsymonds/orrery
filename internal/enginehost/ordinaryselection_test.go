@@ -133,11 +133,11 @@ func TestWriterPriorFenceInDecision(t *testing.T) {
 	in, _, p := ordinarySelectionInventory()
 	in.Binding.Checks = []proof.BoundCheck{{Phase: "green"}}
 	p.host.Ledger = unavailableWriterRegistration{p}
-	d := ProofStageDriver{Runs:p.host}
+	d := ProofStageDriver{Runs: p.host}
 	if err := d.populatePriors(t.Context(), p.auth, in, nil); err != nil {
 		t.Fatal(err)
 	}
-	row := pendingSelection{member:in.Members[0]}
+	row := pendingSelection{member: in.Members[0]}
 	if got := row.onlyExecution(in); got.GetAction() != string(kinds.ActRun) ||
 		!strings.Contains(got.GetReason(), "unreadable registration") {
 		t.Fatalf("missing fresh run and reason: %v", got)
@@ -153,5 +153,5 @@ func (unavailableWriterRegistration) StagePriors(
 	[]proof.StageProgress,
 	map[string]proof.CheckProducer,
 ) (proof.PriorOffers, error) {
-	return proof.PriorOffers{Unavailable:"unreadable registration"}, nil
+	return proof.PriorOffers{Unavailable: "unreadable registration"}, nil
 }

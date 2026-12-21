@@ -38,7 +38,7 @@ type RecordedObservation struct {
 // from gaps in the inputs of a new measurement.
 type PriorOffers struct {
 	ByObligation map[string][]RecordedObservation
-	Unavailable string
+	Unavailable  string
 }
 
 // SelectionInput binds a selection request to its alternatives and prior evidence.

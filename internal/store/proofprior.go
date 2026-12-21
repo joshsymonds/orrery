@@ -31,7 +31,7 @@ func (s *Store) StagePriors(
 		return proof.PriorOffers{}, nil
 	}
 	out := make(map[string][]proof.RecordedObservation)
-	offers := proof.PriorOffers{ByObligation:out}
+	offers := proof.PriorOffers{ByObligation: out}
 	err := s.withApplication(
 		ctx,
 		auth.Access,
@@ -39,7 +39,9 @@ func (s *Store) StagePriors(
 		func(ctx context.Context, g *proofGraph) error {
 			if key.Stage == writerGateStage {
 				g.writerLog = s.read.slow.logger
-				return g.writerPriors(ctx, auth, inputs, out)
+				err := g.writerPriors(ctx, auth, inputs, out)
+				offers.Unavailable = g.writerGap
+				return err
 			}
 			for _, row := range candidates {
 				prior, err := g.priorCandidate(ctx, auth.Isolation, inputs[row.Obligation], row)

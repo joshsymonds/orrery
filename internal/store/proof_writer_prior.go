@@ -85,7 +85,8 @@ func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []w
 		if order == 0 {
 			// Registrations have no write sequence. An interrupted turn fences
 			// older offers. A later registration in this same turn cannot
-			// retroactively revoke a citation already made by this receiver.
+			// retroactively revoke a settled citation. A saved choice with
+			// no settlement yet must still qualify on the next offer.
 			turn := compareWriterTurn(spec, want)
 			if turn > 0 || turn == 0 && !offering {
 				continue
@@ -105,6 +106,7 @@ func (g *proofGraph) badWriterRegistration(ctx context.Context, id string, offer
 	if !offering {
 		return proof.ErrIntegrity
 	}
+	g.writerGap = "Prior checks unavailable due to an unreadable writer registration."
 	if g.writerLog != nil {
 		g.writerLog.WarnContext(ctx, "unreadable writer registration prevents offering prior checks", "activation", id)
 	}
@@ -236,16 +238,16 @@ func (g *proofGraph) writerHistory(ctx context.Context, offering bool) ([]writer
 	}
 	// Load the receiver in the same snapshot. A settled receipt is
 	// bounded by its own review, never by the first inventory write.
-	key := g.owner.key.Key()
-	rows, err := g.q.CurrentStageProgress(ctx, append(keys, key))
+	current := g.owner.key.Key()
+	rows, err := g.q.CurrentStageProgress(ctx, append(keys, current))
 	if err != nil {
 		return nil, proofLookupError(err)
 	}
 	g.writerSettled = make(map[string]int64)
 	for _, row := range rows {
-		if row.StageKey == key {
+		if row.StageKey == current {
 			p := progressOf(g.owner.key.Activation, row)
-			if p.Disposition == proof.Settled {
+			if !offering && p.Disposition == proof.Settled {
 				g.writerSettled[row.Obligation] = g.writerReviews[p.VerdictID]
 			}
 			continue

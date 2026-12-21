@@ -23,12 +23,16 @@ func (p *pendingSelection) onlyExecution(in StageInventory) *v1.ProofRecord_Disp
 		!in.Binding.Scope.Required || !slices.Contains(in.Binding.Scope.Phases, m.Set.Inputs.Receiver.GetPhase()) {
 		return nil
 	}
+	reason := "Controller forced execution: the binding requires this measurement and no eligible observation " +
+		"or matching producer is available. Compatible required members can run together. Credit still requires an assessment of the actual result."
+	if m.priorUnavailable != "" {
+		reason += " " + m.priorUnavailable
+	}
 	return &v1.ProofRecord_Disposition{
 		ObligationId: m.Obligation.Id,
 		State:        v1.ProofRecord_OUTCOME_PENDING,
 		Action:       string(kinds.ActRun),
-		Reason: "Controller forced execution: the binding requires this measurement and no eligible observation " +
-			"or matching producer is available. Compatible required members can run together. Credit still requires an assessment of the actual result.",
+		Reason:       reason,
 		Coverage: &v1.ProofRecord_Coverage{
 			Kind:    "obligations",
 			Basis:   forcedExecutionBasis,
