@@ -9,8 +9,8 @@ tasks, runs and proofs already exist.
 
 ## Sharing reviewed checks
 
-The daemon builds the inventory in ProofStageDriver.RunBinding. The verifier
-chooses a separate sample per row and explains why. A cost caveat alone need
+The daemon builds the inventory in ProofStageDriver.RunBinding. When a row has a
+selection decision, the verifier can request a separate sample and explain why. A cost caveat alone need
 not split a compatible run. Old decisions with unscoped doubts remain separate.
 Freshness, coverage gaps, unknown inputs and independent measurements still
 prevent grouping. A run waits only for compatible rows already in the inventory.

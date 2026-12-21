@@ -213,3 +213,29 @@ in 148.455 seconds. The combined case took 42.48 seconds in that concurrent
 run. Follow-up prompt tests cover a second judgment on pending claims,
 binding a source preview to its manifest pair and identifying a single
 changed Go path in the measured inventory.
+
+### Final review of selection and citation timing
+
+On the required first measurement with two fully measured compatible
+members, the production controller fixture now counts zero selection starts,
+one physical launch and one assessment with two verdicts. A second binding
+with an eligible prior still takes a selection turn. The sampling fixture
+offers prior observations to both members and checks both decisions. An
+independent request or unscoped doubt requires two new launches. A cost
+caveat alone permits one. A refusal still leaves its own claim unresolved.
+
+The first inventory write orders registrations. It cannot freeze a reuse
+decision while the model is considering it. A delayed failure during
+selection reproduced two physical launches where three were needed. Recheck
+the committed reviews through settlement. If that failure arrives after
+settlement, the same test requires the two launches and preserves the receipt.
+A saved selection whose producer disappears before settlement gets a new
+decision on resume. An unreadable historical registration prevents offering
+a prior and is logged. Validation of a citation still requires integrity.
+
+Reproduce these cases alongside the commands above.
+
+```sh
+go test -count=1 -run 'Test(ReleaseSourceWork|ReleaseEvidenceProtocolSkew|ReviewedGroupSamplePolicy|ProofWorkCounts|WriterPrior|BatchAssessment)' ./cmd/orreryd
+go test -count=1 -run TestWriterRegistrationIntegrity ./internal/store
+```
