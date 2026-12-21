@@ -3,6 +3,7 @@ package director
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
 
+// The repair stays inside the original owner agreement.
 const (
 	RepairID     = "greeting-5e11a2b/check-nonempty"
 	RepairTitle  = "Replace the vacuous TestNonempty assertion"
@@ -30,6 +32,7 @@ func ProposeRepair(ctx context.Context, call Call, repo, host string, when time.
 	})
 }
 
+// ExtractRepair revises only the Plan after reading the live request.
 func ExtractRepair(ctx context.Context, call Call, repo string) error {
 	current, err := readSummary(ctx, call)
 	if err != nil || current.version != 1 || current.plan != 1 || current.pendingSeq != 0 {
@@ -51,11 +54,11 @@ func ExtractRepair(ctx context.Context, call Call, repo string) error {
 	req := c.Requirements[0]
 	req.Text = c.Intent
 	req.Item.Tests = []string{"nonempty_test.go"}
-	req.Item.Capture = []string{envCommand, "go", "test", "-count=1", "-v", testRunFlag, "^TestNonempty$", "."}
+	req.Item.Capture[len(req.Item.Capture)-2] = "^TestNonempty$"
 	req.Item.Conclusion = c.Intent
 	spec, err := protojson.Marshal(c)
 	if err != nil {
-		return err
+		return fmt.Errorf("encode repair: %w", err)
 	}
 	const why = "The assertion can be corrected independently of the new word. Keep the original writer and proof."
 	plan, err := protojson.Marshal(&v1.DeliveryPlan{Reason: why, Changes: []*v1.DeliveryChange{
@@ -64,7 +67,7 @@ func ExtractRepair(ctx context.Context, call Call, repo string) error {
 			Contributes: []string{requirement}, Specification: string(spec), Reason: why},
 	}})
 	if err != nil {
-		return err
+		return fmt.Errorf("encode repair: %w", err)
 	}
 	_, err = tool(
 		ctx,

@@ -7,7 +7,7 @@ import (
 )
 
 // The elapsed time includes waits, starting at Change creation.
-func (p DeliveryProgress) header() string {
+func (p *DeliveryProgress) header() string {
 	header := p.Change + " " + p.Phase
 	if !p.Created.IsZero() && !p.At.Before(p.Created) {
 		header += " elapsed " + p.At.Sub(p.Created).Truncate(time.Second).String()
@@ -32,7 +32,7 @@ func (p DeliveryProgress) header() string {
 
 // Lines summarizes progress for the Planner and Director. Only the display
 // is shortened, never the returned counts or the stored graph.
-func (p DeliveryProgress) Lines() []string {
+func (p *DeliveryProgress) Lines() []string {
 	lines := []string{p.header(), fmt.Sprintf("%d model step starts%s", p.Starts, progressCounts(p.ByRole))}
 	if len(p.WaitingFor) > 0 {
 		lines = append(lines, "Changes we are waiting for: "+progressChanges(p.WaitingFor))
@@ -82,7 +82,7 @@ func progressWaits(holds []ProgressWait) string {
 	return "Task holds: " + waits.String()
 }
 
-func (w ProgressWait) line() string {
+func (w *ProgressWait) line() string {
 	line := fmt.Sprintf("T%d", w.Task)
 	if len(w.DependsOn) > 0 {
 		line += " depends_on " + progressIDs(w.DependsOn)

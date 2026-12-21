@@ -244,8 +244,9 @@ func TestDeliveryDetourCounter(t *testing.T) {
 func TestDeliveryDetourRecoveryEvidence(t *testing.T) {
 	t.Parallel()
 	var review strings.Builder
-	var events []journeys.Event
-	for i, task := range detourRestart.assignments() {
+	tasks := detourRestart.assignments()
+	events := make([]journeys.Event, 0, 3*len(tasks))
+	for i, task := range tasks {
 		base, tip := wakeCandidate, fanoutCommit(fmt.Sprint(i+1))
 		red := fmt.Sprintf("%032d", 2*i+1)
 		argv, err := json.Marshal(task.assignment().Evidence.Capture)

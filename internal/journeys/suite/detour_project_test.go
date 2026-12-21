@@ -69,6 +69,8 @@ func render(entries []string) string { return report(entries).render() }`,
 		},
 	}
 	switch v {
+	case detourHappy, detourRestart:
+		// Both use the original fixture.
 	case detourRequired:
 		tasks[1].goal = "Render the weekly ledger in order, counting a retried Friday only once."
 		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
@@ -182,7 +184,8 @@ func (v reportVariant) plan() ([]byte, error) {
 		Gate:         workflow.Gate,
 		Evidence:     fanoutItem("TestAccounting", "accounting_test.go"),
 	}
-	tasks := []*planner.Task{parent}
+	tasks := make([]*planner.Task, 1, 4)
+	tasks[0] = parent
 	for _, r := range v.assignments()[:3] {
 		task := r.assignment()
 		task.DependsOn = []string{parent.Title}
@@ -205,8 +208,9 @@ type reportDependent struct {
 }
 
 func (v reportVariant) splitPlan() ([]byte, error) {
-	var tasks []map[string]any
-	for _, r := range v.assignments()[3:] {
+	children := v.assignments()[3:]
+	tasks := make([]map[string]any, 0, len(children))
+	for _, r := range children {
 		a := r.assignment()
 		tasks = append(tasks, map[string]any{
 			"title": a.Title, "deliverable": a.Deliverable, "files": a.Files, "test_changes": a.TestChanges,

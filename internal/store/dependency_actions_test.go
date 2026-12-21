@@ -320,7 +320,11 @@ func TestDependencyReviewStaleSibling(t *testing.T) {
 	t.Parallel()
 	s := dependencyStore(t)
 	ctx := t.Context()
-	if _, err := s.fixtureExec(ctx, "UPDATE epic_tasks SET stage='implement', attempt=1 WHERE epic=$1 AND seq=3", climbEpic); err != nil {
+	if _, err := s.fixtureExec(
+		ctx,
+		"UPDATE epic_tasks SET stage='implement', attempt=1 WHERE epic=$1 AND seq=3",
+		climbEpic,
+	); err != nil {
 		t.Fatal(err)
 	}
 	actions := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{}), dependencyRevision(2, []int64{4}))
@@ -341,7 +345,11 @@ func TestDependencyReviewReopened(t *testing.T) {
 	t.Parallel()
 	s := dependencyStore(t)
 	ctx := t.Context()
-	if _, err := s.fixtureExec(ctx, "UPDATE epic_tasks SET stage='implement', attempt=1, generation=1 WHERE epic=$1 AND seq=3", climbEpic); err != nil {
+	if _, err := s.fixtureExec(
+		ctx,
+		"UPDATE epic_tasks SET stage='implement', attempt=1, generation=1 WHERE epic=$1 AND seq=3",
+		climbEpic,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_rungs
@@ -360,7 +368,11 @@ func TestDependencyReviewReopened(t *testing.T) {
 
 func TestDependencyReviewSplitOrdering(t *testing.T) {
 	t.Parallel()
-	tasks := []ChangeTask{{Seq: 1, Status: taskOpen}, {Seq: 2, Status: taskOpen, DependsOn: []int64{1}}, {Seq: 3, Status: taskOpen}}
+	tasks := []ChangeTask{
+		{Seq: 1, Status: taskOpen},
+		{Seq: 2, Status: taskOpen, DependsOn: []int64{1}},
+		{Seq: 3, Status: taskOpen},
+	}
 	split := EpicActionInput{Kind: ActionSplit, Task: 1}
 	edit := dependencyRevision(2, []int64{3})
 	if err := CheckDependencyActions(tasks, []EpicActionInput{split, edit}); err == nil {
@@ -375,7 +387,11 @@ func TestDependencyReviewDoneButNotIntegrated(t *testing.T) {
 	t.Parallel()
 	s := dependencyStore(t)
 	ctx := t.Context()
-	if _, err := s.fixtureExec(ctx, "UPDATE epic_tasks SET status='done' WHERE epic=$1 AND seq=1", climbEpic); err != nil {
+	if _, err := s.fixtureExec(
+		ctx,
+		"UPDATE epic_tasks SET status='done' WHERE epic=$1 AND seq=1",
+		climbEpic,
+	); err != nil {
 		t.Fatal(err)
 	}
 	a := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{4}))[0]

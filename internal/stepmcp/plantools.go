@@ -165,6 +165,10 @@ func (a planGetArgs) referenceResult(data []byte) (ToolResult, error) {
 	return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 }
 
+func (a planGetArgs) liveChangeOnly() bool {
+	return a.Change != "" && a.Key == "" && a.Snapshot == "" && a.Plan == 0 && a.Version == 0
+}
+
 func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 	if len(nonEmpty([]string{a.Design, a.Contract, a.Change})) != 1 {
 		return nil, errors.New("give exactly one design, contract or change")
@@ -180,7 +184,7 @@ func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 	}
 	switch a.Part {
 	case planProgressPart:
-		if a.Change == "" || a.Key != "" || a.Snapshot != "" || a.Plan != 0 || a.Version != 0 {
+		if !a.liveChangeOnly() {
 			return nil, errors.New("part progress needs a Change id alone for current work")
 		}
 	case partRequirement, planChangePart, partDecision, planBlueprintPart, planOwnerBlueprintPart, planReferencePart:

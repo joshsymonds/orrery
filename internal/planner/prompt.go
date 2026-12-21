@@ -105,7 +105,7 @@ func Prompt(
 	WriteSection(&out, "Open questions", questionLines(epic.Questions))
 	WriteSection(&out, "Advice followed", followLines(follows))
 	WriteSection(&out, "Tasks", summaryTaskLines(epic.Tasks, triggers, held.Progress.ImplementTimes))
-	if turn > 1 || len(epic.Tasks) > 0 || held.Progress.Contract != "" || held.Progress.Starts > 0 {
+	if showProgress(turn, epic.Tasks, held.Progress) {
 		WriteSection(&out, "Delivery progress", progressLines(held.Progress, epic.Tasks))
 	}
 	WriteSection(&out, "Unclaimed requirements", unclaimedLines(unclaimedIDs(epic.Requirements), epic.Tasks))
@@ -727,6 +727,10 @@ type chainEnd struct {
 
 // Keep the static graph separate from current blockers. A long declared chain can
 // include work that has already integrated.
+func showProgress(turn int64, tasks []store.ChangeTask, p store.DeliveryProgress) bool {
+	return turn > 1 || len(tasks) > 0 || p.Contract != "" || p.Starts > 0
+}
+
 func progressLines(progress store.DeliveryProgress, tasks []store.ChangeTask) []string {
 	var lines []string
 	if progress.Change != "" {
@@ -767,7 +771,8 @@ func longestChainLine(tasks []store.ChangeTask) string {
 	if last == 0 {
 		return "Longest depends_on chain: 0"
 	}
-	if longest.length > 16 {
+	const maxDisplayedChain = 16
+	if longest.length > maxDisplayedChain {
 		return fmt.Sprintf("Longest depends_on chain: %d ending at T%d (change_get tasks)", longest.length, last)
 	}
 	path := make([]string, 0, longest.length)

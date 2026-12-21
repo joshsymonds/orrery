@@ -882,10 +882,14 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended sto
 		}
 		return r.store.CompleteTurn(ctx, epic, seq, plan, at)
 	})
-	if errors.Is(err, store.ErrBadQuestion) || errors.Is(err, store.ErrBadDependency) {
+	if invalidTurn(err) {
 		return r.failTurn(ctx, epic, seq, err.Error())
 	}
 	return err
+}
+
+func invalidTurn(err error) bool {
+	return errors.Is(err, store.ErrBadQuestion) || errors.Is(err, store.ErrBadDependency)
 }
 
 // fail fails turn seq of epic with reason. An error the write ends with is logged.
@@ -927,8 +931,7 @@ func (r *Runner) retry(ctx context.Context, what string, op func() error) error 
 			return nil
 		}
 		err = fmt.Errorf("%s: %w", what, err)
-		if errors.Is(err, store.ErrTurnNotRunning) || errors.Is(err, store.ErrBadQuestion) ||
-			errors.Is(err, store.ErrBadDependency) {
+		if errors.Is(err, store.ErrTurnNotRunning) || invalidTurn(err) {
 			return err
 		}
 		r.logger.ErrorContext(ctx, "retry planner turn write", "err", err)

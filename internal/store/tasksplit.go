@@ -297,24 +297,12 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, action Plan
 				children = seqs
 			}
 			next := TaskSplits{task: children}.resolve(dependsOn, 1)
-			if err = writeDependencies(ctx, queries, epic, row.Seq, next); err != nil {
+			if err := writeDependencies(ctx, queries, epic, row.Seq, next); err != nil {
 				return err
 			}
 		}
-		if row.Status != taskOpen || row.Held != "waiting" {
-			continue
-		}
-		after, decodeErr := decodeSeqs(row.AfterTasks)
-		if decodeErr != nil {
-			return fmt.Errorf("after tasks of task %d of epic %s: %w", row.Seq, epic, decodeErr)
-		}
-		if slices.Contains(after, task) {
-			from := buildOf(row)
-			to := from
-			to.After = encodeSeqs(splits.Resolve(after))
-			if moveErr := moveTask(ctx, queries, epic, row.Seq, from, to); moveErr != nil {
-				return moveErr
-			}
+		if moveErr := rewireTaskWait(ctx, queries, row, task, splits); moveErr != nil {
+			return moveErr
 		}
 	}
 	return nil
@@ -330,4 +318,30 @@ func selectedChildren(dependents []SplitDependent, seqs []int64) map[int64][]int
 		}
 	}
 	return selected
+}
+
+func rewireTaskWait(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	row sqlcgen.EpicTask,
+	task int64,
+	splits TaskSplits,
+) error {
+	epic := row.Epic
+	if row.Status != taskOpen || row.Held != dependencyWait {
+		return nil
+	}
+	after, decodeErr := decodeSeqs(row.AfterTasks)
+	if decodeErr != nil {
+		return fmt.Errorf("after tasks of task %d of epic %s: %w", row.Seq, epic, decodeErr)
+	}
+	if slices.Contains(after, task) {
+		from := buildOf(row)
+		to := from
+		to.After = encodeSeqs(splits.Resolve(after))
+		if moveErr := moveTask(ctx, queries, epic, row.Seq, from, to); moveErr != nil {
+			return moveErr
+		}
+	}
+	return nil
 }

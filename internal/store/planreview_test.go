@@ -25,7 +25,10 @@ func TestPlanReviewReachesWorkingDirector(t *testing.T) {
 		}
 		e := events[0]
 		if e.Line.Maker != LogMakerOrreryd || e.Recipient.ID != want || e.Line.Design != graphDesignID ||
-			strings.Index(e.Line.Words, reason) > 240 || !strings.Contains(e.Line.Words, reason) || !strings.Contains(e.Line.Words, graphFirstID) ||
+			strings.Index(
+				e.Line.Words,
+				reason,
+			) > 240 || !strings.Contains(e.Line.Words, reason) || !strings.Contains(e.Line.Words, graphFirstID) ||
 			!strings.Contains(e.Line.Words, "plan_get") {
 			t.Fatalf("misdirected review %+v", e)
 		}

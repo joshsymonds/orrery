@@ -129,7 +129,7 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 		return fmt.Errorf("read agreement link: %w", err)
 	}
 	if p.Contract != "" {
-		if err = p.readChangeHolds(ctx, tx); err != nil {
+		if err := p.readChangeHolds(ctx, tx); err != nil {
 			return err
 		}
 	}
@@ -140,10 +140,10 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 	if found {
 		p.StandingWait = &wait
 	}
-	if err = p.readStarts(ctx, tx, change.Tasks); err != nil {
+	if err := p.readStarts(ctx, tx, change.Tasks); err != nil {
 		return err
 	}
-	if err = p.readTasks(ctx, tx, change); err != nil {
+	if err := p.readTasks(ctx, tx, change); err != nil {
 		return err
 	}
 	return p.readReceipts(ctx, tx, change.Tasks)
@@ -238,7 +238,12 @@ type progressBatch struct {
 	composed map[int64]bool
 }
 
-func progressBatches(ctx context.Context, tx *sql.Tx, change string, paths []string) (map[string]progressBatch, error) {
+func progressBatches(
+	ctx context.Context,
+	tx *sql.Tx,
+	change string,
+	paths []string,
+) (_ map[string]progressBatch, err error) {
 	batches := make(map[string]progressBatch, len(paths))
 	if len(paths) == 0 {
 		return batches, nil
@@ -247,7 +252,7 @@ func progressBatches(ctx context.Context, tx *sql.Tx, change string, paths []str
 	if err != nil {
 		return nil, fmt.Errorf("read current batches: %w", err)
 	}
-	defer rows.Close()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var path, outcome, raw string
 		var ended int64
@@ -298,13 +303,21 @@ func (p *DeliveryProgress) readTasks(ctx context.Context, tx *sql.Tx, change Cha
 		}
 		p.recordWork(task, composed[task.Seq])
 	}
-	questions := currentQuestions(change.Questions)
+	return p.readWaits(tasks, currentQuestions(change.Questions), splits, composed)
+}
+
+func (p *DeliveryProgress) readWaits(
+	tasks []ChangeTask,
+	questions map[int64]int64,
+	splits TaskSplits,
+	composed map[int64]progressBatch,
+) error {
 	for _, task := range tasks {
 		if task.Status != taskOpen {
 			continue
 		}
 		wait := p.currentHold(task, questions)
-		if err = wait.dependencies(task, splits, composed); err != nil {
+		if err := wait.dependencies(task, splits, composed); err != nil {
 			return err
 		}
 		if wait.Held != "" || len(wait.DependsOn)+len(wait.AfterTasks)+len(wait.Unknown) > 0 {
@@ -326,26 +339,6 @@ func (p *DeliveryProgress) recordWork(task ChangeTask, b progressBatch) {
 	case task.Build.Revision != "" && task.Build.Revision != task.Build.Base:
 		p.Retained = append(p.Retained, task.Seq)
 	}
-}
-
-const dependencyWait = "waiting"
-
-// Match the build start boundary in kinds.Build.Decide and tryAwaitsStart.
-// An already running try is not held retroactively when a predecessor reopens.
-func awaitsPrerequisites(task ChangeTask) bool {
-	b := task.Build
-	if b.Step != "" || b.Refs != "" || b.Revision != "" || b.Rerun > 0 {
-		return false
-	}
-	if notStarted(b) {
-		return true
-	}
-	for _, rung := range task.Rungs {
-		if rung.Rung == RungOf(b) {
-			return rung.Kind == RungApproach || rung.MovedBy != MovedByFailTask
-		}
-	}
-	return false
 }
 
 // Questions and replacements are stored in sequence order. Resolve each
@@ -388,7 +381,7 @@ func (p *DeliveryProgress) currentHold(task ChangeTask, questions map[int64]int6
 }
 
 func (w *ProgressWait) dependencies(task ChangeTask, splits TaskSplits, composed map[int64]progressBatch) error {
-	if awaitsPrerequisites(task) {
+	if AwaitsPrerequisites(task) {
 		for _, seq := range task.DependsOn {
 			if b, ok := composed[seq]; !ok {
 				w.DependsOn = append(w.DependsOn, seq)
@@ -435,29 +428,9 @@ type progressCapture struct {
 }
 
 func (p *DeliveryProgress) readReceipts(ctx context.Context, tx *sql.Tx, tasks []ChangeTask) (err error) {
-	wanted := make([]progressCapture, 0, len(tasks))
-	for _, task := range tasks {
-		if task.Status != taskDone || task.Build.Revision == "" {
-			continue
-		}
-		if !task.OrdinaryCaptures() {
-			p.recordJudged(task)
-			continue
-		}
-		for pos := range 1 + len(task.AdditionalEvidence) {
-			item := task.ordinaryItem(evidence.PhaseGreen, int64(pos))
-			if item.AfterRelease {
-				continue
-			}
-			argv, encodeErr := encodeList(item.Capture)
-			if encodeErr != nil {
-				return fmt.Errorf("encode T%d capture: %w", task.Seq, encodeErr)
-			}
-			wanted = append(wanted, progressCapture{
-				Task: task.Seq, Revision: task.Build.Revision, Argv: argv, Seconds: item.Limit,
-				Path: OrdinaryReceiptPath(task.Seq, task.Generation, evidence.PhaseGreen, int64(pos)),
-			})
-		}
+	wanted, err := p.captureInputs(tasks)
+	if err != nil {
+		return err
 	}
 	if len(wanted) == 0 {
 		return nil
@@ -505,4 +478,32 @@ func (p *DeliveryProgress) recordJudged(task ChangeTask) {
 			p.Previous.Judged++
 		}
 	}
+}
+
+func (p *DeliveryProgress) captureInputs(tasks []ChangeTask) ([]progressCapture, error) {
+	wanted := make([]progressCapture, 0, len(tasks))
+	for _, task := range tasks {
+		if task.Status != taskDone || task.Build.Revision == "" {
+			continue
+		}
+		if !task.OrdinaryCaptures() {
+			p.recordJudged(task)
+			continue
+		}
+		for pos := range 1 + len(task.AdditionalEvidence) {
+			item := task.ordinaryItem(evidence.PhaseGreen, int64(pos))
+			if item.AfterRelease {
+				continue
+			}
+			argv, encodeErr := encodeList(item.Capture)
+			if encodeErr != nil {
+				return nil, fmt.Errorf("encode T%d capture: %w", task.Seq, encodeErr)
+			}
+			wanted = append(wanted, progressCapture{
+				Task: task.Seq, Revision: task.Build.Revision, Argv: argv, Seconds: item.Limit,
+				Path: OrdinaryReceiptPath(task.Seq, task.Generation, evidence.PhaseGreen, int64(pos)),
+			})
+		}
+	}
+	return wanted, nil
 }

@@ -268,14 +268,7 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 			head.ParkClass,
 		))
 	}
-	if err = recheckDependencyEdit(ctx, queries, head, action); err != nil {
-		return nil, err
-	}
-	err = endWaitOfAction(ctx, queries, action, at)
-	if err != nil {
-		return nil, err
-	}
-	stop, err := carryOutAction(ctx, queries, action, at)
+	stop, err := carryOutAction(ctx, queries, action, head, at)
 	if err != nil {
 		return nil, err
 	}
@@ -482,8 +475,14 @@ func clearMovedTaskPark(ctx context.Context, queries *sqlcgen.Queries, action Pl
 // the steps the runner must stop. The park of the task action names is cleared first for an action that moves the task on
 // (clearMovedTaskPark), in the same write as its control, so a refused control rolls the clear back with it.
 func carryOutAction(
-	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic, at time.Time,
 ) ([]string, error) {
+	if err := recheckDependencyEdit(ctx, queries, head, action); err != nil {
+		return nil, err
+	}
+	if err := endWaitOfAction(ctx, queries, action, at); err != nil {
+		return nil, err
+	}
 	if err := clearMovedTaskPark(ctx, queries, action); err != nil {
 		return nil, err
 	}
@@ -517,6 +516,17 @@ func runControl(
 		return nil, rerunReview(ctx, queries, action, at)
 	case ActionReopenDesign:
 		return nil, reopenDesign(ctx, queries, action, at)
+	}
+	return runPlanningControl(ctx, queries, action, at)
+}
+
+func runPlanningControl(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	action PlannerAction,
+	at time.Time,
+) ([]string, error) {
+	switch action.Kind {
 	case ActionReviseDependencies:
 		return nil, writeDependencies(ctx, queries, action.Epic, action.Task, action.DependsOn)
 	case ActionSplit:
@@ -1012,9 +1022,9 @@ func actionSummary(action PlannerAction) string {
 func insertActions(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, turn int64, actions []EpicActionInput,
 ) error {
-	graph, err := storedDependencyGraph(ctx, queries, epic, actions)
-	if err != nil {
-		return err
+	graph, graphErr := storedDependencyGraph(ctx, queries, epic, actions)
+	if graphErr != nil {
+		return graphErr
 	}
 	return insertInOrder(actions, func(position int64, action EpicActionInput) error {
 		item, err := encodeItem(action.Item)

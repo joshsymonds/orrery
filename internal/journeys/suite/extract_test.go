@@ -44,7 +44,7 @@ func TestNonempty(t *testing.T) {
 			if err != nil || before.GetPlan().GetRevision() != 1 || len(before.GetPlan().GetChanges()) != 1 {
 				return "", errors.New("request alone changed Plan")
 			}
-			if err = director.ExtractRepair(ctx, t.call, d.rt.Repo); err != nil {
+			if err := director.ExtractRepair(ctx, t.call, d.rt.Repo); err != nil {
 				return "", err
 			}
 			moveFact(t, "director-replanned", "")
@@ -132,7 +132,7 @@ func extractPlan() ([]byte, error) {
 		return nil, err
 	}
 	var plan map[string]any
-	if err = json.Unmarshal(raw, &plan); err != nil {
+	if err := json.Unmarshal(raw, &plan); err != nil {
 		return nil, err
 	}
 	plan["actions"] = []map[string]string{{"kind": "request_plan_review", "args": "{}",

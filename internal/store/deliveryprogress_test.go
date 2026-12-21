@@ -194,7 +194,8 @@ func TestDeliveryProgressCurrentChangeHolds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Join(progressAt(t, s, row, ordinaryAt(120)).Lines(), "\n")
+		progress := progressAt(t, s, row, ordinaryAt(120))
+		return strings.Join(progress.Lines(), "\n")
 	}
 	if got := read(graphFirstID); !strings.Contains(got, "waiting on this Change: "+graphSecondID) {
 		t.Fatal(got)

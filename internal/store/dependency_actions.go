@@ -115,6 +115,10 @@ func (g dependencyGraph) check(actions []EpicActionInput) error {
 			revised[a.Task] = true
 		}
 	}
+	return g.checkOrder(actions, retired, revised)
+}
+
+func (g dependencyGraph) checkOrder(actions []EpicActionInput, retired, revised map[int64]bool) error {
 	splits := map[int64]bool{}
 	for i, a := range actions {
 		if a.Kind == ActionSplit {
@@ -150,7 +154,7 @@ func (g dependencyGraph) checkConsumers(actions []EpicActionInput) error {
 	for _, a := range actions {
 		for _, seq := range a.consumers() {
 			task := g[seq]
-			if task == nil || task.Status != taskOpen || !awaitsPrerequisites(*task) || task.Batch != "" {
+			if task == nil || task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "" {
 				return fmt.Errorf("task T%d needs an open, unstarted try", seq)
 			}
 		}
@@ -176,7 +180,6 @@ func (g dependencyGraph) editable(seq int64, retired, revised map[int64]bool) er
 		return fmt.Errorf("task T%d must be an existing open task that stays open", seq)
 	case revised[seq]:
 		return fmt.Errorf("task T%d already has a dependency edit or send_back in this turn", seq)
-
 	}
 	revised[seq] = true
 	return nil
@@ -285,7 +288,7 @@ func (g dependencyGraph) before(a EpicActionInput) map[int64]priorEdges {
 		prior[seq] = priorEdges{
 			Generation: task.Generation, Dependencies: encodeSeqs(task.DependsOn),
 			Attempt: task.Build.Attempt, Step: task.Build.Step, Stage: task.Build.Stage,
-			Started: task.Status != taskOpen || !awaitsPrerequisites(*task) || task.Batch != "",
+			Started: task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "",
 		}
 	}
 	add(a.Task)
@@ -391,12 +394,6 @@ func (g dependencyGraph) checkAdmission(ctx context.Context, q *sqlcgen.Queries,
 	if !slices.ContainsFunc(action.DependsOn, func(seq int64) bool { return !slices.Contains(previous, seq) }) {
 		return nil
 	}
-	for _, seq := range previous {
-		if task := g[seq]; task != nil && (task.Status == taskOpen || task.Status == taskDone && task.Batch == "") {
-			// This task was still blocked when the drive was admitted.
-			return nil
-		}
-	}
 	call, err := q.GetOpenHostCall(ctx, action.Epic)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -404,12 +401,40 @@ func (g dependencyGraph) checkAdmission(ctx context.Context, q *sqlcgen.Queries,
 	if err != nil {
 		return fmt.Errorf("read current build drive: %w", err)
 	}
-	if call.Call == "run build" {
-		return RefusalError(
-			fmt.Sprintf("T%d may already be admitted to the running build; check its state", action.Task),
-		)
+	if call.Call != "run build" {
+		return nil
 	}
-	return nil
+	for _, seq := range previous {
+		blocked, readErr := stillBlocked(ctx, q, action.Epic, g[seq])
+		if readErr != nil {
+			return readErr
+		}
+		if blocked {
+			return nil
+		}
+	}
+	return RefusalError(
+		fmt.Sprintf("T%d may already be admitted to the running build; check its state", action.Task))
+}
+
+// A prior, unfinished integration keeps the consumer out of the drive.
+// An ended failed batch can still be reachable. Without a reachability
+// observation do not assume that the writer was blocked.
+func stillBlocked(ctx context.Context, q *sqlcgen.Queries, epic string, task *ChangeTask) (bool, error) {
+	if task == nil {
+		return false, nil
+	}
+	if task.Status == taskOpen || task.Batch == "" {
+		return true, nil
+	}
+	run, err := q.GetEpicNodeRun(ctx, sqlcgen.GetEpicNodeRunParams{Epic: epic, Path: task.Batch})
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read prerequisite batch: %w", err)
+	}
+	return run.State != NodeEnded || composition(NodeRun{Kind: run.Kind, Result: run.Result}, task.Seq) == nil, nil
 }
 
 func writeDependencies(ctx context.Context, q *sqlcgen.Queries, epic string, seq int64, deps []int64) error {
@@ -422,9 +447,30 @@ func writeDependencies(ctx context.Context, q *sqlcgen.Queries, epic string, seq
 }
 
 func splitDependencySummary(action PlannerAction) string {
-	parts := []string{fmt.Sprintf("split T%d", action.Task)}
+	parts := make([]string, 1, 1+len(action.Dependents))
+	parts[0] = fmt.Sprintf("split T%d", action.Task)
 	for _, dep := range action.Dependents {
 		parts = append(parts, fmt.Sprintf("T%d needs children %v", dep.Task, dep.Children))
 	}
 	return strings.Join(parts, ", ")
+}
+
+const dependencyWait = "waiting"
+
+// AwaitsPrerequisites reports whether the current try still waits for its prerequisites.
+// An already running try is not held retroactively when a predecessor reopens.
+func AwaitsPrerequisites(task ChangeTask) bool {
+	b := task.Build
+	if b.Step != "" || b.Refs != "" || b.Revision != "" || b.Rerun > 0 {
+		return false
+	}
+	if notStarted(b) {
+		return true
+	}
+	for _, rung := range task.Rungs {
+		if rung.Rung == RungOf(b) {
+			return rung.Kind == RungApproach || rung.MovedBy != MovedByFailTask
+		}
+	}
+	return false
 }
