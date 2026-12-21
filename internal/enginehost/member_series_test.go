@@ -21,9 +21,6 @@ import (
 const localSeriesAnswer = `{"status":"done","decisions":[{"rows":[1],"choice":"local_series","place":1,"seconds":180,"reason":"focused test and build"}]}`
 
 func TestMemberSeriesAnswer(t *testing.T) {
-	if err := validateReturn(memberSchema, []byte(localSeriesAnswer)); err != nil {
-		t.Fatal(err)
-	}
 	offers := (&memberLab{}).MemberOffers()
 	offers[0].Kind = grants.KindCommand
 	if _, err := readMembers(offers, []byte(localSeriesAnswer)); err == nil {
@@ -33,6 +30,9 @@ func TestMemberSeriesAnswer(t *testing.T) {
 	offers[0].Series = [][]string{{"test", "first"}, {"build", "pkg"}}
 	var start StepStart
 	if err := memberStep(&start, FleetWardenPromptInput{Members: offers}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateReturn(start.Schema, []byte(localSeriesAnswer)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(start.Prompt, "local_series") || !strings.Contains(start.Prompt, "pkg") ||

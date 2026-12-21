@@ -326,7 +326,7 @@ func schemaTypeMatches(want, value any) bool {
 	return false
 }
 
-// schemaTypeIs reports whether value has the JSON type named by name. Integer fields must decode directly into the engine’s signed integer fields.
+// schemaTypeIs checks that an integer can decode directly into the signed fields used by the engine.
 func schemaTypeIs(name string, value any) bool {
 	switch name {
 	case schemaNull:
@@ -368,6 +368,9 @@ func schemaInEnum(enum []any, value any) bool {
 // schemaDescribeType names the type or type list a schema asks for, for an error message.
 func schemaDescribeType(want any) string {
 	if name, isName := want.(string); isName {
+		if name == schemaInteger {
+			return "integer (signed 64-bit, no decimal or exponent)"
+		}
 		return name
 	}
 	list, isList := want.([]any)
