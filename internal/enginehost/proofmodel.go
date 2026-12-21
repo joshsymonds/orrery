@@ -29,6 +29,7 @@ type ProofModel struct {
 type indexedChoice struct {
 	SeparateSample *bool    `json:"separateSample"`
 	Index          int      `json:"index"`
+	Also           []int    `json:"also,omitempty"`
 	Action         string   `json:"action"`
 	Reason         string   `json:"reason"`
 	Basis          string   `json:"basis"`
@@ -154,8 +155,12 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 					sampleField,
 				},
 				propertiesKey: map[string]any{
-					sampleField:    map[string]string{nodeType: schemaBoolean},
-					indexField:     map[string]string{nodeType: schemaInteger},
+					sampleField: map[string]string{nodeType: schemaBoolean},
+					indexField:  map[string]string{nodeType: schemaInteger},
+					"also": map[string]any{
+						nodeType: schemaArray,
+						itemsKey: map[string]string{nodeType: schemaInteger},
+					},
 					actionField:    text,
 					reasonKey:      text,
 					observationKey: text,
@@ -819,7 +824,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: summary},
-		selectionInstruction+" Return exactly one independently explained choice per index. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
+		selectionInstruction+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Do not repeat the inventory in the top-level reason. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
 		"choices",
 		rows,
 	)
@@ -829,34 +834,48 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 	return answer.selections(js), nil
 }
 
+// choiceRows expands a shared explanation before binding the immutable receiver.
+// Missing or conflicting indices have no decision. An overlap never changes a sibling.
+func (answer proofAnswer) choiceRows(count int) []*indexedChoice {
+	rows := make([]*indexedChoice, count)
+	seen := make([]bool, count)
+	for i := range answer.Choices {
+		c := &answer.Choices[i]
+		for _, idx := range append([]int{c.Index}, c.Also...) {
+			if idx < 1 || idx > count {
+				continue
+			}
+			k := idx - 1
+			if seen[k] {
+				rows[k] = nil
+				continue
+			}
+			seen[k] = true
+			if c.Index >= 1 && c.Index <= count && strings.TrimSpace(c.Reason) != "" && c.Uncertainties != nil {
+				rows[k] = c
+			}
+		}
+	}
+	return rows
+}
+
 func (answer proofAnswer) selections(js []proof.Judgment) []*proof.Record {
 	out := make([]*proof.Record, len(js))
-	seen := make([]bool, len(js))
-	for _, c := range answer.Choices {
-		if c.Index < 1 || c.Index > len(js) {
-			continue
-		}
-		i := c.Index - 1
-		if seen[i] {
-			out[i] = nil
-			continue
-		}
-		seen[i] = true
-		if strings.TrimSpace(c.Reason) == "" || c.Uncertainties == nil {
+	for i, c := range answer.choiceRows(len(js)) {
+		if c == nil {
 			continue
 		}
 		// The schema no longer asks for batch doubts. A legacy or malformed answer that still carries
 		// them keeps the conservative path: every row it answers inherits them.
 		a := proofAnswer{
-			SeparateSample: c.SeparateSample,
-			Action:         c.Action,
-			Reason:         c.Reason,
-			Basis:          c.Basis,
-			Observation:    c.Observation,
-			Uncertainties:  append(c.Uncertainties, answer.Uncertainties...),
+			Action:        c.Action,
+			Reason:        c.Reason,
+			Basis:         c.Basis,
+			Observation:   c.Observation,
+			Uncertainties: slices.Concat(c.Uncertainties, answer.Uncertainties),
 		}
-		if len(answer.Uncertainties) > 0 {
-			a.SeparateSample = nil
+		if len(answer.Uncertainties) == 0 && c.SeparateSample != nil {
+			a.SeparateSample = new(*c.SeparateSample)
 		}
 		if rec, err := a.decision(js[i]); err == nil {
 			out[i] = rec
