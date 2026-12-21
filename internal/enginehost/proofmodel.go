@@ -413,7 +413,7 @@ func commandExecution(exit int32) string {
 	return strings.TrimPrefix(proof.CommandOutcome(exit).String(), "OUTCOME_")
 }
 
-func witnessInstruction(in proof.ReviewInput) string {
+func executionInstruction(in proof.ReviewInput) string {
 	if in.CommandExit == nil {
 		return reviewInstruction
 	}
@@ -422,12 +422,24 @@ func witnessInstruction(in proof.ReviewInput) string {
 		"The inner command exited %d (execution=%s). The exit settles execution alone. "+
 		"Use MISSING for insufficient evidence or CONTRADICTORY for conflicting evidence. "+
 		"Give each verdict its own reason citing evidence. Uncertainties and recovery requests block credit. "+
-		"For assertion success, observed must be one contiguous quote copied verbatim from the linked report. "+
 		"Put other excerpts, interpretation and non-blocking caveats in reason.", exit, commandExecution(exit))
 	if exit != 0 && in.Witness.Path == TaskWitness && in.Witness.Basis == proof.Defect {
 		text += " An attributable failure of the required tests before the fix means execution=FAILED and assertion=SUCCEEDED."
 	}
 	return text
+}
+
+func witnessInstruction(in proof.ReviewInput) string {
+	text := executionInstruction(in)
+	claim := in.Witness.Claim
+	if claim != nil && claim.Literal != "" || claim == nil && in.Witness.Expected != "" {
+		text += ` The engine checks the declared name=value against the whole linked report. Leave observed="" or give one contiguous quote containing that complete field. Explain what the measurement establishes in assertionReason.`
+	} else {
+		text += " For assertion success, observed must be one contiguous quote copied verbatim from the linked report and attributable to this assertion."
+	}
+	return text + " Inspect the test assertions and the authorized conclusion. Reject unrelated failures, passing siblings, ambiguous reports and generic exit status." +
+		" For direct evidence require a discriminating baseline and the matching solution observation. Both commands can succeed. Judge whether the baseline shows the specific gap and the candidate closes it." +
+		" Use recovery for requested further work or leave it empty. Resolve contradictions explicitly."
 }
 
 // Review receives the isolated report and prior finding from WitnessBatch.
@@ -438,9 +450,7 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: in.Request, CommandExit: in.CommandExit},
-		witnessInstruction(
-			in,
-		)+" Identify the literal observed name=value when declared. Otherwise quote exact linked output attributable to the specific assertion. Inspect the test assertions and the authorized conclusion. Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. For direct evidence require a discriminating baseline and the matching solution observation. Use recovery for requested further work or leave it empty. Resolve contradictions explicitly.",
+		witnessInstruction(in),
 		reviewFields+" observed relevant testOnly unweakened resolved recovery",
 		in.Witness,
 	)
