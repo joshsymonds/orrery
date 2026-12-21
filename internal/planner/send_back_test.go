@@ -61,6 +61,7 @@ func TestSendBackActionRefusesFieldsItDoesNotUse(t *testing.T) {
 // TestSendBackRoleSaysWhenToUseIt checks that the role text describes send_back, its form and its effect.
 func TestSendBackRoleSaysWhenToUseIt(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	assertRoleHasSentence(t, sendBackRoleSentence)
 	if !strings.Contains(role, `send_back {"task": <number>}`) {
 		t.Errorf("role text does not give the args of send_back as send_back {\"task\": <number>}")

@@ -51,6 +51,7 @@ func TestTakeMainActionCheck(t *testing.T) {
 // starts, what happens to a task building meanwhile, and where it is refused. It names the Origin section.
 func TestTakeMainRoleSaysWhatTheActionDoes(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"hand_over {}, take_main {}, change_approach",
 		"take_main merges origin's default branch into the Change's stored base and runs every Done gate of the Change",

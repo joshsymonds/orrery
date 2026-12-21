@@ -11,8 +11,6 @@ import (
 // The wording tests cover both the shared brief and the detailed guidance.
 // Construct that full role in tests only, using only references the planner
 // actually receives. Prompt tests check the brief and live sections separately.
-var role = fullPlannerRole()
-
 func fullPlannerRole() string {
 	parts := []string{brief}
 	for _, word := range strings.Fields(brief) {

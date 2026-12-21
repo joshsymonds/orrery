@@ -151,7 +151,7 @@ func TestCompactJudgeAssessment(t *testing.T) {
 }
 
 func TestCompactJudgeSelection(t *testing.T) {
-	f := newAssessFixture(`{"status":"done","choices":[]}`)
+	f := newAssessFixture(exclusionBatch)
 	pages := newJudgePages()
 	f.model.Reader = pages
 	js := make([]proof.Judgment, 0, 2)
@@ -199,8 +199,17 @@ func TestCompactJudgeSelection(t *testing.T) {
 			Payload: &v1.ProofRecord_Observation_{Observation: new(v1.ProofRecord_Observation)},
 		},
 	)
-	if _, err := f.model.DecideSelections(t.Context(), js); err != nil {
+	decisions, err := f.model.DecideSelections(t.Context(), js)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(decisions) != len(js) {
+		t.Fatal("expected one decision slot per request")
+	}
+	for i, d := range decisions {
+		if d.GetDecision().GetRequestRecordId() != js[i].Request.Id {
+			t.Errorf("selection %d lost its original request ID", i)
+		}
 	}
 	prompt := f.probe.starts[0].Prompt
 	checkJudgePin(t, prompt)
@@ -323,8 +332,17 @@ func TestCompactJudgeMixedRecordRoots(t *testing.T) {
 		}
 		js = append(js, j)
 	}
-	if _, err := f.model.DecideSelections(t.Context(), js); err != nil {
+	decisions, err := f.model.DecideSelections(t.Context(), js)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(decisions) != len(js) {
+		t.Fatal("expected one decision slot per request")
+	}
+	for _, d := range decisions {
+		if d != nil {
+			t.Error("empty choices produced a decision")
+		}
 	}
 	prompt := f.probe.starts[0].Prompt
 	if strings.Contains(prompt, "record IDs prepend") || !strings.Contains(prompt, `"Obligation":"one/ob"`) ||

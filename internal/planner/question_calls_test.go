@@ -210,6 +210,7 @@ func TestOpenQuestionsShowTheLastCallOfEachQuestionAPlannerTurnAsked(t *testing.
 // questions take a call and what each call does, and says a complete return calls no question stands.
 func TestRoleTellsThePlannerToCallEachOpenQuestionEachTurn(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"Write question_calls as a JSON array encoded as a string.",
 		"Each turn, call every open question a planner turn asked",

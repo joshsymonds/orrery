@@ -8,6 +8,7 @@ import (
 
 func TestRoleEvidenceExampleDecodesAsTask(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	_, tail, found := strings.Cut(role, "Example before encoding: `")
 	if !found {
 		t.Fatal("role lacks the evidence string example")
@@ -29,6 +30,7 @@ func TestRoleEvidenceExampleDecodesAsTask(t *testing.T) {
 
 func TestRoleWriterAndEvidenceForOutcomesAndSplits(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"For every task, including each split descendant, choose writer from Writer profiles",
 		"writer_reason says why that profile fits this task",

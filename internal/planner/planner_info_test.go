@@ -81,6 +81,7 @@ func TestPlannerInfoStillRefusesAnUnknownContribution(t *testing.T) {
 
 func TestPlannerInfoRoleAsksForOneSentenceConclusionsAndSaysRedIsANote(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"write the conclusion as one sentence saying what the evidence proves",
 		"Red is a note, not a gate",

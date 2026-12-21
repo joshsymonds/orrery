@@ -170,6 +170,7 @@ func TestPlannerAfterReleaseAcceptedPlanCapturesNothingAndCompletesWithoutIt(t *
 // marked read after release directly after the paragraph that opens with A task claims the Requirements it delivers.
 func TestPlannerAfterReleaseRoleHoldsTheParagraphAfterTheClaimParagraph(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	const claimOpening = "A task claims the Requirements it delivers."
 	const want = "A Requirement whose evidence item is marked read after release is proven after release by the " +
 		"release's last step, which reads it once the release is made. A task may build what that check reads, and no " +

@@ -196,6 +196,7 @@ func TestKnownFailuresSlice_LaterTurnListsOnlyReported(t *testing.T) {
 // shows the fix, and says other tasks name its id when they report it.
 func TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"The Known failures section lists whole the open items of the ledger this Change reported, each by its item id,",
 		"A listed failure that the tasks' gates or captures will run through is a task of its own, " +
@@ -214,6 +215,7 @@ func TestPlannerKnownFailuresRoleNamesTheSectionAndItsTask(t *testing.T) {
 // task's gate or capture runs code the section does not cover.
 func TestKnownFailuresSlice_RoleNamesTheSearch(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"and ends with how many other items of the repository are open",
 		"When a task's gate or capture runs code the section does not cover, search those others first:",

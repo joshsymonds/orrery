@@ -11,6 +11,7 @@ import (
 // The agreement, active conditions and verification selection stay inline.
 func TestCreationOmitsRecoveryGuidance(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	epic := promptSizeEpic()
 	epic.Phase = "accepted"
 	epic.Turns = []store.EpicTurn{{Seq: 1, State: "running"}}

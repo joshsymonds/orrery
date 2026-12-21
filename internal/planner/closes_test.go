@@ -190,6 +190,7 @@ func TestChoiceLinesNameTheFindingsAChoiceCloses(t *testing.T) {
 
 func TestRoleTellsThePlannerToNameTheFindingsAQuestionCloses(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if !strings.Contains(role, closesRolePara) {
 		t.Error("role text lacks the paragraph on naming the findings a choice closes")
 	}

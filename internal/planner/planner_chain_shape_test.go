@@ -102,6 +102,7 @@ func TestPlannerChainShapeNone(t *testing.T) {
 // dependency, and that a long chain serializes the epic.
 func TestPlannerChainShapeRoleText(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for name, want := range map[string]string{
 		"depends_on_is_for_a_base":           "depends_on is for a base a task cannot compile or test without",
 		"sharing_a_file_is_not_a_dependency": "sharing a file is not a dependency",

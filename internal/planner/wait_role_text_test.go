@@ -67,6 +67,7 @@ func waitRoleAsserts(t *testing.T, text string, wants ...string) {
 // out, and that the prompt shows a wait and a planner park to the turn that holds them.
 func TestWaitRoleText(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	t.Run("role_gives_wait_action", func(t *testing.T) {
 		t.Parallel()
 		waitRoleAsserts(t, role,

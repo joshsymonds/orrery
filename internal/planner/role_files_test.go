@@ -27,6 +27,7 @@ const roleRegeneratedSentence = "A task's files also include every file that a p
 // assertRoleHasSentence asserts that the embedded role text contains sentence.
 func assertRoleHasSentence(t *testing.T, sentence string) {
 	t.Helper()
+	role := fullPlannerRole()
 	if !strings.Contains(role, sentence) {
 		t.Errorf("role text lacks the sentence %q", sentence)
 	}

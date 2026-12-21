@@ -213,6 +213,7 @@ func promptSizeEpicAtTurn7() store.ChangeRow {
 // decisions before turn 7 in full, and every task in full, joined by newlines.
 func promptSizeFullRender(t *testing.T, epic store.ChangeRow) string {
 	t.Helper()
+	role := fullPlannerRole()
 	contract, err := ContractLines(epic)
 	if err != nil {
 		t.Fatalf("contract of the fixture: %v", err)
@@ -245,6 +246,7 @@ func promptSizeFullRender(t *testing.T, epic store.ChangeRow) string {
 // Both turns use one short prefix. Keep the same growth bound on live context.
 func TestPromptSize(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	epic := promptSizeEpicAtTurn7()
 	full := promptSizeFullRender(t, epic)
 	if len(full) <= promptSizeOldFullBytes {

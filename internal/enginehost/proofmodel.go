@@ -961,6 +961,8 @@ type selectionIndex struct {
 	Risks, Prior                                             []string
 }
 
+const selectionCitations = 2 // The obligation and its expectation precede any prior observations.
+
 // Only abbreviate IDs when every record can be recovered by the same prefix.
 func selectionPrefix(js []proof.Judgment) string {
 	prefix, _, found := strings.Cut(js[0].Request.GetId(), "/")
@@ -970,7 +972,7 @@ func selectionPrefix(js []proof.Judgment) string {
 	prefix += "/"
 	for _, j := range js {
 		sel := j.Request.GetRequest().GetSelection()
-		if len(j.Citations) < 2 {
+		if len(j.Citations) < selectionCitations {
 			return ""
 		}
 		for _, id := range slices.Concat(sel.GetObligationIds(), sel.GetManifestIds(), []string{j.Citations[1].GetId()}) {
@@ -997,7 +999,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 		sel := req.GetRequest().GetSelection()
 		if !m.bound(req) || !proto.Equal(req.Scope, first.Scope) || len(sel.GetObligationIds()) != 1 ||
 			len(sel.ManifestIds) != 1 ||
-			len(j.Citations) < 2 {
+			len(j.Citations) < selectionCitations {
 			return nil, proof.ErrForbidden
 		}
 		ob := j.Citations[0].GetObligation()

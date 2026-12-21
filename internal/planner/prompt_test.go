@@ -407,6 +407,7 @@ func TestPromptSaysNoneForAdviceFollowedWithoutFollows(t *testing.T) {
 // the same kind of question, so the follow counts of that label add up across epics.
 func TestRoleSaysToReuseALabelForTheSameKindOfQuestion(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if !strings.Contains(role, "reuse a label for the same kind of question") {
 		t.Errorf("role text does not tell the planner to reuse a label for the same kind of question")
 	}

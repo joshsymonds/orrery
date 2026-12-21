@@ -10,6 +10,7 @@ import (
 // steerer a cannot-proceed question whose choice to resume declares releases, so its answer resumes the release.
 func TestRoleSaysAReleaseItsJudgeStoppedGoesToTheSteerer(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"It is refused too when the release judge stopped the release with its verdict",
 		"`judge ended goal_unmet`, `uncovered postconditions` or `the judge did not release the epic`",
@@ -31,6 +32,7 @@ func TestRoleSaysAReleaseItsJudgeStoppedGoesToTheSteerer(t *testing.T) {
 // the planner keeps trying and asks the owner only for a choice that is the owner's.
 func TestRoleRecoveryStoppedReleaseIsThePlanners(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"A stopped release is the planner's to recover.",
 		"name each step that landed at the attempt, with its target and undo, and the failed step's exit and output.",

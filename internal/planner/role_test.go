@@ -10,6 +10,7 @@ import (
 // evidence item, and the parts of that item: capture, supplied, conclusion and judge.
 func TestRoleNamesTheTaskGateAndEvidenceItem(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, word := range []string{"gate", "evidence", "capture", "supplied", "conclusion", "judge"} {
 		pattern := regexp.MustCompile(`\b` + word + `\b`)
 		if !pattern.MatchString(role) {
@@ -22,6 +23,7 @@ func TestRoleNamesTheTaskGateAndEvidenceItem(t *testing.T) {
 // unknown gate and a judge that does not resolve.
 func TestRoleSaysTheCheckSendsBackAnUnknownGateOrJudge(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{"sends back", "an unknown gate", "a judge that does not resolve"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
@@ -32,6 +34,7 @@ func TestRoleSaysTheCheckSendsBackAnUnknownGateOrJudge(t *testing.T) {
 // TestRoleNoLongerAsksForACheckCommand asserts that the role text no longer asks a task for a check command.
 func TestRoleNoLongerAsksForACheckCommand(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if strings.Contains(role, "check command") {
 		t.Errorf("role text still asks for a check command")
 	}
@@ -41,6 +44,7 @@ func TestRoleNoLongerAsksForACheckCommand(t *testing.T) {
 // it is test, capture or supplied.
 func TestRoleNamesTheEvidenceKindAndItsThreeValues(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	pattern := regexp.MustCompile(`\bkind is test, capture or supplied\b`)
 	if !pattern.MatchString(role) {
 		t.Errorf("role text does not say the evidence kind is test, capture or supplied")
@@ -50,6 +54,7 @@ func TestRoleNamesTheEvidenceKindAndItsThreeValues(t *testing.T) {
 // TestRoleNamesTheTestsOfATestItem asserts that the role text names the tests field and the test item that lists it.
 func TestRoleNamesTheTestsOfATestItem(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, pattern := range []string{`\btests\b`, `\btest item\b`} {
 		if !regexp.MustCompile(pattern).MatchString(role) {
 			t.Errorf("role text does not match %q", pattern)
@@ -61,6 +66,7 @@ func TestRoleNamesTheTestsOfATestItem(t *testing.T) {
 // exactly one task.
 func TestRoleSaysEachRequirementIsClaimedByExactlyOneTask(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if !strings.Contains(role, "claimed by exactly one task") {
 		t.Errorf("role text does not say each Requirement is claimed by exactly one task")
 	}
@@ -70,6 +76,7 @@ func TestRoleSaysEachRequirementIsClaimedByExactlyOneTask(t *testing.T) {
 // without claiming.
 func TestRoleNamesContributes(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if !regexp.MustCompile(`\bcontributes\b`).MatchString(role) {
 		t.Errorf("role text does not name contributes")
 	}
@@ -79,6 +86,7 @@ func TestRoleNamesContributes(t *testing.T) {
 // Requirement of the contract being claimed.
 func TestRoleSaysOutcomeCompleteNeedsEveryRequirementClaimed(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if !strings.Contains(role, "complete when every Requirement needing a task is claimed") {
 		t.Errorf("role text does not say outcome complete needs every Requirement claimed")
 	}
@@ -88,6 +96,7 @@ func TestRoleSaysOutcomeCompleteNeedsEveryRequirementClaimed(t *testing.T) {
 // Requirement no live task claims, under the heading the prompt renders it with.
 func TestRoleNamesTheUnclaimedRequirementsSection(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if !strings.Contains(role, "Unclaimed requirements") {
 		t.Errorf("role text does not name the Unclaimed requirements section")
 	}
@@ -97,6 +106,7 @@ func TestRoleNamesTheUnclaimedRequirementsSection(t *testing.T) {
 // correct each listed finding and nothing else.
 func TestRoleSaysALedgerTriggerCorrectsItsFindingsAndNothingElse(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{`"ledger:"`, "correct each listed finding", "nothing else"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
@@ -108,6 +118,7 @@ func TestRoleSaysALedgerTriggerCorrectsItsFindingsAndNothingElse(t *testing.T) {
 // or a ref move, names the ref guard, and says the planner answers a park with hand_over when the choice is the owner's.
 func TestRoleSaysWhatParksWakeThePlannerAndWhatItDoesAboutEach(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{"checked out elsewhere", "ref guard", "hand_over"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
@@ -119,6 +130,7 @@ func TestRoleSaysWhatParksWakeThePlannerAndWhatItDoesAboutEach(t *testing.T) {
 // must be one of the task's files, and says a task never skips its own evidence test.
 func TestRoleNamesTestChangesAndNoTaskSkipsItsEvidence(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{"test_changes", "one of the task's files", "a task never skips its own evidence test"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
@@ -128,6 +140,7 @@ func TestRoleNamesTestChangesAndNoTaskSkipsItsEvidence(t *testing.T) {
 
 func TestRoleBriefCarriesTaskDecisionsInTheDeliverable(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, text := range []string{role, brief} {
 		for _, want := range []string{
 			"Put the constraints the engineer must follow in the deliverable",
@@ -148,6 +161,7 @@ func TestRoleBriefCarriesTaskDecisionsInTheDeliverable(t *testing.T) {
 // marked unchecked in the deliverable's own words.
 func TestRoleDeliverableStatesOutcomesAndChecksRuntimeFacts(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	t.Run(
 		"the planner role says a deliverable states outcomes and checks or marks its runtime facts",
 		func(t *testing.T) {
@@ -169,6 +183,7 @@ func TestRoleDeliverableStatesOutcomesAndChecksRuntimeFacts(t *testing.T) {
 // the output shows.
 func TestRoleEvidenceShown(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	t.Run("the planner role says the judge reads the capture's exit and output strictly", func(t *testing.T) {
 		t.Parallel()
 		want := "The evidence judge reads the capture's exit and output strictly and fails any clause they do not " +
@@ -185,6 +200,7 @@ func TestRoleEvidenceShown(t *testing.T) {
 // check refuses, so the role states no such refusal.
 func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"identify an observable difference that exposes the defect",
 		"If it already satisfies the claim, reassess the work.",
@@ -210,6 +226,7 @@ func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 // asks only when reconciling would drop content from a Requirement.
 func TestRoleMakesReconcilingWithOriginThePlannersJob(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{
 		"When a merge with origin's default branch conflicts, or origin's changes break the Change's tasks, gates or " +
 			"evidence, " +

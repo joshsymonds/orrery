@@ -73,6 +73,7 @@ const ladderRoleClaimsSentence = "A task that is open or ended as a gap holds it
 // planner, and the gap trigger.
 func TestTaskLadderPlannerRoleDescribesLadder(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	if strings.Contains(role, ladderRoleOldFailTaskSentence) {
 		t.Errorf("role text still says %q", ladderRoleOldFailTaskSentence)
 	}
@@ -95,6 +96,7 @@ func TestTaskLadderPlannerRoleDescribesLadder(t *testing.T) {
 // descendants, what a split leaves of its task, and how to recover an open descendant.
 func TestTaskLadderPlannerRoleDescribesSplit(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, sentence := range []string{
 		ladderRoleSplitArgsSentence,
 		"Give at least two descendants with distinct titles and disjoint file lists.",

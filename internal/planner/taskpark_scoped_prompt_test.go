@@ -90,6 +90,7 @@ func TestTaskParkScopedPromptChainPerTask(t *testing.T) {
 // and its args, and says what retry_task does with them: it releases the park of that task and no other.
 func TestTaskParkScopedPromptRoleNamesRetryTask(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	const description = `retry_task {"task": <number>} releases the park of the task it names and no other`
 	if !strings.Contains(role, description) {
 		t.Errorf("role text does not say %q", description)

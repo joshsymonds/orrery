@@ -24,6 +24,7 @@ const closureRolePara = "A task planned for a ledger trigger whose correction on
 
 func TestCheckClosureEvidenceKind(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	t.Run("the planner check refuses the kind outside a correction round with a message naming the rule",
 		func(t *testing.T) {
 			t.Parallel()

@@ -154,6 +154,7 @@ func TestPlannerTaskCostFullViewOfTriggeredDoneTaskShowsTheLine(t *testing.T) {
 // cost of another dependency on the critical path. Each slice owns the outcome and the tests and docs it changes.
 func TestPlannerTaskCostRoleGuidance(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	t.Run("sized by the owner's words and the critical path", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []string{

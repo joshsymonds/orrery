@@ -77,6 +77,7 @@ func TestOrchestratorQuestionIsStoredWithItsCatastropheAndRoutedToTheOwner(t *te
 // record, and to ask the owner only on catastrophe.
 func TestOrchestratorQuestionRoleDecidesAndAsksOnlyOnCatastrophe(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, want := range []string{"decide and record", "ask the owner only on catastrophe"} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)

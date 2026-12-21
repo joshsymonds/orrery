@@ -10,6 +10,7 @@ import (
 // amend_evidence for a Requirement and by change_approach's item for a task, never by retrying it as written.
 func TestRoleSaysACaptureThatRanNoTestIsChangedNotRetried(t *testing.T) {
 	t.Parallel()
+	role := fullPlannerRole()
 	for _, stale := range []string{"not green at the stored base", "not yet green"} {
 		if strings.Contains(role, stale) {
 			t.Errorf("role expects integration to capture Requirement proof: %q", stale)
