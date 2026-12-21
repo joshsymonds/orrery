@@ -58,12 +58,13 @@ func (r *stepRun) assertionsCheck(
 		check.Detail = fmt.Sprintf("read verdict: %v", err)
 		return check, verdictReturn{}, value
 	}
-	if detail := assertionsMismatch(r.agentGate.Assertions, ret); detail != "" {
+	assigned := r.schema == gates.VerdictSchema
+	if detail := assertionsMismatch(r.agentGate.Assertions, ret, assigned); detail != "" {
 		check.OK = false
 		check.Detail = detail
 		return check, ret, value
 	}
-	filled, err := fillAssertions(value, r.agentGate.Assertions, ret)
+	filled, err := fillAssertions(value, r.agentGate.Assertions, ret, assigned)
 	if err != nil {
 		check.OK = false
 		check.Detail = fmt.Sprintf("read verdict: %v", err)
@@ -80,7 +81,7 @@ func (r *stepRun) assertionsCheck(
 // a result carries are not required: the assertion at its position supplies them. A result whose text is that of the
 // assertion at another position was moved, so the results are out of order and the return is sent back. A fails
 // result needs a finding that cites it (citesResult), since a failure with nothing to show is no finding to act on.
-func assertionsMismatch(assertions []gates.Assertion, ret verdictReturn) string {
+func assertionsMismatch(assertions []gates.Assertion, ret verdictReturn, assigned bool) string {
 	if len(ret.Results) != len(assertions) {
 		return fmt.Sprintf("results has %d entries for %d assertions", len(ret.Results), len(assertions))
 	}
@@ -90,6 +91,10 @@ func assertionsMismatch(assertions []gates.Assertion, ret verdictReturn) string 
 		default:
 			return fmt.Sprintf("result %d of assertion %q is %q, want holds, fails or undetermined",
 				i+1, assertions[i].Text, res.Result)
+		}
+		// The current schema has no echoed labels. bindGateFindings checks every citation by position.
+		if assigned {
+			continue
 		}
 		if j := slices.IndexFunc(assertions, func(a gates.Assertion) bool { return a.Text == res.Assertion }); j >= 0 &&
 			j != i {
@@ -122,13 +127,20 @@ func citesResult(findings []verdictFinding, i int, text, written string) bool {
 // fillAssertions returns value with the assertion and kind of each result set to those of the assertion at its
 // position. A value whose results already carry them is returned unchanged, byte for byte. Any other value is encoded
 // again with every other key it holds kept, so its object keys come out in sorted order.
-func fillAssertions(value json.RawMessage, assertions []gates.Assertion, ret verdictReturn) (json.RawMessage, error) {
-	if carriesAssertions(assertions, ret) {
+func fillAssertions(
+	value json.RawMessage, assertions []gates.Assertion, ret verdictReturn, assigned bool,
+) (json.RawMessage, error) {
+	if !assigned && carriesAssertions(assertions, ret) {
 		return value, nil
 	}
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(value, &root); err != nil {
 		return nil, fmt.Errorf("decode return: %w", err)
+	}
+	if assigned {
+		if err := bindGateDetails(root, assertions, ret); err != nil {
+			return nil, err
+		}
 	}
 	var results []map[string]json.RawMessage
 	if err := json.Unmarshal(root["results"], &results); err != nil {
@@ -155,6 +167,111 @@ func fillAssertions(value json.RawMessage, assertions []gates.Assertion, ret ver
 		return nil, fmt.Errorf("encode return: %w", err)
 	}
 	return filled, nil
+}
+
+// bindGateDetails checks the new offer after schema validation. Re-adopted steps
+// retain their original schema and the citation rules of assertionsMismatch.
+func bindGateDetails(root map[string]json.RawMessage, assertions []gates.Assertion, ret verdictReturn) error {
+	var missing []string
+	if err := json.Unmarshal(root[judgeMissingKey], &missing); err != nil {
+		return fmt.Errorf("missing evidence: %w", err)
+	}
+	gap := ret.Status == "blocked"
+	for i, res := range ret.Results {
+		if strings.TrimSpace(res.Evidence) == "" {
+			return fmt.Errorf("results[%d].evidence: cite the basis or explain the gap", i)
+		}
+		gap = gap || res.Result == verdictUndetermined
+	}
+	for _, item := range missing {
+		if strings.TrimSpace(item) == "" {
+			return fmt.Errorf("%s: name the missing input", judgeMissingKey)
+		}
+	}
+	if gap && len(missing) == 0 {
+		return fmt.Errorf("%s: name the missing input for a blocked or undetermined verdict", judgeMissingKey)
+	}
+	if !gap && len(missing) != 0 {
+		return fmt.Errorf("%s: mark an unresolved assertion undetermined", judgeMissingKey)
+	}
+	if err := checkGateExtras(root); err != nil {
+		return err
+	}
+	var findings []map[string]string
+	if err := json.Unmarshal(root["findings"], &findings); err != nil {
+		return fmt.Errorf("findings: %w", err)
+	}
+	if err := bindGateFindings(assertions, ret.Results, findings); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(findings)
+	if err != nil {
+		return fmt.Errorf("encode findings: %w", err)
+	}
+	root["findings"] = encoded
+	return nil
+}
+
+func checkGateExtras(root map[string]json.RawMessage) error {
+	var requests []testRunRequest
+	if err := json.Unmarshal(root[testRunRequestsKey], &requests); err != nil {
+		return fmt.Errorf("test requests: %w", err)
+	}
+	for i, req := range requests {
+		if strings.TrimSpace(req.Command) == "" {
+			return fmt.Errorf("%s[%d].command: name the check to run", testRunRequestsKey, i)
+		}
+	}
+	var observations []map[string]string
+	if err := json.Unmarshal(root["observations"], &observations); err != nil {
+		return fmt.Errorf("observations: %w", err)
+	}
+	for i, obs := range observations {
+		for _, key := range []string{"location", "observation", "reason"} {
+			if strings.TrimSpace(obs[key]) == "" {
+				return fmt.Errorf("observations[%d].%s: give the supporting detail", i, key)
+			}
+		}
+	}
+	return nil
+}
+
+// bindGateFindings requires a positional citation for every failure, even when
+// assertions share text. Carry the full assertion to the independent verifier.
+func bindGateFindings(assertions []gates.Assertion, results []verdictResult, findings []map[string]string) error {
+	cited := make([]bool, len(results))
+	for i, finding := range findings {
+		citation := strings.TrimPrefix(strings.TrimSpace(finding["citation"]), "#")
+		n, err := strconv.Atoi(citation)
+		if err != nil || n <= 0 || n > len(results) || citation != strconv.Itoa(n) ||
+			results[n-1].Result != verdictFails {
+			return fmt.Errorf("findings[%d].citation: cite a failed assertion by number, e.g. #1", i)
+		}
+		for _, field := range []string{"claim", "location", "evidence", "verify_by"} {
+			if strings.TrimSpace(finding[field]) == "" {
+				return fmt.Errorf("findings[%d].%s: give the supporting detail", i, field)
+			}
+		}
+		cited[n-1] = true
+		finding["id"] = "F" + strconv.Itoa(i+1)
+		finding["citation"] = gateCitation(n, assertions[n-1].Kind, assertions[n-1].Text)
+		for _, field := range []string{"precondition", "consequence"} {
+			if value := strings.TrimSpace(finding[field]); value != "" {
+				finding["evidence"] += "\n" + field + ": " + value
+				delete(finding, field)
+			}
+		}
+	}
+	for i, res := range results {
+		if res.Result == verdictFails && !cited[i] {
+			return fmt.Errorf("result %d fails and no finding cites it: cite #%d", i+1, i+1)
+		}
+	}
+	return nil
+}
+
+func gateCitation(n int, kind, text string) string {
+	return fmt.Sprintf("#%d %s: %s", n, kind, text)
 }
 
 // carriesAssertions reports whether each of ret's results already carries the text and kind of the assertion at its

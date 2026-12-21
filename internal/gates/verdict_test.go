@@ -36,7 +36,7 @@ func inOrder(t *testing.T, s string, parts ...string) {
 }
 
 // TestVerdictSchemaResultsRequireResultAndEvidenceOnly: a result is read as the assertion at its position, so it needs
-// only its result and evidence. Its assertion text and kind are allowed but not required, and the kind is any string.
+// only its result and evidence. The engine binds assertion, kind and finding ID.
 func TestVerdictSchemaResultsRequireResultAndEvidenceOnly(t *testing.T) {
 	var schema struct {
 		Properties struct {
@@ -60,13 +60,12 @@ func TestVerdictSchemaResultsRequireResultAndEvidenceOnly(t *testing.T) {
 		t.Errorf("results items require %v, want %v", items.Required, want)
 	}
 	for _, field := range []string{"assertion", "kind"} {
-		property, ok := items.Properties[field]
-		if !ok {
-			t.Errorf("results items do not admit %q", field)
+		if _, ok := items.Properties[field]; ok {
+			t.Errorf("results still solicit %q", field)
 		}
-		if len(property.Enum) != 0 {
-			t.Errorf("results item %q is held to %v, want any string", field, property.Enum)
-		}
+	}
+	if strings.Contains(VerdictSchema, `"id"`) {
+		t.Error("finding still solicits an ID")
 	}
 }
 

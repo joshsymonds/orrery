@@ -3,6 +3,7 @@ package enginehost
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,15 +20,15 @@ const (
 
 // verdictTestEntry is one result of a verdict return, spelled as the verdict schema spells it.
 type verdictTestEntry struct {
-	Assertion string `json:"assertion"`
-	Kind      string `json:"kind"`
+	Assertion string `json:"assertion,omitempty"`
+	Kind      string `json:"kind,omitempty"`
 	Result    string `json:"result"`
 	Evidence  string `json:"evidence"`
 }
 
 // verdictTestFinding is one finding of a verdict return, spelled as the verdict schema spells it.
 type verdictTestFinding struct {
-	ID       string `json:"id"`
+	ID       string `json:"id,omitempty"`
 	Claim    string `json:"claim"`
 	Citation string `json:"citation"`
 	Location string `json:"location"`
@@ -53,7 +54,7 @@ func verdictTestResult(assertion, kind, result string) verdictTestEntry {
 // verdictTestCiting returns a finding that cites citation.
 func verdictTestCiting(citation string) verdictTestFinding {
 	return verdictTestFinding{
-		ID: "f1", Claim: "the change breaks it", Citation: citation, Location: "api.go:1", Evidence: "seen",
+		Claim: "the change breaks it", Citation: citation, Location: "api.go:1", Evidence: "seen",
 		VerifyBy: "run the API test",
 	}
 }
@@ -74,9 +75,20 @@ func verdictTestJSON(t *testing.T, status string, results []verdictTestEntry,
 	if findings == nil {
 		findings = []verdictTestFinding{}
 	}
+	missing := []string{}
+	wire := slices.Clone(results)
+	for i, result := range wire {
+		wire[i].Assertion, wire[i].Kind = "", ""
+		if result.Result == "undetermined" {
+			missing = append(missing, "test log")
+		}
+	}
+	if status == "blocked" {
+		missing = append(missing, "checkout")
+	}
 	raw, err := json.Marshal(verdictTestReturn{
-		Status: status, Results: results, Findings: findings, Observations: []string{},
-		MissingEvidence: []string{}, TestRunnerRequests: []string{},
+		Status: status, Results: wire, Findings: findings, Observations: []string{},
+		MissingEvidence: missing, TestRunnerRequests: []string{},
 	})
 	if err != nil {
 		t.Fatalf("marshal verdict return: %v", err)
@@ -183,68 +195,35 @@ func TestAssertionsMismatchNamesAnUnknownResult(t *testing.T) {
 		{Result: "holds"}, {Result: "maybe"},
 	}}
 	want := `result 2 of assertion "the change adds a dependency" is "maybe", want holds, fails or undetermined`
-	if got := assertionsMismatch(gate.Assertions, ret); got != want {
+	if got := assertionsMismatch(gate.Assertions, ret, true); got != want {
 		t.Errorf("assertionsMismatch = %q, want %q", got, want)
 	}
 }
 
-// TestVerdictResultsAreReadByPosition: each result is the assertion at its position, whatever text and kind the agent
-// wrote there or whether it wrote any, as long as no result names another position's assertion. The return is
-// accepted, the kept return carries the gate's own text and kind, and the verdict's reasons name the gate's text.
 func TestVerdictResultsAreReadByPosition(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name    string
-		results []verdictTestEntry
-	}{
-		{
-			name: "reworded assertion and wrong kind",
-			results: []verdictTestEntry{
-				verdictTestResult("keeps the public API", gates.KindMustNot, "holds"),
-				verdictTestResult(verdictTestMustNot, gates.KindMustNot, "fails"),
-			},
-		},
-		{
-			name: "no text or kind",
-			results: []verdictTestEntry{
-				verdictTestResult("", "", "holds"),
-				verdictTestResult("", "", "fails"),
-			},
-		},
+	f := newVerdictFixture(t, nil)
+	_, done := f.start(t)
+	results := verdictTestHolds()
+	results[1].Result = "fails"
+	raw := verdictTestJSON(t, "done", results, []verdictTestFinding{verdictTestCiting("2")})
+	f.run.Return(session.TurnEnded{StructuredOutput: raw})
+	waitRunEnd(t, done)
+	row := f.row(t)
+	if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMustNot || len(f.sessions.continuedTexts()) != 0 {
+		t.Fatalf("unexpected verdict: %s %s", row.End, row.Reason)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newVerdictFixture(t, nil)
-			_, done := f.start(t)
+	checkKeptGateResults(t, row, results)
+}
 
-			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", tc.results,
-				[]verdictTestFinding{verdictTestCiting("2")})})
-			waitRunEnd(t, done)
-
-			if got := len(f.sessions.continuedTexts()); got != 0 {
-				t.Fatalf("Continue called %d times, want 0: the results are read by position", got)
-			}
-			row := f.row(t)
-			if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMustNot {
-				t.Fatalf("end = %q reason %q, want gate_failed with reason %q", row.End, row.Reason,
-					"fails: "+verdictTestMustNot)
-			}
-			if passed := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepLoopAssertionsName); !passed.OK {
-				t.Errorf("round 1 assertions check = %+v, want passing", passed)
-			}
-			var kept verdictTestReturn
-			if err := json.Unmarshal([]byte(row.Result), &kept); err != nil {
-				t.Fatalf("kept return %s does not read: %v", row.Result, err)
-			}
-			want := []verdictTestEntry{
-				{Assertion: verdictTestMust, Kind: gates.KindMust, Result: "holds", Evidence: "checked"},
-				{Assertion: verdictTestMustNot, Kind: gates.KindMustNot, Result: "fails", Evidence: "checked"},
-			}
-			if !reflect.DeepEqual(kept.Results, want) {
-				t.Errorf("kept results = %+v, want the gate's text and kind filled in: %+v", kept.Results, want)
-			}
-		})
+func TestVerdictReadoptedLabels(t *testing.T) {
+	t.Parallel()
+	gate := stepAgentGate("reviewer")
+	run := stepRun{stepRunConfig: stepRunConfig{agentGate: &gate}}
+	const raw = `{"status":"done","results":[{"assertion":"renamed","result":"holds"},{"result":"fails"}],"findings":[{"id":"by-reviewer","citation":"2"}]}`
+	check, _, kept := run.assertionsCheck(1, []byte(raw))
+	if !check.OK || !strings.Contains(string(kept), verdictTestMust) || !strings.Contains(string(kept), "by-reviewer") {
+		t.Errorf("lost original gate interpretation: %+v %s", check, kept)
 	}
 }
 
@@ -261,9 +240,7 @@ func TestVerdictAllHoldsEndsDone(t *testing.T) {
 	if row.End != stepLoopEndDone || row.Status != "done" || row.Reason != "" {
 		t.Fatalf("end = %q status %q reason %q, want done with no reason", row.End, row.Status, row.Reason)
 	}
-	if row.Result != string(raw) {
-		t.Errorf("result = %s, want %s", row.Result, raw)
-	}
+	checkKeptGateResults(t, row, verdictTestHolds())
 	wantChecks := []store.StepCheck{
 		{Round: 1, Name: stepLoopSchemaName, OK: true},
 		{Round: 1, Name: stepLoopAssertionsName, OK: true},
@@ -291,7 +268,7 @@ func TestVerdictNotAllHeldEndsGateFailed(t *testing.T) {
 			name:     "fails with its finding",
 			status:   "done",
 			results:  []verdictTestEntry{mustHolds, verdictTestResult(verdictTestMustNot, gates.KindMustNot, "fails")},
-			findings: []verdictTestFinding{verdictTestCiting(verdictTestMustNot)},
+			findings: []verdictTestFinding{verdictTestCiting("#2")},
 			reason:   "fails: the change adds a dependency",
 		},
 		{
@@ -309,7 +286,7 @@ func TestVerdictNotAllHeldEndsGateFailed(t *testing.T) {
 				verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
 				verdictTestResult(verdictTestMustNot, gates.KindMustNot, "undetermined"),
 			},
-			findings: []verdictTestFinding{verdictTestCiting(verdictTestMust)},
+			findings: []verdictTestFinding{verdictTestCiting("#1")},
 			reason:   "fails: the change keeps the API; undetermined: the change adds a dependency",
 		},
 		{
@@ -334,9 +311,7 @@ func TestVerdictNotAllHeldEndsGateFailed(t *testing.T) {
 				t.Fatalf("end = %q status %q reason %q, want gate_failed %q with reason %q",
 					row.End, row.Status, row.Reason, tc.status, tc.reason)
 			}
-			if row.Result != string(raw) {
-				t.Errorf("result = %s, want the return kept as %s", row.Result, raw)
-			}
+			checkKeptGateResults(t, row, tc.results)
 			if got := f.sessions.continuedTexts(); len(got) != 0 {
 				t.Errorf("Continue called %d times for a gate verdict, want 0", len(got))
 			}
@@ -372,11 +347,11 @@ func TestVerdictFailsWithoutCitingFindingIsSentBack(t *testing.T) {
 
 			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", failsMust, tc.findings)})
 			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", failsMust,
-				[]verdictTestFinding{verdictTestCiting(verdictTestMust)})})
+				[]verdictTestFinding{verdictTestCiting("#1")})})
 			waitRunEnd(t, done)
 
 			texts := f.sessions.continuedTexts()
-			if len(texts) != 1 || !strings.Contains(texts[0], "no finding cites it") {
+			if len(texts) != 1 || !strings.Contains(texts[0], "cite") {
 				t.Fatalf("Continue texts = %q, want one sending back the uncited failure", texts)
 			}
 			row := f.row(t)
@@ -416,28 +391,25 @@ func TestCitesResult(t *testing.T) {
 	}
 }
 
-// TestVerdictReorderedResultsAreSentBack: a result that names the assertion of another position was moved, so a
-// return whose results are out of order is sent back rather than read by position against the wrong assertions.
+// Previously offered assertion labels still detect reordered rows on readoption.
 func TestVerdictReorderedResultsAreSentBack(t *testing.T) {
 	t.Parallel()
-	f := newVerdictFixture(t, nil)
-	_, done := f.start(t)
-	swapped := []verdictTestEntry{
-		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
-		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
+	gate := stepAgentGate("reviewer")
+	run := stepRun{stepRunConfig: stepRunConfig{agentGate: &gate}}
+	raw := []byte(`{"status":"done","results":[{"assertion":"the change adds a dependency","result":"holds"},{"assertion":"the change keeps the API","result":"holds"}]}`)
+	if check, _, _ := run.assertionsCheck(1, raw); check.OK || !strings.Contains(check.Detail, "result 1 names assertion 2") {
+		t.Errorf("reordered: %+v", check)
 	}
+}
 
-	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", swapped,
-		[]verdictTestFinding{verdictTestCiting(verdictTestMust)})})
-	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", verdictTestHolds(), nil)})
-	waitRunEnd(t, done)
-
-	texts := f.sessions.continuedTexts()
-	if len(texts) != 1 || !strings.Contains(texts[0], "result 1 names assertion 2") {
-		t.Fatalf("Continue texts = %q, want one sending back the reordered results", texts)
+func checkKeptGateResults(t *testing.T, row store.StepRow, want []verdictTestEntry) {
+	t.Helper()
+	var got verdictTestReturn
+	if err := json.Unmarshal([]byte(row.Result), &got); err != nil {
+		t.Fatal(err)
 	}
-	if row := f.row(t); row.End != stepLoopEndDone {
-		t.Fatalf("end = %q, want done once the results come in order", row.End)
+	if !reflect.DeepEqual(got.Results, want) {
+		t.Errorf("stored results = %+v, want %+v", got.Results, want)
 	}
 }
 
@@ -456,7 +428,7 @@ func TestVerdictLastReturnStandsWhenItFails(t *testing.T) {
 
 	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", first, nil)})
 	f.run.Return(session.TurnEnded{
-		StructuredOutput: verdictTestJSON(t, "done", last, []verdictTestFinding{verdictTestCiting(verdictTestMust)}),
+		StructuredOutput: verdictTestJSON(t, "done", last, []verdictTestFinding{verdictTestCiting("#1")}),
 	})
 	waitRunEnd(t, done)
 
@@ -493,7 +465,7 @@ func TestVerdictAgentGateReturnIsNotJudged(t *testing.T) {
 				verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
 				verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
 			},
-			findings: []verdictTestFinding{verdictTestCiting(verdictTestMust)},
+			findings: []verdictTestFinding{verdictTestCiting("#1")},
 			end:      stepLoopEndGateFailed,
 			reason:   "fails: the change keeps the API",
 		},
@@ -536,5 +508,59 @@ func TestVerdictOrdinaryReturnIsJudged(t *testing.T) {
 	}
 	if row := f.row(t); row.End != stepLoopEndDone {
 		t.Errorf("end = %q, want done", row.End)
+	}
+}
+
+func TestGateAssignedAssertions(t *testing.T) {
+	t.Parallel()
+	gate := stepAgentGate("reviewer")
+	gate.Assertions[1].Text = gate.Assertions[0].Text
+	run := stepRun{stepRunConfig: stepRunConfig{schema: gates.VerdictSchema, agentGate: &gate}}
+	const raw = `{"status":"done","results":[{"result":"holds","evidence":"source:1"},{"result":"fails","evidence":"source:2"}],"findings":[{"claim":"broken","location":"source:2","citation":"#2","evidence":"seen","verify_by":"read source:2"}],"observations":[],"missing_evidence":[],"test_runner_requests":[]}`
+	if err := validateReturn(run.schema, []byte(raw)); err != nil {
+		t.Errorf("refused host-derived fields: %v", err)
+	}
+	check, _, kept := run.assertionsCheck(1, []byte(raw))
+	if !check.OK {
+		t.Fatal(check.Detail)
+	}
+	var got verdictTestReturn
+	if err := json.Unmarshal(kept, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Findings[0].ID != "F1" || got.Findings[0].Citation != "#2 must not: "+gate.Assertions[1].Text ||
+		got.Results[1].Kind != gate.Assertions[1].Kind {
+		t.Errorf("lost assigned target in %s", kept)
+	}
+	for _, pair := range [][2]string{
+		{`"evidence":"source:1"`, `"evidence":" "`},
+		{`"verify_by":"read source:2"`, `"verify_by":""`},
+		{`"holds"`, `"undetermined"`},
+		{`"holds"`, `"fails"`},
+		{`"#2"`, `"the change keeps the API"`},
+		{`"fails"`, `"holds"`},
+		{`"done"`, `"blocked"`},
+		{`"observations":[]`, `"observations":[{"location":"a","observation":"b","reason":" " }]`},
+		{`"test_runner_requests":[]`, `"test_runner_requests":[{"command":"","revision":""}]`},
+	} {
+		invalid := strings.Replace(raw, pair[0], pair[1], 1)
+		if check, _, _ := run.assertionsCheck(1, []byte(invalid)); check.OK {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
+}
+
+func TestGateReproductionFindingKeepsTheReason(t *testing.T) {
+	t.Parallel()
+	gate := ReproJudgeGate("judge")
+	run := stepRun{stepRunConfig: stepRunConfig{schema: gates.VerdictSchema, agentGate: &gate}}
+	raw := verdictTestJSON(t, "done", []verdictTestEntry{{Result: "fails", Evidence: "record"}}, []verdictTestFinding{verdictTestCiting("#1")})
+	check, _, kept := run.assertionsCheck(1, raw)
+	if !check.OK {
+		t.Fatal(check.Detail)
+	}
+	verdict, reason := ReproJudgeVerdict(store.StepRow{End: stepLoopEndGateFailed, Result: string(kept)})
+	if verdict != "fails" || reason != "the change breaks it: seen" {
+		t.Errorf("%s %s", verdict, reason)
 	}
 }

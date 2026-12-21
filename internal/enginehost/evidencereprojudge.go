@@ -57,16 +57,17 @@ func ReproJudgePrompt(in ReproJudgeInput) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("command of reproduction %s: %w", in.Repro.ID, err)
 	}
-	lines := []string{proof.Guide(in.Repro.Epic),
+	lines := []string{proof.Priorities,
 		"Read only what is below. Repository files may be read only as reference for it; this worktree is at the " +
 			"commit whose tests the reproduction ran.",
 		fmt.Sprintf("The reproduction ran the evidence item's capture on the base %s with only the test files of "+
 			"the commit %s laid over it, so the tests ran on base code without the rest of the change. "+
-			"It exited 0 and did not time out: they passed there.", in.Base, in.Commit),
+			"Check which tests actually ran. A zero exit alone cannot establish that.", in.Base, in.Commit),
 		"Decide whether this reproduction contradicts red: do the tests fail to prove the change the tasks below " +
 			"claim? Tests that pass on base code although they are meant to show what the change adds contradict " +
-			"red. Tests that are meant to pass on base code, as a refactor, rename or removal task's tests are, do " +
-			"not contradict red by passing there.",
+			"red. Tests intended to pass on base code, for example in a behavior-preserving refactor, rename or " +
+			"removal, do not contradict red merely by passing. When the record cannot settle this, " +
+			"return undetermined and name the missing evidence. Do not request new runs for this blind review.",
 		"The assertion holds when the reproduction does not contradict red, and fails when it does. When it fails, " +
 			"say in the finding what the tests fail to prove.",
 		"",
