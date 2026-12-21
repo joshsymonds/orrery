@@ -437,8 +437,10 @@ func witnessInstruction(in proof.ReviewInput) string {
 	} else {
 		text += " For assertion success, observed must be one contiguous quote copied verbatim from the linked report and attributable to this assertion."
 	}
+	if in.Witness.Basis == proof.Direct {
+		text += " Both commands can succeed. Judge this phase only. Red requires a discriminating baseline showing the specific gap. Green must demonstrate that the solution closes it."
+	}
 	return text + " Inspect the test assertions and the authorized conclusion. Reject unrelated failures, passing siblings, ambiguous reports and generic exit status." +
-		" For direct evidence require a discriminating baseline and the matching solution observation. Both commands can succeed. Judge whether the baseline shows the specific gap and the candidate closes it." +
 		" Use recovery for requested further work or leave it empty. Resolve contradictions explicitly."
 }
 

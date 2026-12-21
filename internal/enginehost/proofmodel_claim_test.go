@@ -148,9 +148,14 @@ func TestWitnessMeasurementInstructions(t *testing.T) {
 	const answer = `{"status":"done","reason":"read the report","execution":"SUCCEEDED","assertion":"SUCCEEDED",
 	"executionReason":"exit 0","assertionReason":"serial baseline","uncertainties":[],"observed":"",
 	"relevant":true,"testOnly":false,"unweakened":true,"resolved":false,"recovery":""}`
-	for _, literal := range []string{"workers=4", ""} {
+	for _, tc := range []struct{ path, phase, literal, report string }{
+		{TaskWitness, "red", "workers=4", "ok\nworkers=1\n"},
+		{TaskCandidate, "green", "workers=4", "ok\nworkers=4\n"},
+		{TaskWitness, "red", "", "ok\nserial\n"},
+	} {
 		probe := &assessProbe{answer: answer}
 		model, receiver, _ := claimFixture(probe)
+		receiver.Phase = tc.phase
 		req := &proof.Record{
 			Actor: "session",
 			Scope: receiver.Scope,
@@ -166,8 +171,8 @@ func TestWitnessMeasurementInstructions(t *testing.T) {
 			Assertions: []proof.Assertion{
 				{Receiver: receiver, Expectation: &v1.ProofRecord_Expectation{Member: "member"}},
 			},
-			Witness: &proof.WitnessContext{Path: TaskWitness, Basis: proof.Direct,
-				Claim: &proof.ClaimExpectation{Literal: literal}, Report: "ok\nworkers=1\n"},
+			Witness: &proof.WitnessContext{Path: tc.path, Basis: proof.Direct,
+				Claim: &proof.ClaimExpectation{Literal: tc.literal}, Report: tc.report},
 		}
 		reply, err := model.Review(t.Context(), in)
 		if err != nil || reply.Finding.Observed != "" || len(probe.starts) != 1 {
@@ -177,12 +182,13 @@ func TestWitnessMeasurementInstructions(t *testing.T) {
 		if err := validateReturn(start.Schema, []byte(answer)); err != nil {
 			t.Fatal(err)
 		}
-		if literal == "" {
+		if tc.literal == "" {
 			if !strings.Contains(start.Prompt, "one contiguous quote") ||
 				strings.Contains(start.Prompt, `observed=""`) {
 				t.Error("free-form claims must cite the linked report")
 			}
 		} else if !strings.Contains(start.Prompt, `observed=""`) || !strings.Contains(start.Prompt, "discriminating baseline") ||
+			!strings.Contains(start.Prompt, "Green must demonstrate") ||
 			strings.Contains(start.Prompt, "observed must be one contiguous quote") {
 			t.Errorf("expected mechanical measurement and substantive review, got %s", start.Prompt)
 		}
