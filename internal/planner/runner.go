@@ -820,7 +820,7 @@ func (r *Runner) settle(ctx context.Context, epic string, seq int64, id string, 
 	}
 	switch ended.End {
 	case stepDone:
-		return r.complete(ctx, epic, seq, ended.Result)
+		return r.complete(ctx, epic, seq, ended)
 	case stepStopped:
 		return r.freeTurn(ctx, epic, seq, store.TurnFree{
 			Reason: stepStopped, Pause: ended.Reason != store.ChangePauseReason,
@@ -832,15 +832,21 @@ func (r *Runner) settle(ctx context.Context, epic string, seq int64, id string, 
 	}
 }
 
-// complete completes turn seq of epic with the plan that result holds. A result that does not parse fails the turn, and
+// complete completes turn seq of epic with the plan that ended holds. A result that does not parse fails the turn, and
 // so does a plan with a question or a question call the store refuses, with the refusal as the reason.
-func (r *Runner) complete(ctx context.Context, epic string, seq int64, result string) error {
-	ret, err := Parse(json.RawMessage(result))
+func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended store.StepRow) error {
+	value := json.RawMessage(ended.Result)
+	ret, err := Parse(value)
 	if err != nil {
 		return r.failTurn(ctx, epic, seq, err.Error())
 	}
-	// Recovery can find a finished step without ever readopting it. Check its writer
-	// choices and verification before storing any of the work it proposes.
+	// Recovery can find a finished step without ever readopting it. Keep
+	// historical results intact and recheck new wire fields before settling.
+	if !legacySchema(ended.Schema) {
+		if refusals := checkEncodedPlan(value, ret, false); len(refusals) != 0 {
+			return r.failTurn(ctx, epic, seq, strings.Join(refusals, "\n"))
+		}
+	}
 	if refusal := sliceRefusal(ret, r.resolve); refusal != "" {
 		return r.failTurn(ctx, epic, seq, refusal)
 	}
@@ -1078,6 +1084,13 @@ func returnCheck(
 	waiting bool,
 	triggers []store.EpicTrigger,
 ) func(context.Context, json.RawMessage) []string {
+	return plannerCheck(epic, review, resolve, waiting, triggers, false)
+}
+
+func plannerCheck(
+	epic store.ChangeRow, review store.Review, resolve Resolver, waiting bool, triggers []store.EpicTrigger,
+	legacy bool,
+) func(context.Context, json.RawMessage) []string {
 	gaps := givenGaps(triggers)
 	woken := wokenTasks(epic.Tasks, triggers)
 	requirements := make([]string, 0, len(epic.Requirements))
@@ -1113,7 +1126,11 @@ func returnCheck(
 		if len(refusals) != 0 {
 			return refusals
 		}
-		return checkEncodedPlan(value, ret)
+		refusals = checkEncodedPlan(value, ret, legacy)
+		if !legacy {
+			refusals = append(refusals, checkWaitTargets(ret, epic)...)
+		}
+		return refusals
 	}
 }
 

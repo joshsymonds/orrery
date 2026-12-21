@@ -25,7 +25,7 @@ func ReadoptCheck(
 			if runningStepID(turn) != row.ID {
 				continue
 			}
-			return readoptTurnCheck(ctx, st, resolve, turn)
+			return readoptTurnCheck(ctx, st, resolve, turn, row.Schema)
 		}
 		return nil, nil
 	}
@@ -34,7 +34,7 @@ func ReadoptCheck(
 // readoptTurnCheck returns the return check of turn, the running planner turn whose step is re-adopted, as ReadoptCheck
 // describes it. A store error is returned.
 func readoptTurnCheck(
-	ctx context.Context, st Store, resolve Resolver, turn store.EpicTurn,
+	ctx context.Context, st Store, resolve Resolver, turn store.EpicTurn, schema string,
 ) (func(context.Context, json.RawMessage) []string, error) {
 	epic, epicErr := st.Epic(ctx, turn.Epic)
 	if epicErr != nil {
@@ -52,5 +52,14 @@ func readoptTurnCheck(
 	if triggersErr != nil {
 		return nil, fmt.Errorf("read triggers of turn %d of epic %s: %w", turn.Seq, turn.Epic, triggersErr)
 	}
-	return returnCheck(ctx, epic, review, resolve, waiting, triggers), nil
+	return plannerCheck(epic, review, resolve, waiting, triggers, legacySchema(schema)), nil
+}
+
+// The saved caller schema, before the provider projection, identifies the
+// original wire contract. An answer cannot opt itself into the old grammar.
+func legacySchema(schema string) bool {
+	var root struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	return json.Unmarshal([]byte(schema), &root) != nil || root.Properties["outline"] != nil
 }

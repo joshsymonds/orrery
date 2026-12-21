@@ -17,7 +17,7 @@ import (
 func splitEvidence(conclusion string) evidence.Item {
 	return evidence.Item{
 		Kind: evidence.KindCapture, Capture: []string{"scripts/check"}, Limit: 60,
-		Conclusion: conclusion, Judge: "a judge",
+		Conclusion: conclusion, Judge: "a judge", Artifacts: []string{}, Supplied: []string{},
 	}
 }
 

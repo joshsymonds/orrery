@@ -63,7 +63,7 @@ func TestOrchestratorActionIsCarriedOutByTheNextPass(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = runner.complete(ctx, runnerEpicID, turn.Seq, failTaskPlan); err != nil {
+	if err = runner.complete(ctx, runnerEpicID, turn.Seq, store.StepRow{Result: failTaskPlan}); err != nil {
 		t.Fatalf("complete turn 1: %v", err)
 	}
 	before := epicOf(t, s).Tasks[0].Build
@@ -103,7 +103,7 @@ func TestOrchestratorActionCloseStopsTheRunningStep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = runner.complete(ctx, runnerEpicID, first.Seq, closeActionPlan); err != nil {
+	if err = runner.complete(ctx, runnerEpicID, first.Seq, store.StepRow{Result: closeActionPlan}); err != nil {
 		t.Fatalf("complete turn 1: %v", err)
 	}
 	// A second trigger lets turn 2 run while the close is still pending, since the pass carries actions out first.

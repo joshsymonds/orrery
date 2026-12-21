@@ -223,7 +223,7 @@ func completeAmendTurn(t *testing.T, s *store.Store, runner *Runner, plan string
 	if err != nil {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
-	if err = runner.complete(ctx, runnerEpicID, turn.Seq, plan); err != nil {
+	if err = runner.complete(ctx, runnerEpicID, turn.Seq, store.StepRow{Result: plan}); err != nil {
 		t.Fatalf("complete turn %d: %v", turn.Seq, err)
 	}
 }

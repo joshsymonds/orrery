@@ -28,8 +28,8 @@ func selectionEpic() store.ChangeRow {
 func selectionReturn(t *testing.T, tasks bool, verification string) json.RawMessage {
 	t.Helper()
 	ret := map[string]any{
-		"status": "done", "decisions": []string{}, "tasks": []any{}, "outline": "o", "questions": []any{},
-		"actions": []any{}, "question_calls": "", "outcome": "complete", "verification": verification,
+		"status": "done", "decisions": []string{}, "tasks": []any{}, "questions": []any{},
+		"actions": []any{}, "outcome": "complete", "verification": verification,
 	}
 	if tasks {
 		ret["tasks"] = []any{map[string]any{
