@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -149,8 +150,10 @@ func TestSplitWaitLossAndReopen(t *testing.T) {
 		t.Fatalf("accepted but uncomposed leaf: %+v", got)
 	}
 	leaf.State = Integrated
-	if got := Decide(view); got.Kind != ActResume || got.Revision != view.NewBase {
-		t.Fatalf("unrelated failure held up integrated work: %+v", got)
+	// A controller can first see the stale wait after both parts have integrated.
+	view.Task.Build.After = "2"
+	if got := Decide(view); got.Kind != ActResume || got.Revision != view.NewBase || got.Next.After != "3,4" {
+		t.Fatalf("expected immediate resume despite an unrelated failure: %+v", got)
 	}
 }
 
@@ -188,5 +191,83 @@ func TestSplitWaitScope(t *testing.T) {
 	view.Task.Build.After = "3"
 	if got := Decide(view); got.Kind != ActResume || got.Next.After != "3" {
 		t.Fatalf("chosen leaf waited for its sibling: %+v", got)
+	}
+}
+
+// A mixed proof set binds collected runs to the build. It cannot rely on
+// the ordinary capture lookup to notice the base change after integration.
+func TestSplitWaitRefreshesCollectedEvidence(t *testing.T) {
+	t.Parallel()
+	plan := passTwoTaskPlan()
+	plan.Tasks[0].AdditionalEvidence = []evidence.Item{suppliedPlan().Tasks[0].Evidence}
+	f := newPlanFixture(t, plan)
+	f.writeRoles(orchAgent)
+	identify(t, f.repo)
+	pass := func() { f.runner.PassTasks(f.ctx, passEpic, []int64{1}) }
+	pass()
+	for range 2 {
+		f.addRun(f.lastRun().id, StageRed, f.base, 1, evidence.VerdictFails)
+		pass()
+	}
+	initial := f.task()
+	if initial.Red == nil || len(initial.AdditionalRuns) != 1 || initial.AdditionalRuns[0].Red == nil {
+		t.Fatalf("expected both initial baselines: %+v", initial.Build)
+	}
+	f.returnRequest(0, "needs_context", "needs the other change")
+	pass()
+	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{2}}))
+	pass()
+	starts := len(f.steps.starts)
+	splitWaitPeer(t, f, 2)
+	pass()
+	if got := f.task(); got.Build.Held != HeldWaiting || got.Build.After != "3,4" ||
+		got.Build.RedRun != initial.Build.RedRun || got.Build.ProofRuns != initial.Build.ProofRuns {
+		t.Fatalf("split affected current evidence: %+v", got.Build)
+	}
+	left := commitOff(t, f.repo, f.base, "api.go", "interface")
+	base := commitOff(t, f.repo, left, "impl.go", "implementation")
+	f.integrateTask(3, left)
+	f.integrateTask(4, base)
+	pass()
+	for _, previous := range []*store.EvidenceRun{initial.Red, initial.AdditionalRuns[0].Red} {
+		fresh := f.lastRun()
+		if fresh.revision != base || fresh.phase != StageRed || fresh.id == previous.ID ||
+			len(f.steps.starts) != starts {
+			t.Fatalf("want red on %s before the writer, got %+v and %d starts", base, fresh, len(f.steps.starts))
+		}
+		if kept, err := f.store.EvidenceRun(f.ctx, previous.ID); err != nil || kept.Revision != f.base {
+			t.Fatalf("original baseline missing: %+v, %v", kept, err)
+		}
+		f.addRun(fresh.id, StageRed, base, 1, evidence.VerdictFails)
+		pass()
+	}
+	got := f.task()
+	if got.Red == nil || got.Red.Revision != base || len(got.AdditionalRuns) != 1 ||
+		got.AdditionalRuns[0].Red == nil || got.AdditionalRuns[0].Red.Revision != base ||
+		len(f.steps.starts) != starts+1 || f.lastStart().Revision != base {
+		t.Fatalf("writer did not receive current evidence: %+v", got.Build)
+	}
+}
+
+func TestSplitWaitBaselineScope(t *testing.T) {
+	t.Parallel()
+	wait := store.TaskBuild{Stage: StageImplement, Held: HeldWaiting, After: "2", Attempt: 1,
+		Base: "initial", Rerun: 1, Refs: "snapshot"}
+	view := View{
+		Task:    store.ChangeTask{Seq: 1, Status: taskOpen, Build: wait, Evidence: passPlan().Tasks[0].Evidence},
+		Peers:   []Peer{{Task: store.ChangeTask{Seq: 2, Status: taskDone}, State: Integrated}},
+		NewBase: "changed",
+	}
+	// A retained refs snapshot can bypass the ordinary checkingDue lookup.
+	got := Decide(view)
+	if got.Kind != ActResume || got.Next.Stage != StageRed || got.Next.Refs != wait.Refs {
+		t.Errorf("expected a fresh baseline without losing the refs guard: %+v", got.Next)
+	}
+	view.Task.Evidence = suppliedPlan().Tasks[0].Evidence
+	view.Task.Build.RedRun = "prior"
+	view.NewBase = wait.Base
+	same := Decide(view)
+	if same.Kind != ActResume || same.Next.Stage != StageImplement || same.Next.RedRun != "prior" {
+		t.Errorf("same base lost applicable evidence: %+v", same.Next)
 	}
 }

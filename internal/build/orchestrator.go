@@ -1485,6 +1485,21 @@ func decideWait(view View) Action {
 	if waiting {
 		return Action{Kind: ActNone}
 	}
+	return resumeWait(view, next)
+}
+
+// resumeWait preserves the writer's rerun and refs guard. Ordinary captures are
+// looked up at the new revision by checkingDue unless a refs snapshot is already
+// held. Collected proofs are linked directly on the build. Detach those links
+// on a base change, keeping the original runs in the evidence store.
+func resumeWait(view View, next store.TaskBuild) Action {
+	collected := next.RedRun != "" || next.ProofRuns != ""
+	snapshot := next.Refs != "" && view.Task.OrdinaryCaptures()
+	if next.Base != view.NewBase && (collected || snapshot) {
+		next.Stage = StageRed
+		next.ProofPos = 0
+		next.RedRun, next.GreenRun, next.ProofRuns = "", "", ""
+	}
 	next.Held = ""
 	next.Base = view.NewBase
 	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}

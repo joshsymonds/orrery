@@ -303,8 +303,8 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, epic string
 			from := buildOf(row)
 			to := from
 			to.After = encodeSeqs(splits.Resolve(after))
-			if err = moveTask(ctx, queries, epic, row.Seq, from, to); err != nil {
-				return err
+			if moveErr := moveTask(ctx, queries, epic, row.Seq, from, to); moveErr != nil {
+				return moveErr
 			}
 		}
 	}
