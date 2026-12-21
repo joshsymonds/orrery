@@ -476,7 +476,7 @@ func verbOutcome(out []byte) string {
 type stallRuling struct {
 	Status string `json:"status"`
 	Choice string `json:"choice"`
-	Run    string `json:"run"`
+
 	Reason string `json:"reason"`
 }
 
@@ -518,14 +518,27 @@ func stopStalled(t *turn) (string, error) {
 		return "", fmt.Errorf("the woken run %s is not a running %s", grant, stallProbe)
 	}
 	ruling := stallRuling{
-		Status: "done", Choice: "stop", Run: grant,
+		Status: "done", Choice: "stop",
 		Reason: stallProbe + " has made no progress past its command's stall point",
 	}
 	if t.Structured, err = json.Marshal(ruling); err != nil {
 		return "", err
 	}
+	// Keep the pinned offer beside the exact reply for the independent verdict.
+	_, header, ok := strings.Cut(t.Prompt, "Host offers: ")
+	line, _, _ := strings.Cut(header, "\n")
+	var offered struct {
+		Runs []string `json:"runs"`
+	}
+	if !ok || json.Unmarshal([]byte(line), &offered) != nil || len(offered.Runs) != 1 || offered.Runs[0] != grant {
+		return "", errors.New("expected just the woken grant in Host offers")
+	}
+	data, err := json.Marshal(stallAnswer{Offered: offered.Runs, Reply: ruling})
+	if err != nil {
+		return "", err
+	}
 	t.rec.Emit(journeys.Event{Source: "peer", Kind: journeys.Ruling, Name: choiceEvent, Attempt: t.Attempt,
-		Data: t.Structured})
+		Data: data})
 	return "Stopped the stalled run.", nil
 }
 

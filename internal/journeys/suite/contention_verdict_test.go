@@ -403,7 +403,8 @@ func choiceOf(t *testing.T, sec int, attempt string, choices map[string]string) 
 func stallReturn(t *testing.T, sec int, attempt, choice, run string) journeys.Event {
 	t.Helper()
 	return ruling(t, sec, attempt, map[string]any{
-		"status": "done", "choice": choice, "run": run, "reason": "no progress past its stall point",
+		"offered": []string{run},
+		"reply":   map[string]string{"status": "done", "choice": choice, "reason": "no progress past its stall point"},
 	})
 }
 

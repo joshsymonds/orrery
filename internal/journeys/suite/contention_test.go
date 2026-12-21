@@ -463,11 +463,10 @@ func contentionChecks(events []journeys.Event) []journeys.Check {
 	}
 }
 
-// stallAnswer is the part of the host Warden's structured return the verdict reads.
+// stallAnswer records the offered grants independently of the model response.
 type stallAnswer struct {
-	Status string `json:"status"`
-	Choice string `json:"choice"`
-	Run    string `json:"run"`
+	Offered []string    `json:"offered"`
+	Reply   stallRuling `json:"reply"`
 }
 
 func stallChecks(events []journeys.Event) []journeys.Check {
@@ -486,8 +485,9 @@ func stallChecks(events []journeys.Event) []journeys.Check {
 			}
 		}
 		boards = boards && resolved
-		caused = caused && ok && read && runningGrant(board, ret.Run) && program(argv[ret.Run]) == stallProbe
-		if i == 0 && ok && ret.Status == "done" && ret.Choice == "stop" {
+		caused = caused && ok && read && len(ret.Offered) == 1 &&
+			runningGrant(board, ret.Offered[0]) && program(argv[ret.Offered[0]]) == stallProbe
+		if i == 0 && ok && ret.Reply.Status == "done" && ret.Reply.Choice == "stop" {
 			chose, stop = true, r.at
 		}
 	}
