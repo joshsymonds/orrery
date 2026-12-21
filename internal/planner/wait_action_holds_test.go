@@ -71,6 +71,24 @@ func TestWaitActionHoldsThroughATurn(t *testing.T) {
 	if questions := epicOf(t, s).Questions; len(questions) != 0 {
 		t.Errorf("questions of the epic = %+v, want none: a wait needs no question", questions)
 	}
+
+	if err := s.WakeWait(ctx, runnerEpicID, got.Seq, 0, store.HeldReading("file landed"), true, claimedAt()); err != nil {
+		t.Fatal(err)
+	}
+	runner.Pass(ctx)
+	waitForStarts(t, steps, 2)
+	start := steps.started()[1]
+	if lines := start.ReturnCheck(ctx, []byte(ordinaryAnswer)); len(lines) != 0 {
+		t.Fatalf("finish after wake: %v", lines)
+	}
+	steps.end("step-2", store.StepRow{End: "done", Schema: start.Schema, Result: ordinaryAnswer})
+	runner.WaitTurns()
+	if turn := epicOf(t, s).Turns[1]; turn.State != "succeeded" || turn.Outcome != store.PlanOutcomeComplete {
+		t.Errorf("woken turn = %+v", turn)
+	}
+	if _, found, err := s.StandingWait(ctx, runnerEpicID); err != nil || found {
+		t.Errorf("after complete: standing wait %t, error %v", found, err)
+	}
 }
 
 // decisionOf returns the text of the decision of the runner epic with client id id, and fails the test when it has none.

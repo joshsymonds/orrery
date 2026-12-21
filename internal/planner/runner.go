@@ -35,6 +35,7 @@ type Store interface {
 	EpicReview(ctx context.Context, epic string) (store.Review, error)
 	TurnTriggers(ctx context.Context, epic string, turn int64) ([]store.EpicTrigger, error)
 	CompleteTurn(ctx context.Context, epic string, turn int64, plan store.PlannerTurnResult, at time.Time) error
+	CompleteTurnEndingWait(ctx context.Context, epic string, turn int64, plan store.PlannerTurnResult, at time.Time) error
 	PendingActions(ctx context.Context) ([]store.PlannerAction, error)
 	CarryOutAction(ctx context.Context, action store.PlannerAction, at time.Time) ([]string, error)
 	FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error
@@ -845,7 +846,8 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended sto
 	if refusal := sliceRefusal(ret, r.resolve); refusal != "" {
 		return r.failTurn(ctx, epic, seq, refusal)
 	}
-	if !legacySchema(ended.Schema) {
+	fresh := !legacySchema(ended.Schema)
+	if fresh {
 		if refusals := checkEncodedPlan(value, ret, false); len(refusals) != 0 {
 			return r.failTurn(ctx, epic, seq, strings.Join(refusals, "\n"))
 		}
@@ -870,6 +872,9 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended sto
 	}
 	plan, at := planOf(ret), r.now()
 	err = r.retry(ctx, fmt.Sprintf("complete turn %d of epic %s", seq, epic), func() error {
+		if fresh && plan.Outcome == store.PlanOutcomeComplete && len(plan.Actions) == 0 {
+			return r.store.CompleteTurnEndingWait(ctx, epic, seq, plan, at)
+		}
 		return r.store.CompleteTurn(ctx, epic, seq, plan, at)
 	})
 	if errors.Is(err, store.ErrBadQuestion) {
@@ -1129,8 +1134,10 @@ func plannerCheck(
 		}
 		refusals = checkEncodedPlan(value, ret, legacy)
 		if !legacy {
-			if waiting && len(ret.Actions) == 0 && ret.Outcome == store.PlanOutcomeComplete {
-				refusals = append(refusals, "outcome: a wait still stands, choose wait to keep it or act to end it")
+			if waiting && len(ret.Actions) == 0 && ret.Outcome == store.PlanOutcomeComplete &&
+				(!store.LivePhase(epic.Phase) || epic.Parked != "" || epic.Paused) {
+				refusals = append(refusals, "outcome: completing the plan cannot resume a parked, paused or "+
+					"non-live Change. Keep the wait or return the action needed to proceed.")
 			}
 			refusals = append(refusals, checkWaitTargets(ret, epic)...)
 		}
