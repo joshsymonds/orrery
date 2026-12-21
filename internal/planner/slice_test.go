@@ -175,6 +175,7 @@ func TestMissingWriterCatalogCannotDisableValidation(t *testing.T) {
 func TestPlannerProofPayloadRoundTrips(t *testing.T) {
 	t.Parallel()
 	task := validTask("Feature", "a.go", "a_test.go")
+	task.Contributes = []string{}
 	task.Writer, task.WriterReason = "feature", `One shared "fixture"`
 	task.TestChanges, task.DependsOn = []string{"a_test.go"}, []string{"T1"}
 	extra := splitEvidence("the entire result survives")

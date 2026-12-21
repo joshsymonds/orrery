@@ -157,3 +157,44 @@ func TestRecoveryChecksFinishedPlannerArguments(t *testing.T) {
 		t.Errorf("malformed action settled as %q", got)
 	}
 }
+
+func TestFreshPlannerRetainsStandingWait(t *testing.T) {
+	t.Parallel()
+	check := returnCheck(t.Context(), selectionEpic(), store.Review{}, testResolver{}, true, nil)
+	if got := check(t.Context(), json.RawMessage(ordinaryAnswer)); len(got) == 0 {
+		t.Error("complete cannot leave a standing wait with no action")
+	}
+	wait := strings.Replace(ordinaryAnswer, "complete", "wait", 1)
+	if got := check(t.Context(), json.RawMessage(wait)); got != nil {
+		t.Errorf("keep wait: %v", got)
+	}
+}
+
+func TestFreshPlannerEncodesTaskLists(t *testing.T) {
+	t.Parallel()
+	task := validTask("build", "file.go")
+	task.Writer, task.WriterReason = "feature", "shared behavior"
+	raw, err := json.Marshal(&task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "null") {
+		t.Errorf("task encoder produced invalid lists: %s", raw)
+	}
+}
+
+func TestFreshPlannerChecksActionBeforeSettlement(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []json.RawMessage{
+		actionPlan(store.ActionRetryTask, "{}"),
+		[]byte(strings.Replace(string(actionPlan(store.ActionRetryEpic, "{}")), `"reason":"r"`, `"reason":" "`, 1)),
+	} {
+		ret, err := Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := checkEncodedPlan(raw, ret, false); len(got) == 0 {
+			t.Errorf("would settle incomplete action: %s", raw)
+		}
+	}
+}

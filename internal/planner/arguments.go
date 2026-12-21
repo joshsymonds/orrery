@@ -23,7 +23,8 @@ func decodeFields(raw []byte, dst any) error {
 		}
 		return errors.ErrUnsupported
 	})
-	if err := jsonwire.Unmarshal(raw, dst, jsonwire.RejectUnknownMembers(true), jsonwire.WithUnmarshalers(nonNull)); err != nil {
+	err := jsonwire.Unmarshal(raw, dst, jsonwire.RejectUnknownMembers(true), jsonwire.WithUnmarshalers(nonNull))
+	if err != nil {
 		return fmt.Errorf("read fields: %w", err)
 	}
 	return nil
@@ -168,10 +169,14 @@ func checkWaitTargets(ret Return, epic store.ChangeRow) []string {
 func encodedActionRefusals(ret Return) []string {
 	var failures []string
 	for i, action := range ret.Actions {
+		// A finished step reaches settlement without the live Check.
+		if lines := checkAction(i, action); len(lines) != 0 {
+			failures = append(failures, lines...)
+			continue
+		}
 		prefix := fmt.Sprintf("actions[%d] %s args", i, action.Kind)
 		if err := checkArgs(action.Kind, action.Args); err != nil {
 			failures = append(failures, prefix+": "+err.Error())
-
 		}
 	}
 	for i, decision := range ret.Decisions {

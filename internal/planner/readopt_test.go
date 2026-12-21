@@ -164,7 +164,7 @@ func TestReadoptAndRecoverKeepTheCheckedSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	claimTurnKilledBeforeRecord(t, s, runnerTurnStepID, "", "")
-	check, err := ReadoptCheck(s, testResolver{})(ctx, store.StepRow{ID: runnerTurnStepID})
+	check, err := ReadoptCheck(s, testResolver{})(ctx, store.StepRow{ID: runnerTurnStepID, Schema: Schema})
 	if err != nil || check == nil {
 		t.Fatalf("readopt missing step check: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestReadoptAndRecoverKeepTheCheckedSelection(t *testing.T) {
 	restartedRunner(s, newFakeSteps()).Recover(ctx)
 	row := epicOf(t, s)
 	if len(row.Tasks) != 1 || len(row.Turns) != 1 || row.Turns[0].State != "succeeded" ||
-		row.Turns[0].Step != runnerTurnStepID {
+		row.Turns[0].Step != runnerTurnStepID || row.Turns[0].Outline != "complete · T" {
 		t.Fatalf("recovered tasks %+v, turns %+v", row.Tasks, row.Turns)
 	}
 	step, err := s.Step(ctx, row.Turns[0].Step)
