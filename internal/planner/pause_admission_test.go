@@ -8,7 +8,7 @@ import (
 
 func TestPauseAdmissionReturnsPlannerTriggers(t *testing.T) {
 	t.Parallel()
-	for _, launched := range []bool{false, true} {
+	for _, source := range []string{"refused", "pause", "stop flag"} {
 		s := openRunnerStore(t)
 		createRunnerEpic(t, s)
 		ctx := t.Context()
@@ -24,8 +24,11 @@ func TestPauseAdmissionReturnsPlannerTriggers(t *testing.T) {
 		if err := s.ResumeEpic(ctx, runnerEpicID, maker, claimedAt()); err != nil {
 			t.Fatal(err)
 		}
-		if launched {
-			end := store.StepRow{End: stepStopped, Reason: store.ChangePauseReason}
+		if source != "refused" {
+			end := store.StepRow{End: stepStopped}
+			if source == "pause" {
+				end.Reason = store.ChangePauseReason
+			}
 			if err := runner.settle(ctx, runnerEpicID, turn.Seq, "planner", end); err != nil {
 				t.Fatal(err)
 			}
@@ -34,10 +37,10 @@ func TestPauseAdmissionReturnsPlannerTriggers(t *testing.T) {
 		}
 		row := epicOf(t, s)
 		if row.Paused || row.Parked != "" || row.Turns[0].State != "free" {
-			t.Errorf("launched=%t paused=%t park=%q turn=%s", launched, row.Paused, row.Parked, row.Turns[0].State)
+			t.Errorf("source=%s paused=%t park=%q turn=%s", source, row.Paused, row.Parked, row.Turns[0].State)
 		}
 		if _, ok := runner.claim(ctx, runnerEpicID); !ok {
-			t.Errorf("launched=%t did not reclaim work", launched)
+			t.Errorf("source=%s did not reclaim work", source)
 		}
 	}
 }

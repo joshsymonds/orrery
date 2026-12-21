@@ -47,9 +47,9 @@ func TestPauseAdmissionPreparedStarts(t *testing.T) {
 	defer release()
 	f.steps.store = p
 	start := stepStartReadOnly(stepGitTestRepo(t), "HEAD")
-	start.Epic, start.Role, start.ID = duePassEpic, "task-verifier", "11111111111111111111111111111111"
+	start.Epic, start.Role, start.ID = duePassEpic, "task-verifier", stepA
 	results := make(chan error, 2)
-	for _, id := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
+	for _, id := range []string{stepA, stepB} {
 		req := start
 		req.ID = id
 		go func() {
@@ -73,12 +73,12 @@ func TestPauseAdmissionPreparedStarts(t *testing.T) {
 	}
 	release()
 	for range 2 {
-		if err := <-results; err == nil {
-			t.Error("admitted prepared verifier after pause")
+		if err := <-results; !errors.Is(err, store.ErrChangePaused) {
+			t.Errorf("prepared verifier admission after pause: %v", err)
 		}
 	}
-	if _, err := f.steps.Start(ctx, start); err == nil {
-		t.Error("admitted late start")
+	if _, err := f.steps.Start(ctx, start); !errors.Is(err, store.ErrChangePaused) {
+		t.Errorf("late admission: %v", err)
 	}
 	if got := f.sessions.startCalls(); got != 0 {
 		t.Fatalf("model starts after pause = %d, want zero", got)
@@ -89,8 +89,9 @@ func TestPauseAdmissionPreparedStarts(t *testing.T) {
 	if entries, err := os.ReadDir(f.worktrees); err != nil || len(entries) != 0 {
 		t.Fatalf("leaked checkout %v, %v", entries, err)
 	}
+	createSummaryEpic(t, f.store, summaryEpicA, duePassStamp)
 	other := start
-	other.Epic, other.ID = "standalone", "33333333333333333333333333333333"
+	other.Epic, other.ID = summaryEpicA, stepC
 	if _, err := f.steps.Start(ctx, other); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestPauseAdmissionRestart(t *testing.T) {
 	}
 	now := reset.Add(dueGrace)
 	newDuePass(f.store, f.steps, &now).Pass(ctx)
-	if err := f.steps.Resume(ctx, "limited"); err == nil || errors.Is(err, ErrStepNotLimited) {
+	if err := f.steps.Resume(ctx, "limited"); !errors.Is(err, store.ErrChangePaused) {
 		t.Errorf("direct resume = %v", err)
 	}
 	row, err := f.store.Step(ctx, "limited")
@@ -299,5 +300,79 @@ func TestPauseAdmissionEvidenceRefusal(t *testing.T) {
 	starts := steps.recorded()
 	if id == "" || reason != "" || len(starts) != 2 || starts[0].ID != starts[1].ID {
 		t.Fatalf("judge=%q refusal=%q starts=%d", id, reason, len(starts))
+	}
+}
+
+// Hold the stop pass after commit. A resume must wait without blocking
+// ordinary launch refusals, even if the pause caller has gone away.
+type drainingSteps struct {
+	*pauseSteps
+	draining chan struct{}
+	proceed  chan struct{}
+}
+
+func (s *drainingSteps) StopForPause(ctx context.Context, id string) error {
+	close(s.draining)
+	<-s.proceed
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.pauseSteps.StopForPause(ctx, id)
+}
+
+func TestPauseAdmissionDrain(t *testing.T) {
+	t.Parallel()
+	st := epicTestStore(t)
+	createDuePassEpic(t, st)
+	steps := &drainingSteps{
+		pauseSteps: &pauseSteps{rows: []store.StepRow{{ID: stepA, Epic: duePassEpic}}},
+		draining:   make(chan struct{}), proceed: make(chan struct{}),
+	}
+	proceed := sync.OnceFunc(func() { close(steps.proceed) })
+	defer proceed()
+	svc := epicService{epics: st, steps: steps}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.PauseEpic(ctx, connect.NewRequest(&v1.PauseEpicRequest{Id: duePassEpic}))
+		done <- err
+	}()
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case <-steps.draining:
+	case err := <-done:
+		t.Fatalf("pause did not reach stop: %v", err)
+	case <-guard:
+		t.Fatal("waiting for stop")
+	}
+	cancel()
+	if release, err := st.AdmitModel(t.Context(), duePassEpic); !errors.Is(err, store.ErrChangePaused) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("admission during stop: %v", err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		resume, abort := context.WithCancel(t.Context())
+		defer abort()
+		result := make(chan error, 1)
+		go func() {
+			result <- st.ResumeEpic(resume, duePassEpic, store.Maker{By: store.MakerOwner}, time.Now())
+		}()
+		synctest.Wait()
+		abort()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Errorf("resume crossed stop: %v", err)
+		}
+	})
+	proceed()
+	<-done // A disconnected caller may lose its reply.
+	if !duePassEpicPaused(t, st) || len(steps.stopped()) != 1 {
+		t.Fatalf("paused=%v stops=%v", duePassEpicPaused(t, st), steps.stopped())
+	}
+	if _, err := svc.ResumeEpic(t.Context(), connect.NewRequest(&v1.ResumeEpicRequest{Id: duePassEpic})); err != nil {
+		t.Fatal(err)
 	}
 }
