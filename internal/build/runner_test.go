@@ -1067,6 +1067,29 @@ func TestPassFailedReviewFindingStartsVerifier(t *testing.T) {
 	}
 }
 
+func TestPassMixedReviewVerifiesFailureWithoutRepeatingReviewer(t *testing.T) {
+	t.Parallel()
+	reviewer := agentReviewer("review")
+	reviewer.Must = []string{"assertion one"}
+	reviewer.MustNot = []string{"assertion two"}
+	f := newPassFixtureWith(t, []reviewers.Reviewer{reviewer})
+	f.pass()
+	f.setGreen(1, evidence.VerdictHolds)
+	f.setBuild(store.TaskBuild{Stage: StageReview, Base: f.base, Attempt: 1, Revision: f.base})
+	step := passStep(StageReview, 1, 0)
+	f.setStep(step, endGateFailed, gateFailedUndetermined)
+	f.pass()
+
+	reviews := f.task().Reviews
+	if len(reviews) != 1 || reviews[0].Step != step || reviews[0].Verdict != verdictFails ||
+		len(reviews[0].Findings) != 1 || reviews[0].Findings[0].ID != "F1" {
+		t.Fatalf("reviews = %+v, want the original review and its failed assertion's finding", reviews)
+	}
+	if len(f.steps.starts) != 1 || f.lastStart().ID != passStep(StageVerify, 1, 0) || !f.lastStart().ReadOnly {
+		t.Fatalf("starts = %+v, want only the independent verifier", f.steps.starts)
+	}
+}
+
 // TestPassDroppedFindingAcceptsReviewed covers R4: a finding the verifier drops is kept as dropped, and the
 // task then accepts reviewed.
 func TestPassDroppedFindingAcceptsReviewed(t *testing.T) {

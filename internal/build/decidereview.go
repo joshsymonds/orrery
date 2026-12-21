@@ -28,12 +28,11 @@ const (
 	verdictUndetermined = "undetermined"
 )
 
-// The results a gate return gives an assertion, and the results a finding stores.
+// The results a finding stores.
 const (
-	resultUndetermined = "undetermined"
-	resultConfirmed    = "confirmed"
-	resultDropped      = "dropped"
-	resultUndecided    = "undecided"
+	resultConfirmed = "confirmed"
+	resultDropped   = "dropped"
+	resultUndecided = "undecided"
 )
 
 // gateReturn is the part of a review step's kept return decideReview reads: its status, its findings and the result
@@ -397,18 +396,13 @@ func settleUnverified(findings []store.TaskFinding, stepID string) []store.TaskF
 	return findings
 }
 
-// failedWithFindings reports whether a review's kept return is a finished review that failed with findings: its
-// status is done, no assertion is undetermined, and it raised at least one finding.
+// A completed review can fail one assertion while leaving another undetermined.
+// Keep the failure for verification. The step retains each assertion's own verdict.
 func failedWithFindings(ret gateReturn) bool {
-	if ret.Status != statusDone || len(ret.Findings) == 0 {
-		return false
-	}
-	for _, r := range ret.Results {
-		if r.Result == resultUndetermined {
-			return false
-		}
-	}
-	return true
+	return ret.Status == statusDone && len(ret.Findings) > 0 &&
+		slices.ContainsFunc(ret.Results, func(r gateResult) bool {
+			return r.Result == verdictFails
+		})
 }
 
 // parseGateReturn decodes a review step's kept return. It reports false when the return is not a gate return.
