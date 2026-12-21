@@ -195,7 +195,7 @@ func schemaValue(raw []byte) (any, error) {
 	if err := check.SkipValue(); err != nil {
 		return nil, fmt.Errorf("read JSON value: %w", err)
 	}
-	if _, err := check.ReadToken(); err != io.EOF {
+	if _, err := check.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("unexpected data after JSON value")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))

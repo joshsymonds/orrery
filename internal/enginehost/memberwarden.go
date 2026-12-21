@@ -38,7 +38,8 @@ func memberSchema(offers []grants.MemberOffer) string {
 			}
 		}
 	}
-	choices := []string{"deny", "wait"}
+	const deny, wait = "deny", "wait"
+	choices := []string{deny, wait}
 	if placed {
 		choices = append(choices, "approve", "pack")
 	}

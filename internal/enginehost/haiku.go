@@ -185,7 +185,7 @@ func (h *Haiku) run(ctx context.Context, settings, baseURL, model, schema, input
 	if err != nil {
 		return nil, fmt.Errorf("haiku: decode output schema: %w", err)
 	}
-	if err := validateOutput(root, output); err != nil {
+	if err = validateOutput(root, output); err != nil {
 		return nil, fmt.Errorf("haiku: structured_output: %w", err)
 	}
 	return output, nil

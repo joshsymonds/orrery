@@ -83,9 +83,11 @@ func (pin fleetPin) schema() string {
 		capacity = `,"capacity":` + strings.Replace(fleetWardenSchema,
 			`["launch","retire","wait","tell","report"]`, "["+strings.Join(choices, ",")+"]", 1)
 	}
-	sections := []string{"guidance"}
-	for _, section := range (&fleetView{}).sections() {
-		sections = append(sections, section.name)
+	readable := (&fleetView{}).sections()
+	sections := make([]string, 1+len(readable))
+	sections[0] = guidancePart
+	for i, section := range readable {
+		sections[i+1] = section.name
 	}
 	return fmt.Sprintf(fleetDecisionSchema, schemaJSON(sections), shed, victim, capacity)
 }

@@ -56,6 +56,7 @@ type planDecideArgs struct {
 }
 
 const (
+	planBegin              = "begin"
 	planUnavailable        = "delivery unavailable: there is no orreryd connection"
 	planIndexPart          = "index"
 	planChangePart         = "change"
@@ -72,7 +73,7 @@ const (
 // The delivery service handles assess directly. The other actions go to
 // the store. Availability to this actor at this revision stays with the daemon.
 func planActions() []any {
-	return []any{"plan", "begin", "revise", "ask", "accept", "reject", "retry_start", "judge", "assess"}
+	return []any{"plan", planBegin, "revise", "ask", "accept", "reject", "retry_start", "judge", "assess"}
 }
 
 func planVerdicts() []any {
@@ -368,10 +369,10 @@ func (args planDecideArgs) validate() error {
 	if !slices.Contains(planActions(), any(args.Action)) {
 		return fmt.Errorf("action must be one of %v", planActions())
 	}
-	if args.OwnerWords != "" && args.Action != "begin" {
+	if args.OwnerWords != "" && args.Action != planBegin {
 		return errors.New("ownerWords is only for begin")
 	}
-	if (args.Action == "begin" && strings.TrimSpace(args.OwnerWords) == "") ||
+	if (args.Action == planBegin && strings.TrimSpace(args.OwnerWords) == "") ||
 		(args.PendingSeq != 0 && (args.Action == "accept" || args.Action == "reject")) {
 		return errors.New("only the owner can begin or answer a pending proposal; show them the exact decision")
 	}
