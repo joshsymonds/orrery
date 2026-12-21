@@ -318,3 +318,9 @@ func publishedHost(ctx context.Context, home, commit string) (*hostexec.Local, e
 	}
 	return host, nil
 }
+
+// VerifyReports requires the five committed tests in the published checkout,
+// alongside the greeting program and both private destination refs.
+func VerifyReports(ctx context.Context, home, commit string) (Counts, error) {
+	return verifyRelease(ctx, home, commit, namedTest, "TestDaily", "TestWeekly", "TestReport", "TestAccounting")
+}

@@ -90,6 +90,14 @@ if [[ ${1:-} == test ]]; then
             kind=farewell-reproduction
         elif is test -overlay=farewell-overlay.json "${farewell[@]}"; then
             kind=farewell-capture
+        elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^TestAccounting$' .; then
+            kind=accounting-base
+        elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID && ${2:-} == -overlay=*-overlay.json ]]; then
+            for file in daily weekly report accounting; do
+                if is test "-overlay=$file-overlay.json" -count=1 -v -run "^Test${file^}$" .; then
+                    kind=$file-capture
+                fi
+            done
         elif is test -count=1 ./...; then
             kind=gate
         elif [[ -n ${ORRERY_RUN_INFO-} ]]; then
@@ -174,7 +182,7 @@ func collectGoTests(rec journeys.Recorder) error {
 				"farewell-recipe",
 				"farewell-reproduction",
 				"farewell-capture",
-				"greeting-capture",
+				"greeting-capture", "accounting-base", "daily-capture", "weekly-capture", "report-capture", "accounting-capture",
 			},
 			kind,
 		) {

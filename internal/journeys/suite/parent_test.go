@@ -55,6 +55,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		directCase("witness-ambiguous"),
 		directCase("witness-pause"),
 		splitWaitCase(),
+		deliveryDetour(),
 		witnessOmitted(),
 		witnessGateDoubt(),
 		queryCase(),

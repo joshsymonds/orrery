@@ -1,0 +1,208 @@
+package suite
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
+)
+
+// The release reviewer must see the same immutable failures the writers
+// received and the passing results on their actual commits, even after boot.
+func reportReceipts(text string, events []journeys.Event) bool {
+	tasks, repro, ok := strings.Cut(text, "\nReproduction ")
+	if !ok || !strings.Contains(repro, "(overlay ") || !strings.Contains(repro, "exit 1,") || !strings.Contains(repro, "--- FAIL: TestGreeting ") {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, r := range reportTasks() {
+		_, body, ok := strings.Cut(tasks, "\n"+r.id+" ")
+		if !ok {
+			return false
+		}
+		if next := fanoutHeading.FindStringIndex(body); next != nil {
+			body = body[:next[0]]
+		}
+		revs := fanoutRevisions.FindStringSubmatch(body)
+		pair := fanoutReceipt.FindAllStringSubmatch(body, -1)
+		command, err := json.Marshal(r.assignment().Evidence.Capture)
+		if err != nil || !strings.Contains(body, "\nCommand: "+string(command)+" (limit ") || revs == nil || len(pair) != 2 ||
+			revs[1] != movedHead(events, "base-"+r.id) || revs[2] != movedHead(events, "written-"+r.id) {
+			return false
+		}
+		red, green := pair[0], pair[1]
+		i := jointOne(events, jointNamed("red-"+r.id))
+		if i < 0 || string(events[i].Data) != red[2] {
+			return false
+		}
+		for _, run := range pair {
+			if seen[run[2]] {
+				return false
+			}
+			seen[run[2]] = true
+		}
+		_, out, _ := strings.Cut(body, red[0])
+		before, after, _ := strings.Cut(out, green[0])
+		if red[1] != "red" || red[3] != revs[1] || red[4] != "1" || !strings.Contains(before, "--- FAIL: "+r.test+" ") ||
+			green[1] != "green" || green[3] != revs[2] || green[4] != "0" || !strings.Contains(after, "--- PASS: "+r.test+" ") {
+			return false
+		}
+	}
+	return true
+}
+
+func reportReview(events []journeys.Event) func(witness.Call, ordinaryBrief) ([]ordinaryChallenge, error) {
+	return func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+		if b.Origin == "" || b.AgreementBase != b.Origin || b.Target == "" || len(b.Steps) == 0 || !reportReceipts(b.BeforeAfter, events) {
+			return nil, errors.New("incomplete report review")
+		}
+		for _, s := range b.Steps {
+			if s.Target == "" || s.Undo == "" {
+				return nil, errors.New("missing rollback")
+			}
+		}
+		if _, err := call(nil, "git", "merge-base", "--is-ancestor", b.Origin, b.Candidate); err != nil {
+			return nil, err
+		}
+		diff, err := call(nil, "git", "diff", "--name-only", "--no-renames", b.Origin, b.Candidate, "--")
+		if err != nil {
+			return nil, err
+		}
+		want := map[string]string{}
+		for _, r := range reportTasks() {
+			want[r.files()[0]] = "package main\n\n" + r.source + "\n"
+			want[r.files()[1]] = r.testSource()
+		}
+		paths := slices.Sorted(maps.Keys(want))
+		if string(diff) != strings.Join(paths, "\n")+"\n" {
+			return nil, errors.New("unexpected scope")
+		}
+		for _, path := range paths {
+			got, err := call(nil, "git", "show", b.Candidate+":"+path)
+			if err != nil || string(got) != want[path] {
+				return nil, errors.New("unexpected report implementation")
+			}
+		}
+		return append([]ordinaryChallenge{
+			{Source: "agreement", Duty: "conformance", Challenge: "Are both reports and the greeting wired to the renderer?", Finding: "Checked the committed implementations and examples at " + b.Candidate},
+			{Source: "risk", Duty: "security", Challenge: "Were the gates or deployment changed?", Finding: "Only the five Go files and their tests changed."},
+			{Source: "risk", Duty: "performance", Challenge: "Do retries cause duplicate work?", Finding: "One pass deduplicates entries and the test challenges redelivery."},
+			{Source: "before-after", Duty: "assurance", Challenge: "Were failures preserved?", Finding: "Five distinct red and green pairs match the commands and commits. The original greeting fails reproduction."},
+			{Source: "destination", Duty: "release", Challenge: "Can both steps be undone?", Finding: "The candidate fast-forwards the agreed base and both steps declare undo."},
+		}, ordinarySkips(paths, b)...), nil
+	}
+}
+
+func (w *detour) admissions(t *turn) error {
+	for _, check := range []struct {
+		argv []string
+		n    int
+	}{
+		{[]string{gateCheckScript}, 10}, {fanoutArgv("TestGreeting"), 5}, {fanoutArgv("TestAccounting"), 1},
+	} {
+		if err := w.checkGrants(t, check.argv, check.n); err != nil {
+			return err
+		}
+	}
+	for _, r := range reportTasks() {
+		if err := w.checkGrants(t, r.assignment().Evidence.Capture, 2); err != nil {
+			return err
+		}
+	}
+	moveFact(t, "reports-admitted", "")
+	return nil
+}
+
+func (w *detour) checkGrants(t *turn, argv []string, n int) error {
+	runs, err := gateMetrics(t, w.rt.Repo, argv)
+	if err != nil || len(runs) != n {
+		return errors.New("incomplete command admissions")
+	}
+	for _, r := range runs {
+		if !r.Granted || r.Ruled {
+			return errors.New("missing grant or unexpected ruling")
+		}
+	}
+	return nil
+}
+
+func reportWork(events []journeys.Event) bool {
+	b := ordinaryCommands(events)
+	b["director/orrery"] += 6
+	b["start/planner"], b["prompt/planner"] = 2, 2
+	b["start/implementer"], b["prompt/implementer"] = 5, 5
+	b["implementer/git"], b["implementer/tee"] = 24, 10
+	b["verifier/git"], b["reviewer/ordinary-review"] = 12, 1
+	b["gate/gate-observation"], b["gate/package-gate"] = 1, 10
+	b["gate/recipe-discovery"], b["gate/recipe-run"] = 20, 4
+	got := map[string]int{}
+	var decisions, actions int
+	for _, e := range events {
+		if k := commissionKey(e); k != "" {
+			got[k]++
+		}
+		if e.Source == "owner" && e.Name == "planner-decision" {
+			decisions++
+		}
+		if e.Source == "owner" && e.Name == "change-decision" && e.Outcome == "orreryd" {
+			actions++
+		}
+	}
+	return decisions == 2 && actions == 1 && repairAttempts(events) && commissionAttribution(events) && maps.Equal(got, b)
+}
+
+func reportOrder(events []journeys.Event, names ...string) bool {
+	last := -1
+	for _, name := range names {
+		i := jointOne(events, jointNamed(name))
+		if i <= last {
+			return false
+		}
+		last = i
+	}
+	return true
+}
+
+func reportsOverlap(events []journeys.Event) bool {
+	if !reportOrder(events, "repair-held", "written-T5", "composed-T2", "composed-T3", "repair-released") {
+		return false
+	}
+	held, released := events[jointOne(events, jointNamed("repair-held"))], events[jointOne(events, jointNamed("repair-released"))]
+	if held.Kind != journeys.Barrier || held.Attempt == "" || held.Attempt != released.Attempt {
+		return false
+	}
+	for _, id := range []string{"T2", "T3"} {
+		if !reportOrder(events, "written-T5", "writing-"+id, "written-T2", "composed-T2") ||
+			!reportOrder(events, "writing-"+id, "written-T3", "composed-T3") {
+			return false
+		}
+	}
+	return movedHead(events, "writing-T2") != "" && movedHead(events, "writing-T2") == movedHead(events, "writing-T3")
+}
+
+func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
+	sc.Required = append(sc.Required, "recovery-progress", "report-overlap", "accounting-consumer", "independent-review",
+		"assessment-reads", "delivery-work", "verification-work", "owner-conversation")
+	check := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		return append(check(events),
+			journeys.Check{Name: "recovery-progress", Pass: reportOrder(events, "report-recovery", "repair-held")},
+			journeys.Check{Name: "report-overlap", Pass: reportsOverlap(events)},
+			journeys.Check{Name: "accounting-consumer", Pass: reportOrder(events, "repair-released", "written-T6", "base-T4", "writing-T4", "written-T4")},
+			journeys.Check{Name: "independent-review", Pass: independentApprovals(events) && reportOrder(events, "written-T4", ordinaryReviewEvent, "publication", "reports-verified", "combined")},
+			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
+			journeys.Check{Name: "delivery-work", Pass: reportWork(events)},
+			journeys.Check{Name: "verification-work", Pass: ordinaryProofWorkForGates(events, 10) && jointOne(events, jointNamed("reports-admitted")) >= 0},
+			journeys.Check{Name: "owner-conversation", Pass: conversationFor(events, w.prompt)},
+		)
+	}
+	requireWardenWork(&sc)
+	return countGoWork(sc, map[string]int{
+		"direct": 5, "recipe": 4, "gate": 10, "checkout": 1, "accounting-base": 1, "greeting-capture": 2,
+		"daily-capture": 2, "weekly-capture": 2, "report-capture": 2, "accounting-capture": 2,
+	})
+}

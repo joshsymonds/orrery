@@ -1,0 +1,171 @@
+package suite
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/workflow"
+	"github.com/joshsymonds/orrery/internal/planner"
+)
+
+const (
+	detourParent       = "Build the report interface and account for duplicate deliveries"
+	detourWhy          = "The old test repeats one entry. Split the shared renderer from accounting so only real consumers wait for both."
+	detourVerification = `{"gates":[{"gate":"check","run":true,"reason":"Run all committed tests."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Challenge the new greeting test on the agreed base."}]}`
+)
+
+// The starting code compiles and the legacy accounting test passes without
+// challenging retries. Each replacement witness fails on behavior, never on
+// a missing symbol. The reports' new code needs the shared type to compile.
+type reportTask struct {
+	id, file, test, goal    string
+	base, source, assertion string
+}
+
+func reportTasks() []reportTask {
+	return []reportTask{
+		{"T2", "daily", "TestDaily", "Render today's entries in order.",
+			`func daily() string { return "" }`,
+			`func daily() string { return report{"morning", "evening"}.render() }`,
+			`if got := daily(); got != "morning, evening" { t.Fatal(got) }`},
+		{"T3", "weekly", "TestWeekly", "Render the week's entries in order.",
+			`func weekly() string { return "" }`,
+			`func weekly() string { return report{"Monday", "Friday"}.render() }`,
+			`if got := weekly(); got != "Monday, Friday" { t.Fatal(got) }`},
+		{"T4", "greeting", "TestGreeting", "Render the greeting ledger once despite redelivery. Include a CLI example.",
+			`func greeting() string { return "before" }`,
+			`func greeting() string { return report(account([]string{"hello", "hello"})).render() }`,
+			`if got := greeting(); got != "hello" { t.Fatal(got) }`},
+		{"T5", "report", "TestReport", "Provide report []string with render joining entries by comma and space.",
+			`func render(entries []string) string { return "" }`,
+			`import "strings"
+
+type report []string
+
+func (r report) render() string { return strings.Join(r, ", ") }
+func render(entries []string) string { return report(entries).render() }`,
+			`if got := render([]string{"a", "b"}); got != "a, b" { t.Fatal(got) }`},
+		{"T6", "accounting", "TestAccounting", "Count redeliveries once, preserve first occurrence order and repair the repetitive test.",
+			`func account(entries []string) []string { return entries }`,
+			`func account(entries []string) []string {
+	seen := make(map[string]bool)
+	var unique []string
+	for _, entry := range entries {
+		if !seen[entry] {
+			seen[entry] = true
+			unique = append(unique, entry)
+		}
+	}
+	return unique
+}`,
+			`got := account([]string{"b", "a", "b"})
+	if len(got) != 2 || got[0] != "b" || got[1] != "a" { t.Fatal("duplicate delivery", got) }`},
+	}
+}
+
+func (r reportTask) files() []string { return []string{r.file + ".go", r.file + "_test.go"} }
+
+func (r reportTask) witness() string {
+	return fmt.Sprintf("package main\n\nimport \"testing\"\n\nfunc %s(t *testing.T) {\n\t%s\n}\n", r.test, r.assertion)
+}
+
+func (r reportTask) assignment() *planner.Task {
+	files := r.files()
+	item := fanoutItem(r.test, files[1])
+	item.Capture = []string{"/usr/bin/env", "go", "test", "-overlay=" + r.file + "-overlay.json", "-count=1", "-v", "-run", "^" + r.test + "$", "."}
+	task := &planner.Task{
+		Writer: workflow.Writer, WriterReason: "A bounded Go edit with a focused test fits this writer.",
+		Title: r.goal, Deliverable: r.goal, Files: files, Requirements: []string{}, Contributes: []string{},
+		TestChanges: files[1:], Gate: workflow.Gate, Evidence: item,
+	}
+	if r.id == "T4" {
+		task.Requirements = []string{workflow.Requirement}
+	}
+	return task
+}
+
+func reportProject() *delivery {
+	d := newDelivery()
+	d.prompt = director.Prompt + " Render morning, evening in the daily report and Monday, Friday in the weekly report. Count duplicate greeting deliveries once."
+	d.propose = director.Reports(d.prompt)
+	for _, r := range reportTasks() {
+		d.files[r.files()[0]] = "package main\n\n" + r.base + "\n"
+		d.files[r.file+".witness"] = r.witness()
+		d.files[r.file+"-overlay.json"] = fmt.Sprintf(`{"Replace":{"%s":"%s.witness"}}`, r.files()[1], r.file)
+	}
+	d.files[workflow.TestFile] = `package main
+
+import "testing"
+
+func TestGreeting(t *testing.T) {
+	if greeting() == "" { t.Fatal("empty greeting") }
+}
+`
+	d.files["accounting_test.go"] = `package main
+
+import "testing"
+
+func TestAccounting(t *testing.T) {
+	for range 100000 {
+		if len(account([]string{"hello"})) != 1 { t.Fatal("lost delivery") }
+	}
+}
+`
+	return d
+}
+
+func reportPlan() ([]byte, error) {
+	parent := &planner.Task{
+		Title: detourParent, Deliverable: detourParent, Writer: workflow.Writer,
+		WriterReason: "A small Go interface and its accounting tests fit the bounded writer.",
+		Files:        []string{"report.go", "report_test.go", "accounting.go", "accounting_test.go"},
+		TestChanges:  []string{"accounting_test.go", "report_test.go"}, Requirements: []string{}, Contributes: []string{},
+		Gate: workflow.Gate, Evidence: fanoutItem("TestAccounting", "accounting_test.go"),
+	}
+	tasks := []*planner.Task{parent}
+	for _, r := range reportTasks()[:3] {
+		task := r.assignment()
+		task.DependsOn = []string{parent.Title}
+		tasks = append(tasks, task)
+	}
+	return json.Marshal(map[string]any{
+		"status": "done", "outcome": "complete", "tasks": tasks, "verification": detourVerification,
+		"actions": []any{}, "questions": []any{}, "decisions": []string{"Land the shared report prerequisites first."},
+	})
+}
+
+type reportDependent struct {
+	Task     int   `json:"task"`
+	Children []int `json:"children"`
+}
+
+func reportSplit() ([]byte, error) {
+	var tasks []map[string]any
+	for _, r := range reportTasks()[3:] {
+		a := r.assignment()
+		tasks = append(tasks, map[string]any{
+			"title": a.Title, "deliverable": a.Deliverable, "files": a.Files, "test_changes": a.TestChanges,
+			"writer": a.Writer, "writer_reason": a.WriterReason, "claims": a.Requirements, "contributes": a.Contributes,
+			"gate": a.Gate, "evidence": a.Evidence,
+		})
+	}
+	args, err := json.Marshal(map[string]any{
+		"task": 1, "tasks": tasks, "dependents": []reportDependent{{2, []int{1}}, {3, []int{1}}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]any{
+		"status": "done", "outcome": "complete", "tasks": []any{}, "decisions": []string{detourWhy},
+		"questions": []any{}, "actions": []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}},
+	})
+}
+
+func reportProgress(prompt string) bool {
+	_, section, ok := strings.Cut(prompt, "## Delivery progress\n")
+	body, _, _ := strings.Cut(section, "\n## ")
+	return ok && satisfiedNote.MatchString(prompt) && strings.Contains(body, "T1") &&
+		strings.Contains(body, "T2") && strings.Contains(body, "T3") && strings.Contains(body, "T4")
+}
