@@ -15,13 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// WatchdogPriorities applies to both process judges, even without a fleet port.
-const WatchdogPriorities = `
-Owner (2026-12-12): “The work should always go to warden: warden should rule whether something is in or out.”
-Owner (2026-12-11): “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.”
-Compare process progress with congestion; rerun and move still require fresh admission.
-`
-
 // OfferFleet pins the attempt before the step runs. A due look alone isn't a mark.
 // Command and release runs keep their restricted choices.
 func (ex *ExceptionalRun) OfferFleet(ctx context.Context, port fleet.Watchdog, at time.Time) {
@@ -85,7 +78,7 @@ func (ex *ExceptionalRun) FleetContext() string {
 	if ex.Process == nil {
 		return ""
 	}
-	action := "fleet_recovery: name run to raise distress directly, not a new admission or task"
+	action := "fleet_recovery: raise distress directly without a new admission or task"
 	if ex.Run.Task != "" {
 		action = "handoff: ask fleet Warden for relief"
 	}
@@ -172,13 +165,6 @@ func recoveryOffers(runs []ExceptionalRun) map[string]ExceptionalRun {
 		}
 	}
 	return offers
-}
-
-func recoverySchema(offers map[string]ExceptionalRun) string {
-	if len(offers) == 0 {
-		return wardenSchema
-	}
-	return strings.Replace(wardenSchema, `"let_run"`, `"let_run","fleet_recovery"`, 1)
 }
 
 func validRecovery(offers map[string]ExceptionalRun, ret WardenReturn) bool {

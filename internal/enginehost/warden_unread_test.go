@@ -30,7 +30,7 @@ func unreadWardenTest(t *testing.T) (*Warden, *wardenTestFakes) {
 }
 
 // unreadAdmitReturn is the return of a warden step that admits req-1 without box's readings.
-const unreadAdmitReturn = `{"status":"done","choice":"admit","requests":["req-1"],` +
+const unreadAdmitReturn = `{"status":"done","choice":"admit","requests":[0],` +
 	`"reason":"box runs work; only its readings are missing"}`
 
 // TestUnreadHostWaitWardenStartsOnControllerAndAdmits checks that a warden woken for a request waiting on its host's
@@ -54,7 +54,7 @@ func TestUnreadHostWaitWardenStartsOnControllerAndAdmits(t *testing.T) {
 		"Host state not read: reads have failed since 2026-11-30T11:50:00Z, for 10m0s, the last with: " +
 			"fleethost: host box has sent no health.",
 		"Woken at 2026-11-30T12:00:00Z by host unread.",
-		"- admit: requests, the ids of waiting requests, and reason.",
+		"- admit: requests, waiting references, and reason.",
 	} {
 		if !strings.Contains(started[0].Prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, started[0].Prompt)
@@ -89,19 +89,19 @@ func TestUnreadHostWaitAdmitReturnCheck(t *testing.T) {
 	}{
 		{"names no request", `{"status":"done","choice":"admit","reason":"r"}`, "admit names no requests"},
 		{
-			"names a request not waiting", `{"status":"done","choice":"admit","requests":["req-9"],"reason":"r"}`,
-			"request req-9 is not waiting on host box",
+			"names a request not waiting", `{"status":"done","choice":"admit","requests":[9],"reason":"r"}`,
+			"unknown waiting index 9",
 		},
 		{
 			"names a request waiting on members",
-			`{"status":"done","choice":"admit","requests":["req-1","req-3"],"reason":"r"}`,
+			`{"status":"done","choice":"admit","requests":[0,2],"reason":"r"}`,
 			"request req-3 waits on members, which admit does not waive",
 		},
-		{"gives no reason", `{"status":"done","choice":"admit","requests":["req-1"]}`, "admit gives no reason"},
+		{"gives no reason", `{"status":"done","choice":"admit","requests":[0]}`, "admit gives no reason"},
 		{"sound admit", unreadAdmitReturn, ""},
 		{
 			"sound admit of a list, one waiting on memory",
-			`{"status":"done","choice":"admit","requests":["req-1","req-2"],"reason":"r"}`, "",
+			`{"status":"done","choice":"admit","requests":[0,1],"reason":"r"}`, "",
 		},
 	}
 	for _, tt := range tests {

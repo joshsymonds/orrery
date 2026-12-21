@@ -72,7 +72,7 @@ func TestRulingMemoryRecordWardenRulingStoredOnce(t *testing.T) {
 		{
 			name: "let_run",
 			run:  choiceRun("g-warden", []string{"go", "test", "./..."}),
-			result: `{"status":"done","choice":"let_run","run":"g-warden","nextCheckSeconds":120,` +
+			result: `{"status":"done","choice":"let_run","nextCheckSeconds":120,` +
 				`"reason":"still moving"}`,
 			choice:   WardenLetRun,
 			reason:   "still moving",
@@ -81,7 +81,7 @@ func TestRulingMemoryRecordWardenRulingStoredOnce(t *testing.T) {
 		{
 			name: "rerun",
 			run:  choiceRun("g-warden", []string{"go", "test", "./..."}),
-			result: `{"status":"done","choice":"rerun","run":"g-warden",` +
+			result: `{"status":"done","choice":"rerun",` +
 				`"reason":"the run hung on a lock the host holds"}`,
 			choice: WardenRerun,
 			reason: "the run hung on a lock the host holds",
@@ -89,7 +89,7 @@ func TestRulingMemoryRecordWardenRulingStoredOnce(t *testing.T) {
 		{
 			name: "move",
 			run:  choiceRun("g-warden", []string{"go", "test", "./..."}),
-			result: `{"status":"done","choice":"move","run":"g-warden","host":"other",` +
+			result: `{"status":"done","choice":"move","host":"other",` +
 				`"reason":"box has no memory left for this run"}`,
 			choice: WardenMove,
 			reason: "box has no memory left for this run",
@@ -97,7 +97,7 @@ func TestRulingMemoryRecordWardenRulingStoredOnce(t *testing.T) {
 		{
 			name:   "stop",
 			run:    commandRulingRun("g-warden", "c1", []string{"make", "check"}),
-			result: `{"status":"done","choice":"stop","run":"g-warden","reason":"the run hung"}`,
+			result: `{"status":"done","choice":"stop","reason":"the run hung"}`,
 			choice: WardenStop,
 			reason: "the run hung",
 		},
@@ -128,7 +128,7 @@ func TestRulingMemoryRecordWardenRefusedRulingStoresNothing(t *testing.T) {
 	f.broker.running = []grants.BoardRun{choiceRun("g-warden", []string{"go", "test", "./..."})}
 	f.broker.refuse = errors.New("grant g-warden: run not running")
 	f.steps.queue(wardenDoneRow(
-		`{"status":"done","choice":"let_run","run":"g-warden","nextCheckSeconds":120,"reason":"still moving"}`,
+		`{"status":"done","choice":"let_run","nextCheckSeconds":120,"reason":"still moving"}`,
 	))
 	wakeExceptionalRun(t, w, "g-warden")
 	expectLastOutcome(t, w, f, "let_run refused: grant g-warden: run not running")
@@ -145,7 +145,7 @@ func TestRulingMemoryRecordWardenFailedWriteChangesNothing(t *testing.T) {
 	records.addErr = errors.New("database is locked")
 	f.broker.running = []grants.BoardRun{choiceRun("g-warden", []string{"go", "test", "./..."})}
 	f.steps.queue(wardenDoneRow(
-		`{"status":"done","choice":"let_run","run":"g-warden","nextCheckSeconds":120,"reason":"still moving"}`,
+		`{"status":"done","choice":"let_run","nextCheckSeconds":120,"reason":"still moving"}`,
 	))
 	wakeExceptionalRun(t, w, "g-warden")
 	if want := []wardenLookAgain{{grant: "g-warden", after: 2 * time.Minute}}; !slices.Equal(f.broker.looked(), want) {

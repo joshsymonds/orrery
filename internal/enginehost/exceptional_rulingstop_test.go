@@ -56,7 +56,7 @@ func TestRulingStopChoicesWardenStopEndsNodeCheck(t *testing.T) {
 	check.Ref = "check-1"
 	f.broker.running = []grants.BoardRun{check}
 	const reason = "the check hangs on a lock nothing releases"
-	stop := `{"status":"done","choice":"stop","run":"g-check","reason":"` + reason + `"}`
+	stop := `{"status":"done","choice":"stop","reason":"` + reason + `"}`
 	f.steps.queue(wardenDoneRow(stop))
 	wakeExceptionalRun(t, w, "g-check")
 

@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -65,10 +64,7 @@ func TestFleetR6_TasklessWatchdog(t *testing.T) {
 		t.Fatalf("step %q: %v", id, err)
 	}
 	start := r.steps.stepStarts()[0]
-	answer := fmt.Sprintf(
-		`{"status":"done","choice":"fleet_recovery","run":%q,"reason":"still compiling on crowded host","nextCheckSeconds":90}`,
-		grant,
-	)
+	const answer = `{"status":"done","choice":"fleet_recovery","reason":"still compiling on crowded host","nextCheckSeconds":90}`
 	if !strings.Contains(start.Schema, "fleet_recovery") || !strings.Contains(start.Prompt, port.attempt) ||
 		!strings.Contains(start.Prompt, "The work should always go to warden") ||
 		!strings.Contains(start.Prompt, "Keeping prompts and context sizes small") ||
@@ -78,13 +74,13 @@ func TestFleetR6_TasklessWatchdog(t *testing.T) {
 	if faults := start.ReturnCheck(t.Context(), json.RawMessage(answer)); len(faults) != 0 {
 		t.Fatal(faults)
 	}
-	for _, bad := range []string{strings.Replace(answer, grant, "wrong", 1), strings.Replace(answer, "90}", "0}", 1)} {
+	for _, bad := range []string{strings.Replace(answer, "90}", `90,"run":1}`, 1), strings.Replace(answer, "90}", "0}", 1)} {
 		if len(start.ReturnCheck(t.Context(), json.RawMessage(bad))) == 0 {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
 	row := wardenDoneRow(answer)
-	row.ID = id
+	row.ID, row.Prompt, row.Schema = id, start.Prompt, start.Schema
 	var simultaneous sync.WaitGroup
 	for range 2 {
 		simultaneous.Go(func() { w.finish(t.Context(), stallWakeHost, row, wake) })
@@ -191,7 +187,7 @@ func testIdleAndEnded(t *testing.T) {
 	f.broker.running = []grants.BoardRun{run}
 	f.live.runs[run.Grant] = f.live.runs["stuck"]
 	wake.Runs[0].Grant = run.Grant
-	f.steps.queue(wardenDoneRow(`{"choice":"stop","run":"idle","reason":"stuck on idle host"}`))
+	f.steps.queue(wardenDoneRow(`{"status":"done","choice":"stop","reason":"stuck on idle host"}`))
 	w.Wake(t.Context(), wake)
 	w.drives.Wait()
 	stops := f.broker.stopped()

@@ -21,7 +21,7 @@ func TestRulingStopWardenNodeCheckEndsRunStopped(t *testing.T) {
 	check.Kind = grants.KindNodeCheck
 	f.broker.running = []grants.BoardRun{check}
 	const reason = "the check hung on a lock nothing releases"
-	stop := `{"status":"done","choice":"stop","run":"g-check","reason":"` + reason + `"}`
+	stop := `{"status":"done","choice":"stop","reason":"` + reason + `"}`
 	f.steps.queue(wardenDoneRow(stop))
 	wakeExceptionalRun(t, w, "g-check")
 
@@ -62,21 +62,21 @@ func TestRulingStopWardenRefusesCaptureStepGateAndReleaseStep(t *testing.T) {
 		t.Fatalf("%d steps started, want 1", len(started))
 	}
 	check := started[0].ReturnCheck
-	for _, refused := range []struct{ name, grant, want string }{
+	for i, refused := range []struct{ name, want string }{
 		{
-			name: "capture", grant: "g-cap",
+			name: "capture",
 			want: "stop is for a command run or a node check, and run g-cap is a capture run",
 		},
 		{
-			name: "step gate", grant: "g-gate",
+			name: "step gate",
 			want: "stop is for a command run or a node check, and run g-gate is a step gate run",
 		},
 		{
-			name: "release step", grant: "g-release",
+			name: "release step",
 			want: "stop is refused for run g-release, a release step, which may let_run or rerun",
 		},
 	} {
-		result := `{"status":"done","choice":"stop","run":"` + refused.grant + `","reason":"r"}`
+		result := `{"status":"done","choice":"stop","run":` + schemaJSON(i) + `,"reason":"r"}`
 		if failures := check(t.Context(), json.RawMessage(result)); !slices.Equal(failures, []string{refused.want}) {
 			t.Errorf("return check of a stop of a %s = %v, want [%q]", refused.name, failures, refused.want)
 		}
@@ -107,7 +107,7 @@ func TestRulingStopWardenPromptDescribesStop(t *testing.T) {
 			"its output.",
 		"A node check ends as stopped by a ruling, with the reason and its output, which its triage reads. An\n" +
 			"integrate's reproduction ends unjudged, and its integrate goes on. A command run ends stopped.",
-		"- stop: run, the grant of an exceptional command run or node check listed above, and reason.",
+		"- stop: end a broken command run or node check now, keeping its output and your reason.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)

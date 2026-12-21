@@ -159,7 +159,7 @@ func TestRoomUnusedWakeAdmitsWaitingRequestsEndToEnd(t *testing.T) {
 		{"by room unused.", "request " + idB + " (b, capture, waiting on memory)"},
 		{
 			"by room unused.", "request " + idC + " (c, capture, waiting on memory)",
-			"- admit: requests, the ids of waiting requests, and reason.",
+			"- admit: requests, waiting references, and reason.",
 		},
 	} {
 		prompt := started[len(started)-2+i].Prompt
@@ -170,7 +170,7 @@ func TestRoomUnusedWakeAdmitsWaitingRequestsEndToEnd(t *testing.T) {
 		}
 	}
 	steps.end(look, wardenDoneRow(
-		`{"status":"done","choice":"admit","requests":["`+idB+`","`+idC+`"],"reason":"`+roomReason+`"}`))
+		`{"status":"done","choice":"admit","requests":[0,1],"reason":"`+roomReason+`"}`))
 	<-second.granted
 	<-third.granted
 	warden.drives.Wait()

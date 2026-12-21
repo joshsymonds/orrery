@@ -445,7 +445,7 @@ func (s *wardenFakeSteps) Start(_ context.Context, start StepStart) (string, err
 	if len(s.queued) > 0 {
 		row := s.queued[0]
 		s.queued = s.queued[1:]
-		row.ID = id
+		row.ID, row.Prompt, row.Schema = id, start.Prompt, start.Schema
 		s.ends[id] = row
 	}
 	s.mu.Unlock()
@@ -477,6 +477,11 @@ func (s *wardenFakeSteps) end(id string, row store.StepRow) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row.ID = id
+	for i, start := range s.started {
+		if id == fmt.Sprintf("step-%d", i+1) {
+			row.Prompt, row.Schema = start.Prompt, start.Schema
+		}
+	}
 	s.ends[id] = row
 	if sub, ok := s.subs[id]; ok {
 		sub.Offer(row)
@@ -687,7 +692,7 @@ func TestWardenChoiceCarriedOut(t *testing.T) {
 	}{
 		{
 			name: "reorder",
-			result: `{"status":"done","choice":"reorder","requests":["req-3","req-1"],` +
+			result: `{"status":"done","choice":"reorder","requests":[2,0],` +
 				`"reason":"epic-b's second capture can run first"}`,
 			want: wardenEffects{queue: []string{"req-3", "req-1", "req-2"}},
 		},
@@ -869,8 +874,8 @@ func TestWardenReturnCheckRefuses(t *testing.T) {
 	}{
 		{
 			name:   "reorder names a request not waiting",
-			result: `{"status":"done","choice":"reorder","requests":["req-9"],"reason":"r"}`,
-			want:   "request req-9 is not waiting on host box",
+			result: `{"status":"done","choice":"reorder","requests":[9],"reason":"r"}`,
+			want:   "unknown waiting index 9",
 		},
 		{
 			name:   "reorder names no request",
@@ -954,5 +959,56 @@ func TestWardenReturnCheckRefuses(t *testing.T) {
 				t.Errorf("return check of %s = %v, want a line with %q", tt.result, failures, tt.want)
 			}
 		})
+	}
+}
+
+func TestWardenChoiceScope(t *testing.T) {
+	w, fake := newWardenTest(t)
+	fake.broker.running = []grants.BoardRun{choiceRun("only", []string{"go", "test"})}
+	const let = `{"status":"done","choice":"let_run","reason":"moving","nextCheckSeconds":30}`
+	fake.steps.queue(wardenDoneRow(let))
+	wakeExceptionalRun(t, w, "only")
+	start := fake.steps.stepStarts()[0]
+	checkWardenStart(t, start, let)
+	if got := fake.broker.looked(); len(got) != 1 || got[0].grant != "only" {
+		t.Errorf("wrong grant %v", got)
+	}
+	for _, extra := range []string{`"host":"other"`, `"run":"only"`, `"capture":""`, `"words":"ignored"`, `"briefs":[]`, `"nextCheckSeconds":0`} {
+		if len(
+			start.ReturnCheck(t.Context(), []byte(`{"status":"done","choice":"wait","reason":"quiet",`+extra+`}`)),
+		) == 0 {
+			t.Error("host accepted", extra)
+		}
+	}
+}
+
+func TestWardenStoredOffers(t *testing.T) {
+	w, fake := newWardenTest(t)
+	pin := hostPin{Runs: []string{"first", "second"}, Waiting: []string{"a", "b"}}
+	row := wardenDoneRow(
+		`{"status":"done","choice":"let_run","run":0,"reason":"making progress","nextCheckSeconds":12}`,
+	)
+	row.Prompt = hostHeader + schemaJSON(pin) + "\n"
+	row.Schema = pin.schema(nil)
+	fake.broker.running = []grants.BoardRun{
+		choiceRun("second", []string{"make"}),
+		choiceRun("first", []string{"go", "test"}),
+	}
+	w.finish(t.Context(), "box", row, grants.WardenWake{})
+	fake.broker.running[1].Task = "task"
+	w.finish(t.Context(), "box", row, grants.WardenWake{})
+	fake.broker.running = fake.broker.running[:1]
+	w.finish(t.Context(), "box", row, grants.WardenWake{})
+	if got := fake.broker.looked(); len(got) != 1 || got[0].grant != "first" {
+		t.Errorf("stale or task grant on adoption %v", got)
+	}
+	row.Result = `{"status":"done","choice":"reorder","requests":[1,0],"reason":"short first"}`
+	got, err := wardenReturnOf(row, true)
+	if err != nil || !slices.Equal(got.Requests, []string{"b", "a"}) {
+		t.Fatalf("stored requests %v, %v", got, err)
+	}
+	old := wardenDoneRow(`{"status":"done","choice":"stop","run":"old","reason":"hung"}`)
+	if got, err = wardenReturnOf(old, true); err != nil || got.Run != "old" {
+		t.Fatalf("historical grant %v, %v", got, err)
 	}
 }
