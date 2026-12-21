@@ -1016,7 +1016,7 @@ func (p *productionStages) ReviewTaskCommand(
 	if spec.Solution != "" {
 		model.Start.Revision = spec.Solution
 	}
-	result, opErr := run.AssessCommand(ctx, model, req, spec)
+	result, opErr := run.AssessCommand(ctx, enginehost.CommandReviewer{ProofModel: model}, req, spec)
 	if opErr != nil {
 		return result, fmt.Errorf("proof ReviewCommand: %w", opErr)
 	}

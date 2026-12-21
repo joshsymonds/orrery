@@ -19,6 +19,7 @@ func (e *CommandAssessmentError) Error() string { return "command assessment: " 
 // checks the proposal against the measurement and annotates the verdicts.
 type commandResponse struct {
 	judge         WitnessReviewer
+	injected      bool
 	positive      bool
 	missingReason string
 }
@@ -41,7 +42,7 @@ func (r *commandResponse) Review(ctx context.Context, in ReviewInput) (*ReviewRe
 	}
 	r.positive = assertion.GetOutcome() == passed && len(answer.Recovery) == 0 &&
 		len(execution.GetUncertainties())+len(assertion.GetUncertainties()) == 0 &&
-		finding.Relevant && finding.Unweakened && (in.Witness.Path != "task-witness" || finding.TestOnly || in.Witness.Basis == Direct || in.Witness.Basis == Absence)
+		finding.Relevant && finding.Unweakened && (!r.injected || finding.TestOnly)
 	return answer, nil
 }
 
@@ -57,7 +58,7 @@ func (run *WitnessRun) AssessCommand(
 	if judge == nil {
 		return nil, ErrForbidden
 	}
-	response := &commandResponse{judge: judge}
+	response := &commandResponse{judge: judge, injected: spec.TaskStage == "task-witness" && len(spec.Overlay) > 0}
 	pair, err := run.ReviewCommand(ctx, response, req, spec)
 	if response.missingReason != "" && (err == nil || errors.Is(err, ErrInvalid)) {
 		return nil, &CommandAssessmentError{Issue: response.missingReason}
