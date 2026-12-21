@@ -90,7 +90,12 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.ChangeRow, view Vie
 
 // Only fresh exceptions on done must describe the candidate diff. A
 // needs_context grant request can precede the edit it would authorize.
-func declarationFailure(ctx context.Context, host hostexec.Host, repo, base, head string, ret implementerReturn) (string, error) {
+func declarationFailure(
+	ctx context.Context,
+	host hostexec.Host,
+	repo, base, head string,
+	ret implementerReturn,
+) (string, error) {
 	if len(ret.DeclaredFiles)+len(ret.GateChanges) == 0 {
 		return "", nil
 	}

@@ -562,7 +562,13 @@ func TestResumeRoleJudgmentKeepsItsOwnChecks(t *testing.T) {
 			_, done := f.start(t)
 			waitRunEnd(t, done)
 			if got := f.row(t); got.End != want || len(judge.callInputs()) != 0 {
-				t.Errorf("stored %s return ended %s, want %s with no added judgment, got %d calls", role, got.End, want, len(judge.callInputs()))
+				t.Errorf(
+					"stored %s return ended %s, want %s with no added judgment, got %d calls",
+					role,
+					got.End,
+					want,
+					len(judge.callInputs()),
+				)
 			}
 		})
 	}

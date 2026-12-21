@@ -26,7 +26,13 @@ func TestFreshPlannerRejectsAmbiguousArguments(t *testing.T) {
 		{store.ActionWait, `{"for":"other","check":null}`},
 		{store.ActionWait, `{"for":"other","until":[{"epic":"x","epic":"y"}]}`},
 	} {
-		if got := check(t.Context(), actionPlan(tc.kind, tc.args)); !strings.Contains(strings.Join(got, " "), "actions[0]") {
+		if got := check(
+			t.Context(),
+			actionPlan(tc.kind, tc.args),
+		); !strings.Contains(
+			strings.Join(got, " "),
+			"actions[0]",
+		) {
 			t.Errorf("%s %s accepted or missing action path: %v", tc.kind, tc.args, got)
 		}
 	}

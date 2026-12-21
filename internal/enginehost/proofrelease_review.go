@@ -276,9 +276,9 @@ func assessmentRowsSchema() map[string]any {
 	outcome := map[string]any{nodeType: schemaString, enumKey: reviewOutcomes()}
 	claim := schemaObjectFields(map[string]any{
 		indexField:        map[string]string{nodeType: schemaInteger},
-		actionField:       map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, "SUCCEEDED"}},
+		actionField:       map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, successOutcome}},
 		basisField:        text,
-		"reason":          text,
+		reasonKey:         text,
 		"execution":       outcome,
 		"assertion":       outcome,
 		"executionReason": text,
@@ -317,7 +317,7 @@ func releaseSchema(duties []ReleaseDuty) (string, error) {
 	})
 	root := schemaObjectFields(map[string]any{
 		statusField:  map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
-		"reason":     text,
+		reasonKey:    text,
 		"challenges": map[string]any{nodeType: schemaArray, itemsKey: challenge},
 		claimsField:  assessmentRowsSchema(),
 	})

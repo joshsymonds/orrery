@@ -35,7 +35,7 @@ func (c *CommandRuns) launchSource(ctx context.Context, run store.CommandRun) st
 		return ""
 	}
 	status, err := host.Git(ctx, hostexec.GitCall{Dir: run.Repository, Args: []string{
-		gitNoOptionalLocks, "status", "--porcelain=v1", "--untracked-files=normal", "-z",
+		gitNoOptionalLocks, gitStatusCommand, "--porcelain=v1", "--untracked-files=normal", "-z",
 	}})
 	if err != nil {
 		return "source HEAD=" + head + " dirty=unknown"
@@ -132,3 +132,5 @@ func writerDetail(run store.CommandRun) *v1.SignalDetail {
 		Text:   fmt.Sprintf("%s %.240s", text, args),
 	}
 }
+
+const gitStatusCommand = "status"

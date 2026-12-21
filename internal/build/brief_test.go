@@ -617,9 +617,13 @@ func TestBriefCarriesTaskAndStandingRules(t *testing.T) {
 	t.Run("the brief preserves the retained candidate", func(t *testing.T) {
 		t.Parallel()
 		lines := briefLines(t, fixtureBrief())
-		assertLinesAt(t, lines, len(lines)-closingLines+1,
+		assertLinesAt(
+			t,
+			lines,
+			len(lines)-closingLines+1,
 			"Commit changes on top of the task branch. Never amend or rewrite commits. If the retained candidate already "+
-				"meets the task, keep it. Never create an empty commit. Leave the worktree clean for handoff.")
+				"meets the task, keep it. Never create an empty commit. Leave the worktree clean for handoff.",
+		)
 	})
 }
 

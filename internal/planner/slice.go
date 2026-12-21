@@ -141,7 +141,10 @@ func (task *Task) MarshalJSON() ([]byte, error) {
 	// Omit unused item fields and encode required lists as arrays, even
 	// when empty. Keep the same distinction when serializing a fixture.
 	payload, err := jsonwire.Marshal(map[string]any{
-		writerKey: task.Writer, reasonKey: task.WriterReason, primaryKey: task.Evidence, proofsKey: task.AdditionalEvidence,
+		writerKey:  task.Writer,
+		reasonKey:  task.WriterReason,
+		primaryKey: task.Evidence,
+		proofsKey:  task.AdditionalEvidence,
 	}, jsonwire.Deterministic(true), jsonwire.OmitZeroStructFields(true))
 	if err != nil {
 		return nil, fmt.Errorf("task evidence: %w", err)

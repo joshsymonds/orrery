@@ -35,7 +35,12 @@ func TestIntegrationReturnUsesCheckout(t *testing.T) {
 	c := newTaskClash(t)
 	merge := c.start(t)
 	check := taskCheckOf(t, merge)
-	if got := check(t.Context(), []byte(`{"status":"clash","explanation":"two incompatible public interfaces"}`)); len(got) > 0 {
+	if got := check(
+		t.Context(),
+		[]byte(`{"status":"clash","explanation":"two incompatible public interfaces"}`),
+	); len(
+		got,
+	) > 0 {
 		t.Errorf("clash refused %q", got)
 	}
 	resolveTaskMerge(t, merge.worktree, "both\n")
@@ -56,7 +61,14 @@ func TestIntegrationReturnUsesCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := release(t.Context(), []byte(`{"status":"done","resolutions":[{"path":"notes","took":"both","kept":"both notes"},{"path":"README","took":"both","kept":"both instructions"}],"evidence":"no interface changes"}`)); len(got) > 0 {
+	if got := release(
+		t.Context(),
+		[]byte(
+			`{"status":"done","resolutions":[{"path":"notes","took":"both","kept":"both notes"},{"path":"README","took":"both","kept":"both instructions"}],"evidence":"no interface changes"}`,
+		),
+	); len(
+		got,
+	) > 0 {
 		t.Errorf("release merge refused %q", got)
 	}
 	for _, raw := range []string{
@@ -73,8 +85,16 @@ func TestReleaseStepRejectsMovedCheckedHead(t *testing.T) {
 	t.Parallel()
 	repo := mergeRepo(t)
 	start := nodeGit(t, repo, "rev-parse", "HEAD")
-	row := store.StepRow{Schema: releaseStepSchema, End: "done", Status: "done", Revision: start, Workspace: repo, Result: `{"status":"done","evidence":"observed target"}`, LoopRound: 1,
-		Checks: []store.StepCheck{{Round: 1, Name: "head", OK: true, Revision: start}}}
+	row := store.StepRow{
+		Schema:    releaseStepSchema,
+		End:       "done",
+		Status:    "done",
+		Revision:  start,
+		Workspace: repo,
+		Result:    `{"status":"done","evidence":"observed target"}`,
+		LoopRound: 1,
+		Checks:    []store.StepCheck{{Round: 1, Name: "head", OK: true, Revision: start}},
+	}
 	check := func(want bool) {
 		t.Helper()
 		_, why, err := releaseStepEnd(t.Context(), hostexec.NewLocal(), repo, start, row, "")
@@ -156,7 +176,11 @@ func TestMergeHeadReceiptIsRoundBound(t *testing.T) {
 func TestReleaseLegacyJudgeAndStep(t *testing.T) {
 	t.Parallel()
 	answer := releaseJudgeResult{Released: true, Uncovered: []string{}}
-	row := store.StepRow{Schema: legacyReleaseJudgeSchema, End: "done", Result: `{"status":"done","released":true,"uncovered":[]}`}
+	row := store.StepRow{
+		Schema: legacyReleaseJudgeSchema,
+		End:    "done",
+		Result: `{"status":"done","released":true,"uncovered":[]}`,
+	}
 	if why := releaseJudgeReason(row, answer, ""); why != "" {
 		t.Error(why)
 	}

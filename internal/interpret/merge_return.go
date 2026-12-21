@@ -43,7 +43,16 @@ func mergeHead(ctx context.Context, host hostexec.Host, wt string) (string, erro
 // A step may wait for gate admission before recording. Repeat the clean
 // checkout check, including untracked files, at that handoff.
 func checkoutFailure(ctx context.Context, host hostexec.Host, wt, commit string) string {
-	out, err := gitOutput(ctx, host, wt, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	out, err := gitOutput(
+		ctx,
+		host,
+		wt,
+		"--no-optional-locks",
+		"status",
+		"--porcelain=v1",
+		"-z",
+		"--untracked-files=all",
+	)
 	if err != nil {
 		return "cannot check the worktree: " + err.Error()
 	}
@@ -81,7 +90,8 @@ func readoptMergeCheck(
 	if row.Schema == TakeMainSchema {
 		result, parseErr := kinds.ParseTakeMainResult(run.Result)
 		if parseErr != nil || run.Kind != kindTakeMain || run.Revision != "" || result.Contained || result.Error != "" ||
-			row.ID != kinds.TakeMainStepID(run) || row.Revision != result.Base || result.Origin == "" {
+			row.ID != kinds.TakeMainStepID(run) || row.Revision != result.Base ||
+			result.Origin == "" {
 			return nil, mismatch
 		}
 		return resolverCheck(ctx, host, resolverMerge(flow.Epic.Repository, dir, result))

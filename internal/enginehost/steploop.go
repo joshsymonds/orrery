@@ -750,35 +750,9 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 		r.finish(ctx, stepLoopEndReturned, head.Status, "")
 		return false
 	}
-	var commit string
-	if r.writing {
-		// Bind resumed judgment to the checked round. A fresh checkout cannot
-		// stand in for the return that crossed the interrupted checks.
-		commit = row.CheckedHead()
-		if commit != "" || r.schema == kinds.ReleaseStepSchema {
-			if commit == "" {
-				r.finish(ctx, stepLoopEndFailed, "", "missing checked release revision")
-				return false
-			}
-			if why := WriterWorkspaceFailure(ctx, r.host, r.dir, commit); why != "" {
-				r.finish(ctx, stepLoopEndFailed, "", "cannot restore the checked worktree: "+why)
-				return false
-			}
-		} else {
-			// In-flight steps stored before structured HEAD receipts.
-			commit = r.stepLoopCommit(ctx, head.Commit)
-		}
-		if isTaskGate(r.gateSource) {
-			if !r.restoreHostState(ctx) {
-				return false
-			}
-			check := r.taskGateCheck(ctx, row.LoopRound, commit)
-			if !check.OK || !sameTaskGate(checks, check) {
-				r.finish(ctx, stepLoopEndGateFailed, "", "could not restore reviewed gate: "+check.Detail)
-				return false
-			}
-			return r.endDoneReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
-		}
+	commit, ok := r.resumeCheckedRevision(ctx, row, head.Commit, checks)
+	if !ok {
+		return false
 	}
 	// Role checks are persisted with the return. A restart can lose the
 	// callback, but must not invent a second judge for an accepted round.
@@ -789,6 +763,44 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 		return false
 	}
 	return r.judgeReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
+}
+
+// resumeCheckedRevision rebinds an interrupted judgment to the original
+// round. A later checkout is never evidence for an earlier return.
+func (r *stepRun) resumeCheckedRevision(
+	ctx context.Context,
+	row store.StepRow,
+	claimed json.RawMessage,
+	checks []store.StepCheck,
+) (string, bool) {
+	if !r.writing {
+		return "", true
+	}
+	commit := row.CheckedHead()
+	switch {
+	case commit != "":
+		if why := WriterWorkspaceFailure(ctx, r.host, r.dir, commit); why != "" {
+			r.finish(ctx, stepLoopEndFailed, "", "cannot restore the checked worktree: "+why)
+			return "", false
+		}
+	case r.schema == kinds.ReleaseStepSchema:
+		r.finish(ctx, stepLoopEndFailed, "", "missing checked release revision")
+		return "", false
+	default:
+		// In-flight steps stored before structured HEAD receipts.
+		commit = r.stepLoopCommit(ctx, claimed)
+	}
+	if isTaskGate(r.gateSource) {
+		if !r.restoreHostState(ctx) {
+			return "", false
+		}
+		check := r.taskGateCheck(ctx, row.LoopRound, commit)
+		if !check.OK || !sameTaskGate(checks, check) {
+			r.finish(ctx, stepLoopEndGateFailed, "", "could not restore reviewed gate: "+check.Detail)
+			return "", false
+		}
+	}
+	return commit, true
 }
 
 // turnEnded handles a turn end the run takes. A turn that ended on a usage limit is handled by limitTurn, and is no
@@ -1112,6 +1124,18 @@ func turnErrorText(ended session.TurnEnded) string {
 	return ended.Result
 }
 
+// roleAnswer checks the offered shape before reconstructing controller facts.
+// These checks leave the ordinary independent judge in place.
+func (r *stepRun) roleAnswer(value json.RawMessage) (json.RawMessage, error) {
+	if err := validateReturn(r.schema, value); err != nil {
+		return value, err
+	}
+	if why := kinds.ReleaseAnswerFailure(r.schema, value); why != "" {
+		return value, errors.New(why)
+	}
+	return r.designReturn(value)
+}
+
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. The upkeep findings
 // the return carries are taken out of it first, and recorded (see recordUpkeep), so it is checked and stored without
 // them. A turn that ended in error with no structured return fails the turn check in place of the schema check, with
@@ -1128,16 +1152,7 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	if !r.enterChecks(ctx) {
 		return false
 	}
-	value := r.recordUpkeep(ctx, ended.StructuredOutput)
-	schemaErr := validateReturn(r.schema, value)
-	if schemaErr == nil {
-		value, schemaErr = r.designReturn(value)
-	}
-	if schemaErr == nil {
-		if why := kinds.ReleaseAnswerFailure(r.schema, value); why != "" {
-			schemaErr = errors.New(why)
-		}
-	}
+	value, schemaErr := r.roleAnswer(r.recordUpkeep(ctx, ended.StructuredOutput))
 	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}
 	if check, moved := r.checkoutMove(ctx, round); moved {
 		checks = append(checks, check)
@@ -1169,16 +1184,12 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 			lines = r.countLinesOf(ctx, commit)
 		}
 	}
-	if schemaErr == nil {
-		if !early {
-			checks, verdict, value = r.valueChecks(ctx, round, value, checks)
-		}
-		// A check that ran while the loop's ctx ended was cut short by a Stop or a shutdown, so its outcome is not the
-		// round's. The round stores nothing and sends nothing; a Stop ends the step, and a shutdown leaves the row open
-		// for the next start to judge this turn end again (see resume).
-		if ctx.Err() != nil {
-			return false
-		}
+	if schemaErr == nil && !early {
+		checks, verdict, value = r.valueChecks(ctx, round, value, checks)
+	}
+	// A Stop or shutdown interrupted a check. Leave the round for restart.
+	if schemaErr == nil && ctx.Err() != nil {
+		return false
 	}
 	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks, Lines: lines}
 	if err := r.commitReturn(ctx, round, ret); err != nil {
@@ -1340,12 +1351,13 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	passed := true
 	var ran []stepCheck
-	if r.checkedImplementer() && commit == "" {
+	switch {
+	case r.checkedImplementer() && commit == "":
 		ran = []stepCheck{{Name: stepGitHeadName, Detail: "HEAD must contain the work beyond the task base. " +
 			"Keep a retained candidate. If the base already meets the task, use needs_context to request reassessment."}}
-	} else if r.unowned {
+	case r.unowned:
 		ran = commitChecksWithoutOwned(ctx, r.host, r.dir, r.start, commit)
-	} else {
+	default:
 		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...)
 	}
 	for _, c := range ran {

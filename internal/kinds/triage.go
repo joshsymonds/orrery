@@ -314,7 +314,9 @@ func ScopedTriageFailures(check store.NodeCheck, raw []byte) []string {
 			return []string{"item: give one positive open item ID or an identity, or omit both"}
 		}
 		if ret.Identity != nil && !validTriageIdentity(check, ret.Identity) {
-			return []string{"identity: name the package, any test and file from the output and describe the failure, or omit identity"}
+			return []string{
+				"identity: name the package, any test and file from the output and describe the failure, or omit identity",
+			}
 		}
 	}
 	if failures := triageFailures(check, ret.triageReturn); len(failures) > 0 {

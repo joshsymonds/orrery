@@ -130,6 +130,12 @@ func TestDesignReturnCorrectionPrecedesIndependentJudge(t *testing.T) {
 	row := f.row(t)
 	if row.End != "done" || !strings.Contains(row.Result, `"pass":"discovery"`) ||
 		len(row.Verdicts) != 1 || len(f.sessions.continuedTexts()) != 1 {
-		t.Fatalf("end %s return %s verdicts %v continues %v", row.End, row.Result, row.Verdicts, f.sessions.continuedTexts())
+		t.Fatalf(
+			"end %s return %s verdicts %v continues %v",
+			row.End,
+			row.Result,
+			row.Verdicts,
+			f.sessions.continuedTexts(),
+		)
 	}
 }

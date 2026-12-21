@@ -291,7 +291,12 @@ func readyMergeCheckout(ctx context.Context, checkout *mergeCheckout, plan gateP
 // directory once. Any other change refuses the relaunch.
 func mergeCheckoutIgnored(ctx context.Context, host hostexec.Host, dir, revision string) ([]string, error) {
 	status, err := host.Git(ctx, hostexec.GitCall{Dir: dir, Args: []string{
-		gitNoOptionalLocks, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=traditional",
+		gitNoOptionalLocks,
+		gitStatusCommand,
+		"--porcelain=v1",
+		"-z",
+		"--untracked-files=normal",
+		"--ignored=traditional",
 		"--ignore-submodules=none",
 	}})
 	if err != nil {

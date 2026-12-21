@@ -21,7 +21,11 @@ func TestEngineerIngressAndReadoption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other, err := restore(t.Context(), store.StepRow{Role: "other", Schema: start.Schema}); err != nil || other != nil {
+	if other, err := restore(
+		t.Context(),
+		store.StepRow{Role: "other", Schema: start.Schema},
+	); err != nil ||
+		other != nil {
 		t.Fatal("a matching schema alone must not change another role's judge route")
 	}
 	old := store.StepRow{Role: start.Role, Schema: previousImplementerSchema}
@@ -163,7 +167,12 @@ func TestEngineerGuardRechecksWorkspaceAndDeclarations(t *testing.T) {
 			case "unchanged path":
 				result = strings.Replace(result, "extra.go", "untouched.go", 1)
 			case "unchanged gate change":
-				result = strings.Replace(result, `"extra.go","reason":"fix build"`, `"untouched.go","reason":"fix build"`, 1)
+				result = strings.Replace(
+					result,
+					`"extra.go","reason":"fix build"`,
+					`"untouched.go","reason":"fix build"`,
+					1,
+				)
 			}
 			f.steps.rows[id] = store.StepRow{ID: id, Schema: ImplementerSchema, End: endDone, Status: statusDone,
 				Workspace: dir, Revision: f.base, LoopRound: 1, Result: result,

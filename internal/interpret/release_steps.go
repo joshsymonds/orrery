@@ -715,7 +715,8 @@ func releaseStepEnd(
 	head = strings.TrimSpace(head)
 	switch row.Schema {
 	case releaseStepSchema:
-		if row.Status != releaseDone || row.Revision != start || row.Workspace != wt || head != checkedHead(row) || head == "" {
+		if row.Status != releaseDone || row.Revision != start || row.Workspace != wt || head != checkedHead(row) ||
+			head == "" {
 			return "", "release step no longer matches its assignment or checked HEAD", nil
 		}
 		if why := checkoutFailure(ctx, host, wt, head); why != "" {

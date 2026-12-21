@@ -138,7 +138,7 @@ func TestVerdictInstructionSaysHowTestRunsAreCarriedOut(t *testing.T) {
 }
 
 func TestVerdictInstructionCarriesJudgingRules(t *testing.T) {
-	for _, term := range []string{"holds", "fails", "undetermined", "citation", "observations", "missing_evidence", "edit", "blocked", "test_runner_requests"} {
+	for _, term := range []string{"holds", "fails", "undetermined", "If every result is determined", "citation", "observations", "missing_evidence", "edit", "blocked", "test_runner_requests"} {
 		if !strings.Contains(verdictInstruction, term) {
 			t.Errorf("instruction does not mention %q", term)
 		}

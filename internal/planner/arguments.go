@@ -100,7 +100,10 @@ func checkConditions(raw jsontext.Value) error {
 		switch strings.Join(keys, ",") {
 		case "task", "epic", "contains,ref,repository", "path,ref,repository", "path,ref,repository,text":
 		default:
-			return fmt.Errorf("[%d]: give only epic, task, or repository and ref with contains or path and optional text", i)
+			return fmt.Errorf(
+				"[%d]: give only epic, task, or repository and ref with contains or path and optional text",
+				i,
+			)
 		}
 	}
 	return decodeFields(raw, new([]store.WaitCondition))
@@ -113,7 +116,10 @@ func encodedQuestionRefusals(ret Return) []string {
 	}
 	for i, question := range ret.Questions {
 		if strings.TrimSpace(question.Text) == "" || strings.TrimSpace(question.Why) == "" {
-			failures = append(failures, fmt.Sprintf("questions[%d]: give the question and why you recommend the choice", i))
+			failures = append(
+				failures,
+				fmt.Sprintf("questions[%d]: give the question and why you recommend the choice", i),
+			)
 		}
 		for j, choice := range question.Choices {
 			if strings.TrimSpace(choice.ID) == "" || strings.TrimSpace(choice.Does) == "" {
@@ -181,7 +187,10 @@ func encodedActionRefusals(ret Return) []string {
 	}
 	for i, decision := range ret.Decisions {
 		if strings.TrimSpace(decision) == "" {
-			failures = append(failures, fmt.Sprintf("decisions[%d]: provide a choice with its reason or omit the entry", i))
+			failures = append(
+				failures,
+				fmt.Sprintf("decisions[%d]: provide a choice with its reason or omit the entry", i),
+			)
 		}
 	}
 	return failures

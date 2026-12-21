@@ -210,7 +210,8 @@ func TestVerdictResultsAreReadByPosition(t *testing.T) {
 	f.run.Return(session.TurnEnded{StructuredOutput: raw})
 	waitRunEnd(t, done)
 	row := f.row(t)
-	if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMustNot || len(f.sessions.continuedTexts()) != 0 {
+	if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMustNot ||
+		len(f.sessions.continuedTexts()) != 0 {
 		t.Fatalf("unexpected verdict: %s %s", row.End, row.Reason)
 	}
 	checkKeptGateResults(t, row, results)
@@ -396,8 +397,14 @@ func TestVerdictReorderedResultsAreSentBack(t *testing.T) {
 	t.Parallel()
 	gate := stepAgentGate("reviewer")
 	run := stepRun{stepRunConfig: stepRunConfig{agentGate: &gate}}
-	raw := []byte(`{"status":"done","results":[{"assertion":"the change adds a dependency","result":"holds"},{"assertion":"the change keeps the API","result":"holds"}]}`)
-	if check, _, _ := run.assertionsCheck(1, raw); check.OK || !strings.Contains(check.Detail, "result 1 names assertion 2") {
+	raw := []byte(
+		`{"status":"done","results":[{"assertion":"the change adds a dependency","result":"holds"},{"assertion":"the change keeps the API","result":"holds"}]}`,
+	)
+	if check, _, _ := run.assertionsCheck(
+		1,
+		raw,
+	); check.OK ||
+		!strings.Contains(check.Detail, "result 1 names assertion 2") {
 		t.Errorf("reordered: %+v", check)
 	}
 }
@@ -554,7 +561,12 @@ func TestGateReproductionFindingKeepsTheReason(t *testing.T) {
 	t.Parallel()
 	gate := ReproJudgeGate("judge")
 	run := stepRun{stepRunConfig: stepRunConfig{schema: gates.VerdictSchema, agentGate: &gate}}
-	raw := verdictTestJSON(t, "done", []verdictTestEntry{{Result: "fails", Evidence: "record"}}, []verdictTestFinding{verdictTestCiting("#1")})
+	raw := verdictTestJSON(
+		t,
+		"done",
+		[]verdictTestEntry{{Result: "fails", Evidence: "record"}},
+		[]verdictTestFinding{verdictTestCiting("#1")},
+	)
 	check, _, kept := run.assertionsCheck(1, raw)
 	if !check.OK {
 		t.Fatal(check.Detail)

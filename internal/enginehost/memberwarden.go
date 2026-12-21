@@ -38,8 +38,8 @@ func memberSchema(offers []grants.MemberOffer) string {
 			}
 		}
 	}
-	const deny, wait = "deny", "wait"
-	choices := []string{deny, wait}
+	const wait = "wait"
+	choices := []string{memberDeny, wait}
 	if placed {
 		choices = append(choices, "approve", "pack")
 	}
@@ -68,7 +68,7 @@ func (group memberGroup) decision() (grants.MemberDecision, error) {
 	if len(group.Rows) == 0 {
 		return d, errors.New("each ruling needs rows")
 	}
-	placed := group.Choice != "deny" && group.Choice != "wait" && group.Choice != "local_series"
+	placed := group.Choice != memberDeny && group.Choice != "wait" && group.Choice != "local_series"
 	timed := group.Choice == "wait" || group.Choice == "after_release" || group.Choice == "local_series"
 	if placed != (group.Place != nil) || timed != (group.Seconds != nil) {
 		return d, fmt.Errorf("%s: give place only for a selected route and seconds only for wait, "+
@@ -453,3 +453,5 @@ func (f *FleetWarden) commandDemand(ctx context.Context, offers []grants.MemberO
 		}
 	}
 }
+
+const memberDeny = "deny"

@@ -90,13 +90,25 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	t.Parallel()
 	task := store.ChangeTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
 	rows := []store.StepRow{
-		{ID: "i0", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"status":"blocked","reason":"first"}`},
+		{
+			ID:     "i0",
+			Schema: ImplementerSchema,
+			End:    endReturned,
+			Status: "blocked",
+			Result: `{"status":"blocked","reason":"first"}`,
+		},
 		{ID: "o0", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
 			"decision": "rerun", "version": map[string]any{
 				"deliverable": "read b.go:3", "gate": "check",
 			},
 		})},
-		{ID: "i1", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"status":"blocked","reason":"again"}`},
+		{
+			ID:     "i1",
+			Schema: ImplementerSchema,
+			End:    endReturned,
+			Status: "blocked",
+			Result: `{"status":"blocked","reason":"again"}`,
+		},
 		{ID: "o1", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
 			"decision": "ask", "question": askQuestion(),
 		})},

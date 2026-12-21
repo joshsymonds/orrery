@@ -406,7 +406,7 @@ func fleetFields(value json.RawMessage, choice FleetChoice) error {
 	if choice != FleetTell && choice != FleetReport && (fields["cause"] != nil || fields["tell"] != nil) {
 		return errors.New("only tell and report take cause and tell")
 	}
-	if fields["cleared"] != nil && (choice == FleetTell || string(fields["cleared"]) != "true") {
+	if fields["cleared"] != nil && (choice == FleetTell || !jsonTrue(fields["cleared"])) {
 		return errors.New("use cleared:true only to clear a notice, never with tell")
 	}
 	return nil
@@ -1008,4 +1008,10 @@ func (f *FleetWarden) prepareFleetStep(
 		start.Schema, start.ReturnCheck = fleetWardenSchema, fleetReturnCheck(in.Board)
 	}
 	return nil
+}
+
+// A notice may only be explicitly cleared, never implicitly contradicted.
+func jsonTrue(raw json.RawMessage) bool {
+	var b bool
+	return json.Unmarshal(raw, &b) == nil && b
 }

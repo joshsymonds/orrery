@@ -48,7 +48,7 @@ type planDecideArgs struct {
 	Plan       *int64                `json:"plan"`
 	PendingSeq int64                 `json:"pendingSeq,omitempty"`
 	Action     string                `json:"action"`
-	Reason     string                `json:"reason,omitempty" jsonschema:"Required except for assess. Explain the decision against the owner baseline."`
+	Reason     string                `json:"reason,omitempty"     jsonschema:"Required except for assess. Explain the decision against the owner baseline."`
 	Proposed   json.RawMessage       `json:"proposed,omitempty"   jsonschema:"Plan object: reason, changes [{id, title, repository, host, base, target, workflow, reason, owns, contributes, after: [{change, reason}], specification: contract-body JSON string}]"`
 	Body       string                `json:"body,omitempty"       jsonschema:"JSON string containing the complete agreement body or, for assess, the request key and answer object"`
 	Snapshot   string                `json:"snapshot,omitempty"`

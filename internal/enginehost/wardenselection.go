@@ -12,6 +12,8 @@ import (
 
 // Rebuild references only from the controller's first line on the stored
 // step. A new board can have a different run at the same position.
+const hostEpicField = "epic"
+const hostRunField = "run"
 const hostHeader = "Host offers: "
 
 type hostPin struct {
@@ -89,19 +91,19 @@ func runChoice(c WardenChoice) bool {
 
 func hostField(c WardenChoice, name string) bool {
 	switch name {
-	case "status", "choice", "reason", "nextCheckSeconds":
+	case statusField, "choice", reasonKey, "nextCheckSeconds":
 		return true
 	case "requests":
 		return c == WardenReorder || c == WardenAdmit
 	case "capture":
 		return c == WardenCancel
-	case "epic", "briefs", "ask":
+	case hostEpicField, "briefs", "ask":
 		return c == WardenAsk
 	case "cause", "words":
 		return c == WardenTell || c == WardenReport
 	case "cleared":
 		return c != WardenTell
-	case "run":
+	case hostRunField:
 		return runChoice(c)
 	case "host":
 		return c == WardenMove

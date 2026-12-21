@@ -70,6 +70,10 @@ const sampleField = "separateSample"
 const indexField = "index"
 const basisField = "basis"
 const statusField = "status"
+const reasonKey = "reason"
+const choicesField = "choices"
+const selectionRun = "run"
+const successOutcome = "SUCCEEDED"
 const actionField = "action"
 const missingOutcome = "MISSING"
 const recoveryResume = "resume"
@@ -103,13 +107,17 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 // and witness verdicts carry theirs individually. Use the offer, never the
 // shape of the submitted answer, to decide which contract to enforce.
 func needsProofReason(fields string) bool {
-	return fields != "choices" && fields != claimsField && !slices.Contains(strings.Fields(fields), "relevant")
+	return fields != choicesField && fields != claimsField && !slices.Contains(strings.Fields(fields), "relevant")
+}
+
+func optionalProofField(name string) bool {
+	return name == "recovery" || name == "observation"
 }
 
 func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	req := j.Request
 	const uncertaintyKey, additionalKey, observationKey = "uncertainties", "additionalProperties", "observation"
-	const reasonKey = "reason"
+
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
 	text := map[string]string{nodeType: schemaString}
@@ -125,7 +133,7 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	application := req.GetRequest().GetApplicability() != nil
 	// A selection batch takes its doubts per row. A batch-level field would
 	// spread one row's doubt to every selection.
-	batch := fields == "choices" || fields == claimsField
+	batch := fields == choicesField || fields == claimsField
 	if !application && !batch {
 		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
@@ -136,17 +144,16 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 		properties["observed"] = text
 	}
 	for _, name := range names {
-		if name != "recovery" && name != observationKey {
+		if !optionalProofField(name) {
 			required = append(required, name)
 		}
 		properties[name] = map[string]string{nodeType: proofFieldType(name)}
-		if name == actionField {
+		switch name {
+		case actionField:
 			properties[name] = map[string]any{nodeType: schemaString, enumKey: proofActions(j)}
-		}
-		if name == claimsField {
+		case claimsField:
 			properties[name] = assessmentRowsSchema()
-		}
-		if name == "choices" {
+		case choicesField:
 			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
 				nodeType:      schemaObject,
 				additionalKey: false,
@@ -167,7 +174,7 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 					},
 					actionField: map[string]any{
 						nodeType: schemaString,
-						enumKey:  []string{"run", selectionReuse, string(proof.Inapplicable)},
+						enumKey:  []string{selectionRun, selectionReuse, string(proof.Inapplicable)},
 					},
 					reasonKey:      text,
 					observationKey: text,
@@ -175,8 +182,7 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 					uncertaintyKey: uncertainty,
 				},
 			}}
-		}
-		if name == "tests" || name == reviewDoubtsField {
+		case "tests", reviewDoubtsField:
 			properties[name] = uncertainty
 		}
 	}
@@ -390,7 +396,7 @@ const reviewFields = "execution assertion executionReason assertionReason"
 
 // reviewOutcomes are the outcomes a review verdict may take.
 func reviewOutcomes() []string {
-	return []string{"SUCCEEDED", "FAILED", "CONTRADICTORY", missingOutcome}
+	return []string{successOutcome, "FAILED", "CONTRADICTORY", missingOutcome}
 }
 
 const verdictInstruction = "Judge execution separately from the exact assertion. Give each outcome as SUCCEEDED, FAILED, CONTRADICTORY or MISSING with its own reason citing evidence. " +
@@ -901,14 +907,14 @@ func proofActions(j proof.Judgment) []string {
 		if len(j.Request.Uncertainties) != 0 {
 			return []string{missingOutcome}
 		}
-		return []string{missingOutcome, "SUCCEEDED"}
+		return []string{missingOutcome, successOutcome}
 	default:
 		return selectionActions(j)
 	}
 }
 
 func selectionActions(j proof.Judgment) []string {
-	actions := []string{"run"}
+	actions := []string{selectionRun}
 	if j.Exclusion != "" {
 		return append(actions, string(proof.Inapplicable))
 	}
@@ -1008,7 +1014,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 		selectionInstruction+reuseInstruction+exclusionInstruction+selectionRevisions(
 			js,
 		)+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
-		"choices",
+		choicesField,
 		rows,
 	)
 	if err != nil {

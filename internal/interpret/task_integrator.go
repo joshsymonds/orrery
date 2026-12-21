@@ -275,10 +275,20 @@ func (r *Runner) taskRoundStart(
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
-		ID: act.IDs[0], Agent: role.Name, Prompt: withDecisions(prompt, epic), Schema: TaskIntegratorSchema, Workspace: merge.worktree,
-		Revision: merge.tip, Unowned: true, DoneValue: releaseDone, Epic: epic.ID, Task: act.Path, ReturnCheck: check,
-		Role: "task-integrator", Unjudged: true,
-		Purpose: fmt.Sprintf("Integrate T%d into %s.", task.Seq, build.Slug(epic.ID)),
+		ID:          act.IDs[0],
+		Agent:       role.Name,
+		Prompt:      withDecisions(prompt, epic),
+		Schema:      TaskIntegratorSchema,
+		Workspace:   merge.worktree,
+		Revision:    merge.tip,
+		Unowned:     true,
+		DoneValue:   releaseDone,
+		Epic:        epic.ID,
+		Task:        act.Path,
+		ReturnCheck: check,
+		Role:        "task-integrator",
+		Unjudged:    true,
+		Purpose:     fmt.Sprintf("Integrate T%d into %s.", task.Seq, build.Slug(epic.ID)),
 	}, nil
 }
 
@@ -367,8 +377,13 @@ func (r *Runner) judgeTaskRound(
 	if reason != "" {
 		return roundVerdict{verdict: kinds.RoundEnded, explanation: reason, signature: kinds.RoundUndecodable}, nil
 	}
-	if !ret.legacy && (row.Revision != run.Revision || row.Workspace != filepath.Join(r.taskRoundDir(row.ID), taskWorktree)) {
-		return roundVerdict{verdict: kinds.RoundEnded, explanation: "the task merge assignment changed", signature: kinds.RoundUndecodable}, nil
+	if !ret.legacy &&
+		(row.Revision != run.Revision || row.Workspace != filepath.Join(r.taskRoundDir(row.ID), taskWorktree)) {
+		return roundVerdict{
+			verdict:     kinds.RoundEnded,
+			explanation: "the task merge assignment changed",
+			signature:   kinds.RoundUndecodable,
+		}, nil
 	}
 	task, found := taskBySeq(epic.Tasks, seq)
 	if !found {

@@ -38,7 +38,12 @@ func TestEngineerChecksBeforeRunningGate(t *testing.T) {
 		t.Fatalf("end %q, requests %d, checks %+v", row.End, len(pools.requested()), row.Checks)
 	}
 	checks := stepDoneRoundChecks(row.Checks, 2)
-	if got := stepDoneCheck(t, checks, stepGitHeadName); !got.OK || got.Detail != "HEAD is "+commit || !row.Lines.Counted || row.Lines.Files != 1 {
+	if got := stepDoneCheck(
+		t,
+		checks,
+		stepGitHeadName,
+	); !got.OK || got.Detail != "HEAD is "+commit || !row.Lines.Counted ||
+		row.Lines.Files != 1 {
 		t.Fatalf("missing checked candidate: %+v %+v", got, row.Lines)
 	}
 }
@@ -71,7 +76,7 @@ func TestEngineerResumeStoredReturnKeepsUnjudged(t *testing.T) {
 func TestEngineerDetachedGate(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"retained", "moved", "dirty"} {
-		t.Run(state, func(t *testing.T) { testEngineerDetachedGate(t, state) })
+		t.Run(state, func(t *testing.T) { t.Parallel(); testEngineerDetachedGate(t, state) })
 	}
 }
 

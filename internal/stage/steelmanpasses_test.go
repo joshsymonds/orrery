@@ -109,7 +109,8 @@ func TestSteelmanNoBudgetPasses(t *testing.T) {
 			t.Fatalf("step = %v, want a discovery step", fresh.GetStep())
 		}
 		starts := fx.starter.starts
-		if len(starts) != 1 || !strings.HasPrefix(starts[0].Prompt, steelmanContract+discoveryContract+discoveryOpening) {
+		if len(starts) != 1 ||
+			!strings.HasPrefix(starts[0].Prompt, steelmanContract+discoveryContract+discoveryOpening) {
 			t.Fatalf("starts = %+v, want one discovery start", starts)
 		}
 		returnSteelmanStep(t, fx, fresh.GetStep().GetStep(),

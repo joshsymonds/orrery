@@ -203,9 +203,14 @@ func TestShipperReconsiderOnlyOnWait(t *testing.T) {
 	if got := check(t.Context(), []byte(old)); len(got) == 0 {
 		t.Error("accepted a reconsider field on immediate publication")
 	}
-	row := store.StepRow{ID: "old", End: "done", Result: old, Schema: `{"type":"object","additionalProperties":false,"properties":{
+	row := store.StepRow{
+		ID:     "old",
+		End:    "done",
+		Result: old,
+		Schema: `{"type":"object","additionalProperties":false,"properties":{
 "status":{"type":"string","enum":["done"]},"members":{"type":"array","items":{"type":"string"}},
-"reason":{"type":"string"},"reconsider":{"type":"integer"}},"required":["status","members","reason","reconsider"]}`}
+"reason":{"type":"string"},"reconsider":{"type":"integer"}},"required":["status","members","reason","reconsider"]}`,
+	}
 	if !acceptShippingDecision(row, queue, nil, runClock(), queue, &store.Shipping{}) {
 		t.Fatal("lost an old publication with its required zero")
 	}

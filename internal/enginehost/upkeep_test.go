@@ -705,7 +705,11 @@ func TestUpkeepFindingsRecorded_EpicStepRecordsAsToday(t *testing.T) {
 
 func TestUpkeepRemainsIncidentalToAnOrdinaryReturn(t *testing.T) {
 	t.Parallel()
-	schema, err := offeredSchema(`{"type":"object","properties":{"status":{"type":"string"}},"required":["status"]}`, "change", false)
+	schema, err := offeredSchema(
+		`{"type":"object","properties":{"status":{"type":"string"}},"required":["status"]}`,
+		"change",
+		false,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

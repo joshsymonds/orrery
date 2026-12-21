@@ -139,7 +139,8 @@ func (q orchestratorQuestion) empty() bool {
 // no entries.
 func (version orchestratorVersion) empty() bool {
 	return len(version.Changed) == 0 && version.Deliverable == "" && len(version.Files) == 0 && len(version.Remove) == 0 &&
-		len(version.TestChanges) == 0 && version.Gate == "" &&
+		len(version.TestChanges) == 0 &&
+		version.Gate == "" &&
 		itemEmpty(version.Evidence)
 }
 

@@ -734,7 +734,10 @@ func TestFindingVerdictHistorical(t *testing.T) {
 		`{"status":"done","results":[{"id":"F1","result":"confirmed","evidence":"a.go:1"}]}`,
 		`{"status":"done","result":"confirmed","evidence":"a.go:1"}`,
 	} {
-		if result, evidence, ok := reviewVerifierVerdict(store.StepRow{End: "done", Result: raw}); !ok || result != "confirmed" || evidence != "a.go:1" {
+		if result, evidence, ok := reviewVerifierVerdict(
+			store.StepRow{End: "done", Result: raw},
+		); !ok || result != "confirmed" ||
+			evidence != "a.go:1" {
 			t.Errorf("read %s as %q, %q, %t", raw, result, evidence, ok)
 		}
 	}

@@ -227,7 +227,7 @@ func checkGateExtras(root map[string]json.RawMessage) error {
 		return fmt.Errorf("observations: %w", err)
 	}
 	for i, obs := range observations {
-		for _, key := range []string{"location", "observation", "reason"} {
+		for _, key := range []string{"location", "observation", reasonKey} {
 			if strings.TrimSpace(obs[key]) == "" {
 				return fmt.Errorf("observations[%d].%s: give the supporting detail", i, key)
 			}
@@ -247,7 +247,7 @@ func bindGateFindings(assertions []gates.Assertion, results []verdictResult, fin
 			results[n-1].Result != verdictFails {
 			return fmt.Errorf("findings[%d].citation: cite a failed assertion by number, e.g. #1", i)
 		}
-		for _, field := range []string{"claim", "location", "evidence", "verify_by"} {
+		for _, field := range []string{findingClaimField, "location", kindEvidence, "verify_by"} {
 			if strings.TrimSpace(finding[field]) == "" {
 				return fmt.Errorf("findings[%d].%s: give the supporting detail", i, field)
 			}
@@ -319,3 +319,5 @@ func (r *stepRun) endVerdict(ctx context.Context, status string, ret verdictRetu
 	}
 	r.finish(ctx, stepLoopEndGateFailed, status, strings.Join(reasons, "; "))
 }
+
+const findingClaimField = "claim"

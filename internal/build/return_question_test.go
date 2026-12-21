@@ -45,7 +45,8 @@ func TestReturnQuestionStartsTheOrchestrator(t *testing.T) {
 			if start.ID != orchID(0, 0) {
 				t.Fatalf("last start %s, want the orchestrator %s", start.ID, orchID(0, 0))
 			}
-			if want := "\nQuestion: " + question + "\n"; !strings.Contains(start.Prompt, want) || strings.Count(start.Prompt, question) != 1 {
+			if want := "\nQuestion: " + question + "\n"; !strings.Contains(start.Prompt, want) ||
+				strings.Count(start.Prompt, question) != 1 {
 				t.Errorf("orchestrator prompt lacks the question on a line of its own, %q:\n%s", want, start.Prompt)
 			}
 		})

@@ -123,7 +123,11 @@ func TestWriteFarewellCommitsTheFarewell(t *testing.T) {
 	conform(t, build.ImplementerSchema, raw)
 	head := git(t, call, "rev-parse", "HEAD")
 	var result map[string]string
-	if err := json.Unmarshal(raw, &result); err != nil || len(result) != 1 || result["status"] != "done" || head == base {
+	if err := json.Unmarshal(
+		raw,
+		&result,
+	); err != nil || len(result) != 1 || result["status"] != "done" ||
+		head == base {
 		t.Fatalf("writer returned %s, HEAD %s over %s", raw, head, base)
 	}
 	if changed := git(t, call, "diff", "--name-only", base, head); changed != FarewellFile+"\n"+FarewellTestFile {

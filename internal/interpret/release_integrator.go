@@ -772,7 +772,8 @@ func blockedFailures(ret integratorReturn) []string {
 	if ret.legacy {
 		return failures
 	}
-	if ret.Resolutions != nil || ret.OtherChanges != nil || ret.Gates != nil || ret.Reviews != nil || ret.Checks != nil {
+	if ret.Resolutions != nil || ret.OtherChanges != nil || ret.Gates != nil || ret.Reviews != nil ||
+		ret.Checks != nil {
 		failures = append(failures, "blocked: omit resolutions, other_changes, gates, reviews and checks")
 	}
 	seen := make(map[string]bool)
@@ -988,9 +989,13 @@ func unlistedFailure(
 	if !ret.legacy {
 		seen := make(map[string]bool)
 		for _, change := range ret.OtherChanges {
-			if seen[change.Path] || !slices.Contains(differ, change.Path) || slices.Contains(merge.conflicts, change.Path) ||
+			if seen[change.Path] || !slices.Contains(differ, change.Path) ||
+				slices.Contains(merge.conflicts, change.Path) ||
 				strings.TrimSpace(change.Change) == "" {
-				return fmt.Sprintf("other_changes: list each changed non-conflict path once with its reason, check %q", change.Path)
+				return fmt.Sprintf(
+					"other_changes: list each changed non-conflict path once with its reason, check %q",
+					change.Path,
+				)
 			}
 			seen[change.Path] = true
 		}
