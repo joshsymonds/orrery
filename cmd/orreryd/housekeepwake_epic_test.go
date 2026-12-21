@@ -16,11 +16,19 @@ const (
 	housekeepWakeHost  = "housekeep-host"
 	housekeepWakeEpic  = "orrery-8d9e0f1/housekeep-epic"
 	housekeepWakeStamp = 1_700_000_000
-	// housekeepFakeScript is the fake claude. It reads and discards its stdin, then prints the one JSON result line a
-	// Haiku call reads. Its structured output holds the summary and the why, each writer decodes the field it asks for.
+	// The fake returns only the fields in the requested housekeeping schema.
 	housekeepFakeScript = `#!/bin/sh
 cat > /dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"structured_output":{"summary":"Housekeep summary.","why":"Housekeep why."}}'
+while [ "$#" -gt 1 ] && [ "$1" != --json-schema ]; do shift; done
+[ "$1" = --json-schema ] || exit 1
+case "$2" in
+  *'"headline"'*) reply='{"headline":"Housekeep headline.","summary":"Session summary."}' ;;
+  *'"title"'*) reply='{"title":"Housekeep title."}' ;;
+  *'"summary"'*) reply='{"summary":"Housekeep summary."}' ;;
+  *'"why"'*) reply='{"why":"Housekeep why."}' ;;
+  *) exit 1 ;;
+esac
+printf '{"type":"result","subtype":"success","is_error":false,"structured_output":%s}\n' "$reply"
 `
 )
 

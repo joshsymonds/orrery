@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/exectest"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
@@ -15,13 +13,6 @@ import (
 const (
 	housekeepSessionID  = "housekeep-session"
 	housekeepSessionDir = "/work/housekeep-session"
-	// housekeepSessionScript is the fake claude of the session test. It reads and discards its stdin, then prints the one
-	// JSON result line a Haiku call reads. Its structured output holds the title and the headline, each writer decodes the
-	// field it asks for.
-	housekeepSessionScript = `#!/bin/sh
-cat > /dev/null
-echo '{"type":"result","subtype":"success","is_error":false,"structured_output":{"title":"Housekeep title.","headline":"Housekeep headline."}}'
-`
 )
 
 // housekeepSessionRow returns the headless row of the test session as the store's reader reads it at path. It returns
@@ -46,9 +37,7 @@ func housekeepSessionRow(ctx context.Context, path string) (store.HeadlessRow, b
 func TestHousekeepWakeSessionsHostTitlesAndHeadlinesASession(t *testing.T) {
 	t.Parallel()
 	st, getenv := openLimitStore(t)
-	claude := filepath.Join(t.TempDir(), "claude")
-	exectest.WriteFile(t, claude, []byte(housekeepSessionScript), 0o700)
-	startHousekeepHost(t, st, getenv, claude)
+	startHousekeepHost(t, st, getenv, housekeepClaude(t))
 
 	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: housekeepSessionID, Dir: housekeepSessionDir, State: "idle"},
