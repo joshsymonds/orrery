@@ -12,7 +12,7 @@ These records preserve reasoning across Designs. The [canonical delivery path](.
 | [0004 · Independent review](0004-review.md) | Agreed direction | Check the integrated result for omissions and operational failures. |
 | [0005 · Engineering assignments](0005-assignments.md) | Proposed | Delegate bounded work within an accountable Task. |
 | [0006 · Shipper](0006-shipper.md) | Agreed direction | Coordinate releases across Designs and retain separate fulfillment decisions. |
-| [0007 · Warden allocations](0007-warden.md) | Deferred | Keep existing admission and resource controls. |
+| [0007 · Warden allocations](0007-warden.md) | Scoped amendment | Permit exact local writer sequences. Broader allocations remain deferred. |
 | [0008 · Engineer selection](0008-engineer-selection.md) | Open | Compare strategies on quality, cost and time through acceptance. |
 | [0009 · Delivery](0009-delivery.md) | Agreed direction | Commission complete assignments, reuse observations and call models for decisions. |
 | [0010 · Delivery replacement](0010-delivery-replacement.md) | Agreed direction | Replace coordination and proof storage together on a fresh branch. |

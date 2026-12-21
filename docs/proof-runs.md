@@ -516,3 +516,28 @@ A review already filed can restore its progress pointer without another
 execution. Task observations are private to the version, try, slot, evidence
 item and candidate. Project captures have a separate ledger identity to avoid
 creating delivery links through a task's gatherer.
+
+## A writer's next revision
+
+An ordinary task gate may offer a physical observation from an earlier
+candidate of the same task. The [store](../internal/store/proof_writer_prior.go)
+checks the recorded writer, gate declaration, base, host, agreement, actor and
+policy. A writer handoff or a new task version can preserve the measurement.
+The original registration remains historical. Only the currently authorized
+writer gate may receive credit. A newer failure, an unresolved obligation or
+withdrawal interrupts the chain for that check.
+
+[Comparable checks](../internal/proof/writercheck.go) must agree on the
+measured selection, coverage, command, configuration, dependencies, toolchain
+and environment. The judge still has to compare the source edits and apply the
+original observation to this particular candidate. Only observations listed
+for that row can be cited. Finding a past success in history is insufficient.
+Always-run, independent, fresh and unresolved inputs keep their own work.
+
+## Multiple baselines
+
+On the initial ordinary red pass, including a proposed task version, dispatch
+the due commands together. After capture, assess their receipts concurrently.
+Recheck the live task and receipts before advancing in proof order. A delayed
+sibling cannot overwrite a superseding receipt. The checking version retains
+its primary receipt. A partial cursor or retry keeps its own recovery position.
