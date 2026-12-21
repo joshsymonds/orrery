@@ -87,7 +87,7 @@ func TestCheckingWithPreservedControl(t *testing.T) {
 
 func TestSurprisesBeforeInterruptedCapture(t *testing.T) {
 	t.Parallel()
-	var slots []View
+	slots := make([]View, 0, 3)
 	for i := range 3 {
 		red := store.TaskBuild{Stage: StageRed, Base: decideBranch, ProofPos: int64(i)}
 		v := ordinaryView(red, endedCheck([]string{"one", "two", "three"}[i], decideBranch, 0, ""))

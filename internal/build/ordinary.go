@@ -282,8 +282,8 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 	if check.State != store.NodeEnded {
 		return nil
 	}
-	if err = r.readOrdinaryResult(ctx, view); err != nil {
-		return err
+	if resultErr := r.readOrdinaryResult(ctx, view); resultErr != nil {
+		return resultErr
 	}
 	// A serial continuation must consume the same receipt that will
 	// appear in the brief, just like the original parallel decision.
@@ -295,8 +295,8 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 		return err
 	}
 	view.ordinaryReds = reds
-	if err = currentBaseline(*view, reds[task.Build.ProofPos]); err != nil {
-		return err
+	if stale := currentBaseline(*view, reds[task.Build.ProofPos]); stale != nil {
+		return stale
 	}
 	return checkPriorBaselines(*view)
 }

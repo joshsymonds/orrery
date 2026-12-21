@@ -45,7 +45,7 @@ func newTaskParkRig(t *testing.T) stallRig {
 // taskOfSeq returns task seq of the test epic as the store holds it, and fails the test when there is none.
 func taskOfSeq(t *testing.T, s *store.Store, seq int64) store.ChangeTask {
 	t.Helper()
-	epic, err := s.Epic(t.Context(), runEpic)
+	epic, err := s.Epic(context.Background(), runEpic)
 	if err != nil {
 		t.Fatalf("Epic: %v", err)
 	}
