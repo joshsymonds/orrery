@@ -102,7 +102,7 @@ func designMembers(record store.DesignRecord) []string {
 // counts. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, as countedSteelmanPasses
 // counts it. A kept return that does not decode is an error.
 func passOf(step store.StepRow) (string, bool, error) {
-	if step.Result = designResult(step); step.Result == "" {
+	if step.Result = step.DesignResult(); step.Result == "" {
 		return "", false, nil
 	}
 	ret, err := DecodeSteelman(step.Result)

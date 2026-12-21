@@ -583,6 +583,29 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	return StepDueResumesClosed{ID: op.ID}.applyEngine(ctx, queries, now)
 }
 
+// DesignResult keeps rejected attempts in the step history without promoting
+// their raw JSON to a report or a ledger entry. Earlier offers keep their
+// original counting rules, even for steps that exhausted their checks.
+func (step StepRow) DesignResult() string {
+	checks := step.Checks
+	for i := len(checks) - 1; i >= 0 && checks[i].Round == checks[len(checks)-1].Round; i-- {
+		if checks[i].OK {
+			continue
+		}
+		var offer struct {
+			Title string `json:"title"`
+		}
+		if json.Unmarshal([]byte(step.Schema), &offer) == nil {
+			switch offer.Title {
+			case "Design research", "Design reproduction", "Steelman discovery", "Steelman closure":
+				return ""
+			}
+		}
+		break
+	}
+	return step.Result
+}
+
 // appendStepEndLine appends the design log line of a step's end, as StepEnd applies it: when the step has a
 // design_steps row, it appends to that design's log, made by orreryd, one line at now. A step that kept a return logs
 // "<kind> returned", with the pass's verdict as its words for a discovery or closure pass; a step that kept none logs
@@ -605,8 +628,13 @@ func appendStepEndLine(
 	if line.Words == "" {
 		line.Words = op.End
 	}
-	if row.Result != "" {
-		line.What, line.Words = designStep.Kind+" returned", returnVerdict(designStep.Kind, row.Result)
+	checks, err := decodeStepChecks(row.Checks)
+	if err != nil {
+		return fmt.Errorf("read checks of design step %s: %w", op.ID, err)
+	}
+	step := StepRow{Schema: row.OutputSchema, Result: row.Result, Checks: checks}
+	if result := step.DesignResult(); result != "" {
+		line.What, line.Words = designStep.Kind+" returned", returnVerdict(designStep.Kind, result)
 	}
 	if err = appendDesignLogLine(ctx, queries, line); err != nil {
 		return fmt.Errorf("log end of step %s: %w", op.ID, err)

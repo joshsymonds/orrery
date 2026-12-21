@@ -182,3 +182,29 @@ func TestDesignLifeLoggedStepSecondEndLogsNothing(t *testing.T) {
 		What: "research ended", IDs: []string{"step-twice"}, Words: "first",
 	})
 }
+
+func TestDesignLifeRejectedPassKeepsRawVerdictOutOfLog(t *testing.T) {
+	t.Parallel()
+	s, path := openDesignLogStore(t)
+	addDesignSession(t, s, designEventSession)
+	createDesignOne(t, s, designEventSession)
+	const id = "rejected-discovery"
+	if err := s.AddDesignStep(t.Context(), DesignStep{
+		Step: id, Design: "design-one", Kind: StepDiscovery, Subject: "Synthetic question",
+		Repository: "/work/synthetic-repo", Revision: "synthetic-rev", Created: time.Unix(designLifeStepAt, 0),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	step := stepAddOf(id)
+	step.Schema = `{"title":"Steelman discovery","type":"object"}`
+	designLifeApply(t, s, designLifeStepAt, step)
+	designLifeApply(t, s, designLifeStepAt+10, StepReturn{
+		ID: id, Result: `{"status":"done","verdict":"READY"}`,
+		Checks: []StepCheck{{Round: 1, Name: "schema", OK: false, Detail: "missing evidence"}},
+	})
+	designLifeApply(t, s, designLifeEndAt, StepEnd{ID: id, End: "failed", Reason: "missing evidence"})
+	wantDesignLifeLine(t, s, path, DesignLogLine{
+		Design: "design-one", Seq: 1, At: designLifeEndAt, Maker: LogMakerOrreryd,
+		What: StepDiscovery + " ended", IDs: []string{id}, Words: "missing evidence",
+	})
+}

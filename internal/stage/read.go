@@ -2,7 +2,6 @@ package stage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -139,29 +138,6 @@ func countedPasses(steps []*v1.StageStep) (bool, bool) {
 	return discovery, closure
 }
 
-// designResult keeps rejected attempts in the step history without promoting
-// their raw JSON to a report or a ledger entry. Earlier offers keep their
-// original counting rules, even for steps that exhausted their checks.
-func designResult(step store.StepRow) string {
-	checks := step.Checks
-	for i := len(checks) - 1; i >= 0 && checks[i].Round == checks[len(checks)-1].Round; i-- {
-		if checks[i].OK {
-			continue
-		}
-		var offer struct {
-			Title string `json:"title"`
-		}
-		if json.Unmarshal([]byte(step.Schema), &offer) == nil {
-			switch offer.Title {
-			case "Design research", "Design reproduction", "Steelman discovery", "Steelman closure":
-				return ""
-			}
-		}
-		break
-	}
-	return step.Result
-}
-
 // readStageStep returns the StageStep of row, the design step row, read with its step row from the store. A steelman
 // step's verdict, whether it counts and its typed return come from its kept return. An ended step also carries the
 // records it read.
@@ -170,7 +146,7 @@ func (s *Service) readStageStep(ctx context.Context, row store.DesignStep) (*v1.
 	if err != nil {
 		return nil, fmt.Errorf("read step %s of design %s: %w", row.Step, row.Design, err)
 	}
-	step.Result = designResult(step)
+	step.Result = step.DesignResult()
 	message := stageStepOf(row, step)
 	if row.Kind == store.StepDiscovery || row.Kind == store.StepClosure {
 		verdict, counted, passErr := passOf(step)
