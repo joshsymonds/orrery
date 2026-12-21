@@ -92,9 +92,9 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	rows := []store.StepRow{
 		{ID: "i0", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"summary":"first"}`},
 		{ID: "o0", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
-			"decision": "rerun", "version": versionWith(map[string]any{
-				"changed": []string{"deliverable", "gate"}, "deliverable": "read b.go:3", "gate": "check",
-			}),
+			"decision": "rerun", "version": map[string]any{
+				"deliverable": "read b.go:3", "gate": "check",
+			},
 		})},
 		{ID: "i1", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"summary":"again"}`},
 		{ID: "o1", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{

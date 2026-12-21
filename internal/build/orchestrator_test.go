@@ -36,7 +36,7 @@ func orchBuild(decisions int64) store.TaskBuild {
 
 // handOffFor returns the park reason a fail decision of the return ret, made on view, hands the task to the planner with.
 func handOffFor(view View, ret string) string {
-	parsed, _ := parseOrchestratorReturn(ret)
+	parsed, _ := parseOrchestratorReturn(orchDone(ret))
 	return handOffText(view, parsed)
 }
 
@@ -58,7 +58,7 @@ func orchDone(ret string) *store.StepRow {
 // orchKey returns the decision key of the orchestrator return ret carried out on view.
 func orchKey(t *testing.T, view View, ret string) string {
 	t.Helper()
-	parsed, ok := parseOrchestratorReturn(ret)
+	parsed, ok := parseOrchestratorReturn(orchDone(ret))
 	if !ok {
 		t.Fatalf("return %s does not decode", ret)
 	}
@@ -83,47 +83,23 @@ func acceptedPeer(seq int64, changed ...string) Peer {
 	return Peer{Task: store.ChangeTask{Seq: seq, Status: taskDone, Files: changed}, State: Pending, Changed: changed}
 }
 
-// emptyVersion returns the version of a return that changes nothing: every field the schema requires, empty.
-func emptyVersion() map[string]any {
-	return map[string]any{
-		"changed": []string{}, "deliverable": "", "files": []string{}, "remove": []string{}, "test_changes": []string{},
-		"gate": "", "evidence": map[string]any{
-			"capture": []string{}, "limit": 0, "artifacts": []string{}, "supplied": []string{}, "conclusion": "",
-			"judge": "", "kind": "", "tests": []string{},
-		},
-	}
-}
-
-// versionWith returns the version emptyVersion gives, with the fields given set.
-func versionWith(fields map[string]any) map[string]any {
-	version := emptyVersion()
-	maps.Copy(version, fields)
-	return version
-}
-
-// filesVersion returns a version that adds files to the task: it changes files, and names them.
 func filesVersion(files ...string) map[string]any {
-	return versionWith(map[string]any{"changed": []string{"files"}, "files": files})
+	return map[string]any{"files": files}
 }
 
-// orchReturn renders an orchestrator return with every field the schema requires, from the fields given.
+// orchReturn supplies the common fields of the selected decision only.
 func orchReturn(t *testing.T, fields map[string]any) string {
 	t.Helper()
-	ret := map[string]any{
-		"status": "done", "evidence": "a.go:3 calls b", "decision": "", "version": emptyVersion(),
-		"writer": "", "after_tasks": []int64{}, "failure": "", "needs_files": []string{}, "reason": "the code says so",
-		"question": map[string]any{
-			"label": "", "text": "", "choices": []any{}, "recommended": "", "why": "", "confidence": "",
-			"catastrophe": "",
-		},
+	ret := map[string]any{"status": "done", "reason": "the code says so"}
+	if fields["status"] == statusBlocked {
+		ret = map[string]any{"evidence": "a.go:3 calls b"}
+	} else {
+		switch fields["decision"] {
+		case decisionRerun, decisionGrant, decisionReBrief:
+			ret["writer"] = writerImplementer
+		}
 	}
-	for key, value := range fields {
-		ret[key] = value
-	}
-	if decision, _ := ret["decision"].(string); (decision == decisionRerun || decision == decisionGrant ||
-		decision == decisionReBrief) && ret["writer"] == "" {
-		ret["writer"] = writerImplementer
-	}
+	maps.Copy(ret, fields)
 	data, err := json.Marshal(ret)
 	if err != nil {
 		t.Fatalf("encode return: %v", err)
@@ -155,12 +131,12 @@ func TestOrchestratorSchemaAcceptsEachDecisionAndUsesTheEngineSubset(t *testing.
 		orchReturn(t, map[string]any{"decision": "rerun", "writer": recoveryProfile}),
 		orchReturn(t, map[string]any{
 			"decision": "rerun", "after_tasks": []int64{2},
-			"version": versionWith(map[string]any{"changed": []string{"gate"}, "gate": "check"}),
+			"version": map[string]any{"gate": "check"},
 		}),
 		orchReturn(t, map[string]any{"decision": "grant", "version": filesVersion("b.go")}),
-		orchReturn(t, map[string]any{"decision": "re_brief", "version": versionWith(map[string]any{
-			"changed": []string{"files"}, "files": []string{"c.go"}, "remove": []string{"a.go"},
-		})}),
+		orchReturn(t, map[string]any{"decision": "re_brief", "version": map[string]any{
+			"files": []string{"c.go"}, "remove": []string{"a.go"},
+		}}),
 		orchReturn(t, map[string]any{"decision": "fail", "failure": "f", "needs_files": []string{"b.go"}}),
 		orchReturn(t, map[string]any{"decision": "ask", "question": askQuestion()}),
 		orchReturn(t, map[string]any{"status": "blocked"}),
@@ -230,22 +206,15 @@ func TestOrchestratorCheckShape(t *testing.T) {
 	}{
 		{
 			"a rerun changing its deliverable and a reason passes",
-			orchReturn(t, map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"changed": []string{"deliverable"}, "deliverable": "d",
-			})}),
+			orchReturn(t, map[string]any{"decision": "rerun", "version": map[string]any{
+				"deliverable": "d",
+			}}),
 			nil,
 		},
 		{
 			"a rerun naming files and a failure is refused per field",
 			orchReturn(t, map[string]any{"decision": "rerun", "version": filesVersion("b.go"), "failure": "f"}),
-			[]string{"version.changed: files named on a rerun", "failure: not empty on rerun"},
-		},
-		{
-			"a rerun adding files its changed list does not name is refused",
-			orchReturn(t, map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"files": []string{"b.go"},
-			})}),
-			[]string{"version.files: not empty when changed does not name it"},
+			[]string{"version.files: use grant or re_brief to change files", "failure: omit on rerun"},
 		},
 		{
 			"a rerun choosing an eligible profile passes",
@@ -261,9 +230,9 @@ func TestOrchestratorCheckShape(t *testing.T) {
 			"a fail with a version and after_tasks is refused",
 			orchReturn(t, map[string]any{
 				"decision": "fail", "failure": "f", "after_tasks": []int64{2},
-				"version": versionWith(map[string]any{"changed": []string{"gate"}, "gate": "check"}),
+				"version": map[string]any{"gate": "check"},
 			}),
-			[]string{"version: not empty on fail", "after_tasks: not empty on fail"},
+			[]string{"version: omit on fail", "after_tasks: omit on fail"},
 		},
 		{
 			"a fail with no failure is refused",
@@ -299,7 +268,7 @@ func TestOrchestratorCheckShape(t *testing.T) {
 		{
 			"a blocked return naming a decision is refused",
 			orchReturn(t, map[string]any{"status": "blocked", "decision": "rerun"}),
-			[]string{"decision: not empty on a blocked return"},
+			[]string{"decision: omit on blocked"},
 		},
 		{"a blocked return with evidence passes", orchReturn(t, map[string]any{"status": "blocked"}), nil},
 		{"a return that does not decode is refused", `{"status":7}`, nil},
@@ -473,14 +442,13 @@ func TestDecideOrchestrate(t *testing.T) {
 	stopped := orchBuild(1)
 	stopped.Held = HeldStopped
 	deliverable := "The thing holds: thing.go:3 names the field."
-	rerunRet := orchReturn(t, map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-		"changed": []string{"deliverable"}, "deliverable": deliverable,
-	})})
+	rerunRet := orchReturn(t, map[string]any{"decision": "rerun", "version": map[string]any{
+		"deliverable": deliverable,
+	}})
 	waitRet := orchReturn(t, map[string]any{"decision": "rerun", "after_tasks": []int64{4, 5}})
 	grantRet := orchReturn(t, map[string]any{"decision": "grant", "version": filesVersion("b.go")})
 	nothing := store.TaskVersionInput{
-		Source: store.SourceOrchestrator, Step: "orch-step", Reason: "the code says so", Files: []string{},
-		Remove: []string{},
+		Source: store.SourceOrchestrator, Step: "orch-step", Reason: "the code says so",
 	}
 	redone := nothing
 	redone.Deliverable = &deliverable
@@ -768,9 +736,9 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 		}(),
 		"another decision": func() View {
 			view := decided(rerunRet, "c1")
-			view.Step = orchDone(orchReturn(t, map[string]any{"decision": "rerun", "version": versionWith(
-				map[string]any{"changed": []string{"deliverable"}, "deliverable": "read b.go:3"},
-			)}))
+			view.Step = orchDone(orchReturn(t, map[string]any{
+				"decision": "rerun", "version": map[string]any{"deliverable": "read b.go:3"},
+			}))
 			return view
 		}(),
 	}
@@ -1073,18 +1041,15 @@ func TestAnsweredFollowsReplacementsToTheirAnswerOrTheirOvertaking(t *testing.T)
 func TestOrchestratorRoleSaysDecisionsAndGrantsAreCarriedOutEachTime(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"An implementer declares each file it changes beyond the task's list in declared_files, with its reason, and " +
-			"that file becomes the task's own.",
-		"orreryd carries out every grant that adds files, however many came before",
-		"orreryd carries out every decision you return, however many came before, except a rerun, grant or " +
-			"re_brief that would send the implementer back exactly as one it carried out since the task last parked " +
-			"or asked did",
-		"That one is not carried out, and orreryd hands the task to the planner with that fact.",
-		"A turn that ends with no decision, or whose decision orreryd refuses when it carries it out because the " +
-			"state changed while it ran, ends no try: orreryd runs you again on the state as it is then",
-		"A turn that ends as an earlier one on the same request or failure did, the same way or refused alike, hands " +
-			"the task to the planner.",
-		"A blocked return decides nothing and ends no try: orreryd wakes the planner with your evidence",
+		"The implementer declares each additional file in declared_files with its reason.",
+		"A successful handoff passes the ownership checks and that file becomes the task's own.",
+		"Each valid grant is considered regardless of earlier grants.",
+		"There is no decision count limit.",
+		"Since the last park or ask, repeating a continuation with the same decision, writer, effective spec, waits, " +
+			"tree and request or failure sends the task to the planner without spending a try.",
+		"A turn with no decision or a ruling refused on changed state ends no try and runs again on current facts.",
+		"A repeated such end or refusal on the same state goes to the planner.",
+		"A blocked return decides nothing and ends no try.",
 	} {
 		if !strings.Contains(OrchestratorRole, want) {
 			t.Errorf("orchestrator role does not say %q", want)

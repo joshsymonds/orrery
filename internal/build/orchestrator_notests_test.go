@@ -12,12 +12,12 @@ import (
 func TestOrchestratorRoleChangesACaptureThatRanNoTest(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"The Gate section gives the task's red and green runs with the judge's reason for each.",
-		"When a reason shows that the capture ran no test, such as a test command whose filter matched no test, so " +
-			"its output reports that none ran,",
-		"or not the tests its conclusion names, running that capture again shows the same",
-		"So a rerun, grant or re_brief then returns a version whose changed names evidence",
-		"never one that leaves the evidence item as it is.",
+		"Inspect Gate for actual receipts, judge reasons when present and output tails.",
+		"If a filter matched no test or missed the tests in the conclusion",
+		"correct the capture while preserving the claim before continuing",
+		"Use version.evidence on rerun or re_brief",
+		"A grant cannot remove files or change proof.",
+		"Use re_brief if the correction also needs files.",
 	} {
 		if !strings.Contains(OrchestratorRole, want) {
 			t.Errorf("orchestrator role lacks %q", want)

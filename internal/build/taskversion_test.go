@@ -22,8 +22,8 @@ func TestTaskVersionOrchestratorSchemaReturnsAVersionInPlaceOfNoteAndFiles(t *te
 	if err := json.Unmarshal([]byte(OrchestratorSchema), &top); err != nil {
 		t.Fatalf("OrchestratorSchema is not JSON: %v", err)
 	}
-	if !slices.Contains(top.Required, "version") {
-		t.Errorf("required = %v, want version", top.Required)
+	if !slices.Equal(top.Required, []string{"status"}) {
+		t.Errorf("required = %v, want only status", top.Required)
 	}
 	for _, gone := range []string{"note", "files"} {
 		if slices.Contains(top.Required, gone) {
@@ -37,9 +37,12 @@ func TestTaskVersionOrchestratorSchemaReturnsAVersionInPlaceOfNoteAndFiles(t *te
 	if err := json.Unmarshal(top.Properties["version"], &version); err != nil {
 		t.Fatalf("properties.version is not an object: %v", err)
 	}
-	for _, want := range []string{"changed", "deliverable", "files", "test_changes", "gate", "evidence"} {
-		if !slices.Contains(version.Required, want) {
-			t.Errorf("version requires %v, want %s", version.Required, want)
+	if len(version.Required) != 0 || version.Properties["changed"] != nil {
+		t.Errorf("version still requires placeholders or a change list: %s", top.Properties["version"])
+	}
+	for _, want := range []string{"deliverable", "files", "remove", "test_changes", "gate", "evidence"} {
+		if version.Properties[want] == nil {
+			t.Errorf("version lacks %s", want)
 		}
 	}
 }
@@ -56,57 +59,42 @@ type versionCase struct {
 func versionRefusalCases() []versionCase {
 	return []versionCase{
 		{
-			"a field changed names twice is refused",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"changed": []string{"gate", "gate"}, "gate": "check-fast",
-			})},
-			[]string{"version.changed[1]: gate is named twice"},
-		},
-		{
-			"a field the changed list does not name is refused when set",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"deliverable": "The thing holds.",
-			})},
-			[]string{"version.deliverable: not empty when changed does not name it"},
-		},
-		{
 			"a named deliverable that is blank is refused",
 			map[string]any{
 				"decision": "rerun",
-				"version":  versionWith(map[string]any{"changed": []string{"deliverable"}}),
+				"version":  map[string]any{"deliverable": ""},
 			},
 			[]string{"version.deliverable: empty"},
 		},
 		{
 			"a named gate that is blank is refused",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{"changed": []string{"gate"}})},
+			map[string]any{"decision": "rerun", "version": map[string]any{"gate": ""}},
 			[]string{"version.gate: empty"},
 		},
 		{
 			"a grant naming files with none is refused",
-			map[string]any{"decision": "grant", "version": versionWith(map[string]any{"changed": []string{"files"}})},
+			map[string]any{"decision": "grant", "version": map[string]any{"files": []string{}}},
 			[]string{"version.files: empty on a grant"},
 		},
 		{
 			"a grant naming no files is refused",
 			map[string]any{"decision": "grant"},
-			[]string{"version.changed: files not named on a grant"},
+			[]string{"version.files: required on a grant"},
 		},
 		{
 			"a rerun naming files is refused",
 			map[string]any{"decision": "rerun", "version": filesVersion("b.go")},
-			[]string{"version.changed: files named on a rerun"},
+			[]string{"version.files: use grant or re_brief to change files"},
 		},
 		{
 			"a named evidence item gets the refusals CheckTask gives",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"changed": []string{"evidence"},
+			map[string]any{"decision": "rerun", "version": map[string]any{
 				"evidence": evidence.Item{
 					Kind:       evidence.KindCapture,
 					Conclusion: "the thing holds",
 					Judge:      "the judge",
 				},
-			})},
+			}},
 			[]string{
 				"version.evidence.capture: none, name a capture or supplied files",
 				"version.evidence.kind: capture without a capture",
@@ -114,10 +102,9 @@ func versionRefusalCases() []versionCase {
 		},
 		{
 			"a named closure evidence item is refused",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"changed":  []string{"evidence"},
+			map[string]any{"decision": "rerun", "version": map[string]any{
 				"evidence": evidence.Item{Kind: evidence.KindClosure, Conclusion: "the round's check settles it"},
-			})},
+			}},
 			[]string{"version.evidence.kind: closure is not a kind a version sets"},
 		},
 		{
@@ -127,24 +114,24 @@ func versionRefusalCases() []versionCase {
 		},
 		{
 			"a test change that is none of the task's files is refused",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"changed": []string{"test_changes"}, "test_changes": []string{"x_test.go"},
-			})},
+			map[string]any{"decision": "rerun", "version": map[string]any{
+				"test_changes": []string{"x_test.go"},
+			}},
 			[]string{"version.test_changes[0]: not one of the task's files"},
 		},
 		{
 			"a fail with a version is refused",
-			map[string]any{"decision": "fail", "failure": "f", "version": versionWith(map[string]any{
-				"changed": []string{"gate"}, "gate": "check-fast",
-			})},
-			[]string{"version: not empty on fail"},
+			map[string]any{"decision": "fail", "failure": "f", "version": map[string]any{
+				"gate": "check-fast",
+			}},
+			[]string{"version: omit on fail"},
 		},
 		{
 			"an ask with a version is refused",
-			map[string]any{"decision": "ask", "question": askQuestion(), "version": versionWith(map[string]any{
-				"changed": []string{"gate"}, "gate": "check-fast",
-			})},
-			[]string{"version: not empty on ask"},
+			map[string]any{"decision": "ask", "question": askQuestion(), "version": map[string]any{
+				"gate": "check-fast",
+			}},
+			[]string{"version: omit on ask"},
 		},
 	}
 }
@@ -155,8 +142,7 @@ func versionAcceptedCases() []versionCase {
 		{"a rerun with nothing changed passes", map[string]any{"decision": "rerun"}, nil},
 		{
 			"a rerun changing deliverable, test_changes, gate and evidence passes",
-			map[string]any{"decision": "rerun", "version": versionWith(map[string]any{
-				"changed":      []string{"deliverable", "test_changes", "gate", "evidence"},
+			map[string]any{"decision": "rerun", "version": map[string]any{
 				"deliverable":  "The thing holds.",
 				"test_changes": []string{"a.go"},
 				"gate":         "check-fast",
@@ -164,15 +150,15 @@ func versionAcceptedCases() []versionCase {
 					Capture: []string{"scripts/check"}, Limit: 60, Conclusion: "the thing holds", Judge: "the judge",
 					Kind: evidence.KindCapture,
 				},
-			})},
+			}},
 			nil,
 		},
 		{
 			"a grant whose test_changes names a granted file passes",
-			map[string]any{"decision": "grant", "version": versionWith(map[string]any{
-				"changed": []string{"files", "test_changes"}, "files": []string{"internal/b_test.go"},
+			map[string]any{"decision": "grant", "version": map[string]any{
+				"files":        []string{"internal/b_test.go"},
 				"test_changes": []string{"internal/b_test.go"},
-			})},
+			}},
 			nil,
 		},
 	}
@@ -206,9 +192,9 @@ func TestTaskVersionOrchestratorRerunStoresAVersionWithItsDecision(t *testing.T)
 	const gate = "check-fast"
 	const reason = "thing.go:3 is the only reader"
 	ret := orchReturn(t, map[string]any{
-		"decision": "rerun", "reason": reason, "version": versionWith(map[string]any{
-			"changed": []string{"deliverable", "gate"}, "deliverable": deliverable, "gate": gate,
-		}),
+		"decision": "rerun", "reason": reason, "version": map[string]any{
+			"deliverable": deliverable, "gate": gate,
+		},
 	})
 	view := View{
 		Epic: passEpic, Task: f.task(),
@@ -305,9 +291,9 @@ func TestTaskVersionOrchestratorRerunStoresTestChangesAndEvidence(t *testing.T) 
 		Kind: evidence.KindCapture,
 	}
 	ret := orchReturn(t, map[string]any{
-		"decision": "rerun", "reason": "the spec names the wrong test", "version": versionWith(map[string]any{
-			"changed": []string{"test_changes", "evidence"}, "test_changes": []string{"thing.go"}, "evidence": item,
-		}),
+		"decision": "rerun", "reason": "the spec names the wrong test", "version": map[string]any{
+			"test_changes": []string{"thing.go"}, "evidence": item,
+		},
 	})
 	view := requestView(f, ret)
 	if !f.runner.execute(f.ctx, f.epic(), view, Decide(view)) {

@@ -125,9 +125,9 @@ func TestEscalateKeepsSessionSpecChangeEndsIt(t *testing.T) {
 	f, step := keepsSessionFixture(t)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
 		"decision": "re_brief", "writer": writerImplementer, "reason": "the spec keeps the old shape",
-		"version": versionWith(map[string]any{
-			"changed": []string{"deliverable"}, "deliverable": "Build the thing without the old shape",
-		}),
+		"version": map[string]any{
+			"deliverable": "Build the thing without the old shape",
+		},
 	}))
 	f.pass()
 	if want := []escalationCall{{id: step, end: true}}; !reflect.DeepEqual(f.steps.escalations, want) {
@@ -199,9 +199,9 @@ func TestEscalateKeepsSessionRefusedCallWaitsForTheNextPass(t *testing.T) {
 			name: "end",
 			ruling: map[string]any{
 				"decision": "re_brief", "writer": writerImplementer, "reason": "the spec keeps the old shape",
-				"version": versionWith(map[string]any{
-					"changed": []string{"deliverable"}, "deliverable": "Build the thing without the old shape",
-				}),
+				"version": map[string]any{
+					"deliverable": "Build the thing without the old shape",
+				},
 			},
 			refuse: sessionSteps{endRefused: true},
 		},

@@ -126,9 +126,9 @@ func ladderRungRecarve(t *testing.T, f *passFixture, files, remove []string) {
 func ladderRungReBrief(t *testing.T, file string) string {
 	t.Helper()
 	return orchReturn(t, map[string]any{
-		"decision": "re_brief", "version": versionWith(map[string]any{
-			"changed": []string{"files"}, "files": []string{file},
-		}),
+		"decision": "re_brief", "version": map[string]any{
+			"files": []string{file},
+		},
 	})
 }
 
@@ -252,11 +252,11 @@ func TestLadderRungRecarveGrantsAHeldFile(t *testing.T) {
 // ladderRungReBriefFiles returns the orchestrator's return of a re-brief whose version adds add and removes remove.
 func ladderRungReBriefFiles(t *testing.T, add, remove []string) string {
 	t.Helper()
-	return orchReturn(t, map[string]any{
-		"decision": "re_brief", "version": versionWith(map[string]any{
-			"changed": []string{"files"}, "files": add, "remove": remove,
-		}),
-	})
+	version := map[string]any{"remove": remove}
+	if len(add) > 0 {
+		version["files"] = add
+	}
+	return orchReturn(t, map[string]any{"decision": "re_brief", "version": version})
 }
 
 // TestLadderRungReBriefRemovesFiles: a re-brief drops a file the task owns and adds another, and reruns the implementer
@@ -322,9 +322,9 @@ func TestLadderRungReBriefChangingTheEvidenceRunsRed(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
-		"decision": "re_brief", "version": versionWith(map[string]any{
-			"changed": []string{"evidence"}, "evidence": redCheckItem(),
-		}),
+		"decision": "re_brief", "version": map[string]any{
+			"evidence": redCheckItem(),
+		},
 	}))
 	f.pass()
 	task := f.task()

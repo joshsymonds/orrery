@@ -32,9 +32,9 @@ func (f *passFixture) carryRerun(ret string) {
 func redCheckRerun(t *testing.T) string {
 	t.Helper()
 	return orchReturn(t, map[string]any{
-		"decision": "rerun", "reason": "the evidence names the wrong capture", "version": versionWith(map[string]any{
-			"changed": []string{"evidence"}, "evidence": redCheckItem(),
-		}),
+		"decision": "rerun", "reason": "the evidence names the wrong capture", "version": map[string]any{
+			"evidence": redCheckItem(),
+		},
 	})
 }
 
@@ -126,9 +126,9 @@ func TestTaskVersionGrantMayNotChangeTheEvidence(t *testing.T) {
 	task := store.ChangeTask{Seq: 1, Files: []string{"a.go"}, Status: taskOpen}
 	check := OrchestratorCheck(task, []Peer{{Task: task}}, recoveryRoles())
 	ret := orchReturn(t, map[string]any{
-		"decision": "grant", "version": versionWith(map[string]any{
-			"changed": []string{"files", "evidence"}, "files": []string{"b.go"}, "evidence": redCheckItem(),
-		}),
+		"decision": "grant", "version": map[string]any{
+			"files": []string{"b.go"}, "evidence": redCheckItem(),
+		},
 	})
 	want := []string{"version.evidence: not changed on a grant"}
 	if got := check(t.Context(), json.RawMessage(ret)); !slices.Equal(got, want) {

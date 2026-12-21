@@ -228,9 +228,9 @@ func TestOrchestratePassRerunRecordsTheDecisionAndRerunsTheImplementerWithTheNot
 	f := newRequestFixture(t)
 	const deliverable = "Thing holds: thing.go:3 already names the field; use it and return done."
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{
-		"decision": "rerun", "version": versionWith(map[string]any{
-			"changed": []string{"deliverable"}, "deliverable": deliverable,
-		}),
+		"decision": "rerun", "version": map[string]any{
+			"deliverable": deliverable,
+		},
 	}))
 	f.pass()
 	build := f.task().Build

@@ -38,7 +38,7 @@ func ReadoptCheck(
 		switch {
 		case row.Schema == VerifierSchema:
 			return VerifierCheck, nil
-		case row.Schema == OrchestratorSchema || row.Role == roleOrchestrator:
+		case isOrchestratorSchema(row.Schema) || row.Role == roleOrchestrator:
 			profiles, err := writers()
 			if err != nil {
 				return nil, fmt.Errorf("read writer profiles: %w", err)
@@ -80,7 +80,7 @@ func readoptOrchestratorCheck(
 	if err != nil {
 		return nil, err
 	}
-	return OrchestratorCheck(epic.Tasks[i], peers, profiles), nil
+	return orchestratorCheck(epic.Tasks[i], peers, profiles, host, epic, row.Schema == flatOrchestratorSchema), nil
 }
 
 // ReadoptGate returns the agent gate a re-adopted read-only task step row runs. A row of a task's reproduction judge

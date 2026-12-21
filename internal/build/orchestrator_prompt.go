@@ -520,8 +520,8 @@ func captureLines(reds []store.NodeCheck) []string {
 }
 
 // gateLines returns the Gate section: the red run at the base with its exit, verdict, judge reason and the end of its
-// log, the green run when the build has one, and each run of the task's gate the implementer's step made, with its
-// output tails.
+// log, the green run when the build has one, and the task's gate runs. Failed
+// checks already have their details in Return. Point to the retained logs.
 func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *store.StepRow) []string {
 	var lines []string
 	if task.Red != nil {
@@ -542,11 +542,14 @@ func (r *Runner) gateLines(ctx context.Context, task store.ChangeTask, step *sto
 		if check.Name != gateCheck {
 			continue
 		}
-		result := "passed"
 		if !check.OK {
-			result = "failed"
+			lines = append(lines, fmt.Sprintf(
+				`Gate %s failed. See Return and step_check {"id":%q,"check":"gate","round":%d}`,
+				task.Gate, step.ID, check.Round,
+			))
+			continue
 		}
-		lines = append(lines, fmt.Sprintf("Gate %s in round %d %s: %s", task.Gate, check.Round, result, check.Detail))
+		lines = append(lines, fmt.Sprintf("Gate %s in round %d passed: %s", task.Gate, check.Round, check.Detail))
 		lines = appendTail(lines, "stdout", check.Stdout)
 		lines = appendTail(lines, "stderr", check.Stderr)
 	}
@@ -599,15 +602,15 @@ func (r *Runner) historyLines(ctx context.Context, epic string, task store.Chang
 func historyOf(rows []store.StepRow, task store.ChangeTask) []string {
 	var lines []string
 	for i, row := range rows {
-		if row.Schema != OrchestratorSchema || row.End == "" {
+		if !isOrchestratorSchema(row.Schema) || row.End == "" {
 			continue
 		}
-		ret, ok := parseOrchestratorReturn(row.Result)
+		ret, ok := parseOrchestratorReturn(&row)
 		switch {
 		case ok && ret.Status == statusBlocked:
 			lines = append(lines, fmt.Sprintf("- %s: blocked, lacking: %s", row.ID, ret.Evidence))
 			continue
-		case !ok || ret.Status != statusDone:
+		case !ok:
 			lines = append(lines, fmt.Sprintf("- %s: no decision (%s)", row.ID, row.End))
 			continue
 		}
@@ -638,7 +641,7 @@ func changesText(changed []string) string {
 // refused it on the state then, or handed it to the planner as a repeat.
 func nextRun(rows []store.StepRow, reruns bool) string {
 	for _, row := range rows {
-		if reruns && row.Schema == OrchestratorSchema {
+		if reruns && isOrchestratorSchema(row.Schema) {
 			return "orreryd did not carry it out, and " + row.ID + " decided the request again"
 		}
 		if row.Schema != ImplementerSchema {

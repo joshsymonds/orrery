@@ -16,9 +16,9 @@ func TestTaskVersionOrchestratorRerunAfterASpentAttemptKeepsItsCheckOutput(t *te
 	const deliverable = "Widgets sort by their key."
 	const reason = "the spec names the sort key"
 	ret := orchReturn(t, map[string]any{
-		"decision": "rerun", "reason": reason, "version": versionWith(map[string]any{
-			"changed": []string{"deliverable"}, "deliverable": deliverable,
-		}),
+		"decision": "rerun", "reason": reason, "version": map[string]any{
+			"deliverable": deliverable,
+		},
 	})
 	view := View{
 		Epic: passEpic, Task: f.task(),

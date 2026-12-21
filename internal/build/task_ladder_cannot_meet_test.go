@@ -51,20 +51,20 @@ func TestTaskLadderCannotMeetShape(t *testing.T) {
 		},
 		{
 			"a cannot_meet with a version is refused",
-			map[string]any{"failure": ladderCannotMeetFailure, "version": versionWith(map[string]any{
-				"changed": []string{"gate"}, "gate": "check",
-			})},
-			[]string{"version: not empty on cannot_meet"},
+			map[string]any{"failure": ladderCannotMeetFailure, "version": map[string]any{
+				"gate": "check",
+			}},
+			[]string{"version: omit on cannot_meet"},
 		},
 		{
 			"a cannot_meet with after_tasks is refused",
 			map[string]any{"failure": ladderCannotMeetFailure, "after_tasks": []int64{2}},
-			[]string{"after_tasks: not empty on cannot_meet"},
+			[]string{"after_tasks: omit on cannot_meet"},
 		},
 		{
 			"a cannot_meet with a question is refused",
 			map[string]any{"failure": ladderCannotMeetFailure, "question": askQuestion()},
-			[]string{"question: not empty on cannot_meet"},
+			[]string{"question: omit on cannot_meet"},
 		},
 	}
 	for _, c := range cases {
