@@ -176,6 +176,8 @@ func TestDoneRejectsBadVerdict(t *testing.T) {
 		name  string
 		reply string
 	}{
+		{"blank reason", `{"needed":true,"why":"   "}`},
+		{"missing reason", `{"needed":false}`},
 		{"not json", `not json`},
 		{"empty reply", ``},
 		{"null reply", `null`},

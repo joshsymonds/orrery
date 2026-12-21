@@ -247,6 +247,7 @@ func (m *Manager) judgeAfterPump(ctx context.Context, done <-chan struct{}, plac
 	}
 	switch verdict.Choice {
 	case LossResumeNow:
+		m.logger.InfoContext(ctx, "loss judge chose immediate resume", "session", row.ID, "reason", verdict.Reason)
 		m.resumeLost(ctx, row, class, false)
 	case LossResumeWhenRoom:
 		m.notify(ctx, row.ID, row.Dir, class.state, verdict.Reason)

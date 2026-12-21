@@ -78,5 +78,8 @@ func (j *Judge) DoneIn(
 		return route.Verdict{}, errors.New("done judge: verdict has no boolean needed")
 	}
 	why := strings.TrimSpace(strings.ReplaceAll(reply.Why, "\n", " "))
+	if why == "" {
+		return route.Verdict{}, errors.New("done judge: verdict has no reason")
+	}
 	return route.Verdict{Needed: *reply.Needed, Why: why}, nil
 }

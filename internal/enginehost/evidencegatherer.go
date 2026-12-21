@@ -43,9 +43,8 @@ var errGatherersClosed = errors.New("evidence gatherers are closed")
 
 // gathererSchema is the schema a gatherer's return follows. Its status is done only: a return that is not done does not
 // pass, and the step asks again, so every end of a gatherer that returns goes through its judge and the bar on briefs
-// no capture answers. note is what the gatherer started, attached or joined, and the reason it gives for the briefs it
-// leaves without a capture, which those briefs end not captured with.
-const gathererSchema = `{"type":"object","additionalProperties":false,"required":["status","note"],` +
+// no capture answers. The optional note explains gaps that the capture and leave records cannot.
+const gathererSchema = `{"type":"object","additionalProperties":false,"required":["status"],` +
 	`"properties":{` +
 	`"status":{"type":"string","enum":["done"],"description":"done, once every brief has a capture or is left"},` +
 	`"note":{"type":"string"}}}`
@@ -1034,8 +1033,7 @@ func gathererPrompt(
 	lines = append(lines,
 		"You are the evidence gatherer of epic "+epic+". Each brief below asks for evidence that one conclusion holds "+
 			"at one commit, in one phase. Evidence reaches a brief only as a capture: a command orrery runs at a commit, "+
-			"which you start with evidence_capture and attach with evidence_attach, both of the tools listed under Tools "+
-			"below. This step is read-only: change no file.",
+			"started or joined through the tools below. This step is read-only. Change no file.",
 		"",
 		"Briefs, by commit. Under each commit come the captures at it, from every epic, each listed once, then the "+
 			"briefs at it; the earlier judged runs of each item follow the briefs, once per item:",
@@ -1069,7 +1067,8 @@ func gathererPrompt(
 			"at a brief's commit: a capture that has not ended joins its briefs, so it reaches them when it ends.",
 		"  evidence_leave {\"briefs\":[\"RUN\",...],\"reason\":\"TEXT\"}: leaves each brief RUN without a capture, "+
 			"with TEXT as the reason.",
-		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: writes an evidence run's kept file NAME, or its log, to stdout.",
+		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: reads a kept artifact. "+
+			"Omit name for the log. Use stderr for the error stream and lines, before or match to inspect it.",
 		"",
 		"Rules:",
 		"  Estimate unfamiliar work in evidence_capture: cores (fractional), memory and vram (peak bytes), gpus (whole devices). "+
@@ -1104,8 +1103,8 @@ func gathererPrompt(
 			"judge records it. Such a brief is never left without a capture.",
 		"",
 		"Finish once every brief has a capture started, attached or joined, or is left with evidence_leave, "+
-			"with status done and a note: what you started, attached or joined, and the reason any brief is left. A "+
-			"capture that captures nothing brings its brief back to a gatherer.",
+			"with status done. Omit note unless a brief needs an explanation missing from the records. "+
+			"A capture that captures nothing brings its brief back to a gatherer.",
 	)
 	return strings.Join(lines, "\n")
 }

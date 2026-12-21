@@ -195,8 +195,8 @@ func TestGathererStartsOneReadOnlyStepUnderTheEvidenceRole(t *testing.T) {
 		[]byte(start.Schema),
 		&schema,
 	); err != nil ||
-		!slices.Equal(schema.Required, []string{"status", "note"}) {
-		t.Fatalf("schema = %s, want the required status and note", start.Schema)
+		!slices.Equal(schema.Required, []string{"status"}) {
+		t.Fatalf("schema = %s, want only the required status", start.Schema)
 	}
 	if err := checkStepSchema(start.Schema); err != nil {
 		t.Fatalf("schema is refused: %v", err)
@@ -387,7 +387,7 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		"  evidence_attach {\"capture\":\"CAPTURE\",\"briefs\":[\"RUN\",...]}: attaches a capture to the briefs it answers " +
 			"and prints each run it moved. The capture may be queued or running as well as ended",
 		"  evidence_leave {\"briefs\":[\"RUN\",...],\"reason\":\"TEXT\"}: leaves each brief RUN without a capture",
-		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: writes an evidence run's kept file NAME",
+		"  evidence_get {\"run\":\"RUN\",\"name\":\"NAME\"}: reads a kept artifact",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)
@@ -399,7 +399,7 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 }
 
 // TestGathererSchemaRequiresStatusDone checks a gatherer's return against the schema its step is started with. A return
-// with status done and a note passes. A return with no status, or with a status other than done, fails the schema check,
+// with status done passes with or without a note. A return with no status, or with a status other than done, fails the schema check,
 // so the step asks again instead of ending returned past its judge and the bar on briefs no capture answers.
 func TestGathererSchemaRequiresStatusDone(t *testing.T) {
 	t.Parallel()
@@ -410,7 +410,7 @@ func TestGathererSchemaRequiresStatusDone(t *testing.T) {
 		{"done with a note", `{"status":"done","note":"started capture c1 for T2"}`, true},
 		{"no status", `{"note":"started capture c1 for T2"}`, false},
 		{"blocked", `{"status":"blocked","note":"the brief has already ended"}`, false},
-		{"no note", `{"status":"done"}`, false},
+		{"recorded actions need no note", `{"status":"done"}`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -76,5 +76,8 @@ func (j *Judge) Closed(
 		return Verdict{}, errors.New("closure judge: verdict has no boolean closed")
 	}
 	why := strings.TrimSpace(strings.ReplaceAll(reply.Why, "\n", " "))
+	if why == "" {
+		return Verdict{}, errors.New("closure judge: verdict has no reason")
+	}
 	return Verdict{Closed: *reply.Closed, Why: why}, nil
 }

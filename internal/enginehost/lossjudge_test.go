@@ -105,6 +105,9 @@ func TestLostRecoversHaikuJudgeRejectsBadReply(t *testing.T) {
 		reply string
 		err   error
 	}{
+		{name: "extraneous load", reply: `{"choice":"resume_now","maxLoadPercent":0,"reason":"retry"}`},
+		{name: "extraneous memory", reply: `{"choice":"tell_owner","maxMemoryPercent":75,"reason":"unclear"}`},
+		{name: "blank reason", reply: `{"choice":"tell_owner","reason":" "}`},
 		{name: "malformed json", reply: `{"choice":"resume_now"`},
 		{name: "not an object", reply: `"resume_now"`},
 		{name: "unknown choice", reply: `{"choice":"restart_host","reason":"x"}`},
