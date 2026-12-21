@@ -219,8 +219,8 @@ func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("upkeep is not JSON: %w", err)
 	}
-	if err = schemaValidate("$."+upkeepKey, upkeepNode(), parsed); err != nil {
-		return nil, err
+	if validationErr := schemaValidate("$."+upkeepKey, upkeepNode(), parsed); validationErr != nil {
+		return nil, validationErr
 	}
 	var findings []upkeepFinding
 	if err = json.Unmarshal(raw, &findings); err != nil {

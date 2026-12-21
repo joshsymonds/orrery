@@ -28,6 +28,7 @@ func (s *commandStep) Start(ctx context.Context, start StepStart) (string, error
 	return id, nil
 }
 
+// Review distinguishes a rejected verifier response from a failure to run the verifier.
 func (c CommandReviewer) Review(ctx context.Context, in proof.ReviewInput) (*proof.ReviewReturn, error) {
 	model := c.ProofModel
 	if model.Steps == nil {

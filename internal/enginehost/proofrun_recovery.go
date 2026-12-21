@@ -835,7 +835,7 @@ func (driver *runDriver) reviewDecision(
 	if !ok {
 		return nil, proof.ErrUnavailable
 	}
-	if previous, ok := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError); ok && previous.matches(stage, req) {
+	if previous, found := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError); found && previous.matches(stage, req) {
 		req.Reason += fmt.Sprintf(" The previous proposal for this observation failed assessment: %q. "+
 			"Reassess the cited report. Correct the return or explain a failure, conflict or missing evidence. "+
 			"Keep all unresolved doubts explicit.", previous.Issue)

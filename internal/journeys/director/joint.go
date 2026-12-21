@@ -93,7 +93,7 @@ func farewellRequirement() *enginev1.EpicRequirement {
 		Id: jointRequirement, Text: "The program can take its leave: farewell() returns the greeting, then goodbye.",
 		Item: &enginev1.EvidenceItem{
 			Kind: string(evidence.KindTest), Tests: []string{farewellTest}, Judge: "verifier",
-			Capture:    []string{"/usr/bin/env", "go", "test", "-count=1", "-v", testRunFlag, "^TestFarewell$", "."},
+			Capture:    []string{envCommand, "go", "test", "-count=1", "-v", testRunFlag, "^TestFarewell$", "."},
 			Limit:      proofLimit,
 			Conclusion: "TestFarewell passes: farewell returns hello, goodbye",
 		},

@@ -45,8 +45,8 @@ func schemaCompile(schema string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = schemaCheckNode("$", root); err != nil {
-		return nil, err
+	if validationErr := schemaCheckNode("$", root); validationErr != nil {
+		return nil, validationErr
 	}
 	if root["type"] != schemaObject {
 		return nil, fmt.Errorf(`%w: root type must be "object"`, ErrBadSchema)

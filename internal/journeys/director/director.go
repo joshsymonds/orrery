@@ -192,7 +192,7 @@ func greeting(id, repo string) *enginev1.EpicContract {
 				Tests: []string{"greeting_test.go"},
 				Judge: "verifier",
 				Capture: []string{
-					"/usr/bin/env",
+					envCommand,
 					"go",
 					"test",
 					"-count=1",
