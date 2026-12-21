@@ -65,7 +65,7 @@ func TestExceptionalRunChoicesWardenLetRun(t *testing.T) {
 	t.Parallel()
 	w, f := newWardenTest(t)
 	f.broker.running = []grants.BoardRun{choiceRun("g-warden", []string{"go", "test", "./..."})}
-	letRun := `{"status":"done","choice":"let_run","run":"g-warden","nextCheckSeconds":120,` +
+	letRun := `{"status":"done","choice":"let_run","nextCheckSeconds":120,` +
 		`"reason":"the run is still making progress"}`
 	f.steps.queue(wardenDoneRow(letRun))
 	wakeExceptionalRun(t, w, "g-warden")
@@ -91,7 +91,7 @@ func TestExceptionalRunChoicesWardenRerun(t *testing.T) {
 	t.Parallel()
 	w, f := newWardenTest(t)
 	f.broker.running = []grants.BoardRun{choiceRun("g-warden", []string{"go", "test", "./..."})}
-	rerun := `{"status":"done","choice":"rerun","run":"g-warden","reason":"the run hung on a lock the host holds"}`
+	rerun := `{"status":"done","choice":"rerun","reason":"the run hung on a lock the host holds"}`
 	f.steps.queue(wardenDoneRow(rerun))
 	wakeExceptionalRun(t, w, "g-warden")
 
@@ -117,7 +117,7 @@ func TestExceptionalRunChoicesWardenMove(t *testing.T) {
 	t.Parallel()
 	w, f := newWardenTest(t)
 	f.broker.running = []grants.BoardRun{choiceRun("g-warden", []string{"go", "test", "./..."})}
-	move := `{"status":"done","choice":"move","run":"g-warden","host":"other",` +
+	move := `{"status":"done","choice":"move","host":"other",` +
 		`"reason":"box has no memory left for this run"}`
 	f.steps.queue(wardenDoneRow(move))
 	wakeExceptionalRun(t, w, "g-warden")
@@ -136,7 +136,7 @@ func TestExceptionalRunChoicesWardenMove(t *testing.T) {
 		{name: "the run's own host", host: "box", want: "move names host box, which is the run's own host"},
 		{name: "an unknown host", host: "elsewhere", want: "move names host elsewhere, which orreryd does not resolve"},
 	} {
-		result := `{"status":"done","choice":"move","run":"g-warden","host":"` + refused.host + `","reason":"r"}`
+		result := `{"status":"done","choice":"move","host":"` + refused.host + `","reason":"r"}`
 		if failures := check(t.Context(), json.RawMessage(result)); !slices.Contains(failures, refused.want) {
 			t.Errorf("return check of a move to %s = %v, want %q", refused.name, failures, refused.want)
 		}
@@ -152,9 +152,9 @@ func TestExceptionalRunChoicesReleaseStepOnlyLetRunOrRerun(t *testing.T) {
 	w, f := newWardenTest(t)
 	f.broker.running = []grants.BoardRun{choiceRun("g-release",
 		releasestep.Argv(releasestep.KindTag, releasestep.Params{}, "candidate-1", "title"))}
-	letRun := `{"status":"done","choice":"let_run","run":"g-release","nextCheckSeconds":300,` +
+	letRun := `{"status":"done","choice":"let_run","nextCheckSeconds":300,` +
 		`"reason":"the tag push is still running"}`
-	rerunRun := `{"status":"done","choice":"rerun","run":"g-release","reason":"the tag push hung"}`
+	rerunRun := `{"status":"done","choice":"rerun","reason":"the tag push hung"}`
 	f.steps.queue(wardenDoneRow(letRun))
 	wakeExceptionalRun(t, w, "g-release")
 
@@ -166,7 +166,7 @@ func TestExceptionalRunChoicesReleaseStepOnlyLetRunOrRerun(t *testing.T) {
 	if !strings.Contains(started[0].Prompt, "Choices it may take: let_run, rerun.") {
 		t.Errorf("prompt does not offer let_run and rerun alone:\n%s", started[0].Prompt)
 	}
-	move := `{"status":"done","choice":"move","run":"g-release","host":"other","reason":"move it"}`
+	move := `{"status":"done","choice":"move","host":"other","reason":"move it"}`
 	want := "move is refused for run g-release, a release step, which runs on the controller"
 	if failures := started[0].ReturnCheck(t.Context(), json.RawMessage(move)); !slices.Equal(failures, []string{want}) {
 		t.Errorf("return check of a move of a release step = %v, want [%q]", failures, want)
@@ -214,18 +214,30 @@ func TestExceptionalRunChoicesWardenRefusesRunWithTask(t *testing.T) {
 		t.Fatalf("%d steps started, want 1", len(started))
 	}
 	check := started[0].ReturnCheck
+	if !strings.HasPrefix(
+		started[0].Prompt,
+		hostHeader+schemaJSON(hostPin{Waiting: wardenTestQueue(), Runs: []string{"g-warden"}})+"\n",
+	) {
+		t.Fatal("only the taskless grant should be selectable")
+	}
 	for _, result := range []string{
 		`{"status":"done","choice":"let_run","run":"g-task","nextCheckSeconds":60,"reason":"r"}`,
 		`{"status":"done","choice":"rerun","run":"g-task","reason":"r"}`,
 		`{"status":"done","choice":"move","run":"g-task","host":"other","reason":"r"}`,
 	} {
-		want := "run g-task names task T2, so it is ruled by its task's orchestrator"
-		if failures := check(t.Context(), json.RawMessage(result)); !slices.Contains(failures, want) {
+		want := "use offered indexes"
+		if failures := check(
+			t.Context(),
+			json.RawMessage(result),
+		); !strings.Contains(
+			strings.Join(failures, " "),
+			want,
+		) {
 			t.Errorf("return check of %s = %v, want a line with %q", result, failures, want)
 		}
 	}
 	if failures := check(t.Context(), json.RawMessage(
-		`{"status":"done","choice":"rerun","run":"g-warden","reason":"r"}`)); len(failures) != 0 {
+		`{"status":"done","choice":"rerun","reason":"r"}`)); len(failures) != 0 {
 		t.Errorf("return check refuses a rerun of the warden's own run: %v", failures)
 	}
 	if stopped := f.broker.stopped(); len(stopped) != 0 {
@@ -253,40 +265,40 @@ func TestExceptionalRunChoicesReturnRefuses(t *testing.T) {
 		{
 			name:   "rerun of a run not on the board",
 			result: `{"status":"done","choice":"rerun","run":"g-missing","reason":"r"}`,
-			want:   "run g-missing is not a marked run on host box",
+			want:   "use offered indexes",
 		},
 		{
 			name:   "rerun of a run not marked",
 			result: `{"status":"done","choice":"rerun","run":"g-plain","reason":"r"}`,
-			want:   "run g-plain is not a marked run on host box",
+			want:   "use offered indexes",
 		},
 		{
-			name:   "rerun names no run",
-			result: `{"status":"done","choice":"rerun","reason":"r"}`,
-			want:   "rerun names no run",
+			name:   "rerun with an extraneous index",
+			result: `{"status":"done","choice":"rerun","run":1,"reason":"r"}`,
+			want:   "unknown exceptional run index",
 		},
 		{
 			name:   "let_run names no delay",
-			result: `{"status":"done","choice":"let_run","run":"g-warden","reason":"r"}`,
+			result: `{"status":"done","choice":"let_run","reason":"r"}`,
 			want:   "let_run gives no nextCheckSeconds above zero",
 		},
 		{
 			name:   "move names no host",
-			result: `{"status":"done","choice":"move","run":"g-warden","reason":"r"}`,
+			result: `{"status":"done","choice":"move","reason":"r"}`,
 			want:   "move names no host",
 		},
 		{
 			name:   "choice not among the eight",
-			result: `{"status":"done","choice":"send_back","run":"g-warden","reason":"r"}`,
+			result: `{"status":"done","choice":"send_back","reason":"r"}`,
 			want:   `choice "send_back" is not one of reorder, cancel, ask, wait, tell, report, let_run, rerun, move`,
 		},
 		{
 			name:   "sound let_run is accepted",
-			result: `{"status":"done","choice":"let_run","run":"g-warden","nextCheckSeconds":60,"reason":"r"}`,
+			result: `{"status":"done","choice":"let_run","nextCheckSeconds":60,"reason":"r"}`,
 		},
 		{
 			name:   "sound rerun is accepted",
-			result: `{"status":"done","choice":"rerun","run":"g-warden","reason":"r"}`,
+			result: `{"status":"done","choice":"rerun","reason":"r"}`,
 		},
 	}
 	for _, tt := range tests {
@@ -317,17 +329,17 @@ func TestExceptionalRunChoicesRulingErrorIsOutcome(t *testing.T) {
 	}{
 		{
 			name:    "let_run",
-			result:  `{"status":"done","choice":"let_run","run":"g-warden","nextCheckSeconds":60,"reason":"r"}`,
+			result:  `{"status":"done","choice":"let_run","nextCheckSeconds":60,"reason":"r"}`,
 			outcome: "let_run refused: grant g-warden: run not running",
 		},
 		{
 			name:    "rerun",
-			result:  `{"status":"done","choice":"rerun","run":"g-warden","reason":"r"}`,
+			result:  `{"status":"done","choice":"rerun","reason":"r"}`,
 			outcome: "rerun refused: grant g-warden: run not running",
 		},
 		{
 			name:    "move",
-			result:  `{"status":"done","choice":"move","run":"g-warden","host":"other","reason":"r"}`,
+			result:  `{"status":"done","choice":"move","host":"other","reason":"r"}`,
 			outcome: "move refused: grant g-warden: run not running",
 		},
 	}

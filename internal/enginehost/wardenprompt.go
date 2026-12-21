@@ -90,14 +90,13 @@ integrate's reproduction ends unjudged, and its integrate goes on. A command run
 
 // wardenChoices closes a warden prompt: the choices a step may make and what the engine does with each.
 const wardenChoices = `
-Return one choice as JSON, for example {"choice":"wait","reason":"the runs granted a moment ago are still
-growing","nextCheckSeconds":60}. The
-fields are choice, the arguments of that choice, reason, which says why you decided as you did, and nextCheckSeconds,
-which asks for a check of this host after that many seconds (0 asks for none). Any choice may carry nextCheckSeconds.
+Return one choice as JSON, for example {"status":"done","choice":"wait","reason":"new grants still growing","nextCheckSeconds":60}.
+Give status done, choice, its arguments and a brief reason. Omit unused fields. Any choice may carry nextCheckSeconds.
+Use positive integer seconds for a later check, or omit it when none is needed. A continuing run needs a check.
 Any choice but tell may carry cleared, true when what your standing notice says no longer holds: the engine then
 alerts the owner once that it cleared, with your reason and this board.
 
-- reorder: requests, the ids of waiting requests in the order they should run. The engine moves those requests to the
+- reorder: requests, waiting references in the order they should run. The engine moves those requests to the
   front of the queue in that order.
 - cancel: capture, the ref of a queued or running capture, and reason, the reason the capture records. The engine ends
   that capture as cancelled by the warden and gives its briefs back to waiting, which wakes its epic's gatherer.
@@ -105,19 +104,20 @@ alerts the owner once that it cleared, with your reason and this board.
   epic's gatherer, or the next one.
 - wait: keep the queue as it is.
 - tell: cause and words, one notice for the owner, for what is the owner's call. The engine sends the owner the words
-  and this board under the cause, and alerts the owner only when the cause is not the standing notice's. Name
+  and this board under the cause, and alerts the owner only when the cause is not the standing notice's. Consider
   nextCheckSeconds with it, so that you look again and can return cleared once it no longer holds.
 - report: cause and words, a fault of the engine. The engine records the words and this board in the failure ledger
   under the cause, and tells the owner nothing.
-- let_run: run, the grant of an exceptional run listed above, and nextCheckSeconds, above zero, after which the run is
-  looked at again. The run goes on until then.
-- rerun: run, the grant of an exceptional run listed above, and reason. The engine stops the run to rerun it on its own
-  host.
-- move: run, the grant of an exceptional run listed above, and host, the other host the run reruns on, and reason. The
-  engine stops the run to rerun it on that host.
-- stop: run, the grant of an exceptional command run or node check listed above, and reason. The engine ends that run
-  now, with the reason as its end, and nothing reruns it.
-- admit: requests, the ids of waiting requests, and reason. It waives what the engine judges on a machine: the reasons
+`
+
+const wardenRunChoices = `For exceptional runs use only that run's listed choices. Rerun and move need fresh admission.
+- let_run: nextCheckSeconds until the run is checked again while it continues.
+- rerun: stop and rerun on the same host.
+- move: give host, a different known host on which to rerun.
+- stop: end a broken command run or node check now, keeping its output and your reason. Nothing reruns it.
+`
+
+const wardenAdmitChoice = `- admit: requests, waiting references, and reason. It waives what the engine judges on a machine: the reasons
   memory, cores, gpu, vram, settling, host unread, awaiting a fresh reading, and unsized with no reading. Host unread
   means the engine could not read this host's figures, not that the host cannot run work. Unsized with no reading
   means the request is unsized and its machine has no reading the engine could judge it by, so nothing but an admit
@@ -140,9 +140,6 @@ func WardenPrompt(in WardenPromptInput) string {
 	out.WriteString(judgeDirection)
 	out.WriteString(JudgeView(in.Preview))
 	out.WriteString(wardenBoardText(in))
-	if len(in.Exceptional) != 0 {
-		out.WriteString(WatchdogPriorities)
-	}
 	out.WriteString(JudgeText(wardenExceptionalText(in.Board.At, in.Exceptional), judgeExceptionalBytes))
 	out.WriteString(JudgeText(wardenWakeText(in.Wake), judgeWakeBytes))
 	if in.Last != "" {
@@ -152,7 +149,14 @@ func WardenPrompt(in WardenPromptInput) string {
 	out.WriteString(
 		JudgeText(wardenReportsText(in.Home, QueueWardenName(in.Board.Host), in.Reports), judgeStandingBytes),
 	)
-	return JudgeText(out.String(), judgeBodyBytes-len(wardenChoices)) + wardenChoices
+	pin := hostOffers(in.Board, in.Wake)
+	header := hostHeader + schemaJSON(pin) + "\n" + pin.instructions()
+	choices := wardenChoices
+	if pin.Named || len(pin.Runs) > 0 {
+		choices += wardenRunChoices
+	}
+	choices += wardenAdmitChoice
+	return header + JudgeText(out.String(), judgeBodyBytes-len(choices)-len(header)) + choices
 }
 
 // wardenBoardText returns the board of the host of in: its running and waiting requests, then the host's state and

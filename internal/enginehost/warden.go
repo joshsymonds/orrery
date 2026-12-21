@@ -187,21 +187,18 @@ const wardenStepRole = "warden"
 // wardenMaxCheckSeconds is the longest delay a check can name: the whole seconds a time.Duration holds.
 const wardenMaxCheckSeconds = math.MaxInt64 / int64(time.Second)
 
-// wardenSchema is the schema a warden step's return follows. Its status is done only: a return that is not done is not
-// a choice, and the step checks it again. The choice names one of the engine's ten choices, and each field carries
-// the argument of the choice it names.
+// The step offers only the selectors it can resolve against its own board.
 const wardenSchema = `{"type":"object","additionalProperties":false,"required":["status","choice","reason"],` +
 	`"properties":{` +
 	`"status":{"type":"string","enum":["done"],"description":"done, once the choice is returned"},` +
 	`"choice":{"type":"string",` +
-	`"enum":["reorder","cancel","ask","wait","tell","report","let_run","rerun","move","stop","admit"],` +
+	`"enum":%s,` +
 	`"description":"the choice the engine carries out"},` +
-	`"run":{"type":"string",` +
-	`"description":"for let_run, rerun, move and stop: the grant of the exceptional run the choice rules on"},` +
+	`%s` +
 	`"host":{"type":"string","description":"for move: the host the run reruns on, which is not its own"},` +
-	`"requests":{"type":"array","items":{"type":"string"},` +
-	`"description":"for reorder: the ids of waiting requests, in the order they should run; ` +
-	`for admit: the ids of the waiting requests to admit whatever room the engine counts"},` +
+	`"requests":{"type":"array","items":{"type":"%s"},` +
+	`"description":"for reorder: waiting references, in the order they should run; ` +
+	`for admit: waiting references to admit whatever room the engine counts"},` +
 	`"capture":{"type":"string","description":"for cancel: the ref of a queued or running capture"},` +
 	`"epic":{"type":"string","description":"for ask: the epic whose gatherer is asked"},` +
 	`"briefs":{"type":"array","items":{"type":"string"},` +
@@ -217,7 +214,7 @@ const wardenSchema = `{"type":"object","additionalProperties":false,"required":[
 	`"description":"why the step decided as it did; cancel records it on its capture, admit on its requests, ` +
 	`stop ends its run with it"},` +
 	`"nextCheckSeconds":{"type":"integer",` +
-	`"description":"after how many seconds to check the host again, 0 for no check; ` +
+	`"description":"after how many seconds to check the host again, omit for no check; ` +
 	`for let_run, after how many seconds the run is looked at again, above zero"}}}`
 
 // wardenHost is the warden's state for one host. running says a drive takes up the host's work, and cancel ends that
@@ -471,7 +468,7 @@ func (w *Warden) start(ctx context.Context, host string, wake grants.WardenWake,
 	step, err := w.cfg.Steps.Start(ctx, StepStart{
 		Agent:       role.Name,
 		Prompt:      WardenPrompt(in),
-		Schema:      recoverySchema(offers),
+		Schema:      hostOffers(in.Board, wake).schema(offers),
 		Workspace:   home,
 		ReadOnly:    true,
 		Task:        wardenTaskPrefix + host,
@@ -599,7 +596,15 @@ func (w *Warden) subscribe(ctx context.Context, step string) (*StepSubscription,
 func (w *Warden) finish(ctx context.Context, host string, row store.StepRow, wake grants.WardenWake) {
 	ctx = context.WithoutCancel(ctx)
 	offers := w.takeOffers(row.ID)
-	ret, err := wardenReturnOf(row)
+	ret, err := wardenReturnOf(row, wake.Host == "")
+	// Re-adoption has no wake or in-memory return check. Keep the stored
+	// binding, then recheck the resolved choice against today's board.
+	if err == nil && wake.Host == "" && strings.HasPrefix(row.Prompt, hostHeader) && ret.Choice != WardenRecovery {
+		board := w.cfg.Broker.Board(host)
+		if failures := hostChoiceCheck(board, board.Running, w.cfg.Hosts, nil)(ret); len(failures) > 0 {
+			err = errors.New(strings.Join(failures, ", "))
+		}
+	}
 	if err != nil {
 		w.noChoice(ctx, host, row, err)
 		w.keepOutcome(host, "no choice: "+err.Error())
@@ -623,7 +628,7 @@ func (w *Warden) finish(ctx context.Context, host string, row store.StepRow, wak
 
 // wardenReturnOf returns the choice a warden step returned, from the row that ended it. A step that did not end done,
 // or whose return does not read, gave no choice, and the error says why.
-func wardenReturnOf(row store.StepRow) (WardenReturn, error) {
+func wardenReturnOf(row store.StepRow, adopted bool) (WardenReturn, error) {
 	if row.End != stepLoopEndDone {
 		ended := row.End
 		if row.Reason != "" {
@@ -631,6 +636,22 @@ func wardenReturnOf(row store.StepRow) (WardenReturn, error) {
 		}
 		return WardenReturn{}, fmt.Errorf("its step ended %s", ended)
 	}
+	if header, ok := strings.CutPrefix(row.Prompt, hostHeader); ok {
+		line, _, _ := strings.Cut(header, "\n")
+		var pin hostPin
+		if err := json.Unmarshal([]byte(line), &pin); err != nil {
+			return WardenReturn{}, fmt.Errorf("read host offers: %w", err)
+		}
+		if err := validateReturn(row.Schema, []byte(row.Result)); err != nil {
+			return WardenReturn{}, err
+		}
+		ret, err := pin.decode([]byte(row.Result))
+		if adopted && pin.Named && (runChoice(ret.Choice) || len(ret.Requests) > 0) {
+			return WardenReturn{}, errors.New("cannot recover named offers without the original wake and board")
+		}
+		return ret, err
+	}
+	// Earlier steps named grants and requests directly.
 	var ret WardenReturn
 	if err := json.Unmarshal([]byte(row.Result), &ret); err != nil {
 		return WardenReturn{}, fmt.Errorf("its return did not read: %w", err)
@@ -853,11 +874,28 @@ func (w *Warden) logFailure(ctx context.Context, err error, doing string, attrs 
 func wardenReturnCheck(
 	board grants.Board, wake grants.WardenWake, hosts hostexec.Hosts, offers map[string]ExceptionalRun,
 ) func(context.Context, json.RawMessage) []string {
+	check := hostChoiceCheck(board, namedRuns(board, wake), hosts, offers)
+	pin := hostOffers(board, wake)
+	return func(_ context.Context, value json.RawMessage) []string {
+		ret, err := pin.decode(value)
+		if err != nil {
+			return []string{"return is not a warden choice: " + err.Error()}
+		}
+		return check(ret)
+	}
+}
+
+func hostChoiceCheck(
+	board grants.Board,
+	named []grants.BoardRun,
+	hosts hostexec.Hosts,
+	offers map[string]ExceptionalRun,
+) func(WardenReturn) []string {
 	waiting := map[string]grants.WaitReason{}
 	captures := map[string]bool{}
 	epics := map[string]bool{}
 	runs := map[string]grants.BoardRun{}
-	for _, run := range namedRuns(board, wake) {
+	for _, run := range named {
 		runs[run.Grant] = run
 	}
 	for _, wait := range board.Waiting {
@@ -873,17 +911,13 @@ func wardenReturnCheck(
 			captures[run.Ref] = true
 		}
 	}
-	return func(_ context.Context, value json.RawMessage) []string {
-		var ret WardenReturn
-		if err := json.Unmarshal(value, &ret); err != nil {
-			return []string{"return is not a warden choice: " + err.Error()}
-		}
+	return func(ret WardenReturn) []string {
 		var failures []string
 		failures = append(
 			failures,
 			wardenChoiceFailures(ret, board.Host, waiting, captures, epics, runs, hosts, offers)...)
-		if ret.Cleared && ret.Choice == WardenTell {
-			failures = append(failures, "cleared: omit or set false when replacing a notice with tell")
+		if strings.TrimSpace(ret.Reason) == "" && len(failures) == 0 {
+			failures = append(failures, "give a nonblank reason for the choice")
 		}
 		if ret.NextCheckSeconds < 0 {
 			failures = append(failures, "nextCheckSeconds is negative")

@@ -227,8 +227,8 @@ func (p *unansweredPlanner) handedRuns() []ExceptionalRun {
 // unansweredStepRow returns the row of a warden step that ends done with choice on the run of lateGrant.
 func unansweredStepRow(choice ExceptionalChoice) store.StepRow {
 	return wardenDoneRow(fmt.Sprintf(
-		`{"status":"done","choice":%q,"run":%q,"reason":"the run is past its failure point","nextCheckSeconds":60}`,
-		choice, lateGrant,
+		`{"status":"done","choice":%q,"reason":"the run is past its failure point","nextCheckSeconds":60}`,
+		choice,
 	))
 }
 

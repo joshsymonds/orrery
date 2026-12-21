@@ -314,7 +314,7 @@ func TestStallWakeWardenSecondStallStartsNoRulingOnFirst(t *testing.T) {
 	r := newStallWakeRig(t)
 	first := r.grantRun(t, "cap-1", "", []string{"sleep", "9"})
 	second := r.grantRun(t, "cap-2", "", []string{"sleep", "8"})
-	letRun := `{"status":"done","choice":"let_run","run":"` + first + `","nextCheckSeconds":60,"reason":"still going"}`
+	letRun := `{"status":"done","choice":"let_run","nextCheckSeconds":60,"reason":"still going"}`
 	r.steps.queue(wardenDoneRow(letRun))
 	r.steps.queue(wardenDoneRow(exceptionalWaitReturn))
 	r.rule(r.stall(t, first))

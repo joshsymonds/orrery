@@ -43,8 +43,8 @@ func TestCommandRunAdmissionRulingOffersLetRunAndStop(t *testing.T) {
 	}
 	check := started[0].ReturnCheck
 	for _, refused := range []struct{ choice, result string }{
-		{choice: "rerun", result: `{"status":"done","choice":"rerun","run":"g-cmd","reason":"r"}`},
-		{choice: "move", result: `{"status":"done","choice":"move","run":"g-cmd","host":"other","reason":"r"}`},
+		{choice: "rerun", result: `{"status":"done","choice":"rerun","reason":"r"}`},
+		{choice: "move", result: `{"status":"done","choice":"move","host":"other","reason":"r"}`},
 	} {
 		want := refused.choice + " is not offered for command run g-cmd, which may let_run or stop"
 		if failures := check(t.Context(), json.RawMessage(refused.result)); !slices.Equal(failures, []string{want}) {
@@ -52,8 +52,8 @@ func TestCommandRunAdmissionRulingOffersLetRunAndStop(t *testing.T) {
 		}
 	}
 	for _, sound := range []string{
-		`{"status":"done","choice":"let_run","run":"g-cmd","nextCheckSeconds":60,"reason":"r"}`,
-		`{"status":"done","choice":"stop","run":"g-cmd","reason":"the run hung"}`,
+		`{"status":"done","choice":"let_run","nextCheckSeconds":60,"reason":"r"}`,
+		`{"status":"done","choice":"stop","reason":"the run hung"}`,
 	} {
 		if failures := check(t.Context(), json.RawMessage(sound)); len(failures) != 0 {
 			t.Errorf("return check refuses %s: %v", sound, failures)
@@ -79,7 +79,7 @@ func TestCommandRunAdmissionRulingStopEndsRunStopped(t *testing.T) {
 	w, f := newWardenTest(t)
 	w.cfg.Commands = fixture.runs
 	f.broker.running = []grants.BoardRun{commandRulingRun("g-cmd", commandRunID(run.ID), argv)}
-	stop := `{"status":"done","choice":"stop","run":"g-cmd","reason":"` + reason + `"}`
+	stop := `{"status":"done","choice":"stop","reason":"` + reason + `"}`
 	f.steps.queue(wardenDoneRow(stop))
 	wakeExceptionalRun(t, w, "g-cmd")
 	if err := <-done; err != nil {
@@ -104,7 +104,7 @@ func TestCommandRunAdmissionRulingStopWithoutCommandsRefused(t *testing.T) {
 	t.Parallel()
 	w, f := newWardenTest(t)
 	f.broker.running = []grants.BoardRun{commandRulingRun("g-cmd", "c1", []string{"make", "check"})}
-	stop := `{"status":"done","choice":"stop","run":"g-cmd","reason":"the run hung"}`
+	stop := `{"status":"done","choice":"stop","reason":"the run hung"}`
 	f.steps.queue(wardenDoneRow(stop))
 	wakeExceptionalRun(t, w, "g-cmd")
 	expectLastOutcome(t, w, f, "stop refused: no command runs to stop g-cmd with")
@@ -134,12 +134,12 @@ func TestCommandRunAdmissionRulingCaptureChoicesUnchanged(t *testing.T) {
 		t.Errorf("prompt does not offer a capture its let_run, rerun and move:\n%s", started[0].Prompt)
 	}
 	check := started[0].ReturnCheck
-	stop := `{"status":"done","choice":"stop","run":"g-cap","reason":"r"}`
+	stop := `{"status":"done","choice":"stop","reason":"r"}`
 	wantFailure := "stop is for a command run or a node check, and run g-cap is a capture run"
 	if failures := check(t.Context(), json.RawMessage(stop)); !slices.Equal(failures, []string{wantFailure}) {
 		t.Errorf("return check of a stop of a capture = %v, want [%q]", failures, wantFailure)
 	}
-	rerun := `{"status":"done","choice":"rerun","run":"g-cap","reason":"r"}`
+	rerun := `{"status":"done","choice":"rerun","reason":"r"}`
 	if failures := check(t.Context(), json.RawMessage(rerun)); len(failures) != 0 {
 		t.Errorf("return check refuses a rerun of a capture: %v", failures)
 	}
