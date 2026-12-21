@@ -201,6 +201,10 @@ func (f failingStore) EngineSession(context.Context, string) (store.EngineRow, e
 	return store.EngineRow{}, f.err
 }
 
+func (f failingStore) AdmitModel(context.Context, string) (func(), error) {
+	return nil, f.err
+}
+
 func (f failingStore) Step(context.Context, string) (store.StepRow, error) {
 	return store.StepRow{}, f.err
 }

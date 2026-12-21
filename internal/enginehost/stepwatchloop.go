@@ -86,6 +86,10 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 		return true
 	}
 	reply, callErr := r.watchJudge(ctx, trip)
+	if errors.Is(callErr, store.ErrChangePaused) {
+		r.finish(ctx, stepStoppedEnd, "", store.ChangePauseReason)
+		return false
+	}
 	verdict, doing := reply.verdict, reply.doing
 	action := watchAction{Kind: watchActRetry}
 	if callErr != nil {
@@ -252,7 +256,7 @@ func (r *stepRun) watchJudge(ctx context.Context, trip watchTrip) (watchReply, e
 		recent:    r.watch.recent(now),
 		offered:   offered,
 	}
-	raw, err := r.haiku.Call(ctx, stepMonitorSchemaFor(offered), stepMonitorInput(parts))
+	raw, err := r.haiku.Call(changeCall(ctx, r.store, r.epic), stepMonitorSchemaFor(offered), stepMonitorInput(parts))
 	if err != nil {
 		return watchReply{}, fmt.Errorf("monitor call: %w", err)
 	}

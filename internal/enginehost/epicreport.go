@@ -23,6 +23,7 @@ const epicReportInstruction = "Explain in one short paragraph of plain prose why
 // EpicReportStore reads the epics that need a report, reads one of them, reads an epic's report inputs, and stores a
 // report. *store.Store satisfies it.
 type EpicReportStore interface {
+	modelAdmission
 	UnreportedEpics(ctx context.Context) ([]store.ChangeRow, error)
 	UnreportedEpic(ctx context.Context, id string) (store.ChangeRow, bool, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
@@ -214,7 +215,7 @@ func (e *EpicReports) calledWhy(
 	ctx context.Context, id, ending string, flow store.EpicFlow, shipped, notShipped []store.ChangeRequirement,
 ) (string, bool) {
 	raw, err := e.cfg.Haiku.Call(
-		ctx, epicReportSchema, haikuprompt.Input(epicReportInstruction,
+		changeCall(ctx, e.cfg.Store, id), epicReportSchema, haikuprompt.Input(epicReportInstruction,
 			haikuprompt.Part{Tag: "epic", Text: epicReportText(flow, shipped, notShipped)}),
 	)
 	if err != nil {

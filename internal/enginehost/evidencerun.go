@@ -790,11 +790,20 @@ func (e *Evidence) startJudge(ctx context.Context, repo string, run store.Eviden
 	start := judgeStart(run, repo, prompt)
 	start.ID = evidenceJudgeID(run.ID, judge)
 	start.Carry = *named
-	step, err := e.steps.Start(ctx, start)
-	if err != nil && step == "" {
-		return "", err.Error()
+	for {
+		step, startErr := e.steps.Start(ctx, start)
+		if startErr == nil || step != "" {
+			return step, ""
+		}
+		if !errors.Is(startErr, store.ErrChangePaused) {
+			return "", startErr.Error()
+		}
+		// The pause won after awaitResume. Keep the same capture and
+		// judge number. Nothing was launched or counted.
+		if err = e.awaitResume(ctx, run.Epic); err != nil {
+			return "", err.Error()
+		}
 	}
-	return step, ""
 }
 
 // judgeCapture returns the lines judgeCaptureLines gives for run when run has a capture, which it reads from the briefs

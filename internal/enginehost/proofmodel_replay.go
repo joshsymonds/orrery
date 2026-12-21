@@ -103,6 +103,10 @@ func (m ProofModel) startJudge(ctx context.Context, start StepStart) (proofAnswe
 	if err == nil {
 		return m.await(ctx, id)
 	}
+	// A paused launch has no attempt to reconcile or decision to classify.
+	if errors.Is(err, store.ErrChangePaused) {
+		return proofAnswer{}, fmt.Errorf("start proof judge: %w: %w", proof.ErrUnavailable, err)
+	}
 	if m.Start.ID != "" && (errors.Is(err, ErrStepExists) || id == start.ID) {
 		existing, found, readErr := m.witnessStep(ctx)
 		if readErr != nil {
