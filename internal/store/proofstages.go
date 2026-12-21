@@ -312,6 +312,9 @@ func (g *proofGraph) liveOwner(ctx context.Context) error {
 		return g.deliveryMembers(spec.Delivery)
 	}
 	if spec.Task != "" {
+		if spec.TaskStage == baselineStage && (epic.Paused != 0 || epic.Parked != "") {
+			return proof.ErrStale
+		}
 		return g.liveTask(ctx, spec)
 	}
 	return g.liveNode(ctx, epic)
@@ -478,9 +481,6 @@ func (g *proofGraph) liveTask(ctx context.Context, spec proof.ActivationSpec) er
 	if err != nil {
 		return proofLookupError(err)
 	}
-	if !liveTaskVersion(row, spec) {
-		return proof.ErrStale
-	}
 	if spec.WriterStep != "" {
 		if writerErr := g.writerGate(ctx, row, spec); writerErr != nil {
 			return writerErr
@@ -608,12 +608,35 @@ func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spe
 	if err != nil {
 		return err
 	}
+	// The initial ordinary captures do not link a primary run into the
+	// sibling IDs. Project the validated slot onto copies of the live cursor
+	// for the same version, run ID and latest receipt checks as a single red.
+	if spec.TaskStage == baselineStage && task.ParallelBaseline() {
+		row.ProofPos = int64(*spec.Slot)
+		task.Build.ProofPos = row.ProofPos
+	}
+	if !liveTaskVersion(row, spec) {
+		return proof.ErrStale
+	}
 	if spec.TaskStage != "" {
 		if runErr := g.taskEvidence(ctx, row, task, spec); runErr != nil {
 			return runErr
 		}
 	}
 	return g.owner.freezeRows(row.Base, row.Revision, row.Refs, row.Batch, task.Evidence, task.AdditionalEvidence)
+}
+
+// ParallelBaseline reports whether the initial red cursor owns all ordinary
+// capture slots. A retry, checking version or partially consumed baseline
+// authorizes only the current unit.
+func (task ChangeTask) ParallelBaseline() bool {
+	b := task.Build
+	if b.Stage != evidence.PhaseRed || b.ProofPos != 0 || b.Attempt != 0 || b.Rerun != 0 ||
+		b.Held != "" || task.Park.Parked() || len(task.AdditionalEvidence) == 0 {
+		return false
+	}
+	_, checking := task.Checking()
+	return !checking && task.OrdinaryCaptures()
 }
 
 // StageEvidence selects the same version and slot for discovery, execution and

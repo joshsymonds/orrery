@@ -285,6 +285,9 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 // at its earlier reruns (readEarlier). A capture unit reads its check and any bound proof stages (readOrdinary), and
 // an ordinary task at implement reads its baseline receipts (readOrdinaryReds).
 func (r *Runner) readUnit(ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view *View) error {
+	if task.ParallelBaseline() {
+		return r.readBaselines(ctx, view)
+	}
 	if ordinaryUnit(*view) {
 		if _, checking := task.Checking(); checking && task.Build.ProofPos > 0 &&
 			task.Build.ProofPos == int64(len(task.AdditionalEvidence)) {

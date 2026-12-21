@@ -225,6 +225,11 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 	if check.State != store.NodeEnded {
 		return nil
 	}
+	return r.readOrdinaryResult(ctx, view)
+}
+
+func (r *Runner) readOrdinaryResult(ctx context.Context, view *View) error {
+	task, epic, check := view.Task, view.Epic, *view.ordinaryCheck
 	if check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut) {
 		if check.TimedOut || (task.Build.Stage == StageGreen && check.Exit != 0) {
 			return nil

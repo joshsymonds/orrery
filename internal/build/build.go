@@ -88,6 +88,7 @@ type View struct {
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
+	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string
 	Paused       bool
@@ -141,6 +142,7 @@ type ActionKind string
 // ActResumeHeld carries out an orchestrator's ruling that resumes the implementer step an escalation holds: the step
 // is sent the ruling as its nudge, and the build returns to implement as Next, on that same step. ActOrdinaryCheck
 // runs the capture of an ordinary red or green unit as the node check ID at Revision (decideOrdinary).
+// ActBaselines starts each missing check of the initial red units.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -166,6 +168,7 @@ const (
 	ActBackoff       ActionKind = "backoff"
 	ActResumeHeld    ActionKind = "resume_held"
 	ActOrdinaryCheck ActionKind = "ordinary_check"
+	ActBaselines     ActionKind = "baselines"
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park

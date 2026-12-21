@@ -62,6 +62,8 @@ func (r *Runner) carryBuildUnit(ctx context.Context, epic store.ChangeRow, view 
 		return r.startUnit(ctx, epic, view, action)
 	case ActRepro:
 		return r.reproduce(ctx, epic, view, action)
+	case ActBaselines:
+		return r.startBaselines(ctx, epic, view.baselines)
 	case ActOrdinaryCheck:
 		return r.runOrdinaryCheck(ctx, epic, view, action)
 	case ActFail:

@@ -60,6 +60,11 @@ func waitingFor(v View, a Action) string {
 }
 
 func waitingOnUnit(v View) string {
+	for _, slot := range v.baselines {
+		if slot.proofWaiting || slot.ordinaryCheck != nil && slot.ordinaryCheck.State != store.NodeEnded {
+			return waitingFor(slot, Action{Kind: ActNone})
+		}
+	}
 	switch {
 	case v.Step != nil && v.Step.End == "":
 		return "step " + v.Step.ID

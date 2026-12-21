@@ -76,6 +76,9 @@ func Decide(view View) Action {
 	if action, waiting := faultWaiting(view); waiting {
 		return action
 	}
+	if len(view.baselines) > 0 {
+		return decideBaselines(view)
+	}
 	if view.staged {
 		return decideStagedProof(view)
 	}
