@@ -24,10 +24,11 @@ func (taskTip) Git(context.Context, hostexec.GitCall) ([]byte, error) {
 // if the store would independently have rejected the build comparison.
 type assessmentStore struct {
 	Store
-	mu       sync.Mutex
-	row      store.ChangeRow
-	receipts []store.NodeCheck
-	parks    []int64
+	mu         sync.Mutex
+	row        store.ChangeRow
+	receipts   []store.NodeCheck
+	parks      []int64
+	moveOnPark bool
 }
 
 func (s *assessmentStore) Epic(context.Context, string) (store.ChangeRow, error) {
@@ -58,6 +59,9 @@ func (s *assessmentStore) ParkTask(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.parks = append(s.parks, seq)
+	if s.moveOnPark {
+		s.row.Candidate = "replacement"
+	}
 	task := &s.row.Tasks[seq-1]
 	task.Build, task.Park = to, store.TaskPark{Class: class, Reason: reason}
 	return nil
@@ -150,7 +154,7 @@ func TestTasksAdvanceDuringAssessment(t *testing.T) {
 
 func TestBoundedAssessmentQueue(t *testing.T) {
 	t.Parallel()
-	for _, event := range []string{"cancel", "pause", "replaced"} {
+	for _, event := range []string{"cancel", "pause", "replaced", "moved"} {
 		t.Run(event, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -172,6 +176,9 @@ func TestBoundedAssessmentQueue(t *testing.T) {
 					cancel()
 				case "pause":
 					s.row.Paused = true
+				case "moved":
+					want = 1
+					s.moveOnPark = true
 				case "replaced":
 					want = taskProofReaders
 					for i := taskProofReaders; i < len(s.row.Tasks); i++ {
