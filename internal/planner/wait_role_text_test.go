@@ -105,8 +105,10 @@ func TestWaitRoleText(t *testing.T) {
 		waitRoleAsserts(t, role,
 			"Each check wakes you with a trigger.",
 			"At each check you judge whether the wait is done:",
-			"you end it by acting, since any action other than wait ends a standing wait;",
-			"you keep it by returning no action and outcome wait;",
+			"A non-wait action ends the wait when carried out.",
+			"return complete with no actions, including any final tasks.",
+			"Saving that turn ends the wait and overtakes its open deadline question together.",
+			"you keep it by returning no action and outcome wait,",
 			"or you change it with a new wait, which replaces the first and keeps its start, "+
 				"so its deadline is that start plus the new max.",
 		)

@@ -158,15 +158,30 @@ func TestRecoveryChecksFinishedPlannerArguments(t *testing.T) {
 	}
 }
 
-func TestFreshPlannerRetainsStandingWait(t *testing.T) {
+func TestFreshPlannerCanFinishStandingWait(t *testing.T) {
 	t.Parallel()
 	check := returnCheck(t.Context(), selectionEpic(), store.Review{}, testResolver{}, true, nil)
-	if got := check(t.Context(), json.RawMessage(ordinaryAnswer)); len(got) == 0 {
-		t.Error("complete cannot leave a standing wait with no action")
+	if got := check(t.Context(), json.RawMessage(ordinaryAnswer)); got != nil {
+		t.Errorf("complete with no action: %v", got)
+	}
+	chosen := `{"gates":[{"gate":"check","run":true,"reason":"Go changed"}],` +
+		`"reproductions":[{"requirement":"R1","run":true,"reason":"show the defect"}]}`
+	if got := check(t.Context(), selectionReturn(t, true, chosen)); got != nil {
+		t.Errorf("complete with a final task: %v", got)
 	}
 	wait := strings.Replace(ordinaryAnswer, "complete", "wait", 1)
 	if got := check(t.Context(), json.RawMessage(wait)); got != nil {
 		t.Errorf("keep wait: %v", got)
+	}
+	for _, epic := range []store.ChangeRow{
+		{Phase: store.PhaseVerifying},
+		{Phase: store.PhaseStopped, Parked: "step failed", ParkClass: store.ParkClassReleaseStep},
+		{Parked: "node failed", ParkClass: store.ParkClassNode},
+	} {
+		check := returnCheck(t.Context(), epic, store.Review{}, testResolver{}, true, nil)
+		if got := check(t.Context(), json.RawMessage(ordinaryAnswer)); len(got) == 0 {
+			t.Errorf("complete would strand phase %q park %q", epic.Phase, epic.Parked)
+		}
 	}
 }
 
