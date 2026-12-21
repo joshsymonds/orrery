@@ -80,13 +80,14 @@ func TestJourneys(t *testing.T) {
 			res, runErr := runner.launch(ctx, sc.Name, "normal", nil)
 			report, err := timeline.Report(sc, runner.revision, res, runErr, time.Since(started))
 			t.Logf(
-				"%s %v setup=%v work=%v teardown=%v prompts=%dB attempts=%v checks=%d",
+				"%s %v setup=%v work=%v teardown=%v prompts=%dB replies=%dB attempts=%v checks=%d",
 				sc.Name,
 				report.Elapsed,
 				report.Time.Stages["setup"],
 				report.Time.Stages["work"],
 				report.Time.Stages["teardown"],
 				report.Time.PromptBytes,
+				report.Time.ReplyBytes,
 				report.Time.Attempts,
 				len(report.Checks),
 			)

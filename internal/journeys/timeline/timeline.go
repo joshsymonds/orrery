@@ -39,6 +39,8 @@ type Span struct {
 // Summary is the compact timing of one run, with durations encoded as nanoseconds. Wall spans every recorded
 // event. Busy is the time covered by at least one completed span and Overlap the time covered by two or more.
 // Stages totals completed spans named for a delivery stage. Logical is each Source's driven-clock advance.
+// PromptBytes counts input separately from scripted turn text (ReplyBytes). The latter excludes wire framing,
+// peer-generated metadata replies and any provider reasoning. Neither includes tool output.
 // Attempts counts distinct attempt identities by role. Interrupted counts spans with no end; Unknown lists the IDs
 // of ends with no recorded start, in recorded order.
 type Summary struct {
@@ -49,6 +51,7 @@ type Summary struct {
 	Logical     map[string]time.Duration `json:"logical"`
 	Attempts    map[string]int           `json:"attempts"`
 	PromptBytes int                      `json:"promptBytes"`
+	ReplyBytes  int                      `json:"replyBytes,omitempty"`
 	Interrupted int                      `json:"interrupted"`
 	Unknown     []string                 `json:"unknown"`
 	Spans       []Span                   `json:"spans"`
@@ -91,7 +94,9 @@ func tally(sum *Summary, events []journeys.Event) ([]journeys.Event, error) {
 			attempts[key] = true
 			sum.Attempts[e.Role]++
 		}
-		if e.Kind == journeys.Prompt {
+		if e.Kind == journeys.Prompt && e.Phase == phaseEnd {
+			sum.ReplyBytes += e.Bytes
+		} else if e.Kind == journeys.Prompt {
 			sum.PromptBytes += e.Bytes
 		}
 		if e.Phase == phaseStart {

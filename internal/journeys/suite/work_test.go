@@ -66,7 +66,7 @@ func (rt *runtime) instrument(rec journeys.Recorder, play script) script {
 		if short == "" {
 			text, err = play(ctx, t)
 		}
-		e.Cause, e.Phase, e.Outcome, e.Bytes, e.Data = start.ID, "end", "ok", 0, nil
+		e.Cause, e.Phase, e.Outcome, e.Bytes, e.Data = start.ID, "end", "ok", len(text), nil
 		if err != nil {
 			e.Outcome = "failed"
 		}

@@ -111,11 +111,20 @@ func TestDeliveryWorkMeasuresStepBytes(t *testing.T) {
 		if err != nil || sum.PromptBytes != len(prompt) || sum.Attempts["implementer"] != 1 {
 			t.Fatalf("step measured %d prompt bytes, attempts %v, error %v", sum.PromptBytes, sum.Attempts, err)
 		}
-		var output int
+		var output, reply int
 		for _, e := range events {
+			if e.Kind == journeys.Prompt && e.Phase == "end" && e.Attempt == step.Attempt {
+				reply += e.Bytes
+				if len(e.Data) != 0 {
+					t.Error("reply content should stay private")
+				}
+			}
 			if e.Kind == journeys.Command && e.Phase == "end" && e.Attempt == step.Attempt {
 				output += e.Bytes
 			}
+		}
+		if reply != len("done") || sum.ReplyBytes != reply {
+			t.Errorf("step measured %d reply bytes", reply)
 		}
 		if output != len("clean\n") {
 			t.Errorf("step measured %d command output bytes", output)
