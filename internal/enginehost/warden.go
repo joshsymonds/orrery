@@ -882,6 +882,9 @@ func wardenReturnCheck(
 		failures = append(
 			failures,
 			wardenChoiceFailures(ret, board.Host, waiting, captures, epics, runs, hosts, offers)...)
+		if ret.Cleared && ret.Choice == WardenTell {
+			failures = append(failures, "cleared: omit or set false when replacing a notice with tell")
+		}
 		if ret.NextCheckSeconds < 0 {
 			failures = append(failures, "nextCheckSeconds is negative")
 		}

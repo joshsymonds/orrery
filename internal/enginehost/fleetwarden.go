@@ -402,6 +402,9 @@ func fleetReturnCheck(board grants.FleetBoard) func(context.Context, json.RawMes
 		if err := json.Unmarshal(value, &ret); err != nil {
 			return []string{"return is not a fleet warden choice: " + err.Error()}
 		}
+		if ret.Cleared && ret.Choice == FleetTell {
+			return []string{"cleared: omit or set false when replacing a notice with tell"}
+		}
 		if err := CheckFleetWardenReturn(board, ret); err != nil {
 			return []string{err.Error()}
 		}

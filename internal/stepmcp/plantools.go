@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
@@ -53,6 +56,7 @@ type planDecideArgs struct {
 }
 
 const (
+	planBegin              = "begin"
 	planUnavailable        = "delivery unavailable: there is no orreryd connection"
 	planIndexPart          = "index"
 	planChangePart         = "change"
@@ -66,12 +70,27 @@ const (
 	planGraphPart          = "plan"
 )
 
+// The delivery service handles assess directly. The other actions go to
+// the store. Availability to this actor at this revision stays with the daemon.
+func planActions() []any {
+	return []any{"plan", planBegin, "revise", "ask", "accept", "reject", "retry_start", "judge", "assess"}
+}
+
+func planVerdicts() []any {
+	return []any{evidence.VerdictHolds, evidence.VerdictFails, evidence.VerdictUndetermined}
+}
+
 func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 	get, err := argumentSchema[planGetArgs](nil)
 	if err != nil {
 		return nil, err
 	}
-	decide, err := argumentSchema[planDecideArgs](nil)
+	decide, err := argumentSchema[planDecideArgs](func(root *jsonschema.Schema) {
+		root.Properties["action"].Enum = planActions()
+		item := root.Properties["verdicts"].Items
+		item.Required = []string{"requirement", "verdict", "reason"}
+		item.Properties["verdict"].Enum = planVerdicts()
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -347,12 +366,36 @@ func (args planDecideArgs) validate() error {
 	if strings.TrimSpace(args.Contract) == "" || strings.TrimSpace(args.Reason) == "" || args.Action == "" {
 		return errors.New("contract, action and reason are required")
 	}
-	if args.OwnerWords != "" && args.Action != "begin" {
+	if !slices.Contains(planActions(), any(args.Action)) {
+		return fmt.Errorf("action must be one of %v", planActions())
+	}
+	if args.OwnerWords != "" && args.Action != planBegin {
 		return errors.New("ownerWords is only for begin")
 	}
-	if (args.Action == "begin" && strings.TrimSpace(args.OwnerWords) == "") ||
+	if (args.Action == planBegin && strings.TrimSpace(args.OwnerWords) == "") ||
 		(args.PendingSeq != 0 && (args.Action == "accept" || args.Action == "reject")) {
 		return errors.New("only the owner can begin or answer a pending proposal; show them the exact decision")
+	}
+	for i, row := range args.Verdicts {
+		if err := checkPlanVerdict(row); err != nil {
+			return fmt.Errorf("verdicts[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func checkPlanVerdict(row *v1.DeliveryVerdict) error {
+	if strings.TrimSpace(row.GetRequirement()) == "" {
+		return errors.New("requirement is required")
+	}
+	if strings.TrimSpace(row.GetReason()) == "" {
+		return errors.New("reason is required")
+	}
+	if !slices.Contains(planVerdicts(), any(row.GetVerdict())) {
+		return fmt.Errorf("verdict must be one of %v", planVerdicts())
+	}
+	if row.GetVerdict() != evidence.VerdictUndetermined && len(row.GetRuns()) == 0 {
+		return errors.New("cite proof in runs or report undetermined")
 	}
 	return nil
 }

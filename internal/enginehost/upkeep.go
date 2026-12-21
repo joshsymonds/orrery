@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonwire "encoding/json/v2"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -51,24 +52,34 @@ type upkeepFinding struct {
 // returns an error wrapping ErrBadSchema when schema is not a JSON object, its properties are not an object, or it
 // declares upkeep.
 func upkeepSchema(schema string) (string, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(schema), &parsed); err != nil {
-		return "", fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
+	var root map[string]json.RawMessage
+	if err := jsonwire.Unmarshal([]byte(schema), &root); err != nil {
+		return "", fmt.Errorf("%w: read root object: %w", ErrBadSchema, err)
 	}
-	root, ok := parsed.(map[string]any)
-	if !ok {
+	if root == nil {
 		return "", fmt.Errorf("%w: root must be an object", ErrBadSchema)
 	}
-	properties := map[string]any{}
-	if declared, present := root["properties"]; present {
-		if properties, ok = declared.(map[string]any); !ok {
+	var fields map[string]json.RawMessage
+	raw, declared := root["properties"]
+	if declared {
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 			return "", fmt.Errorf("%w: root properties must be an object", ErrBadSchema)
 		}
 	}
-	if _, declared := properties[upkeepKey]; declared {
+	if _, reserved := fields[upkeepKey]; reserved {
 		return "", fmt.Errorf("%w: root property %q is reserved for upkeep findings", ErrBadSchema, upkeepKey)
 	}
-	properties[upkeepKey] = upkeepNode()
+	// Prepend the auxiliary property to the validated object. Re-encoding
+	// fields through a map sorts every level and moves optional fields away
+	// from the end of the provider grammar (see planner/action_args_test.go).
+	properties, err := json.Marshal(map[string]any{upkeepKey: upkeepNode()})
+	if err != nil {
+		return "", fmt.Errorf("encode upkeep property: %w", err)
+	}
+	if len(fields) > 0 {
+		properties[len(properties)-1] = ','
+		properties = append(properties, raw[1:]...)
+	}
 	root["properties"] = properties
 	widened, err := json.Marshal(root)
 	if err != nil {
@@ -140,9 +151,10 @@ func upkeepNode() map[string]any {
 		nodeType:        schemaArray,
 		nodeDescription: upkeepDescription,
 		"items": map[string]any{
-			nodeType:     schemaObject,
-			"properties": properties,
-			"required":   required,
+			nodeType:               schemaObject,
+			"additionalProperties": false,
+			"properties":           properties,
+			"required":             required,
 		},
 	}
 }
@@ -203,8 +215,8 @@ func splitUpkeep(value json.RawMessage) (rest, upkeep json.RawMessage, found boo
 // readUpkeep returns the findings raw holds, which must match the upkeep property's schema node. It returns an error
 // when raw is not an array of findings.
 func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
-	var parsed any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	parsed, err := schemaValue(raw)
+	if err != nil {
 		return nil, fmt.Errorf("upkeep is not JSON: %w", err)
 	}
 	if err := schemaValidate("$."+upkeepKey, upkeepNode(), parsed); err != nil {

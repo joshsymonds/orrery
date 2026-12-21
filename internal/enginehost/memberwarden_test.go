@@ -285,7 +285,7 @@ func TestLocalRulings(t *testing.T) {
 		body := []byte(
 			`{"status":"done","decisions":[{"rows":[1],"choice":"` + choice + `","place":1,"seconds":0,"reason":"local"}]}`,
 		)
-		if err := validateReturn(memberSchema, body); err != nil {
+		if err := validateReturn(memberSchema(o), body); err != nil {
 			t.Error(err)
 		}
 		if _, err := readMembers(o, body); err != nil {

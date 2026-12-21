@@ -1,11 +1,15 @@
 package enginehost
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"math"
-	"reflect"
+	"io"
+	"maps"
+	"math/big"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -37,13 +41,9 @@ func checkStepSchema(schema string) error {
 
 // schemaCompile parses schema, checks it against the step schema rules, and returns its root object.
 func schemaCompile(schema string) (map[string]any, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(schema), &parsed); err != nil {
-		return nil, fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
-	}
-	root, ok := parsed.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("%w: root must be an object", ErrBadSchema)
+	root, err := schemaRoot(schema)
+	if err != nil {
+		return nil, err
 	}
 	if err := schemaCheckNode("$", root); err != nil {
 		return nil, err
@@ -175,6 +175,38 @@ func schemaCheckStrings(path string, value any) error {
 	return nil
 }
 
+func schemaRoot(schema string) (map[string]any, error) {
+	parsed, err := schemaValue([]byte(schema))
+	if err != nil {
+		return nil, fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
+	}
+	root, ok := parsed.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: root must be an object", ErrBadSchema)
+	}
+	return root, nil
+}
+
+// schemaValue checks names before decoding to a map, where a second value
+// could replace a decision or merge into the first one on a later struct read.
+// Keep numeric IDs exact through validation and provider schema projection.
+func schemaValue(raw []byte) (any, error) {
+	check := jsontext.NewDecoder(bytes.NewReader(raw))
+	if err := check.SkipValue(); err != nil {
+		return nil, fmt.Errorf("read JSON value: %w", err)
+	}
+	if _, err := check.ReadToken(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after JSON value")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, fmt.Errorf("decode JSON value: %w", err)
+	}
+	return value, nil
+}
+
 // validateReturn checks value against schema, which must be accepted by checkStepSchema. It returns an error naming
 // the first failing JSON path, such as $.status, or nil when value conforms.
 func validateReturn(schema string, value json.RawMessage) error {
@@ -182,11 +214,15 @@ func validateReturn(schema string, value json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	return validateOutput(root, value)
+}
+
+func validateOutput(root map[string]any, value json.RawMessage) error {
 	if len(value) == 0 {
 		return errors.New("$: missing return value")
 	}
-	var parsed any
-	if err = json.Unmarshal(value, &parsed); err != nil {
+	parsed, err := schemaValue(value)
+	if err != nil {
 		return fmt.Errorf("$: return is not JSON: %w", err)
 	}
 	return schemaValidate("$", root, parsed)
@@ -198,7 +234,7 @@ func schemaValidate(path string, node map[string]any, value any) error {
 		return fmt.Errorf("%s: expected %s, got %s", path, schemaDescribeType(want), schemaJSONType(value))
 	}
 	if enum, isList := node[enumKey].([]any); isList && !schemaInEnum(enum, value) {
-		return fmt.Errorf("%s: value %s is not in enum", path, schemaJSON(value))
+		return fmt.Errorf("%s: value %s is not in enum %s", path, schemaJSON(value), schemaJSON(enum))
 	}
 	switch typed := value.(type) {
 	case map[string]any:
@@ -300,7 +336,7 @@ func schemaTypeMatches(want, value any) bool {
 	return false
 }
 
-// schemaTypeIs reports whether value has the JSON type named by name. An integer is a number with no fractional part.
+// schemaTypeIs checks that an integer can decode directly into the signed fields used by the engine.
 func schemaTypeIs(name string, value any) bool {
 	switch name {
 	case schemaNull:
@@ -312,11 +348,13 @@ func schemaTypeIs(name string, value any) bool {
 		_, ok := value.(string)
 		return ok
 	case schemaNumber:
-		_, ok := value.(float64)
-		return ok
+		number, ok := value.(json.Number)
+		_, err := number.Float64()
+		return ok && err == nil
 	case schemaInteger:
-		number, ok := value.(float64)
-		return ok && number == math.Trunc(number)
+		number, ok := value.(json.Number)
+		_, err := number.Int64()
+		return ok && err == nil
 	case schemaArray:
 		_, ok := value.([]any)
 		return ok
@@ -330,16 +368,42 @@ func schemaTypeIs(name string, value any) bool {
 // schemaInEnum reports whether value equals one of the enum values.
 func schemaInEnum(enum []any, value any) bool {
 	for _, item := range enum {
-		if reflect.DeepEqual(item, value) {
+		if schemaEqual(item, value) {
 			return true
 		}
 	}
 	return false
 }
 
+// Numeric enums compare by value even in nested objects. Converting through
+// float64 would make adjacent large IDs indistinguishable.
+func schemaEqual(want, got any) bool {
+	switch x := want.(type) {
+	case []any:
+		y, ok := got.([]any)
+		return ok && slices.EqualFunc(x, y, schemaEqual)
+	case map[string]any:
+		y, ok := got.(map[string]any)
+		return ok && maps.EqualFunc(x, y, schemaEqual)
+	case json.Number:
+		y, ok := got.(json.Number)
+		if !ok || x == y {
+			return ok
+		}
+		a, validA := new(big.Rat).SetString(x.String())
+		b, validB := new(big.Rat).SetString(y.String())
+		return validA && validB && a.Cmp(b) == 0
+	default:
+		return want == got
+	}
+}
+
 // schemaDescribeType names the type or type list a schema asks for, for an error message.
 func schemaDescribeType(want any) string {
 	if name, isName := want.(string); isName {
+		if name == schemaInteger {
+			return "integer (signed 64-bit, no decimal or exponent)"
+		}
 		return name
 	}
 	list, isList := want.([]any)
@@ -362,7 +426,7 @@ func schemaJSONType(value any) string {
 		return schemaBoolean
 	case string:
 		return schemaString
-	case float64:
+	case json.Number:
 		return schemaNumber
 	case []any:
 		return schemaArray

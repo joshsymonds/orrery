@@ -18,11 +18,42 @@ type memberBroker interface {
 	DecideMembers(context.Context, []grants.MemberDecision) error
 }
 
-const memberSchema = `{"type":"object","additionalProperties":false,"required":["status","decisions"],"properties":{
+const memberSchemaFormat = `{"type":"object","additionalProperties":false,"required":["status","decisions"],"properties":{
 "status":{"type":"string","enum":["done"]},"decisions":{"type":"array","items":{"type":"object","additionalProperties":false,
 "required":["rows","choice","place","reason","seconds"],"properties":{
-"rows":{"type":"array","items":{"type":"integer"}},"choice":{"type":"string","enum":["approve","deny","wait","local_fast","local_required","pack","after_release","local_series"]},
+"rows":{"type":"array","items":{"type":"integer"}},"choice":{"type":"string","enum":%s},
 "place":{"type":"integer"},"reason":{"type":"string"},"seconds":{"type":"integer"}}}}}}`
+
+// Offer the union of choices available on the rendered page. readMembers
+// still checks every row in a group against its own places and series.
+func memberSchema(offers []grants.MemberOffer) string {
+	var placed, local, after, series bool
+	for _, offer := range offers {
+		for i, place := range offer.Places {
+			placed = true
+			after = after || place.AfterGrant != ""
+			if offer.Origin != "" && place.Machine == offer.Origin && place.Runner == "" {
+				local = true
+				series = series || i == 0 && visibleSeries(offer)
+			}
+		}
+	}
+	const deny, wait = "deny", "wait"
+	choices := []string{deny, wait}
+	if placed {
+		choices = append(choices, "approve", "pack")
+	}
+	if local {
+		choices = append(choices, "local_fast", "local_required")
+	}
+	if after {
+		choices = append(choices, "after_release")
+	}
+	if series {
+		choices = append(choices, "local_series")
+	}
+	return fmt.Sprintf(memberSchemaFormat, schemaJSON(choices))
+}
 
 // Row numbers have meaning only in this step's immutable offer slice. The
 // broker still gets one original, unforgeable token per named request.
@@ -101,7 +132,6 @@ const seriesInstructions = `For one writer row showing series, consider local_se
 
 func memberStep(start *StepStart, in FleetWardenPromptInput) error {
 	start.Task = "fleet-member-admission"
-	start.Schema = memberSchema
 	start.ReturnCheck = func(_ context.Context, raw json.RawMessage) []string {
 		if _, err := readMembers(in.Members, raw); err != nil {
 			return []string{err.Error()}
@@ -119,6 +149,7 @@ func memberStep(start *StepStart, in FleetWardenPromptInput) error {
 			return errors.New("incomplete member index")
 		}
 	}
+	start.Schema = memberSchema(in.Members)
 	var out strings.Builder
 	out.WriteString(memberInstructions)
 	if slices.ContainsFunc(in.Members, visibleSeries) {

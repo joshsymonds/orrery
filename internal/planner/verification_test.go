@@ -169,3 +169,33 @@ func TestRoleIncludesVerificationInReturnInstructions(t *testing.T) {
 		}
 	}
 }
+
+func TestPlannerChecksEncodedDecisionsBeforeSettlement(t *testing.T) {
+	t.Parallel()
+	check := returnCheck(t.Context(), selectionEpic(), store.Review{}, testResolver{}, false, nil)
+	const chosen = `{"gates":[{"gate":"check","run":true,"reason":"changed"}]}`
+	for _, tc := range []struct{ from, to, field string }{
+		{`"run":true`, `"run":true,"run":false`, "run"},
+		{`"run":true`, `"Run":true`, "Run"},
+		{`"run":true`, `"run":true,"capture":true`, "capture"},
+		{`"gates"`, `"reproduction":[],"gates"`, "reproduction"},
+	} {
+		raw := selectionReturn(t, true, strings.Replace(chosen, tc.from, tc.to, 1))
+		failures := strings.Join(check(t.Context(), raw), " ")
+		if !strings.Contains(failures, "verification") || !strings.Contains(failures, tc.field) {
+			t.Errorf("verification should identify %s, got %q", tc.field, failures)
+		}
+	}
+	raw := selectionReturn(t, true, chosen)
+	for _, tc := range []struct{ from, to, field string }{
+		{`\"writer\":`, `\"writer\":\"review\",\"writer\":`, "writer"},
+		{`\"limit\":`, `\"limit\":10,\"limit\":`, "limit"},
+		{`\"limit\":`, `\"afterRelease\":null,\"limit\":`, "afterRelease"},
+	} {
+		bad := strings.Replace(string(raw), tc.from, tc.to, 1)
+		failures := strings.Join(check(t.Context(), json.RawMessage(bad)), " ")
+		if !strings.Contains(failures, "tasks[0]") || !strings.Contains(failures, tc.field) {
+			t.Errorf("task proof should identify %s, got %q", tc.field, failures)
+		}
+	}
+}

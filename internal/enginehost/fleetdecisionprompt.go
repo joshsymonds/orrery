@@ -52,7 +52,7 @@ const fleetDecisionSchema = `{"type":"object","additionalProperties":false,"requ
 "properties":{"id":{"type":"string"},"generation":{"type":"integer"},"factsVersion":{"type":"string"}}},
 "ack":{"type":"array","items":{"type":"string"}},
 "detail":{"type":"object","additionalProperties":false,"required":["section","index"],
-"properties":{"section":{"type":"string"},"index":{"type":"integer"},"offset":{"type":"integer"}}},
+"properties":{"section":{"type":"string","enum":%s},"index":{"type":"integer"},"offset":{"type":"integer"}}},
 "actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","reason"],
 "properties":{"kind":{"type":"string","enum":["admit","defer","decline","hold","exception","lift","look"%s]},
 "reason":{"type":"string"},"remedy":{"type":"string"},"holdId":{"type":"string"},"nextLook":{"type":"string"},
@@ -83,7 +83,13 @@ func (pin fleetPin) schema() string {
 		capacity = `,"capacity":` + strings.Replace(fleetWardenSchema,
 			`["launch","retire","wait","tell","report"]`, "["+strings.Join(choices, ",")+"]", 1)
 	}
-	return fmt.Sprintf(fleetDecisionSchema, shed, victim, capacity)
+	readable := (&fleetView{}).sections()
+	sections := make([]string, 1+len(readable))
+	sections[0] = guidancePart
+	for i, section := range readable {
+		sections[i+1] = section.name
+	}
+	return fmt.Sprintf(fleetDecisionSchema, schemaJSON(sections), shed, victim, capacity)
 }
 
 func fleetLaunchAvailable(class grants.FleetBoardClass) bool {

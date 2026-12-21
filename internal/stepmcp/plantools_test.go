@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -614,5 +615,50 @@ func TestPlanGetImage(t *testing.T) {
 		result.Content[0].MIMEType != "image/png" ||
 		string(result.Content[0].Data) != string(service.image) {
 		t.Fatalf("missing image: %v %v", result, err)
+	}
+}
+
+func TestPlanDecisionSchemaAndDecoderAgree(t *testing.T) {
+	t.Parallel()
+	table, service := planFixture(t)
+	tool, ok := table.Lookup("plan_decide")
+	if !ok {
+		t.Fatal("missing plan_decide")
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{"plan", "begin", "revise", "ask", "accept", "reject", "retry_start", "judge", "assess"}
+	if !reflect.DeepEqual(schema.Properties["action"].Enum, want) {
+		t.Errorf("action choices = %v", schema.Properties["action"].Enum)
+	}
+	item := schema.Properties["verdicts"].Items
+	if !reflect.DeepEqual(item.Required, []string{"requirement", "verdict", "reason"}) ||
+		!reflect.DeepEqual(item.Properties["verdict"].Enum, []any{"holds", "fails", "undetermined"}) {
+		t.Errorf("verdict shape = %v", item)
+	}
+	const base = `{"contract":"agreement","version":3,"plan":5,"reason":"compare",`
+	for _, tc := range []struct{ body, field string }{
+		{`"action":"approve"`, "action"},
+		{`"action":"ask","action":"begin","ownerWords":"yes"`, "action"},
+		{`"action":"ask","Action":"begin","ownerWords":"yes"`, "Action"},
+		{`"action":"judge","verdicts":[{"requirement":"R1","reason":"checked","verdict":"pass"}]`, "verdict"},
+		{`"action":"judge","verdicts":[{"requirement":"R1","verdict":"undetermined"}]`, "reason"},
+		{`"action":"judge","verdicts":[{"requirement":"R1","reason":"checked","verdict":"holds"}]`, "runs"},
+	} {
+		result, err := table.Call(t.Context(), "plan_decide", json.RawMessage(base+tc.body+"}"))
+		if err != nil || !result.IsError || !strings.Contains(result.Content[0].Text, tc.field) {
+			t.Errorf("expected correction naming %s, got %+v, %v", tc.field, result, err)
+		}
+	}
+	if len(service.decisions) != 0 {
+		t.Fatal("invalid decisions reached service")
+	}
+	for _, body := range []string{
+		`"action":"assess","body":"{}"`,
+		`"action":"judge","verdicts":[{"requirement":"R1","verdict":"undetermined","reason":"no run"}]`,
+	} {
+		callPlan(t, table, "plan_decide", base+body+"}", false)
 	}
 }
