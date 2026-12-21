@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -214,7 +215,13 @@ func (c *CommandRuns) startOf(
 ) func(ctx context.Context, grant, holder string) error {
 	return func(ctx context.Context, grant, holder string) error {
 		machine, runner := run.Host, ""
-		if placed := queue.placedOf(grant); placed.Machine != "" {
+		placed := queue.placedOf(grant)
+		if placed.Runner != "" && originExecutable(run) {
+			return errors.New("runner may use a different checkout and cannot rely on the origin path in argv[0]. " +
+				"This attempt did not launch. For a project tool, submit from the checkout root with an authorized " +
+				"relative path such as ./tools/build. For host-specific work, verify placement first")
+		}
+		if placed.Machine != "" {
 			machine, runner = placed.Machine, placed.Runner
 		}
 		stamp := c.launchSource(ctx, run)
@@ -232,6 +239,22 @@ func (c *CommandRuns) startOf(
 		c.emit(run.ID, CommandEvent{Running: &CommandRunning{Machine: machine, Runner: runner}})
 		return nil
 	}
+}
+
+// A runner receives the submitted argv after the project environment. Detect
+// an explicit dependency on the origin checkout, including a caller's spelling
+// of a symlinked working directory. Never resolve links on the controller,
+// fold away traversal, or substitute a different program under this grant.
+func originExecutable(run store.CommandRun) bool {
+	if run.Repository == "" || len(run.Argv) == 0 || !filepath.IsAbs(run.Argv[0]) {
+		return false
+	}
+	for _, root := range []string{run.Repository, run.Dir} {
+		if root != "" && strings.HasPrefix(run.Argv[0], strings.TrimRight(root, "/")+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // gateOf returns the gate of run on host, whose Started callback is started. launch and the re-adoption of a launched run both
