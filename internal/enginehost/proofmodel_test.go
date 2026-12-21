@@ -73,7 +73,7 @@ func (p *stageProbe) Start(_ context.Context, start StepStart) (string, error) {
 	switch {
 	case strings.Contains(start.Schema, `"choices"`):
 		p.answer = `{"status": "done", "reason": "inventory", "uncertainties": [], "choices": [{"index": 1, "action": "skip", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 2, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 3, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}, {"index": 4, "action": "reuse", "reason": "proposal", "basis": "covered", "observation": "obs", "uncertainties": []}]}`
-	case strings.Contains(start.Prompt, "literal observed"):
+	case strings.Contains(start.Schema, `"observed"`):
 		p.answer = `{"status":"done","reason":"conflicting reports","execution":"FAILED","assertion":"CONTRADICTORY","executionReason":"exit 1","assertionReason":"unclear","recovery":"rerun this member","observed":"count=1","relevant":true,"unweakened":true,"resolved":false,"testOnly":true,"uncertainties":[]}`
 	case strings.Contains(start.Prompt, "Compare both exact manifests"):
 		p.answer = `{"status":"done","reason":"matching sources","action":"SUCCEEDED","basis":"same measured inputs"}`
