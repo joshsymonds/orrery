@@ -883,7 +883,7 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended sto
 		}
 		return r.store.CompleteTurn(ctx, epic, seq, plan, at)
 	})
-	if errors.Is(err, store.ErrBadQuestion) {
+	if errors.Is(err, store.ErrBadQuestion) || errors.Is(err, store.ErrBadDependency) {
 		return r.failTurn(ctx, epic, seq, err.Error())
 	}
 	return err
@@ -919,10 +919,8 @@ func (r *Runner) freeTurn(ctx context.Context, epic string, seq int64, free stor
 	})
 }
 
-// retry runs op, a store call that settles a turn, until it succeeds or the store answers ErrTurnNotRunning or
-// ErrBadQuestion, which no later call changes, and returns that error wrapped with what. Until then each failed call is
-// logged and run again after the retry duration with the same arguments. Once ctx has ended, retry calls nothing more and
-// returns nil, which leaves the turn running for the next start.
+// retry runs op until settlement succeeds, the turn ends or the plan needs
+// correction. Cancellation leaves the turn running for recovery.
 func (r *Runner) retry(ctx context.Context, what string, op func() error) error {
 	for ctx.Err() == nil {
 		err := op()
@@ -930,7 +928,8 @@ func (r *Runner) retry(ctx context.Context, what string, op func() error) error 
 			return nil
 		}
 		err = fmt.Errorf("%s: %w", what, err)
-		if errors.Is(err, store.ErrTurnNotRunning) || errors.Is(err, store.ErrBadQuestion) {
+		if errors.Is(err, store.ErrTurnNotRunning) || errors.Is(err, store.ErrBadQuestion) ||
+			errors.Is(err, store.ErrBadDependency) {
 			return err
 		}
 		r.logger.ErrorContext(ctx, "retry planner turn write", "err", err)
@@ -942,6 +941,20 @@ func (r *Runner) retry(ctx context.Context, what string, op func() error) error 
 		}
 	}
 	return nil
+}
+
+func actionsOf(inputs []EngineAction) []store.EpicActionInput {
+	actions := make([]store.EpicActionInput, 0, len(inputs))
+	for _, action := range inputs {
+		actions = append(actions, store.EpicActionInput{
+			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
+			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
+			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
+			Split: splitTasksOf(action.Split), Reason: action.Reason, Wait: waitSpecOf(action),
+			DependsOn: action.DependsOn, Dependents: action.Dependents,
+		})
+	}
+	return actions
 }
 
 // planOf returns the plan a valid planner return stores.
@@ -959,15 +972,7 @@ func planOf(ret Return) store.PlannerTurnResult {
 	for _, question := range ret.Questions {
 		questions = append(questions, questionInputOf(question))
 	}
-	actions := make([]store.EpicActionInput, 0, len(ret.Actions))
-	for _, action := range ret.Actions {
-		actions = append(actions, store.EpicActionInput{
-			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
-			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
-			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
-			Split: splitTasksOf(action.Split), Reason: action.Reason, Wait: waitSpecOf(action),
-		})
-	}
+	actions := actionsOf(ret.Actions)
 	unresolvable := make([]store.GapDeclaration, 0, len(ret.Unresolvable))
 	for _, entry := range ret.Unresolvable {
 		unresolvable = append(unresolvable, store.GapDeclaration{
