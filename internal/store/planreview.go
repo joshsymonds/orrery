@@ -31,10 +31,8 @@ func requestPlanReview(ctx context.Context, q *sqlcgen.Queries, a PlannerAction,
 		return fmt.Errorf("resolve active Plan for %s: %w", a.Epic, err)
 	}
 	words := fmt.Sprintf("Planner requests review of %s Plan %d for %s. "+
-		"Read plan_get with this change and part progress. Compare the current Plan with the owner agreement before plan_decide. "+
-		"Owner (2026-12-12): “the Director and Orchestrator should have latitude to use their intelligence properly”. "+
-		"Preserve acceptance and scope. See change_get decision %s. Planner's reason: %s",
-		p.Contract, p.Revision, a.Epic, actionDecisionID(a), a.Reason)
+		"Full reason: change_get decision %s. Read plan_get part progress and compare the agreement before plan_decide. "+
+		"Planner: %s", p.Contract, p.Revision, a.Epic, actionDecisionID(a), a.Reason)
 	return appendDesignLogLine(ctx, q, DesignLogLine{
 		Design: p.Design, Maker: LogMakerOrreryd, What: PlanReviewEvent, At: at.Unix(),
 		IDs: []string{p.Contract, a.Epic, strconv.FormatInt(p.Revision, 10)}, Words: CapTurnText(words),

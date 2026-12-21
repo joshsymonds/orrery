@@ -241,7 +241,8 @@ func TestDeliveryProgressFailedBatchAndJudgedReceipts(t *testing.T) {
 	}
 	p := progressAt(t, s, change, integrateParkedAt())
 	if len(p.Integrated) > 0 || !slices.Equal(p.Unconfirmed, []int64{1}) || !slices.Equal(p.Judged, []int64{1}) ||
-		len(p.Waits) != 1 || !slices.Equal(p.Waits[0].Unknown, []int64{1}) || len(p.Waits[0].DependsOn) > 0 {
+		len(p.Waits) != 2 || !slices.Equal(p.Waits[1].Unknown, []int64{1}) ||
+		!slices.Equal(p.Waits[0].Unknown, []int64{1}) || len(p.Waits[0].DependsOn) > 0 {
 		t.Fatalf("failed composition or duplicate receipt misreported: %+v", p)
 	}
 	run.Revision = "obsolete"

@@ -10,7 +10,7 @@ func TestPlanReviewReachesWorkingDirector(t *testing.T) {
 	s := graphStore(t)
 	beginGraph(t, s)
 	ctx := t.Context()
-	const reason = "Extract the accounting repair to unblock the reports."
+	reason := "Extract the accounting repair to unblock the reports. " + strings.Repeat("x", 290)
 	a := storeActions(t, s, graphFirstID, EpicActionInput{Kind: "request_plan_review", Reason: reason})[0]
 	for range 2 {
 		if stop, err := s.CarryOutAction(ctx, a, steerTellAt()); err != nil || len(stop) > 0 {
@@ -25,7 +25,7 @@ func TestPlanReviewReachesWorkingDirector(t *testing.T) {
 		}
 		e := events[0]
 		if e.Line.Maker != LogMakerOrreryd || e.Recipient.ID != want || e.Line.Design != graphDesignID ||
-			!strings.Contains(e.Line.Words, reason) || !strings.Contains(e.Line.Words, graphFirstID) ||
+			strings.Index(e.Line.Words, reason) > 240 || !strings.Contains(e.Line.Words, reason) || !strings.Contains(e.Line.Words, graphFirstID) ||
 			!strings.Contains(e.Line.Words, "plan_get") {
 			t.Fatalf("misdirected review %+v", e)
 		}
@@ -40,9 +40,7 @@ func TestPlanReviewReachesWorkingDirector(t *testing.T) {
 	if err := s.ContinueDesign(ctx, graphDesignID, "successor", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
-	if read("successor") != id {
-		t.Fatal("continuation duplicated review")
-	}
+	requireDesignEvents(t, s, nil)
 	executionHead(t, s, graphFirstID, phaseAccepted)
 	executionHead(t, s, graphSecondID, PhaseHeld)
 }
@@ -60,4 +58,23 @@ func TestPlanReviewExpiresOnPlanReplacement(t *testing.T) {
 	}
 	decideGraph(t, s, compactGraphRevision())
 	requireDesignEvents(t, s, nil)
+}
+
+func TestPlanReviewOutstandingFollowsDirector(t *testing.T) {
+	t.Parallel()
+	s := graphStore(t)
+	beginGraph(t, s)
+	ctx := t.Context()
+	a := storeActions(t, s, graphFirstID, EpicActionInput{Kind: ActionPlanReview, Reason: "Unblock reports."})[0]
+	if _, err := s.CarryOutAction(ctx, a, steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	addDesignSession(t, s, "successor")
+	if err := s.ContinueDesign(ctx, graphDesignID, "successor", steerTellAt()); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.DesignEvents(ctx)
+	if err != nil || len(events) != 1 || events[0].Recipient.ID != "successor" {
+		t.Fatalf("pending request: %+v, %v", events, err)
+	}
 }

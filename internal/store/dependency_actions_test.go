@@ -249,7 +249,7 @@ func TestDependencyActionAlreadyAdmitted(t *testing.T) {
 	ctx := t.Context()
 	s := dependencyStore(t)
 	a := storeActions(t, s, climbEpic, dependencyRevision(4, []int64{1}))[0]
-	if _, err := s.StartHostCall(ctx, HostCall{Epic: climbEpic, Call: "run build"}, closeAt()); err != nil {
+	if id, err := s.StartHostCall(ctx, HostCall{Epic: climbEpic, Call: "run build"}, closeAt()); err != nil || id == 0 {
 		t.Fatal(err)
 	}
 	if _, err := s.CarryOutAction(ctx, a, closeAt()); err != nil {
@@ -268,7 +268,7 @@ func TestDependencyActionDuringOtherBuild(t *testing.T) {
 	ctx := t.Context()
 	s := dependencyStore(t)
 	a := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{4}))[0]
-	if _, err := s.StartHostCall(ctx, HostCall{Epic: climbEpic, Call: "run build"}, closeAt()); err != nil {
+	if id, err := s.StartHostCall(ctx, HostCall{Epic: climbEpic, Call: "run build"}, closeAt()); err != nil || id == 0 {
 		t.Fatal(err)
 	}
 	if _, err := s.CarryOutAction(ctx, a, closeAt()); err != nil {
@@ -313,5 +313,79 @@ func TestDependencyEditPreservesUnrelatedPark(t *testing.T) {
 	row, err := s.Epic(ctx, climbEpic)
 	if err != nil || row.Parked != reason || actionParkOf(t, s, action) != 0 {
 		t.Fatalf("dependency edit consumed unrelated park: %q, %v", row.Parked, err)
+	}
+}
+
+func TestDependencyReviewStaleSibling(t *testing.T) {
+	t.Parallel()
+	s := dependencyStore(t)
+	ctx := t.Context()
+	if _, err := s.fixtureExec(ctx, "UPDATE epic_tasks SET stage='implement', attempt=1 WHERE epic=$1 AND seq=3", climbEpic); err != nil {
+		t.Fatal(err)
+	}
+	actions := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{}), dependencyRevision(2, []int64{4}))
+	for _, a := range actions {
+		if _, err := s.CarryOutAction(ctx, a, closeAt()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state, _ := ladderApproachState(t, s, actions[0]); state != actionRefused {
+		t.Fatalf("stale %s", state)
+	}
+	if got := climbTaskOf(ctx, t, s, 2).DependsOn; !slices.Equal(got, []int64{4}) {
+		t.Fatalf("lost sibling: %v", got)
+	}
+}
+
+func TestDependencyReviewReopened(t *testing.T) {
+	t.Parallel()
+	s := dependencyStore(t)
+	ctx := t.Context()
+	if _, err := s.fixtureExec(ctx, "UPDATE epic_tasks SET stage='implement', attempt=1, generation=1 WHERE epic=$1 AND seq=3", climbEpic); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.fixtureExec(ctx, `INSERT INTO epic_task_rungs
+		(epic, task, generation, rung, kind, moved_by, cause, gate, assertion, step, created)
+		VALUES ($1, 3, 1, 1, 'attempt', '', 'sent back', '', '', '', $2)`, climbEpic, closeAt().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	a := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{4}))[0]
+	if _, err := s.CarryOutAction(ctx, a, closeAt()); err != nil {
+		t.Fatal(err)
+	}
+	if got := climbTaskOf(ctx, t, s, 3).DependsOn; !slices.Equal(got, []int64{4}) {
+		t.Fatalf("reopened %v", got)
+	}
+}
+
+func TestDependencyReviewSplitOrdering(t *testing.T) {
+	t.Parallel()
+	tasks := []ChangeTask{{Seq: 1, Status: taskOpen}, {Seq: 2, Status: taskOpen, DependsOn: []int64{1}}, {Seq: 3, Status: taskOpen}}
+	split := EpicActionInput{Kind: ActionSplit, Task: 1}
+	edit := dependencyRevision(2, []int64{3})
+	if err := CheckDependencyActions(tasks, []EpicActionInput{split, edit}); err == nil {
+		t.Fatal("accepted guaranteed stale revision")
+	}
+	if err := CheckDependencyActions(tasks, []EpicActionInput{edit, split}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDependencyReviewDoneButNotIntegrated(t *testing.T) {
+	t.Parallel()
+	s := dependencyStore(t)
+	ctx := t.Context()
+	if _, err := s.fixtureExec(ctx, "UPDATE epic_tasks SET status='done' WHERE epic=$1 AND seq=1", climbEpic); err != nil {
+		t.Fatal(err)
+	}
+	a := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{4}))[0]
+	if id, err := s.StartHostCall(ctx, HostCall{Epic: climbEpic, Call: "run build"}, closeAt()); err != nil || id == 0 {
+		t.Fatal(err)
+	}
+	if _, err := s.CarryOutAction(ctx, a, closeAt()); err != nil {
+		t.Fatal(err)
+	}
+	if got := climbTaskOf(ctx, t, s, 3).DependsOn; !slices.Equal(got, []int64{4}) {
+		t.Fatalf("blocked %v", got)
 	}
 }

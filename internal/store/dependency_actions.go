@@ -50,6 +50,7 @@ type priorEdges struct {
 	Step         string `json:"step,omitempty"`
 	Stage        string `json:"stage,omitempty"`
 	Dependencies string `json:"dependencies"`
+	Started      bool   `json:"started,omitempty"`
 }
 
 func encodeTaskAction(action EpicActionInput, before map[int64]priorEdges) (string, error) {
@@ -87,7 +88,10 @@ func CheckDependencyActions(tasks []ChangeTask, actions []EpicActionInput) error
 	for i := range tasks {
 		graph[tasks[i].Seq] = &tasks[i]
 	}
-	return graph.check(actions)
+	if err := graph.check(actions); err != nil {
+		return err
+	}
+	return graph.checkConsumers(actions)
 }
 
 type dependencyGraph map[int64]*ChangeTask
@@ -111,7 +115,18 @@ func (g dependencyGraph) check(actions []EpicActionInput) error {
 			revised[a.Task] = true
 		}
 	}
+	splits := map[int64]bool{}
 	for i, a := range actions {
+		if a.Kind == ActionSplit {
+			splits[a.Task] = true
+		}
+		if a.Kind == ActionReviseDependencies && g[a.Task] != nil {
+			for _, dep := range g[a.Task].DependsOn {
+				if splits[dep] {
+					return fmt.Errorf("revise T%d before splitting T%d, or select children in dependents", a.Task, dep)
+				}
+			}
+		}
 		if !a.editsDependencies() {
 			continue
 		}
@@ -128,16 +143,40 @@ func (g dependencyGraph) check(actions []EpicActionInput) error {
 	return nil
 }
 
+// Check live state in the brief and again when each action is taken.
+// A writer may have started during the turn. Inserting a well-formed
+// request still preserves independent tasks and decisions in that turn.
+func (g dependencyGraph) checkConsumers(actions []EpicActionInput) error {
+	for _, a := range actions {
+		for _, seq := range a.consumers() {
+			task := g[seq]
+			if task == nil || task.Status != taskOpen || !awaitsPrerequisites(*task) || task.Batch != "" {
+				return fmt.Errorf("task T%d needs an open, unstarted try", seq)
+			}
+		}
+	}
+	return nil
+}
+
+func (a EpicActionInput) consumers() []int64 {
+	if a.Kind == ActionReviseDependencies {
+		return []int64{a.Task}
+	}
+	targets := make([]int64, 0, len(a.Dependents))
+	for _, dep := range a.Dependents {
+		targets = append(targets, dep.Task)
+	}
+	return targets
+}
+
 func (g dependencyGraph) editable(seq int64, retired, revised map[int64]bool) error {
 	task := g[seq]
 	switch {
-	case seq <= 0 || task == nil || task.Status != taskOpen || retired[seq]:
-		return fmt.Errorf("T%d must be an existing open task that stays open", seq)
+	case seq <= 0 || task == nil || retired[seq]:
+		return fmt.Errorf("task T%d must be an existing open task that stays open", seq)
 	case revised[seq]:
-		return fmt.Errorf("T%d already has a dependency edit or send_back in this turn", seq)
-	case !notStarted(task.Build) || task.Build.Step != "" || task.Build.Refs != "" || task.Build.Revision != "" ||
-		task.Build.Rerun != 0 || task.Generation != 0 || task.Batch != "":
-		return fmt.Errorf("T%d has started; revise only unstarted tasks", seq)
+		return fmt.Errorf("task T%d already has a dependency edit or send_back in this turn", seq)
+
 	}
 	revised[seq] = true
 	return nil
@@ -182,10 +221,10 @@ func (g dependencyGraph) checkCycle(target int64) error {
 		}
 		seen[seq] = true
 		next := task.DependsOn
-		if task.Status == taskOpen && task.Build.Held == "waiting" {
+		if task.Status == taskOpen && task.Build.Held == dependencyWait {
 			after, err := decodeSeqs(task.Build.After)
 			if err != nil {
-				return fmt.Errorf("T%d after_tasks: %w", seq, err)
+				return fmt.Errorf("task T%d after_tasks: %w", seq, err)
 			}
 			next = slices.Concat(next, after)
 		}
@@ -214,7 +253,7 @@ func (g dependencyGraph) checkSelections(a EpicActionInput, retired, revised map
 			return err
 		}
 		if !slices.Contains(g[dep.Task].DependsOn, a.Task) {
-			return fmt.Errorf("T%d does not depend on T%d", dep.Task, a.Task)
+			return fmt.Errorf("task T%d does not depend on T%d", dep.Task, a.Task)
 		}
 		if err := dep.checkPositions(len(a.Split)); err != nil {
 			return err
@@ -232,7 +271,7 @@ func (dep SplitDependent) checkPositions(count int) error {
 	seen := map[int64]bool{}
 	for _, child := range dep.Children {
 		if child < 1 || child > int64(count) || seen[child] {
-			return fmt.Errorf("T%d children must be distinct positions from 1 to %d", dep.Task, count)
+			return fmt.Errorf("task T%d children must be distinct positions from 1 to %d", dep.Task, count)
 		}
 		seen[child] = true
 	}
@@ -246,6 +285,7 @@ func (g dependencyGraph) before(a EpicActionInput) map[int64]priorEdges {
 		prior[seq] = priorEdges{
 			Generation: task.Generation, Dependencies: encodeSeqs(task.DependsOn),
 			Attempt: task.Build.Attempt, Step: task.Build.Step, Stage: task.Build.Stage,
+			Started: task.Status != taskOpen || !awaitsPrerequisites(*task) || task.Batch != "",
 		}
 	}
 	add(a.Task)
@@ -259,20 +299,25 @@ func storedDependencyGraph(
 	ctx context.Context, q *sqlcgen.Queries, epic string, actions []EpicActionInput,
 ) (dependencyGraph, error) {
 	if !slices.ContainsFunc(actions, EpicActionInput.hasDependencyFields) {
-		return nil, nil
+		return dependencyGraph{}, nil
 	}
 	rows, err := q.ListEpicTasks(ctx, epic)
 	if err != nil {
 		return nil, fmt.Errorf("read task graph of %s: %w", epic, err)
 	}
+	rungs, err := q.ListEpicTaskRungs(ctx, epic)
+	if err != nil {
+		return nil, fmt.Errorf("read current task attempts: %w", err)
+	}
+	byTask := taskRungsOf(rungs)
 	graph := make(dependencyGraph, len(rows))
 	for _, row := range rows {
 		deps, readErr := decodeSeqs(row.DependsOn)
 		if readErr != nil {
-			return nil, fmt.Errorf("T%d dependencies: %w", row.Seq, readErr)
+			return nil, fmt.Errorf("task T%d dependencies: %w", row.Seq, readErr)
 		}
 		graph[row.Seq] = &ChangeTask{Seq: row.Seq, Status: row.Status, Generation: row.Generation, DependsOn: deps,
-			Build: buildOf(row), Batch: row.Batch}
+			Build: buildOf(row), Batch: row.Batch, Rungs: byTask[row.Seq]}
 	}
 	for _, a := range actions {
 		if a.Kind == ActionSplit && a.Dependents != nil && graph[a.Task] != nil {
@@ -286,29 +331,17 @@ func storedDependencyGraph(
 	if err = maps.Clone(graph).check(actions); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadDependency, err)
 	}
-	if err = checkDependencySteps(ctx, q, epic, actions); err != nil {
-		return nil, err
-	}
 	return graph, nil
 }
 
-func checkDependencySteps(ctx context.Context, q *sqlcgen.Queries, epic string, actions []EpicActionInput) error {
-	var targets []int64
-	for _, a := range actions {
-		if a.Kind == ActionReviseDependencies {
-			targets = append(targets, a.Task)
-		}
-		for _, dep := range a.Dependents {
-			targets = append(targets, dep.Task)
-		}
-	}
+func checkDependencySteps(ctx context.Context, q *sqlcgen.Queries, epic string, targets []int64) error {
 	for _, seq := range targets {
 		steps, err := openTaskSteps(ctx, q, epic, seq)
 		if err != nil {
 			return err
 		}
 		if len(steps) > 0 {
-			return fmt.Errorf("%w: T%d has a running step", ErrBadDependency, seq)
+			return RefusalError(fmt.Sprintf("task T%d has a running step", seq))
 		}
 	}
 	return nil
@@ -335,6 +368,12 @@ func recheckDependencyEdit(ctx context.Context, q *sqlcgen.Queries, head sqlcgen
 	if err != nil {
 		return err
 	}
+	if checkErr := graph.checkConsumers([]EpicActionInput{action.EpicActionInput}); checkErr != nil {
+		return RefusalError(checkErr.Error())
+	}
+	if stepErr := checkDependencySteps(ctx, q, action.Epic, action.consumers()); stepErr != nil {
+		return stepErr
+	}
 	if !maps.Equal(action.before, graph.before(action.EpicActionInput)) {
 		return RefusalError("task work or dependencies changed; read the current tasks before revising them")
 	}
@@ -353,7 +392,7 @@ func (g dependencyGraph) checkAdmission(ctx context.Context, q *sqlcgen.Queries,
 		return nil
 	}
 	for _, seq := range previous {
-		if task := g[seq]; task != nil && task.Status == taskOpen {
+		if task := g[seq]; task != nil && (task.Status == taskOpen || task.Status == taskDone && task.Batch == "") {
 			// This task was still blocked when the drive was admitted.
 			return nil
 		}

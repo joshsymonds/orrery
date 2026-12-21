@@ -328,15 +328,17 @@ func (p *DeliveryProgress) recordWork(task ChangeTask, b progressBatch) {
 	}
 }
 
+const dependencyWait = "waiting"
+
 // Match the build start boundary in kinds.Build.Decide and tryAwaitsStart.
 // An already running try is not held retroactively when a predecessor reopens.
 func awaitsPrerequisites(task ChangeTask) bool {
 	b := task.Build
-	if b.Stage == "" && b.Attempt == 0 {
-		return true
-	}
 	if b.Step != "" || b.Refs != "" || b.Revision != "" || b.Rerun > 0 {
 		return false
+	}
+	if notStarted(b) {
+		return true
 	}
 	for _, rung := range task.Rungs {
 		if rung.Rung == RungOf(b) {
@@ -395,14 +397,16 @@ func (w *ProgressWait) dependencies(task ChangeTask, splits TaskSplits, composed
 			}
 		}
 	}
-	if task.Build.Held == "waiting" {
+	if task.Build.Held == dependencyWait {
 		after, err := decodeSeqs(task.Build.After)
 		if err != nil {
-			return fmt.Errorf("T%d after_tasks: %w", task.Seq, err)
+			return fmt.Errorf("task T%d after_tasks: %w", task.Seq, err)
 		}
 		for _, seq := range splits.Resolve(after) {
-			if _, ok := composed[seq]; !ok {
+			if b, ok := composed[seq]; !ok {
 				w.AfterTasks = append(w.AfterTasks, seq)
+			} else if !b.passed && !slices.Contains(w.Unknown, seq) {
+				w.Unknown = append(w.Unknown, seq)
 			}
 		}
 	}

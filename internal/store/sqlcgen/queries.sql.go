@@ -16624,7 +16624,8 @@ WHERE ((design_log.maker='owner' AND design_log.session=''
     )))
     AND NOT EXISTS (
         SELECT 1 FROM caller_events e
-        WHERE e.event='design:' || design_log.design || ':' || design_log.seq AND e.session=s.id
+        WHERE e.event='design:' || design_log.design || ':' || design_log.seq
+          AND (e.session=s.id OR (design_log.maker='orreryd' AND design_log.what='plan review'))
     )
 `
 
