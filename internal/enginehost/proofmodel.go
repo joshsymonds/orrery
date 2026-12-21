@@ -584,6 +584,12 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 		if len(ids) != 1 {
 			return nil, proof.ErrInvalid
 		}
+		// A request for a new run grants no reuse. Never turn a stale
+		// observation echoed on that branch into coverage or another judgment.
+		var members []string
+		if answer.Action == selectionReuse {
+			members = []string{answer.Observation}
+		}
 		choice := &v1.ProofRecord_Disposition{
 			ObligationId: ids[0], SeparateSample: answer.SeparateSample,
 			Action:        answer.Action,
@@ -592,7 +598,7 @@ func (answer proofAnswer) decision(judgment proof.Judgment) (*proof.Record, erro
 			Coverage: &v1.ProofRecord_Coverage{
 				Kind:    "observation",
 				Basis:   answer.Basis,
-				Members: []string{answer.Observation},
+				Members: members,
 			},
 		}
 		decision.Operation = &v1.ProofRecord_Decision_Selection{
@@ -926,6 +932,9 @@ func selectionActions(j proof.Judgment) []string {
 
 // A shared choice must cite an eligible observation for each individual row.
 func (answer proofAnswer) offeredSelection(j proof.Judgment) bool {
+	if answer.Action == selectionRun {
+		return true
+	}
 	if answer.Action == selectionReuse {
 		return j.Exclusion == "" && !blank(answer.Basis) && slices.Contains(selectionPriorIDs(j), answer.Observation)
 	}

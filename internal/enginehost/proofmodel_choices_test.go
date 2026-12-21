@@ -90,3 +90,17 @@ func TestSelectionOfferAndRowReferences(t *testing.T) {
 		t.Errorf("reuse must be offered for each index: %v", got)
 	}
 }
+
+func TestSelectionFreshRunCannotReuseAnEchoedObservation(t *testing.T) {
+	t.Parallel()
+	answer := proofAnswer{Choices: []indexedChoice{{
+		Index: 1, Action: "run", Reason: "need new measurement", Observation: "old",
+		SeparateSample: new(true), Uncertainties: []string{"check new inputs"},
+	}}}
+	rows := answer.selections([]proof.Judgment{selectionRequest("a")})
+	d := rows[0].GetDecision().GetSelection().GetDispositions()
+	if len(d) != 1 || d[0].Action != "run" || len(d[0].GetCoverage().GetMembers()) != 0 ||
+		!d[0].GetSeparateSample() || !slices.Equal(d[0].Uncertainties, answer.Choices[0].Uncertainties) {
+		t.Fatalf("expected a fresh measurement with its own doubts and no reuse, got %v", d)
+	}
+}
