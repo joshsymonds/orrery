@@ -26,8 +26,8 @@ const minSplitDescendants = 2
 // inserts each descendant as an open ordinary task with the next seqs, planned on the action's turn, with its title,
 // deliverable, gate, evidence item, files, test changes, claims and contributions as given, with the task's depends_on,
 // and with the task as its SplitFrom. A descendant has no build, and no build child run, as the task reopenDesign
-// inserts has none; it starts on rung 1 like any fresh task, and starting it is not done here. A task whose depends_on
-// names the task depends on the descendants instead, in the task's place, in seq order, with no entry repeated. An
+// inserts has none; it starts on rung 1 like any fresh task, and starting it is not done here. Both depends_on and active
+// after_tasks waits replace the task with its descendants in seq order, with no entry repeated. An
 // orchestrator's question the task's build holds, still open, is overtaken as `T<seq> moved on without its answer: it
 // was split into T<a>, T<b>`, since a split task never runs again (overtakeAsk). It returns the ids of the task's steps
 // with no end, for the runner to stop.
@@ -241,44 +241,72 @@ func insertDescendant(
 	return nil
 }
 
-// rewireDependents makes each task of epic whose depends_on names task depend on seqs in its place, in the caller's
-// write. The entry for task is replaced in place by seqs, and an entry the task already holds is kept once.
+// TaskSplits maps retired tasks to their direct replacements in sequence order.
+type TaskSplits map[int64][]int64
+
+// Resolve replaces each chosen task in place, including through later splits.
+// Keep an incomplete split visible to the caller as an unresolved prerequisite.
+// A split can only create higher sequence numbers, so it cannot lead back to an ancestor.
+func (splits TaskSplits) Resolve(chosen []int64) []int64 {
+	var resolved []int64
+	seen := make(map[int64]bool)
+	var visit func(int64)
+	visit = func(seq int64) {
+		if seen[seq] {
+			return
+		}
+		seen[seq] = true
+		children := splits[seq]
+		if len(children) < minSplitDescendants || slices.Min(children) <= seq {
+			resolved = append(resolved, seq)
+			return
+		}
+		for _, child := range children {
+			visit(child)
+		}
+	}
+	for _, seq := range chosen {
+		visit(seq)
+	}
+	return resolved
+}
+
+// rewireDependents updates plan edges and current waits independently, in the split transaction.
+// After a wait ends, after_tasks records history and must stay as it was.
 func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, epic string, task int64, seqs []int64) error {
 	tasks, err := queries.ListEpicTasks(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read tasks of epic %s: %w", epic, err)
 	}
+	splits := TaskSplits{task: seqs}
 	for _, row := range tasks {
 		dependsOn, decodeErr := decodeSeqs(row.DependsOn)
 		if decodeErr != nil {
 			return fmt.Errorf("depends on of task %d of epic %s: %w", row.Seq, epic, decodeErr)
 		}
-		if !slices.Contains(dependsOn, task) {
+		if slices.Contains(dependsOn, task) {
+			err = queries.SetEpicTaskDependsOn(ctx, sqlcgen.SetEpicTaskDependsOnParams{
+				DependsOn: encodeSeqs(splits.Resolve(dependsOn)), Epic: epic, Seq: row.Seq,
+			})
+			if err != nil {
+				return fmt.Errorf("set depends on of task %d of epic %s: %w", row.Seq, epic, err)
+			}
+		}
+		if row.Status != taskOpen || row.Held != "waiting" {
 			continue
 		}
-		var rewired []int64
-		for _, seq := range dependsOn {
-			if seq != task {
-				rewired = appendOnce(rewired, seq)
-				continue
-			}
-			for _, descendant := range seqs {
-				rewired = appendOnce(rewired, descendant)
-			}
+		after, decodeErr := decodeSeqs(row.AfterTasks)
+		if decodeErr != nil {
+			return fmt.Errorf("after tasks of task %d of epic %s: %w", row.Seq, epic, decodeErr)
 		}
-		if err = queries.SetEpicTaskDependsOn(ctx, sqlcgen.SetEpicTaskDependsOnParams{
-			DependsOn: encodeSeqs(rewired), Epic: epic, Seq: row.Seq,
-		}); err != nil {
-			return fmt.Errorf("set depends on of task %d of epic %s: %w", row.Seq, epic, err)
+		if slices.Contains(after, task) {
+			from := buildOf(row)
+			to := from
+			to.After = encodeSeqs(splits.Resolve(after))
+			if moveErr := moveTask(ctx, queries, epic, row.Seq, from, to); moveErr != nil {
+				return moveErr
+			}
 		}
 	}
 	return nil
-}
-
-// appendOnce returns seqs with seq added at the end, unless seqs already holds it.
-func appendOnce(seqs []int64, seq int64) []int64 {
-	if slices.Contains(seqs, seq) {
-		return seqs
-	}
-	return append(seqs, seq)
 }

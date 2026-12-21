@@ -54,3 +54,61 @@ func TestSplitKeepsDependsOnAcceptsFilesOutsideParent(t *testing.T) {
 		t.Errorf("descendant 3 Files = %v, want [extra.go], a file task 1 did not own", got)
 	}
 }
+
+// A split replaces the same prerequisite independently in the plan and in
+// a live orchestrator wait. A completed wait is part of the build's history.
+func TestSplitRewiresOnlyActiveWaits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openEpicStore(t)
+	splitSeed(t, s, "")
+	for _, dep := range []struct {
+		seq                  int64
+		depends, held, after string
+	}{
+		{2, "1,4", "waiting", "4,1,4"},
+		{3, "", "waiting", "1"},
+		{4, "", "", "1"},
+		{5, "1", "waiting", "4"},
+	} {
+		if _, err := s.fixtureExec(ctx, `INSERT INTO epic_tasks
+			(epic, seq, turn, title, deliverable, status, depends_on, held, after_tasks, stage, attempt,
+			 rerun, base, revision, failure, decisions, decided)
+			VALUES ($1, $2, 1, 'Consumer', 'consume', 'open', $3, $4, $5, 'implement', 1,
+			 2, 'base', 'work', 'prior failure', 2, 'prior decision')`,
+			climbEpic, dep.seq, dep.depends, dep.held, dep.after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := splitTasksOf(ctx, t, s)
+	parts := splitDescendants()
+	parts[1].Claims = nil
+	actions := storeActions(t, s, climbEpic,
+		EpicActionInput{Kind: ActionSplit, Task: 1, Split: splitDescendants(), Reason: splitReason},
+		EpicActionInput{Kind: ActionSplit, Task: 6, Split: parts, Reason: splitReason},
+	)
+	for _, action := range actions {
+		if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restarted := reopenOrdinary(t, s)
+	for _, want := range []struct {
+		seq     int64
+		depends []int64
+		after   string
+	}{
+		{2, []int64{8, 9, 7, 4}, "4,8,9,7"},
+		{3, nil, "8,9,7"},
+		{4, nil, "1"},
+		{5, []int64{8, 9, 7}, "4"},
+	} {
+		got := climbTaskOf(ctx, t, restarted, want.seq)
+		expected := before[want.seq-1].Build
+		expected.After = want.after
+		if got.Build != expected || !reflect.DeepEqual(got.DependsOn, want.depends) {
+			t.Errorf("T%d depends on %v and build %+v, want %v and %+v", want.seq,
+				got.DependsOn, got.Build, want.depends, expected)
+		}
+	}
+}
