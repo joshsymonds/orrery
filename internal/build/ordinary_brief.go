@@ -29,23 +29,18 @@ func OrdinaryBrief(
 			"Task: " + task.Title,
 		},
 		taskspec.Lines(task),
-		[]string{"Deliverable: " + task.Deliverable, "Owned files (change only these):"},
+		[]string{"Deliverable: " + task.Deliverable, "Owned files:"},
 		bullets(task.Files),
 		[]string{
-			"Change every file the Deliverable needs. Declare each file beyond this list that you change in " +
-				"declared_files, with the reason your work needs it.",
+			writerFilesRule,
 			"Test changes this task may make to the guarded tests:",
 		},
 		bullets(task.TestChanges),
 		[]string{
 			"Outside those test changes, orreryd's guard refuses a commit that changes a file a capture runs.",
-			fmt.Sprintf(
-				"Required gate %s: %s. The controller runs it after handoff. Do not run the gate yourself.",
-				task.Gate,
-				shellWords(gate.Argv),
-			),
-			"A change the Deliverable does not name that the gate or a capture cannot pass without goes in " +
-				"gate_changes, each file with the reason; keep it no larger than that need.",
+			writerGate(task, gate),
+			"Only make changes beyond the Deliverable when a gate or capture requires them. Keep each minimal " +
+				"and give each path and reason in gate_changes, also in declared_files if outside the owned list.",
 		},
 		declaredLines(task.GateChanges),
 		ordinaryProofLines(task, reds),
@@ -60,20 +55,10 @@ func OrdinaryBrief(
 	lines = append(lines, previousAttemptLines(previous)...)
 	lines = append(lines, worktreeLines(task.Build.Base,
 		"Inspect the baseline receipt for the named failure before editing. If a test is missing, "+
-			"write it and run it through orrery command run to confirm the intended failure before the fix. "+
-			"Reuse an applicable receipt. Return your commit for the engine to measure it. Explain any additional runs.")...)
-	lines = append(lines,
-		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+
-			"status done with commit set to the full id of HEAD and a short summary that names anything you doubt.",
-			task.Build.Base),
-		"After you return, orreryd runs each capture at your commit and keeps that run and the baseline as "+
-			"receipts; an independent verifier judges the claims from those receipts at release, not from your summary.",
-		"needs_context means the work needs facts you do not have, named in summary. blocked means the task cannot "+
-			"be done as written. Return one of them, with the reason in summary, when you cannot finish.",
-		"Anything you ask, a decision you cannot make yourself, goes in question, whatever your status; a return "+
-			"with a question is decided before your commit is checked.",
-	)
-	return strings.Join(lines, "\n")
+			"write it and run it to confirm the intended failure before the fix. Reuse an applicable receipt.")...)
+	lines = append(lines, "The controller collects the required captures at the applicable revisions for independent verification. "+
+		"Leave after-release proofs to the release process.")
+	return strings.Join(append(lines, writerReturnLines()...), "\n")
 }
 
 // ordinaryProofLines renders each proof of task, in proof order: its claim, its capture with its limit, and the

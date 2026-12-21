@@ -51,7 +51,9 @@ func reviewEpic(name string, gateOutput bool) store.ChangeRow {
 func gateStep(stdouts ...string) store.StepRow {
 	row := store.StepRow{Schema: ImplementerSchema, End: endDone}
 	for round, stdout := range stdouts {
+		row.LoopRound = round
 		row.Checks = append(row.Checks,
+			store.StepCheck{Round: round, Name: "head", OK: true, Detail: "HEAD is rev1"},
 			store.StepCheck{Round: round, Name: "owned", OK: true},
 			store.StepCheck{Round: round, Name: gateCheck, OK: round == len(stdouts)-1, Stdout: stdout},
 		)

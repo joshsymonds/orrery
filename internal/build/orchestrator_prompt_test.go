@@ -90,13 +90,13 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	t.Parallel()
 	task := store.ChangeTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
 	rows := []store.StepRow{
-		{ID: "i0", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"summary":"first"}`},
+		{ID: "i0", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"status":"blocked","reason":"first"}`},
 		{ID: "o0", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
 			"decision": "rerun", "version": map[string]any{
 				"deliverable": "read b.go:3", "gate": "check",
 			},
 		})},
-		{ID: "i1", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"summary":"again"}`},
+		{ID: "i1", Schema: ImplementerSchema, End: endReturned, Status: "blocked", Result: `{"status":"blocked","reason":"again"}`},
 		{ID: "o1", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
 			"decision": "ask", "question": askQuestion(),
 		})},
@@ -116,7 +116,7 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	}
 	want := []string{
 		"- T1 rerun: the code says so", "  version: changes deliverable, gate",
-		"  then: the implementer ended returned, returning blocked: again",
+		"  then: implementer step i1 ended returned (blocked)",
 		"- T1 ask (contract-cannot-hold): the code says so", "  question: R1's capture exits 2 as written",
 		"  then: no implementer run since",
 		"- o2: no decision (failed)",
@@ -133,9 +133,8 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	}
 }
 
-// The Return section gives the last round's failed checks whole and an earlier round's by name and distinct failure
-// lines, so twenty rounds of 4 KiB tails do not make twenty tails.
-func TestReturnLinesCarryTheWholeReturnAndEachSendBack(t *testing.T) {
+// The Return section keeps the ownership diagnosis and leaves gate tails to the Gate section.
+func TestReturnLinesLeaveGateDiagnosticsInGateSection(t *testing.T) {
 	t.Parallel()
 	noise := strings.Repeat("ok  \texample.test/pkg\t0.10s\n", 200)
 	step := &store.StepRow{
@@ -148,11 +147,9 @@ func TestReturnLinesCarryTheWholeReturnAndEachSendBack(t *testing.T) {
 		},
 	}
 	want := []string{
-		"Step end: checks_failed", "Status: done", `Kept return: {"status":"done","summary":"tried"}`,
+		"Step end: checks_failed", "Status: done",
 		"Send-backs:",
-		"- round 1, check gate:", "    --- FAIL: TestThing (0.01s)", "    FAIL\texample.test/pkg",
 		"- round 2, check owned:", "    changed paths outside owned: a.go", "    take a.go out",
-		"- round 3, check gate: gate exited 2", "  stdout:", "    FAIL thing_test.go:9",
 	}
 	if got := returnLines(step); !slices.Equal(got, want) {
 		t.Errorf("returnLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

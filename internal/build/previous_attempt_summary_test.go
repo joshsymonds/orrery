@@ -22,8 +22,8 @@ func endFakeStep(f *passFixture, id, end, reason string, at time.Time) {
 	}
 }
 
-// TestPreviousAttemptSummaryAndAnswerInTheBrief: an implementer that returned a summary, whose orchestrator recorded a
-// rerun on it, starts its next implementer with a brief that carries the summary and the orchestrator's answer, each on
+// TestPreviousAttemptSummaryAndAnswerInTheBrief: an implementer that returned a blocker, whose orchestrator recorded a
+// rerun on it, starts its next implementer with a brief that carries the blocker and the orchestrator's answer, each on
 // its own line.
 func TestPreviousAttemptSummaryAndAnswerInTheBrief(t *testing.T) {
 	t.Parallel()
@@ -41,8 +41,11 @@ func TestPreviousAttemptSummaryAndAnswerInTheBrief(t *testing.T) {
 	if start.ID != next {
 		t.Fatalf("last start %s, want the implementer of rerun 1, %s", start.ID, next)
 	}
+	if strings.Count(start.Prompt, "the spec does not say which field") != 1 {
+		t.Errorf("expected one blocker in %s", start.Prompt)
+	}
 	for _, want := range []string{
-		"Your previous attempt returned: the spec does not say which field",
+		"From your previous try on this task: returned blocked: the spec does not say which field",
 		"The orchestrator answered: T1 rerun: the code says which field",
 	} {
 		if !briefHasLine(start.Prompt, want) {
@@ -122,7 +125,7 @@ func TestPreviousAttemptSummaryIgnoresAnAnswerToAnEarlierStep(t *testing.T) {
 }
 
 // TestPreviousAttemptSummaryFromTheStepThatFailedTheTry: an implementer whose gate failed ends its try, and the next
-// try's implementer carries that step's summary and the orchestrator's rerun on the try after it.
+// try's implementer carries that step's diagnosis and the orchestrator's rerun on the try after it.
 func TestPreviousAttemptSummaryFromTheStepThatFailedTheTry(t *testing.T) {
 	t.Parallel()
 	f := newImplementerFixture(t)
@@ -130,7 +133,7 @@ func TestPreviousAttemptSummaryFromTheStepThatFailedTheTry(t *testing.T) {
 	failed := passStep(StageImplement, 1, 0)
 	f.steps.rows[failed] = store.StepRow{
 		ID: failed, Schema: ImplementerSchema, End: endChecksFailed, Reason: "gate: gate exited 1",
-		Result: `{"status":"done","summary":"the thing is in place"}`, Ended: passClock(),
+		Result: `{"status":"done"}`, Ended: passClock(),
 		Workspace: f.steps.rows[failed].Workspace,
 	}
 	f.pass()
@@ -141,7 +144,7 @@ func TestPreviousAttemptSummaryFromTheStepThatFailedTheTry(t *testing.T) {
 		t.Fatalf("last start %s, want the implementer of attempt 2, %s", start.ID, next)
 	}
 	for _, want := range []string{
-		"Your previous attempt returned: the thing is in place",
+		"From your previous try on this task: checks_failed: gate: gate exited 1",
 		"The orchestrator answered: T1 rerun: the next try runs under the same spec",
 	} {
 		if !briefHasLine(start.Prompt, want) {
@@ -162,7 +165,7 @@ func TestPreviousAttemptGateAcrossInterruptions(t *testing.T) {
 	f.steps.rows[first] = row
 	endFakeStep(f, passStep(StageImplement, 1, 1), endEngineRestarted, "", passClock())
 	before, err := f.runner.previousAttempt(f.ctx, f.epic(), task)
-	if err != nil || !strings.Contains(before.Summary, "no result for TestGreeting") {
+	if err != nil || !strings.Contains(before.Outcome, "no result for TestGreeting") {
 		t.Fatalf("lost diagnosis: %+v, %v", before, err)
 	}
 }

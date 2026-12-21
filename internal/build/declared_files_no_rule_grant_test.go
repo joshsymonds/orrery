@@ -38,7 +38,7 @@ func TestDeclaredFilesNoRuleGrant(t *testing.T) {
 		t.Parallel()
 		view := owning(needsFilesView(
 			"needs_context",
-			`{"status":"needs_context","summary":"the spec is short",`+
+			`{"status":"needs_context","question":"the spec is short",`+
 				`"declared_files":[{"path":"internal/other/a.go","reason":"the spec needs it"}]}`,
 		), "a.go")
 		next := view.Task.Build
@@ -52,14 +52,14 @@ func TestDeclaredFilesNoRuleGrant(t *testing.T) {
 	t.Run("a return that carries needs_files fails the implementer schema", func(t *testing.T) {
 		t.Parallel()
 		if err := implementerReturnError(
-			t, `{"status":"needs_context","summary":"stuck","needs_files":["internal/other/a.go"]}`,
+			t, `{"status":"needs_context","question":"stuck","needs_files":["internal/other/a.go"]}`,
 		); err == nil {
 			t.Error("schema accepted a return with needs_files, want a refusal")
 		}
 	})
 	t.Run("a return that declares its files in declared_files passes the implementer schema", func(t *testing.T) {
 		t.Parallel()
-		ret := `{"status":"needs_context","summary":"stuck",` +
+		ret := `{"status":"needs_context","question":"stuck",` +
 			`"declared_files":[{"path":"internal/other/a.go","reason":"the spec needs it"}]}`
 		if err := implementerReturnError(t, ret); err != nil {
 			t.Fatalf("schema refused a return with declared_files: %v", err)

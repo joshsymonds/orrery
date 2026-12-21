@@ -304,9 +304,9 @@ func TestOrdinaryBrief(t *testing.T) {
 		"Inspect the baseline receipt for the named failure before editing",
 		"Reuse an applicable receipt",
 		"confirm the intended failure before the fix",
-		"Return your commit for the engine to measure",
-		"Explain any additional runs",
-		"The controller runs it after handoff.",
+		"The controller checks HEAD and the diff",
+		"independent verification",
+		"The controller handles the gate.",
 		"greeting.go",
 	} {
 		if !strings.Contains(brief, want) {

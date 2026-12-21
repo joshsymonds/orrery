@@ -837,14 +837,19 @@ func request(view View) Action {
 	return Action{Kind: ActMove, Next: build}
 }
 
-// returnedFail returns the failure of an implementer step that ended returned with ret: `returned <status>: <summary>`,
-// with `; question: <question>` after it when ret asks one.
+// returnedFail preserves the request as the retry cause. Older dispatches
+// could carry both a summary and a question, even on a done return.
 func returnedFail(step *store.StepRow, ret implementerReturn) Action {
-	reason := fmt.Sprintf("returned %s: %s", step.Status, ret.Summary)
-	if ret.Question != "" {
-		reason += "; question: " + ret.Question
+	detail := ret.Reason
+	if ret.Summary != "" {
+		detail = ret.Summary
+		if ret.Question != "" {
+			detail += "; question: " + ret.Question
+		}
+	} else if ret.Question != "" {
+		detail = ret.Question
 	}
-	return Action{Kind: ActFail, Reason: reason}
+	return Action{Kind: ActFail, Reason: fmt.Sprintf("returned %s: %s", step.Status, detail)}
 }
 
 // onlyOwnedFailed reports whether the last round of step's checks failed the owned check and no other.

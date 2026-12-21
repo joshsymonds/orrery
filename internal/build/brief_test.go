@@ -66,16 +66,15 @@ func briefGate() gates.Gate {
 }
 
 // briefRules is the line every brief gives about files beyond the list.
-const briefRules = "Change every file the Deliverable needs, including one beyond this list. Declare each file beyond " +
-	"this list that you change in your return's declared_files, with the reason your work needs it: the file then " +
-	"becomes this task's own.\n"
+const briefRules = "Declare each file you change beyond this list in declared_files with its repository-relative " +
+	"path and reason. Ownership checks and prior refusals still apply. To request a grant, use needs_context " +
+	"and list the requested paths and reasons in declared_files. An undeclared outside edit is sent back.\n"
 
 // briefGuardAndGate are the guard line and the gate line for briefGate, then the line on a gate-needed change.
 const briefGuardAndGate = "Outside those test changes, orreryd's guard refuses a commit that changes a file a capture " +
 	"runs.\n" +
-	"Gate: check. After you return done, orreryd runs `scripts/in-devenv -c 'just remote just check'` on your commit. " +
-	"Do not run the gate yourself. When it fails, orreryd sends you its output: fix the cause, commit the fix on top, " +
-	"and return done again.\n" +
+	"Required gate check: scripts/in-devenv -c 'just remote just check'. The controller handles the gate. " +
+	"Do not run the gate yourself. If sent a failure, inspect the receipt and fix the cause before returning done again.\n" +
 	"Gate-needed change: when the gate or the Capture cannot pass without a change the Deliverable does not name, " +
 	"such as an existing test whose expectation your change rightly moves, or a race or flake the gate exposes in " +
 	"code your change runs, make the smallest such change and declare it in gate_changes: each file it touches, with " +
@@ -97,10 +96,10 @@ const reviewDeclared = "Gate-needed changes the implementer declared (independen
 const (
 	headLines     = 2
 	standingLines = 7
-	closingLines  = 5
+	closingLines  = 6
 )
 
-// briefClose is the first three lines of the closing of a brief for a task at base. The last five lines are asserted
+// briefClose is the first three lines of the closing of a brief for a task at base. The last six lines are asserted
 // line by line by TestBriefCarriesTaskAndStandingRules.
 func briefClose(base string) string {
 	return "This worktree keeps any earlier work on this task. Read `git status` and `git log --oneline " + base +
@@ -133,7 +132,7 @@ func briefLines(t *testing.T, got string) []string {
 	return lines
 }
 
-// briefRest returns the brief without its standing rules and its last five lines, each line followed by a newline. It
+// briefRest returns the brief without its standing rules and its last six lines, each line followed by a newline. It
 // cuts by position, never by text.
 func briefRest(t *testing.T, got string) string {
 	t.Helper()
@@ -157,7 +156,7 @@ func TestBriefEvidenceShown(t *testing.T) {
 			want := "You implement task T4 of epic repo/epic-x (Build the task) in this worktree, whose task base is b4se.\n" +
 				"Task: Render brief\n" +
 				"Deliverable: brief.go\n" +
-				"Owned files (change only these):\n" +
+				"Owned files:\n" +
 				"- internal/build/brief.go\n" +
 				"- internal/build/brief_test.go\n" +
 				briefRules +
@@ -208,7 +207,7 @@ func TestBriefEvidenceShown(t *testing.T) {
 			want := "You implement task T4 of epic repo/epic-x (Build the task) in this worktree, whose task base is b4se.\n" +
 				"Task: Render brief\n" +
 				"Deliverable: brief.go\n" +
-				"Owned files (change only these):\n" +
+				"Owned files:\n" +
 				"- none\n" +
 				briefRules +
 				"Test changes this task may make to the guarded tests:\n" +
@@ -615,37 +614,12 @@ func TestBriefCarriesTaskAndStandingRules(t *testing.T) {
 		assertLinesAt(t, lines, len(lines)-closingLines,
 			"Run the Capture, when Evidence names one, and wait for it to finish before committing.")
 	})
-	t.Run("the brief says to commit on top and never amend", func(t *testing.T) {
+	t.Run("the brief preserves the retained candidate", func(t *testing.T) {
 		t.Parallel()
 		lines := briefLines(t, fixtureBrief())
 		assertLinesAt(t, lines, len(lines)-closingLines+1,
-			"Commit your work on top of the start commit b4se, never amend or rewrite a commit, then return status "+
-				"done with commit set to the full id of HEAD and a short summary.")
-	})
-	t.Run("the brief defines needs_context and blocked", func(t *testing.T) {
-		t.Parallel()
-		lines := briefLines(t, fixtureBrief())
-		assertLinesAt(t, lines, len(lines)-closingLines+2,
-			"needs_context means the work needs facts you do not have, named in summary. "+
-				"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when you "+
-				"cannot finish.")
-	})
-	t.Run("the brief says to put anything asked in question", func(t *testing.T) {
-		t.Parallel()
-		lines := briefLines(t, fixtureBrief())
-		assertLinesAt(t, lines, len(lines)-closingLines+3,
-			"Anything you ask, a decision you cannot make yourself or a proposed design you want confirmed, goes in "+
-				"question, whatever your status. The orchestrator decides the question before your commit is checked, so a "+
-				"return with a question is not guarded.")
-	})
-	const takenOut = "the brief says files outside the owned files may be taken out or declared in declared_files"
-	t.Run(takenOut, func(t *testing.T) {
-		t.Parallel()
-		lines := briefLines(t, fixtureBrief())
-		assertLinesAt(t, lines, len(lines)-closingLines+4,
-			"A commit that changes a file outside the owned files and not declared in declared_files "+
-				"is sent back: take that file out of the commit, or declare it in declared_files "+
-				"with its reason.")
+			"Commit changes on top of the task branch. Never amend or rewrite commits. If the retained candidate already "+
+				"meets the task, keep it. Never create an empty commit. Leave the worktree clean for handoff.")
 	})
 }
 
@@ -736,7 +710,7 @@ func TestBriefPromptsTightened(t *testing.T) {
 	t.Run("the brief heads the task's file list as owned files", func(t *testing.T) {
 		t.Parallel()
 		got := Brief(briefEpic(), briefTask(), briefGate(), store.EvidenceRun{}, nil, nil, "")
-		assertHeadedBy(t, got, "Owned files (change only these):", briefTask().Files, "Change only these files:")
+		assertHeadedBy(t, got, "Owned files:", briefTask().Files, "Change only these files:")
 	})
 	t.Run("the brief says Must Not Ship where it said Exclusions", func(t *testing.T) {
 		t.Parallel()
@@ -750,7 +724,7 @@ func TestBriefPromptsTightened(t *testing.T) {
 	})
 }
 
-func TestImplementerSchemaRequiresStatusAndSummary(t *testing.T) {
+func TestImplementerSchemaRequiresOnlyStatus(t *testing.T) {
 	t.Parallel()
 	var schema struct {
 		Type       string   `json:"type"`
@@ -765,14 +739,14 @@ func TestImplementerSchemaRequiresStatusAndSummary(t *testing.T) {
 	if schema.Type != "object" {
 		t.Fatalf("type = %q, want object", schema.Type)
 	}
-	if want := []string{"status", "summary"}; !slices.Equal(schema.Required, want) {
+	if want := []string{"status"}; !slices.Equal(schema.Required, want) {
 		t.Fatalf("required = %v, want %v", schema.Required, want)
 	}
 	if want := []string{"done", "needs_context", "blocked"}; !slices.Equal(schema.Properties["status"].Enum, want) {
 		t.Fatalf("status enum = %v, want %v", schema.Properties["status"].Enum, want)
 	}
-	if _, ok := schema.Properties["commit"]; !ok {
-		t.Fatalf("properties lack commit: %v", schema.Properties)
+	if len(schema.Properties) != 5 {
+		t.Fatalf("unexpected implementer fields: %v", schema.Properties)
 	}
 }
 

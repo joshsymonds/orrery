@@ -12,14 +12,14 @@ import (
 // parseImplementerReturn reads both fields back.
 func TestDeclaredFilesSchemaAcceptsDeclaredFilesAndQuestion(t *testing.T) {
 	t.Parallel()
-	ret := `{"status":"done","summary":"built it","commit":"abc1234",` +
+	ret := `{"status":"needs_context",` +
 		`"declared_files":[{"path":"internal/enginehost/record.go","reason":"the gate reads the record it changes"}],` +
 		`"question":"does the wake keep its order?"}`
 	if err := implementerReturnError(t, ret); err != nil {
 		t.Fatalf("schema refused a return with declared_files and question: %v", err)
 	}
 	for _, bad := range []string{
-		`{"status":"done","summary":"built it","declared_files":[{"path":"a.go"}]}`,
+		`{"status":"done","declared_files":[{"path":"a.go"}]}`,
 	} {
 		if err := implementerReturnError(t, bad); err == nil {
 			t.Errorf("schema accepted %s, want a refusal", bad)
@@ -46,8 +46,8 @@ func TestDeclaredFilesSchemaAcceptsDeclaredFilesAndQuestion(t *testing.T) {
 func TestDeclaredFilesParseRefusesAValueThatIsNotAListOfFiles(t *testing.T) {
 	t.Parallel()
 	for _, ret := range []string{
-		`{"status":"done","summary":"built it","declared_files":"a.go"}`,
-		`{"status":"done","summary":"built it","declared_files":["a.go"]}`,
+		`{"status":"done","declared_files":"a.go"}`,
+		`{"status":"done","declared_files":["a.go"]}`,
 	} {
 		if _, ok := parseImplementerReturn(ret); ok {
 			t.Errorf("parseImplementerReturn(%s) reads the return, want unreadable", ret)
