@@ -217,7 +217,7 @@ func gateFailures(key proof.StageKey, due []string, rows []proof.StageProgress) 
 		}
 		execution, assertion := row.Verdicts.GetExecution(), row.Verdicts.GetAssertion()
 		if row.Disposition == proof.Inapplicable ||
-			execution.GetOutcome() == proofIntact && assertion.GetOutcome() == proofIntact {
+			cleanVerdict(execution) && cleanVerdict(assertion) {
 			delete(failed, row.Obligation)
 		} else {
 			ids := slices.Concat(execution.GetObservationIds(), assertion.GetObservationIds())

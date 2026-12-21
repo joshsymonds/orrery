@@ -346,9 +346,13 @@ func (req TaskProofRequest) verdict(progress proof.StageProgress) error {
 	if req.Stage == TaskWitness {
 		ok = ok || execution.Outcome == v1.ProofRecord_OUTCOME_FAILED
 	}
+	doubt := reviewDoubts(execution, assertion)
 	if !ok || assertion.Outcome != v1.ProofRecord_OUTCOME_SUCCEEDED {
-		return fmt.Errorf("%s %s execution %s (%s), assertion %s (%s), verdict %s", req.Stage, progress.Obligation,
-			execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID)
+		return fmt.Errorf("%s %s execution %s (%s), assertion %s (%s), verdict %s%s", req.Stage, progress.Obligation,
+			execution.Outcome, execution.Reason, assertion.Outcome, assertion.Reason, progress.VerdictID, doubt)
+	}
+	if doubt != "" {
+		return fmt.Errorf("%s %s verdict %s%s", req.Stage, progress.Obligation, progress.VerdictID, doubt)
 	}
 	if len(execution.ObservationIds) == 0 || len(execution.ExpectationIds) == 0 ||
 		!slices.Equal(execution.ObservationIds, assertion.ObservationIds) ||
@@ -436,4 +440,18 @@ func (s ProofStages) requireLinked(ctx context.Context, req TaskProofRequest, li
 
 func (plan *TaskProofPlan) needsLinks(req TaskProofRequest) bool {
 	return req.Requirement == "" && len(plan.Links) > 0
+}
+
+// The verifier may attach the same doubt to both outcomes. Report it once.
+func reviewDoubts(execution, assertion *v1.ProofRecord_Verdict) string {
+	doubts := slices.Clone(execution.Uncertainties)
+	for _, doubt := range assertion.Uncertainties {
+		if !slices.Contains(doubts, doubt) {
+			doubts = append(doubts, doubt)
+		}
+	}
+	if len(doubts) == 0 {
+		return ""
+	}
+	return " unresolved: " + strings.Join(doubts, "; ")
 }

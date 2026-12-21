@@ -230,3 +230,46 @@ func TestWriterGateSharesDiagnostics(t *testing.T) {
 		t.Errorf("uncited facts %q", d.text.String())
 	}
 }
+
+func TestTaskGateBlocksUncertainSuccess(t *testing.T) {
+	t.Parallel()
+	a, err := proof.FreezeActivation(proof.ActivationSpec{Actor: "driver", Authority: "pin",
+		Change: "change", Candidate: "head", Task: "T1", Slot: new(uint32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: a, Stage: TaskGate}
+	req := TaskProofRequest{Change: "change", Task: "T1", Stage: TaskGate, Candidate: "head"}
+	ok := &v1.ProofRecord_Verdict{
+		Outcome: proofIntact, ObservationIds: []string{"obs"}, ExpectationIds: []string{"exp"},
+	}
+	for _, execution := range []bool{true, false} {
+		pair := &v1.ProofRecord_Verdicts{
+			Receiver: &v1.ProofRecord_Consumer{Scope: &v1.ProofRecord_Scope{Change: "change", Candidate: "head"},
+				Task: "T1", Obligation: "lint"},
+			Execution: proto.CloneOf(ok), Assertion: proto.CloneOf(ok),
+		}
+		rows := []proof.StageProgress{{Key: key, Disposition: proof.Settled, Obligation: "lint",
+			Revision: 1, RequestID: "request", VerdictID: "verdict", ApplicationID: "applied", Verdicts: pair}}
+		due := []string{"lint"}
+		if err := req.check(key, due, rows); err != nil {
+			t.Fatal(err)
+		}
+		verdict := pair.Assertion
+		if execution {
+			verdict = pair.Execution
+		}
+		verdict.Uncertainties = []string{"coverage uncertain"}
+		if err := req.check(key, due, rows); err == nil || !strings.Contains(err.Error(), "coverage uncertain") {
+			t.Errorf("execution=%t: missing doubt: %v", execution, err)
+		}
+		verdict.Outcome, verdict.Reason = v1.ProofRecord_OUTCOME_FAILED, "unexpected exit"
+		if err := req.check(key, due, rows); err == nil || !strings.Contains(err.Error(), "unexpected exit") ||
+			!strings.Contains(err.Error(), "coverage uncertain") {
+			t.Errorf("lost a failed outcome or its doubt: %v", err)
+		}
+		if len(gateFailures(key, due, rows)["lint"]) == 0 {
+			t.Error("missing diagnostic evidence")
+		}
+	}
+}
