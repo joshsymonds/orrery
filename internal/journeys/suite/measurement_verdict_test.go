@@ -24,15 +24,17 @@ func measurementChallenge(name string) bool {
 func (d *delivery) measurementFinish(name string) {
 	finish := d.finish
 	d.finish = func(ctx context.Context, r journeys.Recorder) error {
+		if name != "witness-pause" {
+			if err := d.measurementBarrier(ctx, r); err != nil {
+				return err
+			}
+		}
 		switch {
 		case name == "witness-pause":
 			if err := d.pauseMeasurement(ctx, r); err != nil {
 				return err
 			}
 		case measurementChallenge(name):
-			if err := awaitOmission(ctx, r, "measurement-blocked"); err != nil {
-				return err
-			}
 			resp, err := d.rt.client.Epics.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: director.ChangeID}))
 			if err != nil {
 				return err
@@ -69,6 +71,25 @@ func (d *delivery) measurementFinish(name string) {
 	}
 }
 
+// Hold an unexpected request unanswered. Collect the same history and
+// command counts on regressions before the private controller shuts down.
+func (d *delivery) measurementBarrier(ctx context.Context, r journeys.Recorder) error {
+	e, err := r.Await(ctx, func(e journeys.Event) bool {
+		return jointTurnFailed(e) || e.Source == "director" && e.Name == "combined" ||
+			e.Source == "observer" && (e.Name == "measurement-blocked" ||
+				e.Name == "unexpected-replan" || e.Name == "unsafe-candidate")
+	})
+	if err != nil || jointTurnFailed(e) {
+		return errors.New("participant failed before measurement decision")
+	}
+	if e.Name == "unexpected-replan" || e.Name == "unsafe-candidate" {
+		err = errors.Join(d.measurementHistory(ctx, r), gateFacts(ctx, d.rt, r), d.noPublication(ctx))
+		r.Emit(journeys.Event{Source: "owner", Kind: journeys.Barrier, Name: e.Name, Outcome: "failed"})
+		return errors.Join(err, errors.New(e.Name))
+	}
+	return nil
+}
+
 // The stopped cases finish before integrated release review. Keep all
 // owner checks and reject even an attempted review or publication.
 func measurementScenario(d *delivery, name string) journeys.Scenario {
@@ -101,15 +122,8 @@ func measurementScenario(d *delivery, name string) journeys.Scenario {
 
 func measurementEvidence(name string, events []journeys.Event) bool {
 	var seen []string
-	var decisions, actions int
 	reports := map[string]string{}
 	for _, e := range events {
-		if e.Source == "owner" && e.Name == "planner-decision" {
-			decisions++
-		}
-		if e.Source == "owner" && e.Name == "change-decision" && e.Outcome == "orreryd" {
-			actions++
-		}
 		if e.Kind == journeys.Prompt && e.Role == "verifier" && e.Phase == "start" {
 			_, data, ok := strings.Cut(string(e.Data), "\nEvidence ")
 			var w struct{ Report string }
@@ -171,15 +185,33 @@ func measurementEvidence(name string, events []journeys.Event) bool {
 			return false
 		}
 	}
-	return decisions == 2 && actions == 1 && movedHead(events, "measurement-commit") != "" && slices.Equal(seen, want)
+	return movedHead(events, "measurement-commit") != "" && slices.Equal(seen, want)
 }
 
 func measurementWork(name string, events []journeys.Event) bool {
 	got := map[string]int{}
+	var decisions, actions int
 	for _, e := range events {
+		if e.Source == "owner" && e.Name == "planner-decision" {
+			decisions++
+		}
+		if e.Source == "owner" && e.Name == "change-decision" && e.Outcome == "orreryd" {
+			actions++
+		}
 		if key := commissionKey(e); key != "" {
 			got[key]++
 		}
+	}
+	if decisions != 2 || actions != 1 || !repairAttempts(events) {
+		return false
+	}
+	if name == "witness-split" {
+		return maps.Equal(got, map[string]int{
+			"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
+			"start/planner": 2, "prompt/planner": 2,
+			"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 11, "implementer/tee": 2,
+			"gate/gate-observation": 1, "gate/package-gate": 4,
+		})
 	}
 	want := ordinaryCommands(events)
 	want["start/planner"], want["prompt/planner"] = 2, 2
@@ -206,7 +238,7 @@ func measurementWork(name string, events []journeys.Event) bool {
 		want["verifier/git"], want["verifier/orrery"] = 4, 46
 		want["director/orrery"] += 6
 	}
-	return repairAttempts(events) && maps.Equal(got, want)
+	return maps.Equal(got, want)
 }
 
 // Count persisted planner decisions via the public history in addition to

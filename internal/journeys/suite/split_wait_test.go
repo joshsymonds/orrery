@@ -57,17 +57,18 @@ fi
 		if err := awaitOmission(ctx, r, "split-dependent"); err != nil {
 			return err
 		}
-		return d.noPublication(ctx)
+		return errors.Join(d.noPublication(ctx), d.measurementHistory(ctx, r), gateFacts(ctx, d.rt, r))
 	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = "witness-split", false, true, []string{"repair"}
 	ended := append(inspectionRequired(), "publication")
 	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(ended, s) })
-	sc.Required = append(sc.Required, "wait-for-descendants")
+	sc.Required = append(sc.Required, "wait-for-descendants", "split-work")
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		kept := slices.DeleteFunc(check(events), func(c journeys.Check) bool { return slices.Contains(ended, c.Name) })
-		return append(kept, journeys.Check{Name: "wait-for-descendants", Pass: splitOrdered(events)})
+		return append(kept, journeys.Check{Name: "wait-for-descendants", Pass: splitOrdered(events)},
+			journeys.Check{Name: "split-work", Pass: measurementWork("witness-split", events)})
 	}
 	return sc
 }

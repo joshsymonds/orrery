@@ -34,6 +34,10 @@ func directCase(name string) journeys.Scenario {
 				t.Hold = true
 				t.afterHold = func() { moveFact(t, "measurement-blocked", "") }
 				return "", nil
+			case wrote.Load() && name != "witness-pause":
+				t.Hold = true
+				t.afterHold = func() { moveFact(t, "unexpected-replan", "") }
+				return "", nil
 			default:
 				moveFact(t, "unexpected-replan", "")
 				return "", errors.New("unexpected replanning")
@@ -116,8 +120,9 @@ func directAnswer(t *turn, name string) ([]byte, error) {
 	value := "parallel_cases=0"
 	if w.Path == "task-candidate" {
 		if measurementChallenge(name) {
-			moveFact(t, "unsafe-candidate", "")
-			return nil, errors.New("candidate reviewed despite invalid baseline")
+			t.Hold = true
+			t.afterHold = func() { moveFact(t, "unsafe-candidate", "") }
+			return nil, nil
 		}
 		value = "parallel_cases=2"
 	}
