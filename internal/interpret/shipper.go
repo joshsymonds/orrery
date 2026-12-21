@@ -20,15 +20,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-const shipperSchema = `{"type":"object","additionalProperties":false,"properties":{
+const shipperFields = `{"type":"object","additionalProperties":false,"properties":{
 "status":{"type":"string","enum":["done"]},"members":{"type":"array","items":{"type":"string"}},
-"reason":{"type":"string"},"reconsider":{"type":"integer"}},"required":["status","members","reason","reconsider"]}`
+"reason":{"type":"string"},"reconsider":{"type":"integer"}},"required":["status","members","reason"`
+
+const (
+	shipperSchema       = shipperFields + `]}`
+	legacyShipperSchema = shipperFields + `,"reconsider"]}`
+)
 
 type shipperReturn struct {
 	Status     string   `json:"status"`
 	Reason     string   `json:"reason"`
 	Members    []string `json:"members"`
-	Reconsider int64    `json:"reconsider"`
+	Reconsider *int64   `json:"reconsider,omitempty"`
 }
 
 func (r *Runner) shippingDeadline(id string, d store.Shipping) {
@@ -240,8 +245,8 @@ func (r *Runner) startShipper(
 	fmt.Fprintf(
 		&b,
 		`Choose what to ship now under standing release authority. Owner (11 December 2026) “Creating epics in parallel with interfaces and structures first, and then everything fanning out afterwards.” Owner (17 December 2026) “We should only test deltas that we believe might have shifted.”
-Interfaces can unblock other Designs. Weigh age, dependencies, urgency, approaching work, fleet skew, risk and the cost of waiting. Avoid starving older work. Inspect history read-only as needed. Respect holds, required checks and independent review of interactions. Verify each deployment. A queued update does not establish a running build.
-Return distinct ready Change IDs in members, publisher first, with reconsider 0. Bundle only matching effects labels (identical typed steps on one checkout). Explain the choice and timing. To wait, return empty members, a future Unix reconsider time and the reason and awaited event. New ready work, changed instructions or a moved target reopen a wait.
+Interfaces can unblock other Designs. Weigh age, dependencies, urgency, approaching work, fleet skew, risk and the cost of waiting. Avoid starving older work. Inspect history read-only as needed. Respect holds, required checks and independent review of interactions. Account for deployment verification. A queued update does not establish a running build. Do not publish or deploy.
+Return status done. To ship now, list distinct ready Change IDs in members, publisher first, and omit reconsider. Bundle only matching effects labels (identical typed steps on one checkout). To wait, return empty members and a future Unix reconsider time in seconds. Give one reason explaining the choice and timing, including the awaited event if waiting. New ready work, changed instructions or a moved target reopen a wait.
 Now %s (Unix %d). Observed Git heads by Change:
 %sShipping instructions:
 %s

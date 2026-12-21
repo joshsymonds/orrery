@@ -72,15 +72,17 @@ func TestShipperCorrectableAnswers(t *testing.T) {
 		{[]string{"absent"}, 0, "publish", runEpic},
 		{[]string{runEpic, runEpic}, 0, "publish", runEpic},
 		{[]string{runEpic, releaseSecondEpic}, 0, "publish", "incompatible"},
-		{[]string{runEpic}, 1, "publish", "0"},
+		{[]string{runEpic}, 1, "publish", "Omit reconsider"},
 		{[]string{runEpic}, 0, " ", "reason"},
 		{[]string{}, now.Unix(), "wait", "future"},
 		{[]string{}, now.Unix() + 1, "wait", ""},
 		{[]string{releaseSecondEpic}, 0, "publish", ""},
 	} {
-		raw, err := json.Marshal(
-			shipperReturn{Status: "done", Members: tc.members, Reconsider: tc.when, Reason: tc.reason},
-		)
+		answer := shipperReturn{Status: "done", Members: tc.members, Reason: tc.reason}
+		if tc.when != 0 {
+			answer.Reconsider = &tc.when
+		}
+		raw, err := json.Marshal(answer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,5 +188,25 @@ func TestShipperCorrectsGroupingAfterPush(t *testing.T) {
 		if shippingEffects(queue[0], queue) == shippingEffects(queue[1], queue) {
 			t.Fatal("prompt advertises the existing candidate as available for grouping")
 		}
+	}
+}
+
+func TestShipperReconsiderOnlyOnWait(t *testing.T) {
+	t.Parallel()
+	queue := []store.ShippingEntry{{ID: runEpic, Phase: store.PhaseReleasing, Path: "release"}}
+	check := (&Runner{now: runClock}).shipperCheck(queue)
+	ship := `{"status":"done","members":["` + runEpic + `"],"reason":"unblock"}`
+	if got := check(t.Context(), []byte(ship)); len(got) != 0 {
+		t.Fatal(got)
+	}
+	old := strings.TrimSuffix(ship, "}") + `,"reconsider":0}`
+	if got := check(t.Context(), []byte(old)); len(got) == 0 {
+		t.Error("accepted a reconsider field on immediate publication")
+	}
+	row := store.StepRow{ID: "old", End: "done", Result: old, Schema: `{"type":"object","additionalProperties":false,"properties":{
+"status":{"type":"string","enum":["done"]},"members":{"type":"array","items":{"type":"string"}},
+"reason":{"type":"string"},"reconsider":{"type":"integer"}},"required":["status","members","reason","reconsider"]}`}
+	if !acceptShippingDecision(row, queue, nil, runClock(), queue, &store.Shipping{}) {
+		t.Fatal("lost an old publication with its required zero")
 	}
 }

@@ -92,7 +92,8 @@ func (r *Runner) readShippingCall(ctx context.Context, host store.ShippingEntry)
 }
 
 func checkShippingRow(row store.StepRow, epic, path string) error {
-	if row.Epic != epic || row.Task != path || row.Schema != shipperSchema || !row.ReadOnly {
+	if row.Epic != epic || row.Task != path || !row.ReadOnly ||
+		(row.Schema != shipperSchema && row.Schema != legacyShipperSchema) {
 		return errors.New("wrong owner or scope for Shipper judgment")
 	}
 	if row.End != releaseDone {
@@ -224,7 +225,7 @@ func shippingEffects(e store.ShippingEntry, queue []store.ShippingEntry) string 
 
 func (r *Runner) shipperCheck(queue []store.ShippingEntry) func(context.Context, json.RawMessage) []string {
 	return func(_ context.Context, raw json.RawMessage) []string {
-		if _, problem := shippingAnswer(raw, queue, r.now()); problem != "" {
+		if _, problem := shippingAnswer(raw, queue, r.now(), false); problem != "" {
 			return []string{problem}
 		}
 		return nil
@@ -241,7 +242,7 @@ func acceptShippingDecision(
 	queue []store.ShippingEntry,
 	d *store.Shipping,
 ) bool {
-	decision, problem := shippingAnswer([]byte(row.Result), offered, at)
+	decision, problem := shippingAnswer([]byte(row.Result), offered, at, row.Schema == legacyShipperSchema)
 	if problem != "" {
 		d.Reason = problem
 		return false
@@ -251,7 +252,7 @@ func acceptShippingDecision(
 			return false
 		}
 		d.State = store.ShippingWaiting
-		d.Reconsider = time.Unix(decision.Reconsider, 0).UTC()
+		d.Reconsider = time.Unix(*decision.Reconsider, 0).UTC()
 	} else {
 		target := targets[decision.Members[0]]
 		d.Target, d.Destination, d.Origin, d.Branch = target.Target, target.Destination, target.Origin, target.Branch
@@ -260,13 +261,17 @@ func acceptShippingDecision(
 	return true
 }
 
-func shippingAnswer(raw json.RawMessage, queue []store.ShippingEntry, at time.Time) (shipperReturn, string) {
+func shippingAnswer(raw json.RawMessage, queue []store.ShippingEntry, at time.Time, legacy bool) (shipperReturn, string) {
 	var answer shipperReturn
-	if json.Unmarshal(raw, &answer) != nil || answer.Status != releaseDone || strings.TrimSpace(answer.Reason) == "" {
-		return answer, "Return status done and a reason for the group or wait."
+	if json.Unmarshal(raw, &answer) != nil || answer.Status != releaseDone || answer.Members == nil ||
+		strings.TrimSpace(answer.Reason) == "" {
+		return answer, "Return status done, members and a reason for the group or wait."
 	}
 	if len(answer.Members) == 0 {
-		when := time.Unix(answer.Reconsider, 0).UTC()
+		if answer.Reconsider == nil {
+			return answer, "Give a future Unix reconsider time to wait."
+		}
+		when := time.Unix(*answer.Reconsider, 0).UTC()
 		if _, err := when.MarshalJSON(); err != nil || !when.After(at) {
 			return answer, fmt.Sprintf(
 				"Give a future Unix reconsider time after %d or select ready members.",
@@ -275,8 +280,8 @@ func shippingAnswer(raw json.RawMessage, queue []store.ShippingEntry, at time.Ti
 		}
 		return answer, ""
 	}
-	if answer.Reconsider != 0 {
-		return answer, "Set reconsider to 0 to ship now, or return no members to wait."
+	if answer.Reconsider != nil && (!legacy || *answer.Reconsider != 0) {
+		return answer, "Omit reconsider to ship now, or return no members to wait."
 	}
 	return answer, shippingMembers(answer.Members, queue)
 }

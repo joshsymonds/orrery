@@ -60,7 +60,7 @@ func checkShipperPrompt(t *testing.T, call enginehost.StepStart) {
 		t.Errorf("unexpected framing or raw step output: %s", call.Prompt)
 	}
 	for _, word := range []string{
-		"ready=true", "ready=false", "incompatible migration", "Interfaces", "11 December 2026",
+		"omit reconsider", "ready=true", "ready=false", "incompatible migration", "Interfaces", "11 December 2026",
 		"effects=" + runEpic, "effects=solo",
 	} {
 		if !strings.Contains(call.Prompt, word) {
@@ -73,7 +73,7 @@ func checkShipperPrompt(t *testing.T, call enginehost.StepStart) {
 	if call.ReturnCheck == nil {
 		t.Fatal("missing return check")
 	}
-	raw := `{"status":"done","members":["` + runEpic + `","` + releaseSecondEpic + `"],"reason":"shared push","reconsider":0}`
+	raw := `{"status":"done","members":["` + runEpic + `","` + releaseSecondEpic + `"],"reason":"shared push"}`
 	if failures := call.ReturnCheck(t.Context(), []byte(raw)); len(failures) > 0 {
 		t.Fatalf("compatible group refused: %v", failures)
 	}
