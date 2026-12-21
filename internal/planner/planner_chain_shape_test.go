@@ -33,8 +33,8 @@ func chainShapeBranching() store.ChangeRow {
 }
 
 // chainShapeCounts returns syntheticEpic with five open tasks and a done one whose batch has not claimed it. T2 is
-// building, T3 is held waiting for after_tasks though started, T4 waits on T2, which is not integrated, and T5 starts
-// at once on T1, which is. T7 waits on T6, which is done but unclaimed, so it is not integrated either.
+// building, T3 is held waiting for after_tasks though started, T4 waits on T2, which is not integrated, and T5 waits
+// on T1, whose batch has only been claimed. T7 waits on T6, which is done but unclaimed, so it is not integrated either.
 func chainShapeCounts() store.ChangeRow {
 	epic := syntheticEpic()
 	epic.Tasks = []store.ChangeTask{
@@ -52,7 +52,7 @@ func chainShapeCounts() store.ChangeRow {
 			Turn:   1,
 			Title:  "task",
 			Status: taskOpen,
-			Build:  store.TaskBuild{Stage: "red", Held: heldWaiting, After: "2"},
+			Build:  store.TaskBuild{Stage: "red", Held: "waiting", After: "2"},
 		},
 		chainShapeTask(4, taskOpen, 2),
 		chainShapeTask(5, taskOpen, 1),
@@ -62,39 +62,45 @@ func chainShapeCounts() store.ChangeRow {
 	return epic
 }
 
-// TestPlannerChainShapeLongestChain asserts that the Plan shape section of a branching plan names its longest depends_on
+// TestPlannerChainShapeLongestChain asserts that the Delivery progress section of a branching plan names its longest depends_on
 // chain: the path that runs through the branch of T2 and T4, not the longer chains through a failed or split task.
 func TestPlannerChainShapeLongestChain(t *testing.T) {
 	t.Parallel()
 	prompt := promptOf(t, chainShapeBranching(), 2, syntheticTriggers())
 	inOrder(t, prompt,
 		"\n## Tasks\n",
-		"\n## Plan shape\nLongest depends_on chain: 4 (T1 -> T2 -> T4 -> T9)\n",
+		"\n## Delivery progress\nLongest depends_on chain: 4 (T1 -> T2 -> T4 -> T9)\n",
 		"\n## Unclaimed requirements\n",
 	)
 }
 
-// TestPlannerChainShapeCounts asserts that the Plan shape section counts the open tasks building, the started ones not
-// held waiting, against the open tasks waiting on after_tasks or on a depends_on entry not yet integrated.
+// A batch claim alone does not clear a prerequisite. A started implementer
+// keeps working when its predecessor has not integrated.
 func TestPlannerChainShapeCounts(t *testing.T) {
 	t.Parallel()
-	prompt := promptOf(t, chainShapeCounts(), 2, syntheticTriggers())
+	epic := chainShapeCounts()
+	progress, err := openRunnerStore(t).DeliveryProgress(t.Context(), epic, claimedAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := taskCostPrompt(t, epic, syntheticTriggers(), Held{Progress: progress})
 	inOrder(t, prompt,
-		"\n## Plan shape\n",
+		"\n## Delivery progress\n",
+		"Tasks done=2 open=5",
+		"Task holds: T3 after_tasks T2 / T4 depends_on T2 / T5 depends_on T1 / T7 depends_on T6",
 		"Longest depends_on chain: 3 (T1 -> T2 -> T4)\n",
-		"Building: 1; waiting: 3\n",
 		"\n## Unclaimed requirements\n",
 	)
 }
 
-// TestPlannerChainShapeNone asserts that the Plan shape section says None. when the epic has no tasks.
+// TestPlannerChainShapeNone asserts that the Delivery progress section says None. when the epic has no tasks.
 func TestPlannerChainShapeNone(t *testing.T) {
 	t.Parallel()
 	epic := syntheticEpic()
 	epic.Tasks = nil
 	prompt := promptOf(t, epic, 2, syntheticTriggers())
-	if !strings.Contains(prompt, "\n## Plan shape\nNone.\n\n## Unclaimed requirements\n") {
-		t.Fatalf("prompt does not say None. under Plan shape; prompt is:\n%s", prompt)
+	if !strings.Contains(prompt, "\n## Delivery progress\nNone.\n\n## Unclaimed requirements\n") {
+		t.Fatalf("prompt does not say None. under Delivery progress; prompt is:\n%s", prompt)
 	}
 }
 

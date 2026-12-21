@@ -3046,6 +3046,17 @@ SELECT * FROM design_conversations WHERE design = $1 ORDER BY seq;
 -- name: NewestDesignConversation :one
 SELECT * FROM design_conversations WHERE design = $1 ORDER BY seq DESC LIMIT 1;
 
+-- name: ActiveReviewPlan :one
+SELECT a.design,c.contract,c.revision
+FROM delivery_changes c
+JOIN delivery_attention d ON d.contract=c.contract
+JOIN delivery_agreements a ON a.contract=c.contract
+WHERE c.change_id=$1 AND d.state='active'
+AND c.revision=(SELECT max(p.revision) FROM delivery_plans p WHERE p.contract=c.contract);
+
+-- name: NextDesignLogSeq :one
+SELECT CAST(COALESCE(max(seq), 0) + 1 AS BIGINT) FROM design_log WHERE design=$1;
+
 -- name: InsertDesignLogLine :exec
 INSERT INTO design_log (design, seq, at, maker, session, what, ids, words, place)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
@@ -3069,11 +3080,22 @@ LEFT JOIN LATERAL (
     SELECT c.session FROM design_conversations c WHERE c.design=g.id ORDER BY c.seq DESC LIMIT 1
 ) latest ON true
 JOIN sessions s ON s.id=COALESCE(latest.session, g.conversation)
-WHERE design_log.maker='owner' AND design_log.session=''
-    AND design_log.what NOT IN ('accepted', 'set aside', 'reopened')
+WHERE ((design_log.maker='owner' AND design_log.session=''
+    AND design_log.what NOT IN ('accepted', 'set aside', 'reopened'))
+    OR (design_log.maker='orreryd' AND design_log.what='plan review' AND EXISTS (
+        SELECT 1 FROM delivery_changes c
+        JOIN delivery_attention a ON a.contract=c.contract
+        JOIN epics e ON e.id=c.change_id
+        WHERE c.contract=(design_log.ids::jsonb ->> 0)
+          AND c.change_id=(design_log.ids::jsonb ->> 1)
+          AND c.revision::text=(design_log.ids::jsonb ->> 2)
+          AND c.revision=(SELECT max(p.revision) FROM delivery_plans p WHERE p.contract=c.contract)
+          AND a.state='active' AND e.phase NOT IN ('done','released') AND e.phase NOT LIKE 'closed_%'
+    )))
     AND NOT EXISTS (
         SELECT 1 FROM caller_events e
-        WHERE e.event='design:' || design_log.design || ':' || design_log.seq AND e.session=s.id
+        WHERE e.event='design:' || design_log.design || ':' || design_log.seq
+          AND (e.session=s.id OR (design_log.maker='orreryd' AND design_log.what='plan review'))
     );
 
 -- name: InsertContractStepRead :exec

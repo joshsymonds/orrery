@@ -32,6 +32,11 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys witness-ambiguous` | Print two conflicting counts and quote only the real one. Require the same hold without another capture or writer |
 | `just journeys witness-pause` | Pause while a verifier holds a real command report. Observe the same step stopped, with no credit or publication |
 | `just journeys witness-split` | Split a prerequisite while a dependent waits. At its first writer check both integrated commits and both functions in the dependent's actual Git base |
+| `just journeys delivery-detour` | Split a weak accounting proof. Integrate the shared renderer, overlap both reports while the repair is held, and require accounting before the final consumer. |
+| `just journeys delivery-detour-required` | The weekly report now deduplicates entries and the greeting uses its helper. Only daily may advance during the repair. Check the revised edge in the actual writer checkout. |
+| `just journeys delivery-detour-restart` | Kill and restart the controller after both children have red receipts. Require those exact receipts at integrated review. |
+| `just journeys delivery-detour-long` | Explore every 18-entry history over two IDs in one accounting test. No new recovery turn or timeout heuristic. |
+| `just journeys delivery-detour-extract` | Request Director review, read live progress, add an independent contributor under the same agreement and observe both real handoffs before publication. |
 | `just journeys witness-command` | Describe go test `-count=1` in the generated assertion. Check the verifier schema for a failed inner test with a successful collector, then require a passing candidate and one publication |
 | `just journeys witness-correction` | Inject the mistaken double success and require the same verifier to correct execution from the same report before publication |
 | `just journeys witness-retry` | Hold an ambiguous task assertion through pause and restart, require the planner to request a fresh identification, then publish and fulfill once |
@@ -49,6 +54,12 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `scripts/test-journeys prove routing` | Focused controls and cases for one Requirement |
 
 The other proof names are `runtime`, `conversation`, `timing`, `delivery`, `proof`, `recovery`, `fleet` and `repair`. From outside the shell, use e.g. `scripts/in-devenv -c 'scripts/test-journeys prove proof'`. Choose a group when several cases need the same build. Each invocation builds the two product binaries once, runs independent cases in parallel and gives each its own writable state. Only the disposable project's private bare origin receives the rehearsal release.
+
+### Delivery while a repair is in progress
+
+`scripts/test-journeys prove detours` runs the five cases and their focused checks. The first four deliver through private publication and combined judgment. A barrier holds accounting open. Order is proved by actual process starts, task status and Git ancestry. The separate extraction case ends at dispatch so it can check authorization before either Change ships.
+
+The four delivery cases each expect one Director process with two prompts, two Planner starts, five writers and one integrated verifier. They check one initial weak baseline, ten child and consumer captures, ten package gates, five integration reproductions, twenty discoveries, four recipe runs and a fresh checkout check. An extra retry, owner intervention, Warden ruling or model start fails the case. The checks count observed commands independently of elapsed time and byte counts. The [five historical decisions](research/2026-12-21/detour/README.md) exercise model judgment separately.
 
 ## Inspect a failure
 

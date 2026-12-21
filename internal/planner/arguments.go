@@ -60,6 +60,10 @@ func checkArgument(name string, raw jsontext.Value) error {
 	switch name {
 	case argTask:
 		return decodeFields(raw, new(int64))
+	case argDependsOn:
+		return decodeFields(raw, new([]int64))
+	case argDependents:
+		return decodeFields(raw, new([]store.SplitDependent))
 	case argFiles, argRemove:
 		return decodeFields(raw, new([]string))
 	case argTasks:

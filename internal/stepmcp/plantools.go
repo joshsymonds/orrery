@@ -59,6 +59,7 @@ const (
 	planBegin              = "begin"
 	planUnavailable        = "delivery unavailable: there is no orreryd connection"
 	planIndexPart          = "index"
+	planProgressPart       = "progress"
 	planChangePart         = "change"
 	planReferencePart      = "reference"
 	planBlueprintPart      = "blueprint"
@@ -100,7 +101,7 @@ func planTools(client orreryv1connect.DeliveryClient) ([]Tool, error) {
 			Step:        true,
 			InputSchema: get,
 			Handler:     planGetHandler(client),
-			Description: "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Part reference takes the Blueprint key and zero-based reference index for the pinned file. Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
+			Description: "Read delivery by exactly one design, contract or change. Omit version and plan for current. Summary gives revision keys and snapshot. Part index pages keys. Part progress with change alone shows live work, waits and model starts. Use key for blueprint (pins and scenario progress), ownerBlueprint (owner baseline), requirement, change or decision (1-based number). Part reference takes the Blueprint key and zero-based reference index for the pinned file. Read exact claims and evidence before deciding. Parts body, ownerBody, pendingBody, plan and pendingPlan read full records. Offset and limit count index lines or text runes.",
 		},
 		{
 			Name:        "plan_decide",
@@ -128,6 +129,13 @@ func planGetHandler(client orreryv1connect.DeliveryClient) ToolHandler {
 		got, err := client.Get(ctx, connect.NewRequest(req))
 		if err != nil {
 			return toolFailure(err), nil
+		}
+		if args.Part == planProgressPart {
+			if len(got.Msg.GetProgress()) == 0 {
+				return ToolResult{}, errors.New("live Change progress unavailable on this controller")
+			}
+			text := pageList(args.Part, got.Msg.GetProgress(), pageArgs{offset: args.Offset, limit: args.Limit})
+			return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 		}
 		if args.Part == planReferencePart {
 			return args.referenceResult(got.Msg.GetReference())
@@ -157,6 +165,10 @@ func (a planGetArgs) referenceResult(data []byte) (ToolResult, error) {
 	return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
 }
 
+func (a planGetArgs) liveChangeOnly() bool {
+	return a.Change != "" && a.Key == "" && a.Snapshot == "" && a.Plan == 0 && a.Version == 0
+}
+
 func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 	if len(nonEmpty([]string{a.Design, a.Contract, a.Change})) != 1 {
 		return nil, errors.New("give exactly one design, contract or change")
@@ -171,6 +183,10 @@ func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 		return nil, errors.New("part reference and a zero-based reference index go together")
 	}
 	switch a.Part {
+	case planProgressPart:
+		if !a.liveChangeOnly() {
+			return nil, errors.New("part progress needs a Change id alone for current work")
+		}
 	case partRequirement, planChangePart, partDecision, planBlueprintPart, planOwnerBlueprintPart, planReferencePart:
 		if a.Key == "" {
 			return nil, fmt.Errorf("part %s needs key", a.Part)
@@ -183,6 +199,7 @@ func (a planGetArgs) request() (*v1.DeliveryGetRequest, error) {
 		return nil, fmt.Errorf("unknown plan_get part %q", a.Part)
 	}
 	req := &v1.DeliveryGetRequest{
+		Progress: a.Part == planProgressPart,
 		Design:   a.Design,
 		Contract: a.Contract,
 		Change:   a.Change,

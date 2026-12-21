@@ -31,4 +31,45 @@ public interface DeliveryGetResponseOrBuilder extends
    * @return The reference.
    */
   com.google.protobuf.ByteString getReference();
+
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @return A list containing the progress.
+   */
+  java.util.List<java.lang.String>
+      getProgressList();
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @return The count of progress.
+   */
+  int getProgressCount();
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param index The index of the element to return.
+   * @return The progress at the given index.
+   */
+  java.lang.String getProgress(int index);
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param index The index of the element to return.
+   * @return The progress at the given index.
+   */
+  com.google.protobuf.ByteString
+      getProgressBytes(int index);
 }

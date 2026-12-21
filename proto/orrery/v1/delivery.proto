@@ -27,11 +27,15 @@ message DeliveryGetRequest {
     optional uint32 index = 2;
   }
   Reference reference = 8;
+  // A current Change only. Read compact operational facts without loading historical proof.
+  bool progress = 9;
 }
 
 message DeliveryGetResponse {
   DeliveryRecord record = 1;
   optional bytes reference = 2;
+  // Display lines for a progress read. No agreement or evidence is returned in this mode.
+  repeated string progress = 3;
 }
 
 message DeliveryRecord {

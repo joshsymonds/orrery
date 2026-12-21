@@ -768,6 +768,44 @@ public  final class DeliveryGetRequest extends
     bitField0_ = (bitField0_ & ~0x00000001);
   }
 
+  public static final int PROGRESS_FIELD_NUMBER = 9;
+  private boolean progress_;
+  /**
+   * <pre>
+   * A current Change only. Read compact operational facts without loading historical proof.
+   * </pre>
+   *
+   * <code>bool progress = 9 [json_name = "progress"];</code>
+   * @return The progress.
+   */
+  @java.lang.Override
+  public boolean getProgress() {
+    return progress_;
+  }
+  /**
+   * <pre>
+   * A current Change only. Read compact operational facts without loading historical proof.
+   * </pre>
+   *
+   * <code>bool progress = 9 [json_name = "progress"];</code>
+   * @param value The progress to set.
+   */
+  private void setProgress(boolean value) {
+    
+    progress_ = value;
+  }
+  /**
+   * <pre>
+   * A current Change only. Read compact operational facts without loading historical proof.
+   * </pre>
+   *
+   * <code>bool progress = 9 [json_name = "progress"];</code>
+   */
+  private void clearProgress() {
+
+    progress_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -1238,6 +1276,46 @@ public  final class DeliveryGetRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * A current Change only. Read compact operational facts without loading historical proof.
+     * </pre>
+     *
+     * <code>bool progress = 9 [json_name = "progress"];</code>
+     * @return The progress.
+     */
+    @java.lang.Override
+    public boolean getProgress() {
+      return instance.getProgress();
+    }
+    /**
+     * <pre>
+     * A current Change only. Read compact operational facts without loading historical proof.
+     * </pre>
+     *
+     * <code>bool progress = 9 [json_name = "progress"];</code>
+     * @param value The progress to set.
+     * @return This builder for chaining.
+     */
+    public Builder setProgress(boolean value) {
+      copyOnWrite();
+      instance.setProgress(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * A current Change only. Read compact operational facts without loading historical proof.
+     * </pre>
+     *
+     * <code>bool progress = 9 [json_name = "progress"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearProgress() {
+      copyOnWrite();
+      instance.clearProgress();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DeliveryGetRequest)
   }
   @java.lang.Override
@@ -1263,10 +1341,11 @@ public  final class DeliveryGetRequest extends
             "requirement_",
             "snapshot_",
             "reference_",
+            "progress_",
           };
           java.lang.String info =
-              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0002\u0005\u0002\u0006\u0208\u0007\u0208\b\u1009\u0000";
+              "\u0000\t\u0000\u0001\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0002\u0005\u0002\u0006\u0208\u0007\u0208\b\u1009\u0000\t\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

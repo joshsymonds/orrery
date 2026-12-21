@@ -42,6 +42,9 @@ func (s *deliveryService) Get(
 	if s.store == nil {
 		return nil, refuseEpic(connect.CodeUnavailable, deliveryUnavailable)
 	}
+	if req.Msg.GetProgress() {
+		return s.progress(ctx, req.Msg)
+	}
 	record, err := s.store.Delivery(ctx, req.Msg)
 	if err != nil {
 		return nil, deliveryError(err)
@@ -53,6 +56,24 @@ func (s *deliveryService) Get(
 		return nil, openErr
 	}
 	return connect.NewResponse(&v1.DeliveryGetResponse{Record: record}), nil
+}
+
+// A live progress read has no evidence or historical snapshot semantics.
+func (s *deliveryService) progress(
+	ctx context.Context, q *v1.DeliveryGetRequest,
+) (*connect.Response[v1.DeliveryGetResponse], error) {
+	if q.Change == "" || q.Contract != "" || q.Design != "" || q.Version != 0 || q.Plan != 0 ||
+		q.Requirement != "" || q.Snapshot != "" || q.Reference != nil {
+		return nil, refuseEpic(connect.CodeInvalidArgument, "live progress needs a Change id alone")
+	}
+	p, err := s.store.LiveDeliveryProgress(ctx, q.Change, time.Now())
+	if err != nil {
+		return nil, deliveryError(err)
+	}
+	if p.Contract == "" {
+		return nil, deliveryError(store.ErrNoContract)
+	}
+	return connect.NewResponse(&v1.DeliveryGetResponse{Progress: p.Lines()}), nil
 }
 
 // Only read a pinned file from the selected agreement version on its host.

@@ -34,15 +34,9 @@ func appendDesignLogLine(ctx context.Context, queries *sqlcgen.Queries, line Des
 	if encodeErr != nil {
 		return fmt.Errorf("encode ids of a log line of design %s: %w", line.Design, encodeErr)
 	}
-	rows, err := queries.ListDesignLog(ctx, line.Design)
+	next, err := queries.NextDesignLogSeq(ctx, line.Design)
 	if err != nil {
 		return fmt.Errorf("number a log line of design %s: %w", line.Design, err)
-	}
-	next := int64(1)
-	for _, row := range rows {
-		if row.Seq >= next {
-			next = row.Seq + 1
-		}
 	}
 	insertCtx := ctx
 	if designLineOwed(line) {

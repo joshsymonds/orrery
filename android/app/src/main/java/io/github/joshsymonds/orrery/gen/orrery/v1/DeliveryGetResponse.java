@@ -16,6 +16,7 @@ public  final class DeliveryGetResponse extends
     DeliveryGetResponseOrBuilder {
   private DeliveryGetResponse() {
     reference_ = com.google.protobuf.ByteString.EMPTY;
+    progress_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int RECORD_FIELD_NUMBER = 1;
@@ -98,6 +99,135 @@ public  final class DeliveryGetResponse extends
   private void clearReference() {
     bitField0_ = (bitField0_ & ~0x00000002);
     reference_ = getDefaultInstance().getReference();
+  }
+
+  public static final int PROGRESS_FIELD_NUMBER = 3;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> progress_;
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @return A list containing the progress.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getProgressList() {
+    return progress_;
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @return The count of progress.
+   */
+  @java.lang.Override
+  public int getProgressCount() {
+    return progress_.size();
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param index The index of the element to return.
+   * @return The progress at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getProgress(int index) {
+    return progress_.get(index);
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the progress at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getProgressBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        progress_.get(index));
+  }
+  private void ensureProgressIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        progress_;  if (!tmp.isModifiable()) {
+      progress_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param index The index to set the value at.
+   * @param value The progress to set.
+   */
+  private void setProgress(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureProgressIsMutable();
+    progress_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param value The progress to add.
+   */
+  private void addProgress(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureProgressIsMutable();
+    progress_.add(value);
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param values The progress to add.
+   */
+  private void addAllProgress(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureProgressIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, progress_);
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   */
+  private void clearProgress() {
+    progress_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Display lines for a progress read. No agreement or evidence is returned in this mode.
+   * </pre>
+   *
+   * <code>repeated string progress = 3 [json_name = "progress"];</code>
+   * @param value The bytes of the progress to add.
+   */
+  private void addProgressBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureProgressIsMutable();
+    progress_.add(value.toStringUtf8());
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetResponse parseFrom(
@@ -280,6 +410,134 @@ public  final class DeliveryGetResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @return A list containing the progress.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getProgressList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getProgressList());
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @return The count of progress.
+     */
+    @java.lang.Override
+    public int getProgressCount() {
+      return instance.getProgressCount();
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @param index The index of the element to return.
+     * @return The progress at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getProgress(int index) {
+      return instance.getProgress(index);
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the progress at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getProgressBytes(int index) {
+      return instance.getProgressBytes(index);
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @param index The index to set the value at.
+     * @param value The progress to set.
+     * @return This builder for chaining.
+     */
+    public Builder setProgress(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setProgress(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @param value The progress to add.
+     * @return This builder for chaining.
+     */
+    public Builder addProgress(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addProgress(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @param values The progress to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllProgress(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllProgress(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearProgress() {
+      copyOnWrite();
+      instance.clearProgress();
+      return this;
+    }
+    /**
+     * <pre>
+     * Display lines for a progress read. No agreement or evidence is returned in this mode.
+     * </pre>
+     *
+     * <code>repeated string progress = 3 [json_name = "progress"];</code>
+     * @param value The bytes of the progress to add.
+     * @return This builder for chaining.
+     */
+    public Builder addProgressBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addProgressBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DeliveryGetResponse)
   }
   @java.lang.Override
@@ -299,10 +557,11 @@ public  final class DeliveryGetResponse extends
             "bitField0_",
             "record_",
             "reference_",
+            "progress_",
           };
           java.lang.String info =
-              "\u0000\u0002\u0000\u0001\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
-              "\u100a\u0001";
+              "\u0000\u0003\u0000\u0001\u0001\u0003\u0003\u0000\u0001\u0000\u0001\u1009\u0000\u0002" +
+              "\u100a\u0001\u0003\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -29,6 +29,9 @@ func DesignLineEvent(design string, seq int64) string {
 // the owner made it through serve, and it is neither an accept, a set aside nor a reopen. ContractEvents sends those
 // three, from the contract's own states.
 func designLineOwed(line DesignLogLine) bool {
+	if line.Maker == LogMakerOrreryd && line.What == PlanReviewEvent {
+		return true
+	}
 	if line.Maker != LogMakerOwner || line.Session != "" {
 		return false
 	}

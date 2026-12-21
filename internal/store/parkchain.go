@@ -164,6 +164,9 @@ func insertPlannerPark(
 // counts, though an earlier action of the turn may have ended the park, so an action with no park held answers the park
 // an earlier action of its turn answered.
 func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic) (int64, error) {
+	if PreservesPark(action.Kind) {
+		return 0, nil
+	}
 	if seq, holds, err := heldTaskPark(ctx, queries, action.Epic, action.Task); err != nil || holds {
 		return seq, err
 	}
@@ -226,4 +229,10 @@ func heldPlannerPark(
 		return sqlcgen.EpicPark{}, false, err
 	}
 	return held, true, nil
+}
+
+// PreservesPark reports actions that can accompany recovery but cannot
+// themselves answer, claim or release a parked Change.
+func PreservesPark(kind string) bool {
+	return kind == ActionPlanReview || kind == ActionReviseDependencies
 }

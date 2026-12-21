@@ -136,8 +136,11 @@ case $ORRERY_JOURNEY_PROOF in
     go test -count=1 ./internal/journeys/tailnet
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
+  detours)
+    focused 'TestDeliveryDetour' ./internal/journeys/suite
+    ;;
   repair)
-    focused 'TestFinding TestBlockedproof TestFanout TestJoint TestVerifyJoint TestFarewell TestTurn' \
+    focused 'TestDeliveryDetour TestFinding TestBlockedproof TestFanout TestJoint TestVerifyJoint TestFarewell TestTurn' \
       ./internal/journeys/suite ./internal/journeys/director ./internal/journeys/released ./internal/journeys/workflow
     ;;
 esac

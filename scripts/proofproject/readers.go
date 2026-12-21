@@ -168,7 +168,11 @@ func (scope *impact) addFixtureReaders(file string) {
 		scope.fixtures["./cmd/orrery-deploy"] = true
 	case "nix/home-manager.nix":
 		scope.fixtures[cliPackage] = true
-	case "internal/planner/role.md", "internal/store/taskladder.go":
+	case "internal/stage/scout.json", "internal/stage/steelman.json", "internal/stage/closure.json",
+		"internal/testrunner/schema.json":
+		scope.fixtures["./internal/enginehost"] = true
+	case "internal/planner/guide/actions.md", "internal/planner/guide/repair.md",
+		"internal/planner/role.md", "internal/store/taskladder.go":
 		scope.fixtures["./internal/build"] = true
 	case "internal/build/verifier.md":
 		scope.fixtures["./internal/interpret"] = true

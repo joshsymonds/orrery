@@ -56,7 +56,7 @@ type Store interface {
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	ParkHistory(ctx context.Context, epic string) (store.ParkHistory, error)
 	TaskParkHistory(ctx context.Context, epic string, seq int64) (store.ParkHistory, error)
-	LabelledSteps(ctx context.Context, epic, task string) ([]store.StepRow, error)
+	DeliveryProgress(ctx context.Context, change store.ChangeRow, at time.Time) (store.DeliveryProgress, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	EpicsTakingMain(ctx context.Context) (map[string]bool, error)
@@ -378,11 +378,10 @@ func (r *Runner) startStep(
 	if err != nil {
 		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
-	held, err := r.heldReads(ctx, epic, row.Tasks)
+	held, err := r.heldReads(ctx, row)
 	if err != nil {
 		return "", err
 	}
-	held.At = r.now()
 	held.Gaps = gaps
 	held.Known, held.KnownErr = r.knownFailures(ctx, row, turn.Seq)
 	held.Origin = originLines(ctx, row, origin, taking[epic])
@@ -883,10 +882,14 @@ func (r *Runner) complete(ctx context.Context, epic string, seq int64, ended sto
 		}
 		return r.store.CompleteTurn(ctx, epic, seq, plan, at)
 	})
-	if errors.Is(err, store.ErrBadQuestion) {
+	if invalidTurn(err) {
 		return r.failTurn(ctx, epic, seq, err.Error())
 	}
 	return err
+}
+
+func invalidTurn(err error) bool {
+	return errors.Is(err, store.ErrBadQuestion) || errors.Is(err, store.ErrBadDependency)
 }
 
 // fail fails turn seq of epic with reason. An error the write ends with is logged.
@@ -919,10 +922,8 @@ func (r *Runner) freeTurn(ctx context.Context, epic string, seq int64, free stor
 	})
 }
 
-// retry runs op, a store call that settles a turn, until it succeeds or the store answers ErrTurnNotRunning or
-// ErrBadQuestion, which no later call changes, and returns that error wrapped with what. Until then each failed call is
-// logged and run again after the retry duration with the same arguments. Once ctx has ended, retry calls nothing more and
-// returns nil, which leaves the turn running for the next start.
+// retry runs op until settlement succeeds, the turn ends or the plan needs
+// correction. Cancellation leaves the turn running for recovery.
 func (r *Runner) retry(ctx context.Context, what string, op func() error) error {
 	for ctx.Err() == nil {
 		err := op()
@@ -930,7 +931,7 @@ func (r *Runner) retry(ctx context.Context, what string, op func() error) error 
 			return nil
 		}
 		err = fmt.Errorf("%s: %w", what, err)
-		if errors.Is(err, store.ErrTurnNotRunning) || errors.Is(err, store.ErrBadQuestion) {
+		if errors.Is(err, store.ErrTurnNotRunning) || invalidTurn(err) {
 			return err
 		}
 		r.logger.ErrorContext(ctx, "retry planner turn write", "err", err)
@@ -942,6 +943,20 @@ func (r *Runner) retry(ctx context.Context, what string, op func() error) error 
 		}
 	}
 	return nil
+}
+
+func actionsOf(inputs []EngineAction) []store.EpicActionInput {
+	actions := make([]store.EpicActionInput, 0, len(inputs))
+	for _, action := range inputs {
+		actions = append(actions, store.EpicActionInput{
+			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
+			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
+			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
+			Split: splitTasksOf(action.Split), Reason: action.Reason, Wait: waitSpecOf(action),
+			DependsOn: action.DependsOn, Dependents: action.Dependents,
+		})
+	}
+	return actions
 }
 
 // planOf returns the plan a valid planner return stores.
@@ -959,15 +974,7 @@ func planOf(ret Return) store.PlannerTurnResult {
 	for _, question := range ret.Questions {
 		questions = append(questions, questionInputOf(question))
 	}
-	actions := make([]store.EpicActionInput, 0, len(ret.Actions))
-	for _, action := range ret.Actions {
-		actions = append(actions, store.EpicActionInput{
-			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
-			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
-			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
-			Split: splitTasksOf(action.Split), Reason: action.Reason, Wait: waitSpecOf(action),
-		})
-	}
+	actions := actionsOf(ret.Actions)
 	unresolvable := make([]store.GapDeclaration, 0, len(ret.Unresolvable))
 	for _, entry := range ret.Unresolvable {
 		unresolvable = append(unresolvable, store.GapDeclaration{
@@ -1201,62 +1208,33 @@ func wokenTasks(tasks []store.ChangeTask, triggers []store.EpicTrigger) []store.
 	return woken
 }
 
-// heldReads reads the writer guidance, standing wait, task park chains and implementer times for a turn.
-func (r *Runner) heldReads(ctx context.Context, epic string, tasks []store.ChangeTask) (Held, error) {
-	taskChains, err := r.taskParkChains(ctx, epic, tasks)
+// heldReads uses the same Change and clock reading for the briefing and standing wait.
+func (r *Runner) heldReads(ctx context.Context, row store.ChangeRow) (Held, error) {
+	taskChains, err := r.taskParkChains(ctx, row.ID, row.Tasks)
 	if err != nil {
 		return Held{}, err
 	}
-	wait, waiting, err := r.store.StandingWait(ctx, epic)
+	declarations, err := r.store.UnresolvableGaps(ctx, row.ID)
 	if err != nil {
-		return Held{}, fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
-	}
-	declarations, err := r.store.UnresolvableGaps(ctx, epic)
-	if err != nil {
-		return Held{}, fmt.Errorf("read previous gap declarations of %s: %w", epic, err)
-	}
-	implementTimes, err := r.implementTimes(ctx, epic, tasks)
-	if err != nil {
-		return Held{}, err
+		return Held{}, fmt.Errorf("read previous gap declarations of %s: %w", row.ID, err)
 	}
 	profiles, err := r.resolve.Writers()
 	if err != nil {
-		return Held{}, fmt.Errorf("read writers for epic %s: %w", epic, err)
+		return Held{}, fmt.Errorf("read writers for epic %s: %w", row.ID, err)
 	}
-	return Held{
-		Declarations:   declarations,
-		Wait:           wait,
-		Waiting:        waiting,
-		TaskChains:     taskChains,
-		ImplementTimes: implementTimes,
-		Writers:        writerLines(profiles),
-	}, nil
-}
-
-// implementTimes returns the wall time each of tasks spent in its implementer steps, by task number. An implementer
-// step is a writing step labeled with the task whose purpose starts `Implement T<n>:`, and its time runs from its
-// start to its end. A step that has not ended has no end to count to, so it adds nothing; a task with no implementer
-// step has no entry. A store read that fails is returned.
-func (r *Runner) implementTimes(
-	ctx context.Context, epic string, tasks []store.ChangeTask,
-) (map[int64]time.Duration, error) {
-	rows, err := r.store.LabelledSteps(ctx, epic, "")
+	at := r.now()
+	progress, err := r.store.DeliveryProgress(ctx, row, at)
 	if err != nil {
-		return nil, fmt.Errorf("read the steps of epic %s: %w", epic, err)
+		return Held{}, fmt.Errorf("read delivery progress of %s: %w", row.ID, err)
 	}
-	seqs := make(map[string]int64, len(tasks))
-	for _, task := range tasks {
-		seqs[fmt.Sprintf("T%d", task.Seq)] = task.Seq
+	held := Held{
+		Declarations: declarations, TaskChains: taskChains, Writers: writerLines(profiles),
+		At: at, Progress: progress,
 	}
-	times := make(map[int64]time.Duration, len(tasks))
-	for _, row := range rows {
-		seq, ok := seqs[row.Task]
-		if !ok || row.ReadOnly || row.Ended.IsZero() || !strings.HasPrefix(row.Purpose, "Implement "+row.Task+":") {
-			continue
-		}
-		times[seq] += row.Ended.Sub(row.Started)
+	if progress.StandingWait != nil {
+		held.Wait, held.Waiting = *progress.StandingWait, true
 	}
-	return times, nil
+	return held, nil
 }
 
 // taskParkChains returns the history of each task park among tasks, by task number, as the store reads it for the turn

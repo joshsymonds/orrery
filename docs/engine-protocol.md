@@ -448,6 +448,7 @@ Only an explicit output request reads bytes. Copy the observation id and output 
 `plan_get` reads the [Design delivery record](designs.md). Name exactly one root (`design`, `contract` or `change`), with optional agreement `version`, Plan revision `plan` and `snapshot` from a `judge` decision for its frozen proof. The default is a compact summary including current and owner versions, Plan, pending sequence, state and snapshot. Request only the detail needed:
 
 - `part: "index"` lists entries; `offset` and `limit` page the list.
+- `{"change":"repo-1234567/check","part":"progress"}` pages live operational facts by line. Omit historical selectors, keys and references. The daemon reads the Change directly and returns only progress lines. Check the current agreement separately. Last membership and green receipts alone establish neither current authorization nor fulfillment.
 - `part: "requirement", key: "R2"` reads the exact claim, conclusion, responsible and contributing Changes, evidence and verdict. `part: "change"` takes a Change id as its `key`. `part: "decision"` takes a one-based decision number as a string, for example `key: "1"`.
 - `plan` reads the graph. `body`, `ownerBody`, `pendingBody` and `pendingPlan` select the effective, baseline and pending material. Follow the continuation offset for long items.
 - Read `part: "ownerBody"` for the accepted agreement. Separately request `part: "plan"` with `plan` set to `acceptedPlan` and omit `version`. The two owner baselines can move independently.
