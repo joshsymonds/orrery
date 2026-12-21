@@ -140,6 +140,10 @@ func (r *Runner) startReviewUnits(ctx context.Context, epic store.ChangeRow, act
 		if err == nil {
 			continue
 		}
+		if errors.Is(err, store.ErrChangePaused) {
+			// Resume wakes this same attempt with the remaining units.
+			return fmt.Errorf("start unit %s: %w", unit.ID, err)
+		}
 		if refusedForGood(err) || errors.Is(err, errMissingReviewInput) {
 			return r.failReviewUnit(ctx, epic.ID, act, unit, err)
 		}
