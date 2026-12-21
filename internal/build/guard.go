@@ -6,7 +6,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/guard"
-	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -66,8 +65,7 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.ChangeRow, view Vie
 			if why := enginehost.WriterWorkspaceFailure(ctx, host, step.Workspace, head); why != "" {
 				return r.execute(ctx, epic, view, spend(view, why))
 			}
-			ret, _ := parseImplementerReturn(step.Result)
-			why, err := declarationFailure(ctx, host, epic.Repository, from.Base, head, ret)
+			why, err := enginehost.WriterDeclarationFailure(ctx, host, epic.Repository, from.Base, head, []byte(step.Result))
 			if err != nil {
 				r.failed(ctx, epic.ID, seq, "check implementer declarations", err)
 				return false
@@ -86,40 +84,6 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.ChangeRow, view Vie
 	}
 	view.Task.Build = refused
 	return r.execute(ctx, epic, view, spend(view, text))
-}
-
-// Only fresh exceptions on done must describe the candidate diff. A
-// needs_context grant request can precede the edit it would authorize.
-func declarationFailure(
-	ctx context.Context,
-	host hostexec.Host,
-	repo, base, head string,
-	ret implementerReturn,
-) (string, error) {
-	if len(ret.DeclaredFiles)+len(ret.GateChanges) == 0 {
-		return "", nil
-	}
-	out, err := host.Git(ctx, hostexec.GitCall{
-		Dir: repo, Args: []string{"diff", "--name-only", "-z", "--no-renames", base, head},
-	})
-	if err != nil {
-		return "", err
-	}
-	changed := make(map[string]bool)
-	for path := range strings.SplitSeq(string(out), "\x00") {
-		changed[path] = true
-	}
-	for _, file := range ret.DeclaredFiles {
-		if !changed[file.Path] {
-			return "declared_files path absent from the checked diff: " + file.Path, nil
-		}
-	}
-	for _, file := range ret.GateChanges {
-		if !changed[file.Path] {
-			return "gate_changes path absent from the checked diff: " + file.Path, nil
-		}
-	}
-	return "", nil
 }
 
 // storeGuarded stores action.Next, the build of a commit the guard passed, with the declarations its return made. The
