@@ -29,10 +29,10 @@ const (
 	reviewBlockedReturn     = `{"status":"blocked","results":[{"result":"holds"}],"findings":[` +
 		reviewFindingOne + `]}`
 	reviewNoFindingReturn    = `{"status":"done","results":[{"result":"holds"}],"findings":[]}`
-	reviewConfirmedReturn    = `{"status":"done","results":[{"id":"f1","evidence":"the claim holds","result":"confirmed"}]}`
-	reviewDroppedReturn      = `{"status":"done","results":[{"id":"f1","evidence":"the claim is wrong","result":"dropped"}]}`
-	reviewUndeterminedVerify = `{"status":"done","results":[{"id":"f1","evidence":"cannot tell","result":"undetermined"}]}`
-	reviewClosedReturn       = `{"status":"done","results":[{"id":"f1","evidence":"closed","result":"closed"}]}`
+	reviewConfirmedReturn    = `{"status":"done","evidence":"the claim holds","result":"confirmed"}`
+	reviewDroppedReturn      = `{"status":"done","evidence":"the claim is wrong","result":"dropped"}`
+	reviewUndeterminedVerify = `{"status":"done","evidence":"cannot tell","result":"undetermined"}`
+	reviewClosedReturn       = `{"status":"done","evidence":"closed","result":"closed"}`
 )
 
 // reviewRaised returns the finding reviewer raises as number place, with the id the ledger gives it and nothing a
@@ -726,4 +726,25 @@ func TestReviewVerifiers(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 	})
+}
+
+func TestFindingVerdictHistorical(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		`{"status":"done","results":[{"id":"F1","result":"confirmed","evidence":"a.go:1"}]}`,
+		`{"status":"done","result":"confirmed","evidence":"a.go:1"}`,
+	} {
+		if result, evidence, ok := reviewVerifierVerdict(store.StepRow{End: "done", Result: raw}); !ok || result != "confirmed" || evidence != "a.go:1" {
+			t.Errorf("read %s as %q, %q, %t", raw, result, evidence, ok)
+		}
+	}
+	for _, raw := range []string{
+		`{"result":"closed","evidence":"a.go:1","results":[{"result":"open"}]}`,
+		`{"results":[{"result":"closed"},{"result":"open"}]}`,
+		`{"result":"closed","evidence":" "}`,
+	} {
+		if closureIsVerdict(store.StepRow{End: "done", Result: raw}) {
+			t.Errorf("accepted %s", raw)
+		}
+	}
 }

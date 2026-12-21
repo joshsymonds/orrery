@@ -152,9 +152,11 @@ func TestReadoptCheckRestoresVerifierCheckForVerifierRow(t *testing.T) {
 	}
 	two := []byte(`{"status":"done","results":[{"id":"F1","evidence":"e","result":"confirmed"},` +
 		`{"id":"F2","evidence":"e","result":"dropped"}]}`)
-	want := []string{"results: want exactly one result, got 2"}
-	if got := check(t.Context(), two); !slices.Equal(got, want) {
-		t.Errorf("check of a return with two results = %q, want %q", got, want)
+	if got := check(t.Context(), two); len(got) == 0 {
+		t.Error("accepted a batch after restart")
+	}
+	if got := check(t.Context(), []byte(`{"status":"done","result":"dropped","evidence":"a.go:4"}`)); len(got) != 0 {
+		t.Errorf("refused assigned result after restart: %v", got)
 	}
 }
 
@@ -308,5 +310,17 @@ func TestReadoptGateErrorsForRowNamingNoTaskReviewer(t *testing.T) {
 		if _, err := ReadoptGate(fakeEpics{epic.ID: epic})(context.Background(), row); err == nil {
 			t.Errorf("ReadoptGate(%s) = nil error, want one", name)
 		}
+	}
+}
+
+func TestReadoptCheckWrappedVerifier(t *testing.T) {
+	t.Parallel()
+	check, err := ReadoptCheck(nil, nil, nil)(t.Context(), store.StepRow{Schema: wrappedVerifierSchema})
+	if err != nil || check == nil {
+		t.Fatalf("restore verifier: %v", err)
+	}
+	one := []byte(`{"status":"done","results":[{"id":"F1","result":"confirmed","evidence":"a.go:1"}]}`)
+	if len(check(t.Context(), one)) != 0 || len(check(t.Context(), []byte(`{"results":[]}`))) == 0 {
+		t.Error("expected original single-entry constraint")
 	}
 }

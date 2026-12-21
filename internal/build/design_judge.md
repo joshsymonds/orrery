@@ -20,16 +20,10 @@ When a check cannot run, return status `blocked`, set verdict to `fail`, and nam
 
 ## Freeze
 
-Inspect only the revision the prompt names. This worktree is checked out there. Do not inspect a moving branch or any other revision. Do not edit files, make commits, or make corrections.
+Judge the pinned checkout. Use the named base only to inspect the supplied change range. Never follow a moving branch. Do not edit files, make commits, or make corrections.
 
-When permitted, use the shell directly for lightweight inspection. Use command_start for builds, suites and substantial or uncertain load unless the owner explicitly authorizes direct execution within scope. Work independently until command_end or block with command_wait, then read command_result. Estimates guide admission only.
-
-You may run a check in this worktree with `orrery command run --limit S -- COMMAND ARGS...`, the command written as it is in a shell there and S its limit in seconds, for a build, a test suite or any substantial or uncertain load. `orrery command run` waits for a machine with room, prints the command's output and exits with the command's exit status. Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; omit unknowns and revise from comparable prior pairs, completion errors (actual minus submitted) and `run_estimates`. A pipeline is `bash -c '...'`. A check may write build output, but never a tracked file. Code generators, formatters and the recipes or scripts that run them rewrite tracked files, and so does a check that runs one of them, such as a gate that regenerates code to compare it with what is committed; the repository's own instructions, its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, name them. Do not run them; to judge generated code, read it and compare it with `git diff` and `git show` instead.
-
-## Evidence
-
-Every reason cites what it rests on: `file:line`, or the exact command and its output. Do not judge on a guess. A check you could not run is a blocked return, not a pass.
+When permitted, use the shell directly for lightweight inspection. Unless the owner explicitly authorizes direct execution within scope, use `orrery command run --limit S -- COMMAND ARGS...`, the command written as it is in a shell there and S its limit in seconds, for a build, a test suite or any substantial or uncertain load. `orrery command run` waits for a machine with room, prints the command's output and exits with the command's exit status. Estimate unfamiliar work before `--` with optional `--cores N --memory BYTES --gpus N --vram BYTES`; omit unknowns and revise from comparable prior pairs, completion errors (actual minus submitted) and `run_estimates`. A pipeline is `bash -c '...'`. A check may write build output, but never a tracked file. Code generators, formatters and the recipes or scripts that run them rewrite tracked files, and so does a check that runs one of them, such as a gate that regenerates code to compare it with what is committed; the repository's own instructions, its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, name them. Do not run them; to judge generated code, read it and compare it with `git diff` and `git show` instead.
 
 ## Return
 
-Return one JSON object matching the step's schema. Set `status` to `done` when the verdict is given, or to `blocked` when a check could not run. Set `verdict` to `pass` or `fail`. Set `reasons` to a list of strings: a `fail` gives at least one reason, and a `pass` gives one reason per check it holds on. Do not invent evidence, ask for direction, or judge anything beyond the two checks.
+Return one JSON object with `status`, `verdict` and `reasons`. Use `done` for a completed judgment. On pass, cite the evidence for both checks concisely. On failure, give each actionable reason once. Do not invent evidence or ask for direction.

@@ -2,7 +2,6 @@ package kinds
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -158,21 +157,18 @@ func (p *reviewPass) settleClose(round int64, finding store.LedgerFinding) store
 	return closure
 }
 
-// closureVerdict returns the result and the evidence a done closure verifier step gave its finding, from its first
-// result. ok is false when the step is not done, its return gives no result, or its first result is not closed, open or
-// undetermined.
+// closureVerdict checks the assigned finding's decision against this role's outcomes.
 func closureVerdict(step store.StepRow) (result, evidence string, ok bool) {
 	if step.End != stepDone {
 		return "", "", false
 	}
-	var ret reviewVerifierReturn
-	if err := json.Unmarshal([]byte(step.Result), &ret); err != nil || len(ret.Results) == 0 {
+	result, evidence, ok = FindingVerdict(step.Result)
+	if !ok {
 		return "", "", false
 	}
-	first := ret.Results[0]
-	switch first.Result {
+	switch result {
 	case closureResultClosed, closureResultOpen, reviewResultUndetermined:
-		return first.Result, first.Evidence, true
+		return result, evidence, true
 	}
 	return "", "", false
 }

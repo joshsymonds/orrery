@@ -38,6 +38,10 @@ func ReadoptCheck(
 		switch {
 		case row.Schema == VerifierSchema:
 			return VerifierCheck, nil
+		case row.Schema == wrappedVerifierSchema:
+			return WrappedVerifierCheck, nil
+		case row.Schema == DesignJudgeSchema:
+			return DesignJudgeCheck, nil
 		case row.Schema == OrchestratorSchema || row.Role == roleOrchestrator:
 			profiles, err := writers()
 			if err != nil {

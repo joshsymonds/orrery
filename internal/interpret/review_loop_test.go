@@ -106,8 +106,8 @@ const (
 const (
 	reviewLoopFindingReturn = `{"status":"done","findings":[{"id":"f1","claim":"the claim","citation":"a.go:1",` +
 		`"location":"a.go","evidence":"the evidence","verify_by":"the check"}]}`
-	reviewLoopVerifyReturn = `{"status":"done","results":[{"evidence":"a reason","result":"confirmed"}]}`
-	reviewLoopCloseFormat  = `{"status":"done","results":[{"evidence":"checked","result":"%s"}]}`
+	reviewLoopVerifyReturn = `{"status":"done","evidence":"a reason","result":"confirmed"}`
+	reviewLoopCloseFormat  = `{"status":"done","evidence":"checked","result":"%s"}`
 )
 
 // reviewLoopGapFailure is the reason of each costly end a reviewer's tries give in the gap case.

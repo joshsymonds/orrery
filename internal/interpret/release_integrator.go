@@ -1011,7 +1011,12 @@ func ReadoptCheck(
 	hosts hostexec.Hosts,
 ) func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
-		if row.Schema == TriageSchema {
+		switch row.Schema {
+		case ClosureSchema:
+			return closureCheck, nil
+		case wrappedClosureSchema:
+			return build.WrappedVerifierCheck, nil
+		case TriageSchema:
 			return readoptTriageCheck(ctx, epics, row)
 		}
 		if row.Schema != OrdinaryIntegratorSchema {

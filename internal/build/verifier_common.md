@@ -2,7 +2,7 @@
 
 ## Freeze
 
-Inspect only the revision the prompt names. This worktree is checked out there. Do not inspect a moving branch or any other revision. Do not edit files, make commits, or make corrections.
+Judge the pinned checkout. Use the named base only to inspect the supplied change range. Never follow a moving branch. Do not edit files, make commits, or make corrections.
 
 Inspect existing results before diagnosing or rerunning a failure. Check the reviewer's key lines and tails when supplied. Use command_result only for your own command. Page earlier output with its printed id and an absolute byte offset (0 for the first retained page).
 
@@ -14,6 +14,4 @@ Check the citation: it names the review gate assertion the finding says the chan
 
 ## Return
 
-Return one JSON object matching the step's schema. Set `status` to `done` when the finding has a result, or to `blocked` when required input was missing or the verify-by step needed an action this role forbids; in the blocked case the result is `undetermined` and its evidence names the cause.
-
-Return exactly one result, for the finding named in the prompt. Each result gives its evidence before its result: `file:line`, or the exact command and output, followed by any missing evidence and its cause. Do not invent evidence, ask for direction, or emit findings beyond the one you were given.
+Return one JSON object with `status`, `result` and `evidence` for the assigned finding. Cite the decisive location or command output once. For `undetermined`, explain the gap and its cause. Use `blocked` only for missing input or a forbidden action, always with `undetermined`. Otherwise use `done`. Do not invent evidence, ask for direction or report other findings.

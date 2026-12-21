@@ -58,7 +58,7 @@ func verifierFinding() store.TaskFinding {
 	}
 }
 
-func TestVerifierSchemaParsesWithStatusResultsAndThreeResults(t *testing.T) {
+func TestVerifierSchemaOffersOneDecision(t *testing.T) {
 	t.Parallel()
 	var schema struct {
 		Required   []string `json:"required"`
@@ -66,32 +66,22 @@ func TestVerifierSchemaParsesWithStatusResultsAndThreeResults(t *testing.T) {
 			Status struct {
 				Enum []string `json:"enum"`
 			} `json:"status"`
-			Results struct {
-				Items struct {
-					Required   []string `json:"required"`
-					Properties struct {
-						Result struct {
-							Enum []string `json:"enum"`
-						} `json:"result"`
-					} `json:"properties"`
-				} `json:"items"`
-			} `json:"results"`
+			Result struct {
+				Enum []string `json:"enum"`
+			} `json:"result"`
 		} `json:"properties"`
 	}
 	if err := json.Unmarshal([]byte(VerifierSchema), &schema); err != nil {
 		t.Fatalf("VerifierSchema does not parse: %v", err)
 	}
-	if want := []string{"status", "results"}; !slices.Equal(schema.Required, want) {
+	if want := []string{"status", "result", "evidence"}; !slices.Equal(schema.Required, want) {
 		t.Errorf("required = %q, want %q", schema.Required, want)
 	}
 	if want := []string{"done", "blocked"}; !slices.Equal(schema.Properties.Status.Enum, want) {
 		t.Errorf("status enum = %q, want %q", schema.Properties.Status.Enum, want)
 	}
-	if want := []string{"id", "evidence", "result"}; !slices.Equal(schema.Properties.Results.Items.Required, want) {
-		t.Errorf("result required = %q, want %q", schema.Properties.Results.Items.Required, want)
-	}
 	want := []string{"confirmed", "dropped", "undetermined"}
-	if got := schema.Properties.Results.Items.Properties.Result.Enum; !slices.Equal(got, want) {
+	if got := schema.Properties.Result.Enum; !slices.Equal(got, want) {
 		t.Errorf("result enum = %q, want %q", got, want)
 	}
 }
@@ -191,36 +181,22 @@ func TestVerifierStartEpicSubjectNamesEpicAndEveryRequirement(t *testing.T) {
 
 func TestVerifierCheckAcceptsExactlyOneResult(t *testing.T) {
 	t.Parallel()
-	value := json.RawMessage(`{"status":"done","results":[{"id":"F7","evidence":"brief.go:42","result":"confirmed"}]}`)
+	value := json.RawMessage(`{"status":"done","evidence":"brief.go:42","result":"confirmed"}`)
 	if got := VerifierCheck(t.Context(), value); got != nil {
 		t.Fatalf("VerifierCheck(t.Context(), one result) = %q, want nil", got)
 	}
 }
 
-func TestVerifierCheckRefusesAnyCountOtherThanOne(t *testing.T) {
+func TestVerifierCheckRefusesInvalidDecision(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name  string
-		value string
-		want  string
-	}{
-		{"no results key", `{"status":"done"}`, "results: want exactly one result, got 0"},
-		{"empty results", `{"status":"done","results":[]}`, "results: want exactly one result, got 0"},
-		{
-			"two results",
-			`{"status":"done","results":[{"id":"F7","evidence":"a","result":"dropped"},` +
-				`{"id":"F8","evidence":"b","result":"dropped"}]}`,
-			"results: want exactly one result, got 2",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := VerifierCheck(t.Context(), json.RawMessage(tt.value))
-			if len(got) != 1 || got[0] != tt.want {
-				t.Fatalf("VerifierCheck = %q, want [%q]", got, tt.want)
-			}
-		})
+	for _, raw := range []string{
+		`{"status":"done","results":[{"id":"another","result":"confirmed","evidence":"elsewhere"}]}`,
+		`{"status":"done","result":"confirmed","evidence":" "}`,
+		`{"status":"blocked","result":"confirmed","evidence":"missing input"}`,
+	} {
+		if got := VerifierCheck(t.Context(), json.RawMessage(raw)); len(got) == 0 {
+			t.Errorf("accepted %s", raw)
+		}
 	}
 }
 

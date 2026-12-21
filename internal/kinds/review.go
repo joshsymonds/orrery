@@ -188,12 +188,27 @@ type reviewGateReturn struct {
 	} `json:"results"`
 }
 
-// reviewVerifierReturn is the part of a verifier's kept return the review reads: the results it gave its finding.
-type reviewVerifierReturn struct {
-	Results []struct {
-		Evidence string `json:"evidence"`
+// FindingVerdict reads the decision on the step's assigned finding. Earlier steps
+// used a single-entry array. Its echoed ID never selected the target.
+func FindingVerdict(raw string) (result, evidence string, ok bool) {
+	type decision struct {
 		Result   string `json:"result"`
-	} `json:"results"`
+		Evidence string `json:"evidence"`
+	}
+	var ret struct {
+		decision
+		Results []decision `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(raw), &ret); err != nil {
+		return "", "", false
+	}
+	if ret.Results != nil {
+		if len(ret.Results) != 1 || ret.Result != "" {
+			return "", "", false
+		}
+		return ret.Results[0].Result, ret.Results[0].Evidence, true
+	}
+	return ret.Result, ret.Evidence, ret.Result != "" && strings.TrimSpace(ret.Evidence) != ""
 }
 
 // reviewFailedFindings returns the findings of a gate return that finished and failed with findings: its status is done,
@@ -263,21 +278,18 @@ func reviewIsReviewerVerdict(step store.StepRow) bool {
 	return false
 }
 
-// reviewVerifierVerdict returns the result and the evidence a done verifier step gave its finding, from its first result.
-// ok is false when the step is not done, its return gives no result, or its first result is not confirmed, dropped or
-// undetermined.
+// reviewVerifierVerdict checks the assigned finding's decision against this role's outcomes.
 func reviewVerifierVerdict(step store.StepRow) (result, evidence string, ok bool) {
 	if step.End != stepDone {
 		return "", "", false
 	}
-	var ret reviewVerifierReturn
-	if err := json.Unmarshal([]byte(step.Result), &ret); err != nil || len(ret.Results) == 0 {
+	result, evidence, ok = FindingVerdict(step.Result)
+	if !ok {
 		return "", "", false
 	}
-	first := ret.Results[0]
-	switch first.Result {
+	switch result {
 	case reviewResultConfirmed, reviewResultDropped, reviewResultUndetermined:
-		return first.Result, first.Evidence, true
+		return result, evidence, true
 	}
 	return "", "", false
 }
