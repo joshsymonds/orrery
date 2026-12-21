@@ -584,7 +584,8 @@ func (v *verifier) joint(ctx context.Context, req *v1.ProofRecord, expectation s
 		return encode("joint ruling", out)
 	}
 	r, err := v.review(ctx, req.GetRequest().GetReceiver(), &v1.ProofRecord_Review{
-		ObservationIds: []string{app.GetObservationId()}, ExpectationIds: []string{expectation},
+		ObservationIds: []string{req.GetRequest().GetApplicability().GetObservationId()},
+		ExpectationIds: []string{expectation},
 	})
 	if err != nil {
 		return nil, err
