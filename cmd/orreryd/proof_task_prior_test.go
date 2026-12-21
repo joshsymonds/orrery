@@ -469,3 +469,97 @@ func TestWriterPriorUnmeasuredRound(t *testing.T) {
 		t.Fatalf("lost reviewed receipt on registration: %v", err)
 	}
 }
+
+type interruptedWriterReview struct{ proof.StageService }
+
+func (interruptedWriterReview) CompleteStage(context.Context, proof.RunAuthority, proof.StageProgress) error {
+	return context.Canceled
+}
+
+func TestWriterPriorInterruptedWithdrawal(t *testing.T) {
+	ctx := t.Context()
+	s := measuredWriter(t)
+	due := []string{"android-jvm-test"}
+	s.placement.coverage = map[string][]string{"android": due}
+	s.placement.finish = true
+	if err := s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil); err != nil {
+		t.Fatal(err)
+	}
+	first := s.key.Activation
+	nextWriterCandidate(t, s, "second")
+	offers := reuseWriterPriors(s, "")
+	drive := func() error {
+		return s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+	}
+	service := s.driver.StageService
+	s.driver.StageService = interruptedWriterReview{service}
+	if err := drive(); !errors.Is(err, context.Canceled) || offers.Load() != 1 {
+		t.Fatalf("stop after selecting reuse: %v, offers %d", err, offers.Load())
+	}
+	s.driver.StageService = service
+	if err := s.p.st.InvalidateStage(ctx, s.a, first, "withdrawn during interruption"); err != nil {
+		t.Fatal(err)
+	}
+	if err := drive(); err != nil || s.placement.launches.Load() != 2 {
+		t.Fatalf("replacement: %v, launches %d", err, s.placement.launches.Load())
+	}
+}
+
+func TestWriterPriorOverlap(t *testing.T) {
+	for _, timing := range []string{"during selection", "after settlement"} {
+		t.Run(timing, func(t *testing.T) {
+			ctx := t.Context()
+			s := measuredWriter(t)
+			due := []string{"android-jvm-test"}
+			s.placement.coverage = map[string][]string{"android": due}
+			drive := func() error {
+				return s.driver.RunBinding(ctx, s.a, s.spec, s.binding, *s.pin, "", due, nil)
+			}
+			a := s.a
+			if err := drive(); !errors.Is(err, proof.ErrUnavailable) {
+				t.Fatalf("hold A: %v", err)
+			}
+			s.spec.Round = 0
+			nextWriterCandidate(t, s, "B")
+			s.placement.finish = true
+			if err := drive(); err != nil {
+				t.Fatal(err)
+			}
+			delayedFailure := func() error {
+				s.placement.failed = due[0]
+				err := s.runs.Resume(ctx, a)
+				s.placement.failed = ""
+				return err
+			}
+			s.spec.Round = 0
+			nextWriterCandidate(t, s, "C")
+			offers := reuseWriterPriors(s, "")
+			model := s.runs.Services.Model
+			var fired atomic.Bool
+			s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+				r, err := model.Decide(ctx, j)
+				if timing == "during selection" && offers.Load() == 1 && !fired.Swap(true) {
+					if failErr := delayedFailure(); failErr != nil {
+						return nil, failErr
+					}
+				}
+				return r, err
+			})
+			if err := drive(); err != nil {
+				t.Fatal(err)
+			}
+			want := int64(3)
+			if timing == "after settlement" {
+				want = 2
+				if err := delayedFailure(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+			if err != nil || offers.Load() != 1 || s.placement.launches.Load() != want ||
+				!groupRow(rows, due[0]).Resolved() {
+				t.Fatalf("C: %v, offers %d launches %d want %d", err, offers.Load(), s.placement.launches.Load(), want)
+			}
+		})
+	}
+}

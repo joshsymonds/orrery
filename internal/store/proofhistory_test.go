@@ -190,7 +190,10 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 		"UPDATE proof_activations SET activation_key='wrong-digest' WHERE activation_key=$1",
 		activation.Key(),
 	)
-	if _, err = g.writerStages(t.Context(), true); !errors.Is(err, proof.ErrIntegrity) {
+	if gates, offerErr := g.writerStages(t.Context(), true); offerErr != nil || len(gates) != 0 {
+		t.Fatalf("corrupt registration should prevent offers and permit fresh execution: %v, %d", offerErr, len(gates))
+	}
+	if _, err = g.writerStages(t.Context(), false); !errors.Is(err, proof.ErrIntegrity) {
 		t.Fatalf("registration digest mismatch: %v", err)
 	}
 }
