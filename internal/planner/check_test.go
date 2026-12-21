@@ -460,6 +460,9 @@ func TestParseRoundTripsValidReturn(t *testing.T) {
 		}},
 		Outcome: "work",
 	}
+	// Wire-required lists must round-trip as empty arrays even without entries.
+	want.Tasks[0].Contributes = []string{}
+	want.Tasks[0].TestChanges = []string{}
 	raw, err := json.Marshal(want)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
