@@ -297,8 +297,8 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, action Plan
 				children = seqs
 			}
 			next := TaskSplits{task: children}.resolve(dependsOn, 1)
-			if err := writeDependencies(ctx, queries, epic, row.Seq, next); err != nil {
-				return err
+			if opErr := writeDependencies(ctx, queries, epic, row.Seq, next); opErr != nil {
+				return opErr
 			}
 		}
 		if moveErr := rewireTaskWait(ctx, queries, row, task, splits); moveErr != nil {

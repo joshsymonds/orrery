@@ -69,8 +69,8 @@ func readProgressTasks(ctx context.Context, q *sqlcgen.Queries, row *ChangeRow) 
 		}
 		task.Rungs = byTask[task.Seq]
 		if task.Status == taskDone && !task.OrdinaryCaptures() {
-			if err := loadProofRuns(ctx, q, &task); err != nil {
-				return err
+			if opErr := loadProofRuns(ctx, q, &task); opErr != nil {
+				return opErr
 			}
 		}
 		row.Tasks = append(row.Tasks, task)

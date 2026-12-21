@@ -151,12 +151,33 @@ func (g dependencyGraph) checkOrder(actions []EpicActionInput, retired, revised 
 // A writer may have started during the turn. Inserting a well-formed
 // request still preserves independent tasks and decisions in that turn.
 func (g dependencyGraph) checkConsumers(actions []EpicActionInput) error {
-	for _, a := range actions {
-		for _, seq := range a.consumers() {
-			task := g[seq]
-			if task == nil || task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "" {
-				return fmt.Errorf("task T%d needs an open, unstarted try", seq)
-			}
+	for i, a := range actions {
+		if err := g.checkCurrent(a); err != nil {
+			return fmt.Errorf("actions[%d] %s: %w", i, a.Kind, err)
+		}
+	}
+	return nil
+}
+
+func (g dependencyGraph) checkCurrent(a EpicActionInput) error {
+	if a.Kind == ActionSplit && a.editsDependencies() {
+		parent := g[a.Task]
+		if parent.Status != taskOpen {
+			return fmt.Errorf("split needs an open task")
+		}
+		if err := checkSplitClaims(PlannerAction{EpicActionInput: a}, parent.Requirements); err != nil {
+			return err
+		}
+	}
+	for _, seq := range a.DependsOn {
+		if status := g[seq].Status; status != taskOpen && status != taskDone {
+			return fmt.Errorf("depends_on names unavailable T%d; use an open or done task", seq)
+		}
+	}
+	for _, seq := range a.consumers() {
+		task := g[seq]
+		if task == nil || task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "" {
+			return fmt.Errorf("task T%d needs an open, unstarted try", seq)
 		}
 	}
 	return nil
@@ -196,7 +217,7 @@ func (g dependencyGraph) revise(a EpicActionInput, retired, revised map[int64]bo
 	for _, seq := range a.DependsOn {
 		task := g[seq]
 		switch {
-		case seq <= 0 || task == nil || retired[seq] || task.Status != taskOpen && task.Status != taskDone:
+		case seq <= 0 || task == nil || retired[seq]:
 			return fmt.Errorf("depends_on names unavailable T%d; use an open or done task", seq)
 		case seen[seq]:
 			return fmt.Errorf("depends_on repeats T%d", seq)
@@ -241,14 +262,11 @@ func (g dependencyGraph) checkCycle(target int64) error {
 
 func (g dependencyGraph) checkSelections(a EpicActionInput, retired, revised map[int64]bool) error {
 	parent := g[a.Task]
-	if parent == nil || parent.Status != taskOpen || len(a.Split) < minSplitDescendants {
+	if parent == nil || len(a.Split) < minSplitDescendants {
 		return fmt.Errorf("split needs an open task and at least two children")
 	}
 	action := PlannerAction{EpicActionInput: a}
 	if err := checkSplitFiles(action); err != nil {
-		return err
-	}
-	if err := checkSplitClaims(action, parent.Requirements); err != nil {
 		return err
 	}
 	for _, dep := range a.Dependents {
@@ -371,7 +389,7 @@ func recheckDependencyEdit(ctx context.Context, q *sqlcgen.Queries, head sqlcgen
 	if err != nil {
 		return err
 	}
-	if checkErr := graph.checkConsumers([]EpicActionInput{action.EpicActionInput}); checkErr != nil {
+	if checkErr := graph.checkCurrent(action.EpicActionInput); checkErr != nil {
 		return RefusalError(checkErr.Error())
 	}
 	if stepErr := checkDependencySteps(ctx, q, action.Epic, action.consumers()); stepErr != nil {

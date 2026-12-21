@@ -129,8 +129,8 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 		return fmt.Errorf("read agreement link: %w", err)
 	}
 	if p.Contract != "" {
-		if err := p.readChangeHolds(ctx, tx); err != nil {
-			return err
+		if opErr := p.readChangeHolds(ctx, tx); opErr != nil {
+			return opErr
 		}
 	}
 	wait, found, err := standingWaitIn(ctx, sqlcgen.New(tx), p.Change)
@@ -140,11 +140,11 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 	if found {
 		p.StandingWait = &wait
 	}
-	if err := p.readStarts(ctx, tx, change.Tasks); err != nil {
-		return err
+	if opErr := p.readStarts(ctx, tx, change.Tasks); opErr != nil {
+		return opErr
 	}
-	if err := p.readTasks(ctx, tx, change); err != nil {
-		return err
+	if opErr := p.readTasks(ctx, tx, change); opErr != nil {
+		return opErr
 	}
 	return p.readReceipts(ctx, tx, change.Tasks)
 }

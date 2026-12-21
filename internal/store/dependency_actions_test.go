@@ -405,3 +405,28 @@ func TestDependencyReviewDoneButNotIntegrated(t *testing.T) {
 		t.Fatalf("blocked %v", got)
 	}
 }
+
+func TestDependencyReviewChangedPrerequisite(t *testing.T) {
+	t.Parallel()
+	s := dependencyStore(t)
+	ctx := t.Context()
+	if _, err := s.fixtureExec(
+		ctx,
+		"UPDATE epic_tasks SET status='gap' WHERE epic=$1 AND seq=4",
+		climbEpic,
+	); err != nil {
+		t.Fatal(err)
+	}
+	actions := storeActions(t, s, climbEpic, dependencyRevision(3, []int64{4}), dependencyRevision(2, []int64{1}))
+	for _, action := range actions {
+		if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state, _ := ladderApproachState(t, s, actions[0]); state != actionRefused {
+		t.Fatalf("stale prerequisite: %s", state)
+	}
+	if got := climbTaskOf(ctx, t, s, 2).DependsOn; !slices.Equal(got, []int64{1}) {
+		t.Fatalf("lost sibling: %v", got)
+	}
+}
