@@ -335,3 +335,26 @@ func TestProofApplicationVerifyBindsWriter(t *testing.T) {
 		t.Fatalf("%d authorizations ran outside the write's transaction", policy.unbound)
 	}
 }
+
+// A strict application, its decision, result and review all refer to the
+// same request, under one write fence. A later transaction has new authority.
+func TestProofApplicationOncePerWrite(t *testing.T) {
+	f, in := applicationFixture(t, false)
+	e := prepareApplication(t, f, in)
+	review := f.review(f.primary, e.Observation.Id, traceOK)
+	review[0].GetRequest().GetReview().ApplicabilityId = in.Records[2].Id
+	in.Records = append(in.Records, review...)
+	counter := new(readCounter)
+	f.store.observer = counter
+	if _, err := f.store.AppendAuthorizedProofs(t.Context(), new(traceAccess).access(), in); err != nil {
+		t.Fatal(err)
+	}
+	if got := counter.evidenceReads(); got != 2 {
+		t.Errorf("got %d evidence reads, want one run and one artifact listing", got)
+	}
+	err := f.store.CheckProofApplication(t.Context(), (&traceAccess{denyBytes: true}).access(),
+		"writer", "nextapplied", f.primary)
+	if !errors.Is(err, proof.ErrForbidden) {
+		t.Fatalf("later transaction with revoked access: %v", err)
+	}
+}

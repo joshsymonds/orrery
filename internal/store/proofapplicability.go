@@ -223,6 +223,23 @@ func (graph *proofGraph) applicationEvidence(
 	ctx context.Context,
 	req *v1.ProofRecord_Request,
 ) (proof.ApplicationEvidence, error) {
+	// The request, decision, result, linked review and link can each reach
+	// the same immutable request. Share only its checked inputs inside this
+	// validation batch. Every decision and result still validates its own
+	// bindings and verdict. A later append or read starts with fresh authority.
+	if checked, ok := graph.applications[req]; ok {
+		return checked, nil
+	}
+	chain, err := graph.resolveApplicationEvidence(ctx, req)
+	if err == nil && graph.applications != nil {
+		graph.applications[req] = chain
+	}
+	return chain, err
+}
+
+func (graph *proofGraph) resolveApplicationEvidence(
+	ctx context.Context, req *v1.ProofRecord_Request,
+) (proof.ApplicationEvidence, error) {
 	var chain proof.ApplicationEvidence
 	app := req.GetApplicability()
 	if err := graph.applicationReceiver(ctx, req); err != nil {
@@ -363,7 +380,8 @@ func (graph *proofGraph) resolveObligation(
 ) (proof.ApplicationSide, error) {
 	manifest := side.Manifest.GetManifest()
 	for key, row := range graph.nodes {
-		if graph.local(key, "obligation") && proto.Equal(row.GetObligation().GetConsumer(), consumer) {
+		if row.GetObligation() != nil && proto.Equal(row.GetObligation().Consumer, consumer) &&
+			graph.local(key, "obligation") {
 			if side.Obligation != nil {
 				return side, proof.ErrConflict
 			}

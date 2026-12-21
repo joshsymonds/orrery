@@ -115,6 +115,7 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
+	applications   map[*v1.ProofRecord_Request]proof.ApplicationEvidence
 	writerLog      *slog.Logger
 	writerGap      string
 	writerKey      proof.StageKey
@@ -307,9 +308,11 @@ func (g *proofGraph) validateBatch(ctx context.Context) error {
 	// bytes once per distinct file, digest and size before persisting.
 	batch := &proofBlobBatch{seen: make(map[proofBlob]bool)}
 	g.batchBlobs = batch
+	g.applications = make(map[*v1.ProofRecord_Request]proof.ApplicationEvidence)
 	defer func() {
 		*batch = proofBlobBatch{}
 		g.batchBlobs = nil
+		g.applications = nil
 	}()
 	for _, record := range g.in.Records {
 		for _, id := range record.SupersedesIds {
