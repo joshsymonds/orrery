@@ -828,6 +828,10 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 			Risks:       sel.Risks,
 			Prior:       selectionPriorIDs(j),
 		}
+		if _, detail, ok := strings.Cut(req.Reason, "This take_main precedes"); ok {
+			row.Exclusion = true
+			row.Risks = append(slices.Clone(row.Risks), "This take_main precedes"+detail)
+		}
 		rows[i] = row
 	}
 	summary := proto.CloneOf(first)

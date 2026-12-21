@@ -134,16 +134,8 @@ func (d ProofStageDriver) Drive(
 	out := make([]StageOutcome, len(in.Members))
 	o := &offers{d: d, auth: auth, key: key, in: in, out: out, errs: make([]error, len(out))}
 	o.review = d.Runs.reviewGroup(ctx, auth, key, in)
-	flush := func() { o.flush(ctx, false) }
 	pending := o.prepareSelections(ctx)
-	d.decidePending(ctx, key, pending, flush, func(p pendingSelection, answer *proof.Record, err error) {
-		if err == nil && o.collectPrior(ctx, p, answer) {
-			return
-		}
-		i := p.index
-		o.errs[i] = d.applySelection(ctx, key, in, p, answer, err, &out[i])
-		o.queue(i)
-	})
+	o.decideSelections(ctx, pending)
 	o.assessPriors(ctx)
 	o.flush(ctx, true)
 	// Nothing launches after the final flush. Release every member that never launched before waiting.
@@ -417,11 +409,33 @@ func sharedSet(key proof.StageKey, in StageInventory, idxs []int) proof.MemberSe
 	}
 }
 
-// applySelection settles one judged selection. No run can satisfy a reader the
-// manifest excludes, so any outcome that would schedule one, whether an explicit run,
-// a malformed answer or an uncertain exclusion, gets one focused reassessment on the
-// same model channel. If that still does not settle it, the selection is neither
-// filed nor offered, and the planner is told the gap.
+// A run cannot satisfy an excluded reader. Give the same verifier one
+// focused reassessment of the unresolved rows together, preserving each
+// row's reason and doubts. Never file or offer an unsettled exclusion.
+func (o *offers) decideSelections(ctx context.Context, pending []pendingSelection) {
+	flush := func() { o.flush(ctx, false) }
+	var reassess []pendingSelection
+	o.d.decidePending(ctx, o.key, pending, flush, func(p pendingSelection, answer *proof.Record, err error) {
+		if err == nil && o.collectPrior(ctx, p, answer) {
+			return
+		}
+		i := p.index
+		out := &o.out[i]
+		o.d.choose(ctx, &p.driver, o.in.Floor, p.member, answer, err, out, o.in.Binding.Scope.Fresh, p.excluded)
+		if p.excluded && out.Choice.GetAction() == string(kinds.ActRun) {
+			reassess = append(reassess, p.focusExclusion(answer, out))
+			*out = StageOutcome{}
+			return
+		}
+		o.errs[i] = o.d.commitSelection(ctx, o.key, p, out)
+		o.queue(i)
+	})
+	o.d.decidePending(ctx, o.key, reassess, flush, func(p pendingSelection, answer *proof.Record, err error) {
+		o.errs[p.index] = o.d.applySelection(ctx, o.key, o.in, p, answer, err, &o.out[p.index])
+	})
+}
+
+// applySelection settles a prior review or a focused reader reassessment.
 func (d ProofStageDriver) applySelection(
 	ctx context.Context,
 	key proof.StageKey,
@@ -432,14 +446,7 @@ func (d ProofStageDriver) applySelection(
 	out *StageOutcome,
 ) error {
 	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
-	if !p.excluded || out.Choice.GetAction() != string(kinds.ActRun) {
-		return d.commitSelection(ctx, key, p, out)
-	}
-	answer, err = d.reassessExclusion(ctx, key, p, answer, out)
-	*out = StageOutcome{}
-	d.choose(ctx, &p.driver, in.Floor, p.member, answer, err, out, in.Binding.Scope.Fresh, p.excluded)
-	if out.Choice.GetAction() == string(kinds.ActRun) {
-		// Nothing was scheduled or credited. The planner receives the gap instead.
+	if p.excluded && out.Choice.GetAction() == string(kinds.ActRun) {
 		out.Choice = nil
 		out.Gap = unsettledExclusion(p.member, answer, err)
 		return fmt.Errorf(
@@ -463,20 +470,11 @@ func exclusionProposal(member StageMember, answer *proof.Record) *v1.ProofRecord
 	return choices[0]
 }
 
-// reassessExclusion asks the same model channel once more, focused on the exclusion
-// the first answer did not settle and carrying its doubts. The model rules on it;
-// code does not. out holds the first outcome, as chosen from that answer.
-func (d ProofStageDriver) reassessExclusion(
-	ctx context.Context,
-	key proof.StageKey,
-	p pendingSelection,
-	first *proof.Record,
-	out *StageOutcome,
-) (*proof.Record, error) {
+func (p pendingSelection) focusExclusion(first *proof.Record, out *StageOutcome) pendingSelection {
 	req := proto.CloneOf(p.judgment.Request)
-	req.Reason += ". Focused reassessment: the first answer did not settle this exclusion"
+	focus := "Focused reassessment: the first answer did not settle this exclusion"
 	if reason := out.Choice.GetReason(); reason != "" {
-		req.Reason += ": " + reason
+		focus += ": " + reason
 	}
 	doubt := slices.Concat(
 		first.GetUncertainties(),
@@ -484,10 +482,13 @@ func (d ProofStageDriver) reassessExclusion(
 		out.Choice.GetCoverage().GetGaps(),
 	)
 	if len(doubt) > 0 {
-		req.Reason += ". Doubts: " + strings.Join(doubt, "; ")
+		focus += ". Doubts: " + strings.Join(doubt, "; ")
 	}
-	req.Reason += ". Choose inapplicable only if the measured manifest establishes this exact exclusion with no remaining uncertainty. Otherwise explain what evidence is missing."
-	return d.DecideStage(ctx, p.driver.auth, key, proof.Judgment{Request: req, Citations: p.judgment.Citations})
+	focus += ". Choose inapplicable only if the measured manifest establishes this exact exclusion with no remaining uncertainty. Otherwise explain what evidence is missing."
+	req.Reason += ". " + focus
+	p.judgment.Request = req
+	p.focused = true
+	return p
 }
 
 func unsettledExclusion(member StageMember, answer *proof.Record, err error) string {
@@ -522,38 +523,19 @@ type selectionModel interface {
 func (d ProofStageDriver) decidePending(
 	ctx context.Context,
 	key proof.StageKey,
-	all []pendingSelection,
+	pending []pendingSelection,
 	flush func(),
 	apply func(pendingSelection, *proof.Record, error),
 ) {
-	// A focused reassessment carries the doubts of the selection it replaces. Batch
-	// rows hold only the inventory, so such a selection is judged alone.
-	var pending, focused []pendingSelection
-	for _, p := range all {
-		if p.focused {
-			focused = append(focused, p)
-			continue
-		}
-		pending = append(pending, p)
-	}
-	d.decideEach(ctx, key, focused, flush, apply)
-	model, ok := d.Runs.Services.Model.(selectionModel)
-	if len(pending) < 2 || !ok {
-		d.decideEach(ctx, key, pending, flush, apply)
+	if len(pending) == 0 {
 		return
 	}
-	d.decideBatch(ctx, model, pending, flush, apply)
-}
-
-// decideEach judges each selection alone, flushing queued runs before each model call.
-func (d ProofStageDriver) decideEach(
-	ctx context.Context,
-	key proof.StageKey,
-	all []pendingSelection,
-	flush func(),
-	apply func(pendingSelection, *proof.Record, error),
-) {
-	for _, p := range all {
+	if model, ok := d.Runs.Services.Model.(selectionModel); ok && len(pending) > 1 {
+		flush()
+		d.decideBatch(ctx, model, pending, flush, apply)
+		return
+	}
+	for _, p := range pending {
 		flush()
 		answer, err := d.DecideStage(ctx, p.driver.auth, key, p.judgment)
 		apply(p, answer, err)
@@ -572,6 +554,13 @@ func (d ProofStageDriver) decideBatch(
 	js := make([]proof.Judgment, len(pending))
 	for i, p := range pending {
 		js[i] = p.judgment
+		if p.focused {
+			// Batched prompts use the index instead of the full request.
+			// Carry this row's earlier reasoning and doubts with it.
+			js[i].Request = proto.CloneOf(p.judgment.Request)
+			sel := js[i].Request.GetRequest().GetSelection()
+			sel.Risks = append(sel.Risks, js[i].Request.Reason)
+		}
 	}
 	answers, err := model.DecideSelections(ctx, js)
 	settle := func(i int) {
