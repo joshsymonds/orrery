@@ -32,15 +32,13 @@ const (
 
 var findingCommitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// observe runs the commit the writer's return raw names afresh and records the run as name.
-func (f *findingPlay) observe(ctx context.Context, t *turn, name, base string, raw []byte) (findingRun, error) {
-	var ret struct {
-		Commit string `json:"commit"`
+// Observe the writer's actual HEAD independently of the returned status.
+func (f *findingPlay) observe(ctx context.Context, t *turn, name, base string) (findingRun, error) {
+	head, err := findingGit(t, "rev-parse", "HEAD")
+	if err != nil {
+		return findingRun{}, err
 	}
-	if err := json.Unmarshal(raw, &ret); err != nil {
-		return findingRun{}, fmt.Errorf("finding: the writer's return: %w", err)
-	}
-	run, err := findingObserve(ctx, f.d.rt.Repo, base, ret.Commit)
+	run, err := findingObserve(ctx, f.d.rt.Repo, base, head)
 	if err != nil {
 		return findingRun{}, err
 	}

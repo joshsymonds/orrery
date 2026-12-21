@@ -289,7 +289,7 @@ func findingWork(events []journeys.Event) bool {
 	budget["prompt/planner"]++
 	budget["start/implementer"]++
 	budget["prompt/implementer"]++
-	budget["implementer/git"] += 5
+	budget["implementer/git"] += 6 // Includes the first independently observed task HEAD.
 	budget["implementer/tee"]++
 	budget["start/"+findingReviewer], budget["prompt/"+findingReviewer] = 2, 2
 	budget[findingReviewer+"/git"] = 2 + 6

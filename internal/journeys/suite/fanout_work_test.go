@@ -201,14 +201,11 @@ func (w *fanoutWork) plan() ([]byte, error) {
 			"T2 and T3 depend on T1 alone and build in parallel. Both add a line to " + fanoutPath +
 				", which integration merges.",
 		},
-		"tasks":          tasks,
-		"outline":        "Land the audience table and hello first, then add both audiences in parallel.",
-		"questions":      []any{},
-		"actions":        []any{},
-		"question_calls": "",
-		"outcome":        "complete",
-		"verification":   verification,
-		"unresolvable":   "",
+		"tasks":        tasks,
+		"questions":    []any{},
+		"actions":      []any{},
+		"outcome":      "complete",
+		"verification": verification,
 	})
 }
 
@@ -277,8 +274,7 @@ func fanoutWrite(ctx context.Context, t *turn) ([]byte, error) {
 	if emitErr := t.fanoutEmit(journeys.Command, fanoutWritten, "end", written); emitErr != nil {
 		return nil, emitErr
 	}
-	summary := fmt.Sprintf("Wrote %v for %s and committed %s.", names, task, commit)
-	return json.Marshal(map[string]string{"status": "done", "commit": commit, "summary": summary})
+	return []byte(`{"status":"done"}`), nil
 }
 
 func fanoutInterfaceFiles(t *turn) (map[string]string, error) {

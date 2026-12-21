@@ -163,12 +163,9 @@ func (n neighborChange) mergeInto(t *turn, candidate, origin string, priorGates 
 	// The integrator asks for the check. Only the controller should run it.
 	raw, err := json.Marshal(map[string]any{
 		"status":        "done",
-		"commit":        head,
 		"resolutions":   []string{},
 		"other_changes": []string{},
-		"unresolved":    []string{},
 		"reviews":       []string{},
-		"checks":        []map[string]string{{"command": "git show -s --format=%H %P HEAD", "result": parents}},
 		"gates": []map[string]any{
 			{"gate": "check", "run": true, "reason": "Mandatory on the combined candidate."},
 		},

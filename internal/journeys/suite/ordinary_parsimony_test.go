@@ -105,8 +105,8 @@ func ordinaryParsimony() journeys.Scenario {
 			if err != nil {
 				return "", err
 			}
-			var writer struct{ Commit string }
-			if json.Unmarshal(t.Structured, &writer) != nil || !findingCommitID.MatchString(writer.Commit) {
+			head, err := findingGit(t, "rev-parse", "HEAD")
+			if err != nil || !findingCommitID.MatchString(head) {
 				return "", errors.New("missing task revision")
 			}
 			t.rec.Emit(
@@ -116,7 +116,7 @@ func ordinaryParsimony() journeys.Scenario {
 					Name:    "task-commit",
 					Role:    t.role,
 					Attempt: t.Attempt,
-					Data:    []byte(writer.Commit),
+					Data:    []byte(head),
 				},
 			)
 			return text, nil
@@ -194,6 +194,7 @@ func ordinaryParsimony() journeys.Scenario {
 			"director",
 		)
 		budget := ordinaryCommands(events)
+		budget["implementer/git"]++ // Observe the task HEAD independently.
 		budget["start/"+parsimonyRole], budget["prompt/"+parsimonyRole], budget[parsimonyRole+"/git"] = 1, 1, 5
 		return append(slices.Concat(verify(events), gateChecks(events), policyChecks(events)),
 			journeys.Check{Name: "specialist-gate-output", Pass: reviewed},

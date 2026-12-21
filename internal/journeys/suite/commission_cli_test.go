@@ -207,13 +207,7 @@ func (d *delivery) writeCLI(t *turn) ([]byte, error) {
 			Data:    []byte(rev),
 		},
 	)
-	return json.Marshal(
-		map[string]string{
-			"status":  "done",
-			"summary": "Reproduced invalid JSON in " + brief.receipt + " and switched to encoding/json. Added a plain greeting example.",
-			"commit":  rev,
-		},
-	)
+	return []byte(`{"status":"done"}`), nil
 }
 
 func taskReview(ctx context.Context, t *turn) ([]byte, error) {

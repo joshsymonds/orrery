@@ -291,13 +291,7 @@ func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool, waitF
 			return nil, errors.New("missing " + waitFor)
 		}
 	}
-	return json.Marshal(
-		map[string]string{
-			"status":  "done",
-			"commit":  head,
-			"summary": "Corrected " + name + " and committed the witness that failed at " + base,
-		},
-	)
+	return []byte(`{"status":"done"}`), nil
 }
 
 func overlapBaseline(prompt, base, name string) bool {
@@ -581,10 +575,9 @@ func overlapShipping(t *turn) (string, error) {
 	}
 	raw, err := json.Marshal(
 		map[string]any{
-			"status":     "done",
-			"members":    []string{director.ChangeID},
-			"reconsider": 0,
-			"reason":     "Publish the ready greeting while farewell is still in development.",
+			"status":  "done",
+			"members": []string{director.ChangeID},
+			"reason":  "Publish the ready greeting while farewell is still in development.",
 		},
 	)
 	t.Structured = raw

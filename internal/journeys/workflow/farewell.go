@@ -136,16 +136,13 @@ func farewellPlan(overlap bool) ([]byte, error) {
 		return nil, fmt.Errorf("workflow: encode farewell verification: %w", err)
 	}
 	raw, err := json.Marshal(map[string]any{
-		"verification":   string(verification),
-		keyStatus:        statusDone,
-		"decisions":      []string{decision, redAtBase},
-		"tasks":          []*planner.Task{task},
-		"outline":        "One task makes farewell() say goodbye after the greeting, proven by " + FarewellTest + ".",
-		"questions":      []any{},
-		"actions":        []any{},
-		"question_calls": "",
-		"outcome":        "complete",
-		"unresolvable":   "",
+		"verification": string(verification),
+		keyStatus:      statusDone,
+		"decisions":    []string{decision, redAtBase},
+		"tasks":        []*planner.Task{task},
+		"questions":    []any{},
+		"actions":      []any{},
+		"outcome":      "complete",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode the farewell planner return: %w", err)
@@ -155,7 +152,7 @@ func farewellPlan(overlap bool) ([]byte, error) {
 
 // WriteFarewell is the farewell writer's turn. It checks that the working tree is clean, that greeting() at HEAD
 // returns "hello" and that farewell() at HEAD returns the greeting alone, then writes FarewellFixed and FarewellWitness,
-// commits both and returns a done implementer return naming the commit. Any other start is an error, with nothing
+// commits both and returns done. Any other start is an error, with nothing
 // written.
 func WriteFarewell(call Call) ([]byte, error) {
 	dirty, err := gitRun(call, "status", "--porcelain")
@@ -188,17 +185,7 @@ func WriteFarewell(call Call) ([]byte, error) {
 	if _, err = gitRun(call, "commit", "--quiet", "--message", "Say goodbye after the greeting"); err != nil {
 		return nil, err
 	}
-	commit, err := gitRun(call, "rev-parse", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	summary := fmt.Sprintf("Made farewell() in %s, which returned the greeting alone at %s, return %q, added %s "+
-		"in %s, and committed both as %s.", FarewellFile, base, goodbye, FarewellTest, FarewellTestFile, commit)
-	raw, err := json.Marshal(map[string]any{keyStatus: statusDone, "summary": summary, "commit": commit})
-	if err != nil {
-		return nil, fmt.Errorf("workflow: encode the farewell writer return: %w", err)
-	}
-	return raw, nil
+	return []byte(`{"status":"done"}`), nil
 }
 
 // ReviewFarewell checks the actual diff and behavior for the integrated

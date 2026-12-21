@@ -99,7 +99,6 @@ type choice struct {
 // answer is the step's structured return for a batch selection. The schema takes doubts per row, not for the batch.
 type answer struct {
 	Status  string   `json:"status"`
-	Reason  string   `json:"reason"`
 	Choices []choice `json:"choices"`
 }
 
@@ -122,8 +121,6 @@ func Decide(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	}
 	out, err := json.Marshal(answer{
 		Status: "done", Choices: choices,
-		Reason: fmt.Sprintf("Chose evidence for %d obligations at candidate %s from reads at snapshot %s.",
-			len(choices), v.candidate, v.snapshot),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("selection: encode choices: %w", err)

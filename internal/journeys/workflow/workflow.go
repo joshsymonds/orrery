@@ -168,7 +168,7 @@ func greetingPlan(taskGate string, extra []kinds.GateChoice, overlap bool) ([]by
 		task.Deliverable = "Commit the stronger greeting.witness as greeting_test.go and return hello without changing the signature."
 		task.WriterReason = "The change is confined to the greeting value and its test."
 	}
-	return taskPlan(task, oneTask, redAtBase, "One task makes greeting() return hello, proven by "+TestName+".", extra)
+	return taskPlan(task, oneTask, redAtBase, extra)
 }
 
 // CLIPlan keeps the named red capture and selects both reported gates.
@@ -198,14 +198,13 @@ func CLIPlan() ([]byte, error) {
 		task,
 		"One task preserves the parser and plain mode.",
 		"Reproduce malformed JSON with TestGreeting before editing.",
-		task.Deliverable,
 		[]kinds.GateChoice{
 			{Gate: "check_changed", Run: true, Reason: "Check the affected CLI alongside the whole module."},
 		},
 	)
 }
 
-func taskPlan(task *planner.Task, oneTask, redAtBase, outline string, extra []kinds.GateChoice) ([]byte, error) {
+func taskPlan(task *planner.Task, oneTask, redAtBase string, extra []kinds.GateChoice) ([]byte, error) {
 	gates := append([]kinds.GateChoice{{
 		Gate: Gate, Run: true, Reason: "The task changes Go code the check gate builds and tests.",
 	}}, extra...)
@@ -217,16 +216,13 @@ func taskPlan(task *planner.Task, oneTask, redAtBase, outline string, extra []ki
 		return nil, fmt.Errorf("workflow: encode verification: %w", err)
 	}
 	raw, err := json.Marshal(map[string]any{
-		"verification":   string(verification),
-		keyStatus:        statusDone,
-		"decisions":      []string{oneTask, redAtBase},
-		"tasks":          []*planner.Task{task},
-		"outline":        outline,
-		"questions":      []any{},
-		"actions":        []any{},
-		"question_calls": "",
-		"outcome":        "complete",
-		"unresolvable":   "",
+		"verification": string(verification),
+		keyStatus:      statusDone,
+		"decisions":    []string{oneTask, redAtBase},
+		"tasks":        []*planner.Task{task},
+		"questions":    []any{},
+		"actions":      []any{},
+		"outcome":      "complete",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode the planner return: %w", err)
@@ -242,7 +238,7 @@ func Example() {
 `
 
 // Write is the writer's turn. It checks that the working tree is clean and that GreetingFile at HEAD returns "before",
-// then adds a CLI example, overwrites GreetingFile with fixed, commits both and returns a done implementer return naming the commit. It does
+// then adds a CLI example, overwrites GreetingFile with fixed, commits both and returns done. It does
 // not judge fixed: the reviewer and the proofs do. A start other than the one the project begins with is an error, with
 // nothing written.
 func Write(call Call, fixed string) ([]byte, error) {
@@ -280,17 +276,7 @@ func Write(call Call, fixed string) ([]byte, error) {
 	if _, err = gitRun(call, "commit", "--quiet", "--message", "Rewrite "+GreetingFile+" for the task"); err != nil {
 		return nil, err
 	}
-	commit, err := gitRun(call, "rev-parse", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	summary := fmt.Sprintf("Replaced %s, whose greeting() returned %q at %s, with the given contents and "+
-		"committed it as %s.", GreetingFile, before, base, commit)
-	raw, err := json.Marshal(map[string]any{keyStatus: statusDone, "summary": summary, "commit": commit})
-	if err != nil {
-		return nil, fmt.Errorf("workflow: encode the writer return: %w", err)
-	}
-	return raw, nil
+	return []byte(`{"status":"done"}`), nil
 }
 
 // Review is the task-stage reviewer's turn on the change from base to commit, under a gate of assertions assertions. It
@@ -356,9 +342,8 @@ func reviewChanges(call Call, base, commit string, assertions int, changed []str
 		results[0] = map[string]string{keyResult: "fails", keyEvidence: problem}
 		verify := fmt.Sprintf("At %s run go test -run '^%s$' -v . and read %s.", commit, TestName, GreetingFile)
 		findings = append(findings, map[string]string{
-			"id":        "greeting-not-hello",
 			"claim":     problem,
-			"citation":  "1",
+			"citation":  "#1",
 			"location":  fmt.Sprintf("%s:%d", GreetingFile, max(line, 1)),
 			keyEvidence: problem,
 			"verify_by": verify,
@@ -479,7 +464,6 @@ func QueryPlan() ([]byte, error) {
 		task,
 		"The existing key supports a reverse scan.",
 		"Reproduce TestGreeting returning the oldest record before editing.",
-		task.Deliverable,
 		nil,
 	)
 }

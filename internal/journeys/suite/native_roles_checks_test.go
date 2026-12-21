@@ -72,7 +72,7 @@ type nativeRole struct {
 	RoutedHarness, RoutedModel        string
 }
 
-// nativeCommit is the writer's returned commit in the observer's own repository: its `git rev-parse COMMIT^` and
+// nativeCommit is the writer's observed commit in the observer's own repository: its `git rev-parse COMMIT^` and
 // `git diff --name-only PARENT COMMIT`.
 type nativeCommit struct {
 	Commit, Parent string
@@ -299,7 +299,7 @@ func (v nativeRolesView) policied() bool {
 }
 
 // committed reports whether the writer, starting on the task's stored base, ran git commit without a failed command,
-// left a clean checkout at a new HEAD and returned that commit, and the observer sees it as the task's files on the
+// left a clean checkout at a new HEAD, and the observer sees it as the task's files on the
 // base.
 func (v nativeRolesView) committed() bool {
 	writers := v.turnsOf(workflow.Writer)
@@ -307,10 +307,9 @@ func (v nativeRolesView) committed() bool {
 		return false
 	}
 	w, base, c := writers[0], v.tasks[0].Base, v.commits[0]
-	ret, ok := nativeReturnOf(w.Return)
 	files := []string{workflow.GreetingFile, workflow.TestFile}
-	return ok && base != "" && w.Before.Head == base && w.After.Head != base && w.After.Status == "" &&
-		ret.Commit == w.After.Head && c.Commit == ret.Commit && c.Parent == base &&
+	return base != "" && w.Before.Head == base && w.After.Head != base && w.After.Status == "" &&
+		c.Commit == w.After.Head && c.Parent == base &&
 		slices.Equal(slices.Sorted(slices.Values(c.Files)), slices.Sorted(slices.Values(files))) &&
 		nativeCommitted(w.Commands)
 }
@@ -323,7 +322,7 @@ func (v nativeRolesView) unchanged() bool {
 	})
 }
 
-// returned reports whether every participant returned done, the writer naming a commit.
+// returned reports whether every participant returned done, with just the status for a successful writer here.
 func (v nativeRolesView) returned() bool {
 	return v.everyTurn(func(x nativeRoleTurn, e nativeExpect) bool {
 		ret, ok := nativeReturnOf(x.Return)
@@ -331,7 +330,8 @@ func (v nativeRolesView) returned() bool {
 			return false
 		}
 		if e.writer {
-			return ret.Commit != ""
+			var fields map[string]json.RawMessage
+			return json.Unmarshal(x.Return, &fields) == nil && len(fields) == 1
 		}
 		var review ordinaryReturn
 		if json.Unmarshal(x.Return, &review) != nil || review.Reason == "" ||
@@ -351,7 +351,6 @@ func (v nativeRolesView) returned() bool {
 // nativeReturn is the part of a participant's structured return the verdict reads.
 type nativeReturn struct {
 	Status string `json:"status"`
-	Commit string `json:"commit"`
 }
 
 func nativeReturnOf(raw json.RawMessage) (nativeReturn, bool) {

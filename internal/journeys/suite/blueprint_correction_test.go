@@ -198,7 +198,7 @@ func reviewTerminalStartup(t *turn, expected string) (string, error) {
 	claim := terminalDifference(commit, expected, observed)
 	t.Structured, err = json.Marshal(map[string]any{
 		"status": "done", "findings": []map[string]string{{
-			"id": findingPrintsBefore, "claim": claim, "citation": "1",
+			"claim": claim, "citation": "#1",
 			"location": fmt.Sprintf("greeting.go:%d", line), "evidence": diff,
 			"verify_by": "Compare the complete startup output at " + commit + " with design/terminal.txt.",
 		}},
@@ -223,7 +223,7 @@ func terminalCorrectionWork(events []journeys.Event) bool {
 		b["prompt/"+role]++
 		b[role+"/orrery"] += 2
 	}
-	b["implementer/git"] += 5
+	b["implementer/git"] += 6 // Includes the first independently observed task HEAD.
 	b["implementer/tee"]++
 	// Both specialists and the confirming verifier read the scenario and pin.
 	b["start/"+findingReviewer], b["prompt/"+findingReviewer] = 2, 2

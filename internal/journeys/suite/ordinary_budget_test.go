@@ -39,7 +39,7 @@ func ordinaryBudget() map[string]int {
 		"start/verifier": 1, "prompt/verifier": 1,
 		// Separate command_metrics reads for the package gate and the greeting captures.
 		"event/director/combined": 1, "director/orrery": 29, "director/tee": 1,
-		"implementer/git": 8, "implementer/tee": 2,
+		"implementer/git": 7, "implementer/tee": 2,
 		"verifier/git": 6, "verifier/orrery": 17,
 	}
 }

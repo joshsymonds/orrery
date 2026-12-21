@@ -136,7 +136,7 @@ func (w *nativeWorld) participate(ctx context.Context, t *turn) (string, error) 
 	}
 	raw := t.Structured
 	after, afterErr := nativeWorldTree(t)
-	w.keep(t.role, t.Caller, raw)
+	w.keep(t.role, t.Caller, after.Head)
 	if emitErr := routeEmit(t.rec, journeys.Event{
 		Source: "peer", Kind: journeys.Protocol, Name: nativeRolesTurnEvent, Phase: "end", Attempt: t.Attempt,
 		Harness: t.Harness, Model: t.Model,
@@ -166,20 +166,15 @@ func nativeWorldTree(t *turn) (nativeTree, error) {
 	return nativeTree{Head: strings.TrimSpace(string(head)), Status: strings.TrimRight(string(status), "\n")}, nil
 }
 
-// keep records the step a participant turn ran under and, for a writer, the commit its return names.
-func (w *nativeWorld) keep(role, caller string, ret []byte) {
+// keep records the step a participant turn ran under and, for a writer, the HEAD observed after it ran.
+func (w *nativeWorld) keep(role, caller, head string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !slices.Contains(w.callers, caller) {
 		w.callers = append(w.callers, caller)
 	}
-	var named struct {
-		Commit string `json:"commit"`
-	}
-	// A return that names no commit leaves nothing to observe; the verdict judges the return itself.
-	if role == workflow.Writer && json.Unmarshal(ret, &named) == nil && named.Commit != "" &&
-		!slices.Contains(w.commits, named.Commit) {
-		w.commits = append(w.commits, named.Commit)
+	if role == workflow.Writer && head != "" && !slices.Contains(w.commits, head) {
+		w.commits = append(w.commits, head)
 	}
 }
 
@@ -260,7 +255,7 @@ func (w *nativeWorld) observe(ctx context.Context, rec journeys.Recorder) error 
 		return err
 	}
 	if len(commits) == 0 {
-		return errors.New("native roles: no writer returned a commit to observe")
+		return errors.New("native roles: no writer HEAD to observe")
 	}
 	for _, commit := range commits {
 		observed, commitErr := nativeWorldCommit(ctx, w.d.rt.Repo, commit)

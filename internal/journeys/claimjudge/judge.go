@@ -89,7 +89,6 @@ type identification struct {
 // commandReview is the return of a command review, as ProofModel's schema for it asks.
 type commandReview struct {
 	Status          string   `json:"status"`
-	Reason          string   `json:"reason"`
 	Uncertainties   []string `json:"uncertainties"`
 	Execution       string   `json:"execution"`
 	Assertion       string   `json:"assertion"`
@@ -97,10 +96,8 @@ type commandReview struct {
 	AssertionReason string   `json:"assertionReason"`
 	Observed        string   `json:"observed"`
 	Relevant        bool     `json:"relevant"`
-	TestOnly        bool     `json:"testOnly"`
+	TestOnly        *bool    `json:"testOnly,omitempty"`
 	Unweakened      bool     `json:"unweakened"`
-	Resolved        bool     `json:"resolved"`
-	Recovery        string   `json:"recovery"`
 }
 
 // witness is the part of proof.WitnessContext the review reads. WitnessContext encodes its fields by their Go names,
@@ -325,8 +322,10 @@ func (c check) rule(w witness) commandReview {
 		ExecutionReason: fmt.Sprintf("The capture exited %d at %s.", c.exit, c.candidate),
 		Assertion:       succeeded,
 		Relevant:        true,
-		TestOnly:        c.carried,
 		Unweakened:      c.carried && c.change == "",
+	}
+	if c.red {
+		out.TestOnly = &c.carried
 	}
 	if c.exit != 0 {
 		out.Execution = failed
@@ -357,8 +356,6 @@ func (c check) rule(w witness) commandReview {
 		reasons = append(reasons, gap)
 	}
 	out.AssertionReason = strings.Join(reasons, "; ") + "."
-	out.Reason = fmt.Sprintf("The %s run of %s at %s: %s", phase, strings.Join(w.Claim.Tests, ", "), c.candidate,
-		out.AssertionReason)
 	return out
 }
 

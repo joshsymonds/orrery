@@ -296,9 +296,8 @@ func (b *blockedRun) replan(ctx context.Context, t *turn) (string, error) {
 	}
 	var err error
 	t.Structured, err = json.Marshal(map[string]any{
-		"status": "done", "decisions": []string{why}, "tasks": []any{}, "outline": why,
-		"questions": []any{}, "actions": actions, "question_calls": "", "outcome": "complete",
-		"verification": "", "unresolvable": "",
+		"status": "done", "decisions": []string{why}, "tasks": []any{},
+		"questions": []any{}, "actions": actions, "outcome": "complete",
 	})
 	return string(t.Structured), err
 }

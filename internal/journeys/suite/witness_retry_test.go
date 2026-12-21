@@ -203,9 +203,9 @@ func retryGreeting(t *turn) (string, error) {
 	const why = "The agreed capture selects TestGreeting alone. Retry T1 with that exact witness."
 	var err error
 	t.Structured, err = json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "decisions": []string{why}, "tasks": []any{}, "outline": why,
-		"questions": []any{}, "question_calls": "", "verification": "", "unresolvable": "",
-		"actions": []map[string]string{{"kind": "retry_task", "args": `{"task":1}`, "reason": why}},
+		"status": "done", "outcome": "complete", "decisions": []string{why}, "tasks": []any{},
+		"questions": []any{},
+		"actions":   []map[string]string{{"kind": "retry_task", "args": `{"task":1}`, "reason": why}},
 	})
 	return string(t.Structured), err
 }

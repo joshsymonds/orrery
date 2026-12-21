@@ -104,16 +104,13 @@ func splitPlan() ([]byte, error) {
 	const verification = `{"gates":[{"gate":"check","run":true,"reason":"Run all package tests."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Preserve TestGreeting."}]}`
 	return json.Marshal(
 		map[string]any{
-			"status":         "done",
-			"outcome":        "complete",
-			"tasks":          []*planner.Task{parent, dependent},
-			"decisions":      []string{why},
-			"outline":        why,
-			"questions":      []any{},
-			"actions":        []any{},
-			"verification":   verification,
-			"question_calls": "",
-			"unresolvable":   "",
+			"status":       "done",
+			"outcome":      "complete",
+			"tasks":        []*planner.Task{parent, dependent},
+			"decisions":    []string{why},
+			"questions":    []any{},
+			"actions":      []any{},
+			"verification": verification,
 		},
 	)
 }
@@ -166,16 +163,12 @@ func splitReturn() ([]byte, error) {
 	}
 	return json.Marshal(
 		map[string]any{
-			"status":         "done",
-			"outcome":        "complete",
-			"tasks":          []any{},
-			"decisions":      []string{why},
-			"outline":        why,
-			"questions":      []any{},
-			"actions":        []map[string]string{{"kind": "split", "args": string(args), "reason": why}},
-			"verification":   "",
-			"question_calls": "",
-			"unresolvable":   "",
+			"status":    "done",
+			"outcome":   "complete",
+			"tasks":     []any{},
+			"decisions": []string{why},
+			"questions": []any{},
+			"actions":   []map[string]string{{"kind": "split", "args": string(args), "reason": why}},
 		},
 	)
 }
@@ -235,7 +228,7 @@ func (d *delivery) splitWriter(ctx context.Context, t *turn) ([]byte, error) {
 			return nil, err
 		}
 		moveFact(t, "written-"+f.task, commit)
-		return json.Marshal(map[string]string{"status": "done", "commit": commit, "summary": "Added " + f.line})
+		return []byte(`{"status":"done"}`), nil
 	}
 	return nil, errors.New("unexpected writer")
 }

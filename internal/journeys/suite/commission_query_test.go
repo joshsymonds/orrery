@@ -323,13 +323,7 @@ func writeQuery(t *turn) ([]byte, error) {
 		return nil, err
 	}
 	moveFact(t, "query-commit", rev)
-	return json.Marshal(
-		map[string]string{
-			"status":  "done",
-			"commit":  rev,
-			"summary": "Correcting order alone still materialized the table. The scoped reverse lookup returned hello using the primary key.",
-		},
-	)
+	return []byte(`{"status":"done"}`), nil
 }
 
 func queryChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {

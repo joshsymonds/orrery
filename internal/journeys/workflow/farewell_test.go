@@ -112,8 +112,7 @@ func TestFarewellPlannerPassesTheProductionChecks(t *testing.T) {
 	}
 }
 
-// TestWriteFarewellCommitsTheFarewell runs the farewell writer on the released greeting. It returns a done implementer
-// return naming the commit it made, which changes exactly the farewell and adds its test.
+// TestWriteFarewellCommitsTheFarewell runs the farewell writer on the released greeting. It changes exactly the farewell and adds its test.
 func TestWriteFarewellCommitsTheFarewell(t *testing.T) {
 	t.Parallel()
 	call, base := farewellProject(t, Fixed, FarewellSeed)
@@ -122,17 +121,9 @@ func TestWriteFarewellCommitsTheFarewell(t *testing.T) {
 		t.Fatalf("WriteFarewell: %v", err)
 	}
 	conform(t, build.ImplementerSchema, raw)
-	var ret struct {
-		Status string `json:"status"`
-		Commit string `json:"commit"`
-	}
-	if err = json.Unmarshal(raw, &ret); err != nil {
-		t.Fatalf("decode the return: %v", err)
-	}
 	head := git(t, call, "rev-parse", "HEAD")
-	if ret.Status != "done" || ret.Commit != head || head == base {
-		t.Fatalf("status %q naming commit %q, want done naming the new HEAD %s over %s", ret.Status, ret.Commit, head,
-			base)
+	if string(raw) != `{"status":"done"}` || head == base {
+		t.Fatalf("writer returned %s, HEAD %s over %s", raw, head, base)
 	}
 	if changed := git(t, call, "diff", "--name-only", base, head); changed != FarewellFile+"\n"+FarewellTestFile {
 		t.Errorf("commit changes %q, want the farewell and its test", changed)

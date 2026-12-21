@@ -16,7 +16,7 @@ const (
 	findingSeededRev    = "5eed00005eed00005eed00005eed00005eed0000"
 	findingFixedRev     = "f1ed0000f1ed0000f1ed0000f1ed0000f1ed0000"
 	findingReleasedRev  = "2e1ea5ed2e1ea5ed2e1ea5ed2e1ea5ed2e1ea5ed"
-	findingID           = "prints-before"
+	findingID           = "F1"
 	findingCLIRole      = "orrery-reviewer-cli_output"
 	findingDefectOutput = "before\nhello\n"
 	findingHelloOutput  = "hello\n"

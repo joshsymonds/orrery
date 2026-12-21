@@ -183,9 +183,11 @@ func (d *delivery) groupShipping(t *turn) (string, error) {
 		moveFact(t, "greeting-tip", a[4])
 		moveFact(t, "farewell-tip", b[4])
 	}
-	raw, err := json.Marshal(
-		map[string]any{"status": "done", "members": members, "reason": why, "reconsider": reconsider},
-	)
+	answer := map[string]any{"status": "done", "members": members, "reason": why}
+	if len(members) == 0 {
+		answer["reconsider"] = reconsider
+	}
+	raw, err := json.Marshal(answer)
 	t.Structured = raw
 	return string(raw), err
 }

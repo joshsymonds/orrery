@@ -76,7 +76,7 @@ func fanoutIntegrate(t *turn) ([]byte, error) {
 		return nil, emitErr
 	}
 	return json.Marshal(map[string]any{
-		"status": "done", "verdict": "merged", "commit": commit, "other_changes": []any{},
+		"status":      "done",
 		"explanation": fanoutPath + ": both sides add an audience at the same line; the merge keeps both entries.",
 	})
 }

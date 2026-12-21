@@ -334,7 +334,7 @@ func policyFacts(t *testing.T) []participantFact {
 		{
 			Role: "implementer", Caller: policyImplementerStep, Attempt: "process-11", Harness: "claude",
 			Model: "fixture-implementer", Policy: launch("implementer", policyUpkeep(t, build.ImplementerSchema)),
-			Keys: []string{"commit", "status", "summary"}, Status: "done", Echoed: true,
+			Keys: []string{"status"}, Status: "done", Echoed: true,
 		},
 		{
 			Role: "verifier", Caller: policyVerifierStep, Attempt: "process-12", Harness: "claude",
@@ -500,7 +500,7 @@ func TestPolicyChecksRejectDepartures(t *testing.T) {
 		})},
 		{"blocked", returned, fact("implementer", func(x *fx) { x.Status = "blocked" })},
 		{"reply differs", returned, fact("verifier", func(x *fx) { x.Echoed = false })},
-		{"summary missing", returned, fact("implementer", func(x *fx) { x.Keys = []string{"commit", "status"} })},
+		{"unoffered commit", returned, fact("implementer", func(x *fx) { x.Keys = []string{"commit", "status"} })},
 		{"unoffered key", returned, fact("verifier", func(x *fx) { x.Keys = append(x.Keys, "verdict") })},
 		{"verdict woke Director", recipient, wake(policyVerifierStep)},
 		{"writer woke Director", recipient, wake(policyImplementerStep)},

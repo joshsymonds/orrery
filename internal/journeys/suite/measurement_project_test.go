@@ -93,16 +93,13 @@ func measurementPlan() ([]byte, error) {
 	const verification = `{"gates":[{"gate":"check","run":true,"reason":"Run every test."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Check the test overlay at integration alongside the direct comparison."}]}`
 	return json.Marshal(
 		map[string]any{
-			"status":         "done",
-			"outcome":        "complete",
-			"tasks":          []*planner.Task{task},
-			"decisions":      []string{task.WriterReason},
-			"outline":        task.Deliverable,
-			"verification":   verification,
-			"questions":      []any{},
-			"actions":        []any{},
-			"question_calls": "",
-			"unresolvable":   "",
+			"status":       "done",
+			"outcome":      "complete",
+			"tasks":        []*planner.Task{task},
+			"decisions":    []string{task.WriterReason},
+			"verification": verification,
+			"questions":    []any{},
+			"actions":      []any{},
 		},
 	)
 }
@@ -132,13 +129,7 @@ func measurementWrite(t *turn) ([]byte, error) {
 		return nil, err
 	}
 	moveFact(t, "measurement-commit", commit)
-	return json.Marshal(
-		map[string]string{
-			"status":  "done",
-			"commit":  commit,
-			"summary": "The baseline measured zero. Enabled parallel scheduling in both subtests.",
-		},
-	)
+	return []byte(`{"status":"done"}`), nil
 }
 
 func measurementChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {

@@ -26,7 +26,7 @@ const (
 	// findingWriter is the role the task's writer runs as: the profile the planner chooses.
 	findingWriter = workflow.Writer
 	// findingPrintsBefore is the finding the case's reviewer raises against a greeting.go that prints from init.
-	findingPrintsBefore = "prints-before"
+	findingPrintsBefore = "F1"
 )
 
 // findingSource is the writer's first try at greeting.go. greeting returns hello, so TestGreeting and the appended CLI
@@ -136,7 +136,7 @@ func (f *findingPlay) write(ctx context.Context, t *turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	run, err := f.observe(ctx, t, name, brief.base, raw)
+	run, err := f.observe(ctx, t, name, brief.base)
 	if err != nil {
 		return "", err
 	}
@@ -192,16 +192,7 @@ func findingRewrite(t *turn) ([]byte, error) {
 	if _, err = findingGit(t, "commit", "--quiet", "--message", "Print only the greeting"); err != nil {
 		return nil, err
 	}
-	commit, err := findingGit(t, "rev-parse", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(map[string]any{
-		"status": "done",
-		"summary": fmt.Sprintf("Removed the init in %s that printed before the greeting (finding %s) and committed "+
-			"it as %s.", workflow.GreetingFile, findingPrintsBefore, commit),
-		"commit": commit,
-	})
+	return []byte(`{"status":"done"}`), nil
 }
 
 func findingGit(t *turn, args ...string) (string, error) {
@@ -252,12 +243,12 @@ func findingReviewCLI(t *turn) (string, error) {
 	return string(t.Structured), nil
 }
 
-// findingRaised reads a review's return: its first finding's id, and whether it failed an assertion or raised a
+// findingRaised reads a review's return: the controller ID for its only finding, and whether it failed an assertion or raised a
 // finding.
 func findingRaised(raw []byte) (string, bool, error) {
 	var ret struct {
 		Findings []struct {
-			ID string `json:"id"`
+			Citation string `json:"citation"`
 		} `json:"findings"`
 		Results []struct {
 			Result string `json:"result"`
@@ -273,7 +264,10 @@ func findingRaised(raw []byte) (string, bool, error) {
 	if len(ret.Findings) == 0 {
 		return "", failed, nil
 	}
-	return ret.Findings[0].ID, failed, nil
+	if len(ret.Findings) != 1 || ret.Findings[0].Citation != "#1" {
+		return "", false, errors.New("finding: expected a single finding on the CLI assertion")
+	}
+	return findingPrintsBefore, failed, nil
 }
 
 // findingPrints returns the line of the first fmt.Print call in an init of greeting.go at commit, and 0 when there is
@@ -328,9 +322,8 @@ func findingRaise(t *turn, base, commit string, line int) ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"status": "done",
 		"findings": []map[string]string{{
-			"id":        findingPrintsBefore,
 			"claim":     claim,
-			"citation":  "1",
+			"citation":  "#1",
 			"location":  fmt.Sprintf("%s:%d", workflow.GreetingFile, line),
 			"evidence":  diff,
 			"verify_by": fmt.Sprintf("At %s build the program and run it: it prints before, then hello.", commit),
@@ -357,7 +350,7 @@ func (f *findingPlay) verify(t *turn) (string, error) {
 		return "", err
 	}
 	result := map[string]string{
-		"id": findingPrintsBefore, "result": "dropped",
+		"status": "done", "result": "dropped",
 		"evidence": fmt.Sprintf("%s at %s has no init that prints.", workflow.GreetingFile, m[2]),
 	}
 	if line > 0 {
@@ -365,7 +358,7 @@ func (f *findingPlay) verify(t *turn) (string, error) {
 		result["evidence"] = fmt.Sprintf("git show %s:%s: line %d prints from init, before main runs.",
 			m[2], workflow.GreetingFile, line)
 	}
-	if t.Structured, err = json.Marshal(map[string]any{"status": "done", "results": []any{result}}); err != nil {
+	if t.Structured, err = json.Marshal(result); err != nil {
 		return "", err
 	}
 	return string(t.Structured), nil
@@ -379,25 +372,9 @@ func findingOrchestrate(t *turn) (string, error) {
 	var err error
 	t.Structured, err = json.Marshal(map[string]any{
 		"status":   "done",
-		"evidence": "The try ended on the confirmed review finding " + findingPrintsBefore + ".",
 		"decision": "rerun",
-		"version": map[string]any{
-			"changed": []string{}, "deliverable": "", "files": []string{}, "remove": []string{},
-			"test_changes": []string{}, "gate": "",
-			"evidence": map[string]any{
-				"capture": []string{}, "limit": 0, "artifacts": []string{}, "supplied": []string{},
-				"conclusion": "", "judge": "", "kind": "", "tests": []string{},
-			},
-		},
-		"writer":      findingWriter,
-		"after_tasks": []int64{},
-		"failure":     "",
-		"needs_files": []string{},
-		"question": map[string]any{
-			"label": "", "text": "", "choices": []any{}, "recommended": "", "why": "", "confidence": "",
-			"catastrophe": "",
-		},
-		"reason": "The finding lies in the task's own file, so its writer removes the output before the greeting.",
+		"writer":   findingWriter,
+		"reason":   "The finding lies in the task's own file, so its writer removes the output before the greeting.",
 	})
 	if err != nil {
 		return "", err

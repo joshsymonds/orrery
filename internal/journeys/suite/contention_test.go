@@ -329,9 +329,9 @@ var offerRow = regexp.MustCompile(`(?m)^row (\d+) request=("(?:[^"\\]|\\.)*")`)
 type memberRuling struct {
 	Rows    []int  `json:"rows"`
 	Choice  string `json:"choice"`
-	Place   int    `json:"place"`
+	Place   int    `json:"place,omitempty"`
 	Reason  string `json:"reason"`
-	Seconds int    `json:"seconds"`
+	Seconds int    `json:"seconds,omitempty"`
 }
 
 // admitAlphaFirst is the scripted fleet Warden. It names requests from its board read, never from the prompt alone:

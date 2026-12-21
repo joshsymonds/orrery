@@ -94,9 +94,9 @@ func retryMeasurement(t *turn) (string, error) {
 	const why = "A passing command measured zero parallel cases. Keep the baseline and implement the requested two."
 	var err error
 	t.Structured, err = json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "decisions": []string{why}, "outline": why, "tasks": []any{},
-		"questions": []any{}, "question_calls": "", "unresolvable": "", "verification": "",
-		"actions": []map[string]string{{"kind": "retry_task", "args": `{"task":1}`, "reason": why}},
+		"status": "done", "outcome": "complete", "decisions": []string{why}, "tasks": []any{},
+		"questions": []any{},
+		"actions":   []map[string]string{{"kind": "retry_task", "args": `{"task":1}`, "reason": why}},
 	})
 	return string(t.Structured), err
 }
@@ -155,7 +155,6 @@ func directAnswer(t *turn, name string) ([]byte, error) {
 	return json.Marshal(
 		map[string]any{
 			"status":          "done",
-			"reason":          "Both cases passed. The scheduling trace shows " + value,
 			"uncertainties":   []string{},
 			"execution":       quote.Execution,
 			"assertion":       quote.Assertion,
@@ -163,10 +162,7 @@ func directAnswer(t *turn, name string) ([]byte, error) {
 			"assertionReason": "The scheduler measured " + value,
 			"observed":        quote.Observed,
 			"relevant":        true,
-			"testOnly":        true,
 			"unweakened":      true,
-			"resolved":        false,
-			"recovery":        "",
 		},
 	)
 }

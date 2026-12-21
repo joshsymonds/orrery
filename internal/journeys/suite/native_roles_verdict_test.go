@@ -94,7 +94,7 @@ func nativeRolesTrace(t *testing.T) []journeys.Event {
 			},
 		},
 		Return: routeJSON(t, map[string]string{
-			"status": "done", "summary": "Committed the greeting.", "commit": nativeTraceCommit,
+			"status": "done",
 		}),
 	}
 	verifier := nativeRoleTurn{
@@ -290,7 +290,7 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		{"verifier shell refused", policy, verifierTurn(func(x *nativeRoleTurn) { x.Policy.ShellTool = false })},
 		{"writer orrery lost", policy, writerTurn(func(x *nativeRoleTurn) { x.Policy.MCP = nil })},
 		{"verifier resumed", policy, verifierTurn(func(x *nativeRoleTurn) { x.Policy.Resumed = true })},
-		// The writer committed the task's files on the stored base, and returned that commit.
+		// The writer committed the task's files on the stored base, and the observer found the same commit.
 		{"writer committed nothing", committed, writerTurn(func(x *nativeRoleTurn) { x.After.Head = nativeTraceBase })},
 		{"writer left changes", committed, writerTurn(func(x *nativeRoleTurn) { x.After.Status = " M greeting.go" })},
 		{"writer off the base", committed, writerTurn(func(x *nativeRoleTurn) {
@@ -298,7 +298,7 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		})},
 		{"commit failed", committed, writerTurn(func(x *nativeRoleTurn) { x.Commands[1].Failed = true })},
 		{"no commit run", committed, writerTurn(func(x *nativeRoleTurn) { x.Commands = x.Commands[:1] })},
-		{"other commit returned", committed, writerTurn(ret(
+		{"invented commit returned", returned, writerTurn(ret(
 			`{"status":"done","summary":"Committed.","commit":"6666666666666666666666666666666666666666"}`))},
 		{"commit unobserved", committed, dropEvents(nativeRolesCommitEvent)},
 		{"observed elsewhere", committed, commit(func(c *nativeCommit) {
@@ -318,8 +318,8 @@ func TestNativeRolesVerdictRejectsDepartures(t *testing.T) {
 		})},
 		// Each participant answered done; the writer's return names a commit.
 		{"writer blocked", returned, writerTurn(ret(
-			`{"status":"blocked","summary":"Stuck.","commit":"` + nativeTraceCommit + `"}`))},
-		{"writer named no commit", returned, writerTurn(ret(`{"status":"done","summary":"Committed."}`))},
+			`{"status":"blocked","reason":"Stuck."}`))},
+		{"writer volunteered a summary", returned, writerTurn(ret(`{"status":"done","summary":"Committed."}`))},
 		{"failed release claim", returned, verifierTurn(func(x *nativeRoleTurn) {
 			var review ordinaryReturn
 			if err := json.Unmarshal(x.Return, &review); err != nil {

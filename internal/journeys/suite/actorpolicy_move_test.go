@@ -185,7 +185,7 @@ func moveFacts(t *testing.T, broken bool) []participantFact {
 		Role: moveIntegrator, Caller: moveIntegratorStep, Attempt: moveIntegration, Harness: "claude",
 		Model: "fixture-integrator", Policy: &launch, Status: "done", Echoed: true,
 		Keys: []string{
-			"checks", "commit", "evidence", "gates", "other_changes", "resolutions", "reviews", "status", "unresolved",
+			"evidence", "gates", "other_changes", "resolutions", "reviews", "status",
 		},
 	}
 	if broken {
@@ -457,8 +457,8 @@ func TestMovePolicyChecksRejectDepartures(t *testing.T) {
 		{"integrator blocked on a passing merge", returned, false, fact(moveIntegration, func(x *fx) {
 			x.Status = "blocked"
 		})},
-		{"integrator commit missing", returned, true, fact(moveIntegration, func(x *fx) {
-			x.Keys = slices.DeleteFunc(slices.Clone(x.Keys), func(k string) bool { return k == "commit" })
+		{"integrator invents commit", returned, true, fact(moveIntegration, func(x *fx) {
+			x.Keys = append(slices.Clone(x.Keys), "commit")
 		})},
 		{"integrator evidence missing", returned, true, fact(moveIntegration, func(x *fx) {
 			x.Keys = slices.DeleteFunc(slices.Clone(x.Keys), func(k string) bool { return k == "evidence" })

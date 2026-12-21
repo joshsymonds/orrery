@@ -119,7 +119,7 @@ func jointWork(events []journeys.Event) bool {
 	budget["prompt/planner"]++
 	budget["start/implementer"]++
 	budget["prompt/implementer"]++
-	budget["implementer/git"] += 10
+	budget["implementer/git"] += 9
 	budget["implementer/tee"] += 2
 	budget["start/verifier"]++
 	budget["prompt/verifier"]++

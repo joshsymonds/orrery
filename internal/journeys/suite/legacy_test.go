@@ -204,7 +204,7 @@ func (c legacyCase) Review(rec journeys.Recorder, t *turn) (string, error) {
 		results := make([]map[string]any, 0, assertions)
 		for range assertions {
 			results = append(results, map[string]any{
-				"assertion": nil, "kind": nil, "result": "holds", "evidence": evidence,
+				"result": "holds", "evidence": evidence,
 			})
 		}
 		ret, err := json.Marshal(map[string]any{

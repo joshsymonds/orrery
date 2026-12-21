@@ -2,7 +2,6 @@ package suite
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -87,22 +86,7 @@ func ordinaryWrite(ctx context.Context, t *turn, write workflow.Call) ([]byte, e
 	if err != nil {
 		return nil, fmt.Errorf("ordinary writer: %w", err)
 	}
-	var ret map[string]any
-	if err = json.Unmarshal(raw, &ret); err != nil {
-		return nil, fmt.Errorf("ordinary writer: read the writer return: %w", err)
-	}
-	ret["summary"] = fmt.Sprintf(
-		"%v Baseline receipt %s shows %s failing at %s. Candidate check pending. Doubts: none.",
-		ret["summary"],
-		brief.receipt,
-		workflow.TestName,
-		brief.base,
-	)
-	out, err := json.Marshal(ret)
-	if err != nil {
-		return nil, fmt.Errorf("ordinary writer: encode the writer return: %w", err)
-	}
-	return out, nil
+	return raw, nil
 }
 
 // TestReadOrdinaryBrief checks that the ordinary writer starts only from a brief that names its task base, the task's
