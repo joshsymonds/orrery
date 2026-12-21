@@ -672,16 +672,21 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.ChangeRow) {
 		// whether or not a plan run is running. Any other epic is not read for a stall. The check judges the epic only
 		// at the revision the pass left it at: the one its walk last decided on, or the one it was listed at when the
 		// pass did not walk it.
-		if !walked.started && mayStall(epic) {
-			revision := epic.Revision
-			if walked.decided != nil {
-				revision = walked.decided.Epic.Revision
-			}
-			candidates = append(candidates, stallable{epic: epic.ID, revision: revision, decided: walked.decided})
-		}
+		candidates = walked.appendStall(candidates, epic)
 	}
 	r.planner.PassOnly(ctx, func(epic string) bool { return planned[epic] })
 	r.passStalls(ctx, candidates)
+}
+
+func (w flowWalk) appendStall(candidates []stallable, epic store.ChangeRow) []stallable {
+	if w.started || !mayStall(epic) {
+		return candidates
+	}
+	revision := epic.Revision
+	if w.decided != nil {
+		revision = w.decided.Epic.Revision
+	}
+	return append(candidates, stallable{epic: epic.ID, revision: revision, decided: w.decided})
 }
 
 // taskParkWakes returns the ids of the epics that hold a task park whose wake trigger is pending, so the planner has

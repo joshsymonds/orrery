@@ -102,13 +102,25 @@ func (s *taskJudgments) block(ctx context.Context, task string) {
 func assessmentTasks(n int, stage string) *assessmentStore {
 	s := &assessmentStore{row: store.ChangeRow{ID: passEpic, Phase: "accepted", Branch: branchCreated, Base: "base"}}
 	for i := range n {
-		task := store.ChangeTask{Seq: int64(i + 1), Status: taskOpen, Version: 1, Evidence: passPlan().Tasks[0].Evidence,
-			Build: store.TaskBuild{Stage: StageRed, Attempt: 1, Base: "base", Revision: "tip"}}
+		task := store.ChangeTask{
+			Seq:      int64(i + 1),
+			Status:   taskOpen,
+			Version:  1,
+			Evidence: passPlan().Tasks[0].Evidence,
+			Build:    store.TaskBuild{Stage: StageRed, Attempt: 1, Base: "base", Revision: "tip"},
+		}
 		for _, phase := range []string{StageRed, StageGreen} {
 			task.Build.Stage = phase
-			c := store.NodeCheck{ID: task.CaptureCheckID(passEpic, 0), Epic: passEpic, Revision: ordinaryRevision(task.Build),
-				Path: store.OrdinaryReceiptPath(task.Seq, 0, phase, 0), State: store.NodeEnded,
-				Argv: task.Evidence.Capture, Limit: task.Evidence.Limit, Ended: passClock()}
+			c := store.NodeCheck{
+				ID:       task.CaptureCheckID(passEpic, 0),
+				Epic:     passEpic,
+				Revision: ordinaryRevision(task.Build),
+				Path:     store.OrdinaryReceiptPath(task.Seq, 0, phase, 0),
+				State:    store.NodeEnded,
+				Argv:     task.Evidence.Capture,
+				Limit:    task.Evidence.Limit,
+				Ended:    passClock(),
+			}
 			s.receipts = append(s.receipts, c)
 			if phase == stage {
 				break

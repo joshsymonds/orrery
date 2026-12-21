@@ -22,8 +22,11 @@ type heldAssessment struct {
 }
 
 func (h *heldAssessment) ResolveTaskProof(
-	_ context.Context, req enginehost.TaskProofRequest,
+	ctx context.Context, req enginehost.TaskProofRequest,
 ) (*enginehost.TaskProofPlan, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return &enginehost.TaskProofPlan{Spec: proof.ActivationSpec{Actor: "driver", Authority: "pin"},
 		Binding: proof.StageBinding{Stage: req.Stage}, Obligations: []string{"claim"}}, nil
 }

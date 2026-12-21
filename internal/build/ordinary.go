@@ -244,6 +244,9 @@ func ordinaryRedsComplete(task store.ChangeTask, reds []store.NodeCheck) bool {
 // check did not run or exited store.EnvironmentExit, the checks of the unit at each earlier rerun at the same attempt,
 // which it is compared with.
 func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.ChangeTask, view *View) error {
+	if task.Build.Stage == StageRed && task.RunItem(StageRed).AfterRelease {
+		return checkPriorBaselines(*view)
+	}
 	check, found, err := r.nodeCheck(ctx, ordinaryCheckID(epic, task, task.Build.Rerun))
 	if err != nil || !found {
 		return err
@@ -252,7 +255,23 @@ func (r *Runner) readOrdinary(ctx context.Context, epic string, task store.Chang
 	if check.State != store.NodeEnded {
 		return nil
 	}
-	return r.readOrdinaryResult(ctx, view)
+	if err := r.readOrdinaryResult(ctx, view); err != nil {
+		return err
+	}
+	// A serial continuation must consume the same receipt that will
+	// appear in the brief, just like the original parallel decision.
+	if task.Build.Stage != StageRed || task.Build.ProofPos == 0 || task.Build.Held != "" || unitStopped(*view) {
+		return nil
+	}
+	reds, err := r.ordinaryBaseline(ctx, epic, task)
+	if err != nil {
+		return err
+	}
+	view.ordinaryReds = reds
+	if err := currentBaseline(*view, reds[task.Build.ProofPos]); err != nil {
+		return err
+	}
+	return checkPriorBaselines(*view)
 }
 
 func (r *Runner) readOrdinaryResult(ctx context.Context, view *View) error {

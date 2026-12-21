@@ -99,8 +99,8 @@ func (r *Runner) currentBaselines(ctx context.Context, view *View, errs []error)
 		if errs[i] != nil {
 			return fmt.Errorf("%s: %w", proofLabel(slot.Task), errs[i])
 		}
-		if err := currentBaseline(slot, reds[i]); err != nil {
-			return err
+		if stale := currentBaseline(slot, reds[i]); stale != nil {
+			return stale
 		}
 		if i < len(view.baselines)-1 {
 			action := Decide(slot)
@@ -144,7 +144,13 @@ func checkPriorBaselines(view View) error {
 		}
 		red := view.ordinaryReds[pos]
 		if red.Exit == 0 || !matchesCheckingBaseline(view.Epic, task, red) {
-			return fmt.Errorf("%s checking baseline %s at %s: %w", proofLabel(task), red.ID, task.Build.Base, proof.ErrStale)
+			return fmt.Errorf(
+				"%s checking baseline %s at %s: %w",
+				proofLabel(task),
+				red.ID,
+				task.Build.Base,
+				proof.ErrStale,
+			)
 		}
 	}
 	return nil
