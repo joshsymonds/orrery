@@ -3,7 +3,6 @@ package build
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -26,7 +25,9 @@ type taskDrive struct {
 	report   store.BuildPass
 	observed map[int64]store.BuildObservation
 	actions  map[int64]int
-	pending  []int64
+	pending  []store.ChangeTask
+	queued   map[int64]bool
+	woken    map[int64]bool
 	reading  map[int64]bool
 	ready    chan taskRead
 	readers  sync.WaitGroup
@@ -43,6 +44,7 @@ func newTaskDrive(r *Runner, epic store.ChangeRow, tip string, report store.Buil
 	return &taskDrive{
 		r: r, epic: epic, tip: tip, report: report,
 		observed: make(map[int64]store.BuildObservation), actions: make(map[int64]int),
+		queued: make(map[int64]bool), woken: make(map[int64]bool),
 		reading: make(map[int64]bool), ready: make(chan taskRead, taskProofReaders),
 	}
 }
@@ -51,20 +53,46 @@ func (d *taskDrive) run(ctx context.Context, seqs []int64) {
 	// Even a store failure or shutdown must join admitted work before the
 	// interpreter settles the durable host call. Every reader has a result slot.
 	defer d.readers.Wait()
-	for _, seq := range seqs {
+	updates, ok := ctx.Value(taskUpdatesKey{}).(taskUpdates)
+	if !ok {
+		updates.initial = d.epic
+	}
+	d.dispatch(ctx, TaskUpdate{Change: updates.initial, Tasks: seqs})
+	for len(d.reading) > 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case update := <-updates.next:
+			if !d.refresh(ctx) {
+				return
+			}
+			d.dispatch(ctx, update)
+		case result := <-d.ready:
+			if !d.refresh(ctx) {
+				return
+			}
+			d.complete(ctx, result)
+		}
+	}
+}
+
+func (d *taskDrive) complete(ctx context.Context, result taskRead) {
+	seq := result.task.Seq
+	delete(d.reading, seq)
+	woken := d.woken[seq]
+	delete(d.woken, seq)
+	d.resume(ctx, result)
+	// A running receipt can end after its read but before the drive has
+	// consumed the result. Revisit that wait once for the coalesced wake.
+	if woken && d.current(result.task) && d.observed[seq].Waiting != "" && !result.view.proofWaiting {
 		d.advance(ctx, seq)
 	}
-	for len(d.reading) > 0 {
-		result := <-d.ready
-		delete(d.reading, result.task.Seq)
-		if !d.refresh(ctx) {
-			return
-		}
-		d.resume(ctx, result)
-		for len(d.pending) > 0 && len(d.reading) < taskProofReaders {
-			next := d.pending[0]
-			d.pending = d.pending[1:]
-			d.advance(ctx, next)
+	for len(d.pending) > 0 && len(d.reading) < taskProofReaders {
+		next := d.pending[0]
+		d.pending = d.pending[1:]
+		delete(d.queued, next.Seq)
+		if d.current(next) {
+			d.advance(ctx, next.Seq)
 		}
 	}
 }
@@ -76,6 +104,9 @@ func (d *taskDrive) refresh(ctx context.Context) bool {
 	current, err := d.r.store.Epic(ctx, d.epic.ID)
 	if err != nil {
 		d.report.Problem = fmt.Sprintf("read epic %s: %v", d.epic.ID, err)
+		return false
+	}
+	if !sameBuildSource(d.epic, current) || current.Branch != d.epic.Branch {
 		return false
 	}
 	d.epic = current
@@ -109,7 +140,8 @@ func (d *taskDrive) proofRead(task store.ChangeTask) bool {
 
 func (d *taskDrive) enqueue(ctx context.Context, task store.ChangeTask) {
 	if len(d.reading) == taskProofReaders {
-		d.pending = append(d.pending, task.Seq)
+		d.pending = append(d.pending, task)
+		d.queued[task.Seq] = true
 		return
 	}
 	d.reading[task.Seq] = true
@@ -124,15 +156,11 @@ func (d *taskDrive) enqueue(ctx context.Context, task store.ChangeTask) {
 // this proof. Compare the actual assignment and authority after the wait.
 // In particular a replacement can have the same TaskBuild cursor.
 func (d *taskDrive) resume(ctx context.Context, read taskRead) {
-	current, ok := taskOf(d.epic, read.task.Seq)
-	if !ok || d.epic.Paused || d.epic.Parked != "" || d.epic.Phase != read.epic.Phase ||
-		d.epic.Base != read.epic.Base || d.epic.StoredBase != read.epic.StoredBase ||
-		d.epic.Candidate != read.epic.Candidate || d.epic.Branch != read.epic.Branch ||
-		!reflect.DeepEqual(current, read.task) {
+	if d.epic.Paused || d.epic.Parked != "" || !d.current(read.task) {
 		return
 	}
-	if d.apply(ctx, current, read.view, read.err) {
-		d.advance(ctx, current.Seq)
+	if d.apply(ctx, read.task, read.view, read.err) {
+		d.advance(ctx, read.task.Seq)
 	}
 }
 

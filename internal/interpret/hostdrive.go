@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -62,7 +63,7 @@ type DriveEvent struct {
 // work), the revision of the epic's flow the walk decided on, and its work. The work returns the result of a read, which
 // the drive stores with its call, and nil for work.
 type drive struct {
-	build                 *store.BuildPass
+	build                 *buildDrive
 	epic, host, call, key string
 	// decided is the revision the drive's flow was decided on, which a drive that ends done wakes its epic past (see
 	// runDrive). It is unused when wakeDone is set.
@@ -166,9 +167,9 @@ func (r *Runner) runDrive(ctx context.Context, spec drive, seq int64) {
 		r.logger.ErrorContext(stores, "host call failed", "epic", spec.epic, "call", spec.call, "err", err)
 	}
 	if spec.build != nil && end.Outcome == store.HostCallDone {
-		end.Build = spec.build
-		end.Detail = spec.build.Detail()
-		spec.wakeDone = spec.build.Moved
+		end.Build = &spec.build.report
+		end.Detail = spec.build.report.Detail()
+		spec.wakeDone = spec.build.report.Moved
 	}
 	wake := end.Outcome == store.HostCallDone && (spec.wakeDone || r.movedSince(stores, spec.epic, spec.decided))
 	if err = r.store.EndHostCall(stores, spec.epic, seq, end, r.now()); err != nil {
@@ -243,6 +244,8 @@ func (r *Runner) busy(ctx context.Context, epic string) bool {
 // A build retains the structural wake while the planner processes its triggers.
 // Runner.mu protects deferred and the entry's lifetime, just as for drives.
 type buildDrive struct {
+	report   store.BuildPass
+	updates  chan build.TaskUpdate
 	deferred bool
 }
 
@@ -264,7 +267,7 @@ func (r *Runner) beginDrive(spec drive, cancel context.CancelCauseFunc) bool {
 	r.drives[epic] = make(chan struct{})
 	r.cancels[epic] = cancel
 	if spec.build != nil {
-		r.building[epic] = &buildDrive{}
+		r.building[epic] = spec.build
 	}
 	return true
 }
@@ -281,7 +284,7 @@ func (r *Runner) endDrive(epic string, wake bool) {
 	delete(r.cancels, epic)
 	_, held := r.woken[epic]
 	if b := r.building[epic]; b != nil {
-		held = held || b.deferred
+		held = !r.stopped && (held || b.deferred)
 		delete(r.building, epic)
 	}
 	r.mu.Unlock()

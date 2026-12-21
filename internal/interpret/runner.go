@@ -646,10 +646,11 @@ func (r *Runner) passEpics(ctx context.Context, epics []store.ChangeRow) {
 		// A planner park wakes the planner even when no plan run was given its turn, since no node runs on a parked epic.
 		// So does a task park whose wake trigger is pending (see taskParkWakes).
 		plannerParked := (epic.Parked != "" && !epic.ParkClass.HeldFromPlanner()) || taskWoken[epic.ID]
-		if r.activeBuild(epic.ID) != nil {
+		if b := r.activeBuild(epic.ID); b != nil {
 			// The build still owns the branch. No structural action or stall
 			// check may race it. The planner claims from current store state.
-			planned[epic.ID] = plannerParked || hasRunningPlan(rests.states[epic.ID])
+			turn := r.updateBuild(ctx, epic, b)
+			planned[epic.ID] = plannerParked || turn
 			continue
 		}
 		if r.busy(ctx, epic.ID) {
@@ -871,7 +872,7 @@ func (r *Runner) decide(
 			return store.EpicFlow{}, nil, false, fmt.Errorf("read stranded tasks of epic %s: %w", epic, strandedErr)
 		}
 		if !ready {
-			return store.EpicFlow{}, nil, false, nil
+			return read, nil, false, nil
 		}
 		rows.Stranded = stranded
 		rows.Woken, err = r.store.TriggerIDs(ctx, epic, kinds.LostTriggerPrefix)
@@ -1143,14 +1144,7 @@ func (r *Runner) conclude(ctx context.Context, epic string, act Action, at time.
 	return nil
 }
 
-// deliver hands the build runs of acts to the builder as the epic's drive (see driveHost), so the builder's pass, its
-// branch read and its step starts run off the pass, and a host that hangs holds only this epic. The drive wakes the
-// epic when the builder reports that it moved the build (see Builder). It reports whether acts gives a plan run its
-// turn, and whether the drive started, which starts the pass's work for the epic. A plan run's turn is not counted as a
-// start: a running plan run is given its turn on every pass, and the planner claims one only for a pending trigger,
-// which the stall check reads as a reason the epic is not idle (see stallIdle).
-func (r *Runner) deliver(ctx context.Context, read store.EpicFlow, acts []Action) (planTurn, started bool, err error) {
-	var seqs []int64
+func buildRuns(acts []Action) (planTurn bool, seqs []int64) {
 	for _, act := range acts {
 		if act.Kind != ActRun {
 			continue
@@ -1162,19 +1156,62 @@ func (r *Runner) deliver(ctx context.Context, read store.EpicFlow, acts []Action
 			seqs = append(seqs, act.Task)
 		}
 	}
+	return planTurn, seqs
+}
+
+// Only forward runs authorized by a fresh decision. The active drive still
+// owns every effect. Structural actions wait for its retained wake, as does
+// a decision that needs a host read whose result is not stored yet.
+func (r *Runner) updateBuild(ctx context.Context, epic store.ChangeRow, b *buildDrive) bool {
+	flow, err := loadFlow(epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "load active build workflow", "epic", epic.ID, "err", err)
+		return false
+	}
+	read, acts, decided, err := r.decide(ctx, epic.ID, flow)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "decide active build", "epic", epic.ID, "err", err)
+		return false
+	}
+	if !decided {
+		return hasRunningPlan(read.Runs)
+	}
+	turn, seqs := buildRuns(acts)
+	if _, structural := firstStructural(acts); structural || len(seqs) == 0 {
+		return turn
+	}
+	// The pass is the sole sender. Coalesce a burst to its latest snapshot.
+	select {
+	case <-b.updates:
+	default:
+	}
+	b.updates <- build.TaskUpdate{Change: read.Epic, Tasks: seqs}
+	return turn
+}
+
+// deliver hands the build runs of acts to the builder as the epic's drive (see driveHost), so the builder's pass, its
+// branch read and its step starts run off the pass, and a host that hangs holds only this epic. The drive wakes the
+// epic when the builder reports that it moved the build (see Builder). It reports whether acts gives a plan run its
+// turn, and whether the drive started, which starts the pass's work for the epic. A plan run's turn is not counted as a
+// start: a running plan run is given its turn on every pass, and the planner claims one only for a pending trigger,
+// which the stall check reads as a reason the epic is not idle (see stallIdle).
+func (r *Runner) deliver(ctx context.Context, read store.EpicFlow, acts []Action) (planTurn, started bool, err error) {
+	planTurn, seqs := buildRuns(acts)
 	if len(seqs) == 0 {
 		return planTurn, false, nil
 	}
 	epic := read.Epic.ID
-	var report store.BuildPass
+	b := &buildDrive{updates: make(chan build.TaskUpdate, 1)}
 	started, err = r.startDrive(ctx, drive{
 		epic:    epic,
 		host:    read.Epic.Host,
 		decided: read.Epic.Revision,
 		call:    hostCallName(Action{Kind: ActRun, NodeKind: kindBuild}),
-		build:   &report,
+		build:   b,
 		work: func(ctx context.Context) ([]byte, error) {
-			report = r.builder.PassTasks(ctx, epic, seqs)
+			ctx = build.WithTaskUpdates(ctx, read.Epic, b.updates)
+			b.report = r.builder.PassTasks(ctx, epic, seqs)
+			report := &b.report
 			if report.Problem != "" {
 				for _, task := range read.Epic.Tasks {
 					if slices.Contains(seqs, task.Seq) &&
