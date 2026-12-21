@@ -73,3 +73,29 @@ func TestCommandRunPlacedCheckoutExecutable(t *testing.T) {
 		t.Errorf("local command got %q, %s, want %q", got.End.Stdout, got.End.Reason, want)
 	}
 }
+
+func TestOriginExecutable(t *testing.T) {
+	for _, tc := range []struct {
+		program string
+		want    bool
+	}{
+		{"/work/project/tool", true},
+		{"/work/project/sub/link/../tool", true},
+		{"/alias/sub/tool", true},
+		{"/work/project-other/tool", false},
+		{"/alias/subdir/tool", false},
+		{"/bin/sh", false},
+		{"./tool", false},
+		{"tools/build", false},
+		{"build", false},
+	} {
+		run := store.CommandRun{
+			Repository: "/work/project", Dir: "/alias/sub/",
+			Argv: []string{tc.program, "/work/project/input"},
+			Run:  []string{"/work/project/wrapper", tc.program, "/work/project/input"},
+		}
+		if got := originExecutable(run); got != tc.want {
+			t.Errorf("originExecutable(%q) = %t, want %t", tc.program, got, tc.want)
+		}
+	}
+}

@@ -23,7 +23,7 @@ func WithCommands(client enginev1connect.CommandsClient) Option {
 
 type commandArgs struct {
 	Related [][]string `json:"related,omitempty" jsonschema:"Writers may propose exact future argv lists in order for Warden review on the first command only. Submit each separately without related after the previous command exits. Stay in this turn at the worktree root with the same limit and all four estimates. Omit for proofs or secrets."`
-	Argv    []string   `json:"argv"              jsonschema:"Executable and arguments. Use bash -c for pipelines."`
+	Argv    []string   `json:"argv"              jsonschema:"Executable and arguments. Use paths relative to the checkout for project tools in argv and related. Use bash -c for pipelines."`
 	Dir     string     `json:"dir"               jsonschema:"Absolute working directory on this session's host."`
 	Limit   int64      `json:"limit"             jsonschema:"Positive runtime limit in seconds excluding admission."`
 	Cores   *float64   `json:"cores,omitempty"   jsonschema:"Estimated CPU cores."`
