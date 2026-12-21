@@ -290,6 +290,7 @@ func TestOrdinaryBaselineRefusalRequiresFreshCapture(t *testing.T) {
 	t.Parallel()
 	plan := passPlan()
 	plan.Tasks[0].AdditionalEvidence = []evidence.Item{redCheckItem()}
+	plan.Tasks[0].AdditionalEvidence[0].BaselineShows = "control passes"
 	f := newPlanFixture(t, plan)
 	f.runner.proofStages = enginehost.NewProofStages(new(refusedBaseline))
 	f.pass()
@@ -311,7 +312,7 @@ func TestOrdinaryBaselineRefusalRequiresFreshCapture(t *testing.T) {
 	if len(f.checks.runs) != 3 || fresh.Path != second.Path || fresh.ID == second.ID || len(f.steps.starts) != 0 {
 		t.Fatalf("retry must remeasure only the refused sibling, got %+v", f.checks.runs)
 	}
-	f.finishCheck(fresh.ID, store.NodeCheckEnd{})
+	f.finishCheck(fresh.ID, store.NodeCheckEnd{Stdout: "control passes"})
 	f.pass()
 	if len(f.steps.starts) != 1 || !strings.Contains(f.lastStart().Prompt, first.ID) ||
 		!strings.Contains(f.lastStart().Prompt, fresh.ID) || strings.Contains(f.lastStart().Prompt, second.ID) {
@@ -394,13 +395,15 @@ func TestOrdinaryBaselineAuthorityChanged(t *testing.T) {
 
 func TestOrdinaryBaselinePassStillNeedsWitness(t *testing.T) {
 	t.Parallel()
-	f := newPassFixture(t)
+	plan := passPlan()
+	plan.Tasks[0].Evidence.BaselineShows = "missing test"
+	f := newPlanFixture(t, plan)
 	f.writeRoles(orchAgent)
 	driver := &stagedTask{fail: enginehost.TaskWitness}
 	f.runner.proofStages = enginehost.NewProofStages(driver)
 	f.pass()
 	red := f.lastCheck()
-	f.finishCheck(red.ID, store.NodeCheckEnd{})
+	f.finishCheck(red.ID, store.NodeCheckEnd{Stdout: "missing test"})
 	f.pass()
 	start := f.lastStart()
 	commit := guardCommitFiles(t, start.Workspace, map[string]string{"thing.go": "package thing\n"})
