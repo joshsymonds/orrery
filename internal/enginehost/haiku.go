@@ -175,7 +175,20 @@ func (h *Haiku) run(ctx context.Context, settings, baseURL, model, schema, input
 		return nil, fmt.Errorf("haiku: claude run: %w: %s", waitErr, haikuFailure(stdout.Bytes(), stderr.String()))
 	}
 
-	return haikuResultOutput(stdout.Bytes())
+	output, err := haikuResultOutput(stdout.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	// One-shot schemas have no step status. Check their declared shape
+	// before any consumer can mistake a missing field for its zero value.
+	var root map[string]any
+	if err := json.Unmarshal([]byte(schema), &root); err != nil {
+		return nil, fmt.Errorf("haiku: decode output schema: %w", err)
+	}
+	if err := validateOutput(root, output); err != nil {
+		return nil, fmt.Errorf("haiku: structured_output: %w", err)
+	}
+	return output, nil
 }
 
 // haikuKillGroup kills every process in the group pgid of a claude run that its context ended. A group that already exited

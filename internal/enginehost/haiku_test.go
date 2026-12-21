@@ -560,3 +560,21 @@ func TestHaikuCallViaEmptyModelRunsDefaultModel(t *testing.T) {
 }
 
 var _ haikuCaller = (*Haiku)(nil)
+
+func TestHaikuValidatesStructuredOutput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ schema, output, field string }{
+		{stepJudgeSchema, `{"verdict":"met"}`, "$.reason"},
+		{stepJudgeSchema, `{"verdict":"met","reason":null}`, "$.reason"},
+		{stepMonitorSchema, `{"verdict":"escalate","doing":"working"}`, "$.verdict"},
+		{stepJudgeSchema, `{"verdict":"unmet","verdict":"met","reason":"checked"}`, "verdict"},
+		{lossSchema, `{"choice":"resume_now","reason":"ready","maxLoadPercent":"5"}`, "$.maxLoadPercent"},
+	} {
+		fake := haikuFake{stdout: `{"type":"result","subtype":"success","structured_output":` + tc.output + "}"}
+		h := NewHaiku(HaikuConfig{Claude: haikuWriteFake(t, haikuDir(t), fake), Environ: haikuEnviron()})
+		out, err := h.Call(t.Context(), tc.schema, "input")
+		if out != nil || err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Errorf("expected refusal naming %s, got %s, %v", tc.field, out, err)
+		}
+	}
+}

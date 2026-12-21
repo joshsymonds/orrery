@@ -51,8 +51,8 @@ type upkeepFinding struct {
 // returns an error wrapping ErrBadSchema when schema is not a JSON object, its properties are not an object, or it
 // declares upkeep.
 func upkeepSchema(schema string) (string, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(schema), &parsed); err != nil {
+	parsed, err := schemaValue([]byte(schema))
+	if err != nil {
 		return "", fmt.Errorf("%w: not JSON: %w", ErrBadSchema, err)
 	}
 	root, ok := parsed.(map[string]any)
@@ -140,9 +140,10 @@ func upkeepNode() map[string]any {
 		nodeType:        schemaArray,
 		nodeDescription: upkeepDescription,
 		"items": map[string]any{
-			nodeType:     schemaObject,
-			"properties": properties,
-			"required":   required,
+			nodeType:               schemaObject,
+			"additionalProperties": false,
+			"properties":           properties,
+			"required":             required,
 		},
 	}
 }
@@ -203,8 +204,8 @@ func splitUpkeep(value json.RawMessage) (rest, upkeep json.RawMessage, found boo
 // readUpkeep returns the findings raw holds, which must match the upkeep property's schema node. It returns an error
 // when raw is not an array of findings.
 func readUpkeep(raw json.RawMessage) ([]upkeepFinding, error) {
-	var parsed any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	parsed, err := schemaValue(raw)
+	if err != nil {
 		return nil, fmt.Errorf("upkeep is not JSON: %w", err)
 	}
 	if err := schemaValidate("$."+upkeepKey, upkeepNode(), parsed); err != nil {

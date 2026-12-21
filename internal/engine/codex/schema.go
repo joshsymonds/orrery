@@ -2,6 +2,7 @@ package codex
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"maps"
 	"slices"
 	"strings"
@@ -169,7 +170,9 @@ func (out *stepOutput) restore(value any) any {
 }
 
 func (out *stepOutput) result(answer string) json.RawMessage {
-	if out == nil {
+	// Let the engine report duplicate names before restoring through a map
+	// can silently replace an earlier decision. The caller checked JSON syntax.
+	if out == nil || !jsontext.Value(answer).IsValid() {
 		return json.RawMessage(answer)
 	}
 	var value any

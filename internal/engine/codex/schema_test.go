@@ -159,3 +159,15 @@ func TestStrictStepFreeFormValues(t *testing.T) {
 		t.Fatalf("map was not restored: %s", result)
 	}
 }
+
+func TestStrictStepDoesNotEraseDuplicateChoice(t *testing.T) {
+	t.Parallel()
+	const schema = `{"type":"object","required":["status","choices"],"properties":{
+		"status":{"type":"string"},"choices":{"type":"array","items":{"type":"object",
+		"required":["run"],"properties":{"run":{"type":"boolean"}}}}}}`
+	const answer = `{"status":"ok","choices":[{"run":true,"run":false}]}`
+	_, result := strictRoundTrip(t, schema, answer)
+	if result != answer {
+		t.Fatalf("the engine needs the duplicate field for a schema refusal, got %s", result)
+	}
+}
