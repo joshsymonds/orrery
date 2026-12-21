@@ -39,7 +39,12 @@ func TestPrepareAssessmentAsksTheVerifierQuestionWithoutAStep(t *testing.T) {
 		strings.Count(asked.Prompt, proof.PageRule("yes")) != 1 {
 		t.Error("missing Director revision comparison or repeated paging instructions")
 	}
-	standalone := got.Prompt + fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence null", got.Request, got.Citations)
+	// Only the step needs an inline request. Reconstruct its expected projection
+	// from the Director's full request independently of the prompt renderer.
+	inline := proto.CloneOf(got.Request)
+	inline.Actor, inline.RequestId = "", ""
+	inline.Scope = &v1.ProofRecord_Scope{Change: "yes", Candidate: "tip"}
+	standalone := got.Prompt + fmt.Sprintf("\nRequest %s\nCitations %q\nEvidence null", inline, got.Citations)
 	if standalone != asked.Prompt || got.Schema != asked.Schema {
 		t.Fatalf("the Director's question differs from the verifier's:\n%s\n%s\nwant\n%s\n%s",
 			standalone, got.Schema, asked.Prompt, asked.Schema)

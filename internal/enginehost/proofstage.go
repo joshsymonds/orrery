@@ -90,7 +90,7 @@ func (d ProofStageDriver) DecideStage(
 	driver := runDriver{host: d.Runs, auth: auth}
 	return driver.judge(
 		ctx,
-		proof.Judgment{Request: judgment.Request, Exclusion: judgment.Exclusion},
+		proof.Judgment{Request: judgment.Request, Exclusion: judgment.Exclusion, Stage: key},
 		judgment.Citations...)
 }
 
@@ -722,6 +722,7 @@ func (d ProofStageDriver) selection(
 		})
 	}
 	j := proof.Judgment{
+		Stage:     key,
 		Request:   req,
 		Exclusion: exclusion,
 		Citations: []*proof.Record{member.Obligation, member.Expectation},
