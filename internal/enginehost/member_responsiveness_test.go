@@ -180,7 +180,7 @@ func exerciseMemberReviews(
 	if e := <-events; e.ev.Ended == nil || e.ev.Ended.State != commandStopped || commandRunID(e.id) != old {
 		t.Fatalf("withdrawal %+v", e)
 	}
-	const approve = `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"seconds":0,"reason":"room"}]}`
+	const approve = `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"room"}]}`
 	steps.end(first, wardenDoneRow(approve))
 	if err := <-observed.applied; err == nil {
 		t.Fatal("accepted withdrawn offer")

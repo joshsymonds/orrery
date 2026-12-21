@@ -73,7 +73,7 @@ func TestMemberWardenBurst(t *testing.T) {
 		strings.Contains(start.Prompt, "then part=argv") {
 		t.Error("member prompt requires a preliminary board read for a known request")
 	}
-	const result = `{"status":"done","decisions":[{"rows":[1,2,3,4,5,6],"choice":"wait","place":0,"seconds":42,"reason":"disk busy"}]}`
+	const result = `{"status":"done","decisions":[{"rows":[1,2,3,4,5,6],"choice":"wait","seconds":42,"reason":"disk busy"}]}`
 	if err := validateReturn(start.Schema, []byte(result)); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +141,8 @@ func TestMemberWardenIndexBounds(t *testing.T) {
 	}
 	offers[0].Places = append(offers[0].Places, grants.MemberPlace{Machine: "second"})
 	for _, result := range []string{
-		`{"status":"done","decisions":[{"rows":[1,2],"choice":"approve","place":2,"seconds":0,"reason":"room"}]}`,
-		`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":2,"seconds":0,"reason":"room"},{"rows":[1],"choice":"wait","place":0,"seconds":1,"reason":"busy"}]}`,
+		`{"status":"done","decisions":[{"rows":[1,2],"choice":"approve","place":2,"reason":"room"}]}`,
+		`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":2,"reason":"room"},{"rows":[1],"choice":"wait","seconds":1,"reason":"busy"}]}`,
 	} {
 		if d, err := readMembers(offers[:n], []byte(result)); err == nil || len(d) != 0 {
 			t.Fatal("accepted a mixed invalid group or duplicated row")
@@ -160,7 +160,7 @@ func TestMemberOversizeOffer(t *testing.T) {
 	}
 	if _, err := readMembers(
 		offers,
-		[]byte(`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"seconds":0,"reason":"room"}]}`),
+		[]byte(`{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"room"}]}`),
 	); err == nil {
 		t.Fatal("approved hidden route")
 	}

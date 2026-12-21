@@ -56,7 +56,7 @@ func TestMemberWardenStep(t *testing.T) {
 	if err := checkStepSchema(start.Schema); err != nil {
 		t.Fatal(err)
 	}
-	const result = `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"seconds":0,"reason":"idle"}]}`
+	const result = `{"status":"done","decisions":[{"rows":[1],"choice":"approve","place":1,"reason":"idle"}]}`
 	if err := validateReturn(start.Schema, []byte(result)); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestMemberWardenDefersToBroker(t *testing.T) {
 	f.warden.cfg.Broker = lab
 	f.wake(grants.FleetWakeMember)
 	id := <-f.steps.starts
-	const result = `{"status":"done","decisions":[{"rows":[1],"choice":"wait","place":0,"seconds":17,"reason":"busy"}]}`
+	const result = `{"status":"done","decisions":[{"rows":[1],"choice":"wait","seconds":17,"reason":"busy"}]}`
 	f.steps.end(id, wardenDoneRow(result))
 	select {
 	case got := <-lab.got:
@@ -106,7 +106,7 @@ func (f *fleetWardenTest) nextMemberStep() string {
 	return ""
 }
 
-const memberWait = `{"status":"done","decisions":[{"rows":[1],"choice":"wait","place":0,"seconds":42,"reason":"busy"}]}`
+const memberWait = `{"status":"done","decisions":[{"rows":[1],"choice":"wait","seconds":42,"reason":"busy"}]}`
 
 func TestMemberWardenCorrectsInvalidAnswer(t *testing.T) {
 	for _, end := range []string{stepLoopEndDone, stepLoopEndChecksFailed} {
@@ -155,7 +155,7 @@ func TestMemberWardenBrokerRejection(t *testing.T) {
 	lab := rejectingMemberBroker{&burstBroker{f.broker, memberBurst(2), make(chan []grants.MemberDecision, 1)}}
 	f.warden.cfg.Broker = lab
 	f.wake(grants.FleetWakeMember)
-	const invalid = `{"status":"done","decisions":[{"rows":[2,1],"choice":"local_fast","place":1,"seconds":0,"reason":"tiny"}]}`
+	const invalid = `{"status":"done","decisions":[{"rows":[2,1],"choice":"local_fast","place":1,"reason":"tiny"}]}`
 	first := f.nextMemberStep()
 	if failures := f.steps.stepStarts()[0].ReturnCheck(t.Context(), []byte(invalid)); len(failures) > 0 {
 		t.Fatal(failures)
@@ -283,7 +283,7 @@ func TestLocalRulings(t *testing.T) {
 	for _, choice := range []string{"local_fast", "local_required"} {
 		o := (&memberLab{}).MemberOffers()
 		body := []byte(
-			`{"status":"done","decisions":[{"rows":[1],"choice":"` + choice + `","place":1,"seconds":0,"reason":"local"}]}`,
+			`{"status":"done","decisions":[{"rows":[1],"choice":"` + choice + `","place":1,"reason":"local"}]}`,
 		)
 		if err := validateReturn(memberSchema(o), body); err != nil {
 			t.Error(err)
@@ -313,7 +313,7 @@ func TestMemberDuringCapacityReview(t *testing.T) {
 		f.steps.end(
 			id,
 			wardenDoneRow(
-				`{"status":"done","decisions":[{"rows":[1],"choice":"local_fast","place":1,"seconds":0,"reason":"tiny"}]}`,
+				`{"status":"done","decisions":[{"rows":[1],"choice":"local_fast","place":1,"reason":"tiny"}]}`,
 			),
 		)
 	case <-time.After(time.Second):
@@ -360,4 +360,34 @@ func TestMemberWardenCorrectionInterrupted(t *testing.T) {
 	}
 	f.steps.end(next, wardenDoneRow(memberWait))
 	lab.expectWait(t, 1, 1)
+}
+
+func TestMemberScopedFields(t *testing.T) {
+	offers := (&memberLab{}).MemberOffers()
+	offers[0].Places[0].AfterGrant = "busy"
+	for _, group := range []string{
+		`"choice":"deny"`,
+		`"choice":"approve","place":1`,
+		`"choice":"wait","seconds":30`,
+		`"choice":"after_release","place":1,"seconds":30`,
+	} {
+		raw := []byte(`{"status":"done","decisions":[{"rows":[1],"reason":"pressure",` + group + `}]}`)
+		if err := validateReturn(memberSchema(offers), raw); err != nil {
+			t.Error(group, err)
+		}
+		if _, err := readMembers(offers, raw); err != nil {
+			t.Error(group, err)
+		}
+	}
+	for _, group := range []string{
+		`"choice":"deny","seconds":0`,
+		`"choice":"approve","place":1,"seconds":0`,
+		`"choice":"wait","place":0,"seconds":30`,
+		`"choice":"after_release","place":1`,
+	} {
+		raw := []byte(`{"status":"done","decisions":[{"rows":[1],"reason":"pressure",` + group + `}]}`)
+		if _, err := readMembers(offers, raw); err == nil {
+			t.Error("accepted", group)
+		}
+	}
 }

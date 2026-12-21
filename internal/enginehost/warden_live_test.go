@@ -72,7 +72,7 @@ func TestWardenOfferedPressure(t *testing.T) {
 	f.steps.end(
 		id,
 		wardenDoneRow(
-			`{"status":"done","decisions":[{"rows":[1],"choice":"wait","place":0,"seconds":17,"reason":"busy"}]}`,
+			`{"status":"done","decisions":[{"rows":[1],"choice":"wait","seconds":17,"reason":"busy"}]}`,
 		),
 	)
 	if !strings.Contains(prompt, "Machine: worker source=direct") {

@@ -18,7 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-const localSeriesAnswer = `{"status":"done","decisions":[{"rows":[1],"choice":"local_series","place":1,"seconds":180,"reason":"focused test and build"}]}`
+const localSeriesAnswer = `{"status":"done","decisions":[{"rows":[1],"choice":"local_series","seconds":180,"reason":"focused test and build"}]}`
 
 func TestMemberSeriesAnswer(t *testing.T) {
 	offers := (&memberLab{}).MemberOffers()
