@@ -23,14 +23,16 @@ func (r *Runner) wakeLocked(epics []string) {
 	}
 }
 
-// takeWoken returns the woken epics, sorted, and removes them from the woken set, except the epics whose drive is under
-// way: the pass does not decide those, so their wakes stay until the drive ends (see endDrive).
+// takeWoken returns the woken epics, sorted, and removes them from the woken set, except those held by a drive.
+// Builds also consume the wake immediately for planning and retain one structural wake for endDrive.
 func (r *Runner) takeWoken() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var epics []string
 	for epic := range r.woken {
-		if _, driving := r.drives[epic]; driving {
+		if b := r.building[epic]; b != nil {
+			b.deferred = true
+		} else if _, driving := r.drives[epic]; driving {
 			continue
 		}
 		epics = append(epics, epic)

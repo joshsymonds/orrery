@@ -64,62 +64,41 @@ func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.Change
 		return store.BuildPass{Problem: err.Error()}
 	}
 	pass := store.BuildPass{Moved: after.Branch != epic.Branch || after.Parked != epic.Parked}
-	epic = after
-	for _, seq := range seqs(epic) {
-		var o store.BuildObservation
-		var acted bool
-		epic, o, acted, err = r.passTask(ctx, epic, seq, tip)
-		pass.Moved = pass.Moved || acted
-		if err != nil {
-			pass.Problem = err.Error()
-			break
+	d := newTaskDrive(r, after, tip, pass)
+	d.run(ctx, seqs(after))
+	for _, task := range d.epic.Tasks {
+		o := d.observed[task.Seq]
+		if o.Task == 0 {
+			continue
 		}
-		if o.Task != 0 {
-			if tipErr != nil && o.Problem != "" && o.From.Stage == "" {
-				o.Problem = tipErr.Error()
-			}
-			pass.Tasks = append(pass.Tasks, o)
+		if tipErr != nil && o.Problem != "" && o.From.Stage == "" {
+			o.Problem = tipErr.Error()
 		}
+		d.report.Tasks = append(d.report.Tasks, o)
 	}
-	return pass
+	return d.report
 }
 
+// passTask applies one decision. The drive alone calls it, including for
+// views completed by concurrent proof readers.
 func (r *Runner) passTask(
-	ctx context.Context,
-	epic store.ChangeRow,
-	seq int64,
-	tip string,
-) (store.ChangeRow, store.BuildObservation, bool, error) {
-	var acted bool
-	var o store.BuildObservation
-	for range maxActions {
-		task, ok := taskOf(epic, seq)
-		if !ok || task.Status != taskOpen {
-			return epic, o, acted, nil
-		}
-		view, err := r.view(ctx, epic, task, tip)
-		if err != nil {
-			r.logger.ErrorContext(ctx, "read task build", "epic", epic.ID, "task", seq, "err", err)
-			return epic, Observation(task, epic.Base, err.Error(), ""), acted, nil
-		}
-		action := Decide(view)
-		if !r.execute(ctx, epic, view, action) {
-			problem := r.afterAction(ctx, epic, view)
-			wait := waitingFor(view, action)
-			if wait == "" && problem == "" {
-				problem = fmt.Sprintf("%s left the build unchanged without a wake", action.Kind)
-			}
-			return epic, Observation(task, epic.Base, problem, wait), acted, nil
-		}
-		acted = true
-		r.stuck.forget(epic.ID, seq)
-		next, readErr := r.store.Epic(ctx, epic.ID)
-		if readErr != nil {
-			return epic, o, acted, fmt.Errorf("read epic %s: %w", epic.ID, readErr)
-		}
-		epic = next
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, view View, err error,
+) (store.BuildObservation, bool) {
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read task build", "epic", epic.ID, "task", task.Seq, "err", err)
+		return Observation(task, epic.Base, err.Error(), ""), false
 	}
-	return epic, o, acted, nil
+	action := Decide(view)
+	if r.execute(ctx, epic, view, action) {
+		r.stuck.forget(epic.ID, task.Seq)
+		return store.BuildObservation{}, true
+	}
+	problem := r.afterAction(ctx, epic, view)
+	wait := waitingFor(view, action)
+	if wait == "" && problem == "" {
+		problem = fmt.Sprintf("%s left the build unchanged without a wake", action.Kind)
+	}
+	return Observation(task, epic.Base, problem, wait), false
 }
 
 // openSeqs returns the seqs of the open tasks of epic, in order.
