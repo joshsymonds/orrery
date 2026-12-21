@@ -138,13 +138,15 @@ func (e ShippingEntry) Conflicts(other ShippingEntry) bool {
 
 // Only the latest decision per Change is needed. Do not read task history,
 // step prompts, proof bodies or output tails while holding the writer.
+// StartHeldEpic keeps the predecessor list for context. Only the held
+// phase means the Change is still waiting to start.
 const shippingRows = `
 SELECT e.id,e.repository,e.host,e.title,e.phase,e.stored_base,e.phase_at,
  coalesce(n.path,''),coalesce(n.attempt,0),coalesce(n.mark,0),
  coalesce(n.revision<>'' OR n.result<>'',false),
  coalesce((SELECT max(r.position) FROM epic_release_runs r WHERE r.epic=e.id AND r.part='release' AND r.passed
  AND r.attempt>coalesce((SELECT max(rr.attempt) FROM epic_release_runs rr WHERE rr.epic=e.id AND rr.part='replan'),-1)),0),
- e.paused<>0 OR e.parked<>'' OR e.superseded_by<>'' OR h.epic IS NOT NULL OR
+ e.paused<>0 OR e.parked<>'' OR e.superseded_by<>'' OR e.phase='held' OR
  EXISTS(SELECT FROM epic_release_runs r WHERE r.epic=e.id AND r.part='stop' AND r.attempt=n.attempt),
  coalesce(h.predecessors,''),coalesce(c.contract,''),coalesce(c.revision,0),coalesce(c.version,0),
  coalesce((SELECT max(seq) FROM epic_decisions WHERE epic=e.id),0),
