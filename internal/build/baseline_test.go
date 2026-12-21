@@ -41,3 +41,25 @@ func TestParallelBaselineRecovery(t *testing.T) {
 		t.Fatalf("timeout did not park on the exact sibling: %+v", task)
 	}
 }
+
+// The writer consumes the latest receipt by path. A newer measurement must
+// never replace one of the exact checks the runner sent to judgment.
+func TestParallelBaselineSuperseded(t *testing.T) {
+	t.Parallel()
+	plan := passPlan()
+	plan.Tasks[0].AdditionalEvidence = []evidence.Item{redCheckItem()}
+	f := newPlanFixture(t, plan)
+	f.pass()
+	for _, check := range f.checks.runs {
+		f.finishCheck(check.ID, store.NodeCheckEnd{Exit: 1})
+	}
+	sibling := f.task()
+	sibling.Build.ProofPos = 1
+	sibling.Build.Rerun++
+	replacement := f.recordCheck(sibling, store.NodeCheckEnd{Exit: 1})
+	report := f.runner.PassTasks(f.ctx, passEpic, []int64{1})
+	if len(f.steps.starts) != 0 || f.task().Build.Stage != StageRed ||
+		!strings.Contains(report.Detail(), replacement) || !strings.Contains(report.Detail(), "proof 2") {
+		t.Fatalf("superseding check %s: build %+v, report %+v", replacement, f.task().Build, report)
+	}
+}

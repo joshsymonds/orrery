@@ -481,6 +481,9 @@ func (g *proofGraph) liveTask(ctx context.Context, spec proof.ActivationSpec) er
 	if err != nil {
 		return proofLookupError(err)
 	}
+	if !liveTaskVersion(row, spec) {
+		return proof.ErrStale
+	}
 	if spec.WriterStep != "" {
 		if writerErr := g.writerGate(ctx, row, spec); writerErr != nil {
 			return writerErr
@@ -608,16 +611,6 @@ func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spe
 	if err != nil {
 		return err
 	}
-	// The initial ordinary captures do not link a primary run into the
-	// sibling IDs. Project the validated slot onto copies of the live cursor
-	// for the same version, run ID and latest receipt checks as a single red.
-	if spec.TaskStage == baselineStage && task.ParallelBaseline() {
-		row.ProofPos = int64(*spec.Slot)
-		task.Build.ProofPos = row.ProofPos
-	}
-	if !liveTaskVersion(row, spec) {
-		return proof.ErrStale
-	}
 	if spec.TaskStage != "" {
 		if runErr := g.taskEvidence(ctx, row, task, spec); runErr != nil {
 			return runErr
@@ -626,17 +619,17 @@ func (g *proofGraph) taskSnapshot(ctx context.Context, row sqlcgen.EpicTask, spe
 	return g.owner.freezeRows(row.Base, row.Revision, row.Refs, row.Batch, task.Evidence, task.AdditionalEvidence)
 }
 
-// ParallelBaseline reports whether the initial red cursor owns all ordinary
-// capture slots. A retry, checking version or partially consumed baseline
-// authorizes only the current unit.
+// ParallelBaseline reports whether the first red unit of a new task or
+// checking version owns all ordinary capture slots. Reruns and partially
+// consumed baselines authorize only their current unit.
 func (task ChangeTask) ParallelBaseline() bool {
 	b := task.Build
-	if b.Stage != evidence.PhaseRed || b.ProofPos != 0 || b.Attempt != 0 || b.Rerun != 0 ||
+	if b.Stage != evidence.PhaseRed || b.ProofPos != 0 || b.Rerun != 0 ||
 		b.Held != "" || task.Park.Parked() || len(task.AdditionalEvidence) == 0 {
 		return false
 	}
 	_, checking := task.Checking()
-	return !checking && task.OrdinaryCaptures()
+	return (b.Attempt == 0 || checking) && task.OrdinaryCaptures()
 }
 
 // StageEvidence selects the same version and slot for discovery, execution and
@@ -647,10 +640,11 @@ func (task ChangeTask) StageEvidence(stage string, version int64, slot *uint32) 
 		return evidence.Item{}, proof.ErrStale
 	}
 	if checking, ok := task.Checking(); ok && stage == baselineStage {
-		if task.Build.Stage != evidence.PhaseRed || int64(*slot) != task.Build.ProofPos ||
-			version != checking.Version {
+		if task.Build.Stage != evidence.PhaseRed || version != checking.Version ||
+			(int64(*slot) != task.Build.ProofPos && !task.ParallelBaseline()) {
 			return evidence.Item{}, proof.ErrStale
 		}
+		task.Build.ProofPos = int64(*slot)
 		return task.RunItem(evidence.PhaseRed), nil
 	}
 	if task.Version != version {
@@ -1295,9 +1289,13 @@ func (g *proofGraph) verifyWitness(ctx context.Context, key proof.StageKey, expe
 
 const witnessStage = "task-witness"
 
-func activeBaseline(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
+func baselineAtBase(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
 	return spec.TaskStage == baselineStage && row.Stage == evidence.PhaseRed && row.Base != "" &&
-		row.Base == spec.Candidate && spec.Slot != nil && int64(*spec.Slot) == row.ProofPos
+		row.Base == spec.Candidate && spec.Slot != nil && spec.WriterStep == ""
+}
+
+func activeBaseline(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
+	return baselineAtBase(row, spec) && int64(*spec.Slot) == row.ProofPos
 }
 
 func (g *proofGraph) stageSlotRun(
@@ -1435,8 +1433,15 @@ func (g *proofGraph) taskEvidence(
 func (g *proofGraph) stageTaskCheck(
 	ctx context.Context, row sqlcgen.EpicTask, task ChangeTask, spec proof.ActivationSpec,
 ) error {
-	if (!activeBaseline(row, spec) && !activeSolution(row, spec)) || g.owner.item.AfterRelease ||
-		spec.EvidenceRun != task.CaptureCheckID(row.Epic, row.Rerun) {
+	// StageEvidence has checked the item, version and slot bounds. Derive
+	// exactly this sibling's check from the live task, leaving the durable
+	// cursor in place until the builder has all judgments.
+	if baselineAtBase(row, spec) && task.ParallelBaseline() {
+		task.Build.ProofPos = int64(*spec.Slot)
+	} else if !activeBaseline(row, spec) && !activeSolution(row, spec) {
+		return proof.ErrStale
+	}
+	if g.owner.item.AfterRelease || spec.EvidenceRun != task.CaptureCheckID(row.Epic, row.Rerun) {
 		return proof.ErrStale
 	}
 	if err := g.taskLink(ctx, row.Seq, row.Epic, spec.Requirement); err != nil {
@@ -1665,7 +1670,9 @@ func matchesSolutionRun(change string, task ChangeTask, item evidence.Item, run 
 func liveTaskVersion(row sqlcgen.EpicTask, spec proof.ActivationSpec) bool {
 	attempt := row.Attempt
 	if attempt == 0 {
-		if !activeBaseline(row, spec) {
+		// stageSlotRun and stageTaskCheck enforce slot ownership after
+		// loading the current version and its mode of evidence collection.
+		if !baselineAtBase(row, spec) {
 			return false
 		}
 		attempt = 1

@@ -103,8 +103,12 @@ func TestProofsVersionChangeRechecksAllItems(t *testing.T) {
 		t.Fatalf("failed proof not visible: %+v", got)
 	}
 	approachWithItem(t, f, redCheckItem())
+	before := len(f.checks.runs)
 	f.pass()
-	primary := f.lastCheck()
+	if len(f.checks.runs) != before+2 {
+		t.Fatalf("expected both checking version captures together, got %+v", f.checks.runs[before:])
+	}
+	primary := f.checks.runs[before]
 	if got := f.task(); primary.Path != store.OrdinaryReceiptPath(1, 0, StageRed, 0) || got.Build.ProofPos != 0 ||
 		got.AdditionalRuns[0].Green != nil {
 		t.Fatalf("version change did not restart at primary red with greens cleared: %+v", got)

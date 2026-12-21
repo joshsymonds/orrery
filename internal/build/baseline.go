@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -39,6 +40,13 @@ func (r *Runner) readBaselines(ctx context.Context, view *View) error {
 	if !ready || unitStopped(*view) {
 		return nil
 	}
+	if err := r.assessBaselines(ctx, slots); err != nil {
+		return err
+	}
+	return r.currentBaselines(ctx, *view)
+}
+
+func (r *Runner) assessBaselines(ctx context.Context, slots []View) error {
 	var wg sync.WaitGroup
 	errs := make([]error, len(slots))
 	for i := range slots {
@@ -53,6 +61,49 @@ func (r *Runner) readBaselines(ctx context.Context, view *View) error {
 	}
 	wg.Wait()
 	return errors.Join(errs...)
+}
+
+// A sibling can spend time in judgment after another has settled. Check the
+// live task and the exact receipts the writer would see after that wait.
+func (r *Runner) currentBaselines(ctx context.Context, view View) error {
+	epic, err := r.store.Epic(ctx, view.Epic)
+	if err != nil {
+		return fmt.Errorf("refresh baseline task: %w", err)
+	}
+	task, ok := taskOf(epic, view.Task.Seq)
+	if !ok || epic.Paused || epic.Parked != "" || !sameBaselineTask(view.Task, task) {
+		return proof.ErrStale
+	}
+	reds, err := r.ordinaryBaseline(ctx, view.Epic, task)
+	if err != nil {
+		return err
+	}
+	if len(reds) != len(view.baselines) {
+		return proof.ErrStale
+	}
+	// A checking version records the primary receipt on its final red.
+	view.baselines[len(reds)-1].ordinaryReds = reds
+	for i, slot := range view.baselines {
+		check := slot.ordinaryCheck
+		if check != nil && check.NotRun == "" && !store.EnvironmentExited(check.Exit, check.TimedOut) &&
+			reds[i].ID != check.ID {
+			return fmt.Errorf(
+				"%s baseline %s superseded by %s: %w",
+				proofLabel(slot.Task),
+				check.ID,
+				reds[i].ID,
+				proof.ErrStale,
+			)
+		}
+	}
+	return nil
+}
+
+func sameBaselineTask(before, current store.ChangeTask) bool {
+	previous, _ := before.Checking()
+	pending, _ := current.Checking()
+	return current.Status == taskOpen && current.ParallelBaseline() && before.Build == current.Build &&
+		before.Version == current.Version && before.Generation == current.Generation && previous.Version == pending.Version
 }
 
 // Reduce in proof order, regardless of completion order. Commit the clean

@@ -221,7 +221,8 @@ func TestProofTaskStages(t *testing.T) {
 		}
 		f.pass()
 		runs := store.OrdinaryBaseline(f.receipts(), f.task())
-		if runs[0].ID == "" || runs[1].ID != "" || runs[2].ID == "" || len(driver.keys) != 2 || len(f.steps.starts) != 1 {
+		if runs[0].ID == "" || runs[1].ID != "" || runs[2].ID == "" || len(driver.keys) != 2 ||
+			len(f.steps.starts) != 1 {
 			t.Fatal("deferred item shifted later proof")
 		}
 	})

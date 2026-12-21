@@ -28,6 +28,7 @@ type baselineRestart struct {
 	*productionStages
 	prepared          proof.StageKey
 	interruptDelivery bool
+	settled           chan proof.RunAuthority
 }
 
 func (r *baselineRestart) PrepareStage(
@@ -38,6 +39,10 @@ func (r *baselineRestart) PrepareStage(
 ) (proof.StageKey, error) {
 	key, err := r.productionStages.PrepareStage(ctx, auth, spec, binding)
 	if r.interruptDelivery {
+		if r.settled != nil && err == nil {
+			auth.Access.Stage = key
+			r.settled <- auth
+		}
 		// Simulate a daemon loss after filing the application, before the
 		// runner receives any result from this call.
 		return key, proof.ErrUnavailable
@@ -188,9 +193,6 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 		task.Evidence = evidence.Item{
 			Kind: evidence.KindCapture, Capture: []string{"/bin/true"}, Limit: 60,
 			Conclusion: "The build runs", Judge: "Read the command output",
-		}
-		if setup.commandOnly {
-			task.Evidence.Capture = []string{"/bin/sh", "-c", "test -f main.go.missing"}
 		}
 	}
 	if err = p.st.CompleteTurn(ctx, row.ID, turn.Seq, plan, routingNow()); err != nil {
@@ -698,7 +700,7 @@ func (b *baselineFixture) commandReceipt(t *testing.T, phase string, exit int) s
 	return store.NodeCheck{}
 }
 
-func (b *baselineFixture) commandChecks(t *testing.T) *enginehost.NodeChecks {
+func (b *baselineFixture) commandChecks(t *testing.T, admit <-chan struct{}) *enginehost.NodeChecks {
 	t.Helper()
 	writeRoutingFile(t, filepath.Join(b.getenv("XDG_CONFIG_HOME"), "orrery", "pools.toml"), fmt.Sprintf(`[pools.gate]
 host = %q
@@ -713,8 +715,11 @@ admit_limit = 60
 `, noticesWiringHost))
 
 	checks := enginehost.NewNodeChecks(enginehost.NodeChecksConfig{
-		Store: b.st, Pools: receiptPool{}, StateDir: b.cfg.StateDir, GateStateDir: b.getenv("XDG_STATE_HOME"),
-		Environ: []string{"PATH=" + os.Getenv("PATH"), "XDG_CONFIG_HOME=" + b.getenv("XDG_CONFIG_HOME")},
+		Store:        b.st,
+		Pools:        receiptPool{admit: admit},
+		StateDir:     b.cfg.StateDir,
+		GateStateDir: b.getenv("XDG_STATE_HOME"),
+		Environ:      []string{"PATH=" + os.Getenv("PATH"), "XDG_CONFIG_HOME=" + b.getenv("XDG_CONFIG_HOME")},
 	})
 	t.Cleanup(checks.Close)
 	b.cfg.Checks = checks
@@ -723,7 +728,7 @@ admit_limit = 60
 
 func TestProductionTaskCommandReceipts(t *testing.T) {
 	b := newBaselineFixture(t, baselineSetup{commandOnly: true})
-	b.commandChecks(t)
+	b.commandChecks(t, nil)
 	stages := &commandStages{activationPlacement: b.activationPlacement}
 	b.cfg.ProofStages = stages
 	b.driver.Runs.Services.Model = stages
@@ -771,10 +776,20 @@ func TestProductionTaskCommandReceipts(t *testing.T) {
 	}
 }
 
-// Admit the fixture's one local command without a fleet or a Warden session.
-type receiptPool struct{ enginehost.PoolCommands }
+// Admit local fixture commands without a fleet or a Warden session.
+type receiptPool struct {
+	enginehost.PoolCommands
+	admit <-chan struct{}
+}
 
-func (receiptPool) Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error {
+func (p receiptPool) Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error {
+	if p.admit != nil {
+		select {
+		case <-p.admit:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	grant := grants.Grant{ID: req.Ref, Members: []grants.Member{{Pool: "gate", Name: "fixture"}}}
 	if err := send(grants.Event{Grant: &grant}); err != nil {
 		return err
@@ -861,31 +876,71 @@ func (s *commandStages) ReviewTaskCommand(
 // released. Interrupt after settlement to exercise re-entry from the ledger.
 func TestProductionParallelBaselines(t *testing.T) {
 	b := newBaselineFixture(t, baselineSetup{commandOnly: true, additionalProof: true})
-	checks := b.commandChecks(t)
+	admit := make(chan struct{})
+	checks := b.commandChecks(t, admit)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	epic, err := b.st.Epic(ctx, b.change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first attempt needs a revised primary claim. The sibling stays
+	// unchanged, but requires its own receipt and judgment on try two.
+	first := store.TaskBuild{Stage: build.StageImplement, Base: epic.StoredBase, Attempt: 1}
+	if err = b.st.SetTaskBuild(ctx, b.change, 1, epic.Tasks[0].Build, first); err != nil {
+		t.Fatal(err)
+	}
+	if err = b.st.KickEpic(
+		ctx,
+		b.change,
+		"revise the proof",
+		store.Maker{By: store.MakerOwner},
+		routingNow(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := b.st.ClaimTurn(ctx, b.change, routingNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := epic.Tasks[0].Evidence
+	item.Capture = []string{"/bin/sh", "-c", "test -f example.go"}
+	item.Conclusion = "The build has example.go"
+	b.takeAction(t, turn.Seq, store.EpicActionInput{
+		Kind: store.ActionChangeApproach, Task: 1, Reason: baselineGap,
+		Deliverable: epic.Tasks[0].Deliverable, Item: item,
+	})
 	arrived := make(chan uint32, 2)
 	release := make(chan struct{})
-	b.driver.Runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
-		if j.Request.GetRequest().GetReview() != nil {
-			select {
-			case arrived <- j.Request.GetRequest().Receiver.GetSlot():
-			case <-ctx.Done():
-				return nil, ctx.Err()
+	b.driver.Runs.Services.Model = proof.RespondFunc(
+		func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
+			if j.Request.GetRequest().GetReview() != nil {
+				receiver := j.Request.GetRequest().Receiver
+				if receiver.TaskTry != 2 || receiver.TaskVersion != 2 || receiver.Slot == nil {
+					return nil, proof.ErrStale
+				}
+				select {
+				case arrived <- *receiver.Slot:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
 			}
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-		return b.activationPlacement.Decide(ctx, j)
-	})
+			return b.activationPlacement.Decide(ctx, j)
+		},
+	)
 	task := b.pass(t)
 	red, err := b.st.NodeChecks(ctx, b.change)
 	if err != nil || len(red) != 2 {
 		t.Fatalf("expected both captures before either ended, got %d: %v", len(red), err)
 	}
+	close(admit)
+	checkBaselineAuthority(t, b, task, 2, item)
+	primaryID := task.CaptureCheckID(b.change, 0)
 	for slot := range 2 {
 		task.Build.ProofPos = int64(slot)
 		id := task.CaptureCheckID(b.change, 0)
@@ -894,7 +949,12 @@ func TestProductionParallelBaselines(t *testing.T) {
 			t.Fatalf("slot %d receipt %+v, err %v", slot, check, checkErr)
 		}
 	}
-	b.cfg.ProofStages = &baselineRestart{productionStages: b.productionStages, interruptDelivery: true}
+	settled := make(chan proof.RunAuthority, 2)
+	b.cfg.ProofStages = &baselineRestart{
+		productionStages:  b.productionStages,
+		interruptDelivery: true,
+		settled:           settled,
+	}
 	done := make(chan store.BuildPass, 1)
 	go func() { done <- build.New(b.cfg).PassTasks(ctx, b.change, []int64{1}) }()
 	guard, stop := waittest.Guard(t)
@@ -913,15 +973,72 @@ func TestProductionParallelBaselines(t *testing.T) {
 	close(release)
 	report := <-done
 	if !seen[0] || !seen[1] || len(b.build.steps) != 0 || b.currentTask(t).Build.Stage != build.StageRed ||
-		b.launches != 2 {
-		t.Fatalf("interrupted with slots %v, steps %v, launches %d, report %+v", seen, b.build.steps, b.launches, report)
+		b.launches != 2 || len(settled) != 2 {
+		t.Fatalf(
+			"interrupted with slots %v, steps %v, launches %d, report %+v",
+			seen,
+			b.build.steps,
+			b.launches,
+			report,
+		)
+	}
+	close(settled)
+	for auth := range settled {
+		checkParallelAuthority(t, b, auth, task)
 	}
 	b.cfg.ProofStages = b.productionStages
 	resumed := b.pass(t)
 	receipts, err := b.st.NodeChecks(ctx, b.change)
 	if err != nil || len(receipts) != 2 || b.launches != 2 || len(arrived) != 0 ||
-		resumed.Build.Stage != build.StageImplement || len(b.build.steps) != 1 {
+		resumed.Build.Stage != build.StageImplement || len(b.build.steps) != 1 ||
+		resumed.Version != 2 || resumed.Build.Attempt != 2 || resumed.Versions[0].RedRun != primaryID ||
+		b.build.gate == nil || b.build.gate.Version != 2 || !evidence.Current(resumed.Evidence, item) {
 		t.Fatalf("replay: checks %d (%v), launches %d, new judgments %d, steps %v, build %+v",
 			len(receipts), err, b.launches, len(arrived), b.build.steps, resumed.Build)
+	}
+}
+
+// Inspect each real settlement before replay, while the cursor still names
+// slot zero. A receipt from another position cannot activate this receiver.
+func checkParallelAuthority(t *testing.T, b *baselineFixture, auth proof.RunAuthority, task store.ChangeTask) {
+	t.Helper()
+	ctx := t.Context()
+	key := auth.Access.Stage
+	var spec proof.ActivationSpec
+	if err := json.Unmarshal([]byte(key.Activation.Identity()), &spec); err != nil || spec.Slot == nil {
+		t.Fatalf("activation: %+v, %v", spec, err)
+	}
+	task.Build.ProofPos = int64(*spec.Slot)
+	rows, err := b.st.InspectDelivery(ctx, auth, key.Activation)
+	if err != nil || len(rows) != 1 || !rows[0].Resolved() || spec.EvidenceRun != task.CaptureCheckID(b.change, 0) ||
+		rows[0].Verdicts.GetReceiver().GetSlot() != *spec.Slot {
+		t.Fatalf("slot %d: spec %+v, rows %+v, error %v", *spec.Slot, spec, rows, err)
+	}
+	if *spec.Slot == 0 {
+		return
+	}
+	req := enginehost.TaskProofRequest{
+		Change: b.change, Task: "T1", Stage: enginehost.TaskBaseline, Requirement: "R1",
+		Base: task.Build.Base, Candidate: task.Build.Base, Version: spec.TaskVersion, Try: spec.Try,
+		Generation: task.Generation, Slot: spec.Slot, Item: task.RunItem(build.StageRed),
+	}
+	plan, err := b.ResolveTaskProof(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Build.ProofPos = 0
+	spec.EvidenceRun = task.CaptureCheckID(b.change, 0)
+	if _, err = b.st.PrepareStage(ctx, plan.Authority, spec, plan.Binding); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("accepted primary receipt for sibling: %v", err)
+	}
+	maker := store.Maker{By: store.MakerOwner}
+	if err = b.st.PauseEpic(ctx, b.change, maker, routingNow()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.st.InspectDelivery(ctx, auth, key.Activation); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("paused change retained live sibling authority: %v", err)
+	}
+	if err = b.st.ResumeEpic(ctx, b.change, maker, routingNow()); err != nil {
+		t.Fatal(err)
 	}
 }
