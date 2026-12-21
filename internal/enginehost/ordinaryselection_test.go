@@ -87,10 +87,13 @@ func TestOrdinarySelection(t *testing.T) {
 			t.Errorf("took choice from model for %s", label)
 		}
 	}
-	sibling := cleanSharedMember("second", "other", p, pending.member.Set.Inputs.Actual, false)
-	shared := in
-	shared.Members = append(shared.Members, sibling)
-	if pending.onlyExecution(shared) != nil {
+	// An optional sibling can still change whether these two share a run.
+	in.Members = append(in.Members, cleanSharedMember("second", "other", p, pending.member.Set.Inputs.Actual, false))
+	o := offers{d: ProofStageDriver{Runs: p.host, Scheduler: &setRecorder{}}, in: in, auth: p.auth,
+		key: proof.StageKey{Stage: in.Binding.Stage}, out: make([]StageOutcome, 2), errs: make([]error, 2)}
+	choices := o.prepareSelections(t.Context())
+	o.wg.Wait()
+	if len(choices) != 2 || len(p.filed) != 0 {
 		t.Error("assumed no other sampling choices for sibling")
 	}
 }

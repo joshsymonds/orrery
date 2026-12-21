@@ -156,23 +156,23 @@ func (d ProofStageDriver) Drive(
 // offers schedules the physical runs of one Drive. Each offer runs concurrently and writes only the
 // outcomes and errors of the members it carries. Drive's own goroutine owns everything else.
 type offers struct {
-	d      ProofStageDriver
-	auth   proof.RunAuthority
-	key    proof.StageKey
-	in     StageInventory
-	out    []StageOutcome
-	errs   []error
-	priors map[string][]priorChoice // proposed reuse by retained observation
-	batch  []int                    // clean runs filed in this Drive, not yet offered
-	wg     sync.WaitGroup
+	d        ProofStageDriver
+	auth     proof.RunAuthority
+	key      proof.StageKey
+	in       StageInventory
+	out      []StageOutcome
+	errs     []error
+	priors   map[string][]priorChoice // proposed reuse by retained observation
+	batch    []int                    // clean runs filed in this Drive, not yet offered
+	siblings []int                    // pending choices which could join a shared execution
+	wg       sync.WaitGroup
 	// review collects the release claims of this Drive's launches into one integrated review. Nil elsewhere.
 	review *releaseGroup
 }
 
 // prepareSelections files immediate choices and returns those needing judgment.
 func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
-	var pending []pendingSelection
-	var forced int
+	var prepared, pending, restored []pendingSelection
 	for i, member := range o.in.Members {
 		p, err := o.d.prepareSelection(ctx, o.auth, o.key, o.in, member, &o.out[i])
 		if err != nil {
@@ -180,23 +180,48 @@ func (o *offers) prepareSelections(ctx context.Context) []pendingSelection {
 			continue
 		}
 		p.index = i
-		if o.out[i].Choice == nil {
-			o.out[i].Choice = p.onlyExecution(o.in)
-			if o.out[i].Choice != nil {
-				forced++
-			}
-		}
 		if o.out[i].Choice != nil {
+			if o.out[i].Choice.Action == selectionReuse {
+				restored = append(restored, p)
+				continue
+			}
 			o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
 			o.queue(i)
 			continue
 		}
-		pending = append(pending, p)
+		prepared = append(prepared, p)
+		o.out[i].Choice = p.onlyExecution(o.in)
+		// A measured exclusion cannot run. A peer can only wait or
+		// request a separate sample. Neither can join a local group.
+		if o.out[i].Choice == nil && !p.excluded && member.producer.Stage == "" &&
+			o.in.batchable(o.key, i) && o.in.clean(o.auth, o.key, o.out, i) {
+			o.siblings = append(o.siblings, i)
+		}
 	}
-	// A restored choice may already have waited on a review. Only a wholly
-	// forced first selection still belongs to the inventory evaluation.
+	forced := 0
+	for _, p := range prepared {
+		i := p.index
+		if o.out[i].Choice != nil && o.awaitingSibling([]int{i}) {
+			o.siblings = append(o.siblings, i)
+			o.out[i].Choice = nil
+		}
+		if o.out[i].Choice == nil {
+			pending = append(pending, p)
+			continue
+		}
+		forced++
+		o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
+		o.queue(i)
+	}
+	// Only a wholly forced first selection belongs to the inventory evaluation.
 	if forced != len(o.in.Members) {
 		o.d.immediate = nil
+	}
+	// Even a restored citation may need a model to finish its review.
+	o.flush(ctx, false)
+	for _, p := range restored {
+		i := p.index
+		o.errs[i] = o.d.commitSelection(ctx, o.key, p, &o.out[i])
 	}
 	return pending
 }
@@ -234,8 +259,8 @@ func (o *offers) awaitingSibling(group []int) bool {
 	if !o.in.clean(o.auth, o.key, o.out, i) || !o.in.batchable(o.key, i) {
 		return false
 	}
-	for j := range o.out {
-		if o.out[j].Choice != nil || o.errs[j] != nil || !o.in.batchable(o.key, j) {
+	for _, j := range o.siblings {
+		if o.out[j].Choice != nil || o.errs[j] != nil {
 			continue
 		}
 		if o.in.sharesGate(group, j) && o.in.disjoint(group, j) && o.in.shares(i, j) {
@@ -661,6 +686,15 @@ func (d ProofStageDriver) selection(
 			sel.Risks = nil
 		}
 	}
+	// Offer only citations this receiver could actually send to review.
+	// A history entry or another row's observation is never an alternative.
+	if excluded || !canReuse(auth, in.Floor, member, scope.Fresh) {
+		member.Prior = nil
+	} else {
+		member.Prior = slices.DeleteFunc(slices.Clone(member.Prior), func(prior proof.RecordedObservation) bool {
+			return prior.Observation.GetId() == "" || priorConsumer(prior, receiver) == nil
+		})
+	}
 	j := proof.Judgment{Request: req, Citations: []*proof.Record{member.Obligation, member.Expectation}}
 	for _, prior := range member.Prior {
 		j.Citations = append(j.Citations, prior.Observation)
@@ -710,7 +744,7 @@ func (d ProofStageDriver) restoreSelection(
 	if p.excluded && savedRun(result) {
 		return d.reassessRun(ctx, auth, key, in, p, result, out)
 	}
-	err = p.restore(ctx, in, result, out)
+	err = p.restore(in, result, out)
 	return p, err
 }
 
@@ -786,7 +820,7 @@ func (d ProofStageDriver) reassessRun(
 		return next, proof.ErrStale
 	}
 	next.saved = true
-	err = next.restore(ctx, in, result, out)
+	err = next.restore(in, result, out)
 	return next, err
 }
 
@@ -798,7 +832,6 @@ func (p *pendingSelection) matches(result *proof.Record) bool {
 }
 
 func (p *pendingSelection) restore(
-	ctx context.Context,
 	in StageInventory,
 	result *proof.Record,
 	out *StageOutcome,
@@ -825,10 +858,6 @@ func (p *pendingSelection) restore(
 		if out.Choice != nil || !reuseAllowed(p.driver.auth, in.Floor, p.member, c, in.Binding.Scope.Fresh) {
 			return proof.ErrStale
 		}
-		p.driver.tryReuse(ctx, p.member, c, out)
-		if out.Choice == nil {
-			return proof.ErrUnavailable
-		}
 	default:
 		return proof.ErrStale
 	}
@@ -848,7 +877,14 @@ func (d ProofStageDriver) commitSelection(
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("selection: %w", err)
 	}
-	if !p.saved {
+	if p.saved && out.Choice.Action == selectionReuse {
+		choice := out.Choice
+		out.Choice = nil
+		driver.tryReuse(ctx, member, choice, out)
+		if out.Choice == nil {
+			return proof.ErrUnavailable
+		}
+	} else if !p.saved {
 		if err := driver.fileSelection(ctx, member, req, *out); err != nil {
 			return err
 		}
@@ -1005,13 +1041,15 @@ func reuseAllowed(
 	choice *v1.ProofRecord_Disposition,
 	fresh bool,
 ) bool {
-	if fresh || authority.Fresh || authority.Independent || member.Obligation.GetObligation().Fresh ||
-		independentMember(floor, member) {
-		return false
-	}
-	return !choice.GetSeparateSample() && len(choice.Uncertainties) == 0 && len(choice.Coverage.GetGaps()) == 0 &&
+	return canReuse(authority, floor, member, fresh) && !choice.GetSeparateSample() && len(choice.Uncertainties) == 0 &&
+		len(choice.Coverage.GetGaps()) == 0 &&
 		len(choice.Coverage.GetMembers()) == 1 &&
 		strings.TrimSpace(choice.Coverage.Basis) != ""
+}
+
+func canReuse(auth proof.RunAuthority, floor kinds.SelectionFloor, member StageMember, fresh bool) bool {
+	return !fresh && !auth.Fresh && auth.FreshnessID == "" && !auth.Independent &&
+		!member.Obligation.GetObligation().Fresh && !independentMember(floor, member)
 }
 
 func priorConsumer(prior proof.RecordedObservation, receiver *v1.ProofRecord_Consumer) *v1.ProofRecord_Consumer {
@@ -1145,8 +1183,8 @@ func (in StageInventory) authority(
 	choice *v1.ProofRecord_Disposition,
 ) proof.RunAuthority {
 	authority.Independent = authority.Independent || independentMember(in.Floor, member) ||
-		choice.GetSeparateSample() || choice.SeparateSample == nil && len(choice.Uncertainties) > 0 ||
-		len(choice.Coverage.GetGaps()) > 0
+		choice.GetSeparateSample() || len(choice.GetUncertainties()) > 0 && choice.SeparateSample == nil ||
+		len(choice.GetCoverage().GetGaps()) > 0
 	authority.Fresh = authority.Fresh || authority.Independent || member.Obligation.GetObligation().Fresh ||
 		in.Binding.Scope.Fresh
 	if authority.Fresh {

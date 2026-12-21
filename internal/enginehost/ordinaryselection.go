@@ -12,9 +12,9 @@ import (
 // still decide whether the run must be fresh or independent.
 const forcedExecutionBasis = "controller forced execution"
 
-// onlyExecution is called after phase exclusions and restored decisions. A
-// required first measurement without alternatives can be commissioned by the
-// controller. Credit still requires a scoped assessment of the actual result.
+// onlyExecution checks one receiver after phase exclusions and restoration.
+// Before filing it, prepareSelections checks for siblings with a sharing choice.
+// Credit still requires a scoped assessment of the actual result.
 func (p *pendingSelection) onlyExecution(in StageInventory) *v1.ProofRecord_Disposition {
 	m := p.member
 	if p.needsJudgment() ||
@@ -23,17 +23,12 @@ func (p *pendingSelection) onlyExecution(in StageInventory) *v1.ProofRecord_Disp
 		!in.Binding.Scope.Required || !slices.Contains(in.Binding.Scope.Phases, m.Set.Inputs.Receiver.GetPhase()) {
 		return nil
 	}
-	for i := range in.Members {
-		if i != p.index && in.shares(i, p.index) {
-			return nil
-		}
-	}
 	return &v1.ProofRecord_Disposition{
 		ObligationId: m.Obligation.Id,
 		State:        v1.ProofRecord_OUTCOME_PENDING,
 		Action:       string(kinds.ActRun),
-		Reason: "Controller forced execution: the binding requires this measurement and no eligible observation, " +
-			"producer or shared execution is available. Credit still requires an assessment of the actual result.",
+		Reason: "Controller forced execution: the binding requires this measurement and no eligible observation " +
+			"or matching producer is available. Compatible required members can run together. Credit still requires an assessment of the actual result.",
 		Coverage: &v1.ProofRecord_Coverage{
 			Kind:    "obligations",
 			Basis:   forcedExecutionBasis,

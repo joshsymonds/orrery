@@ -30,7 +30,11 @@ func (b *selectionBarrier) Start(ctx context.Context, s StepStart) (string, erro
 	return id, err
 }
 
-func (b *selectionBarrier) Offer(ctx context.Context, auth proof.RunAuthority, sets []proof.MemberSet) ([]proof.RunWork, error) {
+func (b *selectionBarrier) Offer(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	sets []proof.MemberSet,
+) ([]proof.RunWork, error) {
 	work, err := b.setRecorder.Offer(ctx, auth, sets)
 	<-b.release
 	return work, err
@@ -121,7 +125,15 @@ func TestMandatoryGroupsStartDuringReaderSelection(t *testing.T) {
 		rig.in.Members = append(rig.in.Members, changedReaders(t, rig.replay, "scripts", 0, 15)...)
 		var answers []indexedChoice
 		for i := range 35 {
-			answers = append(answers, indexedChoice{Index: i + 1, Action: "inapplicable", Reason: "reviewed exclusion", Uncertainties: []string{}})
+			answers = append(
+				answers,
+				indexedChoice{
+					Index:         i + 1,
+					Action:        "inapplicable",
+					Reason:        "reviewed exclusion",
+					Uncertainties: []string{},
+				},
+			)
 		}
 		b.batch = []string{selectionBatch(t, answers)}
 		var out []StageOutcome
@@ -129,18 +141,34 @@ func TestMandatoryGroupsStartDuringReaderSelection(t *testing.T) {
 		go func() { out, err = rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in) }()
 		synctest.Wait()
 		if got := b.groups(); !slices.Equal(got, groups) || len(rig.replay.filed) != 27 || len(rig.filing.done) != 0 {
-			t.Errorf("while selection blocked: started %v, filed %d, credited %d; want %v, 27, 0", got, len(rig.replay.filed), len(rig.filing.done), groups)
+			t.Errorf(
+				"while selection blocked: started %v, filed %d, credited %d; want %v, 27, 0",
+				got,
+				len(rig.replay.filed),
+				len(rig.filing.done),
+				groups,
+			)
 		}
-		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Exclusion":true`) != 35 || strings.Count(b.prompts[0], `"Index":`) != 35 {
+		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Exclusion":true`) != 35 ||
+			strings.Count(b.prompts[0], `"Index":`) != 35 {
 			t.Errorf("want one selection of only the 35 exclusions, got %d prompts", len(b.prompts))
 		}
 		close(b.release)
 		synctest.Wait()
-		if err != nil || !slices.Equal(b.groups(), groups) || len(b.prompts) != 1 || len(rig.filing.done) != 35 || len(rig.replay.filed) != 62 {
-			t.Fatalf("after selection: groups %v, prompts %d, exclusions %d, filed %d, err %.150v", b.groups(), len(b.prompts), len(rig.filing.done), len(rig.replay.filed), err)
+		if err != nil || !slices.Equal(b.groups(), groups) || len(b.prompts) != 1 || len(rig.filing.done) != 35 ||
+			len(rig.replay.filed) != 62 {
+			t.Fatalf(
+				"after selection: groups %v, prompts %d, exclusions %d, filed %d, err %.150v",
+				b.groups(),
+				len(b.prompts),
+				len(rig.filing.done),
+				len(rig.replay.filed),
+				err,
+			)
 		}
 		for i, row := range out {
-			if i < 27 && (row.Choice.GetCoverage().GetBasis() != forcedExecutionBasis || len(row.Work) != 1 || row.Review != nil) {
+			if i < 27 &&
+				(row.Choice.GetCoverage().GetBasis() != forcedExecutionBasis || len(row.Work) != 1 || row.Review != nil) {
 				t.Errorf("mandatory row %d: %+v", i, row)
 			}
 		}
@@ -175,7 +203,16 @@ func TestMandatoryGroupsRespectSelectionAlternatives(t *testing.T) {
 		}
 		var answers []indexedChoice
 		for i := range 4 {
-			answers = append(answers, indexedChoice{Index: i + 1, Action: "run", Reason: "run or wait", SeparateSample: new(bool), Uncertainties: []string{}})
+			answers = append(
+				answers,
+				indexedChoice{
+					Index:          i + 1,
+					Action:         "run",
+					Reason:         "run or wait",
+					SeparateSample: new(bool),
+					Uncertainties:  []string{},
+				},
+			)
 		}
 		b.batch = []string{selectionBatch(t, answers)}
 		var out []StageOutcome
@@ -185,7 +222,8 @@ func TestMandatoryGroupsRespectSelectionAlternatives(t *testing.T) {
 		if got := b.groups(); !slices.Equal(got, []string{"peer-0", "sample-0", "sample-1"}) {
 			t.Errorf("during judgment got %v", got)
 		}
-		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Index":`) != 4 || !strings.Contains(b.prompts[0], "Matching producer") {
+		if len(b.prompts) != 1 || strings.Count(b.prompts[0], `"Index":`) != 4 ||
+			!strings.Contains(b.prompts[0], "Matching producer") {
 			t.Errorf("expected judgment for producer, both mixed siblings and unknown inputs")
 		}
 		close(b.release)
@@ -204,7 +242,12 @@ func TestReaderReassessmentKeepsIndividualDoubts(t *testing.T) {
 	rig.in.Members = changedReaders(t, rig.replay, "scans", 0, 35)
 	var first, second []indexedChoice
 	for i := range rig.in.Members {
-		c := indexedChoice{Index: i + 1, Action: "inapplicable", Reason: "inspect manifest", Uncertainties: []string{fmt.Sprintf("gap-%d?", i)}}
+		c := indexedChoice{
+			Index:         i + 1,
+			Action:        "inapplicable",
+			Reason:        "inspect manifest",
+			Uncertainties: []string{fmt.Sprintf("gap-%d?", i)},
+		}
 		first = append(first, c)
 		if i != 11 {
 			c.Uncertainties = []string{}
@@ -214,7 +257,9 @@ func TestReaderReassessmentKeepsIndividualDoubts(t *testing.T) {
 	b.batch = []string{selectionBatch(t, first), selectionBatch(t, second)}
 	out, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in)
 	if !errors.Is(err, proof.ErrOutstanding) || len(b.prompts) != 2 || len(rig.filing.done) != 34 ||
-		len(rig.replay.filed) != 34 || len(b.sets) != 0 || out[11].Choice != nil || !strings.Contains(out[11].Gap, "gap-11?") {
+		len(
+			rig.replay.filed,
+		) != 34 || len(b.sets) != 0 || out[11].Choice != nil || !strings.Contains(out[11].Gap, "gap-11?") {
 		t.Fatalf("prompts %d, decisions %d, exclusions %d, groups %v, gap %q, err %.150v",
 			len(b.prompts), len(rig.replay.filed), len(rig.filing.done), b.groups(), out[11].Gap, err)
 	}
@@ -229,7 +274,10 @@ func TestSelectionOffersOnlyEligibleObservations(t *testing.T) {
 	t.Parallel()
 	rig := newExclusionRig(t, []string{exclusionBatch}, []string{exclusionFocusedClean})
 	rig.in.Members[0].Set.Inputs.Unknowns = []string{"unknown input"}
-	rig.in.Members[1].Prior = append(rig.in.Members[1].Prior, proof.RecordedObservation{Observation: &proof.Record{Id: "invalid"}})
+	rig.in.Members[1].Prior = append(
+		rig.in.Members[1].Prior,
+		proof.RecordedObservation{Observation: &proof.Record{Id: "invalid"}},
+	)
 	if _, err := rig.driver.Drive(t.Context(), rig.replay.auth, rig.key, rig.in); err != nil {
 		t.Fatal(err)
 	}

@@ -455,6 +455,11 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	switch {
 	case req.GetSelection() != nil:
 		instruction = selectionInstruction
+		if ids := selectionPriorIDs(judgment); len(ids) > 0 {
+			instruction += fmt.Sprintf(" Reuse only one of these eligible observation IDs verbatim: %q.", ids)
+		} else {
+			instruction += " There is no valid observation ID. Reuse is unavailable."
+		}
 		fields = "action observation basis " + sampleField
 	case req.GetApplicability() != nil:
 		instruction = "Compare both exact manifests, overlays, claims and witnesses for the requested stage. Judge whether the observation applies to this receiver. Review separately judges whether the assertion holds. Choose SUCCEEDED only for demonstrated coverage with no unresolved uncertainty about applicability. If the request lists unresolved uncertainties or you find any gap, choose MISSING and explain the gap in reason. Put non-blocking caveats in reason. Give the evidence for your ruling in basis."
@@ -762,11 +767,21 @@ func (answer proofAnswer) claimGap(item evidence.Item) string {
 	return ""
 }
 
-const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. action run or reuse. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
+const selectionInstruction = "Choose the least costly sufficient evidence for this obligation. Choose run, or reuse only with a listed eligible observation ID. Otherwise leave observation empty. Only when the request identifies a measured reader exclusion may you choose inapplicable. Inspect its manifest and explain the exclusion. For reuse cite the observation and explain coverage in basis. Inspect history, failures, unique obligations, edits and resolutions. Report doubts per row. Set separateSample true for independent or uncertain measurement compatibility and explain why in reason. A cost or failure forecast alone does not require a separate sample."
 
 // selectionRowDoubts tells a batch judge where doubts belong. Doubts are per row, so one row's doubt cannot reach the
 // others, and every real doubt still lands on the rows it affects.
 const selectionRowDoubts = " Uncertainties are per row and carry the doubts that bear on that row's choice. Put every substantive unresolved risk on each row it affects; a risk shared by several rows goes on all of them. Do not drop a doubt because another row shows it. Give a cost you cannot know and other non-blocking context in reason, not in uncertainties, unless the gap is material to the choice. Any uncertainty on a row rules out a measured exclusion. A doubt that another row's evidence may not apply to this row forces an independent run for this row. Where the evidence is compatible, you may share one observation across rows and explain the compatibility in basis. Fresh, independent and hidden readers and the hard floors of the request stay in force; sharing never removes them."
+
+func selectionPriorIDs(j proof.Judgment) []string {
+	ids := []string{}
+	for _, record := range j.Citations {
+		if record.GetObservation() != nil && record.GetId() != "" {
+			ids = append(ids, record.Id)
+		}
+	}
+	return ids
+}
 
 type selectionIndex struct {
 	Index                                                    int
@@ -811,9 +826,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 			Required:    ob.Required,
 			Always:      ob.Always,
 			Risks:       sel.Risks,
-		}
-		for _, prior := range j.Citations[2:] {
-			row.Prior = append(row.Prior, prior.GetId())
+			Prior:       selectionPriorIDs(j),
 		}
 		rows[i] = row
 	}
@@ -824,7 +837,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: summary},
-		selectionInstruction+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Do not repeat the inventory in the top-level reason. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
+		selectionInstruction+" Cover every index exactly once. Group identical decisions: give index for the first and also for the remaining indices (e.g. index 2, also [4,5]). Share a short reason and basis only where the same evidence, choice, sampling and doubts apply to each. Split exceptions. Do not repeat the inventory in the top-level reason. Only IDs listed verbatim in that row’s Prior are eligible for reuse. An empty Prior means no valid observation ID and reuse is unavailable. Exclusion=true identifies measured exclusions. Inspect shared material once. For Obligation, Expectation and Manifest record IDs prepend "+prefix+selectionRowDoubts,
 		"choices",
 		rows,
 	)
