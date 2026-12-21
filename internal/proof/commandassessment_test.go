@@ -55,19 +55,9 @@ func TestCommandAssessmentRecovery(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 0)
-			run := slot.Candidate
-			run.CommandExit = proto.Int32(0)
-			receiver := run.Expectation.GetExpectation().Consumer
-			receiver.Phase = "red"
-			receiver.Scope.Candidate = "base"
-			run.Expectation.GetExpectation().Assertion = "inspect the total"
-			claim := &ClaimExpectation{
-				Receiver:   receiver,
-				ItemDigest: "item",
-				Assertion:  "inspect the total",
-				Conclusion: "the total changes",
-			}
+			run, req, spec := directMeasurement(true, "--- PASS: TestCount\ncount=2")
+			claim := spec.Claim
+			claim.Literal, claim.Conclusion = "", "the total changes"
 			switch tc.name {
 			case "missing test":
 				claim.Tests = []string{"TestAbsent"}
@@ -82,21 +72,6 @@ func TestCommandAssessmentRecovery(t *testing.T) {
 			}
 			if claim.Literal != "" {
 				claim.Conclusion = claim.Literal
-			}
-			spec := ActivationSpec{
-				TaskStage:      "task-witness",
-				ExecutionBase:  "base",
-				EvidenceDigest: "item",
-				Claim:          claim,
-				ClaimBasis:     Direct,
-			}
-			req := &Record{
-				Id:    "request",
-				Actor: "judge",
-				Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
-					Receiver: receiver, Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{
-						ObservationIds: []string{run.Observation.Id}, ExpectationIds: []string{run.Expectation.Id},
-					}}}},
 			}
 			judge := &commandProposal{edit: tc.edit}
 			pair, err := run.AssessCommand(t.Context(), judge, req, spec)
@@ -119,4 +94,14 @@ func TestCommandAssessmentRecovery(t *testing.T) {
 func isAssessmentIssue(err error) bool {
 	issue, ok := errors.AsType[*CommandAssessmentError](err)
 	return ok && strings.TrimSpace(issue.Issue) != ""
+}
+
+func TestCommandAssessmentAmbiguousBaseline(t *testing.T) {
+	t.Parallel()
+	run, req, spec := directMeasurement(true, "--- PASS: TestCount\nparallel_cases=1\nparallel_cases=0")
+	pair, err := run.AssessCommand(t.Context(), measurementJudge{quote: "parallel_cases=0"}, req, spec)
+	if err != nil || pair.GetAssertion().GetOutcome() != missing ||
+		!strings.Contains(pair.GetAssertion().GetReason(), "multiple measurements") {
+		t.Fatalf("ambiguous report cannot be repaired by another quote: %v, %v", pair, err)
+	}
 }

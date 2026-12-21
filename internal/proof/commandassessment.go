@@ -77,39 +77,24 @@ func (run *WitnessRun) AssessCommand(
 // Only a complete observation with the expected physical result can
 // distinguish a rejected positive attribution from missing evidence.
 func (run *WitnessRun) hasCommandEvidence(spec ActivationSpec, execution *v1.ProofRecord_Verdict) bool {
-	obs := run.Observation.GetObservation()
-	report := string(run.Report)
-	if !run.Current || !run.Complete || obs.GetTruncated() || obs.GetIntegrity() != passed || obs.ExitCode == nil ||
-		strings.TrimSpace(report) == "" {
+	member, gap := claimMember(run)
+	if gap != "" || len(run.Report) == 0 {
 		return false
 	}
 	before := spec.TaskStage == "task-witness"
 	failure := before && spec.ClaimBasis == Defect
-	want := passed
-	if failure {
-		want = failed
-	}
-	member, gap := claimMember(run)
-	if gap != "" || member.GetState() != want || CommandOutcome(*run.CommandExit) != want ||
-		execution.GetOutcome() != want {
+	if run.executionGap(member, execution, failure) != "" {
 		return false
 	}
-	if !before || spec.ClaimBasis != Direct && !failure {
-		return spec.Claim.SolutionReport(report)
-	}
-	if spec.Claim.reportGap(report, failure) != "" {
+	report := string(run.Report)
+	if strings.TrimSpace(report) == "" || spec.Claim.reportGap(report, failure) != "" {
 		return false
 	}
-	// A quote cannot recover a missing discriminating pre-fix value.
 	if literal := spec.Claim.Literal; literal != "" {
-		name, _, _ := strings.Cut(literal, "=")
-		for field := range strings.FieldsSeq(report) {
-			key, value, ok := strings.Cut(field, "=")
-			if ok && key == name && value != "" && field != literal {
-				return true
-			}
-		}
-		return false
+		// Reassessing a quotation cannot repair a missing or ambiguous measurement.
+		value, issue := readLiteral(report, literal)
+		different := failure || before && spec.ClaimBasis == Direct
+		return issue == "" && (value.text != literal) == different
 	}
 	return true
 }
