@@ -875,7 +875,17 @@ func (s *commandStages) ReviewTaskCommand(
 // Both independent verifiers must reach judgment before either answer is
 // released. Interrupt after settlement to exercise re-entry from the ledger.
 func TestProductionParallelBaselines(t *testing.T) {
-	b := newBaselineFixture(t, baselineSetup{commandOnly: true, additionalProof: true})
+	checkBaselineReplay(t, 2, false)
+}
+
+func TestProductionBaselinePause(t *testing.T) {
+	t.Run("parallel", func(t *testing.T) { checkBaselineReplay(t, 2, true) })
+	t.Run("serial", func(t *testing.T) { checkBaselineReplay(t, 1, true) })
+}
+
+func checkBaselineReplay(t *testing.T, count int, pause bool) {
+	t.Helper()
+	b := newBaselineFixture(t, baselineSetup{commandOnly: true, additionalProof: count > 1})
 	admit := make(chan struct{})
 	checks := b.commandChecks(t, admit)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -910,7 +920,7 @@ func TestProductionParallelBaselines(t *testing.T) {
 		Kind: store.ActionChangeApproach, Task: 1, Reason: baselineGap,
 		Deliverable: epic.Tasks[0].Deliverable, Item: item,
 	})
-	arrived := make(chan uint32, 2)
+	arrived := make(chan uint32, count)
 	release := make(chan struct{})
 	b.driver.Runs.Services.Model = proof.RespondFunc(
 		func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
@@ -935,13 +945,13 @@ func TestProductionParallelBaselines(t *testing.T) {
 	)
 	task := b.pass(t)
 	red, err := b.st.NodeChecks(ctx, b.change)
-	if err != nil || len(red) != 2 {
-		t.Fatalf("expected both captures before either ended, got %d: %v", len(red), err)
+	if err != nil || len(red) != count {
+		t.Fatalf("expected %d captures before either ended, got %d: %v", count, len(red), err)
 	}
 	close(admit)
 	checkBaselineAuthority(t, b, task, 2, item)
 	primaryID := task.CaptureCheckID(b.change, 0)
-	for slot := range 2 {
+	for slot := range count {
 		task.Build.ProofPos = int64(slot)
 		id := task.CaptureCheckID(b.change, 0)
 		check, checkErr := checks.Await(ctx, id)
@@ -949,18 +959,20 @@ func TestProductionParallelBaselines(t *testing.T) {
 			t.Fatalf("slot %d receipt %+v, err %v", slot, check, checkErr)
 		}
 	}
-	settled := make(chan proof.RunAuthority, 2)
-	b.cfg.ProofStages = &baselineRestart{
-		productionStages:  b.productionStages,
-		interruptDelivery: true,
-		settled:           settled,
+	settled := make(chan proof.RunAuthority, count)
+	if !pause {
+		b.cfg.ProofStages = &baselineRestart{
+			productionStages:  b.productionStages,
+			interruptDelivery: true,
+			settled:           settled,
+		}
 	}
 	done := make(chan store.BuildPass, 1)
 	go func() { done <- build.New(b.cfg).PassTasks(ctx, b.change, []int64{1}) }()
 	guard, stop := waittest.Guard(t)
 	defer stop()
 	seen := map[uint32]bool{}
-	for range 2 {
+	for range count {
 		select {
 		case slot := <-arrived:
 			seen[slot] = true
@@ -970,10 +982,27 @@ func TestProductionParallelBaselines(t *testing.T) {
 			t.Fatalf("judgments did not overlap, slots %v", seen)
 		}
 	}
+	maker := store.Maker{By: store.MakerOwner}
+	if pause {
+		if err = b.st.PauseEpic(ctx, b.change, maker, routingNow()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	close(release)
-	report := <-done
-	if !seen[0] || !seen[1] || len(b.build.steps) != 0 || b.currentTask(t).Build.Stage != build.StageRed ||
-		b.launches != 2 || len(settled) != 2 {
+	var report store.BuildPass
+	select {
+	case report = <-done:
+	case <-guard:
+		t.Fatal("pass did not return after releasing baseline judgments")
+	}
+	for slot := range uint32(count) {
+		if !seen[slot] {
+			t.Fatalf("missing judgment for slot %d: %v", slot, seen)
+		}
+	}
+	held := b.currentTask(t)
+	if len(b.build.steps) != 0 || held.Build.Stage != build.StageRed || held.Version != 1 ||
+		b.launches != count || (!pause && len(settled) != count) {
 		t.Fatalf(
 			"interrupted with slots %v, steps %v, launches %d, report %+v",
 			seen,
@@ -982,6 +1011,15 @@ func TestProductionParallelBaselines(t *testing.T) {
 			report,
 		)
 	}
+	if pause {
+		if report.Moved || report.Problem != "" || len(report.Tasks) != 1 || report.Tasks[0].Problem != "" ||
+			report.Tasks[0].Waiting != "pause or park release" {
+			t.Errorf("paused judgment should wait for resume: %+v", report)
+		}
+		if err = b.st.ResumeEpic(ctx, b.change, maker, routingNow()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	close(settled)
 	for auth := range settled {
 		checkParallelAuthority(t, b, auth, task)
@@ -989,7 +1027,7 @@ func TestProductionParallelBaselines(t *testing.T) {
 	b.cfg.ProofStages = b.productionStages
 	resumed := b.pass(t)
 	receipts, err := b.st.NodeChecks(ctx, b.change)
-	if err != nil || len(receipts) != 2 || b.launches != 2 || len(arrived) != 0 ||
+	if err != nil || len(receipts) != count || b.launches != count || len(arrived) != 0 ||
 		resumed.Build.Stage != build.StageImplement || len(b.build.steps) != 1 ||
 		resumed.Version != 2 || resumed.Build.Attempt != 2 || resumed.Versions[0].RedRun != primaryID ||
 		b.build.gate == nil || b.build.gate.Version != 2 || !evidence.Current(resumed.Evidence, item) {
@@ -1027,18 +1065,25 @@ func checkParallelAuthority(t *testing.T, b *baselineFixture, auth proof.RunAuth
 		t.Fatal(err)
 	}
 	task.Build.ProofPos = 0
-	spec.EvidenceRun = task.CaptureCheckID(b.change, 0)
-	if _, err = b.st.PrepareStage(ctx, plan.Authority, spec, plan.Binding); !errors.Is(err, proof.ErrStale) {
+	wrong := spec
+	wrong.EvidenceRun = task.CaptureCheckID(b.change, 0)
+	if _, err = b.st.PrepareStage(ctx, plan.Authority, wrong, plan.Binding); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("accepted primary receipt for sibling: %v", err)
 	}
 	maker := store.Maker{By: store.MakerOwner}
 	if err = b.st.PauseEpic(ctx, b.change, maker, routingNow()); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = b.st.PrepareStage(ctx, plan.Authority, spec, plan.Binding); !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("paused change admitted a new drive of the registered sibling: %v", err)
+	}
 	if _, err = b.st.InspectDelivery(ctx, auth, key.Activation); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("paused change retained live sibling authority: %v", err)
 	}
 	if err = b.st.ResumeEpic(ctx, b.change, maker, routingNow()); err != nil {
 		t.Fatal(err)
+	}
+	if got, prepErr := b.st.PrepareStage(ctx, plan.Authority, spec, plan.Binding); prepErr != nil || got != key {
+		t.Fatalf("resume did not restore the same sibling: %+v, %v", got, prepErr)
 	}
 }

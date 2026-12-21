@@ -258,8 +258,16 @@ func (r *Runner) view(ctx context.Context, epic store.ChangeRow, task store.Chan
 		ReviewGates: epic.ReviewGates,
 		NoVerify:    noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
 	}
-	if err := r.readUnit(ctx, epic, task, &view); err != nil {
-		return View{}, err
+	unitErr := r.readUnit(ctx, epic, task, &view)
+	// A serial baseline can also spend the duration of a pause in judgment.
+	// Parallel judgments refresh the parent view once after all siblings return.
+	if view.staged && task.Build.Stage == StageRed && !unitStopped(view) {
+		if err := r.refreshBaseline(ctx, &view); err != nil || unitStopped(view) {
+			return view, err
+		}
+	}
+	if unitErr != nil {
+		return View{}, unitErr
 	}
 	if err := r.readRequest(ctx, epic, task, &view); err != nil {
 		return View{}, err

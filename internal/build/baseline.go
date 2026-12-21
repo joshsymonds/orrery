@@ -40,10 +40,11 @@ func (r *Runner) readBaselines(ctx context.Context, view *View) error {
 	if !ready || unitStopped(*view) {
 		return nil
 	}
-	if err := r.assessBaselines(ctx, slots); err != nil {
+	assessment := r.assessBaselines(ctx, slots)
+	if err := r.currentBaselines(ctx, view); err != nil || unitStopped(*view) {
 		return err
 	}
-	return r.currentBaselines(ctx, *view)
+	return assessment
 }
 
 func (r *Runner) assessBaselines(ctx context.Context, slots []View) error {
@@ -65,21 +66,35 @@ func (r *Runner) assessBaselines(ctx context.Context, slots []View) error {
 
 // A sibling can spend time in judgment after another has settled. Check the
 // live task and the exact receipts the writer would see after that wait.
-func (r *Runner) currentBaselines(ctx context.Context, view View) error {
+func (r *Runner) refreshBaseline(ctx context.Context, view *View) error {
 	epic, err := r.store.Epic(ctx, view.Epic)
 	if err != nil {
 		return fmt.Errorf("refresh baseline task: %w", err)
 	}
 	task, ok := taskOf(epic, view.Task.Seq)
-	if !ok || epic.Paused || epic.Parked != "" || !sameBaselineTask(view.Task, task) {
-		return proof.ErrStale
+	view.Paused, view.Parked = epic.Paused, epic.Parked != ""
+	if ok {
+		view.TaskParked = task.Park.Parked()
 	}
-	reds, err := r.ordinaryBaseline(ctx, view.Epic, task)
+	if unitStopped(*view) {
+		return nil
+	}
+	if !ok || !sameBaselineTask(view.Task, task) || len(view.baselines) > 0 && !task.ParallelBaseline() {
+		return fmt.Errorf("task T%d changed during baseline judgment: %w", view.Task.Seq, proof.ErrStale)
+	}
+	return nil
+}
+
+func (r *Runner) currentBaselines(ctx context.Context, view *View) error {
+	if err := r.refreshBaseline(ctx, view); err != nil || unitStopped(*view) {
+		return err
+	}
+	reds, err := r.ordinaryBaseline(ctx, view.Epic, view.Task)
 	if err != nil {
 		return err
 	}
 	if len(reds) != len(view.baselines) {
-		return proof.ErrStale
+		return fmt.Errorf("baseline receipts: got %d, want %d: %w", len(reds), len(view.baselines), proof.ErrStale)
 	}
 	// A checking version records the primary receipt on its final red.
 	view.baselines[len(reds)-1].ordinaryReds = reds
@@ -102,7 +117,7 @@ func (r *Runner) currentBaselines(ctx context.Context, view View) error {
 func sameBaselineTask(before, current store.ChangeTask) bool {
 	previous, _ := before.Checking()
 	pending, _ := current.Checking()
-	return current.Status == taskOpen && current.ParallelBaseline() && before.Build == current.Build &&
+	return current.Status == taskOpen && before.Build == current.Build &&
 		before.Version == current.Version && before.Generation == current.Generation && previous.Version == pending.Version
 }
 

@@ -176,7 +176,7 @@ func (g *proofGraph) checkStage(ctx context.Context, prepare bool) error {
 	if err := g.checkBinding(prepare); err != nil {
 		return err
 	}
-	if err := g.liveOwner(ctx); err != nil {
+	if err := g.checkLiveOwner(ctx, !prepare && g.baselineReceipt()); err != nil {
 		return err
 	}
 	return g.registration(ctx, prepare)
@@ -295,7 +295,37 @@ func matchesProofEpic(epic sqlcgen.Epic, spec proof.ActivationSpec) bool {
 		spec.InputDigest != "" && spec.ResolutionDigest != ""
 }
 
+// A pause stops stage preparation, inspection and new run ownership. An
+// already registered receiver can still retain a capture and file its verdict.
+// The exact registration, task and evidence are checked on every write.
+func (g *proofGraph) baselineReceipt() bool {
+	if g.owner.key.Stage != baselineStage {
+		return false
+	}
+	switch g.runOp {
+	case "retain", "complete":
+		return true
+	case "":
+		// Ownership refresh and receiver progress have no records. Only
+		// assessments may append records outside a physical run operation.
+		for _, record := range g.in.Records {
+			if record.GetRequest().GetReview() == nil && record.GetRequest().GetApplicability() == nil &&
+				record.GetDecision().GetReview() == nil && record.GetDecision().GetApplicability() == nil &&
+				record.GetResult().GetReview() == nil && record.GetResult().GetApplicability() == nil {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func (g *proofGraph) liveOwner(ctx context.Context) error {
+	return g.checkLiveOwner(ctx, false)
+}
+
+func (g *proofGraph) checkLiveOwner(ctx context.Context, receipt bool) error {
 	spec := g.owner.spec
 	epic, err := g.q.GetEpic(ctx, spec.Change)
 	if err != nil {
@@ -314,7 +344,7 @@ func (g *proofGraph) liveOwner(ctx context.Context) error {
 		return g.deliveryMembers(spec.Delivery)
 	}
 	if spec.Task != "" {
-		if spec.TaskStage == baselineStage && (epic.Paused != 0 || epic.Parked != "") {
+		if spec.TaskStage == baselineStage && !receipt && (epic.Paused != 0 || epic.Parked != "") {
 			return proof.ErrStale
 		}
 		return g.liveTask(ctx, spec)
