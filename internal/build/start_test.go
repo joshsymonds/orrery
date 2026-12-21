@@ -886,6 +886,10 @@ func TestInterruptedWriterReceivesLastGateDiagnosis(t *testing.T) {
 	if got := previousReturn(row); !strings.Contains(got, "TestGreeting reported no result") {
 		t.Fatalf("kept return hid the diagnosis: %q", got)
 	}
+	row.End, row.Fault, row.Reason = "failed", store.StepFaultContinue, "could not deliver repair"
+	if got := previousReturn(row); !strings.Contains(got, "TestGreeting reported no result") {
+		t.Fatalf("fault hid the diagnosis: %q", got)
+	}
 	row.Checks = append(row.Checks, store.StepCheck{Name: "gate", OK: true})
 	if got := previousReturn(row); strings.Contains(got, "TestGreeting") {
 		t.Fatalf("stale diagnostic: %q", got)

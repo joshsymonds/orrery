@@ -206,7 +206,7 @@ func (r *Runner) previousAttempt(
 	// An interruption before the replacement's first gate must not erase
 	// the diagnosis. Stay within this task version and implementation try.
 	previous := PreviousAttempt{Summary: previousReturn(row), Answer: answerTo(epic, task, row)}
-	for task.Build.Rerun > 1 && interruptedReturn(row) && lastGate(row).Name == "" {
+	for task.Build.Rerun > 1 && lastGate(row).Name == "" {
 		task.Build.Rerun--
 		row, err = r.steps.Status(ctx, previousStepID(epic.ID, task))
 		if errors.Is(err, store.ErrNoStep) {
@@ -245,7 +245,9 @@ func previousStepID(epic string, task store.ChangeTask) string {
 }
 
 // previousReturn returns what the brief says the implementer step row returned: the summary of its kept return when
-// that reads, and otherwise its end and its reason, as `<end>: <reason>`, or its end alone when it has no reason.
+// that reads, and otherwise its end and reason. A return may have failed its
+// gate before a repair was interrupted. Include the last gate diagnosis
+// independently of how the step ended.
 func previousReturn(row store.StepRow) string {
 	summary := row.End
 	if ret, ok := parseImplementerReturn(row.Result); ok && ret.Summary != "" {
@@ -253,16 +255,10 @@ func previousReturn(row store.StepRow) string {
 	} else if row.Reason != "" {
 		summary += ": " + row.Reason
 	}
-	if check := lastGate(row); interruptedReturn(row) && !check.OK && check.Detail != "" {
+	if check := lastGate(row); !check.OK && check.Detail != "" {
 		summary += ". Last gate diagnosis: " + check.Detail
 	}
 	return summary
-}
-
-// A stopped writer can retain the return that failed its gate if interrupted
-// in the repair turn. That return does not supersede the failed gate.
-func interruptedReturn(row store.StepRow) bool {
-	return row.Result == "" || row.End == endStopped || row.End == endEngineRestarted
 }
 
 func lastGate(row store.StepRow) store.StepCheck {
