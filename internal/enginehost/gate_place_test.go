@@ -637,6 +637,15 @@ func TestRemoteOnlyContractPlacement(t *testing.T) {
 	if err != nil || check.Epic != placeEpic {
 		t.Fatalf("step-only check lost its Change: %v %+v", err, check)
 	}
+	absolute := run
+	absolute.Argv = []string{repo + "/scripts/build"}
+	local, localErr := cmd.request(ctx, absolute, host)
+	if localErr != nil {
+		t.Fatal(localErr)
+	}
+	if err := cmd.gateOf(absolute, host, nil).restrictPlacement(ctx, nil, &local); err == nil {
+		t.Fatal("remote-only command offered an origin executable")
+	}
 	deploy := grants.Request{Epic: placeEpic, Command: placeReleaseArgv()}
 	if err := capture.restrictPlacement(ctx, nil, &deploy); err != nil || deploy.RemoteOnly {
 		t.Fatalf("deployment changed: %v %+v", err, deploy)

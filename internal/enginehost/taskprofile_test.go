@@ -49,6 +49,7 @@ func TestTaskMessageKeepsBaselinePredictions(t *testing.T) {
 	task := store.ChangeTask{
 		Evidence:           evidence.Item{BaselineShows: "no tests to run"},
 		AdditionalEvidence: []evidence.Item{{BaselineShows: "existing control"}},
+		Versions:           []store.TaskVersion{{Version: 2, Evidence: &evidence.Item{BaselineShows: "prior output"}}},
 	}
 	msg, err := taskMessage(task)
 	if err != nil {
@@ -59,5 +60,13 @@ func TestTaskMessageKeepsBaselinePredictions(t *testing.T) {
 	}
 	if got := store.EvidenceItemOf(msg.GetAdditionalEvidence()[0]); !evidence.Current(got, task.AdditionalEvidence[0]) {
 		t.Errorf("control lost its prediction, got %+v", got)
+	}
+	if got := store.EvidenceItemOf(
+		msg.GetVersions()[0].GetEvidence(),
+	); !evidence.Current(
+		got,
+		*task.Versions[0].Evidence,
+	) {
+		t.Errorf("version lost its prediction, got %+v", got)
 	}
 }

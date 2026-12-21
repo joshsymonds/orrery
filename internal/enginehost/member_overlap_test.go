@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/grants"
 )
@@ -146,4 +147,102 @@ func TestMemberReviewCorrectionsOverlap(t *testing.T) {
 			t.Fatal("lost a concurrent correction, started extra reviews or applied a rejected answer")
 		}
 	})
+}
+
+func TestOverlappingFitWaiver(t *testing.T) {
+	for _, choice := range []string{"pack", "local_fast"} {
+		t.Run(choice, func(t *testing.T) {
+			overlappingReviews(t, func(t *testing.T, steps *wardenFakeSteps, lab *burstBroker, _ func(int)) {
+				t.Helper()
+				if !strings.Contains(steps.stepStarts()[1].Prompt, "1 other pending") {
+					t.Error("concurrent demand omitted")
+				}
+				waive := fmt.Sprintf(
+					`{"status":"done","decisions":[{"rows":[1],"choice":%q,"place":1,"reason":"tiny"}]}`,
+					choice,
+				)
+				steps.end(<-steps.starts, wardenDoneRow(waive))
+				synctest.Wait()
+				steps.end(<-steps.starts, wardenDoneRow(waive))
+				synctest.Wait()
+				starts := steps.stepStarts()
+				if len(lab.got) != 1 || len(starts) != 3 || !strings.Contains(starts[2].Prompt, "job-001") {
+					t.Fatalf(
+						"want a fresh board for the second waiver, applied %d, reviews %d",
+						len(lab.got),
+						len(starts),
+					)
+				}
+				steps.end(<-steps.starts, wardenDoneRow(waive))
+				synctest.Wait()
+				if len(lab.got) != 2 || len(steps.stepStarts()) != 3 {
+					t.Fatal("fresh judgment must apply exactly once")
+				}
+			})
+		})
+	}
+}
+
+func TestRejectionOnMergedPage(t *testing.T) {
+	offers := memberBurst(2)
+	r := memberRejection{page: []string{offers[1].Token}, detail: "return a ruling"}
+	if !strings.Contains(r.prompt(offers), r.detail) || r.prompt(offers[:1]) != "" {
+		t.Fatal("correction lost or sent to the wrong offers")
+	}
+}
+
+func TestMemberFailedStartDuringReview(t *testing.T) {
+	getenv := wardenTestGetenv(t)
+	synctest.Test(t, func(t *testing.T) {
+		steps := newWardenFakeSteps()
+		offers := memberBurst(2)
+		lab := &burstBroker{grants.NewBroker(grants.Config{}), offers[:1], make(chan []grants.MemberDecision, 2)}
+		defer lab.Close()
+		retry := make(chan time.Time, 1)
+		var retries int
+		w := NewFleetWarden(FleetWardenConfig{
+			Broker: lab, Steps: steps, Getenv: getenv,
+			Home: func(context.Context) (string, error) { return fleetTestHome, nil },
+			After: func(time.Duration) <-chan time.Time {
+				retries++
+				return retry
+			},
+		})
+		defer w.Close()
+		wake := grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeMember}}
+		w.Wake(t.Context(), wake)
+		synctest.Wait()
+		host := steps.stepStarts()[0].Host
+		steps.refused[host] = errors.New("temporary start failure")
+		lab.offers = offers
+		w.Wake(t.Context(), wake)
+		synctest.Wait()
+		if retries != 1 || len(steps.stepStarts()) != 1 {
+			t.Fatalf("expected one pending retry, got %d", retries)
+		}
+		delete(steps.refused, host)
+		retry <- time.Now()
+		synctest.Wait()
+		starts := steps.stepStarts()
+		if len(starts) != 2 || !strings.Contains(starts[1].Prompt, "job-001") ||
+			strings.Contains(starts[1].Prompt, "job-000") || len(lab.got) != 0 {
+			t.Fatal("retry must offer only the failed start")
+		}
+	})
+}
+
+func TestMemberFitWaiverScope(t *testing.T) {
+	offers := memberBurst(3)
+	offers[2].Places[0].Machine = "elsewhere"
+	offers[2].Origin = "elsewhere"
+	in := FleetWardenPromptInput{Members: offers}
+	p := memberPass{loads: map[string]int{"box": 1}}
+	got := p.currentRulings(in, []grants.MemberDecision{
+		{Choice: "approve", Token: offers[0].Token, Place: 1},
+		{Choice: "pack", Token: offers[1].Token, Place: 1},
+		{Choice: "local_fast", Token: offers[2].Token, Place: 1},
+	})
+	if len(got) != 2 || got[0].Token != offers[0].Token || got[1].Token != offers[2].Token {
+		t.Fatalf("only stale waivers should return to the Warden: %v", got)
+	}
 }

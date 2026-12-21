@@ -37,6 +37,8 @@ type FleetWardenPromptInput struct {
 	Members     []grants.MemberOffer
 	memberRows  string
 	memberTotal int
+	memberOther int
+	memberLoads map[string]int
 	Preview     *JudgePreview `json:"preview,omitempty"`
 	Board       grants.FleetBoard
 	Wake        grants.FleetWake

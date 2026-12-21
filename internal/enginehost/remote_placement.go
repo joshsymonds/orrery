@@ -38,6 +38,10 @@ func (run gateRun) restrictPlacement(ctx context.Context, pools PoolCommands, re
 		return nil
 	}
 	req.RemoteOnly = true
+	if cmd := run.work.command; cmd != nil && originExecutable(*cmd) {
+		return fmt.Errorf("remote-only Change %s needs a portable executable. Submit a project tool "+
+			"relative to the checkout root", req.Epic)
+	}
 	if len(req.Routes) > 0 || FleetRuled(pools) {
 		return nil
 	}
@@ -54,6 +58,11 @@ func (run gateRun) restrictPlacement(ctx context.Context, pools PoolCommands, re
 
 // Check again before launch, even on a restored grant or an admission override.
 func (c *gateCourse) checkDestination(place grants.Candidate) error {
+	if cmd := c.run.work.command; place.Runner != "" && cmd != nil && originExecutable(*cmd) {
+		return errors.New("runner may use a different checkout and cannot rely on the origin path in argv[0]. " +
+			"This attempt did not launch. For a project tool, submit from the checkout root with an authorized " +
+			"relative path such as ./tools/build. For host-specific work, verify placement first")
+	}
 	if !c.req.RemoteOnly {
 		return nil
 	}

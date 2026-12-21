@@ -49,6 +49,9 @@ func TestCommandRunPlacedCheckoutExecutable(t *testing.T) {
 			!slices.Equal(requests[len(requests)-1].Command, argv) {
 			t.Fatal("command changed between submission, placement and recording")
 		}
+		if originExecutable(row) && len(requests[len(requests)-1].Routes) != 0 {
+			t.Error("an origin executable was offered to runners")
+		}
 		return got
 	}
 	if err := os.Symlink(dest, filepath.Join(repo, "link")); err != nil {
@@ -80,6 +83,8 @@ func TestOriginExecutable(t *testing.T) {
 		want    bool
 	}{
 		{"/work/project/tool", true},
+		{"/work//project/tool", true},
+		{"/work/./project/tool", true},
 		{"/work/project/sub/link/../tool", true},
 		{"/alias/sub/tool", true},
 		{"/work/project-other/tool", false},

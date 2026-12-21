@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -213,6 +214,9 @@ func memberStep(start *StepStart, in FleetWardenPromptInput) error {
 		out.WriteString(seriesInstructions)
 	}
 	fmt.Fprintf(&out, "\nOffered %d of %d pending. Row numbers apply only to this step.\n", len(in.Members), total)
+	if in.memberOther > 0 {
+		fmt.Fprintf(&out, "%d other pending requests have a separate review in flight.\n", in.memberOther)
+	}
 	out.WriteString(rows)
 	out.WriteString(fleetBoardText(in.Board))
 	out.WriteString(JudgeView(in.Preview))
@@ -273,6 +277,8 @@ type memberResult struct {
 type memberPass struct {
 	memberBroker
 	excluded map[string]bool
+	loads    map[string]int
+	inReview int
 }
 
 func (p memberPass) offers() []grants.MemberOffer {
@@ -300,7 +306,7 @@ func (f *FleetWarden) memberEvents(active int) (<-chan struct{}, bool) {
 
 func (f *FleetWarden) driveMembers(ctx context.Context) {
 	broker, ok := f.cfg.Broker.(memberBroker)
-	pass := memberPass{broker, make(map[string]bool)}
+	pass := memberPass{memberBroker: broker, excluded: make(map[string]bool), loads: make(map[string]int)}
 	// Each outstanding step can deliver its result even during Close.
 	results := make(chan memberResult, memberReviewSlots)
 	active := 0
@@ -318,12 +324,13 @@ func (f *FleetWarden) driveMembers(ctx context.Context) {
 				continue
 			}
 			var started bool
-			started, err = f.reviewMembers(ctx, pass, results)
+			started, err = f.reviewMembers(ctx, &pass, results)
 			if started {
 				active++
 			}
 		case result := <-results:
 			active--
+			pass.inReview -= len(result.in.Members)
 			for _, offer := range result.in.Members {
 				delete(pass.excluded, offer.Token)
 			}
@@ -347,10 +354,13 @@ type memberRejection struct {
 	detail string
 }
 
-func (r memberRejection) samePage(offers []grants.MemberOffer) bool {
-	return slices.EqualFunc(r.page, offers, func(token string, o grants.MemberOffer) bool {
-		return token == o.Token
-	})
+func (r memberRejection) included(offers []grants.MemberOffer) bool {
+	for _, token := range r.page {
+		if !slices.ContainsFunc(offers, func(o grants.MemberOffer) bool { return o.Token == token }) {
+			return false
+		}
+	}
+	return len(r.page) > 0
 }
 
 func (r memberRejection) prompt(offers []grants.MemberOffer) string {
@@ -360,7 +370,7 @@ func (r memberRejection) prompt(offers []grants.MemberOffer) string {
 		if i >= 0 {
 			return fmt.Sprintf("Broker rejected %s for row %d. Choose another valid ruling for it.\n", r.detail, i+1)
 		}
-	} else if r.samePage(offers) {
+	} else if r.included(offers) {
 		return "Previous answer rejected. Fix it. " + r.detail + "\n"
 	}
 	return ""
@@ -377,7 +387,15 @@ func (f *FleetWarden) rejectMembers(
 			next.page[i] = o.Token
 		}
 	}
-	shown := f.memberCorrection(page) != ""
+	// A correction carried into a larger page does not establish that
+	// the new rows have already failed a correction.
+	shown := false
+	for _, o := range page {
+		r := f.memberRejections[o.Token]
+		if r.token == o.Token && o.Token == token || len(r.page) == len(page) && r.included(page) {
+			shown = true
+		}
+	}
 	f.clearMemberCorrections(page)
 	if f.memberRejections == nil {
 		f.memberRejections = make(map[string]memberRejection)
@@ -436,7 +454,7 @@ func (f *FleetWarden) clearMemberCorrections(page []grants.MemberOffer) {
 }
 
 func (f *FleetWarden) reviewMembers(
-	ctx context.Context, pass memberPass, results chan<- memberResult,
+	ctx context.Context, pass *memberPass, results chan<- memberResult,
 ) (bool, error) {
 	offers := pass.offers()
 	for token := range f.memberRejections {
@@ -459,7 +477,10 @@ func (f *FleetWarden) reviewMembers(
 		Members:     offers[:n],
 		memberRows:  f.memberCorrection(offers[:n]) + rows,
 		memberTotal: len(offers),
+		memberOther: pass.inReview,
+		memberLoads: maps.Clone(pass.loads),
 	}
+	pass.inReview += n
 	for _, offer := range in.Members {
 		pass.excluded[offer.Token] = true
 	}
@@ -496,6 +517,34 @@ func memberCheckFailure(row store.StepRow) string {
 	return ""
 }
 
+// A fit waiver belongs to the board the judge saw. If another page
+// has since placed work on that machine, offer that row again with fresh
+// demand. Regular approvals still go through the broker's live fit test.
+// Count a submitted placement conservatively even on a partial broker
+// failure. Never invalidate siblings considered together on one page.
+func (p memberPass) currentRulings(in FleetWardenPromptInput, answers []grants.MemberDecision) []grants.MemberDecision {
+	if p.loads == nil {
+		return answers
+	}
+	places := make(map[string][]grants.MemberPlace, len(in.Members))
+	for _, o := range in.Members {
+		places[o.Token] = o.Places
+	}
+	kept := slices.DeleteFunc(answers, func(d grants.MemberDecision) bool {
+		if d.Choice != "pack" && d.Choice != "local_fast" {
+			return false
+		}
+		host := places[d.Token][d.Place-1].Machine
+		return p.loads[host] != in.memberLoads[host]
+	})
+	for _, d := range kept {
+		if d.Place > 0 {
+			p.loads[places[d.Token][d.Place-1].Machine]++
+		}
+	}
+	return kept
+}
+
 func (f *FleetWarden) applyMemberAnswer(
 	ctx context.Context, broker memberPass, in FleetWardenPromptInput, row store.StepRow,
 ) error {
@@ -509,6 +558,11 @@ func (f *FleetWarden) applyMemberAnswer(
 	decisions, err := readMemberOffer(in.Members, row.Schema, []byte(row.Result))
 	if err != nil {
 		f.rejectMembers(ctx, broker, in.Members, "", err.Error())
+		return nil
+	}
+	decisions = broker.currentRulings(in, decisions)
+	if len(decisions) == 0 {
+		f.Wake(ctx, grants.FleetWake{Reasons: []grants.FleetWakeReason{grants.FleetWakeMember}})
 		return nil
 	}
 	// A vanished offer needs no retry. Finish the page normally so omitted

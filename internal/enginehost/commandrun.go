@@ -216,11 +216,6 @@ func (c *CommandRuns) startOf(
 	return func(ctx context.Context, grant, holder string) error {
 		machine, runner := run.Host, ""
 		placed := queue.placedOf(grant)
-		if placed.Runner != "" && originExecutable(run) {
-			return errors.New("runner may use a different checkout and cannot rely on the origin path in argv[0]. " +
-				"This attempt did not launch. For a project tool, submit from the checkout root with an authorized " +
-				"relative path such as ./tools/build. For host-specific work, verify placement first")
-		}
 		if placed.Machine != "" {
 			machine, runner = placed.Machine, placed.Runner
 		}
@@ -244,13 +239,20 @@ func (c *CommandRuns) startOf(
 // A runner receives the submitted argv after the project environment. Detect
 // an explicit dependency on the origin checkout, including a caller's spelling
 // of a symlinked working directory. Never resolve links on the controller,
-// fold away traversal, or substitute a different program under this grant.
+// rewrite traversal, or substitute a different program under this grant.
 func originExecutable(run store.CommandRun) bool {
 	if run.Repository == "" || len(run.Argv) == 0 || !filepath.IsAbs(run.Argv[0]) {
 		return false
 	}
 	for _, root := range []string{run.Repository, run.Dir} {
-		if root != "" && strings.HasPrefix(run.Argv[0], strings.TrimRight(root, "/")+"/") {
+		if root == "" {
+			continue
+		}
+		// Detect redundant separators too. Keep the raw prefix test for
+		// paths containing a symlink followed by a parent traversal.
+		path := run.Argv[0]
+		if strings.HasPrefix(path, strings.TrimRight(root, "/")+"/") ||
+			strings.HasPrefix(filepath.Clean(path), filepath.Clean(root)+"/") {
 			return true
 		}
 	}
@@ -298,7 +300,7 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 		return grants.Request{}, err
 	}
 	var routes []grants.Route
-	if !FleetRuled(c.cfg.Pools) && run.Action == "" {
+	if !FleetRuled(c.cfg.Pools) && run.Action == "" && !originExecutable(run) {
 		routes, err = commandRoutes(ctx, host, run.Repository)
 	}
 	if err != nil {
