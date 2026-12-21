@@ -47,7 +47,11 @@ type report []string
 func (r report) render() string { return strings.Join(r, ", ") }
 func render(entries []string) string { return report(entries).render() }`,
 			`if got := render([]string{"a", "b"}); got != "a, b" { t.Fatal(got) }`},
-		{"T6", "accounting", "TestAccounting", "Count redeliveries once, preserve first occurrence order and repair the repetitive test.",
+		{
+			"T6",
+			"accounting",
+			"TestAccounting",
+			"Count redeliveries once, preserve first occurrence order and repair the repetitive test.",
 			`func account(entries []string) []string { return entries }`,
 			`func account(entries []string) []string {
 	seen := make(map[string]bool)
@@ -61,7 +65,8 @@ func render(entries []string) string { return report(entries).render() }`,
 	return unique
 }`,
 			`got := account([]string{"b", "a", "b"})
-	if len(got) != 2 || got[0] != "b" || got[1] != "a" { t.Fatal("duplicate delivery", got) }`},
+	if len(got) != 2 || got[0] != "b" || got[1] != "a" { t.Fatal("duplicate delivery", got) }`,
+		},
 	}
 	switch v {
 	case detourRequired:
@@ -101,7 +106,17 @@ func (r reportTask) witness() string {
 func (r reportTask) assignment() *planner.Task {
 	files := r.files()
 	item := fanoutItem(r.test, files[1])
-	item.Capture = []string{"/usr/bin/env", "go", "test", "-overlay=" + r.file + "-overlay.json", "-count=1", "-v", "-run", "^" + r.test + "$", "."}
+	item.Capture = []string{
+		"/usr/bin/env",
+		"go",
+		"test",
+		"-overlay=" + r.file + "-overlay.json",
+		"-count=1",
+		"-v",
+		"-run",
+		"^" + r.test + "$",
+		".",
+	}
 	task := &planner.Task{
 		Writer: workflow.Writer, WriterReason: "A bounded Go edit with a focused test fits this writer.",
 		Title: r.goal, Deliverable: r.goal, Files: files, Requirements: []string{}, Contributes: []string{},
@@ -151,11 +166,19 @@ func TestAccounting(t *testing.T) {
 
 func (v reportVariant) plan() ([]byte, error) {
 	parent := &planner.Task{
-		Title: detourParent, Deliverable: detourParent, Writer: workflow.Writer,
+		Title:        detourParent,
+		Deliverable:  detourParent,
+		Writer:       workflow.Writer,
 		WriterReason: "A small Go interface and its accounting tests fit the bounded writer.",
 		Files:        []string{"report.go", "report_test.go", "accounting.go", "accounting_test.go"},
-		TestChanges:  []string{"accounting_test.go", "report_test.go"}, Requirements: []string{}, Contributes: []string{},
-		Gate: workflow.Gate, Evidence: fanoutItem("TestAccounting", "accounting_test.go"),
+		TestChanges: []string{
+			"accounting_test.go",
+			"report_test.go",
+		},
+		Requirements: []string{},
+		Contributes:  []string{},
+		Gate:         workflow.Gate,
+		Evidence:     fanoutItem("TestAccounting", "accounting_test.go"),
 	}
 	tasks := []*planner.Task{parent}
 	for _, r := range v.assignments()[:3] {
@@ -193,7 +216,8 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 	actions := []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}}
 	if v == detourRequired {
 		actions = append(actions, planner.EngineAction{
-			Kind: "revise_dependencies", Args: `{"task":3,"depends_on":[5,6]}`,
+			Kind:   "revise_dependencies",
+			Args:   `{"task":3,"depends_on":[5,6]}`,
 			Reason: "The weekly report also receives redeliveries. Require both the renderer and accounting before it starts.",
 		})
 	}
