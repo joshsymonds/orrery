@@ -46,7 +46,7 @@ A finding names the test, the rule it breaks, `file` plus symbol, and the concre
 - **Admissible as a Quality Bar defect:** a test added by the change that uses real waits or clocks, starts its own real resource where a shared one exists, sits where unrelated changes will select it, is redundant or tautological (rule 6), adds an unjustified golden suite (rule 7), asserts wall-clock timing (rule 8), walks a migration up from an older version instead of starting from the version just before its migration (rule 3), or checks model output deterministically (rule 9). A walking migration test is fixed by starting it from the version just before its migration, reached by stepping the newest store down through its Down, and checking only its Up.
 - **Observations:** the same patterns in tests the change did not touch. These are recorded, with no correction task.
 
-Report your findings in the gate's verdict schema. Each fails result adds one finding that cites the assertion, with the test, the rule it breaks, its file and symbol, and the concrete fix.
+Report your findings in the gate's verdict schema. Cite each failed assertion by number (#1 for the first). Give one finding per distinct defect with the test, the rule it breaks, its file and symbol, and the concrete fix.
 
 ## Upkeep
 The suite's cost is upkeep. It is reported apart from the verdict on the change, and this section reaches past the tests the change adds or modifies: it covers the suite the change runs in.

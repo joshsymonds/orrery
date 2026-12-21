@@ -238,7 +238,7 @@ func TestReviewScopeTravelsWithTheDecision(t *testing.T) {
 	epic.Exclusions = []string{"never publish a preview"}
 	epic.Decisions = []store.EpicDecision{
 		{ID: "D1", Maker: store.Maker{By: store.MakerOwner}, Text: "keep the private mode"},
-		{ID: "D2", Maker: store.Maker{By: ""}, Text: "unrelated internal report"},
+		{ID: "D2", Maker: store.Maker{By: store.MakerConversation}, Text: "unrelated internal report"},
 	}
 	for name, prompt := range map[string]string{
 		"review": ReviewPrompt(epic, task, "floor", "base", "revision", store.StepCheck{}, nil),
@@ -246,7 +246,8 @@ func TestReviewScopeTravelsWithTheDecision(t *testing.T) {
 		"epic":   epicVerifierPrompt(epic, "base", "revision", verifierFinding(), nil),
 		"design": DesignJudgePrompt(epic, task),
 	} {
-		if !strings.Contains(prompt, "never publish a preview") || !strings.Contains(prompt, "keep the private mode") || strings.Contains(prompt, "unrelated internal report") {
+		if !strings.Contains(prompt, "never publish a preview") || !strings.Contains(prompt, "keep the private mode") ||
+			strings.Contains(prompt, "unrelated internal report") {
 			t.Errorf("%s does not isolate the owner scope", name)
 		}
 	}

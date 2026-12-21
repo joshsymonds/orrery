@@ -544,6 +544,9 @@ func (f triageFacts) writeKeyLines(prompt *strings.Builder) {
 
 // triageGuide is the part of a triage's prompt that says how to weigh the facts and what to return.
 const triageGuide = `## How to decide
+Owner (2026-12-11) “Intelligence over deterministic decision making, with my priorities explicitly provided.”
+Decide causation from the evidence. A familiar symptom alone cannot justify a retry.
+
 - environment: the machine the gate ran on failed it, not the change. A lint or test run cut short by its own time
   budget or a timeout while the load was far above the CPU count, a lost connection or box, a full disk, or a killed
   process are such failures, when nothing points at the change. An exit of 75 is the gate's own word that its

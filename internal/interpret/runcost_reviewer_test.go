@@ -235,6 +235,7 @@ func TestRunCostReviewerRoleHoldsTheCriteria(t *testing.T) {
 		"no cheaper way gets that thing",
 		"A slowdown that is not justified fails its must_not",
 		"This reviewer never edits",
+		"test_runner_requests",
 	} {
 		if !strings.Contains(runcost.Role, want) {
 			t.Errorf("runcost.Role lacks %q", want)
