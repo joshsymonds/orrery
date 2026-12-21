@@ -11,6 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
 // A synchronous assessment stays under its original host call until shutdown.
@@ -38,6 +39,20 @@ func (h *heldAssessment) PrepareStage(
 	return proof.StageKey{}, ctx.Err()
 }
 
+type captureNotice struct {
+	*driveChecks
+	started chan store.NodeCheck
+}
+
+func (c captureNotice) Run(ctx context.Context, check store.NodeCheck) (store.NodeCheck, error) {
+	row, err := c.driveChecks.Run(ctx, check)
+	select {
+	case c.started <- row:
+	case <-ctx.Done():
+	}
+	return row, err
+}
+
 func TestPlannerDuringBuildAssessment(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -48,12 +63,15 @@ func TestPlannerDuringBuildAssessment(t *testing.T) {
 	r := rig.runner
 	defer r.stopDrives()
 	held := &heldAssessment{entered: make(chan fleetctl.Owner, 1)}
-	r.builder = build.New(build.Config{Store: s, Checks: rig.checks, Now: runClock, ProofStages: held})
+	captures := captureNotice{rig.checks, make(chan store.NodeCheck, 3)}
+	r.builder = build.New(build.Config{Store: s, Checks: captures, Now: runClock, ProofStages: held})
 	rig.pass(ctx, runEpic)
 	checks := rig.checks.checksOf(runEpic)
 	if len(checks) != 2 {
 		t.Fatalf("want one capture per task, got %+v", checks)
 	}
+	<-captures.started
+	<-captures.started
 	if err := s.EndNodeCheck(ctx, checks[0].ID, store.NodeCheckEnd{Exit: 1}, runClock()); err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +96,25 @@ func TestPlannerDuringBuildAssessment(t *testing.T) {
 		t.Fatalf("planner did not claim T2 while T1 was blocked: %+v %v", turns, err)
 	}
 	if err := s.CompleteTurn(ctx, runEpic, turns[0].Seq,
-		store.PlannerTurnResult{Outcome: "wait", Outline: "Investigated T2"}, runClock()); err != nil {
+		store.PlannerTurnResult{Outcome: "work", Outline: "Independent work",
+			Tasks: []store.EpicTaskInput{runTask("third", "third.go")}}, runClock()); err != nil {
 		t.Fatal(err)
+	}
+	r.Pass(ctx)
+	guard, stop := waittest.Guard(t)
+	defer stop()
+	select {
+	case task := <-captures.started:
+		if task.Path != store.OrdinaryReceiptPath(3, 0, build.StageRed, 0) {
+			t.Fatalf("expected only the new task, got %+v", task)
+		}
+	case <-guard:
+		t.Fatal("newly planned T3 did not start while T1 was in flight")
 	}
 	r.Pass(ctx)
 	calls, err := s.OpenHostCalls(ctx)
 	if err != nil || len(calls) != 1 || calls[0].Seq != owner.Seq || held.calls.Load() != 1 ||
-		len(rig.checks.checksOf(runEpic)) != 2 {
+		len(rig.checks.checksOf(runEpic)) != 3 {
 		t.Fatalf("duplicate work: %+v %v, assessment calls %d", calls, err, held.calls.Load())
 	}
 	r.stopDrives()

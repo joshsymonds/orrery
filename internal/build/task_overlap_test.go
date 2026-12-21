@@ -66,6 +66,7 @@ func (s *assessmentStore) ParkTask(
 type taskJudgments struct {
 	stagedTask
 	release chan struct{}
+	holdAll bool
 	starts  []string
 }
 
@@ -90,7 +91,7 @@ func (s *taskJudgments) block(ctx context.Context, task string) {
 	s.mu.Lock()
 	s.starts = append(s.starts, task)
 	s.mu.Unlock()
-	if task == "T1" {
+	if s.holdAll || task == "T1" {
 		select {
 		case <-s.release:
 		case <-ctx.Done():
@@ -141,6 +142,48 @@ func TestTasksAdvanceDuringAssessment(t *testing.T) {
 				if !slices.Equal(judgments.starts, []string{"T1", "T2"}) || !slices.Equal(s.parks, []int64{2}) ||
 					!report.Moved || report.Problem != "" {
 					t.Fatalf("starts %v, parks %v, report %+v", judgments.starts, s.parks, report)
+				}
+			})
+		})
+	}
+}
+
+func TestBoundedAssessmentQueue(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{"cancel", "pause", "replaced"} {
+		t.Run(event, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s := assessmentTasks(taskProofReaders*2, StageGreen)
+				judgments := &taskJudgments{release: make(chan struct{}), holdAll: true}
+				r := New(Config{Store: s, ProofStages: judgments, Hosts: hostexec.Map{"": taskTip{}}, Now: passClock})
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				seqs := openSeqs(s.row)
+				done := make(chan store.BuildPass, 1)
+				go func() { done <- r.PassTasks(ctx, passEpic, seqs) }()
+				synctest.Wait()
+				if len(judgments.starts) != taskProofReaders {
+					t.Errorf("admitted %v, want %d active readers", judgments.starts, taskProofReaders)
+				}
+				want := 0
+				switch event {
+				case "cancel":
+					cancel()
+				case "pause":
+					s.row.Paused = true
+				case "replaced":
+					want = taskProofReaders
+					for i := taskProofReaders; i < len(s.row.Tasks); i++ {
+						s.row.Tasks[i].Version++
+					}
+				}
+				if event != "cancel" {
+					close(judgments.release)
+				}
+				<-done
+				if len(judgments.starts) != taskProofReaders || len(s.parks) != want {
+					t.Fatalf("%s: admitted %v and parked %v", event, judgments.starts, s.parks)
 				}
 			})
 		})
