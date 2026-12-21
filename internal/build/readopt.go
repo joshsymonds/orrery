@@ -19,7 +19,8 @@ import (
 var taskLabelPattern = regexp.MustCompile(`^T[1-9][0-9]*$`)
 
 // ReadoptCheck returns the StepsConfig.ReadoptCheck of the build's steps: the return check a re-adopted step row is
-// restored with is VerifierCheck for a verifier step, OrchestratorCheck for an orchestrator step, rebuilt from the
+// restored with is implementerCheck for a current implementer dispatch, VerifierCheck for a verifier step,
+// OrchestratorCheck for an orchestrator step rebuilt from the
 // tasks of the row's epic as they stand now, and nil for any other row. An epic or node runs that do not read, and an
 // orchestrator row naming no task of its epic, are errors. The tasks of an orchestrator row are read on the host its
 // epic names in hosts, which a nil hosts resolves as hostexec.LocalHosts does.
@@ -36,6 +37,8 @@ func ReadoptCheck(
 	}
 	return func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
 		switch {
+		case row.Role == roleImplementer && row.Schema == ImplementerSchema:
+			return implementerCheck, nil
 		case row.Schema == VerifierSchema:
 			return VerifierCheck, nil
 		case row.Schema == OrchestratorSchema || row.Role == roleOrchestrator:

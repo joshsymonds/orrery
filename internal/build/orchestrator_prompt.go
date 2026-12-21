@@ -406,11 +406,8 @@ func labelsOf(seqs []int64) string {
 	return strings.Join(labels, ", ")
 }
 
-// returnLines returns the Return section: how the implementer's step ended, its status, the question its return asks
-// on a line of its own when it asks one, its whole kept return, then every failed check of its rounds, by round. A
-// check of the last round is given whole, with its tails. A check of an earlier round is given by its name and its
-// distinct failure lines (earlierFailureLines), so the section stays the size of one round however many rounds the
-// step had.
+// returnLines presents the actionable request once. Gate diagnostics have
+// their own section. The original result stays available by step ID.
 func returnLines(step *store.StepRow) []string {
 	if step == nil {
 		return nil
@@ -420,10 +417,26 @@ func returnLines(step *store.StepRow) []string {
 		end += ": " + step.Reason
 	}
 	lines := []string{end, "Status: " + step.Status}
-	if ret, _ := parseImplementerReturn(step.Result); ret.Question != "" {
-		lines = append(lines, "Question: "+ret.Question)
+	if step.ID != "" {
+		lines = append(lines, "Step: "+step.ID+" (step_result, step_check)")
 	}
-	lines = append(lines, "Kept return: "+step.Result)
+	if ret, ok := parseImplementerReturn(step.Result); ok {
+		if ret.Question != "" {
+			lines = append(lines, "Question: "+ret.Question)
+		}
+		if ret.Reason != "" {
+			lines = append(lines, "Blocker: "+ret.Reason)
+		}
+		if step.End == endReturned && ret.Summary != "" && ret.Summary != ret.Question {
+			lines = append(lines, "Prior context: "+ret.Summary)
+		}
+		for _, file := range ret.DeclaredFiles {
+			lines = append(lines, "Declared file: "+file.Path+" — "+file.Reason)
+		}
+		for _, change := range ret.GateChanges {
+			lines = append(lines, "Gate change: "+change.Path+" — "+change.Reason)
+		}
+	}
 	last := 0
 	for _, check := range step.Checks {
 		last = max(last, check.Round)
@@ -431,7 +444,7 @@ func returnLines(step *store.StepRow) []string {
 	var sent []string
 	for _, check := range step.Checks {
 		switch {
-		case check.OK:
+		case check.OK || check.Name == gateCheck:
 		case check.Round == last:
 			sent = append(sent, fmt.Sprintf("- round %d, check %s: %s", check.Round, check.Name, check.Detail))
 			sent = appendTail(sent, "stdout", check.Stdout)
@@ -641,16 +654,15 @@ func nextRun(rows []store.StepRow, reruns bool) string {
 		if reruns && row.Schema == OrchestratorSchema {
 			return "orreryd did not carry it out, and " + row.ID + " decided the request again"
 		}
-		if row.Schema != ImplementerSchema {
+		if !implementerStep(row) {
 			continue
 		}
 		if row.End == "" {
 			return "the implementer is running"
 		}
-		ret, _ := parseImplementerReturn(row.Result)
-		text := fmt.Sprintf("the implementer ended %s", row.End)
-		if row.Status != "" {
-			text += fmt.Sprintf(", returning %s: %s", row.Status, ret.Summary)
+		text := fmt.Sprintf("implementer step %s ended %s", row.ID, row.End)
+		if row.Status != "" && row.Status != row.End {
+			text += " (" + row.Status + ")"
 		}
 		return text
 	}

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -8,31 +9,69 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // statusNeedsContext is the status of an implementer return that asks for context the task does not have.
 const statusNeedsContext = "needs_context"
 
-// gateChangesKey is the key of the gate-needed changes an implementer's return declares.
-const gateChangesKey = "gate_changes"
-
-// declaredFilesKey is the key of the files beyond its owned list an implementer's return declares, each with a reason.
-const declaredFilesKey = "declared_files"
-
-// questionKey is the key of the question an implementer's return asks.
-const questionKey = "question"
-
-// implementerReturn is the part of the implementer's kept return Decide reads: its summary, the commit it made, the
-// gate-needed changes it declares, which parseImplementerReturn reads from gateChangesKey, the files beyond its owned
-// list it declares with a reason each, which parseImplementerReturn reads from declaredFilesKey, and the question it
-// asks, which parseImplementerReturn reads from questionKey.
+// Summary and Commit are only present on historical returns.
 type implementerReturn struct {
+	Status        string               `json:"status"`
+	Question      string               `json:"question"`
+	Reason        string               `json:"reason"`
+	GateChanges   []store.GateChange   `json:"gate_changes"`
+	DeclaredFiles []store.DeclaredFile `json:"declared_files"`
 	Summary       string               `json:"summary"`
 	Commit        string               `json:"commit"`
-	GateChanges   []store.GateChange   `json:"-"`
-	DeclaredFiles []store.DeclaredFile `json:"-"`
-	Question      string               `json:"-"`
+}
+
+// implementerCheck runs after provider omissions are restored, upkeep is separated
+// and the closed schema has checked types. An empty inactive field is still present.
+func implementerCheck(_ context.Context, value json.RawMessage) []string {
+	var ret struct {
+		Status   string               `json:"status"`
+		Question *string              `json:"question"`
+		Reason   *string              `json:"reason"`
+		Files    []store.DeclaredFile `json:"declared_files"`
+		Changes  []store.DeclaredFile `json:"gate_changes"`
+	}
+	if err := json.Unmarshal(value, &ret); err != nil {
+		return []string{err.Error()}
+	}
+	var failures []string
+	if ret.Status == statusNeedsContext {
+		if ret.Question == nil || strings.TrimSpace(*ret.Question) == "" {
+			failures = append(failures, "needs_context requires a nonblank question about the missing input")
+		}
+	} else if ret.Question != nil {
+		failures = append(failures, "omit question unless status is needs_context")
+	}
+	if ret.Status == statusBlocked {
+		if ret.Reason == nil || strings.TrimSpace(*ret.Reason) == "" {
+			failures = append(failures, "blocked requires a nonblank reason explaining what prevents completion")
+		}
+	} else if ret.Reason != nil {
+		failures = append(failures, "omit reason unless status is blocked")
+	}
+	check := func(name string, files []store.DeclaredFile) {
+		seen := make(map[string]bool)
+		for i, file := range files {
+			if why := planner.FileRefusal(file.Path); why != "" {
+				failures = append(failures, fmt.Sprintf("%s[%d].path: %s", name, i, why))
+			} else if seen[file.Path] {
+				failures = append(failures, fmt.Sprintf("%s[%d].path: give one reason per path", name, i))
+			}
+			seen[file.Path] = true
+			if strings.TrimSpace(file.Reason) == "" {
+				failures = append(failures, fmt.Sprintf("%s[%d].reason: explain why this file is needed", name, i))
+			}
+		}
+	}
+	check("declared_files", ret.Files)
+	check("gate_changes", ret.Changes)
+	return failures
 }
 
 // Decide returns the next action for an open task from its view. A stopped build waits until the owner releases it, and
@@ -341,8 +380,7 @@ func implementerNoVerdictKey(view View) string {
 // the unit. A returned end, a checks_failed end whose only failed check is owned, and an escalated end, which its watch
 // stopped on its evidence, are requests: the orchestrator decides them (request). A step its watch holds on an
 // escalation, with no end yet, is a request too, since the watch stops its turn until the orchestrator rules
-// (escalationHeld). A return that asks a question is a request whatever its status, so a finished return with a
-// question is not guarded.
+// (escalationHeld). Earlier dispatches could also ask a question on done.
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -545,15 +583,28 @@ func declaredGrant(view View, declared []store.DeclaredFile) store.TaskVersionIn
 	}
 }
 
-// decideDone returns the action for an implementer step that ended done. A return that does not parse gives no verdict.
-// A return that asks a question is a request, whatever its status. Any other finished return is guarded at its commit
-// (finishedAction), and the build moves on from there (finishedBuild).
+// decideDone guards only the candidate checked in the final round. A
+// previous dispatch may instead ask a question or name its own commit.
 func decideDone(view View, step *store.StepRow) Action {
 	ret, ok := parseImplementerReturn(step.Result)
 	if !ok {
 		return silentSpend(view, endText(step))
 	}
-	if ret.Question != "" {
+	if step.Schema == ImplementerSchema {
+		if ret.Status != statusDone || ret.Commit != "" || ret.Summary != "" || ret.Question != "" || ret.Reason != "" {
+			return silentSpend(view, "invalid implementer completion")
+		}
+		head := enginehost.CheckedHead(*step)
+		if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
+			return spend(view, fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
+				head, view.Task.Build.Base, view.Head))
+		}
+		if len(step.Gate) != 0 {
+			if gate := lastGate(*step); !gate.OK || gate.Round != step.LoopRound {
+				return spend(view, "missing passing task gate for HEAD "+head)
+			}
+		}
+	} else if ret.Question != "" {
 		return request(view)
 	}
 	if enginehost.HasTaskProofGate(*step) {
@@ -593,35 +644,13 @@ func implementerMoves(view View) (string, []string) {
 	return reason, tells
 }
 
-// parseImplementerReturn decodes the implementer's kept return, the changes under gateChangesKey, the files under
-// declaredFilesKey and the question under questionKey when it has them. A question is kept on one line, its white space
-// run to single spaces, so a question of only white space asks nothing. It reports false when the return does not
-// decode, when gateChangesKey is not a list of changes, when declaredFilesKey is not a list of files, or when
-// questionKey is not a string.
+// parseImplementerReturn also reads stored returns from before the branch check.
+// Historically a nonblank question took precedence even on done.
 func parseImplementerReturn(result string) (implementerReturn, bool) {
 	var ret implementerReturn
 	if err := json.Unmarshal([]byte(result), &ret); err != nil {
-		return ret, false
+		return implementerReturn{}, false
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(result), &fields); err != nil {
-		return ret, false
-	}
-	if raw, ok := fields[gateChangesKey]; ok {
-		if err := json.Unmarshal(raw, &ret.GateChanges); err != nil {
-			return implementerReturn{}, false
-		}
-	}
-	if raw, ok := fields[declaredFilesKey]; ok {
-		if err := json.Unmarshal(raw, &ret.DeclaredFiles); err != nil {
-			return implementerReturn{}, false
-		}
-	}
-	if raw, ok := fields[questionKey]; ok {
-		if err := json.Unmarshal(raw, &ret.Question); err != nil {
-			return implementerReturn{}, false
-		}
-		ret.Question = strings.Join(strings.Fields(ret.Question), " ")
-	}
+	ret.Question = strings.Join(strings.Fields(ret.Question), " ")
 	return ret, true
 }

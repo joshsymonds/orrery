@@ -2,16 +2,16 @@
   "title": "Implementer return",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "summary"],
+  "required": ["status"],
   "properties": {
     "status": {
       "type": "string",
       "enum": ["done", "needs_context", "blocked"]
     },
-    "summary": {
+    "question": {
       "type": "string"
     },
-    "commit": {
+    "reason": {
       "type": "string"
     },
     "gate_changes": {
@@ -45,9 +45,6 @@
           }
         }
       }
-    },
-    "question": {
-      "type": "string"
     }
   }
 }

@@ -71,21 +71,21 @@ func TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn(t *testin
 			name: "needs_context declaring paths carries none of them",
 			view: requested(
 				"needs_context",
-				`{"status":"needs_context","summary":"the spec is short","declared_files":[`+
-					`{"path":"a.go","reason":"the spec needs it"},{"path":".git/config","reason":"the spec needs it"}]}`,
+				`{"status":"needs_context","question":"Which module?","declared_files":[`+
+					`{"path":"a.go","reason":"the spec needs it"},{"path":"b.go","reason":"the spec needs it"}]}`,
 			),
-			want: Action{Kind: ActFail, Reason: "returned needs_context: the spec is short"},
+			want: Action{Kind: ActFail, Reason: "returned needs_context: Which module?"},
 		},
 		{
 			name: "needs_context without declared files carries none",
-			view: requested("needs_context", `{"status":"needs_context","summary":"the spec is short"}`),
-			want: Action{Kind: ActFail, Reason: "returned needs_context: the spec is short"},
+			view: requested("needs_context", `{"status":"needs_context","question":"Which module?"}`),
+			want: Action{Kind: ActFail, Reason: "returned needs_context: Which module?"},
 		},
 		{
 			name: "blocked carries no paths even when its return declares some",
 			view: requested(
 				"blocked",
-				`{"status":"blocked","summary":"the gate is broken","declared_files":[`+
+				`{"status":"blocked","reason":"the gate is broken","declared_files":[`+
 					`{"path":"a.go","reason":"the spec needs it"}]}`,
 			),
 			want: Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"},
@@ -97,15 +97,13 @@ func TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn(t *testin
 	}
 }
 
-// TestNeedsFilesBriefEndsByAskingForThem: the brief ends by telling the implementer what happens to a file beyond the
-// owned list, that it is declared in declared_files with its reason and that an undeclared one is sent back.
-func TestNeedsFilesBriefEndsByAskingForThem(t *testing.T) {
+func TestNeedsFilesBriefExplainsGrantRequest(t *testing.T) {
 	t.Parallel()
-	const sentence = "A commit that changes a file outside the owned files and not declared in declared_files is sent " +
-		"back: take that file out of the commit, or declare it in declared_files with its reason."
 	got := Brief(briefEpic(), briefTask(), briefGate(), store.EvidenceRun{}, nil, nil, "")
-	if !strings.HasSuffix(got, sentence) {
-		t.Fatalf("brief does not end with the declared_files request; brief:\n%s", got)
+	for _, want := range []string{"declared_files", "To request a grant, use needs_context", "An undeclared outside edit is sent back"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("brief lacks %q", want)
+		}
 	}
 }
 
@@ -136,7 +134,7 @@ func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "needs_context",
-		Result: `{"status":"needs_context","summary":"stuck"}`,
+		Result: `{"status":"needs_context","question":"Which module?"}`,
 	}
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	if stage := f.task().Build.Stage; stage != StageOrchestrate {
@@ -180,7 +178,7 @@ func TestNeedsFilesPassOrchestratorThatEndsOtherwiseRunsAgain(t *testing.T) {
 	guardStartImplementer(f)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "blocked",
-		Result: `{"status":"blocked","summary":"the gate is broken"}`,
+		Result: `{"status":"blocked","reason":"the gate is broken"}`,
 	}
 	f.pass()
 	before := f.task().Build

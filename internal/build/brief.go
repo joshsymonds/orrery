@@ -13,11 +13,19 @@ import (
 	"github.com/joshsymonds/orrery/internal/taskspec"
 )
 
-// ImplementerSchema is the schema an implementer step's return must match: its status, a summary, the commit it made,
-// and the files it names as needed beyond its owned list.
+// ImplementerSchema keeps the provider grammar flat. implementerCheck enforces the selected branch.
 //
 //go:embed implementer.json
 var ImplementerSchema string
+
+// Match previously dispatched steps by their stored schema. They keep their original return semantics.
+//
+//go:embed implementer_v1.json
+var previousImplementerSchema string
+
+func implementerStep(row store.StepRow) bool {
+	return row.Schema == ImplementerSchema || row.Schema == previousImplementerSchema
+}
 
 // redLogTailBytes is how many bytes of each of a red run's logs the brief carries: the end of the log, where the
 // failure is.
@@ -43,7 +51,7 @@ const writerHistoryHint = `Use command_metrics {"part":"writer"} for queued, run
 const siblingHint = `Check change_get part tasks ({"part":"tasks"} with this Change id) before returning done or retrying an expensive check. ` +
 	"If a sibling may have fixed a failure or changed a dependency, compare your base with the current candidate " +
 	"(otherwise stored base) using git diff and read the task and evidence. For a relevant fix, preserve your work and " +
-	"request a refresh via needs_context with the task number, commits and reason. Do not merge it yourself."
+	"ask for a refresh in the needs_context question, identifying the sibling and the relevant fix. Do not merge it yourself."
 
 const writerChecks = "Use lightweight targeted lint or preflight where available and avoid duplicate broad suites. " +
 	"Inspect existing results before diagnosing or rerunning a failure. If the tail is incomplete, " +
@@ -79,11 +87,11 @@ const reviewDeclaredFilesHeading = "Files the implementer declared beyond the ow
 	"defect:"
 
 // PreviousAttempt is what the brief of an implementer step carries of the implementer step before it on its task.
-// Summary is the summary of that step's kept return, or its end and reason when it returned nothing readable. Answer is
+// Outcome is the controller handoff and any unresolved context. Answer is
 // the text of the orchestrator's decision on that step, when the orchestrator recorded one after it ended. A first
-// attempt has neither, and an attempt no orchestrator answered carries only its Summary.
+// attempt has neither, and an attempt no orchestrator answered carries only its Outcome.
 type PreviousAttempt struct {
-	Summary, Answer string
+	Step, Outcome, Answer string
 }
 
 // Brief renders the prompt of an implementer step for task T<seq> of epic, as BriefAfter does for a step with no
@@ -103,12 +111,11 @@ func Brief(
 // Requirements it covers, the epic's Must Not Ship entries, the rules the epic's task-stage
 // reviewers judge by, the red run's exit and verdict with the end of its stdout log and, when redStderr is not empty,
 // the end of its stderr log, the note from the previous try when failure is set, with the step it came from when the
-// try stored it (previousTryLines), the previous attempt's summary and the orchestrator's answer to it, each on its own
+// try stored it (previousTryLines), the previous attempt's handoff and the orchestrator's answer to it, each on its own
 // line when previous holds it (previousAttemptLines), and the closing instructions:
 // continue from the worktree's earlier work, run a build, a test suite or any longer command through `orrery command
 // run`, finish every command before returning, run the Capture, commit on top of the start commit, what each return
-// status means, and that anything asked goes in question. The brief names no epic,
-// turn or owner decision: the Deliverable carries every decision the implementer must follow.
+// status means, and how to raise a material limitation. The task spec carries the applicable decisions.
 //
 // A closure-kind task's brief differs in three ways: it has no red block (neither the red run's exit and verdict nor
 // its logs), its evidence is the closure lines of evidenceLines, and it leaves out the standing rule on an Evidence
@@ -149,21 +156,17 @@ func BriefAfter(
 		taskspec.Lines(task),
 		[]string{
 			"Deliverable: " + task.Deliverable,
-			"Owned files (change only these):",
+			"Owned files:",
 		},
 		bullets(task.Files),
 		[]string{
-			"Change every file the Deliverable needs, including one beyond this list. Declare each file beyond this " +
-				"list that you change in your return's declared_files, with the reason your work needs it: the file " +
-				"then becomes this task's own.",
+			writerFilesRule,
 			"Test changes this task may make to the guarded tests:",
 		},
 		bullets(task.TestChanges),
 		[]string{
 			"Outside those test changes, orreryd's guard refuses a commit that changes a file a capture runs.",
-			fmt.Sprintf("Gate: %s. After you return done, orreryd runs `%s` on your commit. Do not run the gate "+
-				"yourself. When it fails, orreryd sends you its output: fix the cause, commit the fix on top, and return "+
-				"done again.", task.Gate, shellWords(gate.Argv)),
+			writerGate(task, gate),
 			gateNeededRule,
 		},
 		declaredLines(task.GateChanges),
@@ -195,19 +198,28 @@ func BriefAfter(
 	if !closure {
 		lines = append(lines, "Run the Capture, when Evidence names one, and wait for it to finish before committing.")
 	}
-	lines = append(lines,
-		fmt.Sprintf("Commit your work on top of the start commit %s, never amend or rewrite a commit, then return "+
-			"status done with commit set to the full id of HEAD and a short summary.", task.Build.Base),
-		"needs_context means the work needs facts you do not have, named in summary. "+
-			"blocked means the task cannot be done as written. Return one of them, with the reason in summary, when "+
-			"you cannot finish.",
-		"Anything you ask, a decision you cannot make yourself or a proposed design you want confirmed, goes in "+
-			"question, whatever your status. The orchestrator decides the question before your commit is checked, so a "+
-			"return with a question is not guarded.",
-		"A commit that changes a file outside the owned files and not declared in declared_files is sent back: take "+
-			"that file out of the commit, or declare it in declared_files with its reason.",
-	)
-	return strings.Join(lines, "\n")
+	return strings.Join(append(lines, writerReturnLines()...), "\n")
+}
+
+const writerFilesRule = "Declare each file you change beyond this list in declared_files with its repository-relative " +
+	"path and reason. Ownership checks and prior refusals still apply. To request a grant, use needs_context " +
+	"and list the requested paths and reasons in declared_files. An undeclared outside edit is sent back."
+
+func writerGate(task store.ChangeTask, gate gates.Gate) string {
+	return fmt.Sprintf("Required gate %s: %s. The controller handles the gate. Do not run the gate yourself. "+
+		"If sent a failure, inspect the receipt and fix the cause before returning done again.", task.Gate, shellWords(gate.Argv))
+}
+
+func writerReturnLines() []string {
+	return []string{
+		"Commit changes on top of the task branch. Never amend or rewrite commits. If the retained candidate already " +
+			"meets the task, keep it. Never create an empty commit. Leave the worktree clean for handoff.",
+		`Return {"status":"done"} when complete. The controller checks HEAD and the diff and records the receipts.`,
+		`If a fact or decision is missing, return {"status":"needs_context","question":"what you need to proceed"}.`,
+		`If the task cannot be completed as written, return {"status":"blocked","reason":"what prevents completion"}.`,
+		"Include any material limitation and its impact in the question or blocker. Choose exactly one outcome. " +
+			"Add file declarations only for the exceptions above. Witness and reviewer instructions belong to their own roles.",
+	}
 }
 
 func worktreeLines(base, verification string) []string {
@@ -299,27 +311,30 @@ func orNone(text string) string {
 // previousTryLines returns the brief's lines on the failure of the task's previous try: `From your previous try on this
 // task: <failure>`, then, when the try the task is on stored failure as its cause and names the step the failure came
 // from, the line that names the step and the commands that read its checks whole. A failure the try cut keeps its head,
-// the lines before the stream it quotes, and its end, and the step's checks keep all of its output.
+// the lines before the stream it quotes, and its end, and the step's checks retain logs or tails.
 func previousTryLines(task store.ChangeTask, failure string) []string {
 	note := "From your previous try on this task: " + failure
 	step := failureStep(task, failure)
 	if step == "" {
 		return []string{note}
 	}
-	return []string{note, fmt.Sprintf("That failure came from step %s, whose checks keep its whole output: "+
+	return []string{note, fmt.Sprintf("That failure came from step %s, with retained checks. "+
 		"step_status with {\"id\":\"%s\"} lists them, and step_check with {\"id\":\"%s\",\"check\":\"<check>\"} reads "+
-		"one, 40 lines at a time from its end; its before argument pages back and its match argument keeps only the "+
-		"lines that hold its text. Each is the MCP tool of its name, or `orrery tool step_status` or "+
+		"one. It defaults to the last 40 lines of the retained log or tail. Use its before argument to page back. "+
+		"Its match argument keeps only the lines that hold its text. Each is the MCP tool of its name, or `orrery tool step_status` or "+
 		"`orrery tool step_check` with that JSON on stdin.", step, step, step)}
 }
 
 // previousAttemptLines returns the brief's lines on the implementer step before the task's current one: `Your previous
-// attempt returned: <summary>` and `The orchestrator answered: <answer>`, each only when previous holds it. Each text
+// attempt returned: <outcome>` and `The orchestrator answered: <answer>`, each only when previous holds it. Each text
 // is kept on its line, so a text with line breaks takes one.
 func previousAttemptLines(previous PreviousAttempt) []string {
 	var lines []string
-	if summary := strings.Join(strings.Fields(previous.Summary), " "); summary != "" {
-		lines = append(lines, "Your previous attempt returned: "+summary)
+	if outcome := strings.Join(strings.Fields(previous.Outcome), " "); outcome != "" {
+		lines = append(lines, "Your previous attempt returned: "+outcome)
+	}
+	if previous.Step != "" {
+		lines = append(lines, "Previous step "+previous.Step+" (step_check for diagnostics, step_result with field for the original value).")
 	}
 	if answer := strings.Join(strings.Fields(previous.Answer), " "); answer != "" {
 		lines = append(lines, "The orchestrator answered: "+answer)

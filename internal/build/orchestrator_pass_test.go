@@ -32,15 +32,19 @@ func orchID(rerun, decisions int64) string {
 	return StepID(passEpic, 1, StageOrchestrate, 1, rerun, decisions, 0)
 }
 
-// returnRequest ends task 1's implementer step at rerun as returned with status, the kept return of summary and the
+// returnRequest ends task 1's implementer step at rerun as returned with status, its question or blocker and the
 // files declared beyond its owned list, each with a reason, in its implement worktree.
-func (f *passFixture) returnRequest(rerun int64, status, summary string, declared ...string) {
+func (f *passFixture) returnRequest(rerun int64, status, detail string, declared ...string) {
 	f.t.Helper()
 	files := make([]map[string]string, 0, len(declared))
 	for _, path := range declared {
 		files = append(files, map[string]string{"path": path, "reason": "needed by the request"})
 	}
-	ret, err := json.Marshal(map[string]any{"status": status, "summary": summary, "declared_files": files})
+	field := "reason"
+	if status == statusNeedsContext {
+		field = "question"
+	}
+	ret, err := json.Marshal(map[string]any{"status": status, field: detail, "declared_files": files})
 	if err != nil {
 		f.t.Fatal(err)
 	}

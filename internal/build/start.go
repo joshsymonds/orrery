@@ -81,7 +81,7 @@ func (r *Runner) startStep(ctx context.Context, epic store.ChangeRow, view View,
 // implementer agent in the task's implement worktree (ImplementWorktree), added on a new task branch (TaskBranchRef) at
 // the task's base when it does not exist and kept as it is when it does, so a later attempt or rerun continues from the
 // earlier work on its branch. The step is checked from the task's base, with the brief, the task's files, and the
-// command gate the epic names for the task, and the previous implementer step's summary and the orchestrator's answer
+// command gate the epic names for the task, and the previous implementer step's handoff and the orchestrator's answer
 // to it (previousAttempt). A gate that is an agent gate is an error. The step is unjudged: its done
 // return is judged by the build's own units, green and the review gates, which read the whole change, so no Haiku judge
 // reads it first. A versioned writer takes precedence over the planned one on every try.
@@ -133,20 +133,21 @@ func (r *Runner) implementerStart(
 	}
 	prompt := brief + "\n" + knownFailuresBlock(known, knownErr)
 	start := enginehost.StepStart{
-		ID:         id,
-		Agent:      role.Name,
-		Prompt:     prompt,
-		Schema:     ImplementerSchema,
-		Workspace:  path,
-		Revision:   task.Build.Base,
-		Owned:      task.Files,
-		Unjudged:   true,
-		TriageGate: true,
-		DoneValue:  "done",
-		Epic:       epic.ID,
-		Task:       taskLabel(task.Seq),
-		Purpose:    fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
-		Role:       "implementer",
+		ID:          id,
+		Agent:       role.Name,
+		Prompt:      prompt,
+		Schema:      ImplementerSchema,
+		ReturnCheck: implementerCheck,
+		Workspace:   path,
+		Revision:    task.Build.Base,
+		Owned:       task.Files,
+		Unjudged:    true,
+		TriageGate:  true,
+		DoneValue:   "done",
+		Epic:        epic.ID,
+		Task:        taskLabel(task.Seq),
+		Purpose:     fmt.Sprintf("Implement %s: %s.", taskLabel(task.Seq), task.Title),
+		Role:        roleImplementer,
 	}
 	if bindErr := r.bindTaskGate(ctx, &start, task, gate); bindErr != nil {
 		return enginehost.StepStart{}, bindErr
@@ -184,7 +185,7 @@ func (r *Runner) implementerBrief(
 }
 
 // previousAttempt returns what the brief of an implementer step of task in epic carries of the implementer step before
-// it: its summary (previousReturn) and the orchestrator's answer to it (answerTo). The step is read by the id
+// it: its outcome (previousReturn) and the orchestrator's answer to it (answerTo). The step is read by the id
 // previousStepID names. A first attempt names none, and so does a step that is not an implementer's or has not ended,
 // which gives the zero PreviousAttempt.
 func (r *Runner) previousAttempt(
@@ -200,12 +201,15 @@ func (r *Runner) previousAttempt(
 		return PreviousAttempt{}, nil
 	case err != nil:
 		return PreviousAttempt{}, fmt.Errorf("read previous step %s: %w", id, err)
-	case row.Schema != ImplementerSchema || row.End == "":
+	case !implementerStep(row) || row.End == "":
 		return PreviousAttempt{}, nil
 	}
 	// An interruption before the replacement's first gate must not erase
 	// the diagnosis. Stay within this task version and implementation try.
-	previous := PreviousAttempt{Summary: previousReturn(row), Answer: answerTo(epic, task, row)}
+	previous := PreviousAttempt{Outcome: previousReturn(row, task.Build.Failure), Answer: answerTo(epic, task, row)}
+	if row.ID != failureStep(task, task.Build.Failure) {
+		previous.Step = row.ID
+	}
 	for task.Build.Rerun > 1 && lastGate(row).Name == "" {
 		task.Build.Rerun--
 		row, err = r.steps.Status(ctx, previousStepID(epic.ID, task))
@@ -215,11 +219,11 @@ func (r *Runner) previousAttempt(
 		if err != nil {
 			return PreviousAttempt{}, fmt.Errorf("read interrupted writer: %w", err)
 		}
-		if row.Schema != ImplementerSchema || row.End == "" {
+		if !implementerStep(row) || row.End == "" {
 			break
 		}
 		if check := lastGate(row); !check.OK && check.Detail != "" {
-			previous.Summary += ". Last gate diagnosis: " + check.Detail
+			previous.Outcome = strings.TrimPrefix(previous.Outcome+". Last gate diagnosis: "+check.Detail, ". ")
 		}
 	}
 	return previous, nil
@@ -244,21 +248,34 @@ func previousStepID(epic string, task store.ChangeTask) string {
 	return ""
 }
 
-// previousReturn returns what the brief says the implementer step row returned: the summary of its kept return when
-// that reads, and otherwise its end and reason. A return may have failed its
-// gate before a repair was interrupted. Include the last gate diagnosis
-// independently of how the step ended.
-func previousReturn(row store.StepRow) string {
-	summary := row.End
-	if ret, ok := parseImplementerReturn(row.Result); ok && ret.Summary != "" {
-		summary = ret.Summary
+// previousReturn reports controller facts, including the last failed gate
+// even when a later interruption prevented the repair from finishing.
+func previousReturn(row store.StepRow, cause string) string {
+	outcome := row.End
+	if ret, ok := parseImplementerReturn(row.Result); ok && row.End == endReturned {
+		outcome = returnedFail(&row, ret).Reason
 	} else if row.Reason != "" {
-		summary += ": " + row.Reason
+		outcome += ": " + row.Reason
 	}
-	if check := lastGate(row); !check.OK && check.Detail != "" {
-		summary += ". Last gate diagnosis: " + check.Detail
+	// The retry cause already carries the request, sometimes followed
+	// by the grant decision. Keep any independent checks below.
+	if outcome == cause || row.End == endReturned && strings.HasPrefix(cause, outcome+"; ") {
+		outcome = ""
 	}
-	return summary
+	if head := enginehost.CheckedHead(row); head != "" {
+		outcome += ". Checked HEAD " + head
+		if diff := row.Lines; diff.Counted {
+			outcome += fmt.Sprintf(" (%d files, +%d/-%d)", diff.Files, diff.Added, diff.Removed)
+		}
+	}
+	if check := lastGate(row); check.Name != "" {
+		if !check.OK && check.Detail != "" {
+			outcome += ". Last gate diagnosis: " + check.Detail
+		} else if check.OK && check.Round == row.LoopRound {
+			outcome += fmt.Sprintf(". Gate passed in round %d", check.Round)
+		}
+	}
+	return strings.TrimPrefix(outcome, ". ")
 }
 
 func lastGate(row store.StepRow) store.StepCheck {
@@ -393,10 +410,15 @@ func (r *Runner) passedGate(ctx context.Context, epic string, task store.ChangeT
 		return store.StepCheck{}
 	}
 	for _, row := range slices.Backward(rows) {
-		if row.Schema != ImplementerSchema {
+		if !implementerStep(row) {
 			continue
 		}
-		if check := lastGate(row); check.Name != "" {
+		check := lastGate(row)
+		if row.Schema == ImplementerSchema && (row.End != endDone || !check.OK ||
+			check.Round != row.LoopRound || task.Build.Revision == "" || enginehost.CheckedHead(row) != task.Build.Revision) {
+			return store.StepCheck{}
+		}
+		if check.Name != "" {
 			return check
 		}
 	}
