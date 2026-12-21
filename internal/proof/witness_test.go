@@ -557,3 +557,234 @@ func TestClaimRetainsPinnedExpectationLiteral(t *testing.T) {
 		t.Fatal("ignored the literal in the pinned baseline expectation")
 	}
 }
+
+func setWitnessReport(run *WitnessRun, report string) {
+	run.Report = []byte(report)
+	run.Output.Size = proto.Int64(int64(len(report)))
+	run.Output.Sha256 = fmt.Sprintf("%x", sha256.Sum256(run.Report))
+}
+
+type measurementJudge struct {
+	quote string
+	edit  func(*ReviewReturn)
+}
+
+func (j measurementJudge) Review(ctx context.Context, in ReviewInput) (*ReviewReturn, error) {
+	reply, err := new(reviewProbe).Review(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if in.CommandExit != nil {
+		reply.Verdicts[0].Execution.Outcome = CommandOutcome(*in.CommandExit)
+	}
+	reply.Finding.Observed = j.quote
+	if j.edit != nil {
+		j.edit(reply)
+	}
+	return reply, nil
+}
+
+func directMeasurement(red bool, report string) (*WitnessRun, *Record, ActivationSpec) {
+	scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
+	slot := countSlot(scope, 0)
+	claim := &ClaimExpectation{
+		Receiver: proto.CloneOf(slot.Receiver), ItemDigest: "authorized", Tests: []string{"TestCount"},
+		Conclusion: "reports parallel_cases=5", Literal: "parallel_cases=5", Assertion: "the cases run in parallel",
+	}
+	spec := ActivationSpec{
+		TaskStage: "task-candidate", Claim: claim, ClaimBasis: Direct, EvidenceDigest: claim.ItemDigest,
+		ExecutionBase: "base", Candidate: "tip", Witness: "witness",
+	}
+	run := &slot.Candidate
+	if red {
+		run = &slot.Baseline
+		spec.TaskStage, spec.Candidate, spec.Solution, spec.Witness = "task-witness", "base", "tip", ""
+		run.Manifest.GetManifest().ActualOverlays = nil
+	}
+	setWitnessReport(run, report)
+	run.CommandExit = proto.Int32(0)
+	obs := run.Observation.GetObservation()
+	obs.ExitCode = proto.Int32(0)
+	obs.Members[0].State, obs.Members[0].Reason = passed, "claim witnesses recorded for review"
+	exp := run.Expectation.GetExpectation()
+	exp.Assertion = "accepted-claim"
+	req := &Record{
+		Actor: "judge",
+		Scope: exp.Consumer.Scope,
+		Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Receiver: exp.Consumer,
+			Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{
+				ObservationIds: []string{run.Observation.Id}, ExpectationIds: []string{run.Expectation.Id},
+			}},
+		}},
+	}
+	return run, req, spec
+}
+
+func TestDirectMeasurementQuotes(t *testing.T) {
+	t.Parallel()
+	// The verifier cited these contiguous excerpts of two successful baseline commands.
+	const short = `--- PASS: TestFulfillmentDependencyHold (1.00s)
+PASS
+ok  	github.com/joshsymonds/orrery/cmd/orreryd	19.741s
+parallel_cases=0`
+	const long = `=== RUN   TestFulfillmentWake
+=== RUN   TestFulfillmentWake/interrupted=true
+=== RUN   TestFulfillmentWake/interrupted=false
+--- PASS: TestFulfillmentWake (5.91s)
+    --- PASS: TestFulfillmentWake/interrupted=true (4.72s)
+    --- PASS: TestFulfillmentWake/interrupted=false (1.19s)
+=== RUN   TestFulfillmentRegistrationWake
+--- PASS: TestFulfillmentRegistrationWake (1.54s)
+=== RUN   TestFulfillmentReplacementWake
+--- PASS: TestFulfillmentReplacementWake (9.62s)
+=== RUN   TestFulfillmentBorrowerFirst
+--- PASS: TestFulfillmentBorrowerFirst (5.65s)
+=== RUN   TestFulfillmentDependencyHold
+--- PASS: TestFulfillmentDependencyHold (1.49s)
+PASS
+ok  	github.com/joshsymonds/orrery/cmd/orreryd	28.326s
+parallel_cases=0`
+	for _, excerpt := range []string{short, long} {
+		for _, red := range []bool{true, false} {
+			want := "parallel_cases=0"
+			if !red {
+				want = "parallel_cases=5"
+			}
+			text := strings.Replace(excerpt, "parallel_cases=0", want, 1)
+			for _, quote := range []string{text, "", want} {
+				run, req, spec := directMeasurement(red, text+"\n")
+				spec.Claim.Tests = []string{"TestFulfillmentDependencyHold"}
+				pair, err := run.ReviewCommand(t.Context(), measurementJudge{quote: quote}, req, spec)
+				if err != nil || pair.Execution.Outcome != passed || pair.Assertion.Outcome != passed ||
+					!strings.Contains(
+						pair.Assertion.Reason,
+						want,
+					) || !slices.Equal(pair.Assertion.ObservationIds, []string{run.Observation.Id}) {
+					t.Errorf("red=%t quote length %d: %v, %v", red, len(quote), pair, err)
+				}
+			}
+		}
+	}
+}
+
+func TestDirectMeasurementGaps(t *testing.T) {
+	t.Parallel()
+	const target, serial = "parallel_cases=5", "parallel_cases=0"
+	const ok = "--- PASS: TestCount\n"
+	for _, tc := range []struct {
+		name, report, quote, gap string
+		red                      bool
+	}{
+		{"unchanged baseline", ok + target, target, "different", true},
+		{"wrong candidate", ok + serial, serial, serial, false},
+		{"missing", ok + "other_" + target, "", "missing", false},
+		{"empty", ok + "parallel_cases=", "", "empty", true},
+		{"contradictory", ok + target + " " + serial, target, serial, false},
+		{"contradictory baseline", ok + serial + "\n" + target, serial, target, true},
+		{"repeated", ok + target + " " + target, target, "multiple", false},
+		{"partial", ok + target + "0", target, target + "0", false},
+		{"forged", ok + target, "made up\n" + target, "quote", false},
+		{"unrelated", ok + target, "TestCount", "quote", false},
+		{"missing test", target, "", "no result for TestCount", false},
+		{"skipped test", "--- SKIP: TestCount\n" + target, "", "skipped", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, req, spec := directMeasurement(tc.red, tc.report)
+			pair, err := run.ReviewCommand(t.Context(), measurementJudge{quote: tc.quote}, req, spec)
+			if err != nil || pair.Assertion.Outcome == passed || !strings.Contains(pair.Assertion.Reason, tc.gap) ||
+				!strings.Contains(pair.Assertion.Reason, target) {
+				t.Errorf("want a gap naming %q and %q, got %v, %v", target, tc.gap, pair, err)
+			}
+			if !tc.red && tc.name != "forged" && tc.name != "unrelated" && spec.Claim.SolutionReport(tc.report) {
+				t.Errorf("dispatcher accepted %q", tc.report)
+			}
+		})
+	}
+}
+
+func TestMeasuredBatchWitness(t *testing.T) {
+	t.Parallel()
+	for _, structured := range []bool{false, true} {
+		for _, quote := range []string{"", "report", "conflict", "missed test"} {
+			scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
+			slot := countSlot(scope, 0)
+			if structured {
+				slot.Claim = &ClaimExpectation{
+					Receiver:   slot.Receiver,
+					ItemDigest: "authorized",
+					Assertion:  slot.Expected,
+					Conclusion: slot.Expected,
+					Literal:    slot.Expected,
+					Tests:      []string{"TestCount"},
+				}
+			}
+			judge := measurementJudge{}
+			switch quote {
+			case "report":
+				judge.quote = string(slot.Baseline.Report)
+				slot.Candidate = WitnessRun{}
+			case "conflict":
+				setWitnessReport(&slot.Baseline, string(slot.Baseline.Report)+"\ncount=2")
+				judge.quote = "count=1"
+			case "missed test":
+				setWitnessReport(&slot.Baseline, string(slot.Baseline.Report)+"\n--- SKIP: TestCount")
+				judge.quote = "count=1"
+			}
+			b := WitnessBatch{
+				Write: Append{Actor: "judge", WriteID: "review", Scope: scope},
+				Slots: []WitnessSlot{slot},
+				Judge: judge,
+				Store: new(reviewProbe),
+			}
+			a, err := b.ReviewTask(t.Context())
+			if err != nil || a.BaselineReady != (quote == "" || quote == "report") || a.Green != (quote == "") ||
+				a.BaselineReady && !strings.Contains(a.Results[0].Reason, "count=1") {
+				t.Errorf("structured=%t citation %q: %v, %v", structured, quote, a, err)
+			}
+		}
+	}
+}
+
+func TestMeasuredCommandAuthority(t *testing.T) {
+	t.Parallel()
+	for name, damage := range map[string]func(*WitnessRun, *Record){
+		"other observation": func(_ *WitnessRun, req *Record) { req.GetRequest().GetReview().ObservationIds[0] = "other" },
+		"other expectation": func(_ *WitnessRun, req *Record) { req.GetRequest().GetReview().ExpectationIds[0] = "other" },
+		"other attempt":     func(run *WitnessRun, _ *Record) { run.Observation.GetObservation().AttemptId = "other" },
+		"other run":         func(run *WitnessRun, _ *Record) { run.Output.Run = "other" },
+		"other candidate":   func(run *WitnessRun, _ *Record) { run.Expectation.GetExpectation().Consumer.Scope.Candidate = "other" },
+		"unlinked":          func(run *WitnessRun, _ *Record) { run.Observation.GetObservation().Members[0].Outputs = nil },
+		"tampered":          func(run *WitnessRun, _ *Record) { run.Output.Sha256 = "other" },
+		"stale":             func(run *WitnessRun, _ *Record) { run.Current = false },
+		"truncated":         func(run *WitnessRun, _ *Record) { run.Observation.GetObservation().Truncated = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			run, req, spec := directMeasurement(false, "--- PASS: TestCount\nparallel_cases=5")
+			damage(run, req)
+			pair, err := run.ReviewCommand(t.Context(), measurementJudge{quote: "parallel_cases=5"}, req, spec)
+			if err == nil && pair.Assertion.Outcome == passed {
+				t.Fatal("credited invalid source", pair)
+			}
+		})
+	}
+}
+
+func TestMeasurementPreservesJudgment(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(*ReviewReturn){
+		"other cause":       func(a *ReviewReturn) { a.Finding.Relevant = false },
+		"doubt":             func(a *ReviewReturn) { a.Verdicts[0].Execution.Uncertainties = []string{"unknown inputs"} },
+		"negative judgment": func(a *ReviewReturn) { a.Verdicts[0].Assertion.Outcome = failed },
+		"further work":      func(a *ReviewReturn) { a.Recovery = []*v1.ProofRecord_Recovery{{Interruption: "check inputs"}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			run, req, spec := directMeasurement(true, "--- PASS: TestCount\nparallel_cases=0")
+			pair, err := run.ReviewCommand(t.Context(), measurementJudge{edit: edit}, req, spec)
+			if err != nil || pair.Assertion.Outcome == passed ||
+				!strings.Contains(pair.Assertion.Reason, "parallel_cases=0") {
+				t.Fatal("retain the finding and measurement without credit", pair, err)
+			}
+		})
+	}
+}
