@@ -192,7 +192,7 @@ func checkCloses(ret Return, phase string, open []string) []string {
 // then too. The line names the actions field and the reason, so the planner sees which park its return must answer.
 func checkPark(ret Return, park string, waiting bool) []string {
 	if park == "" || waiting || len(ret.Questions) > 0 || slices.ContainsFunc(ret.Actions, func(a EngineAction) bool {
-		return a.Kind != store.ActionPlanReview
+		return !store.PreservesPark(a.Kind)
 	}) {
 		return nil
 	}

@@ -326,7 +326,7 @@ func endAnsweredPark(
 	if answersTaskPark || head.Parked == "" || ParkClass(head.ParkClass).HeldFromPlanner() {
 		return nil
 	}
-	if action.Kind == ActionWait || action.Kind == ActionHandOver || action.Kind == ActionPlanReview {
+	if action.Kind == ActionWait || action.Kind == ActionHandOver || PreservesPark(action.Kind) {
 		return nil
 	}
 	return endPark(ctx, queries, action.Epic)

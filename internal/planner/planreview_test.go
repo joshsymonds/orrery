@@ -22,3 +22,13 @@ func TestPlanReviewRequest(t *testing.T) {
 		t.Errorf("wrong speaker %q", body)
 	}
 }
+
+func TestDependencyEditCannotAnswerUnrelatedPark(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{store.ActionPlanReview, store.ActionReviseDependencies} {
+		ret := Return{Actions: []EngineAction{{Kind: kind}}}
+		if len(checkPark(ret, "base checkout failed", false)) == 0 {
+			t.Errorf("%s alone answered an unrelated park", kind)
+		}
+	}
+}

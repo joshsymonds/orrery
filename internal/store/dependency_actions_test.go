@@ -296,3 +296,22 @@ func TestDependencySplitDoesNotDisplaceNewTry(t *testing.T) {
 		t.Fatal("stale split displaced another try")
 	}
 }
+
+func TestDependencyEditPreservesUnrelatedPark(t *testing.T) {
+	t.Parallel()
+	s := dependencyStore(t)
+	ctx := t.Context()
+	storeActions(t, s, climbEpic, dependencyRevision(2, []int64{4}))
+	action := pendingActionsOf(t, s, climbEpic)[0]
+	const reason = "base checkout failed"
+	if err := s.ParkEpic(ctx, climbEpic, ParkClassNode, reason, closeAt()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Epic(ctx, climbEpic)
+	if err != nil || row.Parked != reason || actionParkOf(t, s, action) != 0 {
+		t.Fatalf("dependency edit consumed unrelated park: %q, %v", row.Parked, err)
+	}
+}
