@@ -720,7 +720,7 @@ wait_for_quit_release() {
 memberadmission() {
 	turn_open
 	rows=$(printf '%s\n' "$prompt" | grep -o 'row [0-9][0-9]* request=' | cut -d ' ' -f 2 | paste -sd, -)
-	structured='{"status":"done","decisions":[{"rows":['"$rows"'],"choice":"approve","place":1,"seconds":0,"reason":"fixture"}]}'
+	structured='{"status":"done","decisions":[{"rows":['"$rows"'],"choice":"approve","place":1,"reason":"fixture"}]}'
 	turn_close
 }
 
@@ -731,7 +731,7 @@ judgeholds() {
 	while [ ! -e fakeclaude.release ]; do
 		sleep 0.05
 	done
-	structured='{"status":"done","results":[{"assertion":"JUDGEHOLDS","kind":"must","result":"holds","evidence":"fake"}],'
+	structured='{"status":"done","results":[{"result":"holds","evidence":"fake"}],'
 	structured="$structured"'"findings":[],"observations":[],"missing_evidence":[],"test_runner_requests":[]}'
 	turn_close
 }
@@ -752,7 +752,7 @@ greetingreview() {
 }
 
 # releasedone starts a turn, waits until fakeclaude.release exists in its directory, makes an empty commit there, and ends
-# the turn with a success result whose structured output returns that commit as the step's one commit, with its evidence.
+# the turn with a success result that returns evidence. The controller derives the commit from the repository.
 # The evidence holds JUDGERELEASED, so a release judge's prompt, which carries that evidence, is answered as a judge.
 releasedone() {
 	turn_open
@@ -761,8 +761,7 @@ releasedone() {
 	done
 	git -c user.name=fake -c user.email=fake@example.invalid -c commit.gpgsign=false commit -q --allow-empty \
 		-m "fake release $n"
-	head=$(git rev-parse HEAD)
-	structured='{"status":"done","commit":"'"$head"'","commits":["'"$head"'"],"evidence":"fake release evidence JUDGERELEASED"}'
+	structured='{"status":"done","evidence":"fake release evidence JUDGERELEASED"}'
 	turn_close
 }
 
@@ -773,7 +772,7 @@ judgereleased() {
 	while [ ! -e fakeclaude.release ]; do
 		sleep 0.05
 	done
-	structured='{"status":"done","released":true,"uncovered":[]}'
+	structured='{"status":"done","released":true}'
 	turn_close
 }
 
