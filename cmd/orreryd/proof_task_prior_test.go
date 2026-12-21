@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -227,20 +228,14 @@ func TestWriterGateChangeForcesRun(t *testing.T) {
 	}
 }
 
-func TestWriterCandidatePriors(t *testing.T) {
-	ctx := t.Context()
-	s := measuredWriter(t)
-	original := s.key.Activation
-	due := groupObligations()
-	assertOneGroupLaunch(t, s, "writer", due)
-	first, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
-	if err != nil {
-		t.Fatal(err)
-	}
+func reuseWriterPriors(s *groupStage, only string) *atomic.Int64 {
 	var offers atomic.Int64
 	s.runs.Services.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 		r, err := s.placement.Decide(ctx, j)
-		if choices := r.GetDecision().GetSelection().GetDispositions(); len(choices) == 1 {
+		if choices := r.GetDecision().
+			GetSelection().
+			GetDispositions(); len(choices) == 1 &&
+			(only == "" || j.Request.GetRequest().Receiver.Obligation == only) {
 			for _, cited := range j.Citations {
 				if cited.GetObservation() == nil {
 					continue
@@ -253,6 +248,19 @@ func TestWriterCandidatePriors(t *testing.T) {
 		}
 		return r, err
 	})
+	return &offers
+}
+
+func TestWriterCandidatePriors(t *testing.T) {
+	ctx := t.Context()
+	s := measuredWriter(t)
+	due := groupObligations()
+	assertOneGroupLaunch(t, s, "writer", due)
+	first, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offers := reuseWriterPriors(s, "")
 	s.placement.changedTree = true
 	for i, content := range []string{"revision two", "revision three", "writer", "version"} {
 		if content == "writer" || content == "version" {
@@ -284,12 +292,59 @@ func TestWriterCandidatePriors(t *testing.T) {
 			}
 		}
 	}
+}
 
-	if err := s.p.st.InvalidateStage(ctx, s.a, original, "withdrawn"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation); err == nil {
-		t.Fatal("retired producer retained credit")
+func TestWriterPriorWithdrawal(t *testing.T) {
+	for _, hop := range []string{"producer", "intermediate"} {
+		t.Run(hop, func(t *testing.T) {
+			ctx := t.Context()
+			s := measuredWriter(t)
+			due := groupObligations()
+			withdraw := s.key.Activation
+			assertOneGroupLaunch(t, s, "writer", due)
+			offers := reuseWriterPriors(s, due[0])
+			s.p.driver, s.p.host.proofRuns = s.driver, s.runs
+			drive := func() {
+				t.Helper()
+				if err := s.p.drive(ctx, s.a, s.key, s.spec, s.binding, due); err != nil {
+					t.Fatal(err)
+				}
+			}
+			nextWriterCandidate(t, s, "intermediate")
+			drive()
+			if hop == "intermediate" {
+				withdraw = s.key.Activation
+			}
+			nextWriterCandidate(t, s, "receiver")
+			drive()
+			before, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+			if err != nil || offers.Load() != 2 || s.placement.launches.Load() != 3 {
+				t.Fatalf(
+					"before withdrawal: %v, offers %d, launches %d",
+					err,
+					offers.Load(),
+					s.placement.launches.Load(),
+				)
+			}
+			if err = s.p.st.InvalidateStage(ctx, s.a, withdraw, "withdrawn "+hop); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.p.InspectDelivery(ctx, s.a, s.key.Activation); !errors.Is(err, store.ErrStalePeerSource) {
+				t.Errorf("inspect after withdrawing %s: %v", hop, err)
+			}
+			drive()
+			after, err := s.p.InspectDelivery(ctx, s.a, s.key.Activation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			used, fresh := groupRow(before, due[0]), groupRow(after, due[0])
+			if fresh == nil || !fresh.Resolved() || fresh.Revision < used.Revision+2 ||
+				slices.Equal(used.Verdicts.Assertion.ObservationIds, fresh.Verdicts.Assertion.ObservationIds) ||
+				groupRow(after, due[1]).VerdictID != groupRow(before, due[1]).VerdictID ||
+				s.placement.launches.Load() != 4 || offers.Load() != 2 {
+				t.Fatalf("withdrawal did not replace just the borrowed check: %+v", after)
+			}
+		})
 	}
 }
 

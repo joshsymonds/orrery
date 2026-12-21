@@ -196,7 +196,7 @@ func (r reservationIdentity) sameCheck(key proof.StageKey, in proof.ResolvedInpu
 	return r.matchesPrior(key, in)
 }
 
-// ErrStalePeerSource names a withdrawn physical producer. Missing records,
+// ErrStalePeerSource names a withdrawn producer or writer citation. Missing records,
 // integrity failures and authority refusals must still stop the drive.
 var ErrStalePeerSource = errors.New("withdrawn project check source")
 
@@ -418,7 +418,7 @@ func (g *proofGraph) activeChecks(
 // The prior application and verdict remain in the stage history.
 func (s *Store) ReopenWithdrawnChecks(ctx context.Context, auth proof.RunAuthority) error {
 	key := auth.Access.Stage
-	if key.Stage != integrateKind && key.Stage != TakeMainKind {
+	if key.Stage != integrateKind && key.Stage != TakeMainKind && key.Stage != writerGateStage {
 		return proof.ErrForbidden
 	}
 	return s.stageTransaction(ctx, auth, key, nil, func(g *proofGraph) error {

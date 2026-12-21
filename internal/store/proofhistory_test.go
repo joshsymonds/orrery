@@ -165,3 +165,32 @@ func withBusyReaders(t *testing.T, s *Store, run func(context.Context) error) {
 		t.Fatalf("proof operation waited for general pool: %v", err)
 	}
 }
+
+func TestWriterRegistrationIntegrity(t *testing.T) {
+	st, spec, bind := writerGateFixture(t)
+	if err := bind(spec); err != nil {
+		t.Fatal(err)
+	}
+	activation, err := proof.FreezeActivation(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := proof.StageKey{Activation: activation, Stage: writerGateStage, Gate: "check"}
+	g := proofGraph{
+		tx:          st.read,
+		owner:       &stageOwner{key: key, spec: spec, snapshot: "current"},
+		writerOrder: map[string]int64{key.Key(): 1},
+	}
+	if _, err = g.writerStages(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	proofExec(
+		t,
+		st,
+		"UPDATE proof_activations SET activation_key='wrong-digest' WHERE activation_key=$1",
+		activation.Key(),
+	)
+	if _, err = g.writerStages(t.Context()); !errors.Is(err, proof.ErrIntegrity) {
+		t.Fatalf("registration digest mismatch: %v", err)
+	}
+}

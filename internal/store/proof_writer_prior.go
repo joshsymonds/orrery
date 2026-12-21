@@ -18,6 +18,7 @@ import (
 )
 
 type writerGate struct {
+	retired  bool
 	source   *proofGraph
 	order    int64
 	progress map[string]proof.StageProgress
@@ -71,18 +72,20 @@ func (g *proofGraph) writerStages(ctx context.Context) (gates []writerGate, err 
 		); err != nil {
 			return nil, fmt.Errorf("writer registration: %w", err)
 		}
-		source := g.registeredWriter(id, head, raw, step)
+		source := g.registeredWriter(id, head, raw)
 		if source == nil {
-			return nil, nil
+			return nil, proof.ErrIntegrity
 		}
 		order := g.writerOrder[source.owner.key.Key()]
 		if order == 0 || order >= current {
 			continue
 		}
-		if retired || !sameWriterGate(step.GateSource, source.owner.spec, want) {
+		spec := source.owner.spec
+		if step.ReadOnly || step.Host != spec.Host || step.Revision != spec.ExecutionBase ||
+			validateWriterSource(step, spec) != nil || !sameWriterGate(step.GateSource, spec, want) {
 			source = nil
 		}
-		gates = append(gates, writerGate{source: source, order: order})
+		gates = append(gates, writerGate{source: source, order: order, retired: retired})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("read writer registrations: %w", err)
@@ -108,15 +111,13 @@ func sameWriterGate(raw string, old, current proof.ActivationSpec) bool {
 	return true
 }
 
-func (g *proofGraph) registeredWriter(id, head string, raw []byte, step sqlcgen.StepDetail) *proofGraph {
+func (g *proofGraph) registeredWriter(id, head string, raw []byte) *proofGraph {
 	var saved struct {
 		proof.ActivationSpec
 		// Unmarshal folds case. The ledger comparison below requires the original ownerSHA256 spelling.
 		Owner string `json:"ownerSha256"`
 	}
-	if json.Unmarshal(raw, &saved) != nil || saved.Owner == "" || saved.Candidate != head ||
-		step.ReadOnly || step.Host != saved.Host || step.Revision != saved.ExecutionBase ||
-		saved.Slot == nil || validateWriterSource(step, saved.ActivationSpec) != nil {
+	if json.Unmarshal(raw, &saved) != nil || saved.Owner == "" || saved.Candidate != head || saved.Slot == nil {
 		return nil
 	}
 	activation, err := proof.FreezeActivation(saved.ActivationSpec)
@@ -245,8 +246,8 @@ func (g *proofGraph) writerPrior(
 	in proof.ResolvedInputs,
 ) (proof.RecordedObservation, error) {
 	var none proof.RecordedObservation
-	source, p := writerProducer(gates, in.Receiver)
-	if source == nil {
+	source, p, withdrawn := writerProducer(gates, in.Receiver)
+	if source == nil || withdrawn != "" {
 		return none, nil
 	}
 	app := g.nodes[p.ApplicationID].GetResult().GetApplicability()
@@ -274,8 +275,8 @@ func (g *proofGraph) writerPrior(
 // Never search past a failure, missing review or unresolved gate. A reused
 // judgment can only point back to the same physical observation. It never
 // substitutes for validation of that observation's actual producer.
-func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, proof.StageProgress) {
-	var id string
+func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, proof.StageProgress, string) {
+	var id, withdrawn string
 	for _, gate := range gates {
 		source := gate.source
 		p := gate.progress[receiver.Obligation]
@@ -289,11 +290,14 @@ func writerProducer(gates []writerGate, receiver *proofConsumer) (*proofGraph, p
 			break
 		}
 		id = app.ObservationIds[0]
+		if gate.retired {
+			withdrawn = source.owner.key.Activation.Key()
+		}
 		if source.local(id, "observation") {
-			return source, p
+			return source, p, withdrawn
 		}
 	}
-	return nil, proof.StageProgress{}
+	return nil, proof.StageProgress{}, ""
 }
 
 func (g *proofGraph) writerReceiver(c, receiver *proofConsumer) bool {
@@ -316,12 +320,15 @@ func (g *proofGraph) writerSource(
 	if err != nil {
 		return nil, err
 	}
-	source, p := writerProducer(gates, receiver)
+	source, p, withdrawn := writerProducer(gates, receiver)
 	if source == nil || !source.local(app.ObservationId, "observation") {
 		return nil, proof.ErrForbidden
 	}
 	if checkErr := source.verifyPrior(ctx, &p, app.Source, app.ObservationId); checkErr != nil {
 		return nil, checkErr
+	}
+	if withdrawn != "" {
+		return nil, fmt.Errorf("%w for %s from writer %s", ErrStalePeerSource, receiver.Obligation, withdrawn)
 	}
 	return source, nil
 }
