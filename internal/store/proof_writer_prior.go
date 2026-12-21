@@ -162,7 +162,11 @@ func writerInputs(side proof.ApplicationSide) proof.ResolvedInputs {
 func (g *proofGraph) compatibleWriterChecks(chain proof.ApplicationEvidence) bool {
 	return proof.ReusableCheck(chain.Source.Obligation.GetObligation()) &&
 		proof.ReusableCheck(chain.Receiver.Obligation.GetObligation()) &&
-		proof.ComparableWriterChecks(g.owner.spec.ExecutionBase, writerInputs(chain.Source), writerInputs(chain.Receiver))
+		proof.ComparableWriterChecks(
+			g.owner.spec.ExecutionBase,
+			writerInputs(chain.Source),
+			writerInputs(chain.Receiver),
+		)
 }
 
 func (g *proofGraph) writerHistory(ctx context.Context) ([]writerGate, error) {
