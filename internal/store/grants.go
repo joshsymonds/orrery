@@ -90,6 +90,18 @@ type WriterAdmission struct {
 	Expires           time.Time
 }
 
+func (a WriterAdmission) follows(runs []sqlcgen.WriterCommandsRow) bool {
+	if len(runs) == 0 || fmt.Sprintf("c%d", runs[0].ID) != a.Request || runs[0].State != CommandQueued {
+		return false
+	}
+	if len(runs) == 1 {
+		return a.Previous == ""
+	}
+	prior := runs[1]
+	return prior.State == CommandEnded && (a.Previous == "" || (fmt.Sprintf("c%d", prior.ID) == a.Previous &&
+		prior.ID < runs[0].ID && prior.EndState == "exited" && prior.Machine == a.Writer.Host))
+}
+
 // AddWriterGrant checks the live turn and expiry under the same writer lock as
 // the grant. A hold, end or new turn during admission cannot inherit permission.
 func (s *Store) AddWriterGrant(ctx context.Context, row GrantRow, a WriterAdmission, now func() time.Time) error {
@@ -112,12 +124,7 @@ func (s *Store) AddWriterGrant(ctx context.Context, row GrantRow, a WriterAdmiss
 		if err != nil {
 			return fmt.Errorf("read writer command sequence: %w", err)
 		}
-		if len(runs) == 0 || fmt.Sprintf("c%d", runs[0].ID) != a.Request || runs[0].State != CommandQueued ||
-			len(runs) > 1 && runs[1].State != CommandEnded || !now().Before(a.Expires) {
-			return ErrWriterChanged
-		}
-		if a.Previous != "" && (len(runs) != 2 || fmt.Sprintf("c%d", runs[1].ID) != a.Previous ||
-			runs[1].ID >= runs[0].ID || runs[1].EndState != "exited" || runs[1].Machine != writer.Host) {
+		if !now().Before(a.Expires) || !a.follows(runs) {
 			return ErrWriterChanged
 		}
 		return nil

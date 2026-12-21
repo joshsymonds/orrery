@@ -3,6 +3,7 @@ package enginehost
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 	profiles := make(map[string]int)
 	var out strings.Builder
 	limit := judgeBodyBytes - judgeBoardBytes - judgePreviewBytes - len(memberInstructions) - judgeLineBytes
+	if slices.ContainsFunc(offers, visibleSeries) {
+		limit -= len(seriesInstructions)
+	}
 	for i, o := range offers {
 		row := fmt.Sprintf(
 			"row %d request=%q since=%s",
@@ -34,7 +38,17 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 		if o.Subscribers > 0 {
 			row += fmt.Sprintf(" subscribers=%d oldest=%v", o.Subscribers, o.DemandSince)
 		}
+		if !visibleSeries(o) {
+			offers[i].Series = nil
+			o.Series = nil
+		}
 		profile, err := memberProfile(o)
+		if len(row)+len(profile)+len(" \n") > limit && len(o.Series) > 0 {
+			// The current command can still be judged normally.
+			offers[i].Series = nil
+			o.Series = nil
+			profile, err = memberProfile(o)
+		}
 		if err != nil {
 			return "", 0, err
 		}
@@ -62,6 +76,20 @@ func memberIndex(offers []grants.MemberOffer) (string, int, error) {
 	return out.String(), len(offers), nil
 }
 
+// A masked or clipped plan cannot authorize future argv. Fall back to the
+// ordinary offer without ever disclosing a partial declaration.
+func visibleSeries(o grants.MemberOffer) bool {
+	if o.Kind != grants.KindCommand || len(o.Series) <= 1 || o.LimitSeconds <= 0 {
+		return false
+	}
+	for _, args := range o.Series {
+		if len(args) == 0 || !slices.Equal(safeArgv(args), args) || JudgeCommand(args, true) != argvText(args) {
+			return false
+		}
+	}
+	return true
+}
+
 func memberProfile(o grants.MemberOffer) (string, error) {
 	o.Program = JudgeText(o.Program, judgeNameBytes)
 	o.Workload = JudgeText(o.Workload, judgeLabelBytes)
@@ -71,10 +99,11 @@ func memberProfile(o grants.MemberOffer) (string, error) {
 	o.Subscribers, o.DemandSince = 0, nil
 	body, err := json.Marshal(struct {
 		grants.MemberOffer
-		ID      string `json:"offerId,omitempty"`
-		Request string `json:"requestId,omitempty"`
-		Time    string `json:"since,omitempty"`
-	}{MemberOffer: o})
+		Series  [][]string `json:"series,omitempty"`
+		ID      string     `json:"offerId,omitempty"`
+		Request string     `json:"requestId,omitempty"`
+		Time    string     `json:"since,omitempty"`
+	}{MemberOffer: o, Series: o.Series})
 	if err != nil {
 		return "", fmt.Errorf("encode member offer: %w", err)
 	}

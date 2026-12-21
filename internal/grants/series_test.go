@@ -268,3 +268,57 @@ func TestSeriesScope(t *testing.T) {
 		})
 	}
 }
+
+func TestSeriesRestart(t *testing.T) {
+	l := newSeriesLab(t)
+	l.first(t, "exited")
+	l.Close()
+	l.Broker, l.ends = admitBroker(t, l.store, l.hosts, l.timers, map[string]HostProcesses{testHost: nil})
+	l.host = "controller"
+	l.expect = nil
+	l.memberAdmission = true
+	l.OnFleetWake(func(FleetWake) {})
+	l.submit(t, l.req)
+	l.needsReview(t)
+}
+
+func TestSeriesNeedsExplicitRuling(t *testing.T) {
+	l := newSeriesLab(t)
+	q := l.req
+	q.Command = []string{"test", "red"}
+	q.Related = [][]string{{"test", "green"}}
+	c, cancel, id := l.submit(t, q)
+	offers := l.MemberOffers()
+	if len(offers) != 1 || len(offers[0].Series) != 2 {
+		t.Fatal(offers)
+	}
+	// Display data must not be able to alter the proposal.
+	offers[0].Series[1][1] = "another"
+	if l.MemberOffers()[0].Series[1][1] != "green" {
+		t.Fatal("mutable declaration")
+	}
+	d := MemberDecision{Token: offers[0].Token, Choice: "approve", Place: 1, Reason: "only the current run"}
+	if err := l.DecideMembers(t.Context(), []MemberDecision{d}); err != nil {
+		t.Fatal(err)
+	}
+	awaitQuiet(l.Broker, l.ends)
+	g := c.next(t).Grant
+	if g == nil {
+		t.Fatal("no grant")
+	}
+	if err := l.store.RecordCommandLaunch(t.Context(), id, q.Host, g.ID, "holder", fixedNow()); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	c.finish(t)
+	if err := l.store.RecordCommandEnd(
+		t.Context(),
+		id,
+		store.CommandEnd{State: "exited", Ended: fixedNow()},
+	); err != nil {
+		t.Fatal(err)
+	}
+	l.req.Command = q.Related[0]
+	l.submit(t, l.req)
+	l.needsReview(t)
+}

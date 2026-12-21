@@ -184,8 +184,8 @@ func (b *Broker) MemberOffers() []MemberOffer {
 			Since:     e.queuedAt,
 			Expected:  e.expected,
 		}
-		if len(e.req.Related) > 0 && b.seriesEligible(e) {
-			offer.Series = append([][]string{e.req.Command}, e.req.Related...)
+		if b.seriesAvailable(e) {
+			offer.Series = cloneCommands(append([][]string{e.req.Command}, e.req.Related...))
 			offer.LimitSeconds = int64(e.req.Limit / time.Second)
 		}
 		offer.Submitted = proto.CloneOf(e.req.Submitted)
@@ -283,6 +283,10 @@ func (e *waiter) memberRejection() string {
 	return ""
 }
 
+func (b *Broker) seriesAvailable(e *waiter) bool {
+	return len(e.req.Related) > 0 && b.seriesEligible(e) && b.series[e.req.Writer.Step] == nil
+}
+
 // Return only fixed explanations. Candidates may contain private endpoints.
 func (b *Broker) memberDecisionFault(e *waiter, d MemberDecision) string {
 	if !d.Valid(max(1, len(e.review.places))) {
@@ -294,10 +298,13 @@ func (b *Broker) memberDecisionFault(e *waiter, d MemberDecision) string {
 	if d.Choice != memberFast && d.Choice != memberRequired && d.Choice != memberSeries {
 		return ""
 	}
-	if d.Choice == memberSeries &&
-		(d.Place != 1 || len(e.req.Related) == 0 || !b.seriesEligible(e) || b.series[e.req.Writer.Step] != nil) {
+	if d.Choice == memberSeries && (d.Place != 1 || !b.seriesAvailable(e)) {
 		return "local series unavailable, choose an individual ruling"
 	}
+	return b.localPlaceFault(e, d.Place)
+}
+
+func (b *Broker) localPlaceFault(e *waiter, place int) string {
 	if e.req.RemoteOnly {
 		return "remote-only request cannot run locally"
 	}
@@ -305,7 +312,7 @@ func (b *Broker) memberDecisionFault(e *waiter, d MemberDecision) string {
 		if len(e.req.Routes) == 0 {
 			return ""
 		}
-	} else if e.review.places[d.Place-1] == (Candidate{Machine: b.hostOr(e.req.Host)}) {
+	} else if e.review.places[place-1] == (Candidate{Machine: b.hostOr(e.req.Host)}) {
 		return ""
 	}
 	return "place is not the origin candidate"

@@ -1085,6 +1085,10 @@ func (b *Broker) Acquire(ctx context.Context, req Request, send func(Event) erro
 	}
 	req.Provenance = proto.CloneOf(req.Provenance)
 	req.Submitted = proto.CloneOf(req.Submitted)
+	if req.Writer.Step != "" {
+		req.Command = slices.Clone(req.Command)
+		req.Related = cloneCommands(req.Related)
+	}
 	if b.Ruled() {
 		return b.acquireRuled(ctx, req, send)
 	}

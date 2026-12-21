@@ -288,6 +288,10 @@ func (c *CommandRuns) request(ctx context.Context, run store.CommandRun, host ho
 			return grants.Request{}, fmt.Errorf("placement of command %s: %w", id, lookupErr)
 		}
 		req.Epic = step.Epic
+		if plan, ok := ctx.Value(commandPlanKey{}).(commandPlan); ok && plan.writer == step.CommandWriter() &&
+			run.Action == "" && !releaseStepArgv(run.Argv) && !FleetRuled(c.cfg.Pools) {
+			req.Writer, req.Related = plan.writer, plan.related
+		}
 		if run.Action != "" {
 			if checkErr := c.checkCommandAction(ctx, run); checkErr != nil {
 				return grants.Request{}, checkErr

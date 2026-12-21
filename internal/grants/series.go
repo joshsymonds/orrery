@@ -32,36 +32,54 @@ type commandSeries struct {
 	busy                             bool
 }
 
-func (b *Broker) seriesEligible(e *waiter) bool {
-	q := e.req
-	w, p, d := q.Writer, q.Provenance, q.Submitted
-	if q.Kind != KindCommand || w.Step == "" || q.GrantID != "" || q.RemoteOnly || q.Fleet != nil ||
-		q.Host != w.Host || q.Workspace != w.Workspace || q.Repository != w.Workspace || q.Epic != w.Epic ||
-		q.SignalID == "" || q.SignalID != q.Ref || p.GetSession() != w.Step || p.GetRole() != w.Agent ||
-		p.GetProject() == "" || p.GetEnvironment() == "" || p.GetWorkload() == "" || q.Limit <= 0 ||
-		b.sampleHost == nil || !b.memberRequest(e) || e.admit.Request != "" || e.unattached || e.restored {
+func (q Request) fromWriter() bool {
+	w, p := q.Writer, q.Provenance
+	return w.Step != "" && q.Host == w.Host && q.Workspace == w.Workspace && q.Repository == w.Workspace && q.Epic == w.Epic &&
+		q.SignalID != "" && q.SignalID == q.Ref && p.GetSession() == w.Step && p.GetRole() == w.Agent &&
+		p.GetProject() != "" && p.GetEnvironment() != "" &&
+		p.GetWorkload() != ""
+}
+
+// The writer must declare all dimensions, including explicit zeros for
+// CPU-only work. History and floors can take a run out of bounds.
+func (e *waiter) withinSeriesDemand() bool {
+	d, x := e.req.Submitted, e.expected
+	return d != nil && d.GpuCount != nil && d.VramBytes != nil && x.Measured &&
+		x.Cores() > 0 && x.PeakBytes > 0 && x.Cores() <= d.GetCpuCores() && x.PeakBytes <= d.GetRamBytes() &&
+		x.GPU <= float64(d.GetGpuCount()) && x.VRAMBytes <= d.GetVramBytes()
+}
+
+func (b *Broker) seriesOrigin(e *waiter) bool {
+	host := e.req.Host
+	if e.req.RemoteOnly || (e.expected.Machine != "" && e.expected.Machine != host) || e.expected.Instance != "" {
 		return false
 	}
-	// Missing CPU or memory is not a zero-cost request. The submitted common
-	// bounds must cover the current estimate, including comparable history.
-	x := e.expected
-	if d == nil || d.GpuCount == nil || d.VramBytes == nil || !x.Measured || x.Cores() <= 0 || x.PeakBytes <= 0 || x.Cores() > d.GetCpuCores() || x.PeakBytes > d.GetRamBytes() ||
-		x.GPU > float64(d.GetGpuCount()) || x.VRAMBytes > d.GetVramBytes() ||
-		(x.Machine != "" && x.Machine != q.Host) ||
-		x.Instance != "" {
-		return false
-	}
-	for _, n := range q.Needs {
-		if n.Host != q.Host {
+	for _, n := range e.req.Needs {
+		if n.Host != host {
 			return false
 		}
 	}
 	for key := range b.holds {
-		if key.host == q.Host {
+		if key.host == host {
 			return false
 		}
 	}
 	return true
+}
+
+func (b *Broker) seriesEligible(e *waiter) bool {
+	q := &e.req
+	return q.Kind == KindCommand && q.GrantID == "" && q.Fleet == nil && q.Limit > 0 && q.fromWriter() &&
+		b.sampleHost != nil && b.memberRequest(e) && e.admit.Request == "" && !e.unattached && !e.restored &&
+		e.withinSeriesDemand() && b.seriesOrigin(e)
+}
+
+func cloneCommands(plan [][]string) [][]string {
+	copyPlan := slices.Clone(plan)
+	for i, args := range copyPlan {
+		copyPlan[i] = slices.Clone(args)
+	}
+	return copyPlan
 }
 
 func (b *Broker) issueSeriesLocked(ctx context.Context, e *waiter, d MemberDecision) {
@@ -80,9 +98,8 @@ func (b *Broker) issueSeriesLocked(ctx context.Context, e *waiter, d MemberDecis
 		r.Argv, r.Classes = slices.Clone(r.Argv), slices.Clone(r.Classes)
 		s.routes = append(s.routes, r)
 	}
-	for _, args := range q.Related {
-		s.remaining = append(s.remaining, slices.Clone(args))
-	}
+	s.remaining = q.Related
+	e.req.Related = nil
 	b.series[s.writer.Step] = s
 	e.series = s
 	e.seriesSince = b.now()
@@ -108,6 +125,14 @@ func sameRoute(a, b Route) bool {
 		slices.Equal(a.Classes, b.Classes)
 }
 
+func (s *commandSeries) matches(e *waiter) bool {
+	q := &e.req
+	return q.Writer == s.writer && q.Project == s.project && q.Provenance.Project == s.repository &&
+		q.Provenance.Environment == s.environment && q.Limit == s.limit && proto.Equal(q.Submitted, s.submitted) &&
+		e.poolsJSON == s.pools && slices.Equal(s.needs, q.Needs) && slices.EqualFunc(s.routes, q.Routes, sameRoute) &&
+		len(s.remaining) > 0 && slices.Equal(s.remaining[0], q.Command)
+}
+
 // Match only on arrival. An earlier wait, denial, requeue or another live
 // stream must never turn into a retrospective approval.
 func (b *Broker) claimSeriesLocked(e *waiter) {
@@ -116,11 +141,7 @@ func (b *Broker) claimSeriesLocked(e *waiter) {
 	if s == nil || q.Kind != KindCommand {
 		return
 	}
-	if s.busy || len(s.remaining) == 0 || len(q.Related) != 0 || !b.seriesEligible(e) || !b.now().Before(s.expires) ||
-		q.Writer != s.writer || q.Project != s.project || q.Provenance.Project != s.repository ||
-		q.Provenance.Environment != s.environment || q.Limit != s.limit || !proto.Equal(q.Submitted, s.submitted) ||
-		e.poolsJSON != s.pools || !slices.Equal(s.needs, q.Needs) || !slices.EqualFunc(s.routes, q.Routes, sameRoute) ||
-		!slices.Equal(s.remaining[0], q.Command) {
+	if s.busy || len(q.Related) != 0 || !b.seriesEligible(e) || !b.now().Before(s.expires) || !s.matches(e) {
 		b.revokeSeriesLocked(s)
 		return
 	}

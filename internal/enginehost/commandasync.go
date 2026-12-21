@@ -19,6 +19,31 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// The proposal travels with this live StartCommand only. A resumed command,
+// CLI submission or proof subscription has no such context.
+type commandPlanKey struct{}
+type commandPlan struct {
+	writer  store.CommandWriter
+	related [][]string
+}
+
+func readCommandPlan(step store.StepRow, argv, values []string) (commandPlan, error) {
+	plan := commandPlan{writer: step.CommandWriter()}
+	if len(values) == 0 {
+		return plan, nil
+	}
+	related, err := protocol.DecodeRelated(values[0])
+	if err != nil || len(values) != 1 || reviewedArgv(argv) || slices.ContainsFunc(related, reviewedArgv) ||
+		releaseStepArgv(argv) || slices.ContainsFunc(related, releaseStepArgv) {
+		return commandPlan{}, fmt.Errorf(
+			"%w: omit related for invalid plans, reviewed checks or releases",
+			ErrCommandRefused,
+		)
+	}
+	plan.related = related
+	return plan, nil
+}
+
 // StartCommand is separate from the CLI RPC so an older daemon cannot accept
 // asynchronous work without registering a completion event.
 func (s *commandService) StartCommand(
@@ -47,10 +72,17 @@ func (s *commandService) StartCommand(
 			fmt.Errorf("%w: this step cannot start shell work", ErrCommandRefused),
 		)
 	}
+	plan, planErr := readCommandPlan(step, run.GetArgv(), req.Header().Values(protocol.HeaderCommandRelated))
+	if planErr != nil {
+		return nil, commandRPCError(connect.CodeInvalidArgument, planErr)
+	}
 	var resp *v1.RunCommandResponse
 	if reviewedArgv(run.GetArgv()) {
 		resp, err = c.startCheck(ctx, req.Header(), run, true)
 	} else {
+		if plan.writer.Step != "" {
+			ctx = context.WithValue(ctx, commandPlanKey{}, plan)
+		}
 		resp, err = c.submitCommand(ctx, caller, run, time.Duration(run.GetLimit())*time.Second, true, false)
 	}
 	if err != nil {
