@@ -164,7 +164,7 @@ returned 35,274 bytes. The writer reported one failed test out of 3,396.
 The 466-byte Gradle stderr gave the count. The 267,900-byte stdout in
 observation `1ac8eb53`, artifact `000011-stdout`, named
 `HostsDroidOfflineRowsTest.aConversationRowOnAnOfflineHostDrawsOfflineAndTheLastHeardLine`
-and an assertion at `HostsDroidOfflineRowsTest.kt:291`. The project reporter
+and its failed glyph colour assertion. The project reporter
 now includes a failing witness and location in the member reason without
 expanding the engine's read budget or changing the exit result.
 
@@ -250,3 +250,21 @@ All 62 prior lists were empty. The response proposed 35 exclusions, 17
 reuses and 10 executions. Cache reads totaled 5,296,076 tokens across
 requests, including repeated context. Caching still left the comparison
 and response generation on the critical path. These are pre-release timings.
+
+### Package verification
+
+A Nix build on Vermissian with six build cores failed with PostgreSQL
+SQLSTATE 53300. Go's package concurrency flag left tests inside each
+package competing for the same 400-client disposable cluster. The package
+now shares the launcher's connection calculation. Its tests cover four
+slots on a small builder and sixteen on a 64-core builder. Gnomon's
+eight-core build at `2fdaf2f29` passed the controller package in 91.229
+seconds and all 49 Python tests. The limit estimates demand and cannot
+guarantee capacity for tests opening more stores.
+
+Concurrent runs of the race suite on Vermissian hit the 480-second
+controller deadline. With packaging on Gnomon, the full race run on
+Vermissian at that revision passed 151 packages with four package slots
+and four test slots. The controller took 409.625 seconds, enginehost
+218.286 and store 129.632. The CLI, controller and Journeys project
+exceeded their advisory CPU baselines. Host load and cache state differed.
