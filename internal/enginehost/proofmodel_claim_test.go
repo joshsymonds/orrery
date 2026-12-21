@@ -53,6 +53,7 @@ func TestIdentifyClaimUnresolved(t *testing.T) {
 		{"duplicate test", "TestSetup/local", "tests", []string{"TestSetup/local", "TestSetup/local"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var answer map[string]any
 			if err := json.Unmarshal([]byte(identifiedSetup), &answer); err != nil {
 				t.Fatal(err)

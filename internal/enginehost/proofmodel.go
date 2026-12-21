@@ -221,7 +221,7 @@ func (m ProofModel) ask(
 	}
 	var stepID string
 	var err error
-	if m.Start.ID != "" && fields == "assertion tests literal basis" {
+	if m.Start.ID != "" && fields == claimFields {
 		var existing bool
 		stepID, existing, err = m.witnessStep(ctx)
 		if existing {
@@ -724,34 +724,34 @@ func (m ProofModel) IdentifyClaim(
 		)}
 	}
 	return &proof.ClaimExpectation{
-			Receiver:   proto.CloneOf(receiver),
-			ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
-			Conclusion: item.Conclusion,
-			Assertion:  answer.Assertion,
-			Tests:      answer.Tests,
-			Literal:    answer.Literal,
-		}, proof.Basis(
-			answer.Basis,
-		), nil
+		Receiver:   proto.CloneOf(receiver),
+		ItemDigest: fmt.Sprintf("%x", sha256.Sum256(data)),
+		Conclusion: item.Conclusion,
+		Assertion:  answer.Assertion,
+		Tests:      answer.Tests,
+		Literal:    answer.Literal,
+	}, proof.Basis(
+		answer.Basis,
+	), nil
 }
 
 // Only the verifier judges identity. Leave the overlay and literal checks to
 // the witness review, which has the measured inputs.
-func (a proofAnswer) claimGap(item evidence.Item) string {
-	if len(a.Uncertainties) > 0 {
-		return "uncertain witness identity: " + strings.Join(a.Uncertainties, ", ")
+func (answer proofAnswer) claimGap(item evidence.Item) string {
+	if len(answer.Uncertainties) > 0 {
+		return "uncertain witness identity: " + strings.Join(answer.Uncertainties, ", ")
 	}
-	if strings.TrimSpace(a.Assertion) == "" {
+	if strings.TrimSpace(answer.Assertion) == "" {
 		return "missing assertion"
 	}
-	if len(item.Tests) > 0 && len(a.Tests) == 0 {
+	if len(item.Tests) > 0 && len(answer.Tests) == 0 {
 		return "missing exact test names for " + strings.Join(item.Tests, ", ")
 	}
-	for i, name := range a.Tests {
+	for i, name := range answer.Tests {
 		if strings.TrimSpace(name) == "" {
 			return "empty test name"
 		}
-		if slices.Contains(a.Tests[:i], name) {
+		if slices.Contains(answer.Tests[:i], name) {
 			return fmt.Sprintf("duplicate test name %q", name)
 		}
 	}

@@ -18,7 +18,10 @@ type ambiguousWitness struct {
 	err    error
 }
 
-func (s *ambiguousWitness) ResolveTaskProof(ctx context.Context, req enginehost.TaskProofRequest) (*enginehost.TaskProofPlan, error) {
+func (s *ambiguousWitness) ResolveTaskProof(
+	ctx context.Context,
+	req enginehost.TaskProofRequest,
+) (*enginehost.TaskProofPlan, error) {
 	if req.Stage == enginehost.TaskWitness {
 		s.starts++
 		return nil, fmt.Errorf("two possible wire tests: %w", s.err)
@@ -32,8 +35,12 @@ func TestClaimIdentificationParksOnlyThisTask(t *testing.T) {
 	r := &Runner{proofStages: enginehost.NewProofStages(service)}
 	task := store.ChangeTask{Seq: 1, Version: 4, Evidence: suppliedPlan().Tasks[0].Evidence,
 		Build: store.TaskBuild{Stage: StageGreen, Base: "base", Revision: "tip", Attempt: 2}}
-	view := View{Epic: "change", Task: task, Run: &store.EvidenceRun{ID: "run", Epic: "change", Item: "T1", Spec: task.Evidence,
-		Revision: "tip", Phase: StageGreen, Ended: passClock()}}
+	view := View{
+		Epic: "change",
+		Task: task,
+		Run: &store.EvidenceRun{ID: "run", Epic: "change", Item: "T1", Spec: task.Evidence,
+			Revision: "tip", Phase: StageGreen, Ended: passClock()},
+	}
 	if err := r.readTaskProof(t.Context(), &view, "run"); err != nil {
 		t.Fatalf("lost decision as build error: %v", err)
 	}
@@ -44,7 +51,12 @@ func TestClaimIdentificationParksOnlyThisTask(t *testing.T) {
 	}
 	held := View{Epic: "change", Task: task, TaskParked: true, Run: view.Run}
 	held.Task.Build = park.Next
-	if err := r.readTaskProof(t.Context(), &held, "run"); err != nil || Decide(held).Kind != ActNone || service.starts != 1 {
+	if err := r.readTaskProof(
+		t.Context(),
+		&held,
+		"run",
+	); err != nil || Decide(held).Kind != ActNone ||
+		service.starts != 1 {
 		t.Fatalf("waiting for planner: %d starts, %v", service.starts, err)
 	}
 	held.TaskParked = false
