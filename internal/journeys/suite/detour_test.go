@@ -288,6 +288,15 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			return err
 		}
 	}
+	if id == "T4" && w.reportVariant == detourRequired {
+		weekly := movedHead(t.rec.Snapshot(), "written-T3")
+		if weekly == "" || tasks[2].GetPlace() != "integrated" {
+			return errors.New("missing revised weekly prerequisite")
+		}
+		if _, err := fanoutGit(t, "merge-base", "--is-ancestor", weekly, head); err != nil {
+			return err
+		}
+	}
 	moveFact(t, "writing-"+id, head)
 	if w.reportVariant == detourRequired {
 		return nil

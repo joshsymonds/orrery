@@ -79,7 +79,7 @@ func TestNonempty(t *testing.T) {
 		return errors.Join(d.noPublication(ctx), gateFacts(ctx, d.rt, r))
 	}
 	sc := d.scenario()
-	sc.Name, sc.Smoke, sc.Sad, sc.Groups = "delivery-detour-extract", false, true, []string{"repair"}
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = "delivery-detour-extract", false, true, []string{"repair", "detours"}
 	end := append(inspectionRequired(), "publication")
 	sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(end, s) })
 	sc.Required = append(sc.Required, "extracted", "extract-work")

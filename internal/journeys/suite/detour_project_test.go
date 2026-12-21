@@ -66,7 +66,9 @@ func render(entries []string) string { return report(entries).render() }`,
 	switch v {
 	case detourRequired:
 		tasks[1].goal = "Render the weekly ledger in order, counting a retried Friday only once."
-		tasks[1].source = `func weekly() string { return report(account([]string{"Monday", "Friday", "Friday"})).render() }`
+		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
+func weekly() string { return ledger([]string{"Monday", "Friday", "Friday"}) }`
+		tasks[2].source = `func greeting() string { return ledger([]string{"hello","hello"}) }`
 	case detourLong:
 		tasks[4].goal += " Check every 18-entry history over two delivery IDs."
 		tasks[4].assertion += reportHistories
@@ -161,6 +163,11 @@ func (v reportVariant) plan() ([]byte, error) {
 	for _, r := range v.assignments()[:3] {
 		task := r.assignment()
 		task.DependsOn = []string{parent.Title}
+		if v == detourRequired && r.id == "T4" {
+			// The initial plan puts the shared ledger helper in daily.
+			// Recovery discovers that weekly needs the same behavior.
+			task.DependsOn = []string{tasks[1].Title}
+		}
 		tasks = append(tasks, task)
 	}
 	return json.Marshal(map[string]any{
@@ -184,8 +191,12 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 			"gate": a.Gate, "evidence": a.Evidence,
 		})
 	}
+	deps := []reportDependent{{2, []int{1}}, {3, []int{1}}}
+	if v == detourRequired {
+		deps[1].Children = []int{1, 2}
+	}
 	args, err := json.Marshal(map[string]any{
-		"task": 1, "tasks": tasks, "dependents": []reportDependent{{2, []int{1}}, {3, []int{1}}},
+		"task": 1, "tasks": tasks, "dependents": deps,
 	})
 	if err != nil {
 		return nil, err
@@ -193,8 +204,8 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 	actions := []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}}
 	if v == detourRequired {
 		actions = append(actions, planner.EngineAction{
-			Kind: "revise_dependencies", Args: `{"task":3,"depends_on":[5,6]}`,
-			Reason: "The weekly report also receives redeliveries. Require both the renderer and accounting before it starts.",
+			Kind: "revise_dependencies", Args: `{"task":4,"depends_on":[3]}`,
+			Reason: "Weekly provides the ledger helper for greeting. Daily does not need it.",
 		})
 	}
 	return json.Marshal(map[string]any{
