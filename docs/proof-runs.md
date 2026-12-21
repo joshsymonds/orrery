@@ -468,6 +468,23 @@ the linked report, overlay inventory, previous finding and authorized basis to
 `WitnessBatch.ReviewStage`. Inspect the actual named failure before candidate
 success. A preservation control needs independent evidence of the delta.
 
+## Identifying a task witness
+
+The verifier gets the task base and solution revision separately. It identifies
+the assertion and exact tests for the contribution in this slot before measuring
+the isolated witness. For example, a wire test can specify the provider field
+round trip even though a later task still owes a live CLI observation.
+Put that distinction in the reason. If the evidence leaves two incompatible
+interpretations of the wire assertion, explain the ambiguity in uncertainties.
+
+Orrery looks up the identification step by its frozen inputs. They include
+the Director, agreement and Plan, task version, slot, proof item, baseline,
+solution, overlay and rerun. Repeated wakes observe the same step. A stop
+or controller interruption that yielded no answer allows a replacement.
+A completed unresolved answer parks just this task. The planner can clarify
+the proof or use `retry_task` for a fresh capture and identification.
+A completed identification still needs the isolated and candidate judgments.
+
 ## Daemon activation and restart
 
 The session host installs the verifier and coordinator after restoring its
