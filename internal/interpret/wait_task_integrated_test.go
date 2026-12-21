@@ -273,3 +273,34 @@ func TestWaitTaskIntegratedPromptLine(t *testing.T) {
 		})
 	}
 }
+
+func TestWaitTaskIntegratedSplit(t *testing.T) {
+	t.Parallel()
+	s := waitTaskStore(t)
+	flow, err := s.EpicFlow(t.Context(), waitTaskEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow.Epic.Tasks = []store.ChangeTask{
+		{Seq: 1, Status: store.TaskSplit},
+		{Seq: 2, SplitFrom: 1, Status: "done", Batch: waitTaskBatch},
+		{Seq: 3, SplitFrom: 1, Status: store.TaskSplit},
+		{Seq: 4, SplitFrom: 3, Status: "done", Batch: waitTaskBatch},
+		{Seq: 5, SplitFrom: 3, Status: "done", Batch: waitTaskBatch},
+	}
+	flow.Runs = []store.NodeRun{
+		{Kind: kindIntegrate, Path: waitTaskBatch, State: store.NodeEnded, Outcome: outcomePassed,
+			Result: `{"composed":[{"task":2},{"task":4}]}`},
+	}
+	runner := newRunner(specialistFlow{Store: s, flow: flow}, &fakePlanner{}, &fakeBuilder{})
+	runner.passWaits(t.Context())
+	if got := waitTaskTriggers(t, s); len(got) != 0 {
+		t.Fatalf("premature wake: %+v", got)
+	}
+	flow.Runs[0].Result = `{"composed":[{"task":2},{"task":4},{"task":5}]}`
+	runner.passWaits(t.Context())
+	runner.passWaits(t.Context())
+	if got := waitTaskTriggers(t, s); len(got) != 1 {
+		t.Fatalf("want one wake after every leaf integrated: %+v", got)
+	}
+}

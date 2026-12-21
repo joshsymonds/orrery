@@ -251,12 +251,34 @@ func (r *Runner) taskIntegrated(ctx context.Context, epic string, seq int64) (bo
 	if err != nil {
 		return false, fmt.Errorf("read epic %s: %w", epic, err)
 	}
-	i := slices.IndexFunc(flow.Epic.Tasks, func(task store.ChangeTask) bool { return task.Seq == seq })
-	if i < 0 {
-		return false, nil
+	tasks := make(map[int64]*store.ChangeTask, len(flow.Epic.Tasks))
+	splits := make(store.TaskSplits)
+	for i := range flow.Epic.Tasks {
+		task := &flow.Epic.Tasks[i]
+		tasks[task.Seq] = task
+		if task.SplitFrom != 0 {
+			splits[task.SplitFrom] = append(splits[task.SplitFrom], task.Seq)
+		}
 	}
-	task := flow.Epic.Tasks[i]
-	if task.Status == taskFailed || task.Status == taskGap || task.Batch == "" {
+	for parent := range splits {
+		if tasks[parent] == nil || tasks[parent].Status != store.TaskSplit {
+			delete(splits, parent)
+		}
+	}
+	for _, leaf := range splits.Resolve([]int64{seq}) {
+		if tasks[leaf] == nil {
+			return false, nil
+		}
+		if ok, err := r.leafIntegrated(ctx, flow, tasks[leaf]); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (r *Runner) leafIntegrated(ctx context.Context, flow store.EpicFlow, task *store.ChangeTask) (bool, error) {
+	seq := task.Seq
+	if task.Status == taskFailed || task.Status == taskGap || task.Status == store.TaskSplit || task.Batch == "" {
 		return false, nil
 	}
 	j := slices.IndexFunc(flow.Runs, func(run store.NodeRun) bool {
@@ -270,7 +292,7 @@ func (r *Runner) taskIntegrated(ctx context.Context, epic string, seq int64) (bo
 	}
 	stranded, ready, err := r.strandedRead(ctx, flow)
 	if err != nil {
-		return false, fmt.Errorf("read stranded tasks of epic %s: %w", epic, err)
+		return false, fmt.Errorf("read stranded tasks of epic %s: %w", flow.Epic.ID, err)
 	}
 	return ready && !slices.Contains(stranded, seq), nil
 }
