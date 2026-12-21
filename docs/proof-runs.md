@@ -18,6 +18,20 @@ The startup sweep skips paused Changes and keeps their reservations attached.
 For active Changes the daemon resumes reservations first. Unattached saved decisions
 can join compatible siblings before admission.
 
+A required, fully measured row with only one possible action is filed
+immediately. Compatible rows that still have a choice can hold their own
+group. Unrelated groups proceed to admission while the verifier considers
+exclusions, prior observations or a live producer. For an immediate reservation
+the resolver can use the inventory just measured, including for task gates and
+baselines. A restored selection, a wait for judgment or a fresh measurement
+requires a new resolution. Launch still checks current inputs and authority.
+
+The verifier can name additional indexes in `also` for an identical selection
+and explanation. Each index binds to its own request. Duplicate or missing
+answers cannot grant credit. Reassess disputed exclusions together with the
+original reasons and doubts for each reader. An unresolved exclusion remains
+outstanding.
+
 For ordinary checks in the same active invocation, the verifier can cite a
 settled sibling's observation. Lookup requires a completed, retired run in the same
 isolation with identical requested and measured manifests. Both stages must

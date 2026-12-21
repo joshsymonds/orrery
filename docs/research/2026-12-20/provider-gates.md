@@ -110,3 +110,50 @@ The other eight covered the baseline, gate assessments, evidence selection, comm
 integrated review. The run took 24.08 seconds and sent 286,098 prompt bytes across all roles.
 Timing and bytes describe this run with scripted model replies. The regression checks the
 order, counts and outcome independently of machine speed.
+
+## Where the next ten minutes went
+
+On 20 December, Pacific time, the provider Change resumed at 16:26:36 on
+`4907dff2e`. The writer started at 16:37:28. The controller spent about
+47 seconds getting the witness question to planning, 4m40s in the planner
+and 5m22s establishing the two baselines in sequence. Four first-pass
+Warden approvals took 18 seconds inside that interval. Adding them to the
+interval would count the same time twice.
+
+Haiku took 9m39s to hand off. Its ten commands spent 91 seconds awaiting
+launch and 47 seconds executing. Warden took 53 seconds across those
+commands. There were 58 model requests taking 416 seconds in aggregate.
+Requests and commands can overlap. Through the first gate dispatch, 18
+Warden decisions covered 22 requests in 94 seconds, including three
+local placement requirements. None was deferred or denied.
+
+The next gate on `c502c210e` spent about two minutes discovering work.
+Verifier step `14ccabfe` ran from 16:49:15 for 333 seconds. Opus received
+39,444 prompt bytes for 62 decisions. It made 33 model requests, used the
+shell 24 times and queried proof records 20 times. Its final request alone
+took 102 seconds. The answer used 28,491 bytes, roughly half explaining
+35 exclusions. The first Go grant came at 16:55:39. Go then took 539 seconds.
+
+All 62 rows had an empty list of eligible observations. The verifier could
+see past work in history, but its three proposed citations could not be
+applied. The two earlier selections had proposed 16 and 20 respectively.
+These are proposed citations, not 39 missed physical runs. A valid comparison
+still requires live authority, compatible measurements and a positive
+judgment about the actual edit. The next gate reported real lint and
+Android failures.
+
+### Regression checks
+
+The blocked-verifier test uses the same distribution of work. Before the
+change, none of the 27 mandatory selections or six scheduler offers reached
+the barrier. Now all six groups reach it while the verifier is blocked on
+35 exclusions. When every exclusion is doubtful, one focused batch follows
+the initial batch. The previous implementation needed 36 calls. A remaining
+doubt earns no credit. These are counts at the scheduler and verifier
+boundaries, independent of how long live admission or inference takes.
+
+The reservation probe counted two discovery calls for one immediate task
+gate or baseline. It now counts one. In a mixed gate only the immediate
+offer shares the inventory. After judgment, upon a fresh request and at
+launch the resolver still measures again. Authorization can still be
+withdrawn between inventory and reservation.
