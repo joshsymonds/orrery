@@ -52,7 +52,10 @@ func (a *modelAdmissions) acquire(ctx context.Context, change string, weight int
 		drop()
 		return nil, fmt.Errorf("wait for model admission of %s: %w", change, err)
 	}
-	return func() { g.turn.Release(weight); drop() }, nil
+	return func() {
+		g.turn.Release(weight)
+		drop()
+	}, nil
 }
 
 // AdmitModel checks the durable pause at launch, including after a restart.
@@ -76,4 +79,11 @@ func (s *Store) AdmitModel(ctx context.Context, change string) (func(), error) {
 		return nil, fmt.Errorf("%s: %w", change, ErrChangePaused)
 	}
 	return release, nil
+}
+
+// BeginPauseDrain holds off an owner resume until the pause has stopped
+// its snapshot. Use a separate gate so loops can finish or see the pause
+// while the controller waits for them. Due resets cannot clear owner pauses.
+func (s *Store) BeginPauseDrain(ctx context.Context, change string) (func(), error) {
+	return s.drains.acquire(ctx, change, math.MaxInt64)
 }

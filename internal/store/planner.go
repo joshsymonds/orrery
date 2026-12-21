@@ -1186,6 +1186,16 @@ func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free Turn
 				return fmt.Errorf("set resets of turn %d of epic %s: %w", turn, epic, err)
 			}
 		}
+		if free.Pause && !free.Limit {
+			// A stop flagged by an owner control already applied its pause.
+			// A subsequent resume must win even if the plain Stop arrived
+			// before StopForPause. Read the flag in the settlement write.
+			stop, err := queries.GetEpicTurnStop(ctx, sqlcgen.GetEpicTurnStopParams{Epic: epic, Seq: turn})
+			if err != nil {
+				return fmt.Errorf("read stop of turn %d of epic %s: %w", turn, epic, err)
+			}
+			free.Pause = stop == 0
+		}
 		if free.Pause {
 			if err := pauseFreed(ctx, queries, epic, free, at); err != nil {
 				return err
