@@ -87,7 +87,11 @@
             # The tests build orrery themselves (cmd/orreryd's TestMain), and that go build reads the tag from GOFLAGS.
             preCheck = ''
               export TMUX_TMPDIR="$TMPDIR"
-              export GOFLAGS="$GOFLAGS -tags=libsqlite3"
+              # buildGoModule limits package concurrency (-p). Within a
+              # package all parallel tests share one PostgreSQL cluster.
+              source internal/store/pgtest/scratch.sh
+              testSlots=$(pgtest_parallelism "$NIX_BUILD_CORES")
+              export GOFLAGS="$GOFLAGS -tags=libsqlite3 -parallel=$testSlots"
             '';
             # Also exercise the embedded page and the private controller database.
             postCheck = ''

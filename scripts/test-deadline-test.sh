@@ -82,6 +82,9 @@ sed -e "s|/dev/shm|$root/shm|g" -e "s|/proc/|$root/proc/|g" -e "s|/sys/fs/cgroup
     "$wrapper" >"$root/tree/scripts/batch"
 mkdir -p "$root/tree/internal/store/pgtest"
 helper="${wrapper%/scripts/*}/internal/store/pgtest/scratch.sh"
+source "$helper"
+check "a small package build stays within its core allocation" "$(pgtest_parallelism 4)" 4
+check "large package builds stay within the fixture budget" "$(pgtest_parallelism 64)" 16
 cat >"$root/bin/go" <<'EOF'
 #!/bin/sh
 printf '%s | %s\n' "${ORRERY_TEST_PG_TMPDIR-unset}" "$*"

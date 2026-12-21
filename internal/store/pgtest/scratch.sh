@@ -1,6 +1,15 @@
 # Shared by the embedded supervisor and the recorded go test launcher.
 pgtest_max_connections=400
 
+# Allow two open stores and one admin per parallel test. Each store
+# allocates four writers, four general readers and four dedicated readers.
+pgtest_parallelism() {
+    local slots=$1 store_connections=$((4 + 4 + 4))
+    local capacity=$((pgtest_max_connections / (2 * store_connections + 1)))
+    if (( slots > capacity )); then slots=$capacity; fi
+    printf '%s\n' "$slots"
+}
+
 # PrivatePIDs can hide another gate's postmaster. Require the directory
 # lock too, even when no PID file is visible (including during initdb).
 reap_pg_cluster() (

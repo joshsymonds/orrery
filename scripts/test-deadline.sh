@@ -98,9 +98,8 @@ read_parallelism() {
     done
 }
 
-# Split CPUs across package and in-package parallelism. Budget two open
-# stores plus one admin per test. store.Open allocates four writers,
-# readConns (4) general readers and four dedicated readers per store.
+# Split CPUs across package and in-package parallelism. Share the
+# per-cluster connection budget with the Nix package checks.
 if [[ $bin == go && ${1:-} == test ]]; then
     shift
     cpus=${GOMAXPROCS:-}
@@ -123,9 +122,7 @@ if [[ $bin == go && ${1:-} == test ]]; then
     if [[ ! -v parallel ]]; then
         parallel=$slots
         if [[ -f $helper ]]; then
-            store_connections=$((4 + 4 + 4))
-            capacity=$((pgtest_max_connections / (2 * store_connections + 1)))
-            if (( parallel > capacity )); then parallel=$capacity; fi
+            parallel=$(pgtest_parallelism "$slots") || exit 1
         fi
         defaults+=("-parallel=$parallel")
     fi
