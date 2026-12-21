@@ -48,6 +48,9 @@ type Item struct {
 	Tests        []string `json:"tests,omitempty"`
 	Sources      []Source `json:"sources,omitempty"`
 	AfterRelease bool     `json:"afterRelease,omitempty"`
+	// BaselineShows predicts a literal in a successful task baseline. It
+	// never changes what a witness or candidate must demonstrate.
+	BaselineShows string `json:"baselineShows,omitempty"`
 }
 
 // Current reports whether item is spec as stored: true when the two encode to the same JSON, the form an item is
@@ -72,6 +75,14 @@ const maxLimitSeconds = math.MaxInt64 / int64(time.Second)
 // kind, tests, afterRelease, and nil when item is well formed. A line is `<field>: <reason>`, or
 // `<field>[<j>]: <reason>` for one element of a list.
 func Check(item Item) []string {
+	lines := checkFields(item)
+	if item.BaselineShows != "" {
+		lines = append(lines, "baselineShows: only allowed on task captures")
+	}
+	return lines
+}
+
+func checkFields(item Item) []string {
 	var lines []string
 	lines = append(lines, captureLines(item)...)
 	lines = append(lines, limitLines(item)...)
@@ -89,13 +100,20 @@ func Check(item Item) []string {
 	return lines
 }
 
-// CheckTask returns one line per refusal of item as a task's evidence, and nil when it is well formed. It is Check for
-// every kind but closure. A closure item is well formed when its conclusion is not blank and it sets no capture, limit,
-// artifacts, supplied files, tests, judge or afterRelease mark; otherwise it gets one line per field it breaks, the
-// conclusion line when the conclusion is blank.
+// CheckTask returns one line per refusal of item as a task's evidence, and nil when it is well formed. Task captures
+// can predict the output of an expected successful baseline. Closure items supply only the conclusion.
 func CheckTask(item Item) []string {
+	lines := checkFieldsForTask(item)
+	if item.BaselineShows != "" && (strings.TrimSpace(item.BaselineShows) == "" || item.AfterRelease ||
+		(item.Kind != KindTest && item.Kind != KindCapture)) {
+		lines = append(lines, "baselineShows: use a nonblank output literal on a pre-release task test or capture")
+	}
+	return lines
+}
+
+func checkFieldsForTask(item Item) []string {
 	if item.Kind != KindClosure {
-		return Check(item)
+		return checkFields(item)
 	}
 	var lines []string
 	if len(item.Capture) > 0 {

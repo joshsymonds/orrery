@@ -302,3 +302,25 @@ func TestItemJSONRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestBaselineShows(t *testing.T) {
+	t.Parallel()
+	spec := captureItem()
+	spec.BaselineShows = "--- PASS: TestControl"
+	if bad := CheckTask(spec); len(bad) > 0 {
+		t.Fatalf("expected a task observation, got %v", bad)
+	}
+	if len(Check(spec)) == 0 || Current(spec, captureItem()) {
+		t.Fatal("a baseline expectation is task-specific and changes the evidence identity")
+	}
+	for _, invalid := range []Item{
+		edit(spec, func(i *Item) { i.BaselineShows = " " }),
+		edit(spec, func(i *Item) { i.AfterRelease = true }),
+		edit(suppliedItem(), func(i *Item) { i.BaselineShows = "file" }),
+		{Kind: KindClosure, Conclusion: "done", BaselineShows: "ok"},
+	} {
+		if bad := CheckTask(invalid); len(bad) == 0 {
+			t.Errorf("accepted invalid expectation on %+v", invalid)
+		}
+	}
+}

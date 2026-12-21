@@ -184,11 +184,12 @@ func ControlsPlan() ([]byte, error) {
 		Evidence: evidence.Item{
 			Kind: evidence.KindTest, Tests: []string{TestFile},
 			Capture: captureCommand(TestName), Limit: captureLimit, Judge: Judge,
-			Conclusion: "TestGreeting runs and passes.",
+			Conclusion: "TestGreeting runs and passes.", BaselineShows: "no tests to run",
 		},
 		AdditionalEvidence: []evidence.Item{{
 			Kind: evidence.KindCapture, Capture: captureCommand("TestNonEmpty"),
 			Limit: captureLimit, Judge: Judge, Conclusion: "TestNonEmpty still runs and passes.",
+			BaselineShows: "--- PASS: TestNonEmpty",
 		}},
 	}
 	return taskPlan(task, "One change preserves the existing control.", "TestGreeting is absent at the base.", nil)

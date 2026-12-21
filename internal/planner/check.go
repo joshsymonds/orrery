@@ -946,7 +946,8 @@ func checkUnusedFields(action EngineAction, used []string, refuse func(field, re
 // itemSet reports whether item sets any field: a list with an element, a limit, or a text that is not empty.
 func itemSet(item evidence.Item) bool {
 	lists := len(item.Capture) + len(item.Artifacts) + len(item.Supplied) + len(item.Tests)
-	return lists > 0 || item.Limit != 0 || item.Conclusion != "" || item.Judge != "" || item.Kind != ""
+	return lists > 0 || item.Limit != 0 || item.Conclusion != "" || item.Judge != "" ||
+		item.Kind != "" || item.BaselineShows != ""
 }
 
 // taskGraph is what Check knows of a return's depends_on entries and of the epic's tasks. titles maps each title to
