@@ -57,7 +57,80 @@ type GrantRow struct {
 // and writes nothing, when a live grant already holds one of the members. The write lock that the transaction takes
 // up front keeps the check and the insert atomic against other writers.
 func (s *Store) AddGrant(ctx context.Context, row GrantRow) error {
+	return s.addGrant(ctx, row, nil)
+}
+
+// CommandWriter pins the active implementation turn that requested local work.
+// A writer works directly in Workspace. Worktree is the detached reader checkout.
+type CommandWriter struct {
+	Step, Host, Workspace, Epic, Task, Agent string
+	Round                                    int
+	Seq                                      int64
+	Since                                    time.Time
+}
+
+// CommandWriter returns zero outside a live writing turn.
+func (r StepRow) CommandWriter() CommandWriter {
+	if r.Role != "implementer" || r.ReadOnly || r.Scratch || r.End != "" || r.LoopHeld || r.LoopLimited ||
+		r.LoopStage != StepStageTurn || r.Epic == "" || r.Task == "" || r.Host == "" || r.Workspace == "" || r.Agent == "" {
+		return CommandWriter{}
+	}
+	return CommandWriter{Step: r.ID, Host: r.Host, Workspace: r.Workspace, Epic: r.Epic, Task: r.Task, Agent: r.Agent,
+		Round: r.LoopRound, Seq: r.LoopSeq, Since: r.LoopStageFrom}
+}
+
+// ErrWriterChanged means that the writer or the bounded ruling expired before admission.
+var ErrWriterChanged = errors.New("command writer or ruling no longer current")
+
+// WriterAdmission ties the next grant to the immediately preceding member
+// of the same decision. The first request has no predecessor.
+type WriterAdmission struct {
+	Writer            CommandWriter
+	Request, Previous string
+	Expires           time.Time
+}
+
+// AddWriterGrant checks the live turn and expiry under the same writer lock as
+// the grant. A hold, end or new turn during admission cannot inherit permission.
+func (s *Store) AddWriterGrant(ctx context.Context, row GrantRow, a WriterAdmission, now func() time.Time) error {
+	return s.addGrant(ctx, row, func(q *sqlcgen.Queries) error {
+		writer := a.Writer
+		step, err := requireStep(ctx, q, writer.Step)
+		if err != nil {
+			return err
+		}
+		current, err := toStepRow(step)
+		if err != nil {
+			return err
+		}
+		if writer.Step == "" || current.CommandWriter() != writer {
+			return ErrWriterChanged
+		}
+		// Open commands sort first, then ended commands newest first. Never
+		// inherit permission past another open command, stop, loss or timeout.
+		runs, err := q.WriterCommands(ctx, sqlcgen.WriterCommandsParams{Session: writer.Step, MaxRows: 2})
+		if err != nil {
+			return fmt.Errorf("read writer command sequence: %w", err)
+		}
+		if len(runs) == 0 || fmt.Sprintf("c%d", runs[0].ID) != a.Request || runs[0].State != CommandQueued ||
+			len(runs) > 1 && runs[1].State != CommandEnded || !now().Before(a.Expires) {
+			return ErrWriterChanged
+		}
+		if a.Previous != "" && (len(runs) != 2 || fmt.Sprintf("c%d", runs[1].ID) != a.Previous ||
+			runs[1].ID >= runs[0].ID || runs[1].EndState != "exited" || runs[1].Machine != writer.Host) {
+			return ErrWriterChanged
+		}
+		return nil
+	})
+}
+
+func (s *Store) addGrant(ctx context.Context, row GrantRow, check func(*sqlcgen.Queries) error) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if check != nil {
+			if err := check(queries); err != nil {
+				return err
+			}
+		}
 		if err := bumpFleet(ctx, queries); err != nil {
 			return err
 		}

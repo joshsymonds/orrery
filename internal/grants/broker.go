@@ -156,6 +156,8 @@ const holdScopePrefix = "orrery-hold-"
 // the request names them, and is empty for a request with no places to choose from. Starting is what the request needs
 // free on a machine to start there: it sizes the request until a run of its command is measured (see startingOf).
 type Request struct {
+	Writer     store.CommandWriter `json:"-"`
+	Related    [][]string          `json:"-"`
 	RemoteOnly bool
 	SignalID   string                   `json:"signalId,omitempty"`
 	Prior      []*fleetv1.FleetFeedback `json:"prior,omitempty"`
@@ -215,6 +217,7 @@ type Event struct {
 // so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, even when they
 // share a name and member names.
 type Broker struct {
+	series          map[string]*commandSeries // One in-memory Warden ruling per active writer.
 	memberAdmission bool
 	memberOfferSeq  uint64 // order of outstanding Warden offers, independent of resource queue order
 	rulings         *RulingConfig
@@ -391,13 +394,15 @@ type deadlineArm struct {
 // call ends, requeued closes, and a grant whose stop reruns it returns its request to the queue with unattached set and
 // req.GrantID naming the grant it was granted under, until its client reclaims it.
 type waiter struct {
-	review    memberReview
-	stopClaim *fleet.AttemptClaim // this stream won the durable process-stop fence
-	withdrawn <-chan struct{}     // ruled stream cancellation, including during probes
-	id        string
-	seq       uint64
-	req       Request
-	poolsJSON string
+	series      *commandSeries
+	seriesSince time.Time
+	review      memberReview
+	stopClaim   *fleet.AttemptClaim // this stream won the durable process-stop fence
+	withdrawn   <-chan struct{}     // ruled stream cancellation, including during probes
+	id          string
+	seq         uint64
+	req         Request
+	poolsJSON   string
 	// expected is what the request's command is expected to cost and the machine it is judged on: read as it queues
 	// (see expectLocked), read again while it waits each time a run of its command is recorded (see CommandRecorded),
 	// and kept as it was at the grant from then on. A restored grant's is the one its row stored, unless the row stored
@@ -1263,6 +1268,11 @@ func (b *Broker) Hold(ctx context.Context, host, member string) error {
 		return fmt.Errorf("hold member %q of host %q: %w", member, host, err)
 	}
 	b.holds[key] = since
+	for _, series := range b.series {
+		if series.writer.Host == host {
+			b.revokeSeriesLocked(series)
+		}
+	}
 	for _, latch := range b.fleet.capacity {
 		if latch.names[key.host] || latch.names[key.name] {
 			latch.permit = nil
@@ -1330,6 +1340,7 @@ func (b *Broker) stopLocked(granted *waiter) {
 	if granted.stopping {
 		return
 	}
+	b.revokeSeriesLocked(granted.series)
 	granted.stopping = true
 	granted.stopMembers = b.heldLocked(granted.grant.Members)
 	close(granted.stop)
@@ -1484,6 +1495,9 @@ func (b *Broker) Close() {
 		return
 	}
 	b.closed = true
+	for _, series := range b.series {
+		b.revokeSeriesLocked(series)
+	}
 	close(b.done)
 	if b.retryArmed {
 		b.retryStop()
@@ -1542,6 +1556,7 @@ func (b *Broker) enqueue(ctx context.Context, req Request) (*waiter, int, error)
 	}
 	queued.queuedAt = b.arrivalLocked(ctx, req)
 	b.insertWaitingLocked(queued)
+	b.claimSeriesLocked(queued)
 	position := slices.Index(b.waiting, queued) + 1
 	b.settleLocked(ctx)
 	return queued, position, nil
@@ -1961,6 +1976,13 @@ func (b *Broker) sampleLocked(ctx context.Context) {
 			first = append(first, host)
 		}
 	}
+	// A collection is reviewed once, but each individual admission needs
+	// a reading begun after this request, even with a warm host cache.
+	for _, entry := range b.waiting {
+		if entry.series != nil && !entry.seriesSince.IsZero() {
+			first = append(first, entry.req.Host)
+		}
+	}
 	b.startSamplesLocked(ctx, first)
 	b.armSampleLocked(ctx)
 }
@@ -2164,6 +2186,11 @@ func (b *Broker) finishSample(
 		}
 		delete(b.telemetry, host)
 		b.samples[host] = sample
+		for _, entry := range b.waiting {
+			if entry.series != nil && entry.req.Host == host && !began.Before(entry.seriesSince) {
+				entry.seriesSince = time.Time{}
+			}
+		}
 		b.settleLocked(ctx)
 	} else {
 		b.telemetry[host] = sample
@@ -2426,7 +2453,15 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		Command: queued.req.Command, Members: stored, Granted: granted,
 		Kind: string(queued.req.Kind), Expectation: expectation,
 	}
-	if err := b.store.AddGrant(ctx, row); err != nil {
+	if err := b.storeMemberGrantLocked(ctx, queued, row); err != nil {
+		if errors.Is(err, store.ErrWriterChanged) {
+			b.revokeSeriesLocked(queued.series)
+			queued.series = nil
+			queued.req.Related = nil
+			queued.reason = WaitWarden
+			b.notifyMembersLocked()
+			return
+		}
 		if store.Busy(err) {
 			b.logger.WarnContext(ctx, "store grant refused busy; request kept queued", "grant", id,
 				"project", queued.req.Project, "err", err)
@@ -2506,6 +2541,9 @@ func (b *Broker) failLocked(ctx context.Context, queued *waiter, err error) {
 // was queued also loses its fleet wait, since it is granted or leaves the queue for good. A removal the store refuses
 // is logged, and the wait it leaves stays until a later removal of its key.
 func (b *Broker) dequeueLocked(ctx context.Context, queued *waiter) {
+	if queued.grant == nil {
+		b.revokeSeriesLocked(queued.series)
+	}
 	queued.review.clear()
 	queuedNow := slices.Contains(b.waiting, queued)
 	b.waiting = slices.DeleteFunc(b.waiting, func(entry *waiter) bool { return entry == queued })
@@ -2545,6 +2583,13 @@ func (b *Broker) leave(ctx context.Context, queued *waiter, cause error) error {
 	case queued.grant != nil:
 		grant := queued.grant.ID
 		endErr = b.releaseLocked(ctx, queued.grant)
+		if series := queued.series; series != nil {
+			if endErr != nil || len(series.remaining) == 0 {
+				b.revokeSeriesLocked(series)
+			}
+			series.busy = false
+			queued.series = nil
+		}
 		b.runEndedLocked(queued, grant)
 		if queued.stopping {
 			close(queued.requeued)

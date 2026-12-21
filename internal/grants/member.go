@@ -31,14 +31,16 @@ type MemberPlace struct {
 
 // MemberOffer describes one live request and its authorized destinations.
 type MemberOffer struct {
-	Deferrals   int        `json:"-"`
-	LastWait    string     `json:"-"`
-	Due         time.Time  `json:"-"`
-	Subscribers int64      `json:"subscribers,omitempty"`
-	DemandSince *time.Time `json:"oldestSubscriber,omitempty"`
-	RequestID   string     `json:"requestId"`
-	Workload    string     `json:"workload,omitempty"`
-	Program     string     `json:"program,omitempty"`
+	Series       [][]string `json:"-"`
+	LimitSeconds int64      `json:"limitSeconds,omitempty"`
+	Deferrals    int        `json:"-"`
+	LastWait     string     `json:"-"`
+	Due          time.Time  `json:"-"`
+	Subscribers  int64      `json:"subscribers,omitempty"`
+	DemandSince  *time.Time `json:"oldestSubscriber,omitempty"`
+	RequestID    string     `json:"requestId"`
+	Workload     string     `json:"workload,omitempty"`
+	Program      string     `json:"program,omitempty"`
 
 	Submitted   *fleetv1.FleetDimensions `json:"submitted,omitempty"`
 	PriorActual *fleetv1.FleetDimensions `json:"priorActual,omitempty"`
@@ -102,6 +104,7 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 	}
 	r := &e.review
 	if r.expected != w.Expected || !slices.Equal(r.places, w.Candidates) || w.awaitingCapacity() {
+		b.revokeSeriesLocked(e.series)
 		// A deferral grants no authority. Keep its wake and install the
 		// current facts for the next offer. An approval or outstanding
 		// token, in contrast, is bound to the exact facts offered.
@@ -118,6 +121,10 @@ func (b *Broker) memberViewLocked(w *Waiting, e *waiter) {
 	}
 	w.needsReview = r.approved == 0
 	w.Admitted = w.Admitted || r.pack
+	b.seriesViewLocked(w, e)
+	if e.series != nil {
+		return
+	}
 	if !w.needsReview && len(w.Candidates) > 0 {
 		w.Candidates = w.Candidates[r.approved-1 : r.approved]
 	}
@@ -130,7 +137,7 @@ func (b *Broker) notifyMembersLocked() {
 	var facts fleetFacts
 	for _, e := range b.waiting {
 		r := &e.review
-		if e.unattached || e.reason != WaitWarden || r.token != "" || r.stop != nil {
+		if e.series != nil || e.unattached || e.reason != WaitWarden || r.token != "" || r.stop != nil {
 			continue
 		}
 		if b.sampleHost != nil && len(b.unsampledOfLocked(e)) > 0 {
@@ -177,6 +184,10 @@ func (b *Broker) MemberOffers() []MemberOffer {
 			Since:     e.queuedAt,
 			Expected:  e.expected,
 		}
+		if len(e.req.Related) > 0 && b.seriesEligible(e) {
+			offer.Series = append([][]string{e.req.Command}, e.req.Related...)
+			offer.LimitSeconds = int64(e.req.Limit / time.Second)
+		}
 		offer.Submitted = proto.CloneOf(e.req.Submitted)
 		if len(e.req.Prior) > 0 {
 			offer.addPrior(e.req.Prior[0])
@@ -220,7 +231,7 @@ func (d MemberDecision) Valid(n int) bool {
 	switch d.Choice {
 	case "approve", memberFast, memberRequired, memberPack:
 		return d.Place > 0 && d.Place <= n && d.Seconds == 0
-	case memberAfter:
+	case memberAfter, memberSeries:
 		return d.Place > 0 && d.Place <= n && d.Seconds > 0 && int64(d.Seconds) <= int64((1<<63-1)/time.Second)
 	case "deny":
 		return d.Place == 0 && d.Seconds == 0
@@ -238,7 +249,7 @@ func (d MemberDecision) Allows(origin string, places []MemberPlace) bool {
 	if d.Choice == memberAfter {
 		return places[d.Place-1].AfterGrant != ""
 	}
-	if d.Choice != memberFast && d.Choice != memberRequired {
+	if d.Choice != memberFast && d.Choice != memberRequired && d.Choice != memberSeries {
 		return true
 	}
 	return origin != "" && places[d.Place-1].Machine == origin && places[d.Place-1].Runner == ""
@@ -280,8 +291,12 @@ func (b *Broker) memberDecisionFault(e *waiter, d MemberDecision) string {
 	if d.Choice == memberAfter && e.review.conditions[d.Place] == nil {
 		return "after_release condition unavailable at this place"
 	}
-	if d.Choice != memberFast && d.Choice != memberRequired {
+	if d.Choice != memberFast && d.Choice != memberRequired && d.Choice != memberSeries {
 		return ""
+	}
+	if d.Choice == memberSeries &&
+		(d.Place != 1 || len(e.req.Related) == 0 || !b.seriesEligible(e) || b.series[e.req.Writer.Step] != nil) {
+		return "local series unavailable, choose an individual ruling"
 	}
 	if e.req.RemoteOnly {
 		return "remote-only request cannot run locally"
@@ -350,6 +365,8 @@ func (b *Broker) DecideMembers(ctx context.Context, decisions []MemberDecision) 
 		r.token = ""
 		r.rejection = ""
 		switch d.Choice {
+		case memberSeries:
+			b.issueSeriesLocked(ctx, e, d)
 		case "approve", memberFast, memberRequired, memberPack:
 			r.approved = d.Place
 			r.pack = d.Choice == memberFast || d.Choice == memberPack
