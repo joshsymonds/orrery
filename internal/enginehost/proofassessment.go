@@ -128,6 +128,7 @@ type assessmentRow struct {
 	Index                                               int
 	Receiver, Source, SourceChange, Member, Expectation string
 	SourceManifest, ReceiverManifest                    string
+	Assertion, Witness, Artifact                        string
 	Citations, Uncertainties                            []string
 }
 
@@ -209,6 +210,9 @@ func (m ProofModel) assessmentRows(claims []ReleaseClaim) ([]assessmentRow, erro
 			Index:            i + 1,
 			Receiver:         receiver.ConsumerId,
 			Member:           c.Expectation.GetExpectation().Member,
+			Assertion:        c.Expectation.GetExpectation().Assertion,
+			Witness:          c.Expectation.GetExpectation().Witness,
+			Artifact:         c.Expectation.GetExpectation().Artifact,
 			Expectation:      c.Expectation.Id,
 			Source:           app.Source.GetConsumerId(),
 			SourceChange:     app.Source.GetScope().GetChange(),
