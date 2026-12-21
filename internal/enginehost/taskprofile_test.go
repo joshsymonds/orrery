@@ -43,3 +43,21 @@ func TestTaskMessageKeepsWriterHistoryAndIndependentProofs(t *testing.T) {
 		t.Fatalf("lost or mixed up proof results: %v", msg)
 	}
 }
+
+func TestTaskMessageKeepsBaselinePredictions(t *testing.T) {
+	t.Parallel()
+	task := store.ChangeTask{
+		Evidence:           evidence.Item{BaselineShows: "no tests to run"},
+		AdditionalEvidence: []evidence.Item{{BaselineShows: "existing control"}},
+	}
+	msg, err := taskMessage(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.EvidenceItemOf(msg.GetEvidence()); !evidence.Current(got, task.Evidence) {
+		t.Errorf("primary baseline lost its prediction, got %+v", got)
+	}
+	if got := store.EvidenceItemOf(msg.GetAdditionalEvidence()[0]); !evidence.Current(got, task.AdditionalEvidence[0]) {
+		t.Errorf("control lost its prediction, got %+v", got)
+	}
+}

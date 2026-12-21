@@ -57,15 +57,16 @@ func EvidenceItemOf(item *enginev1.EvidenceItem) evidence.Item {
 		}
 	}
 	return evidence.Item{
-		Capture:      item.GetCapture(),
-		Limit:        item.GetLimit(),
-		Artifacts:    item.GetArtifacts(),
-		Supplied:     item.GetSupplied(),
-		Conclusion:   item.GetConclusion(),
-		Judge:        item.GetJudge(),
-		Kind:         evidence.Kind(item.GetKind()),
-		Tests:        item.GetTests(),
-		Sources:      sources,
-		AfterRelease: item.GetAfterRelease(),
+		Capture:       item.GetCapture(),
+		Limit:         item.GetLimit(),
+		Artifacts:     item.GetArtifacts(),
+		Supplied:      item.GetSupplied(),
+		Conclusion:    item.GetConclusion(),
+		Judge:         item.GetJudge(),
+		Kind:          evidence.Kind(item.GetKind()),
+		Tests:         item.GetTests(),
+		Sources:       sources,
+		AfterRelease:  item.GetAfterRelease(),
+		BaselineShows: item.GetBaselineShows(),
 	}
 }
