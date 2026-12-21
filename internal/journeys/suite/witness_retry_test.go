@@ -48,10 +48,14 @@ scope = {required=true, phases=["red"]}
 stage = "task-candidate"
 scope = {required=true, phases=["green"]}
 `
-	var restarted, retried atomic.Bool
-	var asked atomic.Bool
+	var asked, restarted, retried atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		switch {
+		case t.role == "director" && strings.Contains(t.Prompt, "paused the epic"):
+			moveFact(t, "witness-paused", "")
+			return "The change is paused with T1 awaiting clarification.", nil
+		case t.role == "director" && strings.Contains(t.Prompt, "resumed the epic"):
+			return "The planner can now clarify the witness.", nil
 		case t.role == "planner" && d.planned.Load():
 			if !strings.Contains(t.Prompt, witnessDoubt) {
 				moveFact(t, "missing-ambiguity", "")
@@ -94,6 +98,15 @@ scope = {required=true, phases=["green"]}
 		// Change and its pending trigger on a fresh controller.
 		epics := d.rt.client.Epics
 		if _, err = epics.Pause(ctx, connect.NewRequest(&v1.EpicsPauseRequest{Id: director.ChangeID})); err != nil {
+			return err
+		}
+		if _, err = r.Await(
+			ctx,
+			func(e journeys.Event) bool { return e.Name == "witness-paused" || jointTurnFailed(e) },
+		); err != nil {
+			return err
+		}
+		if err = d.rt.settleDirector(ctx, r); err != nil {
 			return err
 		}
 		for _, name := range []string{"node", "daemon"} {
@@ -230,7 +243,7 @@ func witnessWork(events []journeys.Event) bool {
 	// One baseline, two gate assessments, two identifications, two
 	// selections, two command reviews and the integrated release review.
 	return repairAttempts(events) && commissionAttribution(events) && maps.Equal(counts, map[string]int{
-		"start/director": 1, "prompt/director": 2,
+		"start/director": 1, "prompt/director": 4,
 		"start/planner": 3, "prompt/planner": 3,
 		"start/implementer": 1, "prompt/implementer": 1,
 		"start/verifier": 10, "prompt/verifier": 10,
