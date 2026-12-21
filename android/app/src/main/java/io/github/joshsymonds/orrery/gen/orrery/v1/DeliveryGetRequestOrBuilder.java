@@ -100,4 +100,14 @@ public interface DeliveryGetRequestOrBuilder extends
    * @return The reference.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest.Reference getReference();
+
+  /**
+   * <pre>
+   * A current Change only. Read compact operational facts without loading historical proof.
+   * </pre>
+   *
+   * <code>bool progress = 9 [json_name = "progress"];</code>
+   * @return The progress.
+   */
+  boolean getProgress();
 }

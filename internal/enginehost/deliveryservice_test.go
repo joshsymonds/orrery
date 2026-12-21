@@ -212,6 +212,15 @@ func TestDeliveryBeginPreparesAllRepositoriesThroughExecutionPath(t *testing.T) 
 		if err != nil || !proto.Equal(active, read.Msg.GetRecord()) {
 			t.Fatalf("by change: %v, %v", read, err)
 		}
+		progress := &v1.DeliveryGetRequest{Change: change.Id, Progress: true}
+		live, err := f.client.Get(t.Context(), connect.NewRequest(progress))
+		if err != nil || len(live.Msg.GetProgress()) == 0 || live.Msg.GetRecord() != nil || live.Msg.Reference != nil {
+			t.Fatalf("live progress: %v, %v", live, err)
+		}
+		progress.Snapshot = "past"
+		if _, err = f.client.Get(t.Context(), connect.NewRequest(progress)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("historical progress: %v", err)
+		}
 	}
 	if _, err = f.owner.Decide(t.Context(), connect.NewRequest(begin)); err == nil {
 		t.Fatal("repeat begin accepted")

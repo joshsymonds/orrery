@@ -32,8 +32,10 @@ type DeliveryGetRequest struct {
 	Plan        int64                  `protobuf:"varint,5,opt,name=plan,proto3" json:"plan,omitempty"`
 	Requirement string                 `protobuf:"bytes,6,opt,name=requirement,proto3" json:"requirement,omitempty"`
 	// Read the immutable judgment as filed instead of re-evaluating live evidence.
-	Snapshot      string                        `protobuf:"bytes,7,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
-	Reference     *DeliveryGetRequest_Reference `protobuf:"bytes,8,opt,name=reference,proto3" json:"reference,omitempty"`
+	Snapshot  string                        `protobuf:"bytes,7,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Reference *DeliveryGetRequest_Reference `protobuf:"bytes,8,opt,name=reference,proto3" json:"reference,omitempty"`
+	// A current Change only. Read compact operational facts without loading historical proof.
+	Progress      bool `protobuf:"varint,9,opt,name=progress,proto3" json:"progress,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -124,10 +126,19 @@ func (x *DeliveryGetRequest) GetReference() *DeliveryGetRequest_Reference {
 	return nil
 }
 
+func (x *DeliveryGetRequest) GetProgress() bool {
+	if x != nil {
+		return x.Progress
+	}
+	return false
+}
+
 type DeliveryGetResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Record        *DeliveryRecord        `protobuf:"bytes,1,opt,name=record,proto3" json:"record,omitempty"`
-	Reference     []byte                 `protobuf:"bytes,2,opt,name=reference,proto3,oneof" json:"reference,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Record    *DeliveryRecord        `protobuf:"bytes,1,opt,name=record,proto3" json:"record,omitempty"`
+	Reference []byte                 `protobuf:"bytes,2,opt,name=reference,proto3,oneof" json:"reference,omitempty"`
+	// Display lines for a progress read. No agreement or evidence is returned in this mode.
+	Progress      []string `protobuf:"bytes,3,rep,name=progress,proto3" json:"progress,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -172,6 +183,13 @@ func (x *DeliveryGetResponse) GetRecord() *DeliveryRecord {
 func (x *DeliveryGetResponse) GetReference() []byte {
 	if x != nil {
 		return x.Reference
+	}
+	return nil
+}
+
+func (x *DeliveryGetResponse) GetProgress() []string {
+	if x != nil {
+		return x.Progress
 	}
 	return nil
 }
@@ -1341,7 +1359,7 @@ var File_orrery_v1_delivery_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_delivery_proto_rawDesc = "" +
 	"\n" +
-	"\x18orrery/v1/delivery.proto\x12\torrery.v1\x1a\x19orrery/v1/contracts.proto\"\xe3\x02\n" +
+	"\x18orrery/v1/delivery.proto\x12\torrery.v1\x1a\x19orrery/v1/contracts.proto\"\xff\x02\n" +
 	"\x12DeliveryGetRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x16\n" +
@@ -1350,14 +1368,16 @@ const file_orrery_v1_delivery_proto_rawDesc = "" +
 	"\x04plan\x18\x05 \x01(\x03R\x04plan\x12 \n" +
 	"\vrequirement\x18\x06 \x01(\tR\vrequirement\x12\x1a\n" +
 	"\bsnapshot\x18\a \x01(\tR\bsnapshot\x12E\n" +
-	"\treference\x18\b \x01(\v2'.orrery.v1.DeliveryGetRequest.ReferenceR\treference\x1aN\n" +
+	"\treference\x18\b \x01(\v2'.orrery.v1.DeliveryGetRequest.ReferenceR\treference\x12\x1a\n" +
+	"\bprogress\x18\t \x01(\bR\bprogress\x1aN\n" +
 	"\tReference\x12\x1c\n" +
 	"\tblueprint\x18\x01 \x01(\tR\tblueprint\x12\x19\n" +
 	"\x05index\x18\x02 \x01(\rH\x00R\x05index\x88\x01\x01B\b\n" +
-	"\x06_index\"y\n" +
+	"\x06_index\"\x95\x01\n" +
 	"\x13DeliveryGetResponse\x121\n" +
 	"\x06record\x18\x01 \x01(\v2\x19.orrery.v1.DeliveryRecordR\x06record\x12!\n" +
-	"\treference\x18\x02 \x01(\fH\x00R\treference\x88\x01\x01B\f\n" +
+	"\treference\x18\x02 \x01(\fH\x00R\treference\x88\x01\x01\x12\x1a\n" +
+	"\bprogress\x18\x03 \x03(\tR\bprogressB\f\n" +
 	"\n" +
 	"_reference\"\xbb\x05\n" +
 	"\x0eDeliveryRecord\x12\x16\n" +

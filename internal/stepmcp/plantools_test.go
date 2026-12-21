@@ -28,6 +28,9 @@ func (s *planService) Get(
 	req *connect.Request[v1.DeliveryGetRequest],
 ) (*connect.Response[v1.DeliveryGetResponse], error) {
 	s.gets = append(s.gets, req.Msg)
+	if req.Msg.GetProgress() {
+		return connect.NewResponse(&v1.DeliveryGetResponse{Progress: []string{"T2 waits on T7", "T4 ready"}}), nil
+	}
 	if req.Msg.GetReference() != nil {
 		if s.image != nil {
 			return connect.NewResponse(&v1.DeliveryGetResponse{Reference: s.image}), nil
@@ -695,5 +698,27 @@ func TestDirectorAssessmentKeepsReasonsInTheAnswer(t *testing.T) {
 	got := service.decisions[0]
 	if got.GetReason() != "" || got.GetBody() != body || got.GetAction() != "assess" || got.GetPendingSeq() != 7 {
 		t.Fatal(got)
+	}
+}
+
+func TestPlanGetProgress(t *testing.T) {
+	t.Parallel()
+	table, s := planFixture(t)
+	text := callPlan(t, table, "plan_get", `{"change":"api","part":"progress","limit":1}`, false)
+	if !strings.Contains(text, "T2 waits on T7") || strings.Contains(text, "T4 ready") || len(s.gets) != 1 || !s.gets[0].Progress {
+		t.Fatalf("unexpected live page %s", text)
+	}
+	args := planGetArgs{Change: "api", Part: "progress"}
+	if _, err := args.request(); err != nil {
+		t.Fatalf("live progress: %v", err)
+	}
+	for _, a := range []planGetArgs{
+		{Contract: "c", Part: "progress"}, {Design: "d", Part: "progress"},
+		{Change: "api", Part: "progress", Plan: 1}, {Change: "api", Part: "progress", Snapshot: "old"},
+		{Change: "api", Part: "progress", Version: 1}, {Change: "api", Part: "progress", Key: "api"},
+	} {
+		if _, err := a.request(); err == nil {
+			t.Errorf("mixed progress with other selection: %+v", a)
+		}
 	}
 }
