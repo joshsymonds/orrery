@@ -702,3 +702,15 @@ func TestUpkeepFindingsRecorded_EpicStepRecordsAsToday(t *testing.T) {
 	}
 	requireUpkeepOccurrence(t, f.store, upkeepFlakyIdentity(), id, commit)
 }
+
+func TestUpkeepRemainsIncidentalToAnOrdinaryReturn(t *testing.T) {
+	t.Parallel()
+	schema, err := offeredSchema(`{"type":"object","properties":{"status":{"type":"string"}},"required":["status"]}`, "change", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireUpkeepOffered(t, schema)
+	if !strings.Contains(schema, "Omit") || !strings.Contains(schema, "already observed") {
+		t.Error("the shared schema should make it explicit that no extra investigation is requested")
+	}
+}

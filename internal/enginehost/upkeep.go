@@ -22,11 +22,9 @@ const upkeepKey = "upkeep"
 // upkeepDescription is the description of the upkeep property a step session's schema gives. It tells the model what
 // upkeep is, that a finding of a failure listed as known names that failure's item, and that upkeep changes nothing
 // about the return.
-const upkeepDescription = "Failures or costs you met in this repository outside what you were asked to change, " +
-	"such as a flake your own gate met. Give each with its identity, its package, test, file and kind, a " +
-	"description, and the evidence you saw. A finding of a failure listed as known puts that item's id in item. " +
-	"Give none when you met none. These change nothing about your return: its status and every other property are " +
-	"judged as if upkeep were absent."
+const upkeepDescription = "Omit unless you already observed an unrelated repository failure or cost. " +
+	"Do no extra work to find one. Cite its evidence and set item for a listed failure. " +
+	"These findings change nothing about your return."
 
 // UpkeepRecorder records a failure in the failure ledger of a repository. *store.Store satisfies it.
 type UpkeepRecorder interface {

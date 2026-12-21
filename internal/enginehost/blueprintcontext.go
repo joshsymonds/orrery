@@ -35,8 +35,9 @@ func blueprintInstruction(role string) string {
 		return "Map each scoped scenario to work and independent proof, including after-release checks. " +
 			"Raise an omission in the agreement to the Director via cannot-proceed."
 	case guidanceRoleImplementer:
-		return "Derive tests from the originals before coding. Show the actual response. Return blocked with evidence " +
-			"and a question if the task cannot preserve the promise."
+		return "Derive tests from the originals before coding. Make the actual response observable to the assigned check. " +
+			"For a missing decision use needs_context with a question. If the task cannot preserve the promise, " +
+			"return blocked with a reason explaining the discrepancy."
 	case deliveryOrchestrator:
 		return "Resolve routine differences within the agreement. Give the Director evidence and alternatives " +
 			"for any material threat."
@@ -51,7 +52,7 @@ func blueprintInstruction(role string) string {
 	case "epic-reviewer":
 		return "Derive challenges independently. Cite the scenario, observed difference and consequence in a finding."
 	case "release-reviewer":
-		return "Before reading the writer's account, compare the integrated candidate to the originals. " +
+		return "Compare the integrated candidate to the originals independently. " +
 			"Check the effective revision against Release. " + blueprintOutputs +
 			"Record Blueprint conformance in the agreement challenge. Even with passing tests, make a material " +
 			"discrepancy or omission blocking on affected claims. Preserve successful execution and report the " +

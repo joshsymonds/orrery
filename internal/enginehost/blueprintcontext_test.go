@@ -159,3 +159,16 @@ func TestBlueprintEvidencePaths(t *testing.T) {
 		t.Errorf("open areas supplied unrelated work: %s", text)
 	}
 }
+
+func TestBlueprintInstructionsRespectRoleReturns(t *testing.T) {
+	t.Parallel()
+	text := blueprintSection(changeDrawings(), "yes", blueprintInstruction(guidanceRoleImplementer))
+	if !strings.Contains(text, "needs_context") || !strings.Contains(text, "blocked with a reason") ||
+		strings.Contains(text, "blocked with evidence") {
+		t.Errorf("a Blueprint must distinguish a missing decision from an impossible task: %s", text)
+	}
+	review := blueprintInstruction("release-reviewer")
+	if strings.Contains(review, "writer's account") || !strings.Contains(review, "independently") {
+		t.Errorf("release review should need only the actual outputs and the agreement: %s", review)
+	}
+}
