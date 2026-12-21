@@ -41,28 +41,28 @@ const (
 // check and the deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them. TaskChains
 // is the history of each task park the epic's tasks hold, by task number, as Store.TaskParkHistory gives it.
 // Declarations are the most recent gap judgments to reconsider.
-// ImplementTimes is the wall time each task's implementer steps took, by task number, as the runner sums them. Known is
+// Progress holds the Change totals, task holds and completed implementer times at At. Known is
 // the slice of the failure ledger the turn is shown, as Store.KnownFailures chose it, and KnownErr is set when that read
 // failed, so the Known failures section states the failure in its place. Origin are the lines of the Origin section: how
 // far origin's default branch is past the epic's base, as the turn read it, and a take main that has not ended
 // (originLines). Writers is the selection guidance for eligible writer profiles.
 type Held struct {
-	Wait           store.Wait
-	Waiting        bool
-	At             time.Time
-	Gaps           []string
-	Declarations   []store.GapDeclaration
-	TaskChains     map[int64]store.ParkHistory
-	ImplementTimes map[int64]time.Duration
-	Known          store.LedgerSlice
-	KnownErr       error
-	Origin         []string
-	Writers        []string
+	Wait         store.Wait
+	Waiting      bool
+	At           time.Time
+	Gaps         []string
+	Declarations []store.GapDeclaration
+	TaskChains   map[int64]store.ParkHistory
+	Progress     store.DeliveryProgress
+	Known        store.LedgerSlice
+	KnownErr     error
+	Origin       []string
+	Writers      []string
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // step tool for the epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the plan shape of the tasks, the Requirements no live task claims, the Requirements read after release, the
+// tasks, delivery progress, the Requirements no live task claims, the Requirements read after release, the
 // known failures, the evidence amendments, the Origin section when the turn read origin's default branch, the triggers,
 // a standing wait or the wait that woke the turn, the gap turns the turn was woken for when there are any, the
 // park chain when the epic holds a planner park, then one park chain headed with its task's number for each task that
@@ -104,8 +104,10 @@ func Prompt(
 	WriteSection(&out, "New notes", newNoteLines(epic.Decisions, last, found))
 	WriteSection(&out, "Open questions", questionLines(epic.Questions))
 	WriteSection(&out, "Advice followed", followLines(follows))
-	WriteSection(&out, "Tasks", summaryTaskLines(epic.Tasks, triggers, held.ImplementTimes))
-	WriteSection(&out, "Plan shape", planShapeLines(epic.Tasks))
+	WriteSection(&out, "Tasks", summaryTaskLines(epic.Tasks, triggers, held.Progress.ImplementTimes))
+	if turn > 1 || len(epic.Tasks) > 0 || held.Progress.Contract != "" || held.Progress.Starts > 0 {
+		WriteSection(&out, "Delivery progress", progressLines(held.Progress, epic.Tasks))
+	}
 	WriteSection(&out, "Unclaimed requirements", unclaimedLines(unclaimedIDs(epic.Requirements), epic.Tasks))
 	WriteSection(&out, "Read after release", afterReleaseLines(epic.Requirements))
 	WriteSection(&out, "Known failures", knownFailureLines(held))
@@ -717,23 +719,23 @@ func summaryTaskLines(
 	return lines
 }
 
-// heldWaiting is the Held of a build an orchestrator's decision holds until an integrate batch has taken each task it
-// waits for after_tasks, the value build.HeldWaiting names. The planner package does not import build.
-const heldWaiting = "waiting"
-
 // chainEnd is the longest depends_on chain that ends at a task: its length in tasks, and the seq of the task the chain
 // runs through just before it, 0 when the chain starts at the task.
 type chainEnd struct {
 	length, prev int64
 }
 
-// planShapeLines returns the lines of the Plan shape section of tasks, none when there are no tasks: the longest
-// depends_on chain among them, and how many open tasks are building against how many are waiting.
-func planShapeLines(tasks []store.ChangeTask) []string {
-	if len(tasks) == 0 {
-		return nil
+// Keep the static graph separate from current blockers. A long declared chain can
+// include work that has already integrated.
+func progressLines(progress store.DeliveryProgress, tasks []store.ChangeTask) []string {
+	var lines []string
+	if progress.Change != "" {
+		lines = progress.Lines()
 	}
-	return []string{longestChainLine(tasks), buildingLine(tasks)}
+	if len(tasks) > 0 {
+		lines = append(lines, longestChainLine(tasks))
+	}
+	return lines
 }
 
 // longestChainLine returns `Longest depends_on chain: <n> (T<a> -> ... -> T<z>)`, the longest chain of tasks that each
@@ -765,10 +767,14 @@ func longestChainLine(tasks []store.ChangeTask) string {
 	if last == 0 {
 		return "Longest depends_on chain: 0"
 	}
-	var path []string
-	for seq := last; seq != 0; seq = ends[seq].prev {
-		path = append([]string{fmt.Sprintf("T%d", seq)}, path...)
+	if longest.length > 16 {
+		return fmt.Sprintf("Longest depends_on chain: %d ending at T%d (change_get tasks)", longest.length, last)
 	}
+	path := make([]string, 0, longest.length)
+	for seq := last; seq != 0; seq = ends[seq].prev {
+		path = append(path, fmt.Sprintf("T%d", seq))
+	}
+	slices.Reverse(path)
 	return fmt.Sprintf("Longest depends_on chain: %d (%s)", longest.length, strings.Join(path, " -> "))
 }
 
@@ -795,40 +801,6 @@ func chainTo(seq int64, counted map[int64]store.ChangeTask, ends map[int64]chain
 	end := chainEnd{length: longest.length + 1, prev: longest.prev}
 	ends[seq] = end
 	return end
-}
-
-// buildingLine returns `Building: <n>; waiting: <m>`, where n counts the open tasks that are started and not held
-// waiting, and m the open tasks that are held waiting for after_tasks or hold a depends_on entry that is not yet
-// integrated. A task is integrated once it is done and an integrate batch has claimed it.
-func buildingLine(tasks []store.ChangeTask) string {
-	integrated := make(map[int64]bool, len(tasks))
-	for _, task := range tasks {
-		if task.Status == taskDone && task.Batch != "" {
-			integrated[task.Seq] = true
-		}
-	}
-	building, waiting := 0, 0
-	for _, task := range tasks {
-		if task.Status != taskOpen {
-			continue
-		}
-		if task.Build.Held == heldWaiting || !allIntegrated(task.DependsOn, integrated) {
-			waiting++
-		} else if task.Build.Stage != "" {
-			building++
-		}
-	}
-	return fmt.Sprintf("Building: %d; waiting: %d", building, waiting)
-}
-
-// allIntegrated reports whether every seq of seqs is integrated.
-func allIntegrated(seqs []int64, integrated map[int64]bool) bool {
-	for _, seq := range seqs {
-		if !integrated[seq] {
-			return false
-		}
-	}
-	return true
 }
 
 // implementerCostLine returns the line that shows what a done task's implementer steps cost, `  implementer <m>

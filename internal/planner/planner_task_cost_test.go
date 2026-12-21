@@ -1,25 +1,12 @@
 package planner
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// taskCostSteps is a Store whose only read is LabelledSteps, which returns rows. Any other read panics on the nil Store
-// it embeds.
-type taskCostSteps struct {
-	Store
-	rows []store.StepRow
-}
-
-// LabelledSteps returns the rows the fake holds.
-func (s taskCostSteps) LabelledSteps(context.Context, string, string) ([]store.StepRow, error) {
-	return s.rows, nil
-}
 
 // taskCostEpic returns syntheticEpic with tasks in place of its own.
 func taskCostEpic(tasks ...store.ChangeTask) store.ChangeRow {
@@ -64,11 +51,31 @@ func TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles(t *testing.T) {
 		{ID: "step-u", Task: "T1", Purpose: purpose, Started: base.Add(2 * time.Hour)},
 		{ID: "step-o", Task: "T2", Purpose: "Implement T2: other task.", Started: base, Ended: base.Add(time.Hour)},
 	}
-	r := &Runner{store: taskCostSteps{rows: rows}}
-	times, err := r.implementTimes(context.Background(), "epic-1", []store.ChangeTask{{Seq: 1}})
-	if err != nil {
-		t.Fatalf("implementTimes: %v", err)
+	s := openRunnerStore(t)
+	for _, row := range rows {
+		add := store.StepAdd{
+			ID:       row.ID,
+			Epic:     runnerEpicID,
+			Task:     row.Task,
+			ReadOnly: row.ReadOnly,
+			Role:     "implementer",
+		}
+		if err := s.ApplyEngine(t.Context(), []store.EngineOp{add}, row.Started); err != nil {
+			t.Fatal(err)
+		}
+		if !row.Ended.IsZero() {
+			end := store.StepEnd{ID: row.ID, End: "done"}
+			if err := s.ApplyEngine(t.Context(), []store.EngineOp{end}, row.Ended); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
+	row := store.ChangeRow{ID: runnerEpicID, Tasks: []store.ChangeTask{{Seq: 1}}}
+	progress, err := s.DeliveryProgress(t.Context(), row, base.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	times := progress.ImplementTimes
 	if times[1] != 14*time.Minute {
 		t.Fatalf("T1's implementer time is %v, want the two steps' 14m0s", times[1])
 	}
@@ -80,7 +87,7 @@ func TestPlannerTaskCostTwoImplementerStepsShowTheirSumAndFiles(t *testing.T) {
 		Files: []string{"internal/a/one.go", "internal/a/two.go", "internal/a/three.go"}, Requirements: []string{"R1"},
 		Gate: "check",
 	}
-	prompt := taskCostPrompt(t, taskCostEpic(done), syntheticTriggers(), Held{ImplementTimes: times})
+	prompt := taskCostPrompt(t, taskCostEpic(done), syntheticTriggers(), Held{Progress: progress})
 	want := "- T1 [done] finished task\n  implementer 14 min, 3 files\n"
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt lacks the done task's cost line after its head: %q", want)
@@ -94,7 +101,9 @@ func TestPlannerTaskCostMinutesAreRoundedToTheNearestWhole(t *testing.T) {
 		Seq: 1, Turn: 1, Title: "finished task", Deliverable: "the finished deliverable", Status: taskDone,
 		Files: []string{"internal/a/one.go"}, Requirements: []string{"R1"}, Gate: "check",
 	}
-	held := Held{ImplementTimes: map[int64]time.Duration{1: 9*time.Minute + 40*time.Second}}
+	held := Held{
+		Progress: store.DeliveryProgress{ImplementTimes: map[int64]time.Duration{1: 9*time.Minute + 40*time.Second}},
+	}
 	prompt := taskCostPrompt(t, taskCostEpic(done), syntheticTriggers(), held)
 	want := "- T1 [done] finished task\n  implementer 10 min, 1 files\n"
 	if !strings.Contains(prompt, want) {
@@ -124,7 +133,7 @@ func TestPlannerTaskCostNoLineForOpenTask(t *testing.T) {
 		Seq: 3, Turn: 1, Title: "open task", Deliverable: "the deliverable", Status: taskOpen,
 		Files: []string{"internal/c/open.go"}, Requirements: []string{"R3"}, Gate: "check",
 	}
-	held := Held{ImplementTimes: map[int64]time.Duration{3: 5 * time.Minute}}
+	held := Held{Progress: store.DeliveryProgress{ImplementTimes: map[int64]time.Duration{3: 5 * time.Minute}}}
 	prompt := taskCostPrompt(t, taskCostEpic(open), syntheticTriggers(), held)
 	if !strings.Contains(prompt, "- T3 [open] open task\n  files: internal/c/open.go\n") {
 		t.Fatalf("prompt does not show the open task's files directly after its head")
@@ -142,7 +151,7 @@ func TestPlannerTaskCostFullViewOfTriggeredDoneTaskShowsTheLine(t *testing.T) {
 		Seq: 1, Turn: 1, Title: "finished task", Deliverable: "the finished deliverable", Status: taskDone,
 		Files: []string{"internal/a/one.go"}, Requirements: []string{"R1"}, Gate: "check",
 	}
-	held := Held{ImplementTimes: map[int64]time.Duration{1: 5 * time.Minute}}
+	held := Held{Progress: store.DeliveryProgress{ImplementTimes: map[int64]time.Duration{1: 5 * time.Minute}}}
 	prompt := taskCostPrompt(t, taskCostEpic(done), taskCostTrigger("T1-gap"), held)
 	want := "- T1 [done] finished task\n  implementer 5 min, 1 files\n  "
 	if !strings.Contains(prompt, want) {
