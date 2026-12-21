@@ -3,7 +3,6 @@ package enginehost
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -44,10 +43,7 @@ func (w *witnessSteps) Start(_ context.Context, s StepStart) (string, error) {
 		Workspace: s.Workspace,
 		Revision:  s.Revision,
 		End:       "done",
-		Result: fmt.Sprintf(
-			`{"status":"done","reason":"scope","assertion":"message","basis":"defect","tests":["TestCheck"],"literal":"","uncertainties":%s}`,
-			w.doubts,
-		),
+		Result:    strings.Replace(identifiedSetup, `"uncertainties":[]`, `"uncertainties":`+w.doubts, 1),
 	}
 	if w.race {
 		return "", ErrStepExists
@@ -88,7 +84,7 @@ func TestWitnessStepReplay(t *testing.T) {
 	w := &witnessSteps{rows: map[string]store.StepRow{}, doubts: `["unspecified test"]`}
 	receiver := &v1.ProofRecord_Consumer{Scope: &v1.ProofRecord_Scope{Change: "change", Candidate: "base"},
 		Task: "T1", TaskVersion: 1, Slot: proto.Uint32(0), Requirement: "R1"}
-	item := evidence.Item{Conclusion: "message", Tests: []string{"check_test.go"}}
+	_, _, item := claimFixture(&assessProbe{})
 	identify := func(id string) error {
 		m := ProofModel{
 			Steps:  w,
