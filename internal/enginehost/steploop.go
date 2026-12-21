@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -755,9 +756,12 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 		// stand in for the return that crossed the interrupted checks.
 		commit = row.CheckedHead()
 		if commit != "" || r.schema == kinds.ReleaseStepSchema {
-			if commit == "" || !stepGitHeadCheck(ctx, r.host, r.dir, commit).OK ||
-				!stepGitCleanCheck(ctx, r.host, r.dir).OK {
-				r.finish(ctx, stepLoopEndFailed, "", "cannot restore the checked worktree for this return")
+			if commit == "" {
+				r.finish(ctx, stepLoopEndFailed, "", "missing checked release revision")
+				return false
+			}
+			if why := WriterWorkspaceFailure(ctx, r.host, r.dir, commit); why != "" {
+				r.finish(ctx, stepLoopEndFailed, "", "cannot restore the checked worktree: "+why)
 				return false
 			}
 		} else {
@@ -765,6 +769,9 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 			commit = r.stepLoopCommit(ctx, head.Commit)
 		}
 		if isTaskGate(r.gateSource) {
+			if !r.restoreHostState(ctx) {
+				return false
+			}
 			check := r.taskGateCheck(ctx, row.LoopRound, commit)
 			if !check.OK || !sameTaskGate(checks, check) {
 				r.finish(ctx, stepLoopEndGateFailed, "", "could not restore reviewed gate: "+check.Detail)
@@ -772,6 +779,9 @@ func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 			}
 			return r.endDoneReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 		}
+	}
+	if r.unjudged && r.role == guidanceRoleImplementer {
+		return r.endDoneReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 	}
 	return r.judgeReturn(ctx, row.LoopRound, json.RawMessage(row.Result), commit, head.Status, checks)
 }
@@ -1131,7 +1141,13 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 	var commit, gateDir, note string
 	var verdict verdictReturn
 	var lines *store.StepLines
-	if schemaErr == nil {
+	// A conflicting writer status must be corrected before it can request
+	// a gate. Other roles retain their existing post-check ordering.
+	early := r.checkedImplementer()
+	if schemaErr == nil && early {
+		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(ctx, value)))
+	}
+	if schemaErr == nil && (!early || checks[len(checks)-1].OK) {
 		if err := json.Unmarshal(value, &head); err != nil {
 			r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("read status of step %s: %v", r.id, err))
 			return false
@@ -1146,7 +1162,9 @@ func (r *stepRun) judge(ctx context.Context, round int, ended session.TurnEnded)
 		}
 	}
 	if schemaErr == nil {
-		checks, verdict, value = r.valueChecks(ctx, round, value, checks)
+		if !early {
+			checks, verdict, value = r.valueChecks(ctx, round, value, checks)
+		}
 		// A check that ran while the loop's ctx ended was cut short by a Stop or a shutdown, so its outcome is not the
 		// round's. The round stores nothing and sends nothing; a Stop ends the step, and a shutdown leaves the row open
 		// for the next start to judge this turn end again (see resume).
@@ -1295,6 +1313,12 @@ func stepLoopReturnRecord(round int, failures []string) store.StepCheck {
 	}
 }
 
+// Previously dispatched implementers have no branch check and keep
+// their existing commit and gate-holder protocol.
+func (r *stepRun) checkedImplementer() bool {
+	return r.role == guidanceRoleImplementer && r.writing && r.unjudged && r.returnCheck != nil
+}
+
 // doneChecks appends the checks of a writing step's done return value to checks, and returns the holder directory of
 // the gate it ran, which the caller clears once the return is stored, or at once when the checks fail. The commit
 // checks run first: the four of commitChecks, whose owned check also accepts the paths value declares in
@@ -1312,6 +1336,10 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 		ran = commitChecksWithoutOwned(ctx, r.host, r.dir, r.start, commit)
 	} else {
 		ran = commitChecks(ctx, r.host, r.dir, r.start, commit, r.owned, stepDeclaredPaths(value)...)
+	}
+	if r.checkedImplementer() && commit == "" {
+		ran[0].Detail = "HEAD must contain the work beyond the task base. Keep a retained candidate. " +
+			"If the base already meets the task, use needs_context to request reassessment."
 	}
 	for _, c := range ran {
 		checks = append(checks, stepLoopRecord(round, c))
@@ -1343,6 +1371,10 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 // A run that cannot be read is an error, with the holder directory it left for the caller to clear.
 func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (store.StepCheck, string, string, error) {
 	r.roundCommit = commit
+	// Reconcile an existing holder even if HEAD moved while detached.
+	// Never credit its result to the replacement revision.
+	stale := r.checkedImplementer() && r.resumeGate.Holder != "" && r.resumeGate.Round == round &&
+		filepath.Base(r.resumeGate.Holder) != r.gateSession(round)
 	result, err := r.runDoneGate(ctx, round)
 	for {
 		// A failed run returns the zero gateResult, so there is no holder to clear.
@@ -1357,6 +1389,10 @@ func (r *stepRun) runGateRound(ctx context.Context, round int, commit string) (s
 			return store.StepCheck{}, result.Holder, "", fmt.Errorf("record gate of step %s: %w", r.id, recordErr)
 		}
 		check.Detail = record + check.Detail
+		if stale {
+			check.OK, check.Detail = false, "restored gate belongs to a different HEAD. Check the current candidate again."
+			return check, result.Holder, "", nil
+		}
 		rerun, note := r.triageGate(ctx, round, commit, check, result)
 		if rerun {
 			if err = gateClear(ctx, r.host, result.Holder); err != nil {
@@ -1528,11 +1564,20 @@ func (r *stepRun) rerunDoneGate(ctx context.Context, round int, last gateResult)
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
 	run := r.doneGateRun(round)
 	run.Started = func(ctx context.Context, grantID, dir string) error {
+		if r.checkedImplementer() {
+			if failure := WriterWorkspaceFailure(ctx, r.host, r.dir, r.roundCommit); failure != "" {
+				return fmt.Errorf("implementer workspace changed while waiting for gate: %s", failure)
+			}
+		}
 		gate := store.StepGate{ID: r.id, Grant: grantID, Holder: dir, Round: round}
 		return r.commitGateStart(ctx, gate)
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}
+		if r.checkedImplementer() && run.Name != filepath.Base(restored.Holder) {
+			// The original revision cannot be recovered from the holder name.
+			run.Run.Revision = ""
+		}
 		run.Name = filepath.Base(restored.Holder)
 		run.work.stepHolder = restored.Holder
 		if !FleetRuled(r.pools) {
@@ -1553,7 +1598,7 @@ func (r *stepRun) doneGateRun(round int) gateRun {
 	return gateRun{
 		placement: r.store,
 		Argv:      r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Base: r.start, Host: r.host,
-		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
+		Name: r.gateSession(round), StateDir: r.stateDir, Scope: r.scope, Gate: r.gateName,
 		Tail:   stepGateLogTail,
 		Ledger: gateLedger{ledger: r.store, load: r.hostLoad, logger: r.logger, now: r.now},
 		Live:   r.live,
@@ -1564,6 +1609,17 @@ func (r *stepRun) doneGateRun(round int) gateRun {
 			Output: fmt.Sprintf("step %s check %s round %d", r.id, stepLoopGateName, round),
 		},
 	}
+}
+
+// The holder path is persisted before launch. Bind its existing session
+// identifier to the checked revision and round without increasing socket
+// path length or asking the writer to echo a commit.
+func (r *stepRun) gateSession(round int) string {
+	if !r.checkedImplementer() {
+		return stepGateSession(r.id)
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s:%d:%s", r.id, round, r.roundCommit))
+	return fmt.Sprintf("%x-gate", sum[:16])
 }
 
 // stepGateSession returns the session the gate of the step with id runs under: the id with "-gate" added.

@@ -1,0 +1,102 @@
+package enginehost
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+func TestEngineerChecksBeforeRunningGate(t *testing.T) {
+	t.Parallel()
+	dir, base := stepDoneRepo(t)
+	commit := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "retained"})
+	pools := &fakeGatePools{}
+	gate := stepDoneScript(t, "exit 0")
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) {
+		stepDoneWriting(dir, base, []string{gate}, time.Minute, pools)(cfg)
+		cfg.unjudged, cfg.role = true, "implementer"
+		cfg.returnCheck = func(_ context.Context, value json.RawMessage) []string {
+			if strings.Contains(string(value), "question") {
+				return []string{"omit question on done"}
+			}
+			return nil
+		}
+	})
+	_, done := f.start(t)
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE","question":"also?"}`)})
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
+	waitRunEnd(t, done)
+	row := f.row(t)
+	if row.End != stepLoopEndDone || row.LoopRound != 2 || len(pools.requested()) != 1 {
+		t.Fatalf("end %q, requests %d, checks %+v", row.End, len(pools.requested()), row.Checks)
+	}
+	checks := stepDoneRoundChecks(row.Checks, 2)
+	if got := stepDoneCheck(t, checks, stepGitHeadName); !got.OK || got.Detail != "HEAD is "+commit || !row.Lines.Counted || row.Lines.Files != 1 {
+		t.Fatalf("missing checked candidate: %+v %+v", got, row.Lines)
+	}
+}
+
+func TestEngineerResumeStoredReturnKeepsUnjudged(t *testing.T) {
+	t.Parallel()
+	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("met", "unnecessary")}}
+	dir, base := stepDoneRepo(t)
+	commit := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "retained"})
+	f := newJudgeLoopFixture(t, haiku, func(cfg *stepRunConfig) {
+		stepDoneWriting(dir, base, nil, time.Minute, nil)(cfg)
+		cfg.unjudged, cfg.role = true, "implementer"
+	})
+	row := f.commit(t,
+		store.StepReturn{ID: stepLoopID, Result: `{"status":"DONE"}`, Checks: []store.StepCheck{
+			{Round: 1, Name: stepLoopSchemaName, OK: true},
+			{Round: 1, Name: stepLoopReturnName, OK: true},
+			{Round: 1, Name: stepGitHeadName, OK: true, Revision: commit, Detail: "HEAD is " + commit},
+		}},
+		store.StepLoop{ID: stepLoopID, Round: 1},
+	)
+	f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 4, Returned: true}, Found: true})
+	_, done := f.start(t)
+	waitRunEnd(t, done)
+	if row := f.row(t); row.End != stepLoopEndDone || len(haiku.callInputs()) != 0 {
+		t.Fatalf("end %q, judge calls %d", row.End, len(haiku.callInputs()))
+	}
+}
+
+func TestEngineerDetachedGateCannotFollowMovedHead(t *testing.T) {
+	t.Parallel()
+	dir, base := stepDoneRepo(t)
+	checked := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "checked"})
+	state := gateShortStateDir(t)
+	counter, release := filepath.Join(t.TempDir(), "starts"), filepath.Join(t.TempDir(), "release")
+	pools := &fakeGatePools{}
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) {
+		stepDoneWriting(dir, base, nil, time.Minute, pools)(cfg)
+		cfg.unjudged, cfg.role, cfg.stateDir = true, "implementer", state
+		cfg.returnCheck = func(context.Context, json.RawMessage) []string { return nil }
+	})
+	f.run.roundCommit = checked
+	run := resumeGateRun(t, state, f.run.gateSession(1), counter, release)
+	gateDetachedRun(t, pools, run, counter)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	holder := filepath.Join(state, gateHoldersName, run.Name)
+	gateWaitExit(t, holder)
+	gateWaitLockFree(t, holder)
+	f.run.gate = run.Argv
+	stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "changed"})
+	row := f.commit(t, store.StepGate{ID: stepLoopID, Grant: "grant-1", Holder: holder, Round: 1})
+	f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 3, Output: `{"status":"DONE"}`}, Found: true})
+	f.start(t)
+	f.loopSettled(t)
+	check := stepDoneCheck(t, f.row(t).Checks, stepLoopGateName)
+	if check.OK || !strings.Contains(check.Detail, "different HEAD") || !pools.ended("grant-1") {
+		t.Fatalf("stale gate receipt: %+v", check)
+	}
+}

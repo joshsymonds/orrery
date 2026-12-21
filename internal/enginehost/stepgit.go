@@ -82,6 +82,18 @@ func commitChecksWithoutOwned(ctx context.Context, host hostexec.Host, dir, star
 	}
 }
 
+// WriterWorkspaceFailure refreshes the mutable inputs after a gate wait
+// and before accepting the guarded revision.
+func WriterWorkspaceFailure(ctx context.Context, host hostexec.Host, dir, revision string) string {
+	if check := stepGitCleanCheck(ctx, host, dir); !check.OK {
+		return check.Detail
+	}
+	if check := stepGitHeadCheck(ctx, host, dir, revision); !check.OK {
+		return check.Detail
+	}
+	return ""
+}
+
 // stepGitHeadCheck passes when HEAD is the commit that commit resolves to.
 func stepGitHeadCheck(ctx context.Context, host hostexec.Host, dir, commit string) stepCheck {
 	want, err := stepGitResolve(ctx, host, dir, commit)
