@@ -199,6 +199,10 @@ type EngineAction struct {
 	Reason      string                `json:"reason"`
 	ArgsError   string                `json:"-"`
 	Unknown     []string              `json:"-"`
+
+	// A nil list is absent. An empty depends_on clears the task's prerequisites.
+	DependsOn  []int64                `json:"-"`
+	Dependents []store.SplitDependent `json:"-"`
 }
 
 // Descendant is one task a split action gives in place of the task it splits. readDescendants reads
@@ -230,6 +234,8 @@ const (
 	argRemove      = "remove"
 	argReviewer    = "reviewer"
 	argTasks       = "tasks"
+	argDependsOn   = "depends_on"
+	argDependents  = "dependents"
 	argFor         = "for"
 	argUntil       = "until"
 	argCheck       = "check"
@@ -239,7 +245,7 @@ const (
 // readArgs fills action's fields from args, a JSON object written as a string. Blank args reads as no fields. args that is
 // not a JSON object, or holds a key whose value is not of its field's type, leaves the fields empty and sets ArgsError; an
 // item with a key an evidence item does not have is such a value, and so is a descendant of tasks with one. Keys
-// outside the fifteen above are listed in Unknown, and so are for, until, check and max, which are read into their
+// outside the list above are listed in Unknown, and so are for, until, check and max, which are read into their
 // fields and listed too: checkAction takes them out of the refusal on a kind that uses them, a wait, and refuses them on
 // any other kind as it refuses any key no kind uses.
 func readArgs(action *EngineAction) {
@@ -257,6 +263,7 @@ func readArgs(action *EngineAction) {
 		argNode: &read.Node, argTask: &read.Task, argClose: &read.Close, argBy: &read.By,
 		argRequirement: &read.Requirement, argItem: &read.Item, argDeliverable: &read.Deliverable,
 		argFiles: &read.Files, argRemove: &read.Remove, argReviewer: &read.Reviewer,
+		argDependsOn: &read.DependsOn, argDependents: &read.Dependents,
 		argFor: &read.For, argUntil: &read.Until, argCheck: &read.Check, argMax: &read.Max,
 	}
 	for key, value := range keys {
@@ -288,6 +295,7 @@ func readArgs(action *EngineAction) {
 	action.Requirement, action.Item, action.Deliverable = read.Requirement, read.Item, read.Deliverable
 	action.Files, action.Remove = read.Files, read.Remove
 	action.Reviewer, action.Split = read.Reviewer, read.Split
+	action.DependsOn, action.Dependents = read.DependsOn, read.Dependents
 	action.For, action.Until, action.Check, action.Max = read.For, read.Until, read.Check, read.Max
 }
 

@@ -420,11 +420,10 @@ func endStandingWait(ctx context.Context, queries *sqlcgen.Queries, epic, endedB
 	return overtakeDeadlineQuestion(ctx, queries, epic, wait, endedBy, at)
 }
 
-// endWaitOfAction ends the standing wait of action's epic in the caller's write, as a taken action other than a wait
-// does: the decision of action is what ended it. A wait is left as it is, since takeWait replaces a standing wait with its
-// own.
+// Graph edits leave independent waits standing. A wait action replaces
+// the standing wait in takeWait. Other actions end it here.
 func endWaitOfAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
-	if action.Kind == ActionWait || action.Kind == ActionPlanReview {
+	if action.Kind == ActionWait || action.Kind == ActionPlanReview || action.editsDependencies() {
 		return nil
 	}
 	return endStandingWait(ctx, queries, action.Epic, actionDecisionID(action), at)

@@ -33,6 +33,9 @@ const (
 	ActionSplit          = "split"
 	ActionWait           = "wait"
 	ActionHandOver       = "hand_over"
+	// ActionReviseDependencies replaces all prerequisites of an unstarted task.
+	ActionReviseDependencies = "revise_dependencies"
+
 	// ActionRetryTask names a task and releases that task's park, as retryTask does.
 	ActionRetryTask  = "retry_task"
 	ActionTakeMain   = "take_main"
@@ -65,6 +68,8 @@ type EpicActionInput struct {
 	Remove      []string
 	Reviewer    string
 	Split       []SplitTask
+	DependsOn   []int64
+	Dependents  []SplitDependent
 	Reason      string
 	Wait        WaitSpec
 }
@@ -91,6 +96,7 @@ type PlannerAction struct {
 	Epic     string
 	Turn     int64
 	Position int64
+	before   map[int64]priorEdges
 	EpicActionInput
 }
 
@@ -146,17 +152,18 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 		return PlannerAction{}, fmt.Errorf("remove files of action %d of turn %d of epic %s: %w",
 			row.Position, row.Turn, row.Epic, err)
 	}
-	split, err := decodeList[SplitTask](row.SplitTasks)
+	edit, err := decodeTaskAction(row.SplitTasks)
 	if err != nil {
 		return PlannerAction{}, fmt.Errorf("split tasks of action %d of turn %d of epic %s: %w",
 			row.Position, row.Turn, row.Epic, err)
 	}
 	return PlannerAction{
-		Epic: row.Epic, Turn: row.Turn, Position: row.Position,
+		Epic: row.Epic, Turn: row.Turn, Position: row.Position, before: edit.Before,
 		EpicActionInput: EpicActionInput{
 			Kind: row.Kind, Node: row.Node, Task: row.Task, Close: row.CloseKind, By: row.ByEpic,
 			Requirement: row.Requirement, Item: item, Deliverable: row.Deliverable, Files: files, Remove: remove,
-			Reviewer: row.Reviewer, Split: split, Reason: row.Reason,
+			Reviewer: row.Reviewer, Split: edit.Tasks, Reason: row.Reason,
+			DependsOn: edit.DependsOn, Dependents: edit.Dependents,
 		},
 	}, nil
 }
@@ -173,8 +180,8 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 // task that revises the action's task, as reopenDesign does, which also replans a stopped release, split divides the
 // action's task into its descendants, as splitTask does, and hand_over hands the planner park its epic holds to the
 // owner, as handOver does. retry_task releases the park of the task it names, as retryTask does. wait stores the epic's
-// standing wait as takeWait does. Any other action taken ends the epic's standing wait in this write. A fail_task, a
-// send_back, a change_approach or a split also clears the park of the task it names, in the same write.
+// standing wait as takeWait does. revise_dependencies and split with dependents preserve an independent wait.
+// Other actions end that wait. A fail_task, send_back, change_approach or split also clears its task's park.
 //
 // A close returns the step of the turn it ended and each step of the epic with no end. A fail_task, a send_back, a
 // change_approach and a split return the open steps of the task they move. Every other action returns none.
@@ -230,8 +237,7 @@ func (s *Store) refuse(ctx context.Context, action PlannerAction, refusal Refusa
 // closed epic is a RefusalError. So is a retry_epic, send_back or reopen_design action on an epic whose release its owner
 // stopped (refuseOwnerStop). So is a retry_node or retry_epic action on an epic whose park the owner holds: only the owner
 // retries such a park, so the park, its class and its question stay as they are. A stopped release is not such a park: its
-// retry_epic replans it, whatever the class of its park (retryStoppedRelease). An action taken other than a wait ends the
-// epic's standing wait in the same write, before its control runs, so a refusal of the control leaves the wait standing.
+// retry_epic replans it, whatever the class of its park (retryStoppedRelease). A refusal leaves any wait standing.
 // A carried-out action that answers a planner park also ends that park in the same write (endAnsweredPark).
 func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) ([]string, error) {
 	head, err := epicHead(ctx, queries, action.Epic)
@@ -261,6 +267,9 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 			action.Epic,
 			head.ParkClass,
 		))
+	}
+	if err = recheckDependencyEdit(ctx, queries, head, action); err != nil {
+		return nil, err
 	}
 	err = endWaitOfAction(ctx, queries, action, at)
 	if err != nil {
@@ -508,6 +517,8 @@ func runControl(
 		return nil, rerunReview(ctx, queries, action, at)
 	case ActionReopenDesign:
 		return nil, reopenDesign(ctx, queries, action, at)
+	case ActionReviseDependencies:
+		return nil, writeDependencies(ctx, queries, action.Epic, action.Task, action.DependsOn)
 	case ActionSplit:
 		return splitTask(ctx, queries, action, at)
 	case ActionHandOver:
@@ -966,6 +977,13 @@ func actionDecisionID(action PlannerAction) string {
 // actionSummary names action for a decision or a trigger by its kind and the node, task, close or Requirement it names.
 func actionSummary(action PlannerAction) string {
 	switch action.Kind {
+	case ActionReviseDependencies:
+		return fmt.Sprintf("revise dependencies of T%d from [%s] to %v", action.Task,
+			strings.ReplaceAll(action.before[action.Task].Dependencies, ",", " "), action.DependsOn)
+	case ActionSplit:
+		if action.Dependents != nil {
+			return splitDependencySummary(action)
+		}
 	case ActionRetryNode:
 		return "retry node " + action.Node
 	case ActionFailTask:
@@ -994,6 +1012,10 @@ func actionSummary(action PlannerAction) string {
 func insertActions(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, turn int64, actions []EpicActionInput,
 ) error {
+	graph, err := storedDependencyGraph(ctx, queries, epic, actions)
+	if err != nil {
+		return err
+	}
 	return insertInOrder(actions, func(position int64, action EpicActionInput) error {
 		item, err := encodeItem(action.Item)
 		if err != nil {
@@ -1007,7 +1029,11 @@ func insertActions(
 		if err != nil {
 			return fmt.Errorf("remove files of action %d of turn %d of epic %s: %w", position, turn, epic, err)
 		}
-		split, err := encodeList(action.Split)
+		var before map[int64]priorEdges
+		if action.editsDependencies() {
+			before = graph.before(action)
+		}
+		split, err := encodeTaskAction(action, before)
 		if err != nil {
 			return fmt.Errorf("split tasks of action %d of turn %d of epic %s: %w", position, turn, epic, err)
 		}

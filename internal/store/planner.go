@@ -744,7 +744,7 @@ func checkPlan(plan PlannerTurnResult) error {
 }
 
 // storePlanRows writes the rows of plan, the return of turn seq turn of epic, in the caller's write, once the turn is
-// completed: its decisions, its tasks with their build child runs, its question calls, its questions, its actions and
+// completed: its decisions, its actions, its tasks with their build child runs, its question calls, its questions and
 // its unresolvable gaps, in that order, and then consumes the triggers the turn claimed.
 func storePlanRows(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, turn int64, plan PlannerTurnResult, at time.Time,
@@ -760,6 +760,10 @@ func storePlanRows(
 	if err != nil {
 		return fmt.Errorf("build node of turn %d of epic %s: %w", turn, epic, err)
 	}
+	// Action references name only tasks already visible to this turn.
+	if err = insertActions(ctx, queries, epic, turn, plan.Actions); err != nil {
+		return fmt.Errorf("actions of turn %d of epic %s: %w", turn, epic, err)
+	}
 	if err = insertTasks(ctx, queries, epic, turn, plan.Tasks, fan, at); err != nil {
 		return fmt.Errorf("tasks of turn %d of epic %s: %w", turn, epic, err)
 	}
@@ -768,9 +772,6 @@ func storePlanRows(
 	}
 	if err = insertQuestions(ctx, queries, epic, turn, plan.Questions); err != nil {
 		return fmt.Errorf("questions of turn %d of epic %s: %w", turn, epic, err)
-	}
-	if err = insertActions(ctx, queries, epic, turn, plan.Actions); err != nil {
-		return fmt.Errorf("actions of turn %d of epic %s: %w", turn, epic, err)
 	}
 	if err = insertUnresolvable(ctx, queries, epic, turn, plan.Unresolvable); err != nil {
 		return fmt.Errorf("unresolvable gaps of turn %d of epic %s: %w", turn, epic, err)

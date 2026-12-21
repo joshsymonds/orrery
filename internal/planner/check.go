@@ -47,8 +47,8 @@ const (
 // the depends_on entries of the return name tasks of the epic or of the return (taskGraph). gate and judge resolve a
 // task's gate name and judge name, and a name they refuse gives the refusal its error text. Each is asked about a name
 // once in a Check, however many tasks and actions name it, and every one of them gets that answer (see askOnce): a
-// resolver reads the epic's host, and the plan's tasks mostly name the same gate and the same judge. Check does not
-// test whether an action's target is valid; the engine does that.
+// resolver reads the epic's host, and the plan's tasks mostly name the same gate and the same judge. Check validates
+// dependency edits against the visible graph. The store checks targets again when executing actions.
 func Check(ret Return, requirements []string, tasks []store.ChangeTask, gate, judge func(name string) error) []string {
 	gate, judge = askOnce(gate), askOnce(judge)
 	known := stringSet(requirements)
@@ -66,6 +66,11 @@ func Check(ret Return, requirements []string, tasks []store.ChangeTask, gate, ju
 		refusals = append(refusals, checkApproachAction(i, action, judge)...)
 		refusals = append(refusals, checkApproachFiles(i, action)...)
 		refusals = append(refusals, checkSplitAction(i, action, known, gate, judge)...)
+	}
+	if len(refusals) == 0 && len(ret.Actions) > 0 {
+		if err := store.CheckDependencyActions(tasks, actionsOf(ret.Actions)); err != nil {
+			refusals = append(refusals, err.Error())
+		}
 	}
 	refusals = append(refusals, checkWaits(ret)...)
 	refusals = append(refusals, checkWaitTasks(ret, tasks)...)
@@ -555,7 +560,8 @@ func actionKinds() []string {
 		store.ActionRetryNode, store.ActionRetryEpic, store.ActionRetryTask, store.ActionFailTask,
 		store.ActionResumeRelease, store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach,
 		store.ActionSendBack, store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit,
-		store.ActionTakeMain, store.ActionWait, store.ActionHandOver, store.ActionPlanReview,
+		store.ActionReviseDependencies, store.ActionTakeMain, store.ActionWait, store.ActionHandOver,
+		store.ActionPlanReview,
 	}
 }
 
@@ -583,7 +589,9 @@ func actionFields(kind string) ([]string, bool) {
 	case store.ActionReopenDesign:
 		return []string{argTask, argDeliverable}, true
 	case store.ActionSplit:
-		return []string{argTask, argTasks}, true
+		return []string{argTask, argTasks, argDependents}, true
+	case store.ActionReviseDependencies:
+		return []string{argTask, argDependsOn}, true
 	case store.ActionWait:
 		return waitKeys(), true
 	}
@@ -619,6 +627,9 @@ func checkAction(i int, action EngineAction) []string {
 			} else {
 				refuse("args", "no kind uses the key "+key)
 			}
+		}
+		if action.Kind == store.ActionReviseDependencies && action.DependsOn == nil {
+			refuse(argDependsOn, "give an array, including [] to clear all prerequisites")
 		}
 		checkNeededFields(action, refuse)
 		checkUnusedFields(action, used, refuse)
@@ -743,7 +754,8 @@ func checkNeededFields(action EngineAction, refuse func(field, reason string)) {
 		if strings.TrimSpace(action.Reviewer) == "" {
 			refuse(argReviewer, reasonEmpty)
 		}
-	case store.ActionRetryTask, store.ActionFailTask, store.ActionSendBack, store.ActionSplit:
+	case store.ActionRetryTask, store.ActionFailTask, store.ActionSendBack, store.ActionSplit,
+		store.ActionReviseDependencies:
 		if action.Task <= 0 {
 			refuse(argTask, reasonAboveZero)
 		}
@@ -917,6 +929,8 @@ func checkUnusedFields(action EngineAction, used []string, refuse func(field, re
 		{argRemove, len(action.Remove) > 0},
 		{argReviewer, action.Reviewer != ""},
 		{argTasks, len(action.Split) > 0},
+		{argDependsOn, action.DependsOn != nil},
+		{argDependents, action.Dependents != nil},
 	}
 	for _, field := range fields {
 		if field.set && !slices.Contains(used, field.name) {
