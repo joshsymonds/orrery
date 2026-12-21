@@ -192,12 +192,9 @@ func SettleGates(gates []DoneGate, chosen []GateChoice) ([]GateChoice, []string)
 	return out, ignored
 }
 
-// GateChoiceFailures returns the lines on which chosen, the Done gate choice of a step that runs the gates it chooses
-// itself, as the release integrator does, fails code's floors. Code cannot run a gate after such a step returns, so
-// where SettleGates applies a floor, this refuses the choice: every gate of gates is named exactly once, each entry
-// gives a reason, a gate declared always runs, and an entry that names no gate of gates is refused. A gate that does not
-// resolve has no command to run and fails as such a gate's check always has, so it refuses any choice: a step that met
-// one cannot verify the commit, and stops. It returns no line when chosen holds.
+// GateChoiceFailures checks the release integrator's requests before the
+// controller schedules any work. Require one reasoned choice per gate.
+// Every always gate must run and an unresolved gate blocks the merge.
 func GateChoiceFailures(gates []DoneGate, chosen []GateChoice) []string {
 	var failures []string
 	counts := make(map[string]int, len(chosen))
@@ -221,18 +218,18 @@ func GateChoiceFailures(gates []DoneGate, chosen []GateChoice) []string {
 					"return blocked and name it in evidence", gate.Name, gate.Unresolved))
 		case i < 0:
 			failures = append(failures, fmt.Sprintf(
-				"gates: Done gate %s is not named; name every Done gate once, with whether you ran it and why",
+				"gates: Done gate %s is not named; name every Done gate once, with whether to request it and why",
 				gate.Name))
 		case counts[gate.Name] > 1:
 			failures = append(failures, fmt.Sprintf("gates: Done gate %s is named %d times; name it once", gate.Name,
 				counts[gate.Name]))
 		case strings.TrimSpace(chosen[i].Reason) == "":
 			failures = append(failures, fmt.Sprintf(
-				"gates: Done gate %s gives no reason; say why it ran, or what in the two sides' changes shows "+
+				"gates: Done gate %s gives no reason; say why to request it, or what in the two sides' changes shows "+
 					"nothing it checks could have changed", gate.Name))
 		case gate.Always && !chosen[i].Run:
 			failures = append(failures, fmt.Sprintf(
-				"gates: Done gate %s is declared always, so it is never skipped: run it and return run true",
+				"gates: Done gate %s is declared always, so it is never skipped: request it with run true",
 				gate.Name))
 		}
 	}
