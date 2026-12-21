@@ -358,6 +358,9 @@ func (m ProofModel) awaitResult(ctx context.Context, id string) (string, error) 
 					continue
 				}
 				if row.End != stepLoopEndDone {
+					if m.Start.ID != "" && row.End != stepStoppedEnd && row.End != stepRestartedEnd {
+						return "", identificationFailure(row)
+					}
 					return "", fmt.Errorf("%w: %s", proof.ErrUnavailable, row.Reason)
 				}
 				return row.Result, nil
@@ -642,8 +645,8 @@ func (m ProofModel) bound(req *proof.Record) bool {
 
 const claimFields = "assertion tests literal basis"
 
-// ClaimIdentificationError reports a completed judgment that cannot identify a
-// usable witness. A failure to obtain a judgment remains a separate error.
+// ClaimIdentificationError reports a final verifier response or step failure
+// requiring a planner decision. Transient transport errors stay resumable.
 type ClaimIdentificationError struct {
 	Reason string
 }
@@ -667,8 +670,8 @@ func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
 Inspect the solution source at solution revision %s. The red receiver's scope.candidate is the task base %s. The agreement base is %s. Prior attempts and their candidate revisions are context only.
 %s Derive the assertion and every required exact test and subtest name from the authorized evidence item and solution source. Give the declared literal name=value or an empty string.
 Do not run the capture or infer expectations from results. No observed results are required. Execution and assertion verdicts come later.
-Choose the expected basis. With test overlays, defect expects failure on the base and success on the solution. Already passing at base is "already satisfied". A "preservation" control requires separate proof of the change and cannot stand alone. Without overlays, "direct" needs a distinguishing baseline and "explicit absence" proves only the stated absence.
-Explain your choice and put non-blocking caveats in reason. Leave uncertainties empty unless material unresolved ambiguity prevents identifying this witness. Each entry blocks capture. State exactly what remains unclear and what would resolve it.`,
+Choose the expected basis. With test overlays, defect expects each required named test to report failure on the base and success on the solution. If compilation or an earlier command makes those named failures unreachable, explain that blocker in uncertainties. Already passing at base is "already satisfied". A "preservation" control requires separate proof of the change and cannot stand alone. Without overlays, "direct" needs a distinguishing baseline and "explicit absence" proves only the stated absence.
+Explain your choice and put non-blocking caveats in reason. Leave uncertainties empty unless material unresolved ambiguity or a concrete incompatibility prevents identifying a usable witness. Each entry blocks capture. State exactly what remains unclear and what would resolve it.`,
 		receiver.Task,
 		receiver.TaskVersion,
 		receiver.TaskTry,

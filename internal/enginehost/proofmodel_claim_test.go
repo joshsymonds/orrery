@@ -117,6 +117,7 @@ func TestIdentifyClaimBeforeMeasurement(t *testing.T) {
 		"authorized evidence", "solution source", "Prior attempts", "context only",
 		"Do not run the capture", "No observed results are required",
 		"explicit absence", "already satisfied", "preservation", "separate proof of the change",
+		"each required named test", "compilation", "unreachable",
 		"non-blocking caveats in reason", "material unresolved ambiguity", "blocks capture",
 	} {
 		if !strings.Contains(start.Prompt, want) {

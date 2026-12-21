@@ -49,9 +49,27 @@ func (m ProofModel) witnessStep(ctx context.Context) (string, bool, error) {
 			!row.ReadOnly || !row.Unjudged {
 			return "", false, proof.ErrStale
 		}
-		if row.End != stepStoppedEnd && row.End != stepRestartedEnd {
+		switch row.End {
+		case stepStoppedEnd, stepRestartedEnd:
+			id = identificationID(id)
+		case "", stepLoopEndDone:
 			return id, true, nil
+		default:
+			return "", false, identificationFailure(row)
 		}
-		id = identificationID(id)
+	}
+}
+
+// A final step failure is durable too. Keep the underlying cause visible to
+// the planner, which can choose a fresh attempt. Subscription errors have
+// no final row and remain resumable.
+func identificationFailure(row store.StepRow) error {
+	return &ClaimIdentificationError{
+		Reason: fmt.Sprintf(
+			"verifier step %s ended %s before returning a usable identification: %s",
+			row.ID,
+			row.End,
+			row.Reason,
+		),
 	}
 }

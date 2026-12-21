@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -178,5 +179,29 @@ func TestInterruptedWitnessIdentity(t *testing.T) {
 	m.Start.Revision = "another"
 	if _, _, err := m.witnessStep(t.Context()); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("stale step: %v", err)
+	}
+}
+
+func TestFailedWitnessStepNeedsPlanner(t *testing.T) {
+	t.Parallel()
+	const first = "12345678901234567890123456789012"
+	row := store.StepRow{
+		ID:       first,
+		ReadOnly: true,
+		Unjudged: true,
+		Revision: "tip",
+		Epic:     "change",
+		End:      "failed",
+		Reason:   "process lost",
+	}
+	w := &witnessSteps{rows: map[string]store.StepRow{first: row}}
+	m := ProofModel{Steps: w, Reader: w, Start: StepStart{ID: first, Revision: "tip", Epic: "change"}}
+	_, existing, err := m.witnessStep(t.Context())
+	if existing || err == nil || !strings.Contains(err.Error(), row.Reason) || !strings.Contains(err.Error(), first) {
+		t.Fatalf(
+			"terminal step loss must be actionable instead of silently observing the failed step forever: existing=%v, err=%v",
+			existing,
+			err,
+		)
 	}
 }

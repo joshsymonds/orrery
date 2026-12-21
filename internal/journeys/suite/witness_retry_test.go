@@ -155,7 +155,7 @@ func identifyGreeting(ctx context.Context, t *turn, retry bool) (string, error) 
 		return "", err
 	}
 	var answer map[string]any
-	if err = json.Unmarshal(raw, &answer); err != nil {
+	if err := json.Unmarshal(raw, &answer); err != nil {
 		return "", err
 	}
 	outcome := "ambiguous"
