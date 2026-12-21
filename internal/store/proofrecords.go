@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -114,6 +115,7 @@ func submissionDigest(in *proof.Append) (string, error) {
 
 // Only a physical attempt owns a measurement. Consumers and judgments reference it by id.
 type proofGraph struct {
+	writerLog      *slog.Logger
 	writerKey      proof.StageKey
 	writerOffering bool
 	writerSettled  map[string]int64

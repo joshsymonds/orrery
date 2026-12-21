@@ -239,3 +239,13 @@ Reproduce these cases alongside the commands above.
 go test -count=1 -run 'Test(ReleaseSourceWork|ReleaseEvidenceProtocolSkew|ReviewedGroupSamplePolicy|ProofWorkCounts|WriterPrior|BatchAssessment)' ./cmd/orreryd
 go test -count=1 -run TestWriterRegistrationIntegrity ./internal/store
 ```
+
+A subsequent selection on the old controller (step `bcb2c58f`, candidate
+`9814a08`) took 691 seconds from 17:41:15 to 17:52:46 Pacific. The 42
+Opus 5.5 requests accounted for 373 seconds in aggregate. A gap of exactly
+300 seconds between requests coincided with a reported field-by-field
+comparison of 62 pairs of manifests. The last request took 113 seconds.
+All 62 prior lists were empty. The response proposed 35 exclusions, 17
+reuses and 10 executions. Cache reads totaled 5,296,076 tokens across
+requests, including repeated context. Caching still left the comparison
+and response generation on the critical path. These are pre-release timings.

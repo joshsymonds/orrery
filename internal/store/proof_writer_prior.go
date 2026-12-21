@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -76,11 +75,7 @@ func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []w
 		}
 		source := g.registeredWriter(id, head, raw)
 		if source == nil {
-			if offering {
-				slog.WarnContext(ctx, "unreadable writer registration prevents offering prior checks", "activation", id)
-				return nil, nil
-			}
-			return nil, proof.ErrIntegrity
+			return nil, g.badWriterRegistration(ctx, id, offering)
 		}
 		order := g.writerOrder[source.owner.key.Key()]
 		if order >= current {
@@ -104,6 +99,16 @@ func (g *proofGraph) writerStages(ctx context.Context, offering bool) (gates []w
 	}
 	slices.SortFunc(gates, compareWriterGates)
 	return gates, nil
+}
+
+func (g *proofGraph) badWriterRegistration(ctx context.Context, id string, offering bool) error {
+	if !offering {
+		return proof.ErrIntegrity
+	}
+	if g.writerLog != nil {
+		g.writerLog.WarnContext(ctx, "unreadable writer registration prevents offering prior checks", "activation", id)
+	}
+	return nil
 }
 
 func compareWriterGates(a, b writerGate) int {
@@ -319,6 +324,16 @@ func (g *proofGraph) writerPrior(
 	return proof.RecordedObservation{Observation: obs, Attempt: g.nodes[obs.GetObservation().AttemptId]}, nil
 }
 
+// Use the committed review of this obligation, never a sibling's
+// review or wall clock. Missing progress still fences earlier work.
+func (g *proofGraph) writerProgress(gate writerGate, id string) proof.StageProgress {
+	p := gate.progress[id]
+	if end := g.writerSettled[id]; end != 0 && g.writerReviews[p.VerdictID] >= end {
+		return proof.StageProgress{}
+	}
+	return p
+}
+
 // Never search past a failure, missing review or unresolved gate. A reused
 // judgment can only point back to the same physical observation. It never
 // substitutes for validation of that observation's actual producer.
@@ -326,23 +341,14 @@ func (g *proofGraph) writerProducer(
 	gates []writerGate,
 	receiver *proofConsumer,
 ) (*proofGraph, proof.StageProgress, string) {
-	// Use the committed review of this obligation, never a sibling's
-	// review or wall clock. Missing progress still fences earlier work.
-	progress := func(gate writerGate) proof.StageProgress {
-		p := gate.progress[receiver.Obligation]
-		if end := g.writerSettled[receiver.Obligation]; end != 0 && g.writerReviews[p.VerdictID] >= end {
-			return proof.StageProgress{}
-		}
-		return p
-	}
 	order := func(gate writerGate) int64 {
-		return max(gate.order, g.writerReviews[progress(gate).VerdictID])
+		return max(gate.order, g.writerReviews[g.writerProgress(gate, receiver.Obligation).VerdictID])
 	}
 	slices.SortFunc(gates, func(a, b writerGate) int { return cmp.Compare(order(b), order(a)) })
 	var id, withdrawn string
 	for _, gate := range gates {
 		source := gate.source
-		p := progress(gate)
+		p := g.writerProgress(gate, receiver.Obligation)
 		app := source.nodes[p.ApplicationID].GetResult().GetApplicability()
 		review := source.nodes[p.VerdictID]
 		if p.Disposition != proof.Settled || len(app.GetObservationIds()) != 1 ||
