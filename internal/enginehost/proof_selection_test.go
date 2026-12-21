@@ -56,7 +56,7 @@ func TestSelectionInventoryRestart(t *testing.T) {
 	replay := newProofReplay()
 	probe := &inventoryProbe{
 		stageProbe: &stageProbe{offers: map[string]proof.RunAuthority{}},
-		answerJSON: `{"status":"done","reason":"reviewed inventory","uncertainties":[],"choices":[{"index":2,"action":"run","reason":"second reason","uncertainties":[],"basis":"","observation":""},{"index":1,"action":"run","reason":"first reason","uncertainties":[],"basis":"","observation":""}]}`,
+		answerJSON: `{"status":"done","choices":[{"index":2,"action":"run","reason":"second reason","uncertainties":[],"basis":"","separateSample":false,"observation":""},{"index":1,"action":"run","reason":"first reason","uncertainties":[],"basis":"","separateSample":false,"observation":""}]}`,
 	}
 	replay.host.Services.Model = ProofModel{
 		Steps:  probe,

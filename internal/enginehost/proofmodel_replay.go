@@ -98,26 +98,26 @@ func (m ProofModel) judgeFailure(row store.StepRow) error {
 // A concurrent start can win after the read. A launch can also store
 // its own final failed row before returning an error. Reconcile both
 // outcomes before reporting a start failure.
-func (m ProofModel) startJudge(ctx context.Context, start StepStart) (proofAnswer, error) {
+func (m ProofModel) startJudge(ctx context.Context, start StepStart) (string, error) {
 	id, err := m.Steps.Start(ctx, start)
 	if err == nil {
-		return m.await(ctx, id)
+		return id, nil
 	}
 	// A paused launch has no attempt to reconcile or decision to classify.
 	if errors.Is(err, store.ErrChangePaused) {
-		return proofAnswer{}, fmt.Errorf("start proof judge: %w: %w", proof.ErrUnavailable, err)
+		return "", fmt.Errorf("start proof judge: %w: %w", proof.ErrUnavailable, err)
 	}
 	if m.Start.ID != "" && (errors.Is(err, ErrStepExists) || id == start.ID) {
 		existing, found, readErr := m.witnessStep(ctx)
 		if readErr != nil {
-			return proofAnswer{}, readErr
+			return "", readErr
 		}
 		if found {
-			return m.await(ctx, existing)
+			return existing, nil
 		}
 	}
 	if m.Start.ID != "" && ctx.Err() == nil && !errors.Is(err, ErrStepExists) {
-		return proofAnswer{}, &WitnessStepError{Step: start.ID, End: "unstarted", Reason: err.Error()}
+		return "", &WitnessStepError{Step: start.ID, End: "unstarted", Reason: err.Error()}
 	}
-	return proofAnswer{}, fmt.Errorf("start proof judge: %w", err)
+	return "", fmt.Errorf("start proof judge: %w", err)
 }

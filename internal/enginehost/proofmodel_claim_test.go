@@ -145,7 +145,7 @@ func TestIdentifyClaimReportsAmbiguousConclusionBeforeCapture(t *testing.T) {
 
 func TestWitnessMeasurementInstructions(t *testing.T) {
 	t.Parallel()
-	const answer = `{"status":"done","reason":"read the report","execution":"SUCCEEDED","assertion":"SUCCEEDED",
+	const answer = `{"status":"done","execution":"SUCCEEDED","assertion":"SUCCEEDED",
 	"executionReason":"exit 0","assertionReason":"serial baseline","uncertainties":[],"observed":"",
 	"relevant":true,"testOnly":false,"unweakened":true,"resolved":false,"recovery":""}`
 	for _, tc := range []struct{ path, phase, literal, report string }{
@@ -181,6 +181,9 @@ func TestWitnessMeasurementInstructions(t *testing.T) {
 		start := probe.starts[0]
 		if err := validateReturn(start.Schema, []byte(answer)); err != nil {
 			t.Fatal(err)
+		}
+		if strings.Contains(start.Prompt, "caveats in reason") {
+			t.Error("witness prompt asks for a third reason")
 		}
 		if tc.literal == "" {
 			if !strings.Contains(start.Prompt, "one contiguous quote") ||
