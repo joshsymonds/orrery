@@ -65,7 +65,7 @@ func TestReturnQuestionAbsentDecidesNothingNew(t *testing.T) {
 	result := `{"status":"done"}`
 	f.steps.rows[step] = store.StepRow{
 		ID: step, End: endDone, Status: "done", Result: result, Revision: f.base, LoopRound: 1,
-		Checks:    []store.StepCheck{{Round: 1, Name: "head", OK: true, Detail: "HEAD is " + commit}},
+		Checks:    []store.StepCheck{{Round: 1, Name: "head", OK: true, Revision: commit}},
 		Workspace: worktree, Schema: ImplementerSchema,
 	}
 	f.pass()

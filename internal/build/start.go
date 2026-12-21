@@ -262,7 +262,7 @@ func previousReturn(row store.StepRow, cause string) string {
 	if outcome == cause || row.End == endReturned && strings.HasPrefix(cause, outcome+"; ") {
 		outcome = ""
 	}
-	if head := enginehost.CheckedHead(row); head != "" {
+	if head := row.CheckedHead(); head != "" {
 		outcome += ". Checked HEAD " + head
 		if diff := row.Lines; diff.Counted {
 			outcome += fmt.Sprintf(" (%d files, +%d/-%d)", diff.Files, diff.Added, diff.Removed)
@@ -415,7 +415,7 @@ func (r *Runner) passedGate(ctx context.Context, epic string, task store.ChangeT
 		}
 		check := lastGate(row)
 		if row.Schema == ImplementerSchema && (row.End != endDone || !check.OK ||
-			check.Round != row.LoopRound || task.Build.Revision == "" || enginehost.CheckedHead(row) != task.Build.Revision) {
+			check.Round != row.LoopRound || task.Build.Revision == "" || row.CheckedHead() != task.Build.Revision) {
 			return store.StepCheck{}
 		}
 		if check.Name != "" {

@@ -594,7 +594,7 @@ func decideDone(view View, step *store.StepRow) Action {
 		if ret.Status != statusDone || ret.Commit != "" || ret.Summary != "" || ret.Question != "" || ret.Reason != "" {
 			return silentSpend(view, "invalid implementer completion")
 		}
-		head := enginehost.CheckedHead(*step)
+		head := step.CheckedHead()
 		if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
 			return spend(view, fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
 				head, view.Task.Build.Base, view.Head))

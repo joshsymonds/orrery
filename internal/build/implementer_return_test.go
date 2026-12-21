@@ -80,8 +80,8 @@ func TestEngineerCheckedHead(t *testing.T) {
 	view.Step.Revision = view.Task.Build.Base
 	view.Step.Gate = []string{"check"}
 	view.Step.Checks = []store.StepCheck{
-		{Round: 1, Name: "head", OK: true, Detail: "HEAD is stale"},
-		{Round: 2, Name: "head", OK: true, Detail: "HEAD is candidate"},
+		{Round: 1, Name: "head", OK: true, Revision: "stale"},
+		{Round: 2, Name: "head", OK: true, Revision: "candidate"},
 		{Round: 2, Name: "gate", OK: true},
 	}
 	view.Head = "candidate"
@@ -167,7 +167,7 @@ func TestEngineerGuardRechecksWorkspaceAndDeclarations(t *testing.T) {
 			}
 			f.steps.rows[id] = store.StepRow{ID: id, Schema: ImplementerSchema, End: endDone, Status: statusDone,
 				Workspace: dir, Revision: f.base, LoopRound: 1, Result: result,
-				Checks: []store.StepCheck{{Name: "head", Round: 1, OK: true, Detail: "HEAD is " + commit}}}
+				Checks: []store.StepCheck{{Name: "head", Round: 1, OK: true, Revision: commit}}}
 			f.pass()
 			task := f.task()
 			if tc == "valid exceptions" {
