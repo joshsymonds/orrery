@@ -43,8 +43,8 @@ func ChallengeCitations(ctx context.Context, call Call, prior string) error {
 		req := judgment(now, "Judge both releases together.", verdict{Requirement: requirement,
 			Verdict: evidence.VerdictHolds, Runs: probe.runs, Reason: "The greeting passed."}, farewellHolds(second))
 		req.Snapshot = probe.snapshot
-		if err = refused(ctx, call, now, probe.name, probe.reason, req); err != nil {
-			return err
+		if refusalErr := refused(ctx, call, now, probe.name, probe.reason, req); refusalErr != nil {
+			return refusalErr
 		}
 	}
 	return nil

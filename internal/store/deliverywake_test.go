@@ -62,6 +62,10 @@ func TestDeliveryWakeOnComposedResult(t *testing.T) {
 	ctx := t.Context()
 	shipDelivery(t, s)
 	wake := requireDirectorWake(t, s, "writer", "plan_decide")
+	if !strings.Contains(wake.Line.Words, "each required destination") ||
+		!strings.Contains(wake.Line.Words, "queued update") {
+		t.Fatalf("no direction to distinguish queued updates from observed behavior: %s", wake.Line.Words)
+	}
 	if err := s.MarkCallerEvent(ctx, wake.ID, "writer", steerTellAt()); err != nil {
 		t.Fatal(err)
 	}
