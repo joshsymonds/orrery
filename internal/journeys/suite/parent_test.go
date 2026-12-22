@@ -313,3 +313,23 @@ func TestDeliveryEvidenceSelection(t *testing.T) {
 		t.Errorf("incomplete delivery evidence comparison %v", names)
 	}
 }
+
+func TestDeliveryBaseSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-base", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"delivery-detour-restart", "delivery-sibling", "delivery-sibling-conflict",
+		"delivery-upstream", "delivery-upstream-conflict", "delivery-upstream-conflict-restart",
+		"delivery-upstream-restart", "ordinary-move", "ordinary-move-failure",
+	}) {
+		t.Errorf("incomplete moving-base comparison %v", names)
+	}
+}
