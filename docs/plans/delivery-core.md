@@ -182,8 +182,45 @@ jq -se 'length == 20 and all(.[]; .Passed and all(.Checks[]; .Pass))' "$ORRERY_J
 
 The reader passed `just preflight d7af66185` and the affected tests in the controller, store, engine host, policy, tools, kinds, clock and Journey packages. The follow-up branch `work/delivery-core-activate` changes only the project opt-in and its test. The policy test first failed against the unmodified file and then passed against the opt-in along with the whole check inventory, stage and Android input tests. Run the reader first. After confirming the readers, enable the project setting for new pins. No activation edits an existing pin or clears delivery history.
 
+### Removing the planner turn from direct assignments
+
+At `8047e8bc9`, all 36 selected Journeys passed all 611 checks in 261 seconds on Vermissian.
+The accepted Plan creates the first task in the same transaction as the Change. The ordinary Journey reads
+the owner's history and fails on any planner turn or creation trigger. The old synthetic turn cost no model
+start, so the improvement here is less controller work. An intervention before the build still takes priority.
+The 20 scenarios from the previous run kept their counts for starts, discoveries, recipe runs and Go invocations.
+
+| Journey | Model starts | Prompt bytes | Discoveries | Recipe runs | Go invocations |
+|---|---:|---:|---:|---:|---:|
+| Existing candidate | 2 | 17,413 | 12 | 4 | 9 |
+| Direct assignment | 3 | 24,515 | 12 | 4 | 9 |
+| Blueprint delivery | 3 | 28,485 | 12 | 4 | 9 |
+| Combined correction at `7907a1484` (failed) | 12 | 152,769 | 55 | 14 | 31 |
+| Combined correction with reuse | 13 | 164,749 | 54 | 13 | 30 |
+
+The combined correction exposed an unrelated failure. The same observation had different lookup keys in
+different verifier sessions. We now compare the facts independently of those keys and retain the real key
+for authorized reads. If another observation lands during preparation, check again for an existing answer
+before launching. The fourth verifier chose to share the greeting measurement. The Journey requires both
+that decision and the physical command count. The mixed zero case passed after earlier intermittent shutdown
+timeouts. Added shutdown tracing leaves the timeout intact. The cause remains open.
+
+After the error handling and proof lookup cleanup at `084ef4d5d`, both the direct assignment and combined
+correction Journeys passed again (47 checks). These runs use private destinations and scripted models.
+
+```sh
+export ORRERY_JOURNEY_OUTPUT="$(mktemp -d)"
+ORRERY_JOURNEY_PROOF=all go test -timeout 20m -parallel=3 -v -count=1 \
+  -run '^TestJourneys$/^(delivery-comparison(-control|-preservation|-forged|-uncompiled|-zero|-skipped|-pinned|-corrected|-corrected-moved)?|delivery-mixed-zero|delivery-paired-delegated|delivery-existing|ordinary-(restart|skip|refusal)|fleet-(work|contention|remote-only|join)|delivery-proposal|blueprint-(delivery|observation|image|mismatch|correction|restart)|delivery-(group-hold|detour|detour-restart|interruption-effect|stalled|corrected|paired-repair)|commission-grouped|ordinary-move)$' \
+  ./internal/journeys/suite
+jq -se 'length == 36 and all(.[]; .Passed and (.Checks | length > 0) and all(.Checks[]; .Pass))' "$ORRERY_JOURNEY_OUTPUT"/*.json
+```
+
 ### What still needs work
 
+* Trace the three planner turns in the combined correction. Test whether an Engineer can take the actionable finding directly while preserving independent judgments and the authority to change the Plan. This Journey used 13 starts including two judges and four verifiers.
+* A profile or gate invalidated during a hold may still waste a baseline run before the writer discovers the problem. Exercise the moved base before changing eligibility checks. Keep the attention query aligned with new notification types. Listing every completed assignment would bring back repeated reads.
+* The synthetic turn existed only on development branches. No migration of pending work from those scratch databases has been exercised.
 * The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller can still orchestrate split work. Delegation now covers concurrent members with provisioned paths. Work across physical machines with separate filesystems requires a reachable Git transport and its own observation.
 * Activate the reviewed policy in a separate rollout after the reader is available. The pinned Journey tests a private project with the same claim and gate structure. A production rollout would require its own observation of the real project.
 * Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The reviewer must now supply an explicit indexed disposition for every prior finding in the brief.
