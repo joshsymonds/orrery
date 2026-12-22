@@ -251,6 +251,7 @@ func groupReviews(events []journeys.Event, head string) bool {
 		}
 	}
 	attempts, observations := map[string]bool{}, map[string]bool{}
+ callers := map[string]bool{}
 	for _, e := range events {
 		if e.Name != ordinaryReviewEvent {
 			continue
@@ -259,10 +260,10 @@ func groupReviews(events []journeys.Event, head string) bool {
 		var review ordinaryReviewed
 		if err != nil || candidate != head || e.Attempt == "" || attempts[e.Attempt] ||
 			json.Unmarshal(e.Data, &review) != nil ||
-			review.Change == "" || owners[e.Attempt] != review.Change || len(review.Observations) != 2 {
+			review.Caller == "" || callers[review.Caller] || review.Change == "" || owners[e.Attempt] != review.Change || len(review.Observations) != 2 {
 			return false
 		}
-		attempts[e.Attempt] = true
+		attempts[e.Attempt], callers[review.Caller] = true, true
 		for _, id := range review.Observations {
 			if id == "" || observations[id] {
 				return false
@@ -271,6 +272,22 @@ func groupReviews(events []journeys.Event, head string) bool {
 		}
 	}
 	return len(attempts) == 2
+}
+
+// The participant's launch identifies the step. The controller must list
+// that completed verifier under the Change whose brief the participant saw.
+func groupReviewer(events []journeys.Event, id string, steps []*v1.EpicStep) bool {
+	for _, e := range events {
+		var review ordinaryReviewed
+		if e.Name != ordinaryReviewEvent || json.Unmarshal(e.Data, &review) != nil || review.Change != id {
+			continue
+		}
+		return slices.ContainsFunc(steps, func(s *v1.EpicStep) bool {
+			return s.GetAgent() == "verifier" && s.GetReadOnly() && s.GetEnd() == "done" &&
+				review.Caller != "" && s.GetId() == review.Caller
+		})
+	}
+	return false
 }
 
 func (d *delivery) groupReceipts(ctx context.Context, rec journeys.Recorder) error {
@@ -286,6 +303,9 @@ func (d *delivery) groupReceipts(ctx context.Context, rec journeys.Recorder) err
 		response, err := d.rt.client.Epics.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: id}))
 		if err != nil {
 			return err
+		}
+		if !groupReviewer(events, id, response.Msg.GetSteps()) {
+			return fmt.Errorf("missing completed verifier of %s", id)
 		}
 		if response.Msg.GetEpic().GetId() != id || !groupSteps(response.Msg.GetReleases(), head) {
 			return fmt.Errorf("missing shared publication receipts for %s", id)

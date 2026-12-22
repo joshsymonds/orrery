@@ -45,7 +45,9 @@ func groupHoldCase() journeys.Scenario {
 		held := movedHead(events, "peer-review")
 		return append(checks,
 			journeys.Check{Name: "proposal", Pass: jointOffered(events)},
-			journeys.Check{Name: "held-peer", Pass: held != "" && held == movedHead(events, "still-paused")},
+			journeys.Check{Name: "held-peer", Pass: held != "" && slices.ContainsFunc(events, func(e journeys.Event) bool {
+ return e.Name == "still-paused" && string(e.Data) == director.JointChangeID && e.Outcome == "ok"
+ })},
 			journeys.Check{Name: "solo-authority", Pass: err == nil && held != approved &&
 				approved == movedHead(events, "greeting-tip") &&
 				approved == movedHead(events, "solo-selected") &&
@@ -84,7 +86,17 @@ func (d *delivery) groupHoldTurn(ctx context.Context, t *turn) (string, error) {
 		if movedHead(t.rec.Snapshot(), "peer-review") != "" {
 			answer, err := overlapShipping(t)
 			if err == nil {
-				moveFact(t, "solo-selected", movedHead(t.rec.Snapshot(), "greeting-tip"))
+				rows := groupOffer.FindAllStringSubmatch(t.Prompt, -1)
+				if len(rows) != 2 {
+					return "", errors.New("expected two Changes after the hold")
+				}
+				for _, row := range rows {
+					if row[1] == director.ChangeID && row[2] == "true" {
+						moveFact(t, "solo-selected", row[4])
+					} else if row[1] != director.JointChangeID || row[2] != "false" {
+						return "", errors.New("held peer was eligible for publication")
+					}
+				}
 			}
 			return answer, err
 		}
@@ -163,7 +175,7 @@ func (d *delivery) pauseGroupMember(ctx context.Context, rec journeys.Recorder) 
 			return errors.New("held peer received publication credit")
 		}
 	}
-	rec.Emit(wakeFact("still-paused", string(e.Data)))
+	rec.Emit(wakeFact("still-paused", after.Msg.GetEpic().GetId()))
 	if !observedGateResults(mergeGateDir, first+" 0", movedHead(rec.Snapshot(), "farewell-tip")+" 0", string(e.Data)+" 0", string(e.Data)+" 0") {
 		return errors.New("missing separate gates on the original tips and both checks on the abandoned candidate")
 	}

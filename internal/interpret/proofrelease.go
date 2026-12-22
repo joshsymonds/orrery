@@ -143,7 +143,7 @@ func (r *Runner) releaseBarrier(
 	// during review. A prior effect still needs reconciliation.
 	firstLaunch := position == 1 && mode == authorizeShipment && !errors.Is(err, proof.ErrCheckRunning)
 	if firstLaunch || position > 0 && errors.Is(err, proof.ErrStale) {
-		if changed, readErr := r.changedSelection(ctx, epic.ID, "", at); changed || readErr != nil {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, "", err, at); changed || readErr != nil {
 			return false, readErr
 		}
 	}

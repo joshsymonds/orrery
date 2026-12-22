@@ -196,6 +196,9 @@ func (c fleetCut) play(ctx context.Context, rec journeys.Recorder, rt *runtime) 
 		if err != nil {
 			return err
 		}
+		if dispatched.Outcome != "ok" || len(dispatched.Data) == 0 {
+			return errors.New("worker dispatch failed before the effect")
+		}
 		step = string(dispatched.Data)
 		if _, err = rec.Await(ctx, fleetCutIs(journeys.Command, fleetCutEffect, "end", away.worker)); err != nil {
 			return err
