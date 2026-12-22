@@ -68,14 +68,18 @@ func TestGreeting(t *testing.T) {
 	return d
 }
 
-func overlapCase() journeys.Scenario {
-	d := overlapDelivery()
+func (d *delivery) signalFirstPublication() {
 	d.files["scripts/publish"] += `
 if [[ $1 == check && ! -e $HOME/first-release ]]; then
     echo "$candidate" >"$HOME/first-release"
     echo "$candidate" >"$HOME/first-published"
 fi
 `
+}
+
+func overlapCase() journeys.Scenario {
+	d := overlapDelivery()
+	d.signalFirstPublication()
 	d.participant = d.overlapTurn
 	d.finish = d.observePair
 	sc := d.scenario()
@@ -394,10 +398,10 @@ func (d *delivery) checkContribution(
 	}, nil
 }
 
-func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error {
+func firstPublication(ctx context.Context, rec journeys.Recorder) (string, released.Counts, error) {
 	f, err := os.OpenFile(findingHome+"/first-published", os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
-		return err
+		return "", released.Counts{}, err
 	}
 	defer f.Close()
 	go func() {
@@ -410,9 +414,17 @@ func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error
 	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "first-push" || jointTurnFailed(e) })
 	first, reviewErr := approvedCandidate(rec.Snapshot())
 	if err != nil || reviewErr != nil || string(e.Data) != first {
-		return errors.New("first publication missing")
+		return "", released.Counts{}, errors.New("first publication missing")
 	}
 	earlier, err := released.Verify(ctx, findingHome, first)
+	if err != nil {
+		return "", released.Counts{}, err
+	}
+	return first, earlier, nil
+}
+
+func (d *delivery) observePair(ctx context.Context, rec journeys.Recorder) error {
+	first, earlier, err := firstPublication(ctx, rec)
 	if err != nil {
 		return err
 	}
