@@ -65,7 +65,9 @@ func reportObservation(commit string, got released.ReportBehavior) journeys.Even
 	case got.Greeting:
 		outcome = "greeting"
 	}
-	return journeys.Event{Source: "observer", Kind: journeys.Proof, Name: observedReport, Outcome: outcome, Data: []byte(commit)}
+	return journeys.Event{
+		Source: "observer", Kind: journeys.Proof, Name: observedReport, Outcome: outcome, Data: []byte(commit),
+	}
 }
 
 func demonstratedBehaviors(events []journeys.Event) bool {
@@ -89,7 +91,9 @@ func demonstratedBehaviors(events []journeys.Event) bool {
 
 func TestDetourRejectsFalseProgress(t *testing.T) {
 	t.Parallel()
-	events := []journeys.Event{{Source: "observer", Name: "reports-verified", Outcome: "ok", Data: []byte(fanoutCommit("5"))}}
+	events := []journeys.Event{
+		{Source: "observer", Name: "reports-verified", Outcome: "ok", Data: []byte(fanoutCommit("5"))},
+	}
 	for i, id := range []string{"1", "2", "3", "4", "5"} {
 		events = append(events, reportObservation(fanoutCommit(id), released.ReportBehavior{Daily: i > 0, Greeting: i == 4}))
 	}
