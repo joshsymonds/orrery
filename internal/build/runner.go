@@ -93,7 +93,10 @@ func (r *Runner) passTask(
 		r.stuck.forget(epic.ID, task.Seq)
 		return store.BuildObservation{}, true
 	}
-	problem := r.afterAction(ctx, epic, view)
+	problem, moved := r.afterAction(ctx, epic, view)
+	if moved {
+		return store.BuildObservation{}, true
+	}
 	wait := waitingFor(view, action)
 	if wait == "" && problem == "" {
 		problem = fmt.Sprintf("%s left the build unchanged without a wake", action.Kind)
