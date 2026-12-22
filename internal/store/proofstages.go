@@ -1937,3 +1937,47 @@ func (g *proofGraph) fulfillmentOwner(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ComparisonAttempts supplies the existing node retry identities to search
+// before commissioning a blind answer. Only the registered node's own
+// attempt comes last and may start work. The other nodes are read-only
+// history. A round, release recheck or restart does not increment attempt.
+func (s *Store) ComparisonAttempts(ctx context.Context, spec proof.ActivationSpec) (attempts []string, err error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT path, attempt FROM epic_node_runs
+ WHERE epic=$1 AND kind IN ('integrate','take_main','release') AND attempt>0 ORDER BY source_ordinal`, spec.Change)
+	if err != nil {
+		return nil, fmt.Errorf("list comparison retries: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	registered := spec.Attempt == 0
+	const first = "original"
+	current := first
+	if spec.Attempt > 0 {
+		current = fmt.Sprintf("%s/%d", spec.Node, spec.Attempt)
+		attempts = append(attempts, first)
+	}
+	for rows.Next() {
+		var path string
+		var n int64
+		if err = rows.Scan(&path, &n); err != nil {
+			return nil, fmt.Errorf("read comparison retry: %w", err)
+		}
+		if path == spec.Node {
+			if n != spec.Attempt {
+				return nil, proof.ErrStale
+			}
+			registered = true
+			n--
+		}
+		for i := range n {
+			attempts = append(attempts, fmt.Sprintf("%s/%d", path, i+1))
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("list comparison retries: %w", err)
+	}
+	if !registered {
+		return nil, proof.ErrStale
+	}
+	return append(attempts, current), nil
+}

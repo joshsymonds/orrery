@@ -112,8 +112,13 @@ func (p *productionStages) identifyItems(
 ) ([]proof.RecipeClaim, error) {
 	scope := spec.Scope()
 	scope.DeliverySnapshot, scope.Candidate = "", task.Build.Base
-	key := fmt.Sprintf("assigned/%q/%q/%s/%s/%d", spec.Authority, spec.Host,
+	assignment := fmt.Sprintf("assigned/%q/%q/%s/%s/%d", spec.Authority, spec.Host,
 		spec.PolicyDigest, spec.DeclarationDigest, task.Generation)
+	attempts, err := p.st.ComparisonAttempts(ctx, spec)
+	if err != nil {
+		return nil, fmt.Errorf("comparison history: %w", err)
+	}
+	key := enginehost.ComparisonKey{Assignment: assignment, Attempts: attempts}
 	model, err := p.model(scope, spec.Actor)
 	if err != nil {
 		return nil, err
