@@ -171,7 +171,7 @@ func (m ProofModel) proofJudgePrompt(
 			return "", fmt.Errorf("selection costs: %w", err)
 		}
 		if q.history != nil && !proto.Equal(q.history, historyFacts(history)) {
-			return "", proof.ErrStale
+			return "", errSelectionMoved
 		}
 		// The history page shares the index pin. Keep every cost, failure,
 		// focus key and continuation, even when no prior is eligible.

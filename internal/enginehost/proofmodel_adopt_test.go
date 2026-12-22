@@ -20,9 +20,12 @@ type durableSteps struct {
 	history       string
 	indexes       int
 	changeHistory bool
+	lastPrompt    string
+	indexErr      error
 }
 
 func (d *durableSteps) Start(ctx context.Context, start StepStart) (string, error) {
+	d.lastPrompt = start.Prompt
 	id, err := d.witnessSteps.Start(ctx, start)
 	if row, ok := d.rows[start.ID]; ok {
 		row.Result = d.answer
@@ -45,6 +48,9 @@ func (d *durableSteps) ReadProofs(
 	switch q.GetContext().GetSection() {
 	case "index":
 		d.indexes++
+		if d.indexErr != nil {
+			return nil, d.indexErr
+		}
 	case "history":
 		if q.Snapshot == "" {
 			// The fake returns history only when its fixture snapshot is selected.
@@ -304,17 +310,24 @@ func TestProofSelectionSnapshot(t *testing.T) {
 	t.Parallel()
 	f := newAdoptFixture("selection")
 	f.steps.history, f.steps.changeHistory = "initial cost", true
-	if _, err := f.ask(t); !errors.Is(err, proof.ErrStale) || f.steps.starts != 0 {
-		t.Fatalf("selection drift started %d verifiers, err=%v", f.steps.starts, err)
-	}
-	f.steps.indexes = 0
+	// A sibling finishes between the lookup and the pinned read. Only the
+	// current question may start a verifier, and a repeat must adopt it.
 	for range 2 {
 		if _, err := f.ask(t); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if f.steps.starts != 1 || f.steps.indexes != 1 {
-		t.Fatalf("selection and replay started %d verifiers and pinned %d indexes", f.steps.starts, f.steps.indexes)
+	if f.steps.starts != 1 || f.steps.indexes != 2 || !strings.Contains(f.steps.lastPrompt, "another failed command") || strings.Contains(f.steps.lastPrompt, "initial cost") {
+		t.Fatalf("selection and replay started %d verifiers and pinned %d indexes: %s", f.steps.starts, f.steps.indexes, f.steps.lastPrompt)
+	}
+}
+
+func TestProofSelectionStaleIndex(t *testing.T) {
+	t.Parallel()
+	f := newAdoptFixture("selection")
+	f.steps.indexErr = proof.ErrStale
+	if _, err := f.ask(t); !errors.Is(err, proof.ErrStale) || f.steps.starts != 0 || f.steps.indexes != 1 {
+		t.Fatalf("lost authority: %d starts, %d reads, err=%v", f.steps.starts, f.steps.indexes, err)
 	}
 }
 

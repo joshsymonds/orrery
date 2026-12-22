@@ -260,6 +260,10 @@ func proofVerdictFields(names []string, properties map[string]any, coverageGap b
 	}
 }
 
+// A sibling finished between looking up a reusable answer and preparing
+// the verifier's pinned context. No verifier has started for this question.
+var errSelectionMoved = errors.New("proof selection history changed before launch")
+
 func (m ProofModel) ask(
 	ctx context.Context,
 	judgment proof.Judgment,
@@ -281,31 +285,41 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)
 	}
-	question, existing, err := m.question(ctx, judgment, instruction, fields, detail, replay)
-	if err != nil {
-		return zero, fmt.Errorf("allocate proof judge: %w", err)
+	for {
+		if err := ctx.Err(); err != nil {
+			return zero, err
+		}
+		question, existing, err := m.question(ctx, judgment, instruction, fields, detail, replay)
+		if err != nil {
+			return zero, fmt.Errorf("allocate proof judge: %w", err)
+		}
+		if existing {
+			return m.await(ctx, question.step, fields)
+		}
+		if m.lookupOnly {
+			return zero, proof.ErrMissingProgress
+		}
+		start, err := m.prepare(ctx, judgment, instruction, question)
+		if errors.Is(err, errSelectionMoved) {
+			// Recompute the identity and check for an existing answer before
+			// starting anything. All authority and snapshot errors still stop.
+			continue
+		}
+		if err != nil {
+			return zero, err
+		}
+		start.Prompt += fmt.Sprintf(
+			"\nRequest %s\nCitations %q\nEvidence %s",
+			judgeRequest(req),
+			citationIDs(judgment),
+			detail,
+		)
+		id, err := m.startQuestion(ctx, start, question)
+		if err != nil {
+			return zero, err
+		}
+		return m.await(ctx, id, fields)
 	}
-	if existing {
-		return m.await(ctx, question.step, fields)
-	}
-	if m.lookupOnly {
-		return zero, proof.ErrMissingProgress
-	}
-	start, err := m.prepare(ctx, judgment, instruction, question)
-	if err != nil {
-		return zero, err
-	}
-	start.Prompt += fmt.Sprintf(
-		"\nRequest %s\nCitations %q\nEvidence %s",
-		judgeRequest(req),
-		citationIDs(judgment),
-		detail,
-	)
-	id, err := m.startQuestion(ctx, start, question)
-	if err != nil {
-		return zero, err
-	}
-	return m.await(ctx, id, fields)
 }
 
 func citationIDs(j proof.Judgment) []string {
