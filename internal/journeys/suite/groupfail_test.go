@@ -357,6 +357,7 @@ func TestGroupFailureCredit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*v1.DeliveryRecord){
+		"missing peer": func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[:1] },
 		"failed peer credited": func(r *v1.DeliveryRecord) { r.Plan.Changes[1].ReleasedRevision = wakeMerge },
 		"other revision":       func(r *v1.DeliveryRecord) { r.Plan.Changes[0].ReleasedRevision = wakeCandidate },
 		"peer still releasing": func(r *v1.DeliveryRecord) { r.Plan.Changes[1].Phase = "releasing" },

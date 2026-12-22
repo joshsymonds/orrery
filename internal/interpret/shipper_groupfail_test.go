@@ -82,6 +82,12 @@ func TestGroupFailureReturnsToShipper(t *testing.T) {
 		strings.Contains(calls[1].Prompt, strings.Repeat("irrelevant", 500)) {
 		t.Error("Shipper received duplicate or unbounded command output")
 	}
+	for id := range tips {
+ 		d, err := store.LastShipping(w.flowOf(id).Releases)
+ 		if err != nil || strings.Count(d.Reason, interactionFailure) != 1 || strings.Contains(d.Reason, strings.Repeat("irrelevant",500)) {
+ 			t.Error("duplicate or unbounded logs in shipping queue")
+ 		}
+ 	}
 	for _, fact := range []string{combined, interactionFailure} {
 		if !strings.Contains(calls[1].Prompt, fact) {
 			t.Errorf("the Shipper is not told %q:\n%s", fact, calls[1].Prompt)
@@ -118,5 +124,30 @@ func TestGroupFailureObsoleteAgreement(t *testing.T) {
 	}
 	if len(w.fakes.checks.calls) != 2 {
 		t.Fatal("stale receipts triggered replacement gates")
+	}
+}
+
+// Restart after the first refusal. The startup pass must recover that
+// Change's interest in the second gate without another selection or tick.
+func TestGroupFailureRestartWake(t *testing.T) {
+	w, _, _ := launchGroupGates(t)
+	first, peer := w.fakes.checks.calls[0], w.fakes.checks.calls[1]
+	w.endCheck(first.ID, 1, "", interactionFailure)
+	w.pass()
+	cfg := nodeConfig(w.s, w.fakes)
+	cfg.Ending, cfg.StateDir, cfg.Getenv = w.s, w.state, releaseRoles(t)
+	fresh := New(cfg)
+	fresh.proofStages, fresh.steps, fresh.logger = w.runner.proofStages, w.ordered, w.runner.logger
+	w.fakes.steps.wake = fresh.Wake
+	fresh.passDrives(t.Context())
+	w.endCheck(peer.ID, 0, "passed", "")
+	open := fresh.openWoken(t.Context(), []string{peer.Epic})
+	if !slices.ContainsFunc(open, func(e store.ChangeRow) bool {return e.ID==first.Epic}) {
+		t.Fatalf("wait for %s's verdict did not survive restart: %s", peer.Epic, w.logs)
+	}
+	fresh.passEpics(t.Context(),open)
+	waitDrives(fresh)
+	if w.flowOf(first.Epic).Epic.Phase != store.PhaseStopped {
+		t.Fatalf("did not isolate failed Change after peer passed: %s", w.logs)
 	}
 }
