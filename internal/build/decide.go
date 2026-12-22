@@ -123,7 +123,7 @@ func decideParked(view View) Action {
 	if view.Parked || view.TaskParked {
 		return Action{Kind: ActNone}
 	}
-	build.Decided = ""
+	build.Decided = releasedDecisions(build)
 	if pendingAssessment(view) != nil || pendingIdentification(view) != "" {
 		build.Held = ""
 		return Action{Kind: ActMove, Next: build}
@@ -600,18 +600,24 @@ func (ret implementerReturn) completed() bool {
 	return ret.Status == statusDone && ret.Commit == "" && ret.Summary == "" && ret.Question == "" && ret.Reason == ""
 }
 
-func completionRefusal(view View, step *store.StepRow) string {
+// completionRefusal requires the checked HEAD, then its gate. A commit whose
+// capture already failed keeps that failure in place of another gate.
+func completionRefusal(view View, step *store.StepRow) (Action, bool) {
 	head := step.CheckedHead()
 	if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
-		return fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
+		why := fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
 			head, view.Task.Build.Base, view.Head)
+		return spend(view, why), true
+	}
+	if view.unchanged != nil {
+		return Action{Kind: ActFail, Reason: view.unchanged.failure(view.Task), retained: view.unchanged}, true
 	}
 	if len(step.Gate) != 0 {
 		if gate := lastGate(*step); !gate.OK || gate.Round != step.LoopRound {
-			return "missing passing task gate for HEAD " + head
+			return spend(view, "missing passing task gate for HEAD "+head), true
 		}
 	}
-	return ""
+	return Action{}, false
 }
 
 // decideDone guards only the candidate checked in the final round. A
@@ -625,8 +631,8 @@ func decideDone(view View, step *store.StepRow) Action {
 		if !ret.completed() {
 			return silentSpend(view, "invalid implementer completion")
 		}
-		if why := completionRefusal(view, step); why != "" {
-			return spend(view, why)
+		if failure, refused := completionRefusal(view, step); refused {
+			return failure
 		}
 	} else if ret.Question != "" {
 		return request(view)

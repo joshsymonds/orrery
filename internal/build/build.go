@@ -90,6 +90,7 @@ type View struct {
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
+	unchanged       *retainedFailure
 	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string
@@ -197,6 +198,7 @@ const (
 // and StepHeld is whether that step is still held by its escalation, so the nudge is sent; it is false when an earlier
 // pass resumed the step and only the decision is left to store.
 type Action struct {
+	retained    *retainedFailure
 	Kind        ActionKind
 	Next        store.TaskBuild
 	Reason      string

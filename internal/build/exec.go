@@ -246,6 +246,10 @@ func (r *Runner) fail(ctx context.Context, epic store.ChangeRow, view View, acti
 	move.Cause = cause
 	move.Step = from.Step
 	move.Tree = tryTree(view, from)
+	if action.retained != nil {
+		// The try the receipt first failed names its revision, as every green does.
+		move.Tree = action.retained.check.Revision
+	}
 	move.NeedsFiles = action.NeedsFiles
 	move, repeat, err := r.sign(ctx, epic, view, action, move)
 	if err != nil {
@@ -294,6 +298,9 @@ func (r *Runner) unitFacts(ctx context.Context, view View, action Action) (failu
 	case failureCheck:
 		return checkFacts(*view.Step), true, nil
 	case failureGreen:
+		if kept := action.retained; kept != nil {
+			return captureFacts(kept.check, kept.pos), true, nil
+		}
 		if check := view.ordinaryCheck; check != nil {
 			return captureFacts(*check, view.Task.Build.ProofPos), true, nil
 		}

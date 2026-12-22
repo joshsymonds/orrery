@@ -72,11 +72,17 @@ const (
 	keyNeedsFiles  = "needs_files"
 	keyVersion     = "version"
 	keyTestChanges = "test_changes"
+	keyRemeasure   = "remeasure"
 )
 
 // OrchestratorSchema describes the closed set of fields. OrchestratorCheck enforces
 // which ones belong to the selected branch after provider omissions are restored.
-const OrchestratorSchema = `{
+const OrchestratorSchema = orchestratorHead + sampleProperty + orchestratorBody
+
+// The previous schema remains in saved decisions and on in-flight steps.
+const beforeRemeasureSchema = orchestratorHead + orchestratorBody
+
+const orchestratorHead = `{
   "title": "Implementer request decision",
   "type": "object",
   "additionalProperties": false,
@@ -88,7 +94,10 @@ const OrchestratorSchema = `{
     "reason": {"type": "string", "description": "Done only. Ground the ruling and any writer choice in specific facts."},
     "writer": {"type": "string", "description": "For rerun, grant or re_brief, implementer or an offered profile."},
     "after_tasks": {"type": "array", "items": {"type": "integer"}},
-    "version": {
+`
+const sampleProperty = `    "remeasure": {"type": "boolean", "description": "Rerun only. True takes another sample if the failed commit returns unchanged."},
+`
+const orchestratorBody = `    "version": {
       "description": "Only the changes to standing task spec. Omit for an unchanged rerun.",
       "type": "object",
       "additionalProperties": false,
@@ -145,7 +154,7 @@ const OrchestratorSchema = `{
 }`
 
 func isOrchestratorSchema(schema string) bool {
-	return schema == OrchestratorSchema || schema == flatOrchestratorSchema
+	return schema == OrchestratorSchema || schema == beforeRemeasureSchema || schema == flatOrchestratorSchema
 }
 
 // orchestratorQuestion is the question an orchestrator's ask puts to the owner.
@@ -188,6 +197,7 @@ type orchestratorReturn struct {
 	NeedsFiles []string             `json:"-"`
 	Question   orchestratorQuestion `json:"question"`
 	Reason     string               `json:"reason"`
+	Remeasure  bool                 `json:"remeasure"`
 }
 
 // decodeOrchestratorReturn decodes an orchestrator's return from raw JSON, with after_tasks and needs_files read from
@@ -553,6 +563,7 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 		refusals := ret.unused(
 			"decision", "reason", "writer", keyVersion, keyAfterTasks, "failure", keyNeedsFiles, "question",
 		)
+		refusals = append(refusals, ret.unused(keyRemeasure)...)
 		return append(refusals, nonEmpty("evidence", ret.Evidence)...)
 	}
 	if ret.Status != statusDone {
@@ -560,6 +571,9 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 	}
 	refusals := nonEmpty("reason", ret.Reason)
 	refusals = append(refusals, ret.unused("evidence")...)
+	if ret.Decision != decisionRerun {
+		refusals = append(refusals, ret.unused(keyRemeasure)...)
+	}
 	switch ret.Decision {
 	case decisionRerun, decisionGrant, decisionReBrief:
 		refusals = append(refusals, writerShape(profiles, ret.Writer)...)
@@ -1149,9 +1163,11 @@ func decisionKey(view View, ret orchestratorReturn) string {
 		After       []int64       `json:"after"`
 		Tree        string        `json:"tree"`
 		Request     requestFacts  `json:"request"`
+		Remeasure   bool          `json:"remeasure,omitempty"`
 	}{
 		Writer:      task.Writer,
 		Decision:    ret.Decision,
+		Remeasure:   ret.Remeasure,
 		Deliverable: task.Deliverable,
 		Files: slices.Concat(filesLeft(task, version.Remove),
 			version.Files),
@@ -1296,10 +1312,11 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	decision := &store.TaskDecision{
 		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: recordedText(view, ret),
 	}
+	carried := seen{Name: decision.ID, Key: key, Remeasure: ret.Remeasure}
 	if resumes(view, ret) {
 		next.Stage = StageImplement
 		next.NoVerdicts = ""
-		next.Decided = withSeen(next.Decided, decision.ID, key)
+		next.Decided = remember(next.Decided, carried)
 		return Action{
 			Kind: ActResumeHeld, Next: next, Decision: decision, ID: view.Task.Build.Step,
 			Reason: "The orchestrator ruled: " + ret.Reason, StepHeld: escalationHeld(view.Returned),
@@ -1339,7 +1356,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	next.NoVerdicts = ""
 	next.Step = ""
 	next.Failure = fallbackText(fallback)
-	next.Decided = withSeen(next.Decided, decision.ID, key)
+	next.Decided = remember(next.Decided, carried)
 	if requestsContext(view) {
 		next.Failure += "; " + grantedText(ret.Version.Files)
 	}
@@ -1478,6 +1495,9 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 // a grant's version adds, the catastrophe of an ask and the tasks a rerun or grant waits for.
 func decisionHead(seq int64, ret orchestratorReturn) string {
 	head := taskLabel(seq) + " " + ret.Decision
+	if ret.Remeasure {
+		head += " with another sample"
+	}
 	switch ret.Decision {
 	case decisionGrant:
 		head += " " + strings.Join(ret.Version.Files, ", ")

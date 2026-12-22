@@ -97,6 +97,8 @@ func unitFailureKind(view View, action Action) string {
 	switch {
 	case action.Move.MovedBy == store.MovedByFinding:
 		return failureFinding
+	case action.retained != nil:
+		return failureGreen
 	case build.Stage == StageImplement && view.Step != nil && view.Step.End == endChecksFailed &&
 		action.Reason == endText(view.Step):
 		return failureCheck
