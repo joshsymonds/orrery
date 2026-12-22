@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -91,6 +92,15 @@ func TestAssignmentCheckedOnExecutionHost(t *testing.T) {
 		"unknown judge": {
 			func(spec *enginev1.EpicContract) { spec.Requirements[1].Item.Judge = "nobody" },
 			"requirements[1].item.judge",
+		},
+		"unknown extra judge": {
+			func(spec *enginev1.EpicContract) {
+				item := proto.CloneOf(spec.Requirements[0].Item)
+				item.Judge = "nobody"
+				spec.Assignment.Candidate = candidate
+				spec.Assignment.AdditionalEvidence = []*enginev1.EvidenceItem{item}
+			},
+			"assignment.additional_evidence[0].judge",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

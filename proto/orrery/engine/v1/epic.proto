@@ -2082,7 +2082,7 @@ message ShippingEpicResponse {
   bool blocked = 13;
 }
 
-// The agreement already names every observation and mandatory check.
+// The Change's Requirements name every required observation, and its gates every mandatory check.
 message EngineerAssignment {
   string writer = 1;
   string writer_reason = 2;
@@ -2091,4 +2091,7 @@ message EngineerAssignment {
   string gate = 5;
   // Optional existing commit offered for inspection and integration against the pinned base.
   string candidate = 6;
+  // Further proofs of the task, observed before and after the work beside every Requirement's item. They claim no
+  // Requirement and replace none. Each must be due before release and cannot be a closure.
+  repeated EvidenceItem additional_evidence = 7;
 }

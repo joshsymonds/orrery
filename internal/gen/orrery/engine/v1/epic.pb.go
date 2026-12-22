@@ -8822,7 +8822,7 @@ func (x *ShippingEpicResponse) GetBlocked() bool {
 	return false
 }
 
-// The agreement already names every observation and mandatory check.
+// The Change's Requirements name every required observation, and its gates every mandatory check.
 type EngineerAssignment struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Writer       string                 `protobuf:"bytes,1,opt,name=writer,proto3" json:"writer,omitempty"`
@@ -8831,9 +8831,12 @@ type EngineerAssignment struct {
 	TestChanges  []string               `protobuf:"bytes,4,rep,name=test_changes,json=testChanges,proto3" json:"test_changes,omitempty"`
 	Gate         string                 `protobuf:"bytes,5,opt,name=gate,proto3" json:"gate,omitempty"`
 	// Optional existing commit offered for inspection and integration against the pinned base.
-	Candidate     string `protobuf:"bytes,6,opt,name=candidate,proto3" json:"candidate,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Candidate string `protobuf:"bytes,6,opt,name=candidate,proto3" json:"candidate,omitempty"`
+	// Further proofs of the task, observed before and after the work beside every Requirement's item. They claim no
+	// Requirement and replace none. Each must be due before release and cannot be a closure.
+	AdditionalEvidence []*EvidenceItem `protobuf:"bytes,7,rep,name=additional_evidence,json=additionalEvidence,proto3" json:"additional_evidence,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *EngineerAssignment) Reset() {
@@ -8906,6 +8909,13 @@ func (x *EngineerAssignment) GetCandidate() string {
 		return x.Candidate
 	}
 	return ""
+}
+
+func (x *EngineerAssignment) GetAdditionalEvidence() []*EvidenceItem {
+	if x != nil {
+		return x.AdditionalEvidence
+	}
+	return nil
 }
 
 type EpicContract_ProofOverrides struct {
@@ -9810,14 +9820,15 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	" \x01(\tR\x06status\x12\x1a\n" +
 	"\bguidance\x18\v \x01(\tR\bguidance\x12\x14\n" +
 	"\x05phase\x18\f \x01(\tR\x05phase\x12\x18\n" +
-	"\ablocked\x18\r \x01(\bR\ablocked\"\xbc\x01\n" +
+	"\ablocked\x18\r \x01(\bR\ablocked\"\x8d\x02\n" +
 	"\x12EngineerAssignment\x12\x16\n" +
 	"\x06writer\x18\x01 \x01(\tR\x06writer\x12#\n" +
 	"\rwriter_reason\x18\x02 \x01(\tR\fwriterReason\x12\x14\n" +
 	"\x05files\x18\x03 \x03(\tR\x05files\x12!\n" +
 	"\ftest_changes\x18\x04 \x03(\tR\vtestChanges\x12\x12\n" +
 	"\x04gate\x18\x05 \x01(\tR\x04gate\x12\x1c\n" +
-	"\tcandidate\x18\x06 \x01(\tR\tcandidate2\xbc\x0f\n" +
+	"\tcandidate\x18\x06 \x01(\tR\tcandidate\x12O\n" +
+	"\x13additional_evidence\x18\a \x03(\v2\x1e.orrery.engine.v1.EvidenceItemR\x12additionalEvidence2\xbc\x0f\n" +
 	"\x05Epics\x12W\n" +
 	"\n" +
 	"CreateEpic\x12#.orrery.engine.v1.CreateEpicRequest\x1a$.orrery.engine.v1.CreateEpicResponse\x12N\n" +
@@ -10064,70 +10075,71 @@ var file_orrery_engine_v1_epic_proto_depIdxs = []int32{
 	108, // 80: orrery.engine.v1.CaptureEvidenceResponse.prior:type_name -> orrery.fleet.v1.FleetFeedback
 	12,  // 81: orrery.engine.v1.AttachEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
 	12,  // 82: orrery.engine.v1.LeaveEvidenceResponse.runs:type_name -> orrery.engine.v1.EvidenceRun
-	107, // 83: orrery.engine.v1.EpicContract.ProofOverrides.entries:type_name -> orrery.engine.v1.EpicContract.ProofOverrides.Override
-	45,  // 84: orrery.engine.v1.Epics.CreateEpic:input_type -> orrery.engine.v1.CreateEpicRequest
-	47,  // 85: orrery.engine.v1.Epics.GetEpic:input_type -> orrery.engine.v1.GetEpicRequest
-	49,  // 86: orrery.engine.v1.Epics.ListEpics:input_type -> orrery.engine.v1.ListEpicsRequest
-	51,  // 87: orrery.engine.v1.Epics.AnswerEpic:input_type -> orrery.engine.v1.AnswerEpicRequest
-	57,  // 88: orrery.engine.v1.Epics.PauseEpic:input_type -> orrery.engine.v1.PauseEpicRequest
-	59,  // 89: orrery.engine.v1.Epics.ResumeEpic:input_type -> orrery.engine.v1.ResumeEpicRequest
-	61,  // 90: orrery.engine.v1.Epics.StopEpic:input_type -> orrery.engine.v1.StopEpicRequest
-	63,  // 91: orrery.engine.v1.Epics.RetryEpic:input_type -> orrery.engine.v1.RetryEpicRequest
-	65,  // 92: orrery.engine.v1.Epics.KickEpic:input_type -> orrery.engine.v1.KickEpicRequest
-	67,  // 93: orrery.engine.v1.Epics.UpgradeProofEpic:input_type -> orrery.engine.v1.UpgradeProofEpicRequest
-	69,  // 94: orrery.engine.v1.Epics.TakeMainEpic:input_type -> orrery.engine.v1.TakeMainEpicRequest
-	71,  // 95: orrery.engine.v1.Epics.FollowEpics:input_type -> orrery.engine.v1.FollowEpicsRequest
-	74,  // 96: orrery.engine.v1.Epics.ReleaseEpic:input_type -> orrery.engine.v1.ReleaseEpicRequest
-	103, // 97: orrery.engine.v1.Epics.ShippingEpic:input_type -> orrery.engine.v1.ShippingEpicRequest
-	76,  // 98: orrery.engine.v1.Epics.CloseEpic:input_type -> orrery.engine.v1.CloseEpicRequest
-	78,  // 99: orrery.engine.v1.Epics.AmendEvidence:input_type -> orrery.engine.v1.AmendEvidenceRequest
-	80,  // 100: orrery.engine.v1.Epics.EscalateEpic:input_type -> orrery.engine.v1.EscalateEpicRequest
-	83,  // 101: orrery.engine.v1.Epics.SeeEpic:input_type -> orrery.engine.v1.SeeEpicRequest
-	85,  // 102: orrery.engine.v1.Epics.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
-	87,  // 103: orrery.engine.v1.Epics.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
-	53,  // 104: orrery.engine.v1.Epics.MoveEpic:input_type -> orrery.engine.v1.MoveEpicRequest
-	55,  // 105: orrery.engine.v1.Epics.ContinueEpic:input_type -> orrery.engine.v1.ContinueEpicRequest
-	89,  // 106: orrery.engine.v1.Evidence.RunEvidence:input_type -> orrery.engine.v1.RunEvidenceRequest
-	91,  // 107: orrery.engine.v1.Evidence.ListEvidence:input_type -> orrery.engine.v1.ListEvidenceRequest
-	93,  // 108: orrery.engine.v1.Evidence.GetEvidenceArtifact:input_type -> orrery.engine.v1.GetEvidenceArtifactRequest
-	95,  // 109: orrery.engine.v1.Evidence.CaptureEvidence:input_type -> orrery.engine.v1.CaptureEvidenceRequest
-	97,  // 110: orrery.engine.v1.Evidence.AttachEvidence:input_type -> orrery.engine.v1.AttachEvidenceRequest
-	99,  // 111: orrery.engine.v1.Evidence.ListCaptures:input_type -> orrery.engine.v1.ListCapturesRequest
-	101, // 112: orrery.engine.v1.Evidence.LeaveEvidence:input_type -> orrery.engine.v1.LeaveEvidenceRequest
-	46,  // 113: orrery.engine.v1.Epics.CreateEpic:output_type -> orrery.engine.v1.CreateEpicResponse
-	48,  // 114: orrery.engine.v1.Epics.GetEpic:output_type -> orrery.engine.v1.GetEpicResponse
-	50,  // 115: orrery.engine.v1.Epics.ListEpics:output_type -> orrery.engine.v1.ListEpicsResponse
-	52,  // 116: orrery.engine.v1.Epics.AnswerEpic:output_type -> orrery.engine.v1.AnswerEpicResponse
-	58,  // 117: orrery.engine.v1.Epics.PauseEpic:output_type -> orrery.engine.v1.PauseEpicResponse
-	60,  // 118: orrery.engine.v1.Epics.ResumeEpic:output_type -> orrery.engine.v1.ResumeEpicResponse
-	62,  // 119: orrery.engine.v1.Epics.StopEpic:output_type -> orrery.engine.v1.StopEpicResponse
-	64,  // 120: orrery.engine.v1.Epics.RetryEpic:output_type -> orrery.engine.v1.RetryEpicResponse
-	66,  // 121: orrery.engine.v1.Epics.KickEpic:output_type -> orrery.engine.v1.KickEpicResponse
-	68,  // 122: orrery.engine.v1.Epics.UpgradeProofEpic:output_type -> orrery.engine.v1.UpgradeProofEpicResponse
-	70,  // 123: orrery.engine.v1.Epics.TakeMainEpic:output_type -> orrery.engine.v1.TakeMainEpicResponse
-	72,  // 124: orrery.engine.v1.Epics.FollowEpics:output_type -> orrery.engine.v1.FollowEpicsResponse
-	75,  // 125: orrery.engine.v1.Epics.ReleaseEpic:output_type -> orrery.engine.v1.ReleaseEpicResponse
-	104, // 126: orrery.engine.v1.Epics.ShippingEpic:output_type -> orrery.engine.v1.ShippingEpicResponse
-	77,  // 127: orrery.engine.v1.Epics.CloseEpic:output_type -> orrery.engine.v1.CloseEpicResponse
-	79,  // 128: orrery.engine.v1.Epics.AmendEvidence:output_type -> orrery.engine.v1.AmendEvidenceResponse
-	81,  // 129: orrery.engine.v1.Epics.EscalateEpic:output_type -> orrery.engine.v1.EscalateEpicResponse
-	84,  // 130: orrery.engine.v1.Epics.SeeEpic:output_type -> orrery.engine.v1.SeeEpicResponse
-	86,  // 131: orrery.engine.v1.Epics.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
-	88,  // 132: orrery.engine.v1.Epics.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
-	54,  // 133: orrery.engine.v1.Epics.MoveEpic:output_type -> orrery.engine.v1.MoveEpicResponse
-	56,  // 134: orrery.engine.v1.Epics.ContinueEpic:output_type -> orrery.engine.v1.ContinueEpicResponse
-	90,  // 135: orrery.engine.v1.Evidence.RunEvidence:output_type -> orrery.engine.v1.RunEvidenceResponse
-	92,  // 136: orrery.engine.v1.Evidence.ListEvidence:output_type -> orrery.engine.v1.ListEvidenceResponse
-	94,  // 137: orrery.engine.v1.Evidence.GetEvidenceArtifact:output_type -> orrery.engine.v1.GetEvidenceArtifactResponse
-	96,  // 138: orrery.engine.v1.Evidence.CaptureEvidence:output_type -> orrery.engine.v1.CaptureEvidenceResponse
-	98,  // 139: orrery.engine.v1.Evidence.AttachEvidence:output_type -> orrery.engine.v1.AttachEvidenceResponse
-	100, // 140: orrery.engine.v1.Evidence.ListCaptures:output_type -> orrery.engine.v1.ListCapturesResponse
-	102, // 141: orrery.engine.v1.Evidence.LeaveEvidence:output_type -> orrery.engine.v1.LeaveEvidenceResponse
-	113, // [113:142] is the sub-list for method output_type
-	84,  // [84:113] is the sub-list for method input_type
-	84,  // [84:84] is the sub-list for extension type_name
-	84,  // [84:84] is the sub-list for extension extendee
-	0,   // [0:84] is the sub-list for field type_name
+	9,   // 83: orrery.engine.v1.EngineerAssignment.additional_evidence:type_name -> orrery.engine.v1.EvidenceItem
+	107, // 84: orrery.engine.v1.EpicContract.ProofOverrides.entries:type_name -> orrery.engine.v1.EpicContract.ProofOverrides.Override
+	45,  // 85: orrery.engine.v1.Epics.CreateEpic:input_type -> orrery.engine.v1.CreateEpicRequest
+	47,  // 86: orrery.engine.v1.Epics.GetEpic:input_type -> orrery.engine.v1.GetEpicRequest
+	49,  // 87: orrery.engine.v1.Epics.ListEpics:input_type -> orrery.engine.v1.ListEpicsRequest
+	51,  // 88: orrery.engine.v1.Epics.AnswerEpic:input_type -> orrery.engine.v1.AnswerEpicRequest
+	57,  // 89: orrery.engine.v1.Epics.PauseEpic:input_type -> orrery.engine.v1.PauseEpicRequest
+	59,  // 90: orrery.engine.v1.Epics.ResumeEpic:input_type -> orrery.engine.v1.ResumeEpicRequest
+	61,  // 91: orrery.engine.v1.Epics.StopEpic:input_type -> orrery.engine.v1.StopEpicRequest
+	63,  // 92: orrery.engine.v1.Epics.RetryEpic:input_type -> orrery.engine.v1.RetryEpicRequest
+	65,  // 93: orrery.engine.v1.Epics.KickEpic:input_type -> orrery.engine.v1.KickEpicRequest
+	67,  // 94: orrery.engine.v1.Epics.UpgradeProofEpic:input_type -> orrery.engine.v1.UpgradeProofEpicRequest
+	69,  // 95: orrery.engine.v1.Epics.TakeMainEpic:input_type -> orrery.engine.v1.TakeMainEpicRequest
+	71,  // 96: orrery.engine.v1.Epics.FollowEpics:input_type -> orrery.engine.v1.FollowEpicsRequest
+	74,  // 97: orrery.engine.v1.Epics.ReleaseEpic:input_type -> orrery.engine.v1.ReleaseEpicRequest
+	103, // 98: orrery.engine.v1.Epics.ShippingEpic:input_type -> orrery.engine.v1.ShippingEpicRequest
+	76,  // 99: orrery.engine.v1.Epics.CloseEpic:input_type -> orrery.engine.v1.CloseEpicRequest
+	78,  // 100: orrery.engine.v1.Epics.AmendEvidence:input_type -> orrery.engine.v1.AmendEvidenceRequest
+	80,  // 101: orrery.engine.v1.Epics.EscalateEpic:input_type -> orrery.engine.v1.EscalateEpicRequest
+	83,  // 102: orrery.engine.v1.Epics.SeeEpic:input_type -> orrery.engine.v1.SeeEpicRequest
+	85,  // 103: orrery.engine.v1.Epics.ArchiveRow:input_type -> orrery.engine.v1.ArchiveRowRequest
+	87,  // 104: orrery.engine.v1.Epics.UnarchiveRow:input_type -> orrery.engine.v1.UnarchiveRowRequest
+	53,  // 105: orrery.engine.v1.Epics.MoveEpic:input_type -> orrery.engine.v1.MoveEpicRequest
+	55,  // 106: orrery.engine.v1.Epics.ContinueEpic:input_type -> orrery.engine.v1.ContinueEpicRequest
+	89,  // 107: orrery.engine.v1.Evidence.RunEvidence:input_type -> orrery.engine.v1.RunEvidenceRequest
+	91,  // 108: orrery.engine.v1.Evidence.ListEvidence:input_type -> orrery.engine.v1.ListEvidenceRequest
+	93,  // 109: orrery.engine.v1.Evidence.GetEvidenceArtifact:input_type -> orrery.engine.v1.GetEvidenceArtifactRequest
+	95,  // 110: orrery.engine.v1.Evidence.CaptureEvidence:input_type -> orrery.engine.v1.CaptureEvidenceRequest
+	97,  // 111: orrery.engine.v1.Evidence.AttachEvidence:input_type -> orrery.engine.v1.AttachEvidenceRequest
+	99,  // 112: orrery.engine.v1.Evidence.ListCaptures:input_type -> orrery.engine.v1.ListCapturesRequest
+	101, // 113: orrery.engine.v1.Evidence.LeaveEvidence:input_type -> orrery.engine.v1.LeaveEvidenceRequest
+	46,  // 114: orrery.engine.v1.Epics.CreateEpic:output_type -> orrery.engine.v1.CreateEpicResponse
+	48,  // 115: orrery.engine.v1.Epics.GetEpic:output_type -> orrery.engine.v1.GetEpicResponse
+	50,  // 116: orrery.engine.v1.Epics.ListEpics:output_type -> orrery.engine.v1.ListEpicsResponse
+	52,  // 117: orrery.engine.v1.Epics.AnswerEpic:output_type -> orrery.engine.v1.AnswerEpicResponse
+	58,  // 118: orrery.engine.v1.Epics.PauseEpic:output_type -> orrery.engine.v1.PauseEpicResponse
+	60,  // 119: orrery.engine.v1.Epics.ResumeEpic:output_type -> orrery.engine.v1.ResumeEpicResponse
+	62,  // 120: orrery.engine.v1.Epics.StopEpic:output_type -> orrery.engine.v1.StopEpicResponse
+	64,  // 121: orrery.engine.v1.Epics.RetryEpic:output_type -> orrery.engine.v1.RetryEpicResponse
+	66,  // 122: orrery.engine.v1.Epics.KickEpic:output_type -> orrery.engine.v1.KickEpicResponse
+	68,  // 123: orrery.engine.v1.Epics.UpgradeProofEpic:output_type -> orrery.engine.v1.UpgradeProofEpicResponse
+	70,  // 124: orrery.engine.v1.Epics.TakeMainEpic:output_type -> orrery.engine.v1.TakeMainEpicResponse
+	72,  // 125: orrery.engine.v1.Epics.FollowEpics:output_type -> orrery.engine.v1.FollowEpicsResponse
+	75,  // 126: orrery.engine.v1.Epics.ReleaseEpic:output_type -> orrery.engine.v1.ReleaseEpicResponse
+	104, // 127: orrery.engine.v1.Epics.ShippingEpic:output_type -> orrery.engine.v1.ShippingEpicResponse
+	77,  // 128: orrery.engine.v1.Epics.CloseEpic:output_type -> orrery.engine.v1.CloseEpicResponse
+	79,  // 129: orrery.engine.v1.Epics.AmendEvidence:output_type -> orrery.engine.v1.AmendEvidenceResponse
+	81,  // 130: orrery.engine.v1.Epics.EscalateEpic:output_type -> orrery.engine.v1.EscalateEpicResponse
+	84,  // 131: orrery.engine.v1.Epics.SeeEpic:output_type -> orrery.engine.v1.SeeEpicResponse
+	86,  // 132: orrery.engine.v1.Epics.ArchiveRow:output_type -> orrery.engine.v1.ArchiveRowResponse
+	88,  // 133: orrery.engine.v1.Epics.UnarchiveRow:output_type -> orrery.engine.v1.UnarchiveRowResponse
+	54,  // 134: orrery.engine.v1.Epics.MoveEpic:output_type -> orrery.engine.v1.MoveEpicResponse
+	56,  // 135: orrery.engine.v1.Epics.ContinueEpic:output_type -> orrery.engine.v1.ContinueEpicResponse
+	90,  // 136: orrery.engine.v1.Evidence.RunEvidence:output_type -> orrery.engine.v1.RunEvidenceResponse
+	92,  // 137: orrery.engine.v1.Evidence.ListEvidence:output_type -> orrery.engine.v1.ListEvidenceResponse
+	94,  // 138: orrery.engine.v1.Evidence.GetEvidenceArtifact:output_type -> orrery.engine.v1.GetEvidenceArtifactResponse
+	96,  // 139: orrery.engine.v1.Evidence.CaptureEvidence:output_type -> orrery.engine.v1.CaptureEvidenceResponse
+	98,  // 140: orrery.engine.v1.Evidence.AttachEvidence:output_type -> orrery.engine.v1.AttachEvidenceResponse
+	100, // 141: orrery.engine.v1.Evidence.ListCaptures:output_type -> orrery.engine.v1.ListCapturesResponse
+	102, // 142: orrery.engine.v1.Evidence.LeaveEvidence:output_type -> orrery.engine.v1.LeaveEvidenceResponse
+	114, // [114:143] is the sub-list for method output_type
+	85,  // [85:114] is the sub-list for method input_type
+	85,  // [85:85] is the sub-list for extension type_name
+	85,  // [85:85] is the sub-list for extension extendee
+	0,   // [0:85] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_epic_proto_init() }

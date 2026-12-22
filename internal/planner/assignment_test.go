@@ -3,6 +3,7 @@ package planner
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,6 +19,10 @@ func (assignedStore) Assignment(context.Context, string) (*enginev1.EngineerAssi
 		WriterReason: "One script with one observation",
 		Gate:         "check",
 		Files:        []string{"runner.go"},
+		AdditionalEvidence: []*enginev1.EvidenceItem{{
+			Kind: "capture", Capture: []string{"scripts/bench"}, Limit: 60,
+			Conclusion: "the runner stays fast", Judge: "a judge", BaselineShows: "ok",
+		}},
 	}, nil
 }
 
@@ -28,6 +33,8 @@ func TestCommissionWithoutPlanningRole(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			s := openRunnerStore(t)
+			repeated := runnerEvidenceItem()
+			repeated.Conclusion = "the runner runs twice"
 			if err := s.CreateEpic(
 				ctx,
 				store.ChangeRow{
@@ -42,6 +49,7 @@ func TestCommissionWithoutPlanningRole(t *testing.T) {
 					Changed:    claimedAt(),
 					Requirements: []store.ChangeRequirement{
 						{ID: "R1", Text: "Command works", Item: runnerEvidenceItem()},
+						{ID: "R2", Text: "Command repeats", Item: repeated},
 					},
 				},
 			); err != nil {
@@ -68,6 +76,16 @@ func TestCommissionWithoutPlanningRole(t *testing.T) {
 					len(row.Tasks),
 					row.Parked,
 				)
+			}
+			// The supplementary proof follows every required one and claims no Requirement.
+			task := row.Tasks[0]
+			conclusions := []string{task.Evidence.Conclusion}
+			for _, item := range task.AdditionalEvidence {
+				conclusions = append(conclusions, item.Conclusion)
+			}
+			want := []string{"the runner runs", "the runner runs twice", "the runner stays fast"}
+			if !slices.Equal(conclusions, want) || !slices.Equal(task.Requirements, []string{"R1", "R2"}) {
+				t.Fatalf("proofs %q for Requirements %q", conclusions, task.Requirements)
 			}
 		})
 	}

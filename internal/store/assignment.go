@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,12 +63,38 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 	if len(spec.GetRequirements()) == 0 {
 		refuse("requirements: an assignment needs at least one with evidence")
 	}
-	for i, requirement := range spec.GetRequirements() {
-		for _, line := range evidence.CheckTask(EvidenceItemOf(requirement.GetItem())) {
-			refuse("requirements[%d].item.%s", i, line)
+	for field, item := range AssignmentItems(spec) {
+		for _, line := range evidence.CheckTask(EvidenceItemOf(item)) {
+			refuse("%s.%s", field, line)
+		}
+	}
+	// CheckTask allows both of these on a task, but here neither would ever be observed.
+	for i, item := range a.GetAdditionalEvidence() {
+		if item.GetKind() == string(evidence.KindClosure) {
+			refuse("assignment.additional_evidence[%d].kind: closure must stand alone in a correction round", i)
+		}
+		if item.GetAfterRelease() {
+			refuse("assignment.additional_evidence[%d].after_release: only a Requirement's item is read after release", i)
 		}
 	}
 	return errors.Join(refusals...)
+}
+
+// AssignmentItems yields every proof of an assigned Change with its field name:
+// each Requirement's item, then the assignment's additional evidence.
+func AssignmentItems(spec *enginev1.EpicContract) iter.Seq2[string, *enginev1.EvidenceItem] {
+	return func(yield func(string, *enginev1.EvidenceItem) bool) {
+		for i, requirement := range spec.GetRequirements() {
+			if !yield(fmt.Sprintf("requirements[%d].item", i), requirement.GetItem()) {
+				return
+			}
+		}
+		for i, item := range spec.GetAssignment().GetAdditionalEvidence() {
+			if !yield(fmt.Sprintf("assignment.additional_evidence[%d]", i), item) {
+				return
+			}
+		}
+	}
 }
 
 // ErrNoAssignment distinguishes Changes needing planning from a failed read.

@@ -66,6 +66,9 @@ func (r *Runner) recordAssignment(ctx context.Context, turn store.EpicTurn, a *e
 			task.AdditionalEvidence = append(task.AdditionalEvidence, req.Item)
 		}
 	}
+	for _, item := range a.GetAdditionalEvidence() {
+		task.AdditionalEvidence = append(task.AdditionalEvidence, store.EvidenceItemOf(item))
+	}
 	ret := Return{
 		Outcome: store.PlanOutcomeAssigned,
 		Outline: "Director assigned " + row.Title + " to " + task.Writer,

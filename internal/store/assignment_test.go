@@ -45,10 +45,48 @@ func TestAssignmentRefusedAtProposal(t *testing.T) {
 	assigned := func(edit func(*assignment)) func(*enginev1.EpicContract) {
 		return func(spec *enginev1.EpicContract) { edit(spec.GetAssignment()) }
 	}
+	// Offering a candidate skips the first writer and none of these checks.
+	extra := func(edit func(*enginev1.EvidenceItem)) func(*enginev1.EpicContract) {
+		return assigned(func(a *assignment) {
+			a.Candidate = strings.Repeat("c", 40)
+			good := &enginev1.EvidenceItem{
+				Kind: "capture", Capture: []string{"scripts/bench"}, Limit: 60, Judge: "reviewer",
+				Conclusion: "The interface stays fast.", BaselineShows: "ok",
+			}
+			edited := proto.CloneOf(good)
+			edit(edited)
+			a.AdditionalEvidence = []*enginev1.EvidenceItem{good, edited}
+		})
+	}
 	for name, test := range map[string]struct {
 		edit func(*enginev1.EpicContract)
 		want string
 	}{
+		"extra proofs": {extra(func(*enginev1.EvidenceItem) {}), ""},
+		"extra without capture": {
+			extra(func(item *enginev1.EvidenceItem) { item.Capture = nil }), "assignment.additional_evidence[1].kind",
+		},
+		"extra without judge": {
+			extra(func(item *enginev1.EvidenceItem) { item.Judge = "" }), "assignment.additional_evidence[1].judge",
+		},
+		"extra after release": {
+			extra(func(item *enginev1.EvidenceItem) { item.AfterRelease, item.BaselineShows = true, "" }),
+			"assignment.additional_evidence[1].after_release",
+		},
+		"extra closure": {
+			extra(func(item *enginev1.EvidenceItem) {
+				proto.Reset(item)
+				item.Kind, item.Conclusion = "closure", "The finding is closed."
+			}),
+			"assignment.additional_evidence[1].kind",
+		},
+		"extra replacing required evidence": {
+			func(spec *enginev1.EpicContract) {
+				extra(func(*enginev1.EvidenceItem) {})(spec)
+				spec.Requirements[1].Item = nil
+			},
+			"requirements[1].item",
+		},
 		"complete":        {nil, ""},
 		"full candidate":  {assigned(func(a *assignment) { a.Candidate = strings.Repeat("c", 40) }), ""},
 		"short candidate": {assigned(func(a *assignment) { a.Candidate = "ccccccc" }), "assignment.candidate"},

@@ -54,13 +54,13 @@ func assignmentRoles(profiles roles.File, spec *enginev1.EpicContract) error {
 			"assignment.writer: %w; eligible writers:\n%s", err, strings.Join(profiles.WriterLines(), "\n"),
 		))
 	}
-	for i, requirement := range spec.GetRequirements() {
-		judge := requirement.GetItem().GetJudge()
+	for field, item := range store.AssignmentItems(spec) {
+		judge := item.GetJudge()
 		if judge == "" {
 			continue
 		}
 		if _, err := profiles.Get(judge); err != nil {
-			refusals = append(refusals, fmt.Errorf("requirements[%d].item.judge: %w", i, err))
+			refusals = append(refusals, fmt.Errorf("%s.judge: %w", field, err))
 		}
 	}
 	return errors.Join(refusals...)
