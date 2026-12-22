@@ -259,6 +259,11 @@ func handoffWithdrawn(t *testing.T, settle func(*passFixture) string, waiting bo
 		t.Fatal(err)
 	}
 	head := buildHead(t, worktree)
+	// An earlier refused move left its snapshot behind. The writer has edited the worktree since.
+	if _, err := snapshotWorktree(f.ctx, hostexec.NewLocal(), worktree, WipRef(passEpic, 1)); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(worktree, "later.go"), "package later\n")
 	build := store.TaskBuild{Stage: StageImplement, Base: withdrawn, Attempt: 1}
 	stored := settle(f)
 	if waiting {
@@ -284,8 +289,10 @@ func handoffWithdrawn(t *testing.T, settle func(*passFixture) string, waiting bo
 		t.Errorf("worktree HEAD = %s, want the work left at %s", got, head)
 	}
 	ref := CarryRef(passEpic, 1, 2)
-	if kept := buildRun(t, f.repo, "show", ref+":mine.go"); kept != "package mine" {
-		t.Errorf("mine.go at %s = %q, want the retained edit", ref, kept)
+	for name, want := range map[string]string{"mine.go": "package mine", "later.go": "package later"} {
+		if kept := buildRun(t, f.repo, "show", ref+":"+name); kept != want {
+			t.Errorf("%s at %s = %q, want the retained edit %q", name, ref, kept, want)
+		}
 	}
 	if len(task.Versions) != 1 || task.Versions[0].Deliverable == nil ||
 		!strings.Contains(*task.Versions[0].Deliverable, withdrawn) ||
