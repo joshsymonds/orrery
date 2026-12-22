@@ -51,7 +51,12 @@ func (p *commandProbe) Subscribe(_ context.Context, ids []string) (*StepSubscrip
 	return sub, nil
 }
 
-func (p *commandProbe) Step(context.Context, string) (store.StepRow, error) { return p.ended, nil }
+func (p *commandProbe) Step(_ context.Context, id string) (store.StepRow, error) {
+	if p.ended.ID != id {
+		return store.StepRow{}, store.ErrNoStep
+	}
+	return p.ended, nil
+}
 
 const commandRed = `{"status":"done","reason":"same reviewed manifest","action":"SUCCEEDED","basis":"green-manifest covers greeting",` +
 	`"execution":"FAILED","assertion":"SUCCEEDED","executionReason":"exit 1 after running TestGreeting",` +
@@ -216,6 +221,34 @@ func TestCommandAssessmentAsksOnce(t *testing.T) {
 				if bad == f.probe.answer || validateReturn(start.Schema, json.RawMessage(bad)) == nil {
 					t.Errorf("schema accepted %s", name)
 				}
+			}
+		})
+	}
+}
+
+func TestCommandAssessmentRestart(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{TaskWitness, TaskCandidate} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			f := newCommandAssessment(t, stage)
+			first, verdicts, err := f.assess(t)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := newCommandAssessment(t, stage)
+			next.probe.ended = f.probe.ended
+			next.probe.starts = f.probe.starts
+			again, pair, err := next.assess(t)
+			if err != nil || !proto.Equal(first, again) || !proto.Equal(verdicts, pair) || len(next.probe.starts) != 1 {
+				t.Fatalf("same question started %d verifiers, error %v", len(next.probe.starts), err)
+			}
+			review := commandReview(next.judgment.Request, next.expectation)
+			issue := &TaskAssessmentError{Request: review.Id, Stage: stage, Observations: []string{"obs"}}
+			ctx := context.WithValue(t.Context(), taskAssessmentKey{}, issue)
+			_, _, err = next.model.AssessProof(ctx, next.judgment, next.expectation)
+			if err != nil || len(next.probe.starts) != 2 {
+				t.Fatalf("rejected answer reused, error %v", err)
 			}
 		})
 	}
