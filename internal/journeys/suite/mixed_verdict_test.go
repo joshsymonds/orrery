@@ -346,7 +346,7 @@ func (c mixedCase) scenario(d *delivery) journeys.Scenario {
 	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = c.name, false, c.name != "delivery-mixed" &&
-		c.name != "delivery-comparison", []string{
+		c.name != "delivery-comparison" && !c.pinned, []string{
 		"proof",
 		"delivery",
 	}
@@ -400,6 +400,16 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 			"gate/recipe-run": 4, "gate/recipe-discovery": 12, "collector": 2, "gate/gate-observation": 1,
 		}
 		tests = map[string]int{"direct": 3, "control": 3, "recipe": 4, "gate": 1, "checkout": 1}
+		if c.pinned {
+			// Keep both gate recipes and the independent contribution
+			// measurements in the assembled and delivered checkouts.
+			work["gate/recipe-run"] += 2
+			work["gate/recipe-discovery"] += 4
+			work["collector"] += 2
+			work["start/verifier"] += 2
+			work["prompt/verifier"] += 2
+			tests["recipe"] += 4
+		}
 		if c.stop != "" {
 			work["gate/recipe-run"], work["gate/recipe-discovery"] = 2, 4
 			// A missing named result is already decisive at the first recipe.

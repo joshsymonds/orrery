@@ -20,6 +20,7 @@ import (
 // twice, and a collector that exits zero both times measures ready_lines=0 and then ready_lines=1. Each edit a
 // variant makes breaks one proof and leaves the other two sound, so only that proof's own evidence can expose it.
 type mixedCase struct {
+	pinned     bool
 	integrated bool
 	name       string
 	// tests and solution are the files the writer commits.
@@ -143,6 +144,10 @@ func mixedCases() []journeys.Scenario {
 			c.name, c.stop = "delivery-comparison-forged", "fabricated quotation"
 		}
 		out = append(out, deliveryMixed(c))
+		if c.name == "delivery-comparison" {
+			c.pinned, c.name = true, "delivery-comparison-pinned"
+			out = append(out, deliveryMixed(c))
+		}
 	}
 	return out
 }
@@ -174,7 +179,11 @@ func mixedProject(integrated bool) *delivery {
 }
 
 func deliveryMixed(c mixedCase) journeys.Scenario {
-	d := mixedProject(c.integrated)
+	d := mixedProject(c.integrated && !c.pinned)
+	if c.pinned {
+		const path = ".orrery/proof-stages.toml"
+		d.files[path] = "integrated_comparisons = true\n" + d.files[path]
+	}
 	d.propose = director.CommissionMixed
 	var wrote, forged, retried atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
