@@ -21,7 +21,7 @@ import (
 )
 
 // stalledFailure is the ruling which hands the broken repair to the Planner.
-const stalledFailure = "slices.Compact drops only adjacent redeliveries. The witness delivers b, a, b and still counts three entries. Accounting needs another approach."
+const stalledFailure = "Keeping the last occurrence changes b, a, b into a, b. Preserve the first occurrence instead. Accounting needs another approach."
 
 // The Planner splits the renderer from accounting but overlooks that daily
 // needs only the renderer. Weekly, the identical consumer, is the control.
@@ -80,7 +80,7 @@ func (w *stalled) holdWeekly(ctx context.Context, t *turn) (string, error) {
 // approach to the Planner. Carry out an unchanged retry when it asks for one.
 func (w *stalled) handBack(t *turn) (string, error) {
 	n := w.rulings.Add(1)
-	if !strings.Contains(t.Prompt, "duplicate delivery") {
+	if !strings.Contains(t.Prompt, rejectedRepairs()[0].output) {
 		return "", errors.New("ruling without the failed witness")
 	}
 	retries, returns := w.recovery.Load(), w.returns.Load()
@@ -210,6 +210,7 @@ func (w *stalled) observeStall(ctx context.Context, t *turn) error {
 	if err := w.noPublication(ctx); err != nil {
 		return err
 	}
+	w.observeAdmissions(t)
 	moveFact(t, "stalled-unpublished", "")
 	return nil
 }
@@ -242,4 +243,33 @@ func (w *stalled) finishStalled(ctx context.Context, rec journeys.Recorder) erro
 		return errors.New("no recovery decision after the second accounting problem")
 	}
 	return errors.Join(w.noPublication(ctx), w.measurementHistory(ctx, rec), gateFacts(ctx, w.rt, rec))
+}
+
+// Compare grant records with actual process starts even when the work count
+// fails. A missing query should fail its own check and leave the brief intact.
+func (w *stalled) observeAdmissions(t *turn) {
+	tasks := w.assignments()
+	for _, query := range []struct {
+		key  string
+		args []string
+	}{
+		{"gate", []string{gateCheckScript}},
+		{"direct", fanoutArgv("TestGreeting")},
+		{"accounting-base", fanoutArgv("TestAccounting")},
+		{"report-capture", tasks[3].assignment().Evidence.Capture},
+		{"weekly-capture", tasks[1].assignment().Evidence.Capture},
+		{"accounting-capture", tasks[4].assignment().Evidence.Capture},
+	} {
+		sizes, err := gateMetrics(t, w.rt.Repo, query.args)
+		e := journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "stall-grants", Phase: query.key}
+		if err == nil {
+			e.Data, err = json.Marshal(sizes)
+		}
+		if err == nil {
+			e.Outcome = "ok"
+		} else {
+			e.Outcome = "unavailable"
+		}
+		t.rec.Emit(e)
+	}
 }

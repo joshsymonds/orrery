@@ -83,6 +83,7 @@ func TestObserveReportsAccountsForItsBuild(t *testing.T) {
 	scratch := t.TempDir()
 	t.Setenv("TMPDIR", scratch)
 	t.Setenv("JOURNEY_DECOY_TOKEN", "inherited")
+	t.Setenv("GOOS", "invalid-observer-platform")
 	for _, c := range []struct {
 		name, commit string
 		want         ReportBehavior

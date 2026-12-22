@@ -21,7 +21,7 @@ func TestDeliveryStalledSelection(t *testing.T) {
 	t.Parallel()
 	common := []string{
 		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
-		"brief-blocker", "brief-cause", "brief-receipts", "go-test-invocations", "warden-work",
+		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission", "go-test-invocations", "warden-work",
 	}
 	for name, required := range map[string][]string{
 		"delivery-stalled":       common,
@@ -155,8 +155,8 @@ func stalledExample(w *stalled) stalledTrace {
 	}
 	first, moved := fanoutCommit("c"), fanoutCommit("d")
 	tr.brief = "\n## Tasks\n- T5 [done] Renderer\n- T6 [open] Accounting parked\n" +
-		"  rung 1 failed: exited 1 at " + first + " (check " + stalledFirst + ")\nduplicate delivery [b a b]\n" +
-		"  rung 2 failed: exited 1 at " + moved + " (check " + stalledMoved + ")\nduplicate delivery [b a b]\n" +
+		"  rung 1 failed: exited 1 at " + first + " (check " + stalledFirst + ")\nduplicate delivery [a b]\n" +
+		"  rung 2 failed: exited 1 at " + moved + " (check " + stalledMoved + ")\nduplicate delivery [a b]\n" +
 		"\n## Delivery progress\n" + tr.waits + "\nDone tasks with green receipts: exit 0 T5, judged pass 0\n" +
 		"\n## Park chain T6\n" + stalledFailure + "\n\n## Spent lines\nNone.\n"
 	tr.facts = []journeys.Event{
@@ -256,7 +256,13 @@ func TestDeliveryStalledEvidence(t *testing.T) {
 		want []string
 	}{
 		// Quoting a receipt twice is not a second run. A new id is.
-		"same receipt quoted twice":  {again(stalledMoved), nil},
+		"same receipt quoted twice": {again(stalledMoved), nil},
+		"baseline output alone": {
+			func(tr *stalledTrace) {
+				tr.brief = strings.ReplaceAll(tr.brief, "duplicate delivery [a b]", "duplicate delivery [b a b]")
+			},
+			[]string{"brief-cause"},
+		},
 		"same commit captured twice": {again(stalledAgain), []string{"unchanged-work"}},
 		"writer changed the retry": {
 			func(tr *stalledTrace) { tr.facts[11].Data = []byte(fanoutCommit("e")) },
@@ -359,6 +365,7 @@ func TestDeliveryStalledWork(t *testing.T) {
 	events := slices.Concat(
 		model("director", "d"), command("director/orrery", "d", 4), command("director/tee", "d", 1),
 		model("planner", "p1"), model("planner", "p2"), model("planner", "p3"), model("planner", "p4"),
+		command("planner/orrery", "p4", 6),
 		model("implementer", "i1"), command("implementer/git", "i1", 4), command("implementer/tee", "i1", 2),
 		model("implementer", "i2"), command("implementer/git", "i2", 4), command("implementer/tee", "i2", 2),
 		model("implementer", "i3"), command("implementer/git", "i3", 2),
@@ -379,7 +386,8 @@ func TestDeliveryStalledWork(t *testing.T) {
 		slices.Repeat([]journeys.Event{decision("planner-decision", "")}, 2),
 		slices.Repeat([]journeys.Event{decision("change-decision", "orreryd")}, 5),
 	)
-	if !once.stalledWork(events) || !retry.stalledWork(retries) || retry.stalledWork(events) || once.stalledWork(retries) {
+	if !once.stalledWork(events) || !retry.stalledWork(retries) || retry.stalledWork(events) ||
+		once.stalledWork(retries) {
 		t.Error("expected each recovery to match only its own work")
 	}
 	for name, more := range map[string][]journeys.Event{

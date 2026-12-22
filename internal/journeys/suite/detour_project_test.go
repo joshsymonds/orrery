@@ -89,11 +89,9 @@ func weekly() string { return ledger([]string{"Monday", "Friday", "Friday"}) }`
 		tasks[4].goal += " Check every 18-entry history over two delivery IDs."
 		tasks[4].assertion += reportHistories
 	case detourStalled:
-		// A plausible first repair which misses a redelivery behind another
-		// entry. The agreed witness still rejects it.
-		tasks[4].source = `import "slices"
-
-func account(entries []string) []string { return slices.Compact(slices.Clone(entries)) }`
+		// The narrow test accepts the last occurrence. The full witness
+		// distinguishes the changed order from the base's unfiltered list.
+		tasks[4].source = rejectedRepairs()[0].source
 	}
 	return tasks
 }

@@ -95,8 +95,17 @@ func buildRevision(ctx context.Context, host hostexec.Host, dir, repo, commit st
 	if strings.TrimSpace(string(head)) != commit {
 		return "", errors.New("released: the observed revision is not a commit")
 	}
+	cache := os.Getenv("GOCACHE")
+	if cache == "" {
+		root, err := os.UserCacheDir()
+		if err != nil {
+			return "", fmt.Errorf("released: build cache: %w", err)
+		}
+		cache = filepath.Join(root, "go-build")
+	}
 	if _, err = host.Command(ctx, hostexec.CommandCall{Dir: checkout, Argv: []string{
-		"/usr/bin/env", "GOENV=off", "GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off",
+		"/usr/bin/env", "-i", "HOME=" + dir, "PATH=" + os.Getenv("PATH"), "GOCACHE=" + cache,
+		"GOENV=off", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off",
 		"go", "build", "-trimpath", "-buildvcs=false", "-o", bin, ".",
 	}}); err != nil {
 		return "", fmt.Errorf("released: %w", failed(ctx, "go build of the observed revision", err))

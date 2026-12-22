@@ -152,7 +152,7 @@ func (w *stalled) undelivered(events []journeys.Event, v stalledView) bool {
 
 // The brief must give the failing assertion and the ruling's diagnosis.
 func stalledCause(v stalledView) bool {
-	return strings.Contains(v.repairHistory(), "duplicate delivery [b a b]") &&
+	return strings.Contains(v.repairHistory(), rejectedRepairs()[0].output) &&
 		strings.Contains(briefSection(v.brief, "Park chain T6"), stalledFailure)
 }
 
@@ -213,7 +213,7 @@ func (w *stalled) stalledWork(events []journeys.Event) bool {
 		"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
 		"start/planner": 4, "prompt/planner": 4,
 		"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 10, "implementer/tee": 4,
-		"decision/planner": 2, "decision/orreryd": 2, "gate/gate-observation": 1,
+		"planner/orrery": 6, "decision/planner": 2, "decision/orreryd": 2, "gate/gate-observation": 1,
 	}
 	if w.retry {
 		for key, extra := range map[string]int{
@@ -244,7 +244,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	sc.Required = append(
 		slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(ended, s) }),
 		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
-		"brief-blocker", "brief-cause", "brief-receipts",
+		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
 	)
 	base := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
@@ -260,6 +260,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 				Name: "brief-blocker",
 				Pass: ok && stalledBlocked(stalledHolds(briefSection(v.brief, "Delivery progress"))),
 			},
+			journeys.Check{Name: "stall-admission", Pass: stalledGrants(events)},
 			journeys.Check{Name: "brief-cause", Pass: ok && stalledCause(v)},
 			journeys.Check{Name: "brief-receipts", Pass: ok && stalledReceipts(events, v)},
 		)
@@ -287,4 +288,27 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	}
 	requireWardenWork(&sc)
 	return countGoWork(sc, commands)
+}
+
+func stalledGrants(events []journeys.Event) bool {
+	got, ran := map[string]int{}, map[string]int{}
+	for _, e := range events {
+		if e.Source == "go-tests" && e.Kind == journeys.Command {
+			ran[e.Name]++
+		}
+		if e.Name != "stall-grants" {
+			continue
+		}
+		var sizes []gateSize
+		if e.Source != "observer" || e.Outcome != "ok" || got[e.Phase] != 0 || json.Unmarshal(e.Data, &sizes) != nil || len(sizes) == 0 {
+			return false
+		}
+		for _, s := range sizes {
+			if !s.Granted || s.Ruled {
+				return false
+			}
+		}
+		got[e.Phase] = len(sizes)
+	}
+	return len(got) == 6 && maps.Equal(got, ran)
 }
