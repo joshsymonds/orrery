@@ -8,18 +8,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestBaselinePrediction(t *testing.T) {
+// Every completed measurement reaches the Engineer, whatever the planner
+// predicted. The exit and output are facts to assess, never a routing rule.
+func TestCompletedBaselineAdvances(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, want, output string
 		exit               int
-		advance            bool
 	}{
-		{"as planned", "missing", "test missing", 0, true},
-		{"unexpected pass", "missing", "test passed", 0, false},
-		{"unexpected failure", "control", "control", 1, false},
-		{"undeclared", "", "test passed", 0, false},
-		{"red", "", "failed", 1, true},
+		{"as planned", "missing", "test missing", 0},
+		{"another output", "missing", "test passed", 0},
+		{"failure where a pass was planned", "control", "control", 1},
+		{"undeclared pass", "", "test passed", 0},
+		{"no tests", "", "no tests to run", 0},
+		{"red", "", "failed", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -27,42 +29,76 @@ func TestBaselinePrediction(t *testing.T) {
 			view := ordinaryView(red, endedCheck("receipt", decideBranch, tc.exit, tc.output))
 			view.Task.Evidence.BaselineShows = tc.want
 			a := Decide(view)
-			if tc.advance {
-				if a.Kind != ActMove || a.Next.Stage != StageImplement || len(a.Tells) > 0 {
-					t.Fatalf("expected advance without a wake, got %+v", a)
-				}
-			} else if a.Kind != ActPark || !strings.Contains(a.Reason, "receipt") ||
-				!strings.Contains(a.Reason, tc.want) {
-				t.Fatalf("expected planner reassessment with the receipt, got %+v", a)
+			if a.Kind != ActMove || a.Next.Stage != StageImplement || a.Next.Held != "" || len(a.Tells) > 0 {
+				t.Fatalf("expected the Engineer without a wake, got %+v", a)
 			}
 		})
 	}
 }
 
-func TestUnexpectedBaselinesTravelTogether(t *testing.T) {
+func TestPassingBaselinesReachTheEngineerTogether(t *testing.T) {
 	t.Parallel()
 	plan := passPlan()
 	plan.Tasks[0].AdditionalEvidence = []evidence.Item{redCheckItem()}
+	plan.Tasks[0].AdditionalEvidence[0].BaselineShows = "planned output"
 	f := newPlanFixture(t, plan)
 	f.pass()
 	first, second := f.checks.runs[0], f.checks.runs[1]
-	f.finishCheck(first.ID, store.NodeCheckEnd{})
-	f.finishCheck(second.ID, store.NodeCheckEnd{})
+	f.finishCheck(first.ID, store.NodeCheckEnd{Stdout: "no tests to run"})
+	f.finishCheck(second.ID, store.NodeCheckEnd{Stdout: "other output"})
 	f.pass()
 	task := f.task()
-	if task.Build.Stage != StageImplement || !task.Park.Parked() || len(f.steps.starts) != 0 ||
-		len(f.pendingTriggers()) != 1 || !strings.Contains(task.Park.Reason, first.ID) ||
-		!strings.Contains(task.Park.Reason, second.ID) {
-		t.Fatalf("expected one decision on both receipts before writing, got %+v", task.Park)
+	if task.Build.Stage != StageImplement || task.Park.Parked() || len(f.steps.starts) != 1 ||
+		len(f.pendingTriggers()) != 0 || len(f.checks.runs) != 2 {
+		t.Fatalf("expected one writer and no planner wake, got build %+v, park %+v", task.Build, task.Park)
 	}
-	ladderRungTurn(t, f, store.PlannerTurnResult{
-		Outcome: "work", Outline: "Resume the task",
-		Actions: []store.EpicActionInput{{Kind: store.ActionRetryTask, Task: 1, Reason: "Both controls expected"}},
-	})
-	ladderRungCarryApproach(t, f)
-	f.pass()
-	if len(f.checks.runs) != 2 || len(f.steps.starts) != 1 || f.task().Park.Parked() {
-		t.Fatalf("unexpected work after reassessment, got %+v", f.task().Build)
+	prompt := f.lastStart().Prompt
+	for _, want := range []string{first.ID, second.ID, "no tests to run", "other output"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("brief lacks %q", want)
+		}
+	}
+}
+
+// A checking version keeps its explicit controls. The exit decides them, and
+// their output is left for the Engineer to read.
+func TestCheckingControls(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		pos      int64
+		declared string
+		end      store.NodeCheck
+		held     string
+	}{
+		{"failing primary", 0, "", store.NodeCheck{Exit: 1}, ""},
+		{"passing primary", 0, "", store.NodeCheck{}, HeldParked},
+		{"passing primary with a prediction", 0, "ok", store.NodeCheck{Stdout: "ok"}, HeldParked},
+		{"declared control with other output", 1, "ok", store.NodeCheck{Stdout: "reworded"}, ""},
+		{"declared control fails", 1, "ok", store.NodeCheck{Exit: 1, Stdout: "ok"}, HeldParked},
+		{"declared control times out", 1, "ok", store.NodeCheck{TimedOut: true}, HeldParked},
+		{"undeclared sibling passes", 1, "", store.NodeCheck{}, HeldParked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			check := tc.end
+			check.ID, check.Revision, check.State = "receipt", decideBranch, store.NodeEnded
+			view := ordinaryView(store.TaskBuild{Stage: StageRed, Base: decideBranch, ProofPos: tc.pos}, &check)
+			control := redCheckItem()
+			control.BaselineShows = tc.declared
+			view.Task.Evidence.BaselineShows = tc.declared
+			view.Task.AdditionalEvidence = []evidence.Item{control, redCheckItem()}
+			view.Task.Versions = []store.TaskVersion{{Version: 2, State: store.VersionChecking}}
+			a := Decide(view)
+			next := tc.pos
+			if tc.held == "" {
+				next++
+			}
+			if a.Next.Held != tc.held || a.Next.ProofPos != next || a.Next.Stage != StageRed ||
+				tc.held != "" && (a.Kind != ActPark || !strings.Contains(a.Reason, "receipt")) {
+				t.Fatalf("got %+v, want hold %q at position %d", a, tc.held, next)
+			}
+		})
 	}
 }
 
@@ -82,22 +118,5 @@ func TestCheckingWithPreservedControl(t *testing.T) {
 	if task := f.task(); task.Version != 2 || task.Park.Parked() || len(f.checks.runs) != 2 ||
 		len(f.steps.starts) != 1 {
 		t.Fatalf("unchanged control blocked the new failing primary: %+v %+v", task.Build, task.Park)
-	}
-}
-
-func TestSurprisesBeforeInterruptedCapture(t *testing.T) {
-	t.Parallel()
-	slots := make([]View, 0, 3)
-	for i := range 3 {
-		red := store.TaskBuild{Stage: StageRed, Base: decideBranch, ProofPos: int64(i)}
-		v := ordinaryView(red, endedCheck([]string{"one", "two", "three"}[i], decideBranch, 0, ""))
-		v.Task.AdditionalEvidence = []evidence.Item{redCheckItem(), redCheckItem()}
-		slots = append(slots, v)
-	}
-	slots[2].ordinaryCheck.NotRun = store.LostAtRestart
-	a := jointBaselineDecision(slots)
-	if a.Kind != ActPark || a.Next.ProofPos != 2 || !strings.Contains(a.Reason, "check one") ||
-		!strings.Contains(a.Reason, "check two") {
-		t.Fatalf("expected one decision before retrying the interrupted check, got %+v", a)
 	}
 }

@@ -83,16 +83,12 @@ func TestDecideOrdinary(t *testing.T) {
 	redRerun := red
 	redRerun.Rerun = 1
 	implement := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1}
-	reassess := implement
-	reassess.Held = HeldParked
 	green := store.TaskBuild{Stage: StageGreen, Base: decideBranch, Attempt: 1, Revision: ordinaryCommit}
 	greenRerun := green
 	greenRerun.Rerun = 1
 	review := green
 	review.Stage = StageReview
 	redID := ordinaryCheckID(decideEpic, ordinaryTask(red), 0)
-	passedAtBase := "T2 red: the capture passed at the base (exit 0, check red-check), so it does not show the " +
-		"change failing there"
 	stopped := ordinaryView(red, nil)
 	stopped.Paused = true
 	supplied := ordinaryView(red, nil)
@@ -127,13 +123,9 @@ func TestDecideOrdinary(t *testing.T) {
 			want: Action{Kind: ActMove, Next: implement},
 		},
 		{
-			name: "red passing at the base asks the planner before implementation",
+			name: "red passing at the base moves to the implementer with nothing to note",
 			view: ordinaryView(red, endedCheck("red-check", decideBranch, 0, "PASS\n")),
-			want: Action{
-				Kind:   ActPark,
-				Next:   reassess,
-				Reason: passedAtBase + ". Reassess the remaining work. retry_task continues from this receipt without repeating the capture.",
-			},
+			want: Action{Kind: ActMove, Next: implement},
 		},
 		{
 			name: "an environment exit reruns red",

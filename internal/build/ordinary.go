@@ -40,8 +40,8 @@ func ordinaryCheckID(epic string, task store.ChangeTask, rerun int64) string {
 // decideOrdinary returns the action for an ordinary red or green unit. An item due after release advances with no
 // capture. A unit with no check runs its capture, unless the unit is stopped, and a running check waits. A check lost
 // at a restart reruns free (restartUnit). A check that did not run, or that exited store.EnvironmentExit, reruns the
-// unit unless it repeats an earlier run of the unit at the same commit, which parks the task for the planner. Red is
-// reassessed if it passes or times out. A failed or timed-out green ends the try.
+// unit unless it repeats an earlier run of the unit at the same commit, which parks the task for the planner. A red that
+// completed advances with its receipt (reassessBaseline). A failed or timed-out green ends the try.
 func decideOrdinary(view View) Action {
 	build := view.Task.Build
 	if view.Task.RunItem(build.Stage).AfterRelease {
@@ -79,82 +79,41 @@ func decideOrdinary(view View) Action {
 	return Action{Kind: ActMove, Next: greenAdvance(view.Task, build)}
 }
 
-// The planned edit assumed a failing baseline. Give the planner the actual
-// receipt before starting a writer. Park at the next position so a decision
-// to continue consumes the existing receipt. A timeout has no result to
-// consume. A checking version still needs its own failing baseline before
-// settlement. In either case retry_task starts a fresh capture.
+// A completed baseline is a fact for the Engineer, whose brief carries its
+// receipt whatever the planner predicted. A timeout measured nothing, and a
+// checking version needs its own controls before settlement. Park those at
+// the same position, where retry_task starts a fresh capture.
 func reassessBaseline(view View, build store.TaskBuild, check store.NodeCheck) Action {
-	outcome := ordinaryRedOutcome(check)
 	_, checking := view.Task.Checking()
-	if check.TimedOut || (checking && !checkingMeasurement(view.Task, check)) {
-		if want := view.Task.RunItem(
-			StageRed,
-		).BaselineShows; checking && build.ProofPos > 0 && want != "" &&
-			!check.TimedOut {
-			outcome = unexpectedControl(want, check)
+	var outcome string
+	switch {
+	case check.TimedOut:
+		outcome = "the capture timed out at the base"
+	case checking && !checkingMeasurement(view.Task, check):
+		outcome = fmt.Sprintf("the capture failed at the base (exit %d), where its control should pass", check.Exit)
+		if check.Exit == 0 {
+			outcome = "the capture passed at the base (exit 0), so it does not show the change failing there"
 		}
-		build.Held = HeldParked
-		return Action{
-			Kind: ActPark,
-			Next: build,
-			Reason: fmt.Sprintf(
-				"%s red: %s. Reassess the remaining work. retry_task repeats the capture.",
-				proofLabel(view.Task),
-				outcome,
-			),
-		}
-	}
-	// The planner can predict a successful measurement on the unedited
-	// base. This is a routing decision only. Witnesses and candidates have
-	// separate decisions.
-	if checking {
+	default:
 		return redAdvance(view, build, "")
 	}
-	if want := view.Task.RunItem(StageRed).BaselineShows; want != "" {
-		if predictedSuccess(check, want) {
-			return redAdvance(view, build, "")
-		}
-		outcome = unexpectedControl(want, check)
-	}
-	action := redAdvance(view, build, outcome)
-	if outcome == "" || action.Kind != ActMove {
-		return action
-	}
-	next := action.Next
-	next.Held = HeldParked
-	return Action{
-		Kind: ActPark,
-		Next: next,
-		Reason: fmt.Sprintf(
-			"%s red: %s. Reassess the remaining work. retry_task continues from this receipt without repeating the capture.",
-			proofLabel(view.Task),
-			outcome,
-		),
-	}
+	build.Held = HeldParked
+	return Action{Kind: ActPark, Next: build, Reason: fmt.Sprintf(
+		"%s red: %s (check %s). Reassess the remaining work. retry_task repeats the capture.",
+		proofLabel(view.Task), outcome, check.ID,
+	)}
 }
 
-// Require a failing primary for the new version. An additional proof
-// cannot change with the approach. Recheck its original prediction.
+// Require a failing primary for the new version. An additional proof cannot
+// change with the approach, so one declared as a control must still pass.
 func checkingMeasurement(task store.ChangeTask, check store.NodeCheck) bool {
-	if want := task.RunItem(StageRed).BaselineShows; task.Build.ProofPos > 0 && want != "" {
-		return predictedSuccess(check, want)
-	}
-	return check.Exit != 0
+	control := task.Build.ProofPos > 0 && task.RunItem(StageRed).BaselineShows != ""
+	return !check.TimedOut && control == (check.Exit == 0)
 }
 
-func unexpectedControl(want string, check store.NodeCheck) string {
-	return fmt.Sprintf("expected exit 0 showing %q, observed exit %d (check %s)", want, check.Exit, check.ID)
-}
-
-func predictedSuccess(check store.NodeCheck, want string) bool {
-	return !check.TimedOut && check.Exit == 0 &&
-		(strings.Contains(check.Stdout, want) || strings.Contains(check.Stderr, want))
-}
-
-// A park may have advanced to a sibling whose original measurement is
-// still waiting for assessment. Preserve its identity on release. Refused
-// measurements and checking versions require a fresh capture instead.
+// A park can hold a slot whose original measurement is still waiting for
+// assessment. Preserve its identity on release. Refused measurements and
+// checking versions require a fresh capture instead.
 func retainedBaseline(view View) bool {
 	task, check := view.Task, view.ordinaryCheck
 	if task.Build.Stage != StageRed || task.Build.ProofPos == 0 || check == nil ||
@@ -209,20 +168,6 @@ func ordinaryNotRun(view View, unit string, check store.NodeCheck) Action {
 	}
 	next.Rerun++
 	return Action{Kind: ActMove, Next: next}
-}
-
-// ordinaryRedOutcome returns what a red capture that ran gives as a note: that it passed or timed out at the base,
-// either of which means it does not show the change failing there, and "" when it failed there as red should.
-func ordinaryRedOutcome(check store.NodeCheck) string {
-	switch {
-	case check.TimedOut:
-		return fmt.Sprintf("the capture timed out at the base (check %s), so it does not show the change failing there",
-			check.ID)
-	case check.Exit == 0:
-		return fmt.Sprintf("the capture passed at the base (exit 0, check %s), so it does not show the change failing "+
-			"there", check.ID)
-	}
-	return ""
 }
 
 // ordinaryGreenFailure returns the failure of a green capture that did not pass at the commit: its command, its exit

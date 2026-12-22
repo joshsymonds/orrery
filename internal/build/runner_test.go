@@ -699,7 +699,7 @@ func TestPassRedTimeoutParksBeforeImplementation(t *testing.T) {
 	}
 }
 
-func TestPassRedHoldingAtBaseParksBeforeImplementation(t *testing.T) {
+func TestPassRedHoldingAtBaseStartsImplementer(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.pass()
@@ -707,10 +707,9 @@ func TestPassRedHoldingAtBaseParksBeforeImplementation(t *testing.T) {
 	f.finishCheck(red.ID, store.NodeCheckEnd{})
 	f.pass()
 	task := f.task()
-	if task.Build.Stage != StageImplement || task.Build.Held != HeldParked ||
-		task.Park.Class != store.ParkClassTask || !strings.Contains(task.Park.Reason, red.ID) ||
-		len(f.steps.starts) != 0 || task.Build.Failure != "" {
-		t.Fatalf("expected planner reassessment before implementation: %+v", task)
+	if task.Build.Stage != StageImplement || task.Park.Parked() || len(f.pendingTriggers()) != 0 ||
+		len(f.steps.starts) != 1 || !strings.Contains(f.lastStart().Prompt, red.ID+" at "+f.base+": exit 0") {
+		t.Fatalf("expected the implementer to receive the passing receipt: %+v", task)
 	}
 }
 
