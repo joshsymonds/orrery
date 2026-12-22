@@ -243,7 +243,7 @@ func (h *ProofCoordinator) offer(
 			driver := runDriver{host: h, auth: auth}
 			res, err := driver.reserve(ctx, set, inventory)
 			if err == nil && res.Created {
-				err = h.drive(ctx, auth, res.Work.Fence)
+				err = h.drive(inventory.launchContext(ctx, auth, res.Work.Fence), auth, res.Work.Fence)
 			}
 			work[i], errs[i] = res.Work, err
 		})

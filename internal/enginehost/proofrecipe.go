@@ -33,6 +33,7 @@ const (
 type ProjectRecipes struct {
 	Logger       *slog.Logger
 	inventory    discoveryResults
+	launching    bool
 	Discovery    *RecipeDiscovery
 	Hosts        hostexec.Hosts
 	Stage        proof.StageKey
@@ -236,7 +237,7 @@ func (project *ProjectRecipes) discover(
 
 // discoveryResults lives only during one serial inventory build. InspectInputs
 // still validates and stamps every receiver. Execution always measures afresh.
-type discoveryResults map[[32]byte]*v1.ProofRecord_Manifest
+type discoveryResults map[[32]byte]discoveredRecipe
 
 type reservationInventoryKey struct{}
 
@@ -274,12 +275,17 @@ func (exchange *projectExchange) inspect(ctx context.Context, receiver string) (
 		return nil, fmt.Errorf("inventory recipe: %w", err)
 	}
 	digest := sha256.Sum256(data)
-	if stored := cache[digest]; stored != nil {
-		return proto.CloneOf(stored), nil
+	if stored, ok := cache[digest]; ok {
+		if !exchange.project.launching {
+			return proto.CloneOf(stored.actual), nil
+		}
+		if stored.atRuntime {
+			return exchange.restoreLaunch(ctx, stored)
+		}
 	}
 	actual, err := exchange.measure(ctx)
-	if err == nil && !readOnly {
-		cache[digest] = proto.CloneOf(actual)
+	if err == nil && !readOnly && !exchange.project.launching {
+		cache[digest] = exchange.snapshot(actual)
 	}
 	return actual, err
 }
@@ -559,10 +565,15 @@ func (project *ProjectRecipes) Check(
 	work proof.RunWork,
 ) (ProofCheck, error) {
 	src := work.Source
-	// Launch always performs its own live discovery and keeps its private wire response.
+	// Hand the reviewed selection to its actual runtime check only on the
+	// original drive. All cold entries obtain a fresh private wire response.
 	launch := *project
 	launch.inventory, launch.Discovery = nil, nil
 	probe := probeFor(ctx, "launch")
+	if saved, ok := ctx.Value(launchKey{}).(reservedInventory); ok && saved.matches(auth, work.Fence) {
+		launch.launching = true
+		launch.inventory = saved.inventory
+	}
 	actual, exchange, err := launch.discover(probe, auth, src.Inputs.InputRequest)
 	if err != nil {
 		return ProofCheck{}, err

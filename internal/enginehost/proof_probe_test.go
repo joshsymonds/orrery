@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -72,5 +75,56 @@ func TestAssessmentInventoryHandoff(t *testing.T) {
 	chain.OwnExecution = false
 	if err = p.beginAssessment(ctx, auth, req, chain); !errors.Is(err, proof.ErrStale) {
 		t.Fatalf("peer missed drift: %v", err)
+	}
+}
+
+func TestReservedInventoryRun(t *testing.T) {
+	project, req, auth := measuredRecipe(t, false)
+	ctx := t.Context()
+	project.inventory = make(discoveryResults)
+	measured, err := project.Resolve(ctx, auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := proof.RunWork{
+		Fence:         proof.Fence{WorkID: "reserved", Generation: 1},
+		WardenRequest: "run",
+		Source:        proof.MemberSet{Inputs: measured, Execution: &v1.ProofRecord_Execution{Members: []string{"selected-race"}}},
+	}
+	inv := &RecipeInventory{first: &project}
+	launch := project
+	launch.inventory = nil
+	var buf bytes.Buffer
+	launch.Logger = slog.New(slog.NewTextHandler(&buf, nil))
+	handoff := inv.launchContext(ctx, auth, work.Fence)
+	spec, err := launch.Check(handoff, auth, work)
+	if err != nil || buf.Len() != 0 || len(spec.exchange.req.Recheck) == 0 || len(spec.exchange.req.Expected) != 1 {
+		t.Fatalf("unexpected launch %v %s", err, buf.String())
+	}
+	root := filepath.Join(t.TempDir(), "candidate")
+	h := hostexec.NewLocal()
+	if err = addStepWorktree(ctx, h, project.Pin.Repository, root, req.Receiver.Scope.Candidate); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOFLAGS", "-trimpath")
+	verifyRuntimeDrift(t, spec, root, h)
+	for _, mode := range []string{"restarted", "replacement", "fresh", "independent", "changed-request"} {
+		cold, next, policy, reviewer := handoff, work, auth, launch
+		switch mode {
+		case "restarted":
+			cold = ctx
+		case "replacement":
+			next.Generation++
+		case "fresh":
+			policy.Fresh = true
+		case "independent":
+			policy.Independent = true
+		case "changed-request":
+			reviewer.Pin.Authority = "changed"
+		}
+		buf.Reset()
+		if _, err = reviewer.Check(cold, policy, next); !errors.Is(err, proof.ErrStale) || buf.Len() == 0 {
+			t.Fatalf("%s: %v %s", mode, err, buf.String())
+		}
 	}
 }

@@ -472,6 +472,7 @@ func discover(ctx context.Context, req *request, items []expected) (*manifest, e
 	if err = runtimeInputs(ctx, req, m); err != nil {
 		return nil, err
 	}
+	m.Config = append(m.Config, record("runtime-input-check/v1", "required", "verified before execution"))
 	slices.Sort(gaps)
 	m.Coverage.Gaps = slices.Compact(gaps)
 	m.Digest = digestOf(m)
