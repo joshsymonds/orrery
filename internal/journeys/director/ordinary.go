@@ -78,3 +78,8 @@ func ProposeQuery(ctx context.Context, call Call, repo, host string, when time.T
 		return c
 	})
 }
+
+// ProposePaired asks for the greeting repair across two independently editable helpers.
+func ProposePaired(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return Propose(ctx, call, repo, host, when)
+}
