@@ -284,17 +284,18 @@ func (policy StagePolicy) CanIntegrateClaims(pin *Pin) bool {
 	return true
 }
 
-func (b StageBinding) requiresClaim() bool {
-	return b.Scope.Required && slices.Contains(b.Scope.Phases, "claim")
+func (binding StageBinding) requiresClaim() bool {
+	return binding.Scope.Required && slices.Contains(binding.Scope.Phases, "claim")
 }
 
-func (b StageBinding) onlyClaim(decl Declaration) string {
-	if b.Gate != "" || !b.Scope.Required || !b.AllowsCheckObservers(decl.Obligations) || len(b.Scope.Phases) != 1 {
+func (binding StageBinding) onlyClaim(decl Declaration) string {
+	if binding.Gate != "" || !binding.Scope.Required || !binding.AllowsCheckObservers(decl.Obligations) ||
+		len(binding.Scope.Phases) != 1 {
 		return ""
 	}
 	var id string
 	for _, ob := range decl.Obligations {
-		if !slices.Contains(ob.Scope.Phases, b.Scope.Phases[0]) {
+		if !slices.Contains(ob.Scope.Phases, binding.Scope.Phases[0]) {
 			continue
 		}
 		if id != "" || !ob.plainClaim(decl.Recipes) {

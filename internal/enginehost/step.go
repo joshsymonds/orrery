@@ -641,8 +641,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	if id, err = s.launchStep(ctx, start, cfg, offered, add); err != nil {
 		return id, err
 	}
-	if err := s.checkDelegated(ctx, engineer, id); err != nil {
-		return "", err
+	if delegateErr := s.checkDelegated(ctx, engineer, id); delegateErr != nil {
+		return "", delegateErr
 	}
 	return id, nil
 }

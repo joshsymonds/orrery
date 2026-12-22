@@ -230,7 +230,7 @@ func (p *productionStages) ResolveTaskProof(
 	if err != nil {
 		return nil, err
 	}
-	if comparisonStage(req) && integratesClaims(epic, policy) && kinds.PlainAssignment(*task) {
+	if integratedTaskComparison(epic, policy, req, *task) {
 		return &enginehost.TaskProofPlan{Unbound: true}, nil
 	}
 	var delivery *v1.DeliveryRecord
@@ -254,8 +254,13 @@ func (p *productionStages) ResolveTaskProof(
 	return &plan, nil
 }
 
-func comparisonStage(req enginehost.TaskProofRequest) bool {
-	return req.Gate == "" && req.Amendment == 0 && (req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate)
+func integratedTaskComparison(
+	epic store.ChangeRow, policy proof.StagePolicy, req enginehost.TaskProofRequest, task store.ChangeTask,
+) bool {
+	return req.Gate == "" && req.Amendment == 0 &&
+		(req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate) &&
+		integratesClaims(epic, policy) &&
+		kinds.PlainAssignment(task)
 }
 
 // A delta in the closing slot already supplies independent proof for earlier
@@ -665,7 +670,7 @@ func (p *productionStages) ProveRelease(
 	}
 	for _, b := range policy.Bindings {
 		if b.Stage == key.Stage && b.Gate == key.Gate {
-			return p.drive(ctx, auth, key, spec, b, due)
+			return p.driveBound(ctx, epic, auth, key, spec, b, due)
 		}
 	}
 	return proof.ErrForbidden
@@ -679,18 +684,33 @@ func (p *productionStages) drive(
 	binding proof.StageBinding,
 	due []string,
 ) error {
-	auth.Access.Stage = key
 	epic, err := p.st.Epic(ctx, spec.Change)
 	if err != nil {
 		return fmt.Errorf("stage owner: %w", err)
 	}
+	return p.driveBound(ctx, epic, auth, key, spec, binding, due)
+}
+
+func (p *productionStages) prepareBoundClaims(
+	ctx context.Context, epic store.ChangeRow, stage string, spec proof.ActivationSpec,
+) error {
 	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return proof.ErrStale
 	}
-	if key.Stage == releaseStage || spec.Composition != nil {
-		err = p.prepareComparisons(ctx, epic, spec)
+	if stage == releaseStage || spec.Composition != nil {
+		return p.prepareComparisons(ctx, epic, spec)
 	}
-	if err != nil {
+	return nil
+}
+
+// ProveRelease already resolved the binding from this Change. Use the same
+// snapshot for the claims, leaving current authority checks at execution.
+func (p *productionStages) driveBound(
+	ctx context.Context, epic store.ChangeRow, auth proof.RunAuthority, key proof.StageKey,
+	spec proof.ActivationSpec, binding proof.StageBinding, due []string,
+) error {
+	auth.Access.Stage = key
+	if err := p.prepareBoundClaims(ctx, epic, key.Stage, spec); err != nil {
 		return err
 	}
 	// A sibling whose physical cleanup failed keeps its own run open for a later resume. A task gate still judges its
