@@ -78,7 +78,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		ordinaryMoveAgain(),
 		deliveryUpstream(),
 		advanceRestart(),
-		upstreamConflict(),
+		upstreamConflict(false), upstreamConflict(true),
 		ordinarySatisfied(),
 		ordinaryControls(),
 		refusedDelivery(true),
@@ -94,6 +94,13 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		if slices.Contains(all[i].Groups, "fleet") {
 			requireWardenWork(&all[i])
 		}
+	}
+	if explicit && proof == "delivery-base" {
+		return registry.Select(all, []string{
+			string(detourRestart), siblingCase, siblingConflict,
+			upstreamCase, upstreamCase + "-restart", upstreamCase + "-conflict", upstreamCase + "-conflict-restart",
+			ordinaryMoveCase, brokenMergeCase,
+		})
 	}
 	if explicit && proof == "delivery-evidence" {
 		return registry.Select(all, []string{

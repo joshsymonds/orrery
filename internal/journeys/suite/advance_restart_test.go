@@ -4,18 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
+	"testing"
 
 	"connectrpc.com/connect"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
-
-	"slices"
-	"testing"
 
 	"google.golang.org/protobuf/proto"
 
@@ -51,7 +48,8 @@ func TestAdvanceVerdict(t *testing.T) {
 		{Source: "fixture", Kind: journeys.Process, Name: "daemon", Phase: "exit", Outcome: "killed"},
 		{Source: "fixture", Kind: journeys.Process, Name: "daemon", Phase: "ready"},
 		node(afterCut, "ended", "passed", wakeMerge, 1),
-		wakeFact("advance-once", wakeMerge),
+		wakeFact(upstreamHeld, wakeCandidate),
+		wakeFact(upstreamTaken, wakeMerge),
 	}
 	if !advanceVerified(events) {
 		t.Fatal("complete crash and recovery rejected")
@@ -81,19 +79,20 @@ func TestAdvanceVerdict(t *testing.T) {
 
 func advanceVerified(events []journeys.Event) bool {
 	from, to := movedHead(events, "advance-from"), movedHead(events, "advance-to")
-	if from == "" || to == "" || from == to || movedHead(events, "advance-once") != to {
+	if from == "" || to == "" || from == to || movedHead(events, upstreamHeld) != from ||
+		movedHead(events, upstreamTaken) != to {
 		return false
 	}
 	var order []string
 	var attempt int64
 	for _, e := range events {
 		switch {
-		case e.Source == "observer" && (e.Name == "advance-from" || e.Name == "advance-to" || e.Name == "advance-once"):
+		case e.Source == "observer" && (e.Name == "advance-from" || e.Name == "advance-to"):
 			order = append(order, e.Name)
 		case e.Source == "owner" && e.Kind == journeys.Protocol && (e.Name == beforeCut || e.Name == afterCut):
 			n := new(v1.EpicNode)
 			if proto.Unmarshal(e.Data, n) != nil || n.GetKind() != "take_main" || n.GetPath() != "M1/take_main" ||
-				n.GetRevision() != to {
+				n.GetRevision() != to || n.GetAttempt() <= 0 {
 				return false
 			}
 			if e.Name == beforeCut {
@@ -113,7 +112,7 @@ func advanceVerified(events []journeys.Event) bool {
 	}
 	return slices.Equal(
 		order,
-		[]string{"advance-from", "advance-to", beforeCut, "exit", "ready", afterCut, "advance-once"},
+		[]string{"advance-from", "advance-to", beforeCut, "exit", "ready", afterCut},
 	)
 }
 
@@ -167,8 +166,11 @@ func interruptAdvance(ctx context.Context, rt *runtime, rec journeys.Recorder, c
 
 func advanceRestart() journeys.Scenario {
 	u := upstreamDelivery(neighbor(false))
-	sc, rt := u.withHistory(), u.rt
-	sc.Name = "delivery-upstream-restart"
+	return withAdvanceRestart(u.withHistory(), u.rt)
+}
+
+func withAdvanceRestart(sc journeys.Scenario, rt *runtime) journeys.Scenario {
+	sc.Name += "-restart"
 	sc.Required = append(slices.Clone(sc.Required), "advance-recovered")
 	actor, verdict := sc.Actor, sc.Verdict
 	sc.Actor = func(ctx context.Context, rec journeys.Recorder) error {
@@ -191,17 +193,7 @@ func advanceRestart() journeys.Scenario {
 		if err := errors.Join(actorErr, <-done); err != nil {
 			return err
 		}
-		events := rec.Snapshot()
-		to := movedHead(events, "advance-to")
-		if err := recordAdvance(ctx, rt, rec, afterCut, to); err != nil {
-			return err
-		}
-		log, err := os.ReadFile(filepath.Join(rt.Repo, ".git", "hooks", "advances"))
-		if err != nil || strings.Count(string(log), movedHead(events, "advance-from")+" "+to+"\n") != 1 {
-			return errors.New("missing or repeated Git advance")
-		}
-		rec.Emit(wakeFact("advance-once", to))
-		return nil
+		return recordAdvance(ctx, rt, rec, afterCut, movedHead(rec.Snapshot(), "advance-to"))
 	}
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(verdict(events), journeys.Check{Name: "advance-recovered", Pass: advanceVerified(events)})

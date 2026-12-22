@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/journeys/witness"
-
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/project"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
@@ -20,10 +19,13 @@ func extractedGreeting(value string) string {
 		"\nconst defaultGreeting = \"" + value + "\"\n"
 }
 
-func upstreamConflict() journeys.Scenario {
+func upstreamConflict(restart bool) journeys.Scenario {
 	u := upstreamDelivery(neighborChange{workflow.GreetingFile, extractedGreeting("before")})
 	sc := u.withHistory()
 	sc.Name = upstreamCase + "-conflict"
+	if restart {
+		return withAdvanceRestart(sc, u.rt)
+	}
 	return sc
 }
 

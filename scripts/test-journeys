@@ -136,6 +136,9 @@ case $ORRERY_JOURNEY_PROOF in
     go test -count=1 ./internal/journeys/tailnet
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
+  delivery-base)
+    focused 'TestAdvance TestDeliveryBase TestDeliverySibling TestDeliveryUpstream' ./internal/journeys/suite
+    ;;
   delivery-evidence)
     focused 'TestDeliveryEvidence TestMixed TestDeliveryStalled' ./internal/journeys/suite
     ;;
