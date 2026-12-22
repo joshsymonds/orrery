@@ -8,6 +8,8 @@ The owner chose [one controller](decisions/0010-delivery-replacement.md#one-cont
 
 During [recovery](decisions/0012-delivery-recovery.md), the Planner checks what the last decision unlocked, preserves necessary repairs and revisits dependencies. The Director handles changes to the Plan across Changes.
 
+[Decision 0013](decisions/0013-demonstrated-behavior.md) measures progress by agreed behaviors demonstrated on an integrated candidate. One lead coordinates recovery within each Change. The [rebuild tracker](plans/delivery-rebuild.md) records the experiments and cutover criteria.
+
 ## From design to fulfillment
 
 ```mermaid
