@@ -23,6 +23,9 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
 | `just journeys delivery-mixed` | One direct assignment with a regression, a passing control and a measurement. Checks exact model starts, discovery calls and test executions through fulfillment. |
 | `just journeys delivery-comparison` | The same three observations under integrated assessment. Require one blind identification, one independent review, the mandatory package gate, private publication and combined fulfillment. |
+| `just journeys delivery-comparison-pinned` | Opt the original mixed project into integrated comparisons. Keep both task gate reports, test and measurement claims on the assembled and delivered revisions, and the package gate. |
+| `just journeys delivery-comparison-corrected` | Reject a fabricated quotation. A new reviewer must resolve that specific finding against the same receipts before private publication and fulfillment. |
+| `just journeys delivery-comparison-corrected-moved` | Move the target after refusal. Require a checked merge and independent acceptance of that merge, with the original finding retained. |
 | `just journeys ordinary-delivery` | The smoke delivery under its private report name. One Director, Engineer and independent reviewer, with no separate Planner start |
 | `just journeys delivery-existing` | Start with a real side commit. Require the before comparison, owned files, mandatory gate and independent review. Check that the published commit includes the offer with the same tree. Only the Director and reviewer start |
 | `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
