@@ -425,17 +425,18 @@ func TestConflictIntegratorRefusedCommitStartsTheNextRound(t *testing.T) {
 }
 
 // TestConflictIntegratorComposedTaskIsNotSentBack: the result a round writes when its commit composes task 2 lists task 2
-// as composed and no longer as left out, so the batch's end sends back only the task it still leaves out, task 3.
+// as composed and no longer as left out, so the batch's end sends back only the task it still leaves out, task 3. It
+// keeps the failed batch the base merges.
 func TestConflictIntegratorComposedTaskIsNotSentBack(t *testing.T) {
 	t.Parallel()
-	result := `{"base":"b","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
+	result := `{"base":"b","joined":"f","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
 		`{"task":2,"reason":"T2 conflicts","conflicts":["b.go"]},{"task":3,"reason":"T3 conflicts","conflicts":["a.go"]}]}`
 	composed, err := composedRound(result, 2, "m1")
 	if err != nil {
 		t.Fatalf("composedRound: %v", err)
 	}
-	if !strings.Contains(composed, `{"task":2,"commit":"m1"}`) {
-		t.Errorf("result = %s, want task 2 composed into m1", composed)
+	if !strings.Contains(composed, `{"task":2,"commit":"m1"}`) || !strings.Contains(composed, `"joined":"f"`) {
+		t.Errorf("result = %s, want task 2 composed into m1 above the failed batch f", composed)
 	}
 	sends := sendBacks(composed)
 	if len(sends) != 1 || sends[0].Seq != 3 {

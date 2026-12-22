@@ -58,6 +58,41 @@ func TestIntegrationGroupLateSendBackLeavesNoCandidate(t *testing.T) {
 	}
 }
 
+// TestIntegrationGroupSentBackDuringAnUnrelatedConflict: unrelated T3 conflicts with T1 on the merged candidate, and T2 is
+// sent back while T3's integrator works. The batch ends failed naming T2 once that step ends, with no gate, no further
+// round and no candidate.
+func TestIntegrationGroupSentBackDuringAnUnrelatedConflict(t *testing.T) {
+	t.Parallel()
+	w, _, _ := jointTakingMain(t)
+	w.runner.getenv = integratorRoles(t)
+	w.checked()
+	stored := epicOf(t, w.s)
+	w.planUnrelated("third")
+	w.accept(3, w.base, w.commit(w.base, "internal/a/x.go", "three\n"))
+	w.pass()
+	steps, gates := len(w.fakes.steps.calls), len(w.fakes.checks.calls)
+	round := workID(t, w.s, "plan/S3/integrate", "task integrator T3 1")
+	w.sendBackPeer()
+	w.pass()
+	if run := runAt(t, w.s, "plan/S3/integrate"); run.State != store.NodeRunning {
+		t.Fatalf("T3's batch = %+v, want it to wait for the round under way", run)
+	}
+	endTaskStep(t, w.s, round, "returned", "clash", taskReturn(verdictClash, "", "both sides decide the text"))
+	w.pass()
+
+	run := runAt(t, w.s, "plan/S3/integrate")
+	if run.Outcome != outcomeFailed || !strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
+		t.Errorf("T3's batch = %s with output %q, want failed naming the open peer", run.Outcome, run.Output)
+	}
+	if len(w.fakes.steps.calls) != steps || len(w.fakes.checks.calls) != gates {
+		t.Errorf("%d steps and %d gates, want %d and %d", len(w.fakes.steps.calls), len(w.fakes.checks.calls), steps, gates)
+	}
+	w.requireUnmoved(stored.Base, stored.StoredBase)
+	if got := epicOf(t, w.s).Candidate; got != "" {
+		t.Errorf("candidate = %s, want none", got)
+	}
+}
+
 // TestIntegrationGroupSentBackBeforeTheBranchMoves: an advance decided on the whole pair is carried out after T2 was
 // sent back. The branch does not move, and the batch ends failed naming T2 with no candidate left.
 func TestIntegrationGroupSentBackBeforeTheBranchMoves(t *testing.T) {
