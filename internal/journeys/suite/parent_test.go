@@ -366,3 +366,22 @@ func TestDeliveryBaseSelection(t *testing.T) {
 		t.Errorf("incomplete moving-base comparison %v", names)
 	}
 }
+
+func TestFulfillmentSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-fulfillment", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"commission-cli", "commission-grouped", "commission-overlap", "delivery-citations",
+		"delivery-corrected", "delivery-destination", "delivery-observation",
+	}) {
+		t.Errorf("incomplete fulfillment comparison %v", names)
+	}
+}
