@@ -831,7 +831,7 @@ func claimTarget(r *v1.ProofRecord_Consumer, count int) (*v1.ProofRecord_Consume
 	if count == 1 {
 		return r, nil
 	}
-	if uint64(r.GetSlot()) >= uint64(count) || r.Requirement == "" {
+	if int64(r.GetSlot()) >= int64(count) || r.Requirement == "" {
 		return nil, proof.ErrInvalid
 	}
 	group := proto.CloneOf(r)

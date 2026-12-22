@@ -46,6 +46,7 @@ const (
 	title         = "Greeting says hello"
 	branch        = "main"
 	proofLimit    = 60
+	proofJudge    = "verifier"
 )
 
 // Propose records the owner's request, made at when, as a Design on host, proposes the agreement for the greeting
@@ -178,6 +179,10 @@ func passingRuns(ctx context.Context, call Call) ([]string, error) {
 	return runs, nil
 }
 
+func namedTestCapture(name string) []string {
+	return []string{envCommand, "go", "test", "-count=1", "-v", testRunFlag, "^" + name + "$", "."}
+}
+
 // greeting is the agreement under id, and the Change's execution specification under its id: the same title,
 // claim, proof, gate and release, so the Change proves exactly what was agreed.
 func greeting(id, repo string) *enginev1.EpicContract {
@@ -188,19 +193,10 @@ func greeting(id, repo string) *enginev1.EpicContract {
 		Requirements: []*enginev1.EpicRequirement{{
 			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
 			Item: &enginev1.EvidenceItem{
-				Kind:  string(evidence.KindTest),
-				Tests: []string{greetingTestPath},
-				Judge: "verifier",
-				Capture: []string{
-					envCommand,
-					"go",
-					"test",
-					"-count=1",
-					"-v",
-					testRunFlag,
-					"^TestGreeting$",
-					".",
-				},
+				Kind:       string(evidence.KindTest),
+				Tests:      []string{greetingTestPath},
+				Judge:      proofJudge,
+				Capture:    namedTestCapture("TestGreeting"),
 				Limit:      proofLimit,
 				Conclusion: "TestGreeting passes: greeting returns hello",
 			},

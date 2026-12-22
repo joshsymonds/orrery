@@ -137,6 +137,8 @@ func commissionedGreeting(id, repo string) *enginev1.EpicContract {
 	return c
 }
 
+const mixedLimit = 300
+
 // CommissionMixed keeps the one accepted Requirement. The assigned Engineer
 // must also demonstrate a passing control and a discriminating measurement.
 func CommissionMixed(ctx context.Context, call Call, repo, host string, when time.Time) error {
@@ -149,14 +151,20 @@ func CommissionMixed(ctx context.Context, call Call, repo, host string, when tim
 				{
 					Kind:          "test",
 					Tests:         []string{greetingTestPath},
-					Capture:       []string{envCommand, "go", "test", "-count=1", "-v", testRunFlag, "^TestNonEmpty$", "."},
-					Limit:         300,
-					Judge:         "verifier",
+					Capture:       namedTestCapture("TestNonEmpty"),
+					Limit:         mixedLimit,
+					Judge:         proofJudge,
 					Conclusion:    "TestNonEmpty still runs and passes",
 					BaselineShows: "--- PASS: TestNonEmpty",
 				},
-				{Kind: "capture", Capture: []string{envCommand, "scripts/measure"}, Limit: 300, Judge: "verifier",
-					Conclusion: "The collector measures ready_lines=1", BaselineShows: "ready_lines=0"},
+				{
+					Kind:          "capture",
+					Capture:       []string{envCommand, "scripts/measure"},
+					Limit:         mixedLimit,
+					Judge:         proofJudge,
+					Conclusion:    "The collector measures ready_lines=1",
+					BaselineShows: "ready_lines=0",
+				},
 			}
 		}
 		return c

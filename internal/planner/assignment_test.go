@@ -79,7 +79,8 @@ func TestCommissionWithoutPlanningRole(t *testing.T) {
 			}
 			// The supplementary proof follows every required one and claims no Requirement.
 			task := row.Tasks[0]
-			conclusions := []string{task.Evidence.Conclusion}
+			conclusions := make([]string, 1, 1+len(task.AdditionalEvidence))
+			conclusions[0] = task.Evidence.Conclusion
 			for _, item := range task.AdditionalEvidence {
 				conclusions = append(conclusions, item.Conclusion)
 			}

@@ -60,6 +60,11 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 	if candidate := a.GetCandidate(); candidate != "" && !assignmentCommit.MatchString(candidate) {
 		refuse("assignment.candidate: give the full lowercase commit id")
 	}
+	checkAssignmentEvidence(spec, refuse)
+	return errors.Join(refusals...)
+}
+
+func checkAssignmentEvidence(spec *enginev1.EpicContract, refuse func(string, ...any)) {
 	if len(spec.GetRequirements()) == 0 {
 		refuse("requirements: an assignment needs at least one with evidence")
 	}
@@ -69,7 +74,7 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 		}
 	}
 	// CheckTask allows both of these on a task, but here neither would ever be observed.
-	for i, item := range a.GetAdditionalEvidence() {
+	for i, item := range spec.GetAssignment().GetAdditionalEvidence() {
 		if item.GetKind() == string(evidence.KindClosure) {
 			refuse("assignment.additional_evidence[%d].kind: closure must stand alone in a correction round", i)
 		}
@@ -80,7 +85,6 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 			)
 		}
 	}
-	return errors.Join(refusals...)
 }
 
 // AssignmentItems yields every proof of an assigned Change with its field name:
