@@ -2,7 +2,6 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -37,7 +36,6 @@ class ProjectPagePickerTest {
         const val START_PATH = "/orrery.v1.Control/Start"
         const val PROJECT_DIR = "/home/user/projects/synthetic-workspace/project-a"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
-        const val HINT = "Press ⏎ and Orrery proposes where to run it."
         const val SERVING_HOST = "halyard"
         const val OTHER_HOST = "sextant"
     }
@@ -147,12 +145,12 @@ class ProjectPagePickerTest {
     }
 
     @Test
-    fun withoutStartInTheStarterOpensOnThePromptAlone() {
+    fun withoutStartInTheStarterShowsAnEmptyDirectoryAndPrompt() {
         FakeOrreryServer().use { server ->
             setPanel(server)
 
-            composeRule.onNodeWithTag("picker-hint").assertTextEquals(HINT)
-            assertEquals(0, countTagged("start-dir"))
+            assertEquals("", fieldText("start-dir"))
+            assertEquals("", fieldText("picker-text"))
             assertEquals(0, countTagged("picker-proposal:0"))
             assertEquals(emptyList<RecordedRequest>(), postsTo(server, PROPOSE_PATH))
         }

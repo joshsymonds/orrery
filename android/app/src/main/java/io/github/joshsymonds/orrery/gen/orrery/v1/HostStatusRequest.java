@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * HostStatusRequest asks for the host's status. It has no fields.
+ * HostStatusRequest asks for the host's status.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.HostStatusRequest}
@@ -20,6 +20,44 @@ public  final class HostStatusRequest extends
     HostStatusRequestOrBuilder {
   private HostStatusRequest() {
   }
+  public static final int INCLUDE_FOLDERS_FIELD_NUMBER = 1;
+  private boolean includeFolders_;
+  /**
+   * <pre>
+   * Include the directory inventory for session creation. Ordinary status reads omit it.
+   * </pre>
+   *
+   * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+   * @return The includeFolders.
+   */
+  @java.lang.Override
+  public boolean getIncludeFolders() {
+    return includeFolders_;
+  }
+  /**
+   * <pre>
+   * Include the directory inventory for session creation. Ordinary status reads omit it.
+   * </pre>
+   *
+   * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+   * @param value The includeFolders to set.
+   */
+  private void setIncludeFolders(boolean value) {
+    
+    includeFolders_ = value;
+  }
+  /**
+   * <pre>
+   * Include the directory inventory for session creation. Ordinary status reads omit it.
+   * </pre>
+   *
+   * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+   */
+  private void clearIncludeFolders() {
+
+    includeFolders_ = false;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusRequest parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -105,7 +143,7 @@ public  final class HostStatusRequest extends
 
   /**
    * <pre>
-   * HostStatusRequest asks for the host's status. It has no fields.
+   * HostStatusRequest asks for the host's status.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.HostStatusRequest}
@@ -120,6 +158,46 @@ public  final class HostStatusRequest extends
       super(DEFAULT_INSTANCE);
     }
 
+
+    /**
+     * <pre>
+     * Include the directory inventory for session creation. Ordinary status reads omit it.
+     * </pre>
+     *
+     * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+     * @return The includeFolders.
+     */
+    @java.lang.Override
+    public boolean getIncludeFolders() {
+      return instance.getIncludeFolders();
+    }
+    /**
+     * <pre>
+     * Include the directory inventory for session creation. Ordinary status reads omit it.
+     * </pre>
+     *
+     * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+     * @param value The includeFolders to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIncludeFolders(boolean value) {
+      copyOnWrite();
+      instance.setIncludeFolders(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Include the directory inventory for session creation. Ordinary status reads omit it.
+     * </pre>
+     *
+     * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIncludeFolders() {
+      copyOnWrite();
+      instance.clearIncludeFolders();
+      return this;
+    }
 
     // @@protoc_insertion_point(builder_scope:orrery.v1.HostStatusRequest)
   }
@@ -136,9 +214,11 @@ public  final class HostStatusRequest extends
         return new Builder();
       }
       case BUILD_MESSAGE_INFO: {
-          java.lang.Object[] objects = null;
+          java.lang.Object[] objects = new java.lang.Object[] {
+            "includeFolders_",
+          };
           java.lang.String info =
-              "\u0000\u0000";
+              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

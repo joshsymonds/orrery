@@ -18,7 +18,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -36,10 +35,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartProposal
 import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
 import io.github.joshsymonds.orrery.push.OrreryPushService
@@ -462,23 +459,19 @@ class MainActivityTest {
     @Test
     fun startingFromTheStarterOpensTheSessionItStarts() {
         serveSessions(headlessSession(SESSION_STARTED, "started-session"))
-        server.respond(
-            PROPOSE_PATH,
-            ProposeResponse.newBuilder()
-                .addProposals(StartProposal.newBuilder().setHost("example-host").setDir("/home/user/alpha"))
-                .build(),
-        )
+        server.respond(HOST_STATUS, HostStatusResponse.newBuilder().setHost("example-host").build())
         server.respond(START_PATH, StartResponse.newBuilder().setId(SESSION_STARTED).build())
         launch()
         awaitNode(hasTestTag("convo:pane:example-host:%1"))
 
         composeRule.onNodeWithTag("picker-new").performClick()
         composeRule.onNodeWithTag("picker-text").performTextInput("fix the test")
-        composeRule.onNodeWithTag("picker-text").performImeAction()
-        awaitNode(hasTestTag("picker-proposal:0"))
+        composeRule.onNodeWithTag("start-dir").performTextInput("/home/user/alpha")
         composeRule.onNodeWithTag("start-submit").performSemanticsAction(SemanticsActions.OnClick)
 
         awaitNode(titled("started-session"))
+        assertTrue(server.requests.none { it.rawPath == PROPOSE_PATH })
+        assertTrue(server.requests.any { it.rawPath == WATCH_PATH && watchedId(it) == SESSION_STARTED })
         val starts = server.requests.filter { it.rawPath == START_PATH }
         assertEquals(1, starts.size)
         val request = StartRequest.parseFrom(starts.single().body)

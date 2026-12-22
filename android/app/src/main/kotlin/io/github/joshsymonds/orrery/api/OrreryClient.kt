@@ -599,6 +599,7 @@ data class HostEntry(
     val waiting: Boolean = false,
     val stats: List<HostStat> = emptyList(),
     val statsUnread: String = "",
+    val folders: List<String> = emptyList(),
 )
 
 /**
@@ -1894,9 +1895,10 @@ class OrreryClient(
         }
     }
 
-    fun host(): HostStatus? {
+    fun host(includeFolders: Boolean = false): HostStatus? {
+        val request = HostStatusRequest.newBuilder().setIncludeFolders(includeFolders).build()
         val response = notFoundAsNull {
-            call(write = false) { standard.host.status(HostStatusRequest.getDefaultInstance(), CLIENT_HEADERS) }
+            call(write = false) { standard.host.status(request, CLIENT_HEADERS) }
         } ?: return null
         return HostStatus(
             host = response.host,
@@ -1913,6 +1915,7 @@ class OrreryClient(
                     waiting = entry.waiting,
                     stats = hostStatsOf(entry.statsList),
                     statsUnread = entry.statsUnread,
+                    folders = entry.foldersList,
                 )
             },
         )

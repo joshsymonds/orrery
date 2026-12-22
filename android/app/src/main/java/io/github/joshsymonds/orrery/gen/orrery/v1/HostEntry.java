@@ -23,6 +23,7 @@ public  final class HostEntry extends
     stats_ = emptyProtobufList();
     statsUnread_ = "";
     recent_ = emptyProtobufList();
+    folders_ = emptyProtobufList();
   }
   private int bitField0_;
   public static final int NAME_FIELD_NUMBER = 1;
@@ -997,6 +998,144 @@ public  final class HostEntry extends
   private void removeRecent(int index) {
     ensureRecentIsMutable();
     recent_.remove(index);
+  }
+
+  public static final int FOLDERS_FIELD_NUMBER = 16;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> folders_;
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @return A list containing the folders.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getFoldersList() {
+    return folders_;
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @return The count of folders.
+   */
+  @java.lang.Override
+  public int getFoldersCount() {
+    return folders_.size();
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param index The index of the element to return.
+   * @return The folders at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getFolders(int index) {
+    return folders_.get(index);
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the folders at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getFoldersBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        folders_.get(index));
+  }
+  private void ensureFoldersIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        folders_;  if (!tmp.isModifiable()) {
+      folders_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param index The index to set the value at.
+   * @param value The folders to set.
+   */
+  private void setFolders(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureFoldersIsMutable();
+    folders_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param value The folders to add.
+   */
+  private void addFolders(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureFoldersIsMutable();
+    folders_.add(value);
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param values The folders to add.
+   */
+  private void addAllFolders(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureFoldersIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, folders_);
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   */
+  private void clearFolders() {
+    folders_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param value The bytes of the folders to add.
+   */
+  private void addFoldersBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureFoldersIsMutable();
+    folders_.add(value.toStringUtf8());
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry parseFrom(
@@ -2134,6 +2273,143 @@ public  final class HostEntry extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @return A list containing the folders.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getFoldersList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getFoldersList());
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @return The count of folders.
+     */
+    @java.lang.Override
+    public int getFoldersCount() {
+      return instance.getFoldersCount();
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @param index The index of the element to return.
+     * @return The folders at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getFolders(int index) {
+      return instance.getFolders(index);
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the folders at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getFoldersBytes(int index) {
+      return instance.getFoldersBytes(index);
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @param index The index to set the value at.
+     * @param value The folders to set.
+     * @return This builder for chaining.
+     */
+    public Builder setFolders(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setFolders(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @param value The folders to add.
+     * @return This builder for chaining.
+     */
+    public Builder addFolders(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addFolders(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @param values The folders to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllFolders(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllFolders(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearFolders() {
+      copyOnWrite();
+      instance.clearFolders();
+      return this;
+    }
+    /**
+     * <pre>
+     * Session roots and directories from this reachable host's latest heartbeat, when requested.
+     * These are suggestions. Control.Start still validates the path on the selected host.
+     * </pre>
+     *
+     * <code>repeated string folders = 16 [json_name = "folders"];</code>
+     * @param value The bytes of the folders to add.
+     * @return This builder for chaining.
+     */
+    public Builder addFoldersBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addFoldersBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HostEntry)
   }
   @java.lang.Override
@@ -2168,11 +2444,13 @@ public  final class HostEntry extends
             "net_",
             "recent_",
             io.github.joshsymonds.orrery.gen.orrery.v1.HostRecentReading.class,
+            "folders_",
           };
           java.lang.String info =
-              "\u0000\u000f\u0000\u0001\u0001\u000f\u000f\u0000\u0002\u0000\u0001\u0208\u0002\u0000" +
+              "\u0000\u0010\u0000\u0001\u0001\u0010\u0010\u0000\u0003\u0000\u0001\u0208\u0002\u0000" +
               "\u0003\u0000\u0004\u0007\u0005\u0002\u0006\u000b\u0007\u0002\b\u0007\t\u001b\n\u0208" +
-              "\u000b\u1009\u0000\f\u1009\u0001\r\u1009\u0002\u000e\u1009\u0003\u000f\u001b";
+              "\u000b\u1009\u0000\f\u1009\u0001\r\u1009\u0002\u000e\u1009\u0003\u000f\u001b\u0010" +
+              "\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

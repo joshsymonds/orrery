@@ -1707,8 +1707,11 @@ message PullQueuedResponse {
   string text = 1;
 }
 
-// HostStatusRequest asks for the host's status. It has no fields.
-message HostStatusRequest {}
+// HostStatusRequest asks for the host's status.
+message HostStatusRequest {
+  // Include the directory inventory for session creation. Ordinary status reads omit it.
+  bool include_folders = 1;
+}
 
 // HostStatusResponse carries the host's name and its stats.
 message HostStatusResponse {
@@ -1791,6 +1794,10 @@ message HostEntry {
 
   // The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
   repeated HostRecentReading recent = 15;
+
+  // Session roots and directories from this reachable host's latest heartbeat, when requested.
+  // These are suggestions. Control.Start still validates the path on the selected host.
+  repeated string folders = 16;
 }
 
 // HostCpu is a host's cpu at one reading.

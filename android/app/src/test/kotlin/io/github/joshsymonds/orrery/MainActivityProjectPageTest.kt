@@ -5,7 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -290,7 +290,7 @@ class MainActivityProjectPageTest {
         composeRule.onNodeWithTag("project-new-here").performClick()
 
         awaitNode(hasTestTag("start-form"))
-        composeRule.onNodeWithTag("start-dir").assertTextEquals(PROJECT_DIR)
+        composeRule.onNodeWithTag("start-dir").assertTextContains(PROJECT_DIR)
     }
 
     @Test

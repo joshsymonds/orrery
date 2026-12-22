@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,11 +87,25 @@ func pageBuildOf(web fs.FS) string {
 // stored health, and a controller with no health reads as a listed host with none does.
 func (s hostServer) Status(
 	ctx context.Context,
-	_ *connect.Request[v1.HostStatusRequest],
+	req *connect.Request[v1.HostStatusRequest],
 ) (*connect.Response[v1.HostStatusResponse], error) {
 	controller, entries, err := s.hostEntries(ctx)
 	if err != nil {
 		return nil, connectError(err)
+	}
+	if req.Msg.GetIncludeFolders() {
+		reports, readErr := hostReports(ctx, s.reader)
+		if readErr != nil {
+			return nil, connectError(readErr)
+		}
+		for _, entry := range entries {
+			if entry.GetReachable() {
+				beat := reports[entry.GetName()].heartbeat
+				paths := slices.Concat(beat.GetRoots(), beat.GetFolders())
+				slices.Sort(paths)
+				entry.Folders = slices.Compact(paths)
+			}
+		}
 	}
 	return connect.NewResponse(&v1.HostStatusResponse{
 		Host:      s.name,

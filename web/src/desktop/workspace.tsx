@@ -2,6 +2,7 @@ import { strip, syncTabs } from "./sync";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { App } from "../app";
+import { useStartedSessions } from "../started";
 import { waitsOnYou } from "../rows";
 import type { Address } from "../router";
 import { DesktopContext, type AppInputs, type DesktopSession, type ViewContext } from "./context";
@@ -94,7 +95,9 @@ function Divider({ratio, resize}: {ratio:number; resize: (value:number) => void}
     onDblClick={() => resize(0.5)} />;
 }
 
-export function DesktopWorkspace({app, session}: {app: AppInputs; session: Session}) {
+export function DesktopWorkspace({app: source, session}: {app: AppInputs; session: Session}) {
+  const started = useStartedSessions(source.rows);
+  const app = {...source, rows: started.rows, onSessionStarted: started.add};
   // The mounted composer and reader already show their own edits. Keep every
   // saved draft and scroll position for restore, without rendering all retained
   // tabs again when the host echoes a keystroke or a scroll event.

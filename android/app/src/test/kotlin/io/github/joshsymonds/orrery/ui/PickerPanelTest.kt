@@ -16,21 +16,18 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
-import io.github.joshsymonds.orrery.api.NoAnswerException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.api.RecordedRequest
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartProposal
 import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -38,8 +35,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.IOException
-import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -55,14 +50,6 @@ class PickerPanelTest {
         const val FULL_FOLDER = "/home/user/projects/synthetic-workspace/nested/deeper/folder-that-is-long"
         const val OTHER_FOLDER = "/home/user/projects/synthetic-workspace/another-folder"
         const val ANSWERED_ID = "fedcba9876543210fedcba9876543210"
-        const val PLACEHOLDER = "What should it do? Say it in your words"
-        const val HINT = "Press ⏎ and Orrery proposes where to run it."
-        const val FINDING = "Finding where to run it…"
-        const val NONE_FIT = "No reachable host has a folder that fits this. Choose a host and type a folder."
-        const val ASK_NINETY = "The search did not finish: the server did not answer in 90 seconds."
-        const val ASK_UNAVAILABLE = "The search did not finish: the server could not answer."
-        const val ASK_NOT_SET_UP = "New is not set up on this server."
-        const val ASK_FAILED = "The search did not finish."
         const val START_FAILED = "The session did not start."
         const val PROMPT = "fix the test"
         val ID_FORM = Regex("^[0-9a-f]{32}$")
@@ -73,12 +60,6 @@ class PickerPanelTest {
 
     private val started = AtomicReference<String?>(null)
     private val closed = AtomicInteger(0)
-
-    /** Two places, the first on halyard and the second on sextant: the top one is the first. */
-    private fun proposalsResponse(): ProposeResponse = ProposeResponse.newBuilder()
-        .addProposals(StartProposal.newBuilder().setHost("halyard").setDir(FULL_FOLDER))
-        .addProposals(StartProposal.newBuilder().setHost("sextant").setDir(OTHER_FOLDER))
-        .build()
 
     private fun setPanel(server: FakeOrreryServer) {
         composeRule.setContent {
@@ -93,30 +74,21 @@ class PickerPanelTest {
     private fun fieldText(tag: String): String =
         composeRule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
-    /** Holds the next propose open until the test counts [release] down, then answers it with [response]. */
-    private fun holdPropose(server: FakeOrreryServer, release: CountDownLatch, response: ProposeResponse) {
-        server.route(PROPOSE_PATH) {
-            release.await()
-            Reply.Message(response, 0L)
-        }
+    private fun fill() {
+        composeRule.onNodeWithTag("start-dir").performTextInput(FULL_FOLDER)
+        composeRule.onNodeWithTag("picker-text").performTextInput(PROMPT)
+        composeRule.awaitUntil { composeRule.onNodeWithTag("start-submit").fetchSemanticsNode()
+            .config.contains(SemanticsProperties.Disabled).not() }
     }
 
-    private fun submit(text: String) {
-        composeRule.onNodeWithTag("picker-text").performTextInput(text)
-        composeRule.onNodeWithTag("picker-text").performImeAction()
-    }
-
-    /** Submits [PROMPT] and waits until the proposals are drawn, the top one preselected. */
-    private fun proposeAndWait(server: FakeOrreryServer) {
-        server.respond(PROPOSE_PATH, proposalsResponse())
+    private fun fillPanel(server: FakeOrreryServer) {
+        server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("halyard").build())
         setPanel(server)
-        submit(PROMPT)
-        composeRule.awaitUntil { countTagged("picker-proposal:0") == 1 }
+        fill()
     }
 
-    /** Proposes, then starts the top proposal with [PROMPT]: the Start button is on once the place is set. */
-    private fun startTopProposal(server: FakeOrreryServer) {
-        proposeAndWait(server)
+    private fun startDirectly(server: FakeOrreryServer) {
+        fillPanel(server)
         tap("start-submit")
     }
 
@@ -144,34 +116,16 @@ class PickerPanelTest {
     private fun errorShown(): Boolean =
         composeRule.onAllNodesWithTag("picker-error").fetchSemanticsNodes().isNotEmpty()
 
-    /** Proposes with [code] failing and checks the sheet shows [sentence] and never the server's text. */
-    private fun proposeFailingWith(code: Code, sentence: String) {
-        FakeOrreryServer().use { server ->
-            server.fail(PROPOSE_PATH, code, "server text")
-            setPanel(server)
-
-            submit(PROMPT)
-            composeRule.awaitUntil { errorShown() }
-            composeRule.onNodeWithTag("picker-error").assertTextEquals(sentence)
-
-            // Even with no proposal to redisplay, the manual place stays in the sheet after tapping Start.
-            server.fail(START_PATH, Code.FAILED_PRECONDITION, "refused")
-            composeRule.onNodeWithTag("start-dir").performTextReplacement(OTHER_FOLDER)
-            tap("start-submit")
-            assertEquals(OTHER_FOLDER, fieldText("start-dir"))
-        }
-    }
-
     @Test
-    fun sheetIsTitledStartASessionWithThePromptPlaceholderAndHintAndNoAskOrCancelButton() {
+    fun formOpensImmediatelyAndDoesNotSearchWithThePrompt() {
         FakeOrreryServer().use { server ->
             setPanel(server)
-
-            composeRule.onNodeWithTag("picker-title").assertTextEquals("Start a session")
-            composeRule.onNodeWithText(PLACEHOLDER, useUnmergedTree = true).assertExists()
-            composeRule.onNodeWithTag("picker-hint").assertTextEquals(HINT)
-            assertEquals(0, countTagged("picker-ask"))
-            assertEquals(0, countTagged("picker-cancel"))
+            composeRule.onNodeWithTag("start-dir").assertExists()
+            composeRule.onNodeWithTag("picker-text").performTextInput("  ")
+            composeRule.onNodeWithTag("picker-text").performImeAction()
+            composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
+            assertTrue(postsTo(server, PROPOSE_PATH).isEmpty())
+            assertTrue(postsTo(server, START_PATH).isEmpty())
         }
     }
 
@@ -197,119 +151,6 @@ class PickerPanelTest {
     }
 
     @Test
-    fun submitShowsFindingUntilProposalsArriveAndClearsTheHint() {
-        FakeOrreryServer().use { server ->
-            val release = CountDownLatch(1)
-            holdPropose(server, release, proposalsResponse())
-            setPanel(server)
-
-            submit(PROMPT)
-
-            composeRule.onNodeWithTag("picker-working").assertTextEquals(FINDING)
-            release.countDown()
-            composeRule.awaitUntil { countTagged("picker-proposal:0") == 1 }
-            assertEquals(0, countTagged("picker-working"))
-            assertEquals(0, countTagged("picker-hint"))
-            assertEquals(1, postsTo(server, PROPOSE_PATH).size)
-        }
-    }
-
-    @Test
-    fun blankTextPostsNothing() {
-        FakeOrreryServer().use { server ->
-            setPanel(server)
-
-            composeRule.onNodeWithTag("picker-text").performTextInput("   ")
-            composeRule.onNodeWithTag("picker-text").performImeAction()
-
-            assertTrue(postsTo(server, PROPOSE_PATH).isEmpty())
-        }
-    }
-
-    @Test
-    fun aSearchWhileAProposalRunsPostsNothing() {
-        FakeOrreryServer().use { server ->
-            val release = CountDownLatch(1)
-            holdPropose(server, release, proposalsResponse())
-            setPanel(server)
-
-            submit(PROMPT)
-            composeRule.awaitUntil { countTagged("picker-working") == 1 }
-            composeRule.onNodeWithTag("picker-text").performImeAction()
-            release.countDown()
-            composeRule.awaitUntil { countTagged("picker-proposal:0") == 1 }
-
-            assertEquals(1, postsTo(server, PROPOSE_PATH).size)
-        }
-    }
-
-    @Test
-    fun aProposeThatFindsNothingSaysSoWithItsWords() {
-        FakeOrreryServer().use { server ->
-            server.respond(PROPOSE_PATH, ProposeResponse.getDefaultInstance())
-            setPanel(server)
-
-            submit(PROMPT)
-            composeRule.awaitUntil { countTagged("picker-none") == 1 }
-
-            composeRule.onNodeWithTag("picker-none").assertTextEquals(NONE_FIT)
-            assertEquals(0, countTagged("picker-hint"))
-            assertEquals(0, countTagged("picker-proposal:0"))
-        }
-    }
-
-    @Test
-    fun aProposeThatTimesOutShowsTheNinetySecondSentenceAndNeverTheServersText() {
-        proposeFailingWith(Code.DEADLINE_EXCEEDED, ASK_NINETY)
-    }
-
-    @Test
-    fun aProposeTheServerCannotAnswerShowsItsSentence() {
-        proposeFailingWith(Code.UNAVAILABLE, ASK_UNAVAILABLE)
-    }
-
-    @Test
-    fun aProposeWhenNewIsNotSetUpShowsItsSentence() {
-        proposeFailingWith(Code.NOT_FOUND, ASK_NOT_SET_UP)
-    }
-
-    @Test
-    fun aProposeWithAnotherCodeShowsTheGenericSentence() {
-        proposeFailingWith(Code.UNKNOWN, ASK_FAILED)
-    }
-
-    @Test
-    fun aSocketTimeoutNoAnswerToAProposeShowsTheNinetySecondSentence() {
-        assertEquals(ASK_NINETY, askSentence(NoAnswerException(SocketTimeoutException("read timed out"))))
-    }
-
-    @Test
-    fun anotherNoAnswerToAProposeShowsTheGenericSentence() {
-        assertEquals(ASK_FAILED, askSentence(NoAnswerException(IOException("connection reset"))))
-    }
-
-    @Test
-    fun aProposeFailureKeepsThePromptSoItCanBeResubmitted() {
-        FakeOrreryServer().use { server ->
-            server.fail(PROPOSE_PATH, Code.UNAVAILABLE, "server text")
-            setPanel(server)
-
-            submit(PROMPT)
-            composeRule.awaitUntil { errorShown() }
-            composeRule.onNodeWithTag("picker-error").assertTextEquals(ASK_UNAVAILABLE)
-            assertEquals(0, countTagged("picker-proposal:0"))
-            assertEquals(PROMPT, fieldText("picker-text"))
-
-            server.respond(PROPOSE_PATH, proposalsResponse())
-            composeRule.onNodeWithTag("picker-text").performImeAction()
-            composeRule.awaitUntil { countTagged("picker-proposal:0") == 1 }
-
-            assertEquals(2, postsTo(server, PROPOSE_PATH).size)
-            assertFalse(errorShown())
-        }
-    }
-
-    @Test
     fun startingShowsWhileAStartRuns() {
         FakeOrreryServer().use { server ->
             val release = CountDownLatch(1)
@@ -318,8 +159,8 @@ class PickerPanelTest {
                 Reply.Message(StartResponse.newBuilder().setId(ANSWERED_ID).build(), 0L)
             }
             try {
-                startTopProposal(server)
-                composeRule.onNodeWithTag("start-starting").assertTextEquals("starting…")
+                startDirectly(server)
+                composeRule.onNodeWithTag("start-starting", useUnmergedTree = true).assertTextEquals("starting…")
                 composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
                 composeRule.onNodeWithTag("start-harness").assertIsNotEnabled()
                 composeRule.onNodeWithTag("start-model").assertIsNotEnabled()
@@ -327,17 +168,15 @@ class PickerPanelTest {
                 release.countDown()
             }
             composeRule.awaitUntil { started.get() != null }
-            assertEquals(0, countTagged("start-starting"))
+            composeRule.onNodeWithTag("start-starting", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
     @Test
     fun blankOrWhitespaceFolderDisablesStart() {
         FakeOrreryServer().use { server ->
-            server.respond(PROPOSE_PATH, ProposeResponse.getDefaultInstance())
             setPanel(server)
-            submit(PROMPT)
-            composeRule.awaitUntil { countTagged("picker-none") == 1 }
+            composeRule.onNodeWithTag("picker-text").performTextInput(PROMPT)
             composeRule.onNodeWithTag("start-submit").assertIsNotEnabled()
 
             composeRule.onNodeWithTag("start-dir").performTextReplacement("   ")
@@ -349,10 +188,10 @@ class PickerPanelTest {
     }
 
     @Test
-    fun startPostsOneStartWithTheProposalsFolderPromptAndIdThenReportsTheAnsweredId() {
+    fun directStartPostsFolderPromptAndIdThenReportsTheAnsweredId() {
         FakeOrreryServer().use { server ->
             server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
-            startTopProposal(server)
+            startDirectly(server)
             composeRule.awaitUntil { started.get() != null }
 
             val starts = postsTo(server, START_PATH)
@@ -372,7 +211,7 @@ class PickerPanelTest {
     fun aRefusedStartShowsItsSentenceAndKeepsThePromptAndTheFolder() {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "server text")
-            startTopProposal(server)
+            startDirectly(server)
             composeRule.awaitUntil { errorShown() }
 
             composeRule.onNodeWithTag("picker-error").assertTextEquals(START_FAILED)
@@ -386,7 +225,7 @@ class PickerPanelTest {
     fun aRefusedStartRetriedPostsTheSameId() {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
-            startTopProposal(server)
+            startDirectly(server)
             composeRule.awaitUntil { errorShown() }
             tap("start-submit")
             composeRule.awaitUntil { startIds(server).size == 2 }
@@ -408,7 +247,7 @@ class PickerPanelTest {
                     Reply.Message(StartResponse.newBuilder().setId(ANSWERED_ID).build(), 0L)
                 }
             }
-            startTopProposal(server)
+            startDirectly(server)
             composeRule.awaitUntil { errorShown() }
             tap("start-submit")
             composeRule.awaitUntil { started.get() != null }
@@ -424,7 +263,7 @@ class PickerPanelTest {
     fun aStartAfterAnEditedPromptKeepsTheFormsId() {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
-            startTopProposal(server)
+            startDirectly(server)
             composeRule.awaitUntil { errorShown() }
             composeRule.onNodeWithTag("picker-text").performTextInput(" now")
             tap("start-submit")
@@ -440,7 +279,6 @@ class PickerPanelTest {
     @Test
     fun aNewFormGetsANewId() {
         FakeOrreryServer().use { server ->
-            server.respond(PROPOSE_PATH, proposalsResponse())
             server.respond(START_PATH, StartResponse.newBuilder().setId(ANSWERED_ID).build())
             val open = mutableStateOf(true)
             composeRule.setContent {
@@ -455,15 +293,13 @@ class PickerPanelTest {
                     )
                 }
             }
-            submit(PROMPT)
-            composeRule.awaitUntil { countTagged("picker-proposal:0") == 1 }
+            fill()
             tap("start-submit")
             composeRule.awaitUntil { started.get() != null }
 
             open.value = true
             composeRule.awaitUntil { countTagged("picker-text") == 1 }
-            submit(PROMPT)
-            composeRule.awaitUntil { countTagged("picker-proposal:0") == 1 }
+            fill()
             tap("start-submit")
             composeRule.awaitUntil { startIds(server).size == 2 }
 
@@ -478,7 +314,7 @@ class PickerPanelTest {
     fun aStartForAnotherFolderAfterARefusedStartKeepsTheFormsId() {
         FakeOrreryServer().use { server ->
             server.fail(START_PATH, Code.FAILED_PRECONDITION, "the folder is not stamped")
-            proposeAndWait(server)
+            fillPanel(server)
             composeRule.onNodeWithText("Director default").assertExists()
             tap("start-harness")
             tap("start-harness:codex")

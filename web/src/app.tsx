@@ -111,6 +111,7 @@ import {
 import { RenameField } from "./renamefield";
 import { Sheet } from "./sheet";
 import { Starter } from "./starter";
+import { startedSession, useStartedSessions } from "./started";
 import { RunningCard, runningPill, runningThingOf, runningTitle } from "./runningcard";
 import { SidePanel } from "./sidepanel";
 import { conversationEnded, steerCallsOf, steererRowOf, steersLive } from "./steer";
@@ -237,7 +238,7 @@ interface PendingTarget {
   id: string;
 }
 
-// The place the Starter opens with: the folder and the host typed into it. Both are absent for the prompt alone.
+// The place the Starter opens with: the folder and the host typed into it. Both are absent for a blank form.
 interface StarterPlace {
   folder?: string;
   host?: string;
@@ -332,6 +333,7 @@ export function App(props: AppProps) {
 }
 
 interface AppProps {
+  onSessionStarted?: (row: Row) => void;
   rowsComplete?: boolean;
   restoredRow?: Row;
   onTargetChanged?: () => void;
@@ -372,7 +374,8 @@ function LiveApp({
   focus,
   restoredRow,
   onTargetChanged,
-  rows: listedRows,
+  rows: inventoryRows,
+  onSessionStarted,
   listProjects = conversationTree,
   answered = true,
   listFailed = false,
@@ -399,6 +402,8 @@ function LiveApp({
   const desktop = useContext(DesktopContext);
   const owner = desktop ? selectedOwner(desktop) : "browser";
   const activeView = !!owner;
+  const local = useStartedSessions(inventoryRows);
+  const listedRows = local.rows;
   // sight is each listed host's entry by name: the page judges each host offline, or says when it was last heard, at its clock.
   const sight = useMemo(() => sightOf(host), [host]);
   // rows are the listed rows, with each row on a host the page judges offline at now marked so. Judged again as the clock moves.
@@ -1873,7 +1878,10 @@ function LiveApp({
       return;
     }
     const target = flat.findIndex((item) => item.key === found.key);
-    if (target >= 0) {
+    if (pending.started && found.kind === "session") {
+      navigated(waitTo)(found.key);
+      if (!wide) openPageAlone();
+    } else if (target >= 0) {
       navigated(moveTo)(target);
     }
   }, [pending, rows, flat, desktop]);
@@ -2039,7 +2047,7 @@ function LiveApp({
     }
   });
 
-  // openStarter opens the Starter with the folder and host given typed, or with neither for the prompt alone, as N and
+  // openStarter opens the Starter with the folder and host given typed, or with neither for a blank form, as N and
   // the inbox's New open it. The palette shuts, since the two are never open together.
   const openStarter = (place: StarterPlace = {}) => {
     setPickerOpen(false);
@@ -4128,8 +4136,16 @@ function LiveApp({
           folder={starter.folder}
           host={starter.host}
           sheet={!wide}
-          onStarted={(session) => {
+          onStarted={(session, machine, directory) => {
             setStarter(null);
+            (onSessionStarted ?? local.add)(startedSession(session, machine, directory, now));
+            if (!desktop) {
+              setView("inbox");
+              setNarrowBy("");
+              setSearchText(null);
+              setOpenedContract(null);
+              setOpenedDesign(null);
+            }
             setPending({ kind: "session", id: session, started: true });
           }}
           onClose={() => setStarter(null)}

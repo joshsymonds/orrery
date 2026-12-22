@@ -89,6 +89,8 @@ class FakeServer {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     if (path.endsWith("/WatchConversation")) {
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      this.calls.push({path, body: JSON.parse(new TextDecoder().decode(bytes.subarray(5)))});
       return new Response(new ReadableStream<Uint8Array>({ start() {} }), {
         status: 200,
         headers: { "content-type": "application/connect+json" },
@@ -243,53 +245,28 @@ function starterOf(container: HTMLElement): HTMLElement {
 
 // starterField is the Starter's text field with the label.
 function starterField(container: HTMLElement, label: string): HTMLInputElement {
-  const field = starterOf(container).querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  const field = starterOf(container).querySelector<HTMLInputElement>(`[aria-label="${label}"]`);
   assert.ok(field, `the Starter has its ${label} field`);
   return field;
 }
 
-// hostChoice is the Starter's host choice, which is drawn once a place is set.
+// hostChoice is the Starter's machine dropdown.
 function hostChoice(container: HTMLElement): HTMLSelectElement {
   const choice = starterOf(container).querySelector<HTMLSelectElement>('select[aria-label="Host"]');
   assert.ok(choice, "the Starter has its host choice");
   return choice;
 }
 
-// proposalRows are the Starter's proposals, each a row of the listbox.
-function proposalRows(container: HTMLElement): HTMLElement[] {
-  return [...starterOf(container).querySelectorAll<HTMLElement>(".starter-list .pick-row")];
-}
-
-// proposeFor types the prompt into the Starter and sends it to Picker.Propose, then waits until count proposals are
-// listed.
-async function proposeFor(signal: AbortSignal, container: HTMLElement, prompt: string, count: number): Promise<void> {
-  await typeIn(starterField(container, "Prompt"), prompt);
-  await pressIn(starterField(container, "Prompt"), "Enter");
-  await untilTurn(signal, () => proposalRows(container).length === count, "the proposals are listed");
-}
-
-test("HostsWebStarter app: N and New open the Starter with the prompt first, and no folder or host yet", (t) =>
-  withApp(t.signal, async ({ container, server }) => {
-    await nav.control('.inbox-head button[title="Start a session, or find one"]');
-    const starter = starterOf(container);
-    assertSame(document.activeElement, starterField(container, "Prompt"), "the prompt has focus");
-    assertNone(starter.querySelector('input[aria-label="Folder"]'), "no folder is drawn before a Propose");
-    assertNone(starter.querySelector('select[aria-label="Host"]'), "no host is drawn before a Propose");
-    assert.equal(starter.querySelector(".inote")?.textContent, "Press ⏎ and Orrery proposes where to run it.");
-    assertNone(dialogNamed(container, "New session"), "N opens the Starter and not the finder");
-    assert.deepEqual(server.callsTo(proposePath), [], "opening the Starter proposes nothing");
-    assert.deepEqual(server.callsTo(startPath), [], "opening the Starter starts nothing");
-
+test("Starter opens the machine, directory and first prompt together", t =>
+  withApp(t.signal, async ({container, server}) => {
+    await click(newButton(container));
+    assertSame(document.activeElement, starterField(container, "Folder"), "directory has focus");
+    assert.equal(hostChoice(container).value, "box");
+    assert.equal(starterField(container, "Prompt").value, "");
+    assert.deepEqual(server.callsTo(proposePath), []);
+    assert.deepEqual(server.callsTo(startPath), []);
     await pressIn(starterField(container, "Prompt"), "Escape");
     assertNone(dialogNamed(container, "Start a session"), "Escape closes the Starter");
-
-    await click(newButton(container));
-    assert.equal(
-      starterOf(container).querySelector(".inote")?.textContent,
-      "Press ⏎ and Orrery proposes where to run it.",
-      "New opens the prompt first",
-    );
-    assertNone(starterOf(container).querySelector('input[aria-label="Folder"]'), "New draws no folder yet");
   }));
 
 test("HostsWebStarter app: a finder folder row opens the Starter with that folder typed on the serving host", (t) =>
@@ -324,10 +301,18 @@ for (const desktop of [false, true]) {
       if (desktop) await untilTurn(t.signal, () => !!container.querySelector(".inbox-head"), "Inbox mounted");
       const tab = container.querySelector("[data-tab]")?.getAttribute("data-tab");
       if (desktop) assert.ok(tab);
-      server.replies.set(proposePath, { proposals: [{ host: "dock", dir: webDir }] });
+      server.replies.set("/orrery.v1.Host/Status", { hosts: [{name:"dock",reachable:true,folders:[webDir]}] });
       server.replies.set(startPath, { id: "sess-new" });
       await nav.control('.inbox-head button[title="Start a session, or find one"]');
-      await proposeFor(t.signal, container, "build the web page", 1);
+      await act(() => {
+        const host = hostChoice(container);
+        host.value = "dock";
+        host.dispatchEvent(new Event("change", {bubbles:true}));
+      });
+      await typeIn(starterField(container, "Folder"), "web");
+      await untilTurn(t.signal, () => !!container.querySelector(".starter-list .pick-row"), "remote directory");
+      await click(one(container, ".starter-list .pick-row"));
+      await typeIn(starterField(container, "Prompt"), "build the web page");
       await click(buttonIn(container, '[role="dialog"][aria-label="Start a session"]', "Start the session"));
       await untilTurn(t.signal, () => dialogNamed(container, "Start a session") === null, "the start closes the Starter");
 
@@ -337,7 +322,10 @@ for (const desktop of [false, true]) {
       assert.equal(start.body.host, "dock", "the host is sent");
       assert.equal(start.body.prompt, "build the web page", "the prompt is sent");
       assert.match(String(start.body.id), /^[0-9a-f]{32}$/, "the start id is 32 lowercase hex digits");
-      if (!desktop) assert.equal(cursorKey(container), "a", "the started session's row is not in the list yet");
+      assert.deepEqual(server.callsTo(proposePath), []);
+      const watches = () => server.callsTo("/orrery.v1.Sessions/WatchConversation").filter(c => c.body.id === "sess-new");
+      await untilTurn(t.signal, () => watches().length > 0, "session streams before the inbox lists it");
+      if (!desktop) assert.equal(cursorKey(container), "session:sess-new");
 
       const started = row({
         key: "session:sess-new",
@@ -352,6 +340,7 @@ for (const desktop of [false, true]) {
         seen: 500,
       });
       await show([...apiRows(), started]);
+      assert.equal(watches().length, 1, "the list handoff keeps the reader");
       if (desktop) {
         await untilTurn(t.signal, () => !!container.querySelector('.dt-view:not([hidden]) [data-desktop-list="hidden"]'),
           "the conversation fills the tab without an Inbox sidebar");
@@ -363,29 +352,6 @@ for (const desktop of [false, true]) {
       }
     }, undefined, desktop));
 }
-
-test("HostsWebStarter app: a host that does not answer is in neither the proposals nor the host choice", (t) =>
-  withApp(t.signal, async ({ container, server }) => {
-    server.replies.set(proposePath, {
-      proposals: [
-        { host: "brine", dir: "/work/ops" },
-        { host: "dock", dir: webDir },
-      ],
-    });
-    await nav.control('.inbox-head button[title="Start a session, or find one"]');
-    await proposeFor(t.signal, container, "build the web page", 1);
-
-    assert.equal(
-      one(proposalRows(container)[0], ".t").textContent,
-      webDir,
-      "the proposal on the reachable host is listed",
-    );
-    assert.deepEqual(
-      [...hostChoice(container).options].map((option) => option.value),
-      ["box", "dock"],
-      "brine is not offered as a host",
-    );
-  }));
 
 test("HostsWebStarter app: under 760px the Starter is a sheet", (t) =>
   withApp(

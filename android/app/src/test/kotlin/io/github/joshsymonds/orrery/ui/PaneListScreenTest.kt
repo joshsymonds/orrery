@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.connectrpc.Code
@@ -26,13 +25,10 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ListHeadlessResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.StartProposal
 import io.github.joshsymonds.orrery.gen.orrery.v1.StartResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -115,10 +111,6 @@ class PaneListScreenTest {
                 .setQuestion("Proceed with the synthetic plan?")
                 .setNewestReply(NOW - 60),
         )
-        .build()
-
-    private fun proposalResponse(): ProposeResponse = ProposeResponse.newBuilder()
-        .addProposals(StartProposal.newBuilder().setHost(HOST).setDir(BETA))
         .build()
 
     // %1 changed after it was last seen but its newest reply is older, so it is read: no dot.
@@ -344,19 +336,18 @@ class PaneListScreenTest {
     fun newButtonOpensTheStarterAndAStartOpensItsSession() {
         FakeOrreryServer().use { server ->
             server.respond(PANES_LIST, panesBody())
-            server.respond(PICKER_PROPOSE, proposalResponse())
             server.respond(CONTROL_START, StartResponse.newBuilder().setId(STARTED_ID).build())
             setScreen(server)
             awaitRow("%1")
 
             composeRule.onNodeWithTag("picker-new").performClick()
             composeRule.onNodeWithTag("picker-text").performTextInput("beta")
-            composeRule.onNodeWithTag("picker-text").performImeAction()
-            composeRule.awaitUntil { countNodes(hasTestTag("picker-proposal:0")) == 1 }
+            composeRule.onNodeWithTag("start-dir").performTextInput(BETA)
             composeRule.onNodeWithTag("start-submit").performSemanticsAction(SemanticsActions.OnClick)
             composeRule.awaitUntil { startedSession.get() != null }
 
             assertEquals(STARTED_ID, startedSession.get())
+            assertTrue(server.requests.none { it.rawPath == PICKER_PROPOSE })
             assertEquals(0, countNodes(hasTestTag("picker-text")))
         }
     }

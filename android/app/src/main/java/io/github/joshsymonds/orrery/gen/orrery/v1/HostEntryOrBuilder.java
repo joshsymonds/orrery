@@ -256,4 +256,49 @@ public interface HostEntryOrBuilder extends
    * <code>repeated .orrery.v1.HostRecentReading recent = 15 [json_name = "recent"];</code>
    */
   int getRecentCount();
+
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @return A list containing the folders.
+   */
+  java.util.List<java.lang.String>
+      getFoldersList();
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @return The count of folders.
+   */
+  int getFoldersCount();
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param index The index of the element to return.
+   * @return The folders at the given index.
+   */
+  java.lang.String getFolders(int index);
+  /**
+   * <pre>
+   * Session roots and directories from this reachable host's latest heartbeat, when requested.
+   * These are suggestions. Control.Start still validates the path on the selected host.
+   * </pre>
+   *
+   * <code>repeated string folders = 16 [json_name = "folders"];</code>
+   * @param index The index of the element to return.
+   * @return The folders at the given index.
+   */
+  com.google.protobuf.ByteString
+      getFoldersBytes(int index);
 }

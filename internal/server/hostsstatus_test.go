@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -310,6 +311,40 @@ func (c *statusClock) Advance(d time.Duration) {
 		waiter.fire <- time.Time{}
 	}
 	c.waiters = pending
+}
+
+func TestHostsStatusFoldersAreOptInAndHostScoped(t *testing.T) {
+	t.Parallel()
+	path := seedReports(t,
+		controllerReport("/home/local"),
+		storedReport{host: statusHostB, heard: reportNow(), heartbeat: &fleetv1.Heartbeat{
+			Roots: []string{"/work"}, Folders: []string{"/work/tool", "/work", "/work/a"},
+		}},
+		storedReport{host: statusHostC, heard: time.Unix(reportStaleUnix, 0), heartbeat: statusHeartbeat("/offline")},
+	)
+	handler := statusHandler(t, server.Config{
+		HostName: routingController, Hosts: []string{statusHostB, statusHostC},
+		Sessions: store.NewReader(path), Now: reportNow,
+	})
+	for _, entry := range statusEntries(t, handler) {
+		if len(entry.GetFolders()) != 0 {
+			t.Fatalf("ordinary status included folders for %q", entry.GetName())
+		}
+	}
+	req := connect.NewRequest(&orreryv1.HostStatusRequest{IncludeFolders: true})
+	resp, err := hostClient(t, handler).Status(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"/home/local"}, {"/work", "/work/a", "/work/tool"}, nil}
+	if len(resp.Msg.GetHosts()) != len(want) {
+		t.Fatalf("hosts = %v", resp.Msg.GetHosts())
+	}
+	for i, entry := range resp.Msg.GetHosts() {
+		if !slices.Equal(entry.GetFolders(), want[i]) {
+			t.Errorf("%s folders = %v, want %v", entry.GetName(), entry.GetFolders(), want[i])
+		}
+	}
 }
 
 // TestHostsStatusListsEveryHost answers Host.Status over a controller and two hosts.toml hosts whose reports are

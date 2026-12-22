@@ -79,7 +79,7 @@ export function inboxWords(entry: HostEntry | undefined, now: number): string {
 }
 
 // liveHosts is the names of the listed hosts that the page judges live at now, in the order the status lists them. The
-// Starter is given these, so it offers no host and proposes no folder on a host offline on the page's clock.
+// Starter uses these names to restrict directory suggestions to machines that are online.
 export function liveHosts(status: HostStatusResponse | null, now: number): string[] {
   return (status?.hosts ?? []).filter((host) => !hostOffline(host, now)).map((host) => host.name);
 }

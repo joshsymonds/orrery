@@ -9,4 +9,14 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 public interface HostStatusRequestOrBuilder extends
     // @@protoc_insertion_point(interface_extends:orrery.v1.HostStatusRequest)
     com.google.protobuf.MessageLiteOrBuilder {
+
+  /**
+   * <pre>
+   * Include the directory inventory for session creation. Ordinary status reads omit it.
+   * </pre>
+   *
+   * <code>bool include_folders = 1 [json_name = "includeFolders"];</code>
+   * @return The includeFolders.
+   */
+  boolean getIncludeFolders();
 }

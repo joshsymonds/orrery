@@ -5018,7 +5018,7 @@ function starterOf(container: HTMLElement): HTMLElement | null {
 
 // starterField is the Starter's field with the label, which the Starter draws while it is open.
 function starterField(container: HTMLElement, label: string): HTMLInputElement {
-  const field = starterOf(container)?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  const field = starterOf(container)?.querySelector<HTMLInputElement>(`[aria-label="${label}"]`);
   assert.ok(field, `the Starter has its ${label} field`);
   return field;
 }
@@ -5032,21 +5032,21 @@ async function typeStarterPrompt(container: HTMLElement, text: string): Promise<
   });
 }
 
-test("Starter: a started session takes the cursor once its row arrives in a later render", (t) =>
+test("Starter: a started session streams immediately and keeps the cursor when its row arrives", (t) =>
   withApp(t.signal, { host: boxHost }, async (container, fake) => {
-    fake.replies.set(proposePath, [{ proposals: [{ host: "box", dir: "/work/web" }] }]);
     fake.replies.set(startSessionPath, [{ id: "sess-new" }]);
     await clickElement(newButton(container));
     await typeStarterPrompt(container, "build the web page");
-    await pressIn(starterField(container, "Prompt"), "Enter");
-    await untilTurn(
-      t.signal,
-      () => starterOf(container)?.querySelectorAll(".starter-list .pick-row").length === 1,
-      "the proposal is listed",
-    );
+    await act(() => {
+      const folder = starterField(container, "Folder");
+      folder.value = "/work/web";
+      folder.dispatchEvent(new Event("input", {bubbles:true}));
+    });
     await clickButton(container, '[role="dialog"][aria-label="Start a session"]', "Start the session");
     await untilTurn(t.signal, () => starterOf(container) === null, "the start closes the Starter");
-    assert.equal(cursorKey(container), "a", "the started session's row is not in the list yet");
+    await untilTurn(t.signal, () => fake.callsTo(sessionWatchPath).some(call => call.body.id === "sess-new"), "new session stream");
+    assert.equal(fake.callsTo(proposePath).length, 0);
+    assert.equal(cursorKey(container), "session:sess-new");
 
     const started = row({
       key: "session:sess-new",

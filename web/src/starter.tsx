@@ -1,206 +1,153 @@
-// Starter: starting a session, a prompt first, then the host and folder it runs in. The prompt goes to Picker.Propose, whose
-// proposals are a dropdown under it; choosing one sets the host and folder below, and typing a folder or choosing a host
-// closes the dropdown. Only the reachable hosts are offered, so a proposal on any other host is dropped.
-
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-
-import * as actions from "./actions";
-import type { Clients } from "./actions";
-import type { StartProposal } from "./gen/orrery/v1/orrery_pb";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { start as startSession, newStartId, type Clients } from "./actions";
+import type { HostEntry } from "./gen/orrery/v1/orrery_pb";
 import { harnesses } from "./harness";
-import { HostLabel } from "./hostlabel";
 import { Icon } from "./glyphs";
 
-// The one line a refused or failed Start leaves. It never shows the server's text.
-const startFailedText = "The session did not start.";
-
-// The one line a failed Propose leaves. It never shows the server's text.
-const proposeFailedText = "The proposals did not come back. Your prompt is kept.";
-
-// Phase is the Starter's state: the prompt before any Propose, the wait for one, the proposals it answered with, none
-// that fit, a failed Propose, or a place typed by hand, which is also the state a Starter opens in when it is given one.
-type Phase = "prompt" | "loading" | "several" | "none" | "failed" | "typed";
-
-// Starter draws starting a session: a prompt field, then the place it runs, a host and a folder. ⏎ in the prompt sends
-// it to Picker.Propose, and the answer's proposals on reachable hosts are a listbox under the prompt, the top one
-// preselected and set as the host and folder below. Choosing another proposal sets them; typing a folder or choosing a
-// host closes the listbox. Start is on once the prompt has words and there is a folder. It sends the host, the folder,
-// the prompt, optional harness and model, and the form's start id to Control.Start, and onStarted receives the session it
-// started. A refused or failed Start keeps everything and shows the fixed line.
-// Escape closes it through onClose. A folder and a host given open the Starter with them typed.
 export function Starter({
-  clients,
-  hosts,
-  folder,
-  host,
-  sheet,
-  onStarted,
-  onClose,
+  clients, hosts, folder, host, sheet, onStarted, onClose,
 }: {
   clients: Clients;
   hosts: string[];
   folder?: string;
   host?: string;
   sheet: boolean;
-  onStarted: (session: string) => void;
+  onStarted: (session: string, host: string, folder: string) => void;
   onClose: () => void;
 }): JSX.Element {
   const [prompt, setPrompt] = useState("");
-  const [phase, setPhase] = useState<Phase>(folder !== undefined || host !== undefined ? "typed" : "prompt");
-  const [proposals, setProposals] = useState<StartProposal[]>([]);
-  const [current, setCurrent] = useState(0);
-  const [chosenHost, setChosenHost] = useState(host !== undefined && hosts.includes(host) ? host : (hosts[0] ?? ""));
-  const [chosenFolder, setChosenFolder] = useState(folder ?? "");
+  const [machine, setMachine] = useState(host || hosts[0] || "");
+  const [directory, setDirectory] = useState(folder ?? "");
+  const [inventory, setInventory] = useState<HostEntry[]>([]);
+  const [readFailed, setReadFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [active, setActive] = useState(-1);
   const [harness, setHarness] = useState("");
   const [model, setModel] = useState("");
-  const [startId] = useState(() => actions.newStartId());
+  const [startId] = useState(newStartId);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const message = useRef<HTMLTextAreaElement>(null);
+  const list = useId();
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    (folder ? message : input).current?.focus();
+    const cancel = new AbortController();
+    setReadFailed(false);
+    void clients.host.status({ includeFolders: true }, { signal: cancel.signal }).then(status => {
+      if (!cancel.signal.aborted) setInventory(status.hosts);
+    }, () => { if (!cancel.signal.aborted) setReadFailed(true); });
+    return () => cancel.abort();
+  }, [clients]);
 
-  // propose sends the prompt to Picker.Propose and places the answer. A proposal on a host that is not reachable is
-  // dropped; the top of those left is chosen, and none left says so with the folder cleared for typing.
-  const propose = () => {
-    if (phase === "loading" || prompt.trim() === "") {
-      return;
-    }
-    setPhase("loading");
-    void actions.propose(clients, prompt).then(
-      (answer) => {
-        const fitting = answer.filter((proposal) => hosts.includes(proposal.host));
-        const top = fitting[0];
-        setProposals(fitting);
-        setCurrent(0);
-        if (top === undefined) {
-          setChosenFolder("");
-          setPhase("none");
-        } else {
-          setChosenHost(top.host);
-          setChosenFolder(top.dir);
-          setPhase("several");
-        }
-      },
-      () => setPhase("failed"),
-    );
+  // An explicit project host stays selected even when offline. Never silently run its path elsewhere.
+  const machines = hosts;
+  const chosen = machine || machines[0] || "";
+  const available = machines.includes(chosen);
+  const folders = (name: string) => inventory.find(entry => entry.name === name)?.folders ?? [];
+  const query = directory.trim().toLowerCase();
+  const prefix = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLowerCase().startsWith(query);
+  const options = editing && available ? folders(chosen).filter(path => path.toLowerCase().includes(query))
+    .sort((a, b) => Number(prefix(b)) - Number(prefix(a))) : [];
+  const choose = (path: string) => {
+    setDirectory(path);
+    setEditing(false);
+    message.current?.focus();
   };
-
-  // choose sets the host and folder to the proposal at index, and keeps the listbox open.
-  const choose = (index: number, proposal: StartProposal) => {
-    setCurrent(index);
-    setChosenHost(proposal.host);
-    setChosenFolder(proposal.dir);
-  };
-
-  const canStart = phase !== "loading" && prompt.trim() !== "" && chosenFolder.trim() !== "";
-
-  // start sends the chosen host, the folder, the prompt and the start id to Control.Start.
+  const canStart = available && prompt.trim() !== "" && directory.startsWith("/") && !starting;
+  const submitting = useRef(false);
   const start = () => {
-    if (starting || !canStart) {
-      return;
-    }
+    if (!canStart || submitting.current) return;
+    submitting.current = true;
     setStarting(true);
     setStartError("");
-    const overrides = { harness, model: model.trim() };
-    void actions.start(clients, chosenFolder.trim(), prompt, startId, chosenHost, overrides).then(
-      (session) => {
-        setStarting(false);
-        onStarted(session);
-      },
+    void startSession(clients, directory, prompt, startId, chosen, { harness, model: model.trim() }).then(
+      session => onStarted(session, chosen, directory),
       () => {
+        submitting.current = false;
         setStarting(false);
-        setStartError(startFailedText);
+        setStartError("The session did not start.");
       },
     );
   };
-
-  // onKey closes the Starter on Escape.
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      onClose();
-    }
+    if (event.key === "Escape" && !starting) onClose();
   };
-
-  const dropdown =
-    phase === "prompt" ? (
-      <p class="inote">Press ⏎ and Orrery proposes where to run it.</p>
-    ) : phase === "loading" ? (
-      <p class="inote">Finding where to run it…</p>
-    ) : phase === "several" ? (
-      <div class="starter-list" role="listbox" aria-label="Proposals">
-        {proposals.map((proposal, index) => {
-          const isCurrent = index === current;
-          return (
-            <button
-              key={index}
-              type="button"
-              role="option"
-              aria-selected={isCurrent}
-              class={isCurrent ? "pick-row cur" : "pick-row"}
-              onClick={() => choose(index, proposal)}
-            >
-              <span class="k">start in</span>
-              <span class="t">{proposal.dir}</span>
-              <HostLabel name={proposal.host} />
-            </button>
-          );
-        })}
-      </div>
-    ) : phase === "none" ? (
-      <p class="inote">No reachable host has a folder that fits this. Choose a host and type a folder.</p>
-    ) : phase === "failed" ? (
-      <p class="inote error" role="alert">
-        {proposeFailedText}
-      </p>
-    ) : null;
-
-  const place =
-    phase === "prompt" || phase === "loading" ? null : (
+  const body = (
+    <>
       <div class="starter-place">
-        <div class="form-row">
-          <span class="t-label">Host</span>
-          <label class="field host-choice">
+        <label class="form-row">
+          <span class="t-label">Machine</span>
+          <span class="field host-choice">
             <Icon name="host" />
-            <select
-              value={chosenHost}
-              aria-label="Host"
-              onChange={(event) => {
-                setChosenHost(event.currentTarget.value);
-                setPhase("typed");
-              }}
-            >
-              {hosts.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+            <select aria-label="Host" value={chosen} disabled={starting}
+              onChange={event => {
+                const name = event.currentTarget.value;
+                if (directory.startsWith("/") && !folders(name).includes(directory)) setDirectory("");
+                setMachine(name);
+                setActive(-1);
+                input.current?.focus();
+              }}>
+              {!available && <option disabled value={chosen}>{chosen ? chosen + " (offline)" : "No live machines"}</option>}
+              {machines.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
-          </label>
-        </div>
+          </span>
+        </label>
         <div class="form-row">
-          <span class="t-label">Folder</span>
-          <label class="field">
-            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2 4h4l1.5 1.5H14v7H2z" />
-            </svg>
-            <input
-              value={chosenFolder}
-              placeholder="A folder on that host"
-              aria-label="Folder"
-              onInput={(event) => {
-                setChosenFolder(event.currentTarget.value);
-                setPhase("typed");
-              }}
-            />
-          </label>
+          <span class="t-label">Directory</span>
+          <div class="field">
+            <input ref={input} role="combobox" aria-label="Folder" aria-autocomplete="list"
+              aria-expanded={options.length > 0} aria-controls={list}
+              aria-activedescendant={options[active] ? list + "-" + active : undefined}
+              value={directory} disabled={starting} autoComplete="off" spellcheck={false}
+              placeholder="Search folders or enter an absolute path"
+              onFocus={() => { setEditing(true); setActive(-1); }}
+              onBlur={() => setEditing(false)}
+              onInput={event => { setEditing(true); setDirectory(event.currentTarget.value); setActive(-1); }}
+              onKeyDown={event => {
+                if (event.isComposing) return;
+                if (options.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                  event.preventDefault();
+                  const next = event.key === "ArrowDown" ? (active + 1) % options.length :
+                    active <= 0 ? options.length - 1 : active - 1;
+                  setActive(next);
+                  document.getElementById(list + "-" + next)?.scrollIntoView?.({ block: "nearest" });
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  const path = options[active] ?? (directory.startsWith("/") ? directory : options[0]);
+                  if (path) choose(path);
+                }
+              }} />
+          </div>
+          {options.length > 0 && (
+            <div id={list} class="starter-list" role="listbox" aria-label="Directories">
+              {options.map((path, i) => (
+                <button key={path} type="button" role="option" id={list + "-" + i} aria-selected={i === active}
+                  class={i === active ? "pick-row cur" : "pick-row"} tabIndex={-1}
+                  onMouseDown={event => event.preventDefault()} onClick={() => choose(path)}>
+                  <span class="t">{path.slice(path.lastIndexOf("/") + 1)}</span>
+                  <span class="n">{path}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {editing && query && !options.length && !directory.startsWith("/") && !readFailed &&
+            <span class="inote">Choose a directory or enter an absolute path.</span>}
+          {readFailed && <span class="inote">Directory list unavailable. Enter a full path.</span>}
         </div>
-        {phase === "typed" && chosenHost !== "" && (
-          <p class="inote">The folder is checked on {chosenHost} when the session starts.</p>
-        )}
+        <label class="form-row">
+          <span class="t-label">First prompt</span>
+          <textarea class="field area" aria-label="Prompt" rows={3} ref={message} value={prompt}
+            disabled={starting} onInput={event => setPrompt(event.currentTarget.value)}
+            onKeyDown={event => {
+              if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
+                event.preventDefault();
+                start();
+              }
+            }} />
+        </label>
         <div class="starter-engine">
           <label class="form-row">
             <span class="t-label">Harness</span>
@@ -232,49 +179,14 @@ export function Starter({
           </label>
         </div>
       </div>
-    );
-
-  const body = (
-    <>
-      <label class="field">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 10l3.5 3.5" />
-        </svg>
-        <input
-          ref={inputRef}
-          value={prompt}
-          placeholder="What should it do? Say it in your words"
-          aria-label="Prompt"
-          onInput={(event) => setPrompt(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
-              event.preventDefault();
-              propose();
-            }
-          }}
-        />
-        {phase === "loading" ? <span class="count">asking…</span> : <kbd>⏎</kbd>}
-      </label>
-      {dropdown}
-      {place}
       <div class="foot">
-        {phase === "failed" && (
-          <button type="button" class="act" onClick={propose}>
-            Try again
-          </button>
-        )}
+        <span class="inote">Shift + Enter for a new line</span>
         <span class="end">
           {starting && <span class="inote">starting…</span>}
-          <button type="button" class="act primary" disabled={starting || !canStart} onClick={start}>
-            Start the session
-          </button>
+          <button type="button" class="act primary" disabled={!canStart} onClick={start}>Start the session</button>
         </span>
       </div>
-      {startError !== "" && (
-        <p class="inote error" role="alert">
-          {startError}
-        </p>
-      )}
+      {startError && <p class="inote error" role="alert">{startError}</p>}
     </>
   );
 
@@ -283,6 +195,7 @@ export function Starter({
       <section class="sheet" role="dialog" aria-label="Start a session" onKeyDown={onKey}>
         <div class="sheet-head">
           <b>Start a session</b>
+          <button type="button" class="act" onClick={onClose} disabled={starting}>Close</button>
         </div>
         <div class="sheet-body">{body}</div>
       </section>
@@ -292,7 +205,7 @@ export function Starter({
       <section class="panel" role="dialog" aria-label="Start a session" onKeyDown={onKey}>
         <div class="head">
           <h2 class="t-title">Start a session</h2>
-          <button type="button" aria-label="Close" title="Close  esc" onClick={onClose}>
+          <button type="button" aria-label="Close" title="Close  esc" onClick={onClose} disabled={starting}>
             <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />
             </svg>

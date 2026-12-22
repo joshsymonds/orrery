@@ -6922,11 +6922,13 @@ func (x *PullQueuedResponse) GetText() string {
 	return ""
 }
 
-// HostStatusRequest asks for the host's status. It has no fields.
+// HostStatusRequest asks for the host's status.
 type HostStatusRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Include the directory inventory for session creation. Ordinary status reads omit it.
+	IncludeFolders bool `protobuf:"varint,1,opt,name=include_folders,json=includeFolders,proto3" json:"include_folders,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HostStatusRequest) Reset() {
@@ -6957,6 +6959,13 @@ func (x *HostStatusRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use HostStatusRequest.ProtoReflect.Descriptor instead.
 func (*HostStatusRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *HostStatusRequest) GetIncludeFolders() bool {
+	if x != nil {
+		return x.IncludeFolders
+	}
+	return false
 }
 
 // HostStatusResponse carries the host's name and its stats.
@@ -7142,7 +7151,10 @@ type HostEntry struct {
 	// The host's network, from its newest reading. Unset when the host has sent no reading with one.
 	Net *HostNet `protobuf:"bytes,14,opt,name=net,proto3" json:"net,omitempty"`
 	// The host's recent readings, oldest first, each with the time it was taken. Empty when the host has sent none.
-	Recent        []*HostRecentReading `protobuf:"bytes,15,rep,name=recent,proto3" json:"recent,omitempty"`
+	Recent []*HostRecentReading `protobuf:"bytes,15,rep,name=recent,proto3" json:"recent,omitempty"`
+	// Session roots and directories from this reachable host's latest heartbeat, when requested.
+	// These are suggestions. Control.Start still validates the path on the selected host.
+	Folders       []string `protobuf:"bytes,16,rep,name=folders,proto3" json:"folders,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7278,6 +7290,13 @@ func (x *HostEntry) GetNet() *HostNet {
 func (x *HostEntry) GetRecent() []*HostRecentReading {
 	if x != nil {
 		return x.Recent
+	}
+	return nil
+}
+
+func (x *HostEntry) GetFolders() []string {
+	if x != nil {
+		return x.Folders
 	}
 	return nil
 }
@@ -9578,8 +9597,9 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\"(\n" +
 	"\x12PullQueuedResponse\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\x13\n" +
-	"\x11HostStatusRequest\"\x9e\x01\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"<\n" +
+	"\x11HostStatusRequest\x12'\n" +
+	"\x0finclude_folders\x18\x01 \x01(\bR\x0eincludeFolders\"\x9e\x01\n" +
 	"\x12HostStatusResponse\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12)\n" +
 	"\x05stats\x18\x02 \x03(\v2\x13.orrery.v1.HostStatR\x05stats\x12\x1d\n" +
@@ -9592,7 +9612,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\apercent\x18\x03 \x01(\x01H\x00R\apercent\x88\x01\x01\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\tR\x05levelB\n" +
 	"\n" +
-	"\b_percent\"\xac\x04\n" +
+	"\b_percent\"\xc6\x04\n" +
 	"\tHostEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fload_percent\x18\x02 \x01(\x01R\vloadPercent\x12%\n" +
@@ -9609,7 +9629,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x06memory\x18\f \x01(\v2\x15.orrery.v1.HostMemoryR\x06memory\x12'\n" +
 	"\x04disk\x18\r \x01(\v2\x13.orrery.v1.HostDiskR\x04disk\x12$\n" +
 	"\x03net\x18\x0e \x01(\v2\x12.orrery.v1.HostNetR\x03net\x124\n" +
-	"\x06recent\x18\x0f \x03(\v2\x1c.orrery.v1.HostRecentReadingR\x06recent\",\n" +
+	"\x06recent\x18\x0f \x03(\v2\x1c.orrery.v1.HostRecentReadingR\x06recent\x12\x18\n" +
+	"\afolders\x18\x10 \x03(\tR\afolders\",\n" +
 	"\aHostCpu\x12!\n" +
 	"\fbusy_percent\x18\x01 \x01(\x01R\vbusyPercent\"p\n" +
 	"\n" +
