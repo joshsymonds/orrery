@@ -20,6 +20,7 @@ type durableSteps struct {
 	history       string
 	indexes       int
 	changeHistory bool
+	focusKeys     bool
 	lastPrompt    string
 	indexErr      error
 }
@@ -48,6 +49,9 @@ func (d *durableSteps) ReadProofs(
 	switch q.GetContext().GetSection() {
 	case "index":
 		d.indexes++
+		if d.focusKeys && d.indexes > 2 {
+			return nil, errors.New("repeated index lookup without new facts")
+		}
 		if d.indexErr != nil {
 			return nil, d.indexErr
 		}
@@ -60,6 +64,9 @@ func (d *durableSteps) ReadProofs(
 	}
 	page, err := d.witnessSteps.ReadProofs(ctx, a, q)
 	if entries := page.GetContext().GetEntries(); d.history != "" && len(entries) > 0 {
+		if d.focusKeys {
+			entries[0].Key = "focus-for-" + a.PromptSession
+		}
 		entries[0].GetHistory().Failure = d.history
 		if d.changeHistory {
 			d.history = "another failed command"
@@ -306,6 +313,20 @@ func TestProofAnswerNeedsSameQuestion(t *testing.T) {
 	})
 }
 
+func TestProofSelectionFocus(t *testing.T) {
+	t.Parallel()
+	f := newAdoptFixture("selection")
+	f.steps.focusKeys, f.steps.history = true, "control"
+	for range 2 {
+		if _, err := f.ask(t); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.steps.starts != 1 || f.steps.indexes != 1 || !strings.Contains(f.steps.lastPrompt, "focus-for-") {
+		t.Fatalf("starts %d indexes %d prompt %s", f.steps.starts, f.steps.indexes, f.steps.lastPrompt)
+	}
+}
+
 func TestProofSelectionSnapshot(t *testing.T) {
 	t.Parallel()
 	f := newAdoptFixture("selection")
@@ -317,8 +338,14 @@ func TestProofSelectionSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if f.steps.starts != 1 || f.steps.indexes != 2 || !strings.Contains(f.steps.lastPrompt, "another failed command") || strings.Contains(f.steps.lastPrompt, "initial cost") {
-		t.Fatalf("selection and replay started %d verifiers and pinned %d indexes: %s", f.steps.starts, f.steps.indexes, f.steps.lastPrompt)
+	if f.steps.starts != 1 || f.steps.indexes != 2 || !strings.Contains(f.steps.lastPrompt, "another failed command") ||
+		strings.Contains(f.steps.lastPrompt, "initial cost") {
+		t.Fatalf(
+			"selection and replay started %d verifiers and pinned %d indexes: %s",
+			f.steps.starts,
+			f.steps.indexes,
+			f.steps.lastPrompt,
+		)
 	}
 }
 

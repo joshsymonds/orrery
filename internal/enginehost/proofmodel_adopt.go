@@ -97,6 +97,11 @@ func (m ProofModel) selectionHistory(ctx context.Context, change string) (*v1.Pr
 func historyFacts(page *v1.ProofsGetResponse) *v1.ProofsGetResponse {
 	facts := proto.CloneOf(page)
 	facts.Snapshot = ""
+	// Focus keys are issued to the recipient of the page. Compare the
+	// entries themselves and keep the verifier's own keys in its prompt.
+	for _, entry := range facts.GetContext().GetEntries() {
+		entry.Key = ""
+	}
 	if facts.Continuation != "" {
 		facts.Continuation = "more"
 	}

@@ -235,7 +235,7 @@ func TestFlightRefusedStartServesOn(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit code = %d, want %d; stderr %q", code, exitOK, stderr.String())
 	}
-	for _, phase := range []string{"desk", "notice log", "flight recorder", "clock"} {
+	for _, phase := range []string{"desk", "notice log", "flight recorder", "clock", "signals"} {
 		if !strings.Contains(stderr.String(), fmt.Sprintf("phase=%q step=done", phase)) &&
 			!strings.Contains(stderr.String(), "phase="+phase+" step=done") {
 			t.Errorf("shutdown omitted %s", phase)

@@ -285,6 +285,7 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)
 	}
+	var stale string
 	for {
 		if err := ctx.Err(); err != nil {
 			return zero, err
@@ -299,10 +300,14 @@ func (m ProofModel) ask(
 		if m.lookupOnly {
 			return zero, proof.ErrMissingProgress
 		}
+		if stale != "" && question.step == stale {
+			return zero, proof.ErrStale
+		}
 		start, err := m.prepare(ctx, judgment, instruction, question)
 		if errors.Is(err, errSelectionMoved) {
 			// Recompute the identity and check for an existing answer before
-			// starting anything. All authority and snapshot errors still stop.
+			// starting anything. Without changed facts, fail stale.
+			stale = question.step
 			continue
 		}
 		if err != nil {

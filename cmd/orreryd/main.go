@@ -365,8 +365,8 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	opts.notifySocket = notifySocket
 	opts.started = start
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	defer shutdownPhase(logger, "signals", stop)
 	// The clock is the one value orreryd reads its intervals from: the wall clock, unless ORRERY_CLOCK names a driven
 	// clock. A clock that cannot be opened fails the start, and a driven clock is closed as run returns.
 	clk, err := clock.FromEnv(getenv)
