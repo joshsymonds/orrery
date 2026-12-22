@@ -69,8 +69,22 @@ func newRegressionExample() *regressionExample {
 				Closures: []*v1.EpicClosure{{Round: 1, Step: "closure-1", Result: "closed", Reason: "At " + c2}},
 			}},
 			Releases: []*v1.EpicReleaseRun{
-				{Part: "review", Attempt: 0, Step: regressionReviewer, Head: c2, End: "engine_restarted", Reason: regressionLost},
-				{Part: "review", Attempt: 1, Step: regressionReviewer, Head: c2, End: "gate_failed", Reason: "refused: " + second},
+				{
+					Part:    "review",
+					Attempt: 0,
+					Step:    regressionReviewer,
+					Head:    c2,
+					End:     "engine_restarted",
+					Reason:  regressionLost,
+				},
+				{
+					Part:    "review",
+					Attempt: 1,
+					Step:    regressionReviewer,
+					Head:    c2,
+					End:     "gate_failed",
+					Reason:  "refused: " + second,
+				},
 				{Part: "review", Attempt: 2, Step: regressionReviewer, Head: c3, End: "done", Passed: true},
 			},
 			Released: c3,
@@ -124,13 +138,24 @@ func (x *regressionExample) events(t *testing.T) []journeys.Event {
 	for _, plan := range x.plans {
 		events = append(events, fact(regressionPlanned, plan))
 	}
-	return append(events,
+	return append(
+		events,
 		journeys.Event{
-			Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Role: "verifier",
-			Outcome: ordinaryApproved, Data: encode(ordinaryReviewed{Candidate: x.approved, Claims: ordinaryObligations()}),
+			Source:  "reviewer",
+			Kind:    journeys.Proof,
+			Name:    ordinaryReviewEvent,
+			Role:    "verifier",
+			Outcome: ordinaryApproved,
+			Data:    encode(ordinaryReviewed{Candidate: x.approved, Claims: ordinaryObligations()}),
 		},
 		journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "publication", Outcome: "ok"},
-		journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: regressionHistory, Outcome: "ok", Data: encode(x.record)},
+		journeys.Event{
+			Source:  "owner",
+			Kind:    journeys.Protocol,
+			Name:    regressionHistory,
+			Outcome: "ok",
+			Data:    encode(x.record),
+		},
 	)
 }
 

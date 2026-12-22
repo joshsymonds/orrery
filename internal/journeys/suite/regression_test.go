@@ -3,6 +3,7 @@ package suite
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"slices"
 	"strings"
 
@@ -38,6 +39,7 @@ func deliveryRegression() journeys.Scenario {
 	for _, c := range checks {
 		sc.Required = append(sc.Required, c.name)
 	}
+	sc.Required = append(sc.Required, "delivery-work", "verification-work", "assessment-reads", "owner-conversation")
 	base := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		got := base(events)
@@ -45,7 +47,12 @@ func deliveryRegression() journeys.Scenario {
 		for _, c := range checks {
 			got = append(got, journeys.Check{Name: c.name, Pass: c.pass(s)})
 		}
-		return got
+		return append(got,
+			journeys.Check{Name: "delivery-work", Pass: regressionWork(events)},
+			journeys.Check{Name: "verification-work", Pass: ordinaryProofWorkForGates(events, 8)},
+			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
+			journeys.Check{Name: "owner-conversation", Pass: regressionConversation(events, r.prompt)},
+		)
 	}
 	return countGoWork(sc, regressionTests())
 }
@@ -247,4 +254,51 @@ func regressionTests() map[string]int {
 		"direct": 4, "recipe": 4, "gate": 8, "checkout": 1,
 		"greeting-capture": 2, "routed-capture": 2, "moved-capture": 2, "quiet-capture": 2,
 	}
+}
+
+// The interrupted reviewer never ran its two commands. The other three
+// checked their HEAD and both streams. Three verifier assignments confirm,
+// close and independently review. The Director receives three release notices.
+func regressionWork(events []journeys.Event) bool {
+	b := ordinaryCommands(events)
+	b["prompt/director"] = 5
+	b["start/planner"], b["prompt/planner"] = 4, 4
+	b["start/implementer"], b["prompt/implementer"] = 4, 4
+	b["start/verifier"], b["prompt/verifier"] = 3, 3
+	b["start/"+regressionRole], b["prompt/"+regressionRole] = 4, 4
+	b[regressionRole+"/git"], b[regressionRole+"/sh"] = 3, 6
+	b["implementer/git"], b["implementer/tee"] = 16, 8
+	b["verifier/git"], b["verifier/sh"] = 8, 4
+	b["director/orrery"] -= 2
+	return exactPeerWork(events, b)
+}
+
+// Match the three notices the Director answered to the actual device transcript.
+func regressionConversation(events []journeys.Event, prompt string) bool {
+	var notices, prompts, replies []string
+	for _, e := range events {
+		if e.Name == regressionNotice {
+			notices = append(notices, string(e.Data))
+		}
+	}
+	for _, item := range transcriptItems(events) {
+		switch item.GetKind() {
+		case "prompt":
+			prompts = append(prompts, html.UnescapeString(item.GetText()))
+		case "reply":
+			replies = append(replies, item.GetText())
+		}
+	}
+	const recovery = "The planner decides how the release recovers."
+	if len(notices) != 3 || len(prompts) != 5 || prompts[0] != prompt ||
+		!strings.Contains(prompts[4], combinedPrompt) ||
+		!slices.Equal(replies, []string{proposalReply, recovery, recovery, recovery, "The released greeting is verified."}) {
+		return false
+	}
+	for i, notice := range notices {
+		if notice == "" || !strings.Contains(prompts[i+1], notice) {
+			return false
+		}
+	}
+	return true
 }

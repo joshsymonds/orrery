@@ -407,7 +407,12 @@ func (r *regressionPlay) changes(call witness.Call, b ordinaryBrief) ([]ordinary
 		{Source: "risk", Duty: "security", Challenge: "Does anything else change?", Finding: seen},
 		{Source: "risk", Duty: "performance", Challenge: "Is there new work?", Finding: "One environment read."},
 		{Source: "risk", Duty: regressionReviewer, Challenge: "Are both streams as asserted?", Finding: seen},
-		{Source: "destination", Duty: "release", Challenge: "Is it a fast-forward?", Finding: "Git confirmed ancestry."},
+		{
+			Source:    "destination",
+			Duty:      "release",
+			Challenge: "Is it a fast-forward?",
+			Finding:   "Git confirmed ancestry.",
+		},
 		{Source: "before-after", Duty: "assurance", Challenge: "Did it fail and pass?", Finding: b.BeforeAfter},
 	}, nil
 }

@@ -103,15 +103,19 @@ func ordinaryConversation(events []journeys.Event) bool {
 	return conversationFor(events, director.Prompt)
 }
 func conversationFor(events []journeys.Event, prompt string) bool {
+	return promptedTranscript(transcriptItems(events), prompt)
+}
+
+func transcriptItems(events []journeys.Event) []*v1.ConversationItem {
 	var items []*v1.ConversationItem
 	for _, e := range events {
 		if e.Source == "owner" && e.Name == "conversation-item" {
 			item := new(v1.ConversationItem)
 			if proto.Unmarshal(e.Data, item) != nil {
-				return false
+				return nil
 			}
 			items = append(items, item)
 		}
 	}
-	return promptedTranscript(items, prompt)
+	return items
 }
