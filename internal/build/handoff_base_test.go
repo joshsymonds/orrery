@@ -153,6 +153,33 @@ func TestHandoffCarryRecordsTheBaseTheCheckoutIsOn(t *testing.T) {
 	}
 }
 
+// A resume whose move took effect is not a refused move, so it ends no try. The next pass finishes the same move.
+func TestHandoffResumeFinishesAMoveThatTookEffect(t *testing.T) {
+	t.Parallel()
+	f, worktree := ladderCarryFixture(t, StageImplement, 1)
+	ladderCarryWork(t, worktree, "mine.go", "package mine\n")
+	ahead := commitOff(t, f.repo, f.base, "other.go", "package other\n")
+	ladderCarryStored(f, ahead)
+	f.setBuild(store.TaskBuild{Stage: StageImplement, Base: f.base, Attempt: 1, Held: HeldWaiting})
+	waiting := f.task()
+	view := View{Epic: passEpic, Task: waiting, NewBase: ahead}
+	cut := &handoffCut{Host: hostexec.NewLocal(), lose: losesAttach}
+	runner := f.gitRunner(&handoffGit{cut: cut})
+	if runner.execute(f.ctx, f.epic(), view, decideWait(view)) || !cut.lost {
+		t.Errorf("execute = true with the move cut %t, want the resume left to the next pass", cut.lost)
+	}
+	if got := f.task(); got.Build != waiting.Build || len(got.Rungs) != len(waiting.Rungs) {
+		t.Fatalf("a move that took effect ended the try: %+v, tries %+v", got.Build, got.Rungs)
+	}
+	if !runner.execute(f.ctx, f.epic(), view, decideWait(view)) {
+		t.Fatal("execute = false, want the resume written")
+	}
+	if build := f.task().Build; build.Attempt != 1 || build.Base != ahead || build.Held != "" {
+		t.Errorf("build %+v, want try 1 resumed on %s", build, ahead)
+	}
+	ladderCarryMerged(t, worktree, 2, ahead)
+}
+
 // A handoff to another writer moves the kept work onto the integrated base. The collected red belongs to the base it
 // ran at, so the next writer starts from a red at the new one.
 func TestHandoffCarryRefreshesCollectedEvidence(t *testing.T) {
