@@ -267,11 +267,16 @@ func TestIntegrationGroupConflictLeavesNoHalfCandidate(t *testing.T) {
 // merge is clean and whose gate runs. It returns the world, T1's contribution and T2's.
 func jointTakingMain(t *testing.T) (takeWorld, string, string) {
 	t.Helper()
+	return takingMainWithTasks(t, jointPlan())
+}
+
+func takingMainWithTasks(t *testing.T, plan store.PlannerTurnResult) (takeWorld, string, string) {
+	t.Helper()
 	w := newTakeWorld(t)
 	first := w.commit(w.base, "internal/a/x.go", "one\n")
 	bad := w.commit(w.base, "b.go", "bad\n")
 	w.pass()
-	completeTurn(t, w.s, jointPlan())
+	completeTurn(t, w.s, plan)
 	w.pass()
 	w.accept(1, w.base, first)
 	w.accept(2, w.base, bad)
@@ -289,7 +294,12 @@ func jointTakingMain(t *testing.T) (takeWorld, string, string) {
 // batch of unrelated T3 on the merge of the two, whose gate runs. It returns what jointTakingMain does.
 func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
 	t.Helper()
-	w, first, bad := jointTakingMain(t)
+	return onMovedBaseWithTasks(t, jointPlan())
+}
+
+func onMovedBaseWithTasks(t *testing.T, plan store.PlannerTurnResult) (takeWorld, string, string) {
+	t.Helper()
+	w, first, bad := takingMainWithTasks(t, plan)
 	failed := w.candidate(integrateBatch)
 	w.checked()
 	joined := epicOf(t, w.s).Candidate
@@ -361,5 +371,28 @@ func TestIntegrationGroupSentBackUnderAMovedBase(t *testing.T) {
 				t.Errorf("b.go = %q, holds the T2 sent back %v, want only the correction", got, w.holds(landed, bad))
 			}
 		})
+	}
+}
+
+// Even an independent contribution can still be present below another
+// batch when a planner sends it back during the gate.
+func TestWithdrawnTaskUnderMovedBase(t *testing.T) {
+	t.Parallel()
+	w, _, bad := onMovedBaseWithTasks(t, runPlan("work"))
+	stored := epicOf(t, w.s).StoredBase
+	w.sendBackPeer()
+	w.endGate("plan/S3/integrate", 0, "")
+	w.pass()
+	now := epicOf(t, w.s)
+	if now.StoredBase != stored || now.Candidate != "" || w.holds(w.git("rev-parse", integrateBranch), bad) {
+		t.Fatal("a withdrawn task advanced under unrelated green work")
+	}
+	w.reaccept(2, w.base, w.commit(w.base, "b.go", "good\n"))
+	w.pass()
+	const corrected = "plan/L2g1/integrate"
+	w.requireComposed(corrected, 1, 2, 3)
+	w.green(corrected)
+	if w.holds(w.requireAdvanced(corrected), bad) {
+		t.Fatal("withdrawn task survived in the correction")
 	}
 }
