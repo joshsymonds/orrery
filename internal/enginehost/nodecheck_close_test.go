@@ -127,7 +127,8 @@ func TestNodeChecksCloseEndsTheRemovalOfAnEndedChecksWorktree(t *testing.T) {
 
 	got := nodeCheckStored(t, f.st)
 	if got.State != store.NodeEnded || got.Exit != 3 || got.Stdout != "out\n" || got.NotRun != "" || got.Stopped != "" ||
-		got.Module != "example.com/synthetic/closed" || got.Grant != "grant-1" {
+		got.Module != "example.com/synthetic/closed" ||
+		got.Grant != "grant-1" {
 		t.Errorf("stored check = %+v, want ended under grant-1 with exit 3, its output and its module", got)
 	}
 	requireDirGone(t, nodeCheckHolderDir(t, f.checks, check))
@@ -135,7 +136,8 @@ func TestNodeChecksCloseEndsTheRemovalOfAnEndedChecksWorktree(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(worktree, ".git")); err != nil {
 		t.Errorf("worktree the host never removed: %v, want it left whole", err)
 	}
-	if text := logs.String(); !strings.Contains(text, "node check cleanup failed") || !strings.Contains(text, worktree) {
+	if text := logs.String(); !strings.Contains(text, "node check cleanup failed") ||
+		!strings.Contains(text, worktree) {
 		t.Errorf("logs = %q, want the worktree left at %s", text, worktree)
 	}
 }

@@ -99,7 +99,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		}
 	}
 	if explicit && proof == "delivery-paired" {
-		return registry.Select(all, []string{pairedCase, pairedTwoCase, pairedRepairCase})
+		return registry.Select(all, []string{pairedCase, pairedTwoCase, pairedRepairCase, pairedNeighborCase})
 	}
 	if explicit && proof == "delivery-base" {
 		return registry.Select(all, []string{

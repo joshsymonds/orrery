@@ -167,8 +167,12 @@ func TestCapturesCloseEndsTheRemovalOfACapturesOwnWorktree(t *testing.T) {
 	s := newCaptureShutdown(t)
 	release := filepath.Join(t.TempDir(), "release")
 	turnsFIFO(t, release)
-	argv := []string{"/bin/sh", "-c", "echo kept > out.txt; echo logged; echo start-" + shutdownCaptureID + " >> " + s.log +
-		"; read _ < " + release}
+	argv := []string{
+		"/bin/sh",
+		"-c",
+		"echo kept > out.txt; echo logged; echo start-" + shutdownCaptureID + " >> " + s.log +
+			"; read _ < " + release,
+	}
 	files := []string{"out.txt"}
 	resumeTestRow(t, s.st, shutdownCaptureID, s.repo, s.commit, resumeTestAt(1), argv, files)
 	seed := s.on(t, hostexec.NewLocal())

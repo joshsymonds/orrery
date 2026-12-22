@@ -357,8 +357,16 @@ func TestIntegrationGroupSentBackUnderAMovedBase(t *testing.T) {
 			epic := epicOf(t, w.s)
 			tip := w.git("rev-parse", integrateBranch)
 			if epic.StoredBase != stored || tip != stored || epic.Candidate != "" {
-				t.Fatalf("stored base %s, branch %s and candidate %q, want %s, %s and none: holds T1 %v, the T2 sent back %v",
-					epic.StoredBase, tip, epic.Candidate, stored, stored, w.holds(tip, first), w.holds(tip, bad))
+				t.Fatalf(
+					"stored base %s, branch %s and candidate %q, want %s, %s and none: holds T1 %v, the T2 sent back %v",
+					epic.StoredBase,
+					tip,
+					epic.Candidate,
+					stored,
+					stored,
+					w.holds(tip, first),
+					w.holds(tip, bad),
+				)
 			}
 
 			w.reaccept(2, w.base, w.commit(w.base, "b.go", "good\n"))

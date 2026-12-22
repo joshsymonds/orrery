@@ -219,25 +219,8 @@ func (s *Store) EndTakeMain(ctx context.Context, epic string, end TakeMainEnd, a
 			return nil
 		}
 		if end.Outcome == nodePassedOutcome && end.Merge != "" {
-			head, headErr := epicHead(ctx, queries, epic)
-			if headErr != nil {
-				return headErr
-			}
-			candidate := end.Candidate
-			if clearedSince(end.Held, head) {
-				candidate = ""
-			}
-			moved, moveErr := queries.TakeEpicMain(ctx, sqlcgen.TakeEpicMainParams{
-				Base: end.Origin, StoredBase: end.Merge, Candidate: candidate, ID: epic, FromStoredBase: end.From,
-			})
-			if moveErr != nil {
-				return fmt.Errorf("move the bases of epic %s: %w", epic, moveErr)
-			}
-			if moved == 0 {
-				return fmt.Errorf(
-					"the stored base of epic %s is no longer %s, which the merge %s was made on", epic, end.From,
-					end.Merge,
-				)
+			if moveErr := saveMainMerge(ctx, queries, epic, end); moveErr != nil {
+				return moveErr
 			}
 		}
 		if end.Tell != "" {
@@ -251,4 +234,30 @@ func (s *Store) EndTakeMain(ctx context.Context, epic string, end TakeMainEnd, a
 		}
 		return insertTriggerOnce(ctx, queries, epic, end.Trigger.ID, end.Trigger.Cause, at)
 	})
+}
+
+func saveMainMerge(ctx context.Context, queries *sqlcgen.Queries, epic string, end TakeMainEnd) error {
+	candidate := end.Candidate
+	if candidate != "" && end.Held != "" {
+		head, err := epicHead(ctx, queries, epic)
+		if err != nil {
+			return err
+		}
+		if clearedSince(end.Held, head) {
+			candidate = ""
+		}
+	}
+	moved, moveErr := queries.TakeEpicMain(ctx, sqlcgen.TakeEpicMainParams{
+		Base: end.Origin, StoredBase: end.Merge, Candidate: candidate, ID: epic, FromStoredBase: end.From,
+	})
+	if moveErr != nil {
+		return fmt.Errorf("move the bases of epic %s: %w", epic, moveErr)
+	}
+	if moved == 0 {
+		return fmt.Errorf(
+			"the stored base of epic %s is no longer %s, which the merge %s was made on", epic, end.From,
+			end.Merge,
+		)
+	}
+	return nil
 }

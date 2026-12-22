@@ -21,7 +21,8 @@ func grouped(seq int64, status, batch string) store.ChangeTask {
 
 // groupRun returns the ended integrate run at groupFailedBatch with outcome, at revision, whose result is composed on base and
 // composed tasks, given as JSON entries.
-func groupRun(outcome, revision, base, composed string) store.NodeRun {
+func groupRun(outcome, revision, composed string) store.NodeRun {
+	const base = "base-1"
 	const path = groupFailedBatch
 	return store.NodeRun{
 		ID: "run " + path, Path: path, Kind: kindIntegrate, State: runEnded, Outcome: outcome, Revision: revision,
@@ -37,8 +38,8 @@ const groupPair = `{"task":1,"commit":"c1"},{"task":2,"commit":"c2"}`
 func TestIntegrationGroupBatchTakesWholeGroups(t *testing.T) {
 	t.Parallel()
 	unrelated := store.ChangeTask{Seq: 3, Status: taskDone}
-	failed := groupRun(outcomeFailed, "bad", "base-1", groupPair)
-	passed := groupRun(outcomePassed, "good", "base-1", groupPair)
+	failed := groupRun(outcomeFailed, "bad", groupPair)
+	passed := groupRun(outcomePassed, "good", groupPair)
 	cases := []struct {
 		name  string
 		tasks []store.ChangeTask
@@ -136,11 +137,12 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 	reopened := []store.ChangeTask{grouped(1, taskDone, groupFailedBatch), grouped(2, taskOpen, ""), {
 		Seq: 3, Status: taskDone, Batch: batchPath,
 	}}
-	below := groupRun(outcomeFailed, "bad", "base-1", groupPair)
+	below := groupRun(outcomeFailed, "bad", groupPair)
 	onBelow := batchNode("cand-1", withPlanner(
 		`{"base":"bad","candidate":"cand-1","composed":[{"task":3,"commit":"c3"}],"leftOut":[]}`), true)
 	onMerged := batchNode("cand-1", withPlanner(
-		`{"base":"merged","joined":"bad","candidate":"cand-1","composed":[{"task":3,"commit":"c3"}],"leftOut":[]}`), true)
+		`{"base":"merged","joined":"bad","candidate":"cand-1","composed":[{"task":3,"commit":"c3"}],"leftOut":[]}`,
+	), true)
 	gates := []store.NodeCheck{passedCheck("done 1"), passedCheck("done 2")}
 	cases := []struct {
 		name string
@@ -216,7 +218,7 @@ func TestIntegrationGroupCompleteCandidateAdvances(t *testing.T) {
 		`{"base":"bad","candidate":"cand-1","composed":[{"task":2,"commit":"c2"}],"leftOut":[]}`), true)
 	rows := Rows{
 		Epic:   groupEpic(grouped(1, taskDone, groupFailedBatch), grouped(2, taskDone, batchPath)),
-		Runs:   []store.NodeRun{groupRun(outcomeFailed, "bad", "base-1", `{"task":1,"commit":"c1"}`)},
+		Runs:   []store.NodeRun{groupRun(outcomeFailed, "bad", `{"task":1,"commit":"c1"}`)},
 		Checks: []store.NodeCheck{passedCheck("done 1"), passedCheck("done 2")},
 	}
 	if act := (Integrate{}).Decide(node, rows); act.Kind != ActAdvance {
@@ -229,7 +231,7 @@ func TestIntegrationGroupConsumerWaitsForCorrection(t *testing.T) {
 	consumer := store.ChangeTask{Seq: 3, Status: taskOpen, DependsOn: []int64{1}}
 	rows := Rows{
 		Epic: groupEpic(grouped(1, taskDone, groupFailedBatch), grouped(2, taskOpen, ""), consumer),
-		Runs: []store.NodeRun{groupRun(outcomeFailed, "bad", "base-1", groupPair)}, Stranded: []int64{1},
+		Runs: []store.NodeRun{groupRun(outcomeFailed, "bad", groupPair)}, Stranded: []int64{1},
 	}
 	if act, waiting := awaitDependencies(consumer, rows); !waiting || act.Kind != ActNone {
 		t.Fatalf("consumer should wait quietly during correction: %+v", act)

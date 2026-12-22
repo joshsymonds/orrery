@@ -11,7 +11,7 @@ import (
 // sendBackLate gives the world a controller whose next end of a run, the one at path whose gate ends with exit, meets a
 // send_back of T2 once its git work is done and before it is written. cut is the error the end then returns, nil when it
 // is written.
-func (w *takeWorld) sendBackLate(path string, exit int, cut error) {
+func sendBackLate(w *takeWorld, path string, exit int, cut error) {
 	w.t.Helper()
 	w.kick()
 	action := w.actionTurn(store.EpicActionInput{Kind: store.ActionSendBack, Task: 2, Reason: "b.go is wrong"})
@@ -38,13 +38,13 @@ func TestIntegrationGroupLateSendBackLeavesNoCandidate(t *testing.T) {
 		"take_main ends": func(t *testing.T) (takeWorld, string) {
 			t.Helper()
 			w, _, bad := jointTakingMain(t)
-			w.sendBackLate(takePath, 0, nil)
+			sendBackLate(&w, takePath, 0, nil)
 			return w, bad
 		},
 		"a failed batch ends": func(t *testing.T) (takeWorld, string) {
 			t.Helper()
 			w, _, bad := jointOnMovedBase(t)
-			w.sendBackLate("plan/S3/integrate", 1, nil)
+			sendBackLate(&w, "plan/S3/integrate", 1, nil)
 			return w, bad
 		},
 	} {
@@ -81,11 +81,18 @@ func TestIntegrationGroupSentBackDuringAnUnrelatedConflict(t *testing.T) {
 	w.pass()
 
 	run := runAt(t, w.s, "plan/S3/integrate")
-	if run.Outcome != outcomeFailed || !strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
+	if run.Outcome != outcomeFailed ||
+		!strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
 		t.Errorf("T3's batch = %s with output %q, want failed naming the open peer", run.Outcome, run.Output)
 	}
 	if len(w.fakes.steps.calls) != steps || len(w.fakes.checks.calls) != gates {
-		t.Errorf("%d steps and %d gates, want %d and %d", len(w.fakes.steps.calls), len(w.fakes.checks.calls), steps, gates)
+		t.Errorf(
+			"%d steps and %d gates, want %d and %d",
+			len(w.fakes.steps.calls),
+			len(w.fakes.checks.calls),
+			steps,
+			gates,
+		)
 	}
 	w.requireUnmoved(stored.Base, stored.StoredBase)
 	if got := epicOf(t, w.s).Candidate; got != "" {
@@ -108,7 +115,8 @@ func TestIntegrationGroupSentBackBeforeTheBranchMoves(t *testing.T) {
 	}
 	w.requireUnmoved(decided.Base, decided.StoredBase)
 	run := runAt(t, w.s, "plan/S3/integrate")
-	if run.Outcome != outcomeFailed || !strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
+	if run.Outcome != outcomeFailed ||
+		!strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
 		t.Errorf("T3's batch = %s with output %q, want failed naming the open peer", run.Outcome, run.Output)
 	}
 	if got := epicOf(t, w.s).Candidate; got != "" {
@@ -123,7 +131,7 @@ func TestIntegrationGroupSentBackAfterTheBranchMoved(t *testing.T) {
 	t.Parallel()
 	w, _, _ := jointOnMovedBase(t)
 	next := w.candidate("plan/S3/integrate")
-	w.sendBackLate("plan/S3/integrate", 0, errTakeMainCut)
+	sendBackLate(&w, "plan/S3/integrate", 0, errTakeMainCut)
 	if tip := w.git("rev-parse", integrateBranch); tip != next || epicOf(t, w.s).StoredBase == next {
 		t.Fatalf("branch %s, want it moved to %s ahead of the stored base", tip, next)
 	}

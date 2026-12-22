@@ -998,7 +998,12 @@ func (c *Captures) settleAndRecord(ctx context.Context, capture store.Capture) {
 		}
 	}
 	if !c.retireWorktree(ctx, capture) {
-		c.logger.InfoContext(ctx, "capture work end left for a restart, which retires its worktree", "capture", capture.ID)
+		c.logger.InfoContext(
+			ctx,
+			"capture work end left for a restart, which retires its worktree",
+			"capture",
+			capture.ID,
+		)
 		return
 	}
 	err := c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {

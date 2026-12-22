@@ -68,7 +68,7 @@ func (r *regressionPlay) play(ctx context.Context, t *turn) (string, error) {
 	var raw []byte
 	var err error
 	if t.role != "director" {
-		if err = r.noPublication(ctx); err != nil {
+		if err := r.noPublication(ctx); err != nil {
 			return "", err
 		}
 	}
@@ -94,7 +94,7 @@ func (r *regressionPlay) play(ctx context.Context, t *turn) (string, error) {
 		if approvedErr != nil || r.judged.Load() {
 			return "", errors.New("missing fresh review")
 		}
-		if err = released.Published(ctx, findingHome, candidate); err != nil {
+		if err := released.Published(ctx, findingHome, candidate); err != nil {
 			return "", err
 		}
 		return r.ordinaryFulfill(ctx, t)
@@ -210,13 +210,13 @@ func (r *regressionPlay) write(ctx context.Context, t *turn) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = r.observe(ctx, t, m[1], commit); err != nil {
+	if err := r.observe(ctx, t, m[1], commit); err != nil {
 		return nil, err
 	}
 	moveFact(t, "written-"+m[1], commit)
 	if m[1] == "T2" {
 		// Both were written on the agreed base. Land them one at a time, so each batch passes the mandatory gate.
-		if err = awaitReport(ctx, t, "written-T1"); err != nil {
+		if err := awaitReport(ctx, t, "written-T1"); err != nil {
 			return nil, err
 		}
 		change := &sibling{detour: &detour{delivery: r.delivery}}
@@ -241,7 +241,7 @@ func (r *regressionPlay) observe(ctx context.Context, t *turn, of, commit string
 		return errors.New("cannot export the observed revision")
 	}
 	checkout, bin := filepath.Join(dir, "checkout"), filepath.Join(dir, "greeting")
-	if err = findingExtract(export, checkout); err != nil {
+	if err := findingExtract(export, checkout); err != nil {
 		return err
 	}
 	host := hostexec.NewLocal()
@@ -300,7 +300,7 @@ func (r *regressionPlay) review(ctx context.Context, t *turn) ([]byte, error) {
 		t.afterHold = func() { moveFact(t, regressionHeld, commit) }
 		return nil, nil
 	}
-	if err = r.observe(ctx, t, "candidate", commit); err != nil {
+	if err := r.observe(ctx, t, "candidate", commit); err != nil {
 		return nil, err
 	}
 	stdout, stderr, err := regressionStreams(t, commit)
@@ -424,15 +424,15 @@ func (r *regressionPlay) interrupt(ctx context.Context, rec journeys.Recorder) e
 		return errors.New("the corrected revision never reached its independent review")
 	}
 	for _, name := range []string{blockedNodeName, blockedDaemonName} {
-		if err = r.rt.Stop(ctx, name); err != nil {
+		if err := r.rt.Stop(ctx, name); err != nil {
 			return err
 		}
 	}
-	if err = r.noPublication(ctx); err != nil {
+	if err := r.noPublication(ctx); err != nil {
 		return err
 	}
 	for _, name := range []string{blockedDaemonName, blockedNodeName} {
-		if err = r.rt.Restart(ctx, name); err != nil {
+		if err := r.rt.Restart(ctx, name); err != nil {
 			return err
 		}
 	}

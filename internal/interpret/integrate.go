@@ -170,7 +170,8 @@ func joinedBatch(
 	}
 	failed := make(map[string]bool)
 	for _, run := range runs {
-		if run.Kind == kindIntegrate && run.State == store.NodeEnded && run.Outcome == outcomeFailed && run.Revision != "" {
+		if run.Kind == kindIntegrate && run.State == store.NodeEnded && run.Outcome == outcomeFailed &&
+			run.Revision != "" {
 			failed[run.Revision] = true
 		}
 	}
@@ -640,7 +641,8 @@ func (r *Runner) settleBatch(ctx context.Context, epic store.ChangeRow, act Acti
 	}
 	p := pass{rows: kinds.Rows{Epic: epic, Runs: runs}}
 	return r.advance(ctx, epic, p.batch(act.Run, kinds.Action{
-		Outcome: outcomePassed, Output: "the branch reached the candidate before this end was recorded, and since then " +
+		Outcome: outcomePassed,
+		Output: "the branch reached the candidate before this end was recorded, and since then " +
 			act.Output,
 	}), at)
 }
@@ -648,7 +650,8 @@ func (r *Runner) settleBatch(ctx context.Context, epic store.ChangeRow, act Acti
 // incompleteGroups returns why the candidate of run may not advance or be built on (kinds.IncompleteGroups), read from
 // epic and its stored node runs. A fresh batch of independent tasks reads no run.
 func (r *Runner) incompleteGroups(ctx context.Context, epic store.ChangeRow, run store.NodeRun) ([]string, error) {
-	if !kinds.InheritsCandidate(run, epic) && !slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
+	if !kinds.InheritsCandidate(run, epic) &&
+		!slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
 		return nil, nil
 	}
 	runs, err := r.store.NodeRuns(ctx, epic.ID)
@@ -777,22 +780,8 @@ func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow,
 		}
 		// The batch owns its new claims until it ends. Only inherited
 		// contributions can be reopened while its proof runs.
-		if kinds.InheritsCandidate(act.Run, epic) {
-			// The proof ran after the pass read the epic, and a peer may have been sent back meanwhile.
-			now, readErr := r.store.Epic(ctx, epic.ID)
-			if readErr != nil {
-				return fmt.Errorf("read epic %s: %w", epic.ID, readErr)
-			}
-			lacks, readErr := r.incompleteGroups(ctx, now, act.Run)
-			if readErr != nil {
-				return readErr
-			}
-			if len(lacks) > 0 {
-				p := pass{rows: kinds.Rows{Epic: now}}
-				return r.endBatch(ctx, now, p.batch(act.Run, kinds.Action{
-					Outcome: outcomeFailed, Output: strings.Join(append(lacks, act.Output), "\n"),
-				}), at)
-			}
+		if stopped, checkErr := r.checkInherited(ctx, epic, act, at); stopped || checkErr != nil {
+			return checkErr
 		}
 		if err = compose.Advance(
 			ctx, host, epic.Repository, build.BranchRef(epic.ID), act.Run.Revision, epic.StoredBase,
@@ -864,4 +853,24 @@ func (r *Runner) parkBatch(ctx context.Context, epic store.ChangeRow, act Action
 		return fmt.Errorf("park batch %s: %w", act.Path, err)
 	}
 	return nil
+}
+
+// Only inherited work can change under this batch's running proof.
+// Reconcile it before the Git effect, keeping the old base on a withdrawal.
+func (r *Runner) checkInherited(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) (bool, error) {
+	if !kinds.InheritsCandidate(act.Run, epic) {
+		return false, nil
+	}
+	now, err := r.store.Epic(ctx, epic.ID)
+	if err != nil {
+		return false, fmt.Errorf("read epic %s: %w", epic.ID, err)
+	}
+	lacks, err := r.incompleteGroups(ctx, now, act.Run)
+	if err != nil || len(lacks) == 0 {
+		return false, err
+	}
+	p := pass{rows: kinds.Rows{Epic: now}}
+	return true, r.endBatch(ctx, now, p.batch(act.Run, kinds.Action{
+		Outcome: outcomeFailed, Output: strings.Join(append(lacks, act.Output), "\n"),
+	}), at)
 }

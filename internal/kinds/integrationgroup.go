@@ -83,7 +83,10 @@ func groupLacks(run store.NodeRun, rows Rows) []groupLack {
 	}) {
 		return nil
 	}
-	held := candidateClaims(run, rows)
+	return missingClaims(run.Path, rows, candidateClaims(run, rows))
+}
+
+func missingClaims(path string, rows Rows, held map[int64]string) []groupLack {
 	// Check each group once. A receipt from a different failed branch
 	// cannot stand in for membership in this candidate or its landed base.
 	var landed []store.NodeRun
@@ -96,7 +99,7 @@ func groupLacks(run store.NodeRun, rows Rows) []groupLack {
 			continue
 		}
 		if group == 0 {
-			if claim != run.Path && (task.Batch != claim || task.Status != taskDone) {
+			if claim != path && (task.Batch != claim || task.Status != taskDone) {
 				lacks = append(lacks, groupLack{task: task, lacks: task})
 			}
 			continue

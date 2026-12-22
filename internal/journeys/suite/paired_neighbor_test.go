@@ -177,7 +177,10 @@ func (w *pairedNeighbor) holdClosing(ctx context.Context, t *turn) error {
 	wait, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go func() {
-		e, err := t.rec.Await(wait, func(e journeys.Event) bool { return e.Name == pairPremature || jointTurnFailed(e) })
+		e, err := t.rec.Await(
+			wait,
+			func(e journeys.Event) bool { return e.Name == pairPremature || jointTurnFailed(e) },
+		)
 		if err == nil {
 			stop(fmt.Errorf("%s came first", e.Name))
 		}
@@ -257,7 +260,12 @@ func (w *pairedNeighbor) changes(call witness.Call, b ordinaryBrief) ([]ordinary
 		{Source: "agreement", Duty: "conformance", Challenge: "Are both parts corrected?", Finding: seen},
 		{Source: "risk", Duty: "security", Challenge: "Does anything else change?", Finding: seen},
 		{Source: "risk", Duty: "performance", Challenge: "Is there new work?", Finding: "Every part stays constant."},
-		{Source: "destination", Duty: "release", Challenge: "Is it a fast-forward?", Finding: "Git confirmed ancestry."},
+		{
+			Source:    "destination",
+			Duty:      "release",
+			Challenge: "Is it a fast-forward?",
+			Finding:   "Git confirmed ancestry.",
+		},
 		{Source: "before-after", Duty: "assurance", Challenge: "Did each fail and pass?", Finding: b.BeforeAfter},
 	}, nil
 }

@@ -292,7 +292,10 @@ func regressionConversation(events []journeys.Event, prompt string) bool {
 	const recovery = "The planner decides how the release recovers."
 	if len(notices) != 3 || len(prompts) != 5 || prompts[0] != prompt ||
 		!strings.Contains(prompts[4], combinedPrompt) ||
-		!slices.Equal(replies, []string{proposalReply, recovery, recovery, recovery, "The released greeting is verified."}) {
+		!slices.Equal(
+			replies,
+			[]string{proposalReply, recovery, recovery, recovery, "The released greeting is verified."},
+		) {
 		return false
 	}
 	for i, notice := range notices {
