@@ -374,13 +374,17 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return report(stdout, stderr, fmt.Errorf("start clock: %w", err))
 	}
 	opts.intervals = clk
-	defer closeClock(clk, logger)
+	defer shutdownPhase(logger, "clock", func() { closeClock(clk, logger) })
 	// The recorder starts whether or not --metrics-listen is set, and stops when run returns.
 	opts.flight = startFlight(ctx, getenv, flightThreshold, logger)
-	defer opts.flight.Stop()
+	defer shutdownPhase(logger, "flight recorder", opts.flight.Stop)
 	opts.inboxStore = inboxStoreReader(ctx, getenv, logger)
 	if opts.inboxStore != nil {
-		defer opts.inboxStore.Close()
+		defer shutdownPhase(logger, "inbox reader", func() {
+			if err := opts.inboxStore.Close(); err != nil {
+				logger.Error("close inbox reader", "error", err)
+			}
+		})
 	}
 	// The metrics address is bound before any socket exists, so a refused address fails before the daemon socket does.
 	if err := startMetrics(ctx, &opts, start, logger); err != nil {
@@ -858,7 +862,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		return err
 	}
 	// The log closes last, after the router and the notices that write to it have stopped.
-	defer closeLog(ctx, noticeLog, logger)
+	defer shutdownPhase(logger, "notice log", func() { closeLog(ctx, noticeLog, logger) })
 	st := openStore(ctx, getenv, logger, opts.metrics, opts.storeBusy, opts.storeRetryAfter)
 	if st == nil && opts.sessions {
 		return errors.New("sessions require a provisioned PostgreSQL controller store")
