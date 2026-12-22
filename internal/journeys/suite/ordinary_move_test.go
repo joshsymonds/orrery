@@ -136,6 +136,10 @@ func (n neighborChange) finishMerge(t *turn, origin string) (string, error) {
 }
 
 func (n neighborChange) mergeInto(t *turn, candidate, origin string, priorGates ...string) (string, error) {
+	return n.mergeAs(t, "merge-commit", candidate, origin, priorGates...)
+}
+
+func (n neighborChange) mergeAs(t *turn, fact, candidate, origin string, priorGates ...string) (string, error) {
 	wt := moveWorktree.FindStringSubmatch(t.Prompt)
 	msg := moveMessage.FindStringSubmatch(t.Prompt)
 	if wt == nil || msg == nil || !fanoutSchema(t, "Release integrator return") {
@@ -159,7 +163,7 @@ func (n neighborChange) mergeInto(t *turn, candidate, origin string, priorGates 
 	if !observedGateResults(mergeGateDir, priorGates...) {
 		return "", errors.New("missing successful gate on original contribution or premature merge gate")
 	}
-	moveFact(t, "merge-commit", head)
+	moveFact(t, fact, head)
 	// The integrator asks for the check. Only the controller should run it.
 	raw, err := json.Marshal(map[string]any{
 		"status":        "done",

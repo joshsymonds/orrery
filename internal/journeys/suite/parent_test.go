@@ -75,6 +75,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		queryCase(),
 		overlapCase(),
 		groupedCase(),
+		groupfailCase(),
 		ordinaryRefusal(),
 		ordinaryMove(false),
 		ordinaryMove(true),
