@@ -170,8 +170,8 @@ func correctedSteps() []journeys.Event {
 		judged(correctedUnshipped, "refused"),
 		wakeFact("correction-reviewed", wakeCandidate),
 		judged(correctedSuperseded, "refused"),
-		judged(jointCombined, "ok"),
 		wakeFact("corrected-behavior", wakeCandidate),
+		judged(jointCombined, "ok"),
 	}
 }
 
@@ -191,7 +191,7 @@ func TestCorrectedOrder(t *testing.T) {
 	old := correctedSteps()
 	old[5].Outcome = "ok"
 	early := correctedSteps()
-	early[4], early[6] = early[6], early[4]
+	early[7], early[6] = early[6], early[7]
 	if correctedOrder(old) || correctedOrder(early) {
 		t.Fatal("accepted a judgment on old proof or one before the correction shipped")
 	}
@@ -241,6 +241,9 @@ func TestCorrectedReceipts(t *testing.T) {
 	passes := "exit 0, " + workflow.ShippedWitnessPasses + "\n"
 	red, green := "red receipt "+passes, "green receipt "+passes
 	const repro = "Reproduction R2 (overlay x) exit 1, farewell 2 = \"hello, goodbye, goodbye\""
+	const preserved="Reproduction R1 (overlay x) exit 0, --- PASS: TestGreeting\n"
+	if repeatedReceipts(red + green + repro) {t.Fatal("lost the greeting control")}
+	green+=preserved
 	if !repeatedReceipts(red + green + repro) {
 		t.Fatal("lost the reproduced failure")
 	}

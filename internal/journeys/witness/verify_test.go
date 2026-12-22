@@ -960,12 +960,17 @@ func TestVerifyWrappedRedCapture(t *testing.T) {
 
 func TestSingleSelectionReuse(t *testing.T) {
 	t.Parallel()
-	for _, ok := range []bool{true, false} {
+	for _, mutation:=range []string{"","truncated","snapshot","target","candidate","witness"} {
 		w := newWorld(t, greeting(t))
 		w.choose = true
 		obs := w.citations[2]
-		if !ok {
-			obs.GetObservation().Truncated = true
+		obs.Scope=proto.CloneOf(obs.Scope)
+		switch mutation{
+		case "truncated":obs.GetObservation().Truncated=true
+		case "snapshot":obs.Scope.DeliverySnapshot="other"
+		case "target":obs.Scope.Target="other"
+		case "candidate":obs.Scope.Candidate="other"
+		case "witness":obs.GetObservation().Members[0].Witness="other"
 		}
 		selection := record("green/greeting-test/select", w.receiver.Scope)
 		selection.State = v1.ProofRecord_OUTCOME_PENDING
@@ -977,7 +982,7 @@ func TestSingleSelectionReuse(t *testing.T) {
 		decision, err := w.model().Decide(t.Context(), proof.Judgment{Request: selection, Citations: w.citations[:3]})
 		ds := decision.GetDecision().GetSelection().GetDispositions()
 		want := "run"
-		if ok {
+		if mutation=="" {
 			want = "reuse"
 		}
 		if err != nil || len(ds) != 1 || ds[0].GetAction() != want {
