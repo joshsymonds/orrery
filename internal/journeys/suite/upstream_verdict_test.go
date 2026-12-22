@@ -16,15 +16,20 @@ const (
 	upstreamPublishedLog = "published-history"
 )
 
-func checkUpstream(sc journeys.Scenario) journeys.Scenario {
+func checkUpstream(sc journeys.Scenario, conflict bool) journeys.Scenario {
 	sc.Required = append(
 		slices.Concat(sc.Required, gateRequired(), policyRequired()),
 		"upstream-move", "upstream-history", "assessment-reads", "delivery-work", "verification-work",
 		"owner-conversation",
 	)
+	counts := upstreamCounts()
+	if conflict {
+		counts.Gates++
+		sc.Required = append(sc.Required, "upstream-resolution")
+	}
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		checks := slices.Concat(check(events), gateChecksFor(events, 2), policyChecks(events))
+		checks := slices.Concat(check(events), gateChecksFor(events, counts.Gates), policyChecks(events))
 		for i := range checks {
 			switch checks[i].Name {
 			case gateAdmissionCheck:
@@ -33,12 +38,18 @@ func checkUpstream(sc journeys.Scenario) journeys.Scenario {
 				checks[i].Pass = upstreamTools(events)
 			}
 		}
+		budget := upstreamCommands(events)
+		if conflict {
+			budget["start/integrator"], budget["prompt/integrator"] = 1, 1
+			budget["integrator/git"], budget["integrator/tee"] = 7, 1
+			checks = append(checks, journeys.Check{Name: "upstream-resolution", Pass: upstreamResolved(events)})
+		}
 		return append(checks,
 			journeys.Check{Name: "upstream-move", Pass: upstreamMoved(events)},
 			journeys.Check{Name: "upstream-history", Pass: upstreamHistoryHolds(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
-			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, upstreamCommands(events))},
-			journeys.Check{Name: "verification-work", Pass: publicationWork(events, upstreamCounts())},
+			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget)},
+			journeys.Check{Name: "verification-work", Pass: publicationWork(events, counts)},
 			journeys.Check{Name: "owner-conversation", Pass: upstreamConversation(events)},
 		)
 	}
@@ -46,7 +57,7 @@ func checkUpstream(sc journeys.Scenario) journeys.Scenario {
 	// The take reproduces the agreement's test on the incoming base and runs
 	// its own gate. The integration repeats both on the combined tree.
 	return countGoWork(sc, map[string]int{
-		"greeting-capture": 2, "direct": 2, "recipe": 4, "gate": 2, "checkout": 1,
+		"greeting-capture": 2, "direct": 2, "recipe": 4, "gate": counts.Gates, "checkout": 1,
 	})
 }
 

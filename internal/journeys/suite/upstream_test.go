@@ -80,7 +80,7 @@ func (u *upstream) withHistory() journeys.Scenario {
 		return err
 	}
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = upstreamCase, false, true, []string{"upstream"}
-	return checkUpstream(sc)
+	return checkUpstream(sc, u.conflicting())
 }
 
 func (u *upstream) playUpstream(ctx context.Context, t *turn) (string, error) {
@@ -96,6 +96,9 @@ func (u *upstream) playUpstream(ctx context.Context, t *turn) (string, error) {
 		return string(t.Structured), err
 	case "implementer":
 		t.Structured, err = u.writeAcrossMove(ctx, t)
+	case "integrator":
+		t.Structured, err = u.resolveUpstream(t)
+		return string(t.Structured), err
 	case "verifier":
 		t.Structured, err = u.reviewUpstream(ctx, t)
 	default:
@@ -258,14 +261,22 @@ func (u *upstream) reviewUpstream(ctx context.Context, t *turn) ([]byte, error) 
 		return nil, err
 	}
 	moveFact(t, upstreamParents, parents)
-	kept, err := u.repoGit(ctx, "show", p.brief.Candidate+":"+u.neighbor.file)
+	revision, inspect := p.brief.Candidate, u.overlapChanges
+	if u.conflicting() {
+		revision, inspect = pushed, u.resolvedChanges
+	}
+	kept, err := u.repoGit(ctx, "show", revision+":"+u.neighbor.file)
 	if err != nil || kept != strings.TrimSpace(u.neighbor.content) {
 		return nil, errors.New("the integration lost main's contribution")
 	}
-	if !observedGateResults(mergeGateDir, taken+" 0", p.brief.Candidate+" 0") {
+	gates := []string{taken + " 0", p.brief.Candidate + " 0"}
+	if u.conflicting() {
+		gates = append(gates, p.brief.Candidate+" 0")
+	}
+	if !observedGateResults(mergeGateDir, gates...) {
 		return nil, errors.New("the integration has no passing gate of its own")
 	}
-	return reviewWithChanges(ctx, t, p, u.overlapChanges)
+	return reviewWithChanges(ctx, t, p, inspect)
 }
 
 // Two commands capture the greeting: the overlaid task witness and the

@@ -331,7 +331,15 @@ func (d *delivery) overlapChanges(call witness.Call, b ordinaryBrief) ([]ordinar
 }
 
 func (d *delivery) contributionChanges(call witness.Call, b ordinaryBrief, tip string) ([]ordinaryChallenge, error) {
-	source, test, want, proof := workflow.GreetingFile, workflow.TestFile, project.Fixed, "greeting.witness"
+	return d.checkContribution(call, b, tip, project.Fixed)
+}
+
+func (d *delivery) checkContribution(
+	call witness.Call,
+	b ordinaryBrief,
+	tip, greeting string,
+) ([]ordinaryChallenge, error) {
+	source, test, want, proof := workflow.GreetingFile, workflow.TestFile, greeting, "greeting.witness"
 	receipts := ordinaryReceipts(b.BeforeAfter)
 	if b.Change == director.JointChangeID {
 		source, test, want, proof = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness"
@@ -353,7 +361,7 @@ func (d *delivery) contributionChanges(call witness.Call, b ordinaryBrief, tip s
 	}
 	if b.Origin != b.AgreementBase {
 		got, err := call(nil, "git", "show", b.Candidate+":greeting.go")
-		if err != nil || string(got) != project.Fixed {
+		if err != nil || string(got) != greeting {
 			return nil, errors.New("missing greeting on merge")
 		}
 	}
