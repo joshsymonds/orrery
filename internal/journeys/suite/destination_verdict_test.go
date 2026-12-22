@@ -71,7 +71,7 @@ func destinationOrdered(events []journeys.Event) bool {
 		if !slices.Contains(destinationFacts(), e.Name) {
 			continue
 		}
-		pass := false
+		var pass bool
 		switch e.Name {
 		case "combined":
 			pass = e.Source == "director"
@@ -148,7 +148,8 @@ func destinationTrace(t *testing.T) []journeys.Event {
 		Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Role: "verifier",
 		Outcome: ordinaryApproved, Data: review,
 	}
-	events := []journeys.Event{approval}
+	events := make([]journeys.Event, 0, 1+len(destinationFacts()))
+	events = append(events, approval)
 	for _, name := range destinationFacts() {
 		e := wakeFact(name, wakeCandidate)
 		switch name {
