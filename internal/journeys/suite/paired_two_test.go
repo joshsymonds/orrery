@@ -152,14 +152,17 @@ func (w *pairedTwo) pairTurn(ctx context.Context, t *turn) (string, error) {
 	return string(t.Structured), err
 }
 
-// pairPlan's Tasks have no dependency on each other: neither needs the other's code, and only the greeting needs both.
-func pairPlan() ([]byte, error) {
-	const why = "Each helper is one bounded edit with its own test. TestGreeting needs both, so check judges them combined."
-	tasks := make([]*planner.Task, 0, len(pairedParts()))
-	for _, p := range pairedParts() {
+const pairWhy = "Each helper is one bounded edit with its own test. TestGreeting needs both, so check judges them combined."
+
+func pairPlan() ([]byte, error) { return regressionPlan(pairWhy, pairTasks(pairedParts())...) }
+
+// pairTasks have no dependency on each other: neither needs the other's code, and only the greeting needs both.
+func pairTasks(parts []pairedPart) []*planner.Task {
+	tasks := make([]*planner.Task, 0, len(parts))
+	for _, p := range parts {
 		task := &planner.Task{
 			IntegrationGroup: 1,
-			Title:            "Correct " + p.name, Writer: workflow.Writer, WriterReason: why,
+			Title:            "Correct " + p.name, Writer: workflow.Writer, WriterReason: pairWhy,
 			Deliverable: fmt.Sprintf("%s() returns its part of hello in %s, so %s passes.", p.name, p.file(), p.test),
 			Files:       []string{p.file()}, TestChanges: []string{},
 			Requirements: []string{workflow.Requirement}, Contributes: []string{}, Gate: p.name,
@@ -175,10 +178,7 @@ func pairPlan() ([]byte, error) {
 		}
 		tasks = append(tasks, task)
 	}
-	return json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "verification": detourVerification, "tasks": tasks,
-		"actions": []any{}, "questions": []any{}, "decisions": []string{why},
-	})
+	return tasks
 }
 
 // writePart is one author's turn. A second author sent back starts again from the base with the planner's reason.
@@ -424,7 +424,7 @@ func (w *pairedTwo) observeRun(ctx context.Context, rec journeys.Recorder, run, 
 	}
 	// Git holds the candidate's ancestry whatever the controller says it composed.
 	c := pairChecked{Candidate: head, Holds: []string{}}
-	for _, name := range []string{"opening", "closing", "closing-again"} {
+	for _, name := range []string{"opening", "closing", "closing-again", pairNeighbor} {
 		commit := movedHead(events, "pair-written-"+name)
 		if commit == "" {
 			continue
@@ -446,7 +446,7 @@ func (w *pairedTwo) observeRun(ctx context.Context, rec journeys.Recorder, run, 
 	// Reports keep the phase and drop the data, so a failed run still shows whose work each gate judged.
 	e.Data, e.Phase = data, strings.Join(c.Holds, "+")
 	rec.Emit(e)
-	if !c.both() {
+	if !c.both() && !slices.Equal(c.Holds, []string{pairNeighbor}) {
 		rec.Emit(wakeFact(pairPremature, head))
 	}
 	return nil
