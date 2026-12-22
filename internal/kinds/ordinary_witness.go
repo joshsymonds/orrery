@@ -104,6 +104,7 @@ func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
 	if len(tests) == 0 {
 		return "", nil, fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
 	}
+	tests = append(tests, supplementaryTests(run, rows)...)
 	var facts strings.Builder
 	for _, test := range tests {
 		check, _, ok := reproCheck(rows.Checks, run, test.ref)
@@ -128,11 +129,7 @@ func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
 }
 
 func completedReproduction(check store.NodeCheck, item evidence.Item) bool {
-	return check.State == store.NodeEnded && check.NotRun == "" && !check.TimedOut && check.Revision != "" &&
-		check.Stopped == "" &&
-		check.Exit != store.EnvironmentExit &&
-		slices.Equal(check.Argv, item.Capture) &&
-		check.Limit == item.Limit
+	return reproductionShortfall(check, item) == ""
 }
 
 // plannedSkips returns, in recorded order, each gate choice records as not run and each reproduction it skips with a

@@ -95,6 +95,7 @@ type managedWork struct {
 	capture    *store.Capture
 	check      *store.NodeCheck
 	original   *store.EvidenceRun
+	baseline   *store.NodeCheck
 	release    *store.EpicReleaseStep
 	invalid    bool
 }
@@ -162,6 +163,9 @@ func (c *gateCourse) binding(in FleetInputs, inv FleetInvocation) (fleet.Binding
 				Spec:     work.item,
 			},
 		)
+	case work.baseline != nil:
+		key := in.key(fleetv1.FleetWorkKind_FLEET_WORK_KIND_GATE, work.baseline.ID)
+		return in.reproduction(*work.check, work.baseline.Epic, key)
 	case work.original != nil:
 		return in.Reproduction(*work.check, *work.original)
 	case work.check != nil || inv.Kind == grants.KindStepGate:
@@ -270,7 +274,7 @@ func (c *gateCourse) diagnosticOccurrence(id string, inv FleetInvocation, err er
 		}
 	case work.command != nil:
 		kind = fleetv1.FleetWorkKind_FLEET_WORK_KIND_COMMAND
-	case work.original != nil:
+	case work.original != nil || work.baseline != nil:
 		kind = fleetv1.FleetWorkKind_FLEET_WORK_KIND_REPRODUCTION
 	case inv.Kind == grants.KindCapture:
 		kind = fleetv1.FleetWorkKind_FLEET_WORK_KIND_EVIDENCE_RUN

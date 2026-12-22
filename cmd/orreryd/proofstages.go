@@ -1366,7 +1366,7 @@ func (p *productionStages) solutionClaims(
 		if err != nil {
 			return nil, 0, fmt.Errorf("solution policy: %w", err)
 		}
-		if !enginehost.HasTaskEvidence(policy.Bindings) {
+		if !policy.HasTaskEvidence() {
 			return nil, 0, nil
 		}
 	}
@@ -1499,7 +1499,7 @@ func unboundTask(policy proof.StagePolicy, req enginehost.TaskProofRequest) bool
 	switch req.Stage {
 	case enginehost.TaskBaseline, enginehost.TaskCandidate:
 		return req.Amendment == 0 && req.Gate == "" && len(req.Item.Capture) > 0 &&
-			!enginehost.HasTaskEvidence(policy.Bindings)
+			!policy.HasTaskEvidence()
 	case enginehost.TaskGate:
 		return !slices.ContainsFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Gate == req.Gate })
 	}

@@ -17,10 +17,10 @@ import (
 // Task proof boundaries. The initial observation never satisfies the isolated
 // witness. Both witness and candidate are keyed by the solution revision.
 const (
-	TaskBaseline  = "task-baseline"
+	TaskBaseline  = proof.TaskBaseline
 	TaskGate      = "task-gate"
-	TaskWitness   = "task-witness"
-	TaskCandidate = "task-candidate"
+	TaskWitness   = proof.TaskWitness
+	TaskCandidate = proof.TaskCandidate
 )
 
 // TaskProofRequest identifies the lifecycle inputs to the trusted stage driver.

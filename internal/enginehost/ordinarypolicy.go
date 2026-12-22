@@ -40,7 +40,7 @@ func validateCoverage(row store.ChangeRow, bindings []proof.StageBinding) error 
 			)
 		}
 	}
-	baseline, witness, candidate := taskEvidenceBindings(bindings)
+	baseline, witness, candidate := proof.TaskEvidenceBindings(bindings)
 	if baseline != witness || witness != candidate {
 		return fmt.Errorf(
 			"task evidence requires baseline, isolated witness and candidate bindings together: %w",
@@ -65,28 +65,6 @@ func reviewedRequirement(item evidence.Item) bool {
 		return false
 	}
 	return item.Kind == evidence.KindTest || item.Kind == evidence.KindCapture && len(item.Artifacts) > 0
-}
-
-// taskEvidenceBindings distinguishes a policy that assesses captures at release from
-// one that also requires an assessment of the baseline, isolated witness and candidate.
-func taskEvidenceBindings(bindings []proof.StageBinding) (baseline, witness, candidate bool) {
-	for _, b := range bindings {
-		switch b.Stage {
-		case TaskBaseline:
-			baseline = true
-		case TaskWitness:
-			witness = true
-		case TaskCandidate:
-			candidate = true
-		}
-	}
-	return baseline, witness, candidate
-}
-
-// HasTaskEvidence reports whether a missing task assessment must stop the work.
-func HasTaskEvidence(bindings []proof.StageBinding) bool {
-	baseline, witness, candidate := taskEvidenceBindings(bindings)
-	return baseline || witness || candidate
 }
 
 const (

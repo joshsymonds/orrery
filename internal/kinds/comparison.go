@@ -13,11 +13,8 @@ import (
 // ErrComparisonSkipped reports that the recorded selection skipped the test an item repeats, so it has no output.
 var ErrComparisonSkipped = errors.New("the recorded selection skipped this test")
 
-// The stages that bind an assessment of a task's own evidence, as enginehost names them.
-var taskEvidenceStages = []string{"task-baseline", "task-witness", "task-candidate"}
-
 // reproduction is a test to run on the overlay: ref names its work and its action item, and item is what it runs. ref
-// is a Requirement's id, or a task's evidence position (comparisonRef).
+// is a Requirement's id, or a task's evidence position (ComparisonRef).
 type reproduction struct {
 	ref  string
 	item evidence.Item
@@ -54,9 +51,7 @@ func assessesTasks(epic store.ChangeRow) bool {
 	}
 	return slices.ContainsFunc(pins, func(pin proof.StagePin) bool {
 		policy, err := pin.Policy(epic.ProofPin)
-		return err != nil || slices.ContainsFunc(policy.Bindings, func(binding proof.StageBinding) bool {
-			return slices.Contains(taskEvidenceStages, binding.Stage)
-		})
+		return err != nil || policy.HasTaskEvidence()
 	})
 }
 
@@ -69,7 +64,7 @@ func ComparisonWitness(rows Rows, task store.ChangeTask, pos int) (store.NodeChe
 	if choice == nil {
 		return store.NodeCheck{}, errors.New("no current integration for the comparison")
 	}
-	ref := comparisonRef(task.Seq, pos)
+	ref := ComparisonRef(task.Seq, pos)
 	tasks := ComparisonTasks(rows.Epic)
 	stored, found := firstMatch(tasks, func(row store.ChangeTask) bool {
 		return row.Seq == task.Seq && row.Generation == task.Generation
@@ -150,7 +145,7 @@ func taskTests(tasks []store.ChangeTask) []reproduction {
 	for _, task := range tasks {
 		for pos := range 1 + len(task.AdditionalEvidence) {
 			if item, _ := evidenceAt(task, pos); reproducible(item) {
-				tests = append(tests, reproduction{ref: comparisonRef(task.Seq, pos), item: item})
+				tests = append(tests, reproduction{ref: ComparisonRef(task.Seq, pos), item: item})
 			}
 		}
 	}
@@ -166,7 +161,7 @@ func ReproductionItem(epic store.ChangeRow, ref string) (evidence.Item, error) {
 	}
 	for _, task := range epic.Tasks {
 		for pos := range 1 + len(task.AdditionalEvidence) {
-			if comparisonRef(task.Seq, pos) == ref {
+			if ComparisonRef(task.Seq, pos) == ref {
 				item, _ := evidenceAt(task, pos)
 				return item, nil
 			}
@@ -175,8 +170,8 @@ func ReproductionItem(epic store.ChangeRow, ref string) (evidence.Item, error) {
 	return evidence.Item{}, fmt.Errorf("reproduction %q of epic %s names no stored evidence", ref, epic.ID)
 }
 
-// comparisonRef names the evidence of task seq at pos. A Requirement's id is R<n>, so the two never meet.
-func comparisonRef(seq int64, pos int) string {
+// ComparisonRef names the evidence of task seq at pos. A Requirement's id is R<n>, so the two never meet.
+func ComparisonRef(seq int64, pos int) string {
 	return fmt.Sprintf("T%d evidence %d", seq, pos)
 }
 

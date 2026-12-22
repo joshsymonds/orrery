@@ -13,6 +13,9 @@ import (
 const (
 	StagePolicyPath    = ".orrery/proof-stages.toml"
 	StagePolicyVersion = 1
+	TaskCandidate      = "task-candidate"
+	TaskWitness        = "task-witness"
+	TaskBaseline       = "task-baseline"
 )
 
 // StagePolicy is reviewed separately from the declaration.
@@ -224,4 +227,26 @@ func (binding StageBinding) AllowsCheckObservers(obs []Obligation) bool {
 		}
 	}
 	return true
+}
+
+// TaskEvidenceBindings distinguishes a policy that assesses captures at release from
+// one that also requires an assessment of the baseline, isolated witness and candidate.
+func TaskEvidenceBindings(bindings []StageBinding) (baseline, witness, candidate bool) {
+	for _, b := range bindings {
+		switch b.Stage {
+		case TaskBaseline:
+			baseline = true
+		case TaskWitness:
+			witness = true
+		case TaskCandidate:
+			candidate = true
+		}
+	}
+	return baseline, witness, candidate
+}
+
+// HasTaskEvidence reports whether a missing task assessment must stop the work.
+func (p StagePolicy) HasTaskEvidence() bool {
+	baseline, witness, candidate := TaskEvidenceBindings(p.Bindings)
+	return baseline || witness || candidate
 }
