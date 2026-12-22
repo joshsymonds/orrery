@@ -3443,7 +3443,7 @@ UPDATE epic_host_calls SET ended_at = sqlc.arg(ended_at), outcome = 'failed', de
 WHERE outcome = '' AND NOT EXISTS (
     SELECT 1 FROM host_inbox
     WHERE host_inbox.owner_epic = epic_host_calls.epic AND host_inbox.owner_seq = epic_host_calls.seq
-        AND host_inbox.settled IS NULL
+        AND host_inbox.settled IS NULL AND host_inbox.kind <> sqlc.arg(follow_kind)
 );
 
 -- name: GetEpicRepository :one

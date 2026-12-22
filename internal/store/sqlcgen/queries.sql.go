@@ -1994,17 +1994,18 @@ UPDATE epic_host_calls SET ended_at = $1, outcome = 'failed', detail = $2
 WHERE outcome = '' AND NOT EXISTS (
     SELECT 1 FROM host_inbox
     WHERE host_inbox.owner_epic = epic_host_calls.epic AND host_inbox.owner_seq = epic_host_calls.seq
-        AND host_inbox.settled IS NULL
+        AND host_inbox.settled IS NULL AND host_inbox.kind <> $3
 )
 `
 
 type EndOpenHostCallsParams struct {
-	EndedAt sql.NullInt64
-	Detail  string
+	EndedAt    sql.NullInt64
+	Detail     string
+	FollowKind int64
 }
 
 func (q *Queries) EndOpenHostCalls(ctx context.Context, arg EndOpenHostCallsParams) error {
-	_, err := q.db.ExecContext(ctx, endOpenHostCalls, arg.EndedAt, arg.Detail)
+	_, err := q.db.ExecContext(ctx, endOpenHostCalls, arg.EndedAt, arg.Detail, arg.FollowKind)
 	return err
 }
 
