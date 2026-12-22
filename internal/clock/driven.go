@@ -314,19 +314,28 @@ func (d *Driver) Follow(ctx context.Context) error {
 // of the shortest such wait. A wait armed before the call counts. It is the signal a test waits on instead of sleeping.
 // It returns ctx's error if ctx ends before such a wait is armed.
 func (d *Driver) AwaitWait(ctx context.Context, atLeast time.Duration) (time.Duration, error) {
-	return d.await(ctx, func(length time.Duration) bool { return length >= atLeast })
+	return d.await(ctx, 1, func(length time.Duration) bool { return length >= atLeast })
 }
 
 // AwaitWaitOf returns once some process waiting on the clock has armed a wait of exactly length. A wait armed before the
 // call counts, and a wait of any other length does not. It returns ctx's error if ctx ends before such a wait is armed.
 func (d *Driver) AwaitWaitOf(ctx context.Context, length time.Duration) error {
-	_, err := d.await(ctx, func(n time.Duration) bool { return n == length })
+	return d.AwaitWaitsOf(ctx, length, 1)
+}
+
+// AwaitWaitsOf returns once count waits of exactly length have been armed on the clock. A wait counts from when it is
+// armed, and still counts once it has ended, so a process that arms the same wait each time round a loop has finished
+// the round its first wait began once a second is armed. It returns ctx's error if ctx ends first.
+func (d *Driver) AwaitWaitsOf(ctx context.Context, length time.Duration, count int) error {
+	_, err := d.await(ctx, count, func(n time.Duration) bool { return n == length })
 	return err
 }
 
-// await returns once some armed wait matches, and returns the length of the shortest matching wait. It is the watch
-// behind AwaitWait and AwaitWaitOf.
-func (d *Driver) await(ctx context.Context, match func(time.Duration) bool) (length time.Duration, err error) {
+// await returns once count armed waits match, and returns the length of the shortest matching wait. It is the watch
+// behind AwaitWait, AwaitWaitOf and AwaitWaitsOf.
+func (d *Driver) await(
+	ctx context.Context, count int, match func(time.Duration) bool,
+) (length time.Duration, err error) {
 	root, err := os.OpenRoot(d.dir)
 	if err != nil {
 		return 0, fmt.Errorf("await wait: %w", err)
@@ -349,17 +358,17 @@ func (d *Driver) await(ctx context.Context, match func(time.Duration) bool) (len
 	if _, addErr := ino.Add(d.dir, unix.IN_MOVED_TO); addErr != nil {
 		return 0, fmt.Errorf("await wait: %w", addErr)
 	}
-	return d.awaitWait(ctx, root, ino, match)
+	return d.awaitWait(ctx, root, ino, count, match)
 }
 
-// awaitWait scans for a matching wait, then reads ino for the next change of the directory, until a wait matches or ctx
-// ends.
+// awaitWait scans for matching waits, then reads ino for the next change of the directory, until count waits match or
+// ctx ends.
 func (d *Driver) awaitWait(
-	ctx context.Context, root *os.Root, ino *inotify.Inotify, match func(time.Duration) bool,
+	ctx context.Context, root *os.Root, ino *inotify.Inotify, count int, match func(time.Duration) bool,
 ) (time.Duration, error) {
 	for {
 		length, found, err := shortestWait(d.dir, root, match)
-		if err != nil || found {
+		if err != nil || found >= count {
 			return length, err
 		}
 		changed := make(chan error, 1)
@@ -378,26 +387,29 @@ func (d *Driver) awaitWait(
 	}
 }
 
-// shortestWait returns the length of the shortest armed wait in dir that match accepts, and whether there is one.
-func shortestWait(dir string, root *os.Root, match func(time.Duration) bool) (time.Duration, bool, error) {
+// shortestWait returns the length of the shortest armed wait in dir that match accepts, and how many it accepts.
+func shortestWait(dir string, root *os.Root, match func(time.Duration) bool) (time.Duration, int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, false, fmt.Errorf("await wait: %w", err)
+		return 0, 0, fmt.Errorf("await wait: %w", err)
 	}
 	var shortest time.Duration
-	found := false
+	found := 0
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), waitPrefix) {
 			continue
 		}
 		length, readErr := readWait(root, entry.Name())
 		if readErr != nil {
-			return 0, false, readErr
+			return 0, 0, readErr
 		}
-		if match(length) && (!found || length < shortest) {
+		if !match(length) {
+			continue
+		}
+		if found == 0 || length < shortest {
 			shortest = length
-			found = true
 		}
+		found++
 	}
 	return shortest, found, nil
 }

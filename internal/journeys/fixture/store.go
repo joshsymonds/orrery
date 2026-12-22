@@ -8,6 +8,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 )
 
@@ -35,4 +39,27 @@ func provisionStore(ctx context.Context, path string) error {
 		return fmt.Errorf("fixture: create state directory: %w", err)
 	}
 	return writeNew(locator, data)
+}
+
+// hostReported fails unless the newest health the controller at path stores for host carries readings, which is what
+// the broker judges a gate on host by. It only reads, so the readings stay the machine's own.
+func hostReported(ctx context.Context, path, host string) error {
+	stored, err := store.NewReader(path).NewestHostHealths(ctx)
+	if err != nil {
+		return fmt.Errorf("fixture: read host health: %w", err)
+	}
+	for _, row := range stored {
+		if row.Host != host {
+			continue
+		}
+		health := &fleetv1.Health{}
+		if err = proto.Unmarshal(row.Health, health); err != nil {
+			return fmt.Errorf("fixture: decode the health of %s: %w", host, err)
+		}
+		if unread := health.GetReadingsUnread(); unread != "" || health.GetReadings() == nil {
+			return fmt.Errorf("fixture: %s reported no readings: %q", host, unread)
+		}
+		return nil
+	}
+	return fmt.Errorf("fixture: the controller holds no health of %s", host)
 }

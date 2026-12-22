@@ -153,17 +153,39 @@ func startWith(
 	}
 	w := &World{URL: serviceURL, Repo: repo, sup: sup, fleet: f}
 	if driver != nil {
-		if advanceErr := w.firstHeartbeat(ctx, rec, driver); advanceErr != nil {
+		reported := func(ctx context.Context) error {
+			path, pathErr := store.Path(worldEnv)
+			if pathErr != nil {
+				return fmt.Errorf("controller store: %w", pathErr)
+			}
+			return hostReported(ctx, path, controllerName)
+		}
+		if advanceErr := w.firstHeartbeat(ctx, rec, driver, reported); advanceErr != nil {
 			return nil, errors.Join(advanceErr, w.Close(ctx))
 		}
 	}
 	return w, nil
 }
 
-func (w *World) firstHeartbeat(ctx context.Context, rec journeys.Recorder, driver *clock.Driver) error {
+// firstHeartbeat drives the node's first heartbeat and returns once reported confirms the health it sent. The broker
+// reads a host with no health as unread, so a gate that came before the report would wake the host Warden with nothing
+// wrong. The node arms its next heartbeat only once it has finished sending this one, however long a loaded machine
+// takes. It logs a failed send and carries on, so reported checks what the controller holds.
+func (w *World) firstHeartbeat(
+	ctx context.Context,
+	rec journeys.Recorder,
+	driver *clock.Driver,
+	reported func(context.Context) error,
+) error {
 	var err error
 	if err = driver.AwaitWaitOf(ctx, fleetctl.HeartbeatInterval); err == nil {
 		err = driver.Advance(fleetctl.HeartbeatInterval)
+	}
+	if err == nil {
+		err = driver.AwaitWaitsOf(ctx, fleetctl.HeartbeatInterval, 2)
+	}
+	if err == nil {
+		err = reported(ctx)
 	}
 	if err != nil {
 		return fmt.Errorf("first heartbeat: %w", err)
