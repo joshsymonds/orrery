@@ -5,34 +5,6 @@ version = 1
 # Release keeps the whole Go controls separately from reader selection.
 
 [[bindings]]
-stage = "task"
-gate = "check_changed"
-scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
-
-[[bindings]]
-stage = "task"
-gate = "check"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
-
-[[bindings]]
-stage = "green"
-gate = "check"
-scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }
-
-[[bindings]]
-stage = "green"
-gate = "check_changed"
-scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
-
-[[bindings]]
-stage = "integration"
-scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
-
-[[bindings]]
-stage = "conflict"
-scope = { required = true, phases = ["check-changed", "shared-input", "claim"] }
-
-[[bindings]]
 stage = "take_main"
 checks = [{ name="check", phase="check", argv=["scripts/in-devenv", "-c", "just check"], limit=1800 }]
 scope = { required = true, phases = ["check", "check-changed", "shared-input", "claim"] }

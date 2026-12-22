@@ -30,7 +30,7 @@ func TestStageReaders(t *testing.T) {
 		{"integrate", "internal/store/taskladder.go", "./cmd/orreryd ./internal/build ./internal/integration ./internal/store", goSource + " postgres-test"},
 		{"integrate", "docs/contract.md", "./internal/build ./internal/store", "doc-cites"},
 		{"round", "docs/usage.md", "./internal/ledger ./internal/server", "doc-cites"},
-		{"integration", "docs/accounts.md", "./internal/accountroute", "doc-cites"},
+		{"integrate", "docs/accounts.md", "./internal/accountroute", "doc-cites"},
 		{"task-gate check_changed", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers", project},
 		{"release", ".orrery/project.toml", "./cmd/orrery-deploy ./internal/journeys/suite ./internal/reviewers", whole + project},
 		{"task-gate check_changed", ".orrery/reviewers/test_parsimony.md", "./internal/journeys/suite ./internal/reviewers", "scan-TestIntegratedReviewKeepsOrreryTestParsimony scan-sockets scan-budget"},

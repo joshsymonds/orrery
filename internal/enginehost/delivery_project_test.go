@@ -41,9 +41,24 @@ func TestOrdinaryPolicyWithProjectStages(t *testing.T) {
 	if err := ValidateDeliveryPolicy(r); err != nil {
 		t.Fatal(err)
 	}
-	for _, stage := range []string{"task-gate", TaskBaseline, TaskWitness, TaskCandidate, "integrate", "round"} {
+	// Older pins repeat the live bindings under former names.
+	older := slices.Clone(policy.Bindings)
+	for name, live := range map[string]string{
+		"task": TaskGate, "green": TaskGate, "integration": "integrate", "conflict": "round",
+	} {
+		for _, b := range policy.Bindings {
+			if b.Stage == live {
+				b.Stage = name
+				older = append(older, b)
+			}
+		}
+	}
+	if !ordinaryCovered(r, older) {
+		t.Error("refused an older pin")
+	}
+	for _, stage := range []string{TaskGate, TaskBaseline, TaskWitness, TaskCandidate, "integrate", "round"} {
 		missing := slices.DeleteFunc(
-			slices.Clone(policy.Bindings),
+			slices.Clone(older),
 			func(b proof.StageBinding) bool { return b.Stage == stage },
 		)
 		if ordinaryCovered(r, missing) {

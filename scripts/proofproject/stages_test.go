@@ -55,7 +55,7 @@ func TestProofStagePolicy(t *testing.T) {
 		due[key] = true
 		want := []string{"check-changed", "shared-input", "claim"}
 		switch key {
-		case "task check", "green check", "task-gate check", "take_main", "fulfillment":
+		case "task-gate check", "take_main", "fulfillment":
 			want = append([]string{"check"}, want...)
 		case "release":
 			want = append([]string{"coverage"}, want...)
@@ -90,12 +90,6 @@ func TestProofStagePolicy(t *testing.T) {
 		"task-baseline",
 		"task-witness",
 		"task-candidate",
-		"task check",
-		"task check_changed",
-		"green check",
-		"green check_changed",
-		"integration",
-		"conflict",
 		"take_main",
 		"release",
 		"fulfillment",
