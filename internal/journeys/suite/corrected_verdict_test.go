@@ -229,8 +229,43 @@ func TestCorrectedPublications(t *testing.T) {
 		"an unproved release": func(r []jointRelease) []jointRelease { r[1].Counts.Run--; return r },
 		"extra discovery":     func(r []jointRelease) []jointRelease { r[1].Counts.Discover++; return r },
 		"an ungated release":  func(r []jointRelease) []jointRelease { r[1].Counts.Gates = 0; return r },
+		"a repeated greeting": func(r []jointRelease) []jointRelease {
+			r[1].Counts.Run++
+			r[1].Counts.Discover++
+			return r
+		},
 	} {
 		if correctedPublications(published(change), wakeMerge, wakeCandidate) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+// A second greeting run can pass and support a sound judgment. It still is not the reuse decision both claims share.
+func TestCorrectedReuse(t *testing.T) {
+	t.Parallel()
+	_, final := correctedRecords()
+	data, err := proto.Marshal(final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := journeys.Event{Source: "observer", Name: jointDelivery, Data: data}
+	decided := func(raw string) journeys.Event {
+		return journeys.Event{Source: "reviewer", Name: "assessment", Attempt: "verifier", Data: []byte(raw)}
+	}
+	reuse := decided(`{"action":"reuse","observation":"shared"}`)
+	if !correctedReuse([]journeys.Event{reuse, delivered}) {
+		t.Fatal("lost the shared greeting measurement")
+	}
+	for name, events := range map[string][]journeys.Event{
+		"no decision":          {delivered},
+		"a new run":            {decided(`{"action":"run","observation":"shared"}`), delivered},
+		"one claim's own run":  {decided(`{"action":"reuse","observation":"greeting"}`), delivered},
+		"no named measurement": {decided(`{"action":"reuse"}`), delivered},
+		"two decisions":        {reuse, reuse, delivered},
+		"no delivery":          {reuse},
+	} {
+		if correctedReuse(events) {
 			t.Errorf("accepted %s", name)
 		}
 	}
