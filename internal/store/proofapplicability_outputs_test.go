@@ -358,3 +358,42 @@ func TestProofApplicationOncePerWrite(t *testing.T) {
 		t.Fatalf("later transaction with revoked access: %v", err)
 	}
 }
+
+// A batch may reuse resolved inputs, never the first record's authorization.
+type revokeOutput struct {
+	traceAccess
+	seen map[string]bool
+}
+
+func (p *revokeOutput) AuthorizeProof(
+	ctx context.Context,
+	who proof.Principal,
+	scope *proofScope,
+	out *proofOutput,
+) error {
+	if out != nil {
+		if p.seen[out.Name] {
+			return proof.ErrForbidden
+		}
+		p.seen[out.Name] = true
+	}
+	return p.traceAccess.AuthorizeProof(ctx, who, scope, out)
+}
+
+func TestProofApplicationRechecksPolicyOnReuse(t *testing.T) {
+	f, in := manyOutputFixture(t, 3)
+	e := prepareApplication(t, f, in)
+	review := f.review(f.primary, e.Observation.Id, traceOK)
+	review[0].GetRequest().GetReview().ApplicabilityId = in.Records[2].Id
+	in.Records = append(in.Records, review...)
+	access := proof.Access{
+		Principal:  proof.Principal{Kind: "session", ID: "reader"},
+		Authorizer: &revokeOutput{seen: make(map[string]bool)},
+	}
+	if _, err := f.store.AppendAuthorizedProofs(t.Context(), access, in); !errors.Is(err, proof.ErrForbidden) {
+		t.Fatalf("revoked output accepted on reuse: %v", err)
+	}
+	if _, err := f.store.AppendAuthorizedProofs(t.Context(), new(traceAccess).access(), in); err != nil {
+		t.Fatalf("refused batch did not roll back: %v", err)
+	}
+}

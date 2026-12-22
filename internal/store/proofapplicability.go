@@ -228,6 +228,9 @@ func (graph *proofGraph) applicationEvidence(
 	// validation batch. Every decision and result still validates its own
 	// bindings and verdict. A later append or read starts with fresh authority.
 	if checked, ok := graph.applications[req]; ok {
+		if err := graph.authorizeOutputs(ctx, checked.Observation, nil); err != nil {
+			return proof.ApplicationEvidence{}, err
+		}
 		return checked, nil
 	}
 	chain, err := graph.resolveApplicationEvidence(ctx, req)
@@ -433,17 +436,29 @@ func (graph *proofGraph) verifyObservation(
 	if measurementErr := physical.measurement(observation); measurementErr != nil {
 		return measurementErr
 	}
-	// The policy is asked inside this write's transaction, as authorize asks it, so it never waits on a reader connection.
-	ctx, release := graph.policyContext(ctx)
-	defer release()
-	// measurement refused any output whose run is not physical.run, so every output reads that run. It was loaded
-	// in this transaction, so the bytes are checked against the same snapshot without another read.
-	return graph.verifyOutputs(ctx, chain.Observation, &physical.run)
+	// The run is loaded once in this transaction. Only the initial
+	// resolution collects content addresses for the final byte check.
+	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
+	return graph.authorizeOutputs(ctx, chain.Observation, func(linked *proofOutput) error {
+		blob, err := view.outputBlob(ctx, chain.Observation, linked, &physical.run)
+		if err != nil {
+			return err
+		}
+		if batch := graph.batchBlobs; batch != nil && batch.seen != nil {
+			batch.include(blob, chain.Observation.Id, linked.GetName())
+			return nil
+		}
+		return view.copyBlob(blob, io.Discard)
+	})
 }
 
-// verifyOutputs checks every output the observation record cites. A policy whose answer ignores the output is asked once
-// for the record's scope; any other policy is asked for each output. Each output's content is checked either way.
-func (graph *proofGraph) verifyOutputs(ctx context.Context, record *proof.Record, run *EvidenceRun) error {
+// Every reference needs current authority even when its immutable inputs
+// were already resolved in this write. Bind the policy to the same transaction.
+func (graph *proofGraph) authorizeOutputs(
+	ctx context.Context, record *proof.Record, visit func(*proofOutput) error,
+) error {
+	ctx, release := graph.policyContext(ctx)
+	defer release()
 	observation := record.GetObservation()
 	scoped, isScoped := graph.access.Authorizer.(proof.ScopeAuthorizer)
 	if isScoped {
@@ -451,7 +466,6 @@ func (graph *proofGraph) verifyOutputs(ctx context.Context, record *proof.Record
 			return scopeErr
 		}
 	}
-	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
 	outputs := observationOutputs(observation)
 	index := indexOutputs(outputs)
 	for _, out := range outputs {
@@ -464,16 +478,10 @@ func (graph *proofGraph) verifyOutputs(ctx context.Context, record *proof.Record
 				return authErr
 			}
 		}
-		blob, err := view.outputBlob(ctx, record, linked, run)
-		if err != nil {
-			return err
-		}
-		if batch := graph.batchBlobs; batch != nil && batch.seen != nil {
-			batch.include(blob, record.Id, linked.GetName())
-			continue
-		}
-		if copyErr := view.copyBlob(blob, io.Discard); copyErr != nil {
-			return copyErr
+		if visit != nil {
+			if err := visit(linked); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
