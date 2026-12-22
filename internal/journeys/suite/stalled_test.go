@@ -1,0 +1,238 @@
+package suite
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync/atomic"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/joshsymonds/orrery/internal/build"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
+)
+
+// stalledFailure is the ruling which hands the broken repair to the Planner.
+const stalledFailure = "slices.Compact drops only adjacent redeliveries. The witness delivers b, a, b and still counts three entries. Accounting needs another approach."
+
+// The Planner splits the renderer from accounting but overlooks that daily
+// needs only the renderer. Weekly, the identical consumer, is the control.
+// The case ends at the next real recovery decision.
+//
+// With retry, the Planner twice repeats accounting unchanged before the brief
+// is captured. Neither retry touches the repair.
+type stalled struct {
+	*detour
+	retry                      bool
+	rulings, recovery, returns atomic.Int32
+}
+
+func deliveryStalled(retry bool) journeys.Scenario {
+	w := &stalled{retry: retry, detour: &detour{reportVariant: detourStalled, delivery: detourStalled.project()}}
+	// Before a gate starts its scripts have not yet created the trace directory.
+	w.configure = func() error { return os.MkdirAll(gateEffects, 0o700) }
+	w.participant, w.finish = w.playStalled, w.finishStalled
+	sc := w.scenario()
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(detourStalled), false, true, []string{"stalls"}
+	if retry {
+		sc.Name += "-retry"
+	}
+	return w.checkStalled(sc)
+}
+
+func (w *stalled) playStalled(ctx context.Context, t *turn) (string, error) {
+	switch {
+	case findingHeldTo(t, build.OrchestratorSchema):
+		return w.handBack(t)
+	case t.role == "planner" && w.split.Load():
+		return w.chooseRecovery(ctx, t)
+	case t.role == "implementer" && strings.Contains(t.Prompt, "You implement task T3 "):
+		return w.holdWeekly(ctx, t)
+	case t.role == "implementer" && w.recovery.Load() > 0:
+		return w.returnUnchanged(t)
+	case t.role == "verifier", t.role == "director" && strings.Contains(t.Prompt, combinedPrompt):
+		moveFact(t, "unexpected-stalled-review", "")
+		return "", errors.New("review of an undelivered report")
+	}
+	return w.playReport(ctx, t)
+}
+
+// Weekly's writer can start only on an integrated renderer. Keep it open so
+// its own integration cannot race the recovery decision.
+func (w *stalled) holdWeekly(ctx context.Context, t *turn) (string, error) {
+	r, head, err := w.reportBrief(t)
+	if err != nil {
+		return "", err
+	}
+	t.Hold = true
+	return "", w.beforeWrite(ctx, t, r.id, head)
+}
+
+// The repair failed its own witness. End the try and leave the choice of
+// approach to the Planner. Carry out an unchanged retry when it asks for one.
+func (w *stalled) handBack(t *turn) (string, error) {
+	n := w.rulings.Add(1)
+	if !strings.Contains(t.Prompt, "duplicate delivery") {
+		return "", errors.New("ruling without the failed witness")
+	}
+	retries, returns := w.recovery.Load(), w.returns.Load()
+	if w.retry && retries == returns+1 {
+		moveFact(t, fmt.Sprintf("repair-rerun-%d", retries), "")
+		t.Structured = []byte(
+			`{"status":"done","decision":"rerun","writer":"implementer","reason":"The Planner asked for the same task again. Nothing in it changed."}`,
+		)
+		return string(t.Structured), nil
+	}
+	if n != 2*returns+1 {
+		return "", errors.New("repeated ruling on the same failed repair")
+	}
+	moveFact(t, fmt.Sprintf("repair-handed-back-%d", returns), "")
+	var err error
+	t.Structured, err = json.Marshal(map[string]any{
+		"status": "done", "decision": "fail", "failure": stalledFailure,
+		"reason": "The accounting witness fails at the writer's commit. The Planner chooses the next approach.",
+	})
+	return string(t.Structured), err
+}
+
+// Record the owner's view, the live waits and the branch at the moment the
+// Planner receives its brief. The brief itself is the recorded prompt.
+func (w *stalled) chooseRecovery(ctx context.Context, t *turn) (string, error) {
+	n := w.recovery.Add(1)
+	last := int32(1)
+	if w.retry {
+		last = 3
+	}
+	if n > last {
+		return "", errors.New("recovery turn after the last decision")
+	}
+	if n < last {
+		moveFact(t, fmt.Sprintf("unchanged-retry-%d", n), "")
+		return w.retryUnchanged(t)
+	}
+	if err := w.observeStall(ctx, t); err != nil {
+		return "", err
+	}
+	t.Hold = true
+	t.afterHold = func() { moveFact(t, "stalled-recovery", "") }
+	return "", nil
+}
+
+// The poor choice: repeat accounting with no new approach or evidence.
+func (w *stalled) retryUnchanged(t *turn) (string, error) {
+	const why = "Try accounting again as it stands. The other reports wait for it."
+	var err error
+	t.Structured, err = json.Marshal(map[string]any{
+		"status": "done", "outcome": "complete", "decisions": []string{why}, "tasks": []any{},
+		"questions": []any{},
+		"actions":   []map[string]string{{"kind": "retry_task", "args": `{"task":6}`, "reason": why}},
+	})
+	return string(t.Structured), err
+}
+
+// The writer finds its repair already committed and returns it. The controller
+// moves the first retry onto the integrated renderer, so that commit is new.
+// The second retry returns the very commit whose capture already failed.
+func (w *stalled) returnUnchanged(t *turn) (string, error) {
+	if !w.retry || !strings.Contains(t.Prompt, "You implement task T6 ") {
+		return "", errors.New("unexpected writer after recovery")
+	}
+	dirty, err := fanoutGit(t, "status", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	head, err := fanoutGit(t, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if dirty != "" {
+		return "", errors.New("the retry did not start from the committed repair")
+	}
+	base, red := ordinaryTaskBase.FindStringSubmatch(t.Prompt), ordinaryReceipt.FindStringSubmatch(t.Prompt)
+	if base == nil || red == nil || red[2] != base[1] || red[3] != "1" {
+		return "", errors.New("retry without a failed baseline at its base")
+	}
+	n := w.returns.Add(1)
+	moveFact(t, fmt.Sprintf("retry-red-%d", n), red[1])
+	moveFact(t, fmt.Sprintf("returned-%d", n), head)
+	t.Structured = []byte(`{"status":"done"}`)
+	return string(t.Structured), nil
+}
+
+type stalledBranch struct {
+	Revision string
+	Files    map[string]string
+}
+
+func (w *stalled) observeStall(ctx context.Context, t *turn) error {
+	tasks, err := w.rt.client.Epics.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: director.ChangeID}))
+	if err != nil {
+		return err
+	}
+	data, err := proto.Marshal(tasks.Msg)
+	if err != nil {
+		return err
+	}
+	t.rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "stalled-tasks", Data: data})
+	live, err := w.rt.client.Delivery.Get(
+		ctx,
+		connect.NewRequest(&v1.DeliveryGetRequest{Change: director.ChangeID, Progress: true}),
+	)
+	if err != nil {
+		return err
+	}
+	t.rec.Emit(journeys.Event{
+		Source: "owner", Kind: journeys.Protocol, Name: "stalled-waits",
+		Data: []byte(strings.Join(live.Msg.GetProgress(), "\n")),
+	})
+	branch, err := w.readBranch(ctx)
+	if err != nil {
+		return err
+	}
+	if data, err = json.Marshal(branch); err != nil {
+		return err
+	}
+	t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "stalled-branch", Data: data})
+	if err := w.noPublication(ctx); err != nil {
+		return err
+	}
+	moveFact(t, "stalled-unpublished", "")
+	return nil
+}
+
+// Read the Change's actual branch, independent of any task status.
+func (w *stalled) readBranch(ctx context.Context) (stalledBranch, error) {
+	git := func(args ...string) (string, error) {
+		out, err := findingGitHost().Git(ctx, hostexec.GitCall{Dir: w.rt.Repo, Args: args})
+		if err != nil {
+			return "", errors.New("cannot read the Change branch")
+		}
+		return string(out), nil
+	}
+	head, err := git("rev-parse", "--verify", build.BranchRef(director.ChangeID))
+	if err != nil {
+		return stalledBranch{}, err
+	}
+	b := stalledBranch{Revision: strings.TrimSpace(head), Files: map[string]string{}}
+	for _, r := range w.assignments() {
+		if b.Files[r.id], err = git("show", b.Revision+":"+r.files()[0]); err != nil {
+			return stalledBranch{}, err
+		}
+	}
+	return b, nil
+}
+
+func (w *stalled) finishStalled(ctx context.Context, rec journeys.Recorder) error {
+	e, err := rec.Await(ctx, func(e journeys.Event) bool { return jointTurnFailed(e) || e.Name == "stalled-recovery" })
+	if err != nil || e.Name != "stalled-recovery" {
+		return errors.New("no recovery decision after the second accounting problem")
+	}
+	return errors.Join(w.noPublication(ctx), w.measurementHistory(ctx, rec), gateFacts(ctx, w.rt, rec))
+}

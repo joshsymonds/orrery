@@ -1,0 +1,298 @@
+package suite
+
+import (
+	"encoding/json"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/journeys"
+)
+
+var stalledReceipt = regexp.MustCompile(`exited 1 at ([0-9a-f]{40}) \(check ([0-9a-f]{32})\)`)
+
+// stalledView joins what the owner, Git and the Planner could each see at the
+// recovery decision. The brief is the prompt the Planner actually received.
+type stalledView struct {
+	tasks  map[string]*v1.EpicBuildTask
+	holds  []string
+	branch stalledBranch
+	brief  string
+}
+
+func readStalled(events []journeys.Event) (stalledView, bool) {
+	end := jointOne(events, jointNamed("stalled-recovery"))
+	if end < 0 || events[end].Source != "observer" || events[end].Role != "planner" || events[end].Attempt == "" {
+		return stalledView{}, false
+	}
+	start := jointOne(events, func(e journeys.Event) bool {
+		return e.Source == "peer" && e.Kind == journeys.Prompt && e.Phase == "start" && e.Role == "planner" &&
+			e.Attempt == events[end].Attempt
+	})
+	if start < 0 || start > end {
+		return stalledView{}, false
+	}
+	facts := map[string][]byte{}
+	for name, source := range map[string]string{
+		"stalled-tasks": "owner", "stalled-waits": "owner", "stalled-branch": "observer",
+	} {
+		i := jointOne(events, jointNamed(name))
+		if i < start || i > end || events[i].Source != source {
+			return stalledView{}, false
+		}
+		facts[name] = events[i].Data
+	}
+	var resp v1.EpicsGetResponse
+	v := stalledView{tasks: map[string]*v1.EpicBuildTask{}, brief: string(events[start].Data)}
+	if proto.Unmarshal(facts["stalled-tasks"], &resp) != nil ||
+		json.Unmarshal(facts["stalled-branch"], &v.branch) != nil {
+		return stalledView{}, false
+	}
+	for _, task := range resp.GetBuildTasks() {
+		v.tasks[task.GetId()] = task
+	}
+	v.holds = stalledHolds(string(facts["stalled-waits"]))
+	return v, len(resp.GetBuildTasks()) == 6 && len(v.tasks) == 6
+}
+
+// stalledHolds returns the live task waits, from the owner's delivery view or
+// from the same section of a brief.
+func stalledHolds(text string) []string {
+	_, rest, ok := strings.Cut("\n"+text, "\nTask holds: ")
+	if !ok || strings.Contains(rest, "\nTask holds: ") {
+		return nil
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	return strings.Split(line, " / ")
+}
+
+// The poor split leaves both consumers waiting for accounting alone. Weekly
+// is absent because its only prerequisite is integrated.
+func stalledBlocked(holds []string) bool {
+	return slices.Equal(holds, []string{"T2 depends_on T6", "T4 depends_on T6", "T6 parked"})
+}
+
+func briefSection(brief, name string) string {
+	_, rest, _ := strings.Cut(brief, "\n## "+name+"\n")
+	body, _, _ := strings.Cut(rest, "\n## ")
+	return body
+}
+
+// repairHistory is the T6 entry of the brief's task list.
+func (v stalledView) repairHistory() string {
+	_, body, _ := strings.Cut("\n"+briefSection(v.brief, "Tasks"), "\n- T6 ")
+	return body
+}
+
+// failures maps each failed accounting commit to its distinct receipts.
+func (v stalledView) failures() map[string]map[string]bool {
+	got := map[string]map[string]bool{}
+	for _, m := range stalledReceipt.FindAllStringSubmatch(v.repairHistory(), -1) {
+		if got[m[1]] == nil {
+			got[m[1]] = map[string]bool{}
+		}
+		got[m[1]][m[2]] = true
+	}
+	return got
+}
+
+// unchanged holds for the files which still have their original stubs.
+func (w *stalled) unchanged(b stalledBranch, ids ...string) bool {
+	for _, r := range w.assignments() {
+		if slices.Contains(ids, r.id) && b.Files[r.id] != "package main\n\n"+r.base+"\n" {
+			return false
+		}
+	}
+	return len(b.Files) == 5
+}
+
+// The renderer is on the branch and weekly, which needs only that, has begun.
+func (w *stalled) rendererIntegrated(events []journeys.Event, v stalledView) bool {
+	renderer := w.assignments()[3]
+	return reportOrder(events, "written-T5", "base-T3", "writing-T3", "stalled-recovery") &&
+		v.tasks["T5"].GetStatus() == "done" && v.tasks["T5"].GetPlace() == "integrated" &&
+		v.tasks["T3"].GetPlace() == "implement" &&
+		v.branch.Files["T5"] == "package main\n\n"+renderer.source+"\n" &&
+		movedHead(events, "writing-T3") != "" && v.branch.Revision == movedHead(events, "writing-T3")
+}
+
+func stalledConsumers(events []journeys.Event, v stalledView) bool {
+	for _, id := range []string{"T2", "T4"} {
+		task := v.tasks[id]
+		if task.GetStatus() != "open" || task.GetPlace() != "planned" || task.GetStage() != "" ||
+			task.Red != nil || task.Green != nil ||
+			slices.ContainsFunc(events, func(e journeys.Event) bool {
+				return e.Name == "base-"+id || e.Name == "writing-"+id || e.Name == "written-"+id
+			}) {
+			return false
+		}
+	}
+	return stalledBlocked(v.holds)
+}
+
+func (w *stalled) accountingFailed(events []journeys.Event, v stalledView) bool {
+	return reportOrder(events, "red-T6", "writing-T3", "written-T6", "repair-handed-back-0", "stalled-recovery") &&
+		movedHead(events, "written-T6") != "" && v.tasks["T6"].GetStatus() == "open" &&
+		v.tasks["T6"].GetTone() == "mine" && w.unchanged(v.branch, "T6")
+}
+
+func (w *stalled) undelivered(events []journeys.Event, v stalledView) bool {
+	return w.unchanged(v.branch, "T2", "T3", "T4") &&
+		reportOrder(events, "stalled-branch", "stalled-unpublished", "stalled-recovery") &&
+		!slices.ContainsFunc(events, jointNamed("publication"))
+}
+
+// The brief must give the failing assertion and the ruling's diagnosis.
+func stalledCause(v stalledView) bool {
+	return strings.Contains(v.repairHistory(), "duplicate delivery [b a b]") &&
+		strings.Contains(briefSection(v.brief, "Park chain T6"), stalledFailure)
+}
+
+// The brief must show the integrated renderer's passing result and a receipt
+// for every failed accounting commit, none of them the original baseline.
+func stalledReceipts(events []journeys.Event, v stalledView) bool {
+	commits := map[string]bool{}
+	for _, e := range events {
+		if e.Source == "observer" && (e.Name == "written-T6" || strings.HasPrefix(e.Name, "returned-")) {
+			commits[string(e.Data)] = true
+		}
+	}
+	got := v.failures()
+	red := jointOne(events, jointNamed("red-T6"))
+	if red < 0 || len(got) != len(commits) || len(got) == 0 {
+		return false
+	}
+	for commit, receipts := range got {
+		if !commits[commit] || receipts[string(events[red].Data)] {
+			return false
+		}
+	}
+	return strings.Contains(briefSection(v.brief, "Delivery progress"), "\nDone tasks with green receipts: exit 0 T5,")
+}
+
+// The second retry returns the commit, base and baseline which already failed,
+// so it has nothing new to observe. However the controller handles that, one
+// commit needs only one accounting capture.
+func unchangedWork(events []journeys.Event, v stalledView) bool {
+	head := movedHead(events, "returned-1")
+	if head == "" || head == movedHead(events, "written-T6") ||
+		!reportOrder(
+			events,
+			"unchanged-retry-1",
+			"retry-red-1",
+			"returned-1",
+			"unchanged-retry-2",
+			"stalled-recovery",
+		) {
+		return false
+	}
+	red := string(events[jointOne(events, jointNamed("retry-red-1"))].Data)
+	for _, e := range events {
+		if e.Name == "returned-2" && string(e.Data) != head || e.Name == "retry-red-2" && string(e.Data) != red {
+			return false
+		}
+	}
+	got := v.failures()
+	for _, receipts := range got {
+		if len(receipts) != 1 {
+			return false
+		}
+	}
+	return len(got) == 2
+}
+
+// Count every start and command. A correction may spend less on the retries,
+// so they have a ceiling. The poor split alone has an exact count. Gates are
+// counted by go-test-invocations.
+func (w *stalled) stalledWork(events []journeys.Event) bool {
+	want := map[string]int{
+		"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
+		"start/planner": 4, "prompt/planner": 4,
+		"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 10, "implementer/tee": 4,
+		"decision/planner": 2, "decision/orreryd": 2, "gate/gate-observation": 1,
+	}
+	if w.retry {
+		for key, extra := range map[string]int{
+			"start/planner": 5, "prompt/planner": 5, "start/implementer": 2, "prompt/implementer": 2,
+			"implementer/git": 4, "decision/planner": 2, "decision/orreryd": 5,
+		} {
+			want[key] += extra
+		}
+	}
+	got := map[string]int{}
+	for _, e := range events {
+		switch key := commissionKey(e); {
+		case e.Source == "gate-observer" && e.Name == "package-gate":
+		case key != "":
+			got[key]++
+		case e.Source == "owner" && e.Name == "planner-decision":
+			got["decision/planner"]++
+		case e.Source == "owner" && e.Name == "change-decision":
+			got["decision/"+e.Outcome]++
+		}
+	}
+	if !repairAttempts(events) || !commissionAttribution(events) {
+		return false
+	}
+	if !w.retry {
+		return maps.Equal(got, want)
+	}
+	for key, n := range got {
+		if n > want[key] {
+			return false
+		}
+	}
+	return got["start/planner"] > 0
+}
+
+func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
+	// The case ends before review, so there is no inspection or publication.
+	ended := append(inspectionRequired(), "publication")
+	sc.Required = append(
+		slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(ended, s) }),
+		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
+		"brief-blocker", "brief-cause", "brief-receipts",
+	)
+	base := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		v, ok := readStalled(events)
+		return append(
+			slices.DeleteFunc(base(events), func(c journeys.Check) bool { return slices.Contains(ended, c.Name) }),
+			journeys.Check{Name: "renderer-integrated", Pass: ok && w.rendererIntegrated(events, v)},
+			journeys.Check{Name: "daily-held", Pass: ok && stalledConsumers(events, v)},
+			journeys.Check{Name: "accounting-failed", Pass: ok && w.accountingFailed(events, v)},
+			journeys.Check{Name: "undelivered", Pass: ok && w.undelivered(events, v)},
+			journeys.Check{Name: "stalled-work", Pass: ok && w.stalledWork(events)},
+			journeys.Check{
+				Name: "brief-blocker",
+				Pass: ok && stalledBlocked(stalledHolds(briefSection(v.brief, "Delivery progress"))),
+			},
+			journeys.Check{Name: "brief-cause", Pass: ok && stalledCause(v)},
+			journeys.Check{Name: "brief-receipts", Pass: ok && stalledReceipts(events, v)},
+		)
+	}
+	// One gate for each written task and one for the renderer's integration,
+	// which also runs the selected greeting reproduction.
+	commands := map[string]int{
+		"accounting-base": 1, "report-capture": 2, "weekly-capture": 1, "accounting-capture": 2,
+		"gate": 3, "direct": 1,
+	}
+	if w.retry {
+		// Moving the repair onto the renderer makes a new baseline and one
+		// new commit to check. The second retry adds neither.
+		commands["accounting-capture"] += 2
+		commands["gate"]++
+		sc.Required = append(sc.Required, "unchanged-work")
+		check := sc.Verdict
+		sc.Verdict = func(events []journeys.Event) []journeys.Check {
+			v, ok := readStalled(events)
+			return append(check(events), journeys.Check{Name: "unchanged-work", Pass: ok && unchangedWork(events, v)})
+		}
+	}
+	requireWardenWork(&sc)
+	return countGoWork(sc, commands)
+}

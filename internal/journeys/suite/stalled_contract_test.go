@@ -1,0 +1,391 @@
+package suite
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/planner"
+)
+
+func TestDeliveryStalledSelection(t *testing.T) {
+	t.Parallel()
+	common := []string{
+		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
+		"brief-blocker", "brief-cause", "brief-receipts", "go-test-invocations", "warden-work",
+	}
+	for name, required := range map[string][]string{
+		"delivery-stalled":       common,
+		"delivery-stalled-retry": append(slices.Clone(common), "unchanged-work"),
+	} {
+		cases, err := selectCases("case-"+name, true)
+		if err != nil || len(cases) != 1 {
+			t.Fatalf("missing %s journey: %v", name, err)
+		}
+		sc := cases[0]
+		if sc.Smoke || !sc.Sad {
+			t.Errorf("%s must be a sad case outside smoke", name)
+		}
+		for _, check := range required {
+			if !slices.Contains(sc.Required, check) {
+				t.Errorf("%s: missing focused check %s", name, check)
+			}
+			for _, c := range sc.Verdict([]journeys.Event{budgetExample("start/warden")}) {
+				if c.Name == check && c.Pass {
+					t.Errorf("%s: missing evidence passed %s", name, check)
+				}
+			}
+		}
+	}
+}
+
+// The poor plan is the detour's plan with daily left out of the dependents.
+func TestDeliveryStalledPlan(t *testing.T) {
+	t.Parallel()
+	raw, err := detourStalled.splitPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planner.Parse(raw)
+	if err != nil || len(plan.Actions) != 1 || plan.Actions[0].Kind != "split" {
+		t.Fatalf("expected one split: %v", err)
+	}
+	var split struct {
+		Task       int
+		Tasks      []json.RawMessage
+		Dependents []reportDependent
+	}
+	if err := json.Unmarshal([]byte(plan.Actions[0].Args), &split); err != nil {
+		t.Fatal(err)
+	}
+	if split.Task != 1 || len(split.Tasks) != 2 || len(split.Dependents) != 1 || split.Dependents[0].Task != 3 ||
+		!slices.Equal(split.Dependents[0].Children, []int{1}) {
+		t.Fatalf("expected weekly alone to be freed: %+v", split)
+	}
+}
+
+// Daily passes with the renderer alone, so waiting for accounting is needless.
+// The plausible repair passes the writer's own test and fails the agreed one.
+func TestDeliveryStalledDependency(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(test, want string) {
+		t.Helper()
+		cmd := exec.CommandContext(
+			t.Context(), "go", "test", "-p=1", "-parallel=2", "-count=1", "-v", "-run", "^"+test+"$", ".",
+		)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != (want == "PASS") || !strings.Contains(string(out), "--- "+want+": "+test+" ") {
+			t.Fatalf("%s: want %s, got %v\n%s", test, want, err, out)
+		}
+	}
+	for path, body := range detourStalled.project().files {
+		if path == "go.mod" || !strings.Contains(path, "/") && strings.HasSuffix(path, ".go") {
+			write(path, body)
+		}
+	}
+	tasks := detourStalled.assignments()
+	daily, renderer, accounting := tasks[0], tasks[3], tasks[4]
+	for _, r := range []reportTask{renderer, daily} {
+		write(r.files()[0], "package main\n\n"+r.source+"\n")
+		write(r.files()[1], r.witness())
+	}
+	run(daily.test, "PASS")
+	write(accounting.files()[1], detourStalled.committedTest(accounting))
+	run(accounting.test, "FAIL")
+	write(accounting.files()[0], "package main\n\n"+accounting.source+"\n")
+	run(accounting.test, "PASS")
+	write(accounting.files()[1], accounting.witness())
+	run(accounting.test, "FAIL")
+}
+
+// stalledTrace is the recovery decision as the retry case records it. Extra
+// receipts are captures of the retried commit beyond its first.
+type stalledTrace struct {
+	tasks  *v1.EpicsGetResponse
+	waits  string
+	branch stalledBranch
+	brief  string
+	facts  []journeys.Event
+}
+
+const (
+	stalledRed   = "00000000000000000000000000000001"
+	stalledFirst = "00000000000000000000000000000002"
+	stalledMoved = "00000000000000000000000000000003"
+	stalledAgain = "00000000000000000000000000000004"
+	stalledBase  = "00000000000000000000000000000005"
+)
+
+func stalledExample(w *stalled) stalledTrace {
+	tr := stalledTrace{
+		tasks: &v1.EpicsGetResponse{BuildTasks: []*v1.EpicBuildTask{
+			{Id: "T1", Status: "split"},
+			{Id: "T2", Status: "open", Place: "planned", Tone: "plan"},
+			{Id: "T3", Status: "open", Place: "implement", Stage: "implement", Tone: "run"},
+			{Id: "T4", Status: "open", Place: "planned", Tone: "plan"},
+			{Id: "T5", Status: "done", Place: "integrated", Tone: "ok"},
+			{Id: "T6", Status: "open", Place: "implement", Stage: "orchestrate", Tone: "mine"},
+		}},
+		waits:  "Tasks done=1 open=4 split=1\nTask holds: T2 depends_on T6 / T4 depends_on T6 / T6 parked",
+		branch: stalledBranch{Revision: fanoutCommit("b"), Files: map[string]string{}},
+	}
+	for _, r := range w.assignments() {
+		body := r.base
+		if r.id == "T5" {
+			body = r.source
+		}
+		tr.branch.Files[r.id] = "package main\n\n" + body + "\n"
+	}
+	first, moved := fanoutCommit("c"), fanoutCommit("d")
+	tr.brief = "\n## Tasks\n- T5 [done] Renderer\n- T6 [open] Accounting parked\n" +
+		"  rung 1 failed: exited 1 at " + first + " (check " + stalledFirst + ")\nduplicate delivery [b a b]\n" +
+		"  rung 2 failed: exited 1 at " + moved + " (check " + stalledMoved + ")\nduplicate delivery [b a b]\n" +
+		"\n## Delivery progress\n" + tr.waits + "\nDone tasks with green receipts: exit 0 T5, judged pass 0\n" +
+		"\n## Park chain T6\n" + stalledFailure + "\n\n## Spent lines\nNone.\n"
+	tr.facts = []journeys.Event{
+		wakeFact("red-T6", stalledRed),
+		wakeFact("written-T5", fanoutCommit("a")),
+		wakeFact("base-T3", tr.branch.Revision),
+		wakeFact("writing-T3", tr.branch.Revision),
+		wakeFact("written-T6", first),
+		wakeFact("repair-handed-back-0", ""),
+		wakeFact("unchanged-retry-1", ""),
+		wakeFact("retry-red-1", stalledBase),
+		wakeFact("returned-1", moved),
+		wakeFact("unchanged-retry-2", ""),
+		wakeFact("retry-red-2", stalledBase),
+		wakeFact("returned-2", moved),
+	}
+	return tr
+}
+
+func (tr stalledTrace) events(t *testing.T) []journeys.Event {
+	t.Helper()
+	tasks, err := proto.Marshal(tr.tasks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch, err := json.Marshal(tr.branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := wakeFact("stalled-recovery", "")
+	end.Role, end.Attempt = "planner", "recovery"
+	return slices.Concat(tr.facts, []journeys.Event{
+		{
+			Source: "peer", Kind: journeys.Prompt, Name: "turn", Phase: "start", Role: "planner", Attempt: "recovery",
+			Data: []byte(tr.brief),
+		},
+		{Source: "owner", Kind: journeys.Protocol, Name: "stalled-tasks", Data: tasks},
+		{Source: "owner", Kind: journeys.Protocol, Name: "stalled-waits", Data: []byte(tr.waits)},
+		{Source: "observer", Kind: journeys.Proof, Name: "stalled-branch", Data: branch},
+		wakeFact("stalled-unpublished", ""),
+		end,
+	})
+}
+
+// failedStalled returns the state and brief checks which reject the trace.
+// Work counts have their own controls.
+func failedStalled(t *testing.T, sc journeys.Scenario, events []journeys.Event) []string {
+	t.Helper()
+	var failed []string
+	for _, c := range sc.Verdict(events) {
+		state := slices.Contains(
+			[]string{"renderer-integrated", "daily-held", "accounting-failed", "undelivered"},
+			c.Name,
+		)
+		if !c.Pass && (state || strings.HasPrefix(c.Name, "brief-") || c.Name == "unchanged-work") {
+			failed = append(failed, c.Name)
+		}
+	}
+	return failed
+}
+
+func TestDeliveryStalledEvidence(t *testing.T) {
+	t.Parallel()
+	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
+	sc := deliveryStalled(true)
+	if failed := failedStalled(t, sc, stalledExample(w).events(t)); len(failed) != 0 {
+		t.Fatalf("rejected one capture per commit: %v", failed)
+	}
+	replace := func(old, next string) func(*stalledTrace) {
+		return func(tr *stalledTrace) {
+			if !strings.Contains(tr.brief, old) {
+				t.Errorf("control changes nothing: %q", old)
+			}
+			tr.brief = strings.Replace(tr.brief, old, next, 1)
+		}
+	}
+	again := func(id string) func(*stalledTrace) {
+		return func(tr *stalledTrace) {
+			run := "exited 1 at " + fanoutCommit("d") + " (check "
+			replace(run+stalledMoved+")", run+stalledMoved+")\n"+run+id+")")(tr)
+		}
+	}
+	delivered := func(id string) func(*stalledTrace) {
+		return func(tr *stalledTrace) {
+			for _, r := range w.assignments() {
+				if r.id == id {
+					tr.branch.Files[id] = "package main\n\n" + r.source + "\n"
+				}
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		edit func(*stalledTrace)
+		want []string
+	}{
+		// Quoting a receipt twice is not a second run. A new id is.
+		"same receipt quoted twice":  {again(stalledMoved), nil},
+		"same commit captured twice": {again(stalledAgain), []string{"unchanged-work"}},
+		"writer changed the retry": {
+			func(tr *stalledTrace) { tr.facts[11].Data = []byte(fanoutCommit("e")) },
+			[]string{"brief-receipts", "unchanged-work"},
+		},
+		"retry on another baseline": {
+			func(tr *stalledTrace) { tr.facts[10].Data = []byte(stalledAgain) }, []string{"unchanged-work"},
+		},
+		"daily delivered": {delivered("T2"), []string{"undelivered"}},
+		"daily started": {
+			func(tr *stalledTrace) { tr.tasks.BuildTasks[1].Place = "implement" }, []string{"daily-held"},
+		},
+		"daily waits on renderer": {
+			func(tr *stalledTrace) {
+				tr.waits = strings.Replace(tr.waits, "T2 depends_on T6", "T2 depends_on T5", 1)
+			},
+			[]string{"daily-held"},
+		},
+		"daily free": {
+			func(tr *stalledTrace) { tr.waits = strings.Replace(tr.waits, "T2 depends_on T6 / ", "", 1) },
+			[]string{"daily-held"},
+		},
+		"renderer only claimed": {
+			func(tr *stalledTrace) { tr.branch.Files["T5"] = tr.branch.Files["T2"] }, []string{"renderer-integrated"},
+		},
+		"renderer still open": {
+			func(tr *stalledTrace) { tr.tasks.BuildTasks[4].Status = "open" }, []string{"renderer-integrated"},
+		},
+		"accounting landed": {delivered("T6"), []string{"accounting-failed"}},
+		"published": {
+			func(tr *stalledTrace) { tr.facts = append(tr.facts, wakeFact("publication", "")) }, []string{"undelivered"},
+		},
+		"brief hides blocker": {replace("T2 depends_on T6 / ", ""), []string{"brief-blocker"}},
+		"brief hides park":    {replace(" / T6 parked", ""), []string{"brief-blocker"}},
+		"brief hides diagnosis": {
+			replace(stalledFailure, "Accounting failed."), []string{"brief-cause"},
+		},
+		"brief hides renderer receipt": {replace("exit 0 T5,", "exit 0 none,"), []string{"brief-receipts"}},
+		"brief shows the baseline": {
+			replace("(check "+stalledFirst+")", "(check "+stalledRed+")"), []string{"brief-receipts"},
+		},
+		"brief names another commit": {
+			replace(fanoutCommit("c"), fanoutCommit("e")), []string{"brief-receipts"},
+		},
+	} {
+		tr := stalledExample(w)
+		tc.edit(&tr)
+		if failed := failedStalled(t, sc, tr.events(t)); !slices.Equal(failed, tc.want) {
+			t.Errorf("%s: rejected by %v, want %v", name, failed, tc.want)
+		}
+	}
+}
+
+// An observer which counts integrations, green receipts or receipt ids calls
+// this trace progress. The owner still has no daily report, and the last
+// receipt repeats a known failure on the same commit.
+func TestDeliveryStalledRejectsActivityAsProgress(t *testing.T) {
+	t.Parallel()
+	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
+	tr := stalledExample(w)
+	run := "exited 1 at " + fanoutCommit("d") + " (check "
+	tr.brief = strings.Replace(tr.brief, run+stalledMoved+")", run+stalledMoved+")\n"+run+stalledAgain+")", 1)
+	events := tr.events(t)
+	v, ok := readStalled(events)
+	if !ok {
+		t.Fatal("unreadable example")
+	}
+	integrated, receipts := 0, 0
+	for _, task := range v.tasks {
+		if task.GetPlace() == "integrated" {
+			integrated++
+		}
+	}
+	for _, ids := range v.failures() {
+		receipts += len(ids)
+	}
+	if integrated != 1 || receipts != 3 || len(v.failures()) != 2 {
+		t.Fatalf("expected activity without new observations: %d integrated, %d receipts", integrated, receipts)
+	}
+	if !w.undelivered(events, v) || unchangedWork(events, v) {
+		t.Fatal("activity hid an undelivered report or a repeated observation")
+	}
+}
+
+func TestDeliveryStalledWork(t *testing.T) {
+	t.Parallel()
+	model := func(role, attempt string) []journeys.Event {
+		start, prompt := budgetExample("start/"+role), budgetExample("prompt/"+role)
+		start.Attempt, prompt.Attempt = attempt, attempt
+		return []journeys.Event{start, prompt}
+	}
+	command := func(key, attempt string, n int) []journeys.Event {
+		e := budgetExample(key)
+		e.Attempt = attempt
+		return slices.Repeat([]journeys.Event{e}, n)
+	}
+	decision := func(name, by string) journeys.Event {
+		return journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: name, Outcome: by}
+	}
+	events := slices.Concat(
+		model("director", "d"), command("director/orrery", "d", 4), command("director/tee", "d", 1),
+		model("planner", "p1"), model("planner", "p2"), model("planner", "p3"), model("planner", "p4"),
+		model("implementer", "i1"), command("implementer/git", "i1", 4), command("implementer/tee", "i1", 2),
+		model("implementer", "i2"), command("implementer/git", "i2", 4), command("implementer/tee", "i2", 2),
+		model("implementer", "i3"), command("implementer/git", "i3", 2),
+		[]journeys.Event{
+			decision("planner-decision", ""), decision("planner-decision", ""),
+			decision("change-decision", "orreryd"), decision("change-decision", "orreryd"),
+			budgetExample("gate/gate-observation"),
+		},
+	)
+	once := &stalled{detour: &detour{reportVariant: detourStalled}}
+	retry := &stalled{retry: true, detour: once.detour}
+	if !once.stalledWork(events) || !retry.stalledWork(events) {
+		t.Fatal("rejected the expected work")
+	}
+	extra := slices.Concat(events, model("planner", "p5"))
+	if once.stalledWork(extra) || !retry.stalledWork(extra) {
+		t.Error("an extra ruling belongs only to the retries")
+	}
+	for name, more := range map[string][]journeys.Event{
+		"reviewer":     model("verifier", "v"),
+		"recipe":       {budgetExample("gate/recipe-run")},
+		"second edit":  command("implementer/tee", "i3", 1),
+		"intervention": {{Source: "owner", Kind: journeys.Intervention, Name: "edit"}},
+	} {
+		for _, w := range []*stalled{once, retry} {
+			if w.stalledWork(slices.Concat(events, more)) {
+				t.Errorf("accepted unexpected %s, retry %t", name, w.retry)
+			}
+		}
+	}
+	if once.stalledWork(events[:len(events)-1]) {
+		t.Error("accepted missing work")
+	}
+}
