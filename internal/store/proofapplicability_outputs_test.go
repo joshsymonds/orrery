@@ -380,7 +380,30 @@ func (p *revokeOutput) AuthorizeProof(
 	return p.traceAccess.AuthorizeProof(ctx, who, scope, out)
 }
 
+type revokeScope struct {
+	traceAccess
+	asked bool
+}
+
+func (p *revokeScope) AuthorizeProofScope(ctx context.Context, who proof.Principal, scope *proofScope) error {
+	if p.asked {
+		return proof.ErrForbidden
+	}
+	p.asked = true
+	return p.AuthorizeProof(ctx, who, scope, nil)
+}
+
 func TestProofApplicationRechecksPolicyOnReuse(t *testing.T) {
+	t.Run("per output", func(t *testing.T) {
+		checkApplicationRevocation(t, &revokeOutput{seen: make(map[string]bool)})
+	})
+	t.Run("per scope", func(t *testing.T) {
+		checkApplicationRevocation(t, new(revokeScope))
+	})
+}
+
+func checkApplicationRevocation(t *testing.T, policy proof.Authorizer) {
+	t.Helper()
 	f, in := manyOutputFixture(t, 3)
 	e := prepareApplication(t, f, in)
 	review := f.review(f.primary, e.Observation.Id, traceOK)
@@ -388,12 +411,34 @@ func TestProofApplicationRechecksPolicyOnReuse(t *testing.T) {
 	in.Records = append(in.Records, review...)
 	access := proof.Access{
 		Principal:  proof.Principal{Kind: "session", ID: "reader"},
-		Authorizer: &revokeOutput{seen: make(map[string]bool)},
+		Authorizer: policy,
 	}
 	if _, err := f.store.AppendAuthorizedProofs(t.Context(), access, in); !errors.Is(err, proof.ErrForbidden) {
 		t.Fatalf("revoked output accepted on reuse: %v", err)
 	}
 	if _, err := f.store.AppendAuthorizedProofs(t.Context(), new(traceAccess).access(), in); err != nil {
 		t.Fatalf("refused batch did not roll back: %v", err)
+	}
+}
+
+func TestProofApplicationRechecksOutputlessScope(t *testing.T) {
+	policy := new(traceAccess)
+	req := new(v1.ProofRecord_Request)
+	record := &proof.Record{
+		Scope:   &proofScope{Repository: "repo", Change: "source"},
+		Payload: &v1.ProofRecord_Observation_{Observation: new(v1.ProofRecord_Observation)},
+	}
+	graph := proofGraph{
+		access: policy.access(),
+		applications: map[*v1.ProofRecord_Request]proof.ApplicationEvidence{
+			req: {Observation: record},
+		},
+	}
+	if _, err := graph.applicationEvidence(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	policy.deny = "source"
+	if _, err := graph.applicationEvidence(t.Context(), req); !errors.Is(err, proof.ErrForbidden) {
+		t.Fatalf("revoked observation scope accepted on reuse: %v", err)
 	}
 }

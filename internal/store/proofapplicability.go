@@ -467,6 +467,9 @@ func (graph *proofGraph) authorizeOutputs(
 		}
 	}
 	outputs := observationOutputs(observation)
+	if !isScoped && len(outputs) == 0 {
+		return checkProofAccess(ctx, graph.access, record.Scope, nil)
+	}
 	index := indexOutputs(outputs)
 	for _, out := range outputs {
 		linked, linkErr := index.linked(observation, out)
