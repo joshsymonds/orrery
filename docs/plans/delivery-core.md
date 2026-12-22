@@ -40,3 +40,23 @@ Use TDD on each boundary. In real private PostgreSQL Journeys assert the assembl
 ## Implementation record
 
 The plan describes the destination. Mark a slice demonstrated only with its failing control, integrated revision, command and result. Independent review precedes a production merge. The previous [rebuild tracker](delivery-rebuild.md) retains historical measurements and outstanding migration questions.
+
+### Integrated on 22 December 2026
+
+The [measured run](../research/2026-12-22/candidate-delivery.md) covers implementation revision `35a02656c`. All 41 selected Journeys passed together with 683 checks. Project preflight against `16bf17e4b` reported zero issues. The build, evidence and planner package suites passed, alongside focused store, controller, interpretation, tool and Journey tests. The full repository release gate and production delivery remain untested here.
+
+| Boundary | Failing control | Result at the integrated revision |
+|---|---|---|
+| Accepted assignment | Missing planner step blocked verification. Missing planner role parked an initial assignment. | A typed assignment settles the creation trigger and recovers after interruption. An absent step on an ordinary planner turn still earns no verification. No planner starts in the greeting or Blueprint happy cases. |
+| Existing work | The offered-commit Journey caught an unexpected writer. | The controller checks the execution host, ancestry, scope, clean checkout and protected tests. The reviewer judges the assembled revision. The observer checks ancestry and tree identity after private publication. |
+| Baseline | A completed observation that contradicted a prediction parked the assignment. | The Engineer receives the receipt. Timeouts stay unresolved. Passing controls, missing tests, broken builds and non-discriminating evidence have distinct controls. |
+| Correction | A new confirmed defect or failed capture started an extra model. Four stalled-work cases failed when this turn disappeared. | The Engineer receives the concrete defect. A second failed repair exposes why help is needed. Unchanged retry keeps the 13 Go calls and four gates. Explicit remeasurement adds two calls and one gate. |
+| Evidence | Live progress lacked the before and candidate receipts. A first implementation built the index on planner reads too. | Use `plan_get` with a Change and `part=progress`. The owner and Director get a per-Requirement index, including missing observations. The planner retains aggregate reads. |
+| Independent acceptance | Earlier findings disappeared and the review prompt led with the author's account. | One release investigation starts with the agreement and keeps findings from labeled prior reviews. Required specialist reviews remain. A visually wrong CLI with green tests stops before publication. |
+
+### What still needs work
+
+* The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller still owns complex fan-out. Autonomous delegation by one Engineer across arbitrary fleet members is unproven.
+* The mixed policy still requires 14 intermediate judgments before independent acceptance. Consolidating those judgments needs a proof that one investigation preserves the blind challenge, controls, distinct receipts, correction and invalidation guarantees. Keep the mixed negative cases and explicit obligations intact when doing that work.
+* Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The prompt requests dispositions for prior findings without enforcing a structured disposition per finding.
+* This branch grew overall. Much of the added code exercises the new paths and their refusal cases. The removed work includes routine planner starts on direct assignments, unnecessary writer starts for eligible offers, predicted-output routing, routine recovery handoffs for clear defects, and duplicate repository path checks. Independent review and a cutover decision remain before production use.
