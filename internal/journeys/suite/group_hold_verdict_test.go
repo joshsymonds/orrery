@@ -1,10 +1,12 @@
 package suite
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 )
 
 func TestGroupHoldSelection(t *testing.T) {
@@ -26,14 +28,28 @@ func TestCommissionGroupReviewOwner(t *testing.T) {
 	t.Parallel()
 	greeting, farewell := wakeFact("greeting-reviewed", wakeMerge), wakeFact("farewell-reviewed", wakeMerge)
 	greeting.Attempt, farewell.Attempt = "review-a", "review-b"
+	approval := func(id, attempt string) journeys.Event {
+		e := wakeReview(attempt, wakeMerge, attempt)
+		var got ordinaryReviewed
+		if err := json.Unmarshal(e.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		got.Change = id
+		e.Data = routeJSON(t, got)
+		return e
+	}
 	reviews := []journeys.Event{
-		wakeReview("review-a", wakeMerge, "a"), greeting,
-		wakeReview("review-b", wakeMerge, "b"), farewell,
+		approval(director.ChangeID, "review-a"), greeting,
+		approval(director.JointChangeID, "review-b"), farewell,
 	}
 	if !groupReviews(reviews, wakeMerge) {
 		t.Fatal("rejected separate approvals")
 	}
-	reviews[3].Attempt = "review-a"
+	reviews[1].Attempt, reviews[3].Attempt = "review-b", "review-a"
+	if groupReviews(reviews, wakeMerge) {
+		t.Fatal("exchanged the reviewers of two Changes")
+	}
+	reviews[1].Attempt = "review-a"
 	if groupReviews(reviews, wakeMerge) {
 		t.Fatal("credited one verifier attempt with both Changes")
 	}

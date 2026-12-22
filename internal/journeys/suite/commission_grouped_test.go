@@ -236,6 +236,20 @@ func groupReviews(events []journeys.Event, head string) bool {
 	if head == "" || head != movedHead(events, "greeting-reviewed") || head != movedHead(events, "farewell-reviewed") {
 		return false
 	}
+	// The two contributions have the same candidate and obligation names.
+	// Bind each approval to the attempt that actually checked that Change.
+	owners := map[string]string{}
+	for _, e := range events {
+		if e.Source != "observer" {
+			continue
+		}
+		switch e.Name {
+		case "greeting-reviewed":
+			owners[e.Attempt] = director.ChangeID
+		case "farewell-reviewed":
+			owners[e.Attempt] = director.JointChangeID
+		}
+	}
 	attempts, observations := map[string]bool{}, map[string]bool{}
 	for _, e := range events {
 		if e.Name != ordinaryReviewEvent {
@@ -245,7 +259,7 @@ func groupReviews(events []journeys.Event, head string) bool {
 		var review ordinaryReviewed
 		if err != nil || candidate != head || e.Attempt == "" || attempts[e.Attempt] ||
 			json.Unmarshal(e.Data, &review) != nil ||
-			len(review.Observations) != 2 {
+			review.Change == "" || owners[e.Attempt] != review.Change || len(review.Observations) != 2 {
 			return false
 		}
 		attempts[e.Attempt] = true
