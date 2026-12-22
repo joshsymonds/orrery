@@ -175,9 +175,9 @@ func (g *proofGraph) load(ctx context.Context) error {
 	if g.owner != nil {
 		g.owner.writes = make(map[string]string, len(entries))
 	}
-	if g.owner != nil && g.owner.spec.WriterStep != "" {
-		g.writerOrder = make(map[string]int64)
-		g.writerReviews = make(map[string]int64)
+	if g.owner != nil && (g.owner.spec.WriterStep != "" || repeatsChecks(g.owner.key.Stage)) {
+		g.stageOrder = make(map[string]int64)
+		g.stageReviews = make(map[string]int64)
 	}
 	g.inventory = make(map[string]bool)
 	for _, entry := range entries {
@@ -187,9 +187,9 @@ func (g *proofGraph) load(ctx context.Context) error {
 		g.nodes[record.Id] = record
 		if record.GetManifest() != nil {
 			g.inventory[record.Id] = true
-			g.indexWriterStage(entry)
-		} else if g.writerReviews != nil && record.GetResult().GetReview() != nil {
-			g.writerReviews[record.Id] = entry.seq
+			g.indexStage(entry)
+		} else if g.stageReviews != nil && record.GetResult().GetReview() != nil {
+			g.stageReviews[record.Id] = entry.seq
 		}
 		if g.owner != nil {
 			g.owner.writes[record.Id] = entry.write
@@ -203,8 +203,8 @@ func (g *proofGraph) load(ctx context.Context) error {
 
 // The first inventory write orders candidate registrations.
 // Overlapping checks can commit their reviews in a different order.
-func (g *proofGraph) indexWriterStage(entry historyProof) {
-	if g.writerOrder == nil {
+func (g *proofGraph) indexStage(entry historyProof) {
+	if g.stageOrder == nil {
 		return
 	}
 	write, ok := strings.CutPrefix(entry.write, stageWritePrefix)
@@ -212,8 +212,8 @@ func (g *proofGraph) indexWriterStage(entry historyProof) {
 		return
 	}
 	stage, _, _ := strings.Cut(write, "/")
-	if g.writerOrder[stage] == 0 {
-		g.writerOrder[stage] = entry.seq
+	if g.stageOrder[stage] == 0 {
+		g.stageOrder[stage] = entry.seq
 	}
 }
 

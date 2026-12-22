@@ -61,10 +61,27 @@ func (binding StageBinding) PeerChecks(phase string, m *v1.ProofRecord_Manifest)
 	if len(checks) != 0 {
 		return checks, true
 	}
-	return nil, slices.ContainsFunc(m.Config, func(in *v1.ProofRecord_Input) bool {
+	return nil, sealedPhase(phase, m)
+}
+
+func sealedPhase(phase string, m *v1.ProofRecord_Manifest) bool {
+	return slices.ContainsFunc(m.GetConfig(), func(in *v1.ProofRecord_Input) bool {
 		return in.GetName() == PeerPhaseSeal && in.Identity == phase && in.State == verified &&
 			in.Sha256 == fmt.Sprintf("%x", sha256.Sum256([]byte(phase)))
 	})
+}
+
+// RepeatsCheck reports whether another activation can supply this check. A
+// composition follows PeerChecks. A release accepts only an ordinary phase the
+// reporter sealed, and callers limit its source to the same release binding.
+// Callers must still compare the complete measurement.
+func (binding StageBinding) RepeatsCheck(phase string, m *v1.ProofRecord_Manifest) bool {
+	if _, ok := binding.PeerChecks(phase, m); ok {
+		return true
+	}
+	return binding.Stage == releaseStage && binding.Gate == "" && binding.Scope.Required &&
+		binding.AllowsCheckObservers(nil) && slices.Contains(binding.Scope.Phases, phase) &&
+		ordinaryCheckPhase(phase) && phase == m.GetCoverage().GetKind() && sealedPhase(phase, m)
 }
 
 // PeerObligation never replaces an independent sample or a claim judgment.

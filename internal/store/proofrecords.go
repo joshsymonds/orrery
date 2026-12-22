@@ -122,8 +122,8 @@ type proofGraph struct {
 	writerOffering bool
 	writerSettled  map[string]int64
 	writerGates    []writerGate
-	writerOrder    map[string]int64
-	writerReviews  map[string]int64
+	stageOrder     map[string]int64 // first inventory write of each stage
+	stageReviews   map[string]int64 // write of each review result
 	batchBlobs     *proofBlobBatch
 	inventory      map[string]bool
 	owner          *stageOwner

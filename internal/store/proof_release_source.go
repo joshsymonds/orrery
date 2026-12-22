@@ -229,7 +229,8 @@ func (g *proofGraph) releaseMeasurement(
 		return none, nil
 	}
 	if err := g.verifyProgress(ctx, &p); err != nil {
-		if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) {
+		// A receipt whose cited attempt was withdrawn carries nothing forward.
+		if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) || errors.Is(err, ErrStalePeerSource) {
 			return none, nil
 		}
 		return none, err

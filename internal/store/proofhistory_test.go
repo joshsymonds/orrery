@@ -188,9 +188,9 @@ func TestWriterRegistrationIntegrity(t *testing.T) {
 	}
 	key := proof.StageKey{Activation: current, Stage: writerGateStage, Gate: "check"}
 	g := proofGraph{
-		tx:          st.read,
-		owner:       &stageOwner{key: key, spec: spec, snapshot: "current"},
-		writerOrder: map[string]int64{old.Key(): 1, key.Key(): 2},
+		tx:         st.read,
+		owner:      &stageOwner{key: key, spec: spec, snapshot: "current"},
+		stageOrder: map[string]int64{old.Key(): 1, key.Key(): 2},
 	}
 	if gates, checkErr := g.writerStages(t.Context(), true); checkErr != nil || len(gates) != 1 || gates[0].order != 1 {
 		t.Fatalf("expected earlier registration before corruption: %v, %+v", checkErr, gates)

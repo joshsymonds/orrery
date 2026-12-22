@@ -276,7 +276,10 @@ func (a Activation) SelectionBase(scope *v1.ProofRecord_Scope) string {
 	return spec.ExecutionBase
 }
 
-const takeMainStage = "take_main"
+const (
+	takeMainStage = "take_main"
+	releaseStage  = "release"
+)
 
 // BlockedReader reports a reviewed exclusion whose only missing prerequisite
 // is complete coverage. It never authorizes a skip or supplies a verdict.

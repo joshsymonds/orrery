@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -25,25 +26,21 @@ func (g *proofGraph) completedChecks(
 	out map[string][]proof.RecordedObservation,
 	waiting map[string]proof.CheckProducer,
 ) error {
-	if g.owner == nil || len(inputs) == 0 || auth.Isolation != g.in.Scope.Repository {
+	if g.owner == nil || !g.sharesEvidence(auth) {
 		return nil
 	}
 	eligible := g.measuredChecks(inputs)
 	if len(eligible) == 0 {
 		return nil
 	}
-	specs, err := g.peerSpecs(ctx)
+	earlier, peers, err := g.checkSources(ctx)
 	if err != nil {
 		return err
 	}
-	for _, peer := range specs {
-		source, sourceErr := g.peerGraph(ctx, peer.spec, peer.stage)
-		if sourceErr != nil {
-			if !unavailablePeer(sourceErr) {
-				return sourceErr
-			}
-			continue
-		}
+	if earlierErr := g.earlierChecks(ctx, auth.Isolation, eligible, earlier, out); earlierErr != nil {
+		return earlierErr
+	}
+	for _, source := range peers {
 		matched := g.matchingChecks(source.owner.binding, eligible)
 		if len(matched) == 0 {
 			continue
@@ -61,6 +58,136 @@ func (g *proofGraph) completedChecks(
 	return nil
 }
 
+// sharesEvidence refuses earlier results to a private, independent or fresh
+// sample.
+func (g *proofGraph) sharesEvidence(auth proof.RunAuthority) bool {
+	return auth.Isolation == g.in.Scope.Repository && !auth.Independent && !auth.Fresh && auth.FreshnessID == ""
+}
+
+// checkSources separates this Change's other activations from its peers'.
+func (g *proofGraph) checkSources(ctx context.Context) (earlier, peers []*proofGraph, err error) {
+	specs, err := g.peerSpecs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, peer := range specs {
+		source, sourceErr := g.peerGraph(ctx, peer.spec, peer.stage)
+		switch {
+		case unavailablePeer(sourceErr):
+		case sourceErr != nil:
+			return nil, nil, sourceErr
+		case peer.spec.Change == g.owner.spec.Change:
+			earlier = append(earlier, source)
+		default:
+			peers = append(peers, source)
+		}
+	}
+	return earlier, peers, nil
+}
+
+// repeatsChecks names the boundaries whose completed checks another
+// activation can cite.
+func repeatsChecks(stage string) bool {
+	return stage == integrateKind || stage == TakeMainKind || stage == releaseKind
+}
+
+// earlierReview is one activation's current progress on a check. order is the
+// ledger sequence of its review, or of its first inventory without a review.
+type earlierReview struct {
+	source *proofGraph
+	row    proof.StageProgress
+	order  int64
+}
+
+// earlierChecks offers this Change's own measurements from other attempts at
+// the same candidate.
+func (g *proofGraph) earlierChecks(
+	ctx context.Context,
+	isolation string,
+	inputs map[string]proof.ResolvedInputs,
+	sources []*proofGraph,
+	out map[string][]proof.RecordedObservation,
+) error {
+	if len(sources) == 0 {
+		return nil
+	}
+	reviews, err := g.earlierReviews(ctx, sources)
+	if err != nil {
+		return err
+	}
+	for id, in := range inputs {
+		if len(out[id]) != 0 {
+			continue
+		}
+		prior, priorErr := g.earlierCheck(ctx, isolation, in, reviews[id])
+		if priorErr != nil {
+			return priorErr
+		}
+		if prior.Observation != nil {
+			out[id] = []proof.RecordedObservation{prior}
+		}
+	}
+	return nil
+}
+
+// The newest attempt that reached the check speaks first. Never search past
+// its failure or unresolved gate to find an older success.
+func (g *proofGraph) earlierCheck(
+	ctx context.Context,
+	isolation string,
+	in proof.ResolvedInputs,
+	reviews []earlierReview,
+) (proof.RecordedObservation, error) {
+	var none proof.RecordedObservation
+	for _, review := range reviews {
+		if !g.matchesCheck(review.source.owner.binding, in.Receiver.Phase) {
+			continue
+		}
+		verdicts := g.nodes[review.row.VerdictID].GetResult().GetReview()
+		if review.row.Disposition != proof.Settled || !successfulPrior(verdicts) {
+			return none, nil
+		}
+		// An attempt that borrowed its evidence is no physical source.
+		// Its producer is older and is checked in its own right.
+		prior, _, err := review.source.completedCheck(ctx, isolation, in)
+		if err == nil || !unavailablePeer(err) {
+			return prior, err
+		}
+	}
+	return none, nil
+}
+
+// earlierReviews indexes current progress by obligation, newest first.
+func (g *proofGraph) earlierReviews(ctx context.Context, sources []*proofGraph) (map[string][]earlierReview, error) {
+	keys := make([]string, 0, len(sources))
+	byKey := make(map[string]*proofGraph, len(sources))
+	for _, source := range sources {
+		key := source.owner.key.Key()
+		keys = append(keys, key)
+		byKey[key] = source
+	}
+	rows, err := g.q.CurrentStageProgress(ctx, keys)
+	if err != nil {
+		return nil, proofLookupError(err)
+	}
+	reviews := make(map[string][]earlierReview)
+	for _, record := range rows {
+		source := byKey[record.StageKey]
+		row := progressOf(source.owner.key.Activation, record)
+		if row.Key != source.owner.key || record.ActivationKey != row.Key.Activation.Key() {
+			return nil, proof.ErrIntegrity
+		}
+		reviews[row.Obligation] = append(reviews[row.Obligation], earlierReview{
+			source: source, row: row,
+			order: max(g.stageOrder[record.StageKey], g.stageReviews[row.VerdictID]),
+		})
+	}
+	for _, list := range reviews {
+		slices.SortFunc(list, func(a, b earlierReview) int { return cmp.Compare(b.order, a.order) })
+	}
+	return reviews, nil
+}
+
 func (g *proofGraph) measuredChecks(inputs map[string]proof.ResolvedInputs) map[string]proof.ResolvedInputs {
 	eligible := make(map[string]proof.ResolvedInputs)
 	for id, in := range inputs {
@@ -74,7 +201,7 @@ func (g *proofGraph) measuredChecks(inputs map[string]proof.ResolvedInputs) map[
 // Check the individual obligation's first phase even when a whole command
 // cannot be mapped because other obligations have different first phases.
 func (g *proofGraph) peerPhase(c *proofConsumer, m *v1.ProofRecord_Manifest) bool {
-	if _, ok := g.owner.binding.PeerChecks(c.GetPhase(), m); !ok {
+	if !g.owner.binding.RepeatsCheck(c.GetPhase(), m) {
 		return false
 	}
 	ob, _, err := g.obligation(c)
@@ -96,7 +223,12 @@ func (g *proofGraph) matchingChecks(
 	return matched
 }
 
+// A release check only ever repeats the same release binding. The project maps
+// composition checks to each other and says nothing about publication.
 func (g *proofGraph) matchesCheck(source proof.StageBinding, phase string) bool {
+	if g.owner.binding.Stage == releaseKind || source.Stage == releaseKind {
+		return reflect.DeepEqual(g.owner.binding, source)
+	}
 	want, receiverOK := g.owner.binding.CompositionChecks(phase)
 	have, sourceOK := source.CompositionChecks(phase)
 	return receiverOK && sourceOK && reflect.DeepEqual(want, have)
@@ -104,13 +236,18 @@ func (g *proofGraph) matchesCheck(source proof.StageBinding, phase string) bool 
 
 func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec, stage string) (*proofGraph, error) {
 	want := g.owner.spec
-	if spec.Actor != g.access.Principal.ID || !matchingPeer(spec, want) ||
+	if spec.Actor != g.access.Principal.ID || !matchingPeer(spec, want) || !repeatsChecks(stage) ||
+		stage == releaseKind && spec.Change != want.Change ||
 		spec.Task != "" || spec.Requirement != "" || len(spec.Overlay)+len(spec.Delivery) > 0 {
 		return nil, proof.ErrForbidden
 	}
 	activation, err := proof.FreezeActivation(spec)
 	if err != nil {
 		return nil, fmt.Errorf("peer activation: %w", err)
+	}
+	// Siblings inside one activation answer to siblingSource.
+	if activation == g.owner.key.Activation {
+		return nil, proof.ErrForbidden
 	}
 	key := proof.StageKey{Stage: stage, Activation: activation}
 	owner := &stageOwner{key: key, spec: spec, writes: g.owner.writes}
@@ -264,11 +401,18 @@ type checkPeer struct {
 // kind as a lookup hint only. The exact stage key fences the run and its
 // current progress, and peerSource reconstructs it from the retained proof.
 func (g *proofGraph) peerSpecs(ctx context.Context) (specs []checkPeer, err error) {
+	kinds := []string{integrateKind, TakeMainKind}
+	release := g.owner.key.Stage == releaseKind
+	if release {
+		kinds = []string{releaseKind}
+	}
 	rows, err := g.tx.QueryContext(ctx, `SELECT a.identity_json,n.kind
  FROM proof_activations a JOIN delivery_changes d ON d.change_id=a.change_id
  JOIN epic_node_runs n ON n.epic=a.change_id AND n.path=convert_from(a.identity_json,'UTF8')::json->>'node'
- WHERE d.contract=$1 AND d.version=$2 AND d.revision=$3 AND a.change_id<>$4 AND a.candidate=$5
- AND a.retired_reason IS NULL AND n.kind IN ('integrate','take_main') ORDER BY a.activation_key`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision, g.in.Scope.Change, g.in.Scope.Candidate)
+ WHERE d.contract=$1 AND d.version=$2 AND d.revision=$3 AND a.activation_key<>$4 AND a.candidate=$5
+ AND a.retired_reason IS NULL AND n.kind=ANY($6::text[]) AND (NOT $7::boolean OR a.change_id=$8)
+ ORDER BY a.activation_key`, g.delivery.Contract, g.delivery.Version, g.delivery.Plan.Revision,
+		g.owner.key.Activation.Key(), g.in.Scope.Candidate, kinds, release, g.in.Scope.Change)
 	if err != nil {
 		return nil, fmt.Errorf("find completed checks: %w", err)
 	}
@@ -294,7 +438,6 @@ func matchingPeer(spec, want proof.ActivationSpec) bool {
 		spec.Repository == want.Repository &&
 		spec.Candidate == want.Candidate &&
 		spec.Design == want.Design &&
-		spec.Change != want.Change &&
 		spec.Original == want.Original &&
 		spec.Host == want.Host &&
 		spec.AgreementBase == want.AgreementBase &&
@@ -418,7 +561,7 @@ func (g *proofGraph) activeChecks(
 // The prior application and verdict remain in the stage history.
 func (s *Store) ReopenWithdrawnChecks(ctx context.Context, auth proof.RunAuthority) error {
 	key := auth.Access.Stage
-	if key.Stage != integrateKind && key.Stage != TakeMainKind && key.Stage != writerGateStage {
+	if !repeatsChecks(key.Stage) && key.Stage != writerGateStage {
 		return proof.ErrForbidden
 	}
 	return s.stageTransaction(ctx, auth, key, nil, func(g *proofGraph) error {

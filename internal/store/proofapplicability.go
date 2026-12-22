@@ -556,7 +556,7 @@ func (graph *proofGraph) applicationSource(
 			return graph.writerSource(ctx, app, receiver)
 		}
 		if graph.priorReceiver(app.Source, receiver) {
-			return graph.priorSource(ctx, app)
+			return graph.priorSource(ctx, app, receiver)
 		}
 	}
 	if scope.GetChange() != graph.in.Scope.Change && app.Source.GetRequirement() == "" &&
