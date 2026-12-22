@@ -120,12 +120,13 @@ type ChangeTask struct {
 	// Reviews and Rungs are the current generation's alone; the rows of earlier generations stay stored under theirs.
 	Generation int64
 	// DependsOn are the seqs of the tasks the task depends on, in the order its planner named them, nil for none.
-	DependsOn []int64
-	Kind      string
-	Revises   int64
-	SplitFrom int64
-	Fault     TaskFault
-	Park      TaskPark
+	DependsOn        []int64
+	IntegrationGroup int64
+	Kind             string
+	Revises          int64
+	SplitFrom        int64
+	Fault            TaskFault
+	Park             TaskPark
 }
 
 // EpicQuestion is one question a planner turn asked, with its state. Turn is the seq of the turn that asked it. Label,
@@ -199,7 +200,8 @@ type EpicTaskInput struct {
 	// zero, names the task of the epic with seq n, which must already be stored. Any other entry names the task of the
 	// return with that exact title, so a title is never T<n>. A title two tasks of the return share names neither task,
 	// and an entry naming the task itself is refused. CompleteTurn returns ErrBadDependency for a refused entry.
-	DependsOn []string
+	DependsOn        []string
+	IntegrationGroup int64
 }
 
 // PlanStates returns one entry per epic with at least one pending trigger, ordered by epic id.

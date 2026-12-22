@@ -387,18 +387,19 @@ type Task struct {
 	WriterReason       string          `json:"-"`
 	AdditionalEvidence []evidence.Item `json:"-"`
 
-	Title          string        `json:"title"`
-	Kind           string        `json:"kind"` // "" for an ordinary task, or store.TaskKindDesign
-	Deliverable    string        `json:"deliverable"`
-	Files          []string      `json:"files"`
-	Requirements   []string      `json:"requirements"`
-	Contributes    []string      `json:"contributes"`
-	TestChanges    []string      `json:"-"` // read by Parse from the key test_changes
-	DependsOn      []string      `json:"-"` // read by Parse from the key depends_on
-	DependsOnError string        `json:"-"`
-	Gate           string        `json:"gate"`
-	Evidence       evidence.Item `json:"evidence"`
-	EvidenceError  string        `json:"-"`
+	Title            string        `json:"title"`
+	Kind             string        `json:"kind"` // "" for an ordinary task, or store.TaskKindDesign
+	Deliverable      string        `json:"deliverable"`
+	Files            []string      `json:"files"`
+	Requirements     []string      `json:"requirements"`
+	Contributes      []string      `json:"contributes"`
+	TestChanges      []string      `json:"-"` // read by Parse from the key test_changes
+	DependsOn        []string      `json:"-"` // read by Parse from the key depends_on
+	DependsOnError   string        `json:"-"`
+	IntegrationGroup int64         `json:"-"`
+	Gate             string        `json:"gate"`
+	Evidence         evidence.Item `json:"evidence"`
+	EvidenceError    string        `json:"-"`
 }
 
 // UnmarshalJSON reads a task's evidence string. An old single-item object still decodes, without a
