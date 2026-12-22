@@ -238,6 +238,7 @@ func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder)
 type delivery struct {
 	observation                bool
 	initial                    atomic.Pointer[string]
+	farewell                   string // Replaces the correct farewell.go; see farewellSource.
 	prompt                     string
 	propose                    func(context.Context, director.Call, string, string, time.Time) error
 	files                      map[string]string

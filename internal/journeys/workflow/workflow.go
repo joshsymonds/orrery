@@ -234,7 +234,7 @@ func taskPlan(task *planner.Task, oneTask, redAtBase string, extra []kinds.GateC
 	}}, extra...)
 	verification, err := json.Marshal(map[string]any{
 		"gates":         gates,
-		"reproductions": []any{map[string]any{"requirement": Requirement, keyRun: true, keyReason: redAtBase}},
+		"reproductions": []any{map[string]any{"requirement": task.Requirements[0], keyRun: true, keyReason: redAtBase}},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("workflow: encode verification: %w", err)

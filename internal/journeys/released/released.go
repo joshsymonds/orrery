@@ -50,11 +50,7 @@ func VerifyGrouped(ctx context.Context, home, commit string) (Counts, error) {
 }
 
 func verifyRelease(ctx context.Context, home, commit string, tests ...string) (Counts, error) {
-	counts, err := tally(filepath.Join(home, "journey-effects"), commit)
-	if err != nil {
-		return Counts{}, err
-	}
-	host, err := publishedHost(ctx, home, commit)
+	counts, host, err := countRelease(ctx, home, commit)
 	if err != nil {
 		return Counts{}, err
 	}
@@ -184,9 +180,11 @@ func resolves(ctx context.Context, host *hostexec.Local, dir, rev, commit string
 	return nil
 }
 
-// exercise clones origin's published branch afresh under home, requires its HEAD to be commit, all named tests to pass
-// there and the program built from it to print exactly hello, then removes the clone.
-func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit string, tests ...string) (err error) {
+// inClone clones origin's published branch afresh under home, requires its HEAD to be commit, runs use in the checkout
+// and removes the clone.
+func inClone(
+	ctx context.Context, host *hostexec.Local, home, origin, commit string, use func(clone string) error,
+) (err error) {
 	dir, err := os.MkdirTemp(home, "released-")
 	if err != nil {
 		return fmt.Errorf("released: clone directory: %w", err)
@@ -196,7 +194,7 @@ func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit st
 			err = errors.Join(err, fmt.Errorf("released: remove the clone: %w", removeErr))
 		}
 	}()
-	clone, bin := filepath.Join(dir, "checkout"), filepath.Join(dir, "greeting")
+	clone := filepath.Join(dir, "checkout")
 	if _, err = host.Git(ctx, hostexec.GitCall{Dir: dir, Remote: true, Args: []string{
 		"clone", "-q", "--no-local", "--template=", "--branch", publishedBranch, "--", origin, clone,
 	}}); err != nil {
@@ -205,6 +203,19 @@ func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit st
 	if err = resolves(ctx, host, clone, "HEAD", commit); err != nil {
 		return fmt.Errorf("released: the fresh clone's HEAD: %w", err)
 	}
+	return use(clone)
+}
+
+// exercise requires, in a fresh clone of the published branch at commit, all named tests to pass and the program built
+// from it to print exactly hello.
+func exercise(ctx context.Context, host *hostexec.Local, home, origin, commit string, tests ...string) error {
+	return inClone(ctx, host, home, origin, commit, func(clone string) error {
+		return exerciseClone(ctx, host, clone, tests)
+	})
+}
+
+func exerciseClone(ctx context.Context, host *hostexec.Local, clone string, tests []string) error {
+	bin := filepath.Join(filepath.Dir(clone), "greeting")
 	if slices.Contains(tests, workflow.FarewellTest) {
 		// Add the observer's literal assertion to this same package run.
 		// Keep both committed tests, including the interface-relative one.

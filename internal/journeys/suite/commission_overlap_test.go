@@ -68,6 +68,14 @@ func TestGreeting(t *testing.T) {
 	return d
 }
 
+// farewellSource is the farewell.go the overlapping writer commits.
+func (d *delivery) farewellSource() string {
+	if d.farewell != "" {
+		return d.farewell
+	}
+	return workflow.FarewellFixed
+}
+
 func (d *delivery) signalFirstPublication() {
 	d.files["scripts/publish"] += `
 if [[ $1 == check && ! -e $HOME/first-release ]]; then
@@ -250,7 +258,7 @@ func (d *delivery) overlapTurn(ctx context.Context, t *turn) (string, error) {
 func (d *delivery) overlapWrite(ctx context.Context, t *turn, second bool, waitFor string) ([]byte, error) {
 	source, test, want, proof, name, peer := workflow.GreetingFile, workflow.TestFile, project.Fixed, "greeting.witness", "greeting", "farewell"
 	if second {
-		source, test, want, proof, name, peer = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness", "farewell", "greeting"
+		source, test, want, proof, name, peer = workflow.FarewellFile, workflow.FarewellTestFile, d.farewellSource(), "farewell.witness", "farewell", "greeting"
 	}
 	base, err := fanoutGit(t, "rev-parse", "HEAD")
 	if err != nil || base != *d.initial.Load() || !overlapBaseline(t.Prompt, base, name) {
@@ -346,7 +354,7 @@ func (d *delivery) checkContribution(
 	source, test, want, proof := workflow.GreetingFile, workflow.TestFile, greeting, "greeting.witness"
 	receipts := ordinaryReceipts(b.BeforeAfter)
 	if b.Change == director.JointChangeID {
-		source, test, want, proof = workflow.FarewellFile, workflow.FarewellTestFile, workflow.FarewellFixed, "farewell.witness"
+		source, test, want, proof = workflow.FarewellFile, workflow.FarewellTestFile, d.farewellSource(), "farewell.witness"
 		receipts = namedReceipts(b.BeforeAfter, workflow.FarewellTest) &&
 			strings.Contains(b.BeforeAfter, "Reproduction R2 ")
 	}

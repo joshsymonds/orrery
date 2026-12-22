@@ -498,7 +498,8 @@ func (v *verifier) results(
 		}
 	}
 	required := NamedTest
-	if v.change == director.JointChangeID && m.GetName() == "accepted-claim" {
+	farewell := v.change == director.JointChangeID || v.change == director.CorrectiveChangeID
+	if farewell && m.GetName() == "accepted-claim" {
 		required = "TestFarewell"
 	}
 	if !slices.ContainsFunc(selected, func(test tested) bool { return test.name == required }) {
