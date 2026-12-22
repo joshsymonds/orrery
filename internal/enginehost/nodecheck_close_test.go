@@ -126,7 +126,8 @@ func TestNodeChecksCloseEndsTheRemovalOfAnEndedChecksWorktree(t *testing.T) {
 	f.checks.Close()
 
 	got := nodeCheckStored(t, f.st)
-	if got.State != store.NodeEnded || got.Exit != 3 || got.Stdout != "out\n" || got.NotRun != "" || got.Stopped != "" ||
+	if got.State != store.NodeEnded || got.Exit != 3 || got.Stdout != "out\n" || got.NotRun != "" ||
+		got.Stopped != "" ||
 		got.Module != "example.com/synthetic/closed" ||
 		got.Grant != "grant-1" {
 		t.Errorf("stored check = %+v, want ended under grant-1 with exit 3, its output and its module", got)

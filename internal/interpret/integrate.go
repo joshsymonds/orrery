@@ -635,16 +635,13 @@ func (r *Runner) settleBatch(ctx context.Context, epic store.ChangeRow, act Acti
 	if !ok || tip != act.Run.Revision {
 		return r.endBatch(ctx, epic, act, at)
 	}
-	runs, err := r.store.NodeRuns(ctx, epic.ID)
-	if err != nil {
-		return fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)
-	}
-	p := pass{rows: kinds.Rows{Epic: epic, Runs: runs}}
-	return r.advance(ctx, epic, p.batch(act.Run, kinds.Action{
-		Outcome: outcomePassed,
-		Output: "the branch reached the candidate before this end was recorded, and since then " +
-			act.Output,
-	}), at)
+	// The branch contains a contribution the Planner has since withdrawn.
+	// Report the actual landing even though the correction is still open.
+	p := pass{rows: kinds.Rows{Epic: epic}}
+	act.Outcome = outcomePassed
+	act.Output = "the branch reached the candidate before this end was recorded, and since then " + act.Output
+	act.Trigger = p.batchTrigger(act.Run, act.Outcome, act.Output)
+	return r.advance(ctx, epic, act, at)
 }
 
 // incompleteGroups returns why the candidate of run may not advance or be built on (kinds.IncompleteGroups), read from

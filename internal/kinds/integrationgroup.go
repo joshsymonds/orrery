@@ -23,6 +23,23 @@ func groupPeers(task store.ChangeTask, tasks []store.ChangeTask) []store.ChangeT
 	return peers
 }
 
+// A stranded contribution has a path back into a candidate while a peer
+// builds or waits for a batch. A terminal peer still needs planning.
+func awaitsGroupCorrection(task store.ChangeTask, tasks []store.ChangeTask) bool {
+	pending := false
+	for _, peer := range groupPeers(task, tasks) {
+		switch peer.Status {
+		case taskGap, taskFailed:
+			return false
+		case taskOpen:
+			pending = true
+		case taskDone:
+			pending = pending || peer.Batch == ""
+		}
+	}
+	return pending
+}
+
 // GroupBlockers returns the peers that keep the done work of task from integrating in the run at path, "" for a run
 // not started yet. A peer blocks until it is done and its current work is unclaimed, claimed by that run, or composed
 // by an integrate run that has ended: such work landed, is on the epic's candidate, or is composed again with the batch

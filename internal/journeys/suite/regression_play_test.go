@@ -470,8 +470,14 @@ func (r *regressionPlay) history(ctx context.Context, rec journeys.Recorder) err
 			got.Releases = append(got.Releases, run)
 		}
 	}
-	if got.Released, err = approvedCandidate(rec.Snapshot()); err != nil {
+	refs, err := originHeads(ctx)
+	if err != nil {
 		return err
+	}
+	got.Released, _, _ = strings.Cut(refs, " ")
+	if !findingCommitID.MatchString(got.Released) ||
+		refs != got.Released+" refs/heads/main\n"+got.Released+" refs/heads/published\n" {
+		return errors.New("private main and published refs disagree")
 	}
 	return routeEmit(rec, journeys.Event{
 		Source: "owner", Kind: journeys.Protocol, Name: regressionHistory, Phase: "end", Outcome: "ok",

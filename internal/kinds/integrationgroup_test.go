@@ -236,11 +236,11 @@ func TestIntegrationGroupConsumerWaitsForCorrection(t *testing.T) {
 	if act, waiting := awaitDependencies(consumer, rows); !waiting || act.Kind != ActNone {
 		t.Fatalf("consumer should wait quietly during correction: %+v", act)
 	}
-	rows.Epic.Tasks[1].Status=taskDone
- if act,waiting:=awaitDependencies(consumer,rows);!waiting||act.Kind!=ActNone{
- t.Fatalf("consumer should wait while the finished correction awaits composition: %+v",act)
- }
- rows.Epic.Tasks[1].Status = taskGap
+	rows.Epic.Tasks[1].Status = taskDone
+	if act, waiting := awaitDependencies(consumer, rows); !waiting || act.Kind != ActNone {
+		t.Fatalf("consumer should wait while the finished correction awaits composition: %+v", act)
+	}
+	rows.Epic.Tasks[1].Status = taskGap
 	if act, waiting := awaitDependencies(consumer, rows); !waiting || act.Kind != ActWake {
 		t.Fatalf("lost peer needs recovery: %+v", act)
 	}
