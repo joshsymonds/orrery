@@ -25,7 +25,7 @@ const (
 	correctedName = "delivery-corrected"
 
 	correctedRejection = "The first farewell is right. The next one says goodbye twice, so the agreement is not fulfilled."
-	correctedPlanned   = "A corrective Change now owns the farewell. Both released Changes keep their history."
+	correctedPlanned   = "A corrective Change now owns both claims. Both released Changes keep their history."
 	correctedAnswer    = "The released greeting and the corrected farewell are verified together."
 
 	// The judgments the Director attempts beside jointCombined, in order.
@@ -48,6 +48,15 @@ func correctedFarewells() []string { return []string{"hello, goodbye", "hello, g
 func (c *correctedPlay) turn(ctx context.Context, t *turn) (string, error) {
 	if t.role == "director" {
 		return c.direct(ctx, t)
+	}
+	if t.role == "verifier" && !ordinaryReviewPrompt(t.Prompt) &&
+		movedHead(t.rec.Snapshot(), "correction-reviewed") != "" {
+		raw, err := taskReview(ctx, t)
+		if err != nil {
+			return "", err
+		}
+		t.Structured = raw
+		return string(raw), observeParticipant(t, string(raw))
 	}
 	if !changeOwns(director.CorrectiveChangeID, t.role, t.Prompt) {
 		return c.d.groupedTurn(ctx, t)
@@ -160,12 +169,10 @@ func (c *correctedPlay) fulfill(ctx context.Context, t *turn) (string, error) {
 	return correctedAnswer, nil
 }
 
-// correctedAssess answers what the desk asks about the corrected combination. The shipped farewell contributes to R2,
-// so it is measured again at its own release.
+// correctedAssess answers what the desk asks about the corrected combination.
 func correctedAssess(ctx context.Context, t *turn) error {
 	due := map[string][]string{
-		director.ChangeID + " R1":           ordinaryObligations(),
-		director.JointChangeID + " R2":      ordinaryObligations(),
+		director.CorrectiveChangeID + " R1": ordinaryObligations(),
 		director.CorrectiveChangeID + " R2": ordinaryObligations(),
 	}
 	for {
@@ -177,7 +184,10 @@ func correctedAssess(ctx context.Context, t *turn) error {
 		if len(entries) == 0 {
 			if page.GetContext().GetAvailability() != v1.ProofRecord_OUTCOME_SUCCEEDED || len(due) != 0 {
 				t.rec.Emit(journeys.Event{
-					Source: "observer", Kind: journeys.Proof, Name: "corrected-combination-unmeasured", Outcome: "refused",
+					Source:  "observer",
+					Kind:    journeys.Proof,
+					Name:    "corrected-combination-unmeasured",
+					Outcome: "refused",
 				})
 				return fmt.Errorf("the corrected combination settled with %v unanswered", due)
 			}
@@ -250,7 +260,15 @@ func (c *correctedPlay) review(ctx context.Context, t *turn) ([]byte, error) {
 		return nil, errors.New("the correction's review lacks the released base or its reproduced failure")
 	}
 	raw, err := reviewWithChanges(ctx, t, p, func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
-		if _, err := call(nil, "git", "diff", "--exit-code", movedHead(events, "correction-written"), b.Candidate, "--"); err != nil {
+		if _, err := call(
+			nil,
+			"git",
+			"diff",
+			"--exit-code",
+			movedHead(events, "correction-written"),
+			b.Candidate,
+			"--",
+		); err != nil {
 			return nil, errors.New("the candidate is not what the writer committed")
 		}
 		return correctionChallenges(call, b)
@@ -353,8 +371,14 @@ func (c *correctedPlay) observe(ctx context.Context, rec journeys.Recorder) erro
 		return fmt.Errorf("the corrected farewell still differs: %q", said)
 	}
 	rec.Emit(wakeFact("corrected-behavior", second))
-	if !observedGateResults(mergeGateDir, movedHead(events, "greeting-tip")+" 0", movedHead(events, "farewell-tip")+" 0",
-		first+" 0", first+" 0", second+" 0") {
+	if !observedGateResults(
+		mergeGateDir,
+		movedHead(events, "greeting-tip")+" 0",
+		movedHead(events, "farewell-tip")+" 0",
+		first+" 0",
+		first+" 0",
+		second+" 0",
+	) {
 		return errors.New("missing or repeated gate results")
 	}
 	if err := gateFacts(ctx, rt, rec); err != nil {

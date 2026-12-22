@@ -15,7 +15,7 @@ import (
 )
 
 // correctedCase ships the grouped pair with a defect no agreed test, gate or review catches. The Director finds it in
-// the published program, rejects the pair, moves the requirement to a corrective Change under the same agreement and
+// the published program, rejects the pair, moves both requirements to a corrective Change under the same agreement and
 // judges the new combination on new proof alone.
 func correctedCase() journeys.Scenario {
 	d := overlapDelivery()
@@ -39,12 +39,12 @@ func correctedCase() journeys.Scenario {
 }
 
 // The grouped pair's own go tests, then the correction: a baseline, a candidate and a reproduction of TestFarewell,
-// its gate, and two recipes in its review. The new combination measures the greeting, the released farewell and the
-// correction, each at its own release and each with both recipes.
+// its gate, and two recipes in its review. The successor checks both claims again. Its two receivers
+// share the same greeting test and each measures its own accepted claim.
 func correctedGoWork() map[string]int {
 	return map[string]int{
-		"direct": 1, "greeting-capture": 2, "farewell-capture": 2, "farewell-reproduction": 1 + 3,
-		"gate": 4 + 1, "recipe": 6 + 1 + 4, "farewell-recipe": 2 + 1 + 2, "checkout": 1,
+		"direct": 2, "greeting-capture": 2, "farewell-capture": 2, "farewell-reproduction": 1 + 3,
+		"gate": 4 + 1, "recipe": 6 + 4, "farewell-recipe": 2 + 1 + 1, "checkout": 1,
 	}
 }
 
@@ -52,22 +52,24 @@ func correctedGoWork() map[string]int {
 // new combination.
 func correctedCounts() (rejected, corrected released.Counts) {
 	return released.Counts{Published: 1, Checked: 2, Discover: 44, Run: 8, Gates: 4},
-		released.Counts{Published: 1, Checked: 2, Discover: 42, Run: 2 + 6, Gates: 1}
+		released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 2 + 3, Gates: 1}
 }
 
 // The correction takes one more solo delivery and two more Director turns. Its writer and reviewer each make five Git
-// calls. The Director reads the failure and plans (4), answers six more obligations across seven pages (3*17 + 7),
-// attempts four judgments on old proof (3 + 9) and makes one on new proof (4). R2 now carries two Changes' evidence,
-// so each of the two reads of it under the second Plan continues once.
+// calls. The Director reads the failure and plans (4), answers four more obligations (34 + 5 page reads),
+// attempts four judgments on old proof (3 + 9) and judges the result (4). Reading the reused observation
+// adds one more command. The verifier reads 21 times in review and five times for the separate reuse decision.
 func correctedBudget() map[string]int {
 	b := groupedBudget()
 	b["prompt/director"] += 2
 	b["event/director/judgment"] += 3
-	b["director/orrery"] += 4 + 3*17 + 7 + 3 + 9 + 4 + 2
+	b["director/orrery"] += 4 + 2*17 + 5 + 3 + 9 + 4 + 1
 	b["implementer/git"] += 5
 	b["implementer/tee"] += 2
 	b["verifier/git"] += 5
-	b["verifier/orrery"] += 17
+	b["verifier/orrery"] += 21 + 5
+	b["start/verifier"]++
+	b["prompt/verifier"]++
 	for _, role := range []string{"planner", "implementer", "verifier"} {
 		b["start/"+role]++
 		b["prompt/"+role]++
@@ -140,7 +142,8 @@ func correctedPublications(events []journeys.Event, first, second string) bool {
 			continue
 		}
 		var r jointRelease
-		if e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" || json.Unmarshal(e.Data, &r) != nil {
+		if e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" ||
+			json.Unmarshal(e.Data, &r) != nil {
 			return false
 		}
 		seen = append(seen, r)
@@ -198,61 +201,65 @@ func correctedDelivery(r *v1.DeliveryRecord, first, second string) bool {
 	if first == "" || second == "" || r.GetContract() != director.ContractID || r.GetState() != "fulfilled" ||
 		r.GetSnapshot() == "" || r.GetVersion() != 1 || r.GetOwnerVersion() != 1 || r.GetAcceptedPlan() != 1 ||
 		r.GetPlan().GetRevision() != 2 || r.GetPendingSeq() != 0 ||
-		correctedVerdicts(r) != "R1 "+director.ChangeID+" holds\nR2 "+director.CorrectiveChangeID+" holds" {
+		correctedVerdicts(r) != "R1 "+director.CorrectiveChangeID+" holds\nR2 "+director.CorrectiveChangeID+" holds" {
 		return false
 	}
-	type member struct {
-		id, released string
-		plan         int64
-	}
-	members := make([]member, 0, len(r.GetPlan().GetChanges()))
-	for _, c := range r.GetPlan().GetChanges() {
-		if c.GetAuthorizedVersion() != 1 {
-			return false
-		}
-		members = append(members, member{c.GetId(), c.GetReleasedRevision(), c.GetAuthorizedPlan()})
-	}
-	if !slices.Equal(members, []member{
-		{director.ChangeID, first, 1}, {director.JointChangeID, first, 1}, {director.CorrectiveChangeID, second, 2},
-	}) {
+	changes := r.GetPlan().GetChanges()
+	if len(changes) != 1 {
 		return false
 	}
-	return slices.Equal(correctedCited(r, "R1"), []string{director.ChangeID + " observation"}) &&
-		slices.Equal(correctedCited(r, "R2"), []string{
-			director.JointChangeID + " observation", director.CorrectiveChangeID + " interaction",
-		})
+	c := changes[0]
+	return first != second && c.GetId() == director.CorrectiveChangeID && c.GetAuthorizedVersion() == 1 &&
+		c.GetAuthorizedPlan() == 2 && c.GetReleasedRevision() == second && correctedCitations(r, second)
 }
 
-// correctedCited lists, once each, the Change and phase of every run cited for requirement id. It is nil when any
-// cited run is not applicable, passing proof under the second Plan at its own Change's release.
-func correctedCited(r *v1.DeliveryRecord, id string) []string {
-	var cited []string
+// Each claim needs its own run and a common greeting measurement at the corrected revision.
+func correctedCitations(r *v1.DeliveryRecord, second string) bool {
+	seen := map[string]int{}
+	releases := map[string]string{director.CorrectiveChangeID: second}
 	for _, req := range r.GetRequirements() {
-		if req.GetId() != id {
-			continue
+		runs := req.GetVerdict().GetRuns()
+		if len(runs) != 2 || runs[0] == runs[1] || req.GetVerdict().GetRequirement() != req.GetId() {
+			return false
 		}
-		for _, run := range req.GetVerdict().GetRuns() {
-			i := slices.IndexFunc(req.GetEvidence(), func(p *v1.DeliveryProof) bool { return p.GetRun() == run })
-			if i < 0 {
-				return nil
+		for _, run := range runs {
+			p := creditedRun(req, run, releases, 2)
+			if p.GetPhase() != "interaction" {
+				return false
 			}
-			p := req.GetEvidence()[i]
-			if !p.GetApplicable() || p.GetVerdict() != "holds" || p.GetPlan() != 2 || p.GetRevision() == "" ||
-				p.GetRevision() != jointReleasedAt(r, p.GetChange()) {
-				return nil
-			}
-			cited = append(cited, p.GetChange()+" "+p.GetPhase())
+			seen[run]++
 		}
 	}
-	slices.Sort(cited)
-	return slices.Compact(cited)
+	return len(seen) == 3
+}
+
+// The separate selection decision must point at the measurement cited under both claims.
+func correctedReuse(events []journeys.Event) bool {
+	i := jointOne(events, jointNamed("assessment"))
+	if i < 0 || events[i].Source != "reviewer" || events[i].Attempt == "" {
+		return false
+	}
+	var selection struct{ Action, Observation string }
+	if json.Unmarshal(events[i].Data, &selection) != nil || selection.Action != "reuse" || selection.Observation == "" {
+		return false
+	}
+	r := jointDelivered(events)
+	for _, req := range r.GetRequirements() {
+		if !slices.Contains(req.GetVerdict().GetRuns(), selection.Observation) {
+			return false
+		}
+	}
+	return len(r.GetRequirements()) == 2
 }
 
 // correctedHistory holds when the rejection still reads as it was filed and every decision remains in order.
 func correctedHistory(rejected, filed, final *v1.DeliveryRecord) bool {
 	if rejected == nil || filed == nil || final == nil || filed.GetSnapshot() != rejected.GetSnapshot() ||
 		filed.GetState() != rejected.GetState() || filed.GetJudgment() != rejected.GetJudgment() ||
-		!proto.Equal(filed.GetPlan(), rejected.GetPlan()) || len(filed.GetRequirements()) != len(rejected.GetRequirements()) {
+		!proto.Equal(
+			filed.GetPlan(),
+			rejected.GetPlan(),
+		) || len(filed.GetRequirements()) != len(rejected.GetRequirements()) {
 		return false
 	}
 	for i, req := range filed.GetRequirements() {
@@ -289,7 +296,8 @@ func correctedWork(events []journeys.Event) bool {
 			return false
 		}
 	}
-	return settled == 2 && assessed == 4+6 && repairWork(events, budget)
+	return settled == 2 && assessed == 4+4 && correctedReuse(events) && repairAttempts(events) &&
+		exactPeerWork(events, budget)
 }
 
 func correctedProof(events []journeys.Event) bool {

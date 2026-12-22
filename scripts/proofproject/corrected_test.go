@@ -1,8 +1,8 @@
 package main
 
 import (
+	"errors"
 	"slices"
- "errors"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -43,9 +43,11 @@ func TestCorrectedReleaseDelivery(t *testing.T) {
 		Member: "selected-race", Obligation: "selected-race", Witness: "selected-race", Tests: []string{"TestRequired"},
 	}}
 	req.Expected = req.Recheck
-	_,err:=discover(t.Context(),req,repo.Pin.Effective.Recipes[1],local(req.Root))
-	if !errors.Is(err,proof.ErrStale){t.Fatalf("overwritten source: %v",err)}
-	req.Delivery=req.Delivery[1:]
+	_, err := discover(t.Context(), req, repo.Pin.Effective.Recipes[1], local(req.Root))
+	if !errors.Is(err, proof.ErrStale) {
+		t.Fatalf("overwritten source: %v", err)
+	}
+	req.Delivery = req.Delivery[1:]
 	result, err := discover(t.Context(), req, repo.Pin.Effective.Recipes[1], local(req.Root))
 	if err != nil {
 		t.Fatalf("the successor cannot be measured: %v", err)

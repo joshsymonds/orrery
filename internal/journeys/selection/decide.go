@@ -356,7 +356,7 @@ func (v *verifier) reusable(ctx context.Context, id string, measured *v1.ProofRe
 		return "", false, err
 	}
 	obs := rec.GetObservation()
-	if rec.GetScope().GetCandidate() != v.candidate || !succeeded(obs, exp) {
+	if rec.GetScope().GetCandidate() != v.candidate || !Succeeded(obs, exp) {
 		return "", false, nil
 	}
 	prior, err := v.record(ctx, obs.GetManifestId())
@@ -372,9 +372,9 @@ func (v *verifier) reusable(ctx context.Context, id string, measured *v1.ProofRe
 	return basis, true, nil
 }
 
-// succeeded reports whether obs is a complete run that exited 0 with integrity and reported exp's member succeeding
+// Succeeded reports whether obs is a complete run that exited 0 with integrity and reported exp's member succeeding
 // for its witness.
-func succeeded(obs *v1.ProofRecord_Observation, exp *v1.ProofRecord_Expectation) bool {
+func Succeeded(obs *v1.ProofRecord_Observation, exp *v1.ProofRecord_Expectation) bool {
 	member := func(m *v1.ProofRecord_Member) bool {
 		return m.GetName() == exp.GetMember() && m.GetWitness() == exp.GetWitness() &&
 			m.GetState() == v1.ProofRecord_OUTCOME_SUCCEEDED

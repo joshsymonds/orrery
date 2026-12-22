@@ -14,7 +14,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// CorrectiveChangeID is the Change the Director adds after rejecting the released pair. It takes over R2.
+// CorrectiveChangeID is the Change the Director adds after rejecting the released pair. It takes over both claims.
 const CorrectiveChangeID = "greeting-5e11a2b/steady-goodbye"
 
 // refusedSnapshot is the engine's refusal of a judgment on a combination that is no longer the delivered one.
@@ -66,8 +66,8 @@ func RejectFarewell(ctx context.Context, call Call, found string) (Judged, error
 	return seen, err
 }
 
-// PlanCorrection answers the engine's wake about the open Contract. It reads the recorded failure, keeps both shipped
-// Changes, moves R2 to a corrective Change and saves that Plan under the owner's existing agreement.
+// PlanCorrection answers the engine's wake about the open Contract. It reads the recorded failure, keeps the rejected pair
+// in history and puts both claims on the Change that replaces their shared release.
 func PlanCorrection(ctx context.Context, call Call, repo, host string) error {
 	current, err := readSummary(ctx, call)
 	if err != nil {
@@ -89,8 +89,6 @@ func PlanCorrection(ctx context.Context, call Call, repo, host string) error {
 		shipped.GetReleasedRevision() == "" {
 		return errors.New("director: plan_get did not return the shipped farewell")
 	}
-	// The released farewell still contributes to R2. The correction answers for it.
-	shipped.Owns, shipped.Contributes = nil, []string{jointRequirement}
 	// The project checkout's main can still name the commit before the release. Pin the rejected release itself, so
 	// the correction's proof policy and review start from what shipped.
 	base := shipped.GetReleasedRevision()
@@ -98,16 +96,20 @@ func PlanCorrection(ctx context.Context, call Call, repo, host string) error {
 	if err != nil {
 		return fmt.Errorf("director: encode Change specification: %w", err)
 	}
-	const reason = "The released farewell repeats goodbye. Correct it in a new Change and keep what shipped."
+	const reason = "The released farewell repeats goodbye. Both Changes shipped one tree. Correct it and verify both claims together."
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
 		Reason: reason,
 		Changes: []*orreryv1.DeliveryChange{
-			{Id: ChangeID},
-			shipped,
 			{
-				Id: CorrectiveChangeID, Title: correctiveTitle, Repository: repo, Host: host, Base: base, Target: branch,
-				Owns: []string{jointRequirement}, Specification: string(spec),
-				Reason: "First safe use: once released, every farewell is the same; a revert on main undoes it.",
+				Id:            CorrectiveChangeID,
+				Title:         correctiveTitle,
+				Repository:    repo,
+				Host:          host,
+				Base:          base,
+				Target:        branch,
+				Owns:          []string{requirement, jointRequirement},
+				Specification: string(spec),
+				Reason:        "First safe use: once released, every farewell is the same; a revert on main undoes it.",
 			},
 		},
 	})
@@ -129,7 +131,7 @@ func correctiveSpecification(repo, found string) *enginev1.EpicContract {
 	c.Intent = "The released farewell does not keep the agreement. " + found
 	r := farewellRequirement()
 	r.Item.Conclusion = "TestFarewell passes: repeated farewells append goodbye once to the current greeting"
-	c.Requirements = []*enginev1.EpicRequirement{r}
+	c.Requirements = append(c.Requirements, r)
 	c.Approach = "Return greeting() + \", goodbye\" from " + farewellFile + " without keeping state between calls. " +
 		"Make TestFarewell take leave twice and reproduce its failure on the released base."
 	c.Exclusions = []string{"Only edit " + farewellFile + " and " + farewellTest + "."}
@@ -161,14 +163,22 @@ func JudgeSuperseded(ctx context.Context, call Call, old Judged) error {
 	if err = attempt(ctx, call, current, snapshot, "old snapshot", refusedSnapshot); err != nil {
 		return err
 	}
-	if err = attempt(ctx, call, current, greeting, "old greeting", fmt.Sprintf(refusedCitation, old.Greeting[0])); err != nil {
+	if err = attempt(
+		ctx,
+		call,
+		current,
+		greeting,
+		"old greeting",
+		fmt.Sprintf(refusedCitation, old.Greeting[0]),
+	); err != nil {
 		return err
 	}
 	return attempt(ctx, call, current, farewell, "old farewell", fmt.Sprintf(refusedCitation, old.Farewells[0]))
 }
 
 func shared(a, b []string) bool {
-	return len(a) == 0 || len(b) == 0 || slices.ContainsFunc(a, func(run string) bool { return slices.Contains(b, run) })
+	return len(a) == 0 || len(b) == 0 ||
+		slices.ContainsFunc(a, func(run string) bool { return slices.Contains(b, run) })
 }
 
 func attempt(ctx context.Context, call Call, current summary, on Judged, which, reason string) error {

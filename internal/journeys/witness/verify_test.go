@@ -957,3 +957,31 @@ func TestVerifyWrappedRedCapture(t *testing.T) {
 		})
 	}
 }
+
+func TestSingleSelectionReuse(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []bool{true, false} {
+		w := newWorld(t, greeting(t))
+		w.choose = true
+		obs := w.citations[2]
+		if !ok {
+			obs.GetObservation().Truncated = true
+		}
+		selection := record("green/greeting-test/select", w.receiver.Scope)
+		selection.State = v1.ProofRecord_OUTCOME_PENDING
+		selection.Payload = &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
+			Receiver: w.receiver, Operation: &v1.ProofRecord_Request_Selection{Selection: &v1.ProofRecord_Selection{
+				ObligationIds: []string{w.citations[0].Id}, ManifestIds: []string{"green/greeting-test/manifest"},
+			}},
+		}}
+		decision, err := w.model().Decide(t.Context(), proof.Judgment{Request: selection, Citations: w.citations[:3]})
+		ds := decision.GetDecision().GetSelection().GetDispositions()
+		want := "run"
+		if ok {
+			want = "reuse"
+		}
+		if err != nil || len(ds) != 1 || ds[0].GetAction() != want {
+			t.Fatalf("want %s, decision %v err %v", want, decision, err)
+		}
+	}
+}

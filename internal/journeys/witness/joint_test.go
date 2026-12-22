@@ -63,14 +63,17 @@ func TestJointRefusesUnboundRequests(t *testing.T) {
 // member. A passing greeting alone cannot prove the farewell.
 func TestJointMemberResultsRequireTheSelectedWitness(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ change, member, selected, output, want string }{
-		{director.ChangeID, "accepted-claim", "TestGreeting", "TestGreeting", "TestGreeting"},
-		{director.JointChangeID, "accepted-claim", "TestFarewell", "TestFarewell", "TestFarewell"},
-		{director.JointChangeID, "greeting-test", "TestGreeting", "TestGreeting", "TestGreeting"},
-		{director.JointChangeID, "accepted-claim", "TestGreeting", "TestGreeting", ""},
-		{director.JointChangeID, "accepted-claim", "TestFarewell", "TestGreeting", ""},
-		{director.ChangeID, "accepted-claim", "TestOther", "TestOther", ""},
-		{director.ChangeID, "greeting-test", "Test.*", "TestGreeting", ""},
+	for _, tc := range []struct{ change, requirement, member, selected, output, want string }{
+		{director.CorrectiveChangeID, "R1", "accepted-claim", "TestGreeting", "TestGreeting", "TestGreeting"},
+		{director.CorrectiveChangeID, "R1", "accepted-claim", "TestFarewell", "TestFarewell", ""},
+		{director.CorrectiveChangeID, "R2", "accepted-claim", "TestFarewell", "TestFarewell", "TestFarewell"},
+		{director.ChangeID, "R1", "accepted-claim", "TestGreeting", "TestGreeting", "TestGreeting"},
+		{director.JointChangeID, "R2", "accepted-claim", "TestFarewell", "TestFarewell", "TestFarewell"},
+		{director.JointChangeID, "R2", "greeting-test", "TestGreeting", "TestGreeting", "TestGreeting"},
+		{director.JointChangeID, "R2", "accepted-claim", "TestGreeting", "TestGreeting", ""},
+		{director.JointChangeID, "R2", "accepted-claim", "TestFarewell", "TestGreeting", ""},
+		{director.ChangeID, "R1", "accepted-claim", "TestOther", "TestOther", ""},
+		{director.ChangeID, "R1", "greeting-test", "Test.*", "TestGreeting", ""},
 	} {
 		data := map[string][]byte{
 			"1-stdout":  []byte("--- PASS: " + tc.output + " (0.00s)\n"),
@@ -90,7 +93,7 @@ func TestJointMemberResultsRequireTheSelectedWitness(t *testing.T) {
 			}
 			return protojson.Marshal(&v1.ProofsGetResponse{Snapshot: "pin", Artifact: data[q.Name]})
 		}}
-		j := new(judgment)
+		j := &judgment{requirement: tc.requirement}
 		got, err := v.results(t.Context(), "observation", m, j)
 		if err != nil {
 			t.Fatal(err)

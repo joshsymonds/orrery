@@ -27,6 +27,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/selection"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
@@ -282,8 +283,8 @@ func (v *verifier) record(ctx context.Context, id string) (rec *v1.ProofRecord, 
 // judgment collects what the reads established about one review.
 type judgment struct {
 	// subject names the tests the review rules on.
-	candidate, snapshot, subject string
-	red                          bool
+	candidate, snapshot, subject, requirement string
+	red                                       bool
 	// gaps are evidence that is unreadable or belongs to another receiver, candidate or member. Any gap leaves the
 	// review without applicable evidence.
 	gaps []string
@@ -310,10 +311,11 @@ func (v *verifier) review(ctx context.Context,
 		return ruling{}, ErrUnsupported
 	}
 	j := &judgment{
-		red:       receiver.GetPhase() == "red",
-		candidate: candidate,
-		snapshot:  v.snapshot,
-		subject:   "the tests each member selected",
+		red:         receiver.GetPhase() == "red",
+		requirement: receiver.GetRequirement(),
+		candidate:   candidate,
+		snapshot:    v.snapshot,
+		subject:     "the tests each member selected",
 	}
 	bound, err := v.expectations(ctx, review.GetExpectationIds(), receiver, j)
 	if err != nil {
@@ -497,15 +499,26 @@ func (v *verifier) results(
 			}
 		}
 	}
-	required := NamedTest
-	farewell := v.change == director.JointChangeID || v.change == director.CorrectiveChangeID
-	if farewell && m.GetName() == "accepted-claim" {
-		required = "TestFarewell"
-	}
-	if !slices.ContainsFunc(selected, func(test tested) bool { return test.name == required }) {
-		j.gapf("member %s did not select %s", m.GetName(), required)
+	for _, required := range v.requiredTests(m.GetName(), j.requirement) {
+		if !slices.ContainsFunc(selected, func(test tested) bool { return test.name == required }) {
+			j.gapf("member %s did not select %s", m.GetName(), required)
+		}
 	}
 	return selected, nil
+}
+
+// The release recipe checks all the Change's claims. Fulfillment asks about
+// each Requirement separately, including both claims of the successor.
+func (v *verifier) requiredTests(member, requirement string) []string {
+	if member == "accepted-claim" {
+		if v.change == director.CorrectiveChangeID && requirement == "" {
+			return []string{NamedTest, "TestFarewell"}
+		}
+		if v.change == director.JointChangeID || (v.change == director.CorrectiveChangeID && requirement == "R2") {
+			return []string{"TestFarewell"}
+		}
+	}
+	return []string{NamedTest}
 }
 
 // assess is the assertion's outcome in one member: test's single terminal result, which the member's state and the
@@ -611,7 +624,7 @@ func (v *verifier) joint(ctx context.Context, req *v1.ProofRecord, expectation s
 }
 
 // Choose inspects the single required obligation on a fresh stage inventory, rules on an applicability request, or
-// rules on a joint request as Verify does. Selections with prior observation choices use a separate batch protocol.
+// rules on a joint request as Verify does. A prior on a single selection must match exactly.
 func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, error) {
 	snapshot, req, expectation, err := parse(prompt)
 	if err != nil {
@@ -632,6 +645,7 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	if len(sel.GetObligationIds()) != 1 || len(sel.GetManifestIds()) != 1 {
 		return nil, ErrUnsupported
 	}
+	v.shared = make(map[string]*v1.ProofRecord)
 	item, found, err := v.record(ctx, sel.ObligationIds[0])
 	if err != nil {
 		return nil, err
@@ -650,6 +664,28 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	if checkErr := v.expectationsPresent(ctx, obligation); checkErr != nil {
 		return nil, checkErr
 	}
+	lines := strings.Split(strings.TrimRight(prompt, "\n"), "\n")
+	ids := cited(strings.TrimPrefix(lines[len(lines)-2], "Citations "))
+	for _, id := range ids {
+		if v.shared[id] != nil {
+			continue
+		}
+		reuse, readErr := v.sameRun(ctx, req, id, obligation, sel.ManifestIds[0])
+		if readErr != nil {
+			return nil, readErr
+		}
+		if reuse {
+			return encode("reuse", map[string]any{
+				"status":         done,
+				"action":         "reuse",
+				"observation":    id,
+				"separateSample": false,
+				"uncertainties":  []string{},
+				"reason":         "The same measurement succeeded for the requested witness at " + j.candidate,
+				"basis":          "The observation has the same manifest as " + sel.ManifestIds[0],
+			})
+		}
+	}
 	answer, err := json.Marshal(
 		map[string]any{
 			"status":         done,
@@ -665,6 +701,30 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 		return nil, fmt.Errorf("selection: %w", err)
 	}
 	return answer, nil
+}
+
+// sameRun accepts a cited observation only for the same candidate, exact inputs
+// and successful witnesses. The new receiver still has to assess the result.
+func (v *verifier) sameRun(
+	ctx context.Context,
+	req *v1.ProofRecord,
+	id string,
+	ob *v1.ProofRecord_Obligation,
+	manifest string,
+) (bool, error) {
+	rec, ok, err := v.record(ctx, id)
+	if err != nil || !ok || rec.GetObservation() == nil ||
+		rec.GetScope().GetCandidate() != req.GetScope().GetCandidate() ||
+		rec.GetScope().GetChange() != v.change {
+		return false, err
+	}
+	for _, exp := range ob.GetExpectationIds() {
+		if !selection.Succeeded(rec.GetObservation(), v.shared[exp].GetExpectation()) {
+			return false, nil
+		}
+	}
+	prior, ok, err := v.record(ctx, rec.GetObservation().GetManifestId())
+	return ok && proto.Equal(v.shared[manifest].GetManifest(), prior.GetManifest()), err
 }
 
 // applied is the step's return for an applicability request.

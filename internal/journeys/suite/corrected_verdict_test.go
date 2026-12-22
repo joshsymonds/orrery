@@ -15,17 +15,28 @@ import (
 
 func correctedProofOf(run, change, phase, revision string, plan int64) *v1.DeliveryProof {
 	return &v1.DeliveryProof{
-		Run: run, Change: change, Phase: phase, Revision: revision, Plan: plan, Verdict: "holds", Applicable: true,
+		Version:    1,
+		Run:        run,
+		Change:     change,
+		Phase:      phase,
+		Revision:   revision,
+		Plan:       plan,
+		Verdict:    "holds",
+		Applicable: true,
 	}
 }
 
 func correctedRequirement(id, owner, verdict string, proofs ...*v1.DeliveryProof) *v1.DeliveryRequirement {
 	runs := make([]string, 0, len(proofs))
 	for _, p := range proofs {
+		p.Requirement = id
 		runs = append(runs, p.GetRun())
 	}
 	return &v1.DeliveryRequirement{
-		Id: id, Owner: owner, Evidence: proofs, Verdict: &v1.DeliveryVerdict{Verdict: verdict, Runs: runs},
+		Id:       id,
+		Owner:    owner,
+		Evidence: proofs,
+		Verdict:  &v1.DeliveryVerdict{Requirement: id, Verdict: verdict, Runs: runs},
 	}
 }
 
@@ -66,8 +77,10 @@ func correctedRecords(first, second string) (rejected, final *v1.DeliveryRecord)
 		}}},
 		Requirements: []*v1.DeliveryRequirement{
 			correctedRequirement("R1", director.CorrectiveChangeID, "holds",
+				correctedProofOf("shared", director.CorrectiveChangeID, "interaction", second, 2),
 				correctedProofOf("greeting", director.CorrectiveChangeID, "interaction", second, 2)),
 			correctedRequirement("R2", director.CorrectiveChangeID, "holds",
+				correctedProofOf("shared", director.CorrectiveChangeID, "interaction", second, 2),
 				correctedProofOf("correction", director.CorrectiveChangeID, "interaction", second, 2)),
 		},
 	}
@@ -98,15 +111,16 @@ func TestCorrectedCombination(t *testing.T) {
 	for name, change := range map[string]func(*v1.DeliveryRecord){
 		"still rejected":          func(r *v1.DeliveryRecord) { r.State = "needs_work" },
 		"first Plan":              func(r *v1.DeliveryRecord) { r.Plan.Revision = 1 },
+		"duplicate":               func(r *v1.DeliveryRecord) { r.Requirements[0].Verdict.Runs = []string{"shared", "shared"} },
 		"new owner agreement":     func(r *v1.DeliveryRecord) { r.OwnerVersion = 2 },
 		"changed authority":       func(r *v1.DeliveryRecord) { r.Plan.Changes[0].AuthorizedPlan = 1 },
-		"no successor":  func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[1:] },
+		"no successor":            func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[1:] },
 		"correction not released": func(r *v1.DeliveryRecord) { r.Plan.Changes[0].ReleasedRevision = "" },
 		"old owner":               func(r *v1.DeliveryRecord) { r.Requirements[1].Owner = director.JointChangeID },
 		"no citation":             func(r *v1.DeliveryRecord) { r.Requirements[0].Verdict.Runs = nil },
 		"unknown run":             func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict.Runs[0] = "other" },
 		"correction uncited":      func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict.Runs = []string{"farewell"} },
-		"old greeting":func(r *v1.DeliveryRecord){r.Requirements[0].Evidence[0].Revision=wakeMerge},
+		"old greeting":            func(r *v1.DeliveryRecord) { r.Requirements[0].Evidence[0].Revision = wakeMerge },
 		"proof of the first Plan": func(r *v1.DeliveryRecord) { r.Requirements[0].Evidence[0].Plan = 1 },
 		"inapplicable proof":      func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Applicable = false },
 		"failing proof":           func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Verdict = "fails" },

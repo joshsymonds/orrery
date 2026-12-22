@@ -248,7 +248,7 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string, grou
 			return false
 		}
 		seen[run] = true
-		p := creditedRun(req, run, released)
+		p := creditedRun(req, run, released, 1)
 		if p == nil || (!grouped && p.GetChange() == director.ChangeID && p.GetPhase() == "interaction") {
 			return false
 		}
@@ -258,14 +258,14 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string, grou
 }
 
 // Several witnesses may share a run only if that run identifies one measurement.
-func creditedRun(req *v1.DeliveryRequirement, run string, released map[string]string) *v1.DeliveryProof {
+func creditedRun(req *v1.DeliveryRequirement, run string, released map[string]string, plan int64) *v1.DeliveryProof {
 	var match *v1.DeliveryProof
 	for _, p := range req.GetEvidence() {
 		if !p.GetApplicable() || p.GetRun() != run {
 			continue
 		}
 		if run == "" || p.GetRequirement() != req.GetId() || p.GetVerdict() != "holds" ||
-			p.GetVersion() != 1 || p.GetPlan() != 1 || p.GetRevision() == "" || p.GetRevision() != released[p.GetChange()] ||
+			p.GetVersion() != 1 || p.GetPlan() != plan || p.GetRevision() == "" || p.GetRevision() != released[p.GetChange()] ||
 			(p.GetChange() != req.GetOwner() && !slices.Contains(req.GetContributors(), p.GetChange())) {
 			return nil
 		}

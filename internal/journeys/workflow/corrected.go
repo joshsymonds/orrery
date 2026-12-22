@@ -49,10 +49,10 @@ func CorrectionPlanner() ([]byte, error) {
 		WriterReason: "One expression and one stronger test fit a bounded edit at the implementer's cost.",
 		Title:        "Say the same farewell every time",
 		Deliverable: "farewell() returns greeting() followed by \", goodbye\" on every call and keeps nothing between " +
-			"calls. " + FarewellTest + " takes leave twice.",
+			"calls. The greeting still says hello. " + FarewellTest + " takes leave twice.",
 		Files:        []string{FarewellFile, FarewellTestFile},
 		TestChanges:  []string{FarewellTestFile},
-		Requirements: []string{FarewellRequirement},
+		Requirements: []string{Requirement, FarewellRequirement},
 		Contributes:  []string{},
 		Gate:         Gate,
 		Evidence: evidence.Item{
