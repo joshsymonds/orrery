@@ -605,18 +605,12 @@ func (driver *runDriver) jointAssessment(ctx context.Context, app ProofApplicabi
 	app.Model = proof.RespondFunc(func(ctx context.Context, j proof.Judgment) (*proof.Record, error) {
 		j.Stage = driver.auth.Access.Stage
 		decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
-		if rejected := driver.rejectedReview(commandReview(j.Request, owner.Expectation), err); rejected != nil {
-			// The verifier can only correct a return about inputs that still hold.
-			in := proof.InputRequest{
-				Receiver:  j.Request.GetRequest().GetReceiver(),
-				Requested: j.Citations[len(j.Citations)-1].GetManifest(),
-			}
-			if checkErr := app.verifyInputs(ctx, driver.auth, in); checkErr != nil {
-				return nil, checkErr
-			}
-			return nil, rejected
-		}
 		if err != nil {
+			if commandStage(j.Stage.Stage) {
+				if rejected := driver.rejectedReview(commandReview(j.Request, owner.Expectation), err); rejected != nil {
+					return nil, rejected
+				}
+			}
 			return nil, fmt.Errorf("assess observation: %w", err)
 		}
 		if decision.GetDecision().GetApplicability().GetApplicable() != proofIntact {

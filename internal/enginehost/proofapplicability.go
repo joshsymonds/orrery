@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -85,6 +86,12 @@ func (p ProofApplicability) evaluate(
 	}
 	answer, err := p.judge(ctx, auth, req, chain)
 	if err != nil {
+		// A verifier can only correct a rejected return about inputs that still hold.
+		if _, rejected := errors.AsType[*TaskAssessmentError](err); rejected {
+			if checkErr := p.verifyInputs(probeFor(ctx, "after-refusal"), auth, input); checkErr != nil {
+				return nil, zero, checkErr
+			}
+		}
 		return nil, zero, err
 	}
 	decision := proto.CloneOf(answer)
