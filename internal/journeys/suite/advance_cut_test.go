@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,14 +49,26 @@ func armAdvance(repo string) (*advanceCut, error) {
 	if err != nil {
 		return nil, errors.Join(err, cut.close())
 	}
-	_, err = hook.WriteString(advanceHook)
+	_, err = hook.WriteString(strings.ReplaceAll(advanceHook, "CHANGE_REF", build.BranchRef(director.ChangeID)))
 	if err = errors.Join(err, hook.Close()); err != nil {
 		return nil, errors.Join(err, cut.close())
 	}
 	return cut, nil
 }
 
-const advanceHook = "#!/bin/sh\nexit 0\n"
+const advanceHook = `#!/usr/bin/env bash
+set -eu
+[[ $1 == committed ]] || exit 0
+dir=$(dirname "$0")
+while read -r old new ref; do
+    [[ $ref == CHANGE_REF && $old != "$new" && $old != 0000000000000000000000000000000000000000 ]] || continue
+    [[ $new != 0000000000000000000000000000000000000000 ]] || continue
+    mkdir "$dir/claimed" 2>/dev/null || exit 0
+    exec 3<>"$dir/release"
+    printf '%s %s\n' "$old" "$new" >"$dir/moved"
+    read -r reply <&3
+done
+`
 
 func (c *advanceCut) close() error {
 	_, err := c.release.WriteString("continue\n")
@@ -107,11 +118,22 @@ func TestAdvanceCutAfterGitBeforeAcknowledgement(t *testing.T) {
 	}
 	defer func() {
 		if cut != nil {
-			_ = cut.close()
+			if closeErr := cut.close(); closeErr != nil {
+				t.Error(closeErr)
+			}
 		}
 	}()
 	commit := func(msg string) string {
-		git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", msg, "--allow-empty")
+		git(
+			"-c",
+			"user.name=Fixture",
+			"-c",
+			"user.email=fixture@example.invalid",
+			"commit",
+			"-qm",
+			msg,
+			"--allow-empty",
+		)
 		return git("rev-parse", "HEAD")
 	}
 	ref := build.BranchRef(director.ChangeID)
@@ -129,7 +151,7 @@ func TestAdvanceCutAfterGitBeforeAcknowledgement(t *testing.T) {
 		t.Fatalf("expected committed ref before acknowledgement, got %+v, %v", got, err)
 	}
 	if err = cut.close(); err != nil {
-		t.Fatal(fmt.Errorf("release Git: %w", err))
+		t.Fatalf("release Git: %v", err)
 	}
 	cut = nil
 	if err = <-finished; err != nil {
