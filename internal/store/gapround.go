@@ -65,8 +65,8 @@ func (s *Store) EndReviewRerun(
 		if running == 0 {
 			return nil
 		}
-		if err = endNodeRuns(ctx, queries, epic, []NodeEnd{end}, at); err != nil {
-			return err
+		if endErr := endNodeRuns(ctx, queries, epic, []NodeEnd{end}, at); endErr != nil {
+			return endErr
 		}
 		return replaceReviewerVerdict(ctx, queries, epic, verdict, findings)
 	})
