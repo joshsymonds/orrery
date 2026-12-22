@@ -162,8 +162,8 @@ func (w takeWorld) effects(merge string) takeEffects {
 	}
 }
 
-// restart gives the world the Runner a new controller builds over the same PostgreSQL store and repository.
-func (w *takeWorld) restart(st cutStore) {
+// restartTake gives the world the Runner a new controller builds over the same PostgreSQL store and repository.
+func restartTake(w *takeWorld, st cutStore) {
 	w.t.Helper()
 	config := nodeConfig(st, w.fakes)
 	if st.stages != nil {
@@ -182,7 +182,7 @@ func (w *takeWorld) restart(st cutStore) {
 func (w takeWorld) cutAfterMove(stages *frozenStages, origin string) cutWorld {
 	w.t.Helper()
 	stored, merge, cuts := epicOf(w.t, w.s).StoredBase, w.candidate(takePath), 0
-	w.restart(cutStore{Store: w.s, stages: stages, cut: func(end store.TakeMainEnd) {
+	restartTake(&w, cutStore{Store: w.s, stages: stages, cut: func(end store.TakeMainEnd) {
 		cuts++
 		if tip := w.git("rev-parse", integrateBranch); tip != merge || end.Merge != merge || end.From != stored {
 			w.t.Errorf("cut with the branch at %s and end %+v, want the ref already at %s", tip, end, merge)
@@ -201,7 +201,7 @@ func (w takeWorld) cutAfterMove(stages *frozenStages, origin string) cutWorld {
 	if before.moves != 1 {
 		w.t.Fatalf("branch moved to the merge %d times before the restart, want once", before.moves)
 	}
-	w.restart(cutStore{Store: w.s, stages: stages})
+	restartTake(&w, cutStore{Store: w.s, stages: stages})
 	return cutWorld{takeWorld: w, stages: stages, stored: stored, origin: origin, merge: merge, before: before}
 }
 
@@ -236,7 +236,7 @@ func (w cutWorld) requireRecoveredOnce() {
 	w.t.Helper()
 	w.requireRecovered()
 	runs, pending := runsOf(w.t, w.s), w.pending()
-	w.restart(cutStore{Store: w.s, stages: w.stages})
+	restartTake(&w.takeWorld, cutStore{Store: w.s, stages: w.stages})
 	w.pass()
 	w.requireRecovered()
 	if got := runsOf(w.t, w.s); !reflect.DeepEqual(got, runs) || w.pending() != pending {

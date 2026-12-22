@@ -94,7 +94,6 @@ func (r *Runner) compositionProof(
 	if err != nil {
 		return report, err
 	}
-	spec.PolicyDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	return r.inspectComposition(ctx, spec, bindings, pin.Effective.Obligations)
 }
 
@@ -119,6 +118,9 @@ func (r *Runner) compositionSpec(
 		Round:             act.Run.Round,
 		Generation:        act.Run.Mark,
 		Provisional:       target.commit != epic.Candidate && target.commit != epic.StoredBase,
+	}
+	if epic.ProofStages != nil {
+		spec.PolicyDigest = fmt.Sprintf("%x", sha256.Sum256(epic.ProofStages.Original))
 	}
 	reader, ok := r.store.(compositionAuthority)
 	if !ok {
@@ -292,6 +294,17 @@ func bindComposition(
 	return spec, nil
 }
 
+func (r *Runner) compositionAccess(spec proof.ActivationSpec) proof.RunAuthority {
+	auth := proof.RunAuthority{
+		Access:    proof.Access{Principal: proof.Principal{Kind: "session", ID: spec.Actor}},
+		Isolation: spec.Repository,
+	}
+	if st, ok := r.store.(*store.Store); ok {
+		auth.Access = enginehost.ProofRunAccess(st, spec.Actor)
+	}
+	return auth
+}
+
 func (r *Runner) inspectComposition(
 	ctx context.Context,
 	spec proof.ActivationSpec,
@@ -303,13 +316,7 @@ func (r *Runner) inspectComposition(
 	if err != nil {
 		return report, fmt.Errorf("composition identity: %w", err)
 	}
-	auth := proof.RunAuthority{
-		Access:    proof.Access{Principal: proof.Principal{Kind: "session", ID: spec.Actor}},
-		Isolation: spec.Repository,
-	}
-	if st, ok := r.store.(*store.Store); ok {
-		auth.Access = enginehost.ProofRunAccess(st, spec.Actor)
-	}
+	auth := r.compositionAccess(spec)
 	for _, binding := range bindings {
 		key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
 		// The stage key already scopes ownership. Only a fresh sample needs

@@ -138,7 +138,7 @@ func (s *Store) EpicsTakingMain(ctx context.Context) (map[string]bool, error) {
 }
 
 // TakeMainProof returns the live proof registration of the take main run attempt that spec names, at spec's candidate
-// and effective agreement. An attempt registers once, so spec's own inputs may differ from the ones it holds. It grants
+// and effective agreement. Only the digest of the changing task and evidence inputs may differ. It grants
 // nothing: the caller inspects the registration, which checks its authority and evidence again. An attempt with no
 // live registration is proof.ErrStale.
 func (s *Store) TakeMainProof(ctx context.Context, spec proof.ActivationSpec) (proof.ActivationSpec, error) {
@@ -168,6 +168,13 @@ func (s *Store) TakeMainProof(ctx context.Context, spec proof.ActivationSpec) (p
 	activation, err := proof.FreezeActivation(held)
 	if err != nil || activation.Key() != key {
 		return proof.ActivationSpec{}, fmt.Errorf("proof %s of %s: %w", key, spec.Node, proof.ErrIntegrity)
+	}
+	// Compare the whole identity, including future fields. The same sibling
+	// progress that caused the conflict can only vary the input digest.
+	spec.InputDigest = held.InputDigest
+	expected, err := proof.FreezeActivation(spec)
+	if err != nil || expected != activation {
+		return proof.ActivationSpec{}, proof.ErrStale
 	}
 	return held, nil
 }

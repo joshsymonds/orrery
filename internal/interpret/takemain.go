@@ -678,11 +678,8 @@ func (r *Runner) takeMainProof(
 		return report, err
 	}
 	tip, readErr := r.branchHead(ctx, epic)
-	if readErr == nil && tip == target.commit && errors.Is(err, store.ErrStageRegistrationConflict) {
-		return r.recordedTakeMainProof(ctx, epic, act, target, err)
-	}
 	if readErr != nil || tip != base || tip == target.commit {
-		return report, errors.Join(err, readErr)
+		return r.reconcileTakeMain(ctx, epic, act, target, tip, readErr, err)
 	}
 	// Keep the failed merge recoverable until every membership is retired.
 	// An interrupted branch advance must never lose its proof.
@@ -716,15 +713,23 @@ type takeMainProofs interface {
 
 var _ takeMainProofs = (*store.Store)(nil)
 
-// recordedTakeMainProof reports the proof the run of act registered before its branch reached target's commit. A task
+// reconcileTakeMain reports the proof the run of act registered before its branch reached target's commit. A task
 // that changes after an interrupted advance changes the inputs the run would register now. Its attempt refuses them with
 // conflict, and the branch cannot go back for a fresh request. The recorded proof is of this merge, so the stage
 // service checks its authority and evidence again under its own key. One that does not hold ends nothing: the position
 // of the branch alone is no proof.
-func (r *Runner) recordedTakeMainProof(
-	ctx context.Context, epic store.ChangeRow, act Action, target compositionTarget, conflict error,
+func (r *Runner) reconcileTakeMain(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	target compositionTarget,
+	tip string,
+	readErr, conflict error,
 ) (compositionReport, error) {
 	var report compositionReport
+	if readErr != nil || tip != target.commit || !errors.Is(conflict, store.ErrStageRegistrationConflict) {
+		return report, errors.Join(conflict, readErr)
+	}
 	reader, ok := r.store.(takeMainProofs)
 	if !ok {
 		return report, conflict
@@ -741,13 +746,31 @@ func (r *Runner) recordedTakeMainProof(
 	if err != nil {
 		return report, fmt.Errorf("take main proof policy: %w", err)
 	}
-	bindings := slices.DeleteFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage != target.stage })
-	report, err = r.inspectComposition(ctx, recorded, bindings, epic.ProofPin.Effective.Obligations)
+	// PrepareStage can launch work. The ref already moved so read the
+	// registered dispositions once, through the live authority check.
+	activation, err := proof.FreezeActivation(recorded)
 	if err != nil {
-		return report, errors.Join(conflict, err)
+		return report, fmt.Errorf("recorded activation: %w", err)
 	}
-	if report.failed {
-		return report, fmt.Errorf("the branch is at %s without passing proof:%s: %w", target.commit, report.text, conflict)
+	rows, err := r.proofStages.InspectDelivery(ctx, r.compositionAccess(recorded), activation)
+	if err != nil {
+		return report, errors.Join(conflict, fmt.Errorf("inspect recorded proof: %w", err))
+	}
+	matched := false
+	for _, binding := range policy.Bindings {
+		if binding.Stage == target.stage {
+			matched = true
+			key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
+			report.addStage(key, binding, epic.ProofPin.Effective.Obligations, rows)
+		}
+	}
+	if report.failed || report.waiting || !matched {
+		return report, fmt.Errorf(
+			"the branch is at %s without passing proof:%s: %w",
+			target.commit,
+			report.text,
+			conflict,
+		)
 	}
 	return report, nil
 }
