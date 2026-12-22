@@ -41,12 +41,7 @@ func (q *DeviceQueue) takeLoop(
 		wake := q.wakeChan(device)
 		stored, err := q.st.DeviceItems(ctx, device, after, TakePage)
 		if err != nil {
-			// Cancellation can interrupt a PostgreSQL socket write before the
-			// driver returns the context error. Honor the stream lifetime.
-			if cause := ctx.Err(); cause != nil {
-				return fmt.Errorf("take: %w", cause)
-			}
-			return internalError("clientinbox: read device items", err)
+			return operationError(ctx, "clientinbox: read device items", err)
 		}
 		if after, err = q.sendItems(ctx, stored, after, send); err != nil {
 			return err
@@ -74,7 +69,7 @@ func (q *DeviceQueue) sendItems(
 		switch {
 		case errors.Is(renderErr, ErrItemGone):
 			if settleErr := q.Settle(ctx, item.Device, item.Kind, item.Item); settleErr != nil {
-				return after, internalError("clientinbox: settle gone item", settleErr)
+				return after, operationError(ctx, "clientinbox: settle gone item", settleErr)
 			}
 		case renderErr != nil:
 			return after, renderErr
@@ -123,7 +118,7 @@ func (q *DeviceQueue) renderItem(ctx context.Context, item Item) (*orreryv1.Inbo
 		return nil, fmt.Errorf("render %s item: %w", item.Kind, err)
 	}
 	if err != nil {
-		return nil, internalError(fmt.Sprintf("clientinbox: render %s item", item.Kind), err)
+		return nil, operationError(ctx, fmt.Sprintf("clientinbox: render %s item", item.Kind), err)
 	}
 	if resp == nil {
 		return nil, internalError(fmt.Sprintf("clientinbox: render %s item: no response", item.Kind), nil)

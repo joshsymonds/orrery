@@ -552,32 +552,64 @@ func TestDeviceInboxTakeRendererFailureEndsInternal(t *testing.T) {
 	}
 }
 
-// A canceled PostgreSQL read can surface a socket error instead of ctx.Err().
-type droppedRead struct {
+// A canceled PostgreSQL operation can surface a socket error instead of ctx.Err().
+type droppedInbox struct {
 	clientinbox.Store
-	drop    func()
+	clientinbox.Registry
+	drop    context.CancelFunc
+	at      string
 	failure error
 }
 
-func (r droppedRead) DeviceItems(context.Context, string, int64, int) ([]store.DeviceItem, error) {
+func (r droppedInbox) User(context.Context, string) (string, error) {
+	if r.at == "registry" {
+		r.drop()
+		return "", r.failure
+	}
+	return inboxLogin, nil
+}
+
+func (r droppedInbox) DeviceItems(context.Context, string, int64, int) ([]store.DeviceItem, error) {
+	if r.at == "read" {
+		r.drop()
+		return nil, r.failure
+	}
+	return []store.DeviceItem{{Kind: string(clientinbox.ItemAlert), Device: inboxDevice, Item: "alert-1"}}, nil
+}
+
+func (r droppedInbox) render(context.Context, clientinbox.Item) (*orreryv1.InboxTakeResponse, error) {
+	if r.at == "settle" {
+		return nil, clientinbox.ErrItemGone
+	}
 	r.drop()
 	return nil, r.failure
 }
 
+func (r droppedInbox) SettleDeviceItem(context.Context, string, string, string, time.Time) (bool, error) {
+	r.drop()
+	return false, r.failure
+}
+
 func TestDeviceInboxTakeInterruptedRead(t *testing.T) {
 	t.Parallel()
-	registry := clientinboxtest.NewRegistry()
-	registry.SetDevice(&orreryv1.Device{Id: inboxDevice, User: inboxLogin})
-	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	failure := errors.New("socket write timeout")
-	queue := clientinbox.NewQueue(droppedRead{drop: cancel, failure: failure}, registry, registry, nil, nil)
-	if err := queue.Take(ctx, caller, nil, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("dropped stream: got %v, want cancellation", err)
-	}
-	err := queue.Take(t.Context(), caller, nil, nil)
-	if connect.CodeOf(err) != connect.CodeInternal || !errors.Is(err, failure) {
-		t.Fatalf("live stream: got %v, want the read error", err)
+	for _, at := range []string{"registry", "read", "render", "settle"} {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+			registry := clientinboxtest.NewRegistry()
+			caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			src := droppedInbox{drop: cancel, at: at, failure: errors.New("socket write timeout")}
+			render := inboxRenderers()
+			render[clientinbox.ItemAlert] = src.render
+			queue := clientinbox.NewQueue(src, src, registry, clientinboxtest.NewClock(time.Now()), render)
+			if err := queue.Take(ctx, caller, nil, noSendFor(t)); !errors.Is(err, context.Canceled) {
+				t.Fatalf("dropped stream: got %v, want cancellation", err)
+			}
+			err := queue.Take(t.Context(), caller, nil, noSendFor(t))
+			if connect.CodeOf(err) != connect.CodeInternal || !errors.Is(err, src.failure) {
+				t.Fatalf("live stream: got %v, want the operation error", err)
+			}
+		})
 	}
 }

@@ -108,7 +108,7 @@ func (q *DeviceQueue) owns(ctx context.Context, caller Caller) error {
 	case errors.Is(err, ErrNoDevice):
 		return connectError(connect.CodeNotFound, "clientinbox: no such device", nil)
 	case err != nil:
-		return internalError("clientinbox: read device", err)
+		return operationError(ctx, "clientinbox: read device", err)
 	case user != caller.Login:
 		return connectError(connect.CodePermissionDenied, "clientinbox: device of another login", nil)
 	default:
@@ -162,4 +162,13 @@ func connectError(code connect.Code, message string, cause error) error {
 // internalError is the Internal connectError of message, with cause.
 func internalError(message string, cause error) error {
 	return connectError(connect.CodeInternal, message, cause)
+}
+
+// Cancellation can interrupt a PostgreSQL socket write before the driver
+// returns the context error. Keep failures on a live request visible.
+func operationError(ctx context.Context, message string, err error) error {
+	if cause := ctx.Err(); cause != nil {
+		return fmt.Errorf("%s: %w", message, cause)
+	}
+	return internalError(message, err)
 }
