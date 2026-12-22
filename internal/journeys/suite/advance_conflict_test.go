@@ -35,7 +35,7 @@ func TestAdvanceResolution(t *testing.T) {
 	if upstreamResolved(events) {
 		t.Fatal("clean merge credited with resolving a conflict")
 	}
-	e := wakeFact("upstream-resolved", movedHead(events, upstreamCandidate))
+	e := wakeFact(upstreamResolution, movedHead(events, upstreamCandidate))
 	e.Role, e.Attempt = "integrator", "resolver"
 	events = append(events, e)
 	if !upstreamResolved(events) {
@@ -58,7 +58,7 @@ func TestAdvanceResolution(t *testing.T) {
 }
 
 func upstreamResolved(events []journeys.Event) bool {
-	const name = "upstream-resolved"
+	const name = upstreamResolution
 	i := jointOne(events, jointNamed(name))
 	candidate := movedHead(events, upstreamCandidate)
 	return i >= 0 && events[i].Role == "integrator" && events[i].Attempt != "" &&
@@ -107,7 +107,7 @@ func (u *upstream) resolveUpstream(t *turn) ([]byte, error) {
 	if err != nil || got != strings.TrimSpace(resolved) {
 		return nil, errors.New("merge lost a contribution")
 	}
-	moveFact(t, "upstream-resolved", head)
+	moveFact(t, upstreamResolution, head)
 	return json.Marshal(
 		map[string]string{
 			"status":      "done",

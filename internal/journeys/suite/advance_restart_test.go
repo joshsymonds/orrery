@@ -82,7 +82,7 @@ func advanceVerified(events []journeys.Event, kind string) bool {
 	from, to := movedHead(events, "advance-from"), movedHead(events, "advance-to")
 	old, next := upstreamHeld, upstreamTaken
 	if kind == batchCut {
-		old, next = upstreamTaken, "upstream-resolved"
+		old, next = upstreamTaken, upstreamResolution
 	}
 	if from == "" || to == "" || from == to || movedHead(events, old) != from || movedHead(events, next) != to {
 		return false
