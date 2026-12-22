@@ -493,6 +493,13 @@ func (p *productionStages) prepareProject(
 	return p.loadProject(ctx, auth, key, in, p.st.Epic, p.hosts)
 }
 
+func (p *productionStages) discoveryLogger() *slog.Logger {
+	if p.host == nil {
+		return nil
+	}
+	return p.host.logger
+}
+
 func (p *productionStages) loadProject(
 	ctx context.Context,
 	auth proof.RunAuthority,
@@ -519,9 +526,7 @@ func (p *productionStages) loadProject(
 		return project, proof.ErrStale
 	}
 	project = enginehost.ProjectRecipes{Hosts: hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
-	if p.host != nil {
-		project.Logger = p.host.logger
-	}
+	project.Logger = p.discoveryLogger()
 	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
 		return project, bindErr
 	}

@@ -50,8 +50,9 @@ type capturedReports struct{}
 func (p ProofApplicability) beginAssessment(
 	ctx context.Context, auth proof.RunAuthority, input proof.InputRequest, chain proof.ApplicationEvidence,
 ) error {
-	ids, _ := ctx.Value(capturedReports{}).([]string)
-	if chain.OwnExecution && chain.Observation.GetId() != "" && slices.Contains(ids, chain.Observation.Id) &&
+	ids, captured := ctx.Value(capturedReports{}).([]string)
+	if captured && chain.OwnExecution && chain.Observation.GetId() != "" &&
+		slices.Contains(ids, chain.Observation.Id) &&
 		len(proof.InputGaps(input.Requested)) == 0 {
 		return nil
 	}

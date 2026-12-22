@@ -270,6 +270,14 @@ func (exchange *projectExchange) inspect(ctx context.Context, receiver string) (
 	if cache == nil || len(exchange.req.Manifest.RequestedOverlays) > 0 {
 		return exchange.measure(ctx)
 	}
+	return exchange.fromInventory(ctx, cache, readOnly)
+}
+
+func (exchange *projectExchange) fromInventory(
+	ctx context.Context,
+	cache discoveryResults,
+	readOnly bool,
+) (*v1.ProofRecord_Manifest, error) {
 	data, err := json.Marshal(exchange.req)
 	if err != nil {
 		return nil, fmt.Errorf("inventory recipe: %w", err)
@@ -290,17 +298,22 @@ func (exchange *projectExchange) inspect(ctx context.Context, receiver string) (
 	return actual, err
 }
 
-func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
-	project := exchange.project
-	if project.Logger != nil {
-		defer exchange.traceProbe(ctx, time.Now(), &manifest, &err)
-	}
-	host, err := project.reviewedHost(ctx)
+func (exchange *projectExchange) verifiedHost(ctx context.Context) (hostexec.Host, error) {
+	host, err := exchange.project.reviewedHost(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if verifyErr := exchange.verifyCommits(ctx, host); verifyErr != nil {
-		return nil, verifyErr
+	return host, exchange.verifyCommits(ctx, host)
+}
+
+func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
+	project := exchange.project
+	if project.Logger != nil {
+		defer exchange.traceProbe(ctx, time.Now(), exchange.req.Manifest.GetDigest(), &manifest, &err)
+	}
+	host, err := exchange.verifiedHost(ctx)
+	if err != nil {
+		return nil, err
 	}
 	dir, err := host.MkdirTemp(ctx, "", "proof-discover-")
 	if err != nil {

@@ -102,7 +102,11 @@ const MemberReport = "reported-members-v1"
 // full manifest and resolved selectors in the execution checkout before
 // starting any member. A discovery carrying this config row can be handed
 // directly to that launch. Older reporters keep pre-launch rediscovery.
-const RuntimeCheckSeal = "runtime-input-check/v1"
+const (
+	RuntimeCheckSeal       = "runtime-input-check/v1"
+	RuntimeCheckIdentity   = "required"
+	RuntimeCheckProvenance = "verified before execution"
+)
 
 // RecipeResult carries discovery or a batch observation.
 type RecipeResult struct {

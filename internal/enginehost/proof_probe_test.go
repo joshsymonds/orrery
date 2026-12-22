@@ -89,7 +89,10 @@ func TestReservedInventoryRun(t *testing.T) {
 	work := proof.RunWork{
 		Fence:         proof.Fence{WorkID: "reserved", Generation: 1},
 		WardenRequest: "run",
-		Source:        proof.MemberSet{Inputs: measured, Execution: &v1.ProofRecord_Execution{Members: []string{"selected-race"}}},
+		Source: proof.MemberSet{
+			Inputs:    measured,
+			Execution: &v1.ProofRecord_Execution{Members: []string{"selected-race"}},
+		},
 	}
 	inv := &RecipeInventory{first: &project}
 	launch := project
@@ -125,6 +128,34 @@ func TestReservedInventoryRun(t *testing.T) {
 		buf.Reset()
 		if _, err = reviewer.Check(cold, policy, next); !errors.Is(err, proof.ErrStale) || buf.Len() == 0 {
 			t.Fatalf("%s: %v %s", mode, err, buf.String())
+		}
+	}
+}
+
+func TestRuntimeCheckUndertaking(t *testing.T) {
+	project, req, auth := measuredRecipe(t, false)
+	measured, err := project.Resolve(t.Context(), auth, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &projectExchange{}
+	x.req.Recheck = make([]proof.RecipeExpected, 1)
+	manifest := measured.Actual
+	if !x.snapshot(manifest).atRuntime {
+		t.Fatal("reviewed runtime check not recognized")
+	}
+	for _, in := range manifest.Config {
+		if in.Name != proof.RuntimeCheckSeal {
+			continue
+		}
+		in.Provenance = "project file"
+		if x.snapshot(manifest).atRuntime {
+			t.Fatal("ordinary configuration file mistaken for runtime check")
+		}
+		in.Provenance = "verified before execution"
+		in.Sha256 = sha256Hex("old")
+		if x.snapshot(manifest).atRuntime {
+			t.Fatal("damaged attestation")
 		}
 	}
 }

@@ -995,7 +995,13 @@ func (b *batch) claim(
 
 // Named measurements always get a fresh directory and a distinct execution,
 // even beside an ordinary witness with exactly the same command.
-func (b *batch) captureFiles(ctx context.Context, req *request, m *member, index int, c claim) (int32, string, *int32, error) {
+func (b *batch) captureFiles(
+	ctx context.Context,
+	req *request,
+	m *member,
+	index int,
+	c claim,
+) (int32, string, *int32, error) {
 	rel := fmt.Sprintf("claims/%d", index)
 	dir := filepath.Join(b.dir, rel)
 	if err := os.MkdirAll(filepath.Join(b.dir, "claims"), 0700); err != nil {

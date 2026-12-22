@@ -1309,7 +1309,10 @@ func (d ProofStageDriver) RunBinding(
 	// Only a direct drive can use this inventory for its immediate reservation.
 	// prepareSelections drops it before waiting, restoring or asking a model.
 	discovery := d.NewInventory().StageDiscovery
-	d.immediate, _ = discovery.(*RecipeInventory)
+	d.immediate = nil
+	if inv, ok := discovery.(*RecipeInventory); ok {
+		d.immediate = inv
+	}
 	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, discovery)
 	if err != nil {
 		return err
