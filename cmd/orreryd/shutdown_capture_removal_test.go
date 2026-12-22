@@ -111,7 +111,11 @@ func TestShutdownEndsTheRetirementACaptureWorktreeWaitsOn(t *testing.T) {
 		t.Fatalf("unrecorded capture ends: %v", err)
 	}
 	if !slices.ContainsFunc(left, func(c store.Capture) bool { return c.ID == captureRemovalCapture }) {
-		t.Errorf("captures left for a restart = %+v, want %s, whose worktree was not retired", left, captureRemovalCapture)
+		t.Errorf(
+			"captures left for a restart = %+v, want %s, whose worktree was not retired",
+			left,
+			captureRemovalCapture,
+		)
 	}
 }
 
