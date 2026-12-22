@@ -38,7 +38,7 @@ func TestDeliveryWorkRejectsExtraCalls(t *testing.T) {
 	if !withinDeliveryBudget(nil, map[string]int{}) {
 		t.Fatal("empty budget")
 	}
-	c := released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 1}
+	c := released.Counts{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 1}
 	measured := func() bool {
 		data, err := json.Marshal(c)
 		if err != nil {

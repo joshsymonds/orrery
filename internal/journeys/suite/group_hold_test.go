@@ -61,7 +61,7 @@ func groupHoldCase() journeys.Scenario {
 				Name: "verification-work",
 				Pass: publicationWork(
 					events,
-					released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 4, Gates: 4},
+					released.Counts{Published: 1, Checked: 2, Discover: 10, Run: 4, Gates: 4},
 				),
 			},
 		)

@@ -56,7 +56,7 @@ func commissionBudget(name string, events []journeys.Event) map[string]int {
 		b["start/"+parsimonyRole], b["prompt/"+parsimonyRole] = 1, 1
 		b[parsimonyRole+"/git"], b["reviewer/specialist-step"] = 5, 1
 	} else {
-		b["gate/recipe-discovery"], b["gate/recipe-run"], b["gate/package-gate"] = 20, 4, 1
+		b["gate/recipe-discovery"], b["gate/recipe-run"], b["gate/package-gate"] = 12, 4, 1
 		b["implementer/git"], b["implementer/psql"] = 3, 5
 		b["verifier/git"], b["verifier/psql"] = 4, 1
 	}

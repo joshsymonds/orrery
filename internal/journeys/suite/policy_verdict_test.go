@@ -133,7 +133,7 @@ func policyCounts() released.Counts {
 func policyBudget(events []journeys.Event) map[string]int {
 	b := ordinaryCommands(events)
 	b["gate/gate-observation"], b["reviewer/ordinary-review"] = 1, 1
-	b["gate/recipe-discovery"], b["gate/recipe-run"], b["gate/package-gate"] = 20, 4, 1
+	b["gate/recipe-discovery"], b["gate/recipe-run"], b["gate/package-gate"] = 12, 4, 1
 	// The default roster adds five independent reviewers.
 	for _, role := range append(changeReviewers(), floorRole, releaseRole) {
 		b["start/"+role], b["prompt/"+role], b[role+"/git"] = 1, 1, 5

@@ -198,7 +198,7 @@ func (v reportVariant) reportBudget() map[string]int {
 		"reviewer/ordinary-review": 1,
 		"gate/gate-observation":    1,
 		"gate/package-gate":        v.gates(),
-		"gate/recipe-discovery":    20,
+		"gate/recipe-discovery":    12,
 		"gate/recipe-run":          4,
 	}
 	switch v {

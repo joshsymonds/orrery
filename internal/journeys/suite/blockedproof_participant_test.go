@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,6 +54,13 @@ func blockedProject(files map[string]string) error {
 	guard := fmt.Sprintf(`if ref, err := os.ReadFile(filepath.Join(req.Root, %q)); err != nil || string(ref) != %q {
         detail = %q
     } else `, blockedReference, "hello\n", blockedMissing)
+	// Record the execution checkout before running. Its removal follows
+	// durable retention, even when assessment needs no further discovery.
+	const marker = `if [[ $1 == run && $2 == greeting && ! -L /work/home/greeting-run ]]; then
+    ln -s "$PWD" /work/home/greeting-run
+fi
+`
+	files["scripts/proof"] = strings.Replace(files["scripts/proof"], "exec go run", marker+"exec go run", 1)
 	files[blockedReporter] = strings.Replace(src, capture, guard+capture, 1)
 	return nil
 }
@@ -339,9 +347,8 @@ func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 	return gateFacts(ctx, b.d.rt, rec)
 }
 
-// The sibling runs concurrently with the unavailable claim. Stop only once
-// its inventory, launch and pre-review discoveries have started. Otherwise
-// the restart can interrupt the measurement instead of its pending judgment.
+// The unavailable claim and greeting run concurrently. Interrupt the
+// pending judgment after the named test has left its execution checkout.
 func awaitGreetingReview(ctx context.Context) error {
 	watch, err := inotify.New()
 	if err != nil {
@@ -350,24 +357,22 @@ func awaitGreetingReview(ctx context.Context) error {
 	defer watch.Close()
 	stop := context.AfterFunc(ctx, func() { _ = watch.Close() })
 	defer stop()
-	if _, err = watch.Add(gateEffects, unix.IN_CLOSE_WRITE); err != nil {
+	const home = "/work/home"
+	if _, err = watch.Add(home, unix.IN_CREATE); err != nil {
 		return err
 	}
 	for {
-		launches, readErr := gateLaunches(gateEffects)
-		// record-effect creates its file before writing the full trace. Closing
-		// that writer wakes the next read. Final verification checks every file.
-		if readErr != nil && !errors.Is(readErr, errGateTrace) {
-			return readErr
-		}
-		count := 0
-		for _, l := range gateEvery(launches, gateProofScript, gateDiscover) {
-			if l.Recipe == "greeting" {
-				count++
+		dir, readErr := os.Readlink(home + "/greeting-run")
+		if readErr == nil {
+			_, err = watch.Add(dir, unix.IN_DELETE_SELF)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
 			}
-		}
-		if count >= 3 {
-			return nil
+			if err != nil {
+				return err
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return readErr
 		}
 		if _, err = watch.Read(); err != nil {
 			return err

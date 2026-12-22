@@ -51,8 +51,8 @@ func correctedGoWork() map[string]int {
 // The rejected release is counted after its four fulfillment measurements. The rest belongs to the correction and the
 // new combination.
 func correctedCounts() (rejected, corrected released.Counts) {
-	return released.Counts{Published: 1, Checked: 2, Discover: 44, Run: 8, Gates: 4},
-		released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 2 + 3, Gates: 1}
+	return released.Counts{Published: 1, Checked: 2, Discover: 32, Run: 8, Gates: 4},
+		released.Counts{Published: 1, Checked: 2, Discover: 22, Run: 2 + 3, Gates: 1}
 }
 
 // The correction takes one more solo delivery and two more Director turns. Its writer and reviewer each make five Git

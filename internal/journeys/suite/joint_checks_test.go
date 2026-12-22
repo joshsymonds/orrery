@@ -144,8 +144,8 @@ func jointPublicationsHold(events []journeys.Event, record *v1.DeliveryRecord) b
 	// counts only the additional work for the farewell and the four
 	// fulfillment assessments across both Changes.
 	want := map[string]released.Counts{
-		director.ChangeID:      {Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2},
-		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 1},
+		director.ChangeID:      {Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 2},
+		director.JointChangeID: {Published: 1, Checked: 2, Discover: 24, Run: 6, Gates: 1},
 	}
 	return pairPublicationsHold(events, record, want)
 }

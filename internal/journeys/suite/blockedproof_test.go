@@ -242,7 +242,7 @@ func blockedProofWork(events []journeys.Event) bool {
 			return false
 		}
 	}
-	if !maps.Equal(discoveries, map[string]int{"greeting": 15, "claims": 14}) ||
+	if !maps.Equal(discoveries, map[string]int{"greeting": 9, "claims": 9}) ||
 		!maps.Equal(runs, map[string]int{"greeting": 3, "claims": 3}) {
 		return false
 	}
@@ -254,7 +254,7 @@ func blockedProofWork(events []journeys.Event) bool {
 		var c released.Counts
 		if seen || e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" ||
 			json.Unmarshal(e.Data, &c) != nil ||
-			c != (released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 6, Gates: 2}) {
+			c != (released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 6, Gates: 2}) {
 			return false
 		}
 		seen = true

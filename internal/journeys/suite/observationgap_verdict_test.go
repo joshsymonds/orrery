@@ -189,18 +189,18 @@ func observationgapBudget() map[string]int {
 	return b
 }
 
-// The grouped delivery runs 44 discoveries and eight recipes. The lost claim
+// The grouped delivery runs 32 discoveries and eight recipes. The lost claim
 // runs once more, after one rediscovery of its inputs. The returning node also
 // makes collection recheck both recipes of both Changes, without running them.
 func observationgapCounts() released.Counts {
-	return released.Counts{Published: 1, Checked: 2, Discover: 44 + 1 + 4, Run: 8 + 1, Gates: 4}
+	return released.Counts{Published: 1, Checked: 2, Discover: 32 + 1 + 4, Run: 8 + 1, Gates: 4}
 }
 
 // observationgapRecovery is the proof work after the outage. Only the lost
-// claim runs again. The named test that finished meanwhile is kept. Four of the
+// claim runs again. The named test that finished meanwhile is kept. Two of the
 // grouped delivery's discoveries always follow the farewell's measurements.
 func observationgapRecovery() released.Counts {
-	return released.Counts{Discover: 4 + 1 + 4, Run: 1}
+	return released.Counts{Discover: 2 + 1 + 4, Run: 1}
 }
 
 // The lost measurement never reached go test, so its replacement restores the

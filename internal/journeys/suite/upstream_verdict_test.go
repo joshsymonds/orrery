@@ -61,7 +61,7 @@ func checkUpstream(sc journeys.Scenario, conflict bool) journeys.Scenario {
 }
 
 func upstreamCounts() released.Counts {
-	return released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: upstreamGates(false)}
+	return released.Counts{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: upstreamGates(false)}
 }
 
 // The take gates main and the integration gates the combined tree. On a

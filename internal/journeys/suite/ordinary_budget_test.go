@@ -11,16 +11,16 @@ import (
 
 func TestOrdinaryWork(t *testing.T) {
 	t.Parallel()
-	data, _ := json.Marshal(released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 1})
+	data, _ := json.Marshal(released.Counts{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 1})
 	event := journeys.Event{Name: "publication", Source: "observer", Kind: journeys.Proof, Outcome: "ok", Data: data}
 	if !ordinaryProofWork([]journeys.Event{event}) || ordinaryProofWork([]journeys.Event{event, event}) {
 		t.Fatal("expected one publication")
 	}
 	for _, changed := range []released.Counts{
-		{Published: 1, Checked: 1, Discover: 20, Run: 4, Gates: 1},
-		{Published: 1, Checked: 2, Discover: 21, Run: 4, Gates: 1},
-		{Published: 1, Checked: 2, Discover: 20, Run: 5, Gates: 1},
-		{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2},
+		{Published: 1, Checked: 1, Discover: 12, Run: 4, Gates: 1},
+		{Published: 1, Checked: 2, Discover: 13, Run: 4, Gates: 1},
+		{Published: 1, Checked: 2, Discover: 12, Run: 5, Gates: 1},
+		{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: 2},
 	} {
 		event.Data, _ = json.Marshal(changed)
 		if ordinaryProofWork([]journeys.Event{event}) {
@@ -49,7 +49,7 @@ func ordinaryProofWork(events []journeys.Event) bool {
 }
 
 func ordinaryProofWorkForGates(events []journeys.Event, gates int) bool {
-	return publicationWork(events, released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: gates})
+	return publicationWork(events, released.Counts{Published: 1, Checked: 2, Discover: 12, Run: 4, Gates: gates})
 }
 
 func publicationWork(events []journeys.Event, want released.Counts) bool {

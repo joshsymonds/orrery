@@ -543,8 +543,8 @@ func overlapProof(events []journeys.Event) bool {
 // and four fulfillment measurements across the two Changes.
 func overlapCounts() map[string]released.Counts {
 	return map[string]released.Counts{
-		director.ChangeID:      {Published: 1, Checked: 2, Discover: 12, Run: 2, Gates: 1},
-		director.JointChangeID: {Published: 1, Checked: 2, Discover: 32, Run: 6, Gates: 2},
+		director.ChangeID:      {Published: 1, Checked: 2, Discover: 8, Run: 2, Gates: 1},
+		director.JointChangeID: {Published: 1, Checked: 2, Discover: 24, Run: 6, Gates: 2},
 	}
 }
 

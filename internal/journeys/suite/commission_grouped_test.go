@@ -85,7 +85,7 @@ func groupedScenario(d *delivery, budget func() map[string]int) journeys.Scenari
 		hi := max(first[director.ChangeID], first[director.JointChangeID])
 		// Same proof work as overlap. Each member gates its own tip and
 		// the shared commit. Only the publisher runs the two effects.
-		want := released.Counts{Published: 1, Checked: 2, Discover: 44, Run: 8, Gates: 4}
+		want := released.Counts{Published: 1, Checked: 2, Discover: 32, Run: 8, Gates: 4}
 		return append(
 			checks,
 			journeys.Check{Name: "proposal", Pass: jointOffered(events)},

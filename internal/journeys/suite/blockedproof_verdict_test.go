@@ -413,7 +413,7 @@ func TestBlockedproofDirectorRejectsRepeatedNotices(t *testing.T) {
 func TestBlockedproofRechecksOnlyTheInterruptedReview(t *testing.T) {
 	t.Parallel()
 	var launches []gateLaunch
-	for recipe, n := range map[string]int{"greeting": 15, "claims": 14} {
+	for recipe, n := range map[string]int{"greeting": 9, "claims": 9} {
 		for range n {
 			launches = append(launches, gateLaunch{Script: gateProofScript, Action: gateDiscover, Recipe: recipe})
 		}
@@ -421,7 +421,7 @@ func TestBlockedproofRechecksOnlyTheInterruptedReview(t *testing.T) {
 			launches = append(launches, gateLaunch{Script: gateProofScript, Action: gateRun, Recipe: recipe})
 		}
 	}
-	counts := released.Counts{Published: 1, Checked: 2, Discover: 29, Run: 6, Gates: 2}
+	counts := released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 6, Gates: 2}
 	measured := func() bool {
 		facts := gateObserved(gateFactsEvent)
 		facts.Outcome, facts.Data = "ok", routeJSON(t, launches)

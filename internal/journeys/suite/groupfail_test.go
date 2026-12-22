@@ -92,9 +92,9 @@ func groupfailBudget() map[string]int {
 
 // Two integration gates, one refused gate per member on the group, then one
 // gate for each later merge. Only the greeting reaches release proof, whose
-// two runs take eight discoveries. The two task starts take the other four.
+// two runs take four discoveries. The two task starts take the other four.
 func groupfailCounts() released.Counts {
-	return released.Counts{Published: 1, Checked: 2, Gates: 6, Run: 2, Discover: 12}
+	return released.Counts{Published: 1, Checked: 2, Gates: 6, Run: 2, Discover: 8}
 }
 
 // Each decision follows the event that required it.
