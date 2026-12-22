@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -42,14 +41,17 @@ func pairedRepairs() []pairedRepair {
 func (r pairedRepair) file() string { return r.name + ".go" }
 
 func (r pairedRepair) source(part string) string {
-	return fmt.Sprintf("package main\n\n// %[1]s returns its part of the greeting.\nfunc %[1]s() string {\n\treturn %[2]q\n}\n",
-		r.name, part)
+	return fmt.Sprintf(
+		"package main\n\n// %[1]s returns its part of the greeting.\nfunc %[1]s() string {\n\treturn %[2]q\n}\n",
+		r.name,
+		part,
+	)
 }
 
 // pairedDelivery is the greeting project with its defect split across both parts. The caller scripts the writers.
 func pairedDelivery() *delivery {
 	d := newDelivery()
-	d.propose = proposePaired
+	d.propose = director.ProposePaired
 	d.configure = func() error { return os.Mkdir(mergeGateDir, 0o700) }
 	d.files[workflow.GreetingFile] = `package main
 
@@ -62,42 +64,6 @@ func greeting() string {
 		d.files[r.file()] = r.source(r.broken)
 	}
 	return d
-}
-
-// proposePaired makes the ordinary greeting agreement and moves only its edit scope to the two parts. The request,
-// Requirement, evidence, gate and release stay as agreed.
-func proposePaired(ctx context.Context, call director.Call, repo, host string, when time.Time) error {
-	edits := []struct {
-		from, to string
-		left     int
-	}{
-		{ // The agreement, the Change and the Plan's reason each carry the approach.
-			"Change the text greeting() returns in greeting.go from before to hello.",
-			"greeting() joins opening() from opening.go and closing() from closing.go. Correct both parts so it " +
-				"returns hello.", 3,
-		},
-		{ // The agreement and the Change each carry the exclusion.
-			"Only edit greeting.go and greeting_test.go.",
-			"Only edit opening.go, closing.go and greeting_test.go.", 2,
-		},
-	}
-	err := director.Propose(ctx, func(input []byte, argv ...string) ([]byte, error) {
-		text := string(input)
-		for i := range edits {
-			edits[i].left -= strings.Count(text, edits[i].from)
-			text = strings.ReplaceAll(text, edits[i].from, edits[i].to)
-		}
-		return call([]byte(text), argv...)
-	}, repo, host, when)
-	if err != nil {
-		return err
-	}
-	for _, e := range edits {
-		if e.left != 0 {
-			return errors.New("the greeting agreement's scope changed")
-		}
-	}
-	return nil
 }
 
 // deliveryPaired gives both repairs to one writer in one Task under the existing policy.
@@ -149,8 +115,10 @@ func (d *delivery) pairedTurn(ctx context.Context, t *turn) (string, error) {
 }
 
 func pairedPlan() ([]byte, error) {
-	files := []string{workflow.TestFile}
-	for _, r := range pairedRepairs() {
+	parts := pairedRepairs()
+	files := make([]string, 1, len(parts)+1)
+	files[0] = workflow.TestFile
+	for _, r := range parts {
 		files = append(files, r.file())
 	}
 	const why = "TestGreeting needs both parts, so one writer corrects them together."

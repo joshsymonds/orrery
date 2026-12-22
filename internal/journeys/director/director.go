@@ -205,15 +205,17 @@ func greeting(id, repo string) *enginev1.EpicContract {
 				Conclusion: "TestGreeting passes: greeting returns hello",
 			},
 		}},
-		Approach: "Change the text greeting() returns in greeting.go from before to hello. main.go already prints " +
-			"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file.",
+		Approach:   "Change the text greeting() returns in greeting.go from before to hello. " + greetingChecks,
 		Exclusions: []string{"Only edit greeting.go and greeting_test.go. Preserve TestGreeting."},
 		DoneGates:  []string{"check"},
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
-	c.Approach += " Capture the failing test before editing and the passing test afterward. Require one independent verifier to inspect the diff, both captures, scope, security, integration, engineering quality and publication risk before shipping. Judge the published result separately."
 	return c
 }
+
+const greetingChecks = "main.go already prints " +
+	"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file." +
+	" Capture the failing test before editing and the passing test afterward. Require one independent verifier to inspect the diff, both captures, scope, security, integration, engineering quality and publication risk before shipping. Judge the published result separately."
 
 // The smoke comparison commissions the integrated verifier alone.
 func specification(id, repo string) *enginev1.EpicContract {
