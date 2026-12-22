@@ -204,7 +204,7 @@ func (r *Runner) claimTakeMain(
 	if result.Merge != "" {
 		scope := kinds.VerifyScopeOf(act.Run, kinds.Rows{Epic: epic}, 0)
 		gates := func() []kinds.DoneGate { return doneGatesOf(r.resolveDoneGates(ctx, epic)) }
-		choice, err := plannedVerification(ctx, r.store, epic.Turns, act.Run.Result, gates, scope)
+		choice, err := plannedVerification(ctx, r.store, epic, act.Run.Result, gates, scope)
 		if err != nil {
 			return err
 		}

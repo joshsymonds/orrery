@@ -30,7 +30,7 @@ func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, a
 	}
 	scope := kinds.VerifyScopeOf(act.Run, kinds.Rows{Epic: epic}, target.seq)
 	gates := func() []kinds.DoneGate { return doneGatesOf(r.resolveDoneGates(ctx, epic)) }
-	chosen, err := plannedVerification(ctx, r.store, epic.Turns, act.Run.Result, gates, scope)
+	chosen, err := plannedVerification(ctx, r.store, epic, act.Run.Result, gates, scope)
 	if err != nil {
 		return err
 	}
@@ -42,15 +42,21 @@ func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, a
 // The selection is read from the turn the run's first record read (kinds.PlannedTurn), so every record of one attempt
 // runs under one selection, and otherwise from the latest succeeded turn that returned one (plannedSelection). A turn
 // that cannot be read, or no turn with a selection, records the verification as unplanned with why. The run fails
-// and wakes the planner to choose again.
+// and wakes the planner to choose again. A direct assignment asks for the full verification (kinds.SettleAssignment)
+// while no turn has selected one, and a run whose first record is the assignment's keeps it.
 func plannedVerification(
-	ctx context.Context, steps plannerTurns, turns []store.EpicTurn, result string, gates func() []kinds.DoneGate,
+	ctx context.Context, steps plannerTurns, epic store.ChangeRow, result string, gates func() []kinds.DoneGate,
 	scope kinds.VerifyScope,
 ) (kinds.Verification, error) {
-	turn, selection, unplanned, err := plannedSelection(ctx, steps, turns, kinds.PlannedTurn(result))
+	if kinds.RunsAssignment(result) {
+		return kinds.SettleAssignment(gates(), scope), nil
+	}
+	turn, selection, unplanned, err := plannedSelection(ctx, steps, epic.Turns, kinds.PlannedTurn(result))
 	switch {
 	case err != nil:
 		return kinds.Verification{}, err
+	case turn.Seq == 0 && epic.DirectAssignment():
+		return kinds.SettleAssignment(gates(), scope), nil
 	case unplanned != "":
 		source := "planner"
 		switch {
@@ -101,7 +107,7 @@ func turnSelection(ctx context.Context, steps plannerTurns, turn store.EpicTurn)
 	// A direct assignment requests the full verification scope. The existing
 	// settlement defaults run every unnamed gate and test, including on take-main.
 	if turn.Assigned() {
-		return `{"gates":[]}`, "", nil
+		return kinds.FullSelection, "", nil
 	}
 	row, err := steps.Step(ctx, turn.Step)
 	if errors.Is(err, store.ErrNoStep) {

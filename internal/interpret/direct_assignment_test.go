@@ -1,0 +1,95 @@
+package interpret
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/kinds"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/workflow"
+)
+
+// TestDirectAssignmentVerification: an assignment with no planner turn runs everything, a later planner selection
+// governs new runs, and a run that began under the assignment keeps it.
+func TestDirectAssignmentVerification(t *testing.T) {
+	t.Parallel()
+	gates := func() []kinds.DoneGate { return []kinds.DoneGate{{Name: "required", Always: true}, {Name: "selected"}} }
+	scope := kinds.VerifyScope{Tests: []string{"R1"}, TakeMain: true}
+	epic := store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}
+	steps := turnSteps{rows: map[string]store.StepRow{
+		"s1": selectionReturn(t, `{"gates":[{"gate":"selected","run":true,"reason":"go"}]}`),
+	}}
+	settle := func(epic store.ChangeRow, result string) kinds.Verification {
+		t.Helper()
+		got, err := plannedVerification(t.Context(), steps, epic, result, gates, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := settle(epic, "")
+	if !first.Assignment || first.Turn != 0 || first.Unplanned != "" || len(first.Gates) != 2 ||
+		!first.Gates[0].Run || !first.Gates[1].Run {
+		t.Fatalf("assignment verification = %+v", first)
+	}
+	recorded, err := json.Marshal(map[string]any{"verification": first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	epic.Turns = []store.EpicTurn{{Seq: 1, State: turnSucceeded, Step: "s1"}}
+	if got := settle(epic, ""); got.Turn != 1 || got.Assignment {
+		t.Errorf("a planner selection does not govern a new run: %+v", got)
+	}
+	if got := settle(epic, string(recorded)); !got.Assignment || got.Turn != 0 {
+		t.Errorf("a later turn changed a started run: %+v", got)
+	}
+	epic.Turns[0].Step = "gone"
+	if got := settle(epic, ""); got.Unplanned == "" {
+		t.Errorf("the assignment stood in for an unreadable planner return: %+v", got)
+	}
+	if got := settle(store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 1, Turn: 1}}}, ""); got.Unplanned == "" {
+		t.Errorf("an ordinary Change with no planner turn is trusted: %+v", got)
+	}
+}
+
+// TestDirectAssignmentStartsWithoutAPlanner: the first plan starts below the assignment, builds it on the common
+// fan-out, and ends built once its batch lands, with no trigger on the way.
+func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
+	t.Parallel()
+	flow := workflow.Workflow{Nodes: []workflow.Node{{ID: "plan", Kind: kindPlan, Body: []workflow.Node{
+		{ID: "build", Kind: kindBuild}, {ID: "integrate", Kind: kindIntegrate},
+	}}}}
+	reg := integrateKinds(kinds.Integrate{})
+	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}}
+	acts := Decide(flow, rows, reg)
+	if len(acts) != 1 || acts[0].Kind != ActStart || acts[0].Trigger != nil || acts[0].Runs[0].Mark != -1 {
+		t.Fatalf("first plan = %+v", acts)
+	}
+	plan := acts[0].Runs[0]
+	plan.State = store.NodeRunning
+	rows.Runs = []store.NodeRun{plan}
+	built := false
+	for _, act := range Decide(flow, rows, reg) {
+		if act.Trigger != nil {
+			t.Errorf("the assignment woke a planner: %+v", act)
+		}
+		built = built || act.Kind == ActStart && act.Runs[0].Path == "plan/build/T1" && act.Runs[0].Task == 1
+	}
+	if !built {
+		t.Fatal("the assignment was not built")
+	}
+	rows.Epic.Tasks[0].Status, rows.Epic.Tasks[0].Batch = taskDone, "plan/S1/integrate"
+	rows.Runs = append(rows.Runs, store.NodeRun{
+		Path: "plan/S1/integrate", Kind: kindIntegrate, State: store.NodeEnded, Outcome: outcomePassed, Revision: "c1",
+		Result: `{"base":"main","candidate":"c1","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`,
+	})
+	acts = Decide(flow, rows, reg)
+	if len(acts) != 1 || acts[0].Kind != ActEnd || !acts[0].Built {
+		t.Errorf("landed assignment = %+v, want the plan ended built", acts)
+	}
+	// A later plan leaves the landed assignment to the plan that built it.
+	rows.Runs[0].State = store.NodeEnded
+	if mark := kinds.PlanMark(rows); mark != 0 {
+		t.Errorf("later mark = %d", mark)
+	}
+}

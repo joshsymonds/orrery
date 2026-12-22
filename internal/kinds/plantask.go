@@ -28,14 +28,15 @@ func PlanTask(task store.ChangeTask, plan store.NodeRun, runs []store.NodeRun) b
 	})
 }
 
-// PlanMark returns the mark a plan run starts with when the epic already has a plan run: the epic's highest turn seq,
+// PlanMark returns the mark a plan run starts with when the epic already has a plan run (interpret.pass.start caps the
+// first plan's at 0): the epic's highest turn seq,
 // lowered to one below the turn of the earliest open task at generation 0 that no build node run of the epic has
 // built (neverBuilt). Such a task was planned while no plan ran, as when the planner takes a turn while the epic's
 // release is stopped, so its turn stored no build child with it. A mark below its turn makes the task the new plan's
 // (PlanTask), and the plan starts its build (interpret.pass.startTasks). The lowered mark takes no task an earlier plan
 // run built: a plan run that ran when that task's turn ended would have stored its build child, and one that started
 // after that turn would have started below it and built the task, so no plan run built a task of a later turn. An epic
-// with no turn gives 0.
+// with no turn gives 0, and an unbuilt direct assignment, which no turn planned (turn 0), gives -1.
 func PlanMark(rows Rows) int64 {
 	var mark int64
 	for _, turn := range rows.Epic.Turns {

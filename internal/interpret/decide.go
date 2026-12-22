@@ -265,8 +265,9 @@ func (p pass) frontier(nodes []workflow.Node, at scope) (workflow.Node, store.No
 }
 
 // start returns the action that starts def, which has no run at its path in its scope. A loop starts at its first
-// round. A plan starts with Mark 0 and no trigger when the epic has no plan run yet, and otherwise with the mark
-// kinds.PlanMark gives, below every open task no plan has built, and the trigger that asks the planner for a turn.
+// round. A plan starts with the mark kinds.PlanMark gives, below every open task no plan has built, and the trigger
+// that asks the planner for a turn. The epic's first plan has no trigger and holds every turn, so its mark is 0, or -1
+// for a direct assignment, whose task no turn planned.
 func (p pass) start(def workflow.Node, at scope) Action {
 	path := at.prefix + def.ID
 	run := store.NodeRun{
@@ -280,6 +281,8 @@ func (p pass) start(def workflow.Node, at scope) Action {
 	case def.Kind == kindPlan && p.hasPlanRun():
 		run.Mark = kinds.PlanMark(p.rows)
 		act.Trigger = p.planTrigger(path, at.round)
+	case def.Kind == kindPlan:
+		run.Mark = min(0, kinds.PlanMark(p.rows))
 	}
 	act.Runs = []store.NodeRun{run}
 	return act

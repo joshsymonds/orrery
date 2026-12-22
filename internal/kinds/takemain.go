@@ -122,7 +122,7 @@ func (TakeMain) Decide(node Node, rows Rows) Action {
 func (r TakeMainResult) verification(run store.NodeRun) *Verification {
 	v := r.Verification
 	if r.Contained || r.Error != "" || r.Merge != run.Revision || r.Origin == "" || v == nil ||
-		(v.Turn <= 0 && v.Unplanned == "") {
+		(!v.governed() && v.Unplanned == "") {
 		return nil
 	}
 	for _, gate := range v.Gates {

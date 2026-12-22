@@ -223,7 +223,8 @@ func TestPlannedVerificationReadsTheGoverningTurn(t *testing.T) {
 				resolved++
 				return []kinds.DoneGate{{Name: "check"}}
 			}
-			got, err := plannedVerification(t.Context(), turnSteps{rows: steps}, tc.turns, tc.result, gates, scope)
+			epic := store.ChangeRow{Turns: tc.turns}
+			got, err := plannedVerification(t.Context(), turnSteps{rows: steps}, epic, tc.result, gates, scope)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,7 +244,7 @@ func TestPlannedVerificationReadsTheGoverningTurn(t *testing.T) {
 	}
 	failing := errors.New("the store is down")
 	if _, err := plannedVerification(t.Context(), turnSteps{err: failing},
-		[]store.EpicTurn{turn(1, "succeeded", "s1")}, unrecorded,
+		store.ChangeRow{Turns: []store.EpicTurn{turn(1, "succeeded", "s1")}}, unrecorded,
 		func() []kinds.DoneGate { return nil }, scope); !errors.Is(err, failing) {
 		t.Errorf("a store error returned %v, want it returned for the next pass", err)
 	}
@@ -259,12 +260,12 @@ func TestPlannedVerificationOfARoundRecordsNoReproduction(t *testing.T) {
 	run := batchRun("c1")
 	run.Result = `{"base":"main","candidate":"c1","composed":[{"task":2,"commit":"c1"}],"leftOut":[]}`
 	epic := store.ChangeRow{
+		Turns: []store.EpicTurn{{Seq: 1, State: "succeeded", Step: "s1"}},
 		Requirements: []store.ChangeRequirement{{ID: "R1", Item: evidence.Item{
 			Kind: evidence.KindTest, Tests: []string{"a_test.go"}, Capture: []string{"go", "test"}, Conclusion: "ok",
 		}}},
 	}
-	got, err := plannedVerification(t.Context(), steps,
-		[]store.EpicTurn{{Seq: 1, State: "succeeded", Step: "s1"}}, run.Result,
+	got, err := plannedVerification(t.Context(), steps, epic, run.Result,
 		func() []kinds.DoneGate { return []kinds.DoneGate{{Name: "check"}} },
 		kinds.VerifyScopeOf(run, kinds.Rows{Epic: epic}, 3))
 	if err != nil {

@@ -66,10 +66,23 @@ func SettlePlannedVerification(
 	}
 }
 
+// assignmentSource names a direct assignment as the source of a verification.
+const assignmentSource = "Director assignment"
+
+// FullSelection names no gate and no reproduction, so settlement runs every one.
+const FullSelection = `{"gates":[]}`
+
+// SettleAssignment returns the full verification of a direct assignment. It names the assignment and no planner turn.
+func SettleAssignment(gates []DoneGate, scope VerifyScope) Verification {
+	verified := SettlePlannedVerification(store.EpicTurn{}, FullSelection, gates, scope)
+	verified.Step, verified.Assignment = assignmentSource, true
+	return verified
+}
+
 // PlannedSource names planner turn as the source of a planned verification: `planner turn <seq> (step <id>)`.
 func PlannedSource(turn store.EpicTurn) string {
 	if turn.Assigned() {
-		return "Director assignment"
+		return assignmentSource
 	}
 	return fmt.Sprintf("planner turn %d (step %s)", turn.Seq, turn.Step)
 }
@@ -79,16 +92,26 @@ func PlannedSource(turn store.EpicTurn) string {
 // the first round's record is the first. Every later record of the run's attempt reads that turn, so a planner turn
 // that lands between two records does not change what verifies the run.
 func PlannedTurn(result string) int64 {
+	return governing(result).Turn
+}
+
+// RunsAssignment reports whether that first record is a direct assignment's, which every later record then keeps.
+func RunsAssignment(result string) bool {
+	return governing(result).Assignment
+}
+
+// governing returns the first verification result records that names its authority, and otherwise the batch's.
+func governing(result string) Verification {
 	batch, rounds := recordedVerifications(result)
 	for _, round := range rounds {
-		if round.Turn != 0 {
-			return round.Turn
+		if round.Turn != 0 || round.Assignment {
+			return round.Verification
 		}
 	}
 	if batch != nil {
-		return batch.Turn
+		return *batch
 	}
-	return 0
+	return Verification{}
 }
 
 // PlannedSelectionRefusals returns why selection, the verification a planner return selects, is not one an
