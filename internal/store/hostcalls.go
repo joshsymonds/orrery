@@ -147,7 +147,7 @@ func (s *Store) HostCallResult(ctx context.Context, epic, key string) (HostCall,
 	return hostCallOf(row), true, nil
 }
 
-// EndOpenHostCalls ends every host call under way that owns no unsettled inbox item as HostCallFailed at at, with
+// EndOpenHostCalls ends every host call under way without an outstanding owned operation as HostCallFailed, with
 // reason as its Detail. It is how calls a restart left under way are settled. A call that owns an unsettled item stays
 // under way: its Result is still to come, and the Result ends the call (see interpret's SettleOwned).
 // Ignore legacy ownership on follows, just as ownerOf does when routing a late Result.

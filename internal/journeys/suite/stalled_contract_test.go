@@ -25,7 +25,7 @@ func TestDeliveryStalledSelection(t *testing.T) {
 	}
 	for name, required := range map[string][]string{
 		"delivery-stalled":           common,
-		"delivery-stalled-all":       append(slices.Clone(common), "all-held", "split-no-credit"),
+		"delivery-stalled-all":       append(slices.Clone(common), "split-no-credit"),
 		"delivery-stalled-retry":     append(slices.Clone(common), "unchanged-work"),
 		"delivery-stalled-remeasure": append(slices.Clone(common), "fresh-sample"),
 	} {
@@ -497,16 +497,22 @@ func TestDeliveryStalledAll(t *testing.T) {
 		t.Fatalf("no %s verdict", name)
 	}
 	check("split-no-credit", true)
-	tr.facts[6].Data = []byte(fanoutCommit("b"))
+	tr.tasks.BuildTasks[0].Green = &v1.EvidenceRun{}
 	check("split-no-credit", false)
-	tr.facts[6].Data = []byte(base)
+	tr.tasks.BuildTasks[0].Green = nil
+	for _, event := range []string{"after-split", "base-T5", "base-T6"} {
+		i := jointOne(tr.facts, jointNamed(event))
+		tr.facts[i].Data = []byte(fanoutCommit("b"))
+		check("split-no-credit", false)
+		tr.facts[i].Data = []byte(base)
+	}
 	tr.facts[5].Data = []byte(stalledBase)
 	check("split-no-credit", false)
-	check("all-held", true)
+	check("daily-held", true)
 	check("brief-blocker", true)
 	check("renderer-integrated", true)
 	tr.facts = append(tr.facts, wakeFact("base-T3", tr.branch.Revision))
-	check("all-held", false)
+	check("daily-held", false)
 	tr.brief = strings.Replace(tr.brief, "T3 depends_on T6 / ", "", 1)
 	check("brief-blocker", false)
 	tr.branch.Revision = fanoutCommit("e")

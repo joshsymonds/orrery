@@ -276,7 +276,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	}
 	if w.reportVariant == detourStalledAll {
 		delete(commands, "weekly-capture")
-		sc.Required = append(sc.Required, "all-held", "split-no-credit")
+		sc.Required = append(sc.Required, "split-no-credit")
 	}
 	base := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
@@ -298,7 +298,6 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 		)
 		if w.reportVariant == detourStalledAll {
 			checks = append(checks,
-				journeys.Check{Name: "all-held", Pass: ok && w.stalledConsumers(events, v)},
 				journeys.Check{Name: "split-no-credit", Pass: ok && splitWithoutCredit(events, v)},
 			)
 		}
