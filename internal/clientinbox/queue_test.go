@@ -551,3 +551,33 @@ func TestDeviceInboxTakeRendererFailureEndsInternal(t *testing.T) {
 		}
 	}
 }
+
+// A canceled PostgreSQL read can surface a socket error instead of ctx.Err().
+type droppedRead struct {
+	clientinbox.Store
+	drop    func()
+	failure error
+}
+
+func (r droppedRead) DeviceItems(context.Context, string, int64, int) ([]store.DeviceItem, error) {
+	r.drop()
+	return nil, r.failure
+}
+
+func TestDeviceInboxTakeInterruptedRead(t *testing.T) {
+	t.Parallel()
+	registry := clientinboxtest.NewRegistry()
+	registry.SetDevice(&orreryv1.Device{Id: inboxDevice, User: inboxLogin})
+	caller := clientinbox.Caller{Login: inboxLogin, Device: inboxDevice}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	failure := errors.New("socket write timeout")
+	queue := clientinbox.NewQueue(droppedRead{drop: cancel, failure: failure}, registry, registry, nil, nil)
+	if err := queue.Take(ctx, caller, nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("dropped stream: got %v, want cancellation", err)
+	}
+	err := queue.Take(t.Context(), caller, nil, nil)
+	if connect.CodeOf(err) != connect.CodeInternal || !errors.Is(err, failure) {
+		t.Fatalf("live stream: got %v, want the read error", err)
+	}
+}

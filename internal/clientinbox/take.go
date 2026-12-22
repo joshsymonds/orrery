@@ -41,6 +41,11 @@ func (q *DeviceQueue) takeLoop(
 		wake := q.wakeChan(device)
 		stored, err := q.st.DeviceItems(ctx, device, after, TakePage)
 		if err != nil {
+			// Cancellation can interrupt a PostgreSQL socket write before the
+			// driver returns the context error. Honor the stream lifetime.
+			if cause := ctx.Err(); cause != nil {
+				return fmt.Errorf("take: %w", cause)
+			}
 			return internalError("clientinbox: read device items", err)
 		}
 		if after, err = q.sendItems(ctx, stored, after, send); err != nil {
