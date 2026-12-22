@@ -169,7 +169,8 @@ func TestTaskBranchNeverRebasedOrReset(t *testing.T) {
 	ladderCarryWork(t, reopened, "second.go", "package second\n")
 	c2 := buildHead(t, reopened)
 	requireTaskBranchAt(t, f.repo, 2, c2)
-	taskBranchResume(f, commitOff(t, f.repo, f.base, "theirs.go", "package theirs\n"))
+	theirs := commitOff(t, f.repo, f.base, "theirs.go", "package theirs\n")
+	taskBranchResume(f, theirs)
 	const third = "refs/heads/orrery/epic/T1.3"
 	if got := buildRun(t, reopened, "rev-parse", "--symbolic-full-name", "HEAD"); got != third {
 		t.Fatalf("reopened worktree HEAD is attached to %s after the resume, want %s", got, third)
@@ -182,7 +183,7 @@ func TestTaskBranchNeverRebasedOrReset(t *testing.T) {
 
 	ladderCarryWork(t, reopened, "third.go", "package third\n")
 	c3 := buildHead(t, reopened)
-	ladderCarryCandidate(f, commitOff(t, f.repo, f.base, "other.go", "package other\n"))
+	ladderCarryCandidate(f, commitOff(t, f.repo, theirs, "other.go", "package other\n"))
 	ladderClimbExecute(f, Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"})
 	ladderNextTry(f, writerImplementer)
 	const fourth = "refs/heads/orrery/epic/T1.4"

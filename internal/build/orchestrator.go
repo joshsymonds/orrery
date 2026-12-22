@@ -1584,21 +1584,27 @@ func decideWait(view View) Action {
 	return resumeWait(view, next)
 }
 
-// resumeWait preserves the writer's rerun and refs guard. Ordinary captures are
+// resumeWait preserves the writer's rerun and refs guard on the new base.
+func resumeWait(view View, next store.TaskBuild) Action {
+	next = onBase(view.Task, next, view.NewBase)
+	next.Held = ""
+	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
+}
+
+// onBase returns next, a build of task, moved onto base. Ordinary captures are
 // looked up at the new revision by checkingDue unless a refs snapshot is already
 // held. Collected proofs are linked directly on the build. Detach those links
 // on a base change, keeping the original runs in the evidence store.
-func resumeWait(view View, next store.TaskBuild) Action {
+func onBase(task store.ChangeTask, next store.TaskBuild, base string) store.TaskBuild {
 	collected := next.RedRun != "" || next.ProofRuns != ""
-	snapshot := next.Refs != "" && view.Task.OrdinaryCaptures()
-	if next.Base != view.NewBase && (collected || snapshot) {
+	snapshot := next.Refs != "" && task.OrdinaryCaptures()
+	if next.Base != base && (collected || snapshot) {
 		next.Stage = StageRed
 		next.ProofPos = 0
 		next.RedRun, next.GreenRun, next.ProofRuns = "", "", ""
 	}
-	next.Held = ""
-	next.Base = view.NewBase
-	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
+	next.Base = base
+	return next
 }
 
 // afterLost returns the trigger that tells the planner the task of view waits, after its orchestrator's after_tasks,
