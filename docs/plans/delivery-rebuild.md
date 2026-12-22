@@ -10,6 +10,11 @@ This file tracks the rebuild. The integration lead owns the table and the next a
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
 
+### Work in progress from ff84af152
+
+* Opus on `work/rebuild-twoauthors` owns the paired delivery and recovery Journeys. Opus on `work/rebuild-cohort` owns candidate selection, including retained work. The integration lead on `work/delivery-rebuild` owns typed declarations, persistence, waits, the unrelated Task control and comparisons.
+* Opus on `work/rebuild-secondfinding` owns the B4 correction regression. Opus on `work/rebuild-draincaptures` owns the C1 node and capture interruption investigations. Each starts from the existing behavior. Private tests only.
+
 ### B3 comparison in progress
 
 The [one-assignment control](../research/2026-12-21/delivery-moving-base.md#b3-one-assignment-control) gives both repairs to one Engineer. Run the same example next with two independent writers. Hold the second writer open, observe the first handoff and let an unrelated Task progress. Check the first combined candidate, then repeat with a second repair that passes its local assertion and breaks the combined greeting. Require one decision about the failure, both contributions visible to that decision, the first commit and receipt retained and only the second writer called back. Count gate triage separately. Verify that the failed combination never advances and only the reviewed correction publishes.
@@ -80,6 +85,8 @@ Reuse the real checkout and neighbor clone. Observe the writer's initial revisio
 ## Measurement and cutover
 
 Compare the same fixtures before and after. Count model starts by role, prompts, judgments, discoveries, captures, physical gates and commands, Warden decisions, owner interventions and release effects. Explain each repeat. Assert exact counts for deterministic paths and fail unexpected work. Keep clock time, queue time, CPU and prompt bytes separate from correctness. No production retry quotas. Scripted participants prove execution. Use held-out defects and matched [decision probes](../research/2026-12-21/detour/README.md) to evaluate model choices separately.
+
+**Efficiency before D1.** The owner agreed on 21 December to require demonstrated reductions in unnecessary judgments, discoveries and gates. Compare against the [mixed evidence](../research/2026-12-21/delivery-recovery.md) and [moving base](../research/2026-12-21/delivery-moving-base.md) traces on identical workloads. Name each eliminated operation, its inputs and the receipt or decision covering it. Show retained independent review, held-out defects, every applicable gate and total work through correction. A drop in test executions alone cannot establish lower model cost. Do not turn measured counts into runtime caps.
 
 Give Fable the integrated diff, baseline and negative controls before merging. Resolve and verify findings. Record remaining risks and material policy decisions. Run applicable mandatory checks, inventory affected active work, preserve holds and useful commits, then release the reviewed revision directly. Verify the remote revision, tag, deployment pin, running controller and serving builds, individual fleet states and observed behavior. Update the shipped behavior reference. Keep queued and running states distinct.
 
