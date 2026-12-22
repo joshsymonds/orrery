@@ -327,7 +327,7 @@ func (j stageControlJudge) Review(ctx context.Context, in ReviewInput) (*ReviewR
 func TestProofStageWitnesses(t *testing.T) {
 	scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
 	auth := RunAuthority{Access: Access{Principal: Principal{ID: "stage"}, Authorizer: stageWitnessAccess{}}}
-	for _, name := range []string{"wrong failure", "skipped witness", "stale overlay", "independent baseline control without delta", "shared baseline control", "isolated red then green"} {
+	for _, name := range []string{"wrong failure", "skipped witness", "stale overlay", "independent baseline control without delta", "shared baseline control", "independent delta", "isolated red then green"} {
 		t.Run(name, func(t *testing.T) {
 			slot := countSlot(scope, 0)
 			run := &slot.Baseline
@@ -339,7 +339,7 @@ func TestProofStageWitnesses(t *testing.T) {
 				run.Report = []byte("--- SKIP: TestCount (0s)\ncount=1")
 			case "stale overlay":
 				run.Manifest.GetManifest().ActualOverlays[0].Sha256 = "stale"
-			case "independent baseline control without delta", "shared baseline control":
+			case "independent baseline control without delta", "shared baseline control", "independent delta":
 				slot.Basis = Preservation
 				run.Report = slot.Candidate.Report
 				run.Observation.GetObservation().ExitCode = proto.Int32(0)
@@ -355,6 +355,9 @@ func TestProofStageWitnesses(t *testing.T) {
 				Judge: stageControlJudge{probe},
 				Store: probe,
 			}
+			if name == "independent delta" {
+				batch.Slots = append(batch.Slots, countSlot(scope, 1))
+			}
 			if name == "shared baseline control" {
 				delta := countSlot(scope, 1)
 				delta.Baseline.Attempt.GetAttempt().Run = run.Output.Run
@@ -363,7 +366,7 @@ func TestProofStageWitnesses(t *testing.T) {
 				batch.Slots = append(batch.Slots, delta)
 			}
 			result, err := batch.ReviewStage(t.Context(), auth, "task")
-			want := name == "isolated red then green"
+			want := name == "isolated red then green" || name == "independent delta"
 			if err != nil || result.Green != want || result.BaselineReady != want || len(probe.records) == 0 ||
 				probe.records[0].Actor != "stage" ||
 				!want && len(probe.calls) != len(batch.Slots) {
