@@ -10,6 +10,8 @@ During [recovery](decisions/0012-delivery-recovery.md), the Planner checks what 
 
 [Decision 0013](decisions/0013-demonstrated-behavior.md) measures progress by agreed behaviors demonstrated on an integrated candidate. One lead coordinates recovery within each Change. The [rebuild tracker](plans/delivery-rebuild.md) records the experiments and cutover criteria.
 
+[Gather evidence once](decisions/0014-evidence-reuse.md) for compatible consumers. Retain the observation, what it demonstrates and where it applies. Show the model what changed and remeasure only the gaps, preserving independent checks and live observations.
+
 ## From design to fulfillment
 
 ```mermaid
