@@ -47,9 +47,9 @@ func pairedTrace() []journeys.Event {
 		wakeReview("reviewer", wakeCandidate, "fresh"),
 		wakeFact(pairedParents, base+" "+written),
 		wakeFact(pairedGated, wakeCandidate),
-		rejected("package-without-opening-closing", "before"),
-		rejected("package-without-opening", "beflo"),
-		rejected("package-without-closing", "helore"),
+		rejected("paired-without-opening-closing", "before"),
+		rejected("paired-without-opening", "beflo"),
+		rejected("paired-without-closing", "helore"),
 		wakeFact(pairedCombined, wakeCandidate+" "+pairedPassed),
 	}
 }
@@ -59,6 +59,10 @@ func TestDeliveryPairedNeedsBothRepairs(t *testing.T) {
 	good := pairedTrace()
 	if !mutuallyRepaired(good) {
 		t.Fatal("rejected two necessary repairs")
+	}
+	// The delivery's own gate is another observer's launch, counted apart from these checks.
+	if !mutuallyRepaired(append(slices.Clone(good), gateObservation("package-gate"))) {
+		t.Error("mistook the delivery's gate for a private check")
 	}
 	for i, e := range good {
 		if mutuallyRepaired(slices.Delete(slices.Clone(good), i, i+1)) {

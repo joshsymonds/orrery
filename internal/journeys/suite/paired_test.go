@@ -22,12 +22,12 @@ import (
 
 const (
 	pairedCase       = "delivery-paired"
-	pairedBase       = "paired-base"      // Writer: the checkout it started from.
-	pairedWritten    = "paired-written"   // Writer: its commit of both repairs.
-	pairedParents    = "paired-parents"   // Observer: what the released candidate joins.
-	pairedGated      = "paired-gated"     // Observer: the candidate the package gate passed on.
-	pairedCombined   = "package-combined" // Observer: the package check with every repair.
-	pairedWithout    = "package-without"  // Observer: the prefix of a check with repairs withheld.
+	pairedBase       = "paired-base"     // Writer: the checkout it started from.
+	pairedWritten    = "paired-written"  // Writer: its commit of both repairs.
+	pairedParents    = "paired-parents"  // Observer: what the released candidate joins.
+	pairedGated      = "paired-gated"    // Observer: the candidate the package gate passed on.
+	pairedCombined   = "paired-combined" // Observer: the package check with every repair.
+	pairedWithout    = "paired-without"  // Observer: the prefix of a check with repairs withheld.
 	pairedModuleName = "journey.local/greeting"
 )
 
@@ -370,7 +370,7 @@ func mutuallyRepaired(events []journeys.Event) bool {
 	}
 	writer := ""
 	for _, e := range events {
-		if !strings.HasPrefix(e.Name, "paired-") && !strings.HasPrefix(e.Name, "package-") {
+		if !strings.HasPrefix(e.Name, "paired-") {
 			continue
 		}
 		w, ok := want[e.Name]
