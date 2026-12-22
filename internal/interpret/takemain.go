@@ -680,7 +680,7 @@ func (r *Runner) takeMainProof(
 	}
 	tip, readErr := r.branchHead(ctx, epic)
 	if readErr == nil && tip == target.commit {
-		return r.reconcileTakeMain(ctx, epic, act, target, report, err)
+		return r.reconcileTakeMain(ctx, epic, report, err)
 	}
 	// Only a refusal for the matching activation carries authority to retire its membership.
 	_, refused := errors.AsType[*enginehost.UnstartableMergeError](err)
@@ -800,7 +800,7 @@ func (r *Runner) refusedTakeMain(ctx context.Context, epic string, act Action) (
 	return len(told) > 0, nil
 }
 
-// reconcileTakeMain reports the proof the run of act registered before its branch reached target's commit. checked and
+// reconcileTakeMain reports the proof registered before the Change branch reached the merge. checked and
 // conflict are what the run's current inputs gave. A task that changes after an interrupted advance changes those
 // inputs. Its attempt refuses them with conflict, and the branch cannot go back for a fresh request. The recorded proof
 // is of this merge, so the stage service checks its authority and evidence again under its own key. One that does not
@@ -808,8 +808,6 @@ func (r *Runner) refusedTakeMain(ctx context.Context, epic string, act Action) (
 func (r *Runner) reconcileTakeMain(
 	ctx context.Context,
 	epic store.ChangeRow,
-	act Action,
-	target compositionTarget,
 	checked compositionReport,
 	conflict error,
 ) (compositionReport, error) {
@@ -817,24 +815,17 @@ func (r *Runner) reconcileTakeMain(
 	if conflict == nil {
 		return checked, &takeMainRefusal{cause: fmt.Errorf("the recorded proof failed:%s", checked.text)}
 	}
-	if !errors.Is(conflict, store.ErrStageRegistrationConflict) {
+	reg := checked.registration
+	if reg == nil {
 		return report, takeMainRefused(conflict, conflict)
 	}
 	reader, ok := r.store.(takeMainProofs)
 	if !ok {
 		return report, conflict
 	}
-	current, err := r.compositionSpec(ctx, epic, act, target)
-	if err != nil {
-		return report, takeMainRefused(err, errors.Join(conflict, err))
-	}
-	recorded, err := reader.TakeMainProof(ctx, current)
+	recorded, err := reader.TakeMainProof(ctx, reg.spec)
 	if err != nil {
 		return report, takeMainRefused(err, errors.Join(conflict, fmt.Errorf("read the recorded proof: %w", err)))
-	}
-	policy, err := proof.ParseStagePolicy(epic.ProofStages.Original)
-	if err != nil {
-		return report, fmt.Errorf("take main proof policy: %w", err)
 	}
 	// PrepareStage can launch work. The ref already moved so read the
 	// registered dispositions once, through the live authority check.
@@ -846,17 +837,13 @@ func (r *Runner) reconcileTakeMain(
 	if err != nil {
 		return report, takeMainRefused(err, errors.Join(conflict, fmt.Errorf("inspect recorded proof: %w", err)))
 	}
-	matched := false
-	for _, binding := range policy.Bindings {
-		if binding.Stage == target.stage {
-			matched = true
-			key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
-			report.addStage(key, binding, epic.ProofPin.Effective.Obligations, rows)
-		}
+	for _, binding := range reg.bindings {
+		key := proof.StageKey{Activation: activation, Stage: binding.Stage, Gate: binding.Gate}
+		report.addStage(key, binding, epic.ProofPin.Effective.Obligations, rows)
 	}
-	if report.failed || report.waiting || !matched {
-		err = fmt.Errorf("the branch is at %s without passing proof:%s: %w", target.commit, report.text, conflict)
-		if report.failed || !matched {
+	if report.failed || report.waiting || len(reg.bindings) == 0 {
+		err = fmt.Errorf("the branch is at %s without passing proof:%s: %w", recorded.Candidate, report.text, conflict)
+		if report.failed || len(reg.bindings) == 0 {
 			err = &takeMainRefusal{cause: err}
 		}
 		return report, err

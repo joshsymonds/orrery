@@ -22,7 +22,15 @@ type compositionTarget struct {
 	task, round   int64
 }
 
+// A refused registration and its policy come from the same read. Recovery
+// must not assemble a second snapshot after the refusal.
+type mergeRegistration struct {
+	spec     proof.ActivationSpec
+	bindings []proof.StageBinding
+}
+
 type compositionReport struct {
+	registration    *mergeRegistration
 	text            string
 	failed, waiting bool
 	retireMerge     func() error
@@ -94,7 +102,12 @@ func (r *Runner) compositionProof(
 	if err != nil {
 		return report, err
 	}
-	return r.inspectComposition(ctx, spec, bindings, pin.Effective.Obligations)
+	spec.PolicyDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	report, err = r.inspectComposition(ctx, spec, bindings, pin.Effective.Obligations)
+	if target.stage == kindTakeMain && errors.Is(err, store.ErrStageRegistrationConflict) {
+		report.registration = &mergeRegistration{spec: spec, bindings: bindings}
+	}
+	return report, err
 }
 
 func (r *Runner) compositionSpec(
@@ -118,9 +131,6 @@ func (r *Runner) compositionSpec(
 		Round:             act.Run.Round,
 		Generation:        act.Run.Mark,
 		Provisional:       target.commit != epic.Candidate && target.commit != epic.StoredBase,
-	}
-	if epic.ProofStages != nil {
-		spec.PolicyDigest = fmt.Sprintf("%x", sha256.Sum256(epic.ProofStages.Original))
 	}
 	reader, ok := r.store.(compositionAuthority)
 	if !ok {
