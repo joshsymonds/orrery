@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -36,13 +38,14 @@ type captureTurnKey struct {
 
 // captureTurns serializes the captures that share a commit's worktree, and the adds and removals of capture worktrees. A
 // capture takes the turn in its worktree before it resets the worktree and asks for its gate pool member, and it gives the
-// turn up once its run ends. Captures at different commits never wait on each other.
+// turn up once its run ends. Different commits have separate turn queues.
 //
-// mu guards every field below, and it is held across the git commands that add and remove a worktree, so a worktree is
-// never added and removed at once.
+// mu guards lanes and is never held during a host call. worktrees serializes checkout changes, including proof
+// cleanup. A cancelled caller can stop waiting for another host without interrupting that host's operation.
 type captureTurns struct {
-	mu    sync.Mutex
-	lanes map[captureTurnKey]*captureLane
+	worktrees *semaphore.Weighted
+	mu        sync.Mutex
+	lanes     map[captureTurnKey]*captureLane
 }
 
 // captureLane is the state of one worktree while anything uses it: the captures queued for its turn in queue order, the
@@ -65,7 +68,7 @@ type captureTurnEntry struct {
 
 // newCaptureTurns returns the turns of no worktree.
 func newCaptureTurns() *captureTurns {
-	return &captureTurns{lanes: map[captureTurnKey]*captureLane{}}
+	return &captureTurns{worktrees: semaphore.NewWeighted(1), lanes: map[captureTurnKey]*captureLane{}}
 }
 
 // before reports whether a comes before b in the queue: an ahead capture before one that is not, then by creation, then by id.
@@ -139,10 +142,12 @@ func (t *captureTurns) releaseLocked(key captureTurnKey) {
 	t.dropIfIdleLocked(key)
 }
 
-// addWorktree adds the capture worktree at path on host, at commit of repo, when it is absent, under mu.
+// addWorktree adds the capture worktree at path on host, at commit of repo, when it is absent.
 func (t *captureTurns) addWorktree(ctx context.Context, host hostexec.Host, repo, commit, path string) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	if err := t.worktrees.Acquire(ctx, 1); err != nil {
+		return fmt.Errorf("waiting to add capture worktree: %w", err)
+	}
+	defer t.worktrees.Release(1)
 	return captureEnsureWorktree(ctx, host, repo, commit, path)
 }
 
@@ -150,12 +155,10 @@ func (t *captureTurns) addWorktree(ctx context.Context, host hostexec.Host, repo
 // does not wait for a turn. A failure to add the worktree takes the hold back.
 func (t *captureTurns) hold(ctx context.Context, key captureTurnKey, host hostexec.Host, path string) error {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	lane := t.laneLocked(key)
-	lane.holds++
-	if err := captureEnsureWorktree(ctx, host, key.repository, key.commit, path); err != nil {
-		lane.holds--
-		t.dropIfIdleLocked(key)
+	t.laneLocked(key).holds++
+	t.mu.Unlock()
+	if err := t.addWorktree(ctx, host, key.repository, key.commit, path); err != nil {
+		t.unhold(key)
 		return err
 	}
 	return nil
@@ -171,10 +174,16 @@ func (t *captureTurns) unhold(key captureTurnKey) {
 
 // removeIfIdle runs remove, which removes the worktree at key, when nothing uses it: no capture is queued for its turn or
 // holds it, and no hold keeps it. Otherwise it does nothing.
-func (t *captureTurns) removeIfIdle(key captureTurnKey, remove func() error) error {
+func (t *captureTurns) removeIfIdle(ctx context.Context, key captureTurnKey, remove func() error) error {
+	if err := t.worktrees.Acquire(ctx, 1); err != nil {
+		return fmt.Errorf("waiting to retire capture worktree: %w", err)
+	}
+	defer t.worktrees.Release(1)
+	// A user arriving after this check must ensure the checkout under worktrees before using it.
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.lanes[key] != nil {
+	busy := t.lanes[key] != nil
+	t.mu.Unlock()
+	if busy {
 		return nil
 	}
 	return remove()
@@ -238,7 +247,7 @@ func (c *Captures) retire(ctx context.Context, host hostexec.Host, key captureTu
 	path := captureWorktreePath(c.captures.worktrees, key.repository, key.commit)
 	removeCtx, cancel := cancelOnClose(ctx, c.retirementsEnded)
 	defer cancel()
-	return c.turns.removeIfIdle(key, func() error {
+	return c.turns.removeIfIdle(removeCtx, key, func() error {
 		return removeStepWorktree(removeCtx, host, key.repository, path)
 	})
 }
@@ -281,9 +290,8 @@ func (c *Captures) epicHostNamed(ctx context.Context, epic string) (string, host
 // WorktreeAt returns the path of the capture worktree of epic's repository at commit, on the host the epic is stored on,
 // and adds it when it is absent. It does not wait for a turn, since it only reads the worktree. The release function gives
 // the hold up, and then removes the worktree once nothing else needs it (see retire). ctx covers the release too: the
-// gatherers' Close ends it and waits for the release, so a removal that went on without it would hold the shutdown. ctx
-// does not end the wait for the turns' lock, which another capture's retirement may hold, so a shutdown that waits for a
-// holder calls EndRetirements first.
+// gatherers' Close ends it and waits for the release, so a removal that went on without it would hold the shutdown.
+// A caller can leave the queue for an add even when a different host has stopped answering.
 func (c *Captures) WorktreeAt(ctx context.Context, epic, commit string) (string, func(), error) {
 	row, err := c.store.Epic(ctx, epic)
 	if err != nil {

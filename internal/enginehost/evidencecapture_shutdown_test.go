@@ -221,7 +221,7 @@ func TestCapturesCloseEndsTheRemovalOfACapturesOwnWorktree(t *testing.T) {
 type worktreeAsk struct{}
 
 // gathererAsksHost is a closeSilentHost that sends on resolved once it has resolved a commit under a ctx worktreeAsk
-// marks, which WorktreeAt does right before it takes the turns' lock.
+// marks, which WorktreeAt does right before it asks for the checkout.
 type gathererAsksHost struct {
 	*closeSilentHost
 

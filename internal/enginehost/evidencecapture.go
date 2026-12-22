@@ -242,7 +242,7 @@ func (c evidenceCapture) readoptIn(
 }
 
 // readoptRequest re-adds the worktree at worktree when a restart removed it, at revision of repo, and returns the grant request
-// its capture queues in it. The worktree is added under the turns' lock, as a run adds one.
+// its capture queues in it. The worktree is added under the same lock as a run uses.
 func (c evidenceCapture) readoptRequest(
 	ctx context.Context, repo, revision, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {

@@ -156,7 +156,7 @@ type Captures struct {
 	// removals of a capture's own worktree, which go on after a drive's context has ended.
 	shut chan struct{}
 	// retirementsEnded is closed by EndRetirements, once, under retirementsOnce. It ends the retirements of the shared
-	// worktrees, which hold the turns' lock.
+	// worktrees, which serialize with other checkout changes.
 	retirementsEnded chan struct{}
 	retirementsOnce  sync.Once
 }
@@ -423,8 +423,8 @@ func (c *Captures) Close() {
 }
 
 // EndRetirements ends the retirement of a shared worktree under way, and each one asked for from then on, and waits for
-// none. A retirement holds the turns' lock while its host removes the worktree, so a caller that waits for the holders of
-// WorktreeAt, or for proof work, before it calls Close calls this first: a host that cannot answer would hold them all.
+// none. End these removals before draining proof work and gatherers so a silent host cannot delay the next checkout
+// while the daemon waits for those users.
 // The captures under way go on until Close, and each one's end is still stored. The work of a capture whose worktree was
 // not retired stays open, so a restart retires it (see settleAndRecord).
 func (c *Captures) EndRetirements() {
