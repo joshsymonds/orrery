@@ -94,6 +94,7 @@ type Session struct {
 	// translator translates each stdout line in order. The replay and the reader share it, so each line is translated
 	// with the state the lines before it left.
 	translator *translator
+	bridge     bool
 	// written holds the write ids the holder has applied to the process's stdin before a re-adoption.
 	written map[string]bool
 	// replaying is set while Readopt replays lines: the session observes them and writes nothing for them.
@@ -145,6 +146,7 @@ func newSession(process Process, written []string) *Session {
 // stdin. Owed is how many prompts the previous controller wrote to the holder that no later stored turn end answers; it is
 // never negative.
 type ReadoptOptions struct {
+	Bridge         bool
 	From, Consumed int64
 	Written        []string
 	Owed           int
@@ -157,6 +159,7 @@ type ReadoptOptions struct {
 // with Stop when it has no Detach, so that a holder keeps running.
 func Readopt(ctx context.Context, process Process, opts ReadoptOptions) (*Session, []Line, error) {
 	session := newSession(process, opts.Written)
+	session.bridge = opts.Bridge
 	session.unanswered.owe(opts.Owed)
 	lines, err := session.replay(ctx, opts)
 	if err != nil {
@@ -192,7 +195,7 @@ func (s *Session) replay(ctx context.Context, opts ReadoptOptions) ([]Line, erro
 					"session: readopt line [%d, %d) ends past consumed %d", offset, end, opts.Consumed,
 				)
 			}
-			events := s.translator.translate(raw)
+			events := s.translate(raw)
 			s.observeLine(offset, events)
 			lines = append(lines, Line{Start: offset, End: end, Events: events})
 			offset = end
@@ -454,7 +457,7 @@ func (s *Session) run(offset int64) {
 	for raw := range s.transport.Lines() {
 		// The transport delivers a line without its LF, so the line spans its bytes and the LF after them.
 		end := offset + int64(len(raw)) + 1
-		events := s.translator.translate(raw)
+		events := s.translate(raw)
 		s.observeLine(offset, events)
 		s.answerPrompts(events)
 		s.routeControlReply(raw)

@@ -59,7 +59,11 @@ type StartStepRequest struct {
 	Purpose string `protobuf:"bytes,16,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	// The orrery name of the host the step runs on. Empty takes the stored epic's host when the step names an epic, else
 	// hosts.toml's default host, else the host the call arrived as, else the controller.
-	Host          string `protobuf:"bytes,17,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,17,opt,name=host,proto3" json:"host,omitempty"`
+	// An ad hoc native assignment instead of a named agent.
+	Harness       string `protobuf:"bytes,18,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model         string `protobuf:"bytes,19,opt,name=model,proto3" json:"model,omitempty"`
+	Effort        string `protobuf:"bytes,20,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,6 +213,27 @@ func (x *StartStepRequest) GetPurpose() string {
 func (x *StartStepRequest) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *StartStepRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *StartStepRequest) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *StartStepRequest) GetEffort() string {
+	if x != nil {
+		return x.Effort
 	}
 	return ""
 }
@@ -1856,7 +1881,7 @@ var File_orrery_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
-	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xf3\x03\n" +
+	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xbb\x04\n" +
 	"\x10StartStepRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1878,7 +1903,10 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
 	"gates_file\x18\x0f \x01(\tR\tgatesFile\x12\x18\n" +
 	"\apurpose\x18\x10 \x01(\tR\apurpose\x12\x12\n" +
-	"\x04host\x18\x11 \x01(\tR\x04host\"#\n" +
+	"\x04host\x18\x11 \x01(\tR\x04host\x12\x18\n" +
+	"\aharness\x18\x12 \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\x14 \x01(\tR\x06effort\"#\n" +
 	"\x11StartStepResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"!\n" +
 	"\x0fStopStepRequest\x12\x0e\n" +

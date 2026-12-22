@@ -119,7 +119,7 @@ func TestLedgerOpen(t *testing.T) {
 		tables := tableNames(t, l.db)
 		for _, name := range []string{
 			"goose_db_version", "requests", "request_claims", "limit_readings", "limit_claim_models", "codex_usage",
-			"request_sources", "usage_sources", "usage_windows", "usage_withdrawals", "usage_generation",
+			"request_sources", "usage_sources", "usage_windows", "usage_withdrawals", "usage_generation", "provider_completions",
 		} {
 			if !tables[name] {
 				t.Errorf("table %q missing after migration; have %v", name, tables)

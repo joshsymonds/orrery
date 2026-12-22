@@ -192,7 +192,7 @@ func (r *recorder) started(ev session.Started) []store.EngineOp {
 	var changes store.EngineChanges
 	if ev.SessionID != "" && ev.SessionID != r.threadID {
 		r.threadID = ev.SessionID
-		if r.harness == roles.HarnessCodex {
+		if roles.Native(r.harness) {
 			changes.NativeThread = &ev.SessionID
 		} else {
 			changes.ClaudeSession = &ev.SessionID

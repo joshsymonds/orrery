@@ -689,6 +689,9 @@ func reportHost(ctx context.Context, reports fleetagent.Config) error {
 	if reports.Fleet == nil {
 		return nil
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go reportSubscriptions(ctx, reports)
 	if err := fleetagent.Report(ctx, reports); err != nil {
 		return fmt.Errorf("node: report to the controller: %w", err)
 	}

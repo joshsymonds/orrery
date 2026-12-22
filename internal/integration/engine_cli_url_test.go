@@ -185,7 +185,7 @@ func TestEngineCLIURLUsageLines(t *testing.T) {
 	wantExit(t, out, 2)
 	for _, line := range []string{
 		"session [--url URL] VERB ...",
-		"session start [--host HOST] [--harness claude|codex] [--model MODEL] DIR PROMPT",
+		"session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT",
 		"defaults to the controller",
 	} {
 		if !strings.Contains(out.stderr, line) {

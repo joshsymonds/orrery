@@ -202,3 +202,22 @@ test("QuotaView: stored controls never transfer to sources", async (t) => {
   assert.deepEqual(fake.calls.flatMap((call) => call.method === "Accounts.SetDefault" ? [call.request.account] : []), ["stored"]);
   assert.deepEqual(done, ["stored"]);
 });
+
+test("Node subscriptions show each Google group and distinguish missing Muse allowance from zero", async (t) => {
+  const { root, get } = page(t);
+  const rows: QuotaRowView[] = [
+    { ...source, key: "ag/g" as QuotaKey, provider: "antigravity", label: "Gemini Models · studio",
+      windows: [sample("5h", "5h", 0), sample("weekly", "Weekly", 24)] },
+    { ...source, key: "ag/c" as QuotaKey, provider: "antigravity", label: "Claude and GPT models · studio",
+      windows: [sample("5h", "5h", 8)] },
+    { ...source, key: "m/s" as QuotaKey, provider: "muse", label: "studio",
+      windows: [{ ...sample("current", "Current", 0), percent: null, freshness: "No reading yet" }] },
+  ];
+  await act(() => {
+    render(<QuotaRows view={{ mode: "Complete", rows }} now={now} />, root);
+  });
+  assert.match(get(".antigravity").textContent ?? "", /Gemini Models · studio0%24%/);
+  assert.match(get(".antigravity").textContent ?? "", /Claude and GPT models · studio8%/);
+  assert.match(get(".muse").textContent ?? "", /No reading yet/);
+  assert.doesNotMatch(get(".muse").textContent ?? "", /0%/);
+});

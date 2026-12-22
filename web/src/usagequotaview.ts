@@ -34,7 +34,16 @@ export interface QuotaView {
   rows: readonly QuotaRowView[];
 }
 
+export function nodeSubscription(provider: string): boolean {
+  return provider === "antigravity" || provider === "muse";
+}
+
+export function inUsageBand(row: QuotaRowView): boolean {
+  return row.kind === "account" || nodeSubscription(row.provider);
+}
+
 function windowLabel(provider: string, { claim, durationSeconds }: UsageAccountSnapshot_Window): string {
+  if (nodeSubscription(provider)) return claim === "weekly" ? "Weekly" : claim === "current" ? "Current" : claim;
   if (provider === "claude" && claim === "7d_oi") return "Fable 7d_oi";
   if (provider !== "codex" || (claim !== "primary" && claim !== "secondary")) return claim;
   const slot = claim === "primary" ? "Primary" : "Secondary";
@@ -81,8 +90,10 @@ export function projectQuota(state: QuotaState, now: number, actions: StoredActi
     if (identity.case === "sourceKey") {
       const sources = row.sources.filter((source) => source.key === identity.value);
       if (sources.length !== 1) continue;
+      const label = nodeSubscription(provider)
+        ? [sources[0].seat, sources[0].host].filter(Boolean).join(" · ") : "Account unknown";
       rows.push({
-        ...common, kind: "source", sourceKey: identity.value, label: "Account unknown", sources, actions: [],
+        ...common, kind: "source", sourceKey: identity.value, label, sources, actions: [],
       });
     } else if (identity.case === "accountKey") {
       const storedAccountId = row.storedAccountId || undefined;

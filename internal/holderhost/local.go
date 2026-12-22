@@ -78,6 +78,13 @@ func (l *Local) SetAttachTimeout(d time.Duration) {
 // Launch starts the selected harness under a holder and attaches its controller-side driver.
 // A Codex session never resolves Claude or reads Claude's account stamp.
 func (l *Local) Launch(ctx context.Context, spec Spec) (*session.Attached, error) {
+	if roles.Bridged(spec.Harness) {
+		process, err := l.LaunchBridge(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		return AttachBridge(ctx, process, spec)
+	}
 	if spec.Harness == roles.HarnessCodex {
 		process, err := l.LaunchCodex(ctx, spec)
 		if err != nil {

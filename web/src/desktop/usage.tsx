@@ -2,6 +2,7 @@ import { Icon } from "../glyphs";
 import { accountName, providerName, quotaPercent } from "../usageband";
 import { type BandRow, dollarsText, type SpendTotals } from "../usagemodel";
 import { resetTip, untilText } from "../usagepopover";
+import { nodeSubscription } from "../usagequotaview";
 import type { QuotaRowView, QuotaView } from "../usagequotaview";
 
 interface Gauge {
@@ -20,18 +21,18 @@ interface Group {
   extra: number;
 }
 
-const slots = new Map([["5h", 0], ["primary", 0], ["7d", 1], ["secondary", 1], ["7d_oi", 2]]);
+const slots = new Map([["current", 0], ["weekly", 1], ["5h", 0], ["primary", 0], ["7d", 1], ["secondary", 1], ["7d_oi", 2]]);
 
 function snapshotGroup(row: QuotaRowView, view: QuotaView, now: number, extra: number): Group {
   const windows = row.windows.map(w => ({
     label: w.claim === "7d_oi" ? "Fable" : w.label.replace(/^(Primary|Secondary) /, ""),
     percent: quotaPercent(w),
     reset: typeof w.reset === "number" ? now + w.reset : null,
-    note: w.limited ? "Limited" : w.freshness === "Stale" || w.freshness === "Expired" ? w.freshness : undefined,
+    note: w.limited ? "Limited" : w.freshness === "No reading yet" || w.freshness === "Stale" || w.freshness === "Expired" ? w.freshness : undefined,
     slot: slots.get(w.claim) ?? 3,
   })).sort((a,b) => a.slot - b.slot);
   return {
-    provider: providerName(row.provider),
+    provider: providerName(row.provider) + (nodeSubscription(row.provider) ? " · used" : ""),
     account: row.kind === "account" ? accountName(row, view) : row.label,
     note: row.unavailable && view.mode !== "Unavailable" ? "Unavailable" : undefined,
     windows, extra,

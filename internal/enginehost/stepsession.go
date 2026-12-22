@@ -220,7 +220,7 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 		agent: step.Agent, schema: step.Schema, step: true, observer: step.Observer, readOnly: step.ReadOnly,
 		harness: role.Harness, model: role.Model, effort: role.Effort,
 	}
-	if role.Harness == roles.HarnessCodex {
+	if roles.Native(role.Harness) {
 		sp.appendSystemPrompt, sp.tools, sp.disallowedTools = role.Prompt, role.Tools, role.DisallowedTools
 	} else {
 		sp.agents = agents
@@ -279,7 +279,7 @@ func decodeInlineRole(agent string, fields map[string]json.RawMessage) (roles.In
 		return roles.Inline{}, fmt.Errorf("%w: agent %q harness %q: %w", ErrBadAgents, agent, role.Harness, err)
 	}
 	targets := map[string]any{"model": &role.Model, "effort": &role.Effort}
-	if role.Harness == roles.HarnessCodex {
+	if roles.Native(role.Harness) {
 		targets["prompt"] = &role.Prompt
 		targets["tools"] = &role.Tools
 		targets["disallowedTools"] = &role.DisallowedTools

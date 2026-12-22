@@ -320,7 +320,7 @@ in
         lib.types.submodule {
           options = {
             harness = lib.mkOption {
-              type = lib.types.enum [ "claude" "codex" ];
+              type = lib.types.enum [ "claude" "codex" "antigravity" "muse" ];
               example = "claude";
               description = ''
                 Harness the role's sessions run through. Required.

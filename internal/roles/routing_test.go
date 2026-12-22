@@ -20,6 +20,13 @@ func TestNativeRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, model := range []string{"chatgpt/a", "gpt-a"} {
+		if h, m, routeErr := policy.Route(
+			HarnessAntigravity,
+			model,
+		); routeErr != nil || h != HarnessAntigravity ||
+			m != model {
+			t.Errorf("Antigravity subscription rerouted: %s %s %v", h, m, routeErr)
+		}
 		h, m, routeErr := policy.Route("claude", model)
 		if routeErr != nil || h != "codex" || m != "gpt-a" {
 			t.Errorf("%s %s %v", h, m, routeErr)

@@ -32,7 +32,7 @@ const sessionURLFlag = "--url"
 const sessionVerbUsage = "session: want a verb: start, say, answer, interrupt, stop, seen, or watch"
 
 // sessionStartForm names the arguments of `session start`.
-const sessionStartForm = "[--host HOST] [--harness claude|codex] [--model MODEL] DIR PROMPT"
+const sessionStartForm = "[--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT"
 
 // Argument counts of the session verbs that take arguments after the verb.
 const (

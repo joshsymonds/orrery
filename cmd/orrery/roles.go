@@ -71,13 +71,14 @@ func writeRole(out *strings.Builder, role roles.Role) error {
 	fmt.Fprintf(out, "  tools.allow: %s\n", allowText(role.Allow))
 	fmt.Fprintf(out, "  tools.deny: %s\n", listText(role.Deny))
 	// Codex receives the same native role for a step and a Director over the app-server protocol, not argv.
-	if role.Harness == roles.HarnessCodex {
+	if roles.Native(role.Harness) {
 		definition, err := json.Marshal(role.Inline())
 		if err != nil {
 			return fmt.Errorf("encode role %s: %w", role.Name, err)
 		}
-		fmt.Fprintf(out, "  step: codex app-server config: %s\n", definition)
-		fmt.Fprintf(out, "  director: codex app-server config: %s\n", definition)
+		driver := map[string]string{roles.HarnessCodex: "codex app-server", roles.HarnessAntigravity: "agy acp", roles.HarnessMuse: "muse serve"}[role.Harness]
+		fmt.Fprintf(out, "  step: %s config: %s\n", driver, definition)
+		fmt.Fprintf(out, "  director: %s config: %s\n", driver, definition)
 		return nil
 	}
 	base := roleBaseConfig()

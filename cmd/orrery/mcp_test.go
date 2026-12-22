@@ -341,6 +341,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"fleet_receipt_get",
 		"machine_history",
 		"machine_now",
+		"model_list",
 		"plan_decide",
 		"plan_get",
 		"proof_get",

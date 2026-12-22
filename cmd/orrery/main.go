@@ -44,6 +44,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/open"
 	"github.com/joshsymonds/orrery/internal/picker"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/providercli"
 	"github.com/joshsymonds/orrery/internal/push"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
@@ -110,7 +111,7 @@ subcommands:
       [--store PATH] [--ledger PATH] [--json]
                                                 print lifetime outcomes and costs from the local store and ledger
   session [--url URL] VERB ...                  run a session VERB below through serve at URL, not orreryd's socket
-  session start [--host HOST] [--harness claude|codex] [--model MODEL] DIR PROMPT
+  session start [--host HOST] [--harness claude|codex|antigravity|muse] [--model MODEL] DIR PROMPT
                                                 start a headless session in DIR and print its id
                                                 HOST defaults to the controller. DIR must exist on HOST.
   session say ID TEXT                           send TEXT to a session
@@ -449,6 +450,8 @@ func dispatchLocal(
 	getenv func(string) string,
 ) error {
 	switch name {
+	case "provider-bridge":
+		return errors.Join(providercli.Serve(ctx, getenv(providercli.ConfigEnv), stdin, stdout))
 	case "blueprint":
 		return blueprintCommand(args, stderr)
 	case "fleet":

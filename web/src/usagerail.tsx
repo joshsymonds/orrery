@@ -6,6 +6,7 @@ import { Fragment, type JSX } from "preact";
 import { providerName, quotaPercent, quotaSummary, snapshotView } from "./usageband";
 import { windowClaims } from "./usagedata";
 import { type BandRow, levelOf, type WindowDraw } from "./usagemodel";
+import { inUsageBand } from "./usagequotaview";
 import type { UsageRailInput } from "./usagequotaview";
 
 // ringCentre is the centre of the tile's ring drawing, in its 28-unit viewBox.
@@ -38,7 +39,7 @@ export function UsageRailTile({ row, quota, legacyUnavailable, onOpen }: UsageRa
   const view = snapshotView(quota);
   if (!view && !row) return <></>;
   const tip = view ? quotaSummary(view) : row ? usageTip(row) + (legacyUnavailable ? " · Unavailable" : "") : "";
-  const providers = new Set(view?.rows.filter(item => item.kind === "account").map((item) => providerName(item.provider)));
+  const providers = new Set(view?.rows.filter(inUsageBand).map((item) => providerName(item.provider)));
   const claude = view?.rows.filter((item) => item.kind === "account" && item.provider === "claude");
   const rings = claude?.find((item) => item.kind === "account" && item.isDefault) ??
     claude?.find((item) => item.kind === "account" && item.current) ?? (claude?.length === 1 ? claude[0] : undefined);

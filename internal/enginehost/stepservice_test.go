@@ -785,3 +785,31 @@ func runningStep(id string) *v1.Step {
 }
 
 func (f *fakeStepCommands) StopForPause(ctx context.Context, id string) error { return f.Stop(ctx, id) }
+
+func TestStepStartNativeAssignment(t *testing.T) {
+	t.Parallel()
+	fake := &fakeStepCommands{startID: "123"}
+	path, stop := startServerWithSteps(t, nil, fake)
+	defer stop()
+	client := newStepClient(t, path)
+	for _, h := range []string{"antigravity", "muse"} {
+		req := connect.NewRequest(
+			&v1.StartStepRequest{Harness: h, Model: "requested", ReadOnly: true, Workspace: "/work"},
+		)
+		req.Header().Set(protocol.HeaderSession, "caller")
+		if _, err := client.StartStep(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		starts := fake.recordedStarts()
+		step := starts[len(starts)-1]
+		role, err := inlineRole(step.Agents, step.Agent)
+		if err != nil || role.Harness != h || role.Model != "requested" || !step.ReadOnly ||
+			checkStepSchema(step.Schema) != nil {
+			t.Fatalf("assignment %+v: %v", role, err)
+		}
+		req.Msg.Agent = "named"
+		if _, err := client.StartStep(t.Context(), req); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("ambiguous assignment: %v", err)
+		}
+	}
+}

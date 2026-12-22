@@ -102,6 +102,11 @@ message StartStepRequest {
   // The orrery name of the host the step runs on. Empty takes the stored epic's host when the step names an epic, else
   // hosts.toml's default host, else the host the call arrived as, else the controller.
   string host = 17;
+
+  // An ad hoc native assignment instead of a named agent.
+  string harness = 18;
+  string model = 19;
+  string effort = 20;
 }
 
 // StartStepResponse names the started step.

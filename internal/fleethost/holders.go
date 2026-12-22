@@ -44,6 +44,13 @@ func (h *Host) Launch(ctx context.Context, spec holderhost.Spec) (*session.Attac
 		}
 		return attached, nil
 	}
+	if roles.Bridged(spec.Harness) {
+		attached, attachErr := holderhost.AttachBridge(ctx, process, spec)
+		if attachErr != nil {
+			return nil, opErr(h, op, attachErr)
+		}
+		return attached, nil
+	}
 	sess, err := session.New(process)
 	if err != nil {
 		return nil, fmt.Errorf("fleethost: start %s on %s: %w", spec.Session, h.cfg.Name, err)
@@ -268,7 +275,7 @@ func launchWork(spec holderhost.Spec) *fleetv1.Work {
 		DisallowedTools:    spec.DisallowedTools,
 	}
 	// An older node must see a missing spec and refuse, never default the launch to Claude.
-	if spec.Harness == roles.HarnessCodex {
+	if roles.Native(spec.Harness) {
 		launch.Native = options
 	} else {
 		launch.Launch = options

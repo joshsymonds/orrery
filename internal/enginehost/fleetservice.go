@@ -29,13 +29,14 @@ import (
 // unavailable, and a nil Work refuses the Hosts Call, Send and Watch RPCs as unavailable. Logger logs a PaneSends read
 // that fails for a cause other than a busy or missing store; a nil Logger logs nothing.
 type Fleet struct {
-	Router  Router
-	Reports ReportSink
-	Sends   PaneSendReader
-	Desk    *deskstream.Hub
-	Keeper  Keeper
-	Work    PaneWork
-	Logger  *slog.Logger
+	Subscription func(context.Context, string, *fleetv1.ProviderQuota) error
+	Router       Router
+	Reports      ReportSink
+	Sends        PaneSendReader
+	Desk         *deskstream.Hub
+	Keeper       Keeper
+	Work         PaneWork
+	Logger       *slog.Logger
 }
 
 // PaneSendReader is the store reader that the PaneSends RPC reads each host's sends from, such as *store.Reader.
@@ -237,6 +238,15 @@ func (s *fleetService) Report(
 	host := req.Header().Get(protocol.HeaderHost)
 	if host == "" {
 		return nil, refuseFleet(connect.CodeInvalidArgument, "the "+protocol.HeaderHost+" header names no host")
+	}
+	if q := req.Msg.GetProviderQuota(); q != nil {
+		if s.fleet.Subscription == nil {
+			return nil, refuseFleet(connect.CodeUnavailable, "subscription ledger unavailable")
+		}
+		if err := s.fleet.Subscription(ctx, host, q); err != nil {
+			return nil, fmt.Errorf("provider quota: %w", err)
+		}
+		return connect.NewResponse(&fleetv1.ReportResponse{}), nil
 	}
 	resp, err := s.fleet.Keeper.Report(ctx, host, req.Msg)
 	if err != nil {

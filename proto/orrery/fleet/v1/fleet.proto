@@ -858,6 +858,9 @@ message ReportRequest {
 
     // Output is one push of the stdout of a follow, named by the follow's Work.
     Output output = 6;
+
+    // Subscription limits from the reporting node's dedicated CLI home.
+    ProviderQuota provider_quota = 7;
   }
 }
 
@@ -2157,4 +2160,19 @@ message ScopeBlockIO {
   string device = 1;
   uint64 read_bytes = 2;
   uint64 write_bytes = 3;
+}
+
+// One subscription snapshot. No credentials or login identifiers cross the fleet.
+message ProviderQuota {
+  message Window {
+    string group = 1;
+    string claim = 2;
+    // Fraction used. Absent before the first reading.
+    optional double used = 3;
+    optional int64 reset_at = 4;
+  }
+  string provider = 1;
+  int64 sampled_at = 2;
+  repeated Window windows = 3;
+  bool unavailable = 4;
 }

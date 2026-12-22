@@ -47,7 +47,7 @@ func (r Reviewer) Agents() (string, error) {
 	if role.Name == "" {
 		return "", nil
 	}
-	if role.Harness == roles.HarnessCodex {
+	if roles.Native(role.Harness) {
 		encoded, err := json.Marshal(map[string]roles.Inline{role.Name: role.Inline()})
 		if err != nil {
 			return "", fmt.Errorf("encode reviewer %s: %w", r.Name, err)

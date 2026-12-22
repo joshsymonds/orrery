@@ -128,9 +128,9 @@ func Merge(layers ...[]Entry) ([]Reviewer, error) {
 		if key, reason := incomplete(pend.r); key != "" {
 			return nil, &Error{Source: pend.source, Index: pend.index, Name: pend.r.Name, Key: key, Reason: reason}
 		}
-		// The built-in tool names are Claude defaults. A Codex reviewer uses its read-only sandbox;
+		// The built-in tool names are Claude defaults. Native reviewers use their read-only sandbox;
 		// any explicit project or contract policy still reaches the host for enforcement or refusal.
-		if pend.defaultTools && pend.r.Harness == roles.HarnessCodex {
+		if pend.defaultTools && roles.Native(pend.r.Harness) {
 			pend.r.Tools = nil
 		}
 		out = append(out, pend.r)

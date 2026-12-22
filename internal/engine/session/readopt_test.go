@@ -300,3 +300,27 @@ func TestSetReplayFromWithoutProcessSupportLeavesTheProcessRunning(t *testing.T)
 	}
 	requireIDWrites(t, process)
 }
+
+func TestReadoptProviderFrames(t *testing.T) {
+	t.Parallel()
+	process := newReadoptProcess()
+	usage := []byte(`{"usage":{"thread":"thread","id":"call","model":"neon","input":7,"output":2}}`)
+	reply := []byte(`{"end":{"answered":["turn"],"result":"answer","subtype":"completed"}}`)
+	emit(t, process.fakeProcess, usage, reply)
+	consumed := int64(readoptFrom + len(usage) + len(reply) + 2)
+	_, lines := readopt(t, process, ReadoptOptions{Bridge: true, From: readoptFrom, Consumed: consumed})
+	if len(lines) != 2 || lines[1].End != consumed {
+		t.Fatalf("replayed lines %+v", lines)
+	}
+	requireEvents(
+		t,
+		lines[0].Events,
+		[]Event{TurnUsage{Thread: "thread", ID: "call", Model: "neon", Input: 7, Output: 2}},
+	)
+	requireEvents(
+		t,
+		lines[1].Events,
+		[]Event{TurnEnded{Answered: []string{"turn"}, Result: "answer", Subtype: "completed"}},
+	)
+	requireWrites(t, process)
+}

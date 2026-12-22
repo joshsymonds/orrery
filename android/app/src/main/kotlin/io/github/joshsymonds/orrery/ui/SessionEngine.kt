@@ -12,6 +12,8 @@ internal enum class HarnessChoice(val id: String, val label: String) {
     DEFAULT("", "Director default"),
     CLAUDE("claude", "Claude Code"),
     CODEX("codex", "Codex"),
+    ANTIGRAVITY("antigravity", "Google Antigravity"),
+    MUSE("muse", "Meta Muse Code"),
 }
 
 /** Only the starter offers a default. Show what the stream reports, falling back to the step's record. */

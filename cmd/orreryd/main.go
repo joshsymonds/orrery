@@ -3026,6 +3026,8 @@ func (h *sessionHost) newWriters(ctx context.Context, opts options, st *store.St
 	}
 	if err != nil {
 		h.logger.WarnContext(ctx, "native usage ledger unavailable", "err", err)
+	} else if opts.fleet != nil {
+		opts.fleet.Subscription = h.nativeUsage.RecordSubscription
 	}
 }
 

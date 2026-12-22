@@ -22,6 +22,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -431,6 +432,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"fleet_receipt_get",
 		"machine_history",
 		"machine_now",
+		"model_list",
 		"plan_decide",
 		"plan_get",
 		"proof_get",
@@ -447,6 +449,44 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools/list names = %v, want %v", names, want)
+	}
+}
+
+func TestStepStartSubscriptionWorkers(t *testing.T) {
+	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
+	p := newPeer(t, startDaemon(t, fake), nil)
+	t.Setenv("ORRERY_MODEL_CATALOG", `{"antigravity":[{"id":"gemini-4-neon-low"}],"muse":[{"id":"muse-ember-1.1"}]}`)
+	catalog := p.tool("model_list", `{}`)
+	if catalog.isError || !strings.Contains(catalog.text, "gemini-4-neon-low") ||
+		!strings.Contains(catalog.text, "muse-ember-1.1") {
+		t.Fatal(catalog.text)
+	}
+	for _, args := range []string{
+		`{"harness":"antigravity","model":"gemini-4-neon-low","workspace":"/work","prompt":"Review the diff","readOnly":true}`,
+		`{"harness":"muse","model":"muse-ember-1.1","effort":"medium","ownedPaths":["parser.go"],"prompt":"Fix parser","workspace":"/work"}`,
+	} {
+		if result := p.tool("step_start", args); result.isError {
+			t.Fatal(result.text)
+		}
+	}
+	calls := fake.calls().starts
+	if len(calls) != 2 || !calls[0].ReadOnly || calls[1].ReadOnly ||
+		!slices.Equal(calls[1].Owned, []string{"parser.go"}) {
+		t.Fatalf("assignments %+v", calls)
+	}
+	for i, call := range calls {
+		var defs map[string]roles.Inline
+		if err := json.Unmarshal([]byte(call.Agents), &defs); err != nil {
+			t.Fatal(err)
+		}
+		role := defs[call.Agent]
+		if role.Model != []string{"gemini-4-neon-low", "muse-ember-1.1"}[i] ||
+			role.Harness != []string{"antigravity", "muse"}[i] ||
+			role.Effort != []string{"", "medium"}[i] ||
+			call.Schema == "" ||
+			call.Caller.Session != daemonSession {
+			t.Fatalf("worker %d: %+v", i, call)
+		}
 	}
 }
 

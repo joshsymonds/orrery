@@ -85,6 +85,9 @@ func accountSnapshot(inventory ledger.UsageInventory, accounts store.UsageAccoun
 	}
 	for _, w := range active.Windows {
 		if row := rows[w.UsageScope]; row != nil {
+			if w.Status != nil && *w.Status == "unavailable" {
+				row.Unavailable = true
+			}
 			row.Windows = append(row.Windows, usageWindow(w))
 		}
 	}

@@ -1,0 +1,122 @@
+package providercli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	fleet "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+)
+
+func TestQuotas(t *testing.T) {
+	q := new(fleet.ProviderQuota)
+	if err := googleQuota(
+		q,
+		[]byte(
+			`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.75,"reset_time":"1970-01-01T00:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":1,"reset_time":"2026-12-27T17:03:55Z"}]}]}}}`,
+		),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Windows) != 2 || *q.Windows[0].Used != 0.25 || q.Windows[0].ResetAt != nil ||
+		q.Windows[1].ResetAt == nil ||
+		*q.Windows[1].Used != 0 {
+		t.Fatal(q)
+	}
+	q = new(fleet.ProviderQuota)
+	if err := museQuota(
+		q,
+		[]byte(`{"allowance":null,"reason":"server_sent_no_usage"}`),
+	); err != nil || len(q.Windows) != 2 ||
+		q.Windows[0].Used != nil {
+		t.Fatalf("%v %v", q, err)
+	}
+	q = new(fleet.ProviderQuota)
+	if err := museQuota(
+		q,
+		[]byte(`{"allowance":{"window":{"usedPercent":8,"resetsAtMs":1797804984000},"weekly":{"usedPercent":0}}}`),
+	); err != nil || *q.Windows[0].Used != .08 || *q.Windows[0].ResetAt != 1797804984 ||
+		*q.Windows[1].Used != 0 {
+		t.Fatalf("%v %v", q, err)
+	}
+	for _, bad := range []string{`{}`, `{"allowance":{"window":{}}}`, `{"allowance":{"window":{"usedPercent":108}}}`} {
+		if museQuota(new(fleet.ProviderQuota), []byte(bad)) == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+func TestQueueAndInterrupt(t *testing.T) {
+	for _, h := range []string{"muse", "antigravity"} {
+		t.Run(h, func(t *testing.T) {
+			var in, out bytes.Buffer
+			b := bridge{
+				Config: Config{Provider: Provider{Harness: h}},
+				thread: "thread",
+				active: "running",
+				turn:   "t",
+				in:     json.NewEncoder(&in),
+				out:    json.NewEncoder(&out),
+			}
+			for _, s := range []string{`{"type":"user","uuid":"pending","message":{"content":[{"text":"never send"}]}}`, `{"type":"control_request","request_id":"cancel","request":{"subtype":"cancel_async_message","message_uuid":"pending"}}`, `{"type":"control_request","request_id":"stop","request":{"subtype":"interrupt"}}`} {
+				var c command
+				if err := json.Unmarshal([]byte(s), &c); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.handle(c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := b.finish("completed"); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), `"cancelled":true`) ||
+				!strings.Contains(out.String(), `"subtype":"interrupted"`) ||
+				strings.Contains(in.String(), "never send") ||
+				b.active != "" {
+				t.Fatalf("in=%s out=%s", in.String(), out.String())
+			}
+		})
+	}
+}
+
+func TestReadOnlyWorkspace(t *testing.T) {
+	if _, err := exec.LookPath("setpriv"); err != nil {
+		t.Skip("requires Linux setpriv with Landlock")
+	}
+	home, dir, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+	script := filepath.Join(home, "agy")
+	if err := os.WriteFile(
+		script,
+		[]byte("#!/bin/sh\nset -e\necho good > \"$HOME/state\"\nif touch forbidden; then exit 1; fi\n"),
+		0700,
+	); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{
+		Provider: Provider{Harness: "antigravity", Home: home, Binary: script},
+		Orrery:   script,
+		Session:  "reader",
+		ReadOnly: true,
+		Dir:      dir,
+	}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := c.command(t.Context(), tmp).CombinedOutput(); err != nil {
+		t.Fatalf("command: %s: %v", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "forbidden")); !os.IsNotExist(err) {
+		t.Fatal("workspace write allowed")
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".agents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if c.Check() == nil {
+		t.Fatal("unmanaged workspace accepted")
+	}
+}

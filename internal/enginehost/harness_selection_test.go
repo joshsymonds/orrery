@@ -28,6 +28,8 @@ func TestDirectorHarnessSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name, role, harness, model, wantHarness, wantModel string
 	}{
+		{"Google override", "codex", "antigravity", "gemini-4-neon-high", "antigravity", "gemini-4-neon-high"},
+		{"Muse override", "claude", "muse", "muse-ember-1.1", "muse", "muse-ember-1.1"},
 		{"native override", "claude", "codex", "gpt-6.3-astra", "codex", "gpt-6.3-astra"},
 		{"native default", "claude", "codex", "", "codex", ""},
 		{"Director decides", "codex", "", "", "codex", "role-model"},

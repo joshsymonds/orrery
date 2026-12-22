@@ -1078,6 +1078,9 @@ func (m *Manager) Resume(ctx context.Context, id string) error {
 		)
 	}
 	if savedThread(row) == "" {
+		if roles.Bridged(row.Harness) {
+			return fmt.Errorf("resume session %s: %w: it has no %s thread", id, ErrNotResumable, row.Harness)
+		}
 		if row.Harness == roles.HarnessCodex {
 			return fmt.Errorf("resume session %s: %w: it has no Codex thread", id, ErrNotResumable)
 		}
@@ -2151,7 +2154,7 @@ func (m *Manager) resume(ctx context.Context, row store.EngineRow) (*liveSession
 	if err != nil {
 		return nil, err
 	}
-	if sp.harness == roles.HarnessCodex || sp.crossHarness {
+	if roles.Native(sp.harness) || sp.crossHarness {
 		sp.model, sp.effort = row.Model, row.Effort
 	}
 	sp.threadID = savedThread(row)
@@ -3148,7 +3151,7 @@ func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model str
 	if err != nil {
 		m.tellDirectorCause(ctx, id, dir, err)
 	}
-	if harness == "" || model != "" {
+	if !roles.Bridged(cmp.Or(harness, role.Harness)) && (harness == "" || model != "") {
 		harness, model, err = roles.RouteLaunch(m.getenv, harness, cmp.Or(model, role.Model))
 		if err != nil {
 			return spawnSpec{}, fmt.Errorf("director routing: %w", err)
@@ -3160,6 +3163,11 @@ func (m *Manager) directorSpawn(ctx context.Context, id, dir, harness, model str
 	}
 	if role.Harness != harness {
 		role.Model = ""
+		// Effort tiers are part of Google's model IDs. A different provider's
+		// default must not override an explicit model or disable an orchestrator.
+		if roles.Bridged(harness) {
+			role.Effort = ""
+		}
 	}
 	cfg := session.DirectorConfig(session.Config{}, role, model)
 	if role.Name != "" {
@@ -3509,7 +3517,7 @@ func observe(live *liveSession, event session.Event, handed bool, lost *lostExit
 	live.observer.Event(event)
 	switch ev := event.(type) {
 	case session.Started:
-		if live.sess != nil && live.sess.Harness == roles.HarnessCodex {
+		if live.sess != nil && roles.Native(live.sess.Harness) {
 			return
 		}
 		switch {

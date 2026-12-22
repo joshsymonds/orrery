@@ -134,7 +134,7 @@ private val codexColumns = listOf(
 
 @Composable
 private fun AccountBand(quota: QuotaPresentation) {
-    val accounts = quota.rows.filter { it.identity.kind == QuotaKeyKind.Account }
+    val accounts = quota.rows.filter { it.identity.kind == QuotaKeyKind.Account || it.identity.nodeSubscription }
     if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
         Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
     }
@@ -147,13 +147,19 @@ private fun AccountBand(quota: QuotaPresentation) {
     }
     for ((provider, group) in accounts.groupBy { it.identity.provider }) {
         val codex = provider == "codex"
-        val columns = (if (codex) codexColumns else USAGE_COLUMNS).filter { column ->
+        val subscription = group.first().identity.nodeSubscription
+        val columns = if (subscription) {
+            group.flatMap { row -> row.windows.map { it.key.claim } }.distinct().sorted().map { claim ->
+                UsageColumn(claim, claim.replaceFirstChar { it.titlecase() },
+                    if (claim == "weekly") OrreryTokens.Series.two else OrreryTokens.Series.one)
+            }
+        } else (if (codex) codexColumns else USAGE_COLUMNS).filter { column ->
             group.any { row -> row.windows.any { it.key.claim == column.claim } }
         }
         val weight = USAGE_COLUMNS.size.toFloat() / columns.size.coerceAtLeast(1)
         val gap = Arrangement.spacedBy(OrreryTokens.Space.four)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = gap, verticalAlignment = Alignment.CenterVertically) {
-            Text(provider.replaceFirstChar { it.titlecase() }, Modifier.weight(2f), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
+            Text(provider.replaceFirstChar { it.titlecase() } + if (subscription) " · used" else "", Modifier.weight(2f), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.three)
             for (column in columns) {
                 Text(column.head, Modifier.weight(weight), textAlign = TextAlign.End, style = OrreryTokens.Type.label, color = column.hue)
             }
@@ -174,6 +180,9 @@ private fun AccountBand(quota: QuotaPresentation) {
                         style = if (active) OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold) else OrreryTokens.Type.small,
                         color = if (active) OrreryTokens.Ink.one else OrreryTokens.Ink.two,
                     )
+                    if (subscription && !row.unavailable && row.windows.all { it.freshness == QuotaFreshness.NoReadingYet }) {
+                        QuotaNote("No reading yet")
+                    }
                     if (active) QuotaNote(listOfNotNull("Current".takeIf { row.current == true }, "Default".takeIf { row.isDefault == true }).joinToString(" · "))
                     if (row.unavailable) QuotaNote("Unavailable")
                 }
@@ -220,6 +229,7 @@ private fun AccountBand(quota: QuotaPresentation) {
 }
 
 private fun QuotaRow.heading(duplicate: Boolean): String {
+    if (identity.nodeSubscription) return "${identity.provider.replaceFirstChar { it.titlecase() }} · $label · used"
     val name = if (identity.kind == QuotaKeyKind.Source) "Account unknown" else label
     val origins = sources.flatMap { source ->
         listOfNotNull(source.host?.let { "host $it" }, source.seat?.let { "seat $it" })
@@ -246,7 +256,7 @@ private fun QuotaRows(
         Text(message, modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
     }
     val counts = quota.rows.groupingBy { it.heading(false) }.eachCount()
-    val (accounts, sources) = quota.rows.partition { it.identity.kind == QuotaKeyKind.Account }
+    val (accounts, sources) = quota.rows.partition { it.identity.kind == QuotaKeyKind.Account || it.identity.nodeSubscription }
     @Composable
     fun cards(rows: List<QuotaRow>) {
         rows.forEach { row ->

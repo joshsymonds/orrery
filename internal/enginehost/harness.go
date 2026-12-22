@@ -18,7 +18,7 @@ func savedHarness(row store.EngineRow) string {
 }
 
 func savedThread(row store.EngineRow) string {
-	if row.Harness == roles.HarnessCodex {
+	if roles.Native(row.Harness) {
 		return row.NativeThread
 	}
 	return row.ClaudeSession
@@ -67,6 +67,7 @@ func (sp spawnSpec) readopt(
 		cfg.Drain = drain
 		driver, lines, err = codex.Readopt(ctx, process, cfg, opts)
 	} else {
+		opts.Bridge = roles.Bridged(sp.harness)
 		driver, lines, err = session.Readopt(ctx, process, opts)
 	}
 	if err != nil {
