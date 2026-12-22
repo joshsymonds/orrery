@@ -141,6 +141,7 @@ case $ORRERY_JOURNEY_PROOF in
     focused 'TestGroupFailure TestShipperPeerReviewInterrupted TestShipperPeerHeldDuringEffect TestShipperRetriedPeerNeedsFirstReview TestShipperLostPushKeepsSelectionDuringHold TestShipperIsolatesFailedGate' ./internal/interpret
     ;;
   delivery-interruption)
+    focused 'TestLaunchReportRedelivery TestCodexFleetSingleHandshakeOnRedelivery' ./internal/fleetagent ./internal/fleethost
     focused 'TestFleetCut' ./internal/journeys/suite
     ;;
   delivery-paired)

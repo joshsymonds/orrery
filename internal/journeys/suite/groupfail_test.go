@@ -338,7 +338,8 @@ func TestGroupFailureSelection(t *testing.T) {
 	t.Parallel()
 	for _, proof := range []string{"case-" + groupfailName, "delivery-publication"} {
 		cases, err := selectCases(proof, true)
-		if err != nil || !slices.ContainsFunc(cases, func(sc journeys.Scenario) bool { return sc.Name == groupfailName }) {
+		if err != nil ||
+			!slices.ContainsFunc(cases, func(sc journeys.Scenario) bool { return sc.Name == groupfailName }) {
 			t.Fatalf("%s does not select %s: %v", proof, groupfailName, err)
 		}
 	}

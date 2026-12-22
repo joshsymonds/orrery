@@ -43,17 +43,28 @@ func groupHoldCase() journeys.Scenario {
 		checks := slices.DeleteFunc(verdict(events), func(c journeys.Check) bool { return c.Name == "proposal" })
 		approved, err := approvedCandidate(events)
 		held := movedHead(events, "peer-review")
-		return append(checks,
+		return append(
+			checks,
 			journeys.Check{Name: "proposal", Pass: jointOffered(events)},
-			journeys.Check{Name: "held-peer", Pass: held != "" && slices.ContainsFunc(events, func(e journeys.Event) bool {
- return e.Name == "still-paused" && string(e.Data) == director.JointChangeID && e.Outcome == "ok"
- })},
+			journeys.Check{
+				Name: "held-peer",
+				Pass: held != "" && slices.ContainsFunc(events, func(e journeys.Event) bool {
+					return e.Name == "still-paused" && string(e.Data) == director.JointChangeID && e.Outcome == "ok"
+				}),
+			},
 			journeys.Check{Name: "solo-authority", Pass: err == nil && held != approved &&
 				approved == movedHead(events, "greeting-tip") &&
 				approved == movedHead(events, "solo-selected") &&
 				approved == movedHead(events, "first-push")},
 			journeys.Check{Name: "delivery-work", Pass: repairWork(events, groupHoldBudget())},
-			journeys.Check{Name: "verification-work", Pass: publicationWork(events, released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 4, Gates: 4})})
+			journeys.Check{
+				Name: "verification-work",
+				Pass: publicationWork(
+					events,
+					released.Counts{Published: 1, Checked: 2, Discover: 18, Run: 4, Gates: 4},
+				),
+			},
+		)
 	}
 	return countGoWork(sc, map[string]int{"direct": 1, "greeting-capture": 2, "recipe": 3, "gate": 4, "checkout": 1,
 		"farewell-capture": 2, "farewell-reproduction": 1, "farewell-recipe": 1})
@@ -176,7 +187,13 @@ func (d *delivery) pauseGroupMember(ctx context.Context, rec journeys.Recorder) 
 		}
 	}
 	rec.Emit(wakeFact("still-paused", after.Msg.GetEpic().GetId()))
-	if !observedGateResults(mergeGateDir, first+" 0", movedHead(rec.Snapshot(), "farewell-tip")+" 0", string(e.Data)+" 0", string(e.Data)+" 0") {
+	if !observedGateResults(
+		mergeGateDir,
+		first+" 0",
+		movedHead(rec.Snapshot(), "farewell-tip")+" 0",
+		string(e.Data)+" 0",
+		string(e.Data)+" 0",
+	) {
 		return errors.New("missing separate gates on the original tips and both checks on the abandoned candidate")
 	}
 	if err = gateFacts(ctx, d.rt, rec); err != nil {

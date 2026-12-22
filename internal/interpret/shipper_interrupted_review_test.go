@@ -1,8 +1,8 @@
 package interpret
 
 import (
+	"strings"
 	"testing"
- "strings"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -22,7 +22,12 @@ func TestShipperPeerReviewInterrupted(t *testing.T) {
 			w.ledger.missing = "solution"
 			if hold {
 				w.ledger.during = func() {
-					if err := w.s.PauseEpic(t.Context(), releaseSecondEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+					if err := w.s.PauseEpic(
+						t.Context(),
+						releaseSecondEpic,
+						store.Maker{By: store.MakerOwner},
+						runClock(),
+					); err != nil {
 						t.Fatal(err)
 					}
 				}

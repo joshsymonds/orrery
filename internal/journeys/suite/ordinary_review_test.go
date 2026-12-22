@@ -254,7 +254,7 @@ type ordinaryReturn struct {
 
 // ordinaryReviewed is the review event's data.
 type ordinaryReviewed struct {
- Caller string `json:"caller"`
+	Caller       string   `json:"caller"`
 	Change       string   `json:"change"`
 	Observations []string `json:"observations"`
 	Candidate    string   `json:"candidate"`
@@ -600,7 +600,12 @@ func ordinaryAnswer(p ordinaryPrompt, rulings []ordinaryRuling, challenges []ord
 }
 
 func ordinaryEvent(t *turn, p ordinaryPrompt, answer ordinaryReturn) journeys.Event {
-	reviewed := ordinaryReviewed{Caller: t.Caller, Change: p.brief.Change, Candidate: p.brief.Candidate, Blocking: []string{}}
+	reviewed := ordinaryReviewed{
+		Caller:    t.Caller,
+		Change:    p.brief.Change,
+		Candidate: p.brief.Candidate,
+		Blocking:  []string{},
+	}
 	for _, c := range p.claims {
 		reviewed.Observations = append(
 			reviewed.Observations,

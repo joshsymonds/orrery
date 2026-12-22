@@ -46,7 +46,7 @@ func TestCommissionGroupReviewOwner(t *testing.T) {
 	if !groupReviews(reviews, wakeMerge) {
 		t.Fatal("rejected separate approvals")
 	}
-	step := &v1.EpicStep{Id:"step-review-a", Agent:"verifier", End:"done", ReadOnly:true}
+	step := &v1.EpicStep{Id: "step-review-a", Agent: "verifier", End: "done", ReadOnly: true}
 	if !groupReviewer(reviews, director.ChangeID, []*v1.EpicStep{step}) ||
 		groupReviewer(reviews, director.JointChangeID, []*v1.EpicStep{step}) {
 		t.Fatal("approval is not bound to the Change's recorded step")

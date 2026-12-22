@@ -120,7 +120,7 @@ func mergeChecks(
 
 // Pass the reason to the release state machine so recovery sees a durable stop.
 type mergeOutcome struct {
-	reason string
+	reason  string
 	refused bool // only an admitted failure under the current agreement
 }
 
@@ -162,7 +162,9 @@ func (r *Runner) driveMerge(
 		_, readErr := flow.MergeReceipt(check)
 		if errors.Is(readErr, store.ErrNoNodeCheck) {
 			if flow.Epic.RemoteOnly() {
-				return mergeOutcome{reason: "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout."}, nil
+				return mergeOutcome{
+					reason: "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout.",
+				}, nil
 			}
 			if r.checks == nil {
 				return mergeOutcome{}, missingService("check")
@@ -174,7 +176,7 @@ func (r *Runner) driveMerge(
 		}
 		if readErr != nil {
 			return mergeOutcome{
-				reason: fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr),
+				reason:  fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr),
 				refused: errors.Is(readErr, proof.ErrInvalid),
 			}, nil
 		}

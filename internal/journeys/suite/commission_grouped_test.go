@@ -251,7 +251,7 @@ func groupReviews(events []journeys.Event, head string) bool {
 		}
 	}
 	attempts, observations := map[string]bool{}, map[string]bool{}
- callers := map[string]bool{}
+	callers := map[string]bool{}
 	for _, e := range events {
 		if e.Name != ordinaryReviewEvent {
 			continue

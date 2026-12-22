@@ -79,7 +79,12 @@ type Store interface {
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
 	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	ReleasePolicy(context.Context, string) ([]byte, error)
-	GroupMerge(context.Context, store.ShippingEntry, string, func(store.NodeRun, []store.ReleaseRun) string) (store.EpicFlow, error)
+	GroupMerge(
+		context.Context,
+		store.ShippingEntry,
+		string,
+		func(store.NodeRun, []store.ReleaseRun) string,
+	) (store.EpicFlow, error)
 	ReleaseAuthority(context.Context, string, string, bool) (store.ReleaseAuthority, error)
 	PrepareShipment(context.Context, store.Shipping, map[string]string, time.Time) error
 	ReturnShipment(context.Context, store.Shipping, string, string, time.Time) error

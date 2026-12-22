@@ -78,7 +78,8 @@ func TestGroupFailureReturnsToShipper(t *testing.T) {
 	if len(calls) != 2 || calls[1].Role != "shipper" {
 		t.Fatalf("no fresh Shipper judgment after the interaction failed, %d starts: %s", len(calls), w.logs)
 	}
-	if strings.Count(calls[1].Prompt, interactionFailure) != 1 || strings.Contains(calls[1].Prompt, strings.Repeat("irrelevant", 500)) {
+	if strings.Count(calls[1].Prompt, interactionFailure) != 1 ||
+		strings.Contains(calls[1].Prompt, strings.Repeat("irrelevant", 500)) {
 		t.Error("Shipper received duplicate or unbounded command output")
 	}
 	for _, fact := range []string{combined, interactionFailure} {

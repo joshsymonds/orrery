@@ -212,7 +212,12 @@ func (r *Runner) recoverDeparted(
 	return r.reconcilePush(ctx, epic, act, at)
 }
 
-func (r *Runner) changedSelection(ctx context.Context, id, deniedHead string, refusal error, at time.Time) (bool, error) {
+func (r *Runner) changedSelection(
+	ctx context.Context,
+	id, deniedHead string,
+	refusal error,
+	at time.Time,
+) (bool, error) {
 	queue, err := r.store.ShippingQueue(ctx, id, at)
 	if err != nil {
 		return false, fmt.Errorf("refresh publication owners: %w", err)

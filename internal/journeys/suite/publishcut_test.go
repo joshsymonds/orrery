@@ -176,7 +176,10 @@ func (d *delivery) observePublication(ctx context.Context, rec journeys.Recorder
 	}
 	for _, run := range r.GetReleases() {
 		if run.GetPart() == "release" {
-			out.Runs = append(out.Runs, publishedRun{run.GetPosition(), run.GetAttempt(), run.GetPassed(), run.GetHead()})
+			out.Runs = append(
+				out.Runs,
+				publishedRun{run.GetPosition(), run.GetAttempt(), run.GetPassed(), run.GetHead()},
+			)
 		}
 	}
 	for _, step := range r.GetReleaseSteps() {
