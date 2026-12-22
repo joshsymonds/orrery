@@ -40,6 +40,8 @@ const (
 	upstreamCandidate = "upstream-candidate" // Observer: the gated integration under review.
 	upstreamParents   = "upstream-parents"   // Observer: that integration's parents.
 	upstreamPublished = "upstream-published" // Observer: the revision at both destinations.
+
+	upstreamResolution = "upstream-resolved" // Integrator, on a conflict only: its merge of the writer's commit.
 )
 
 // upstream holds a real writer with uncommitted edits while an independent
@@ -98,7 +100,6 @@ func (u *upstream) playUpstream(ctx context.Context, t *turn) (string, error) {
 		t.Structured, err = u.writeAcrossMove(ctx, t)
 	case "integrator":
 		t.Structured, err = u.resolveUpstream(t)
-		return string(t.Structured), err
 	case "verifier":
 		t.Structured, err = u.reviewUpstream(ctx, t)
 	default:
@@ -261,17 +262,21 @@ func (u *upstream) reviewUpstream(ctx context.Context, t *turn) ([]byte, error) 
 		return nil, err
 	}
 	moveFact(t, upstreamParents, parents)
-	revision, inspect := p.brief.Candidate, u.overlapChanges
-	if u.conflicting() {
-		revision, inspect = pushed, u.resolvedChanges
+	if err := u.upstreamReproduced(ctx, p.brief, events); err != nil {
+		return nil, err
 	}
-	kept, err := u.repoGit(ctx, "show", revision+":"+u.neighbor.file)
-	if err != nil || kept != strings.TrimSpace(u.neighbor.content) {
-		return nil, errors.New("the integration lost main's contribution")
-	}
+	inspect := u.overlapChanges
 	gates := []string{taken + " 0", p.brief.Candidate + " 0"}
 	if u.conflicting() {
+		// The reviewer reads the whole resolved file. The engine gated the
+		// resolver's merge before composing it (upstreamGates).
+		inspect = u.resolvedChanges
 		gates = append(gates, p.brief.Candidate+" 0")
+	} else {
+		kept, err := u.repoGit(ctx, "show", p.brief.Candidate+":"+u.neighbor.file)
+		if err != nil || kept != strings.TrimSpace(u.neighbor.content) {
+			return nil, errors.New("the integration lost main's contribution")
+		}
 	}
 	if !observedGateResults(mergeGateDir, gates...) {
 		return nil, errors.New("the integration has no passing gate of its own")

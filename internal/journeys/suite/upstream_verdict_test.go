@@ -23,19 +23,18 @@ func checkUpstream(sc journeys.Scenario, conflict bool) journeys.Scenario {
 		"owner-conversation",
 	)
 	counts := upstreamCounts()
+	counts.Gates = upstreamGates(conflict)
 	if conflict {
-		counts.Gates++
 		sc.Required = append(sc.Required, "upstream-resolution")
 	}
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
-		checks := slices.Concat(check(events), gateChecksFor(events, counts.Gates), policyChecks(events))
+		checks := slices.Concat(
+			check(events), gateChecksFor(events, counts.Gates), upstreamPolicy(events, conflict),
+		)
 		for i := range checks {
-			switch checks[i].Name {
-			case gateAdmissionCheck:
+			if checks[i].Name == gateAdmissionCheck {
 				checks[i].Pass = upstreamAdmission(events)
-			case "participant-tools":
-				checks[i].Pass = upstreamTools(events)
 			}
 		}
 		budget := upstreamCommands(events)
@@ -62,7 +61,19 @@ func checkUpstream(sc journeys.Scenario, conflict bool) journeys.Scenario {
 }
 
 func upstreamCounts() released.Counts {
-	return released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: 2}
+	return released.Counts{Published: 1, Checked: 2, Discover: 20, Run: 4, Gates: upstreamGates(false)}
+}
+
+// The take gates main and the integration gates the combined tree. On a
+// conflict kinds.Integrate also gates the resolver's merge before composing it
+// (roundChecks). That merge then becomes the batch's revision unchanged, and
+// verifyCandidate gates it again. roundRun gives the first gate the round's own
+// run id, so the engine holds two checks for one commit and reuses neither.
+func upstreamGates(conflict bool) int {
+	if conflict {
+		return 3
+	}
+	return 2
 }
 
 // One writer, one Planner and one reviewer, as in an ordinary delivery. The
@@ -84,21 +95,11 @@ func upstreamAdmission(events []journeys.Event) bool {
 		return false
 	}
 	return len(captures) == 4 &&
-		!slices.ContainsFunc(captures, func(s gateSize) bool { return !s.Granted || s.Ruled }) &&
+		!slices.ContainsFunc(captures, gateSize.unadmitted) &&
 		!slices.ContainsFunc(launches, func(l gateLaunch) bool {
 			executed := l.Script == gateCheckScript || l.Action == gateRun
 			return executed && (!l.Holder || !l.Granted || l.Reserved)
 		})
-}
-
-// The reviewer may also list the paths changed from the moved destination.
-func upstreamTools(events []journeys.Event) bool {
-	v := policyRead(events)
-	return !v.broken && v.every(func(f policyObserved) bool {
-		return policyRan(v.commands[policyKey(f.at)], func(c journeys.Event) bool {
-			return f.Role != "verifier" || verifierRead(c) || moveMergeRead(c)
-		})
-	})
 }
 
 func upstreamOrder() []string {
