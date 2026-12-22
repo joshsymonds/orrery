@@ -71,6 +71,8 @@ Reuse the real checkout and neighbor clone. Observe the writer's initial revisio
 
 ## C · Exercise the whole delivery
 
+**C1 shutdown cases to investigate.** The [failed start](../research/2026-12-21/delivery-moving-base.md#shutdown-while-the-next-planner-starts) exposed a wait for unreachable cleanup. In [node checks](../../internal/enginehost/nodecheck.go) and [evidence capture](../../internal/enginehost/evidencecapture.go) there are also removals that detach from caller cancellation. These two risks come from code inspection only. Interrupt each during a real cleanup with a host unable to reply. Check shutdown, retained output, correct recovery of a live holder and the fate of the checkout. Changing capture outcomes requires particular care because removal errors can affect what counts as captured.
+
 * **Interrupted execution.** Lose communication before launch and after a real effect. Require one effective operation, no blind replay, an honored hold and an unaffected neighbor completing authorized work.
 * **Grouped release.** Extend `commission-grouped` and `commission-overlap`. Two good Changes fail together. Isolate the safe contribution, preserve a concurrent push, recheck changed interactions and prevent cross-Change authority reuse. Interrupt after the remote accepts publication. Prove one effective push and tag.
 * **Fulfillment correction.** Take a required destination offline, then reconnect it. A queued update cannot prove a running build. Recover a missing observation without another publication. Separately break one behavior after release, ship a correction and judge the combination again. Refuse stale citations when the other behavior's inputs changed.

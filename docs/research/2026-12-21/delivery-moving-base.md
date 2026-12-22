@@ -37,6 +37,8 @@ The correction at `e9367b397` gives failed starts an earlier shutdown signal. Th
 
 Fable reviewed the production shutdown change and found no blocking defect. The review identified a limit to automatic cleanup. A registered checkout left intact after refusal can be recovered on the next sweep. If removal is itself interrupted and the directory loses its `.git` entry while a repository used by an open step still lists it, the sweep reports the ambiguous path and leaves it alone. The correction keeps those safeguards. Cancellation also still needs the store to reconcile outstanding work. This test covers an unanswered host call with a working database.
 
+The four focused shutdown regressions in `77fe81a24` were integrated at `40b20a33e`. Opus initially modeled the wait inside the stop call itself, which could hang even with the fix. The corrected test lets that call return and holds completion until the checkout operation returns. Removing the early signal then reproduced the wait for flow completion. A second negative test blocked during cleanup after recording a failed start. With the fix the four tests passed under the race detector, including caller-only cancellation and sweep recovery. The wiring test uses a direct step start for the pending drive. The full Journey drives the Planner through the public system. The production code compared at `e9367b397` and integrated at `40b20a33e` differs only in a clarification about the sweep.
+
 ### Observed work
 
 At `e9367b397` all nine Journeys passed with 240 assertions. The comparison ran up to three cases concurrently. Times include setup and teardown. Model starts are scripted processes. The role columns give Director, Planner including Orchestrator decisions, Engineer, Integrator and Verifier. Commands count tool starts by those peers. Go tests count observed processes including the clean checkout. Package gates are included in that count. Recipe discovery is separate. The tests enforce the work budget for each case. Time and prompt bytes are measurements.
@@ -68,6 +70,7 @@ The sibling cases use a five-Task project. Each Task has a package gate and the 
 The following focused commands complement the nine cases. Use the development shell from the repository root. These groups were exercised during implementation. The first command in the comparison above selects the integrated regression checks.
 
 ```sh
+go test -race -timeout=2m -p=1 -parallel=2 -count=1 -run '^Test(RefusedStart|FailedStartStopsHostWorkWhenStartsEnd|ShutdownEndsTheCleanupOfARefusedStart)' ./internal/enginehost ./cmd/orreryd
 go test -timeout=2m -p=1 -parallel=2 -count=1 -run '^Test(StepWorktree|StepsCloseWithGate|StepEndStops|StepRefusedAfterClose|StepsStartCanceled|ShutdownKeepsLiveClientsGrant|StepDoneGateClose|PassMakesNoHostCallShutdownEndsDrives)' ./internal/enginehost ./cmd/orreryd
 go test -p=1 -parallel=2 -count=1 -run '^Test(Handoff|TaskLadderCarry|TaskBranch|MoveTaskWorktree|AddTaskWorktree|CrashPoint|TaskWhoseAction|StuckBook)' ./internal/build
 go test -p=1 -parallel=2 -count=1 -run '^Test(TakeMain|EndTakeMain|Composition|WalkStructural|Stall)' ./internal/interpret
