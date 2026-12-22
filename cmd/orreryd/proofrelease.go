@@ -119,8 +119,8 @@ func (r *releaseReview) judge(
 		return nil, fmt.Errorf("specialist coverage changed during release review: %w", proof.ErrStale)
 	}
 	if brief.BeforeAfter != "" {
-		facts, skips, readErr := now.observations(spec.Candidate)
-		if readErr != nil || facts != brief.BeforeAfter || !slices.Equal(skips, brief.Skips) {
+		witness, readErr := now.observations(spec.Candidate)
+		if readErr != nil || witness.Output != brief.BeforeAfter || !slices.Equal(witness.Skips, brief.Skips) {
 			return nil, fmt.Errorf("observations changed during release review: %w", proof.ErrStale)
 		}
 	}
@@ -369,7 +369,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		return brief, err
 	}
 	attempt := now.attempt
-	beforeAfter, skips, err := now.observations(spec.Candidate)
+	witness, err := now.observations(spec.Candidate)
 	if err != nil {
 		return brief, err
 	}
@@ -392,8 +392,8 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Target:        spec.TargetRef,
 		Authority:     spec.Authority,
 		Director:      spec.Actor,
-		BeforeAfter:   beforeAfter,
-		Skips:         skips,
+		BeforeAfter:   witness.Output,
+		Skips:         witness.Skips,
 		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions, now.epicReviews),
 		PriorReviews:  priorReviews(attempt),
 		EpicReviews:   now.epicReviews,
@@ -410,29 +410,24 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	for _, step := range now.flow.Epic.ReleaseSteps {
 		brief.Steps = append(brief.Steps, enginehost.ReleaseStep{Step: step.Step, Target: step.Target, Undo: step.Undo})
 	}
-	if err = r.comparisons(ctx, spec, now.rows(), &brief); err != nil {
+	if err := r.comparisons(ctx, spec, witness, attempt.Checks, &brief); err != nil {
 		return brief, err
 	}
 	return brief, nil
 }
 
-func (now *releaseLive) rows() kinds.Rows {
-	return kinds.Rows{Epic: now.attempt.Epic, Runs: now.attempt.Runs, Checks: now.attempt.Checks}
-}
-
-func (now *releaseLive) observations(candidate string) (string, []kinds.PlannedSkip, error) {
-	evidence, err := now.attempt.OrdinaryEvidence()
+func (now *releaseLive) observations(candidate string) (kinds.IntegrationWitness, error) {
+	flow := now.attempt
+	evidence, err := flow.OrdinaryEvidence()
 	if err != nil {
-		return "", nil, fmt.Errorf("release before and after: %w", err)
+		return kinds.IntegrationWitness{}, fmt.Errorf("release before and after: %w", err)
 	}
-	witness, skips, err := kinds.OrdinaryWitness(now.rows())
+	witness, err := kinds.OrdinaryWitness(kinds.Rows{Epic: flow.Epic, Runs: flow.Runs, Checks: flow.Checks})
 	if err != nil {
-		return "", nil, fmt.Errorf("incomplete integration witness: %w", err)
+		return kinds.IntegrationWitness{}, fmt.Errorf("incomplete integration witness: %w", err)
 	}
-	if witness == "" {
-		return "", nil, fmt.Errorf("empty integration witness: %w", proof.ErrUnavailable)
-	}
-	return releaseBeforeAfter(candidate, *now, evidence, witness), skips, nil
+	witness.Output = releaseBeforeAfter(candidate, *now, evidence, witness.Output)
+	return witness, nil
 }
 
 // releaseBeforeAfter is the retained evidence the review reads, with what each part was observed on. A candidate that

@@ -165,7 +165,8 @@ func TestBuiltInReproductionDecidesBuilt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			facts, _, err := kinds.OrdinaryWitness(flowRows(flow))
+			witness, err := kinds.OrdinaryWitness(flowRows(flow))
+			facts := witness.Output
 			if err != nil || !strings.Contains(facts, fmt.Sprintf("exit %d", exit)) {
 				t.Fatalf("independent witness %q: %v", facts, err)
 			}

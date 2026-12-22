@@ -397,7 +397,7 @@ func TestVerificationNeedsPlannerTurn(t *testing.T) {
 	}
 	review, _ := ordinaryWitnessRows()
 	review.Runs[0].Result = verifiedOne(choice)
-	if _, _, err := OrdinaryWitness(review); err == nil || !strings.Contains(err.Error(), "no current integration") {
+	if _, err := OrdinaryWitness(review); err == nil || !strings.Contains(err.Error(), "no current integration") {
 		t.Errorf("unbound review witness: %v", err)
 	}
 }

@@ -17,11 +17,11 @@ const comparisonsField = "comparisons"
 // the isolated test overlay, or of the base directly, and After the capture of the candidate. The brief encodes only
 // a compact reference to it. Its captures' outputs reach the reviewer through BeforeAfter.
 type ReleaseComparison struct {
-	Task          string
-	Slot          int
-	Basis         proof.Basis
-	Claim         *proof.ClaimExpectation
-	Before, After store.NodeCheck
+	Task          string                  `json:"-"`
+	Slot          int                     `json:"-"`
+	Basis         proof.Basis             `json:"-"`
+	Claim         *proof.ClaimExpectation `json:"-"`
+	Before, After store.NodeCheck         `json:"-"`
 }
 
 // comparisonRef is the encoded form of a ReleaseComparison. Before and After are check IDs.

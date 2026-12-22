@@ -199,7 +199,12 @@ func TestSupplementaryTestsKeepTheSelection(t *testing.T) {
 	}
 	node.Run.State, node.Run.Outcome = store.NodeEnded, outcomePassed
 	rows.Runs, rows.Epic.StoredBase = []store.NodeRun{node.Run}, testRev
-	if _, err := ComparisonWitness(rows, epic.Tasks[0], 1); !errors.Is(err, ErrComparisonSkipped) {
+	rows.Checks = append(rows.Checks, primaryRan(node.Run.Path))
+	witness, err := OrdinaryWitness(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := witness.ComparisonWitness(epic.Tasks[0], 1); !errors.Is(err, ErrComparisonSkipped) {
 		t.Errorf("skipped comparison error = %v, want ErrComparisonSkipped", err)
 	}
 
@@ -224,8 +229,12 @@ func TestComparisonWitness(t *testing.T) {
 	}
 	rows := witnessRows()
 	task := rows.Epic.Tasks[0]
+	witness, err := OrdinaryWitness(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for pos, want := range []store.NodeCheck{rows.Checks[0], rows.Checks[1], rows.Checks[0], {}, rows.Checks[1]} {
-		got, err := ComparisonWitness(rows, task, pos)
+		got, err := witness.ComparisonWitness(task, pos)
 		if !reflect.DeepEqual(got, want) || (err != nil) != (want.ID == "") {
 			t.Errorf("position %d = %+v, %v; want %+v", pos, got, err, want)
 		}
@@ -239,6 +248,7 @@ func TestComparisonWitness(t *testing.T) {
 			r.Epic.Tasks[0].AdditionalEvidence = []evidence.Item{supportItem("other")}
 		},
 		"ineligible":         func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.Turns = nil },
+		"unintegrated":       func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.Tasks[0].Batch = "" },
 		"failed integration": func(r *Rows, _ *store.ChangeTask, _ *int) { r.Runs[0].Outcome = outcomeFailed },
 		"old candidate":      func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.StoredBase = "newer" },
 		"another attempt":    func(r *Rows, _ *store.ChangeTask, _ *int) { r.Runs[0].Attempt++ },
@@ -252,7 +262,11 @@ func TestComparisonWitness(t *testing.T) {
 		rows, pos := witnessRows(), 1
 		task := assignedEpic().Tasks[0]
 		edit(&rows, &task, &pos)
-		if got, err := ComparisonWitness(rows, task, pos); err == nil || !reflect.DeepEqual(got, store.NodeCheck{}) {
+		witness, err := OrdinaryWitness(rows)
+		if err != nil {
+			continue
+		}
+		if got, err := witness.ComparisonWitness(task, pos); err == nil || !reflect.DeepEqual(got, store.NodeCheck{}) {
 			t.Errorf("%s: ComparisonWitness = %+v, %v; want a refusal", name, got, err)
 		}
 	}

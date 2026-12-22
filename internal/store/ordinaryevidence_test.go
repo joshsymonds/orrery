@@ -348,11 +348,11 @@ func TestOrdinaryChecksScope(t *testing.T) {
 	}
 }
 
-func ordinarySnapshot(t *testing.T, s *Store) EpicFlow {
+func ordinarySnapshot(t *testing.T, s *Store) *EpicFlow {
 	t.Helper()
 	flow, err := s.EpicFlow(t.Context(), ordinaryEpic)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return flow
+	return &flow
 }

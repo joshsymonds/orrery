@@ -37,6 +37,8 @@ func measuredComparison(basis Basis) comparison {
 		quotes: [2]string{compareTwo, compareTwo},
 	}
 	switch basis {
+	case AlreadySatisfied, Preservation:
+		// Both captures already show the required result.
 	case Defect:
 		c.before, c.exits[0], c.quotes[0] = compareFail+compareOne, 1, compareOne
 	case Direct:

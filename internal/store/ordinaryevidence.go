@@ -184,7 +184,7 @@ func ranCheck(check NodeCheck) bool {
 // open, when a delivered task lacks a red receipt at its base or a passing green receipt at its candidate, or when no
 // task was delivered. A task the planner ended otherwise is listed as not delivered.
 // Use the same transactional snapshot as integration and gate selection.
-func (flow EpicFlow) OrdinaryEvidence() (string, error) {
+func (flow *EpicFlow) OrdinaryEvidence() (string, error) {
 	epic, checks := flow.Epic, flow.Checks
 	var text strings.Builder
 	fmt.Fprintf(&text, "Change %s: %s\n", epic.ID, epic.Title)

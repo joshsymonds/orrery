@@ -547,9 +547,10 @@ func (c mixedCase) commands(events []journeys.Event) bool {
 	switch {
 	case c.integrated:
 		want["verifier/git"], want["verifier/orrery"] = 9, 17
-		if c.stop == "" {
+		switch c.stop {
+		case "":
 			want["director/orrery"] = 29
-		} else if c.stop == mixedGate {
+		case mixedGate:
 			want["verifier/orrery"] = 9
 		}
 	case c.stop == "":

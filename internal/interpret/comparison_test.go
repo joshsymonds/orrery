@@ -45,12 +45,16 @@ func (w *integrateWorld) requireWitness(path string, outputs ...string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	tasks := kinds.ComparisonTasks(flow.Epic)
+	witness, err := kinds.OrdinaryWitness(flowRows(flow))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	tasks := witness.Tasks
 	if len(tasks) != 1 {
 		w.t.Fatalf("comparison tasks = %+v, want T1", tasks)
 	}
 	for pos, output := range outputs {
-		got, witnessErr := kinds.ComparisonWitness(flowRows(flow), tasks[0], pos)
+		got, witnessErr := witness.ComparisonWitness(tasks[0], pos)
 		if witnessErr != nil || got.Stderr != output || got.Path != path {
 			w.t.Errorf("%s position %d = %+v, %v; want the output %q", path, pos, got, witnessErr, output)
 		}

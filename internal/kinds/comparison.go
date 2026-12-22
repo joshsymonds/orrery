@@ -55,75 +55,43 @@ func assessesTasks(epic store.ChangeRow) bool {
 	})
 }
 
-// ComparisonWitness returns the reproduction of the evidence of task at pos, 0 for its primary item and then its
-// supplementary items in order, that the current passed integration or merge ran on the base with the candidate's tests.
-// An item that repeats a selected test returns that test's check. ErrComparisonSkipped is a test the selection skipped.
-// Any other error is an item that is not a stored test of an eligible task, or a reproduction that did not complete.
-func ComparisonWitness(rows Rows, task store.ChangeTask, pos int) (store.NodeCheck, error) {
-	run, choice := ordinaryIntegration(rows)
-	if choice == nil {
-		return store.NodeCheck{}, errors.New("no current integration for the comparison")
-	}
-	ref := ComparisonRef(task.Seq, pos)
-	tasks := ComparisonTasks(rows.Epic)
-	stored, found := firstMatch(tasks, func(row store.ChangeTask) bool {
+// ComparisonWitness finds the same completed overlay printed in the brief.
+// The selected tests and their receipts were resolved together at the passed integration.
+func (w IntegrationWitness) ComparisonWitness(task store.ChangeTask, pos int) (store.NodeCheck, error) {
+	stored, found := firstMatch(w.Tasks, func(row store.ChangeTask) bool {
 		return row.Seq == task.Seq && row.Generation == task.Generation
 	})
-	if !found {
-		return store.NodeCheck{}, fmt.Errorf("T%d is not a delivered task to compare", task.Seq)
-	}
 	item, held := evidenceAt(stored, pos)
 	given, named := evidenceAt(task, pos)
-	if !held || !named || !evidence.Current(given, item) || !reproducible(item) {
-		return store.NodeCheck{}, fmt.Errorf("%s is not a current test item", ref)
+	if !found || !held || !named || !evidence.Current(given, item) || !reproducible(item) {
+		return store.NodeCheck{}, fmt.Errorf("%s is not a current test item", ComparisonRef(task.Seq, pos))
 	}
-	check, err := comparisonCheck(rows, run, choice, tasks, item)
-	if err != nil {
-		return store.NodeCheck{}, fmt.Errorf("%s on %s: %w", ref, run.Revision, err)
+	for _, result := range w.results {
+		if sameTest(result.item, item) {
+			return result.check, nil
+		}
 	}
-	if check.Epic != rows.Epic.ID || check.Path != run.Path || !completedReproduction(check, item) {
-		return store.NodeCheck{}, fmt.Errorf("no completed reproduction for %s on %s", ref, run.Revision)
-	}
-	return check, nil
-}
-
-// comparisonCheck returns the check of run that ran the test item names: a selected Requirement's reproduction, or the
-// one a task of tasks holds the item for.
-func comparisonCheck(
-	rows Rows, run store.NodeRun, choice *Verification, tasks []store.ChangeTask, item evidence.Item,
-) (store.NodeCheck, error) {
-	repeats := func(test reproduction) bool { return sameTest(test.item, item) }
-	if test, ok := firstMatch(choice.reproductionTests(rows.Epic.Requirements), repeats); ok {
-		check, _, _ := reproCheck(rows.Checks, run, test.ref)
-		return check, nil
-	}
-	if requiredTest(rows.Epic.Requirements, item) {
+	if requiredTest(w.requirements, item) {
 		return store.NodeCheck{}, ErrComparisonSkipped
 	}
-	for _, test := range taskTests(tasks) {
-		if !repeats(test) {
-			continue
-		}
-		if check, _, ok := reproCheck(rows.Checks, run, test.ref); ok {
-			return check, nil
-		}
+	return store.NodeCheck{}, fmt.Errorf("no completed reproduction for %s", ComparisonRef(task.Seq, pos))
+}
+
+func integratedTasks(run store.NodeRun, rows Rows, tasks []store.ChangeTask) []store.ChangeTask {
+	if len(tasks) == 0 {
+		return nil
 	}
-	return store.NodeCheck{}, errors.New("no reproduction ran")
+	landed := slices.Concat(landedRuns(rows), []store.NodeRun{run}, failedChain(run, rows))
+	return slices.DeleteFunc(tasks, func(task store.ChangeTask) bool { return !landedTask(task, landed) })
 }
 
 // supplementaryTests returns the tests that run beside the Requirements' reproductions for the candidate of run: each
 // distinct test of the comparison tasks whose work the candidate holds. A test that a Requirement names is
 // left to that Requirement's own choice, run or skipped.
-func supplementaryTests(run store.NodeRun, rows Rows) []reproduction {
-	tasks := ComparisonTasks(rows.Epic)
-	if len(tasks) == 0 {
-		return nil
-	}
-	landed := slices.Concat(landedRuns(rows), []store.NodeRun{run}, failedChain(run, rows))
-	tasks = slices.DeleteFunc(tasks, func(task store.ChangeTask) bool { return !landedTask(task, landed) })
+func supplementaryTests(tasks []store.ChangeTask, requirements []store.ChangeRequirement) []reproduction {
 	var tests []reproduction
 	for _, test := range taskTests(tasks) {
-		if requiredTest(rows.Epic.Requirements, test.item) ||
+		if requiredTest(requirements, test.item) ||
 			slices.ContainsFunc(tests, func(prior reproduction) bool { return sameTest(prior.item, test.item) }) {
 			continue
 		}
@@ -159,12 +127,9 @@ func ReproductionItem(epic store.ChangeRow, ref string) (evidence.Item, error) {
 			return requirement.Item, nil
 		}
 	}
-	for _, task := range epic.Tasks {
-		for pos := range 1 + len(task.AdditionalEvidence) {
-			if ComparisonRef(task.Seq, pos) == ref {
-				item, _ := evidenceAt(task, pos)
-				return item, nil
-			}
+	for _, test := range taskTests(epic.Tasks) {
+		if test.ref == ref {
+			return test.item, nil
 		}
 	}
 	return evidence.Item{}, fmt.Errorf("reproduction %q of epic %s names no stored evidence", ref, epic.ID)

@@ -161,9 +161,8 @@ func TestOrdinaryReproductionSkippedIsNotRequired(t *testing.T) {
 	}
 }
 
-// TestReproductionShortfallAgreesWithTheWitness: the batch fails on exactly the reproductions the reviewer's witness
-// refuses (completedReproduction), so a batch that advanced always has a witness to give.
-func TestReproductionShortfallAgreesWithTheWitness(t *testing.T) {
+// Check the shared completion rule against independently specified outcomes.
+func TestReproductionShortfall(t *testing.T) {
 	t.Parallel()
 	item := reproItem("the suite passes")
 	base := reproRan("repro R1", "overlay-R1", 1)
@@ -187,8 +186,9 @@ func TestReproductionShortfallAgreesWithTheWitness(t *testing.T) {
 		check := base
 		change(&check)
 		why := reproductionShortfall(check, item)
-		if (why == "") != completedReproduction(check, item) {
-			t.Errorf("%s: shortfall %q, witness complete %t", name, why, completedReproduction(check, item))
+		want := name == "complete" || name == "exit 0"
+		if (why == "") != want {
+			t.Errorf("%s: shortfall %q, want complete %t", name, why, want)
 		}
 	}
 }

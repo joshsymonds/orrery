@@ -66,7 +66,7 @@ func comparisonAnswer(t *testing.T, edit func(map[string]any, []map[string]any))
 }
 
 func comparisonChecks(f *releaseFixture) []store.NodeCheck {
-	var checks []store.NodeCheck
+	checks := make([]store.NodeCheck, 0, 2*len(f.brief.Comparisons))
 	for _, c := range f.brief.Comparisons {
 		checks = append(checks, c.Before, c.After)
 	}

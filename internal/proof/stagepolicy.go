@@ -246,7 +246,7 @@ func TaskEvidenceBindings(bindings []StageBinding) (baseline, witness, candidate
 }
 
 // HasTaskEvidence reports whether a missing task assessment must stop the work.
-func (p StagePolicy) HasTaskEvidence() bool {
-	baseline, witness, candidate := TaskEvidenceBindings(p.Bindings)
+func (policy StagePolicy) HasTaskEvidence() bool {
+	baseline, witness, candidate := TaskEvidenceBindings(policy.Bindings)
 	return baseline || witness || candidate
 }

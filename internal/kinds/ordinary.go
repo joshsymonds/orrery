@@ -198,7 +198,7 @@ func plannedOutcome(run store.NodeRun, rows Rows, tests []reproduction, lines, l
 // reproductionShortfall returns why check, the reproduction of item the integrate run decides on (reproCheck), gives the
 // independent reviewer nothing to judge, and "" when it does: it ended, ran, was not stopped by a ruling, did not time
 // out, did not exit store.EnvironmentExit, names the overlay revision it ran at, and ran the argv and limit item
-// names. It holds exactly when the witness's completedReproduction does.
+// names. The reviewer uses this same check.
 func reproductionShortfall(check store.NodeCheck, item evidence.Item) string {
 	switch {
 	case check.State != store.NodeEnded:

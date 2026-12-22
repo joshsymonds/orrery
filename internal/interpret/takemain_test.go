@@ -627,7 +627,8 @@ func TestTakeMainSuppliesCurrentReviewEvidence(t *testing.T) {
 		!strings.Contains(run.Output, "release proves R1") || strings.Contains(run.Output, "not yet green") {
 		t.Fatalf("merge did not record deferred proof and the planner turn: %+v", run)
 	}
-	facts, skips, err := kinds.OrdinaryWitness(flowRows(flow))
+	got, err := kinds.OrdinaryWitness(flowRows(flow))
+	facts, skips := got.Output, got.Skips
 	if err != nil || len(skips) != 0 || !strings.Contains(facts, "fresh failure") ||
 		!strings.Contains(facts, "tests from "+merge+" on base "+origin) || strings.Contains(facts, "old failure") {
 		t.Errorf("merge witness = %q, %v, %v", facts, skips, err)

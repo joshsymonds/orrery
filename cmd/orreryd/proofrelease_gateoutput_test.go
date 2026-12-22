@@ -391,3 +391,23 @@ func TestReleaseBriefRequiresReceiptsInTheIntegrationSnapshot(t *testing.T) {
 		t.Fatalf("missing task in the selected integration: %v", err)
 	}
 }
+
+func TestReleaseReviewRejectsWithdrawnOverlay(t *testing.T) {
+	t.Parallel()
+	facts := newReleaseFacts()
+	facts.attempt.Epic.ID = "c"
+	withIntegration(t, facts, nil, candidateGateTail, candidateGateStderr)
+	spec := proof.ActivationSpec{
+		Actor: "director", Change: "c", Node: "release", Candidate: "tip", Attempt: 1,
+		Effective: proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
+	}
+	r := &releaseReview{stages: &productionStages{}, facts: facts}
+	brief, _ := briefOf(t, r, spec)
+	review := func(context.Context, enginehost.ReleaseBrief, []enginehost.ReleaseClaim) ([]enginehost.ReleaseVerdict, error) {
+		facts.attempt.Checks[0].Stopped = "withdrawn"
+		return []enginehost.ReleaseVerdict{{Decision: &proof.Record{Id: "decision"}}}, nil
+	}
+	if got, err := r.judge(t.Context(), spec, brief, nil, review); !errors.Is(err, proof.ErrStale) || got != nil {
+		t.Fatalf("credited a withdrawn reproduction on an unchanged candidate: %v %v", got, err)
+	}
+}
