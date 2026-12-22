@@ -410,7 +410,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	for _, step := range now.flow.Epic.ReleaseSteps {
 		brief.Steps = append(brief.Steps, enginehost.ReleaseStep{Step: step.Step, Target: step.Target, Undo: step.Undo})
 	}
-	if err := r.comparisons(ctx, spec, witness, attempt.Checks, &brief); err != nil {
+	if err := r.comparisons(ctx, spec, witness, attempt.Checks, attempt.Epic, &brief); err != nil {
 		return brief, err
 	}
 	return brief, nil

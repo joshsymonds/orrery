@@ -19,7 +19,7 @@ import (
 // release reviewer sees the answers alongside their corresponding receipts.
 func (r *releaseReview) comparisons(
 	ctx context.Context, spec proof.ActivationSpec, witness kinds.IntegrationWitness, checks []store.NodeCheck,
-	brief *enginehost.ReleaseBrief,
+	epic store.ChangeRow, brief *enginehost.ReleaseBrief,
 ) error {
 	for _, task := range witness.Tasks {
 		pairs, due, err := comparisonPairs(witness, task, checks)
@@ -29,7 +29,15 @@ func (r *releaseReview) comparisons(
 		if len(due) == 0 {
 			continue
 		}
-		claims, err := r.blindClaims(ctx, spec, task, brief.Requirements, due)
+		var claims []proof.RecipeClaim
+		if kinds.IntegratedClaim(epic, task) {
+			if len(due) != 1+len(task.AdditionalEvidence) {
+				return proof.ErrMissingProgress
+			}
+			claims, err = r.stages.assignmentClaims(ctx, spec, task, false)
+		} else {
+			claims, err = r.blindClaims(ctx, spec, task, brief.Requirements, due)
+		}
 		if err != nil {
 			return fmt.Errorf("identify T%d comparisons: %w", task.Seq, err)
 		}
@@ -92,9 +100,21 @@ func (r *releaseReview) blindClaims(
 		}
 		claims = append(claims, id+" "+requirements[i].Claim)
 	}
+	return r.stages.identifyItems(ctx, spec, task, items, strings.Join(claims, "\n"), true)
+}
+
+// The question concerns this assignment. Release retries and shipment
+// progress do not change it. The model binds the items, text, principal,
+// checkout and scope. The review still binds the full activation.
+func (p *productionStages) identifyItems(
+	ctx context.Context, spec proof.ActivationSpec, task store.ChangeTask,
+	items []evidence.Item, claim string, start bool,
+) ([]proof.RecipeClaim, error) {
 	scope := spec.Scope()
-	scope.Candidate = task.Build.Base
-	model, err := r.stages.model(scope, spec.Actor)
+	scope.DeliverySnapshot, scope.Candidate = "", task.Build.Base
+	key := fmt.Sprintf("assigned/%q/%q/%s/%s/%d", spec.Authority, spec.Host,
+		spec.PolicyDigest, spec.DeclarationDigest, task.Generation)
+	model, err := p.model(scope, spec.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -103,14 +123,78 @@ func (r *releaseReview) blindClaims(
 		Scope: scope, Task: fmt.Sprintf("T%d", task.Seq), TaskVersion: task.Version,
 		TaskTry: max(1, task.Build.Attempt), Phase: evidence.PhaseRed,
 	}
-	activation, err := proof.FreezeActivation(spec)
-	if err != nil {
-		return nil, fmt.Errorf("comparison activation: %w", err)
+	identify := model.ReadComparisons
+	if start {
+		identify = model.IdentifyComparisons
 	}
-	key := fmt.Sprintf("%s/g%d", activation.Key(), task.Generation)
-	identified, err := model.IdentifyComparisons(ctx, key, target, items, strings.Join(claims, "\n"))
+	identified, err := identify(ctx, key, target, items, claim)
 	if err != nil {
 		return nil, fmt.Errorf("identify comparisons: %w", err)
 	}
 	return identified, nil
+}
+
+// Only a registered stage may commission the blind identification. The
+// stage driver, inventory and reviewer agree on the question, while each
+// physical check is still bound to its own candidate and delivery snapshot.
+func (p *productionStages) prepareComparisons(ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec) error {
+	for _, task := range kinds.ComparisonTasks(epic) {
+		if !kinds.IntegratedClaim(epic, task) || spec.Composition != nil && !slices.Contains(spec.Composition.Tasks, task.Seq) {
+			continue
+		}
+		if _, err := p.assignmentClaims(ctx, spec, task, true); err != nil {
+			return fmt.Errorf("identify comparisons for T%d: %w", task.Seq, err)
+		}
+	}
+	return nil
+}
+
+func (p *productionStages) assignmentClaims(
+	ctx context.Context, spec proof.ActivationSpec, task store.ChangeTask, start bool,
+) ([]proof.RecipeClaim, error) {
+	links := linkedRequirements(task)
+	if len(links) != 1 || task.Build.Revision == "" || task.Build.Base == "" {
+		return nil, proof.ErrStale
+	}
+	d, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: spec.Change})
+	if err != nil {
+		return nil, fmt.Errorf("read agreement: %w", err)
+	}
+	for _, req := range d.Requirements {
+		if req.Id == links[0] && d.Contract == spec.Effective.Contract && d.Version == spec.Effective.Version &&
+			d.Plan.GetRevision() == spec.Effective.Plan {
+			items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
+			return p.identifyItems(ctx, spec, task, items, req.Id+" "+req.Claim, start)
+		}
+	}
+	return nil, proof.ErrStale
+}
+
+// Attach identities to the exact successful runs. They select what the
+// project must measure again and confer no credit for a different tree.
+func (p *productionStages) integratedClaims(
+	ctx context.Context, spec proof.ActivationSpec, task store.ChangeTask, in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	claims, err := p.assignmentClaims(ctx, spec, task, false)
+	if err != nil {
+		return nil, 0, err
+	}
+	checks, err := p.st.OrdinaryChecks(ctx, spec.Change, task, evidence.PhaseGreen, task.Build.Revision)
+	if err != nil {
+		return nil, 0, fmt.Errorf("candidate receipts: %w", err)
+	}
+	receipts := store.OrdinaryCandidate(checks, task)
+	items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
+	var limit int64
+	for i, item := range items {
+		if receipts[i].ID == "" {
+			return nil, 0, proof.ErrMissingProgress
+		}
+		c := &claims[i]
+		c.Task, c.Run, c.Requirement = fmt.Sprintf("T%d", task.Seq), receipts[i].ID, linkedRequirements(task)[0]
+		c.Agreement, c.Phase = in.Receiver.Scope.Effective, in.Receiver.Phase
+		c.Conclusion, c.Argv, c.Witnesses = item.Conclusion, item.Capture, c.Structured.Tests
+		limit = max(limit, item.Limit)
+	}
+	return claims, limit, nil
 }

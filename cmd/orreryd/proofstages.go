@@ -20,6 +20,7 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/interpret"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -228,6 +229,10 @@ func (p *productionStages) ResolveTaskProof(
 	plan.Links = links
 	if err != nil {
 		return nil, err
+	}
+	if req.Gate == "" && req.Amendment == 0 && (req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate) &&
+		kinds.IntegratedClaim(epic, *task) {
+		return &enginehost.TaskProofPlan{Unbound: true}, nil
 	}
 	var delivery *v1.DeliveryRecord
 	plan.Spec, plan.Authority, delivery, err = p.agreement(ctx, epic)
@@ -679,6 +684,11 @@ func (p *productionStages) drive(
 	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return proof.ErrStale
 	}
+	if key.Stage == "release" || spec.Composition != nil {
+		if err := p.prepareComparisons(ctx, epic, spec); err != nil {
+			return err
+		}
+	}
 	// A sibling whose physical cleanup failed keeps its own run open for a later resume. A task gate still judges its
 	// independent obligations, and the cleanup failure is returned with whatever the stage then reports.
 	var recovery error
@@ -1060,7 +1070,7 @@ func (p *productionStages) changeClaims(
 		limit = max(limit, requirement.Item.Limit)
 	}
 	if spec.Task == "" {
-		extra, additional, err := p.solutionClaims(ctx, epic, in)
+		extra, additional, err := p.solutionClaims(ctx, epic, spec, in)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1356,7 +1366,7 @@ func (p *productionStages) InvalidateStage(
 // claims share the reviewed aggregate member.
 func (p *productionStages) solutionClaims(
 	ctx context.Context,
-	epic store.ChangeRow,
+	epic store.ChangeRow, spec proof.ActivationSpec,
 	in proof.InputRequest,
 ) ([]proof.RecipeClaim, int64, error) {
 	// Only task-stage policies produce sealed task claims. The raw command
@@ -1370,7 +1380,7 @@ func (p *productionStages) solutionClaims(
 			return nil, 0, nil
 		}
 	}
-	claims, limit, err := p.sealedTaskClaims(ctx, epic, in)
+	claims, limit, err := p.sealedTaskClaims(ctx, epic, spec, in)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1381,13 +1391,25 @@ func (p *productionStages) solutionClaims(
 }
 
 func (p *productionStages) sealedTaskClaims(
-	ctx context.Context, epic store.ChangeRow, in proof.InputRequest,
+	ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec, in proof.InputRequest,
 ) ([]proof.RecipeClaim, int64, error) {
 	var claims []proof.RecipeClaim
 	var limit int64
 	for _, task := range epic.Tasks {
 		if id := in.Receiver.Requirement; id != "" && !slices.Contains(task.Requirements, id) &&
 			!slices.Contains(task.Contributes, id) {
+			continue
+		}
+		if kinds.IntegratedClaim(epic, task) {
+			if task.Status != "done" {
+				continue
+			}
+			rows, duration, err := p.integratedClaims(ctx, spec, task, in)
+			if err != nil {
+				return nil, 0, fmt.Errorf("integrated claim T%d: %w", task.Seq, err)
+			}
+			claims = append(claims, rows...)
+			limit = max(limit, duration)
 			continue
 		}
 		items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)

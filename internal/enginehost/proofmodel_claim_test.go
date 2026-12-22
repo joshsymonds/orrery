@@ -362,6 +362,11 @@ func TestBlindIdentitiesForRelease(t *testing.T) {
 	m.Reader, m.Steps = w, w
 	r.Slot = nil
 	items := []evidence.Item{{Conclusion: "kept"}, item}
+	m.Start.Revision = "first"
+	if _, err := m.ReadComparisons(t.Context(), "activation", r, items, "whole"); !errors.Is(err, proof.ErrMissingProgress) ||
+		w.starts != 0 {
+		t.Fatalf("inventory can only read a prior identification, got %d starts: %v", w.starts, err)
+	}
 	for _, solution := range []string{"first", "first", "changed"} {
 		m.Start.Revision = solution
 		got, err := m.IdentifyComparisons(t.Context(), "activation", r, items, "whole")
@@ -369,6 +374,9 @@ func TestBlindIdentitiesForRelease(t *testing.T) {
 			got[1].Structured.Receiver.GetSlot() != 1 {
 			t.Fatalf("release identities: %+v %v", got, err)
 		}
+	}
+	if got, err := m.ReadComparisons(t.Context(), "activation", r, items, "whole"); err != nil || len(got) != 2 {
+		t.Fatalf("inventory lost the blind answer: %v", err)
 	}
 	if w.starts != 2 {
 		t.Fatalf("want one blind question per solution, got %d", w.starts)

@@ -20,8 +20,9 @@ const (
 
 // StagePolicy is reviewed separately from the declaration.
 type StagePolicy struct {
-	Version  uint32         `toml:"version"`
-	Bindings []StageBinding `toml:"bindings"`
+	IntegratedComparisons bool           `toml:"integrated_comparisons"`
+	Version               uint32         `toml:"version"`
+	Bindings              []StageBinding `toml:"bindings"`
 }
 
 // StageBinding selects declaration phases at one lifecycle boundary.
@@ -249,4 +250,58 @@ func TaskEvidenceBindings(bindings []StageBinding) (baseline, witness, candidate
 func (policy StagePolicy) HasTaskEvidence() bool {
 	baseline, witness, candidate := TaskEvidenceBindings(policy.Bindings)
 	return baseline || witness || candidate
+}
+
+// CanIntegrateClaims permits a project to move only the three judgments of
+// the same plain claim reporter. Every gate keeps its own selection. A
+// stronger binding or override retains the original task assessments.
+func (policy StagePolicy) CanIntegrateClaims(pin *Pin) bool {
+	if !policy.IntegratedComparisons || pin == nil || pin.Overrides != nil {
+		return false
+	}
+	red, witness, green := TaskEvidenceBindings(policy.Bindings)
+	if !red || !witness || !green {
+		return false
+	}
+	var claim string
+	var release, fulfillment bool
+	for _, b := range policy.Bindings {
+		switch b.Stage {
+		case TaskBaseline, TaskWitness, TaskCandidate:
+			id := b.onlyClaim(pin.Effective)
+			if id == "" || claim != "" && id != claim {
+				return false
+			}
+			claim = id
+		case "release", "fulfillment", "integrate", "take_main", "round":
+			if !b.Scope.Required || !slices.Contains(b.Scope.Phases, "claim") {
+				return false
+			}
+			release = release || b.Stage == "release"
+			fulfillment = fulfillment || b.Stage == "fulfillment"
+		}
+	}
+	return release && fulfillment
+}
+
+func (b StageBinding) onlyClaim(decl Declaration) string {
+	if b.Gate != "" || !b.Scope.Required || !b.AllowsCheckObservers(decl.Obligations) || len(b.Scope.Phases) != 1 {
+		return ""
+	}
+	var id string
+	for _, ob := range decl.Obligations {
+		if !slices.Contains(ob.Scope.Phases, b.Scope.Phases[0]) {
+			continue
+		}
+		if id != "" || !ob.Scope.Required || ob.Scope.AfterRelease || !slices.Contains(ob.Scope.Phases, "claim") ||
+			len(ob.Witnesses) != 1 || ob.Witnesses[0].Artifact != "" ||
+			!slices.ContainsFunc(decl.Recipes, func(r Recipe) bool {
+				return r.ID == ob.Recipe && len(r.Members) == 1 && len(r.Members[0].Artifacts) == 0 &&
+					len(r.Discovery) == 1 && r.Discovery[0].Kind == "claim" && r.Discovery[0].Required
+			}) {
+			return ""
+		}
+		id = ob.ID
+	}
+	return id
 }

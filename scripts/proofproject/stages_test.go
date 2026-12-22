@@ -194,3 +194,44 @@ func TestWholeCheckInventory(t *testing.T) {
 		t.Fatalf("check needs %v, policy has %v", want, got)
 	}
 }
+
+// An existing pin must retain its assessments. A new pin can move the
+// accepted claim to integration only while every other duty survives.
+func TestIntegratedClaimPolicy(t *testing.T) {
+	pin, policy := reviewedStages(t)
+	if !policy.IntegratedComparisons || !policy.CanIntegrateClaims(pin) {
+		t.Fatal("new project pin must retain the claim through fulfillment")
+	}
+	policy.IntegratedComparisons = false
+	if policy.CanIntegrateClaims(pin) {
+		t.Fatal("changed an older pin")
+	}
+	policy.IntegratedComparisons = true
+	for i := range policy.Bindings {
+		b := &policy.Bindings[i]
+		if b.Stage == "task-gate" {
+			continue
+		}
+		save := *b
+		b.Scope.Phases = []string{"check"}
+		if policy.CanIntegrateClaims(pin) {
+			t.Errorf("lost the claim at %s", b.Stage)
+		}
+		*b = save
+	}
+	for i := range pin.Effective.Obligations {
+		o := &pin.Effective.Obligations[i]
+		if o.ID != "accepted-claim" {
+			continue
+		}
+		o.Scope.Fresh = true
+		if policy.CanIntegrateClaims(pin) {
+			t.Error("folded an independent sample")
+		}
+		o.Scope.Fresh = false
+		o.Witnesses[0].Artifact = "file"
+		if policy.CanIntegrateClaims(pin) {
+			t.Error("folded a required artifact")
+		}
+	}
+}

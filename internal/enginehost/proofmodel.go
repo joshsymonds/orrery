@@ -21,10 +21,11 @@ import (
 // ProofModel binds read-only steps and inspection to the same authenticated session.
 // Start supplies the approved agent, workspace, revision, host and caller.
 type ProofModel struct {
-	Steps  EvidenceSteps
-	Start  StepStart
-	Reader proof.Reader
-	Access proof.Access
+	lookupOnly bool
+	Steps      EvidenceSteps
+	Start      StepStart
+	Reader     proof.Reader
+	Access     proof.Access
 }
 
 type indexedChoice struct {
@@ -286,6 +287,9 @@ func (m ProofModel) ask(
 	}
 	if existing {
 		return m.await(ctx, question.step, fields)
+	}
+	if m.lookupOnly {
+		return zero, proof.ErrMissingProgress
 	}
 	start, err := m.prepare(ctx, judgment, instruction, question)
 	if err != nil {
@@ -876,6 +880,15 @@ func (m ProofModel) IdentifyClaim(
 		return rows[0].expectation(receiver, item)
 	}
 	return rows[receiver.GetSlot()].expectation(receiver, item)
+}
+
+// ReadComparisons only observes the authorized blind identification.
+// Recipe discovery and launch cannot commission a missing model.
+func (m ProofModel) ReadComparisons(
+	ctx context.Context, activation string, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	m.lookupOnly = true
+	return m.IdentifyComparisons(ctx, activation, target, items, claim)
 }
 
 // IdentifyComparisons asks once before the independent investigation sees any

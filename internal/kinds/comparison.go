@@ -20,24 +20,42 @@ type reproduction struct {
 	item evidence.Item
 }
 
-// ComparisonTasks returns the done tasks of a Change its Director assigned directly whose supplementary evidence is
-// compared on the integrated candidate: each holds evidence beyond its primary item, all of it captured by the engine.
-// It returns nil when the Change's pinned policy, or a writer policy adopted since, binds an assessment of task
-// evidence, which governs instead, and when either policy cannot be read.
+// ComparisonTasks returns the completed assignments due at independent
+// acceptance. A pinned policy can explicitly move a plain claim here.
 func ComparisonTasks(epic store.ChangeRow) []store.ChangeTask {
 	if !slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) {
 		return nil
 	}
 	var tasks []store.ChangeTask
+	assessed := assessesTasks(epic)
 	for _, task := range epic.Tasks {
-		if task.Status == taskDone && len(task.AdditionalEvidence) > 0 && task.OrdinaryCaptures() {
+		if task.Status != taskDone || !task.OrdinaryCaptures() {
+			continue
+		}
+		if !assessed && len(task.AdditionalEvidence) > 0 || assessed && IntegratedClaim(epic, task) {
 			tasks = append(tasks, task)
 		}
 	}
-	if len(tasks) == 0 || assessesTasks(epic) {
-		return nil
-	}
 	return tasks
+}
+
+// IntegratedClaim reports whether this assignment's reviewed binding
+// delegates the plain command receipts to integrated acceptance. Other
+// assessments still run at their original boundaries.
+func IntegratedClaim(epic store.ChangeRow, task store.ChangeTask) bool {
+	if epic.ProofStages == nil || epic.WriterUpgrade != nil || !task.OrdinaryCaptures() ||
+		!slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) || task.Turn != 1 ||
+		len(task.Requirements)+len(task.Contributes) != 1 {
+		return false
+	}
+	for _, item := range slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence) {
+		if item.Judge != "verifier" || item.AfterRelease || len(item.Artifacts)+len(item.Supplied)+len(item.Sources) != 0 ||
+			(item.Kind != evidence.KindTest && item.Kind != evidence.KindCapture) {
+			return false
+		}
+	}
+	policy, err := epic.ProofStages.Policy(epic.ProofPin)
+	return err == nil && policy.CanIntegrateClaims(epic.ProofPin)
 }
 
 // assessesTasks reports whether a policy of epic binds a task evidence stage, or cannot be read to say it does not.
