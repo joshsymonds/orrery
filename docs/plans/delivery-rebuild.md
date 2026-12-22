@@ -10,6 +10,11 @@ This file tracks the rebuild. The integration lead owns the table and the next a
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
 
+### C2 assignments from `fb5d0fb34`
+
+* Opus in `work/rebuild-destination` owns the offline destination and running-build evidence. `work/rebuild-gap` owns recovery of a missing observation. `work/rebuild-corrected` owns the shipped defect and its corrective Change.
+* Opus in `work/rebuild-validity` checks current and changed inputs in the store. The lead in `work/delivery-rebuild` owns live citation refusals on a shared revision, independent owner reads, work counts and integration. Use private destinations and retain the earlier judgment by snapshot.
+
 ### C1 handoff at `ec7e6b055`
 
 * [Private interruption and publication](../research/2026-12-22/delivery-interruption.md) covers ten cases with 164 assertions. Both tested interruptions of main and tag publication issued exactly one push per ref. The failed pair ships the safe contribution and ends with the remaining member awaiting correction.
@@ -34,7 +39,7 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 | B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Demonstrated at `f70a03899`. [Four cases, 87 assertions and moving-base controls](../research/2026-12-21/delivery-paired.md) |
 | B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Demonstrated at `f70a03899`. [22 assertions and late-answer controls](../research/2026-12-21/delivery-correction.md) |
 | C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Demonstrated through `ec7e6b055`. [Shutdown](../research/2026-12-21/delivery-shutdown.md) · [Fleet, publication and Fable findings](../research/2026-12-22/delivery-interruption.md) |
-| C2 | Combined fulfillment distinguishes a missing observation from a product defect and recovers both. | C1 | Planned |
+| C2 | Combined fulfillment distinguishes a missing observation from a product defect and recovers both. | C1 | Active on `work/delivery-rebuild`. |
 | D1 | Independent review, cutover and actual deployment are verified on the selected revision. | C2 | Planned |
 | D2 | A separately authorized provider trial demonstrates the first useful behavior and accounts for repeated work through shipment. | D1, explicit disposition of paused work | Held |
 
