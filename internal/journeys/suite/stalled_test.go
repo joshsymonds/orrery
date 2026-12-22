@@ -44,7 +44,11 @@ const (
 )
 
 func deliveryStalled(v reportVariant, mode string) journeys.Scenario {
-	w := &stalled{retry: mode != "", remeasure: mode == retrySample, detour: &detour{reportVariant: v, delivery: v.project()}}
+	w := &stalled{
+		retry:     mode != "",
+		remeasure: mode == retrySample,
+		detour:    &detour{reportVariant: v, delivery: v.project()},
+	}
 	// Before a gate starts its scripts have not yet created the trace directory.
 	w.configure = func() error { return os.MkdirAll(gateEffects, 0o700) }
 	w.participant, w.finish = w.playStalled, w.finishStalled

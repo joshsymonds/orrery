@@ -95,6 +95,7 @@ const orchestratorHead = `{
     "writer": {"type": "string", "description": "For rerun, grant or re_brief, implementer or an offered profile."},
     "after_tasks": {"type": "array", "items": {"type": "integer"}},
 `
+
 const sampleProperty = `    "remeasure": {"type": "boolean", "description": "Rerun only. True takes another sample if the failed commit returns unchanged."},
 `
 const orchestratorBody = `    "version": {
@@ -1315,10 +1316,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: recordedText(view, ret),
 	}
 	newTry := endedTry(view.Task) || ret.handoff(view.Task)
-	carried := seen{
-		Name: decision.ID, Key: key,
-		Remeasure: ret.Remeasure || !newTry && remeasures(next.Decided),
-	}
+	carried := ret.record(decision.ID, key, next.Decided, newTry)
 	if resumes(view, ret) {
 		next.Stage = StageImplement
 		next.NoVerdicts = ""
@@ -1381,6 +1379,11 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		}
 	}
 	return Action{Kind: ActDecide, Next: next, Decision: decision, Version: versionInput(view, ret)}
+}
+
+// A grant or resume within the same try preserves its pending request for a fresh measurement.
+func (ret orchestratorReturn) record(id, key, history string, newTry bool) seen {
+	return seen{Name: id, Key: key, Remeasure: ret.Remeasure || !newTry && remeasures(history)}
 }
 
 // fallbackText returns the failure orreryd gives the implementer's step a decision answers: the failure fallback moves

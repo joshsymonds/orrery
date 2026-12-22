@@ -358,7 +358,8 @@ func stalledGrants(events []journeys.Event, want int) bool {
 func splitWithoutCredit(events []journeys.Event, v stalledView) bool {
 	head := movedHead(events, "before-split")
 	if head == "" || movedHead(events, "after-split") != head || movedHead(events, "base-T5") != head ||
-		movedHead(events, "base-T6") != head || v.tasks["T1"].GetStatus() != "split" || v.tasks["T1"].GetGreen() != nil ||
+		movedHead(events, "base-T6") != head ||
+		v.tasks["T1"].GetStatus() != "split" || v.tasks["T1"].GetGreen() != nil ||
 		!reportOrder(events, "before-split", "report-recovery", "red-T6", "after-split", "written-T5") ||
 		!reportOrder(events, "report-recovery", "red-T5", "written-T5") {
 		return false
