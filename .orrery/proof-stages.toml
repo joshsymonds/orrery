@@ -1,4 +1,6 @@
 version = 1
+# Compare eligible direct assignments at acceptance. Keep every mandatory gate.
+integrated_comparisons = true
 
 # A shared obligation takes its first declared matching phase. Offer check
 # only for whole checks, the mapped sync and the existing fulfillment duties.
