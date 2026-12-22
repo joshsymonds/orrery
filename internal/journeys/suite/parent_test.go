@@ -273,7 +273,7 @@ func TestDeliveryRebuildSelection(t *testing.T) {
 	if !slices.Equal(names, []string{
 		"delivery-detour", "delivery-detour-daily-required", "delivery-detour-extract", "delivery-detour-long",
 		"delivery-detour-repairs", "delivery-detour-required", "delivery-detour-restart",
-		"delivery-policy", "delivery-policy-retry", "delivery-stalled", "delivery-stalled-retry", "witness-retry",
+		"delivery-policy", "delivery-policy-retry", "delivery-stalled", "delivery-stalled-all", "delivery-stalled-retry", "witness-retry",
 	}) {
 		t.Errorf("incomplete delivery rebuild comparison %v", names)
 	}

@@ -25,6 +25,7 @@ func TestDeliveryStalledSelection(t *testing.T) {
 	}
 	for name, required := range map[string][]string{
 		"delivery-stalled":       common,
+		"delivery-stalled-all":   append(slices.Clone(common), "all-held"),
 		"delivery-stalled-retry": append(slices.Clone(common), "unchanged-work"),
 	} {
 		cases, err := selectCases("case-"+name, true)
@@ -462,4 +463,39 @@ func TestDeliveryStalledRejectsMissingOrRuledGrants(t *testing.T) {
 			t.Errorf("accepted %s", data)
 		}
 	}
+}
+
+func TestDeliveryStalledAll(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("case-delivery-stalled-all", true)
+	if err != nil || len(cases) != 1 {
+		t.Fatalf("missing all-held Journey: %v", err)
+	}
+	tr := stalledExample(&stalled{detour: &detour{reportVariant: detourStalled}})
+	tr.tasks.BuildTasks[2] = &v1.EpicBuildTask{Id: "T3", Status: "open", Place: "planned", Tone: "plan"}
+	tr.waits = strings.Replace(tr.waits, "T4 depends_on", "T3 depends_on T6 / T4 depends_on", 1)
+	tr.brief = strings.Replace(tr.brief, "T4 depends_on", "T3 depends_on T6 / T4 depends_on", 1)
+	tr.facts = []journeys.Event{tr.facts[0], tr.facts[1], wakeFact("renderer-landed", tr.branch.Revision),
+		tr.facts[4], tr.facts[5]}
+	check := func(name string, want bool) {
+		t.Helper()
+		for _, c := range cases[0].Verdict(tr.events(t)) {
+			if c.Name == name {
+				if c.Pass != want {
+					t.Errorf("%s: got %t, want %t", name, c.Pass, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("no %s verdict", name)
+	}
+	check("all-held", true)
+	check("brief-blocker", true)
+	check("renderer-integrated", true)
+	tr.facts = append(tr.facts, wakeFact("base-T3", tr.branch.Revision))
+	check("all-held", false)
+	tr.brief = strings.Replace(tr.brief, "T3 depends_on T6 / ", "", 1)
+	check("brief-blocker", false)
+	tr.branch.Revision = fanoutCommit("e")
+	check("renderer-integrated", false)
 }
