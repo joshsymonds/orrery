@@ -46,3 +46,16 @@ A failed candidate combined with a new base has a new Git identity. A later batc
 Fable's follow-up found two timing gaps. At `88c30ee36` the finished correction waiting to integrate still woke the Planner, and a restart after a branch movement lost the notification that the withdrawn contribution had already landed. Both tests pass at `fc6a0f6ea`. Keep the contribution pending through the wait for composition. When the ref already moved, reconcile the checked effect once, notify the Planner and build the correction on that base. An ordinary inherited attempt rechecks the current claims before moving the ref. Git and PostgreSQL still have no common transaction.
 
 **Cutover.** Inventory active failed batches before D1. Older merged candidates can lack the parent record. The older controller cannot decode a newly grouped task's stored dependencies. Preserve the current holds, finish or reconcile in-flight work and plan a forward fix for a rollback across that boundary. No running provider work was altered.
+
+## Integrated verification
+
+At `f70a03899` the paired proof passed 87 Journey assertions across four private deliveries, plus the focused tests above. These are the measurements after the review fixes. The last column reports elapsed scenario time alongside concurrent work.
+
+| Case | Assertions | Starts | Prompts | Input bytes | Peer commands | Part captures + gates | Package gates | Wall seconds |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| One author | 28 | 4 | 5 | 48,560 | 62 | 0 | 1 | 52.81 |
+| Two authors | 20 | 5 | 6 | 56,116 | 66 | 4 + 2 | 1 | 55.13 |
+| Bad closing | 20 | 8 | 9 | 95,762 | 76 | 6 + 3 | 2 | 58.71 |
+| Independent neighbor | 19 | 6 | 7 | 63,888 | 79 | 6 + 2 | 3 | 26.42 |
+
+All four still made 20 discoveries each. The count of package gates in the neighbor case includes its own task and integration. The pair still shares one combined gate.
