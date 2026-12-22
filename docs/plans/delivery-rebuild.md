@@ -2,7 +2,7 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · B1** — On `work/delivery-rebuild`, use `scripts/test-journeys case delivery-stalled-retry` to separate a new attempt from a request for a fresh measurement. The second unchanged return repeats one package gate and one failed accounting capture. Keep this failure visible. Preserve the ability to request a fresh sample and the requirement to pass every mandatory gate before advancing. Continue with mixed evidence below. [Measurements and controls](../research/2026-12-21/delivery-rebuild.md).
+**Next actions · A3 and B1** — Run the two failure investigations in separate worktrees. On the restart path, trace T5 from its post-restart return through gate completion to the next builder wake. It stayed in implementation twice under concurrent load. On the unchanged retry path, use `scripts/test-journeys case delivery-stalled-retry` to separate a new attempt from a request for a fresh measurement. The second unchanged return repeats one package gate and one failed accounting capture. Keep this failure visible. Preserve the ability to request a fresh sample and the requirement to pass every mandatory gate before advancing. Continue with mixed evidence below. [Measurements and controls](../research/2026-12-21/delivery-rebuild.md).
 
 ## How to hand off work
 
@@ -42,7 +42,7 @@ Start three worktrees for the observer, policy fixture and adversarial decisions
 
 Exit A with a reproducible failing case on the starting controller, passing controls and an explained work trace. If the trial mechanism cannot be reproduced, document the missing condition before claiming an improvement.
 
-At the first integration checkpoint the unnecessary wait and repeated execution are reproducible. The recovery brief does identify the blocked Task, its cause and the failing receipt. The all-consumers variant, cosmetic split and investigation of an intermittent restart stall remain open. The isolated B1 identification fix started in parallel and is verified for its specific receipt path. It does not establish the wider B1 result.
+At the first integration checkpoint the unnecessary wait and repeated execution are reproducible. The recovery brief does identify the blocked Task, its cause and the failing receipt. The all-consumers variant, cosmetic split and investigation of an intermittent restart stall remain open. The combined run at `7b867adb9` passed ten of twelve cases. Treat both failures as blockers to cutover. The isolated B1 identification fix started in parallel and is verified for its specific receipt path. It does not establish the wider B1 result.
 
 ## B · Replace the delivery loop
 

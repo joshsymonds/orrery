@@ -103,3 +103,26 @@ The bad split leaves one equivalent consumer open as a control. Blocking all con
 Use `scripts/test-journeys prove delivery-rebuild` for all twelve cases with one build. A failing case fails the group and the default suites that include it. No expected failure is suppressed.
 
 At `f611c1a1c` ten cases passed. Besides the reproducible unchanged retry, the restart case timed out once. The fixture killed the controller with two writers active. The new controller became ready, the T5 renderer writer committed and returned successfully, and a gate started. No T5 green capture was observed. The T6 writer was still waiting for the dependent reports at teardown. An isolated run at `f76150863` passed 22 checks in 19.93 s. The interruption remains unexplained. At `7b867adb9` a failure before fulfillment requests one bounded snapshot of public task states before teardown. A later passing run cannot establish that the intermittent stall is resolved.
+
+The reviewed comparison at `7b867adb9` ran with three concurrent cases. The table counts actual processes. Director prompts can share one process, as can successive writer turns. Tool commands are starts by the scripted peers. They exclude controller launches and independent observer work. The Go test count includes capture, recipe, gate and checkout test processes. It excludes builds and CLI example executions. Elapsed time includes setup and teardown.
+
+| Journey | Result | Model starts | Peer commands | Go tests | Package gates | Prompt bytes | Seconds |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `delivery-detour` | Pass | 9 | 99 | 31 | 10 | 104,999 | 37.72 |
+| `delivery-detour-daily-required` | Pass | 9 | 101 | 31 | 10 | 105,719 | 27.89 |
+| `delivery-detour-extract` | Pass | 4 | 9 | 0 | 0 | 55,423 | 15.68 |
+| `delivery-detour-long` | Pass | 9 | 99 | 31 | 10 | 105,760 | 29.52 |
+| `delivery-detour-repairs` | Pass | 11 | 111 | 33 | 12 | 118,938 | 32.32 |
+| `delivery-detour-required` | Pass | 9 | 101 | 31 | 10 | 105,709 | 47.03 |
+| `delivery-detour-restart` | Fail | 5 | 12 | 4 | 1 | 63,665 | 240.1 |
+| `delivery-policy` | Pass | 17 | 131 | 14 | 1 | 128,422 | 47.72 |
+| `delivery-policy-retry` | Pass | 19 | 134 | 14 | 1 | 160,057 | 39.04 |
+| `delivery-stalled` | Pass | 8 | 25 | 10 | 3 | 119,066 | 14.93 |
+| `delivery-stalled-retry` | Fail | 15 | 29 | 15 | 5 | 258,599 | 20.53 |
+| `witness-retry` | Pass | 15 | 109 | 14 | 1 | 153,203 | 43.55 |
+
+Ten cases passed. The retry case passed the separate input identity, gate admission and brief checks. It failed exactly the two expected assertions. This failure also affects the all, sad and remaining selections. The restart case did not reach its verdict. Its counts describe partial work.
+
+The second concurrent restart failure again followed a successful T5 writer turn after the restart. The final owner view still showed T5 and T6 open at the implementation stage with the running indicator. T2, T3 and T4 remained planned. The physical test counter recorded one package gate and only the initial three baseline commands. It does not establish the gate exit or whether its result reached the controller. The next experiment should correlate the restored step, gate grant, gate completion and builder wake on one event trace. Keep both writers alive through the interruption. Do not serialize the suite or raise the timeout to turn it green.
+
+The focused Runner, store and identification checks passed after integration. `just preflight bf1a85a5a` passed on `dc5c855da`, which adds formatting and documentation to the comparison revision. No live Change, project release or deployment was used. These are development checks, with the full merge and release checks still due at cutover.
