@@ -1,0 +1,95 @@
+package interpret
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+const interactionFailure = "FAIL TestInteraction"
+
+func launchGroupGates(t *testing.T) (*releaseWorld, string, map[string]string) {
+	t.Helper()
+	w, origin, first, second := shippingPair(t)
+	chooseShipment(t, w, 0, runEpic, releaseSecondEpic)
+	if len(w.fakes.checks.calls) != 2 || w.fakes.checks.calls[0].Revision != w.fakes.checks.calls[1].Revision {
+		t.Fatalf("expected one combined commit with a gate per Change: %s", w.logs)
+	}
+	for _, c := range w.fakes.checks.calls {
+		if err := w.s.SetNodeCheckGrant(t.Context(), c.ID, "grant-"+c.ID, "holder-"+c.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.runner.releaseLaunch(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w, origin, map[string]string{runEpic: second, releaseSecondEpic: first}
+}
+
+// Which gate ends first is chance. A refusal waits for the peer's verdict on
+// the same commit and stops only its own Change when the peer's gates pass.
+func TestGroupFailureWaitsForPeerVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		exit  int
+		phase string
+	}{{"peer refuses", 1, store.PhaseReleasing}, {"peer passes", 0, store.PhaseStopped}} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _, _ := launchGroupGates(t)
+			first, second := w.fakes.checks.calls[0], w.fakes.checks.calls[1]
+			w.endCheck(first.ID, 1, "", interactionFailure)
+			w.pass()
+			if f := w.flowOf(first.Epic); f.Epic.Phase != store.PhaseReleasing || len(w.fakes.steps.calls) != 1 {
+				t.Fatalf("settled before the peer's verdict: %s %s", f.Epic.Phase, f.Epic.Parked)
+			}
+			w.endCheck(second.ID, tc.exit, "", interactionFailure)
+			w.pass()
+			if f := w.flowOf(first.Epic); f.Epic.Phase != tc.phase {
+				t.Fatalf("refused Change is %s, want %s: %s", f.Epic.Phase, tc.phase, f.Epic.Parked)
+			}
+			if calls := w.fakes.steps.calls; len(calls) != 2 || calls[1].Role != "shipper" {
+				t.Fatalf("no fresh Shipper judgment: %s", w.logs)
+			}
+		})
+	}
+}
+
+// The interaction belongs to neither contribution. Both gates refuse the
+// same commit, so the Shipper has to see the failure and choose again.
+func TestGroupFailureReturnsToShipper(t *testing.T) {
+	w, origin, tips := launchGroupGates(t)
+	before := nodeGit(t, origin, "rev-parse", "main")
+	combined := w.fakes.checks.calls[0].Revision
+	for _, c := range slices.Clone(w.fakes.checks.calls) {
+		w.endCheck(c.ID, 1, "", interactionFailure)
+	}
+	w.pass()
+	for id := range tips {
+		f := w.flowOf(id)
+		if f.Epic.Phase != store.PhaseReleasing ||
+			len(releaseRunsOf(f.Releases, store.ReleasePartCandidate)) != 0 ||
+			len(releaseRunsOf(f.Releases, store.ReleasePartStep)) != 0 {
+			t.Errorf("%s is %s after a shared failure: %s", id, f.Epic.Phase, f.Epic.Parked)
+		}
+	}
+	calls := w.fakes.steps.calls
+	if len(calls) != 2 || calls[1].Role != "shipper" {
+		t.Fatalf("no fresh Shipper judgment after the interaction failed, %d starts: %s", len(calls), w.logs)
+	}
+	for _, fact := range []string{combined, interactionFailure} {
+		if !strings.Contains(calls[1].Prompt, fact) {
+			t.Errorf("the Shipper is not told %q:\n%s", fact, calls[1].Prompt)
+		}
+	}
+	if got := nodeGit(t, origin, "rev-parse", "main"); got != before {
+		t.Fatalf("failed group moved main to %s", got)
+	}
+	chooseShipment(t, w, 1, releaseSecondEpic)
+	carryPush(t, w, 2, tips[releaseSecondEpic], 0)
+	if w.flowOf(releaseSecondEpic).Epic.Phase != "released" ||
+		nodeGit(t, origin, "rev-parse", "main") != tips[releaseSecondEpic] {
+		t.Fatalf("the chosen contribution did not publish alone: %s", w.logs)
+	}
+}

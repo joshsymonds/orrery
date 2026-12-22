@@ -262,6 +262,7 @@ Now %s (Unix %d). Observed Git heads by Change:
 	if contextErr := r.describeShippingContext(ctx, queue, &b); contextErr != nil {
 		return contextErr
 	}
+	writeReturnedGroups(&b, queue)
 	writeShippingIndex(&b, queue)
 	_, err = r.steps.Start(
 		ctx,
@@ -286,6 +287,20 @@ Now %s (Unix %d). Observed Git heads by Change:
 		return fmt.Errorf("start Shipper: %w", err)
 	}
 	return nil
+}
+
+// No step tool reads a release's journal, so say in full why a group that is
+// offered again came back. Its members share one decision.
+func writeReturnedGroups(b *strings.Builder, queue []store.ShippingEntry) {
+	var seen []string
+	for _, e := range queue {
+		if !e.Ready() || e.Last.State != store.ShippingReturned || len(e.Last.Members) < 2 ||
+			slices.Contains(seen, e.Last.ID) {
+			continue
+		}
+		seen = append(seen, e.Last.ID)
+		fmt.Fprintf(b, "Returned group %s. %s\n", strings.Join(e.Last.Members, ", "), e.Last.Reason)
+	}
 }
 
 // Keep every Change addressable. The step tools page the underlying records.
