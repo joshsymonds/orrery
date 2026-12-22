@@ -174,12 +174,13 @@ func (r *Runner) checkShipment(
 		// A peer returned the group after this action was decided.
 		return nil
 	}
-	reason, err := r.checkMerge(ctx, flow, node, result.Combined, r.resolveDoneGates(ctx, flow.Epic))
+	out, err := r.driveMerge(ctx, flow, node, result.Combined, r.resolveDoneGates(ctx, flow.Epic))
 	if err != nil {
 		return err
 	}
-	if refusal, refused := groupRefusal(flow, result.Combined); refused {
-		shared, sharedErr := r.sharedRefusal(ctx, flow.Epic.ID, d, result.Combined, refusal, at)
+	reason := out.reason
+	if out.refused {
+		shared, sharedErr := r.sharedRefusal(ctx, flow.Epic.ID, d, result.Combined, reason, at)
 		if sharedErr != nil {
 			return sharedErr
 		}
@@ -212,24 +213,44 @@ func (r *Runner) checkShipment(
 	return r.saveIntegratorRound(ctx, flow.Epic.ID, rec, false, nil)
 }
 
-// groupRefusal reports a completed gate of flow's current round that failed
-// on head. A lost check or a changed authority refuses nothing.
-func groupRefusal(flow store.EpicFlow, head string) (string, bool) {
-	for _, run := range flow.Runs {
-		if run.Kind != kindRelease || run.State != store.NodeRunning {
-			continue
+// peerRefusal only observes. The peer drives its own gates and settles its
+// own lost or stale work. An older round may have the very same Git head.
+func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head string) (string, error) {
+	run := peer.Runs[0]
+	if !mergePending(peer, run) {
+		position := store.ReleaseIntegratorPosition(store.ReleaseGeneration(peer.Releases, run.Attempt))
+		if slices.ContainsFunc(peer.Releases, func(rec store.ReleaseRun) bool {
+			return rec.Part == store.ReleasePartIntegrator && rec.Attempt == run.Attempt &&
+				rec.Position == position && rec.Head == head && rec.Passed
+		}) {
+			return "", nil
 		}
-		path := store.OrdinaryMergePath(kinds.IntegratorStepID(run, flow.Releases))
-		for _, c := range flow.Checks {
-			if c.Path != path || c.Revision != head {
-				continue
-			}
-			if _, err := flow.MergeReceipt(c); errors.Is(err, proof.ErrInvalid) {
-				return fmt.Sprintf("%s gate %s: %v", flow.Epic.ID, c.Gate, err), true
-			}
+		return "", errMergeChecking
+	}
+	if len(peer.Checks) == 0 {
+		return "", errMergeChecking
+	}
+	spec, err := r.mergeAgreement(ctx, peer.Epic)
+	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) || errors.Is(err, proof.ErrUnavailable) {
+		return "", errMergeChecking
+	}
+	if err != nil {
+		return "", err
+	}
+	checks, err := mergeChecks(peer, run, head, spec, r.resolveDoneGates(ctx, peer.Epic))
+	if err != nil {
+		return "", errMergeChecking
+	}
+	for _, want := range checks {
+		_, receiptErr := peer.MergeReceipt(want)
+		if errors.Is(receiptErr, proof.ErrInvalid) {
+			return fmt.Sprintf("%s gate %s: %v", peer.Epic.ID, want.Gate, receiptErr), nil
+		}
+		if receiptErr != nil {
+			return "", errMergeChecking
 		}
 	}
-	return "", false
+	return "", errMergeChecking
 }
 
 // When every member's gates refuse the combined commit, the failure belongs
@@ -249,7 +270,7 @@ func (r *Runner) sharedRefusal(
 	}
 	refusals := []string{
 		fmt.Sprintf("The gates refused combined commit %s of %s.", head, strings.Join(d.Members, ", ")),
-		refusal,
+		id + ": " + refusal,
 	}
 	members, err := store.SelectedShipping(queue, d)
 	if errors.Is(err, proof.ErrStale) {
@@ -262,18 +283,16 @@ func (r *Runner) sharedRefusal(
 		if e.ID == id {
 			continue
 		}
-		peer, readErr := r.store.EpicFlow(ctx, e.ID)
+		peer, readErr := r.store.GroupMerge(ctx, e, head, kinds.IntegratorStepID)
+		if errors.Is(readErr, proof.ErrStale) {
+			return "", errMergeChecking
+		}
 		if readErr != nil {
 			return "", fmt.Errorf("read group member %s: %w", e.ID, readErr)
 		}
-		if slices.ContainsFunc(peer.Releases, func(run store.ReleaseRun) bool {
-			return run.Part == store.ReleasePartIntegrator && run.Attempt == e.Attempt && run.Head == head && run.Passed
-		}) {
-			return "", nil
-		}
-		why, refused := groupRefusal(peer, head)
-		if !refused {
-			return "", errMergeChecking
+		why, peerErr := r.peerRefusal(ctx, peer, head)
+		if peerErr != nil || why == "" {
+			return "", peerErr
 		}
 		refusals = append(refusals, why)
 	}

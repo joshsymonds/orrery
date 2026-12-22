@@ -119,28 +119,40 @@ func mergeChecks(
 }
 
 // Pass the reason to the release state machine so recovery sees a durable stop.
-func mergeStop(stage string, reason error) (string, error) {
-	return fmt.Sprintf("Release stopped at merge %s: %v", stage, reason), nil
+type mergeOutcome struct {
+	reason string
+	refused bool // only an admitted failure under the current agreement
+}
+
+func mergeStop(stage string, reason error) (mergeOutcome, error) {
+	return mergeOutcome{reason: fmt.Sprintf("Release stopped at merge %s: %v", stage, reason)}, nil
 }
 
 // Drive one missing gate at a time. The next decision reads the durable check,
 // including on restart. A failed, lost or mismatched run is never resubmitted.
 func (r *Runner) checkMerge(
+	ctx context.Context, flow store.EpicFlow, run store.NodeRun, head string, gates []resolvedGate,
+) (string, error) {
+	out, err := r.driveMerge(ctx, flow, run, head, gates)
+	return out.reason, err
+}
+
+func (r *Runner) driveMerge(
 	ctx context.Context,
 	flow store.EpicFlow,
 	run store.NodeRun,
 	head string,
 	gates []resolvedGate,
-) (string, error) {
+) (mergeOutcome, error) {
 	if !mergePending(flow, run) {
-		return "Release stopped because the merge is no longer authorized.", nil
+		return mergeOutcome{reason: "Release stopped because the merge is no longer authorized."}, nil
 	}
 	spec, err := r.mergeAgreement(ctx, flow.Epic)
 	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrUnavailable) || errors.Is(err, proof.ErrForbidden) {
 		return mergeStop("authority", err)
 	}
 	if err != nil {
-		return "", fmt.Errorf("merge authority: %w", err)
+		return mergeOutcome{}, fmt.Errorf("merge authority: %w", err)
 	}
 	checks, selectionErr := mergeChecks(flow, run, head, spec, gates)
 	if selectionErr != nil {
@@ -150,21 +162,24 @@ func (r *Runner) checkMerge(
 		_, readErr := flow.MergeReceipt(check)
 		if errors.Is(readErr, store.ErrNoNodeCheck) {
 			if flow.Epic.RemoteOnly() {
-				return "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout.", nil
+				return mergeOutcome{reason: "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout."}, nil
 			}
 			if r.checks == nil {
-				return "", missingService("check")
+				return mergeOutcome{}, missingService("check")
 			}
 			if _, err = r.checks.Run(ctx, check); err != nil {
-				return "", fmt.Errorf("run merge gate %s: %w", check.Gate, err)
+				return mergeOutcome{}, fmt.Errorf("run merge gate %s: %w", check.Gate, err)
 			}
-			return "", errMergeChecking
+			return mergeOutcome{}, errMergeChecking
 		}
 		if readErr != nil {
-			return fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr), nil
+			return mergeOutcome{
+				reason: fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr),
+				refused: errors.Is(readErr, proof.ErrInvalid),
+			}, nil
 		}
 	}
-	return "", nil
+	return mergeOutcome{}, nil
 }
 
 // MergeGateEvidence rederives the exact checks at review and publication. It
