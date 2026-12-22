@@ -168,3 +168,48 @@ func TestFleetWorkDurableStorePrunesSettledByAge(t *testing.T) {
 		t.Fatalf("unsettled after the prune = %+v, want only the old unsettled item %d", items, oldUnsettled)
 	}
 }
+
+// Older controllers gave session follows their launcher's call ID. On
+// restart only a real outstanding operation can keep that call open. A late
+// follow result must not settle the call on the operation's behalf either.
+func TestRestartWithLegacyOwnedFollows(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	at := time.Unix(1700005100, 0)
+	start := func(epic string) WorkOwner {
+		t.Helper()
+		seq, err := s.StartHostCall(ctx, HostCall{Epic: epic, Call: "run build"}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return WorkOwner{Epic: epic, Seq: seq}
+	}
+	queue := func(owner WorkOwner, kind fleetv1.WorkKind) int64 {
+		t.Helper()
+		id, err := s.QueueWork(ctx, "member", kind, owner, []byte(kind.String()), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	alone, mixed := start("alone"), start("mixed")
+	follow := fleetv1.WorkKind_WORK_KIND_FOLLOW
+	first, second := queue(alone, follow), queue(mixed, follow)
+	launch := queue(mixed, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH)
+	if err := s.EndOpenHostCalls(ctx, "controller stopped", at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for owner, want := range map[WorkOwner]string{alone: HostCallFailed, mixed: ""} {
+		call, ok, err := s.HostCall(ctx, owner.Epic, owner.Seq)
+		if err != nil || !ok || call.Outcome != want {
+			t.Errorf("%s: outcome %q, found=%t, err=%v, want %q", owner.Epic, call.Outcome, ok, err, want)
+		}
+	}
+	for id, want := range map[int64]WorkOwner{first: {}, second: {}, launch: mixed} {
+		item, ok, err := s.WorkItem(ctx, "member", id)
+		if err != nil || !ok || !item.Settled.IsZero() || item.Owner != want {
+			t.Errorf("inbox %d: want outstanding with owner %+v, got %+v, found=%t, err=%v", id, want, item, ok, err)
+		}
+	}
+}
