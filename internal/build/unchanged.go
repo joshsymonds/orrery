@@ -58,7 +58,7 @@ func (r *Runner) readHandoff(ctx context.Context, epic store.ChangeRow, view *Vi
 	return nil
 }
 
-// remeasures reports whether the latest decision carried out asked for another sample of an unchanged handoff.
+// remeasures reports whether this try still owes a sample of an unchanged handoff.
 func remeasures(decided string) bool {
 	entries := seenOf(decided)
 	return len(entries) > 0 && entries[len(entries)-1].Remeasure
@@ -92,17 +92,24 @@ func UnchangedHandoff(st interface {
 			return "", fmt.Errorf("read epic %s for handoff: %w", epic, err)
 		}
 		i := slices.IndexFunc(row.Tasks, func(task store.ChangeTask) bool { return taskLabel(task.Seq) == label })
-		if i < 0 || row.Tasks[i].Build.Step != step || row.Tasks[i].Build.Stage != StageImplement {
+		if i < 0 || row.Tasks[i].Build.Stage != StageImplement {
 			return "", nil
 		}
-		if !row.Tasks[i].OrdinaryCaptures() || remeasures(row.Tasks[i].Build.Decided) {
+		// Start returns before the step ID is recorded. Use the same identity
+		// as the builder, even while the write is outstanding.
+		task := row.Tasks[i]
+		_, current := unitIDs(unitScope(epic, task), task, task.Build)
+		if current != step {
 			return "", nil
 		}
-		checks, err := st.OrdinaryChecks(ctx, epic, row.Tasks[i], StageGreen, commit)
+		if !task.OrdinaryCaptures() || remeasures(task.Build.Decided) {
+			return "", nil
+		}
+		checks, err := st.OrdinaryChecks(ctx, epic, task, StageGreen, commit)
 		if err != nil {
 			return "", fmt.Errorf("read receipts of epic %s for handoff: %w", epic, err)
 		}
-		if unchanged := unchangedAt(checks, row.Tasks[i], commit); unchanged != nil {
+		if unchanged := unchangedAt(checks, task, commit); unchanged != nil {
 			return unchanged.check.ID, nil
 		}
 		return "", nil

@@ -557,13 +557,15 @@ func (v orchestratorVersion) referenceRefusals(
 }
 
 // shapeRefusals checks presence as well as values after the step schema has
-// checked types. Even a zero value on another branch is a conflicting field.
+// checked types. A false remeasure asks for no action on any branch.
 func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 	if ret.Status == statusBlocked {
 		refusals := ret.unused(
 			"decision", "reason", "writer", keyVersion, keyAfterTasks, "failure", keyNeedsFiles, "question",
 		)
-		refusals = append(refusals, ret.unused(keyRemeasure)...)
+		if ret.Remeasure {
+			refusals = append(refusals, ret.unused(keyRemeasure)...)
+		}
 		return append(refusals, nonEmpty("evidence", ret.Evidence)...)
 	}
 	if ret.Status != statusDone {
@@ -571,7 +573,7 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 	}
 	refusals := nonEmpty("reason", ret.Reason)
 	refusals = append(refusals, ret.unused("evidence")...)
-	if ret.Decision != decisionRerun {
+	if ret.Remeasure && ret.Decision != decisionRerun {
 		refusals = append(refusals, ret.unused(keyRemeasure)...)
 	}
 	switch ret.Decision {
@@ -1312,7 +1314,11 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	decision := &store.TaskDecision{
 		ID: fmt.Sprintf("%s-request-%d", taskLabel(seq), next.Decisions), Text: recordedText(view, ret),
 	}
-	carried := seen{Name: decision.ID, Key: key, Remeasure: ret.Remeasure}
+	newTry := endedTry(view.Task) || ret.handoff(view.Task)
+	carried := seen{
+		Name: decision.ID, Key: key,
+		Remeasure: ret.Remeasure || !newTry && remeasures(next.Decided),
+	}
 	if resumes(view, ret) {
 		next.Stage = StageImplement
 		next.NoVerdicts = ""
@@ -1365,7 +1371,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Held = HeldWaiting
 		next.After = afterText(ret.AfterTasks)
 	}
-	if endedTry(view.Task) || ret.handoff(view.Task) {
+	if newTry {
 		tried := store.ClimbedBuild(view.Task.Build, store.RungOf(view.Task.Build)+1, next.Failure)
 		tried.Stage, tried.Held, tried.After = next.Stage, next.Held, next.After
 		tried.Decisions, tried.Decided = next.Decisions, next.Decided
