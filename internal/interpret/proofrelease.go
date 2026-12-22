@@ -137,6 +137,16 @@ func (r *Runner) releaseBarrier(
 	if err == nil {
 		return true, nil
 	}
+	// A hold can interrupt a peer's review before the first launch. Its
+	// missing verdict belongs to the withdrawn group. Check ownership before
+	// parking the publisher. A missing verdict can result from a stop
+	// during review. A prior effect still needs reconciliation.
+	firstLaunch := position == 1 && mode == authorizeShipment && !errors.Is(err, proof.ErrCheckRunning)
+	if firstLaunch || position > 0 && errors.Is(err, proof.ErrStale) {
+		if changed, readErr := r.changedSelection(ctx, epic.ID, "", at); changed || readErr != nil {
+			return false, readErr
+		}
+	}
 	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
 }
 
@@ -149,14 +159,6 @@ func (r *Runner) releaseRefusal(
 	at time.Time,
 	err error,
 ) error {
-	// A hold or binding change can race proof execution. Only recover a
-	// demonstrably invalid selection. A stale proof on an intact selection
-	// still takes the ordinary refusal path.
-	if position > 0 && errors.Is(err, proof.ErrStale) {
-		if changed, readErr := r.changedSelection(ctx, epic.ID, "", at); changed || readErr != nil {
-			return readErr
-		}
-	}
 	why := "release proof: " + err.Error()
 	switch {
 	case errors.Is(err, proof.ErrCheckRunning):
