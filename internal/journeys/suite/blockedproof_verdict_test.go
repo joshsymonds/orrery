@@ -170,7 +170,11 @@ func TestBlockedproofVerdictRejectsEachFault(t *testing.T) {
 			rule(0, blockedHeld, blockedRuling{Request: blockedRequestID})},
 		{"held after the daemon exit", blockedCheck, move(judged(0), daemonAt("start", 1))},
 		{"held before the daemon was ready", blockedCheck, move(judged(0), daemonAt("ready", 0))},
-		{"replacement verifier", blockedReplayedCheck, set(judged(1), func(e *journeys.Event) { e.Attempt = "verifier-2" })},
+		{
+			"replacement verifier",
+			blockedReplayedCheck,
+			set(judged(1), func(e *journeys.Event) { e.Attempt = "verifier-2" }),
+		},
 		{"never restarted", blockedReplayedCheck, drop(daemonAt("exit", 0), 3)},
 		{"replayed before the daemon was ready", blockedReplayedCheck, move(judged(1), daemonAt("ready", 1))},
 		{"another request judged after the restart", blockedReplayedCheck, rule(1, blockedCancel, other)},
