@@ -125,7 +125,7 @@ func comparisonQuestion(js []ReleaseClaim, question string) string {
 		seen[dest] = true
 		preview := inputPreview(j.Citations, app.SourceManifestId, dest)
 		if preview != "" || moved {
-			fmt.Fprintf(&changes, " Preview for manifests %q and %q. %s", app.SourceManifestId, dest, preview)
+			fmt.Fprintf(&changes, "\nPreview for manifests %q and %q. %s", app.SourceManifestId, dest, preview)
 		}
 	}
 	if changes.Len() == 0 {
