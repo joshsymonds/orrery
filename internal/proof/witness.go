@@ -623,29 +623,6 @@ func (b WitnessBatch) controlsCovered() bool {
 	return UncoveredControl(claims) == nil
 }
 
-// ReviewStage binds the authorized collector's batch to its authenticated writer.
-// The stage supplies a separate reviewer from the selector and execution workers.
-func (b WitnessBatch) ReviewStage(ctx context.Context, auth RunAuthority, path string) (Assessment, error) {
-	if auth.Access.Principal.ID == "" || auth.Access.Authorizer == nil ||
-		b.Write.Actor != "" && b.Write.Actor != auth.Access.Principal.ID {
-		return Assessment{}, ErrForbidden
-	}
-	b.Write.Actor = auth.Access.Principal.ID
-	if err := auth.Access.Authorizer.AuthorizeProof(ctx, auth.Access.Principal, b.Write.Scope, nil); err != nil {
-		return Assessment{}, fmt.Errorf("authorize witness: %w", err)
-	}
-	switch path {
-	case taskWitnessPath:
-		return b.ReviewTask(ctx)
-	case "integration":
-		return b.ReviewIntegration(ctx)
-	case "amendment":
-		return b.ReviewAmendment(ctx)
-	default:
-		return Assessment{}, ErrInvalid
-	}
-}
-
 // ClaimExpectation binds the interpretation of a versioned evidence item before
 // execution. Tests are exact names, including any required subtest paths.
 type ClaimExpectation struct {

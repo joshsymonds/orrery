@@ -477,8 +477,8 @@ needs a verified application and its own execution and assertion review.
 A stale or disputed result stays visible and fresh work remains due. A selection
 or reservation alone gives no credit. Recovery can retain completed members and
 replace only outstanding members. For isolated witnesses the collector supplies
-the linked report, overlay inventory, previous finding and authorized basis to
-`WitnessBatch.ReviewStage`. Inspect the actual named failure before candidate
+the linked report, overlay inventory and authorized basis to
+`WitnessRun.ReviewCommand`. Inspect the actual named failure before candidate
 success. A preservation control needs independent evidence of the delta.
 
 ## Identifying a task witness
@@ -490,10 +490,16 @@ round trip even though a later task still owes a live CLI observation.
 Put that distinction in the reason. If the evidence leaves two incompatible
 interpretations of the wire assertion, explain the ambiguity in uncertainties.
 
-Orrery looks up the identification step by its frozen inputs. They include
-the Director, agreement and Plan, task version, slot, proof item, baseline,
-solution, overlay, rerun, verifier role, agent, workspace and identification
-question. Repeated wakes observe the same step. A stop
+The verifier starts with the authorized items and solution source. The controller
+checks scope permission without loading the observation index for this question.
+For sibling items linked to a Requirement, one blind identification returns a row
+per item. Missing, repeated or foreign indexes invalidate the answer. A doubt
+belongs to its own row. Each item still needs its own overlay, reports and verdicts.
+
+The replay key pins the Director, agreement, Plan, task version, generation,
+try, base and solution, verifier, workspace and question. A group also pins the
+Requirement and all items in order. Single items and explicit reassessments
+retain their slot, overlay and receipt inputs. Repeated wakes observe the same step. A stop
 or controller interruption that yielded no answer allows a replacement.
 An unresolved answer, failed verifier launch, terminal failure or unusable
 stored result parks just this task with its diagnosis. The planner can clarify

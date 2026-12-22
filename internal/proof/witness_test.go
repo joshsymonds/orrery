@@ -302,17 +302,6 @@ func TestProofReviewPaths(t *testing.T) {
 	})
 }
 
-type stageWitnessAccess struct{}
-
-func (stageWitnessAccess) AuthorizeProof(
-	context.Context,
-	Principal,
-	*v1.ProofRecord_Scope,
-	*v1.ProofRecord_Output,
-) error {
-	return nil
-}
-
 type stageControlJudge struct{ *reviewProbe }
 
 func (j stageControlJudge) Review(ctx context.Context, in ReviewInput) (*ReviewReturn, error) {
@@ -326,7 +315,6 @@ func (j stageControlJudge) Review(ctx context.Context, in ReviewInput) (*ReviewR
 
 func TestProofStageWitnesses(t *testing.T) {
 	scope := &v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}
-	auth := RunAuthority{Access: Access{Principal: Principal{ID: "stage"}, Authorizer: stageWitnessAccess{}}}
 	for _, name := range []string{"wrong failure", "skipped witness", "stale overlay", "independent baseline control without delta", "shared baseline control", "independent delta", "isolated red then green"} {
 		t.Run(name, func(t *testing.T) {
 			slot := countSlot(scope, 0)
@@ -350,7 +338,7 @@ func TestProofStageWitnesses(t *testing.T) {
 			run.Output.Size = proto.Int64(int64(len(run.Report)))
 			probe := new(reviewProbe)
 			batch := WitnessBatch{
-				Write: Append{Scope: scope, WriteID: "stage"},
+				Write: Append{Actor: "stage", Scope: scope, WriteID: "stage"},
 				Slots: []WitnessSlot{slot},
 				Judge: stageControlJudge{probe},
 				Store: probe,
@@ -364,7 +352,7 @@ func TestProofStageWitnesses(t *testing.T) {
 				delta.Baseline.Output.Run = run.Output.Run
 				batch.Slots = append(batch.Slots, delta)
 			}
-			result, err := batch.ReviewStage(t.Context(), auth, "task")
+			result, err := batch.ReviewTask(t.Context())
 			want := name == "isolated red then green" || name == "independent delta"
 			if err != nil || result.Green != want || result.BaselineReady != want || len(probe.records) == 0 ||
 				probe.records[0].Actor != "stage" ||
