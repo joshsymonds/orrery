@@ -1,9 +1,7 @@
 package interpret
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -100,23 +98,10 @@ func TestIntegrationGroupWalksAgainAfterEachCorrection(t *testing.T) {
 	}
 }
 
-// jointStore gives tasks 1 and 2 of the test epic integration group 1 on each flow the runner reads.
-type jointStore struct {
-	Store
-}
-
-// EpicFlow returns the stored flow with the group set.
-func (s jointStore) EpicFlow(ctx context.Context, id string) (store.EpicFlow, error) {
-	flow, err := s.Store.EpicFlow(ctx, id)
-	if err != nil {
-		return store.EpicFlow{}, fmt.Errorf("epic flow: %w", err)
-	}
-	for i := range flow.Epic.Tasks {
-		if flow.Epic.Tasks[i].Seq <= 2 {
-			flow.Epic.Tasks[i].IntegrationGroup = 1
-		}
-	}
-	return flow, nil
+func jointPlan() store.PlannerTurnResult {
+	plan := runPlan("work")
+	plan.Tasks[0].IntegrationGroup, plan.Tasks[1].IntegrationGroup = 1, 1
+	return plan
 }
 
 // requireComposed fails unless the batch at path composed exactly tasks.
@@ -152,11 +137,11 @@ func (w *integrateWorld) planUnrelated(title string) {
 func TestIntegrationGroupRepairsOnePeerAndKeepsTheOther(t *testing.T) {
 	t.Parallel()
 	w := newIntegrateWorld(t)
-	w.runner.store = jointStore{w.runner.store}
 	first := w.commit(w.base, "internal/a/x.go", "one\n")
 	bad := w.commit(w.base, "b.go", "bad\n")
 	w.pass()
-	w.planTurn()
+	completeTurn(t, w.s, jointPlan())
+	w.pass()
 	w.planUnrelated("third")
 	w.accept(1, w.base, first)
 	w.pass()
@@ -229,8 +214,7 @@ func TestIntegrationGroupRepairsOnePeerAndKeepsTheOther(t *testing.T) {
 // fails before its gate and leaves no candidate that holds T1 alone, T2 is sent back, and T1 lands with the correction.
 func TestIntegrationGroupConflictLeavesNoHalfCandidate(t *testing.T) {
 	t.Parallel()
-	w := newRoundWorld(t)
-	w.runner.store = jointStore{w.runner.store}
+	w := roundWorldFor(t, jointPlan())
 	endTaskStep(t, w.s, w.roundID(1), "returned", "clash", taskReturn(verdictClash, "", "both sides decide the title"))
 	w.pass()
 	run := runAt(t, w.s, integrateBatch)

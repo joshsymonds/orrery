@@ -158,7 +158,8 @@ func pairPlan() ([]byte, error) {
 	tasks := make([]*planner.Task, 0, len(pairedParts()))
 	for _, p := range pairedParts() {
 		task := &planner.Task{
-			Title: "Correct " + p.name, Writer: workflow.Writer, WriterReason: why,
+			IntegrationGroup: 1,
+			Title:            "Correct " + p.name, Writer: workflow.Writer, WriterReason: why,
 			Deliverable: fmt.Sprintf("%s() returns its part of hello in %s, so %s passes.", p.name, p.file(), p.test),
 			Files:       []string{p.file()}, TestChanges: []string{},
 			Requirements: []string{workflow.Requirement}, Contributes: []string{}, Gate: p.name,

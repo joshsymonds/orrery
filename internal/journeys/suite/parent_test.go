@@ -65,7 +65,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		deliveryDetour(detourLong),
 		deliveryDetour(detourRepairs),
 		deliverySibling(false), deliverySibling(true),
-		deliveryPaired(),
+		deliveryPaired(), deliveryPairedTwo(false), deliveryPairedTwo(true),
 		deliveryStalled(detourStalled, ""), deliveryStalled(detourStalledAll, ""),
 		deliveryStalled(detourStalled, retrySame), deliveryStalled(detourStalled, retrySample),
 		witnessOmitted(),
@@ -91,14 +91,13 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	}
 	all = slices.Concat(all, mixedCases(), routes(), partitionCases(), contentionCases(),
 		legacyRoute(historicalReviewer))
-	// The controller integrates a lone contribution, so both fail. They run only by name until it can hold one.
-	if explicit && strings.HasPrefix(proof, "case-"+pairedCase+"-") {
-		all = append(all, deliveryPairedTwo(false), deliveryPairedTwo(true))
-	}
 	for i := range all {
 		if slices.Contains(all[i].Groups, "fleet") {
 			requireWardenWork(&all[i])
 		}
+	}
+	if explicit && proof == "delivery-paired" {
+		return registry.Select(all, []string{pairedCase, pairedTwoCase, pairedRepairCase})
 	}
 	if explicit && proof == "delivery-base" {
 		return registry.Select(all, []string{

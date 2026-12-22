@@ -34,6 +34,11 @@ func (w *integrateWorld) mergeIdentity() {
 // newRoundWorld returns a roundWorld whose batch is claimed, so task 2's round 1 has started.
 func newRoundWorld(t *testing.T) roundWorld {
 	t.Helper()
+	return roundWorldFor(t, runPlan("work"))
+}
+
+func roundWorldFor(t *testing.T, plan store.PlannerTurnResult) roundWorld {
+	t.Helper()
 	w := newIntegrateWorld(t)
 	w.mergeIdentity()
 	w.runner.stateDir = t.TempDir()
@@ -41,7 +46,8 @@ func newRoundWorld(t *testing.T) roundWorld {
 	first := w.commit(w.base, "b.go", "one\n")
 	second := w.commit(w.base, "b.go", "two\n")
 	w.pass()
-	w.planTurn()
+	completeTurn(t, w.s, plan)
+	w.pass()
 	w.accept(1, w.base, first)
 	w.accept(2, w.base, second)
 	w.pass()
