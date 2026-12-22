@@ -141,8 +141,12 @@ func (w *stalled) accountingFailed(events []journeys.Event, v stalledView) bool 
 }
 
 func (w *stalled) undelivered(events []journeys.Event, v stalledView) bool {
-	return w.unchanged(v.branch, "T2", "T3", "T4") &&
-		reportOrder(events, "stalled-branch", "stalled-unpublished", "stalled-recovery") &&
+	if !reportOrder(events, "stalled-branch", observedReport, "stalled-unpublished", "stalled-recovery") {
+		return false
+	}
+	e := events[jointOne(events, jointNamed(observedReport))]
+	return e.Source == "observer" && e.Kind == journeys.Proof && e.Outcome == "neither" &&
+		string(e.Data) == v.branch.Revision && w.unchanged(v.branch, "T2", "T3", "T4") &&
 		!slices.ContainsFunc(events, jointNamed("publication"))
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
 // stalledFailure is the ruling which hands the broken repair to the Planner.
@@ -200,6 +201,11 @@ func (w *stalled) observeStall(ctx context.Context, t *turn) error {
 		return err
 	}
 	t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "stalled-branch", Data: data})
+	result, err := released.ObserveReports(ctx, w.rt.Repo, branch.Revision)
+	if err != nil {
+		return err
+	}
+	t.rec.Emit(reportObservation(branch.Revision, result))
 	if err := w.noPublication(ctx); err != nil {
 		return err
 	}

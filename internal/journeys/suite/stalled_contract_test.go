@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/planner"
 )
 
@@ -195,6 +196,7 @@ func (tr stalledTrace) events(t *testing.T) []journeys.Event {
 		{Source: "owner", Kind: journeys.Protocol, Name: "stalled-tasks", Data: tasks},
 		{Source: "owner", Kind: journeys.Protocol, Name: "stalled-waits", Data: []byte(tr.waits)},
 		{Source: "observer", Kind: journeys.Proof, Name: "stalled-branch", Data: branch},
+		reportObservation(tr.branch.Revision, released.ReportBehavior{}),
 		wakeFact("stalled-unpublished", ""),
 		end,
 	})
@@ -387,5 +389,22 @@ func TestDeliveryStalledWork(t *testing.T) {
 	}
 	if once.stalledWork(events[:len(events)-1]) {
 		t.Error("accepted missing work")
+	}
+}
+
+func TestDeliveryStalledRequiresObservedBranch(t *testing.T) {
+	t.Parallel()
+	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
+	for _, edit := range []func(*journeys.Event){
+		func(e *journeys.Event) { e.Name = "missing" },
+		func(e *journeys.Event) { e.Outcome = "daily" },
+		func(e *journeys.Event) { e.Source = "peer" },
+		func(e *journeys.Event) { e.Data = []byte(fanoutCommit("e")) },
+	} {
+		events := stalledExample(w).events(t)
+		edit(&events[jointOne(events, jointNamed(observedReport))])
+		if !slices.Contains(failedStalled(t, deliveryStalled(true), events), "undelivered") {
+			t.Error("accepted a stall without observing both examples on the integrated revision")
+		}
 	}
 }

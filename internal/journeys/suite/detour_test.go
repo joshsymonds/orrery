@@ -46,21 +46,6 @@ type detour struct {
 // integration gate so a fast runner cannot combine two batches into one.
 func deliveryDetour(v reportVariant) journeys.Scenario {
 	w := &detour{reportVariant: v, delivery: v.project()}
-	w.files["main.go"] = `package main
-
-import (
-	"fmt"
-	"os"
-)
-
-func main() {
-	if len(os.Args) == 2 && os.Args[1] == "daily" {
-		fmt.Println(daily())
-		return
-	}
-	fmt.Println(greeting())
-}
-`
 	w.files[gateCheckScript] = strings.Replace(w.files[gateCheckScript], "exec go test", `
 case "$(git log -1 --format=%s)" in
     "Merge T2 "*) echo T2 >"$HOME/report-gate" ;;

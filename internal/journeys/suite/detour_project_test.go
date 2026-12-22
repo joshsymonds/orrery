@@ -149,6 +149,21 @@ func (r reportTask) assignment() *planner.Task {
 
 func (v reportVariant) project() *delivery {
 	d := newDelivery()
+	d.files["main.go"] = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "daily" {
+		fmt.Println(daily())
+		return
+	}
+	fmt.Println(greeting())
+}
+`
 	d.prompt = director.Prompt + " Render morning, evening in the daily report and Monday, Friday in the weekly report. Count duplicate greeting deliveries once."
 	if v == detourRequired {
 		d.prompt += " The weekly ledger also receives a duplicate Friday which must appear only once."
