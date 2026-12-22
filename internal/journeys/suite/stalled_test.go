@@ -114,7 +114,7 @@ func (w *stalled) correctRepair(t *turn) (string, error) {
 	}
 	_, note, _ := strings.Cut(t.Prompt, previousTry)
 	failed := stalledReceipt.FindStringSubmatch(note)
-	if failed == nil || failed[1] != movedHead(events, "written-T6") ||
+	if len(failed) < 2 || failed[1] != movedHead(events, "written-T6") ||
 		!strings.Contains(note, rejectedRepairs()[0].output) {
 		return "", errors.New("correction without the failed measurement of its own commit")
 	}

@@ -529,8 +529,8 @@ func (s *deliveryService) prepareChange(
 	if err != nil {
 		return store.ChangeRow{}, err
 	}
-	if err := s.epics.checkAssignment(ctx, spec, row, site.getenv); err != nil {
-		return store.ChangeRow{}, err
+	if assignmentErr := s.epics.checkAssignment(ctx, spec, row, site.getenv); assignmentErr != nil {
+		return store.ChangeRow{}, assignmentErr
 	}
 	if s.epics.stages == nil {
 		return store.ChangeRow{}, refuseEpic(connect.CodeFailedPrecondition, "delivery proof service unavailable")
