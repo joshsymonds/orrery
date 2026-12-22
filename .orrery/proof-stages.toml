@@ -1,7 +1,4 @@
 version = 1
-# Direct assignments can compare plain command receipts together at acceptance.
-# Keep the original assessments for other work and every mandatory gate.
-integrated_comparisons = true
 
 # A shared obligation takes its first declared matching phase. Offer check
 # only for whole checks, the mapped sync and the existing fulfillment duties.

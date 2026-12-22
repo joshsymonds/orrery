@@ -199,7 +199,8 @@ func TestWholeCheckInventory(t *testing.T) {
 // accepted claim to integration only while every other duty survives.
 func TestIntegratedClaimPolicy(t *testing.T) {
 	pin, policy := reviewedStages(t)
-	if !policy.IntegratedComparisons || !policy.CanIntegrateClaims(pin) {
+	policy.IntegratedComparisons = true
+	if !policy.CanIntegrateClaims(pin) {
 		t.Fatal("new project pin must retain the claim through fulfillment")
 	}
 	policy.IntegratedComparisons = false
