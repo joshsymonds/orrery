@@ -378,14 +378,3 @@ func ProjectReleaseStepsOnController(
 	}
 	return ProjectReleaseSteps(ctx, host, repository, commit)
 }
-
-// ReadProjectReleaseStepOnController is ReadProjectReleaseStep for a release step that runs on the controller: commit
-// is fetched into repo on host first when the checkout lacks it (see ProjectReleaseStepsOnController).
-func ReadProjectReleaseStepOnController(
-	ctx context.Context, host hostexec.Host, repo, commit string, position int64, kind string,
-) (releasestep.Params, bool, error) {
-	if err := fetchMissingRevision(ctx, host, repo, commit); err != nil {
-		return releasestep.Params{}, false, fmt.Errorf("fetch the candidate: %w", err)
-	}
-	return ReadProjectReleaseStep(ctx, host, repo, commit, position, kind)
-}

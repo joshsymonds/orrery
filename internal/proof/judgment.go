@@ -22,9 +22,6 @@ type RoleContext struct {
 	read       func(context.Context, string, string, string) (*v1.ProofsGetResponse, error)
 }
 
-// ContextBuilder projects a scoped read for the named role.
-type ContextBuilder func(context.Context, Reader, Access, string, *v1.ProofsGetRequest) (*RoleContext, error)
-
 // RecordedObservation joins an immutable observation to its attempt and
 // manifest (including requested and actual overlays) by record ID.
 type RecordedObservation struct {

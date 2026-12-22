@@ -64,14 +64,6 @@ type PreviewBuilder interface {
 	Preview(context.Context, SignalScope, JudgeEvidence) (JudgePreview, error)
 }
 
-// ClosedPreview is the default until a redacting builder is supplied.
-type ClosedPreview struct{}
-
-// Preview never exposes raw judge evidence.
-func (ClosedPreview) Preview(context.Context, SignalScope, JudgeEvidence) (JudgePreview, error) {
-	return JudgePreview{}, fleet.ErrSignalsUnavailable
-}
-
 func scopedRead[Q, R any](ctx context.Context, service *machineService, req *connect.Request[Q], tool string,
 	read SignalRead[Q, R]) (*connect.Response[R], error) {
 	if err := service.ready(); err != nil {
