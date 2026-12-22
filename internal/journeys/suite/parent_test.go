@@ -75,6 +75,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		ordinaryMove(false),
 		ordinaryMove(true),
 		ordinaryMoveAgain(),
+		deliveryUpstream(),
 		ordinarySatisfied(),
 		ordinaryControls(),
 		refusedDelivery(true),
