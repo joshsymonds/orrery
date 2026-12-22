@@ -204,6 +204,8 @@ type StepGateVerdict struct {
 // the newest runs of a command in a repository, which the step watch shows its monitor (see watchJudge).
 // *store.Store satisfies it.
 type StepStore interface {
+	StepAssignment(ctx context.Context, caller, role string) (store.StepListing, error)
+	RunningDelegates(ctx context.Context, epic, task, id string) (direct, nested []string, err error)
 	modelAdmission
 	ChangeBlueprints(ctx context.Context, change string) (store.BlueprintContext, error)
 	GateCostLedger

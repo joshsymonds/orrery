@@ -208,3 +208,42 @@ func TestRestartedEngineerStopsItsDelegates(t *testing.T) {
 		t.Fatalf("delegate end = %q, %q; want stopped naming its engineer", row.End, row.Reason)
 	}
 }
+
+func TestDelegateAfterInterruptedStop(t *testing.T) {
+	t.Parallel()
+	f := newStepHoldFixture(t)
+	dir := delegateWorktree(t)
+	engineer := f.startEngineer(t, dir)
+	child := f.startDelegate(t, dir, engineer)
+	nested := f.startDelegate(t, dir, child)
+	f.steps.Close()
+	// The controller went away after the Engineer's end committed but
+	// before cleanup could reach either member.
+	if err := f.writer.Commit(t.Context(), engineer, store.StepEnd{
+		ID: engineer, End: stepStoppedEnd, Reason: store.ChangePauseReason,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewSteps(StepsConfig{
+		Sessions: f.sessions, Store: f.store, Writer: f.writer, Logger: f.steps.logger,
+		Worktrees: f.worktrees, GateStateDir: gateShortStateDir(t),
+	})
+	t.Cleanup(restarted.Close)
+	adopter := &liveAdopter{live: map[string]bool{child: true, nested: true}, expected: map[string]StepObserver{}}
+	if err := restarted.Readopt(t.Context(), adopter); err != nil {
+		t.Fatal(err)
+	}
+	for id := range adopter.live {
+		if adopter.observer(id) != nil {
+			t.Fatalf("offered orphan %s for adoption", id)
+		}
+	}
+	if err := restarted.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for id := range adopter.live {
+		if row := f.status(t, id); row.End != stepStoppedEnd || row.Reason != store.ChangePauseReason {
+			t.Fatalf("orphan %s ended %q, reason %q", id, row.End, row.Reason)
+		}
+	}
+}

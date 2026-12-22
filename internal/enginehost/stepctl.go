@@ -115,8 +115,8 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 		// A pause may have committed just before shutdown, before its
 		// stop pass. Do not authorize replay of the holder's pending
 		// prompts. Limited steps have no process and must keep their loop.
-		release, checkErr := s.restartAdmission(ctx, row)
-		if errors.Is(checkErr, store.ErrChangePaused) {
+		release, checkErr := s.restartAdmission(ctx, &row)
+		if errors.Is(checkErr, store.ErrChangePaused) || errors.Is(checkErr, ErrDelegate) {
 			continue
 		}
 		if checkErr != nil {
@@ -136,7 +136,19 @@ func (s *Steps) Readopt(ctx context.Context, adopter StepAdopter) error {
 	return nil
 }
 
-func (s *Steps) restartAdmission(ctx context.Context, row store.StepRow) (func(), error) {
+func (s *Steps) restartAdmission(ctx context.Context, row *store.StepRow) (func(), error) {
+	// An Engineer end can commit before a shutdown interrupts the
+	// cleanup of its delegates. Do not replay their pending prompts.
+	if row.Caller != "" && row.Epic != "" && row.Unjudged && row.Role == "" {
+		parent, err := s.store.StepAssignment(ctx, row.Caller, guidanceRoleImplementer)
+		if err != nil {
+			return nil, fmt.Errorf("restore delegate %s: %w", row.ID, err)
+		}
+		if parent.End != "" {
+			row.End, row.Reason = stepStoppedEnd, delegateStopReason(parent.ID, parent.Reason)
+			return nil, ErrDelegate
+		}
+	}
 	if row.LoopLimited {
 		return func() {}, nil
 	}
@@ -359,7 +371,11 @@ func (s *Steps) Reconcile(ctx context.Context) error {
 		if live {
 			continue
 		}
-		release, checkErr := s.restartAdmission(ctx, row)
+		release, checkErr := s.restartAdmission(ctx, &row)
+		if errors.Is(checkErr, ErrDelegate) {
+			ended = append(ended, row)
+			continue
+		}
 		if errors.Is(checkErr, store.ErrChangePaused) {
 			row.End, row.Reason = stepStoppedEnd, store.ChangePauseReason
 			ended = append(ended, row)

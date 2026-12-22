@@ -25,7 +25,7 @@ func engineerAssignment(role string, readOnly bool, epic string) bool {
 // scopeDelegate returns start labeled with the epic and task of the engineer its caller works for, and that engineer's
 // id. The caller works for an engineer when it is one, or when the callers its row leads back through reach one. Any
 // other start is returned as it is, with no id. A start that names another epic or task is refused, as is one whose
-// engineer has ended. The labels put the step under the Change's pause, budget and host.
+// engineer has ended. The labels put the step under the Change's pause and budget.
 func (s *Steps) scopeDelegate(ctx context.Context, start StepStart) (StepStart, string, error) {
 	if start.Caller == (store.EpicCaller{}) {
 		return start, "", nil
@@ -41,30 +41,23 @@ func (s *Steps) scopeDelegate(ctx context.Context, start StepStart) (StepStart, 
 		}
 		return StepStart{}, "", fmt.Errorf("%w: %s", ErrNoCaller, name)
 	}
-	for id != "" {
-		row, readErr := s.store.Step(ctx, id)
-		if errors.Is(readErr, store.ErrNoStep) {
-			break
-		}
-		if readErr != nil {
-			return StepStart{}, "", fmt.Errorf("read caller %s of step: %w", id, readErr)
-		}
-		if !engineerAssignment(row.Role, row.ReadOnly, row.Epic) {
-			id = row.Caller
-			continue
-		}
-		switch {
-		case row.End != "":
-			return StepStart{}, "", fmt.Errorf("%w: engineer %s has ended", ErrDelegate, row.ID)
-		case start.Epic != "" && start.Epic != row.Epic, start.Task != "" && start.Task != row.Task:
-			return StepStart{}, "", fmt.Errorf(
-				"%w: engineer %s works on task %s of change %s, not task %q of change %q; omit epic and task to use its own",
-				ErrDelegate, row.ID, row.Task, row.Epic, start.Task, start.Epic)
-		}
-		start.Epic, start.Task, start.Unjudged = row.Epic, row.Task, true
-		return start, row.ID, nil
+	row, err := s.store.StepAssignment(ctx, id, guidanceRoleImplementer)
+	if err != nil {
+		return StepStart{}, "", fmt.Errorf("resolve delegate: %w", err)
 	}
-	return start, "", nil
+	if row.ID == "" {
+		return start, "", nil
+	}
+	switch {
+	case row.End != "":
+		return StepStart{}, "", fmt.Errorf("%w: engineer %s has ended", ErrDelegate, row.ID)
+	case start.Epic != "" && start.Epic != row.Epic, start.Task != "" && start.Task != row.Task:
+		return StepStart{}, "", fmt.Errorf(
+			"%w: engineer %s works on task %s of change %s, not task %q of change %q; omit epic and task to use its own",
+			ErrDelegate, row.ID, row.Task, row.Epic, start.Task, start.Epic)
+	}
+	start.Epic, start.Task, start.Unjudged = row.Epic, row.Task, true
+	return start, row.ID, nil
 }
 
 // checkDelegated stops the step id when engineer, which it was started for, ended while it started. An engineer's end
@@ -74,12 +67,12 @@ func (s *Steps) checkDelegated(ctx context.Context, engineer, id string) error {
 		return nil
 	}
 	ctx = context.WithoutCancel(ctx)
-	row, err := s.store.Step(ctx, engineer)
+	row, err := s.store.StepAssignment(ctx, engineer, guidanceRoleImplementer)
 	if err != nil {
 		return errors.Join(fmt.Errorf("read engineer %s of step %s: %w", engineer, id, err),
 			s.stopStep(ctx, id, "its engineer could not be read"))
 	}
-	if row.End == "" {
+	if row.ID != "" && row.End == "" {
 		return nil
 	}
 	return errors.Join(fmt.Errorf("%w: engineer %s has ended", ErrDelegate, engineer),
@@ -95,7 +88,7 @@ func (s *Steps) endDelegatesOf(
 		return nil
 	}
 	return func(ctx context.Context, reason string) {
-		direct, nested, err := runningDelegates(ctx, s.store, epic, task, id)
+		direct, nested, err := s.store.RunningDelegates(ctx, epic, task, id)
 		if err != nil {
 			s.logger.ErrorContext(ctx, "read delegates of ended step", "step", id, "err", err)
 			return
@@ -117,41 +110,12 @@ func delegateStopReason(engineer, reason string) string {
 	return "its engineer " + engineer + " ended"
 }
 
-// runningDelegates returns the ids of the running steps that work for the step id: direct those it started, and nested
-// those they started in turn. Each carries id's epic and task (see scopeDelegate).
-func runningDelegates(ctx context.Context, st StepStore, epic, task, id string) (direct, nested []string, err error) {
-	listings, err := st.StepListings(ctx, epic, task)
-	if err != nil {
-		return nil, nil, fmt.Errorf("list delegates of step %s: %w", id, err)
-	}
-	started := map[string][]store.StepListing{}
-	for _, step := range listings {
-		if step.Caller != "" {
-			started[step.Caller] = append(started[step.Caller], step)
-		}
-	}
-	callers := []string{id}
-	for i := 0; i < len(callers); i++ {
-		for _, step := range started[callers[i]] {
-			callers = append(callers, step.ID)
-			switch {
-			case step.End != "":
-			case i == 0:
-				direct = append(direct, step.ID)
-			default:
-				nested = append(nested, step.ID)
-			}
-		}
-	}
-	return direct, nested, nil
-}
-
 // delegatesFailure says why an engineer's done return must wait for the steps it delegated to, or "" when none runs.
 func (r *stepRun) delegatesFailure(ctx context.Context) string {
 	if r.epic == "" {
 		return ""
 	}
-	direct, nested, err := runningDelegates(ctx, r.store, r.epic, r.task, r.id)
+	direct, nested, err := r.store.RunningDelegates(ctx, r.epic, r.task, r.id)
 	if err != nil {
 		return err.Error()
 	}
