@@ -396,7 +396,7 @@ func (p *productionStages) model(scope *v1.ProofRecord_Scope, actor string) (eng
 			ReadOnly:  true,
 			Workspace: scope.Repository,
 			Revision:  scope.Candidate,
-			DoneValue: "done",
+			DoneValue: proofStepDone,
 			Epic:      scope.Change,
 			Role:      "evidence-judge",
 			Purpose:   "Judge the reviewed proof for this candidate.",

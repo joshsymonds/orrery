@@ -69,6 +69,7 @@ func (r *releaseReview) JudgeRelease(
 }
 
 const releaseReviewerRole = "release-reviewer"
+const proofStepDone = "done"
 
 // reviewerStart labels the review with its release node, as every other step of a release is, so the flow a later
 // review reads holds what this one found.
@@ -83,7 +84,7 @@ func reviewerStart(start enginehost.StepStart, spec proof.ActivationSpec) engine
 func priorReviews(steps []store.StepRow) []enginehost.ReleasePriorReview {
 	var prior []enginehost.ReleasePriorReview
 	for _, step := range steps {
-		if step.Role != releaseReviewerRole || !step.ReadOnly || step.End != "done" {
+		if step.Role != releaseReviewerRole || !step.ReadOnly || step.End != proofStepDone {
 			continue
 		}
 		if review, open := enginehost.PriorReleaseReview(step); open {
@@ -264,7 +265,7 @@ func (now *releaseLive) specialistReview(rev reviewers.Reviewer, output string) 
 	v := review.Verdicts[i]
 	found := slices.ContainsFunc(now.attempt.Steps, func(step store.StepRow) bool {
 		return step.ID == v.Step && step.Epic == now.attempt.Epic.ID && step.Revision == head &&
-			step.Role == "epic-reviewer" && step.ReadOnly && step.End == "done" &&
+			step.Role == "epic-reviewer" && step.ReadOnly && step.End == proofStepDone &&
 			sameSpecialistInput(step, rev, output)
 	})
 	return enginehost.ReleaseEpicReview{Name: rev.Name, Step: v.Step, Revision: head, Verdict: v.Verdict}, found

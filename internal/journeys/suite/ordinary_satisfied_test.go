@@ -130,7 +130,7 @@ func returnBlocked(t *turn, brief satisfiedBrief, why string) (string, error) {
 	if err != nil || head != brief.Base {
 		return "", errors.New("the blocked writer is not at its measured base")
 	}
-	if err = satisfiedFact(t, satisfiedWriter, brief); err != nil {
+	if err := satisfiedFact(t, satisfiedWriter, brief); err != nil {
 		return "", err
 	}
 	t.Structured, err = json.Marshal(map[string]string{

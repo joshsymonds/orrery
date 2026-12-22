@@ -529,7 +529,7 @@ func (s *deliveryService) prepareChange(
 	if err != nil {
 		return store.ChangeRow{}, err
 	}
-	if err = s.epics.checkAssignment(ctx, spec, row, site.getenv); err != nil {
+	if err := s.epics.checkAssignment(ctx, spec, row, site.getenv); err != nil {
 		return store.ChangeRow{}, err
 	}
 	if s.epics.stages == nil {

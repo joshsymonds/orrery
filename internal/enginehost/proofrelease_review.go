@@ -135,6 +135,7 @@ type ReleaseBrief struct {
 
 // releaseReviewMarker opens the instruction of every integrated release review prompt.
 const releaseReviewMarker = "Integrated release review."
+const executionField = "execution"
 
 // releaseSources returns the challenge sources an integrated release review must cover.
 func releaseSources() []string { return []string{"agreement", "risk", "destination", "before-after"} }
@@ -339,7 +340,7 @@ func assessmentRowsSchema() map[string]any {
 		actionField:       map[string]any{nodeType: schemaString, enumKey: []string{missingOutcome, successOutcome}},
 		basisField:        text,
 		reasonKey:         text,
-		"execution":       outcome,
+		executionField:    outcome,
 		"assertion":       outcome,
 		"executionReason": text,
 		"assertionReason": text,
@@ -423,7 +424,7 @@ func (got releaseClaimAnswer) unresolved() string {
 	var open []string
 	for _, part := range []struct{ name, outcome, reason string }{
 		{"applicability", got.Action, got.Reason},
-		{"execution", got.Execution, got.ExecutionReason},
+		{executionField, got.Execution, got.ExecutionReason},
 		{"assertion", got.Assertion, got.AssertionReason},
 	} {
 		if part.outcome != successOutcome {
