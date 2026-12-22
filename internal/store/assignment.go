@@ -19,8 +19,9 @@ import (
 // PlanOutcomeAssigned records a Director assignment with no planning step.
 const PlanOutcomeAssigned = "assigned"
 
+// Assigned reports a successful direct commission, which never has a model step.
 func (turn EpicTurn) Assigned() bool {
-	return turn.Seq == 1 && turn.State == "succeeded" && turn.Step == "" && turn.Outcome == PlanOutcomeAssigned
+	return turn.Seq == 1 && turn.State == turnSucceeded && turn.Step == "" && turn.Outcome == PlanOutcomeAssigned
 }
 
 var assignmentCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
@@ -44,7 +45,10 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 			refuse("assignment.%s: empty", field.name)
 		}
 	}
-	for _, line := range assignmentFileLines(a.GetFiles()) {
+	if len(a.GetFiles()) == 0 {
+		refuse("assignment.files: no files")
+	}
+	for _, line := range evidence.PathLines("files", a.GetFiles()) {
 		refuse("assignment.%s", line)
 	}
 	for i, file := range a.GetTestChanges() {
@@ -66,21 +70,8 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 	return errors.Join(refusals...)
 }
 
-// assignmentFileLines applies evidence's repository path rules to files. Those
-// rules are exposed only through an item, so the files are checked as supplied
-// ones in an item that is otherwise well formed.
-func assignmentFileLines(files []string) []string {
-	if len(files) == 0 {
-		return []string{"files: no files"}
-	}
-	lines := evidence.CheckTask(evidence.Item{
-		Kind: evidence.KindSupplied, Supplied: files, Conclusion: "owned", Judge: "engine",
-	})
-	for i, line := range lines {
-		lines[i] = "files" + strings.TrimPrefix(line, "supplied")
-	}
-	return lines
-}
+// ErrNoAssignment distinguishes Changes needing planning from a failed read.
+var ErrNoAssignment = errors.New("no active Director assignment")
 
 // Assignment reads only the current accepted Change specification. A proposal
 // has no execution, so it cannot commission work. A superseded revision cannot
@@ -88,28 +79,27 @@ func assignmentFileLines(files []string) []string {
 // started Change's assignment or use a new id (executionRevision.project).
 func (s *Store) Assignment(ctx context.Context, change string) (*enginev1.EngineerAssignment, error) {
 	var body string
-	err := s.read.QueryRowContext(ctx, `SELECT p.body FROM delivery_changes d
+	err := s.read.QueryRowContext(ctx, `SELECT c.value FROM delivery_changes d
  JOIN delivery_plans p ON p.contract=d.contract AND p.revision=d.revision
  JOIN epics e ON e.id=d.change_id
+ JOIN LATERAL json_array_elements(orrery_internal.project_json(p.body)->'changes') c ON c.value->>'id'=d.change_id
  WHERE d.change_id=$1 AND d.revision=(SELECT MAX(revision) FROM delivery_plans WHERE contract=d.contract)`, change).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, ErrNoAssignment
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read assignment for %s: %w", change, err)
 	}
-	var plan v1.DeliveryPlan
-	if err = protojson.Unmarshal([]byte(body), &plan); err != nil {
-		return nil, fmt.Errorf("read assignment plan: %w", err)
+	var c v1.DeliveryChange
+	if err = protojson.Unmarshal([]byte(body), &c); err != nil {
+		return nil, fmt.Errorf("read assigned change %s: %w", change, err)
 	}
-	for _, c := range plan.GetChanges() {
-		if c.GetId() == change {
-			spec, decodeErr := DeliverySpecification(c)
-			if decodeErr != nil {
-				return nil, decodeErr
-			}
-			return spec.GetAssignment(), nil
-		}
+	spec, err := DeliverySpecification(&c)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("change %s missing from its accepted plan", change)
+	if spec.GetAssignment() == nil {
+		return nil, ErrNoAssignment
+	}
+	return spec.GetAssignment(), nil
 }

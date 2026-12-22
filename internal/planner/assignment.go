@@ -17,7 +17,7 @@ func (r *Runner) assign(ctx context.Context, turn store.EpicTurn) bool {
 		return false
 	}
 	a, err := r.store.Assignment(ctx, turn.Epic)
-	if err == nil && a == nil {
+	if errors.Is(err, store.ErrNoAssignment) {
 		return false
 	}
 	if err == nil {

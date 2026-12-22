@@ -23,7 +23,11 @@ func TestReleaseBriefKeepsFindingsAcrossCorrections(t *testing.T) {
 	}
 	start := reviewerStart(enginehost.StepStart{Epic: "c", ReadOnly: true}, spec)
 	if start.Task != facts.flow.Run.Path {
-		t.Fatalf("the reviewer step is labeled %q, so the release at %q never reads it", start.Task, facts.flow.Run.Path)
+		t.Fatalf(
+			"the reviewer step is labeled %q, so the release at %q never reads it",
+			start.Task,
+			facts.flow.Run.Path,
+		)
 	}
 	reviewed := func(id, end, result string) store.StepRow {
 		return store.StepRow{

@@ -105,7 +105,7 @@ func (s *Store) deliveryProgress(
 	}
 	// Turns are in sequence order. A failed or freed turn made no plan.
 	for _, turn := range slices.Backward(change.Turns) {
-		if turn.State == "succeeded" {
+		if turn.State == turnSucceeded {
 			if !turn.Ended.IsZero() && !turn.Ended.After(at) {
 				p.Previous = &ProgressDelta{Turn: turn.Seq, At: turn.Ended, Seconds: at.Unix() - turn.Ended.Unix()}
 			}

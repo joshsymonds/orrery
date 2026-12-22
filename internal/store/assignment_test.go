@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -94,7 +95,7 @@ func TestAssignmentBindsStartedExecution(t *testing.T) {
 	request := graphProposal()
 	assignChange(t, request.Proposed.Changes[0], nil)
 	plan := decideGraph(t, s, request).GetPlan()
-	if got, err := s.Assignment(t.Context(), graphFirstID); err != nil || got != nil {
+	if got, err := s.Assignment(t.Context(), graphFirstID); !errors.Is(err, ErrNoAssignment) || got != nil {
 		t.Fatalf("a proposal commissioned work: %v, %v", got, err)
 	}
 	begin := &v1.DeliveryDecideRequest{

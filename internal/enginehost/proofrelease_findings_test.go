@@ -15,10 +15,16 @@ func TestReleaseReviewPresentsTheAgreementBeforeAccounts(t *testing.T) {
 	t.Parallel()
 	f := newReleaseFixture(releaseClean)
 	f.brief.Approach, f.brief.GateOutput = "the writer's approach", "candidate gate results"
-	f.brief.Skips = []kinds.PlannedSkip{{Kind: kinds.SkippedGate, Name: "check", Reason: "nothing shifts", By: "planner"}}
-	f.brief.PriorReviews = []ReleasePriorReview{{
-		Step: "earlier", Revision: "older", Findings: []ReleaseFinding{{Duty: "conformance", Finding: "goodbye printed"}},
-	}}
+	f.brief.Skips = []kinds.PlannedSkip{
+		{Kind: kinds.SkippedGate, Name: "check", Reason: "nothing shifts", By: "planner"},
+	}
+	f.brief.PriorReviews = []ReleasePriorReview{
+		{
+			Step:     "earlier",
+			Revision: "older",
+			Findings: []ReleaseFinding{{Duty: "conformance", Finding: "goodbye printed"}},
+		},
+	}
 	if _, err := f.review(t); err != nil {
 		t.Fatal(err)
 	}

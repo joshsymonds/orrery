@@ -48,6 +48,8 @@ type EpicPlanState struct {
 	Pending     int
 }
 
+const turnSucceeded = "succeeded"
+
 // EpicTurn is one planner turn on an epic. Times are stored at whole seconds; Ended is zero while the turn runs.
 // Told reports whether the owner was told about the turn. Limited reports whether a free turn was a usage limit, and
 // Resets is the usage-limit reset time a free turn stored, zero when it stored none or when the limit named none.

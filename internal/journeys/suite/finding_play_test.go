@@ -186,7 +186,12 @@ func findingCorrect(t *turn, seeded string) ([]byte, error) {
 
 // findingConfirmation is the verifier's evidence for the print it read at line of commit.
 func findingConfirmation(commit string, line int) string {
-	return fmt.Sprintf("git show %s:%s: line %d prints from init, before main runs.", commit, workflow.GreetingFile, line)
+	return fmt.Sprintf(
+		"git show %s:%s: line %d prints from init, before main runs.",
+		commit,
+		workflow.GreetingFile,
+		line,
+	)
 }
 
 // Replace the premature print and retain the CLI example appended on the first try.
