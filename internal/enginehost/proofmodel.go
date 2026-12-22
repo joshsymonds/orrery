@@ -792,12 +792,17 @@ func (e *ClaimIdentificationError) Error() string {
 func (*ClaimIdentificationError) Unwrap() error { return proof.ErrUnavailable }
 
 func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
+	intro := "Before running the capture"
 	slot := fmt.Sprintf("slot %d", receiver.GetSlot())
 	scope := "Identify only this item's contribution."
 	if receiver.Slot == nil {
 		slot = "across the listed items"
 		scope = "Return identities with exactly one row per item, indexed from 1 in Evidence order. " +
 			"Identify each contribution independently. Uncertainties block only their row."
+	}
+	if receiver.Slot == nil && receiver.Requirement == "" {
+		intro = "Without seeing the results"
+		scope += " Use the linked claims in review.assertion as context."
 	}
 	if receiver.Requirement != "" {
 		scope += fmt.Sprintf(
@@ -806,13 +811,13 @@ func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
 		)
 	}
 	return fmt.Sprintf(
-		`Before running the capture, identify the specific assertion for task %s version %d try %d %s.
+		`%s, identify the specific assertion for task %s version %d try %d %s.
 Inspect the solution source at solution revision %s. The red receiver's scope.candidate is the task base %s. The agreement base is %s. Prior attempts and their candidate revisions are context only.
 %s Derive the assertion and every required exact test and subtest name from the authorized evidence item and solution source. Give the declared output literal name=value or an empty string. Command arguments and environment settings are inputs, never output literals merely because they contain an equals sign.
 Do not run the capture or infer expectations from results. No observed results are required. Execution and assertion verdicts come later.
 Choose the expected basis. With test overlays, defect expects each required named test to report failure on the base and success on the solution. If compilation or an earlier command makes those named failures unreachable, explain that blocker in uncertainties. Already passing at base is "already satisfied". A "preservation" control requires separate proof of the change and cannot stand alone. Without overlays, "direct" needs a distinguishing baseline and "explicit absence" proves only the stated absence.
 Explain your choice and put non-blocking caveats in reason. Leave uncertainties empty unless material unresolved ambiguity or a concrete incompatibility prevents identifying a usable witness. Each entry blocks capture. State exactly what remains unclear and what would resolve it.`,
-		receiver.Task,
+		intro, receiver.Task,
 		receiver.TaskVersion,
 		receiver.TaskTry,
 		slot,
@@ -878,7 +883,7 @@ func (m ProofModel) IdentifyClaim(
 func (m ProofModel) IdentifyComparisons(
 	ctx context.Context, activation string, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
 ) ([]proof.RecipeClaim, error) {
-	if target.GetTask() == "" || target.Slot != nil || activation == "" || len(items) < 2 || blank(claim) {
+	if target.GetTask() == "" || target.Slot != nil || activation == "" || len(items) == 0 || blank(claim) {
 		return nil, proof.ErrInvalid
 	}
 	id, err := questionDigest("release comparison", activation, m.Access.Principal, m.Start.Revision,

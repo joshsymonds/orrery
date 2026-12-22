@@ -78,7 +78,8 @@ type ReleasePriorReview struct {
 }
 
 // PriorReleaseReview reads what the completed release review step left unresolved, and reports whether it left anything.
-func PriorReleaseReview(step store.StepRow) (ReleasePriorReview, bool) {
+// Checks holds the captures its comparisons name. A pair said to hold stays unresolved when its captures are absent.
+func PriorReleaseReview(step store.StepRow, checks ...store.NodeCheck) (ReleasePriorReview, bool) {
 	prior := ReleasePriorReview{Step: step.ID, Revision: step.Revision}
 	var answer releaseAnswer
 	if err := json.Unmarshal([]byte(step.Result), &answer); err != nil {
@@ -97,6 +98,7 @@ func PriorReleaseReview(step store.StepRow) (ReleasePriorReview, bool) {
 			prior.Findings = append(prior.Findings, ReleaseFinding{Finding: text})
 		}
 	}
+	prior.Findings = append(prior.Findings, answer.priorComparisons(step, checks)...)
 	return prior, len(prior.Findings) > 0
 }
 
@@ -131,6 +133,7 @@ type ReleaseBrief struct {
 	Skips         []kinds.PlannedSkip  `json:"skips,omitempty"`
 	GateOutput    string               `json:"gateOutput,omitempty"`
 	BeforeAfter   string               `json:"beforeAfter"`
+	Comparisons   []ReleaseComparison  `json:"comparisons,omitempty"`
 }
 
 // releaseReviewMarker opens the instruction of every integrated release review prompt.
@@ -208,7 +211,7 @@ func (m ProofModel) ReviewRelease(
 	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(brief.Duties); err != nil {
+	if start.Schema, err = releaseSchema(brief.Duties, len(brief.Comparisons) > 0); err != nil {
 		return nil, err
 	}
 	id, err := m.Steps.Start(ctx, start)
@@ -226,10 +229,19 @@ func (m ProofModel) ReviewRelease(
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
 	}
-	summary := answer.summary(id, brief.EpicReviews)
+	if defects := answer.comparisonDefects(len(brief.Comparisons)); len(defects) > 0 {
+		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, strings.Join(defects, "; "),
+			proof.ErrInvalid)
+	}
+	report, findings := answer.comparisonResults(brief.Comparisons)
+	summary := answer.summary(id, brief.EpicReviews) + report
+	var doubts []string
+	for _, finding := range findings {
+		doubts = append(doubts, finding.Challenge+" "+finding.Finding)
+	}
 	out := make([]ReleaseVerdict, len(claims))
 	for i, c := range claims {
-		out[i] = answer.verdict(id, summary, i+1, c)
+		out[i] = answer.verdict(id, summary, doubts, i+1, c)
 	}
 	return out, nil
 }
@@ -258,7 +270,10 @@ func (m ProofModel) bindRelease(brief ReleaseBrief, claims []ReleaseClaim) error
 	if brief.Change != scope.GetChange() || brief.Candidate != scope.GetCandidate() {
 		return proof.ErrInvalid
 	}
-	return brief.validateDuties()
+	if err := brief.validateDuties(); err != nil {
+		return err
+	}
+	return brief.validateComparisons()
 }
 
 func (brief ReleaseBrief) validateDuties() error {
@@ -314,6 +329,9 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 	if len(brief.Skips) > 0 {
 		b.WriteString(releaseSkipInstruction + "\n")
 	}
+	if len(brief.Comparisons) > 0 {
+		b.WriteString(releaseComparisonInstruction + "\n")
+	}
 	fmt.Fprintf(
 		&b,
 		"%s An omitted source scope matches the receiver scope.\n%s\n",
@@ -361,7 +379,7 @@ func schemaObjectFields(properties map[string]any) map[string]any {
 	}
 }
 
-func releaseSchema(duties []ReleaseDuty) (string, error) {
+func releaseSchema(duties []ReleaseDuty, compared bool) (string, error) {
 	const itemsKey = "items"
 	text := map[string]string{nodeType: schemaString}
 	names := make([]string, 0, len(duties))
@@ -376,13 +394,16 @@ func releaseSchema(duties []ReleaseDuty) (string, error) {
 		"blocking":  map[string]string{nodeType: schemaBoolean},
 		claimsField: map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaInteger}},
 	})
-	root := schemaObjectFields(map[string]any{
+	fields := map[string]any{
 		statusField:  map[string]any{nodeType: schemaString, enumKey: []string{verdictDone}},
 		reasonKey:    text,
 		"challenges": map[string]any{nodeType: schemaArray, itemsKey: challenge},
 		claimsField:  assessmentRowsSchema(),
-	})
-	data, err := json.Marshal(root)
+	}
+	if compared {
+		fields[comparisonsField] = comparisonRowsSchema()
+	}
+	data, err := json.Marshal(schemaObjectFields(fields))
 	if err != nil {
 		return "", fmt.Errorf("release review schema: %w", err)
 	}
@@ -435,10 +456,11 @@ func (got releaseClaimAnswer) unresolved() string {
 }
 
 type releaseAnswer struct {
-	Status     string               `json:"status"`
-	Reason     string               `json:"reason"`
-	Challenges []releaseChallenge   `json:"challenges"`
-	Claims     []releaseClaimAnswer `json:"claims"`
+	Status      string                    `json:"status"`
+	Reason      string                    `json:"reason"`
+	Challenges  []releaseChallenge        `json:"challenges"`
+	Claims      []releaseClaimAnswer      `json:"claims"`
+	Comparisons []releaseComparisonAnswer `json:"comparisons"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
@@ -531,8 +553,9 @@ func (a releaseAnswer) summary(step string, reviews []ReleaseEpicReview) string 
 }
 
 // verdict binds the judgment of claim index i to its own request, as AssessProof binds a single joint answer. A
-// refusal names the reviewer step and the claim.
-func (a releaseAnswer) verdict(step, summary string, i int, c ReleaseClaim) ReleaseVerdict {
+// refusal names the reviewer step and the claim. Doubts are the review's open comparison findings. They rest on the
+// candidate every claim shares, so each verdict carries them as uncertainties, whatever the reviewer judged.
+func (a releaseAnswer) verdict(step, summary string, doubts []string, i int, c ReleaseClaim) ReleaseVerdict {
 	refuse := func(defect string) ReleaseVerdict {
 		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %s: %w", step, i, defect,
 			proof.ErrInvalid)}
@@ -563,7 +586,7 @@ func (a releaseAnswer) verdict(step, summary string, i int, c ReleaseClaim) Rele
 			ExpectationIds: []string{c.Expectation.Id},
 		},
 	}}
-	answer.Uncertainties = answer.ReviewUncertainties
+	answer.Uncertainties = slices.Concat(answer.ReviewUncertainties, doubts)
 	return ReleaseVerdict{Decision: decision, Verdicts: answer.pair(review, c.Expectation.GetExpectation().Member)}
 }
 

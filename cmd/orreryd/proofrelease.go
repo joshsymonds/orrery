@@ -80,13 +80,13 @@ func reviewerStart(start enginehost.StepStart, spec proof.ActivationSpec) engine
 
 // priorReviews returns the unresolved findings of the Change's completed release reviews, in the order they started.
 // The next reviewer judges whether each still stands on its candidate.
-func priorReviews(steps []store.StepRow) []enginehost.ReleasePriorReview {
+func priorReviews(flow store.EpicFlow) []enginehost.ReleasePriorReview {
 	var prior []enginehost.ReleasePriorReview
-	for _, step := range steps {
+	for _, step := range flow.Steps {
 		if step.Role != releaseReviewerRole || !step.ReadOnly || step.End != proofStepDone {
 			continue
 		}
-		if review, open := enginehost.PriorReleaseReview(step); open {
+		if review, open := enginehost.PriorReleaseReview(step, flow.Checks...); open {
 			prior = append(prior, review)
 		}
 	}
@@ -117,6 +117,12 @@ func (r *releaseReview) judge(
 	}
 	if !slices.Equal(now.epicReviews, brief.EpicReviews) || now.gateOutput != brief.GateOutput {
 		return nil, fmt.Errorf("specialist coverage changed during release review: %w", proof.ErrStale)
+	}
+	if brief.BeforeAfter != "" {
+		facts, skips, readErr := now.observations(spec.Candidate)
+		if readErr != nil || facts != brief.BeforeAfter || !slices.Equal(skips, brief.Skips) {
+			return nil, fmt.Errorf("observations changed during release review: %w", proof.ErrStale)
+		}
 	}
 	return verdicts, nil
 }
@@ -362,19 +368,10 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	if err != nil {
 		return brief, err
 	}
-	evidence, err := now.attempt.OrdinaryEvidence()
-	if err != nil {
-		return brief, fmt.Errorf("release before and after: %w", err)
-	}
 	attempt := now.attempt
-	witness, skips, err := kinds.OrdinaryWitness(
-		kinds.Rows{Epic: attempt.Epic, Runs: attempt.Runs, Checks: attempt.Checks},
-	)
-	if err == nil && witness == "" {
-		return brief, fmt.Errorf("empty integration witness: %w", proof.ErrUnavailable)
-	}
+	beforeAfter, skips, err := now.observations(spec.Candidate)
 	if err != nil {
-		return brief, fmt.Errorf("incomplete integration witness: %w", err)
+		return brief, err
 	}
 	revision := func(a proof.AgreementRevision) string {
 		return fmt.Sprintf("%s v%d plan %d", a.Contract, a.Version, a.Plan)
@@ -395,10 +392,10 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		Target:        spec.TargetRef,
 		Authority:     spec.Authority,
 		Director:      spec.Actor,
-		BeforeAfter:   releaseBeforeAfter(spec.Candidate, now, evidence, witness),
+		BeforeAfter:   beforeAfter,
 		Skips:         skips,
 		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions, now.epicReviews),
-		PriorReviews:  priorReviews(attempt.Steps),
+		PriorReviews:  priorReviews(attempt),
 		EpicReviews:   now.epicReviews,
 		GateOutput:    now.gateOutput,
 		Intent:        attempt.Epic.Intent,
@@ -413,7 +410,29 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	for _, step := range now.flow.Epic.ReleaseSteps {
 		brief.Steps = append(brief.Steps, enginehost.ReleaseStep{Step: step.Step, Target: step.Target, Undo: step.Undo})
 	}
+	if err = r.comparisons(ctx, spec, now.rows(), &brief); err != nil {
+		return brief, err
+	}
 	return brief, nil
+}
+
+func (now *releaseLive) rows() kinds.Rows {
+	return kinds.Rows{Epic: now.attempt.Epic, Runs: now.attempt.Runs, Checks: now.attempt.Checks}
+}
+
+func (now *releaseLive) observations(candidate string) (string, []kinds.PlannedSkip, error) {
+	evidence, err := now.attempt.OrdinaryEvidence()
+	if err != nil {
+		return "", nil, fmt.Errorf("release before and after: %w", err)
+	}
+	witness, skips, err := kinds.OrdinaryWitness(now.rows())
+	if err != nil {
+		return "", nil, fmt.Errorf("incomplete integration witness: %w", err)
+	}
+	if witness == "" {
+		return "", nil, fmt.Errorf("empty integration witness: %w", proof.ErrUnavailable)
+	}
+	return releaseBeforeAfter(candidate, *now, evidence, witness), skips, nil
 }
 
 // releaseBeforeAfter is the retained evidence the review reads, with what each part was observed on. A candidate that
