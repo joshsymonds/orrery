@@ -107,3 +107,9 @@ The evidence comparison at `c1e210d8c` ran with three concurrent cases. The tabl
 | `delivery-stalled-remeasure` | Pass | 15 | 29 | 15 | 5 | 260,207 | 39.16 |
 | `delivery-stalled-retry` | Pass | 15 | 29 | 13 | 4 | 260,153 | 23.0 |
 | `witness-retry` | Pass | 15 | 109 | 14 | 1 | 153,203 | 76.01 |
+
+### Verification boundary
+
+The Opus fixture branch at `f80bdfb56` retained the red preservation case. Its final edit would have allowed Warden waits during this comparison. The integration keeps the broker correction and strict counts. The focused tests and `just preflight ff8c5e3eb` passed after cleanup at `2adfc6756`. Later edits record results and the B2 handoff. The full cutover gate remains due before rollout.
+
+This comparison changes the test file and measures a real overlay. Both the implementer and reviewer flagged an open question about a preservation test in a completely unchanged file. These Journeys do not establish that path. Keep the separate test-only overlay requirement until its replacement is demonstrated.
