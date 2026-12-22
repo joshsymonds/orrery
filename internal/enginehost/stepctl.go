@@ -212,6 +212,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		judgeBar:   s.judgeBarOf(row.ID, row.Task),
 		judgeNotes: s.judgeNotesOf(row.ID, row.Task),
 		escalation: s.escalationOf(row.ID, row.Epic, row.Task),
+		unchanged:  s.unchanged,
 		publish:    s.publish,
 		wake:       s.stored,
 		epic:       row.Epic,

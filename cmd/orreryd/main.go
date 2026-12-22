@@ -2386,6 +2386,7 @@ func (h *sessionHost) newSteps(
 		JudgeBar:     enginehost.GathererJudgeBar(st),
 		JudgeNotes:   enginehost.GathererJudgeNotes(st),
 		Escalation:   build.WatchEscalation(st, build.EpicProject(hosts, getenv)),
+		Unchanged:    build.UnchangedHandoff(st),
 		Stored:       h.storedWake, EpicWake: h.stepEpicWake, Checks: h.checks,
 		Upkeep:     st,
 		GateTriage: triage,

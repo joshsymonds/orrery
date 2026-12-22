@@ -90,6 +90,7 @@ type View struct {
 	ordinaryCheck   *store.NodeCheck
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
+	unchanged       *retainedFailure
 	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string

@@ -120,6 +120,19 @@ func OrdinaryCandidate(checks []NodeCheck, task ChangeTask) []NodeCheck {
 	return receipts
 }
 
+// FailedCandidate returns the first proof position of task whose latest green receipt at revision failed, with that
+// receipt, and whether there is one. A later pass at the revision replaces the failure. A run that measured nothing, one
+// of another command or limit and one from before the task was reopened are no receipt of it.
+func FailedCandidate(checks []NodeCheck, task ChangeTask, revision string) (NodeCheck, int64, bool) {
+	for pos, check := range ordinaryReceipts(checks, task, evidence.PhaseGreen, revision) {
+		due := !task.ordinaryItem(evidence.PhaseGreen, int64(pos)).AfterRelease
+		if due && check.ID != "" && (check.Exit != 0 || check.TimedOut) {
+			return check, int64(pos), true
+		}
+	}
+	return NodeCheck{}, 0, false
+}
+
 func ordinaryReceipts(
 	checks []NodeCheck, task ChangeTask, phase, revision string,
 ) []NodeCheck {

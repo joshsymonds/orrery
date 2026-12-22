@@ -305,6 +305,10 @@ type StepsConfig struct {
 	Checks       *NodeChecks
 	Upkeep       UpkeepRecorder
 	GateTriage   StepGateTriage
+	// Unchanged returns the id of the failed receipt a task's implementer step hands back unchanged at commit, or "" when
+	// its gate is due. Started and re-adopted steps alike ask it once their commit checks pass (see stepRun.unchangedCheck).
+	// A nil Unchanged runs every gate.
+	Unchanged func(ctx context.Context, epic, task, step, commit string) (string, error)
 	// GuidanceChanged is called with the host name and the common git directory of a repository whose owner guidance file
 	// changed, so the warden of each host with a request waiting for that repository can judge it. A nil GuidanceChanged
 	// wakes no one.
@@ -364,6 +368,7 @@ type Steps struct {
 	judgeBar     func(ctx context.Context, step, task string) ([]string, error)
 	judgeNotes   func(ctx context.Context, step, task string) ([]string, error)
 	escalation   func(ctx context.Context, epic, task, step string) (StepEscalation, error)
+	unchanged    func(ctx context.Context, epic, task, step, commit string) (string, error)
 	stored       func()
 	epicWake     func(epic string)
 	checks       stepTestRuns
@@ -443,6 +448,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		judgeBar:     cfg.JudgeBar,
 		judgeNotes:   cfg.JudgeNotes,
 		escalation:   cfg.Escalation,
+		unchanged:    cfg.Unchanged,
 		stored:       cfg.Stored,
 		epicWake:     cfg.EpicWake,
 		gateTriage:   cfg.GateTriage,
@@ -583,6 +589,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
 		judgeBar: s.judgeBarOf(id, start.Task), judgeNotes: s.judgeNotesOf(id, start.Task),
 		escalation: s.escalationOf(id, start.Epic, start.Task),
+		unchanged:  s.unchanged,
 		publish:    s.publish,
 		wake:       s.stored,
 		closing:    s.closing,

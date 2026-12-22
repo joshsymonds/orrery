@@ -123,7 +123,7 @@ func decideParked(view View) Action {
 	if view.Parked || view.TaskParked {
 		return Action{Kind: ActNone}
 	}
-	build.Decided = ""
+	build.Decided = releasedDecisions(build)
 	if pendingAssessment(view) != nil || pendingIdentification(view) != "" {
 		build.Held = ""
 		return Action{Kind: ActMove, Next: build}
@@ -600,11 +600,16 @@ func (ret implementerReturn) completed() bool {
 	return ret.Status == statusDone && ret.Commit == "" && ret.Summary == "" && ret.Question == "" && ret.Reason == ""
 }
 
+// completionRefusal requires the checked HEAD, then its gate. A commit whose
+// capture already failed keeps that failure in place of another gate.
 func completionRefusal(view View, step *store.StepRow) string {
 	head := step.CheckedHead()
 	if head == "" || head == view.Task.Build.Base || head != view.Head || step.Revision != view.Task.Build.Base {
 		return fmt.Sprintf("checked HEAD %q does not cover task base %q and current HEAD %q",
 			head, view.Task.Build.Base, view.Head)
+	}
+	if view.unchanged != nil {
+		return view.unchanged.failure(view.Task)
 	}
 	if len(step.Gate) != 0 {
 		if gate := lastGate(*step); !gate.OK || gate.Round != step.LoopRound {

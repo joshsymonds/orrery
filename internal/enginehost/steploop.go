@@ -96,6 +96,7 @@ const (
 	stepLoopGateName       = "gate"
 	stepLoopAssertionsName = "assertions"
 	stepLoopReturnName     = "return"
+	stepLoopUnchangedName  = "unchanged"
 )
 
 // stepGateLogTail is the number of newest bytes of each of its stdout and stderr a step's gate keeps: a failed gate's log
@@ -187,8 +188,10 @@ type stepRunConfig struct {
 	// escalation is asked at each monitor call for the escalation the step's watch offers and the rulings it shows the
 	// monitor on the step's task (see StepEscalation). A nil escalation gives no rulings.
 	escalation func(ctx context.Context) (StepEscalation, error)
-	publish    func(ctx context.Context, id string)
-	wake       func()
+	// unchanged is StepsConfig.Unchanged, asked before a task implementer's gate runs (see unchangedCheck).
+	unchanged func(ctx context.Context, epic, task, step, commit string) (string, error)
+	publish   func(ctx context.Context, id string)
+	wake      func()
 	// epic is the epic the step names, whose failure ledger its upkeep findings are recorded under, and empty when it
 	// names none. repository is the repository a read-only step's upkeep is recorded under when it names no epic (see
 	// upkeepRepoOf), and empty for a writing step. task is the label of the epic's task the step runs under, which its
@@ -790,7 +793,8 @@ func (r *stepRun) resumeCheckedRevision(
 		// In-flight steps stored before structured HEAD receipts.
 		commit = r.stepLoopCommit(ctx, claimed)
 	}
-	if isTaskGate(r.gateSource) {
+	unchanged := slices.ContainsFunc(checks, func(c store.StepCheck) bool { return c.Name == stepLoopUnchangedName })
+	if isTaskGate(r.gateSource) && !unchanged {
 		if !r.restoreHostState(ctx) {
 			return "", false
 		}
@@ -1396,6 +1400,11 @@ func (r *stepRun) candidateChecks(
 func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, value json.RawMessage,
 	checks []store.StepCheck) ([]store.StepCheck, string, string, error) {
 	checks, passed := r.candidateChecks(ctx, round, commit, value, checks)
+	if passed {
+		if check, unchanged := r.unchangedCheck(ctx, round, checks); unchanged {
+			return append(checks, check), "", "", nil
+		}
+	}
 	if passed && isTaskGate(r.gateSource) {
 		r.beginGate()
 		check := r.taskGateCheck(ctx, round, commit)
@@ -1423,6 +1432,30 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string, valu
 		return checks, holder, "", err
 	}
 	return append(checks, check), holder, note, nil
+}
+
+// unchangedCheck returns the check that takes the gate's place when the implementer hands back the exact commit whose
+// capture already failed, naming that receipt, and whether it does. It says only that the handoff is settled. No gate
+// check is stored, so the build has nothing to credit and ends the try on the receipt. A gate this round already
+// launched is collected instead. A read that fails is logged and the gate runs.
+func (r *stepRun) unchangedCheck(ctx context.Context, round int, checks []store.StepCheck) (store.StepCheck, bool) {
+	if r.unchanged == nil || !r.checkedImplementer() || r.resumeGate.Holder != "" && r.resumeGate.Round == round {
+		return store.StepCheck{}, false
+	}
+	i := slices.IndexFunc(checks, func(c store.StepCheck) bool { return c.Name == stepGitHeadName && c.Round == round })
+	if i < 0 || checks[i].Revision == "" {
+		return store.StepCheck{}, false
+	}
+	commit := checks[i].Revision
+	receipt, err := r.unchanged(ctx, r.epic, r.task, r.id, commit)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read retained failure of step", "step", r.id, "commit", commit, "err", err)
+		return store.StepCheck{}, false
+	}
+	return store.StepCheck{
+		Round: round, Name: stepLoopUnchangedName, OK: true, Revision: commit,
+		Detail: fmt.Sprintf("gate not run: the capture already failed at %s (check %s)", commit, receipt),
+	}, receipt != ""
 }
 
 // runGateRound runs the gate of round, which ran on commit, and returns its check, the holder directory of the run that
