@@ -19,11 +19,11 @@ func siblingCommands() map[string]int {
 }
 
 // siblingBudget adds one ruling and one more weekly writer to the required
-// detour. The two weekly turns run twelve git commands where it ran six.
+// detour. The weekly turns run seven and four git commands where it ran six.
 func siblingBudget() map[string]int {
 	want := detourRequired.reportBudget()
 	for key, extra := range map[string]int{
-		"start/planner": 1, "prompt/planner": 1, "start/implementer": 1, "prompt/implementer": 1, "implementer/git": 6,
+		"start/planner": 1, "prompt/planner": 1, "start/implementer": 1, "prompt/implementer": 1, "implementer/git": 5,
 	} {
 		want[key] += extra
 	}
