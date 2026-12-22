@@ -215,7 +215,7 @@ func (r *Runner) checkShipment(
 
 // peerRefusal only observes. The peer drives its own gates and settles its
 // own lost or stale work. An older round may have the very same Git head.
-func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head string) (*store.NodeCheck, error) {
+func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head string) (mergeOutcome, error) {
 	run := peer.Runs[0]
 	if !mergePending(peer, run) {
 		position := store.ReleaseIntegratorPosition(store.ReleaseGeneration(peer.Releases, run.Attempt))
@@ -223,21 +223,21 @@ func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head stri
 			return rec.Part == store.ReleasePartIntegrator && rec.Attempt == run.Attempt &&
 				rec.Position == position && rec.Head == head && rec.Passed
 		}) {
-			return nil, nil
+			return mergeOutcome{}, nil
 		}
-		return nil, errMergeChecking
+		return mergeOutcome{}, errMergeChecking
 	}
 	if len(peer.Checks) == 0 {
-		return nil, errMergeChecking
+		return mergeOutcome{}, errMergeChecking
 	}
 	out, err := r.inspectMerge(ctx, peer, run, head, r.resolveDoneGates(ctx, peer.Epic))
 	if err != nil {
-		return nil, err
+		return mergeOutcome{}, err
 	}
 	if out.refused != nil {
-		return out.refused, nil
+		return out, nil
 	}
-	return nil, errMergeChecking
+	return mergeOutcome{}, errMergeChecking
 }
 
 // Restore the cross-Change wake even on a startup pass that goes directly
@@ -271,10 +271,10 @@ func (r *Runner) sharedRefusal(
 		if errors.Is(peerErr, errMergeChecking) {
 			continue
 		}
-		if peerErr != nil || why == nil {
+		if peerErr != nil || why.refused == nil {
 			return "", peerErr
 		}
-		refused = append(refused, *why)
+		refused = append(refused, *why.refused)
 	}
 	if selectionErr == nil && len(refused) != len(d.Members) {
 		return "", errMergeChecking

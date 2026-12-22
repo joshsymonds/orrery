@@ -110,8 +110,8 @@ func (s *Store) GroupMerge(
 			return proof.ErrStale
 		}
 		f.Epic, f.Runs, f.Releases = a.Epic, []NodeRun{a.Run}, a.Releases
-		if err := loadGateSections(ctx, q, &f.Epic); err != nil {
-			return err
+		if gateErr := loadGateSections(ctx, q, &f.Epic); gateErr != nil {
+			return gateErr
 		}
 		rows, err := q.ListOrdinaryChecks(ctx, sqlcgen.ListOrdinaryChecksParams{
 			Epic: peer.ID, Revision: head, Paths: []string{OrdinaryMergePath(step(a.Run, a.Releases))},

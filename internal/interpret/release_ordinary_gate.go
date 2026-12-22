@@ -188,21 +188,27 @@ func (r *Runner) inspectMerge(
 			return mergeOutcome{missing: &check}, nil
 		}
 		if readErr != nil {
-			out := mergeOutcome{
-				reason: fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr),
-			}
-			if errors.Is(readErr, proof.ErrInvalid) {
-				for i := range flow.Checks {
-					if flow.Checks[i].ID == check.ID {
-						out.refused = &flow.Checks[i]
-						break
-					}
-				}
-			}
-			return out, nil
+			return failedMergeReceipt(flow.Checks, check, readErr), nil
 		}
 	}
 	return mergeOutcome{}, nil
+}
+
+// Only a completed admitted failure of this exact request may be shared.
+// A missing grant or changed request stops its owner separately.
+func failedMergeReceipt(checks []store.NodeCheck, want store.NodeCheck, err error) mergeOutcome {
+	out := mergeOutcome{
+		reason: fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", want.Gate, want.Revision, err),
+	}
+	if errors.Is(err, proof.ErrInvalid) {
+		for i := range checks {
+			if checks[i].ID == want.ID {
+				out.refused = &checks[i]
+				break
+			}
+		}
+	}
+	return out
 }
 
 // MergeGateEvidence rederives the exact checks at review and publication. It
