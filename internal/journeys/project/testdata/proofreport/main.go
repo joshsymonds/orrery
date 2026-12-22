@@ -913,15 +913,15 @@ func (b *batch) test(ctx context.Context, req *request, item expected) error {
 }
 
 // claims evaluates every accepted claim against its command output. A single batch fixes the
-// checkout, environment, overlays and directory. Only byte-identical argv without requested files share
-// an execution. Each claim retains its own identity, witnesses and reason. The batch exit is the first
+// checkout, environment, overlays and directory. Only byte-identical argv in the same phase without requested files
+// share an execution. Distinct receipts of one Task keep independent samples. Each claim retains its own identity, witnesses and reason. The batch exit is the first
 // non-zero exit of a capture, and none when a capture did not exit or was refused.
 func (b *batch) claims(ctx context.Context, req *request) error {
 	item := req.expected[0]
 	m := &member{Name: item.Member, Witness: item.Witness}
 	exit := new(int32)
 	reasons := make([]string, len(req.claims))
-	measured := make(map[string]capture)
+	measured := make(map[string][]*capture)
 	for i := range req.claims {
 		state, reason, code, err := b.claim(ctx, req, m, i, measured)
 		if err != nil {
@@ -941,6 +941,7 @@ func (b *batch) claims(ctx context.Context, req *request) error {
 }
 
 type capture struct {
+	runs   map[string]string
 	report string
 	code   *int32
 }
@@ -952,7 +953,7 @@ func (b *batch) claim(
 	req *request,
 	m *member,
 	i int,
-	measured map[string]capture,
+	measured map[string][]*capture,
 ) (int32, string, *int32, error) {
 	c := req.claims[i]
 	if err := b.save(m, "claim", "application/json", req.Claims[i]); err != nil {
@@ -971,16 +972,23 @@ func (b *batch) claim(
 		}
 	} else {
 		// An argument to exec cannot contain NUL.
-		key := strings.Join(c.Argv, "\x00")
-		result, ok := measured[key]
-		if !ok {
+		key := c.Phase + "\x00" + strings.Join(c.Argv, "\x00")
+		var result *capture
+		for _, sample := range measured[key] {
+			if run, used := sample.runs[c.Task]; !used || run == c.Run {
+				result = sample
+				break
+			}
+		}
+		if result == nil {
 			stdout, code, err := b.command(ctx, req, m, c.Argv, "text/plain", "")
 			if err != nil {
 				return 0, "", nil, err
 			}
-			result = capture{report: string(stdout), code: code}
-			measured[key] = result
+			result = &capture{report: string(stdout), code: code, runs: map[string]string{}}
+			measured[key] = append(measured[key], result)
 		}
+		result.runs[c.Task] = c.Run
 		exit = result.code
 		state, detail = c.verdict(exit, result.report)
 	}
