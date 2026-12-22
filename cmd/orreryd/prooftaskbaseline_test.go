@@ -142,6 +142,7 @@ type baselineSetup struct {
 	commandOnly     bool
 	moveBase        bool
 	additionalProof bool
+	twoClaims       bool
 	writerPolicy    string
 }
 
@@ -163,7 +164,7 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 		Limit: 60,
 		Needs: []store.EpicGateNeed{{Pool: "gate", Count: 1}},
 	}
-	row := activationDelivery(t, p, pin, stages, []store.EpicGate{gate})
+	row := activationWithPeerPolicy(t, p, pin, stages, stages, []store.EpicGate{gate}, setup.twoClaims)
 	if setup.moveBase {
 		buildWiringGit(t, pin.Repository, "commit", "--allow-empty", "-qm", "advance main")
 		head := buildWiringGit(t, pin.Repository, "rev-parse", "HEAD")
@@ -180,6 +181,9 @@ func newBaselineFixture(t *testing.T, setup baselineSetup) *baselineFixture {
 	task := &plan.Tasks[0]
 	task.Requirements = nil
 	task.Contributes = []string{"R1"}
+	if setup.twoClaims {
+		task.Contributes = append(task.Contributes, "R2")
+	}
 	// A supplied declaration needs a scoped judgment. The multi-proof case
 	// measures the command first, then reviews the file at a separate slot.
 	task.Evidence = evidence.Item{
