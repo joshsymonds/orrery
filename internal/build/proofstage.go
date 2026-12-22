@@ -180,11 +180,7 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 			req.Task, req.Candidate, err)
 		return nil
 	}
-	_, preparing := errors.AsType[*enginehost.WitnessPreparationError](err)
-	if preparing || errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
-		errors.Is(err, proof.ErrStale) ||
-		errors.Is(err, proof.ErrUnavailable) ||
-		ctx.Err() != nil {
+	if solutionPending(ctx, err) {
 		return fmt.Errorf("solution %s: %w", id, err)
 	}
 	if errors.Is(err, enginehost.ErrMissingDelta) {
@@ -200,6 +196,14 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 	}
 	view.proofFailure = err.Error()
 	return nil
+}
+
+func solutionPending(ctx context.Context, err error) bool {
+	_, preparing := errors.AsType[*enginehost.WitnessPreparationError](err)
+	return preparing || errors.Is(err, proof.ErrOutstanding) || errors.Is(err, proof.ErrMissingProgress) ||
+		errors.Is(err, proof.ErrStale) ||
+		errors.Is(err, proof.ErrUnavailable) ||
+		ctx.Err() != nil
 }
 
 func currentProofRun(run *store.EvidenceRun, req enginehost.TaskProofRequest, phase string) bool {

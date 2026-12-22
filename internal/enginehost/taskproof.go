@@ -446,8 +446,8 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 		return &WitnessPreparationError{Cause: err}
 	}
 	if before.CheckControls != nil {
-		if err := before.CheckControls(ctx); err != nil {
-			return err
+		if checkErr := before.CheckControls(ctx); checkErr != nil {
+			return checkErr
 		}
 	}
 	req.Witness, err = s.RequireTaskProof(ctx, witness, before)

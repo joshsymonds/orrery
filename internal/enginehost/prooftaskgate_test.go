@@ -150,6 +150,9 @@ func TestTaskWitnessActivation(t *testing.T) {
 type controlResolver struct{ returnedProof }
 
 func (*controlResolver) ResolveTaskProof(_ context.Context, req TaskProofRequest) (*TaskProofPlan, error) {
+	if req.Stage != TaskWitness {
+		return nil, proof.ErrInvalid
+	}
 	return &TaskProofPlan{
 		Binding: proof.StageBinding{Stage: req.Stage}, Obligations: []string{"control"},
 		CheckControls: func(context.Context) error { return proof.ErrStale },

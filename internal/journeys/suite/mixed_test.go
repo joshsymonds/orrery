@@ -190,9 +190,13 @@ func mixedPlan() ([]byte, error) {
 		},
 	}
 	return json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "tasks": []*planner.Task{task},
+		"status":  "done",
+		"outcome": "complete",
+		"tasks":   []*planner.Task{task},
 
-		"decisions": []string{task.WriterReason}, "questions": []any{}, "actions": []any{},
+		"decisions": []string{task.WriterReason},
+		"questions": []any{},
+		"actions":   []any{},
 
 		"verification": `{"gates":[{"gate":"check","run":true,"reason":"Run every test."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Reproduce the named regression on the integrated base."}]}`,
 	})

@@ -36,11 +36,11 @@ func TestTaskControlsOneChangePerLink(t *testing.T) {
 		{Task: "T1", Run: "control", Basis: proof.Preservation, Requirement: "R1"},
 		{Task: "T1", Run: "control", Basis: proof.Preservation, Requirement: "R2"},
 		{Task: "T1", Run: "change", Basis: proof.Defect, Requirement: "R2"},
+		{Task: "T1", Run: "change", Basis: proof.Direct, Requirement: "R1"},
 	}
-	if err := checkControls(claims); !errors.Is(err, enginehost.ErrMissingDelta) {
+	if err := checkControls(claims[:3]); !errors.Is(err, enginehost.ErrMissingDelta) {
 		t.Fatal("R2 paid for R1", err)
 	}
-	claims = append(claims, proof.RecipeClaim{Task: "T1", Run: "change", Basis: proof.Direct, Requirement: "R1"})
 	if err := checkControls(claims); err != nil {
 		t.Fatal(err)
 	}

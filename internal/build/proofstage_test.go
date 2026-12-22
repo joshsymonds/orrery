@@ -369,3 +369,19 @@ func TestPinnedTaskNeedsProofResolver(t *testing.T) {
 		t.Fatalf("a pinned task without a proof resolver must stop, got %v", err)
 	}
 }
+
+func TestControlGapParksWithoutSpending(t *testing.T) {
+	t.Parallel()
+	req := enginehost.TaskProofRequest{Task: "T1", Candidate: "head", Run: "capture"}
+	var view View
+	if err := solutionError(t.Context(), &view, req, enginehost.ErrMissingDelta); err != nil ||
+		!strings.Contains(view.proofPark, "change_approach") || strings.Contains(view.proofPark, "retry_task") ||
+		view.proofFailure != "" {
+		t.Fatalf("missing companion: %q, %q, %v", view.proofPark, view.proofFailure, err)
+	}
+	view = View{}
+	err := solutionError(t.Context(), &view, req, errors.Join(proof.ErrStale, errors.New("withdrawn")))
+	if !errors.Is(err, proof.ErrStale) || view.proofFailure != "" || view.proofPark != "" {
+		t.Fatalf("withdrawn sibling: %q, %q, %v", view.proofPark, view.proofFailure, err)
+	}
+}

@@ -158,7 +158,11 @@ func TestPriorSolutionClaims(t *testing.T) {
 						t.Fatalf("open capture leaked to integration: %v, %v", rows, err)
 					}
 				}
-				proofExec(t, w.st, "UPDATE proof_activations SET retired_reason='withdrawn' WHERE activation_key='prior'")
+				proofExec(
+					t,
+					w.st,
+					"UPDATE proof_activations SET retired_reason='withdrawn' WHERE activation_key='prior'",
+				)
 				if rows, err := w.st.PriorSolutionClaims(ctx, w.spec.Change, task, "R7"); err == nil || len(rows) != 0 {
 					t.Fatal("retired sibling still covers the control")
 				}
