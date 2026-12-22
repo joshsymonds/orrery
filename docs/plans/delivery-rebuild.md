@@ -2,7 +2,7 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · C1.** Test lost fleet communication on both sides of a real effect and private grouped publication after an interaction failure. Keep the provider trial paused.
+**Next action · C2.** Demonstrate combined fulfillment after an offline destination reconnects. Contrast recovery of a missing observation with a defect requiring a corrective publication. Reject stale evidence for the other contribution. Keep the provider trial paused.
 
 ## How to hand off work
 
@@ -10,16 +10,16 @@ This file tracks the rebuild. The integration lead owns the table and the next a
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
 
-### C1 assignments from `69262c4d3`
+### C1 handoff at `ec7e6b055`
 
-* Opus on `work/rebuild-fleetcut` owns lost contact before launch and after an effect. Compare the worker's actual operations with the controller and concurrent work on another member.
-* Opus on `work/rebuild-groupfail` owns the shared failure and selection of a safe subset. Opus on `work/rebuild-publishcut` owns the gap between remote acceptance and local acknowledgment of a push and tag.
-* The integration lead on `work/delivery-rebuild` owns independent review attribution, the owner pause during a group review, recovery of the unpaused contribution and the combined proof. Tests use disposable destinations.
+* [Private interruption and publication](../research/2026-12-22/delivery-interruption.md) covers ten cases with 164 assertions. Both tested interruptions of main and tag publication issued exactly one push per ref. The failed pair ships the safe contribution and ends with the remaining member awaiting correction.
+* Start C2 from the grouped and overlapping Changes. Observe each destination's running revision and behavior independently of the owner record. Preserve the private origin and count its updates through final judgment. Include one unchanged-input control for reuse and one changed-input control against stale credit.
+* Keep the ten auxiliary starts in each fleet case and the 68 CLI discoveries visible for the efficiency comparison. A scoped reader for standalone merge checks remains open. The Shipper receives bounded extracts.
 
 ### Integration checkpoint from `ff84af152`
 
 * [Paired work](../research/2026-12-21/delivery-paired.md) avoids one premature combined gate and two model starts in each two-author comparison. The unrelated contribution still lands while the pair waits. [Review across corrections](../research/2026-12-21/delivery-correction.md) catches the second defect, preserves both findings through interruption and publishes only the corrected revision. Both include independent review findings and controls.
-* The [C1 shutdown tests](../research/2026-12-21/delivery-shutdown.md) close the known waits in capture and node-check cleanup. The next proof needs a real interruption on the private fleet. Keep the wider efficiency comparison open. The paired repair still repeats one baseline and all five latest cases use 20 recipe discoveries apiece.
+* The [C1 shutdown tests](../research/2026-12-21/delivery-shutdown.md) close the known waits in capture and node-check cleanup. Keep the wider efficiency comparison open. The paired repair still repeats one baseline and all five latest cases use 20 recipe discoveries apiece.
 * Before D1 inspect active failed integrations for missing parent records and account for older builds that cannot read the new grouped dependency representation. These changes remain on `work/delivery-rebuild`.
 
 ## Milestones
@@ -33,7 +33,7 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 | B2 | Retained work survives a base change, conflict and restart without silently continuing on a stale checkout. | A3 | Demonstrated at `e9367b397`. [Nine-case comparison and shutdown recovery](../research/2026-12-21/delivery-moving-base.md) |
 | B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Demonstrated at `f70a03899`. [Four cases, 87 assertions and moving-base controls](../research/2026-12-21/delivery-paired.md) |
 | B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Demonstrated at `f70a03899`. [22 assertions and late-answer controls](../research/2026-12-21/delivery-correction.md) |
-| C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Active on `work/delivery-rebuild`. [Shutdown and restart controls](../research/2026-12-21/delivery-shutdown.md) pass. Fleet and publication Journeys remain. |
+| C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Demonstrated through `ec7e6b055`. [Shutdown](../research/2026-12-21/delivery-shutdown.md) · [Fleet, publication and Fable findings](../research/2026-12-22/delivery-interruption.md) |
 | C2 | Combined fulfillment distinguishes a missing observation from a product defect and recovers both. | C1 | Planned |
 | D1 | Independent review, cutover and actual deployment are verified on the selected revision. | C2 | Planned |
 | D2 | A separately authorized provider trial demonstrates the first useful behavior and accounts for repeated work through shipment. | D1, explicit disposition of paused work | Held |
