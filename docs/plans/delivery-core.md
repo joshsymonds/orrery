@@ -54,9 +54,39 @@ The [measured run](../research/2026-12-22/candidate-delivery.md) covers implemen
 | Evidence | Live progress lacked the before and candidate receipts. A first implementation built the index on planner reads too. | Use `plan_get` with a Change and `part=progress`. The owner and Director get a per-Requirement index, including missing observations. The planner retains aggregate reads. |
 | Independent acceptance | Earlier findings disappeared and the review prompt led with the author's account. | One release investigation starts with the agreement and keeps findings from labeled prior reviews. Required specialist reviews remain. A visually wrong CLI with green tests stops before publication. |
 
+### Direct assignment with supporting evidence
+
+On 22 December at `b2b9dcf14` the [mixed Journey](../journeys.md) went through the same assignment as the greeting. The Director attaches a regression, a passing control and a measurement to one Change. The controller uses the accepted task and agreement for both identification and control checks. It authorizes the blind question without loading prior observations. A single answer names the three assertions by index. A missing or duplicate index invalidates the batch. An uncertainty stays with its item. A changed solution or reordered evidence changes the question. Explicit corrections can still address one item.
+
+The earlier [measurements](../research/2026-12-22/candidate-delivery.md) used a separate initial planner and three blind questions. The new run used scripted peers and real PostgreSQL, controller, fleet, Git and private publication. All 23 cases passed together with 363 checks. Times below come from `timing.wall` and include fixture setup and cleanup. Host load and concurrency vary. Starts count processes and prompt bytes sum all turns.
+
+| Journey | Starts before → after | Prompt bytes after | Discoveries | Go test commands | Seconds |
+|---|---:|---:|---:|---:|---:|
+| `delivery-proposal` | 3 → 3 | 24,346 | 12 | 9 | 14.90 |
+| `delivery-existing` | 2 → 2 | 17,413 | 12 | 9 | 15.73 |
+| `blueprint-delivery` | 3 → 3 | 28,316 | 12 | 9 | 19.75 |
+| `delivery-mixed` | 18 → 15 | 113,121 | 38 | 21 | 36.70 |
+| `delivery-mixed-preservation` | 18 → 15 | 113,111 | 38 | 21 | 30.32 |
+| `delivery-mixed-corrected` | 20 → 17 | 149,190 | 40 | 21 | 49.25 |
+
+The mixed case used one Director, one Engineer and 13 verifier starts. The 13 cover three baselines, two gate recipes, one identification, six receipt assessments and independent acceptance. The forged quotation adds a planner, a verifier and two inventories. It keeps every physical test result. Skipped, uncompiled, control-only and non-discriminating evidence each stopped publication. The [discovery breakdown](../research/2026-12-22/evidence-reuse.md) still applies.
+
+An earlier four-way run under contention hit a fixture cleanup timeout and an unexpected Warden start. The controller now drains before the local node exits. The two-way run passed with unchanged timeouts and model budgets. At `5e64afbcd` the mixed, preservation, corrected and zero cases also passed together at four-way concurrency with 55 checks. No Warden started in that run. The mixed case used 113,796 prompt bytes. The earlier Warden trigger under competing load remains unexplained.
+
+The project dropped six old binding aliases while keeping the active stages, existing pins and mandatory gates. The controller now uses one manifest reader for the accepted base and ordered candidate release. The unused fallback that picked an individual step by kind is gone. Focused checks covered two commands of the same kind, a missing or malformed file, explicit contract steps and an unreadable candidate. Project preflight against `cc034942d` passed with zero issues. This pass added ten net lines of production Go excluding generated code and Journey fixtures. The savings so far are in model invocations and redundant interfaces. The full gate, production publication and independent review are still outstanding.
+
+Reproduce from the development environment with a fresh report directory.
+
+```sh
+export ORRERY_JOURNEY_OUTPUT="$(mktemp -d)"
+ORRERY_JOURNEY_PROOF=all go test -timeout 20m -parallel=2 -count=1 -v \
+  -run '^TestJourneys$/^(delivery-mixed(-control|-corrected|-zero|-skipped|-uncompiled|-preservation)?|delivery-existing|delivery-proposal|delivery-policy(-retry)?|witness-(retry|command|correction|forged|direct|ambiguous|token|pause)|blueprint-delivery|ordinary-restart|fleet-work|delivery-interruption-effect)$' \
+  ./internal/journeys/suite
+```
+
 ### What still needs work
 
 * The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller still owns complex fan-out. Autonomous delegation by one Engineer across arbitrary fleet members is unproven.
-* The mixed policy still requires 14 intermediate judgments before independent acceptance. Consolidating those judgments needs a proof that one investigation preserves the blind challenge, controls, distinct receipts, correction and invalidation guarantees. Keep the mixed negative cases and explicit obligations intact when doing that work.
+* The mixed policy still requires 12 intermediate judgments before independent acceptance. Consolidating those judgments needs a proof that one investigation preserves the blind challenge, controls, distinct receipts, correction and invalidation guarantees. Keep the mixed negative cases and explicit obligations intact when doing that work.
 * Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The prompt requests dispositions for prior findings without enforcing a structured disposition per finding.
 * This branch grew overall. Much of the added code exercises the new paths and their refusal cases. The removed work includes routine planner starts on direct assignments, unnecessary writer starts for eligible offers, predicted-output routing, routine recovery handoffs for clear defects, and duplicate repository path checks. Independent review and a cutover decision remain before production use.
