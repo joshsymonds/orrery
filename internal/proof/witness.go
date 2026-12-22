@@ -208,9 +208,7 @@ func (slot *WitnessSlot) validateBasis(scope *v1.ProofRecord_Scope) error {
 	if !slot.current(scope) {
 		return ErrStale
 	}
-	switch slot.Basis {
-	case Defect, Preservation, AlreadySatisfied, Direct, Absence:
-	default:
+	if !slot.Basis.known() {
 		return ErrInvalid
 	}
 	if slot.Claim != nil {
@@ -595,6 +593,23 @@ func (b *reviewSession) recover(run *WitnessRun, rec *v1.ProofRecord_Recovery, o
 
 func (b Basis) demonstratesChange() bool { return b == Defect || b == Direct }
 
+func (b Basis) known() bool {
+	switch b {
+	case Defect, Preservation, AlreadySatisfied, Direct, Absence:
+		return true
+	default:
+		return false
+	}
+}
+
+// expectedReport is what a basis requires of one report. Different means its
+// measurement must differ from the claim's literal.
+type expectedReport struct{ failure, different bool }
+
+func (b Basis) expects(red bool) expectedReport {
+	return expectedReport{failure: red && b == Defect, different: red && b.demonstratesChange()}
+}
+
 // UncoveredControl checks one candidate's sealed receipts. A task control
 // proves preservation only. Its change needs an independent observation.
 func UncoveredControl(claims []RecipeClaim) *RecipeClaim {
@@ -636,27 +651,82 @@ type ClaimExpectation struct {
 
 func (slot *WitnessSlot) validateClaim() error {
 	claim := slot.Claim
-	if !proto.Equal(claim.Receiver, slot.Receiver) || claim.ItemDigest == "" ||
-		strings.TrimSpace(claim.Conclusion) == "" ||
-		strings.TrimSpace(claim.Assertion) == "" ||
-		slot.Expected != claim.Assertion {
+	if !proto.Equal(claim.Receiver, slot.Receiver) || claim.ItemDigest == "" || slot.Expected != claim.Assertion {
 		return ErrInvalid
 	}
-	if slot.Basis != Direct && slot.Basis != Absence && len(claim.Tests) == 0 {
-		return ErrInvalid
-	}
-	for i, name := range claim.Tests {
-		if strings.TrimSpace(name) == "" || slices.Contains(claim.Tests[:i], name) {
-			return ErrInvalid
-		}
-	}
-	if gap := claim.LiteralGap(); gap != "" {
-		return fmt.Errorf("%s: %w", gap, ErrInvalid)
+	if err := claim.validate(slot.Basis); err != nil {
+		return err
 	}
 	if gap := pinnedLiteralGap(slot.Baseline.Expectation.GetExpectation().GetAssertion(), claim.Literal); gap != "" {
 		return fmt.Errorf("%s: %w", gap, ErrInvalid)
 	}
 	return nil
+}
+
+// validate checks the declaration itself. Its receiver and item digest matter
+// only where a task binds the evidence.
+func (c *ClaimExpectation) validate(basis Basis) error {
+	if strings.TrimSpace(c.Conclusion) == "" || strings.TrimSpace(c.Assertion) == "" {
+		return ErrInvalid
+	}
+	if basis != Direct && basis != Absence && len(c.Tests) == 0 {
+		return ErrInvalid
+	}
+	for i, name := range c.Tests {
+		if strings.TrimSpace(name) == "" || slices.Contains(c.Tests[:i], name) {
+			return ErrInvalid
+		}
+	}
+	if gap := c.LiteralGap(); gap != "" {
+		return fmt.Errorf("%s: %w", gap, ErrInvalid)
+	}
+	return nil
+}
+
+// CheckComparison checks existing before and after receipts against the claim.
+// Before is the isolated overlay's report for tests and the base receipt for a
+// direct observation. The caller establishes each receipt's command, revision,
+// completion and authority, and that a control accompanies a separate delta.
+// Whether the assertion is relevant remains the reviewer's judgment.
+func (c *ClaimExpectation) CheckComparison(
+	basis Basis,
+	before, after string,
+	beforeExit, afterExit int,
+	beforeQuote, afterQuote string,
+) error {
+	if c == nil || !basis.known() {
+		return ErrInvalid
+	}
+	if err := c.validate(basis); err != nil {
+		return err
+	}
+	if gaps := c.receiptGaps(before, beforeQuote, beforeExit, basis.expects(true)); len(gaps) > 0 {
+		return fmt.Errorf("before: %s: %w", strings.Join(gaps, "; "), ErrInvalid)
+	}
+	if gaps := c.receiptGaps(after, afterQuote, afterExit, basis.expects(false)); len(gaps) > 0 {
+		return fmt.Errorf("after: %s: %w", strings.Join(gaps, "; "), ErrInvalid)
+	}
+	return nil
+}
+
+func (c *ClaimExpectation) receiptGaps(report, quote string, exit int, want expectedReport) []string {
+	var gaps []string
+	if (exit != 0) != want.failure {
+		gaps = append(gaps, fmt.Sprintf("exit %d, claim requires failure=%t", exit, want.failure))
+	}
+	if gap := c.reportGap(report, want.failure); gap != "" {
+		gaps = append(gaps, gap)
+	}
+	if strings.TrimSpace(quote) == "" {
+		return append(gaps, "missing quote from the report")
+	}
+	if note, gap := c.observe(report, quote, nil, want.different); gap != "" {
+		if note != "" {
+			gap = note + ", " + gap
+		}
+		gaps = append(gaps, gap)
+	}
+	return gaps
 }
 
 func pinnedLiteralGap(text, literal string) string {
@@ -800,34 +870,46 @@ func (slot *WitnessSlot) checkReport(
 	}
 	claim := slot.reportClaim(found.Name)
 	report := string(run.Report)
-	failure := red && slot.Basis == Defect
+	want := slot.Basis.expects(red)
 	var gaps []string
-	if issue := run.executionGap(found, pair.Execution, failure); issue != "" {
+	if issue := run.executionGap(found, pair.Execution, want.failure); issue != "" {
 		gaps = append(gaps, issue)
 	}
-	if testGap := claim.reportGap(report, failure); testGap != "" {
+	if testGap := claim.reportGap(report, want.failure); testGap != "" {
 		gaps = append(gaps, testGap)
 	}
 	quote := ""
 	if finding != nil {
 		quote = finding.Observed
 	}
-	if claim.Literal != "" {
-		different := failure || red && slot.Basis == Direct
-		note, issue := slot.compareLiteral(report, claim.Literal, found, quote, different)
+	if slot.Claim != nil {
+		found = nil
+	}
+	note, issue := claim.observe(report, quote, found, want.different)
+	if note != "" {
 		pair.Assertion.Reason += "; " + note
-		if issue != "" {
-			gaps = append(gaps, issue)
-		}
-	} else if quote = strings.TrimSpace(quote); quote == "" || !strings.Contains(report, quote) {
-		gaps = append(
-			gaps,
-			"missing attributable observation: observed must be one contiguous quote from the linked report",
-		)
-	} else {
-		pair.Assertion.Reason += "; observed " + quote
+	}
+	if issue != "" {
+		gaps = append(gaps, issue)
 	}
 	return strings.Join(gaps, "; ")
+}
+
+// observe reads the claim's measurement, or the quoted observation when the
+// claim declares none. A non-nil member must also confirm the measurement.
+func (c *ClaimExpectation) observe(
+	report, quote string,
+	member *v1.ProofRecord_Member,
+	different bool,
+) (string, string) {
+	if c.Literal != "" {
+		return compareLiteral(report, c.Literal, member, quote, different)
+	}
+	quote = strings.TrimSpace(quote)
+	if quote == "" || !strings.Contains(report, quote) {
+		return "", "missing attributable observation: observed must be one contiguous quote from the linked report"
+	}
+	return "observed " + quote, ""
 }
 
 func (run *WitnessRun) executionGap(
@@ -850,7 +932,7 @@ func (run *WitnessRun) executionGap(
 	return ""
 }
 
-func (slot *WitnessSlot) compareLiteral(
+func compareLiteral(
 	report, target string,
 	member *v1.ProofRecord_Member,
 	quote string,
@@ -868,7 +950,7 @@ func (slot *WitnessSlot) compareLiteral(
 	if (value.text != target) != different {
 		return note, "measurement disagrees with expectation"
 	}
-	if slot.Claim == nil {
+	if member != nil {
 		if memberValue, issue := readLiteral(member.Reason, target); issue != "" || memberValue.text != value.text {
 			return note, "member reason does not confirm the measurement"
 		}
