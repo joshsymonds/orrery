@@ -309,13 +309,20 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 		// new commit to check. The second retry adds neither.
 		commands["accounting-capture"] += 2
 		commands["gate"]++
-		sc.Required = append(sc.Required, "retry-inputs", "unchanged-work")
+		name, verify := "unchanged-work", unchangedWork
+		if w.remeasure {
+			// The lead explicitly requested an independent sample at the returned commit.
+			commands["accounting-capture"]++
+			commands["gate"]++
+			name, verify = "fresh-sample", freshSample
+		}
+		sc.Required = append(sc.Required, "retry-inputs", name)
 		check := sc.Verdict
 		sc.Verdict = func(events []journeys.Event) []journeys.Check {
 			v, ok := readStalled(events)
 			return append(check(events),
 				journeys.Check{Name: "retry-inputs", Pass: ok && sameRetryInputs(events, v)},
-				journeys.Check{Name: "unchanged-work", Pass: ok && unchangedWork(events, v)},
+				journeys.Check{Name: name, Pass: ok && verify(events, v)},
 			)
 		}
 	}
@@ -364,6 +371,24 @@ func splitWithoutCredit(events []journeys.Event, v stalledView) bool {
 			return false
 		}
 		ids[string(e.Data)] = true
+	}
+	return true
+}
+
+func freshSample(events []journeys.Event, v stalledView) bool {
+	if !sameRetryInputs(events, v) ||
+		!reportOrder(events, "unchanged-retry-2", "sample-requested", "retry-red-2", "returned-2") {
+		return false
+	}
+	failures := v.failures()
+	first, again := failures[movedHead(events, "written-T6")], failures[movedHead(events, "returned-2")]
+	if len(first) != 1 || len(again) != 2 || len(failures) != 2 {
+		return false
+	}
+	for id := range first {
+		if again[id] {
+			return false
+		}
 	}
 	return true
 }

@@ -24,9 +24,10 @@ func TestDeliveryStalledSelection(t *testing.T) {
 		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission", "go-test-invocations", "warden-work",
 	}
 	for name, required := range map[string][]string{
-		"delivery-stalled":       common,
-		"delivery-stalled-all":   append(slices.Clone(common), "all-held", "split-no-credit"),
-		"delivery-stalled-retry": append(slices.Clone(common), "unchanged-work"),
+		"delivery-stalled":           common,
+		"delivery-stalled-all":       append(slices.Clone(common), "all-held", "split-no-credit"),
+		"delivery-stalled-retry":     append(slices.Clone(common), "unchanged-work"),
+		"delivery-stalled-remeasure": append(slices.Clone(common), "fresh-sample"),
 	} {
 		cases, err := selectCases("case-"+name, true)
 		if err != nil || len(cases) != 1 {
@@ -225,7 +226,7 @@ func failedStalled(t *testing.T, sc journeys.Scenario, events []journeys.Event) 
 func TestDeliveryStalledEvidence(t *testing.T) {
 	t.Parallel()
 	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
-	sc := deliveryStalled(detourStalled, true)
+	sc := deliveryStalled(detourStalled, retrySame)
 	if failed := failedStalled(t, sc, stalledExample(w).events(t)); len(failed) != 0 {
 		t.Fatalf("rejected one capture per commit: %v", failed)
 	}
@@ -419,7 +420,7 @@ func TestDeliveryStalledRequiresObservedBranch(t *testing.T) {
 	} {
 		events := stalledExample(w).events(t)
 		edit(&events[jointOne(events, jointNamed(observedReport))])
-		if !slices.Contains(failedStalled(t, deliveryStalled(detourStalled, true), events), "undelivered") {
+		if !slices.Contains(failedStalled(t, deliveryStalled(detourStalled, retrySame), events), "undelivered") {
 			t.Error("accepted a stall without observing both examples on the integrated revision")
 		}
 	}
@@ -510,4 +511,32 @@ func TestDeliveryStalledAll(t *testing.T) {
 	check("brief-blocker", false)
 	tr.branch.Revision = fanoutCommit("e")
 	check("renderer-integrated", false)
+}
+
+func TestDeliveryStalledRequiresFreshSample(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("case-delivery-stalled-remeasure", true)
+	if err != nil || len(cases) != 1 {
+		t.Fatalf("missing deliberate remeasurement: %v", err)
+	}
+	tr := stalledExample(&stalled{detour: &detour{reportVariant: detourStalled}})
+	sample := func(want bool) {
+		t.Helper()
+		for _, c := range cases[0].Verdict(tr.events(t)) {
+			if c.Name == "fresh-sample" {
+				if c.Pass != want {
+					t.Errorf("fresh sample=%t, want %t", c.Pass, want)
+				}
+				return
+			}
+		}
+		t.Fatal("no fresh-sample check")
+	}
+	run := "exited 1 at " + fanoutCommit("d") + " (check "
+	tr.brief = strings.Replace(tr.brief, run+stalledMoved+")", run+stalledMoved+")\n"+run+stalledAgain+")", 1)
+	sample(false)
+	tr.facts = slices.Insert(tr.facts, 10, wakeFact("sample-requested", ""))
+	sample(true)
+	tr.brief = strings.Replace(tr.brief, stalledAgain, stalledMoved, 1)
+	sample(false)
 }

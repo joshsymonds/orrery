@@ -64,7 +64,8 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		deliveryDetour(detourDailyRequired),
 		deliveryDetour(detourLong),
 		deliveryDetour(detourRepairs),
-		deliveryStalled(detourStalled, false), deliveryStalled(detourStalled, true), deliveryStalled(detourStalledAll, false),
+		deliveryStalled(detourStalled, ""), deliveryStalled(detourStalledAll, ""),
+		deliveryStalled(detourStalled, retrySame), deliveryStalled(detourStalled, retrySample),
 		witnessOmitted(),
 		witnessGateDoubt(),
 		queryCase(),
@@ -93,7 +94,8 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		return registry.Select(all, []string{
 			string(detourHappy), string(detourDailyRequired), "delivery-detour-extract", string(detourLong),
 			string(detourRepairs), string(detourRequired), string(detourRestart), policyCase, policyCase + "-retry",
-			string(detourStalled), string(detourStalledAll), string(detourStalled) + "-retry", "witness-retry",
+			string(detourStalled), string(detourStalledAll), string(detourStalled) + retrySame,
+			string(detourStalled) + retrySample, "witness-retry",
 		})
 	}
 	if explicit && proof == "private-delivery" {
@@ -273,7 +275,8 @@ func TestDeliveryRebuildSelection(t *testing.T) {
 	if !slices.Equal(names, []string{
 		"delivery-detour", "delivery-detour-daily-required", "delivery-detour-extract", "delivery-detour-long",
 		"delivery-detour-repairs", "delivery-detour-required", "delivery-detour-restart",
-		"delivery-policy", "delivery-policy-retry", "delivery-stalled", "delivery-stalled-all", "delivery-stalled-retry", "witness-retry",
+		"delivery-policy", "delivery-policy-retry", "delivery-stalled", "delivery-stalled-all",
+		"delivery-stalled-remeasure", "delivery-stalled-retry", "witness-retry",
 	}) {
 		t.Errorf("incomplete delivery rebuild comparison %v", names)
 	}

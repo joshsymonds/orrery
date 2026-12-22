@@ -34,20 +34,23 @@ const stalledFailure = "Keeping the last occurrence changes b, a, b into a, b. P
 // is captured. Neither retry touches the repair.
 type stalled struct {
 	*detour
-	retry                      bool
+	retry, remeasure           bool
 	rulings, recovery, returns atomic.Int32
 }
 
-func deliveryStalled(v reportVariant, retry bool) journeys.Scenario {
-	w := &stalled{retry: retry, detour: &detour{reportVariant: v, delivery: v.project()}}
+const (
+	retrySame   = "-retry"
+	retrySample = "-remeasure"
+)
+
+func deliveryStalled(v reportVariant, mode string) journeys.Scenario {
+	w := &stalled{retry: mode != "", remeasure: mode == retrySample, detour: &detour{reportVariant: v, delivery: v.project()}}
 	// Before a gate starts its scripts have not yet created the trace directory.
 	w.configure = func() error { return os.MkdirAll(gateEffects, 0o700) }
 	w.participant, w.finish = w.playStalled, w.finishStalled
 	sc := w.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(v), false, true, []string{"stalls"}
-	if retry {
-		sc.Name += "-retry"
-	}
+	sc.Name += mode
 	return w.checkStalled(sc)
 }
 
@@ -96,6 +99,12 @@ func (w *stalled) handBack(t *turn) (string, error) {
 		t.Structured = []byte(
 			`{"status":"done","decision":"rerun","writer":"implementer","reason":"The Planner asked for the same task again. Nothing in it changed."}`,
 		)
+		if w.remeasure && retries == 2 {
+			moveFact(t, "sample-requested", "")
+			t.Structured = []byte(
+				`{"status":"done","decision":"rerun","writer":"implementer","remeasure":true,"reason":"Measure the unchanged repair again to check whether the order varies."}`,
+			)
+		}
 		return string(t.Structured), nil
 	}
 	if n != 2*returns+1 {
