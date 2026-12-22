@@ -54,3 +54,24 @@ func TestCommissionGroupReviewOwner(t *testing.T) {
 		t.Fatal("credited one verifier attempt with both Changes")
 	}
 }
+
+func TestGroupHoldPublicationControls(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-publication", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range cases {
+		got = append(got, c.Name)
+	}
+	want := []string{
+		"commission-grouped", "commission-overlap", commissionCLI, "delivery-group-hold",
+		groupfailName, publishCutCase, publishLostCase,
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("publication cases %v, want %v", got, want)
+	}
+}
