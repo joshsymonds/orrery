@@ -42,8 +42,11 @@ func pairedRepairs() []pairedRepair {
 func (r pairedRepair) file() string { return r.name + ".go" }
 
 func (r pairedRepair) source(part string) string {
-	return fmt.Sprintf("package main\n\n// %[1]s returns its part of the greeting.\nfunc %[1]s() string {\n\treturn %[2]q\n}\n",
-		r.name, part)
+	return fmt.Sprintf(
+		"package main\n\n// %[1]s returns its part of the greeting.\nfunc %[1]s() string {\n\treturn %[2]q\n}\n",
+		r.name,
+		part,
+	)
 }
 
 // pairedDelivery is the greeting project with its defect split across both parts. The caller scripts the writers.
