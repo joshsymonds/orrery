@@ -26,3 +26,13 @@ Fable identified a second ambiguity. A manifest can resolve a source by digest w
 
 A new Plan changes the authority of the combination. Earlier proof-graph records stay with that Plan. The same-Plan controls do not authorize copying observations between Plans. Legacy after-release results identify the individual release. The Director still has to inspect the combination under [each Change's pinned requirements](../../designs.md).
 
+
+## A required destination returns
+
+The release in `delivery-destination` uses local worker processes and queues on a shared filesystem. Disconnect worker B after acceptance. Worker A installs its build while B has a queued revision and no active executable. The workers check fails, leaving step five stopped. A real Director decision to fulfill during this gap must be refused. The returning process installs its queue. The scripted owner requests resumption through the Director. The deployment log must show one more check and no repeated install command. Execute version, text and JSON checks on the controller and both workers before the final judgment.
+
+The red case at `a7727cf73` stopped when the Director learned of the outage. `b72c56000` adds the recovery. This is a process interruption, with no simulated network partition. The owner supplies the wake after reconnection. This case does not demonstrate an autonomous scheduled recheck. Resumption includes a fresh release review and both recipes under the existing policy.
+
+**Where the obligation lives.** The example project requires activation. A separate exploratory mutation made its check accept a queue entry. That allowed the scripted Director to fulfill without an installed build. The controller enforces the declared checks. The Director must assess the agreement against the evidence. At `428a4a933` the combined verification prompt calls out each required destination. The scripted responses cannot establish whether a live Director will make the right judgment.
+
+Orrery's own [step five](../../../.orrery/project.toml) accepts a queue entry. That proves the update was requested. The [D1 cutover](../../plans/delivery-rebuild.md#measurement-and-cutover) separately requires running-build and behavior observations. Keep that distinction when reporting a partially updated fleet. No change here expands the membership or deployment authority of an existing release.
