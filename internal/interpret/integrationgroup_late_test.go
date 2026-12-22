@@ -138,6 +138,7 @@ func TestIntegrationGroupSentBackAfterTheBranchMoved(t *testing.T) {
 	restartTake(&w, cutStore{Store: w.s})
 	w.pass()
 	w.requireAdvanced("plan/S3/integrate")
+ if n:=w.pending();n!=1{t.Fatalf("got %d wakes, want one to report the late correction",n)}
 
 	w.reaccept(2, next, w.commit(next, "b.go", "good\n"))
 	w.pass()

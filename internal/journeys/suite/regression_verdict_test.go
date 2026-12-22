@@ -203,7 +203,7 @@ func TestRegressionVerdict(t *testing.T) {
 			x.record.Releases[2].Passed, x.record.Releases[2].End = true, "engine_restarted"
 		}},
 		"old candidate credited": {"attributed-histories", func(x *regressionExample) { x.record.Releases[0].Passed = true }},
-		"old candidate released": {"corrected-release", func(x *regressionExample) { x.approved, x.record.Released = c2, c2 }},
+		"old candidate released": {"corrected-release", func(x *regressionExample) { x.record.Released = c2 }},
 		"last still regressed":   {"corrected-release", func(x *regressionExample) { x.runs["C3"].Stderr = "ready\n" }},
 	} {
 		t.Run(name, func(t *testing.T) {
