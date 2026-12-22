@@ -1306,14 +1306,10 @@ func (d ProofStageDriver) RunBinding(
 	due []string,
 	rows []proof.StageProgress,
 ) error {
-	var discovery proof.StageDiscovery
-	switch binding.Stage {
-	case releaseStage, fulfillmentStage, TaskGate, TaskBaseline:
-		discovery = d.NewInventory().StageDiscovery
-		if inv, ok := discovery.(*RecipeInventory); ok {
-			d.immediate = inv
-		}
-	}
+	// Only a direct drive can use this inventory for its immediate reservation.
+	// prepareSelections drops it before waiting, restoring or asking a model.
+	discovery := d.NewInventory().StageDiscovery
+	d.immediate, _ = discovery.(*RecipeInventory)
 	run, err := d.PrepareBinding(ctx, auth, spec, binding, pin, claim, due, rows, discovery)
 	if err != nil {
 		return err
