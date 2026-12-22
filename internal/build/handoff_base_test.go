@@ -271,7 +271,11 @@ func handoffWithdrawn(t *testing.T, settle func(*passFixture) string, waiting bo
 		f.setBuild(build)
 		view := View{Epic: passEpic, Task: f.task(), NewBase: stored}
 		ladderClimbExecuteView(f, view, decideWait(view))
-		if got := f.task(); got.Build.Stage != StageOrchestrate || !strings.Contains(got.Build.Failure, withdrawn) {
+		if got := f.task(); got.Build.Stage != StageOrchestrate || !strings.Contains(got.Build.Failure, withdrawn) ||
+			!strings.Contains(
+				got.Build.Failure,
+				"cannot integrate",
+			) || !strings.Contains(got.Build.Failure, "planner") {
 			t.Fatalf("want the resume handed to the orchestrator naming %s, got %+v", withdrawn, got.Build)
 		}
 	} else {
@@ -296,7 +300,9 @@ func handoffWithdrawn(t *testing.T, settle func(*passFixture) string, waiting bo
 	}
 	if len(task.Versions) != 1 || task.Versions[0].Deliverable == nil ||
 		!strings.Contains(*task.Versions[0].Deliverable, withdrawn) ||
-		!strings.Contains(*task.Versions[0].Deliverable, stored) {
+		!strings.Contains(*task.Versions[0].Deliverable, stored) ||
+		!strings.Contains(*task.Versions[0].Deliverable, "cannot integrate") ||
+		!strings.Contains(*task.Versions[0].Deliverable, "needs_context") {
 		t.Errorf("versions %+v, want the next writer told of %s and %s", task.Versions, withdrawn, stored)
 	}
 }
