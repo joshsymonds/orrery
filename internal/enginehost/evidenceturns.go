@@ -225,9 +225,10 @@ func (l *captureLane) grant() {
 
 // retire removes the capture worktree at key on host once nothing needs it: no capture at its commit is queued or running,
 // no hold keeps it, and no captured brief at its commit is open. While any of those holds, the worktree is left in place,
-// and the next capture end or hold release at the commit that finds none of them holding removes it.
+// and the next capture end or hold release at the commit that finds none of them holding removes it. The removal ends with
+// ctx, and with Close, since its host may never answer.
 func (c *Captures) retire(ctx context.Context, host hostexec.Host, key captureTurnKey) error {
-	open, err := c.store.CountOpenBriefsAt(ctx, key.repository, key.commit)
+	open, err := c.store.CountOpenBriefsAt(context.WithoutCancel(ctx), key.repository, key.commit)
 	if err != nil {
 		return fmt.Errorf("count open briefs at %s: %w", key.commit, err)
 	}
@@ -235,22 +236,32 @@ func (c *Captures) retire(ctx context.Context, host hostexec.Host, key captureTu
 		return nil
 	}
 	path := captureWorktreePath(c.captures.worktrees, key.repository, key.commit)
+	removeCtx, cancel := cancelOnClose(ctx, c.shut)
+	defer cancel()
 	return c.turns.removeIfIdle(key, func() error {
-		return removeStepWorktree(ctx, host, key.repository, path)
+		return removeStepWorktree(removeCtx, host, key.repository, path)
 	})
 }
 
 // retireWorktree retires the worktree capture ran in, once the briefs of capture are settled. A failure is logged, and the
-// worktree is left: the next capture at its commit reuses it, and a later end at that commit retires it.
-func (c *Captures) retireWorktree(ctx context.Context, capture store.Capture) {
+// worktree is left: the next capture at its commit reuses it, and a later end at that commit retires it. It reports whether
+// the retirement ran its course, which one that failed once Close was called did not.
+func (c *Captures) retireWorktree(ctx context.Context, capture store.Capture) bool {
 	ctx = context.WithoutCancel(ctx)
 	name, host, err := hostOfRecord(ctx, c.store, c.hosts, capture.Epic, capture.Host)
 	if err == nil {
 		key := captureTurnKey{host: name, repository: capture.Repository, commit: capture.Commit}
 		err = c.retire(ctx, host, key)
 	}
-	if err != nil {
-		c.logger.WarnContext(ctx, "capture worktree not retired", "capture", capture.ID, "err", err)
+	if err == nil {
+		return true
+	}
+	c.logger.WarnContext(ctx, "capture worktree not retired", "capture", capture.ID, "err", err)
+	select {
+	case <-c.shut:
+		return false
+	default:
+		return true
 	}
 }
 
@@ -269,7 +280,8 @@ func (c *Captures) epicHostNamed(ctx context.Context, epic string) (string, host
 
 // WorktreeAt returns the path of the capture worktree of epic's repository at commit, on the host the epic is stored on,
 // and adds it when it is absent. It does not wait for a turn, since it only reads the worktree. The release function gives
-// the hold up, and then removes the worktree once nothing else needs it (see retire).
+// the hold up, and then removes the worktree once nothing else needs it (see retire). ctx covers the release too: the
+// gatherers' Close ends it and waits for the release, so a removal that went on without it would hold the shutdown.
 func (c *Captures) WorktreeAt(ctx context.Context, epic, commit string) (string, func(), error) {
 	row, err := c.store.Epic(ctx, epic)
 	if err != nil {
@@ -290,7 +302,7 @@ func (c *Captures) WorktreeAt(ctx context.Context, epic, commit string) (string,
 	}
 	release := func() {
 		c.turns.unhold(key)
-		if retireErr := c.retire(context.WithoutCancel(ctx), host, key); retireErr != nil {
+		if retireErr := c.retire(ctx, host, key); retireErr != nil {
 			c.logger.WarnContext(ctx, "worktree not retired", "epic", epic, "commit", resolved, "err", retireErr)
 		}
 	}
