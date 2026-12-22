@@ -63,6 +63,7 @@ dir=$(dirname "$0")
 while read -r old new ref; do
     [[ $ref == CHANGE_REF && $old != "$new" && $old != 0000000000000000000000000000000000000000 ]] || continue
     [[ $new != 0000000000000000000000000000000000000000 ]] || continue
+    printf '%s %s\n' "$old" "$new" >>"$dir/advances"
     mkdir "$dir/claimed" 2>/dev/null || exit 0
     exec 3<>"$dir/release"
     printf '%s %s\n' "$old" "$new" >"$dir/moved"
