@@ -2,12 +2,14 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
@@ -127,6 +129,117 @@ func TestAssignmentRefusedAtProposal(t *testing.T) {
 	}
 }
 
+// beginAssigned accepts plan with every execution prepared.
+func beginAssigned(t *testing.T, s *Store, plan *v1.DeliveryPlan) {
+	t.Helper()
+	begin := &v1.DeliveryDecideRequest{
+		Contract: graphContractID, Version: 1, Plan: 1, Action: "begin", Reason: "Deliver both",
+	}
+	if _, err := s.DecideDelivery(t.Context(), begin, "owner", "", epicCreated(),
+		executionRows(t, plan.GetChanges()...), emptyDeliveryStage); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// directTask returns the one task of an assigned Change that no planner has touched.
+func directTask(t *testing.T, s *Store, id, phase string) ChangeTask {
+	t.Helper()
+	row := executionHead(t, s, id, phase)
+	if len(row.Turns) != 0 || len(row.Tasks) != 1 || row.Tasks[0].Seq != 1 || row.Tasks[0].Turn != 0 {
+		t.Fatalf("%s: turns %+v, tasks %+v", id, row.Turns, row.Tasks)
+	}
+	return row.Tasks[0]
+}
+
+func TestAssignmentCreatesTaskAtAcceptance(t *testing.T) {
+	t.Parallel()
+	s := graphStore(t)
+	request := graphProposal()
+	extra := &enginev1.EvidenceItem{
+		Kind: "capture", Capture: []string{"scripts/bench"}, Limit: 60, Judge: "reviewer",
+		Conclusion: "The interface stays fast.", BaselineShows: "ok",
+	}
+	assignChange(t, request.Proposed.Changes[0], func(spec *enginev1.EpicContract) {
+		spec.Requirements[1].Item.Conclusion = "The server half answers."
+		spec.Assignment.AdditionalEvidence = []*enginev1.EvidenceItem{extra}
+	})
+	beginAssigned(t, s, decideGraph(t, s, request).GetPlan())
+
+	task := directTask(t, s, graphFirstID, phaseAccepted)
+	if task.Status != "open" || task.Writer != "implementer" || task.WriterReason != "One small interface." ||
+		task.Gate != "check" || !slices.Equal(task.Files, []string{"api.go", "api_test.go"}) ||
+		!slices.Equal(task.TestChanges, []string{"api_test.go"}) ||
+		!slices.Equal(task.Requirements, []string{"R3", "R7"}) {
+		t.Fatalf("task differs from the assignment: %+v", task)
+	}
+	if task.Evidence.Conclusion != "The interface answers." || len(task.AdditionalEvidence) != 2 ||
+		task.AdditionalEvidence[0].Conclusion != "The server half answers." ||
+		!evidence.Current(task.AdditionalEvidence[1], EvidenceItemOf(extra)) {
+		t.Fatalf("proofs = %+v, %+v", task.Evidence, task.AdditionalEvidence)
+	}
+	// Only the unassigned Change asks for a planner.
+	states, err := s.PlanStates(t.Context())
+	if err != nil || len(states) != 1 || states[0].Epic != graphSecondID {
+		t.Fatalf("pending planning = %+v, %v", states, err)
+	}
+	// An intervention still reaches a planner, which finds the task in place.
+	if err = s.KickEpic(t.Context(), graphFirstID, "Look again", Maker{By: MakerOwner}, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := s.ClaimTurn(t.Context(), graphFirstID, epicCreated())
+	if err != nil || turn.Seq != 1 {
+		t.Fatalf("intervention turn = %+v, %v", turn, err)
+	}
+	if row := executionHead(t, s, graphFirstID, phaseAccepted); len(row.Tasks) != 1 || row.Tasks[0].Turn != 0 {
+		t.Fatalf("intervention changed the assignment: %+v", row.Tasks)
+	}
+}
+
+func TestHeldAssignmentKeepsCurrentEvidenceAndBase(t *testing.T) {
+	t.Parallel()
+	s := graphStore(t)
+	request := graphProposal()
+	first, held := request.Proposed.Changes[0], request.Proposed.Changes[1]
+	candidate := strings.Repeat("c", 40)
+	limit := func(seconds int64) {
+		assignChange(t, held, func(spec *enginev1.EpicContract) {
+			spec.Assignment.Candidate = candidate
+			spec.Requirements[0].Item.Limit = seconds
+		})
+	}
+	limit(60)
+	beginAssigned(t, s, decideGraph(t, s, request).GetPlan())
+	// The base moves when the hold ends, so the task cannot quote the accepted one.
+	task := directTask(t, s, graphSecondID, PhaseHeld)
+	if task.Evidence.Limit != 60 || !strings.Contains(task.Deliverable, candidate) ||
+		strings.Contains(task.Deliverable, held.GetBase()) {
+		t.Fatalf("held task = %+v", task)
+	}
+
+	request.Plan, request.Action, request.Reason = 1, "revise", "The joined check needs longer"
+	request.Body = strings.ReplaceAll(graphAgreement, "Shared interface", "Published interface")
+	first.Specification = strings.ReplaceAll(first.Specification, "Shared interface", "Published interface")
+	limit(90)
+	decideGraph(t, s, request)
+	if task = directTask(t, s, graphSecondID, PhaseHeld); task.Evidence.Limit != 90 {
+		t.Fatalf("held task kept replaced evidence: %+v", task.Evidence)
+	}
+
+	if err := s.EndEpic(t.Context(), graphFirstID, phaseReleased, "Shipped", nil, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	holds, err := s.HeldEpics(t.Context())
+	if err != nil || len(holds) != 1 {
+		t.Fatalf("holds = %+v, %v", holds, err)
+	}
+	if err = s.StartHeldEpic(t.Context(), holds[0], "new-head", "it shipped", epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	if task = directTask(t, s, graphSecondID, phaseAccepted); task.Evidence.Limit != 90 {
+		t.Fatalf("started task = %+v", task)
+	}
+}
+
 func TestAssignmentBindsStartedExecution(t *testing.T) {
 	t.Parallel()
 	s := graphStore(t)
@@ -136,13 +249,7 @@ func TestAssignmentBindsStartedExecution(t *testing.T) {
 	if got, err := s.Assignment(t.Context(), graphFirstID); !errors.Is(err, ErrNoAssignment) || got != nil {
 		t.Fatalf("a proposal commissioned work: %v, %v", got, err)
 	}
-	begin := &v1.DeliveryDecideRequest{
-		Contract: graphContractID, Version: 1, Plan: 1, Action: "begin", Reason: "Deliver both",
-	}
-	if _, err := s.DecideDelivery(t.Context(), begin, "owner", "", epicCreated(),
-		executionRows(t, plan.GetChanges()...), emptyDeliveryStage); err != nil {
-		t.Fatal(err)
-	}
+	beginAssigned(t, s, plan)
 	want, err := s.Assignment(t.Context(), graphFirstID)
 	if err != nil || want.GetWriter() != "implementer" {
 		t.Fatalf("started assignment = %v, %v", want, err)

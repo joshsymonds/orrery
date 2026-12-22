@@ -112,7 +112,10 @@ func insertExecution(
 			break
 		}
 	}
-	if err := insertEpic(ctx, queries, row); err != nil {
+	if err := insertEpicRow(ctx, queries, row); err != nil {
+		return err
+	}
+	if err := startExecutionWork(ctx, queries, row, change); err != nil {
 		return err
 	}
 	if err := queries.SetEpicNumber(
@@ -171,6 +174,9 @@ func retainExecution(
 		return projectErr
 	}
 	if head.Phase == PhaseHeld {
+		if refreshErr := refreshHeldAssignment(ctx, db, change); refreshErr != nil {
+			return refreshErr
+		}
 		return writeDeliveryHold(ctx, db, change, revision.plan)
 	}
 	for _, edge := range change.GetAfter() {

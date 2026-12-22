@@ -312,8 +312,16 @@ func (s *Store) CreateContractEpic(ctx context.Context, row ChangeRow, version i
 	})
 }
 
-// insertEpic stores row with queries, as CreateEpic stores it. An id already stored is ErrEpicExists.
+// insertEpic stores row with queries, as CreateEpic stores it, with the trigger that asks for its first planner turn.
 func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
+	if err := insertEpicRow(ctx, queries, row); err != nil {
+		return err
+	}
+	return insertTrigger(ctx, queries, row.ID, createdTriggerID, createdTriggerCause, row.Created)
+}
+
+// insertEpicRow stores row and its sections, and no work. An id already stored is ErrEpicExists.
+func insertEpicRow(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
 	stored, err := queries.CountEpic(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("count epic %s: %w", row.ID, err)
@@ -339,10 +347,10 @@ func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) er
 	if err = insertWorkflowNodes(ctx, queries, row); err != nil {
 		return fmt.Errorf("insert workflow nodes of epic %s: %w", row.ID, err)
 	}
-	return insertTrigger(ctx, queries, row.ID, createdTriggerID, createdTriggerCause, row.Created)
+	return nil
 }
 
-// The trigger a created epic starts with: id `created` for cause `epic created`.
+// The trigger an epic that needs planning starts with: id `created` for cause `epic created`.
 const (
 	createdTriggerID    = "created"
 	createdTriggerCause = "epic created"
