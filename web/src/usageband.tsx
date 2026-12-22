@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 
 import { Icon, StateGlyph } from "./glyphs";
 import { type BandRow, dollarsText, type LastCell, levelOf, type SpendTotals, type WindowDraw } from "./usagemodel";
+import { inUsageBand, nodeSubscription } from "./usagequotaview";
 import type { QuotaRowView, QuotaView, QuotaWindowView, UsageTableInput } from "./usagequotaview";
 
 // The hue class of each window column, in the order of windowClaims: 5h, 7d, and Fable for 7d_oi.
@@ -80,6 +81,8 @@ export function snapshotView(quota?: QuotaView): QuotaView | undefined {
 }
 
 export function providerName(provider: string): string {
+  if (provider === "antigravity") return "Antigravity";
+  if (provider === "muse") return "Muse Code";
   return provider === "claude" ? "Claude" : provider === "codex" ? "Codex" : provider;
 }
 
@@ -96,6 +99,7 @@ function provenance(row: QuotaRowView): string {
 
 function quotaName(row: QuotaRowView, view: QuotaView): string {
   const provider = providerName(row.provider);
+  if (nodeSubscription(row.provider)) return [provider, row.label, "used"].join(" · ");
   if (row.kind === "source") {
     const source = provenance(row);
     const duplicate = view.rows.some((other) => other.kind === "source" && other.key !== row.key &&
@@ -126,8 +130,8 @@ function value(window: QuotaWindowView, detail: boolean): string {
 }
 
 export function quotaSummary(view: QuotaView): string {
-  if (view.rows.length && view.rows.every(row => row.kind === "source")) return [quotaNotice(view), "Unattributed readings"].filter(Boolean).join(" · ");
-  return [quotaNotice(view), ...view.rows.filter(row => row.kind === "account").map((row) => [quotaName(row, view),
+  if (view.rows.length && !view.rows.some(inUsageBand)) return [quotaNotice(view), "Unattributed readings"].filter(Boolean).join(" · ");
+  return [quotaNotice(view), ...view.rows.filter(inUsageBand).map((row) => [quotaName(row, view),
     row.windows.map((window) => value(window, false)).join(" · "), markers(row)].filter(Boolean).join(" "))]
     .filter(Boolean).join("; ");
 }
@@ -164,30 +168,37 @@ const quotaColumns = {
 };
 
 function AccountBand({ view }: { view: QuotaView }): JSX.Element {
-  const accounts = view.rows.filter(row => row.kind === "account");
+  const accounts = view.rows.filter(inUsageBand);
   return (
     <span class="quota-list">
       {quotaNotice(view)}
       {Array.from(new Set(accounts.map(row => row.provider)), provider => {
         const group = accounts.filter(row => row.provider === provider);
         const claude = provider === "claude";
-        const columns = (claude ? quotaColumns.claude : quotaColumns.codex).filter(column =>
+        const subscription = nodeSubscription(provider);
+        const columns = subscription ? Array.from(new Set(group.flatMap(row => row.windows.map(w => w.claim))))
+          .sort().map(claim => ({
+            claim, label: claim === "current" ? "Current" : claim === "weekly" ? "Weekly" : claim,
+            hue: claim === "weekly" ? "d7" : "d5",
+          })) : (claude ? quotaColumns.claude : quotaColumns.codex).filter(column =>
           group.some(row => row.windows.some(w => w.claim === column.claim)));
         return (
           <span key={provider} class={`quota-group ${provider}`} data-columns={columns.length}>
             <span class="quota-head">
-              <span>{providerName(provider)}</span>
+              <span>{providerName(provider)}{subscription && " · used"}</span>
               {columns.map(({ claim, label, hue }) => (
                 <span key={claim} class={hue}>{label}</span>
               ))}
               <span>Resets</span>
             </span>
             {group.map(row => {
-              const reset = row.windows.find(w => w.claim === (claude ? "7d" : "primary"))?.reset;
+              const reset = subscription ? row.windows.map(w => w.reset).filter((v): v is number => typeof v === "number")
+                .sort((a, b) => a - b)[0] : row.windows.find(w => w.claim === (claude ? "7d" : "primary"))?.reset;
               return (
                 <span class="quota-row" key={row.key}>
-                  <strong class={row.isDefault || row.current ? "active" : ""} title={quotaName(row, view)}>
-                    {accountName(row, view)}
+                  <strong class={row.kind === "account" && (row.isDefault || row.current) ? "active" : ""} title={quotaName(row, view)}>
+                    {row.kind === "account" ? accountName(row, view) : row.label}
+                    {subscription && !row.unavailable && row.windows.every(w => w.freshness === "No reading yet") && <small>No reading yet</small>}
                     {markers(row) && <small>{markers(row)}</small>}
                   </strong>
                   {columns.map(({ claim, hue }) => {
@@ -195,7 +206,7 @@ function AccountBand({ view }: { view: QuotaView }): JSX.Element {
                     if (!w) return <span key={claim} class="quota-empty">—</span>;
                     const percent = quotaPercent(w);
                     const level = w.limited ? "crit" : percent === null ? "" : levelOf(percent);
-                    const duration = claude ? "" : w.label.split(" ")[1];
+                    const duration = provider === "codex" ? w.label.split(" ")[1] : "";
                     const reading = percent !== null ? percent + "%" : w.freshness === "Expired" ? "Expired" :
                       w.freshness === "No reading yet" ? "—" : w.status ?? "—";
                     return (
@@ -220,7 +231,7 @@ function AccountBand({ view }: { view: QuotaView }): JSX.Element {
 
 export function QuotaRows({ view, now, detail = false }: { view: QuotaView; now: number; detail?: boolean }): JSX.Element {
   if (!detail) return <AccountBand view={view} />;
-  const sources = view.rows.filter(row => row.kind === "source");
+  const sources = view.rows.filter(row => !inUsageBand(row));
   const renderRow = (row: QuotaRowView) => (
     <span class="quota-row" key={row.key}>
       <strong>{quotaName(row, view)}</strong>{" "}
@@ -245,7 +256,7 @@ export function QuotaRows({ view, now, detail = false }: { view: QuotaView; now:
   return (
     <div class="quota-list detail">
       {quotaNotice(view)}
-      {view.rows.filter(row => row.kind === "account").map(renderRow)}
+      {view.rows.filter(inUsageBand).map(renderRow)}
       {sources.length > 0 && (
         <details class="quota-sources">
           <summary>Unattributed readings ({sources.length})</summary>

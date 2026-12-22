@@ -17,16 +17,24 @@ import (
 
 // Harness identifiers used in roles, the session store and launch requests.
 const (
-	HarnessClaude = "claude"
-	HarnessCodex  = "codex"
+	HarnessClaude      = "claude"
+	HarnessCodex       = "codex"
+	HarnessAntigravity = "antigravity"
+	HarnessMuse        = "muse"
 )
 
+// Bridged providers speak their native protocol to the node's held adapter.
+func Bridged(h string) bool { return h == HarnessAntigravity || h == HarnessMuse }
+
+// Native sessions keep a provider thread separate from Claude transcript IDs.
+func Native(h string) bool { return h == HarnessCodex || Bridged(h) }
+
 // ErrBadHarness reports an absent or unknown harness in a role or launch request.
-var ErrBadHarness = errors.New("session harness must be " + HarnessClaude + " or " + HarnessCodex)
+var ErrBadHarness = errors.New("session harness must be " + HarnessClaude + ", codex, antigravity or muse")
 
 // CheckHarness validates an explicit harness selection. Callers decide when a default applies.
 func CheckHarness(harness string) error {
-	if harness != HarnessClaude && harness != HarnessCodex {
+	if harness != HarnessClaude && !Native(harness) {
 		return ErrBadHarness
 	}
 	return nil

@@ -229,7 +229,7 @@ func TestToolTableStepMarkedToolsAreTheTwelveStepTools(t *testing.T) {
 
 	marked := stepMarkedNames(table)
 	want := []string{
-		"step_start", "step_status", "step_result", "step_check", "step_list", "step_stop", "step_resume",
+		"model_list", "step_start", "step_status", "step_result", "step_check", "step_list", "step_stop", "step_resume",
 		"change_get", "evidence_capture", "evidence_attach", "evidence_captures", "evidence_leave", "evidence_get",
 		"evidence_list", "machine_now", "machine_history", "command_metrics", "failure_list", "failure_get",
 		"command_start", "command_wait", "command_result",

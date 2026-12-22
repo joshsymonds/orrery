@@ -148,7 +148,7 @@ func launchOptions(launch *fleetv1.Launch) (*fleetv1.LaunchSpec, error) {
 	case spec != nil && native != nil:
 		return nil, errors.New("node: launch names two specs")
 	case native != nil:
-		if native.GetHarness() != roles.HarnessCodex {
+		if !roles.Native(native.GetHarness()) {
 			return nil, fmt.Errorf("node: unsupported native harness %q", native.GetHarness())
 		}
 		return native, nil
@@ -207,13 +207,22 @@ type codexLauncher interface {
 func (a *Agent) launchDetached(ctx context.Context, spec holderhost.Spec) error {
 	var sess interface{ Detach() error }
 	var err error
-	if spec.Harness == roles.HarnessCodex {
+	switch {
+	case roles.Bridged(spec.Harness):
+		local, ok := a.cfg.Holders.(interface {
+			LaunchBridge(context.Context, holderhost.Spec) (*holder.Process, error)
+		})
+		if !ok {
+			return fmt.Errorf("node: this host cannot launch %s", spec.Harness)
+		}
+		sess, err = local.LaunchBridge(ctx, spec)
+	case spec.Harness == roles.HarnessCodex:
 		local, ok := a.cfg.Holders.(codexLauncher)
 		if !ok {
 			return errors.New("node: this host cannot launch Codex")
 		}
 		sess, err = local.LaunchCodex(ctx, spec)
-	} else {
+	default:
 		sess, err = a.cfg.Holders.Launch(ctx, spec)
 	}
 	if err != nil {

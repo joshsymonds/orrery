@@ -2,6 +2,8 @@
 export const harnesses = [
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
+  { id: "antigravity", name: "Google Antigravity" },
+  { id: "muse", name: "Meta Muse Code" },
 ];
 
 type Engine = { harness?: string; model?: string };

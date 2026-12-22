@@ -231,6 +231,36 @@ class WorkspaceTest {
         rule.runOnIdle { assertEquals(second, book.selected) }
     }
 
+    @Test fun compactLimitsShowOneRowPerProviderIncludingIdleNodeSubscriptions() {
+        val base = workspaceQuota()
+        val (claude, codex) = base.rows
+        fun source(provider: String, seat: String?, percent: Int): QuotaRow {
+            val key = seat ?: "node"
+            return codex.copy(
+                identity = QuotaIdentity(provider, QuotaKeyKind.Source, key),
+                sources = listOf(QuotaSource(key, "native", "studio", seat)),
+                current = null, isDefault = null,
+                windows = listOf(codex.windows.last().copy(percent = percent)),
+            )
+        }
+        val other = claude.copy(identity = claude.identity.copy(key = "other"), current = false,
+            isDefault = true, windows = emptyList())
+        val quota = base.copy(rows = listOf(
+            other, claude, source("codex", null, 99), codex,
+            source("antigravity", "Claude and GPT models", 92),
+            source("antigravity", "Gemini Models", 17), source("muse", null, 0),
+        ))
+        val groups = quota.providerLimits()
+        assertEquals(listOf("claude", "codex", "antigravity", "muse"), groups.map { it.provider })
+        assertEquals(listOf(1, 0, 1, 0), groups.map { it.extra })
+        assertEquals(417600L, groups.first().next)
+        rule.setContent { OrreryTheme { LimitStrip(quota, emptyList(), 0) {} } }
+        for (text in listOf("Claude +1", "Codex", "Gemini +1", "17%", "Muse", "0%")) {
+            rule.onNodeWithText(text).assertIsDisplayed()
+        }
+        rule.onNodeWithText("92%").assertDoesNotExist()
+    }
+
     @Test fun compactLimitsUseTheNextReportedResetAndOpenDetails() {
         val quota = workspaceQuota()
         assertEquals(listOf(417600L, 5580L), quota.providerLimits().map { it.next })

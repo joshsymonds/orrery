@@ -12,6 +12,12 @@ import kotlin.math.roundToInt
 internal enum class QuotaKeyKind { Account, Source }
 
 internal data class QuotaIdentity(val provider: String, val kind: QuotaKeyKind, val key: String)
+internal val QuotaIdentity.nodeSubscription: Boolean
+    get() = provider == "antigravity" || provider == "muse"
+
+internal val QuotaIdentity.showInUsageBand: Boolean
+    get() = kind == QuotaKeyKind.Account || nodeSubscription
+
 internal data class QuotaSource(val key: String, val kind: String, val host: String?, val seat: String?)
 internal data class QuotaClaim(val claim: String, val period: String?)
 
@@ -143,7 +149,12 @@ internal class QuotaCache : UsageQuota {
         val storedId = row.storedAccountId.takeIf { verified && it.isNotEmpty() }
         QuotaRow(
             identity = id,
-            label = if (verified) row.label else "Account unknown",
+            label = when {
+                verified -> row.label
+                id.nodeSubscription -> row.sourcesList.flatMap { listOf(it.seat, it.host) }
+                    .filter { it.isNotEmpty() }.joinToString(" · ")
+                else -> "Account unknown"
+            },
             sources = row.sourcesList.map {
                 QuotaSource(it.key, it.kind, if (it.hasHost()) it.host else null, if (it.hasSeat()) it.seat else null)
             },

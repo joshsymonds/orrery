@@ -24,11 +24,11 @@ type Line struct {
 // its init line lists, in the same order. Agents is nil when the init line has no agents field, and Tools is
 // nil when it has no tools field.
 type Started struct {
-	Model          string
-	SessionID      string
-	PermissionMode string
-	Agents         []string
-	Tools          []string
+	Model          string   `json:"model"`
+	SessionID      string   `json:"sessionId"`
+	PermissionMode string   `json:"permissionMode"`
+	Agents         []string `json:"agents"`
+	Tools          []string `json:"tools"`
 }
 
 func (Started) isEvent() {}
@@ -37,10 +37,10 @@ func (Started) isEvent() {}
 // the content block within that message, and ParentToolUseID the tool call of the subagent that streams
 // it, empty for the main conversation.
 type TextDelta struct {
-	MessageID       string
-	Index           int
-	ParentToolUseID string
-	Text            string
+	MessageID       string `json:"messageId"`
+	Index           int    `json:"index"`
+	ParentToolUseID string `json:"parentToolUseId"`
+	Text            string `json:"text"`
 }
 
 func (TextDelta) isEvent() {}
@@ -93,20 +93,20 @@ const (
 // block carries its text and never its signature. APIError is the API error the block's message carries, such as
 // "invalid_request" on a refused prompt, and is empty when the message carries none.
 type Block struct {
-	Action          ToolAction
-	Kind            BlockKind
-	Role            string
-	MessageID       string
-	ParentToolUseID string
-	Text            string
-	ToolUseID       string
-	Name            string
-	Input           json.RawMessage
-	Content         json.RawMessage
-	IsError         bool
-	Added           int64
-	Removed         int64
-	APIError        string
+	Action          ToolAction      `json:"action"`
+	Kind            BlockKind       `json:"kind"`
+	Role            string          `json:"role"`
+	MessageID       string          `json:"messageId"`
+	ParentToolUseID string          `json:"parentToolUseId"`
+	Text            string          `json:"text"`
+	ToolUseID       string          `json:"toolUseId"`
+	Name            string          `json:"name"`
+	Input           json.RawMessage `json:"input"`
+	Content         json.RawMessage `json:"content"`
+	IsError         bool            `json:"isError"`
+	Added           int64           `json:"added"`
+	Removed         int64           `json:"removed"`
+	APIError        string          `json:"apiError"`
 }
 
 func (Block) isEvent() {}
@@ -261,8 +261,8 @@ const (
 // Lifecycle reports the state a queued prompt reached: CommandUUID is the prompt's uuid, which is the write id the
 // session sent it under, and State is the state the wire gives. A canceled or discarded prompt counts as answered.
 type Lifecycle struct {
-	CommandUUID string
-	State       LifecycleState
+	CommandUUID string         `json:"commandUuid"`
+	State       LifecycleState `json:"state"`
 }
 
 func (Lifecycle) isEvent() {}
@@ -278,15 +278,15 @@ func (Lifecycle) isEvent() {}
 // those prompts as the turns that follow. It is 0 for a replayed turn end, which answers nothing the
 // session sent.
 type TurnEnded struct {
-	Subtype          string
-	IsError          bool
-	TerminalReason   string
-	Result           string
-	StructuredOutput json.RawMessage
-	Origin           string
-	Answered         []string
-	Error            string
-	Unanswered       int
+	Subtype          string          `json:"subtype"`
+	IsError          bool            `json:"isError"`
+	TerminalReason   string          `json:"terminalReason"`
+	Result           string          `json:"result"`
+	StructuredOutput json.RawMessage `json:"structuredOutput"`
+	Origin           string          `json:"origin"`
+	Answered         []string        `json:"answered"`
+	Error            string          `json:"error"`
+	Unanswered       int             `json:"unanswered"`
 }
 
 func (TurnEnded) isEvent() {}

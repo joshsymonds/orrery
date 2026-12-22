@@ -185,11 +185,19 @@
     }
   },
   {
+    "name": "model_list",
+    "description": "List Antigravity and Muse Code models on this node. Use the exact ID with harness and model in step_start.",
+    "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
+  },
+  {
     "name": "step_start",
     "description": "Start a step: an agent working in a workspace. Returns the step id and next. host names the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A step of a change keeps the change's host, so a host that names another is refused. The step's end arrives in this conversation as an orrery-event of kind step_end.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "harness": {"type": "string", "description": "For an ad hoc assignment instead of agent: antigravity (Gemini) or muse (Ember). Use model_list on the target node for IDs."},
+        "model": {"type": "string", "description": "Exact provider ID for harness. Omit for its default."},
+        "effort": {"type": "string"},
         "agent": {
           "type": "string"
         },

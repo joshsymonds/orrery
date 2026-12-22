@@ -14,6 +14,8 @@ func TestDirectorResumeAfterHarnessChange(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ saved, current, want, thread string }{
 		{"codex", "claude", "codex", "native-thread"},
+		{"antigravity", "claude", "antigravity", "native-thread"},
+		{"muse", "codex", "muse", "native-thread"},
 		{"claude", "codex", "claude", "claude-session"},
 		{"", "codex", "claude", "claude-session"},
 	} {
@@ -38,7 +40,7 @@ func TestDirectorResumeAfterHarnessChange(t *testing.T) {
 				Model:   "original",
 			}
 			change := store.EngineChanges{ClaudeSession: new("claude-session")}
-			if tc.saved == roles.HarnessCodex {
+			if roles.Native(tc.saved) {
 				change = store.EngineChanges{NativeThread: new("native-thread")}
 			}
 			if err := m.writer.Commit(

@@ -1,7 +1,9 @@
 package enginehost
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -65,10 +67,14 @@ func (s *stepService) StartStep(
 	// The host the call arrived as is the one hostrelay admitted its connection as, and the host the request names is its
 	// host field. A call that names no host and arrived as none leaves both empty, and the epic, the default or the
 	// Steps' own host takes it.
+	agent, agents, schema, err := stepAssignment(req.Msg)
+	if err != nil {
+		return nil, err
+	}
 	id, err := s.steps.Start(ctx, StepStart{
-		Agent:      req.Msg.GetAgent(),
+		Agent: agent, Agents: agents,
 		Prompt:     req.Msg.GetPrompt(),
-		Schema:     req.Msg.GetSchema(),
+		Schema:     schema,
 		Workspace:  req.Msg.GetWorkspace(),
 		Revision:   req.Msg.GetRevision(),
 		ReadOnly:   req.Msg.GetReadOnly(),
@@ -88,6 +94,49 @@ func (s *stepService) StartStep(
 		return nil, stepCommandError(err)
 	}
 	return connect.NewResponse(&v1.StartStepResponse{Id: id}), nil
+}
+
+// stepAssignment persists an explicit provider selection as an inline role
+// so a respawn uses the original instructions, model and effort.
+func stepAssignment(req *v1.StartStepRequest) (agent, agents, schema string, assignErr error) {
+	agent, schema = req.GetAgent(), req.GetSchema()
+	h := req.GetHarness()
+	if h == "" && req.Model == "" && req.Effort == "" {
+		return agent, "", schema, nil
+	}
+	if !roles.Bridged(h) || agent != "" || checkModel(req.Model) != nil || checkModel(req.Effort) != nil {
+		return "", "", "", errors.Join(connect.NewError(
+			connect.CodeInvalidArgument,
+			errors.New("choose a named agent or an antigravity or muse harness with optional model and effort"),
+		))
+	}
+	agent = "orrery-" + h
+	var instructions string
+	if schema == "" {
+		instructions = fmt.Sprintf(
+			"Return status %q when the assignment is complete, or a different status if blocked. Put your answer or explanation in result.",
+			cmp.Or(req.DoneValue, stepDefaultDone),
+		)
+	}
+	if !req.ReadOnly {
+		instructions += fmt.Sprintf(
+			" Commit the assigned changes in this worktree before reporting completion. Only change these owned paths: %q.",
+			req.OwnedPaths,
+		)
+	}
+	def, err := json.Marshal(
+		map[string]roles.Inline{
+			agent: {Prompt: instructions, Harness: h, Model: req.Model, Effort: req.Effort},
+		},
+	)
+	if err != nil {
+		return "", "", "", fmt.Errorf("encode provider assignment: %w", err)
+	}
+	agents = string(def)
+	if schema == "" {
+		schema = `{"type":"object","properties":{"status":{"type":"string"},"result":{"type":"string"}},"required":["status","result"],"additionalProperties":false}`
+	}
+	return agent, agents, schema, nil
 }
 
 func (s *stepService) StopStep(

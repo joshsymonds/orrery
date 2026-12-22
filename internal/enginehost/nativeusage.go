@@ -11,9 +11,26 @@ import (
 // recordNativeUsage writes before the holder cursor advances. Only the attached driver identifies
 // the harness. Gateway requests are already accounted for, even when they use the very same model.
 func (m *Manager) recordNativeUsage(ctx context.Context, live *liveSession, event session.Event) {
-	if m.nativeUsage != nil {
-		m.writeNativeUsage(ctx, m.nativeUsage, live, event)
+	if m.nativeUsage == nil {
+		return
 	}
+	if u, ok := event.(session.TurnUsage); ok && live.sess != nil && roles.Bridged(live.sess.Harness) {
+		s := ledger.Start{
+			Context:         live.id,
+			Directory:       live.dir,
+			StartedAt:       m.now().Unix(),
+			RequestedModel:  live.model,
+			ReasoningEffort: live.effort,
+		}
+		if live.step {
+			s.AgentID, s.AgentType = live.id, live.agent
+		}
+		if err := m.nativeUsage.RecordCompletion(ctx, live.sess.Harness, live.hostName, s, u); err != nil {
+			m.logger.WarnContext(ctx, "record provider usage", "session", live.id, "err", err)
+		}
+		return
+	}
+	m.writeNativeUsage(ctx, m.nativeUsage, live, event)
 }
 
 type nativeWriter interface {

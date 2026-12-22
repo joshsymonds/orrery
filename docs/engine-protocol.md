@@ -305,10 +305,15 @@ The `initialize` reply carries the server's instructions. They are the text stor
 
 Every successful tool result is one text block. It is JSON (`stepmcp.textResult`), except that `step_result`, `step_check`, `step_list`, `change_get`, `plan_get`, `plan_decide`, `design_stage` and `evidence_get` return compact text (`stepmcp.renderStepResult`, `stepmcp.renderStepCheck`, `stepmcp.renderStepList`, `stepmcp.epicGetText`, `stepmcp.designStageText`, `stepmcp.evidenceGetText`), `design_guide` returns the contract stage's rules (`stepmcp.designGuideHandler`), and the change and contract write tools return a text acknowledgement (`stepmcp.ackResult`; see [Change writes](#change-writes)). Every argument object refuses unknown keys, so a misspelt key is an error (`stepmcp.decodeArguments`; `stepmcp.decodeProto`).
 
+#### model_list
+
+Pass an empty object for the [Antigravity and Muse Code catalogs](provider-sessions.md) on the node running MCP. Each provider returns its exact model IDs and any display names, or an availability error. Read-only sessions receive a snapshot taken at launch.
+
 #### step_start
 
 Arguments (`stepmcp.startArgs`). Required: `prompt` and `workspace` (`stepmcp.startArgs`). Optional:
 
+- `harness` selects `antigravity` or `muse` in place of a named `agent`. Use `model` for the exact ID from `model_list` and optionally `effort`. A start with a harness defaults to a schema with string fields `status` and `result`.
 - `revision`: the commit the step starts at. Empty means HEAD (`proto/orrery/engine/v1/step.proto: StartStepRequest.revision`).
 - `doneValue`: the status the done return carries. Empty means `done` (`proto/orrery/engine/v1/step.proto: StartStepRequest.done_value`).
 - `readOnly`: a read-only step runs in a detached worktree removed when it ends (`proto/orrery/engine/v1/step.proto: StartStepRequest.read_only`).
@@ -321,7 +326,7 @@ Arguments (`stepmcp.startArgs`). Required: `prompt` and `workspace` (`stepmcp.st
 
 `gate` and `gateLimitSeconds` are not arguments. A call that names either one is refused as an unknown key (`stepmcp.decodeArguments`). The gate's limit is the one its definition gives (see [Gate files](contract.md#gate-files)).
 
-`schema` is a JSON object argument, not a string; the server sends its JSON text to `StartStep` (`stepmcp.schemaText`, `stepmcp.startHandler`). `prompt` and `workspace` must be non-empty (`stepmcp.startHandler`). `agent` and `schema` may be left out of the call. The service refuses an empty `agent` or `schema` unless the start names an agent gate (`enginehost.checkStep`, `enginehost.Steps.resolveStart`). A start that names an agent gate by `gateName` must be `readOnly` and leave `agent`, `schema` and `doneValue` empty, since the gate supplies them (`enginehost.agentGateStart`; see [Agent gates](contract.md#agent-gates)).
+`schema` is a JSON object argument, not a string; the server sends its JSON text to `StartStep` (`stepmcp.schemaText`, `stepmcp.startHandler`). `prompt` and `workspace` must be non-empty (`stepmcp.startHandler`). `agent` and `schema` may be left out of the call. The service refuses an empty `agent` or `schema` unless the start selects a harness or names an agent gate (`enginehost.checkStep`, `enginehost.Steps.resolveStart`). A start that names an agent gate by `gateName` must be `readOnly` and leave `agent`, `schema` and `doneValue` empty, since the gate supplies them (`enginehost.agentGateStart`; see [Agent gates](contract.md#agent-gates)).
 
 Result: `{"id": "<step id>", "next": "<text>"}`, returned once the step's row exists (`stepmcp.startHandler`; `proto/orrery/engine/v1/step.proto: Steps.StartStep`). `next` says that the step runs in the background, that its end arrives as an `<orrery-event>` of kind `step_end`, and not to poll for it (`stepmcp.startedNext`). A refused start returns the refusal and no id.
 

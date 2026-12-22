@@ -150,6 +150,15 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 	}
 	return []Tool{
 		{
+			Name:        "model_list",
+			Step:        true,
+			Description: "List Antigravity and Muse Code models on this node. Use the exact ID with harness and model in step_start.",
+			InputSchema: json.RawMessage(
+				`{"type":"object","properties":{},"required":[],"additionalProperties":false}`,
+			),
+			Handler: modelList,
+		},
+		{
 			Name: "step_start",
 			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
@@ -224,6 +233,9 @@ const startedNext = "The step runs in the background. Its end arrives in this co
 
 // startArgs is the arguments of step_start. A step's workspace and prompt are required; the rest are optional.
 type startArgs struct {
+	Harness    string          `json:"harness,omitempty"    jsonschema:"For an ad hoc assignment instead of agent: antigravity (Gemini) or muse (Ember). Use model_list on the target node for IDs."`
+	Model      string          `json:"model,omitempty"      jsonschema:"Exact provider ID for harness. Omit for its default."`
+	Effort     string          `json:"effort,omitempty"`
 	Agent      string          `json:"agent,omitempty"`
 	Prompt     string          `json:"prompt"`
 	Workspace  string          `json:"workspace"`
@@ -361,7 +373,7 @@ func startHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolH
 		err = rpcretry.Do(ctx, clock, rpcretry.NeverConnected, func(callCtx context.Context) error {
 			var callErr error
 			started, callErr = steps.StartStep(callCtx, connect.NewRequest(&v1.StartStepRequest{
-				Agent:      args.Agent,
+				Agent: args.Agent, Harness: args.Harness, Model: args.Model, Effort: args.Effort,
 				Prompt:     args.Prompt,
 				Schema:     schema,
 				Workspace:  args.Workspace,

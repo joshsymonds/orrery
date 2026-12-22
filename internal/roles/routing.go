@@ -38,6 +38,10 @@ func (p Routing) Implementation(name string) string { return cmp.Or(p.Writer, na
 
 // Route selects native Codex for the controller's ChatGPT registry and explicit GPT IDs.
 func (p Routing) Route(harness, model string) (string, string, error) {
+	// Antigravity also offers GPT IDs under its own subscription.
+	if Bridged(harness) {
+		return harness, model, nil
+	}
 	if p.Models != nil {
 		if native := p.Models[model]; native != "" {
 			return HarnessCodex, native, nil
