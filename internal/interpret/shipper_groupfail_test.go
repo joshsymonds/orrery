@@ -63,7 +63,7 @@ func TestGroupFailureReturnsToShipper(t *testing.T) {
 	before := nodeGit(t, origin, "rev-parse", "main")
 	combined := w.fakes.checks.calls[0].Revision
 	for _, c := range slices.Clone(w.fakes.checks.calls) {
-		w.endCheck(c.ID, 1, "", interactionFailure)
+		w.endCheck(c.ID, 1, "", strings.Repeat("irrelevant", 3000)+"\n"+interactionFailure)
 	}
 	w.pass()
 	for id := range tips {
@@ -78,6 +78,9 @@ func TestGroupFailureReturnsToShipper(t *testing.T) {
 	if len(calls) != 2 || calls[1].Role != "shipper" {
 		t.Fatalf("no fresh Shipper judgment after the interaction failed, %d starts: %s", len(calls), w.logs)
 	}
+	if strings.Count(calls[1].Prompt, interactionFailure) != 1 || strings.Contains(calls[1].Prompt, strings.Repeat("irrelevant", 500)) {
+		t.Error("Shipper received duplicate or unbounded command output")
+	}
 	for _, fact := range []string{combined, interactionFailure} {
 		if !strings.Contains(calls[1].Prompt, fact) {
 			t.Errorf("the Shipper is not told %q:\n%s", fact, calls[1].Prompt)
@@ -91,5 +94,28 @@ func TestGroupFailureReturnsToShipper(t *testing.T) {
 	if w.flowOf(releaseSecondEpic).Epic.Phase != "released" ||
 		nodeGit(t, origin, "rev-parse", "main") != tips[releaseSecondEpic] {
 		t.Fatalf("the chosen contribution did not publish alone: %s", w.logs)
+	}
+}
+
+// The merge step and Git revision survive a change in Director. Receipts
+// issued to the old Director cannot be presented as a current refusal.
+func TestGroupFailureObsoleteAgreement(t *testing.T) {
+	w, _, _ := launchGroupGates(t)
+	for _, c := range w.fakes.checks.calls {
+		w.endCheck(c.ID, 1, "", interactionFailure)
+	}
+	ledger, ok := w.runner.proofStages.StageService.(shippingLedger)
+	if !ok {
+		t.Fatal("missing shipping ledger")
+	}
+	ledger.spec.Actor = "successor"
+	w.pass()
+	for _, c := range w.fakes.steps.calls[1:] {
+		if c.Role == "shipper" && strings.Contains(c.Prompt, interactionFailure) {
+			t.Fatal("previous Director's receipts reported as a fresh group refusal")
+		}
+	}
+	if len(w.fakes.checks.calls) != 2 {
+		t.Fatal("stale receipts triggered replacement gates")
 	}
 }
