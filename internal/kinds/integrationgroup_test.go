@@ -55,14 +55,20 @@ func TestIntegrationGroupBatchTakesWholeGroups(t *testing.T) {
 			want:  []int64{1, 2, 3},
 		},
 		{
-			name:  "a split peer is replaced by its descendants",
-			tasks: []store.ChangeTask{grouped(1, taskDone, ""), grouped(2, store.TaskSplit, ""), grouped(4, taskDone, ""), grouped(5, taskOpen, ""), unrelated},
-			want:  []int64{3},
+			name: "a split peer is replaced by its descendants",
+			tasks: []store.ChangeTask{
+				grouped(1, taskDone, ""), grouped(2, store.TaskSplit, ""), grouped(4, taskDone, ""),
+				grouped(5, taskOpen, ""), unrelated,
+			},
+			want: []int64{3},
 		},
 		{
-			name:  "every descendant done completes the group",
-			tasks: []store.ChangeTask{grouped(1, taskDone, ""), grouped(2, store.TaskSplit, ""), grouped(4, taskDone, ""), grouped(5, taskDone, "")},
-			want:  []int64{1, 4, 5},
+			name: "every descendant done completes the group",
+			tasks: []store.ChangeTask{
+				grouped(1, taskDone, ""), grouped(2, store.TaskSplit, ""), grouped(4, taskDone, ""),
+				grouped(5, taskDone, ""),
+			},
+			want: []int64{1, 4, 5},
 		},
 		{
 			name:  "a peer that ended as a gap holds the contribution",
