@@ -1867,6 +1867,13 @@ func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck
 	if key != "" {
 		i := slices.IndexFunc(r.failures, func(sent store.StepLoopFailure) bool { return sent.Key == key })
 		if i >= 0 {
+			// A repeated premature handoff while a child is working
+			// is a wait. Its end is already owed to this session.
+			if len(failures) == 1 && slices.ContainsFunc(checks, func(c store.StepCheck) bool {
+				return !c.OK && c.Name == stepLoopDelegatesName
+			}) && r.awaitingWork(ctx, nil) {
+				return true
+			}
 			reason := stepLoopRepeatReason(round, r.failures[i].Round, moved, r.writing, tree, failures)
 			r.finish(ctx, stepLoopEndChecksFailed, "", reason)
 			return false

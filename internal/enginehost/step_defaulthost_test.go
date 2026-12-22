@@ -240,3 +240,36 @@ func TestStepStartDefaultHostEpicHostKept(t *testing.T) {
 		t.Errorf("refused Start returned id %q, want none", otherID)
 	}
 }
+
+func TestDelegateKeepsAuthorizedPlacementAndAssignment(t *testing.T) {
+	t.Parallel()
+	f := newDefaultHostRig(t, "b")
+	a := defaultHostWorkspace(t, f.fleet, "a")
+	b := defaultHostWorkspace(t, f.fleet, "b")
+	created := time.Unix(turnStarted, 0)
+	if err := f.st.CreateEpic(t.Context(), store.ChangeRow{
+		ID: defaultHostEpic, Repository: a, Host: "a", Created: created, Changed: created,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	start := stepStartWriting(a)
+	start.Role, start.Epic, start.Task, start.Unjudged = guidanceRoleImplementer, defaultHostEpic, "T1", true
+	engineer, err := f.steps.Start(t.Context(), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := stepStartWriting(b)
+	child.Caller.Session, child.Host = engineer, "b"
+	id, err := f.steps.Start(t.Context(), child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.st.Step(t.Context(), id)
+	if err != nil || row.Host != "b" || row.Epic != defaultHostEpic || row.Task != "T1" || !row.Unjudged {
+		t.Fatalf("contributor %s on %q for %q/%q unjudged %v: %v", id, row.Host, row.Epic, row.Task, row.Unjudged, err)
+	}
+	child.Epic = defaultHostEpic
+	if _, err = f.steps.Start(t.Context(), child); err == nil {
+		t.Fatal("accepted an explicit Change host mismatch")
+	}
+}

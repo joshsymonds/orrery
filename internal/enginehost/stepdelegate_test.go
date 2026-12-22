@@ -113,6 +113,17 @@ func TestEngineerHandoffWaitsForDelegates(t *testing.T) {
 		t.Fatalf("end %q, check %+v; want both running delegates named", row.End, check)
 	}
 
+	run.Return(done)
+	stepStartAwait(t, engineOf(f.steps, run), "another early handoff", func() bool {
+		row := f.status(t, engineer)
+		return slices.ContainsFunc(row.Checks, func(c store.StepCheck) bool {
+			return c.Round == 2 && c.Name == stepLoopDelegatesName
+		}) || row.End != ""
+	})
+	if end := f.status(t, engineer).End; end != "" || len(f.sessions.continuedIDs()) != 1 {
+		t.Fatalf("repeated handoff ended Engineer %q while contributors are working", end)
+	}
+
 	for _, id := range []string{child, nested} {
 		if err := f.steps.Stop(t.Context(), id); err != nil {
 			t.Fatal(err)

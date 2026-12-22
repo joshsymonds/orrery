@@ -30,9 +30,16 @@ func (s *Steps) scopeDelegate(ctx context.Context, start StepStart) (StepStart, 
 	if start.Caller == (store.EpicCaller{}) {
 		return start, "", nil
 	}
-	id, _, err := s.store.CallerSession(ctx, start.Caller)
+	id, found, err := s.store.CallerSession(ctx, start.Caller)
 	if err != nil {
 		return StepStart{}, "", fmt.Errorf("resolve caller of step: %w", err)
+	}
+	if !found {
+		name := start.Caller.Session
+		if name == "" {
+			name = fmt.Sprintf("server %q pane %s", start.Caller.Server, start.Caller.Pane)
+		}
+		return StepStart{}, "", fmt.Errorf("%w: %s", ErrNoCaller, name)
 	}
 	for id != "" {
 		row, readErr := s.store.Step(ctx, id)
@@ -54,7 +61,7 @@ func (s *Steps) scopeDelegate(ctx context.Context, start StepStart) (StepStart, 
 				"%w: engineer %s works on task %s of change %s, not task %q of change %q; omit epic and task to use its own",
 				ErrDelegate, row.ID, row.Task, row.Epic, start.Task, start.Epic)
 		}
-		start.Epic, start.Task = row.Epic, row.Task
+		start.Epic, start.Task, start.Unjudged = row.Epic, row.Task, true
 		return start, row.ID, nil
 	}
 	return start, "", nil

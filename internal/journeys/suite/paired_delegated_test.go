@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
@@ -26,14 +27,23 @@ const (
 	delegatedReturned = "delegated-returned-" // Engineer: the step whose end was delivered to it.
 	delegatedObserved = "delegated-observed-" // Observer: the published commit, its parent and its paths.
 
-	delegatedDir    = "/work/delegated"
+	delegatedDir    = "/work"
 	delegatedAsk    = "Delegated contribution: "
 	delegatedEnd    = `kind="step_end"`
 	delegatedSchema = `{"type":"object","properties":{"status":{"type":"string"},"commit":{"type":"string"}},` +
 		`"required":["status","commit"]}`
 )
 
-func delegatedWorkspace(r pairedRepair) string { return filepath.Join(delegatedDir, r.name) }
+func delegatedHost(r pairedRepair) string {
+	if r.name == "opening" {
+		return "worker-a"
+	}
+	return "worker-b"
+}
+
+func delegatedWorkspace(r pairedRepair) string {
+	return filepath.Join(delegatedDir, delegatedHost(r), r.name)
+}
 
 // pairedDelegated is the paired delivery whose one Engineer hands each repair to a step it starts itself. Both run at
 // once in linked worktrees the Engineer made. The Engineer stays open while they run, as any step with open children
@@ -48,6 +58,7 @@ type pairedDelegated struct {
 func deliveryPairedDelegated() journeys.Scenario {
 	w := &pairedDelegated{delivery: pairedDelivery(), steps: map[string]string{}, ended: map[string]bool{}}
 	w.participant = w.delegatedTurn
+	w.fleet, w.propose = true, director.CommissionPaired
 	finish := w.finish
 	w.finish = func(ctx context.Context, rec journeys.Recorder) error {
 		if err := finish(ctx, rec); err != nil {
@@ -68,12 +79,11 @@ func deliveryPairedDelegated() journeys.Scenario {
 }
 
 // delegatedCommands is the exact work. The contributors run under the Engineer's own writer role, so its counts hold
-// one Engineer and two contributors. Each contributor's return is also judged once, as any commissioned step's is.
+// one Engineer and two contributors. The Engineer assesses each contribution before merging.
 func delegatedCommands(events []journeys.Event) map[string]int {
-	b := ordinaryCommands(events)
+	b := assignmentCommands(events)
 	b["start/implementer"] = 3
 	b["prompt/implementer"] = 5 // The assignment, one end per contribution, and each contributor's brief.
-	b["start/step-judge"], b["prompt/step-judge"] = 2, 2
 	b["implementer/git"] = 18   // Ten by the Engineer and four by each contributor.
 	b["implementer/tee"] = 3    // The CLI example and each repair.
 	b["implementer/orrery"] = 9 // Its own status, then each contribution's start, status, commit and owned check.
@@ -121,7 +131,7 @@ func (w *pairedDelegated) delegate(t *turn) error {
 	}
 	for _, r := range pairedRepairs() {
 		out, startErr := delegatedTool(t, "step_start", map[string]any{
-			"agent": workflow.Writer, "workspace": delegatedWorkspace(r), "revision": head,
+			"agent": workflow.Writer, "host": delegatedHost(r), "workspace": delegatedWorkspace(r), "revision": head,
 			"ownedPaths": []string{r.file()}, "schema": json.RawMessage(delegatedSchema),
 			"purpose": "Correct " + r.name,
 			"prompt": fmt.Sprintf("%s%s. In this worktree make %s() in %s return %q. Change and commit only that file. "+
@@ -152,7 +162,8 @@ func (w *pairedDelegated) delegate(t *turn) error {
 // contribute is one contributor's turn. Neither writes until both are running, so a controller that ran them one
 // after the other could not finish the delivery.
 func contribute(ctx context.Context, t *turn, own pairedRepair) ([]byte, error) {
-	moveFact(t, delegatedHeld+own.name, t.Caller)
+	t.rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: delegatedHeld + own.name,
+		Role: t.role, Attempt: t.Attempt, Host: t.Host, Outcome: "ok", Data: []byte(t.Caller)})
 	for _, r := range pairedRepairs() {
 		if err := awaitReport(ctx, t, delegatedHeld+r.name); err != nil {
 			return nil, err
@@ -331,7 +342,7 @@ func delegatedContributions(events []journeys.Event) bool {
 		}
 		held, commit := facts[delegatedHeld], facts[delegatedCommit]
 		step := string(facts[delegatedStarted].Data)
-		if step == "" || steps[step] || string(held.Data) != step || string(facts[delegatedReturned].Data) != step ||
+		if held.Host != delegatedHost(r) || step == "" || steps[step] || string(held.Data) != step || string(facts[delegatedReturned].Data) != step ||
 			facts[delegatedStarted].Attempt != engineer || facts[delegatedReturned].Attempt != engineer ||
 			held.Attempt == "" || attempts[held.Attempt] || commit.Attempt != held.Attempt ||
 			string(facts[delegatedObserved].Data) != delegatedContribution(string(commit.Data), base, r.file()) ||
@@ -346,7 +357,7 @@ func delegatedContributions(events []journeys.Event) bool {
 }
 
 // delegatedDecisions requires the ordinary sequence of decisions once the delegation is set aside: the contributors'
-// processes, the judgments of their returns and the Engineer's turns on their ends. delegatedCommands counts those.
+// processes and the Engineer's turns on their ends. delegatedCommands counts those.
 func delegatedDecisions(events []journeys.Event) bool {
 	contributor := map[string]bool{}
 	for _, e := range events {
@@ -362,14 +373,14 @@ func delegatedDecisions(events []journeys.Event) bool {
 				strings.Contains(string(e.Data), delegatedEnd) {
 				ends[e.ID] = true
 			}
-			if contributor[e.Attempt] || e.Role == "step-judge" ||
+			if contributor[e.Attempt] ||
 				e.Kind == journeys.Prompt && (ends[e.ID] || ends[e.Cause]) {
 				continue
 			}
 		}
 		kept = append(kept, e)
 	}
-	return ordinaryDecisions(kept)
+	return deliveryDecisions(kept, "director", "implementer", "verifier", "director")
 }
 
 // delegatedTrace is a correct delegation inside pairedTrace's correct delivery.
@@ -379,6 +390,12 @@ func delegatedTrace() []journeys.Event {
 	fact := func(name, attempt, data string) journeys.Event {
 		e := wakeFact(name, data)
 		e.Role, e.Attempt = workflow.Writer, attempt
+		if name == "delegated-held-opening" {
+			e.Host = "worker-a"
+		}
+		if name == "delegated-held-closing" {
+			e.Host = "worker-b"
+		}
 		return e
 	}
 	return slices.Concat(paired[:1], []journeys.Event{
@@ -437,6 +454,7 @@ func TestDeliveryPairedDelegatedContributions(t *testing.T) {
 	}
 	base := string(good[0].Data)
 	for name, edit := range map[string]func([]journeys.Event) []journeys.Event{
+		"same member":               set("delegated-held-opening", func(e *journeys.Event) { e.Host = "worker-b" }),
 		"one after the other":       after("delegated-held-closing", "delegated-commit-opening"),
 		"candidate before a return": after("delegated-returned-opening", pairedWritten),
 		"written by the Engineer":   set("delegated-held-opening", func(e *journeys.Event) { e.Attempt = "writer" }),
@@ -478,10 +496,9 @@ func TestDeliveryPairedDelegatedDecisions(t *testing.T) {
 	trace := func(reviewer ...journeys.Event) []journeys.Event {
 		return slices.Concat(
 			[]journeys.Event{model("director", "d")}, ask("director", "d", "deliver"),
-			[]journeys.Event{model("planner", "p")}, ask("planner", "p", "plan"),
+
 			[]journeys.Event{model(workflow.Writer, "writer")}, ask(workflow.Writer, "writer", "implement"),
 			[]journeys.Event{model(workflow.Writer, "first"), held}, ask(workflow.Writer, "first", delegatedAsk),
-			[]journeys.Event{model("step-judge", "j")}, ask("step-judge", "j", "judge"),
 			ask(workflow.Writer, "writer", `<orrery-event kind="step_end" id="step:step-1">`),
 			reviewer, ask("director", "d", "judge the delivery"),
 		)

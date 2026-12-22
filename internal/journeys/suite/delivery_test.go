@@ -70,10 +70,18 @@ func (d *delivery) scenario() journeys.Scenario {
 						return nil, err
 					}
 				}
+				if d.fleet {
+					return fixture.StartFleetProject(ctx, rec, d.files)
+				}
 				return fixture.StartProject(ctx, rec, d.files)
 			})
 		},
 		Actor: func(ctx context.Context, rec journeys.Recorder) error {
+			if d.fleet {
+				if err := fleetWorkReady(ctx, rt); err != nil {
+					return err
+				}
+			}
 			if err := d.rememberOrigin(ctx); err != nil {
 				return err
 			}
@@ -236,6 +244,7 @@ func (rt *runtime) verifyPublication(ctx context.Context, rec journeys.Recorder)
 }
 
 type delivery struct {
+	fleet                      bool
 	observation                bool
 	initial                    atomic.Pointer[string]
 	farewell                   string // Replaces the correct farewell.go; see farewellSource.

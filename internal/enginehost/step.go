@@ -114,7 +114,7 @@ const stepDefaultModelLimit = 60 * time.Minute
 //
 // Unjudged, set, ends a done return that passes its checks done with no Haiku judge call, for a caller whose own gates
 // judge the step's work. The row stores it, so a re-adopted step is not judged either. It is Go-only, as ReturnCheck
-// is, so a step started through the Steps service is judged as before.
+// is, so callers cannot suppress a judge. An Engineer assesses its own delegates.
 //
 // TriageGate, set on a writing step, asks the Steps' GateTriage about each failed gate of the step's done returns before
 // the round is sent back (see stepRun.triageGate). The row stores it, so a re-adopted step is asked too. A step with no
@@ -542,14 +542,21 @@ func stepSessionHost(hostName, own string) string {
 // engineer's epic and task (see scopeDelegate), and one whose engineer ends meanwhile is stopped and refused.
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
-	if err := s.checkStart(ctx, start); err != nil {
+	if err := checkStepStart(start); err != nil {
 		return "", err
 	}
+	placement := start
 	start, engineer, err := s.scopeDelegate(ctx, start)
 	if err != nil {
 		return "", err
 	}
-	hostName, host, err := s.startHost(ctx, start)
+	// A delegate keeps its previously authorized explicit placement. With
+	// no host request it follows the assignment, even on a fleet whose
+	// default is elsewhere. An explicit Change still pins its own host.
+	if placement.Host == "" {
+		placement.Epic = start.Epic
+	}
+	hostName, host, err := s.startHost(ctx, placement)
 	if err != nil {
 		return "", err
 	}
@@ -585,6 +592,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
 		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
+		Delegated:  engineer != "",
 		TriageGate: start.TriageGate, Scratch: start.Scratch,
 	}, start)
 	cfg := stepRunConfig{
@@ -1063,35 +1071,6 @@ func checkStepStart(start StepStart) error {
 		}
 	}
 	return nil
-}
-
-// checkStart reports whether start may be started: checkStepStart must pass, and then checkCaller must allow its caller.
-func (s *Steps) checkStart(ctx context.Context, start StepStart) error {
-	if err := checkStepStart(start); err != nil {
-		return err
-	}
-	return s.checkCaller(ctx, start.Caller)
-}
-
-// checkCaller reports whether caller may start a step. The zero caller is an in-process start and is always allowed. A
-// caller that names a sessions row is allowed, and one that names no row is refused with an error matching ErrNoCaller,
-// since the step's end would have nowhere to go. A read error is returned wrapped.
-func (s *Steps) checkCaller(ctx context.Context, caller store.EpicCaller) error {
-	if caller == (store.EpicCaller{}) {
-		return nil
-	}
-	_, found, err := s.store.CallerSession(ctx, caller)
-	if err != nil {
-		return fmt.Errorf("resolve caller of step: %w", err)
-	}
-	if found {
-		return nil
-	}
-	name := caller.Session
-	if name == "" {
-		name = fmt.Sprintf("server %q pane %s", caller.Server, caller.Pane)
-	}
-	return fmt.Errorf("%w: %s", ErrNoCaller, name)
 }
 
 // startID returns the id a start runs under and the release that frees it once Start returns. Every start holds its id

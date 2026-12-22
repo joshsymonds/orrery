@@ -105,12 +105,28 @@ func ProposeQuery(ctx context.Context, call Call, repo, host string, when time.T
 
 // ProposePaired asks for the greeting repair across two independently editable helpers.
 func ProposePaired(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, pairedGreeting)
+}
+
+// CommissionPaired assigns both contributions to one accountable Engineer.
+func CommissionPaired(ctx context.Context, call Call, repo, host string, when time.Time) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
-		c := specification(id, repo)
-		c.Approach = "greeting() joins opening() from opening.go and closing() from closing.go. Correct both parts so it returns hello. " + greetingChecks
-		c.Exclusions = []string{"Only edit opening.go, closing.go and greeting_test.go. Preserve TestGreeting."}
+		c := pairedGreeting(id, repo)
+		if id == ChangeID {
+			c.Assignment = &enginev1.EngineerAssignment{
+				Writer: "implementer", WriterReason: "The shared behavior needs both halves in one candidate.",
+				Files: []string{"opening.go", "closing.go", greetingTestPath}, TestChanges: []string{greetingTestPath}, Gate: "check",
+			}
+		}
 		return c
 	})
+}
+
+func pairedGreeting(id, repo string) *enginev1.EpicContract {
+	c := specification(id, repo)
+	c.Approach = "greeting() joins opening() from opening.go and closing() from closing.go. Correct both parts so it returns hello. " + greetingChecks
+	c.Exclusions = []string{"Only edit opening.go, closing.go and greeting_test.go. Preserve TestGreeting."}
+	return c
 }
 
 // Commission places the engineering decision in the Change of the accepted Plan.
