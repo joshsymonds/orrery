@@ -10,6 +10,12 @@ This file tracks the rebuild. The integration lead owns the table and the next a
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
 
+### C1 assignments from `69262c4d3`
+
+* Opus on `work/rebuild-fleetcut` owns lost contact before launch and after an effect. Compare the worker's actual operations with the controller and concurrent work on another member.
+* Opus on `work/rebuild-groupfail` owns the shared failure and selection of a safe subset. Opus on `work/rebuild-publishcut` owns the gap between remote acceptance and local acknowledgment of a push and tag.
+* The integration lead on `work/delivery-rebuild` owns independent review attribution, the owner pause during a group review, recovery of the unpaused contribution and the combined proof. Tests use disposable destinations.
+
 ### Integration checkpoint from `ff84af152`
 
 * [Paired work](../research/2026-12-21/delivery-paired.md) avoids one premature combined gate and two model starts in each two-author comparison. The unrelated contribution still lands while the pair waits. [Review across corrections](../research/2026-12-21/delivery-correction.md) catches the second defect, preserves both findings through interruption and publishes only the corrected revision. Both include independent review findings and controls.
