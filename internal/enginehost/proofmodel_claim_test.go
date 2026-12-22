@@ -363,26 +363,28 @@ func TestBlindIdentitiesForRelease(t *testing.T) {
 	r.Slot = nil
 	items := []evidence.Item{{Conclusion: "kept"}, item}
 	m.Start.Revision = "first"
-	if _, err := m.ReadComparisons(t.Context(), "activation", r, items, "whole"); !errors.Is(err, proof.ErrMissingProgress) ||
+	key := ComparisonKey{Assignment: "assignment", Attempts: []string{"release/1"}}
+	if _, err := m.ReadComparisons(t.Context(), key, r, items, "whole"); !errors.Is(err, proof.ErrMissingProgress) ||
 		w.starts != 0 {
 		t.Fatalf("inventory can only read a prior identification, got %d starts: %v", w.starts, err)
 	}
 	for _, solution := range []string{"first", "first", "changed"} {
 		m.Start.Revision = solution
-		got, err := m.IdentifyComparisons(t.Context(), "activation", r, items, "whole")
+		got, err := m.IdentifyComparisons(t.Context(), key, r, items, "whole")
 		if err != nil || len(got) != 2 || got[1].Basis != proof.Defect || got[0].Basis != proof.Preservation ||
 			got[1].Structured.Receiver.GetSlot() != 1 {
 			t.Fatalf("release identities: %+v %v", got, err)
 		}
 	}
-	if got, err := m.ReadComparisons(t.Context(), "activation", r, items, "whole"); err != nil || len(got) != 2 {
+	if got, err := m.ReadComparisons(t.Context(), key, r, items, "whole"); err != nil || len(got) != 2 {
 		t.Fatalf("inventory lost the blind answer: %v", err)
 	}
 	if w.starts != 2 {
 		t.Fatalf("want one blind question per solution, got %d", w.starts)
 	}
 	w.answer = pairIdentities
-	if _, err := m.IdentifyComparisons(t.Context(), "another", r, items, "whole"); err == nil ||
+	key.Assignment = "another"
+	if _, err := m.IdentifyComparisons(t.Context(), key, r, items, "whole"); err == nil ||
 		!strings.Contains(err.Error(), "which control?") {
 		t.Fatalf("lost unresolved control: %v", err)
 	}

@@ -882,24 +882,79 @@ func (m ProofModel) IdentifyClaim(
 	return rows[receiver.GetSlot()].expectation(receiver, item)
 }
 
+// ComparisonKey names a blind identification and the release attempts
+// authorized to commission it.
+type ComparisonKey struct {
+	// Assignment identifies the question. It excludes the release attempt.
+	Assignment string
+	// Attempts lists the authorized release attempts from oldest to current.
+	// Only an authorized retry adds one. A restart, another round or a moved
+	// candidate keeps the current attempt.
+	Attempts []string
+}
+
 // ReadComparisons only observes the authorized blind identification.
 // Recipe discovery and launch cannot commission a missing model.
 func (m ProofModel) ReadComparisons(
-	ctx context.Context, activation string, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+	ctx context.Context, key ComparisonKey, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
 ) ([]proof.RecipeClaim, error) {
 	m.lookupOnly = true
-	return m.IdentifyComparisons(ctx, activation, target, items, claim)
+	return m.IdentifyComparisons(ctx, key, target, items, claim)
 }
 
-// IdentifyComparisons asks once before the independent investigation sees any
-// results. A restart with the same blind inputs observes that step again.
+// IdentifyComparisons asks before the independent investigation sees any
+// results. The first settled answer serves every later attempt. Each attempt
+// commissions at most one decision and keeps reporting it if unsuccessful.
+// Only a later authorized attempt asks again.
 func (m ProofModel) IdentifyComparisons(
-	ctx context.Context, activation string, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+	ctx context.Context, key ComparisonKey, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
 ) ([]proof.RecipeClaim, error) {
-	if target.GetTask() == "" || target.Slot != nil || activation == "" || len(items) == 0 || blank(claim) {
+	if target.GetTask() == "" || target.Slot != nil || key.Assignment == "" || len(items) == 0 || blank(claim) ||
+		len(key.Attempts) == 0 || slices.ContainsFunc(key.Attempts, blank) {
 		return nil, proof.ErrInvalid
 	}
-	id, err := questionDigest("release comparison", activation, m.Access.Principal, m.Start.Revision,
+	last := len(key.Attempts) - 1
+	earlier := m
+	earlier.lookupOnly = true
+	for _, attempt := range key.Attempts[:last] {
+		claims, err := earlier.attemptComparisons(ctx, key.Assignment, attempt, target, items, claim)
+		if err == nil {
+			return claims, nil
+		}
+		// A read failure or a cancelled wait says nothing about the answer.
+		if !errors.Is(err, proof.ErrMissingProgress) && !unsuccessfulIdentification(err) {
+			return nil, err
+		}
+	}
+	return m.attemptComparisons(ctx, key.Assignment, key.Attempts[last], target, items, claim)
+}
+
+func unsuccessfulIdentification(err error) bool {
+	if _, unresolved := errors.AsType[*ClaimIdentificationError](err); unresolved {
+		return true
+	}
+	_, failed := errors.AsType[*WitnessStepError](err)
+	return failed
+}
+
+// attemptComparisons observes or commissions the answer of one attempt. An
+// unresolved answer names its step so recovery can inspect the cause.
+func (m ProofModel) attemptComparisons(
+	ctx context.Context, assignment, attempt string,
+	target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	claims, err := m.askComparisons(ctx, assignment, attempt, target, items, claim)
+	if unresolved, ok := errors.AsType[*ClaimIdentificationError](err); ok {
+		return nil, fmt.Errorf("blind identification step %s in %s: %w", unresolved.Step, attempt, err)
+	}
+	return claims, err
+}
+
+func (m ProofModel) askComparisons(
+	ctx context.Context, assignment, attempt string,
+	target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	id, err := questionDigest("release comparison", assignment, attempt, m.Access.Principal, m.Start.Revision,
 		m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(target), target, items, claim)
 	if err != nil {
 		return nil, err
