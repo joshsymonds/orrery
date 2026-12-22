@@ -2,7 +2,7 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · C2.** Demonstrate combined fulfillment after an offline destination reconnects. Contrast recovery of a missing observation with a defect requiring a corrective publication. Reject stale evidence for the other contribution. Keep the provider trial paused.
+**Next action · Efficiency before D1.** Measure repeated discovery, judgment and gate work against the original mixed and moving-base cases. Keep the provider trial paused. Independent review and cutover follow the comparison.
 
 ## How to hand off work
 
@@ -10,10 +10,12 @@ This file tracks the rebuild. The integration lead owns the table and the next a
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
 
-### C2 assignments from `fb5d0fb34`
+### C2 handoff at `24f6aec09`
 
-* Opus in `work/rebuild-destination` owns the offline destination and running-build evidence. `work/rebuild-gap` owns recovery of a missing observation. `work/rebuild-corrected` owns the shipped defect and its corrective Change.
-* Opus in `work/rebuild-validity` checks current and changed inputs in the store. The lead in `work/delivery-rebuild` owns live citation refusals on a shared revision, independent owner reads, work counts and integration. Use private destinations and retain the earlier judgment by snapshot.
+* [Eight Journeys and 157 assertions](../research/2026-12-22/delivery-fulfillment.md) distinguish lost evidence, a shipped defect and an offline worker. A missing observation costs one new verifier and one recipe. A successor Plan remeasures both claims when the fix replaces shared files. The earlier judgment remains available.
+* The Director can inspect the evidence of a successful release with `change_get` part `releases`. A queued update can satisfy a release step and still leave the agreement open. The reconnect case uses an explicit owner wake. No live provider work or fleet deployment occurred.
+* Test two opportunities identified by the Opus review. Measure immediate reservations after inventory for candidate and integration, then the repeated input check between fresh applicability and separate command review. Require controls for changed inputs, revoked access, resumed work, delayed selection and drift during review. Keep independent input materialization at launch. Savings are unmeasured.
+* Account for four additional discoveries on reconnect during observation recovery and the independent review after resuming a stopped release. Compare the complete correction cost, including failed attempts. Keep measured savings separate from proposals about decision placement.
 
 ### C1 handoff at `ec7e6b055`
 
@@ -39,7 +41,7 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 | B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Demonstrated at `f70a03899`. [Four cases, 87 assertions and moving-base controls](../research/2026-12-21/delivery-paired.md) |
 | B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Demonstrated at `f70a03899`. [22 assertions and late-answer controls](../research/2026-12-21/delivery-correction.md) |
 | C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Demonstrated through `ec7e6b055`. [Shutdown](../research/2026-12-21/delivery-shutdown.md) · [Fleet, publication and Fable findings](../research/2026-12-22/delivery-interruption.md) |
-| C2 | Combined fulfillment distinguishes a missing observation from a product defect and recovers both. | C1 | Active on `work/delivery-rebuild`. |
+| C2 | Combined fulfillment distinguishes a missing observation from a product defect and recovers both. | C1 | Demonstrated at `0af299e17` and `24f6aec09`. [Fulfillment and correction](../research/2026-12-22/delivery-fulfillment.md) |
 | D1 | Independent review, cutover and actual deployment are verified on the selected revision. | C2 | Planned |
 | D2 | A separately authorized provider trial demonstrates the first useful behavior and accounts for repeated work through shipment. | D1, explicit disposition of paused work | Held |
 
