@@ -231,8 +231,7 @@ making, with my priorities explicitly provided.” Give the responder the agreed
 obligation, priorities, gaps and available actions. Leave reuse, recovery and
 review judgments to it.
 
-Start tests with enginehost.StagedProofRuns or proof.UnavailableRuns. Replace
-individual interfaces with a controlled executor, resolver, ownership store or
+Start tests with proof.UnavailableRuns. Replace individual interfaces with a controlled executor, resolver, ownership store or
 RespondFunc. Use explicit callbacks and generations to order events. Every
 uninstalled service returns ErrUnavailable. store.ProofRunStore is the staged
 transaction adapter. Legacy adoption excludes proof-owned runs, including retired attempts.
