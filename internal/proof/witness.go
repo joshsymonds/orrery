@@ -44,7 +44,6 @@ type WitnessSlot struct {
 	Receiver            *v1.ProofRecord_Consumer
 	Basis               Basis
 	Expected            string
-	DeltaExpectationID  string
 	Inventory           compose.OverlayInventory
 	Baseline, Candidate WitnessRun
 }
@@ -612,21 +611,15 @@ func UncoveredControl(claims []RecipeClaim) *RecipeClaim {
 
 // A passing preservation control never substitutes for the requested change.
 func (b WitnessBatch) controlsCovered() bool {
+	claims := make([]RecipeClaim, len(b.Slots))
 	for i := range b.Slots {
-		control := &b.Slots[i]
-		if control.Basis != Preservation {
-			continue
-		}
-		if !slices.ContainsFunc(b.Slots, func(delta WitnessSlot) bool {
-			return delta.Basis.demonstratesChange() &&
-				delta.Receiver.Requirement == control.Receiver.Requirement &&
-				delta.Baseline.Expectation.Id == control.DeltaExpectationID &&
-				delta.Baseline.Attempt.GetAttempt().GetRun() != control.Baseline.Attempt.GetAttempt().GetRun()
-		}) {
-			return false
+		slot := &b.Slots[i]
+		claims[i] = RecipeClaim{
+			Task: slot.Receiver.Task, Requirement: slot.Receiver.Requirement, Basis: slot.Basis,
+			Run: slot.Baseline.Attempt.GetAttempt().GetRun(),
 		}
 	}
-	return true
+	return UncoveredControl(claims) == nil
 }
 
 // ReviewStage binds the authorized collector's batch to its authenticated writer.

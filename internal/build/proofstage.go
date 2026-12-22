@@ -187,6 +187,11 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 		ctx.Err() != nil {
 		return fmt.Errorf("solution %s: %w", id, err)
 	}
+	if errors.Is(err, enginehost.ErrMissingDelta) {
+		view.proofPark = fmt.Sprintf("%s at %s: %v. Use change_approach to supply a regression or direct "+
+			"measurement. Repeating a preservation control cannot establish the change.", proofLabel(view.Task), req.Candidate, err)
+		return nil
+	}
 	if errors.Is(err, enginehost.ErrTaskEvidenceGap) {
 		view.proofPark = fmt.Sprintf("%s run %s at %s: %v. Review the recorded verdict with proof_get. "+
 			"retry_task takes a fresh measurement if needed. change_approach can revise the proof.",

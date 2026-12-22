@@ -362,7 +362,6 @@ func TestProofStageWitnesses(t *testing.T) {
 				delta := countSlot(scope, 1)
 				delta.Baseline.Attempt.GetAttempt().Run = run.Output.Run
 				delta.Baseline.Output.Run = run.Output.Run
-				batch.Slots[0].DeltaExpectationID = delta.Baseline.Expectation.Id
 				batch.Slots = append(batch.Slots, delta)
 			}
 			result, err := batch.ReviewStage(t.Context(), auth, "task")

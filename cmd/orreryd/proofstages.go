@@ -273,7 +273,7 @@ func (p *productionStages) taskControls(
 		return func(ctx context.Context) error {
 			claims, err := p.st.PriorSolutionClaims(ctx, epic.ID, task, req.Requirement)
 			if err != nil {
-				return fmt.Errorf("check prior task proofs: %w", err)
+				return fmt.Errorf("check prior task proofs: %w: %w", proof.ErrStale, err)
 			}
 			return checkControls(append(claims, proof.RecipeClaim{
 				Task: req.Task, Run: req.Run, Requirement: req.Requirement, Basis: basis,
@@ -286,7 +286,7 @@ func (p *productionStages) taskControls(
 func checkControls(claims []proof.RecipeClaim) error {
 	if c := proof.UncoveredControl(claims); c != nil {
 		return fmt.Errorf("%w: %s preservation run %s needs separate evidence of the change for %s",
-			enginehost.ErrTaskEvidenceGap, c.Task, c.Run, c.Requirement)
+			enginehost.ErrMissingDelta, c.Task, c.Run, c.Requirement)
 	}
 	return nil
 }

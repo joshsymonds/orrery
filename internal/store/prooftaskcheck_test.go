@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -131,4 +132,65 @@ func TestSolutionClaimsRefuseMissingReceipt(t *testing.T) {
 		len(claims) != 0 {
 		t.Fatalf("completed task without green receipt: %+v, %v", claims, err)
 	}
+}
+
+// Exercise the projection over settled candidate rows in isolation. R8 has
+// no matching activation and must not be queried for a check of R7.
+func TestPriorSolutionClaims(t *testing.T) {
+	for _, capture := range []bool{true, false} {
+		for _, basis := range []proof.Basis{proof.Defect, proof.Preservation} {
+			t.Run(fmt.Sprintf("%t/%s", capture, basis), func(t *testing.T) {
+				ctx := t.Context()
+				w := newGreenWitness(t, strings.Repeat("5", 40))
+				task := w.planned
+				task.Version, task.Requirements = w.spec.TaskVersion, []string{"R7", "R8"}
+				task.AdditionalEvidence = []evidence.Item{task.Evidence}
+				task.Build = TaskBuild{Stage: evidence.PhaseGreen, Base: w.spec.ExecutionBase,
+					Revision: w.solution, Attempt: w.spec.Try}
+				w.keepPriorClaim(t, &task, capture, basis)
+				task.Build.ProofPos = 1
+				got, err := w.st.PriorSolutionClaims(ctx, w.spec.Change, task, "R7")
+				if err != nil || len(got) != 1 || got[0].Requirement != "R7" || got[0].Basis != basis {
+					t.Fatalf("prior claim %v: %v", got, err)
+				}
+				if capture {
+					if rows, err := w.st.SolutionClaims(ctx, w.spec.Change, task, 0); err != nil || len(rows) != 0 {
+						t.Fatalf("open capture leaked to integration: %v, %v", rows, err)
+					}
+				}
+				proofExec(t, w.st, "UPDATE proof_activations SET retired_reason='withdrawn' WHERE activation_key='prior'")
+				if rows, err := w.st.PriorSolutionClaims(ctx, w.spec.Change, task, "R7"); err == nil || len(rows) != 0 {
+					t.Fatal("retired sibling still covers the control")
+				}
+			})
+		}
+	}
+}
+
+func (w greenWitness) keepPriorClaim(t *testing.T, task *ChangeTask, capture bool, basis proof.Basis) {
+	t.Helper()
+	ctx := t.Context()
+	s := w.spec
+	s.TaskStage, s.Candidate, s.Solution, s.Witness = candidateStage, w.solution, "", "witness"
+	s.ClaimBasis, s.Claim = basis, &proof.ClaimExpectation{ItemDigest: s.EvidenceDigest}
+	if capture {
+		s.EvidenceRun = task.CaptureCheckID(s.Change, s.Attempt)
+		check := NodeCheck{ID: s.EvidenceRun, Epic: s.Change, Path: OrdinaryReceiptPath(1, 0, evidence.PhaseGreen, 0),
+			Revision: w.solution, Argv: task.Evidence.Capture, Limit: task.Evidence.Limit}
+		if err := w.st.AddNodeCheck(ctx, check, epicCreated()); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.st.EndNodeCheck(ctx, check.ID, NodeCheckEnd{}, runEndedAt()); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		task.AdditionalEvidence[0].Capture = nil
+		task.Green = &EvidenceRun{ID: s.EvidenceRun, Epic: s.Change, Item: "T1",
+			Phase: evidence.PhaseGreen, Revision: w.solution, Spec: task.Evidence}
+	}
+	proofExec(t, w.st, `INSERT INTO proof_activations(activation_key,change_id,candidate,identity_json,provisional)
+ VALUES('prior',$1,$2,$3,0)`, s.Change, w.solution, []byte(traceJSON(t, s)))
+	proofExec(t, w.st, `INSERT INTO proof_stage_progress
+ (stage_key,activation_key,stage,gate,obligation,revision,disposition,explanation,request_id,application_id,verdict_id)
+ VALUES('prior','prior','task-candidate','','proof',1,'settled','','request','application','verdict')`)
 }

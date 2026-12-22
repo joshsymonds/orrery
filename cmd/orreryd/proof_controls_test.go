@@ -18,7 +18,7 @@ func TestTaskControlsCloseOnLastDueClaim(t *testing.T) {
 	p := new(productionStages)
 	epic.Tasks[0].AdditionalEvidence = []evidence.Item{{AfterRelease: true}}
 	check := p.taskControls(epic, req, proof.Preservation)
-	if check == nil || !errors.Is(check(t.Context()), enginehost.ErrTaskEvidenceGap) {
+	if check == nil || !errors.Is(check(t.Context()), enginehost.ErrMissingDelta) {
 		t.Fatal("deferred evidence cannot cover a standalone preservation control")
 	}
 	if check = p.taskControls(epic, req, proof.AlreadySatisfied); check == nil || check(t.Context()) != nil {
@@ -37,7 +37,7 @@ func TestTaskControlsOneChangePerLink(t *testing.T) {
 		{Task: "T1", Run: "control", Basis: proof.Preservation, Requirement: "R2"},
 		{Task: "T1", Run: "change", Basis: proof.Defect, Requirement: "R2"},
 	}
-	if err := checkControls(claims); !errors.Is(err, enginehost.ErrTaskEvidenceGap) {
+	if err := checkControls(claims); !errors.Is(err, enginehost.ErrMissingDelta) {
 		t.Fatal("R2 paid for R1", err)
 	}
 	claims = append(claims, proof.RecipeClaim{Task: "T1", Run: "change", Basis: proof.Direct, Requirement: "R1"})

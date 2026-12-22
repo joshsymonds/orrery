@@ -64,7 +64,7 @@ type TaskProofResolver interface {
 // TaskProofPlan supplies the trusted portion of the receiver and the complete
 // due inventory. Lifecycle fields are set by the caller.
 type TaskProofPlan struct {
-	// CheckControls closes the set only after both halves of the last slot have settled.
+	// CheckControls refuses missing companion evidence before starting the final pair.
 	CheckControls func(context.Context) error
 	Exclusive     bool // The declaration requires independent samples or has overrides.
 	Unbound       bool
@@ -375,6 +375,9 @@ func matchingVerdictEvidence(execution, assertion *v1.ProofRecord_Verdict) bool 
 		slices.Equal(execution.ExpectationIds, assertion.ExpectationIds)
 }
 
+// ErrMissingDelta means another measurement of this control cannot prove the change.
+const ErrMissingDelta proof.ProtocolError = "missing independent evidence of the change"
+
 // ErrTaskEvidenceGap marks a settled review that could not establish the
 // assertion. It earns no credit and does not establish an implementation failure.
 const ErrTaskEvidenceGap proof.ProtocolError = "inconclusive task evidence"
@@ -442,6 +445,11 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	if err != nil {
 		return &WitnessPreparationError{Cause: err}
 	}
+	if before.CheckControls != nil {
+		if err := before.CheckControls(ctx); err != nil {
+			return err
+		}
+	}
 	req.Witness, err = s.RequireTaskProof(ctx, witness, before)
 	if err != nil {
 		return fmt.Errorf("pre-fix witness: %w", err)
@@ -449,9 +457,6 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	candidate := *plan
 	candidate.Spec.Claim, candidate.Spec.ClaimBasis = before.Spec.Claim, before.Spec.ClaimBasis
 	_, err = s.RequireTaskProof(ctx, req, &candidate)
-	if err == nil && before.CheckControls != nil {
-		return before.CheckControls(ctx)
-	}
 	return err
 }
 
