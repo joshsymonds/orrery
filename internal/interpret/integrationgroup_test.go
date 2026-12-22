@@ -242,10 +242,9 @@ func TestIntegrationGroupConflictLeavesNoHalfCandidate(t *testing.T) {
 	w.requireAdvanced(corrected)
 }
 
-// jointOnMovedBase fails the batch of the pair T1 and T2, moves the stored base under its candidate with a clean
-// take_main, and starts the batch of unrelated T3 on the merge of the two, whose gate runs. It returns the world, T1's
-// contribution and T2's.
-func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
+// jointTakingMain fails the batch of the pair T1 and T2, whose revision stays the candidate, and starts a take_main whose
+// merge is clean and whose gate runs. It returns the world, T1's contribution and T2's.
+func jointTakingMain(t *testing.T) (takeWorld, string, string) {
 	t.Helper()
 	w := newTakeWorld(t)
 	first := w.commit(w.base, "internal/a/x.go", "one\n")
@@ -256,13 +255,21 @@ func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
 	w.accept(1, w.base, first)
 	w.accept(2, w.base, bad)
 	w.pass()
-	failed := w.candidate(integrateBatch)
 	w.endGate(integrateBatch, 1, "lint failed")
 	w.pass()
 
 	mergeOriginCommit(t, w.origin, "main.go")
 	w.ask()
 	w.pass()
+	return w, first, bad
+}
+
+// jointOnMovedBase lets the merge of jointTakingMain move the stored base under the pair's candidate, and starts the
+// batch of unrelated T3 on the merge of the two, whose gate runs. It returns what jointTakingMain does.
+func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
+	t.Helper()
+	w, first, bad := jointTakingMain(t)
+	failed := w.candidate(integrateBatch)
 	w.checked()
 	joined := epicOf(t, w.s).Candidate
 	if joined == failed || !w.holds(joined, failed) || !w.holds(joined, epicOf(t, w.s).StoredBase) {

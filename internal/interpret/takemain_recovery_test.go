@@ -20,10 +20,12 @@ var errTakeMainCut = errors.New("controller stopped before the take main end was
 
 // cutStore is the PostgreSQL store of a take main test. While cut is set, EndTakeMain hands it the end and writes
 // nothing, which is the state a controller leaves when it stops between the ref update and the durable end. A non-nil
-// stages pins the epic to its proof policy.
+// stages pins the epic to its proof policy. A non-nil late runs before the end of a take main run or a batch is written,
+// after its git work read the epic, and its error keeps the end from being written.
 type cutStore struct {
 	*store.Store
 	cut    func(end store.TakeMainEnd)
+	late   func() error
 	stages *frozenStages
 }
 
@@ -32,7 +34,23 @@ func (s cutStore) EndTakeMain(ctx context.Context, epic string, end store.TakeMa
 		s.cut(end)
 		return errTakeMainCut
 	}
+	if s.late != nil {
+		if err := s.late(); err != nil {
+			return err
+		}
+	}
 	return s.Store.EndTakeMain(ctx, epic, end, at)
+}
+
+func (s cutStore) EndBatch(
+	ctx context.Context, epic string, end store.BatchEnd, trigger *store.NodeTrigger, at time.Time,
+) error {
+	if s.late != nil {
+		if err := s.late(); err != nil {
+			return err
+		}
+	}
+	return s.Store.EndBatch(ctx, epic, end, trigger, at)
 }
 
 func (s cutStore) Epic(ctx context.Context, id string) (store.ChangeRow, error) {
