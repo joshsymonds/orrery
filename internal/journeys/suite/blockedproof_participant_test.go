@@ -67,7 +67,8 @@ fi
 
 type blockedRun struct {
 	d                            *delivery
-	restarted, recovered         atomic.Bool
+	restarted                    chan struct{}
+	recovered                    atomic.Bool
 	blockedNotice, resumedNotice atomic.Bool
 	handed                       atomic.Pointer[string]
 	candidate                    atomic.Pointer[string]
@@ -76,7 +77,7 @@ type blockedRun struct {
 func (b *blockedRun) play(ctx context.Context, t *turn) (string, error) {
 	switch {
 	case t.role == "verifier" && strings.Contains(t.Prompt, blockedAsk):
-		return b.judge(t)
+		return b.judge(ctx, t)
 	case t.role == "planner" && b.d.planned.Load():
 		return b.replan(ctx, t)
 	case t.role == "director" && failureNotice(t.Prompt) && strings.Contains(t.Prompt, "release proof"):
@@ -171,7 +172,7 @@ func blockedApproval(events []journeys.Event) (string, error) {
 
 // judge rules on a recovery request from what it shows: a member the reporter did not measure, which no rerun of the
 // same capture changes.
-func (b *blockedRun) judge(t *turn) (string, error) {
+func (b *blockedRun) judge(ctx context.Context, t *turn) (string, error) {
 	r, cause, err := blockedRequest(t.Prompt)
 	if err != nil {
 		return "", err
@@ -189,14 +190,17 @@ func (b *blockedRun) judge(t *turn) (string, error) {
 		Source: blockedSource, Kind: journeys.Ruling, Name: blockedJudgment, Phase: "end", Role: t.role,
 		Attempt: t.Attempt, Outcome: blockedHeld, Data: data,
 	}
-	if !b.restarted.Load() {
-		if !b.candidate.CompareAndSwap(nil, &r.Candidate) {
-			return "", errors.New("blockedproof: repeated held recovery")
-		}
-		moveFact(t, "blocked-candidate", r.Candidate)
-		t.afterHold = func() { t.rec.Emit(e) }
-		t.Hold = true
-		return "", nil
+	if !b.candidate.CompareAndSwap(nil, &r.Candidate) {
+		return "", errors.New("blockedproof: repeated recovery verifier")
+	}
+	moveFact(t, "blocked-candidate", r.Candidate)
+	// The holder survives both restarts. Block the scripted reply until the
+	// controller can adopt it. A second verifier must never be necessary.
+	t.rec.Emit(e)
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-b.restarted:
 	}
 	t.Structured, err = json.Marshal(map[string]any{
 		"status":        "done",
@@ -335,12 +339,12 @@ func (b *blockedRun) restart(ctx context.Context, rec journeys.Recorder) error {
 	if err := b.d.noPublication(ctx); err != nil {
 		return err
 	}
-	b.restarted.Store(true)
 	for _, name := range []string{blockedDaemonName, blockedNodeName} {
 		if err := b.d.rt.Restart(ctx, name); err != nil {
 			return err
 		}
 	}
+	close(b.restarted)
 	if err := b.d.rt.verifyDelivery(ctx, rec); err != nil {
 		return err
 	}
