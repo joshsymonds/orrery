@@ -341,7 +341,7 @@ func assessmentRowsSchema() map[string]any {
 		basisField:        text,
 		reasonKey:         text,
 		executionField:    outcome,
-		"assertion":       outcome,
+		assertionField:    outcome,
 		"executionReason": text,
 		"assertionReason": text,
 		reviewDoubtsField: doubts,
@@ -425,7 +425,7 @@ func (got releaseClaimAnswer) unresolved() string {
 	for _, part := range []struct{ name, outcome, reason string }{
 		{"applicability", got.Action, got.Reason},
 		{executionField, got.Execution, got.ExecutionReason},
-		{"assertion", got.Assertion, got.AssertionReason},
+		{assertionField, got.Assertion, got.AssertionReason},
 	} {
 		if part.outcome != successOutcome {
 			open = append(open, fmt.Sprintf("%s %s: %s", part.name, part.outcome, part.reason))

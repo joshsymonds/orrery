@@ -18,6 +18,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/claimjudge"
 	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
@@ -94,8 +95,26 @@ func (c mixedCase) review(ctx context.Context, t *turn, forged *atomic.Bool) ([]
 		return nil, err
 	}
 	slot := request.GetRequest().GetReceiver().GetSlot()
-	if strings.Contains(t.Prompt, witnessAsk) && slot > 0 {
-		raw, err := json.Marshal(c.identity(slot))
+	if strings.Contains(t.Prompt, witnessAsk) {
+		prefix, data, _ := strings.Cut(t.Prompt, "\nEvidence ")
+		var items []json.RawMessage
+		if json.Unmarshal([]byte(data), &items) != nil || len(items) != 3 ||
+			!strings.Contains(string(items[1]), "TestNonEmpty") || !strings.Contains(string(items[2]), mixedMeasured) {
+			return nil, errors.New("expected all three authorized items before capture")
+		}
+		first, err := claimjudge.Judge(ctx, t.call, prefix+"\nEvidence "+string(items[0]))
+		if err != nil {
+			return nil, err
+		}
+		rows := []map[string]any{nil, c.identity(1), c.identity(2)}
+		if decodeErr := json.Unmarshal(first, &rows[0]); decodeErr != nil {
+			return nil, decodeErr
+		}
+		for i, row := range rows {
+			delete(row, "status")
+			row["index"] = i + 1
+		}
+		raw, err := json.Marshal(map[string]any{"status": "done", "identities": rows})
 		mixedReviewed(t, "claim", "-", raw)
 		return raw, err
 	}
@@ -377,8 +396,8 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 	work = map[string]int{
 		"start/director": 1, "prompt/director": 1, "start/planner": 2, "prompt/planner": 2,
 		"start/implementer": 1, "prompt/implementer": 1,
-		// Three baselines and two gate recipes, an identification per proof and one assessment per run.
-		"start/verifier":  5 + proofs + reached,
+		// Three baselines and two gate recipes, one blind identification and one assessment per run.
+		"start/verifier":  6 + reached,
 		"gate/recipe-run": 5 + reached, "gate/gate-observation": 1,
 		// Inventory and closing check for each run. Only the first two witnesses
 		// apply overlays, which also require reservation and launch discovery.

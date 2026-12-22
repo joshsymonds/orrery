@@ -905,6 +905,22 @@ func (p *productionStages) identify(
 	return p.identifyAssertion(ctx, epic, req, plan, inputs)
 }
 
+// Group only the original blind question for a single linked Requirement.
+// A reassessment asks about its own slot. Deferred items never enter the prompt.
+func identificationItems(epic store.ChangeRow, req enginehost.TaskProofRequest) []evidence.Item {
+	if req.Requirement != "" && req.IdentifyAfter == "" && req.Rerun == 0 && req.Amendment == 0 {
+		for _, task := range epic.Tasks {
+			if fmt.Sprintf("T%d", task.Seq) == req.Task && len(task.AdditionalEvidence) > 0 {
+				items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
+				if !slices.ContainsFunc(items, func(item evidence.Item) bool { return item.AfterRelease }) {
+					return items
+				}
+			}
+		}
+	}
+	return []evidence.Item{req.Item}
+}
+
 func (p *productionStages) identifyAssertion(
 	ctx context.Context,
 	epic store.ChangeRow,
@@ -957,11 +973,12 @@ func (p *productionStages) identifyAssertion(
 		return err
 	}
 	m.Start.Revision = req.Candidate
-	m.Start.ID, err = m.WitnessStepID(inputs, receiver, req.IdentifyAfter)
+	items := identificationItems(epic, req)
+	m.Start.ID, err = m.WitnessStepID(inputs, receiver, req.IdentifyAfter, items)
 	if err != nil {
 		return fmt.Errorf("derive identification step: %w", err)
 	}
-	spec.Claim, spec.ClaimBasis, err = m.IdentifyClaim(ctx, receiver, req.Item, claim)
+	spec.Claim, spec.ClaimBasis, err = m.IdentifyClaim(ctx, receiver, items, claim)
 	if err != nil {
 		return fmt.Errorf("identify task proof: %w", err)
 	}

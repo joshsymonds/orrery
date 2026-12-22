@@ -226,7 +226,7 @@ func (w *world) call(input []byte, argv ...string) ([]byte, error) {
 func (w *world) model() enginehost.ProofModel {
 	return enginehost.ProofModel{
 		Steps: w, Reader: index{},
-		Access: proof.Access{Principal: proof.Principal{Kind: "session", ID: actor}},
+		Access: proof.Access{Principal: proof.Principal{Kind: "session", ID: actor}, Authorizer: index{}},
 		Start: enginehost.StepStart{
 			Agent: "judge", ReadOnly: true, Workspace: w.dir, Revision: w.solution, DoneValue: "done",
 			Epic: change, Role: "judge", Purpose: "Judge the task's red and green runs.",
@@ -270,6 +270,18 @@ func (w *world) Subscribe(_ context.Context, ids []string) (*enginehost.StepSubs
 // index answers the context read ProofModel makes while it prepares the prompt.
 type index struct{}
 
+func (index) AuthorizeProof(
+	_ context.Context,
+	p proof.Principal,
+	scope *v1.ProofRecord_Scope,
+	_ *v1.ProofRecord_Output,
+) error {
+	if p.ID != actor || scope.GetChange() != change {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
 func (index) ReadProofs(_ context.Context, access proof.Access, req *v1.ProofsGetRequest) (
 	*v1.ProofsGetResponse, error,
 ) {
@@ -312,7 +324,7 @@ func (w *world) receiver() *v1.ProofRecord_Consumer {
 
 func (w *world) identify() (*proof.ClaimExpectation, proof.Basis, error) {
 	it := item()
-	return w.model().IdentifyClaim(w.t.Context(), w.receiver(), it, it.Conclusion)
+	return w.model().IdentifyClaim(w.t.Context(), w.receiver(), []evidence.Item{it}, it.Conclusion)
 }
 
 // identified is the claim the judge identified, which must take the defect basis.

@@ -131,12 +131,33 @@ func writeSelectionFacts(
 	}
 }
 
-func proofJudgePrompt(
+func (m ProofModel) proofJudgePrompt(
 	ctx context.Context,
-	role *proof.RoleContext,
 	j proof.Judgment,
 	instruction string, q proofQuestion,
 ) (string, error) {
+	// Identify from the contract and solution alone. Check the caller's authority
+	// without reading, pinning or advertising a history of observed results.
+	if q.fields == claimFields || q.fields == identitiesField {
+		if m.Access.Authorizer == nil {
+			return "", proof.ErrForbidden
+		}
+		if err := m.Access.Authorizer.AuthorizeProof(ctx, m.Access.Principal, j.Request.Scope, nil); err != nil {
+			return "", fmt.Errorf("authorize identification: %w", err)
+		}
+		return strings.Join([]string{proofPriority, judgeAuthority, instruction}, "\n"), nil
+	}
+	m.Access.PromptSession = q.step
+	role, contextErr := proof.BuildContext(
+		ctx,
+		m.Reader,
+		m.Access,
+		"proof judge",
+		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: j.Request.Scope.Change}},
+	)
+	if contextErr != nil {
+		return "", fmt.Errorf("judge context: %w", contextErr)
+	}
 	req := j.Request.GetRequest()
 	priority := proofPriority + judgeEvidence
 	if req.GetApplicability() != nil {
@@ -165,8 +186,6 @@ func proofJudgePrompt(
 			"Check risks outside gates. Omitted history scopes match the request. Prior costs and failures follow in the context=history page below.\n" + costs.String()
 	case req.GetRecovery() != nil:
 		priority = proofPriority + "Owner (2026-12-12) delegates recovery. Judge only this interruption. Treat missing artifacts as uncertainty."
-	case q.fields == claimFields:
-		priority = proofPriority
 	}
 	return fmt.Sprintf(
 		"%s\n%s\n%s\n%s\n%s%s",

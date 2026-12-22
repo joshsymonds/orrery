@@ -38,7 +38,11 @@ type indexedChoice struct {
 }
 
 type proofAnswer struct {
-	step   string
+	step       string
+	Identities []struct {
+		Index int `json:"index"`
+		proofAnswer
+	} `json:"identities"`
 	Claims []releaseClaimAnswer `json:"claims"`
 
 	SeparateSample  *bool           `json:"separateSample"`
@@ -87,7 +91,14 @@ func recoveryOptions(j proof.Judgment) []string {
 	return actions
 }
 
+const assertionField = "assertion"
 const claimsField = "claims"
+const identitiesField = "identities"
+
+func batchFields(fields string) bool {
+	return fields == choicesField || fields == claimsField || fields == identitiesField
+}
+
 const uncertaintiesField = "uncertainties"
 
 func proofFieldType(name string) string {
@@ -110,7 +121,7 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 // shape of the submitted answer, to decide which contract to enforce.
 func needsProofReason(fields string) bool {
 	names := strings.Fields(fields)
-	return fields != choicesField && fields != claimsField &&
+	return !batchFields(fields) &&
 		(slices.Contains(names, actionField) || !slices.Contains(names, "relevant"))
 }
 
@@ -137,8 +148,7 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	application := req.GetRequest().GetApplicability() != nil
 	// A selection batch takes its doubts per row. A batch-level field would
 	// spread one row's doubt to every selection.
-	batch := fields == choicesField || fields == claimsField
-	if !application && !batch {
+	if !application && !batchFields(fields) {
 		properties[uncertaintyKey] = uncertainty
 		required = append(required, uncertaintyKey)
 	}
@@ -157,6 +167,17 @@ func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 			properties[name] = map[string]any{nodeType: schemaString, enumKey: proofActions(j)}
 		case claimsField:
 			properties[name] = assessmentRowsSchema()
+		case identitiesField:
+			row := map[string]any{
+				indexField: map[string]string{nodeType: schemaInteger},
+				reasonKey:  text, uncertaintyKey: uncertainty,
+				assertionField: text, "tests": uncertainty, "literal": text,
+			}
+			proofVerdictFields(strings.Fields(claimFields), row, false, nil)
+			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
+				nodeType: schemaObject, additionalKey: false, propertiesKey: row,
+				requiredKey: append([]string{indexField, reasonKey, uncertaintyKey}, strings.Fields(claimFields)...),
+			}}
 		case choicesField:
 			properties[name] = map[string]any{nodeType: schemaArray, itemsKey: map[string]any{
 				nodeType:      schemaObject,
@@ -227,7 +248,7 @@ func proofVerdictFields(names []string, properties map[string]any, coverageGap b
 			outcomes = []string{missingOutcome}
 		}
 		outcome := map[string]any{nodeType: schemaString, enumKey: outcomes}
-		properties["execution"], properties["assertion"] = outcome, outcome
+		properties["execution"], properties[assertionField] = outcome, outcome
 		if exit != nil && !coverageGap {
 			properties["execution"] = map[string]any{
 				nodeType: schemaString,
@@ -303,17 +324,7 @@ func (m ProofModel) prepare(
 	if !m.bound(req) {
 		return StepStart{}, proof.ErrForbidden
 	}
-	m.Access.PromptSession = q.step
-	role, err := proof.BuildContext(
-		ctx,
-		m.Reader,
-		m.Access,
-		"proof judge",
-		&v1.ProofsGetRequest{Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: req.Scope.Change}},
-	)
-	if err != nil {
-		return StepStart{}, fmt.Errorf("judge context: %w", err)
-	}
+	var err error
 	start := m.Start
 	// The Director authorizes this request in bound. Only the engine awaits its result.
 	start.Caller = store.EpicCaller{}
@@ -323,7 +334,7 @@ func (m ProofModel) prepare(
 	// against the bound evidence. Persist this distinction across readoption.
 	start.Unjudged = true
 	start.ID = q.step
-	start.Prompt, err = proofJudgePrompt(ctx, role, j, instruction, q)
+	start.Prompt, err = m.proofJudgePrompt(ctx, j, instruction, q)
 	if err != nil {
 		return StepStart{}, err
 	}
@@ -780,7 +791,13 @@ func (e *ClaimIdentificationError) Error() string {
 func (*ClaimIdentificationError) Unwrap() error { return proof.ErrUnavailable }
 
 func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
+	slot := fmt.Sprintf("slot %d", receiver.GetSlot())
 	scope := "Identify only this item's contribution."
+	if receiver.Slot == nil {
+		slot = "across the listed items"
+		scope = "Return identities with exactly one row per item, indexed from 1 in Evidence order. " +
+			"Identify each contribution independently. Uncertainties block only their row."
+	}
 	if receiver.Requirement != "" {
 		scope += fmt.Sprintf(
 			" The full Requirement %s in review.assertion gives context and may need other evidence.",
@@ -788,7 +805,7 @@ func (m ProofModel) claimQuestion(receiver *v1.ProofRecord_Consumer) string {
 		)
 	}
 	return fmt.Sprintf(
-		`Before running the capture, identify the specific assertion for task %s version %d try %d slot %d.
+		`Before running the capture, identify the specific assertion for task %s version %d try %d %s.
 Inspect the solution source at solution revision %s. The red receiver's scope.candidate is the task base %s. The agreement base is %s. Prior attempts and their candidate revisions are context only.
 %s Derive the assertion and every required exact test and subtest name from the authorized evidence item and solution source. Give the declared output literal name=value or an empty string. Command arguments and environment settings are inputs, never output literals merely because they contain an equals sign.
 Do not run the capture or infer expectations from results. No observed results are required. Execution and assertion verdicts come later.
@@ -797,7 +814,7 @@ Explain your choice and put non-blocking caveats in reason. Leave uncertainties 
 		receiver.Task,
 		receiver.TaskVersion,
 		receiver.TaskTry,
-		receiver.GetSlot(),
+		slot,
 		m.Start.Revision,
 		receiver.Scope.GetCandidate(),
 		receiver.Scope.GetBase(),
@@ -805,16 +822,42 @@ Explain your choice and put non-blocking caveats in reason. Leave uncertainties 
 	)
 }
 
+// The receiver stays exact for filing. The question and its replay key use
+// the common scope for all items identified together.
+func claimTarget(r *v1.ProofRecord_Consumer, count int) (*v1.ProofRecord_Consumer, error) {
+	if count == 0 || r.GetTask() == "" || r.Slot == nil || r.TaskVersion <= 0 {
+		return nil, proof.ErrInvalid
+	}
+	if count == 1 {
+		return r, nil
+	}
+	if uint64(r.GetSlot()) >= uint64(count) || r.Requirement == "" {
+		return nil, proof.ErrInvalid
+	}
+	group := proto.CloneOf(r)
+	group.Slot = nil
+	return group, nil
+}
+
 // IdentifyClaim derives expectations before discovery or execution. The caller
 // supplies the authorized item and receiver, never a report or a test inventory.
 func (m ProofModel) IdentifyClaim(
 	ctx context.Context,
 	receiver *v1.ProofRecord_Consumer,
-	item evidence.Item,
+	items []evidence.Item,
 	claim string,
 ) (*proof.ClaimExpectation, proof.Basis, error) {
-	if receiver.GetTask() == "" || receiver.Slot == nil || receiver.TaskVersion <= 0 ||
-		receiver.Requirement == "" && claim != item.Conclusion ||
+	target, err := claimTarget(receiver, len(items))
+	if err != nil {
+		return nil, "", err
+	}
+	item := items[0]
+	fields, detail := claimFields, any(item)
+	if len(items) > 1 {
+		item = items[receiver.GetSlot()]
+		fields, detail = identitiesField, items
+	}
+	if receiver.Requirement == "" && claim != item.Conclusion ||
 		strings.TrimSpace(claim) == "" ||
 		strings.TrimSpace(item.Conclusion) == "" {
 		return nil, "", proof.ErrInvalid
@@ -828,7 +871,7 @@ func (m ProofModel) IdentifyClaim(
 		Scope: receiver.Scope,
 		Payload: &v1.ProofRecord_Request_{
 			Request: &v1.ProofRecord_Request{
-				Receiver:  receiver,
+				Receiver:  target,
 				Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{Assertion: claim}},
 			},
 		},
@@ -836,13 +879,19 @@ func (m ProofModel) IdentifyClaim(
 	answer, err := m.ask(
 		ctx,
 		proof.Judgment{Request: req},
-		m.claimQuestion(receiver),
-		claimFields,
-		item,
+		m.claimQuestion(target),
+		fields,
+		detail,
 		answerReplay{},
 	)
 	if err != nil {
 		return nil, "", err
+	}
+	if fields == identitiesField {
+		answer, err = answer.identity(len(items), int(receiver.GetSlot()))
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	if gap := answer.claimGap(item); gap != "" {
 		return nil, "", &ClaimIdentificationError{Step: answer.step, Reason: fmt.Sprintf(
@@ -856,9 +905,30 @@ func (m ProofModel) IdentifyClaim(
 		Assertion:  answer.Assertion,
 		Tests:      answer.Tests,
 		Literal:    answer.Literal,
-	}, proof.Basis(
-		answer.Basis,
-	), nil
+	}, proof.Basis(answer.Basis), nil
+}
+
+// Membership is all-or-nothing. Only the selected assertion can supply this slot.
+func (answer proofAnswer) identity(count, slot int) (proofAnswer, error) {
+	seen := make([]bool, count)
+	var selected proofAnswer
+	for _, row := range answer.Identities {
+		if row.Index < 1 || row.Index > count || seen[row.Index-1] || blank(row.Reason) {
+			return proofAnswer{}, &ClaimIdentificationError{
+				Step:   answer.step,
+				Reason: "invalid or repeated witness index or missing reason",
+			}
+		}
+		seen[row.Index-1] = true
+		if row.Index-1 == slot {
+			selected = row.proofAnswer
+		}
+	}
+	if len(answer.Identities) != count {
+		return proofAnswer{}, &ClaimIdentificationError{Step: answer.step, Reason: "incomplete witness identities"}
+	}
+	selected.step = answer.step
+	return selected, nil
 }
 
 // The verifier judges identity. Report inconsistent declarations before

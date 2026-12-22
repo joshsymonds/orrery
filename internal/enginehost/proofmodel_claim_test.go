@@ -20,9 +20,22 @@ const identifiedSetup = `{"status":"done","reason":"TestSetup/local is declared.
 	"uncertainties":[],"assertion":"local setup selects provider=local","tests":["TestSetup/local"],
 	"literal":"provider=local","basis":"defect"}`
 
+func (*assessProbe) AuthorizeProof(
+	_ context.Context,
+	p proof.Principal,
+	scope *v1.ProofRecord_Scope,
+	_ *v1.ProofRecord_Output,
+) error {
+	if p.ID != "session" || scope.GetChange() != "change" {
+		return proof.ErrForbidden
+	}
+	return nil
+}
+
 func claimFixture(probe *assessProbe) (ProofModel, *v1.ProofRecord_Consumer, evidence.Item) {
 	var access proof.Access
 	access.Principal.ID = "session"
+	access.Authorizer = probe
 	model := ProofModel{
 		Steps: probe, Reader: probe, Access: access,
 		Start: StepStart{Epic: "change", Caller: store.EpicCaller{Session: "session"}, Revision: "solution-tip"},
@@ -66,7 +79,7 @@ func TestIdentifyClaimUnresolved(t *testing.T) {
 			}
 			probe := &assessProbe{answer: string(data)}
 			model, receiver, item := claimFixture(probe)
-			claim, basis, err := model.IdentifyClaim(t.Context(), receiver, item, item.Conclusion)
+			claim, basis, err := model.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, item.Conclusion)
 			if schemaErr := validateReturn(probe.starts[0].Schema, data); schemaErr != nil {
 				t.Fatal(schemaErr)
 			}
@@ -90,7 +103,7 @@ func TestIdentifyClaimInterrupted(t *testing.T) {
 	probe := &interruptedClaimProbe{}
 	model, receiver, item := claimFixture(&probe.assessProbe)
 	model.Steps = probe
-	claim, basis, err := model.IdentifyClaim(t.Context(), receiver, item, item.Conclusion)
+	claim, basis, err := model.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, item.Conclusion)
 	_, unresolved := errors.AsType[*ClaimIdentificationError](err)
 	if claim != nil || basis != "" || unresolved || !errors.Is(err, proof.ErrUnavailable) {
 		t.Errorf("interrupted identification = %+v, %q, %v", claim, basis, err)
@@ -102,7 +115,7 @@ func TestIdentifyClaimBeforeMeasurement(t *testing.T) {
 	probe := &assessProbe{answer: identifiedSetup}
 	model, receiver, item := claimFixture(probe)
 	const requirement = "setup supports local and remote providers"
-	claim, basis, err := model.IdentifyClaim(t.Context(), receiver, item, requirement)
+	claim, basis, err := model.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, requirement)
 	if err != nil || basis != proof.Defect || claim == nil || claim.Conclusion != item.Conclusion ||
 		claim.Assertion != item.Conclusion || claim.Literal != "provider=local" ||
 		!slices.Equal(claim.Tests, []string{"TestSetup/local"}) || !proto.Equal(claim.Receiver, receiver) {
@@ -136,7 +149,7 @@ func TestIdentifyClaimReportsAmbiguousConclusionBeforeCapture(t *testing.T) {
 	probe := &assessProbe{answer: strings.Replace(identifiedSetup, `"literal":"provider=local"`, `"literal":""`, 1)}
 	model, receiver, item := claimFixture(probe)
 	item.Conclusion = "go test -count=1 -run=TestSetup passes"
-	claim, _, err := model.IdentifyClaim(t.Context(), receiver, item, item.Conclusion)
+	claim, _, err := model.IdentifyClaim(t.Context(), receiver, []evidence.Item{item}, item.Conclusion)
 	if _, ok := errors.AsType[*ClaimIdentificationError](err); !ok || claim != nil ||
 		!strings.Contains(err.Error(), "-count=1") {
 		t.Fatalf("need the ambiguous token before capture, got %v, %v", claim, err)
@@ -255,5 +268,86 @@ func TestWitnessOverlayResolutionAndRecovery(t *testing.T) {
 	if previous, err := model.Review(t.Context(), in); err != nil ||
 		!proto.Equal(previous.Verdicts[0], reply.Verdicts[0]) || !proto.Equal(previous.Recovery[0], reply.Recovery[0]) {
 		t.Errorf("earlier witness answer changed: %v %v", previous, err)
+	}
+}
+
+const pairIdentities = `{"status":"done","identities":[
+{"index":2,"reason":"setup","uncertainties":[],"assertion":"provider=local","tests":["TestSetup/local"],"literal":"provider=local","basis":"defect"},
+{"index":1,"reason":"control","uncertainties":["which control?"],"assertion":"kept","tests":["TestKept"],"literal":"","basis":"preservation"}]}`
+
+func TestBlindIdentitiesSchema(t *testing.T) {
+	t.Parallel()
+	schema, err := proofSchema("identities", &proof.Record{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = validateReturn(schema, []byte(pairIdentities)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Replace(pairIdentities, `"index":2,`, "", 1),
+		strings.Replace(pairIdentities, `"defect"`, `"guess"`, 1),
+		strings.Replace(pairIdentities, `"tests"`, `"verdict"`, 1),
+	} {
+		if validateReturn(schema, []byte(bad)) == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
+
+func TestBlindIdentitiesSelectByIndex(t *testing.T) {
+	t.Parallel()
+	probe := &assessProbe{answer: pairIdentities}
+	m, r, item := claimFixture(probe)
+	items := []evidence.Item{{Conclusion: "kept"}, item}
+	got, basis, err := m.IdentifyClaim(t.Context(), r, items, "whole")
+	if err != nil || basis != proof.Defect || got == nil || !proto.Equal(got.Receiver, r) ||
+		got.Tests[0] != "TestSetup/local" {
+		t.Fatalf("selected %v, %s, %v", got, basis, err)
+	}
+	r.Slot = proto.Uint32(0)
+	if _, _, err = m.IdentifyClaim(
+		t.Context(),
+		r,
+		items,
+		"whole",
+	); err == nil ||
+		!strings.Contains(err.Error(), "which control?") {
+		t.Fatalf("lost sibling doubt: %v", err)
+	}
+	for _, bad := range []string{
+		strings.Replace(pairIdentities, `"index":2`, `"index":1`, 1),
+		strings.Replace(pairIdentities, `"index":2`, `"index":3`, 1),
+		`{"status":"done","identities":[]}`,
+	} {
+		probe.answer = bad
+		if got, _, err := m.IdentifyClaim(t.Context(), r, items, "whole"); err == nil || got != nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
+
+func TestBlindIdentitiesNoIndex(t *testing.T) {
+	t.Parallel()
+	probe := &assessProbe{answer: identifiedSetup}
+	m, r, item := claimFixture(probe)
+	pages := newJudgePages()
+	m.Reader = pages
+	permission := &inventoryPermission{}
+	m.Access.Authorizer = permission
+	if _, _, err := m.IdentifyClaim(t.Context(), r, []evidence.Item{item}, "whole"); err != nil {
+		t.Fatal(err)
+	}
+	if len(pages.reads) != 0 || strings.Contains(probe.starts[0].Prompt, "proof_get") {
+		t.Fatalf("blind judge given access directions or read %v", pages.reads)
+	}
+	if _, _, err := m.IdentifyClaim(
+		t.Context(),
+		r,
+		[]evidence.Item{item},
+		"whole",
+	); !errors.Is(err, proof.ErrForbidden) ||
+		len(probe.starts) != 1 {
+		t.Fatalf("denied verifier started, calls %d: %v", len(probe.starts), err)
 	}
 }

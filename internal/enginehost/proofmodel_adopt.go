@@ -152,7 +152,7 @@ func (m ProofModel) question(
 	q := proofQuestion{fields: fields, usable: replay.usable}
 	var existing bool
 	var err error
-	if m.Start.ID != "" && fields == claimFields {
+	if m.Start.ID != "" && (fields == claimFields || fields == identitiesField) {
 		q.step, existing, err = m.witnessStep(ctx)
 		return q, existing, err
 	}
