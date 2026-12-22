@@ -3453,6 +3453,9 @@ func (h *sessionHost) shutdown() {
 			// A drive may be cleaning up a failed start on a host that can no longer answer, as the controller's own node
 			// cannot once the signal has closed the session socket. That work ends before the drives are waited for.
 			h.steps.EndStarts()
+			// The removal of a capture's shared worktree on such a host holds up each proof of the flow and each gatherer
+			// that wants a capture worktree, and the captures close only after both.
+			h.captures.EndRetirements()
 			<-h.flowDone
 		})
 		h.phase("node checks", h.checks.Close)
