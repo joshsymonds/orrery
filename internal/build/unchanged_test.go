@@ -29,8 +29,9 @@ func unchangedHandoff(f *passFixture, gated bool) string {
 	return head
 }
 
-// unchangedFixture has a first try whose capture failed at its commit, with the next try's implementer started by an
-// orchestrator's rerun that returned extra too. It returns the failed receipt.
+// unchangedFixture has a first try whose capture failed at its commit, with the engineer started on the correction. With
+// extra, the engineer returned blocked and an orchestrator's rerun that gave extra started it again on the same try. It
+// returns the failed receipt.
 func unchangedFixture(t *testing.T, extra map[string]any) (*passFixture, string) {
 	t.Helper()
 	f := newImplementerFixture(t)
@@ -44,7 +45,14 @@ func unchangedFixture(t *testing.T, extra map[string]any) (*passFixture, string)
 	f.finishCheck(failed.ID, store.NodeCheckEnd{Exit: 1, Stdout: testOutput("TestLedgerBalances", "0.03")})
 	f.writeRoles(orchAgent, plannerAgent, recoveryProfile)
 	f.pass()
-	unchangedDecide(f, extra)
+	if extra != nil {
+		id := f.task().Build.Step
+		f.steps.rows[id] = store.StepRow{
+			ID: id, Schema: ImplementerSchema, End: endReturned, Status: statusBlocked, Workspace: dir, Revision: f.base,
+			Result: `{"status":"blocked","reason":"the capture looks flaky"}`,
+		}
+		unchangedDecide(f, extra)
+	}
 	if build := f.task().Build; build.Stage != StageImplement || build.Attempt != 2 || build.Step == "" {
 		t.Fatalf("no second try: %+v", build)
 	}

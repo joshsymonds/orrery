@@ -64,6 +64,19 @@ func remeasures(decided string) bool {
 	return len(entries) > 0 && entries[len(entries)-1].Remeasure
 }
 
+// sampled returns decided with no sample owed, once the try that owed it has ended.
+func sampled(decided string) string {
+	if !remeasures(decided) {
+		return decided
+	}
+	kept := ""
+	for _, entry := range seenOf(decided) {
+		entry.Remeasure = false
+		kept = remember(kept, entry)
+	}
+	return kept
+}
+
 // releasedDecisions returns what a released park keeps of build's decisions: a sample still owed to the open try. It
 // has no key, so it repeats no later decision.
 func releasedDecisions(build store.TaskBuild) string {

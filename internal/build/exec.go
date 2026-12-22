@@ -226,11 +226,12 @@ func (r *Runner) startUnit(ctx context.Context, epic store.ChangeRow, view View,
 
 // fail ends the try the task's unit failed in, with action's failure, in one write (store.Store.EndTry). The try's outcome
 // records the cause, the gate, the assertion, the step, the tree the failure came from and its signature (sign), and the
-// build moves to the orchestrate unit with the cause as its failure, so the orchestrator decides the next try. A failure
-// that repeats an earlier try of the task at the same tree, with the same signature, hands the task to the planner
-// instead: the build holds parked and the epic parks with a reason that names those tries. An action with a Park hands
-// the task to the planner in the same write too. A decision's record is written in the same write, and counts one more
-// decision on the build, as every decision does.
+// build moves to the orchestrate unit with the cause as its failure, where a new defect goes back to the engineer
+// and the orchestrator decides any other failure (decideOrchestrate). A failure that repeats an earlier try of the task
+// at the same tree, with the same signature, hands the task to the planner instead: the build holds
+// parked and the epic parks with a reason that names those tries. An action with a Park hands the task to the planner
+// in the same write too. A decision's record is written in the same write, and counts one more decision on the build,
+// as every decision does.
 func (r *Runner) fail(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	cause := store.ClimbCause(action.Reason, action.Decision != nil)

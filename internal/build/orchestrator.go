@@ -929,13 +929,8 @@ func requestFallback(view View) Action {
 // on has its outcome stored, a failure that ended it (EndTry), and the build's Failure is that failure. A request's try is
 // still open, since its implementer's stop ends nothing.
 func endedTry(task store.ChangeTask) bool {
-	rung := store.RungOf(task.Build)
-	for _, stored := range task.Rungs {
-		if stored.Rung == rung {
-			return stored.Outcome == store.RungFailed
-		}
-	}
-	return false
+	_, ended := failedTry(task)
+	return ended
 }
 
 // fallbackOf returns the failure a decision on view answers: the request's failure (requestFallback) for a request, and
@@ -947,10 +942,11 @@ func fallbackOf(view View) Action {
 	return requestFallback(view)
 }
 
-// decideOrchestrate returns the action for the orchestrate unit. Without a step, its orchestrator starts under the
-// derived id of the unit, which counts the decisions made, once the epic is running. A stopped step holds the build, a
-// step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names reruns free
-// (stepFault). A done return with status done is carried out (carry), and a blocked return hands the decision to the
+// decideOrchestrate returns the action for the orchestrate unit. Without a step, once the epic is running, a try
+// that failed on a defect its engineer has not been sent before goes straight back to that engineer (correctable).
+// Otherwise its orchestrator starts under the unit's derived id, which counts the decisions made. A stopped step holds
+// the build, a step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names
+// reruns free (stepFault). A done return with status done is carried out (carry), and a blocked return hands the decision to the
 // planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which ends no try:
 // the orchestrator runs again, or the task parks for the planner when the end repeats (orchestratorRerun). A build that
 // names an implementer step decides that request, and a try that ended in a failure is decided as a failed try (endedTry). A
@@ -962,6 +958,9 @@ func decideOrchestrate(view View) Action {
 	if step == nil {
 		if unitStopped(view) {
 			return Action{Kind: ActNone}
+		}
+		if correctable(view) {
+			return correct(view)
 		}
 		return Action{
 			Kind: ActStartStep, Unit: StageOrchestrate,

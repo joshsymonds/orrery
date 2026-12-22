@@ -1,6 +1,8 @@
 package build
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/failtext"
@@ -125,4 +127,73 @@ func repeatedTries(tries []store.TaskRung, tree, signature string) []store.TaskR
 		}
 	}
 	return repeated
+}
+
+// correctable reports whether view's failed try goes back to its engineer without an orchestrator turn: it ended on a
+// confirmed finding or a failed capture (View.failedCapture), and no earlier try of the task failed the same way, at any
+// tree. A failure that comes back after a correction is no progress, so the orchestrator decides it, as it does a
+// timeout, a failed step and every other failure that names no defect.
+func correctable(view View) bool {
+	ended, ok := failedTry(view.Task)
+	if !ok || ended.Signature == "" || (!view.failedCapture && !failedOnFinding(view, ended)) {
+		return false
+	}
+	return !slices.ContainsFunc(view.Task.Rungs, func(try store.TaskRung) bool {
+		return try.Rung < ended.Rung && try.Signature == ended.Signature
+	})
+}
+
+// failedTry returns the try task's build is on, and whether it ended failed.
+func failedTry(task store.ChangeTask) (store.TaskRung, bool) {
+	rung := store.RungOf(task.Build)
+	for _, try := range task.Rungs {
+		if try.Rung == rung {
+			return try, try.Outcome == store.RungFailed
+		}
+	}
+	return store.TaskRung{}, false
+}
+
+// failedOnFinding reports whether ended, the failed try of view's task, ended on a confirmed finding of the gate its
+// build is on. A try's own MovedBy names what ended the try before it, so its signature is what tells.
+func failedOnFinding(view View, ended store.TaskRung) bool {
+	pos := view.Task.Build.GatePos
+	return pos >= 0 && pos < int64(len(view.ReviewGates)) &&
+		signatureOf(findingFacts(view.ReviewGates[pos])) == ended.Signature
+}
+
+// failedCaptureOf reports whether ended, a failed try of task, ended on a green receipt among checks whose command ran
+// and failed. The receipt must be the one ended's signature was taken from. A timeout shows no defect.
+func failedCaptureOf(checks []store.NodeCheck, task store.ChangeTask, ended store.TaskRung) bool {
+	check, pos, failed := store.FailedCandidate(checks, task, ended.Tree)
+	return failed && !check.TimedOut && signatureOf(captureFacts(check, pos)) == ended.Signature
+}
+
+// correct returns the action that starts the next try of view's task with the same writer and spec. It decides nothing,
+// so it records no decision and counts none. The decisions carried out before it still count against a repeat.
+func correct(view View) Action {
+	build := view.Task.Build
+	next := store.ClimbedBuild(build, store.RungOf(build)+1, correction(view))
+	next.Decided = sampled(build.Decided)
+	return Action{
+		Kind: ActTry, Next: next, Reason: build.Failure,
+		// Stored only when the kept work could not move and the version names its ref (withCarryNote).
+		Version: store.TaskVersionInput{Source: store.SourceCarry, Reason: "the engineer corrects its failed try"},
+	}
+}
+
+// correction returns the failure the engineer is briefed with: the try's, and where each confirmed finding is and what
+// shows it, since no orchestrator restates them.
+func correction(view View) string {
+	text := view.Task.Build.Failure
+	for _, finding := range reviewFindings(view) {
+		if finding.Result != resultConfirmed {
+			continue
+		}
+		text += fmt.Sprintf("\n%s at %s: %s", finding.ID, finding.Location, finding.Evidence)
+		if finding.Reason != "" {
+			text += "\nVerified: " + finding.Reason
+		}
+	}
+	return store.CapTurnText(text)
 }

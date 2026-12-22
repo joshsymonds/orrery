@@ -92,6 +92,7 @@ type View struct {
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
 	unchanged       *retainedFailure
+	failedCapture   bool   // The ended try failed a green capture that ran.
 	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string
@@ -135,10 +136,11 @@ type ActionKind string
 // step is checked against, and ActRefs checks the step's ref moves. ActStartRun starts the evidence run of Phase, and
 // ActStartStep the step of Unit. ActRepro starts the reproduction check of a test item's green unit under ID at
 // Revision. ActFail ends the try a unit failed in, with its failure, and moves the build to the orchestrate unit that
-// decides the next try, or hands the task to the planner when its Park is set. ActTry starts the next try an
-// orchestrator's failed-try decision names, as Next. ActAccept, ActPause and ActPark end the task's build or hold it.
-// ActReview stores a review and ActFinding a finding's verification. ActGrant grants an implementer the files it asked
-// for. ActDecide carries out an orchestrator's rerun or grant on a request, and ActAsk its question to the owner.
+// decides the next try, or hands the task to the planner when its Park is set. ActTry starts the next try, as
+// Next: the one an orchestrator's decision names, or the engineer's correction of a new defect (correct).
+// ActAccept, ActPause and ActPark end the task's build or hold it. ActReview stores a review and ActFinding a finding's
+// verification. ActGrant grants an implementer the files it asked for. ActDecide carries out an orchestrator's rerun or
+// grant on a request, and ActAsk its question to the owner.
 // ActResume moves a waiting build's worktree onto Revision, the new base, before Next is stored. ActSettleVersion
 // applies the checking version a red run judged, with Settle, and moves the build to implement as Next. ActFault stores
 // Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault as the task's fault. ActBackoff
