@@ -136,6 +136,10 @@ case $ORRERY_JOURNEY_PROOF in
     go test -count=1 ./internal/journeys/tailnet
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
+  delivery-fulfillment)
+    focused 'TestFulfillment TestJoint TestCommissionGroup TestObservationGap TestDestination TestCorrected' ./internal/journeys/suite
+    focused 'TestDeliveryProof TestDeliveryJudgment' ./internal/store
+    ;;
   delivery-publication)
     focused 'TestGroupHold TestCommissionGroup TestGroupFailure TestPublishCut' ./internal/journeys/suite
     focused 'TestGroupFailure TestShipperPeerReviewInterrupted TestShipperPeerHeldDuringEffect TestShipperRetriedPeerNeedsFirstReview TestShipperLostPushKeepsSelectionDuringHold TestShipperIsolatesFailedGate' ./internal/interpret

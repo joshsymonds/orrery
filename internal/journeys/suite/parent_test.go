@@ -106,6 +106,12 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			requireWardenWork(&all[i])
 		}
 	}
+	if explicit && proof == "delivery-fulfillment" {
+		return registry.Select(all, []string{
+			"commission-grouped", "commission-overlap", commissionCLI, citationCase,
+			"delivery-observation", "delivery-destination", "delivery-corrected",
+		})
+	}
 	if explicit && proof == "delivery-publication" {
 		return registry.Select(all, []string{
 			"commission-grouped", "commission-overlap", commissionCLI, "delivery-group-hold",
