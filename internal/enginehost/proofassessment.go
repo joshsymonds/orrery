@@ -167,7 +167,7 @@ func (m ProofModel) AssessProofs(ctx context.Context, claims []ReleaseClaim) ([]
 	summary.GetRequest().Receiver = nil
 	app := summary.GetRequest().GetApplicability()
 	app.Source, app.Required, app.ReceiverManifestId = nil, nil, ""
-	question := revisionQuestion(first, batchQuestion)
+	question := comparisonQuestion(claims, batchQuestion)
 	answer, err := m.ask(ctx, proof.Judgment{Request: summary}, question, claimsField, rows)
 	if err != nil {
 		return nil, err

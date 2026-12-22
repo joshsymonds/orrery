@@ -682,28 +682,7 @@ func (m ProofModel) AssessProof(
 // A matching selector is permission to compare two revisions. The producer's
 // result still needs a source-level justification for every receiving witness.
 func revisionQuestion(j proof.Judgment, question string) string {
-	if j.Stage.Stage == TaskBaseline {
-		question = "Judge applicability to the bare execution base. A faithful capture can apply even when the test is absent and the assertion fails. The isolated overlay and its named failures are judged later. Incomplete or unrelated evidence still blocks coverage.\n" + question
-	}
-	source := j.Request.GetRequest().GetApplicability().GetSource().GetScope().GetCandidate()
-	target := j.Request.GetScope().GetCandidate()
-	if source == "" || target == "" || source == target {
-		return question
-	}
-	app := j.Request.GetRequest().GetApplicability()
-	return fmt.Sprintf(
-		"%s\nInspect the source diff from %q to %q. %s %s For each witness explain in basis why the edits preserve coverage, including code, tests and dependencies. Matching selectors alone are insufficient. If the diff is unavailable or the witness may change, choose MISSING.",
-		question,
-		source,
-		target,
-		fmt.Sprintf(
-			"Preview for manifests %q and %q. %s",
-			app.SourceManifestId,
-			app.ReceiverManifestId,
-			sourceChanges(j.Citations, app.SourceManifestId, app.ReceiverManifestId),
-		),
-		changedInputs,
-	)
+	return comparisonQuestion([]ReleaseClaim{{Judgment: j}}, question)
 }
 
 func assessmentOffer(j proof.Judgment, expectation *proof.Record) (string, string) {
