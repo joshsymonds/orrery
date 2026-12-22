@@ -2,7 +2,7 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · B3** — Split the [paired repair](../research/2026-12-21/delivery-moving-base.md#b3-one-assignment-control) between two writers. Expose any premature integration first. Compare good and bad combinations against the one-assignment control, including retained evidence and independent work. Keep the provider trial paused.
+**Next action · B3 and B4** — Review the [successful paired comparison](../research/2026-12-21/delivery-paired.md) and verify joint candidates across target movement. Continue the independent correction and restart Journey. Keep the provider trial paused.
 
 ## How to hand off work
 
@@ -12,14 +12,8 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 
 ### Work in progress from ff84af152
 
-* Opus on `work/rebuild-twoauthors` owns the paired delivery and recovery Journeys. Opus on `work/rebuild-cohort` owns candidate selection, including retained work. The integration lead on `work/delivery-rebuild` owns typed declarations, persistence, waits, the unrelated Task control and comparisons.
+* The two-author Journey and grouped selection are integrated on `work/delivery-rebuild`. [Both paths](../research/2026-12-21/delivery-paired.md) removed one incomplete gate and two model starts each. The separate Git and PostgreSQL control integrated unrelated work before and during a correction. Opus on `work/rebuild-jointmove` is checking the intersection with a moving base.
 * Opus on `work/rebuild-secondfinding` owns the B4 correction regression. Opus on `work/rebuild-draincaptures` owns the C1 node and capture interruption investigations. Each starts from the existing behavior. Private tests only.
-
-### B3 comparison in progress
-
-The [one-assignment control](../research/2026-12-21/delivery-moving-base.md#b3-one-assignment-control) gives both repairs to one Engineer. Run the same example next with two independent writers. Hold the second writer open, observe the first handoff and let an unrelated Task progress. Check the first combined candidate, then repeat with a second repair that passes its local assertion and breaks the combined greeting. Require one decision about the failure, both contributions visible to that decision, the first commit and receipt retained and only the second writer called back. Count gate triage separately. Verify that the failed combination never advances and only the reviewed correction publishes.
-
-**Proposal to test.** In the private project declare a focused `part` gate for each helper and retain mandatory `check` on the combined candidate. Keep all applicable proof bindings. Demonstrate early integration of a lone contribution before changing the engine. If confirmed, try a typed Planner declaration that both contributions should integrate together. Check both initial batch selection and recovery of a stranded contribution after the other is sent back. See [Task checks](../../internal/build/start.go), [settling](../../internal/interpret/decide.go), [batch selection](../../internal/kinds/integrate.go) and [recomposition](../../internal/interpret/integrate.go). No dependency cycle, timer or second coordinator is needed. The experiment leaves the production project's gate policy intact. Accepting unverified offers or replacing an individual obligation requires a separate decision.
 
 ## Milestones
 
@@ -30,9 +24,9 @@ The [one-assignment control](../research/2026-12-21/delivery-moving-base.md#b3-o
 | A3 | A deliberately poor Planner exposes the delivery stall. Compare independent and genuinely dependent consumers and record the starting costs. | A1, A2 | Demonstrated at `c50d2404e`. [Original failures](../research/2026-12-21/delivery-rebuild.md) · [14-case comparison](../research/2026-12-21/delivery-recovery.md) |
 | B1 | Regression, preservation and measurement can coexist. A new interpretation can reuse a receipt. | A3 | Demonstrated at `c1e210d8c`. [Mixed evidence, reassessment and sampling](../research/2026-12-21/delivery-recovery.md) |
 | B2 | Retained work survives a base change, conflict and restart without silently continuing on a stale checkout. | A3 | Demonstrated at `e9367b397`. [Nine-case comparison and shutdown recovery](../research/2026-12-21/delivery-moving-base.md) |
-| B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Active on `work/delivery-rebuild`. [One assignment](../research/2026-12-21/delivery-moving-base.md#b3-one-assignment-control) at `6d4f69194`. Two writers still unproved. |
-| B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Planned |
-| C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Planned |
+| B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Active on `work/delivery-rebuild`. [68 assertions passed](../research/2026-12-21/delivery-paired.md) at `2a36f17d6`. Review in progress. |
+| B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Active on `work/rebuild-secondfinding` |
+| C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Shutdown controls active on `work/rebuild-draincaptures`. Remaining work planned. |
 | C2 | Combined fulfillment distinguishes a missing observation from a product defect and recovers both. | C1 | Planned |
 | D1 | Independent review, cutover and actual deployment are verified on the selected revision. | C2 | Planned |
 | D2 | A separately authorized provider trial demonstrates the first useful behavior and accounts for repeated work through shipment. | D1, explicit disposition of paused work | Held |
