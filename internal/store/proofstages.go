@@ -132,25 +132,7 @@ func (owner *stageOwner) accepts(consumer *proofConsumer) bool {
 		slices.Contains(owner.binding.Scope.Phases, consumer.Phase)
 }
 
-func stageRevision(r proof.AgreementRevision) *proofRevisionKey {
-	return &proofRevisionKey{Contract: r.Contract, Version: r.Version, Plan: r.Plan}
-}
-
-func (owner *stageOwner) scope() *proofScope {
-	spec := owner.spec
-	return &proofScope{
-		Original:         stageRevision(spec.Original),
-		Effective:        stageRevision(spec.Effective),
-		Authorized:       stageRevision(spec.Authorized),
-		Change:           spec.Change,
-		Repository:       spec.Repository,
-		Target:           spec.TargetRef,
-		Base:             spec.AgreementBase,
-		Candidate:        spec.Candidate,
-		Design:           spec.Design,
-		DeliverySnapshot: spec.Snapshot,
-	}
-}
+func (owner *stageOwner) scope() *proofScope { return owner.spec.Scope() }
 
 func decodeOwner(key proof.StageKey) (*stageOwner, error) {
 	owner := &stageOwner{key: key}

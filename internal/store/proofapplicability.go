@@ -263,7 +263,7 @@ func (graph *proofGraph) resolveApplicationEvidence(
 	if err != nil {
 		return chain, err
 	}
-	if !graph.compatibleSource(source, chain) {
+	if !graph.acceptsSource(source, chain) {
 		return chain, proof.ErrForbidden
 	}
 	exp := chain.Receiver.Expectation.GetExpectation()
@@ -555,6 +555,9 @@ func (graph *proofGraph) applicationSource(
 		if stage == writerGateStage {
 			return graph.writerSource(ctx, app, receiver)
 		}
+		if stage == baselineStage && app.Source.GetRequirement() != receiver.GetRequirement() {
+			return graph.citedBaseline(ctx, app, receiver)
+		}
 		if graph.priorReceiver(app.Source, receiver) {
 			return graph.priorSource(ctx, app, receiver)
 		}
@@ -665,6 +668,11 @@ func (graph *proofGraph) measurementAuthority(
 		stage := graph.owner.key.Stage
 		chain.NegativeControl = stage == baselineStage ||
 			stage == witnessStage && graph.owner.spec.ClaimBasis == proof.Defect
+	}
+	// A baseline records what was there before the change. A failed command is
+	// the usual finding, for each Requirement that reads the capture.
+	if graph.borrowsBaseline(source) {
+		chain.NegativeControl = true
 	}
 }
 

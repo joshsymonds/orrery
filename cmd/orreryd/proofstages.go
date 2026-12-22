@@ -185,12 +185,11 @@ func taskLinks(epic store.ChangeRow, req enginehost.TaskProofRequest) ([]string,
 		if !evidence.Current(item, req.Item) {
 			return nil, proof.ErrStale
 		}
-		links := slices.Concat(task.Requirements, task.Contributes)
-		slices.Sort(links)
+		links := linkedRequirements(task)
 		if req.Requirement != "" && !slices.Contains(links, req.Requirement) {
 			return nil, proof.ErrForbidden
 		}
-		return slices.Compact(links), nil
+		return links, nil
 	}
 	return nil, proof.ErrStale
 }
@@ -493,11 +492,10 @@ func (p *productionStages) prepareProject(
 	return p.loadProject(ctx, auth, key, in, p.st.Epic, p.hosts)
 }
 
-func (p *productionStages) discoveryLogger() *slog.Logger {
-	if p.host == nil {
-		return nil
-	}
-	return p.host.logger
+func asksForStage(spec proof.ActivationSpec, auth proof.RunAuthority, in proof.InputRequest) bool {
+	return spec.Actor == auth.Access.Principal.ID &&
+		spec.Change == in.Receiver.GetScope().GetChange() &&
+		spec.Candidate == in.Receiver.GetScope().GetCandidate()
 }
 
 func (p *productionStages) loadProject(
@@ -509,9 +507,7 @@ func (p *productionStages) loadProject(
 	var project enginehost.ProjectRecipes
 	var spec proof.ActivationSpec
 	if key.Key() == "" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil ||
-		spec.Actor != auth.Access.Principal.ID ||
-		spec.Change != in.Receiver.GetScope().GetChange() ||
-		spec.Candidate != in.Receiver.Scope.Candidate {
+		!asksForStage(spec, auth, in) {
 		return project, proof.ErrForbidden
 	}
 	epic, err := read(ctx, spec.Change)
@@ -526,7 +522,9 @@ func (p *productionStages) loadProject(
 		return project, proof.ErrStale
 	}
 	project = enginehost.ProjectRecipes{Hosts: hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
-	project.Logger = p.discoveryLogger()
+	if p.host != nil {
+		project.Logger = p.host.logger
+	}
 	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
 		return project, bindErr
 	}
@@ -711,13 +709,40 @@ func (p *productionStages) drive(
 		}
 		due = remaining
 	}
-	if runErr := p.driver.RunBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
+	if runErr := p.runBinding(ctx, auth, spec, binding, *epic.ProofPin, claim, due, rows); runErr != nil {
 		if errors.Is(runErr, proof.ErrCheckRunning) && recovery == nil {
 			return proof.ErrCheckRunning
 		}
 		return errors.Join(recovery, fmt.Errorf("drive binding: %w", runErr))
 	}
 	return recovery
+}
+
+// runBinding first offers a baseline the capture that another Requirement of
+// its Task already took.
+func (p *productionStages) runBinding(
+	ctx context.Context,
+	auth proof.RunAuthority,
+	spec proof.ActivationSpec,
+	binding proof.StageBinding,
+	pin proof.Pin,
+	claim string,
+	due []string,
+	rows []proof.StageProgress,
+) error {
+	if auth.Access.Stage.Stage == enginehost.TaskBaseline {
+		settled, err := p.driver.ReviewLinkedBaseline(ctx, auth, spec, binding, pin, claim, rows)
+		if err != nil {
+			return fmt.Errorf("linked baseline: %w", err)
+		}
+		if settled {
+			return nil
+		}
+	}
+	if err := p.driver.RunBinding(ctx, auth, spec, binding, pin, claim, due, rows); err != nil {
+		return fmt.Errorf("run binding: %w", err)
+	}
+	return nil
 }
 
 // Reopen settlements only when the source of borrowed evidence was withdrawn.
@@ -1116,6 +1141,18 @@ func stageItem(epic store.ChangeRow, spec proof.ActivationSpec) (evidence.Item, 
 	return evidence.Item{}, proof.ErrStale
 }
 
+func linkedRequirements(task store.ChangeTask) []string {
+	links := slices.Concat(task.Requirements, task.Contributes)
+	slices.Sort(links)
+	return slices.Compact(links)
+}
+
+func linksSeveral(epic store.ChangeRow, id string) bool {
+	return slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool {
+		return fmt.Sprintf("T%d", task.Seq) == id && len(linkedRequirements(task)) > 1
+	})
+}
+
 func taskClaim(
 	epic store.ChangeRow,
 	spec proof.ActivationSpec,
@@ -1150,6 +1187,11 @@ func taskClaim(
 	}
 	if spec.Claim != nil {
 		claim.Witnesses = spec.Claim.Tests
+	}
+	// Several Requirements can read one baseline capture. Seal the Task's run
+	// as its authority. The receiver, obligation and review name each reader.
+	if spec.TaskStage == enginehost.TaskBaseline && linksSeveral(epic, spec.Task) {
+		claim.Requirement = ""
 	}
 	return []proof.RecipeClaim{claim}, item.Limit, nil
 }
