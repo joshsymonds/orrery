@@ -16,8 +16,10 @@ import (
 // durableSteps keeps the step rows a restarted controller would still read.
 type durableSteps struct {
 	witnessSteps
-	answer  string
-	history string
+	answer        string
+	history       string
+	indexes       int
+	changeHistory bool
 }
 
 func (d *durableSteps) Start(ctx context.Context, start StepStart) (string, error) {
@@ -40,9 +42,22 @@ func (d *durableSteps) Subscribe(ctx context.Context, ids []string) (*StepSubscr
 func (d *durableSteps) ReadProofs(
 	ctx context.Context, a proof.Access, q *v1.ProofsGetRequest,
 ) (*v1.ProofsGetResponse, error) {
+	switch q.GetContext().GetSection() {
+	case "index":
+		d.indexes++
+	case "history":
+		if q.Snapshot == "" {
+			// The fake returns history only when its fixture snapshot is selected.
+			q = proto.CloneOf(q)
+			q.Snapshot = "snap"
+		}
+	}
 	page, err := d.witnessSteps.ReadProofs(ctx, a, q)
 	if entries := page.GetContext().GetEntries(); d.history != "" && len(entries) > 0 {
 		entries[0].GetHistory().Failure = d.history
+		if d.changeHistory {
+			d.history = "another failed command"
+		}
 	}
 	return page, err
 }
@@ -283,6 +298,24 @@ func TestProofAnswerNeedsSameQuestion(t *testing.T) {
 			t.Fatalf("answer %v crossed principals: %v", got, err)
 		}
 	})
+}
+
+func TestProofSelectionSnapshot(t *testing.T) {
+	t.Parallel()
+	f := newAdoptFixture("selection")
+	f.steps.history, f.steps.changeHistory = "initial cost", true
+	if _, err := f.ask(t); !errors.Is(err, proof.ErrStale) || f.steps.starts != 0 {
+		t.Fatalf("selection drift started %d verifiers, err=%v", f.steps.starts, err)
+	}
+	f.steps.indexes = 0
+	for range 2 {
+		if _, err := f.ask(t); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.steps.starts != 1 || f.steps.indexes != 1 {
+		t.Fatalf("selection and replay started %d verifiers and pinned %d indexes", f.steps.starts, f.steps.indexes)
+	}
 }
 
 // An answer that could not be recorded, or a row this request did not authorize, is left behind.
