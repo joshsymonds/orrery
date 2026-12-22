@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,11 +80,11 @@ func TestFirstHeartbeatNeedsTheReportToHaveLanded(t *testing.T) {
 	t.Parallel()
 	missing := errors.New("no health")
 	for _, want := range []error{nil, missing} {
-		sent := false
-		driver, _ := heartbeatNode(t, func() { sent = true })
+		var sent atomic.Bool
+		driver, _ := heartbeatNode(t, func() { sent.Store(true) })
 		w, rec := &World{}, newRecorder()
 		err := w.firstHeartbeat(t.Context(), rec, driver, func(context.Context) error {
-			if !sent {
+			if !sent.Load() {
 				t.Error("read the report before the node sent it")
 			}
 			return want
