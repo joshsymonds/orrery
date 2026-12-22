@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 
+	"connectrpc.com/connect"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
@@ -34,6 +37,26 @@ func assignmentCommands(events []journeys.Event) map[string]int {
 }
 
 func assignedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+	finish := d.finish
+	d.finish = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := finish(ctx, rec); err != nil {
+			return err
+		}
+		// A synthetic turn starts no model and would pass the role counts.
+		h, err := d.rt.client.Epics.History(ctx, connect.NewRequest(&v1.EpicsHistoryRequest{Id: director.ChangeID, Limit: 200}))
+		if err != nil {
+			return err
+		}
+		if len(h.Msg.GetEntries()) == 0 || h.Msg.GetNext() != "" {
+			return errors.New("missing or incomplete assignment history")
+		}
+		for _, entry := range h.Msg.GetEntries() {
+			if entry.GetTurn() != nil || entry.GetTrigger().GetId() == "created" {
+				return errors.New("direct assignment went through planning")
+			}
+		}
+		return nil
+	}
 	return checkDecisions(d, true, budget, func(events []journeys.Event) bool {
 		return deliveryDecisions(events, "director", "implementer", "verifier", "director")
 	})
