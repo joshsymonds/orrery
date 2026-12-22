@@ -21,6 +21,8 @@ import (
 
 const (
 	correctionCase = "delivery-comparison-corrected"
+	// correctionMovedCase advances the target before the release resumes, so the refused candidate cannot ship.
+	correctionMovedCase = correctionCase + "-moved"
 	// correctionForged is the first review, which approved a quotation its receipt does not hold.
 	correctionForged   = "correction-forged"
 	correctionStopped  = "correction-stopped"
@@ -29,14 +31,16 @@ const (
 	correctionRetained = "correction-retained"
 
 	correctionHeld  = "Publication is blocked. The Planner decides how the release recovers."
-	correctionAgain = "A fresh reviewer is checking the same candidate."
+	correctionAgain = "The release has resumed. A fresh reviewer checks it before publication."
 )
 
 // comparisonCorrection rejects a sound contribution once, because its reviewer misquoted the measurement. The Planner
 // resumes the stopped release. A fresh reviewer must receive the finding, read the same receipts and settle it with no
-// new writer, capture or gate.
+// new writer or capture. When the target moved meanwhile, the finding and the task's receipts stay attached to the
+// refused candidate, and the merge needs its own gate, recipes and review.
 type comparisonCorrection struct {
 	*delivery
+	moved         bool
 	forged, sound mixedCase
 	first         atomic.Pointer[correctionReview]
 }
@@ -58,14 +62,18 @@ type correctionPrior struct {
 	} `json:"findings"`
 }
 
-func correctedComparison() journeys.Scenario {
+func correctedComparison(moved bool) journeys.Scenario {
 	sound := mixedCase{
 		integrated: true, name: correctionCase, tests: mixedTests, solution: mixedSource("hello", 1),
 		control: proof.AlreadySatisfied,
 	}
 	forged := sound
 	forged.forged, forged.stop = true, "fabricated quotation"
-	c := &comparisonCorrection{delivery: mixedProject(true), forged: forged, sound: sound}
+	c := &comparisonCorrection{delivery: mixedProject(true), moved: moved, forged: forged, sound: sound}
+	if moved {
+		configure := c.configure
+		c.configure = func() error { return errors.Join(configure(), os.Mkdir(mergeGateDir, 0o700)) }
+	}
 	c.propose = director.CommissionMixed
 	c.participant = c.play
 	finish := c.finish
@@ -79,19 +87,22 @@ func correctedComparison() journeys.Scenario {
 	}
 	sc := c.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = correctionCase, false, true, []string{"proof", "delivery"}
+	if moved {
+		sc.Name = correctionMovedCase
+	}
 	sc.Required = append(sc.Required,
 		"correction-order", "correction-finding", "correction-work", "assessment-reads", "owner-conversation")
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(check(events),
-			journeys.Check{Name: "correction-order", Pass: correctionOrdered(events)},
-			journeys.Check{Name: "correction-finding", Pass: correctionSettled(events)},
-			journeys.Check{Name: "correction-work", Pass: correctionWorked(events)},
+			journeys.Check{Name: "correction-order", Pass: correctionOrdered(events, moved)},
+			journeys.Check{Name: "correction-finding", Pass: correctionSettled(events, moved)},
+			journeys.Check{Name: "correction-work", Pass: correctionWorked(events, moved)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "owner-conversation", Pass: correctionConversation(events)})
 	}
 	requireWardenWork(&sc)
-	_, tests := correctionBudget()
+	_, tests := correctionBudget(moved)
 	return countGoWork(sc, tests)
 }
 
@@ -103,6 +114,8 @@ func (c *comparisonCorrection) play(ctx context.Context, t *turn) (string, error
 		return c.notice(t)
 	case t.role == "planner":
 		raw, err = c.resume(ctx, t)
+	case t.role == "integrator" && c.moved:
+		return c.merge(ctx, t)
 	case t.role == "implementer":
 		raw, err = c.sound.write(t)
 	case t.role == "verifier" && ordinaryReviewPrompt(t.Prompt):
@@ -135,7 +148,7 @@ func (c *comparisonCorrection) notice(t *turn) (string, error) {
 	return reply, nil
 }
 
-// resume is the Planner's one decision. The receipts are sound, so the same candidate needs only another review.
+// resume is the Planner's one decision. The receipts are sound, so the work needs only another review.
 func (c *comparisonCorrection) resume(ctx context.Context, t *turn) ([]byte, error) {
 	first := c.first.Load()
 	if first == nil || !strings.Contains(t.Prompt, "Class: release_step") ||
@@ -149,12 +162,32 @@ func (c *comparisonCorrection) resume(ctx context.Context, t *turn) ([]byte, err
 	if err := c.refusalHeld(ctx); err != nil {
 		return nil, err
 	}
+	if c.moved {
+		rev, err := neighbor(false).advanceDestination(ctx, *c.initial.Load())
+		if err != nil {
+			return nil, err
+		}
+		moveFact(t, "target-advanced", rev)
+	}
 	moveFact(t, correctionResumed, first.brief.Candidate)
-	const why = "The review misquoted a sound receipt. Review the same candidate again."
+	const why = "The review misquoted a sound receipt. The work needs no change. Resume with a fresh review."
 	return json.Marshal(map[string]any{
 		"status": "done", "decisions": []string{why}, "tasks": []any{}, "questions": []any{}, "outcome": "complete",
 		"actions": []map[string]string{{"kind": "resume_release", "args": "{}", "reason": why}},
 	})
+}
+
+// merge joins the refused candidate with the moved target. Its own gate must run afterwards, never before.
+func (c *comparisonCorrection) merge(ctx context.Context, t *turn) (string, error) {
+	first := c.first.Load()
+	if first == nil {
+		return "", errors.New("merge before any review")
+	}
+	if err := directorAnswered(ctx, t.rec, correctionTold); err != nil {
+		return "", err
+	}
+	candidate := first.brief.Candidate
+	return neighbor(false).mergeInto(t, candidate, movedHead(t.rec.Snapshot(), "target-advanced"), candidate+" 0")
 }
 
 // forgedReviews names the first review apart from the one that authorizes the publication.
@@ -167,8 +200,21 @@ func (r forgedReviews) Emit(e journeys.Event) journeys.Event {
 	return r.Recorder.Emit(e)
 }
 
+// unpublished requires the destination to hold only what the case itself put there.
+func (c *comparisonCorrection) unpublished(ctx context.Context, t *turn) error {
+	moved := movedHead(t.rec.Snapshot(), "target-advanced")
+	if moved == "" {
+		return c.noPublication(ctx)
+	}
+	refs, err := originHeads(ctx)
+	if err != nil || !untouchedOrigin(moved, refs) {
+		return errors.New("the moved target changed before approval")
+	}
+	return noPublishScript()
+}
+
 func (c *comparisonCorrection) judge(ctx context.Context, t *turn) ([]byte, error) {
-	if err := c.noPublication(ctx); err != nil {
+	if err := c.unpublished(ctx, t); err != nil {
 		return nil, err
 	}
 	p, err := parseOrdinaryReview(t.Prompt)
@@ -194,11 +240,36 @@ func (c *comparisonCorrection) judge(ctx context.Context, t *turn) ([]byte, erro
 	return c.correct(ctx, t, p, first, prior)
 }
 
+// current returns the candidate the second review must judge. After a move it is the merge, with its own passed gate,
+// and the task's receipts are attributed to the refused candidate they ran on.
+func (c *comparisonCorrection) current(t *turn, b ordinaryBrief, refused string) (string, error) {
+	if !c.moved {
+		return refused, nil
+	}
+	events := t.rec.Snapshot()
+	merged := movedHead(events, "merge-commit")
+	if merged == "" || merged == refused || b.Origin != movedHead(events, "target-advanced") ||
+		!observedGateResults(mergeGateDir, refused+" 0", merged+" 0") ||
+		!strings.Contains(b.BeforeAfter, "Original integration at "+refused) {
+		return "", errors.New("the review lacks a separately gated merge or the attribution of its earlier receipts")
+	}
+	added, err := fanoutGit(t, "diff", "--name-only", refused, merged, "--")
+	if err != nil || added != neighbor(false).file {
+		return "", errors.New("the merge changed the contribution")
+	}
+	moveFact(t, "merge-checked", merged)
+	return merged, nil
+}
+
 // correct is the second reviewer. It must have the first one's finding and the very receipts that review misquoted.
 func (c *comparisonCorrection) correct(
 	ctx context.Context, t *turn, p ordinaryPrompt, first *correctionReview, prior []correctionPrior,
 ) ([]byte, error) {
-	if p.brief.Candidate != first.brief.Candidate || !reflect.DeepEqual(p.brief.Comparisons, first.brief.Comparisons) {
+	candidate, err := c.current(t, p.brief, first.brief.Candidate)
+	if err != nil {
+		return nil, err
+	}
+	if p.brief.Candidate != candidate || !reflect.DeepEqual(p.brief.Comparisons, first.brief.Comparisons) {
 		return nil, errors.New("the resumed release lost its candidate or the receipts of its comparisons")
 	}
 	if !correctionFinding(prior, first.step, first.brief.Candidate) || len(p.brief.Comparisons) != 3 {
@@ -209,8 +280,8 @@ func (c *comparisonCorrection) correct(
 	if !strings.Contains(about, pair.Before) || !strings.Contains(about, pair.After) {
 		return nil, errors.New("the finding does not name the receipts it is about")
 	}
-	if err := directorAnswered(ctx, t.rec, correctionTold); err != nil {
-		return nil, err
+	if answeredErr := directorAnswered(ctx, t.rec, correctionTold); answeredErr != nil {
+		return nil, answeredErr
 	}
 	data, err := json.Marshal(prior)
 	if err != nil {
@@ -258,35 +329,57 @@ func correctionFinding(prior []correctionPrior, step, revision string) bool {
 		strings.Contains(prior[0].Findings[0].Finding, mixedMeasured+" confirmed")
 }
 
-// correctionOrdered requires the refusal, its recovery and the publication, each once and all on one candidate.
-func correctionOrdered(events []journeys.Event) bool {
-	candidate, err := approvedCandidate(events)
-	if err != nil {
+// correctionRefused returns the candidate the first review judged.
+func correctionRefused(events []journeys.Event) string {
+	var r ordinaryReviewed
+	at := jointOne(events, jointNamed(correctionForged))
+	if at < 0 || json.Unmarshal(events[at].Data, &r) != nil {
+		return ""
+	}
+	return r.Candidate
+}
+
+// correctionOrdered requires the refusal, its recovery and the publication, each once. Every decision names the refused
+// candidate. The approval names it again, or the checked merge once the target moved.
+func correctionOrdered(events []journeys.Event, moved bool) bool {
+	approved, err := approvedCandidate(events)
+	refused := correctionRefused(events)
+	if err != nil || refused == "" {
 		return false
 	}
-	want := []string{
-		correctionForged, correctionStopped, correctionResumed, correctionTold, correctionRetained,
-		ordinaryReviewEvent, "combined", "publication",
+	want, current := []string{correctionForged, correctionStopped, correctionResumed, correctionTold}, refused
+	if moved {
+		want = []string{
+			correctionForged, correctionStopped, "target-advanced", correctionResumed, correctionTold,
+			"merge-commit", "merge-checked",
+		}
+		current = movedHead(events, "merge-commit")
+		if current == refused || current != movedHead(events, "merge-checked") ||
+			current == movedHead(events, "target-advanced") {
+			return false
+		}
 	}
+	want = append(want, correctionRetained, ordinaryReviewEvent, "combined", "publication")
 	var got []string
 	for _, e := range events {
-		if !slices.Contains(want, e.Name) {
-			continue
-		}
 		switch e.Name {
 		case correctionStopped, correctionResumed, correctionTold:
-			if e.Source != "observer" || e.Outcome != "ok" || string(e.Data) != candidate {
+			if e.Source != "observer" || e.Outcome != "ok" || string(e.Data) != refused {
 				return false
 			}
+		case correctionForged, "target-advanced", "merge-commit", "merge-checked", correctionRetained,
+			ordinaryReviewEvent, "combined", "publication":
+		default:
+			continue
 		}
 		got = append(got, e.Name)
 	}
-	return slices.Equal(got, want)
+	return approved == current && slices.Equal(got, want)
 }
 
 // correctionSettled requires a second reviewer process to have received the first one's finding. The first claimed a
 // clean approval, so only the controller's reading of the receipt can have raised it.
-func correctionSettled(events []journeys.Event) bool {
+func correctionSettled(events []journeys.Event, moved bool) bool {
 	at := jointOne(events, jointNamed(correctionForged))
 	kept := jointOne(events, jointNamed(correctionRetained))
 	last := jointOne(events, jointNamed(ordinaryReviewEvent))
@@ -300,7 +393,7 @@ func correctionSettled(events []journeys.Event) bool {
 		second.Attempt != "" && first.Attempt != second.Attempt && events[kept].Attempt == second.Attempt &&
 		json.Unmarshal(first.Data, &before) == nil && json.Unmarshal(second.Data, &after) == nil &&
 		json.Unmarshal(events[kept].Data, &prior) == nil && len(before.Blocking) == 0 &&
-		before.Caller != after.Caller && before.Candidate == after.Candidate &&
+		before.Caller != after.Caller && (before.Candidate != after.Candidate) == moved &&
 		correctionFinding(prior, before.Caller, before.Candidate)
 }
 
@@ -315,8 +408,8 @@ func correctionConversation(events []journeys.Event) bool {
 
 // correctionBudget is the comparison's own work and what the refusal adds. A release attempt has its own identity, so
 // the blind question is asked again and both release recipes run again. The writer, the six captures, the isolated
-// reproductions and the package gate are not repeated.
-func correctionBudget() (work, tests map[string]int) {
+// reproductions and the package gate are not repeated. A moved target costs one integrator and the merge's own gate.
+func correctionBudget(moved bool) (work, tests map[string]int) {
 	work, tests = mixedCase{integrated: true}.budget()
 	work["start/planner"], work["prompt/planner"] = 1, 1
 	work["prompt/director"] += 2
@@ -325,35 +418,50 @@ func correctionBudget() (work, tests map[string]int) {
 	work["gate/recipe-run"] += 2
 	work["gate/recipe-discovery"] += 4
 	tests["recipe"] += 2
+	if moved {
+		work["start/integrator"], work["prompt/integrator"] = 1, 1
+		work["gate/package-gate"]++
+		tests["gate"]++
+	}
 	return work, tests
 }
 
 // correctionCommands counts peer tool starts. The second identification and review read as much as the first.
-func correctionCommands() map[string]int {
-	return map[string]int{
+func correctionCommands(moved bool) map[string]int {
+	want := map[string]int{
 		"director/orrery": 29, "director/tee": 1, "implementer/git": 6, "implementer/tee": 2,
 		"verifier/git": 2 * 9, "verifier/orrery": 2 * 17,
 	}
+	if moved {
+		// The merge takes four, and its reviewer reads what it added.
+		want["integrator/git"] = 4
+		want["verifier/git"]++
+	}
+	return want
 }
 
-func correctionWorked(events []journeys.Event) bool {
-	want, _ := correctionBudget()
+func correctionWorked(events []journeys.Event, moved bool) bool {
+	want, _ := correctionBudget(moved)
 	got := map[string]int{}
 	for _, e := range events {
 		if e.Source == "peer" && e.Kind == journeys.Command && e.Phase == "start" {
 			got[commissionKey(e)]++
 		}
 	}
-	return maps.Equal(mixedWork(events), want) && maps.Equal(got, correctionCommands()) &&
+	return maps.Equal(mixedWork(events), want) && maps.Equal(got, correctionCommands(moved)) &&
 		repairAttempts(events) && commissionAttribution(events)
 }
 
 // correctionTrace holds the decisions of one refused and corrected release.
-func correctionTrace(t *testing.T) []journeys.Event {
+func correctionTrace(t *testing.T, moved bool) []journeys.Event {
 	t.Helper()
-	review := func(name, attempt, caller string) journeys.Event {
+	approved := wakeCandidate
+	if moved {
+		approved = wakeMerge
+	}
+	review := func(name, attempt, caller, candidate string) journeys.Event {
 		data, err := json.Marshal(ordinaryReviewed{
-			Caller: caller, Candidate: wakeCandidate, Claims: ordinaryObligations(), Blocking: []string{},
+			Caller: caller, Candidate: candidate, Claims: ordinaryObligations(), Blocking: []string{},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -366,39 +474,60 @@ func correctionTrace(t *testing.T) []journeys.Event {
 	retained := wakeFact(correctionRetained, `[{"step":"step-1","revision":"`+wakeCandidate+
 		`","findings":[{"challenge":"Comparison 3","finding":"quoted \"ready_lines=1 confirmed\" after"}]}]`)
 	retained.Attempt = "second"
-	return []journeys.Event{
-		review(correctionForged, "first", "step-1"), wakeFact(correctionStopped, wakeCandidate),
+	events := []journeys.Event{
+		review(correctionForged, "first", "step-1", wakeCandidate), wakeFact(correctionStopped, wakeCandidate),
 		wakeFact(correctionResumed, wakeCandidate), wakeFact(correctionTold, wakeCandidate), retained,
-		review(ordinaryReviewEvent, "second", "step-2"),
+		review(ordinaryReviewEvent, "second", "step-2", approved),
 		{Source: "director", Kind: journeys.Protocol, Name: "combined"}, wakeFact("publication", "{}"),
 	}
+	if moved {
+		events = slices.Insert(events, 4, wakeFact("merge-commit", wakeMerge), wakeFact("merge-checked", wakeMerge))
+		events = slices.Insert(events, 2, wakeFact("target-advanced", wakeNeighbor))
+	}
+	return events
 }
 
 func TestMixedCorrectionOrder(t *testing.T) {
 	t.Parallel()
-	events := correctionTrace(t)
-	if !correctionOrdered(events) || !correctionSettled(events) {
-		t.Fatal("rejected a corrected release")
-	}
-	for i := range events {
-		if correctionOrdered(slices.Delete(slices.Clone(events), i, i+1)) {
-			t.Errorf("accepted a release without %s", events[i].Name)
+	for _, moved := range []bool{false, true} {
+		events := correctionTrace(t, moved)
+		if !correctionOrdered(events, moved) || !correctionSettled(events, moved) {
+			t.Fatalf("rejected a corrected release, moved %v", moved)
 		}
-		if correctionOrdered(slices.Insert(slices.Clone(events), i, events[i])) {
-			t.Errorf("accepted %s twice", events[i].Name)
+		if correctionOrdered(events, !moved) || correctionSettled(events, !moved) {
+			t.Errorf("mistook a release for the other case, moved %v", moved)
 		}
-		if i > 0 {
-			swapped := slices.Clone(events)
-			swapped[i-1], swapped[i] = swapped[i], swapped[i-1]
-			if correctionOrdered(swapped) {
-				t.Errorf("accepted %s before %s", events[i].Name, events[i-1].Name)
+		for i := range events {
+			if correctionOrdered(slices.Delete(slices.Clone(events), i, i+1), moved) {
+				t.Errorf("accepted a release without %s", events[i].Name)
+			}
+			if correctionOrdered(slices.Insert(slices.Clone(events), i, events[i]), moved) {
+				t.Errorf("accepted %s twice", events[i].Name)
+			}
+			if i > 0 {
+				swapped := slices.Clone(events)
+				swapped[i-1], swapped[i] = swapped[i], swapped[i-1]
+				if correctionOrdered(swapped, moved) {
+					t.Errorf("accepted %s before %s", events[i].Name, events[i-1].Name)
+				}
 			}
 		}
+		other := slices.Clone(events)
+		other[1].Data = []byte(wakeNeighbor)
+		if correctionOrdered(other, moved) {
+			t.Error("accepted a decision on another candidate")
+		}
 	}
-	other := slices.Clone(events)
-	other[2].Data = []byte(wakeMerge)
-	if correctionOrdered(other) {
-		t.Error("accepted a decision on another candidate")
+}
+
+// The approval of the refused candidate cannot authorize the merge that replaced it.
+func TestMixedCorrectionRejectsAStaleApproval(t *testing.T) {
+	t.Parallel()
+	events := correctionTrace(t, true)
+	at := jointOne(events, jointNamed(ordinaryReviewEvent))
+	events[at].Data = []byte(strings.Replace(string(events[at].Data), wakeMerge, wakeCandidate, 1))
+	if correctionOrdered(events, true) || correctionSettled(events, true) {
+		t.Error("accepted a review of the replaced candidate")
 	}
 }
 
@@ -416,19 +545,19 @@ func TestMixedCorrectionNeedsTheRetainedFinding(t *testing.T) {
 		"a refused first":      {0, `"blocking":[]`, `"blocking":["risk"]`},
 		"a replaced candidate": {5, wakeCandidate, wakeMerge},
 	} {
-		events := correctionTrace(t)
+		events := correctionTrace(t, false)
 		changed := strings.Replace(string(events[edit.at].Data), edit.from, edit.to, 1)
 		if changed == string(events[edit.at].Data) {
 			t.Fatalf("%s changes nothing", name)
 		}
 		events[edit.at].Data = []byte(changed)
-		if correctionSettled(events) {
+		if correctionSettled(events, false) {
 			t.Errorf("accepted %s", name)
 		}
 	}
-	events := correctionTrace(t)
+	events := correctionTrace(t, false)
 	events[5].Attempt, events[4].Attempt = "first", "first"
-	if correctionSettled(events) {
+	if correctionSettled(events, false) {
 		t.Error("accepted the first reviewer's own process as the correction")
 	}
 }
@@ -452,23 +581,29 @@ func TestMixedCorrectionReadsPriorReviews(t *testing.T) {
 
 func TestMixedCorrectionWork(t *testing.T) {
 	t.Parallel()
-	work, _ := correctionBudget()
 	first, _ := mixedCase{integrated: true}.budget()
-	for _, kept := range []string{"start/implementer", "prompt/implementer", "gate/package-gate", "collector"} {
-		if work[kept] != first[kept] {
-			t.Errorf("the correction repeats %s", kept)
+	for _, moved := range []bool{false, true} {
+		work, _ := correctionBudget(moved)
+		for _, kept := range []string{"start/implementer", "prompt/implementer", "collector"} {
+			if work[kept] != first[kept] {
+				t.Errorf("the correction repeats %s, moved %v", kept, moved)
+			}
 		}
-	}
-	sc := correctedComparison()
-	for _, name := range []string{
-		"publication", "ordinary-acceptance", "correction-order", "correction-finding", "correction-work",
-		"assessment-reads", "owner-conversation", "warden-work", "go-test-invocations",
-	} {
-		if !slices.Contains(sc.Required, name) {
-			t.Errorf("missing %s", name)
+		// Only a merge owes another package gate.
+		if (work["gate/package-gate"] != first["gate/package-gate"]) != moved {
+			t.Errorf("wrong package gates, moved %v", moved)
 		}
-	}
-	if sc.Smoke || !sc.Sad {
-		t.Error("the correction is not a sad path")
+		sc := correctedComparison(moved)
+		for _, name := range []string{
+			"publication", "ordinary-acceptance", "correction-order", "correction-finding", "correction-work",
+			"assessment-reads", "owner-conversation", "warden-work", "go-test-invocations",
+		} {
+			if !slices.Contains(sc.Required, name) {
+				t.Errorf("%s missing %s", sc.Name, name)
+			}
+		}
+		if sc.Smoke || !sc.Sad {
+			t.Errorf("%s is not a sad path", sc.Name)
+		}
 	}
 }
