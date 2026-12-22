@@ -94,20 +94,7 @@ func Decide(view View) Action {
 		}
 		return releaseHold(build)
 	case HeldParked:
-		if view.Parked || view.TaskParked {
-			return Action{Kind: ActNone}
-		}
-		build.Decided = ""
-		if pendingAssessment(view) != nil || pendingIdentification(view) != "" {
-			build.Held = ""
-			return Action{Kind: ActMove, Next: build}
-		}
-		build.NoVerdicts = ""
-		if retainedBaseline(view) {
-			build.Held = ""
-			return Action{Kind: ActMove, Next: build}
-		}
-		return releaseHold(build)
+		return decideParked(view)
 	}
 	if approachAwaited(view) {
 		return Action{Kind: ActNone}
@@ -129,6 +116,24 @@ func Decide(view View) Action {
 		return decideStagedProof(view)
 	}
 	return decideStage(view)
+}
+
+func decideParked(view View) Action {
+	build := view.Task.Build
+	if view.Parked || view.TaskParked {
+		return Action{Kind: ActNone}
+	}
+	build.Decided = ""
+	if pendingAssessment(view) != nil || pendingIdentification(view) != "" {
+		build.Held = ""
+		return Action{Kind: ActMove, Next: build}
+	}
+	build.NoVerdicts = ""
+	if retainedBaseline(view) {
+		build.Held = ""
+		return Action{Kind: ActMove, Next: build}
+	}
+	return releaseHold(build)
 }
 
 func decideStagedProof(view View) Action {

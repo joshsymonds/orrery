@@ -165,15 +165,9 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 	}
 	// Identification happens before the witness stage is frozen. A concrete
 	// question belongs to the planner. An unavailable service has no answer.
-	question, ambiguous := errors.AsType[*enginehost.ClaimIdentificationError](err)
-	step, failed := errors.AsType[*enginehost.WitnessStepError](err)
-	if (ambiguous || failed) && ctx.Err() == nil {
+	if step, ok := identificationStep(err); ok && ctx.Err() == nil {
 		if identificationReceipt(*view) {
-			if ambiguous {
-				view.identifyAfter = question.Step
-			} else {
-				view.identifyAfter = step.Step
-			}
+			view.identifyAfter = step
 		}
 		if view.identifyAfter != "" {
 			view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
@@ -222,6 +216,16 @@ func onlyAssessmentErrors(err error) bool {
 	}
 	_, ok := errors.AsType[*enginehost.TaskAssessmentError](err)
 	return ok
+}
+
+func identificationStep(err error) (string, bool) {
+	if question, ok := errors.AsType[*enginehost.ClaimIdentificationError](err); ok {
+		return question.Step, true
+	}
+	if failed, ok := errors.AsType[*enginehost.WitnessStepError](err); ok {
+		return failed.Step, true
+	}
+	return "", false
 }
 
 func identificationReceipt(view View) bool {
