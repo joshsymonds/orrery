@@ -280,4 +280,4 @@ func (r *Runner) sharedRefusal(
 	return strings.Join(refusals, "\n"), nil
 }
 
-const groupMergeStep ="Shipper clean merge"
+const groupMergeStep = "Shipper clean merge"
