@@ -21,16 +21,21 @@ func combinationMeasurement(
 	replace string,
 ) int64 {
 	t.Helper()
+	return sourceMeasurement(t, f, previous, peer, "", exit, replace)
+}
+
+func sourceMeasurement(t *testing.T, f traceFixture, previous int64, peer, digest string, exit int32, replace string) int64 {
+	t.Helper()
 	manifest := f.definitions(t)[1]
 	m := manifest.GetManifest()
 	m.Coverage = &v1.ProofRecord_Coverage{Members: []string{"open", "close"}}
-	if peer != "" {
+	if peer != "" || digest != "" {
 		name := graphFirstID
 		if f.scope.Change == name {
 			name = graphSecondID
 		}
 		m.Sources = []*v1.ProofRecord_Input{
-			{Name: name, Identity: peer, Provenance: "checked out producer", State: traceOK},
+			{Name: name, Identity: peer, Sha256: digest, Provenance: "checked out producer", State: traceOK},
 		}
 	}
 	records := f.captureReport(t, "", f.primary, []byte("joined report"), exit)

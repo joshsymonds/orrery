@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"google.golang.org/protobuf/proto"
 	"strings"
 	"testing"
 
@@ -17,6 +19,7 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 		before, reason       string
 	}{
 		{name: "own_inputs", before: localObservation},
+		{name: "delivered_own_inputs", delivered: true, before: localObservation, reason: "different delivered combination"},
 		{name: "peer_input", readsPeer: true, before: jointObservation, reason: "different delivered combination"},
 		{name: "delivered_peer_input", readsPeer: true, delivered: true, before: jointObservation,
 			reason: "different delivered combination"},
@@ -30,10 +33,11 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 			if tc.readsPeer {
 				peer = b.scope.Candidate
 			}
+			var seq int64
 			if !tc.delivered {
-				combinationMeasurement(t, a, 0, peer, 0, "")
+				seq = combinationMeasurement(t, a, 0, peer, 0, "")
 			}
-			previous := combinationMeasurement(t, b, 0, "", 0, "")
+			previous := combinationMeasurement(t, b, 0, a.scope.Candidate, 0, "")
 			for _, id := range []string{graphFirstID, graphSecondID} {
 				if err := s.EndEpic(t.Context(), id, phaseDone, "shipped", nil, runEndedAt()); err != nil {
 					t.Fatal(err)
@@ -44,12 +48,33 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 			}
 			if tc.delivered {
 				a.scope.DeliverySnapshot = read().Snapshot
-				combinationMeasurement(t, a, 0, peer, 0, "")
+				seq = combinationMeasurement(t, a, 0, peer, 0, "")
 			}
 			if p := producerProof(t, read(), "R3"); !p.Applicable || p.Phase != tc.before || p.Verdict != "holds" {
 				t.Fatalf("before the correction: %v", p)
 			}
 
+			judge := func(snapshot, producer, receiver, verdict string) (*v1.DeliveryRecord, error) {
+				return s.DecideDelivery(t.Context(), &v1.DeliveryDecideRequest{
+					Contract: graphContractID, Version: 1, Plan: 1, Action: "judge",
+					Snapshot: snapshot, Reason: "Judge the corrected combination",
+					Verdicts: []*v1.DeliveryVerdict{
+						{Requirement: "R3", Verdict: verdict, Reason: "Interface", Runs: []string{producer}},
+						{Requirement: "R1", Verdict: "holds", Reason: "Joined", Runs: []string{receiver, producer}},
+					},
+				}, "judge", "writer", runEndedAt(), nil, emptyDeliveryStage)
+			}
+			old, err := judge(read().Snapshot, "aobs", "bobs", "holds")
+			if err != nil || old.GetState() != deliveryFulfilled {
+				t.Fatalf("initial judgment: %v %v", old.GetState(), err)
+			}
+			attempts := func() int {
+				return len(rowsOfQuery(t, s.db.DB, "SELECT id FROM proof_records WHERE kind=(SELECT kind FROM proof_records WHERE id='aobs')"))
+			}
+			initial := attempts()
+			if initial != 2 {
+				t.Fatalf("want two original observations, got %d", initial)
+			}
 			proofExec(t, s, "UPDATE epics SET stored_base='corrected' WHERE id=$1", graphSecondID)
 			proofExec(t, s, "UPDATE epic_tasks SET revision='corrected' WHERE epic=$1", graphSecondID)
 			b.prefix, b.scope.Candidate = "fixed", "corrected"
@@ -58,7 +83,17 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 			combinationMeasurement(t, b, previous, a.scope.Candidate, 0, "")
 
 			current := read()
-			runs := len(rowsOf(t, s.db.DB, "evidence_runs"))
+			if current.State != PhaseVerifying || current.Snapshot == old.Snapshot {
+				t.Fatal("previous judgment survived peer correction")
+			}
+			for _, r := range current.GetRequirements() {
+				if r.Verdict != nil {
+					t.Fatal("carried forward a verdict")
+				}
+			}
+			if _, err = judge(old.Snapshot, "aobs", "bobs", "holds"); !errors.Is(err, ErrContractVersion) {
+				t.Fatalf("obsolete decision: %v", err)
+			}
 			for _, id := range []string{"R1", "R3"} {
 				p := producerProof(t, current, id)
 				if p.Applicable != (tc.reason == "") || p.InapplicableReason != tc.reason {
@@ -66,31 +101,33 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 						id, p.Applicable, p.Phase, p.InapplicableReason, tc.reason)
 				}
 			}
-			judge := func(verdict string) (*v1.DeliveryRecord, error) {
-				return s.DecideDelivery(t.Context(), &v1.DeliveryDecideRequest{
-					Contract: graphContractID, Version: 1, Plan: 1, Action: "judge",
-					Snapshot: current.Snapshot, Reason: "Judge the corrected combination",
-					Verdicts: []*v1.DeliveryVerdict{
-						{Requirement: "R3", Verdict: verdict, Reason: "Interface", Runs: []string{"aobs"}},
-						{Requirement: "R1", Verdict: "holds", Reason: "Joined", Runs: []string{"fixedobs", "aobs"}},
-					},
-				}, "judge", "writer", runEndedAt(), nil, emptyDeliveryStage)
-			}
+			producer := "aobs"
+			want := initial + 1
 			if tc.reason != "" {
 				for _, verdict := range []string{"holds", "fails"} {
-					if got, err := judge(verdict); err == nil ||
+					if got, err := judge(current.Snapshot, "aobs", "fixedobs", verdict); err == nil ||
 						!strings.Contains(err.Error(), `requirement R3: run "aobs" is repeated or inapplicable`) {
 						t.Fatalf("%s cited the uncorrected peer: state %s, error %v", verdict, got.GetState(), err)
 					}
 				}
-				return
+				a.scope.DeliverySnapshot = current.Snapshot
+				a.prefix = "fresh"
+				combinationMeasurement(t, a, seq, b.scope.Candidate, 0, "")
+				producer = "freshobs"
+				want++
 			}
-			got, err := judge("holds")
+			got, err := judge(read().Snapshot, producer, "fixedobs", "holds")
 			if err != nil || got.State != deliveryFulfilled {
-				t.Fatalf("unchanged inputs: %s %v", got.GetState(), err)
+				t.Fatalf("corrected inputs: %s %v", got.GetState(), err)
 			}
-			if after := len(rowsOf(t, s.db.DB, "evidence_runs")); after != runs {
-				t.Fatalf("reuse took %d runs, had %d", after, runs)
+			if after := attempts(); after != want {
+				t.Fatalf("got %d observations, want %d", after, want)
+			}
+			filed := getGraph(t, s, &v1.DeliveryGetRequest{Contract: graphContractID, Snapshot: old.Snapshot, Version: 1, Plan: 1})
+			for i, r := range old.Requirements {
+				if !proto.Equal(r, filed.Requirements[i]) {
+					t.Fatalf("lost previous claim %s", r.Id)
+				}
 			}
 		})
 	}
@@ -105,4 +142,21 @@ func producerProof(t *testing.T, record *v1.DeliveryRecord, id string) *v1.Deliv
 	}
 	t.Fatalf("no requirement %s", id)
 	return nil
+}
+
+func TestDeliveryProofDigestOnlyPeer(t *testing.T) {
+	t.Parallel()
+	a, b := traceStore(t)
+	s := a.store
+	proofExec(t, s, "INSERT INTO epic_task_requirements VALUES ($1,1,2,'R3')", graphFirstID)
+	sourceMeasurement(t, a, 0, "", strings.Repeat("1", 64), 0, "")
+	for _, f := range []traceFixture{a, b} {
+		if err := s.EndEpic(t.Context(), f.scope.Change, phaseDone, "shipped", nil, runEndedAt()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := getGraph(t, s, &v1.DeliveryGetRequest{Contract: graphContractID})
+	if p := producerProof(t, current, "R3"); p.Applicable || !strings.Contains(p.InapplicableReason, graphSecondID) {
+		t.Fatalf("digest cannot establish which peer revision was observed: %v", p)
+	}
 }
