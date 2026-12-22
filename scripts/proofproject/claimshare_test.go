@@ -89,6 +89,24 @@ func TestClaimsShareOneProcess(t *testing.T) {
 	}
 }
 
+// A baseline shared by several Requirements names its Task's run instead of one
+// of them. Without that run the claim has no owner.
+func TestClaimNamesTaskRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Claims = []Claim{shareable("", "T1", "red", "check")}
+	f.respond = func(cmd Command) error { return emit(cmd, "--- PASS: named (0.00s)") }
+	obs := f.run("claims", "accepted-claim")
+	if len(f.calls) != 1 || obs.Integrity != observed || len(obs.Members) != 1 || obs.Members[0].State != observed {
+		t.Errorf("Task run was not measured: %v after %q", obs, f.calls)
+	}
+	for _, claim := range []Claim{shareable("", "T1", "", "check"), shareable("", "", "red", "check")} {
+		if err := validateClaimIdentity(claim); err == nil {
+			t.Errorf("accepted a claim without a Requirement or a Task run: %+v", claim)
+		}
+	}
+}
+
 // A failed or unstarted command is one measurement too. Running it again for
 // the next claim would be a hidden retry.
 func TestClaimsShareFailure(t *testing.T) {
