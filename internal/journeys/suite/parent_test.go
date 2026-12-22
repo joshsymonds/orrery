@@ -265,7 +265,7 @@ func TestDeliveryRebuildSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(cases))
 	for _, sc := range cases {
 		names = append(names, sc.Name)
 	}

@@ -172,6 +172,8 @@ func stalledExample(w *stalled) stalledTrace {
 		wakeFact("unchanged-retry-2", ""),
 		wakeFact("retry-red-2", stalledBase),
 		wakeFact("returned-2", moved),
+		wakeFact("retry-base-1", tr.branch.Revision),
+		wakeFact("retry-base-2", tr.branch.Revision),
 	}
 	return tr
 }
@@ -368,12 +370,17 @@ func TestDeliveryStalledWork(t *testing.T) {
 	)
 	once := &stalled{detour: &detour{reportVariant: detourStalled}}
 	retry := &stalled{retry: true, detour: once.detour}
-	if !once.stalledWork(events) || !retry.stalledWork(events) {
-		t.Fatal("rejected the expected work")
-	}
-	extra := slices.Concat(events, model("planner", "p5"))
-	if once.stalledWork(extra) || !retry.stalledWork(extra) {
-		t.Error("an extra ruling belongs only to the retries")
+	retries := slices.Concat(
+		events,
+		model("planner", "p5"), model("planner", "p6"), model("planner", "p7"),
+		model("planner", "p8"), model("planner", "p9"),
+		model("implementer", "i4"), command("implementer/git", "i4", 2),
+		model("implementer", "i5"), command("implementer/git", "i5", 2),
+		slices.Repeat([]journeys.Event{decision("planner-decision", "")}, 2),
+		slices.Repeat([]journeys.Event{decision("change-decision", "orreryd")}, 5),
+	)
+	if !once.stalledWork(events) || !retry.stalledWork(retries) || retry.stalledWork(events) || once.stalledWork(retries) {
+		t.Error("expected each recovery to match only its own work")
 	}
 	for name, more := range map[string][]journeys.Event{
 		"reviewer":     model("verifier", "v"),
@@ -381,8 +388,8 @@ func TestDeliveryStalledWork(t *testing.T) {
 		"second edit":  command("implementer/tee", "i3", 1),
 		"intervention": {{Source: "owner", Kind: journeys.Intervention, Name: "edit"}},
 	} {
-		for _, w := range []*stalled{once, retry} {
-			if w.stalledWork(slices.Concat(events, more)) {
+		for w, observed := range map[*stalled][]journeys.Event{once: events, retry: retries} {
+			if w.stalledWork(slices.Concat(observed, more)) {
 				t.Errorf("accepted unexpected %s, retry %t", name, w.retry)
 			}
 		}
@@ -405,6 +412,20 @@ func TestDeliveryStalledRequiresObservedBranch(t *testing.T) {
 		edit(&events[jointOne(events, jointNamed(observedReport))])
 		if !slices.Contains(failedStalled(t, deliveryStalled(true), events), "undelivered") {
 			t.Error("accepted a stall without observing both examples on the integrated revision")
+		}
+	}
+}
+
+func TestDeliveryStalledMissingRetryInputs(t *testing.T) {
+	t.Parallel()
+	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
+	for _, name := range []string{"retry-base-1", "retry-base-2", "retry-red-2", "returned-2"} {
+		events := stalledExample(w).events(t)
+		i := jointOne(events, jointNamed(name))
+		events = slices.Delete(events, i, i+1)
+		v, ok := readStalled(events)
+		if !ok || unchangedWork(events, v) {
+			t.Errorf("missing %s", name)
 		}
 	}
 }

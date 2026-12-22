@@ -191,7 +191,7 @@ func (w *detour) triageRepair(t *turn) ([]byte, error) {
 func (w *detour) observeRepairGates(rec journeys.Recorder) error {
 	events := rec.Snapshot()
 	var want []string
-	for i := range rejectedRepairs() {
+	for i := range sessionRepairs {
 		want = append(want, movedHead(events, rejectedName(i))+" 1")
 	}
 	for _, r := range w.assignments() {
@@ -273,7 +273,7 @@ func repairsObserved(events []journeys.Event) bool {
 	for i, rejected := range rejectedRepairs() {
 		commit := triagedCommit.FindStringSubmatch(judge[i])
 		head := movedHead(events, rejectedName(i))
-		if commit == nil || commit[1] != head || movedHead(events, triagedName(i)) != head ||
+		if len(commit) != 2 || commit[1] != head || movedHead(events, triagedName(i)) != head ||
 			!strings.HasPrefix(writer[i+1], sentBack) || !strings.Contains(writer[i+1], rejected.reason) {
 			return false
 		}

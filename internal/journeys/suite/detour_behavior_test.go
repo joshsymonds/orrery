@@ -94,8 +94,9 @@ func (v reportVariant) demonstratedBehaviors(events []journeys.Event) bool {
 
 func TestDetourRejectsFalseProgress(t *testing.T) {
 	t.Parallel()
-	events := []journeys.Event{
-		{Source: "observer", Name: "reports-verified", Outcome: "ok", Data: []byte(fanoutCommit("5"))},
+	events := make([]journeys.Event, 1, 6)
+	events[0] = journeys.Event{
+		Source: "observer", Name: "reports-verified", Outcome: "ok", Data: []byte(fanoutCommit("5")),
 	}
 	for i, id := range []string{"1", "2", "3", "4", "5"} {
 		events = append(

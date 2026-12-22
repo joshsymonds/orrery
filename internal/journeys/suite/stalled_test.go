@@ -161,6 +161,7 @@ func (w *stalled) returnUnchanged(t *turn) (string, error) {
 		return "", errors.New("retry without a failed baseline at its base")
 	}
 	n := w.returns.Add(1)
+	moveFact(t, fmt.Sprintf("retry-base-%d", n), base[1])
 	moveFact(t, fmt.Sprintf("retry-red-%d", n), red[1])
 	moveFact(t, fmt.Sprintf("returned-%d", n), head)
 	t.Structured = []byte(`{"status":"done"}`)

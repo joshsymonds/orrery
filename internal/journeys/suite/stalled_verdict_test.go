@@ -178,27 +178,25 @@ func stalledReceipts(events []journeys.Event, v stalledView) bool {
 	return strings.Contains(briefSection(v.brief, "Delivery progress"), "\nDone tasks with green receipts: exit 0 T5,")
 }
 
-// The second retry returns the commit, base and baseline which already failed,
-// so it has nothing new to observe. However the controller handles that, one
-// commit needs only one accounting capture.
-func unchangedWork(events []journeys.Event, v stalledView) bool {
+// Establish that the handoffs really were identical before comparing the
+// receipts. Keep this result visible even when the execution count fails.
+func sameRetryInputs(events []journeys.Event, v stalledView) bool {
 	head := movedHead(events, "returned-1")
-	if head == "" || head == movedHead(events, "written-T6") ||
-		!reportOrder(
-			events,
-			"unchanged-retry-1",
-			"retry-red-1",
-			"returned-1",
-			"unchanged-retry-2",
-			"stalled-recovery",
-		) {
+	base := movedHead(events, "retry-base-1")
+	if head == "" || head == movedHead(events, "written-T6") || movedHead(events, "returned-2") != head ||
+		base == "" || base != v.branch.Revision || movedHead(events, "retry-base-2") != base ||
+		!reportOrder(events, "unchanged-retry-1", "retry-red-1", "returned-1", "unchanged-retry-2",
+			"retry-red-2", "returned-2", "stalled-recovery") {
 		return false
 	}
-	red := string(events[jointOne(events, jointNamed("retry-red-1"))].Data)
-	for _, e := range events {
-		if e.Name == "returned-2" && string(e.Data) != head || e.Name == "retry-red-2" && string(e.Data) != red {
-			return false
-		}
+	a := events[jointOne(events, jointNamed("retry-red-1"))]
+	b := events[jointOne(events, jointNamed("retry-red-2"))]
+	return a.Source == "observer" && b.Source == "observer" && len(a.Data) == 32 && string(a.Data) == string(b.Data)
+}
+
+func unchangedWork(events []journeys.Event, v stalledView) bool {
+	if !sameRetryInputs(events, v) {
+		return false
 	}
 	got := v.failures()
 	for _, receipts := range got {
@@ -209,9 +207,7 @@ func unchangedWork(events []journeys.Event, v stalledView) bool {
 	return len(got) == 2
 }
 
-// Count every start and command. A correction may spend less on the retries,
-// so they have a ceiling. The poor split alone has an exact count. Gates are
-// counted by go-test-invocations.
+// Count both scripted paths exactly. Count gates with go-test-invocations.
 func (w *stalled) stalledWork(events []journeys.Event) bool {
 	want := map[string]int{
 		"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
@@ -239,18 +235,7 @@ func (w *stalled) stalledWork(events []journeys.Event) bool {
 			got["decision/"+e.Outcome]++
 		}
 	}
-	if !repairAttempts(events) || !commissionAttribution(events) {
-		return false
-	}
-	if !w.retry {
-		return maps.Equal(got, want)
-	}
-	for key, n := range got {
-		if n > want[key] {
-			return false
-		}
-	}
-	return got["start/planner"] > 0
+	return repairAttempts(events) && commissionAttribution(events) && maps.Equal(got, want)
 }
 
 func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
@@ -290,11 +275,14 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 		// new commit to check. The second retry adds neither.
 		commands["accounting-capture"] += 2
 		commands["gate"]++
-		sc.Required = append(sc.Required, "unchanged-work")
+		sc.Required = append(sc.Required, "retry-inputs", "unchanged-work")
 		check := sc.Verdict
 		sc.Verdict = func(events []journeys.Event) []journeys.Check {
 			v, ok := readStalled(events)
-			return append(check(events), journeys.Check{Name: "unchanged-work", Pass: ok && unchangedWork(events, v)})
+			return append(check(events),
+				journeys.Check{Name: "retry-inputs", Pass: ok && sameRetryInputs(events, v)},
+				journeys.Check{Name: "unchanged-work", Pass: ok && unchangedWork(events, v)},
+			)
 		}
 	}
 	requireWardenWork(&sc)
