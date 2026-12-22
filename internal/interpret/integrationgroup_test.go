@@ -241,3 +241,68 @@ func TestIntegrationGroupConflictLeavesNoHalfCandidate(t *testing.T) {
 	w.green(corrected)
 	w.requireAdvanced(corrected)
 }
+
+// jointOnMovedBase fails the batch of the pair T1 and T2, moves the stored base under its candidate with a clean
+// take_main, and starts the batch of unrelated T3 on the merge of the two. T2 is then sent back while T3's gate runs.
+// It returns the world, T1's contribution and T2's.
+func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
+	t.Helper()
+	w := newTakeWorld(t)
+	first := w.commit(w.base, "internal/a/x.go", "one\n")
+	bad := w.commit(w.base, "b.go", "bad\n")
+	w.pass()
+	completeTurn(t, w.s, jointPlan())
+	w.pass()
+	w.accept(1, w.base, first)
+	w.accept(2, w.base, bad)
+	w.pass()
+	failed := w.candidate(integrateBatch)
+	w.endGate(integrateBatch, 1, "lint failed")
+	w.pass()
+
+	mergeOriginCommit(t, w.origin, "main.go")
+	w.ask()
+	w.pass()
+	w.checked()
+	joined := epicOf(t, w.s).Candidate
+	if joined == failed || !w.holds(joined, failed) || !w.holds(joined, epicOf(t, w.s).StoredBase) {
+		t.Fatalf("candidate %q, want the merge of the failed %s and the moved stored base", joined, failed)
+	}
+
+	w.planUnrelated("third")
+	w.accept(3, w.base, w.commit(w.base, "third.go", "three\n"))
+	w.pass()
+	w.requireComposed("plan/S3/integrate", 3)
+	if !w.holds(w.candidate("plan/S3/integrate"), joined) {
+		t.Fatal("T3's batch does not build on the joined candidate")
+	}
+	w.kick()
+	w.carryOut(w.actionTurn(store.EpicActionInput{Kind: store.ActionSendBack, Task: 2, Reason: "b.go is wrong"}))
+	return w, first, bad
+}
+
+// TestIntegrationGroupSentBackUnderAMovedBase: whatever the gate of unrelated work on a merged candidate says, a peer
+// sent back meanwhile keeps that candidate from advancing and from being built on. The unrelated work then lands alone,
+// and the kept contribution lands with the correction.
+func TestIntegrationGroupSentBackUnderAMovedBase(t *testing.T) {
+	t.Parallel()
+	for name, exit := range map[string]int{"gate passes": 0, "gate fails": 1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, first, bad := jointOnMovedBase(t)
+			stored := epicOf(t, w.s).StoredBase
+			w.endGate("plan/S3/integrate", exit, "")
+			w.pass()
+			run := runAt(t, w.s, "plan/S3/integrate")
+			if run.State != store.NodeEnded || run.Outcome != outcomeFailed {
+				t.Errorf("T3's batch = %+v, want ended failed", run)
+			}
+			epic := epicOf(t, w.s)
+			tip := w.git("rev-parse", integrateBranch)
+			if epic.StoredBase != stored || tip != stored || epic.Candidate != "" {
+				t.Fatalf("stored base %s, branch %s and candidate %q, want %s, %s and none: holds T1 %v, the T2 sent back %v",
+					epic.StoredBase, tip, epic.Candidate, stored, stored, w.holds(tip, first), w.holds(tip, bad))
+			}
+		})
+	}
+}
