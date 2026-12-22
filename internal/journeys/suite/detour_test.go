@@ -457,7 +457,9 @@ func (w *detour) recordStop(ctx context.Context, rec journeys.Recorder) {
 	defer cancel()
 	tasks, err := w.tasks(read)
 	if err != nil {
-		rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "stopped-tasks", Outcome: "unavailable"})
+		rec.Emit(
+			journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "stopped-tasks", Outcome: "unavailable"},
+		)
 		return
 	}
 	for _, task := range tasks {

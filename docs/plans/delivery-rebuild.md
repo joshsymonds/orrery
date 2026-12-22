@@ -16,7 +16,7 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 |---|---|---|---|
 | A1 | An outside observer runs the agreed examples from actual integrated Git revisions. Maintenance-only progress earns zero behaviors. | — | Demonstrated at `344153596` and `4948c90ad` · [report](../research/2026-12-21/delivery-rebuild.md) |
 | A2 | The private fixture exercises representative task proof, gates, reviewers and recovery. Prove those paths ran. | — | Demonstrated at `8fc2a00cb` and `495f462aa` · [report](../research/2026-12-21/delivery-rebuild.md) |
-| A3 | A deliberately poor Planner exposes the delivery stall. Compare independent and genuinely dependent consumers and record the starting costs. | A1, A2 | Failure reproduced at `e072dea20`. Controls at `3fa0b1846` and `b54c7ba9a` · [report](../research/2026-12-21/delivery-rebuild.md) |
+| A3 | A deliberately poor Planner exposes the delivery stall. Compare independent and genuinely dependent consumers and record the starting costs. | A1, A2 | Active on `work/delivery-rebuild`. Failure reproduced at `e072dea20`. Controls at `3fa0b1846` and `b54c7ba9a` · [report](../research/2026-12-21/delivery-rebuild.md) |
 | B1 | Regression, preservation and measurement can coexist. A new interpretation can reuse a receipt. | A3 | Active on `work/delivery-rebuild`. Identification reuse at `57fd4ef52`. Unchanged failed handoff and mixed evidence open · [report](../research/2026-12-21/delivery-rebuild.md) |
 | B2 | Retained work survives a base change, conflict and restart without silently continuing on a stale checkout. | A3 | Planned |
 | B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Planned |
@@ -37,10 +37,12 @@ The [detour script](../../internal/journeys/suite/detour_test.go) chooses the su
 Start three worktrees for the observer, policy fixture and adversarial decisions. Agree first on two accepted examples, the identities of a revision and observation, and the external events each worktree produces. Use real PostgreSQL, controller, owner API, fleet, processes, Git and private publication with scripted model responses. Never seed progress. Coordinate faults with observed events.
 
 * **False progress.** Integrate a maintenance repair first. Verify that an intentionally naive observer counting integrations fails the control. Check delivery of the daily report and deduplicated greeting independently.
-* **Bad planning.** Give every consumer an unnecessary wait. The next recovery brief must expose the stalled behavior and its cause. An unchanged retry or cosmetic split supplies no new evidence. Separately exercise a valid long repair.
+* **Bad planning.** The first experiment gives daily an unnecessary wait and keeps weekly independent as a control. Also test the original extreme of every consumer waiting unnecessarily. The next recovery brief must expose the stalled behavior and its cause. An unchanged retry or cosmetic split supplies no new evidence. Separately exercise a valid long repair.
 * **Independent progress and real dependency.** Hold accounting while the daily report needs only the renderer. Require the working daily example before accounting finishes. Then change the actual code dependency so daily must wait. Verify ancestry and behavior in both cases. Compare one repair with three. Extra repairs must add zero work on unchanged, independent daily observations.
 
 Exit A with a reproducible failing case on the starting controller, passing controls and an explained work trace. If the trial mechanism cannot be reproduced, document the missing condition before claiming an improvement.
+
+At the first integration checkpoint the unnecessary wait and repeated execution are reproducible. The recovery brief does identify the blocked Task, its cause and the failing receipt. The all-consumers variant, cosmetic split and investigation of an intermittent restart stall remain open. The isolated B1 identification fix started in parallel and is verified for its specific receipt path. It does not establish the wider B1 result.
 
 ## B · Replace the delivery loop
 

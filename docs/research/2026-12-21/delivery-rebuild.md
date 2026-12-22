@@ -20,27 +20,11 @@ At `344153596` the Journey walks the private origin's first-parent history and m
 | Accounting repair | Yes | No |
 | Greeting | Yes | Yes |
 
-The real dependency control swaps weekly and accounting. In both cases daily needs only the renderer. The order checks use a held accounting writer and actual Git ancestry. The observer reconstructs behavior afterward and cannot itself unblock a writer. Each completed history costs five additional observer builds and ten executions of the resulting program. These are separate from the controller's verification work.
+The weekly dependency control swaps weekly and accounting. In both cases daily needs only the renderer. The order checks use a held accounting writer and actual Git ancestry. The observer reconstructs behavior afterward and cannot itself unblock a writer. Each completed history costs five additional observer builds and ten executions of the resulting program. These are separate from the controller's verification work.
 
 Run `scripts/test-journeys prove detours`. At `e86233931`, ordinary detour, restart, required dependency, long repair and early extraction passed 94 checks in total. Each complete case used one Director (two prompts), two Planner starts, five Engineers and one integrated verifier. Each had one weak baseline, ten focused captures, ten package gates, five integration reproductions, twenty discoveries, four recipe runs and one fresh checkout test. No owner intervention or Warden ruling. The extraction control stops at dispatch.
 
 The original ordinary detour passed 20 checks in 17.63 s with 104,997 prompt bytes. The observed ordinary detour passed 21 checks in 42.32 s with 104,998 bytes and the same controller work. The added check rejects mislabeled, stale, missing, duplicate and regressed observations.
-
-## B1 · Reconsidering the same evidence
-
-Run `scripts/test-journeys case witness-retry`. At `a34e6e9cb` the new physical work assertion failed even though the model counts passed. An inconclusive identification parked the task. After a Planner retry the controller incremented the capture's rerun number to get a different verifier step. This ran the same command again.
-
-At `57fd4ef52` a matching green receipt survives that decision. The new identification references the previous unresolved step. Its identity survives restart and stays separate from the execution inputs. The receipt alone never grants proof credit. A different capture or an unresolved collection error cannot take this path.
-
-| Observation | Before | After |
-|---|---:|---:|
-| Direct Go test invocations | 4 | 3 |
-| Recipe runs / package gates / checkout tests | 9 / 1 / 1 | 9 / 1 / 1 |
-| Director / Planner / Engineer / verifier starts | 1 / 3 / 1 / 10 | 1 / 3 / 1 / 10 |
-| Prompt bytes | 153,069 | 153,203 |
-| Elapsed seconds | 18.63 | 24.08 |
-
-The pause interrupts the first recovery Planner. The restarted Planner sees the same doubt and authorizes a fresh interpretation. Two identification attempts are intentional. The other verifier starts cover baseline, gate assessments, selections, command reviews and integrated review. The private release and combined judgment still run. Mixed regression, preservation and measurement on one contribution remain open.
 
 ## A2 · What the fast path leaves out
 
@@ -60,7 +44,7 @@ Each row has one Director, one Engineer and one Planner except for the last row'
 
 ## A3 · What blocks delivery
 
-The daily-specific dependency control at `3fa0b1846` passes the same example a duplicate evening. With the broken accounting function, the daily test fails its assertion. In this variant weekly integrates first. Neither agreed example works on the first three merges, daily works on the fourth, and both work on the fifth. This distinguishes a real wait from the needless one below.
+The daily-specific dependency control at `3fa0b1846` gives the daily report a duplicate evening. With the broken accounting function, the daily test fails its assertion. In this variant weekly integrates first. Neither agreed example works on the first three merges, daily works on the fourth, and both work on the fifth. This distinguishes a real wait from the needless one below.
 
 At `b54c7ba9a` the accounting writer first retains the last occurrence, then drops repeated entries entirely, then lands the original correct solution. The two gates fail on different output, `[a b]` and `[a]`. Each gets its own triage. Compared with one repair, there are two more package gates (12 total), two more writer prompts on the same process, eight more writer Git commands, two file writes and two judge starts with one Git read each. Daily still has one writer turn and two captures. The long repair independently checks all histories of 18 entries over two IDs.
 
@@ -78,3 +62,44 @@ The second row fails `unchanged-work` and `go-test-invocations`. Four gates and 
 The parked Planner explicitly chooses `retry_task`, which reopens orchestration. The Orchestrator chooses `rerun`, which grants another writer attempt. The writer returns done on the same HEAD. Its return gate belongs to that new step. The ordinary capture identity includes the attempt number. The controller therefore treats this as new execution work even though the measured inputs are unchanged. This is different from the identification retry in B1, where a valid successful green receipt already exists on the current attempt.
 
 These scripts demonstrate a mechanism for churn. They do not reproduce every cause of the provider incident. The brief does expose the blocker. An intentionally poor decision can still spend quota.
+
+## B1 · Reconsidering the same evidence
+
+Run `scripts/test-journeys case witness-retry`. At `a34e6e9cb` the new physical work assertion failed even though the model counts passed. An inconclusive identification parked the task. After a Planner retry the controller incremented the capture's rerun number to get a different verifier step. This ran the same command again.
+
+At `57fd4ef52` a matching green receipt survives that decision. The new identification references the previous unresolved step. Its identity survives restart and stays separate from the execution inputs. The receipt alone never grants proof credit. A different capture or an unresolved collection error cannot take this path.
+
+| Observation | Before | After |
+|---|---:|---:|
+| Direct Go test invocations | 4 | 3 |
+| Recipe runs / package gates / checkout tests | 9 / 1 / 1 | 9 / 1 / 1 |
+| Director / Planner / Engineer / verifier starts | 1 / 3 / 1 / 10 | 1 / 3 / 1 / 10 |
+| Prompt bytes | 153,069 | 153,203 |
+| Elapsed seconds | 18.63 | 24.08 |
+
+The pause interrupts the first recovery Planner. The restarted Planner sees the same doubt and authorizes a fresh interpretation. Two identification attempts are intentional. The other verifier starts cover baseline, gate assessments, selections, command reviews and integrated review. The private release and combined judgment still run. Mixed regression, preservation and measurement on one contribution remain open.
+
+## Independent review and remaining work
+
+Fable reviewed the implementation of receipt reuse and separately reviewed the integrated Journey cases. It ran no tests. The production review found no defect and requested three stronger controls. Commit `af379a4a4` covers release of a park followed by a rebuilt Runner over the same store, two Requirements sharing one receipt, and version or base changes. Removing the binding, ignoring a prior witness or salting the execution inputs failed the corresponding controls. Run the focused tests with
+
+```sh
+go test -count=1 -run '^Test(ReleasedIdentificationSurvivesRestart|IdentificationRetryAsksOnlyTheUnresolvedLink|RetryIdentificationKeepsOnlyTheMatchingCapture|WitnessIdentity)$' ./cmd/orreryd ./internal/build ./internal/enginehost
+```
+
+The restart unit test uses a stand-in for step rows. The two-link test uses real identification and ledger storage with scripted replies and placement. The full `witness-retry` Journey restarts the controller while the Planner is held, before its release decision.
+
+The Journey review led to four changes.
+
+* At `f7a8f2020` the retry case requires exact role and command counts. The trace has nine Planner-role starts, including orchestration. It also independently verifies both returned commits, bases and baseline receipts before comparing the number of executions.
+* At `7f58f7ca0` the stalled repair retains the last occurrence. Its witness now prints `[a b]`, distinct from the baseline's `[b a b]`. The earlier compact-adjacent implementation produced the same output as the baseline.
+* Six additional read-only command metrics queries in each stalled case compare grants with actual gates, reproduction, baseline and three capture commands. Each command needs a grant without a Warden ruling. A missing, extra or ruled grant fails the admission check at `d64d8f971`. The queries are test instrumentation.
+* The offline observer builds in a cleared environment with a fresh home and explicit path, cache and Go settings. An invalid inherited target platform reproduces the earlier dependence on the caller.
+
+The bad split leaves one equivalent consumer open as a control. Blocking all consumers and replacing work with a cosmetic split are additional experiments. The brief's longest chain includes integrated tasks. It is not the current set of waits. The passing renderer's brief shows its exit status without a receipt ID. The CLI observer operates outside the delivery engine.
+
+## Integration runs
+
+Use `scripts/test-journeys prove delivery-rebuild` for all twelve cases with one build. A failing case fails the group and the default suites that include it. No expected failure is suppressed.
+
+At `f611c1a1c` ten cases passed. Besides the reproducible unchanged retry, the restart case timed out once. The fixture killed the controller with two writers active. The new controller became ready, the T5 renderer writer committed and returned successfully, and a gate started. No T5 green capture was observed. The T6 writer was still waiting for the dependent reports at teardown. An isolated run at `f76150863` passed 22 checks in 19.93 s. The interruption remains unexplained. At `7b867adb9` a failure before fulfillment requests one bounded snapshot of public task states before teardown. A later passing run cannot establish that the intermittent stall is resolved.
