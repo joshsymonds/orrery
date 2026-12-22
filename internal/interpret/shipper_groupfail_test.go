@@ -25,7 +25,35 @@ func launchGroupGates(t *testing.T) (*releaseWorld, string, map[string]string) {
 			t.Fatal(err)
 		}
 	}
-	return w, origin, map[string]string{runEpic: first, releaseSecondEpic: second}
+	return w, origin, map[string]string{runEpic: second, releaseSecondEpic: first}
+}
+
+// Which gate ends first is chance. A refusal waits for the peer's verdict on
+// the same commit and stops only its own Change when the peer's gates pass.
+func TestGroupFailureWaitsForPeerVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		exit  int
+		phase string
+	}{{"peer refuses", 1, store.PhaseReleasing}, {"peer passes", 0, store.PhaseStopped}} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _, _ := launchGroupGates(t)
+			first, second := w.fakes.checks.calls[0], w.fakes.checks.calls[1]
+			w.endCheck(first.ID, 1, "", interactionFailure)
+			w.pass()
+			if f := w.flowOf(first.Epic); f.Epic.Phase != store.PhaseReleasing || len(w.fakes.steps.calls) != 1 {
+				t.Fatalf("settled before the peer's verdict: %s %s", f.Epic.Phase, f.Epic.Parked)
+			}
+			w.endCheck(second.ID, tc.exit, "", interactionFailure)
+			w.pass()
+			if f := w.flowOf(first.Epic); f.Epic.Phase != tc.phase {
+				t.Fatalf("refused Change is %s, want %s: %s", f.Epic.Phase, tc.phase, f.Epic.Parked)
+			}
+			if calls := w.fakes.steps.calls; len(calls) != 2 || calls[1].Role != "shipper" {
+				t.Fatalf("no fresh Shipper judgment: %s", w.logs)
+			}
+		})
+	}
 }
 
 // The interaction belongs to neither contribution. Both gates refuse the

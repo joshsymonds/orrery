@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -165,13 +166,26 @@ func (r *Runner) checkShipment(
 	position int64,
 	at time.Time,
 ) error {
+	d, err := store.LastShipping(flow.Releases)
+	if err != nil {
+		return fmt.Errorf("read selection: %w", err)
+	}
+	if d.ID == result.Shipment && d.State == store.ShippingReturned {
+		// A peer returned the group after this action was decided.
+		return nil
+	}
 	reason, err := r.checkMerge(ctx, flow, node, result.Combined, r.resolveDoneGates(ctx, flow.Epic))
 	if err != nil {
 		return err
 	}
-	d, err := store.LastShipping(flow.Releases)
-	if err != nil {
-		return fmt.Errorf("read selection: %w", err)
+	if refusal, refused := groupRefusal(flow, result.Combined); refused {
+		shared, sharedErr := r.sharedRefusal(ctx, flow.Epic.ID, d, result.Combined, refusal, at)
+		if sharedErr != nil {
+			return sharedErr
+		}
+		if shared != "" {
+			return r.reopenShipment(ctx, d, "", shared, at)
+		}
 	}
 	rec := store.ReleaseRun{
 		Part:     store.ReleasePartIntegrator,
@@ -198,4 +212,72 @@ func (r *Runner) checkShipment(
 	return r.saveIntegratorRound(ctx, flow.Epic.ID, rec, false, nil)
 }
 
-const groupMergeStep = "Shipper clean merge"
+// groupRefusal reports a completed gate of flow's current round that failed
+// on head. A lost check or a changed authority refuses nothing.
+func groupRefusal(flow store.EpicFlow, head string) (string, bool) {
+	for _, run := range flow.Runs {
+		if run.Kind != kindRelease || run.State != store.NodeRunning {
+			continue
+		}
+		path := store.OrdinaryMergePath(kinds.IntegratorStepID(run, flow.Releases))
+		for _, c := range flow.Checks {
+			if c.Path != path || c.Revision != head {
+				continue
+			}
+			if _, err := flow.MergeReceipt(c); errors.Is(err, proof.ErrInvalid) {
+				return fmt.Sprintf("%s gate %s: %v", flow.Epic.ID, c.Gate, err), true
+			}
+		}
+	}
+	return "", false
+}
+
+// When every member's gates refuse the combined commit, the failure belongs
+// to the combination. Return why, so the Shipper chooses again. An empty
+// reason leaves the refusal with this Change, because a peer's gates passed
+// the same commit. Wait for a peer whose gates have not settled.
+func (r *Runner) sharedRefusal(
+	ctx context.Context,
+	id string,
+	d store.Shipping,
+	head, refusal string,
+	at time.Time,
+) (string, error) {
+	queue, err := r.store.ShippingQueue(ctx, id, at)
+	if err != nil {
+		return "", fmt.Errorf("read group members: %w", err)
+	}
+	refusals := []string{
+		fmt.Sprintf("The gates refused combined commit %s of %s.", head, strings.Join(d.Members, ", ")),
+		refusal,
+	}
+	members, err := store.SelectedShipping(queue, d)
+	if errors.Is(err, proof.ErrStale) {
+		return strings.Join(append(refusals, err.Error()), "\n"), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read selected group: %w", err)
+	}
+	for _, e := range members {
+		if e.ID == id {
+			continue
+		}
+		peer, readErr := r.store.EpicFlow(ctx, e.ID)
+		if readErr != nil {
+			return "", fmt.Errorf("read group member %s: %w", e.ID, readErr)
+		}
+		if slices.ContainsFunc(peer.Releases, func(run store.ReleaseRun) bool {
+			return run.Part == store.ReleasePartIntegrator && run.Attempt == e.Attempt && run.Head == head && run.Passed
+		}) {
+			return "", nil
+		}
+		why, refused := groupRefusal(peer, head)
+		if !refused {
+			return "", errMergeChecking
+		}
+		refusals = append(refusals, why)
+	}
+	return strings.Join(refusals, "\n"), nil
+}
+
+const groupMergeStep ="Shipper clean merge"
