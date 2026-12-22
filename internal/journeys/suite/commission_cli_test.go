@@ -26,6 +26,12 @@ import (
 const commissionCLI = "commission-cli"
 
 func commissionCase() journeys.Scenario {
+	_, sc := commissionDelivery()
+	return sc
+}
+
+// commissionDelivery also returns the delivery, so a variant can interrupt its release.
+func commissionDelivery() (*delivery, journeys.Scenario) {
 	d := newDelivery()
 	d.prompt, d.propose = director.CLIPrompt, director.ProposeCLI
 	var policy parsimonyPolicy
@@ -161,7 +167,7 @@ func commissionCase() journeys.Scenario {
 	// then both obligations at integration, release and fulfillment.
 	// Whole-module coverage runs at the Plan base and integration. The
 	// changed-package gate runs once on the corrected CLI.
-	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 11, "coverage": 2, "changed": 1})
+	return d, countGoWork(sc, map[string]int{"direct": 3, "recipe": 11, "coverage": 2, "changed": 1})
 }
 
 func (d *delivery) writeCLI(t *turn) ([]byte, error) {

@@ -26,12 +26,29 @@ type refAdvance struct{ from, to string }
 // The private checkout has no inherited hooks. Hold Git *after* the
 // compare-and-swap but before the caller can see update-ref return.
 func armAdvance(repo, kind string) (*advanceCut, error) {
-	hooks := filepath.Join(repo, ".git", "hooks")
-	if err := os.MkdirAll(hooks, 0700); err != nil {
+	cut, err := openCut(filepath.Join(repo, ".git", "hooks"))
+	if err != nil {
+		return nil, err
+	}
+	script := advanceHook
+	if kind == batchCut {
+		// Let the take finish. The next advance must be the integrator's
+		// resolution as measured independently by the reviewer and reflog.
+		script = strings.Replace(script, "# select", `if mkdir "$dir/taken" 2>/dev/null; then continue; fi`, 1)
+	}
+	if err := installRefHook(repo, script); err != nil {
+		return nil, errors.Join(err, cut.close())
+	}
+	return cut, nil
+}
+
+// openCut makes the pipes a held Git hook reports to and waits on.
+func openCut(dir string) (*advanceCut, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
 	open := func(name string) (*os.File, error) {
-		path := filepath.Join(hooks, name)
+		path := filepath.Join(dir, name)
 		if err := unix.Mkfifo(path, 0600); err != nil {
 			return nil, err
 		}
@@ -45,17 +62,7 @@ func armAdvance(repo, kind string) (*advanceCut, error) {
 	if err != nil {
 		return nil, errors.Join(err, moved.Close())
 	}
-	cut := &advanceCut{moved, release}
-	script := advanceHook
-	if kind == batchCut {
-		// Let the take finish. The next advance must be the integrator's
-		// resolution as measured independently by the reviewer and reflog.
-		script = strings.Replace(script, "# select", `if mkdir "$dir/taken" 2>/dev/null; then continue; fi`, 1)
-	}
-	if err := installRefHook(repo, script); err != nil {
-		return nil, errors.Join(err, cut.close())
-	}
-	return cut, nil
+	return &advanceCut{moved, release}, nil
 }
 
 func installRefHook(repo, script string) error {
