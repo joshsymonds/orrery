@@ -136,3 +136,29 @@ func commissionedGreeting(id, repo string) *enginev1.EpicContract {
 	}
 	return c
 }
+
+// CommissionMixed keeps the one accepted Requirement. The assigned Engineer
+// must also demonstrate a passing control and a discriminating measurement.
+func CommissionMixed(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := commissionedGreeting(id, repo)
+		if c.Assignment != nil {
+			c.Approach += " Keep recipient() working and make ready() return 1. Preserve both tests."
+			c.Assignment.WriterReason = "Two constants and one example in a single file."
+			c.Assignment.AdditionalEvidence = []*enginev1.EvidenceItem{
+				{
+					Kind:          "test",
+					Tests:         []string{greetingTestPath},
+					Capture:       []string{envCommand, "go", "test", "-count=1", "-v", testRunFlag, "^TestNonEmpty$", "."},
+					Limit:         300,
+					Judge:         "verifier",
+					Conclusion:    "TestNonEmpty still runs and passes",
+					BaselineShows: "--- PASS: TestNonEmpty",
+				},
+				{Kind: "capture", Capture: []string{envCommand, "scripts/measure"}, Limit: 300, Judge: "verifier",
+					Conclusion: "The collector measures ready_lines=1", BaselineShows: "ready_lines=0"},
+			}
+		}
+		return c
+	})
+}

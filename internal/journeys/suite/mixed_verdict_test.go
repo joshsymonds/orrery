@@ -386,7 +386,7 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 		// The controller reads the skip in the first gate report and returns it to the same writer. The refused gate
 		// report earns no assessment.
 		return map[string]int{
-			"start/director": 1, "prompt/director": 1, "start/planner": 1, "prompt/planner": 1,
+			"start/director": 1, "prompt/director": 1,
 			"start/implementer": 1, "prompt/implementer": 2, "start/verifier": 4, "prompt/verifier": 4,
 			"gate/recipe-run": 5, "gate/recipe-discovery": 9, "gate/gate-observation": 1, "collector": 2,
 		}, map[string]int{"direct": 1, "control": 1, "recipe": 4}
@@ -394,7 +394,7 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 	reached := len(c.reviews())
 	proofs := (reached + 1) / 2
 	work = map[string]int{
-		"start/director": 1, "prompt/director": 1, "start/planner": 2, "prompt/planner": 2,
+		"start/director": 1, "prompt/director": 1,
 		"start/implementer": 1, "prompt/implementer": 1,
 		// Three baselines and two gate recipes, one blind identification and one assessment per run.
 		"start/verifier":  6 + reached,
@@ -416,14 +416,15 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 		work["collector"] += 2
 		work["start/verifier"]++
 		work["prompt/director"]++
-		work["start/planner"], work["prompt/planner"] = 1, 1
 		tests["direct"], tests["recipe"], tests["gate"], tests["checkout"] = 3, tests["recipe"]+6, 1, 1
 	}
 	if c.forged {
 		// One Planner decision and one new judgment with two inventories. No command, capture, gate or writer.
 		work["start/verifier"]++
 		work["gate/recipe-discovery"] += 2
-		work["start/planner"], work["prompt/planner"] = 2, 2
+	}
+	if c.forged || c.stop != "" {
+		work["start/planner"], work["prompt/planner"] = 1, 1
 	}
 	work["prompt/verifier"] = work["start/verifier"]
 	return work, tests

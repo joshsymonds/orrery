@@ -74,7 +74,10 @@ func CheckAssignment(spec *enginev1.EpicContract) error {
 			refuse("assignment.additional_evidence[%d].kind: closure must stand alone in a correction round", i)
 		}
 		if item.GetAfterRelease() {
-			refuse("assignment.additional_evidence[%d].after_release: only a Requirement's item is read after release", i)
+			refuse(
+				"assignment.additional_evidence[%d].after_release: only a Requirement's item is read after release",
+				i,
+			)
 		}
 	}
 	return errors.Join(refusals...)

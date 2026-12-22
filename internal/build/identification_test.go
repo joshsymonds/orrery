@@ -183,7 +183,7 @@ func (s *identifierSteps) ResolveTaskProof(
 	}
 	var model enginehost.ProofModel
 	receiver := &v1.ProofRecord_Consumer{Task: req.Task, Slot: req.Slot}
-	step, err := model.WitnessStepID(inputs, receiver, req.IdentifyAfter)
+	step, err := model.WitnessStepID(inputs, receiver, req.IdentifyAfter, nil)
 	if err != nil {
 		return nil, fmt.Errorf("witness step: %w", err)
 	}

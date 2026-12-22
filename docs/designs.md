@@ -100,6 +100,8 @@ Prefer one responsible Engineer for each Change. Include this object inside the 
 }
 ```
 
+The controller takes each Requirement’s evidence in order. Put any supporting controls or measurements in the optional `assignment.additionalEvidence` array using the same evidence format. These run after the Requirement items in the proof list and must be demonstrable before release. A control can show that existing behavior still works. It never replaces the requested before and after comparison.
+
 For work that already exists, add `candidate` with the full commit ID on the selected host. Preserve its original base and the work on a side ref. The controller observes the baseline, checks the revision and file ownership and compares the assembled result. It can omit a writer when the integrated mandatory gate covers the entire assignment and no separate task policy needs the writer. The Engineer handles any needed correction. A comparison reconstructed today establishes what differs between revisions. Only a contemporaneous receipt establishes when a test first ran.
 
 Omit the assignment when the Change needs separate planning, for example to select independent contributions and their proofs. Existing accepted Plans retain their decisions.

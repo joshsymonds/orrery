@@ -2,7 +2,6 @@ package suite
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,11 +9,10 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
-	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/proof"
 )
 
@@ -162,55 +160,14 @@ func mixedProject() *delivery {
 	return d
 }
 
-func mixedPlan() ([]byte, error) {
-	item := func(kind evidence.Kind, conclusion, baseline string, capture ...string) evidence.Item {
-		return evidence.Item{
-			Kind: kind, Capture: append([]string{"/usr/bin/env"}, capture...), Limit: 300, Judge: workflow.Judge,
-			Conclusion: conclusion, BaselineShows: baseline,
-		}
-	}
-	run := func(name string) []string {
-		return []string{"go", "test", "-count=1", "-v", "-run", "^" + name + "$", "."}
-	}
-	regression := item(evidence.KindTest, "TestGreeting passes: greeting returns hello", "", run("TestGreeting")...)
-	control := item(evidence.KindTest, "TestNonEmpty still runs and passes", "--- PASS: TestNonEmpty",
-		run("TestNonEmpty")...)
-	regression.Tests, control.Tests = []string{workflow.TestFile}, []string{workflow.TestFile}
-	task := &planner.Task{
-		Title: "Return hello and keep one greeting ready", Writer: workflow.Writer,
-		WriterReason: "Two constants and one example in a single file.",
-		Deliverable: "greeting() returns hello and ready() returns 1. Preserve recipient() and both tests. " +
-			"Append an Example of main to greeting_test.go.",
-		Files: []string{workflow.GreetingFile, workflow.TestFile}, TestChanges: []string{workflow.TestFile},
-		Requirements: []string{workflow.Requirement}, Contributes: []string{}, Gate: workflow.Gate,
-		Evidence: regression,
-		AdditionalEvidence: []evidence.Item{
-			control,
-			item(evidence.KindCapture, "The collector measures "+mixedMeasured, "ready_lines=0", "scripts/measure"),
-		},
-	}
-	return json.Marshal(map[string]any{
-		"status":  "done",
-		"outcome": "complete",
-		"tasks":   []*planner.Task{task},
-
-		"decisions": []string{task.WriterReason},
-		"questions": []any{},
-		"actions":   []any{},
-
-		"verification": `{"gates":[{"gate":"check","run":true,"reason":"Run every test."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Reproduce the named regression on the integrated base."}]}`,
-	})
-}
-
 func deliveryMixed(c mixedCase) journeys.Scenario {
 	d := mixedProject()
+	d.propose = director.CommissionMixed
 	var wrote, forged, retried atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		var raw []byte
 		var err error
 		switch {
-		case t.role == "planner" && !d.planned.Swap(true):
-			raw, err = mixedPlan()
 		case t.role == "planner" && forged.Load() && !retried.Swap(true):
 			// The rejected citation must leave the contribution uncredited and
 			// unpublished before a new judgment of the same receipt.
