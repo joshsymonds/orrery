@@ -202,7 +202,7 @@ func (v reportVariant) reportBudget() map[string]int {
 		"gate/recipe-run":          4,
 	}
 	switch v {
-	case detourHappy, detourLong, detourRestart, detourStalled:
+	case detourHappy, detourLong, detourRestart, detourStalled, detourStalledAll:
 		// No additional writer commands.
 	case detourRequired, detourDailyRequired:
 		b["implementer/git"] += 2

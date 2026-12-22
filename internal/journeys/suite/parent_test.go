@@ -64,7 +64,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		deliveryDetour(detourDailyRequired),
 		deliveryDetour(detourLong),
 		deliveryDetour(detourRepairs),
-		deliveryStalled(false), deliveryStalled(true),
+		deliveryStalled(detourStalled, false), deliveryStalled(detourStalled, true), deliveryStalled(detourStalledAll, false),
 		witnessOmitted(),
 		witnessGateDoubt(),
 		queryCase(),
@@ -93,7 +93,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		return registry.Select(all, []string{
 			string(detourHappy), string(detourDailyRequired), "delivery-detour-extract", string(detourLong),
 			string(detourRepairs), string(detourRequired), string(detourRestart), policyCase, policyCase + "-retry",
-			string(detourStalled), string(detourStalled) + "-retry", "witness-retry",
+			string(detourStalled), string(detourStalledAll), string(detourStalled) + "-retry", "witness-retry",
 		})
 	}
 	if explicit && proof == "private-delivery" {

@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/inotify"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
@@ -35,13 +38,13 @@ type stalled struct {
 	rulings, recovery, returns atomic.Int32
 }
 
-func deliveryStalled(retry bool) journeys.Scenario {
-	w := &stalled{retry: retry, detour: &detour{reportVariant: detourStalled, delivery: detourStalled.project()}}
+func deliveryStalled(v reportVariant, retry bool) journeys.Scenario {
+	w := &stalled{retry: retry, detour: &detour{reportVariant: v, delivery: v.project()}}
 	// Before a gate starts its scripts have not yet created the trace directory.
 	w.configure = func() error { return os.MkdirAll(gateEffects, 0o700) }
 	w.participant, w.finish = w.playStalled, w.finishStalled
 	sc := w.scenario()
-	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(detourStalled), false, true, []string{"stalls"}
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(v), false, true, []string{"stalls"}
 	if retry {
 		sc.Name += "-retry"
 	}
@@ -260,6 +263,9 @@ func (w *stalled) observeAdmissions(t *turn) {
 		{"weekly-capture", tasks[1].assignment().Evidence.Capture},
 		{"accounting-capture", tasks[4].assignment().Evidence.Capture},
 	} {
+		if w.reportVariant == detourStalledAll && query.key == "weekly-capture" {
+			continue
+		}
 		sizes, err := gateMetrics(t, w.rt.Repo, query.args)
 		e := journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "stall-grants", Phase: query.key}
 		if err == nil {
@@ -271,5 +277,59 @@ func (w *stalled) observeAdmissions(t *turn) {
 			e.Outcome = "unavailable"
 		}
 		t.rec.Emit(e)
+	}
+}
+
+// When no consumer can run, release accounting on the actual ref update.
+// Subscribe before reading the ref so even an early merge is observed. The
+// verdict checks the renderer, the owner's integration state and this exact SHA.
+func (w *detour) awaitRenderer(ctx context.Context, t *turn, base string) (err error) {
+	ref := filepath.Join(w.rt.Repo, ".git", build.BranchRef(director.ChangeID))
+	watch, err := inotify.New()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, watch.Close()) }()
+	if _, err = watch.Add(filepath.Dir(ref), unix.IN_MOVED_TO); err != nil {
+		return err
+	}
+	head, err := os.ReadFile(ref)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(head)) == base {
+		done := make(chan error, 1)
+		go func() { done <- rendererMoved(watch, filepath.Base(ref)) }()
+		select {
+		case err = <-done:
+			if err != nil {
+				return err
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		head, err = os.ReadFile(ref)
+		if err != nil {
+			return err
+		}
+	}
+	moveFact(t, "renderer-landed", strings.TrimSpace(string(head)))
+	return nil
+}
+
+func rendererMoved(watch *inotify.Inotify, name string) error {
+	for {
+		events, err := watch.Read()
+		if err != nil {
+			return err
+		}
+		for _, e := range events {
+			if e.Mask&(unix.IN_Q_OVERFLOW|unix.IN_IGNORED|unix.IN_UNMOUNT) != 0 {
+				return errors.New("lost the Change branch watch")
+			}
+			if e.Name == name && e.Mask&unix.IN_MOVED_TO != 0 {
+				return nil
+			}
+		}
 	}
 }

@@ -72,7 +72,10 @@ func stalledHolds(text string) []string {
 
 // The poor split leaves both consumers waiting for accounting alone. Weekly
 // is absent because its only prerequisite is integrated.
-func stalledBlocked(holds []string) bool {
+func (w *stalled) stalledBlocked(holds []string) bool {
+	if w.reportVariant == detourStalledAll {
+		return slices.Equal(holds, []string{"T2 depends_on T6", "T3 depends_on T6", "T4 depends_on T6", "T6 parked"})
+	}
 	return slices.Equal(holds, []string{"T2 depends_on T6", "T4 depends_on T6", "T6 parked"})
 }
 
@@ -110,18 +113,28 @@ func (w *stalled) unchanged(b stalledBranch, ids ...string) bool {
 	return len(b.Files) == 5
 }
 
-// The renderer is on the branch and weekly, which needs only that, has begun.
+// Compare the branch with the weekly writer's base or, when even weekly
+// cannot start, the observed renderer merge.
 func (w *stalled) rendererIntegrated(events []journeys.Event, v stalledView) bool {
 	renderer := w.assignments()[3]
+	if v.tasks["T5"].GetStatus() != "done" || v.tasks["T5"].GetPlace() != "integrated" ||
+		v.branch.Files["T5"] != "package main\n\n"+renderer.source+"\n" || v.branch.Revision == "" {
+		return false
+	}
+	if w.reportVariant == detourStalledAll {
+		return reportOrder(events, "written-T5", "renderer-landed", "written-T6", "stalled-recovery") &&
+			v.branch.Revision == movedHead(events, "renderer-landed")
+	}
 	return reportOrder(events, "written-T5", "base-T3", "writing-T3", "stalled-recovery") &&
-		v.tasks["T5"].GetStatus() == "done" && v.tasks["T5"].GetPlace() == "integrated" &&
-		v.tasks["T3"].GetPlace() == "implement" &&
-		v.branch.Files["T5"] == "package main\n\n"+renderer.source+"\n" &&
-		movedHead(events, "writing-T3") != "" && v.branch.Revision == movedHead(events, "writing-T3")
+		v.tasks["T3"].GetPlace() == "implement" && v.branch.Revision == movedHead(events, "writing-T3")
 }
 
-func stalledConsumers(events []journeys.Event, v stalledView) bool {
-	for _, id := range []string{"T2", "T4"} {
+func (w *stalled) stalledConsumers(events []journeys.Event, v stalledView) bool {
+	ids := []string{"T2", "T4"}
+	if w.reportVariant == detourStalledAll {
+		ids = append(ids, "T3")
+	}
+	for _, id := range ids {
 		task := v.tasks[id]
 		if task.GetStatus() != "open" || task.GetPlace() != "planned" || task.GetStage() != "" ||
 			task.Red != nil || task.Green != nil ||
@@ -131,11 +144,15 @@ func stalledConsumers(events []journeys.Event, v stalledView) bool {
 			return false
 		}
 	}
-	return stalledBlocked(v.holds)
+	return w.stalledBlocked(v.holds)
 }
 
 func (w *stalled) accountingFailed(events []journeys.Event, v stalledView) bool {
-	return reportOrder(events, "red-T6", "writing-T3", "written-T6", "repair-handed-back-0", "stalled-recovery") &&
+	landed := "writing-T3"
+	if w.reportVariant == detourStalledAll {
+		landed = "renderer-landed"
+	}
+	return reportOrder(events, "red-T6", landed, "written-T6", "repair-handed-back-0", "stalled-recovery") &&
 		movedHead(events, "written-T6") != "" && v.tasks["T6"].GetStatus() == "open" &&
 		v.tasks["T6"].GetTone() == "mine" && w.unchanged(v.branch, "T6")
 }
@@ -215,6 +232,12 @@ func (w *stalled) stalledWork(events []journeys.Event) bool {
 		"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 10, "implementer/tee": 4,
 		"planner/orrery": 6, "decision/planner": 2, "decision/orreryd": 2, "gate/gate-observation": 1,
 	}
+	if w.reportVariant == detourStalledAll {
+		want["start/implementer"]--
+		want["prompt/implementer"]--
+		want["implementer/git"] -= 2 // No weekly checkout or ancestry check.
+		want["planner/orrery"]--
+	}
 	if w.retry {
 		for key, extra := range map[string]int{
 			"start/planner": 5, "prompt/planner": 5, "start/implementer": 2, "prompt/implementer": 2,
@@ -246,30 +269,37 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
 		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
 	)
+	// One gate per writer return and one for renderer integration.
+	commands := map[string]int{
+		"accounting-base": 1, "report-capture": 2, "weekly-capture": 1, "accounting-capture": 2,
+		"gate": 3, "direct": 1,
+	}
+	if w.reportVariant == detourStalledAll {
+		delete(commands, "weekly-capture")
+		sc.Required = append(sc.Required, "all-held")
+	}
 	base := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		v, ok := readStalled(events)
-		return append(
+		checks := append(
 			slices.DeleteFunc(base(events), func(c journeys.Check) bool { return slices.Contains(ended, c.Name) }),
 			journeys.Check{Name: "renderer-integrated", Pass: ok && w.rendererIntegrated(events, v)},
-			journeys.Check{Name: "daily-held", Pass: ok && stalledConsumers(events, v)},
+			journeys.Check{Name: "daily-held", Pass: ok && w.stalledConsumers(events, v)},
 			journeys.Check{Name: "accounting-failed", Pass: ok && w.accountingFailed(events, v)},
 			journeys.Check{Name: "undelivered", Pass: ok && w.undelivered(events, v)},
 			journeys.Check{Name: "stalled-work", Pass: ok && w.stalledWork(events)},
 			journeys.Check{
 				Name: "brief-blocker",
-				Pass: ok && stalledBlocked(stalledHolds(briefSection(v.brief, "Delivery progress"))),
+				Pass: ok && w.stalledBlocked(stalledHolds(briefSection(v.brief, "Delivery progress"))),
 			},
-			journeys.Check{Name: "stall-admission", Pass: stalledGrants(events)},
+			journeys.Check{Name: "stall-admission", Pass: stalledGrants(events, len(commands))},
 			journeys.Check{Name: "brief-cause", Pass: ok && stalledCause(v)},
 			journeys.Check{Name: "brief-receipts", Pass: ok && stalledReceipts(events, v)},
 		)
-	}
-	// One gate for each written task and one for the renderer's integration,
-	// which also runs the selected greeting reproduction.
-	commands := map[string]int{
-		"accounting-base": 1, "report-capture": 2, "weekly-capture": 1, "accounting-capture": 2,
-		"gate": 3, "direct": 1,
+		if w.reportVariant == detourStalledAll {
+			checks = append(checks, journeys.Check{Name: "all-held", Pass: ok && w.stalledConsumers(events, v)})
+		}
+		return checks
 	}
 	if w.retry {
 		// Moving the repair onto the renderer makes a new baseline and one
@@ -290,7 +320,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	return countGoWork(sc, commands)
 }
 
-func stalledGrants(events []journeys.Event) bool {
+func stalledGrants(events []journeys.Event, want int) bool {
 	got, ran := map[string]int{}, map[string]int{}
 	for _, e := range events {
 		if e.Source == "go-tests" && e.Kind == journeys.Command {
@@ -311,5 +341,5 @@ func stalledGrants(events []journeys.Event) bool {
 		}
 		got[e.Phase] = len(sizes)
 	}
-	return len(got) == 6 && maps.Equal(got, ran)
+	return len(got) == want && maps.Equal(got, ran)
 }

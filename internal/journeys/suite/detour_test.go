@@ -31,6 +31,7 @@ const (
 	detourRestart       reportVariant = "delivery-detour-restart"
 	detourRepairs       reportVariant = "delivery-detour-repairs"
 	detourStalled       reportVariant = "delivery-stalled"
+	detourStalledAll    reportVariant = "delivery-stalled-all"
 )
 
 func (v reportVariant) ledgerRequired() bool {
@@ -310,7 +311,7 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 // repair commits a narrower test, so its own gate passes and only the
 // controller's capture of the agreed witness can reject the work.
 func (v reportVariant) committedTest(r reportTask) string {
-	if v == detourStalled && r.id == "T6" {
+	if (v == detourStalled || v == detourStalledAll) && r.id == "T6" {
 		r.assertion = `if got := account([]string{"b", "b", "a"}); len(got) != 2 { t.Fatal("adjacent redelivery", got) }`
 	}
 	return r.testSource()
@@ -339,14 +340,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 				Phase:   "hold",
 			},
 		)
-		waitFor := "composed-T3"
-		if w.ledgerRequired() {
-			waitFor = "composed-T2"
-		}
-		if w.reportVariant == detourStalled {
-			waitFor = "writing-T3"
-		}
-		if err := awaitReport(ctx, t, waitFor); err != nil {
+		if err := w.awaitConsumer(ctx, t, head); err != nil {
 			return err
 		}
 		tasks, err := w.tasks(ctx)
@@ -406,7 +400,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		}
 	}
 	moveFact(t, "writing-"+id, head)
-	if w.ledgerRequired() || w.reportVariant == detourStalled {
+	if w.ledgerRequired() || w.reportVariant == detourStalled || w.reportVariant == detourStalledAll {
 		return nil
 	}
 	if id == "T2" {
@@ -471,5 +465,18 @@ func detourStop(task *v1.EpicBuildTask) journeys.Event {
 	return journeys.Event{
 		Source: "owner", Kind: journeys.Protocol, Name: "stopped-" + task.GetId(),
 		Outcome: strings.Join([]string{task.GetStatus(), task.GetPlace(), task.GetStage(), task.GetTone()}, "/"),
+	}
+}
+
+func (w *detour) awaitConsumer(ctx context.Context, t *turn, head string) error {
+	switch {
+	case w.reportVariant == detourStalledAll:
+		return w.awaitRenderer(ctx, t, head)
+	case w.reportVariant == detourStalled:
+		return awaitReport(ctx, t, "writing-T3")
+	case w.ledgerRequired():
+		return awaitReport(ctx, t, "composed-T2")
+	default:
+		return awaitReport(ctx, t, "composed-T3")
 	}
 }

@@ -88,7 +88,7 @@ func weekly() string { return ledger([]string{"Monday", "Friday", "Friday"}) }`
 	case detourLong:
 		tasks[4].goal += " Check every 18-entry history over two delivery IDs."
 		tasks[4].assertion += reportHistories
-	case detourStalled:
+	case detourStalled, detourStalledAll:
 		// The narrow test accepts the last occurrence. The full witness
 		// distinguishes the changed order from the base's unfiltered list.
 		tasks[4].source = rejectedRepairs()[0].source
@@ -256,6 +256,10 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 	if v == detourStalled {
 		// Omitting daily leaves it waiting for every child.
 		why, deps = stalledWhy, deps[1:]
+	}
+	if v == detourStalledAll {
+		why = "Split the prerequisite into two Tasks. Keep every consumer waiting for both parts."
+		deps = []reportDependent{}
 	}
 	args, err := json.Marshal(map[string]any{
 		"task": 1, "tasks": tasks, "dependents": deps,

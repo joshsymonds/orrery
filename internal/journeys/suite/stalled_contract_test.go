@@ -225,7 +225,7 @@ func failedStalled(t *testing.T, sc journeys.Scenario, events []journeys.Event) 
 func TestDeliveryStalledEvidence(t *testing.T) {
 	t.Parallel()
 	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
-	sc := deliveryStalled(true)
+	sc := deliveryStalled(detourStalled, true)
 	if failed := failedStalled(t, sc, stalledExample(w).events(t)); len(failed) != 0 {
 		t.Fatalf("rejected one capture per commit: %v", failed)
 	}
@@ -419,7 +419,7 @@ func TestDeliveryStalledRequiresObservedBranch(t *testing.T) {
 	} {
 		events := stalledExample(w).events(t)
 		edit(&events[jointOne(events, jointNamed(observedReport))])
-		if !slices.Contains(failedStalled(t, deliveryStalled(true), events), "undelivered") {
+		if !slices.Contains(failedStalled(t, deliveryStalled(detourStalled, true), events), "undelivered") {
 			t.Error("accepted a stall without observing both examples on the integrated revision")
 		}
 	}
@@ -453,13 +453,13 @@ func TestDeliveryStalledRejectsMissingOrRuledGrants(t *testing.T) {
 			},
 		)
 	}
-	if !stalledGrants(events) {
+	if !stalledGrants(events, 6) {
 		t.Fatal("valid grants rejected")
 	}
 	for _, data := range []string{`[]`, `[{}]`, `[{"granted":true,"ruled":true}]`, `[{"granted":true},{"granted":true}]`} {
 		bad := slices.Clone(events)
 		bad[1].Data = []byte(data)
-		if stalledGrants(bad) {
+		if stalledGrants(bad, 6) {
 			t.Errorf("accepted %s", data)
 		}
 	}
