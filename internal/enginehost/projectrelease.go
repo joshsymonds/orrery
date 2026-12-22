@@ -243,6 +243,20 @@ func stringList(field string, value any) ([]string, error) {
 // be parsed: the commit did not resolve, or the file could not be read. A file that refuses its steps does not match it.
 var ErrReleaseStepsUnread = errors.New("the project file's release steps could not be read")
 
+// Both assignment and publication read the manifest from a resolved revision.
+func readProjectRelease(
+	ctx context.Context, host hostexec.Host, repository, resolved string,
+) ([]*v1.EpicReleaseStep, string, bool, error) {
+	data, found, err := baseReader(ctx, host, repository, resolved)(projectFileRel)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("read the project file: %w: %w", ErrReleaseStepsUnread, err)
+	}
+	if !found {
+		return nil, "", false, nil
+	}
+	return parseProjectRelease(data)
+}
+
 // ProjectReleaseSteps reads .orrery/project.toml at commit, never the working tree, and returns its release steps in
 // file order with Source project, and its then. commit is resolved to a commit, and the file is read as
 // applyProjectRelease reads the base. found is false, with a nil error, for a commit with no project file or a file with
@@ -256,14 +270,7 @@ func ProjectReleaseSteps(
 	if err != nil {
 		return nil, "", false, fmt.Errorf("resolve commit: %w: %w", ErrReleaseStepsUnread, err)
 	}
-	data, found, err := baseReader(ctx, host, repository, resolved)(projectFileRel)
-	if err != nil {
-		return nil, "", false, fmt.Errorf("read the project file: %w: %w", ErrReleaseStepsUnread, err)
-	}
-	if !found {
-		return nil, "", false, nil
-	}
-	parsed, then, hasRelease, err := parseProjectRelease(data)
+	parsed, then, hasRelease, err := readProjectRelease(ctx, host, repository, resolved)
 	if err != nil || !hasRelease {
 		return nil, "", false, err
 	}
@@ -291,14 +298,7 @@ func applyProjectRelease(ctx context.Context, host hostexec.Host, contract *v1.E
 	if err != nil {
 		return false, fmt.Errorf("resolve base: %w", err)
 	}
-	data, found, err := baseReader(ctx, host, contract.GetRepository(), base)(projectFileRel)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		return false, nil
-	}
-	steps, then, hasRelease, err := parseProjectRelease(data)
+	steps, then, hasRelease, err := readProjectRelease(ctx, host, contract.GetRepository(), base)
 	if err != nil {
 		return false, err
 	}
@@ -323,47 +323,6 @@ func markProjectReleaseSteps(row *store.ChangeRow, applied bool) {
 	for i := range row.ReleaseSteps {
 		row.ReleaseSteps[i].Source = store.ReleaseSourceProject
 	}
-}
-
-// ReadProjectReleaseStep returns the parameters of the release step of kind in the project file at commit of repo,
-// read through host, never the working tree. The step at the 1-based position is taken when it names kind; otherwise
-// the only step in the file that names kind is. found is false, with a nil error, when commit holds no project file,
-// the file has no release table, no step names kind, or more than one step names kind and the one at position does
-// not. A file that does not parse is returned as its parse error.
-func ReadProjectReleaseStep(
-	ctx context.Context, host hostexec.Host, repo, commit string, position int64, kind string,
-) (releasestep.Params, bool, error) {
-	resolved, err := stepGitResolve(ctx, host, repo, commit)
-	if err != nil {
-		return releasestep.Params{}, false, fmt.Errorf("resolve commit: %w", err)
-	}
-	data, found, err := baseReader(ctx, host, repo, resolved)(projectFileRel)
-	if err != nil {
-		return releasestep.Params{}, false, err
-	}
-	if !found {
-		return releasestep.Params{}, false, nil
-	}
-	steps, _, hasRelease, err := parseProjectRelease(data)
-	if err != nil {
-		return releasestep.Params{}, false, err
-	}
-	if !hasRelease {
-		return releasestep.Params{}, false, nil
-	}
-	if position >= 1 && position <= int64(len(steps)) && steps[position-1].GetKind() == kind {
-		return storeReleaseStep(steps[position-1]).Params, true, nil
-	}
-	var named []*v1.EpicReleaseStep
-	for _, step := range steps {
-		if step.GetKind() == kind {
-			named = append(named, step)
-		}
-	}
-	if len(named) != 1 {
-		return releasestep.Params{}, false, nil
-	}
-	return storeReleaseStep(named[0]).Params, true, nil
 }
 
 // ProjectReleaseStepsOnController is ProjectReleaseSteps for a release step that runs on the controller. The candidate

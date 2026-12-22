@@ -224,58 +224,44 @@ check = ["install-check", "{candidate}"]
 run = ["install-build", "{candidate}"]
 `
 
-// TestReadProjectReleaseStep: the reader takes the parameters of the step of a kind from the project file at a commit,
-// never the working tree: the step at the position when it names the kind, and the only step of the kind found
-// elsewhere otherwise. A commit with no step of the kind or no project file gives none, and a file that does not parse
-// is an error.
-func TestReadProjectReleaseStep(t *testing.T) {
+// Read the whole release at the named commit, even when two commands share a kind.
+func TestProjectReleaseOrderedAtCommit(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)
+	host := hostexec.NewLocal()
 	bare := stepGitTestRun(t, repo, "rev-parse", "HEAD")
-	withFile := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": releaseStepProjectText})
+	const project = releaseStepProjectText + `
+[[release.steps]]
+step = "verify the installation"
+undo = "no effect"
+kind = "command"
+check = ["verify-check", "{candidate}"]
+run = ["verify-build", "{candidate}"]
+`
+	withFile := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": project})
 	broken := stepGitTestCommit(t, repo, map[string]string{".orrery/project.toml": "[release\n"})
 	stepGitTestWrite(t, repo, ".orrery/project.toml", "[release]\nthen = \"other\"\n")
-	install := releasestep.Params{
-		Check: []string{"install-check", releasestep.CandidateSlot},
-		Run:   []string{"install-build", releasestep.CandidateSlot},
+	steps, then, found, err := ProjectReleaseSteps(t.Context(), host, repo, withFile)
+	if err != nil || !found || then != "the hosts run the build" || len(steps) != 4 {
+		t.Fatalf("release = %+v, %q, found %v, error %v", steps, then, found, err)
 	}
-	cases := []struct {
-		name      string
-		commit    string
-		position  int64
-		kind      string
-		want      releasestep.Params
-		wantFound bool
-	}{
-		{name: "the step at the position", commit: withFile, position: 3, kind: releasestep.KindCommand,
-			want: install, wantFound: true},
-		{name: "the only step of the kind elsewhere", commit: withFile, position: 5, kind: releasestep.KindCommand,
-			want: install, wantFound: true},
-		{name: "the tag step at the position", commit: withFile, position: 1, kind: releasestep.KindTag,
-			want: releasestep.Params{Prefix: "v"}, wantFound: true},
-		{name: "no step of the kind", commit: withFile, position: 3, kind: releasestep.KindPushMain},
-		{name: "no project file", commit: bare, position: 3, kind: releasestep.KindCommand},
+	if steps[0].Kind != releasestep.KindTag || steps[0].Params.Prefix != "v" || steps[1].Kind != "" {
+		t.Errorf("tag and announcement = %+v", steps[:2])
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, found, err := ReadProjectReleaseStep(t.Context(), hostexec.NewLocal(), repo, tc.commit, tc.position,
-				tc.kind)
-			if err != nil {
-				t.Fatalf("ReadProjectReleaseStep error = %v, want nil", err)
-			}
-			if found != tc.wantFound || !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("ReadProjectReleaseStep = %+v, %v, want %+v, %v", got, found, tc.want, tc.wantFound)
-			}
-		})
-	}
-	t.Run("a file that does not parse", func(t *testing.T) {
-		t.Parallel()
-		_, found, err := ReadProjectReleaseStep(
-			t.Context(), hostexec.NewLocal(), repo, broken, 3, releasestep.KindCommand,
-		)
-		if _, ok := errors.AsType[toml.ParseError](err); !ok || found {
-			t.Errorf("ReadProjectReleaseStep = found %v, error %v, want a wrapped toml.ParseError", found, err)
+	for i, name := range []string{"install", "verify"} {
+		want := releasestep.Params{
+			Check: []string{name + "-check", releasestep.CandidateSlot},
+			Run:   []string{name + "-build", releasestep.CandidateSlot},
 		}
-	})
+		if step := steps[i+2]; step.Kind != releasestep.KindCommand || !reflect.DeepEqual(step.Params, want) {
+			t.Errorf("step %d = %+v, want command %+v", i+3, step, want)
+		}
+	}
+	if _, _, found, err = ProjectReleaseSteps(t.Context(), host, repo, bare); err != nil || found {
+		t.Errorf("missing project file = found %v, error %v", found, err)
+	}
+	_, _, found, err = ProjectReleaseSteps(t.Context(), host, repo, broken)
+	if _, ok := errors.AsType[toml.ParseError](err); !ok || found {
+		t.Errorf("broken file = found %v, error %v, want a wrapped toml.ParseError", found, err)
+	}
 }
