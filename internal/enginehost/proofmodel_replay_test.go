@@ -18,6 +18,7 @@ type witnessSteps struct {
 	stageProbe
 	rows    map[string]store.StepRow
 	starts  int
+	answer  string
 	doubts  string
 	race    bool
 	fail    bool
@@ -44,6 +45,11 @@ func (w *witnessSteps) Start(_ context.Context, s StepStart) (string, error) {
 		Revision:  s.Revision,
 		End:       "done",
 		Result:    strings.Replace(identifiedSetup, `"uncertainties":[]`, `"uncertainties":`+w.doubts, 1),
+	}
+	if w.answer != "" {
+		row := w.rows[s.ID]
+		row.Result = w.answer
+		w.rows[s.ID] = row
 	}
 	if w.race {
 		return "", ErrStepExists

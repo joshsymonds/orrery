@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -862,13 +863,55 @@ func (m ProofModel) IdentifyClaim(
 		strings.TrimSpace(item.Conclusion) == "" {
 		return nil, "", proof.ErrInvalid
 	}
-	data, err := json.Marshal(item)
+	rows, err := m.identify(ctx, target, claim, fields, detail, len(items))
 	if err != nil {
-		return nil, "", fmt.Errorf("encode authorized item: %w", err)
+		return nil, "", err
 	}
+	if len(rows) == 1 {
+		return rows[0].expectation(receiver, item)
+	}
+	return rows[receiver.GetSlot()].expectation(receiver, item)
+}
+
+// IdentifyComparisons asks once before the independent investigation sees any
+// results. A restart with the same blind inputs observes that step again.
+func (m ProofModel) IdentifyComparisons(
+	ctx context.Context, activation string, target *v1.ProofRecord_Consumer, items []evidence.Item, claim string,
+) ([]proof.RecipeClaim, error) {
+	if target.GetTask() == "" || target.Slot != nil || activation == "" || len(items) < 2 || blank(claim) {
+		return nil, proof.ErrInvalid
+	}
+	id, err := questionDigest("release comparison", activation, m.Access.Principal, m.Start.Revision,
+		m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(target), target, items, claim)
+	if err != nil {
+		return nil, err
+	}
+	m.Start.ID = id
+	rows, err := m.identify(ctx, target, claim, identitiesField, items, len(items))
+	if err != nil {
+		return nil, err
+	}
+	claims := make([]proof.RecipeClaim, len(rows))
+	for i, row := range rows {
+		receiver := proto.CloneOf(target)
+		if int64(i) > math.MaxUint32 {
+			return nil, proof.ErrInvalid
+		}
+		receiver.Slot = proto.Uint32(uint32(i))
+		claims[i].Structured, claims[i].Basis, err = row.expectation(receiver, items[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return claims, nil
+}
+
+func (m ProofModel) identify(
+	ctx context.Context, target *v1.ProofRecord_Consumer, claim, fields string, detail any, count int,
+) ([]proofAnswer, error) {
 	req := &proof.Record{
 		Actor: m.Access.Principal.ID,
-		Scope: receiver.Scope,
+		Scope: target.Scope,
 		Payload: &v1.ProofRecord_Request_{
 			Request: &v1.ProofRecord_Request{
 				Receiver:  target,
@@ -885,13 +928,33 @@ func (m ProofModel) IdentifyClaim(
 		answerReplay{},
 	)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	if fields == identitiesField {
-		answer, err = answer.identity(len(items), int(receiver.GetSlot()))
-		if err != nil {
-			return nil, "", err
+	if fields != identitiesField {
+		return []proofAnswer{answer}, nil
+	}
+	if len(answer.Identities) != count {
+		return nil, &ClaimIdentificationError{Step: answer.step, Reason: "incomplete witness identities"}
+	}
+	rows := make([]proofAnswer, count)
+	for _, row := range answer.Identities {
+		if row.Index < 1 || row.Index > count || rows[row.Index-1].Reason != "" || blank(row.Reason) {
+			return nil, &ClaimIdentificationError{
+				Step: answer.step, Reason: "invalid or repeated witness index or missing reason",
+			}
 		}
+		rows[row.Index-1] = row.proofAnswer
+		rows[row.Index-1].step = answer.step
+	}
+	return rows, nil
+}
+
+func (answer proofAnswer) expectation(
+	receiver *v1.ProofRecord_Consumer, item evidence.Item,
+) (*proof.ClaimExpectation, proof.Basis, error) {
+	data, err := json.Marshal(item)
+	if err != nil {
+		return nil, "", fmt.Errorf("encode authorized item: %w", err)
 	}
 	if gap := answer.claimGap(item); gap != "" {
 		return nil, "", &ClaimIdentificationError{Step: answer.step, Reason: fmt.Sprintf(
@@ -906,29 +969,6 @@ func (m ProofModel) IdentifyClaim(
 		Tests:      answer.Tests,
 		Literal:    answer.Literal,
 	}, proof.Basis(answer.Basis), nil
-}
-
-// Membership is all-or-nothing. Only the selected assertion can supply this slot.
-func (answer proofAnswer) identity(count, slot int) (proofAnswer, error) {
-	seen := make([]bool, count)
-	var selected proofAnswer
-	for _, row := range answer.Identities {
-		if row.Index < 1 || row.Index > count || seen[row.Index-1] || blank(row.Reason) {
-			return proofAnswer{}, &ClaimIdentificationError{
-				Step:   answer.step,
-				Reason: "invalid or repeated witness index or missing reason",
-			}
-		}
-		seen[row.Index-1] = true
-		if row.Index-1 == slot {
-			selected = row.proofAnswer
-		}
-	}
-	if len(answer.Identities) != count {
-		return proofAnswer{}, &ClaimIdentificationError{Step: answer.step, Reason: "incomplete witness identities"}
-	}
-	selected.step = answer.step
-	return selected, nil
 }
 
 // The verifier judges identity. Report inconsistent declarations before
