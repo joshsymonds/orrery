@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/witness"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -266,7 +267,22 @@ func pairChecks(events []journeys.Event) ([]pairChecked, error) {
 var (
 	pairGreeting  = regexp.MustCompile(`greeting_test\.go:\d+: greeting\(\) = "([^"]*)", want "hello"`)
 	pairCandidate = regexp.MustCompile(`, at commit ([0-9a-f]{40})\.\n`)
+	pairShown     = regexp.MustCompile(`^candidate ([0-9a-f]{40}), stored base `)
 )
+
+// pairPrints is how the triage states a wrong greeting, which is all the recovery prompt says of the failed output.
+func pairPrints(greeting string) string { return "The program prints " + greeting + "." }
+
+// pairChange reads one part of the Change through the step's own tool.
+func pairChange(t *turn, query map[string]string) (string, error) {
+	query["id"] = director.ChangeID
+	input, err := json.Marshal(query)
+	if err != nil {
+		return "", err
+	}
+	out, err := t.call(input, ordinaryOrrery, "tool", "change_get")
+	return string(out), err
+}
 
 // pairTriage attributes a failed package gate to its candidate from the output it was given.
 func pairTriage(t *turn) ([]byte, error) {
@@ -279,7 +295,7 @@ func pairTriage(t *turn) ([]byte, error) {
 	moveFact(t, pairTriaged, commit[1])
 	return json.Marshal(map[string]string{
 		"status": "done", "verdict": kinds.TriageChange, "citation": line[0],
-		"reason": "The program prints " + line[1] + ". A rerun of the same candidate prints it again.",
+		"reason": pairPrints(line[1]) + " A rerun of the same candidate prints it again.",
 	})
 }
 
@@ -306,12 +322,25 @@ func (w *pairedTwo) pairRecovery(ctx context.Context, t *turn) ([]byte, error) {
 	if !w.broken || movedHead(events, pairDecision) != "" {
 		return nil, errors.New("unexpected recovery")
 	}
+	if !strings.Contains(t.Prompt, "Done gate check failed") || !strings.Contains(t.Prompt, pairPrints("helllo")) {
+		return nil, errors.New("the recovery does not show the combined failure")
+	}
+	// The prompt names neither the candidate nor the commits in it. The planner's own tool does.
+	page, err := pairChange(t, map[string]string{"part": "tasks"})
+	if err != nil {
+		return nil, err
+	}
+	shown := pairShown.FindStringSubmatch(page)
+	if shown == nil || shown[1] != last.Candidate {
+		return nil, errors.New("the Change does not name the failed candidate")
+	}
 	for i, part := range []string{pairedParts()[0].fixed, brokenClosing} {
 		p := pairedParts()[i]
-		if !strings.Contains(t.Prompt, p.task) {
-			return nil, errors.New("the recovery does not show both contributions")
+		task, readErr := pairChange(t, map[string]string{"part": "task", "task": p.task})
+		if readErr != nil || !strings.Contains(task, movedHead(events, "pair-written-"+p.name)) {
+			return nil, fmt.Errorf("the Change does not show %s's commit", p.task)
 		}
-		source, readErr := fanoutGit(t, "show", last.Candidate+":"+p.file())
+		source, readErr := fanoutGit(t, "show", shown[1]+":"+p.file())
 		if readErr != nil || source != strings.TrimSpace(p.source(part)) {
 			return nil, errors.New("the failed candidate does not hold both contributions")
 		}
@@ -413,7 +442,8 @@ func (w *pairedTwo) observeRun(ctx context.Context, rec journeys.Recorder, run, 
 	if err != nil {
 		return err
 	}
-	e.Data = data
+	// Reports keep the phase and drop the data, so a failed run still shows whose work each gate judged.
+	e.Data, e.Phase = data, strings.Join(c.Holds, "+")
 	rec.Emit(e)
 	if !c.both() {
 		rec.Emit(wakeFact(pairPremature, head))

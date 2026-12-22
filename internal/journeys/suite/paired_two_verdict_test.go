@@ -161,7 +161,7 @@ func (w *pairedTwo) pairBudget(events []journeys.Event) map[string]int {
 		b["implementer/tee"]++
 		b["start/planner"]++
 		b["prompt/planner"]++
-		b["planner/git"] = 2
+		b["planner/orrery"], b["planner/git"] = 3, 2
 		b["start/judge"], b["prompt/judge"] = 1, 1
 	}
 	return b
@@ -206,6 +206,124 @@ func (w *pairedTwo) pairReceipts(text string, events []journeys.Event) bool {
 		}
 	}
 	return true
+}
+
+// pairTrace is a delivery by two authors whose work first meets in a package gate.
+func pairTrace(broken bool) []journeys.Event {
+	base := fanoutCommit("d")
+	by := func(attempt, name, data string) journeys.Event {
+		e := wakeFact(name, data)
+		e.Attempt = attempt
+		return e
+	}
+	red := func(part string) journeys.Event {
+		e := wakeFact("pair-capture-"+part, base)
+		e.Outcome = "failed"
+		return e
+	}
+	check := func(candidate, outcome string, holds ...string) journeys.Event {
+		data, _ := json.Marshal(pairChecked{Candidate: candidate, Holds: holds})
+		e := wakeFact(pairCheck, string(data))
+		e.Outcome = outcome
+		return e
+	}
+	author := func(attempt, name, part, commit string) []journeys.Event {
+		return []journeys.Event{
+			by(attempt, "pair-base-"+name, base), by(attempt, "pair-written-"+name, commit),
+			wakeFact("pair-gate-"+part, commit), wakeFact("pair-capture-"+part, commit),
+		}
+	}
+	opening, closing, again, failed := fanoutCommit("1"), fanoutCommit("2"), fanoutCommit("3"), fanoutCommit("4")
+	events := slices.Concat(
+		[]journeys.Event{red("opening"), red("closing")},
+		author("first", "opening", "opening", opening),
+		[]journeys.Event{wakeFact(pairHandedOff, opening), by("second", pairReleased, base)},
+		author("second", "closing", "closing", closing),
+	)
+	if broken {
+		events = slices.Concat(events,
+			[]journeys.Event{
+				check(failed, "failed", "opening", "closing"), by("judge", pairTriaged, failed),
+				by("planner", pairDecision, failed), red("closing"),
+			},
+			author("third", "closing-again", "closing", again),
+			[]journeys.Event{check(wakeCandidate, "ok", "opening", "closing-again")},
+		)
+	} else {
+		events = append(events, check(wakeCandidate, "ok", "opening", "closing"))
+	}
+	events = append(events, wakeReview("reviewer", wakeCandidate, "fresh"))
+	for _, e := range pairedTrace() {
+		if strings.HasPrefix(e.Name, pairedWithout) || e.Name == pairedCombined {
+			events = append(events, e)
+		}
+	}
+	return events
+}
+
+func TestDeliveryPairedTwoVerdict(t *testing.T) {
+	t.Parallel()
+	for _, broken := range []bool{false, true} {
+		w := &pairedTwo{broken: broken}
+		holds := func(es []journeys.Event) bool {
+			return combinedFirst(es) && w.retainedAuthor(es) && w.combinedRecovery(es) && pairNecessary(es)
+		}
+		good := pairTrace(broken)
+		if !holds(good) {
+			t.Fatalf("broken=%t: rejected a real combination", broken)
+		}
+		if (&pairedTwo{broken: !broken}).combinedRecovery(good) {
+			t.Errorf("broken=%t: accepted the other scenario's recovery", broken)
+		}
+		for i, e := range good {
+			if holds(slices.Delete(slices.Clone(good), i, i+1)) {
+				t.Errorf("broken=%t: accepted a delivery without %s", broken, e.Name)
+			}
+			if holds(slices.Insert(slices.Clone(good), i, e)) {
+				t.Errorf("broken=%t: accepted a repeated %s", broken, e.Name)
+			}
+		}
+		for name, extra := range map[string]journeys.Event{
+			"a lone contribution's gate": wakeFact(pairCheck, `{"candidate":"`+fanoutCommit("5")+`","holds":["opening"]}`),
+			"a premature candidate":      wakeFact(pairPremature, fanoutCommit("5")),
+			"a needless planner turn":    wakeFact(pairNeedless, fanoutCommit("5")),
+			"an unaccounted run":         wakeFact(pairStopped, ""),
+			"the first author again":     wakeFact("pair-gate-opening", fanoutCommit("5")),
+		} {
+			if holds(slices.Insert(slices.Clone(good), len(good)-6, extra)) {
+				t.Errorf("broken=%t: accepted %s", broken, name)
+			}
+		}
+	}
+	for name, edit := range map[string]func(*journeys.Event){
+		"a passing broken combination": func(e *journeys.Event) {
+			if e.Name == pairCheck {
+				e.Outcome = "ok"
+			}
+		},
+		"a decision on another candidate": func(e *journeys.Event) {
+			if e.Name == pairDecision {
+				e.Data = []byte(fanoutCommit("5"))
+			}
+		},
+		"one author for both parts": func(e *journeys.Event) {
+			if e.Attempt == "second" {
+				e.Attempt = "first"
+			}
+		},
+		"the broken commit published": func(e *journeys.Event) {
+			e.Data = []byte(strings.Replace(string(e.Data), "closing-again", "closing", 1))
+		},
+	} {
+		events := pairTrace(true)
+		for i := range events {
+			edit(&events[i])
+		}
+		w := &pairedTwo{broken: true}
+		if w.retainedAuthor(events) && w.combinedRecovery(events) {
+			t.Errorf("accepted %s", name)
+		}
+	}
 }
 
 func TestDeliveryPairedTwoSelection(t *testing.T) {
