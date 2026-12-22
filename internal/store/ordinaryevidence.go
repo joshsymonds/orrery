@@ -318,12 +318,9 @@ func writeCollectedRuns(text *strings.Builder, task ChangeTask) []string {
 // writeReceipt writes check, the receipt of phase, to text: its id, revision, exit, times, the key lines of its whole
 // output and the tails of its streams.
 func writeReceipt(text *strings.Builder, phase string, check NodeCheck) {
-	exit := fmt.Sprintf("exit %d", check.Exit)
-	if check.TimedOut {
-		exit += ", timed out"
-	}
-	fmt.Fprintf(text, "%s receipt %s at %s: %s, ran %s to %s\n", phase, check.ID, check.Revision, exit,
-		check.Created.UTC().Format(time.RFC3339), check.Ended.UTC().Format(time.RFC3339))
+	fmt.Fprintf(text, "%s receipt %s at %s: %s, ran %s to %s\n", phase, check.ID, check.Revision,
+		exitText(check.Exit, check.TimedOut), check.Created.UTC().Format(time.RFC3339),
+		check.Ended.UTC().Format(time.RFC3339))
 	if len(check.KeyLines) > 0 {
 		fmt.Fprintf(text, "key lines:\n%s\n", strings.Join(check.KeyLines, "\n"))
 	}

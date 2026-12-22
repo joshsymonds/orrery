@@ -217,6 +217,12 @@ func TestDeliveryBeginPreparesAllRepositoriesThroughExecutionPath(t *testing.T) 
 		if err != nil || len(live.Msg.GetProgress()) == 0 || live.Msg.GetRecord() != nil || live.Msg.Reference != nil {
 			t.Fatalf("live progress: %v, %v", live, err)
 		}
+		lines := strings.Join(live.Msg.GetProgress(), "\n")
+		for _, r := range row.Requirements {
+			if !strings.Contains(lines, "\n"+r.ID+" "+r.Text+"\n  no task covers it, before and candidate unknown") {
+				t.Fatalf("no before and candidate entry for %s:\n%s", r.ID, lines)
+			}
+		}
 		progress.Snapshot = "past"
 		if _, err = f.client.Get(
 			t.Context(),
