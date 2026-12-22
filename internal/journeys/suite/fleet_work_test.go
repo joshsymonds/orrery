@@ -136,16 +136,8 @@ func fleetWorkPrepare() error {
 // Director, releases the barrier once both parts hold, and returns once the
 // Director has read the dependent step's end and the world is quiet.
 func fleetWorkOwner(ctx context.Context, rec journeys.Recorder, rt *runtime) error {
-	hosts := fleetv1connect.NewHostsClient(cli.SessionHTTPClient(rt.Socket()), cli.SessionBaseURL)
-	for _, host := range fleetWorkHosts() {
-		work := &fleetpb.Work{Kind: &fleetpb.Work_CheckFolder{CheckFolder: &fleetpb.CheckFolder{Dir: "/work/" + host}}}
-		res, err := hosts.Call(ctx, connect.NewRequest(&fleetpb.HostsCallRequest{Host: host, Work: work}))
-		if err != nil {
-			return err
-		}
-		if !res.Msg.GetResult().GetOk() {
-			return fmt.Errorf("fleet-work: %s did not answer", host)
-		}
+	if err := fleetWorkReady(ctx, rt); err != nil {
+		return err
 	}
 	if _, err := rt.client.Control.Start(ctx, connect.NewRequest(&v1.StartRequest{
 		Id: fleetWorkDirector, Dir: rt.Repo, Harness: "claude", Model: "fixture-claude", Prompt: fleetWorkAsk,
@@ -174,6 +166,22 @@ func fleetWorkOwner(ctx context.Context, rec journeys.Recorder, rt *runtime) err
 		return errors.New("fleet-work: the Director could not complete the dependent work")
 	}
 	return fleetWorkQuiet(ctx, rec, settled.Attempt)
+}
+
+// fleetWorkReady waits through the product for both workers to answer.
+func fleetWorkReady(ctx context.Context, rt *runtime) error {
+	hosts := fleetv1connect.NewHostsClient(cli.SessionHTTPClient(rt.Socket()), cli.SessionBaseURL)
+	for _, host := range fleetWorkHosts() {
+		work := &fleetpb.Work{Kind: &fleetpb.Work_CheckFolder{CheckFolder: &fleetpb.CheckFolder{Dir: "/work/" + host}}}
+		res, err := hosts.Call(ctx, connect.NewRequest(&fleetpb.HostsCallRequest{Host: host, Work: work}))
+		if err != nil {
+			return err
+		}
+		if !res.Msg.GetResult().GetOk() {
+			return fmt.Errorf("%s did not answer", host)
+		}
+	}
+	return nil
 }
 
 // fleetWorkQuiet waits until the Director's turn after settling has ended, a
@@ -229,7 +237,7 @@ func (d *fleetWorkDirectorTurns) decide(rec journeys.Recorder, repo string, t *t
 			return "", errors.New("director turn before the owner's request")
 		}
 		for _, host := range fleetWorkHosts() {
-			id, err := fleetWorkDispatch(rec, repo, t, fleetDispatch, host, fleetWorkPart)
+			id, err := fleetWorkDispatch(rec, repo, t, fleetDispatch, host, fleetWorkPart, "")
 			if err != nil {
 				return "", err
 			}
@@ -243,7 +251,7 @@ func (d *fleetWorkDirectorTurns) decide(rec journeys.Recorder, repo string, t *t
 				return "Waiting for both parts.", err
 			}
 		}
-		id, err := fleetWorkDispatch(rec, repo, t, fleetDependent, fleetWorkHosts()[0], fleetWorkCombine)
+		id, err := fleetWorkDispatch(rec, repo, t, fleetDependent, fleetWorkHosts()[0], fleetWorkCombine, "")
 		d.dependent = id
 		return "Combining both results.", err
 	}
@@ -259,12 +267,17 @@ func (d *fleetWorkDirectorTurns) decide(rec journeys.Recorder, repo string, t *t
 }
 
 // fleetWorkDispatch starts a read-only step on host through the Director's
-// scoped step_start tool and records the id it returned.
-func fleetWorkDispatch(rec journeys.Recorder, repo string, t *turn, name, host, prompt string) (string, error) {
-	input, err := json.Marshal(map[string]any{
+// scoped step_start tool and records the id it returned. A non-empty label is
+// the Change label the step carries.
+func fleetWorkDispatch(rec journeys.Recorder, repo string, t *turn, name, host, prompt, label string) (string, error) {
+	start := map[string]any{
 		"agent": fleetWorkAgent, "prompt": prompt, "workspace": repo, "readOnly": true, "host": host,
 		"schema": json.RawMessage(fleetWorkSchema),
-	})
+	}
+	if label != "" {
+		start["epic"] = label
+	}
+	input, err := json.Marshal(start)
 	if err != nil {
 		return "", err
 	}

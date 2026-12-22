@@ -26,6 +26,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		session("codex"),
 		fleetJoin(),
 		fleetWork(),
+		cutLaunch().scenario(), cutEffect().scenario(), cutHeld().scenario(),
 		resumeCase(),
 		nativeRolesRoute(nativeRolesDelivery()),
 		remoteCase(),
