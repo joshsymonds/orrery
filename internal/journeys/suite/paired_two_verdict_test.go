@@ -347,3 +347,19 @@ func TestDeliveryPairedTwoSelection(t *testing.T) {
 		t.Error("the go observer does not report each part and package gate")
 	}
 }
+
+func TestDeliveryPairedComparison(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-paired", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"delivery-paired", "delivery-paired-repair", "delivery-paired-two"}) {
+		t.Fatalf("missing control or paired path: %v", names)
+	}
+}
