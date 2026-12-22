@@ -115,7 +115,7 @@ if [[ ${1:-} == test ]]; then
         fi
     fi
     printf '%s' "$kind" >"$(mktemp /work/test-invocations/XXXXXXXXXX)"
-    # Only the moving-target worlds request candidate and exit observations.
+    # A world requests candidate and exit observations by making the directory.
     # Preserve the gate's actual output and status, including a failed go test.
     if [[ $kind == gate && -d /work/gate-results ]]; then
         [[ -n ${ORRERY_RUN_INFO-} ]]

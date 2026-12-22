@@ -28,6 +28,7 @@ const (
 	detourRequired      reportVariant = "delivery-detour-required"
 	detourLong          reportVariant = "delivery-detour-long"
 	detourRestart       reportVariant = "delivery-detour-restart"
+	detourRepairs       reportVariant = "delivery-detour-repairs"
 )
 
 func (v reportVariant) ledgerRequired() bool {
@@ -66,6 +67,9 @@ case "$(git log -1 --format=%s)" in
 esac
 exec go test`, 1)
 	w.participant, w.finish = w.playReport, w.finishReports
+	if v == detourRepairs {
+		w.configure = recordGates
+	}
 	sc := w.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = string(v), false, v == detourRestart, []string{"repair", "detours"}
 	setup := sc.Setup
@@ -97,6 +101,10 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 		}
 		moveFact(t, "report-recovery", satisfiedNote.FindStringSubmatch(t.Prompt)[1])
 		t.Structured, err = w.splitPlan()
+	case w.reportVariant == detourRepairs && t.role == "judge":
+		t.Structured, err = w.triageRepair(t)
+	case w.reportVariant == detourRepairs && t.role == "implementer" && strings.HasPrefix(t.Prompt, sentBack):
+		t.Structured, err = w.nextRepair(ctx, t)
 	case t.role == "implementer":
 		t.Structured, err = w.writeReport(ctx, t)
 	case t.role == "verifier" && ordinaryReviewPrompt(t.Prompt):
@@ -189,6 +197,11 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 	if err := w.observeBehaviors(ctx, rec, fulfilledRevision(r)); err != nil {
 		return err
 	}
+	if w.reportVariant == detourRepairs {
+		if err := w.observeRepairGates(rec); err != nil {
+			return err
+		}
+	}
 	return errors.Join(w.measurementHistory(ctx, rec), gateFacts(ctx, w.rt, rec))
 }
 
@@ -257,6 +270,9 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 	}
 	moveFact(t, "base-"+r.id, head)
 	moveFact(t, "red-"+r.id, brief.receipt)
+	if w.reportVariant == detourRepairs && r.id == accountingTask {
+		return w.firstRepair(t, r)
+	}
 	if err := w.beforeWrite(ctx, t, r.id, head); err != nil {
 		return nil, err
 	}

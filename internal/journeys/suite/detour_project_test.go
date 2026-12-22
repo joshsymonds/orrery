@@ -69,8 +69,8 @@ func render(entries []string) string { return report(entries).render() }`,
 		},
 	}
 	switch v {
-	case detourHappy, detourRestart:
-		// Both use the original fixture.
+	case detourHappy, detourRestart, detourRepairs:
+		// All use the original fixture.
 	case detourDailyRequired:
 		// Keep T2 independent and T3 dependent, swapping which report they deliver.
 		tasks[0], tasks[1] = tasks[1], tasks[0]
