@@ -13,6 +13,8 @@ import (
 // comparisonsField names the pairs in the brief and the reviewer's entry for each.
 const comparisonsField = "comparisons"
 
+const comparisonRow = "comparison"
+
 // ReleaseComparison is one before and after pair the integrated review challenges. Before is the validated capture of
 // the isolated test overlay, or of the base directly, and After the capture of the candidate. The brief encodes only
 // a compact reference to it. Its captures' outputs reach the reviewer through BeforeAfter.
@@ -82,50 +84,19 @@ func captured(check store.NodeCheck) bool {
 }
 
 func comparisonRowsSchema() map[string]any {
-	const itemsKey = "items"
 	text := map[string]string{nodeType: schemaString}
-	return map[string]any{nodeType: schemaArray, itemsKey: schemaObjectFields(map[string]any{
-		indexField:      map[string]string{nodeType: schemaInteger},
-		"before":        text,
-		"after":         text,
-		"holds":         map[string]string{nodeType: schemaBoolean},
-		reasonKey:       text,
-		"uncertainties": map[string]any{nodeType: schemaArray, itemsKey: text},
-	})}
+	return rowsSchema(map[string]any{
+		"before": text,
+		"after":  text,
+		"holds":  map[string]string{nodeType: schemaBoolean},
+	})
 }
 
 type releaseComparisonAnswer struct {
-	Index         int      `json:"index"`
-	Before        string   `json:"before"`
-	After         string   `json:"after"`
-	Holds         bool     `json:"holds"`
-	Reason        string   `json:"reason"`
-	Uncertainties []string `json:"uncertainties"`
-}
-
-// comparisonDefects names every structural gap in the review's answers for n pairs: a pair with no entry, an entry
-// for no pair or a repeated one, and an entry without a reason or its list of uncertainties.
-func (a releaseAnswer) comparisonDefects(n int) []string {
-	var defects []string
-	seen := make([]bool, n)
-	for _, got := range a.Comparisons {
-		switch {
-		case got.Index < 1 || got.Index > n:
-			defects = append(defects, fmt.Sprintf("comparison %d is unknown", got.Index))
-			continue
-		case seen[got.Index-1]:
-			defects = append(defects, fmt.Sprintf("comparison %d is repeated", got.Index))
-		case blank(got.Reason) || got.Uncertainties == nil || slices.ContainsFunc(got.Uncertainties, blank):
-			defects = append(defects, fmt.Sprintf("comparison %d is unexplained or lacks its uncertainties", got.Index))
-		}
-		seen[got.Index-1] = true
-	}
-	for i, answered := range seen {
-		if !answered {
-			defects = append(defects, fmt.Sprintf("comparison %d is unanswered", i+1))
-		}
-	}
-	return defects
+	releaseRow
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Holds  bool   `json:"holds"`
 }
 
 // Record each answer once, retaining every gap for correction. The stored
@@ -229,7 +200,7 @@ func (a releaseAnswer) priorComparisons(step store.StepRow, checks []store.NodeC
 		return []ReleaseFinding{{Finding: "The stored comparisons cannot be read: " + err.Error()}}
 	}
 	_, findings := a.comparisonResults(pairs)
-	for _, defect := range a.comparisonDefects(len(pairs)) {
+	for _, defect := range rowDefects(comparisonRow, len(pairs), a.Comparisons) {
 		findings = append(findings, ReleaseFinding{Finding: "The review is incomplete: " + defect})
 	}
 	return findings

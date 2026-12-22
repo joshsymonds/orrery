@@ -63,8 +63,9 @@ type ReleaseEpicReview struct {
 }
 
 // ReleaseFinding is one result an earlier release review left unresolved: a blocking challenge under its duty, or what
-// kept a claim from a clean success.
+// kept a claim from a clean success. Index is its place among the findings of one brief, set when a review is asked.
 type ReleaseFinding struct {
+	Index     int    `json:"index,omitempty"`
 	Duty      string `json:"duty,omitempty"`
 	Challenge string `json:"challenge,omitempty"`
 	Finding   string `json:"finding"`
@@ -165,12 +166,6 @@ const releaseInstruction = releaseReviewMarker + " You are the fresh independent
 	"challenge names must carry that finding in reviewUncertainties or a non-SUCCEEDED assertion. Give non-blocking caveats in " +
 	"findings. Explain your overall release decision in reason. Return exactly one entry per claim index. For each claim: "
 
-// releasePriorInstruction is given only to a review whose Change has unresolved findings from an earlier one.
-const releasePriorInstruction = "The priorReviews field holds what earlier independent reviews of this Change left " +
-	"unresolved, each on the revision it judged. After deriving your own challenges, check every finding against this " +
-	"candidate and the effective agreement, along with the interactions its correction affects. Report the result in a " +
-	"challenge naming the earlier step. A finding that still stands blocks the claims it affects."
-
 // releaseSkipInstruction is given only to a review whose brief has skips.
 const releaseSkipInstruction = "The skips field lists checks and the reasons they were omitted " +
 	"before any diff existed. Under the owner's words above, read the paths the actual diff changes and judge whether " +
@@ -190,6 +185,7 @@ func (m ProofModel) ReviewRelease(
 	if err := m.bindRelease(brief, claims); err != nil {
 		return nil, err
 	}
+	prior := brief.indexFindings()
 	stepID, err := newSessionID()
 	if err != nil {
 		return nil, fmt.Errorf("allocate release review: %w", err)
@@ -211,7 +207,7 @@ func (m ProofModel) ReviewRelease(
 	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(brief.Duties, len(brief.Comparisons) > 0); err != nil {
+	if start.Schema, err = releaseSchema(brief.Duties, len(brief.Comparisons) > 0, len(prior) > 0); err != nil {
 		return nil, err
 	}
 	id, err := m.Steps.Start(ctx, start)
@@ -229,13 +225,15 @@ func (m ProofModel) ReviewRelease(
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
 	}
-	if defects := answer.comparisonDefects(len(brief.Comparisons)); len(defects) > 0 {
+	defects := slices.Concat(rowDefects(comparisonRow, len(brief.Comparisons), answer.Comparisons),
+		rowDefects(priorFindingRow, len(prior), answer.PriorFindings))
+	if len(defects) > 0 {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, strings.Join(defects, "; "),
 			proof.ErrInvalid)
 	}
 	report, findings := answer.comparisonResults(brief.Comparisons)
-	summary := answer.summary(id, brief.EpicReviews) + report
-	var doubts []string
+	disposed, doubts := answer.priorResults(prior)
+	summary := answer.summary(id, brief.EpicReviews) + report + disposed
 	for _, finding := range findings {
 		doubts = append(doubts, finding.Challenge+" "+finding.Finding)
 	}
@@ -379,7 +377,7 @@ func schemaObjectFields(properties map[string]any) map[string]any {
 	}
 }
 
-func releaseSchema(duties []ReleaseDuty, compared bool) (string, error) {
+func releaseSchema(duties []ReleaseDuty, compared, corrected bool) (string, error) {
 	const itemsKey = "items"
 	text := map[string]string{nodeType: schemaString}
 	names := make([]string, 0, len(duties))
@@ -402,6 +400,11 @@ func releaseSchema(duties []ReleaseDuty, compared bool) (string, error) {
 	}
 	if compared {
 		fields[comparisonsField] = comparisonRowsSchema()
+	}
+	if corrected {
+		fields[priorFindingsField] = rowsSchema(map[string]any{
+			"resolved": map[string]string{nodeType: schemaBoolean},
+		})
 	}
 	data, err := json.Marshal(schemaObjectFields(fields))
 	if err != nil {
@@ -456,11 +459,12 @@ func (got releaseClaimAnswer) unresolved() string {
 }
 
 type releaseAnswer struct {
-	Status      string                    `json:"status"`
-	Reason      string                    `json:"reason"`
-	Challenges  []releaseChallenge        `json:"challenges"`
-	Claims      []releaseClaimAnswer      `json:"claims"`
-	Comparisons []releaseComparisonAnswer `json:"comparisons"`
+	Status        string                    `json:"status"`
+	Reason        string                    `json:"reason"`
+	Challenges    []releaseChallenge        `json:"challenges"`
+	Claims        []releaseClaimAnswer      `json:"claims"`
+	Comparisons   []releaseComparisonAnswer `json:"comparisons"`
+	PriorFindings []releasePriorAnswer      `json:"priorFindings"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
@@ -553,8 +557,9 @@ func (a releaseAnswer) summary(step string, reviews []ReleaseEpicReview) string 
 }
 
 // verdict binds the judgment of claim index i to its own request, as AssessProof binds a single joint answer. A
-// refusal names the reviewer step and the claim. Doubts are the review's open comparison findings. They rest on the
-// candidate every claim shares, so each verdict carries them as uncertainties, whatever the reviewer judged.
+// refusal names the reviewer step and the claim. Doubts are the review's open comparison and prior
+// findings. They rest on the candidate every claim shares, so each verdict carries them as uncertainties, whatever the
+// reviewer judged.
 func (a releaseAnswer) verdict(step, summary string, doubts []string, i int, c ReleaseClaim) ReleaseVerdict {
 	refuse := func(defect string) ReleaseVerdict {
 		return ReleaseVerdict{Err: fmt.Errorf("release review step %s claim %d: %s: %w", step, i, defect,
