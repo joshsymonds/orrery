@@ -206,11 +206,15 @@ func measurementWork(name string, events []journeys.Event) bool {
 		return false
 	}
 	if name == "witness-split" {
+		if !splitGateCount(events, got["gate/package-gate"]) {
+			return false
+		}
+		delete(got, "gate/package-gate")
 		return maps.Equal(got, map[string]int{
 			"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
 			"start/planner": 2, "prompt/planner": 2,
 			"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 11, "implementer/tee": 2,
-			"gate/gate-observation": 1, "gate/package-gate": 4,
+			"gate/gate-observation": 1,
 		})
 	}
 	want := ordinaryCommands(events)

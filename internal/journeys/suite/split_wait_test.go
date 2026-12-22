@@ -188,26 +188,7 @@ func (d *delivery) splitWriter(ctx context.Context, t *turn) ([]byte, error) {
 		return nil, errors.New("missing failed receipt at the writer base")
 	}
 	if strings.Contains(t.Prompt, "You implement task T2 ") {
-		if tasks[2].GetPlace() != "integrated" || tasks[3].GetPlace() != "integrated" ||
-			!strings.Contains(t.Prompt, "--- FAIL: TestFormal") {
-			return nil, errors.New("dependent started before both interfaces landed")
-		}
-		for _, f := range splitFunctions() {
-			commit := movedHead(t.rec.Snapshot(), "written-"+f.task)
-			if commit == "" {
-				return nil, errors.New("missing prerequisite")
-			}
-			if _, err := fanoutGit(t, "merge-base", "--is-ancestor", commit, head); err != nil {
-				return nil, err
-			}
-			src, err := fanoutGit(t, "show", head+":"+f.file)
-			if err != nil || !strings.Contains(src, f.line) {
-				return nil, errors.New("missing interface on dependent base")
-			}
-		}
-		t.Hold = true
-		t.afterHold = func() { moveFact(t, "split-dependent", head) }
-		return nil, nil
+		return splitDependent(t, resp.Msg, head)
 	}
 	if tasks[1].GetStage() != "" || tasks[1].GetPlace() != "planned" {
 		return nil, errors.New("dependent did not wait")
@@ -233,6 +214,49 @@ func (d *delivery) splitWriter(ctx context.Context, t *turn) ([]byte, error) {
 	return nil, errors.New("unexpected writer")
 }
 
+func splitDependent(t *turn, snapshot *v1.EpicsGetResponse, head string) ([]byte, error) {
+	tasks := snapshot.GetBuildTasks()
+	if tasks[2].GetPlace() != "integrated" || tasks[3].GetPlace() != "integrated" ||
+		!strings.Contains(t.Prompt, "--- FAIL: TestFormal") {
+		return nil, errors.New("dependent started before both interfaces landed")
+	}
+	for _, f := range splitFunctions() {
+		commit := movedHead(t.rec.Snapshot(), "written-"+f.task)
+		if commit == "" {
+			return nil, errors.New("missing prerequisite")
+		}
+		if _, err := fanoutGit(t, "merge-base", "--is-ancestor", commit, head); err != nil {
+			return nil, err
+		}
+		src, err := fanoutGit(t, "show", head+":"+f.file)
+		if err != nil || !strings.Contains(src, f.line) {
+			return nil, errors.New("missing interface on dependent base")
+		}
+	}
+	if err := recordSplitBatches(t.rec, snapshot.GetNodes()); err != nil {
+		return nil, err
+	}
+	t.Hold = true
+	t.afterHold = func() { moveFact(t, "split-dependent", head) }
+	return nil, nil
+}
+
+func recordSplitBatches(r journeys.Recorder, nodes []*v1.EpicNode) error {
+	for _, node := range nodes {
+		if node.GetKind() != "integrate" || node.GetRevision() == "" {
+			continue
+		}
+		if node.GetState() != "ended" || node.GetOutcome() != "passed" {
+			return errors.New("dependent writer saw an unsuccessful integration")
+		}
+		r.Emit(journeys.Event{
+			Source: "owner", Kind: journeys.Protocol, Name: "integration-batch",
+			Data: []byte(node.GetRevision()),
+		})
+	}
+	return nil
+}
+
 func splitOrdered(events []journeys.Event) bool {
 	var markers []string
 	for _, e := range events {
@@ -256,5 +280,54 @@ func TestSplitWaitJourney(t *testing.T) {
 	cases, err := selectCases("case-witness-split", true)
 	if err != nil || len(cases) != 1 || cases[0].Smoke || !slices.Contains(cases[0].Required, "wait-for-descendants") {
 		t.Fatalf("missing focused split wait case: %v", err)
+	}
+}
+
+// Each writer runs its own check. The Done gate runs once per accepted
+// batch, whether the two tasks finished together or in separate passes.
+// Count those revisions independently of the physical script launches.
+func splitGateCount(events []journeys.Event, gates int) bool {
+	batches := map[string]bool{}
+	for _, e := range events {
+		if e.Source != "owner" || e.Kind != journeys.Protocol || e.Name != "integration-batch" {
+			continue
+		}
+		if !findingCommitID.Match(e.Data) || batches[string(e.Data)] {
+			return false
+		}
+		batches[string(e.Data)] = true
+	}
+	tasks := len(splitFunctions())
+	return batches[movedHead(events, "split-dependent")] && len(batches) <= tasks && gates == tasks+len(batches)
+}
+
+func TestSplitGateCountsFollowAcceptedBatches(t *testing.T) {
+	t.Parallel()
+	first, combined := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		revisions []string
+		gates     int
+		want      bool
+	}{
+		{[]string{combined}, 3, true},
+		{[]string{combined}, 4, false},
+		{[]string{first, combined}, 4, true},
+		{[]string{first, combined}, 3, false},
+		{[]string{first, first}, 4, false},
+		{[]string{first}, 3, false},
+		{nil, 2, false},
+	} {
+		events := make([]journeys.Event, 0, len(tc.revisions)+1)
+		for _, rev := range tc.revisions {
+			events = append(events, journeys.Event{
+				Source: "owner", Kind: journeys.Protocol, Name: "integration-batch", Data: []byte(rev),
+			})
+		}
+		events = append(events, journeys.Event{
+			Source: "observer", Kind: journeys.Proof, Name: "split-dependent", Outcome: "ok", Data: []byte(combined),
+		})
+		if got := splitGateCount(events, tc.gates); got != tc.want {
+			t.Errorf("batches %v and %d gates: got %t, want %t", tc.revisions, tc.gates, got, tc.want)
+		}
 	}
 }
