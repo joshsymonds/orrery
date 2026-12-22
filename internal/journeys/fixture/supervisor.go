@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -89,7 +90,8 @@ func startAll(ctx context.Context, rec journeys.Recorder, dir string, launches [
 
 // close stops each process, latest first. It fails for a process that exited before close, exited uncleanly, or had to
 // be killed once ctx ended. Once ctx has ended, every process still running is killed at once, so close records the
-// first process it had to kill as the culprit, after every exit. A second close has nothing left to stop.
+// first process it had to kill as the culprit, after every exit. Before that it records the shutdown phase each killed
+// process was in, because the process's log goes with the world. A second close has nothing left to stop.
 func (s *supervisor) close(ctx context.Context) error {
 	var errs []error
 	culprit := ""
@@ -102,6 +104,9 @@ func (s *supervisor) close(ctx context.Context) error {
 			culprit = p.name
 		}
 		errs = append(errs, err)
+		if p.forced.Load() {
+			errs = append(errs, s.recordDrain(p))
+		}
 	}
 	s.procs = nil
 	if culprit != "" {
@@ -110,6 +115,31 @@ func (s *supervisor) close(ctx context.Context) error {
 		})
 	}
 	return errors.Join(errs...)
+}
+
+// shutdownPhaseLine matches the line orreryd logs as each phase of its shutdown starts and ends. It is anchored to the
+// line's start, so the same words inside another line's value do not match. Only the phase's name and step are recorded,
+// and orreryd's own code names both.
+var shutdownPhaseLine = regexp.MustCompile(
+	`(?m)^time=\S+ level=INFO msg="shutdown phase" phase=(?:"([^"\\]+)"|([^"\s]+)) step=(start|done)\b`)
+
+// recordDrain records the last shutdown phase the log of the killed process p names. A phase that only started is the
+// one the process was killed in. A log that names none records nothing.
+func (s *supervisor) recordDrain(p *proc) error {
+	log, err := os.ReadFile(p.log.Name())
+	if err != nil {
+		return fmt.Errorf("fixture: read %s log: %w", p.name, err)
+	}
+	phases := shutdownPhaseLine.FindAllSubmatch(log, -1)
+	if len(phases) == 0 {
+		return nil
+	}
+	last := phases[len(phases)-1]
+	s.rec.Emit(journeys.Event{
+		Source: "fixture", Kind: journeys.Cleanup, Name: p.name, Phase: "drain",
+		Outcome: fmt.Sprintf("%s%s %s", last[1], last[2], last[3]), Cause: p.startID,
+	})
+	return nil
 }
 
 // begin starts one launch and waits for its readiness. On failure, the launch leaves nothing running.
