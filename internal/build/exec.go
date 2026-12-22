@@ -491,7 +491,7 @@ func (r *Runner) moveWork(
 	if moved || readErr != nil {
 		return errors.Join(errMoveUnfinished, err, readErr)
 	}
-	return err
+	return fmt.Errorf("move work: %w", err)
 }
 
 // grant gives the task the files action names and stores action's build, which runs its implementer again in the same

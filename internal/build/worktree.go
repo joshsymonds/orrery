@@ -214,7 +214,10 @@ func newestTaskBranch(ctx context.Context, host hostexec.Host, repo, epic string
 }
 
 // errBaseWithdrawn is a base a checkout cannot move to, because it holds a base the new one was built without.
-var errBaseWithdrawn = errors.New("the checkout holds work its new base was built without")
+var errBaseWithdrawn = errors.New(
+	"this checkout cannot integrate on the selected base. Keep the work and ask the planner to carry only this " +
+		"task's edits into a fresh assignment. Writers should return needs_context before running more checks",
+)
 
 // checkBaseKept returns errBaseWithdrawn when the worktree at path holds base, the commit its work builds on, and to
 // does not. A candidate that was withdrawn, as a send_back withdraws one, leaves such a base. Its commits would come
@@ -229,7 +232,7 @@ func checkBaseKept(ctx context.Context, host hostexec.Host, path, wip, base, to 
 		return err
 	}
 	// A rebase in progress hides the work the move would carry.
-	if err = abortRebase(ctx, host, path); err != nil {
+	if err := abortRebase(ctx, host, path); err != nil {
 		return err
 	}
 	held, err := isAncestor(ctx, host, path, base, headRef)
