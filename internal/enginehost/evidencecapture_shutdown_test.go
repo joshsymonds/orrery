@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -213,6 +214,120 @@ func TestCapturesCloseEndsTheRemovalOfACapturesOwnWorktree(t *testing.T) {
 	}
 	if _, err = os.Lstat(filepath.Join(own, "out.txt")); err != nil {
 		t.Errorf("own worktree the host never removed: %v, want it left whole", err)
+	}
+}
+
+// worktreeAsk is the key of the ctx value that marks the calls WorktreeAt makes for a gatherer.
+type worktreeAsk struct{}
+
+// gathererAsksHost is a closeSilentHost that sends on resolved once it has resolved a commit under a ctx worktreeAsk
+// marks, which WorktreeAt does right before it takes the turns' lock.
+type gathererAsksHost struct {
+	*closeSilentHost
+
+	resolved chan struct{}
+}
+
+func (h gathererAsksHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	if ctx.Value(worktreeAsk{}) != nil && slices.Contains(call.Args, "rev-parse") {
+		defer func() { h.resolved <- struct{}{} }()
+	}
+	return h.closeSilentHost.Git(ctx, call)
+}
+
+// TestGatherersCloseBehindAnEndedRetirement closes the gatherers, and then the captures, while a host that does not answer
+// is asked to remove an ended capture's worktree and a gatherer waits behind that removal for a worktree to probe its
+// runners in. Once EndRetirements is called, both return, and the capture's work stays open for a restart.
+func TestGatherersCloseBehindAnEndedRetirement(t *testing.T) {
+	t.Parallel()
+	s := newCaptureShutdown(t)
+	resumeTestRow(t, s.st, shutdownCaptureID, s.repo, s.commit, resumeTestAt(1), s.argv(), []string{"out.txt"})
+	base := stepGitTestCommit(t, s.repo, map[string]string{".orrery/project.toml": stateTestUpProject})
+	gathererTestEpicIn(t, s.st.Store, s.repo, base)
+	gathererTestAddBrief(t, s.st.Store, "brief-1", base, []string{"/bin/sh", "-c", "cat marker"})
+	silent := newCloseSilentHost(callWorktreeRemove)
+	host := gathererAsksHost{closeSilentHost: silent, resolved: make(chan struct{}, 16)}
+	c := s.on(t, host)
+	if err := c.Resume(t.Context()); err != nil {
+		t.Fatalf("Resume on the silent host: %v", err)
+	}
+	<-silent.asked
+	g := NewGatherers(GatherersConfig{
+		Store: s.st.Store, Steps: &gathererTestSteps{}, Deliver: (&captureTestDeliveries{}).deliver,
+		Hosts: oneHost{host: host}, Getenv: gathererTestGetenv(t, gathererTestRoles),
+		Worktree: func(ctx context.Context, epic, commit string) (string, func(), error) {
+			return c.WorktreeAt(context.WithValue(ctx, worktreeAsk{}, true), epic, commit)
+		},
+	})
+	t.Cleanup(g.Close)
+	g.Wake(t.Context(), gathererTestEpic)
+	<-host.resolved
+
+	c.EndRetirements()
+	g.Close()
+	c.Close()
+
+	s.requireKept(t)
+	if captureEndRecorded(t.Context(), s.st, shutdownCaptureID) {
+		t.Error("the capture's work ended with its worktree not retired, so no restart would retire it")
+	}
+}
+
+// TestCapturesRunOnPastEndRetirements ends the retirements while a capture's gate runs. The gate runs to its end, and what
+// the capture kept is stored. Its worktree is left and its work stays open, so a restart removes the worktree and then
+// records that work's end, without running the capture again.
+func TestCapturesRunOnPastEndRetirements(t *testing.T) {
+	t.Parallel()
+	s := newCaptureShutdown(t)
+	fifo := filepath.Join(t.TempDir(), "release")
+	turnsFIFO(t, fifo)
+	argv := s.argv()
+	argv[2] += "; read _ < " + fifo
+	resumeTestRow(t, s.st, shutdownCaptureID, s.repo, s.commit, resumeTestAt(1), argv, []string{"out.txt"})
+	c := s.on(t, hostexec.NewLocal())
+	if err := c.Resume(t.Context()); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	// The open returns once the gate has opened the fifo to read, so the gate is running.
+	gate, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open fifo %s: %v", fifo, err)
+	}
+
+	c.EndRetirements()
+	if _, err = gate.WriteString("release\n"); err != nil {
+		t.Fatalf("release the gate: %v", err)
+	}
+	if err = gate.Close(); err != nil {
+		t.Fatalf("close fifo %s: %v", fifo, err)
+	}
+	captureTestIdle(t, c)
+
+	if got := s.requireKept(t); got.NotCaptured != "" {
+		t.Errorf("not captured = %q, want the capture kept as it ended", got.NotCaptured)
+	}
+	if captureEndRecorded(t.Context(), s.st, shutdownCaptureID) {
+		t.Error("the capture's work ended with its worktree not retired, so no restart would retire it")
+	}
+	worktree := captureWorktreePath(c.captures.worktrees, s.repo, s.commit)
+	if _, err = os.Lstat(worktree); err != nil {
+		t.Fatalf("worktree after its retirement was ended: %v, want it left", err)
+	}
+
+	c.Close()
+	c = s.on(t, hostexec.NewLocal())
+	if err = c.Resume(t.Context()); err != nil {
+		t.Fatalf("Resume after the restart: %v", err)
+	}
+	captureTestIdle(t, c)
+	if !captureEndRecorded(t.Context(), s.st, shutdownCaptureID) {
+		t.Error("the capture's work has no end after the restart")
+	}
+	if _, err = os.Lstat(worktree); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("worktree after the restart: %v, want it removed", err)
+	}
+	if n := evidenceReadoptLines(t, s.log); n != 1 {
+		t.Errorf("the capture ran %d times, want once", n)
 	}
 }
 

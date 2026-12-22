@@ -153,8 +153,12 @@ type Captures struct {
 	drives  sync.WaitGroup
 	// shut is closed by Close. The end of a capture the warden cancelled is recorded and settled under a context that
 	// ends with it (see endContext), since the warden's cancel has already ended the drive's own context. It also ends the
-	// worktree removals that go on after a drive's context has ended.
+	// removals of a capture's own worktree, which go on after a drive's context has ended.
 	shut chan struct{}
+	// retirementsEnded is closed by EndRetirements, once, under retirementsOnce. It ends the retirements of the shared
+	// worktrees, which hold the turns' lock.
+	retirementsEnded chan struct{}
+	retirementsOnce  sync.Once
 }
 
 // NewCaptures returns a Captures for cfg. Its blobs are kept under StateDir/evidence/blobs, the directory an Evidence keeps its
@@ -212,6 +216,8 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		logger:   logger,
 		cancels:  map[string]context.CancelCauseFunc{},
 		shut:     shut,
+
+		retirementsEnded: make(chan struct{}),
 	}
 }
 
@@ -399,6 +405,7 @@ func resumeOrder(left, right store.Capture) int {
 // one the cancel kills the gate. Close also ends the context a warden-cancelled end is recorded under (see endContext).
 // Capture returns an error from then on.
 func (c *Captures) Close() {
+	c.EndRetirements()
 	c.mu.Lock()
 	if !c.closed {
 		close(c.shut)
@@ -413,6 +420,15 @@ func (c *Captures) Close() {
 	}
 	c.mu.Unlock()
 	c.drives.Wait()
+}
+
+// EndRetirements ends the retirement of a shared worktree under way, and each one asked for from then on, and waits for
+// none. A retirement holds the turns' lock while its host removes the worktree, so a caller that waits for the holders of
+// WorktreeAt, or for proof work, before it calls Close calls this first: a host that cannot answer would hold them all.
+// The captures under way go on until Close, and each one's end is still stored. The work of a capture whose worktree was
+// not retired stays open, so a restart retires it (see settleAndRecord).
+func (c *Captures) EndRetirements() {
+	c.retirementsOnce.Do(func() { close(c.retirementsEnded) })
 }
 
 // captureRefused returns the refusal of a capture request for reason, which matches ErrCaptureRefused.
@@ -981,7 +997,7 @@ func endedCapture(capture store.Capture, end store.EvidenceCapture) store.Captur
 // settleAndRecord settles the briefs of capture, retires the worktree it ran in (see retireWorktree), then records the end of
 // the capture's pending work, which the step that asked for it waits on until the caller-event pass tells it (see
 // CaptureWorkKind). Briefs that cannot be settled leave the capture unrecorded, for a restart's Resume to settle and record,
-// and so does a worktree that Close kept from being retired, so the restart retires it.
+// and so does a worktree that EndRetirements kept from being retired, so the restart retires it.
 // The end is recorded once the store takes it, which is retried while the store refuses it, until ctx ends.
 func (c *Captures) settleAndRecord(ctx context.Context, capture store.Capture) {
 	if c.briefs != nil {
@@ -1181,7 +1197,7 @@ func (c *Captures) finishRetiredProof(
 		return
 	}
 	ended := endedCapture(capture, end)
-	// The work end is recorded even when Close cut the retirement: a restart only records the work end of such a capture (see
+	// The work end is recorded even when EndRetirements cut the retirement: a restart only records the work end of such a capture (see
 	// recordRetiredWorkEnd), and would not retire its worktree.
 	c.retireWorktree(ctx, ended)
 	err = c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {
