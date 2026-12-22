@@ -2,9 +2,10 @@ package store
 
 import (
 	"errors"
-	"google.golang.org/protobuf/proto"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
@@ -20,7 +21,7 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 	}{
 		{name: "own_inputs", before: localObservation},
 		{name: "delivered_own_inputs", delivered: true, before: localObservation, reason: "different delivered combination"},
-		{name: "peer_input", readsPeer: true, before: jointObservation, reason: "different delivered combination"},
+		{name: "peer_input", readsPeer: true, before: jointObservation, reason: "different delivered combination: " + graphSecondID + " is now at corrected"},
 		{name: "delivered_peer_input", readsPeer: true, delivered: true, before: jointObservation,
 			reason: "different delivered combination"},
 	} {
@@ -68,10 +69,16 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 			if err != nil || old.GetState() != deliveryFulfilled {
 				t.Fatalf("initial judgment: %v %v", old.GetState(), err)
 			}
-			attempts := func() int {
-				return len(rowsOfQuery(t, s.db.DB, "SELECT id FROM proof_records WHERE kind=(SELECT kind FROM proof_records WHERE id='aobs')"))
+			observations := func() int {
+				return len(
+					rowsOfQuery(
+						t,
+						s.db.DB,
+						"SELECT id FROM proof_records WHERE kind=(SELECT kind FROM proof_records WHERE id='aobs')",
+					),
+				)
 			}
-			initial := attempts()
+			initial := observations()
 			if initial != 2 {
 				t.Fatalf("want two original observations, got %d", initial)
 			}
@@ -120,10 +127,14 @@ func TestDeliveryProofCorrectedPeer(t *testing.T) {
 			if err != nil || got.State != deliveryFulfilled {
 				t.Fatalf("corrected inputs: %s %v", got.GetState(), err)
 			}
-			if after := attempts(); after != want {
+			if after := observations(); after != want {
 				t.Fatalf("got %d observations, want %d", after, want)
 			}
-			filed := getGraph(t, s, &v1.DeliveryGetRequest{Contract: graphContractID, Snapshot: old.Snapshot, Version: 1, Plan: 1})
+			filed := getGraph(
+				t,
+				s,
+				&v1.DeliveryGetRequest{Contract: graphContractID, Snapshot: old.Snapshot, Version: 1, Plan: 1},
+			)
 			for i, r := range old.Requirements {
 				if !proto.Equal(r, filed.Requirements[i]) {
 					t.Fatalf("lost previous claim %s", r.Id)

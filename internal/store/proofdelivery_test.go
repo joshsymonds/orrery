@@ -24,7 +24,14 @@ func combinationMeasurement(
 	return sourceMeasurement(t, f, previous, peer, "", exit, replace)
 }
 
-func sourceMeasurement(t *testing.T, f traceFixture, previous int64, peer, digest string, exit int32, replace string) int64 {
+func sourceMeasurement(
+	t *testing.T,
+	f traceFixture,
+	previous int64,
+	peer, digest string,
+	exit int32,
+	replace string,
+) int64 {
 	t.Helper()
 	manifest := f.definitions(t)[1]
 	m := manifest.GetManifest()
