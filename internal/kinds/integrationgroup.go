@@ -30,28 +30,17 @@ func groupPeers(task store.ChangeTask, tasks []store.ChangeTask) []store.ChangeT
 func GroupBlockers(task store.ChangeTask, rows Rows, path string) []store.ChangeTask {
 	return slices.DeleteFunc(groupPeers(task, rows.Epic.Tasks), func(peer store.ChangeTask) bool {
 		return peer.Status == taskDone &&
-			(peer.Batch == "" || peer.Batch == path || carried(peer, store.NodeRun{}, rows.Runs))
+			(peer.Batch == "" || peer.Batch == path || previouslyComposed(peer, rows.Runs))
 	})
 }
 
-// carried reports whether task is done and the integrate run that claims it composed it: current, the run being
-// decided, or an ended one of runs. A task that was sent back holds no claim, so work composed before that is not its.
-func carried(task store.ChangeTask, current store.NodeRun, runs []store.NodeRun) bool {
-	if task.Status != taskDone || task.Batch == "" {
-		return false
-	}
-	batch := current
-	if task.Batch != current.Path {
-		ended, ok := firstMatch(runs, func(run store.NodeRun) bool {
-			return run.Kind == kindIntegrate && run.Path == task.Batch && run.State == runEnded
-		})
-		if !ok {
-			return false
-		}
-		batch = ended
-	}
-	composed, err := composedSeqs(batch.Result)
-	return err == nil && slices.Contains(composed, task.Seq)
+// A stranded peer can be selected for recomposition. Its old batch alone
+// cannot prove that the new candidate includes that contribution.
+func previouslyComposed(task store.ChangeTask, runs []store.NodeRun) bool {
+	batch, ok := firstMatch(runs, func(run store.NodeRun) bool {
+		return run.Kind == kindIntegrate && run.Path == task.Batch && run.State == runEnded
+	})
+	return ok && landedTask(task, []store.NodeRun{batch})
 }
 
 // groupLack is a task whose work a candidate holds, and a member of its integration group whose current work the
@@ -66,31 +55,45 @@ func groupLacks(run store.NodeRun, rows Rows) []groupLack {
 	if !slices.ContainsFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
 		return nil
 	}
-	held := make(map[int64]bool)
+	held := make(map[int64]string)
 	for _, batch := range append([]store.NodeRun{run}, failedChain(run, rows)...) {
 		composed, err := composedSeqs(batch.Result)
 		if err != nil {
 			continue
 		}
 		for _, seq := range composed {
-			held[seq] = true
+			if _, seen := held[seq]; !seen {
+				held[seq] = batch.Path
+			}
 		}
 	}
-	named := make(map[int64]bool)
+	// Check each group once. A receipt from a different failed branch
+	// cannot stand in for membership in this candidate or its landed base.
+	var landed []store.NodeRun
+	checked := make(map[int64]bool)
 	var lacks []groupLack
 	for _, task := range rows.Epic.Tasks {
-		if !held[task.Seq] || task.IntegrationGroup == 0 {
+		group := task.IntegrationGroup
+		if _, here := held[task.Seq]; !here || group == 0 || checked[group] {
 			continue
 		}
-		members := groupPeers(task, rows.Epic.Tasks)
-		if task.Status != store.TaskSplit {
-			members = append(members, task)
-		}
-		for _, member := range members {
-			if !named[member.Seq] && !carried(member, run, rows.Runs) {
-				named[member.Seq] = true
-				lacks = append(lacks, groupLack{task: task, lacks: member})
+		checked[group] = true
+		for _, member := range rows.Epic.Tasks {
+			if member.IntegrationGroup != group || member.Status == store.TaskSplit {
+				continue
 			}
+			if member.Status == taskDone && member.Batch != "" {
+				if held[member.Seq] == member.Batch {
+					continue
+				}
+				if landed == nil {
+					landed = landedRuns(rows)
+				}
+				if landedTask(member, landed) {
+					continue
+				}
+			}
+			lacks = append(lacks, groupLack{task: task, lacks: member})
 		}
 	}
 	return lacks

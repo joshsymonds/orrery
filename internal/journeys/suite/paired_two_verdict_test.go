@@ -121,7 +121,7 @@ func (w *pairedTwo) combinedRecovery(events []journeys.Event) bool {
 	failed := checks[0]
 	return outcomes[0] == "failed" && failed.Candidate != candidate &&
 		slices.Equal(failed.Holds, []string{"opening", "closing"}) &&
-		slices.Contains(last.Holds, "closing-again") &&
+		slices.Equal(last.Holds, []string{"opening", "closing-again"}) &&
 		movedHead(events, pairTriaged) == failed.Candidate && movedHead(events, pairDecision) == failed.Candidate &&
 		reportOrder(events, "pair-written-closing", pairTriaged, pairDecision, "pair-written-closing-again",
 			ordinaryReviewEvent)

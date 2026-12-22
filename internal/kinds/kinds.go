@@ -363,6 +363,14 @@ func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
 	case !slices.Contains(composed, seq):
 		return "", false
 	case slices.Contains(rows.Stranded, seq):
+		// A retained contribution is waiting for its peer's correction.
+		// Terminal peer loss must still wake planning.
+		blockers := GroupBlockers(dep, rows, "")
+		if len(blockers) > 0 && !slices.ContainsFunc(blockers, func(peer store.ChangeTask) bool {
+			return peer.Status == taskFailed || peer.Status == taskGap
+		}) {
+			return "", false
+		}
 		return "a failed batch composed it, and the base a fresh task starts on does not hold its work", false
 	}
 	return "", true
