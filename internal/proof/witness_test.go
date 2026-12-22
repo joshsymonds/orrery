@@ -811,3 +811,60 @@ func TestMeasurementPreservesJudgment(t *testing.T) {
 		})
 	}
 }
+
+func TestPreservationCommandUsesTestOverlay(t *testing.T) {
+	t.Parallel()
+	slot := countSlot(&v1.ProofRecord_Scope{Change: "change", Base: "base", Candidate: "tip"}, 1)
+	run := slot.Baseline
+	spec := ActivationSpec{ClaimBasis: Preservation, Overlay: run.Manifest.GetManifest().ActualOverlays}
+	if len(spec.Overlay) == 0 {
+		t.Fatal("missing test overlay")
+	}
+	if err := run.checkOverlay(spec, true); err != nil {
+		t.Errorf("preservation rejected before review: %v", err)
+	}
+	spec.Overlay = nil
+	if err := run.checkOverlay(spec, true); !errors.Is(err, ErrIntegrity) {
+		t.Errorf("unreported overlay: %v", err)
+	}
+	run.Manifest.GetManifest().ActualOverlays = nil
+	if err := run.checkOverlay(spec, true); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("control missing its pre-fix overlay: %v", err)
+	}
+	if err := run.checkOverlay(spec, false); err != nil {
+		t.Errorf("candidate: %v", err)
+	}
+}
+
+// The caller supplies one candidate's current settled claims. A passing
+// control cannot borrow a different task's, requirement's or its own run.
+func TestControlCoverage(t *testing.T) {
+	t.Parallel()
+	control := RecipeClaim{Task: "T1", Requirement: "R1", Basis: Preservation, Run: "control"}
+	delta := RecipeClaim{Task: "T1", Requirement: "R1", Basis: Defect, Run: "regression"}
+	if UncoveredControl([]RecipeClaim{control}) == nil {
+		t.Fatal("a control by itself established the requested change")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*RecipeClaim)
+		want bool
+	}{
+		{"defect", func(*RecipeClaim) {}, true},
+		{"direct", func(c *RecipeClaim) { c.Basis = Direct }, true},
+		{"already", func(c *RecipeClaim) { c.Basis = AlreadySatisfied }, false},
+		{"absence", func(c *RecipeClaim) { c.Basis = Absence }, false},
+		{"same", func(c *RecipeClaim) { c.Run = control.Run }, false},
+		{"missing", func(c *RecipeClaim) { c.Run = "" }, false},
+		{"another task", func(c *RecipeClaim) { c.Task = "T2" }, false},
+		{"other requirement", func(c *RecipeClaim) { c.Requirement = "R2" }, false},
+	} {
+		other := delta
+		tc.edit(&other)
+		for _, pair := range [][]RecipeClaim{{control, other}, {other, control}} {
+			if (UncoveredControl(pair) == nil) != tc.want {
+				t.Errorf("%s: %v", tc.name, pair)
+			}
+		}
+	}
+}

@@ -281,3 +281,23 @@ func TestDeliveryRebuildSelection(t *testing.T) {
 		t.Errorf("incomplete delivery rebuild comparison %v", names)
 	}
 }
+
+func TestDeliveryEvidenceSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-evidence", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(cases))
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"delivery-mixed", "delivery-mixed-control", "delivery-mixed-corrected", "delivery-mixed-preservation",
+		"delivery-mixed-skipped", "delivery-mixed-uncompiled", "delivery-mixed-zero",
+		"delivery-stalled-remeasure", "delivery-stalled-retry", "witness-retry",
+	}) {
+		t.Errorf("incomplete delivery evidence comparison %v", names)
+	}
+}
