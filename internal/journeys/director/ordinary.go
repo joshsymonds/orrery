@@ -45,6 +45,18 @@ func ProposeIntegration(ctx context.Context, call Call, repo, host string, when 
 	})
 }
 
+// ProposeDiagnostics asks for the greeting repair beside a visible start-up diagnostic, in files that can change apart.
+func ProposeDiagnostics(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := specification(id, repo)
+		c.Approach += " Announce readiness to the diagnostic writer in diagnostic.go, and give operators a way to see it."
+		c.Exclusions = []string{
+			"Only edit greeting.go, greeting_test.go, diagnostic.go and diagnostic_test.go. Preserve TestGreeting.",
+		}
+		return c
+	})
+}
+
 // CLIPrompt is also the contract's acceptance criterion.
 const CLIPrompt = "Fix greet --json so quotes and newlines in a name round-trip as one JSON record. Keep the original plain output."
 

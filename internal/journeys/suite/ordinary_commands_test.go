@@ -100,6 +100,11 @@ if [[ ${1:-} == test ]]; then
                     kind=$file-capture
                 fi
             done
+            for file in routed moved quiet; do
+                if is test "-overlay=$file-overlay.json" -count=1 -v -run '^TestDiagnostic$' .; then
+                    kind=$file-capture
+                fi
+            done
         elif is test -count=1 ./...; then
             kind=gate
         elif [[ -n ${ORRERY_RUN_INFO-} ]]; then
@@ -191,6 +196,9 @@ func collectGoTests(rec journeys.Recorder) error {
 				"weekly-capture",
 				"report-capture",
 				"accounting-capture",
+				"routed-capture",
+				"moved-capture",
+				"quiet-capture",
 			},
 			kind,
 		) {
