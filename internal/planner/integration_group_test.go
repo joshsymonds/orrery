@@ -2,9 +2,10 @@ package planner
 
 import (
 	"encoding/json"
-	"github.com/joshsymonds/orrery/internal/store"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func TestIntegrationGroupRetainsStartDependencies(t *testing.T) {
@@ -37,7 +38,8 @@ func TestIntegrationGroupRetainsStartDependencies(t *testing.T) {
 func TestIntegrationGroupTypedDependencyInput(t *testing.T) {
 	t.Parallel()
 	for _, bad := range []string{
-		`{"integration_group":1}`, `{"requires":[]}`, `{"requires":[],"integration_group":0}`, `{"requires":[],"integration_group":"one"}`,
+		`{"integration_group":1}`, `{"requires":[]}`, `{"requires":[],"integration_group":0}`,
+		`{"requires":[],"integration_group":"one"}`,
 		`{"requires":[null],"integration_group":1}`, `{"requires":[],"integration_group":1,"other":2}`,
 		`{"requires":[],"integration_group":1,"integration_group":2}`,
 	} {

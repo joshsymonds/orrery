@@ -287,7 +287,7 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, action Plan
 	}
 	splits := TaskSplits{task: seqs}
 	for _, row := range tasks {
-		dependsOn, decodeErr := decodeSeqs(row.DependsOn)
+		dependsOn, group, decodeErr := decodeTaskLinks(row.DependsOn)
 		if decodeErr != nil {
 			return fmt.Errorf("depends on of task %d of epic %s: %w", row.Seq, epic, decodeErr)
 		}
@@ -297,7 +297,7 @@ func rewireDependents(ctx context.Context, queries *sqlcgen.Queries, action Plan
 				children = seqs
 			}
 			next := TaskSplits{task: children}.resolve(dependsOn, 1)
-			if opErr := writeDependencies(ctx, queries, epic, row.Seq, next); opErr != nil {
+			if opErr := writeDependencies(ctx, queries, epic, row.Seq, group, next); opErr != nil {
 				return opErr
 			}
 		}

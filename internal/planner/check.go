@@ -67,6 +67,11 @@ func Check(ret Return, requirements []string, tasks []store.ChangeTask, gate, ju
 		refusals = append(refusals, checkApproachFiles(i, action)...)
 		refusals = append(refusals, checkSplitAction(i, action, known, gate, judge)...)
 	}
+	if len(refusals) == 0 && slices.ContainsFunc(ret.Tasks, func(task Task) bool { return task.IntegrationGroup != 0 }) {
+		if _, err := store.ResolveIntegrationGroups(planOf(ret).Tasks, 0); err != nil {
+			refusals = append(refusals, err.Error())
+		}
+	}
 	if len(refusals) == 0 && len(ret.Actions) > 0 {
 		if err := store.CheckDependencyActions(tasks, actionsOf(ret.Actions)); err != nil {
 			refusals = append(refusals, err.Error())

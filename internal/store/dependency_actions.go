@@ -45,12 +45,13 @@ type dependencyEdit struct {
 }
 
 type priorEdges struct {
-	Generation   int64  `json:"generation"`
-	Attempt      int64  `json:"attempt,omitempty"`
-	Step         string `json:"step,omitempty"`
-	Stage        string `json:"stage,omitempty"`
-	Dependencies string `json:"dependencies"`
-	Started      bool   `json:"started,omitempty"`
+	IntegrationGroup int64  `json:"integrationGroup,omitempty"`
+	Generation       int64  `json:"generation"`
+	Attempt          int64  `json:"attempt,omitempty"`
+	Step             string `json:"step,omitempty"`
+	Stage            string `json:"stage,omitempty"`
+	Dependencies     string `json:"dependencies"`
+	Started          bool   `json:"started,omitempty"`
 }
 
 func encodeTaskAction(action EpicActionInput, before map[int64]priorEdges) (string, error) {
@@ -235,6 +236,14 @@ func (g dependencyGraph) revise(a EpicActionInput, retired, revised map[int64]bo
 // Include live orchestrator waits. Completed waits are history.
 func (g dependencyGraph) checkCycle(target int64) error {
 	seen := map[int64]bool{}
+	// Entering any member waits for every live peer. Only an actual
+	// prerequisite or hold can close a cycle, never membership alone.
+	members := make(map[int64][]int64)
+	for _, t := range g {
+		if t.IntegrationGroup != 0 && t.Status != TaskSplit {
+			members[t.IntegrationGroup] = append(members[t.IntegrationGroup], t.Seq)
+		}
+	}
 	queue := []int64{target}
 	for len(queue) > 0 {
 		seq := queue[0]
@@ -244,6 +253,10 @@ func (g dependencyGraph) checkCycle(target int64) error {
 			continue
 		}
 		seen[seq] = true
+		if peers := members[task.IntegrationGroup]; len(peers) > 0 {
+			queue = append(queue, peers...)
+			delete(members, task.IntegrationGroup)
+		}
 		next := task.DependsOn
 		if task.Status == taskOpen && task.Build.Held == dependencyWait {
 			after, err := decodeSeqs(task.Build.After)
@@ -252,7 +265,10 @@ func (g dependencyGraph) checkCycle(target int64) error {
 			}
 			next = slices.Concat(next, after)
 		}
-		if slices.Contains(next, target) {
+		if slices.ContainsFunc(next, func(dep int64) bool {
+			key := g[target].IntegrationGroup
+			return dep == target || (g[dep] != nil && key != 0 && g[dep].IntegrationGroup == key)
+		}) {
 			return fmt.Errorf("dependency cycle through T%d and T%d", target, seq)
 		}
 		queue = append(queue, next...)
@@ -304,7 +320,7 @@ func (g dependencyGraph) before(a EpicActionInput) map[int64]priorEdges {
 	add := func(seq int64) {
 		task := g[seq]
 		prior[seq] = priorEdges{
-			Generation: task.Generation, Dependencies: encodeSeqs(task.DependsOn),
+			IntegrationGroup: task.IntegrationGroup, Generation: task.Generation, Dependencies: encodeSeqs(task.DependsOn),
 			Attempt: task.Build.Attempt, Step: task.Build.Step, Stage: task.Build.Stage,
 			Started: task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "",
 		}
@@ -333,12 +349,12 @@ func storedDependencyGraph(
 	byTask := taskRungsOf(rungs)
 	graph := make(dependencyGraph, len(rows))
 	for _, row := range rows {
-		deps, readErr := decodeSeqs(row.DependsOn)
+		deps, group, readErr := decodeTaskLinks(row.DependsOn)
 		if readErr != nil {
 			return nil, fmt.Errorf("task T%d dependencies: %w", row.Seq, readErr)
 		}
 		graph[row.Seq] = &ChangeTask{Seq: row.Seq, Status: row.Status, Generation: row.Generation, DependsOn: deps,
-			Build: buildOf(row), Batch: row.Batch, Rungs: byTask[row.Seq]}
+			IntegrationGroup: group, Build: buildOf(row), Batch: row.Batch, Rungs: byTask[row.Seq]}
 	}
 	for _, a := range actions {
 		if a.Kind == ActionSplit && a.Dependents != nil && graph[a.Task] != nil {
@@ -455,9 +471,13 @@ func stillBlocked(ctx context.Context, q *sqlcgen.Queries, epic string, task *Ch
 	return run.State != NodeEnded || composition(NodeRun{Kind: run.Kind, Result: run.Result}, task.Seq) == nil, nil
 }
 
-func writeDependencies(ctx context.Context, q *sqlcgen.Queries, epic string, seq int64, deps []int64) error {
+func writeDependencies(ctx context.Context, q *sqlcgen.Queries, epic string, seq, group int64, deps []int64) error {
+	links, linkErr := encodeTaskLinks(deps, group)
+	if linkErr != nil {
+		return linkErr
+	}
 	if err := q.SetEpicTaskDependsOn(ctx, sqlcgen.SetEpicTaskDependsOnParams{
-		DependsOn: encodeSeqs(deps), Epic: epic, Seq: seq,
+		DependsOn: links, Epic: epic, Seq: seq,
 	}); err != nil {
 		return fmt.Errorf("set dependencies of T%d of %s: %w", seq, epic, err)
 	}

@@ -1,8 +1,9 @@
 package build
 
 import (
-	"github.com/joshsymonds/orrery/internal/store"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func TestIntegrationGroupAfterTasks(t *testing.T) {

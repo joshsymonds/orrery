@@ -120,7 +120,8 @@ type ChangeTask struct {
 	// Reviews and Rungs are the current generation's alone; the rows of earlier generations stay stored under theirs.
 	Generation int64
 	// DependsOn are the seqs of the tasks the task depends on, in the order its planner named them, nil for none.
-	DependsOn        []int64
+	DependsOn []int64
+	// IntegrationGroup is the stable sequence of the first original peer, or zero for independent integration.
 	IntegrationGroup int64
 	Kind             string
 	Revises          int64
@@ -200,7 +201,8 @@ type EpicTaskInput struct {
 	// zero, names the task of the epic with seq n, which must already be stored. Any other entry names the task of the
 	// return with that exact title, so a title is never T<n>. A title two tasks of the return share names neither task,
 	// and an entry naming the task itself is refused. CompleteTurn returns ErrBadDependency for a refused entry.
-	DependsOn        []string
+	DependsOn []string
+	// IntegrationGroup is a positive label local to this turn, or zero for independent integration.
 	IntegrationGroup int64
 }
 
@@ -438,7 +440,7 @@ func taskDefinition(
 	if err != nil {
 		return ChangeTask{}, fmt.Errorf("task %d declared files: %w", stored.Seq, err)
 	}
-	dependsOn, err := decodeSeqs(stored.DependsOn)
+	dependsOn, group, err := decodeTaskLinks(stored.DependsOn)
 	if err != nil {
 		return ChangeTask{}, fmt.Errorf("task %d depends on: %w", stored.Seq, err)
 	}
@@ -478,6 +480,7 @@ func taskDefinition(
 		Versions:            versions,
 		Generation:          stored.Generation,
 		DependsOn:           dependsOn,
+		IntegrationGroup:    group,
 		Kind:                stored.Kind,
 		Revises:             stored.Revises,
 		SplitFrom:           stored.SplitFrom,
@@ -849,7 +852,15 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 	if err != nil {
 		return err
 	}
+	groups, err := ResolveIntegrationGroups(tasks, highest)
+	if err != nil {
+		return err
+	}
 	return insertInOrder(tasks, func(taskPosition int64, task EpicTaskInput) error {
+		links, linkErr := encodeTaskLinks(dependsOn[taskPosition-1], groups[task.IntegrationGroup])
+		if linkErr != nil {
+			return linkErr
+		}
 		seq := highest + taskPosition
 		item, encodeErr := encodeItem(task.Evidence)
 		if encodeErr != nil {
@@ -862,7 +873,7 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 		if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
 			Writer: task.Writer, WriterReason: task.WriterReason, AdditionalEvidence: proofs,
 			Epic: epic, Seq: seq, Turn: turn, Title: task.Title, Deliverable: task.Deliverable,
-			Gate: task.Gate, Evidence: item, DependsOn: encodeSeqs(dependsOn[taskPosition-1]),
+			Gate: task.Gate, Evidence: item, DependsOn: links,
 			Kind: task.Kind, Revises: 0,
 		}); err != nil {
 			return fmt.Errorf("insert task %d of epic %s: %w", seq, epic, err)

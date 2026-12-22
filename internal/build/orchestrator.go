@@ -480,6 +480,13 @@ func waitsOn(peers []Peer, splits store.TaskSplits, seq, target int64) bool {
 		if Waiting(peer.Task) {
 			next = AfterSeqs(peer.Task.Build.After)
 		}
+		if group := peer.Task.IntegrationGroup; group != 0 && peer.State == Pending {
+			for _, other := range peers {
+				if other.State == Pending && other.Task.IntegrationGroup == group && other.Task.Status != store.TaskSplit {
+					next = append(next, other.Task.Seq)
+				}
+			}
+		}
 		if peer.Task.Status == taskOpen {
 			next = append(next, peer.Task.DependsOn...)
 		}

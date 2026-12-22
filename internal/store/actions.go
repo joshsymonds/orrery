@@ -528,7 +528,8 @@ func runPlanningControl(
 ) ([]string, error) {
 	switch action.Kind {
 	case ActionReviseDependencies:
-		return nil, writeDependencies(ctx, queries, action.Epic, action.Task, action.DependsOn)
+		group := action.before[action.Task].IntegrationGroup
+		return nil, writeDependencies(ctx, queries, action.Epic, action.Task, group, action.DependsOn)
 	case ActionSplit:
 		return splitTask(ctx, queries, action, at)
 	case ActionHandOver:

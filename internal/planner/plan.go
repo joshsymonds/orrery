@@ -380,8 +380,7 @@ func closesOf(closes string) []string {
 // Task is one task the planner proposes for the epic. Its evidence string holds the writer choice, primary
 // item and further proofs. EvidenceError is why a string did not read, and check.go refuses it. DependsOn is the tasks
 // this one depends on, each a T<n> of the epic or the title of a task of the return. Parse reads it from the key
-// depends_on, a JSON array of strings written as a string; DependsOnError is why that string did not read, and
-// check.go refuses it.
+// depends_on, a string containing an array or grouped links. Check refuses DependsOnError.
 type Task struct {
 	Writer             string          `json:"-"`
 	WriterReason       string          `json:"-"`
@@ -561,11 +560,23 @@ func readDependsOnKeys(ret *Return, tasks []map[string]json.RawMessage) error {
 	return nil
 }
 
-// readDependsOn fills task's DependsOn from text, the depends_on string of a task: a JSON array of strings. Blank text
-// and an empty array read as none. Text that is not such an array, a null included, leaves the list empty and sets
-// DependsOnError.
+// Independent tasks name only their prerequisites. A joint handoff also
+// needs a turn-local group and an explicit (possibly empty) list of prerequisites.
 func readDependsOn(task *Task, text string) {
-	if strings.TrimSpace(text) == "" {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "{") {
+		var links store.TaskLinks[string]
+		if err := decodeFields([]byte(text), &links); err != nil {
+			task.DependsOnError = err.Error()
+		} else if links.IntegrationGroup <= 0 || links.Requires == nil {
+			task.DependsOnError = "give a positive integration_group and a requires array"
+		} else {
+			task.IntegrationGroup = links.IntegrationGroup
+			task.DependsOn = links.Requires
+		}
+		return
+	}
+	if text == "" {
 		return
 	}
 	var names []string

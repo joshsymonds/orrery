@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -69,14 +70,20 @@ func TestIntegrationGroupSplitAndRevise(t *testing.T) {
 	if err := CheckDependencyActions(tasks, []EpicActionInput{dependencyRevision(4, []int64{2})}); err == nil {
 		t.Fatal("group cycle accepted")
 	}
-	for _, a := range []EpicActionInput{selectiveSplit(), dependencyRevision(2, []int64{4})} {
-		action := storeActions(t, s, climbEpic, a)[0]
-		if _, err := s.CarryOutAction(ctx, action, closeAt()); err != nil {
-			t.Fatal(err)
+	split := selectiveSplit()
+	split.Dependents = split.Dependents[1:]
+	storeActions(t, s, climbEpic, dependencyRevision(2, []int64{4}), split)
+	s = reopenOrdinary(t, s)
+	for _, action := range pendingActionsOf(t, s, climbEpic) {
+		if stop, err := s.CarryOutAction(ctx, action, closeAt()); err != nil || len(stop) != 0 {
+			t.Fatalf("stopped %v, error %v", stop, err)
 		}
 	}
 	s = reopenOrdinary(t, s)
 	tasks = splitTasksOf(ctx, t, s)
+	if len(tasks) != 7 || !slices.Equal(tasks[1].DependsOn, []int64{4}) || !slices.Equal(tasks[2].DependsOn, []int64{7}) {
+		t.Fatal("lost revised or re-routed dependencies")
+	}
 	for i, want := range []int64{1, 2, 2, 1, 0, 1, 1} {
 		if tasks[i].IntegrationGroup != want {
 			t.Errorf("T%d lost group %d", i+1, want)

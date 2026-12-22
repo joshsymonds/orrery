@@ -337,7 +337,7 @@ func currentDeliverable(revision sqlcgen.EpicTask, versions []TaskVersion) strin
 func dependentsOf(rows []sqlcgen.EpicTask, design, revision int64) ([]sqlcgen.EpicTask, error) {
 	named := make(map[int64][]int64, len(rows))
 	for _, row := range rows {
-		seqs, err := decodeSeqs(row.DependsOn)
+		seqs, _, err := decodeTaskLinks(row.DependsOn)
 		if err != nil {
 			return nil, fmt.Errorf("task %d depends on: %w", row.Seq, err)
 		}

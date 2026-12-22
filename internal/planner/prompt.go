@@ -630,6 +630,9 @@ const taskDone = "done"
 // c, wake id): ` and the first line of its reason, so the planner sees which trigger wakes it and why it parked.
 func taskHead(task store.ChangeTask) string {
 	head := fmt.Sprintf("- T%d [%s] %s", task.Seq, task.Status, task.Title)
+	if task.IntegrationGroup != 0 {
+		head += fmt.Sprintf(" (integration group T%d)", task.IntegrationGroup)
+	}
 	if task.SplitFrom != 0 {
 		head += fmt.Sprintf(" (split from T%d)", task.SplitFrom)
 	}
