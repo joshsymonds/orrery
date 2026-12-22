@@ -19,6 +19,7 @@ func TestRegressionSelected(t *testing.T) {
 	for _, name := range []string{
 		"sound-contributions", "interaction-found", "correction-regressed", "review-interrupted", "settled-once",
 		"attributed-histories", "corrected-release", "publication", "go-test-invocations",
+		"delivery-work", "verification-work", "assessment-reads", "owner-conversation",
 	} {
 		if !slices.Contains(cases[0].Required, name) {
 			t.Errorf("missing %s", name)
