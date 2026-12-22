@@ -323,14 +323,6 @@ func ordinaryMove(broken bool) journeys.Scenario {
 	sc.Name = ordinaryMoveCase
 	if broken {
 		sc.Name = brokenMergeCase
-		// The failure stops at a handoff. The daemon can still owe worktree
-		// cleanup on its node. Keep that node available through shutdown.
-		sc.Cleanup = func(ctx context.Context) error {
-			if d.rt.World == nil {
-				return d.rt.close(ctx)
-			}
-			return errors.Join(d.rt.Stop(ctx, "serve"), d.rt.Stop(ctx, "daemon"), d.rt.close(ctx))
-		}
 		sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return s == "publication" })
 	}
 	sc.Sad = true
