@@ -678,6 +678,9 @@ func (r *Runner) takeMainProof(
 		return report, err
 	}
 	tip, readErr := r.branchHead(ctx, epic)
+	if readErr == nil && tip == target.commit && errors.Is(err, store.ErrStageRegistrationConflict) {
+		return r.recordedTakeMainProof(ctx, epic, act, target, err)
+	}
 	if readErr != nil || tip != base || tip == target.commit {
 		return report, errors.Join(err, readErr)
 	}
@@ -704,6 +707,49 @@ func (r *Runner) takeMainProof(
 		text: fmt.Sprintf("Merge %s cannot register its current proof inputs against the frozen attempt. "+
 			"Review concurrent changes and evidence before requesting a fresh take_main.", target.commit),
 	}, nil
+}
+
+// takeMainProofs reads the proof registration a take main run's attempt already holds (store.TakeMainProof).
+type takeMainProofs interface {
+	TakeMainProof(ctx context.Context, spec proof.ActivationSpec) (proof.ActivationSpec, error)
+}
+
+var _ takeMainProofs = (*store.Store)(nil)
+
+// recordedTakeMainProof reports the proof the run of act registered before its branch reached target's commit. A task
+// that changes after an interrupted advance changes the inputs the run would register now. Its attempt refuses them with
+// conflict, and the branch cannot go back for a fresh request. The recorded proof is of this merge, so the stage
+// service checks its authority and evidence again under its own key. One that does not hold ends nothing: the position
+// of the branch alone is no proof.
+func (r *Runner) recordedTakeMainProof(
+	ctx context.Context, epic store.ChangeRow, act Action, target compositionTarget, conflict error,
+) (compositionReport, error) {
+	var report compositionReport
+	reader, ok := r.store.(takeMainProofs)
+	if !ok {
+		return report, conflict
+	}
+	current, err := r.compositionSpec(ctx, epic, act, target)
+	if err != nil {
+		return report, errors.Join(conflict, err)
+	}
+	recorded, err := reader.TakeMainProof(ctx, current)
+	if err != nil {
+		return report, errors.Join(conflict, fmt.Errorf("read the recorded proof: %w", err))
+	}
+	policy, err := proof.ParseStagePolicy(epic.ProofStages.Original)
+	if err != nil {
+		return report, fmt.Errorf("take main proof policy: %w", err)
+	}
+	bindings := slices.DeleteFunc(policy.Bindings, func(b proof.StageBinding) bool { return b.Stage != target.stage })
+	report, err = r.inspectComposition(ctx, recorded, bindings, epic.ProofPin.Effective.Obligations)
+	if err != nil {
+		return report, errors.Join(conflict, err)
+	}
+	if report.failed {
+		return report, fmt.Errorf("the branch is at %s without passing proof:%s: %w", target.commit, report.text, conflict)
+	}
+	return report, nil
 }
 
 // takeMainHalt moves the branch of epic, as the store holds it now, from its stored base to merge, the merge of a take

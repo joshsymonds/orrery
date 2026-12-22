@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -131,6 +135,41 @@ func (s *Store) EpicsTakingMain(ctx context.Context) (map[string]bool, error) {
 		taking[id] = true
 	}
 	return taking, nil
+}
+
+// TakeMainProof returns the live proof registration of the take main run attempt that spec names, at spec's candidate
+// and effective agreement. An attempt registers once, so spec's own inputs may differ from the ones it holds. It grants
+// nothing: the caller inspects the registration, which checks its authority and evidence again. An attempt with no
+// live registration is proof.ErrStale.
+func (s *Store) TakeMainProof(ctx context.Context, spec proof.ActivationSpec) (proof.ActivationSpec, error) {
+	var key string
+	var identity []byte
+	err := s.read.QueryRowContext(ctx, `SELECT activation_key, identity_json FROM proof_activations
+ WHERE change_id=$1 AND candidate=$2 AND retired_reason IS NULL
+ AND (convert_from(identity_json,'UTF8')::json #>> '{node}')=$3
+ AND (convert_from(identity_json,'UTF8')::json #>> '{attempt}')::bigint=$4
+ AND (convert_from(identity_json,'UTF8')::json #>> '{round}')::bigint=$5
+ AND (convert_from(identity_json,'UTF8')::json #>> '{generation}')::bigint=$6
+ AND (convert_from(identity_json,'UTF8')::json #>> '{effective,version}')::bigint=$7
+ AND (convert_from(identity_json,'UTF8')::json #>> '{effective,plan}')::bigint=$8`,
+		spec.Change, spec.Candidate, spec.Node, spec.Attempt, spec.Round, spec.Generation, spec.Effective.Version,
+		spec.Effective.Plan).Scan(&key, &identity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return proof.ActivationSpec{}, fmt.Errorf("no live proof of %s attempt %d: %w", spec.Node, spec.Attempt,
+			proof.ErrStale)
+	}
+	if err != nil {
+		return proof.ActivationSpec{}, fmt.Errorf("read the proof of %s of epic %s: %w", spec.Node, spec.Change, err)
+	}
+	var held proof.ActivationSpec
+	if err = json.Unmarshal(identity, &held); err != nil {
+		return proof.ActivationSpec{}, fmt.Errorf("decode the proof of %s of epic %s: %w", spec.Node, spec.Change, err)
+	}
+	activation, err := proof.FreezeActivation(held)
+	if err != nil || activation.Key() != key {
+		return proof.ActivationSpec{}, fmt.Errorf("proof %s of %s: %w", key, spec.Node, proof.ErrIntegrity)
+	}
+	return held, nil
 }
 
 // TakeMainEnd is how the node run of a request to take origin's default branch ends: the run at Path at Attempt ends
