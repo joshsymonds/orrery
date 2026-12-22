@@ -54,6 +54,9 @@ func (s cutStore) pinned(epic store.ChangeRow) store.ChangeRow {
 }
 
 func (s cutStore) Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error) {
+	if s.stages != nil {
+		s.stages.deliveryReads++
+	}
 	return (&compositionFixture{epic: store.ChangeRow{ID: runEpic}}).Delivery(ctx, req)
 }
 
@@ -71,13 +74,14 @@ func (s cutStore) TakeMainProof(_ context.Context, spec proof.ActivationSpec) (p
 // frozenStages keeps the first registration of the merge and refuses any other for the same attempt, as the store does.
 type frozenStages struct {
 	proof.UnavailableStages
-	pin      *proof.Pin
-	policy   *proof.StagePin
-	spec     proof.ActivationSpec
-	key      proof.StageKey
-	refused  int
-	prepared int
-	failed   bool
+	pin           *proof.Pin
+	policy        *proof.StagePin
+	spec          proof.ActivationSpec
+	key           proof.StageKey
+	refused       int
+	prepared      int
+	deliveryReads int
+	failed        bool
 }
 
 func newFrozenStages(t *testing.T, w takeWorld) *frozenStages {
@@ -338,7 +342,11 @@ func TestTakeMainRecoversWithItsRecordedProof(t *testing.T) {
 	held := w.stages.key
 	prepared := w.stages.prepared
 	w.accept(3, w.stored, w.commit(w.stored, "c.go", "three\n"))
+	reads := w.stages.deliveryReads
 	w.runner.passDrivesOf(t.Context(), epicOf(t, w.s))
+	if got := w.stages.deliveryReads - reads; got != 1 {
+		t.Errorf("recovery read the agreement %d times, want once", got)
+	}
 	if w.logs.Len() != 0 {
 		t.Fatalf("recovery logged an error: %s", w.logs)
 	}
