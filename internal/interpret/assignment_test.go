@@ -7,19 +7,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestAssignmentVerification(t *testing.T) {
+// TestSteplessTurnSelectsNoVerification: a succeeded turn with no step is no assignment, whatever its outcome says.
+func TestSteplessTurnSelectsNoVerification(t *testing.T) {
 	t.Parallel()
-	turn := store.EpicTurn{Seq: 1, State: turnSucceeded, Outcome: "assigned"}
-	gates := func() []kinds.DoneGate { return []kinds.DoneGate{{Name: "required", Always: true}, {Name: "selected"}} }
-	scope := kinds.VerifyScope{Tests: []string{"R1"}, TakeMain: true}
-	got, err := plannedVerification(t.Context(), nil, store.ChangeRow{Turns: []store.EpicTurn{turn}}, "", gates, scope)
-	if err != nil || got.Turn != 1 || got.Step != "Director assignment" || got.Unplanned != "" ||
-		len(got.Gates) != 2 || !got.Gates[0].Run || !got.Gates[1].Run || got.Deferred != kinds.DeferredToRelease {
-		t.Fatalf("assignment did not preserve verification: %+v %v", got, err)
-	}
-	turn.Outcome = store.PlanOutcomeComplete
-	got, err = plannedVerification(t.Context(), nil, store.ChangeRow{Turns: []store.EpicTurn{turn}}, "", gates, scope)
-	if err != nil || got.Unplanned == "" {
-		t.Errorf("missing planner step accepted: %+v %v", got, err)
+	gates := func() []kinds.DoneGate { return []kinds.DoneGate{{Name: "required", Always: true}} }
+	for _, outcome := range []string{"assigned", store.PlanOutcomeComplete} {
+		for name, result := range map[string]string{"new run": "", "started run": `{"verification":{"turn":1}}`} {
+			epic := store.ChangeRow{
+				Tasks: []store.ChangeTask{{Seq: 1, Turn: 1}},
+				Turns: []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: outcome}},
+			}
+			got, err := plannedVerification(t.Context(), turnSteps{}, epic, result, gates, kinds.VerifyScope{})
+			if err != nil || got.Unplanned == "" || got.Assignment {
+				t.Errorf("%s, %s: a missing planner step was trusted: %+v %v", outcome, name, got, err)
+			}
+		}
 	}
 }

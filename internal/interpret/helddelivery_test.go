@@ -18,21 +18,6 @@ const deliveryConsumerRepo = "/work/consumer"
 func deliveryHoldWorld(t *testing.T) *store.Store {
 	t.Helper()
 	s := openRunStore(t)
-	ctx := t.Context()
-	if err := s.ApplyEngine(
-		ctx,
-		[]store.EngineOp{store.EngineAdd{ID: heldStartWriter, Dir: runRepo, State: "idle"}},
-		runClock(),
-	); err != nil {
-		t.Fatal(err)
-	}
-	const contract = "orrery-3c4d5e6/combined"
-	const body = `{"id":"orrery-3c4d5e6/combined","requirements":[{"id":"R1","text":"Interface"},{"id":"R2","text":"Consumer"}]}`
-	if err := s.ProposeContract(ctx, contract, store.ContractVersion{
-		Title: "End to end", Repository: runRepo, Body: body, Writer: heldStartWriter, At: runClock().Unix(),
-	}); err != nil {
-		t.Fatal(err)
-	}
 	plan := &v1.DeliveryPlan{}
 	ids := []string{heldStartPredecessor, heldStartEpic}
 	rows := make([]store.ChangeRow, 0, len(ids))
@@ -73,6 +58,30 @@ func deliveryHoldWorld(t *testing.T) *store.Store {
 		})
 	}
 	plan.Changes[1].After = []*v1.DeliveryDependency{{Change: heldStartPredecessor, Reason: "Imports the interface"}}
+	beginDelivery(t, s, `[{"id":"R1","text":"Interface"},{"id":"R2","text":"Consumer"}]`, plan, rows)
+	return s
+}
+
+// beginDelivery proposes an agreement of requirements, plans it, and accepts the plan with rows as its prepared Changes.
+func beginDelivery(
+	t *testing.T, s *store.Store, requirements string, plan *v1.DeliveryPlan, rows []store.ChangeRow,
+) {
+	t.Helper()
+	ctx := t.Context()
+	if err := s.ApplyEngine(
+		ctx,
+		[]store.EngineOp{store.EngineAdd{ID: heldStartWriter, Dir: runRepo, State: "idle"}},
+		runClock(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	const contract = "orrery-3c4d5e6/combined"
+	if err := s.ProposeContract(ctx, contract, store.ContractVersion{
+		Title: "End to end", Repository: runRepo, Body: `{"id":"` + contract + `","requirements":` + requirements + `}`,
+		Writer: heldStartWriter, At: runClock().Unix(),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	request := &v1.DeliveryDecideRequest{
 		Contract: contract,
 		Version:  1,
@@ -109,7 +118,6 @@ func deliveryHoldWorld(t *testing.T) *store.Store {
 	); err != nil {
 		t.Fatal(err)
 	}
-	return s
 }
 
 func TestDeliveryCrossRepositoryHoldFetchesConsumerHead(t *testing.T) {

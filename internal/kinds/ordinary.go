@@ -66,23 +66,17 @@ func SettlePlannedVerification(
 	}
 }
 
-// assignmentSource names a direct assignment as the source of a verification.
-const assignmentSource = "Director assignment"
-
 // SettleAssignment checks all Done gates and leaves every reproduction selected.
 func SettleAssignment(gates []DoneGate, scope VerifyScope) Verification {
 	settled, _ := SettleGates(gates, nil)
 	return Verification{
-		Assignment: true, Step: assignmentSource, Deferred: DeferredToRelease,
+		Assignment: true, Step: "Director assignment", Deferred: DeferredToRelease,
 		Gates: settled, CompositionBase: scope.CompositionBase,
 	}
 }
 
 // PlannedSource names planner turn as the source of a planned verification: `planner turn <seq> (step <id>)`.
 func PlannedSource(turn store.EpicTurn) string {
-	if turn.Assigned() {
-		return assignmentSource
-	}
 	return fmt.Sprintf("planner turn %d (step %s)", turn.Seq, turn.Step)
 }
 

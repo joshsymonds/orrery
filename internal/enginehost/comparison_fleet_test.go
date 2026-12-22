@@ -21,8 +21,7 @@ func TestComparisonFleetReproduction(t *testing.T) {
 	task.Build.Base = "base"
 	red := store.NodeCheck{ID: "red", Epic: "change", Path: store.OrdinaryReceiptPath(1, 0, evidence.PhaseRed, 1),
 		Revision: "base", Argv: item.Capture, Limit: item.Limit, State: store.NodeEnded}
-	epic := store.ChangeRow{ID: red.Epic, Tasks: []store.ChangeTask{task},
-		Turns: []store.EpicTurn{{Seq: 1, State: "succeeded", Outcome: store.PlanOutcomeAssigned}}}
+	epic := store.ChangeRow{ID: red.Epic, Tasks: []store.ChangeTask{task}}
 	in := FleetInputs{Selection: fleet.Selection{Repository: "repo", CodeCommit: "overlay"}}
 	for _, kind := range []string{"integrate", store.TakeMainKind} {
 		run := store.NodeRun{ID: "run", Path: "integrate", Kind: kind, Attempt: 1}

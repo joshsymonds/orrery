@@ -31,6 +31,9 @@ func TestDirectAssignmentCompletesItsPlan(t *testing.T) {
 		"a planner turn planned more work": func(rows *Rows) {
 			rows.Epic.Turns = []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: "work"}}
 		},
+		"a turn with no step claims the assignment": func(rows *Rows) {
+			rows.Epic.Turns = []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: "assigned"}}
+		},
 		"a trigger is pending": func(rows *Rows) { rows.Pending = 1 },
 		"the task is open":     func(rows *Rows) { rows.Epic.Tasks[0].Status = taskOpen },
 	} {

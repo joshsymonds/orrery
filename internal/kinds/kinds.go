@@ -225,8 +225,7 @@ func declaredComplete(mark int64, rows Rows) bool {
 	if !found {
 		return mark < 0 && rows.Epic.DirectAssignment()
 	}
-	return last.Seq > mark && last.State == turnSucceeded &&
-		(last.Outcome == outcomeComplete || last.Assigned())
+	return last.Seq > mark && last.State == turnSucceeded && last.Outcome == outcomeComplete
 }
 
 // amending reports whether an evidence amendment of the epic is under way: an amend_evidence action still pending, or an

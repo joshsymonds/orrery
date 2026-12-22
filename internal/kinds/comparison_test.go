@@ -27,9 +27,9 @@ func assignedEpic() store.ChangeRow {
 	epic := reproEpic()
 	epic.ID = "epic-1"
 	epic.Requirements = epic.Requirements[:1]
-	epic.Turns = []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: store.PlanOutcomeAssigned}}
+	epic.Turns = nil
 	task := batchTask(1, []string{"R1"}, nil)
-	task.Turn = 1
+	task.Turn = 0
 	task.Evidence = epic.Requirements[0].Item
 	repeated := reproItem("the same run, another conclusion")
 	measured := evidenceItem("it is quick")
@@ -40,17 +40,8 @@ func assignedEpic() store.ChangeRow {
 }
 
 // assignedChoice is the selection a direct assignment settles to: every gate runs and no reproduction is skipped.
-func assignedChoice(reproductions ...ReproductionChoice) string {
-	return verifiedOne(Verification{
-		Step:     "Director assignment",
-		Turn:     1,
-		Deferred: DeferredToRelease,
-		Gates: []GateChoice{
-			{Gate: "just check", Run: true},
-			{Gate: "just lint", Run: true},
-		},
-		Reproductions: reproductions,
-	})
+func assignedChoice() string {
+	return verifiedOne(SettleAssignment(plannedGates(), VerifyScope{}))
 }
 
 // supportRan is the completed reproduction of T1's supporting test for the run at path.
@@ -123,10 +114,15 @@ func TestComparisonTasksAreDeliveredDirectAssignments(t *testing.T) {
 		edit func(*store.ChangeRow)
 		want bool
 	}{
-		"assigned":           {func(*store.ChangeRow) {}, true},
-		"direct":             {func(e *store.ChangeRow) { e.Turns = nil; e.Tasks[0].Turn = 0 }, true},
-		"planned":            {func(e *store.ChangeRow) { e.Turns = []store.EpicTurn{plannedTurn()} }, false},
-		"no turn":            {func(e *store.ChangeRow) { e.Turns = nil }, false},
+		"assigned":  {func(*store.ChangeRow) {}, true},
+		"recovered": {func(e *store.ChangeRow) { e.Turns = []store.EpicTurn{plannedTurn()} }, true},
+		"planned": {func(e *store.ChangeRow) {
+			e.Turns, e.Tasks[0].Turn = []store.EpicTurn{plannedTurn()}, 1
+		}, false},
+		"planned with no step": {func(e *store.ChangeRow) {
+			e.Turns, e.Tasks[0].Turn = []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: "assigned"}}, 1
+		}, false},
+		"no turn":            {func(e *store.ChangeRow) { e.Tasks[0].Turn = 1 }, false},
 		"open task":          {func(e *store.ChangeRow) { e.Tasks[0].Status = "open" }, false},
 		"primary only":       {func(e *store.ChangeRow) { e.Tasks[0].AdditionalEvidence = nil }, false},
 		"gathered evidence":  {func(e *store.ChangeRow) { e.Tasks[0].AdditionalEvidence[0].Capture = nil }, false},
@@ -146,6 +142,21 @@ func TestComparisonTasksAreDeliveredDirectAssignments(t *testing.T) {
 		got := Comparisons(epic).Tasks
 		if tc.want && !reflect.DeepEqual(got, epic.Tasks) || !tc.want && got != nil {
 			t.Errorf("%s: ComparisonTasks = %+v, want eligible %t", name, got, tc.want)
+		}
+	}
+}
+
+func TestPlainAssignmentIsTheAcceptedTask(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		seq, turn int64
+		want      bool
+	}{{1, 0, true}, {1, 1, false}, {2, 1, false}, {2, 0, false}} {
+		task := assignedEpic().Tasks[0]
+		task.Seq, task.Turn, task.AdditionalEvidence = tc.seq, tc.turn, nil
+		task.Evidence.Judge = "verifier"
+		if got := PlainAssignment(task); got != tc.want {
+			t.Errorf("T%d of turn %d: plain assignment = %t, want %t", tc.seq, tc.turn, got, tc.want)
 		}
 	}
 }
@@ -193,8 +204,12 @@ func TestSupplementaryTestsKeepTheSelection(t *testing.T) {
 	t.Parallel()
 	epic := assignedEpic()
 	epic.Requirements = append(epic.Requirements, store.ChangeRequirement{ID: "R2", Item: supportItem("support")})
-	skip := ReproductionChoice{Requirement: "R2", Reason: "unchanged test"}
-	node := batchNode(testRev, assignedChoice(skip), true)
+	epic.Turns = []store.EpicTurn{plannedTurn()}
+	node := batchNode(testRev, verifiedOne(Verification{
+		Step: PlannedSource(plannedTurn()), Turn: 1, Deferred: DeferredToRelease,
+		Gates:         []GateChoice{{Gate: "just check", Run: true}, {Gate: "just lint", Run: true}},
+		Reproductions: []ReproductionChoice{{Requirement: "R2", Reason: "unchanged test"}},
+	}), true)
 	rows := Rows{Epic: epic, Checks: gatesPassed()}
 	if act := (Integrate{}).Decide(node, rows); act.Kind != ActRepro || !slices.Equal(act.Items, []string{"R1"}) {
 		t.Errorf("skipped test = %+v, want only R1 reproduced", act)
@@ -249,7 +264,7 @@ func TestComparisonWitness(t *testing.T) {
 		"replaced item": func(r *Rows, _ *store.ChangeTask, _ *int) {
 			r.Epic.Tasks[0].AdditionalEvidence = []evidence.Item{supportItem("other")}
 		},
-		"ineligible":         func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.Turns = nil },
+		"ineligible":         func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.Tasks[0].Turn = 1 },
 		"unintegrated":       func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.Tasks[0].Batch = "" },
 		"failed integration": func(r *Rows, _ *store.ChangeTask, _ *int) { r.Runs[0].Outcome = outcomeFailed },
 		"old candidate":      func(r *Rows, _ *store.ChangeTask, _ *int) { r.Epic.StoredBase = "newer" },

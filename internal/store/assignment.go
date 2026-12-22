@@ -29,19 +29,6 @@ func (row ChangeRow) DirectAssignment() bool {
 	return len(row.Tasks) != 0 && row.Tasks[0].DirectAssignment()
 }
 
-// Commissioned includes assignments recorded by earlier controllers as turns.
-func (row ChangeRow) Commissioned() bool {
-	return row.DirectAssignment() || slices.ContainsFunc(row.Turns, EpicTurn.Assigned)
-}
-
-// PlanOutcomeAssigned identifies a historical assignment with no planning step.
-const PlanOutcomeAssigned = "assigned"
-
-// Assigned reports a successful direct commission, which never has a model step.
-func (turn EpicTurn) Assigned() bool {
-	return turn.Seq == 1 && turn.State == turnSucceeded && turn.Step == "" && turn.Outcome == PlanOutcomeAssigned
-}
-
 var assignmentCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // CheckAssignment refuses a Change's assignment for every fault its text alone

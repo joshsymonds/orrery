@@ -105,10 +105,6 @@ func plannedSelection(
 // turnSelection returns the selection turn's return carries, "" when it carries none, or why its return cannot be read:
 // its step is not stored, or its return does not decode. A store error other than a missing step is returned.
 func turnSelection(ctx context.Context, steps plannerTurns, turn store.EpicTurn) (string, string, error) {
-	// Earlier controllers recorded a full assignment as a planner turn.
-	if turn.Assigned() {
-		return `{"gates":[]}`, "", nil
-	}
 	row, err := steps.Step(ctx, turn.Step)
 	if errors.Is(err, store.ErrNoStep) {
 		return "", fmt.Sprintf("the step %s of planner turn %d is not stored", turn.Step, turn.Seq), nil
@@ -131,7 +127,7 @@ func nextTurn(turns []store.EpicTurn, after *store.EpicTurn) *store.EpicTurn {
 	var next *store.EpicTurn
 	for i := range turns {
 		turn := &turns[i]
-		if turn.State != turnSucceeded || (turn.Step == "" && !turn.Assigned()) ||
+		if turn.State != turnSucceeded || turn.Step == "" ||
 			(after != nil && turn.Seq >= after.Seq) {
 			continue
 		}

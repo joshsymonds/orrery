@@ -306,4 +306,9 @@ func TestInitialAssignmentOfferExpiresOnRecovery(t *testing.T) {
 	if initialAssignment(epic, task) {
 		t.Error("a recovery turn must not revive the original offer")
 	}
+	task.Turn = 1
+	epic.Turns = []store.EpicTurn{{Seq: 1, State: "succeeded", Outcome: "assigned"}}
+	if initialAssignment(epic, task) {
+		t.Error("a planner-written task with no planning step took an offer")
+	}
 }
