@@ -117,21 +117,22 @@ func ProposePaired(ctx context.Context, call Call, repo, host string, when time.
 func Commission(candidate string) func(context.Context, Call, string, string, time.Time) error {
 	return func(ctx context.Context, call Call, repo, host string, when time.Time) error {
 		return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
-			c := specification(id, repo)
-			if id == ChangeID {
-				c.Assignment = &enginev1.EngineerAssignment{
-					Writer:       "implementer",
-					WriterReason: "Single constant and CLI example with an existing named regression.",
-					Files: []string{
-						"greeting.go",
-						greetingTestPath,
-					},
-					TestChanges: []string{greetingTestPath},
-					Gate:        "check",
-					Candidate:   candidate,
-				}
+			c := commissionedGreeting(id, repo)
+			if c.Assignment != nil {
+				c.Assignment.Candidate = candidate
 			}
 			return c
 		})
 	}
+}
+
+func commissionedGreeting(id, repo string) *enginev1.EpicContract {
+	c := specification(id, repo)
+	if id == ChangeID {
+		c.Assignment = &enginev1.EngineerAssignment{
+			Writer: "implementer", WriterReason: "Single constant and CLI example with an existing named regression.",
+			Files: []string{"greeting.go", greetingTestPath}, TestChanges: []string{greetingTestPath}, Gate: "check",
+		}
+	}
+	return c
 }

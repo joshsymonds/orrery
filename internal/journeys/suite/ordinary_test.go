@@ -23,12 +23,18 @@ func ordinaryDelivery() journeys.Scenario {
 func proposal() journeys.Scenario {
 	d := newDelivery()
 	d.propose = director.Commission("")
-	return checkDecisions(d, true, func(events []journeys.Event) map[string]int {
-		calls := ordinaryCommands(events)
-		delete(calls, "start/planner")
-		delete(calls, "prompt/planner")
-		return calls
-	}, func(events []journeys.Event) bool {
+	return assignedProposal(d, assignmentCommands)
+}
+
+func assignmentCommands(events []journeys.Event) map[string]int {
+	calls := ordinaryCommands(events)
+	delete(calls, "start/planner")
+	delete(calls, "prompt/planner")
+	return calls
+}
+
+func assignedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+	return checkDecisions(d, true, budget, func(events []journeys.Event) bool {
 		return deliveryDecisions(events, "director", "implementer", "verifier", "director")
 	})
 }

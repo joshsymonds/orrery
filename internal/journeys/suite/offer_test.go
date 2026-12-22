@@ -26,8 +26,8 @@ func offeredDelivery() journeys.Scenario {
 		return d.standard(ctx, t)
 	}
 	sc := checkDecisions(d, false, func(events []journeys.Event) map[string]int {
-		calls := ordinaryCommands(events)
-		for _, key := range []string{"start/planner", "prompt/planner", "start/implementer", "prompt/implementer", "implementer/git", "implementer/tee"} {
+		calls := assignmentCommands(events)
+		for _, key := range []string{"start/implementer", "prompt/implementer", "implementer/git", "implementer/tee"} {
 			delete(calls, key)
 		}
 		return calls

@@ -35,7 +35,7 @@ func ProposeTerminal(
 	observe bool,
 ) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
-		c := specification(id, repo)
+		c := commissionedGreeting(id, repo)
 		c.Requirements[0].Item.Artifacts = []string{"terminal.txt"}
 		if id == ContractID {
 			c.Blueprints = []*enginev1.DesignBlueprint{Terminal(commit)}

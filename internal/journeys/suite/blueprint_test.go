@@ -60,7 +60,7 @@ func blueprintDelivery() journeys.Scenario {
 	d := newDelivery()
 	terminalProject(d, "hello")
 	d.participant = d.terminalTurn
-	sc := checkedProposal(d, blueprintCommands)
+	sc := assignedProposal(d, blueprintCommands)
 	sc.Name, sc.Smoke = "blueprint-delivery", false
 	return sc
 }
@@ -76,8 +76,8 @@ func blueprintRestart() journeys.Scenario {
 // Each recipient reads its scenario and pin. Only release and combined
 // assessment need the additional output from the retained observation.
 func blueprintCommands(events []journeys.Event) map[string]int {
-	b := ordinaryCommands(events)
-	for _, role := range []string{"planner", "implementer", "verifier", "director"} {
+	b := assignmentCommands(events)
+	for _, role := range []string{"implementer", "verifier", "director"} {
 		b[role+"/orrery"] += 2
 	}
 	b["verifier/orrery"]++
