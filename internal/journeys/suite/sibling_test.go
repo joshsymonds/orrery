@@ -63,6 +63,9 @@ exec go test`, 1)
 		if err := setup(ctx, rec); err != nil {
 			return err
 		}
+		if err := installRefHook(w.rt.Repo, siblingHook); err != nil {
+			return err
+		}
 		return unix.Mkfifo(findingHome+"/report-gate", 0o600)
 	}
 	return w.checkSibling(sc)
@@ -231,6 +234,19 @@ func (w *sibling) retainWeekly(ctx context.Context, t *turn) ([]byte, error) {
 	return json.Marshal(map[string]string{"status": "needs_context", "question": siblingQuestion})
 }
 
+// Loose refs may disappear when Git packs them. A committed transaction
+// signals the observer even when the directory of loose refs is absent.
+// The controller still owns every ref and Git itself answers the ancestry query.
+const siblingHook = `#!/usr/bin/env bash
+set -eu
+[[ $1 == committed ]] || exit 0
+while read -r old new ref; do
+    if [[ $ref == CHANGE_REF ]]; then
+        printf '%s\n' "$new" >"$(dirname "$0")/sibling-tip"
+    fi
+done
+`
+
 // awaitLanded returns the Change branch once it contains commit. Subscribe
 // before the first read so an integration between the two is not missed.
 func (w *sibling) awaitLanded(ctx context.Context, commit string) (landed string, err error) {
@@ -243,7 +259,7 @@ func (w *sibling) awaitLanded(ctx context.Context, commit string) (landed string
 		return "", err
 	}
 	defer func() { err = errors.Join(err, watch.Close()) }()
-	if _, err = watch.Add(filepath.Dir(ref), unix.IN_MOVED_TO); err != nil {
+	if _, err = watch.Add(filepath.Join(w.rt.Repo, ".git", "hooks"), unix.IN_CLOSE_WRITE); err != nil {
 		return "", err
 	}
 	name := strings.TrimPrefix(ref, filepath.Join(w.rt.Repo, ".git")+"/")
@@ -258,7 +274,7 @@ func (w *sibling) awaitLanded(ctx context.Context, commit string) (landed string
 			return landed, nil
 		}
 		moved := make(chan error, 1)
-		go func() { moved <- rendererMoved(watch, filepath.Base(ref)) }()
+		go func() { moved <- rendererMoved(watch, "sibling-tip") }()
 		select {
 		case err = <-moved:
 			if err != nil {

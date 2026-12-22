@@ -344,7 +344,7 @@ func rendererMoved(watch *inotify.Inotify, name string) error {
 			if e.Mask&(unix.IN_Q_OVERFLOW|unix.IN_IGNORED|unix.IN_UNMOUNT) != 0 {
 				return errors.New("lost the Change branch watch")
 			}
-			if e.Name == name && e.Mask&unix.IN_MOVED_TO != 0 {
+			if e.Name == name && e.Mask&(unix.IN_MOVED_TO|unix.IN_CLOSE_WRITE) != 0 {
 				return nil
 			}
 		}

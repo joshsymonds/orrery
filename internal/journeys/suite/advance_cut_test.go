@@ -46,15 +46,23 @@ func armAdvance(repo string) (*advanceCut, error) {
 		return nil, errors.Join(err, moved.Close())
 	}
 	cut := &advanceCut{moved, release}
-	hook, err := os.OpenFile(filepath.Join(hooks, "reference-transaction"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
-	if err != nil {
-		return nil, errors.Join(err, cut.close())
-	}
-	_, err = hook.WriteString(strings.ReplaceAll(advanceHook, "CHANGE_REF", build.BranchRef(director.ChangeID)))
-	if err = errors.Join(err, hook.Close()); err != nil {
+	if err := installRefHook(repo, advanceHook); err != nil {
 		return nil, errors.Join(err, cut.close())
 	}
 	return cut, nil
+}
+
+func installRefHook(repo, script string) error {
+	hooks := filepath.Join(repo, ".git", "hooks")
+	if err := os.MkdirAll(hooks, 0700); err != nil {
+		return err
+	}
+	hook, err := os.OpenFile(filepath.Join(hooks, "reference-transaction"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
+	if err != nil {
+		return err
+	}
+	_, err = hook.WriteString(strings.ReplaceAll(script, "CHANGE_REF", build.BranchRef(director.ChangeID)))
+	return errors.Join(err, hook.Close())
 }
 
 const advanceHook = `#!/usr/bin/env bash
