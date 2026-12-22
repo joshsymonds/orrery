@@ -808,7 +808,8 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.ChangeRow, flow workfl
 // effect in done, and whether the walk goes on to the next action. A triage start whose last try failed the same way
 // again, with nothing in the epic moved since, starts nothing, so the walk ends with nothing started and the stall check
 // judges the epic (see repeatedTriageStart). A host action's drive ends the walk, and so does a failure, which counts as
-// started.
+// started. The drive of a take main run whose refusal the planner was told gives the planner its turn as well
+// (refusedTakeMain).
 func (r *Runner) walkStructural(ctx context.Context, read store.EpicFlow, act Action, done flowWalk) (flowWalk, bool) {
 	repeated, repeatErr := r.repeatedTriageStart(ctx, read.Epic.ID, act)
 	if repeatErr != nil {
@@ -828,6 +829,11 @@ func (r *Runner) walkStructural(ctx context.Context, read store.EpicFlow, act Ac
 		return done, false
 	}
 	if hostWork(act) {
+		told, toldErr := r.refusedTakeMain(ctx, read.Epic.ID, act)
+		if toldErr != nil {
+			r.logger.ErrorContext(ctx, "read a refused take main", "epic", read.Epic.ID, "err", toldErr)
+		}
+		done.planTurn = told
 		started, driveErr := r.driveHost(ctx, read, hostCallName(act), func(ctx context.Context) error {
 			return r.carry(ctx, read.Epic, act)
 		})
