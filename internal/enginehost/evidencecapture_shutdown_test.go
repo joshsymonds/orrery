@@ -240,12 +240,36 @@ func (h gathererAsksHost) Git(ctx context.Context, call hostexec.GitCall) ([]byt
 // runners in. Once EndRetirements is called, both return, and the capture's work stays open for a restart.
 func TestGatherersCloseBehindAnEndedRetirement(t *testing.T) {
 	t.Parallel()
+	s, c, _ := closeGatherersBehindCapture(t, callWorktreeRemove)
+	c.Close()
+
+	s.requireKept(t)
+	if captureEndRecorded(t.Context(), s.st, shutdownCaptureID) {
+		t.Error("the capture's work ended with its worktree not retired, so no restart would retire it")
+	}
+}
+
+// The capture's checkout exists but its host has not acknowledged the add. The gatherer must leave the queue on
+// shutdown without cancelling the capture that owns the checkout. Once its reply arrives, only that capture runs.
+func TestGatherersCloseBehindAnUnansweredAdd(t *testing.T) {
+	t.Parallel()
+	s, c, host := closeGatherersBehindCapture(t, callWorktreeAdd)
+	close(host.answers)
+	captureTestIdle(t, c)
+	s.requireKept(t)
+	if n := evidenceReadoptLines(t, s.log); n != 1 {
+		t.Errorf("the capture ran %d times, want once", n)
+	}
+}
+
+func closeGatherersBehindCapture(t *testing.T, operation string) (captureShutdown, *Captures, *closeSilentHost) {
+	t.Helper()
 	s := newCaptureShutdown(t)
 	resumeTestRow(t, s.st, shutdownCaptureID, s.repo, s.commit, resumeTestAt(1), s.argv(), []string{"out.txt"})
 	base := stepGitTestCommit(t, s.repo, map[string]string{".orrery/project.toml": stateTestUpProject})
 	gathererTestEpicIn(t, s.st.Store, s.repo, base)
 	gathererTestAddBrief(t, s.st.Store, "brief-1", base, []string{"/bin/sh", "-c", "cat marker"})
-	silent := newCloseSilentHost(callWorktreeRemove)
+	silent := newCloseSilentHost(operation)
 	host := gathererAsksHost{closeSilentHost: silent, resolved: make(chan struct{}, 16)}
 	c := s.on(t, host)
 	if err := c.Resume(t.Context()); err != nil {
@@ -265,12 +289,7 @@ func TestGatherersCloseBehindAnEndedRetirement(t *testing.T) {
 
 	c.EndRetirements()
 	g.Close()
-	c.Close()
-
-	s.requireKept(t)
-	if captureEndRecorded(t.Context(), s.st, shutdownCaptureID) {
-		t.Error("the capture's work ended with its worktree not retired, so no restart would retire it")
-	}
+	return s, c, silent
 }
 
 // TestCapturesRunOnPastEndRetirements ends the retirements while a capture's gate runs. The gate runs to its end, and what
