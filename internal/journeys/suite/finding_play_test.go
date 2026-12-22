@@ -54,8 +54,8 @@ var (
 	findingVerifying = regexp.MustCompile(`The change is ([a-f0-9]{40})[.][.]([a-f0-9]{40}); this worktree`)
 )
 
-// findingPlay scripts the case's turns: the writer's two tries, the CLI reviewer, the finding's verifier and the
-// orchestrator of the failed try. seeded and fixed are the observer's runs of the writer's two commits.
+// findingPlay scripts the case's turns: the writer's two tries, the CLI reviewer and the finding's verifier. The confirmed
+// finding goes straight back to the writer. seeded and fixed are the observer's runs of the writer's two commits.
 type findingPlay struct {
 	d             *delivery
 	mu            sync.Mutex
@@ -82,8 +82,8 @@ func (f *findingPlay) play(ctx context.Context, t *turn) (string, error) {
 		if !findingReceipts(p.brief.BeforeAfter, baseline, fixed.Commit) {
 			return "", errors.New("finding: release review lacks the original baseline and corrected capture")
 		}
-	case findingHeldTo(t, build.OrchestratorSchema) && t.role == "planner":
-		return findingOrchestrate(t)
+	case findingHeldTo(t, build.OrchestratorSchema):
+		return "", errors.New("finding: a new confirmed finding started an orchestrator")
 	}
 	return f.d.standard(ctx, t)
 }
@@ -151,7 +151,8 @@ func (f *findingPlay) write(ctx context.Context, t *turn) (string, error) {
 	return string(raw), observeParticipant(t, string(raw))
 }
 
-// The orchestrator returns the same task and worktree to the writer.
+// The engine returns the same task and worktree to the writer. The brief alone must say where the finding is and what
+// the independent verifier saw there.
 func findingCorrect(t *turn, seeded string) ([]byte, error) {
 	cited := ""
 	if m := findingCited.FindStringSubmatch(t.Prompt); m != nil {
@@ -171,7 +172,21 @@ func findingCorrect(t *turn, seeded string) ([]byte, error) {
 	if head != seeded {
 		return nil, fmt.Errorf("finding: the retry starts at %s, want the rejected commit %s", head, seeded)
 	}
+	line := findingPrintLine([]byte(findingSource))
+	for _, want := range []string{
+		fmt.Sprintf("\n%s at %s:%d: ", findingPrintsBefore, workflow.GreetingFile, line),
+		"\nVerified: " + findingConfirmation(seeded, line),
+	} {
+		if !strings.Contains(t.Prompt, want) {
+			return nil, fmt.Errorf("finding: the retry's brief lacks %q", want)
+		}
+	}
 	return findingRewrite(t)
+}
+
+// findingConfirmation is the verifier's evidence for the print it read at line of commit.
+func findingConfirmation(commit string, line int) string {
+	return fmt.Sprintf("git show %s:%s: line %d prints from init, before main runs.", commit, workflow.GreetingFile, line)
 }
 
 // Replace the premature print and retain the CLI example appended on the first try.
@@ -277,13 +292,17 @@ func findingPrints(t *turn, commit string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("finding: read %s at %s: %w", workflow.GreetingFile, commit, err)
 	}
+	return findingPrintLine(src), nil
+}
+
+// findingPrintLine is findingPrints for the source of greeting.go itself.
+func findingPrintLine(src []byte) int {
 	fset := token.NewFileSet()
-	file, parseErr := parser.ParseFile(fset, workflow.GreetingFile, src, parser.SkipObjectResolution)
-	line := 0
-	if parseErr == nil {
-		line = findingInitPrint(fset, file)
+	file, err := parser.ParseFile(fset, workflow.GreetingFile, src, parser.SkipObjectResolution)
+	if err != nil {
+		return 0
 	}
-	return line, nil
+	return findingInitPrint(fset, file)
 }
 
 // findingInitPrint returns the line of the first fmt.Print call in an init of file, and 0 when there is none.
@@ -355,28 +374,9 @@ func (f *findingPlay) verify(t *turn) (string, error) {
 	}
 	if line > 0 {
 		result["result"] = "confirmed"
-		result["evidence"] = fmt.Sprintf("git show %s:%s: line %d prints from init, before main runs.",
-			m[2], workflow.GreetingFile, line)
+		result["evidence"] = findingConfirmation(m[2], line)
 	}
 	if t.Structured, err = json.Marshal(result); err != nil {
-		return "", err
-	}
-	return string(t.Structured), nil
-}
-
-// findingOrchestrate decides the try the confirmed finding ended: the same writer tries again under the same spec.
-func findingOrchestrate(t *turn) (string, error) {
-	if !strings.Contains(t.Prompt, "confirmed: "+findingPrintsBefore+" ") {
-		return "", errors.New("finding: the orchestrator's prompt does not carry the confirmed finding")
-	}
-	var err error
-	t.Structured, err = json.Marshal(map[string]any{
-		"status":   "done",
-		"decision": "rerun",
-		"writer":   findingWriter,
-		"reason":   "The finding lies in the task's own file, so its writer removes the output before the greeting.",
-	})
-	if err != nil {
 		return "", err
 	}
 	return string(t.Structured), nil

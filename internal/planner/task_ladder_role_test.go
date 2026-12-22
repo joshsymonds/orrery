@@ -33,10 +33,12 @@ const ladderRoleChangeApproachSentence = "change_approach writes the one change 
 const ladderRoleNeverReplacedSentence = "Recover an open failing task in place unless you split it. " +
 	"Until then it keeps its worktree and its work, and its tries are the record of its failures."
 
-// ladderRoleTriesSentence is the sentence on what each failure records and what it gives the orchestrator: a try, and a
-// turn that reads every try of the task in order.
+// ladderRoleTriesSentence is what each failure records, and which failures go straight back to the writer and which give
+// the orchestrator a turn.
 const ladderRoleTriesSentence = "Every failure the work causes records a try, with its cause, its gate, its step and its " +
-	"tree, and gives the orchestrator a turn, which reads every try of the task in order."
+	"tree. A confirmed finding or a failed ordinary capture that no earlier try of the task ended on goes straight back " +
+	"to the same writer, with the failure in its brief and the spec unchanged. Any other failure, or the same one again, " +
+	"gives the orchestrator a turn, which reads every try of the task in order."
 
 // ladderRoleApproachTriggerSentence is the sentence on the task a park hands the planner for a change of approach, and on
 // when it returns split in place of change_approach.
