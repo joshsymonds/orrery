@@ -21,7 +21,7 @@ type TaskLinks[T string | int64] struct {
 // labels in a later turn. Older tasks cannot depend on a new title.
 func ResolveIntegrationGroups(tasks []EpicTaskInput, highest int64) (map[int64]int64, error) {
 	if !slices.ContainsFunc(tasks, func(t EpicTaskInput) bool { return t.IntegrationGroup != 0 }) {
-		return nil, nil
+		return map[int64]int64{}, nil
 	}
 	first := make(map[int64]int64)
 	counts := make(map[int64]int)
@@ -55,15 +55,25 @@ func ResolveIntegrationGroups(tasks []EpicTaskInput, highest int64) (map[int64]i
 		}
 		graph[seq] = task
 	}
-	for i, t := range tasks {
-		if seq := first[t.IntegrationGroup]; seq == highest+int64(i)+1 {
-			if err := graph.checkCycle(seq); err != nil {
-				return nil, fmt.Errorf("%w: integration_group %d waits for itself. Separate the group or remove the wait: %w",
-					ErrBadDependency, t.IntegrationGroup, err)
-			}
-		}
+	if err := graph.checkGroups(tasks, first, highest); err != nil {
+		return nil, err
 	}
 	return first, nil
+}
+
+func (g dependencyGraph) checkGroups(tasks []EpicTaskInput, first map[int64]int64, highest int64) error {
+	for i, task := range tasks {
+		label := task.IntegrationGroup
+		seq := first[label]
+		if seq != highest+int64(i)+1 {
+			continue
+		}
+		if err := g.checkCycle(seq); err != nil {
+			return fmt.Errorf("%w: integration_group %d waits for itself. Separate the group or remove the wait: %w",
+				ErrBadDependency, label, err)
+		}
+	}
+	return nil
 }
 
 // Keep the original sequence encoding for independent tasks. Store joint

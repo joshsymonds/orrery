@@ -853,15 +853,7 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 	if err != nil {
 		return err
 	}
-	groups, err := ResolveIntegrationGroups(tasks, highest)
-	if err != nil {
-		return err
-	}
 	return insertInOrder(tasks, func(taskPosition int64, task EpicTaskInput) error {
-		links, linkErr := encodeTaskLinks(dependsOn[taskPosition-1], groups[task.IntegrationGroup])
-		if linkErr != nil {
-			return linkErr
-		}
 		seq := highest + taskPosition
 		item, encodeErr := encodeItem(task.Evidence)
 		if encodeErr != nil {
@@ -874,7 +866,7 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 		if err = queries.InsertEpicTask(ctx, sqlcgen.InsertEpicTaskParams{
 			Writer: task.Writer, WriterReason: task.WriterReason, AdditionalEvidence: proofs,
 			Epic: epic, Seq: seq, Turn: turn, Title: task.Title, Deliverable: task.Deliverable,
-			Gate: task.Gate, Evidence: item, DependsOn: links,
+			Gate: task.Gate, Evidence: item, DependsOn: dependsOn[taskPosition-1],
 			Kind: task.Kind, Revises: 0,
 		}); err != nil {
 			return fmt.Errorf("insert task %d of epic %s: %w", seq, epic, err)
@@ -925,7 +917,7 @@ func insertTasks(ctx context.Context, queries *sqlcgen.Queries, epic string, tur
 // taskRef matches a dependency entry that names a task by seq: T<n> with n >= 1 and no leading zero.
 var taskRef = regexp.MustCompile(`^T[1-9][0-9]*$`)
 
-// resolveDependencies returns, for each task of tasks, the seqs of the tasks it depends on, in the order it names them.
+// resolveDependencies returns, for each task of tasks, the stored prerequisites and integration group.
 // The tasks of the return take the seqs after highest in position order, as insertTasks gives them. The first entry
 // resolveDependency refuses is returned as an ErrBadDependency error that names the task's position and the entry.
 func resolveDependencies(
@@ -934,15 +926,24 @@ func resolveDependencies(
 	epic string,
 	highest int64,
 	tasks []EpicTaskInput,
-) ([][]int64, error) {
-	resolved := make([][]int64, len(tasks))
+) ([]string, error) {
+	groups, err := ResolveIntegrationGroups(tasks, highest)
+	if err != nil {
+		return nil, err
+	}
+	resolved := make([]string, len(tasks))
 	for i, task := range tasks {
+		deps := make([]int64, 0, len(task.DependsOn))
 		for _, entry := range task.DependsOn {
-			seq, err := resolveDependency(ctx, queries, epic, highest, tasks, i, entry)
-			if err != nil {
-				return nil, fmt.Errorf("task at position %d depends on %q: %w", i+1, entry, err)
+			seq, readErr := resolveDependency(ctx, queries, epic, highest, tasks, i, entry)
+			if readErr != nil {
+				return nil, fmt.Errorf("task at position %d depends on %q: %w", i+1, entry, readErr)
 			}
-			resolved[i] = append(resolved[i], seq)
+			deps = append(deps, seq)
+		}
+		resolved[i], err = encodeTaskLinks(deps, groups[task.IntegrationGroup])
+		if err != nil {
+			return nil, err
 		}
 	}
 	return resolved, nil

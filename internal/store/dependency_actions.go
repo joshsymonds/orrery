@@ -320,9 +320,13 @@ func (g dependencyGraph) before(a EpicActionInput) map[int64]priorEdges {
 	add := func(seq int64) {
 		task := g[seq]
 		prior[seq] = priorEdges{
-			IntegrationGroup: task.IntegrationGroup, Generation: task.Generation, Dependencies: encodeSeqs(task.DependsOn),
-			Attempt: task.Build.Attempt, Step: task.Build.Step, Stage: task.Build.Stage,
-			Started: task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "",
+			IntegrationGroup: task.IntegrationGroup,
+			Generation:       task.Generation,
+			Dependencies:     encodeSeqs(task.DependsOn),
+			Attempt:          task.Build.Attempt,
+			Step:             task.Build.Step,
+			Stage:            task.Build.Stage,
+			Started:          task.Status != taskOpen || !AwaitsPrerequisites(*task) || task.Batch != "",
 		}
 	}
 	add(a.Task)

@@ -458,6 +458,21 @@ func peerSplits(peers []Peer) store.TaskSplits {
 	return splits
 }
 
+// A pending handoff waits for every still-pending member, including completed contributions.
+func pendingGroup(peers []Peer, peer Peer) []int64 {
+	group := peer.Task.IntegrationGroup
+	if group == 0 || peer.State != Pending {
+		return nil
+	}
+	var members []int64
+	for _, other := range peers {
+		if other.State == Pending && other.Task.IntegrationGroup == group && other.Task.Status != store.TaskSplit {
+			members = append(members, other.Task.Seq)
+		}
+	}
+	return members
+}
+
 // waitsOn reports whether the task with seq among peers waits now, directly or through the tasks it waits for, on
 // target. A task waits for the tasks its after names while it waits, and an open task depends on the tasks its
 // depends_on names whether or not it waits; both count, so a task that depends on target through depends_on is waited
@@ -480,13 +495,7 @@ func waitsOn(peers []Peer, splits store.TaskSplits, seq, target int64) bool {
 		if Waiting(peer.Task) {
 			next = AfterSeqs(peer.Task.Build.After)
 		}
-		if group := peer.Task.IntegrationGroup; group != 0 && peer.State == Pending {
-			for _, other := range peers {
-				if other.State == Pending && other.Task.IntegrationGroup == group && other.Task.Status != store.TaskSplit {
-					next = append(next, other.Task.Seq)
-				}
-			}
-		}
+		next = append(next, pendingGroup(peers, peer)...)
 		if peer.Task.Status == taskOpen {
 			next = append(next, peer.Task.DependsOn...)
 		}

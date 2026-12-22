@@ -50,7 +50,8 @@ func (w *pairedTwo) packageGates() int {
 // planner turn was spent on a candidate that lacked either author's work.
 func combinedFirst(events []journeys.Event) bool {
 	checks, err := pairChecks(events)
-	return err == nil && len(checks) > 0 && !slices.ContainsFunc(checks, func(c pairChecked) bool { return !c.both() }) &&
+	return err == nil && len(checks) > 0 &&
+		!slices.ContainsFunc(checks, func(c pairChecked) bool { return !c.both() }) &&
 		!slices.ContainsFunc(events, func(e journeys.Event) bool {
 			return e.Name == pairPremature || e.Name == pairNeedless || e.Name == pairStopped
 		}) &&
@@ -343,7 +344,8 @@ func TestDeliveryPairedTwoSelection(t *testing.T) {
 		}
 	}
 	counter := pairCounter()
-	if strings.Count(counter, pairPipe) != 2 || strings.Index(counter, "for part in") > strings.Index(counter, `"$(mktemp /work/test-invocations/`) {
+	if strings.Count(counter, pairPipe) != 2 ||
+		strings.Index(counter, "for part in") > strings.Index(counter, `"$(mktemp /work/test-invocations/`) {
 		t.Error("the go observer does not report each part and package gate")
 	}
 }
@@ -354,7 +356,7 @@ func TestDeliveryPairedComparison(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(cases))
 	for _, sc := range cases {
 		names = append(names, sc.Name)
 	}

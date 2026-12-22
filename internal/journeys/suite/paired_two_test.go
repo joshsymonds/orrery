@@ -206,7 +206,7 @@ func (w *pairedTwo) writePart(ctx context.Context, t *turn) ([]byte, error) {
 		}
 		name += "-again"
 	case p.task == "T2":
-		if err = awaitReport(ctx, t, pairHandedOff); err != nil {
+		if err := awaitReport(ctx, t, pairHandedOff); err != nil {
 			return nil, err
 		}
 		moveFact(t, pairReleased, head)
@@ -332,7 +332,7 @@ func (w *pairedTwo) pairRecovery(ctx context.Context, t *turn) ([]byte, error) {
 		return nil, err
 	}
 	shown := pairShown.FindStringSubmatch(page)
-	if shown == nil || shown[1] != last.Candidate {
+	if len(shown) < 2 || shown[1] != last.Candidate {
 		return nil, errors.New("the Change does not name the failed candidate")
 	}
 	for i, part := range []string{pairedParts()[0].fixed, brokenClosing} {

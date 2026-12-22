@@ -19,9 +19,10 @@ func grouped(seq int64, status, batch string) store.ChangeTask {
 	}
 }
 
-// groupRun returns the ended integrate run at path with outcome, at revision, whose result is composed on base and
+// groupRun returns the ended integrate run at groupFailedBatch with outcome, at revision, whose result is composed on base and
 // composed tasks, given as JSON entries.
-func groupRun(path, outcome, revision, base, composed string) store.NodeRun {
+func groupRun(outcome, revision, base, composed string) store.NodeRun {
+	const path = groupFailedBatch
 	return store.NodeRun{
 		ID: "run " + path, Path: path, Kind: kindIntegrate, State: runEnded, Outcome: outcome, Revision: revision,
 		Result: `{"base":"` + base + `","candidate":"` + revision + `","composed":[` + composed + `],"leftOut":[]}`,
@@ -36,8 +37,8 @@ const groupPair = `{"task":1,"commit":"c1"},{"task":2,"commit":"c2"}`
 func TestIntegrationGroupBatchTakesWholeGroups(t *testing.T) {
 	t.Parallel()
 	unrelated := store.ChangeTask{Seq: 3, Status: taskDone}
-	failed := groupRun(groupFailedBatch, outcomeFailed, "bad", "base-1", groupPair)
-	passed := groupRun(groupFailedBatch, outcomePassed, "good", "base-1", groupPair)
+	failed := groupRun(outcomeFailed, "bad", "base-1", groupPair)
+	passed := groupRun(outcomePassed, "good", "base-1", groupPair)
 	cases := []struct {
 		name  string
 		tasks []store.ChangeTask
@@ -96,7 +97,10 @@ func TestIntegrationGroupBatchTakesWholeGroups(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			act := Integrate{}.Decide(batchNode("", "", false), Rows{Epic: store.ChangeRow{Tasks: tc.tasks}, Runs: tc.runs})
+			act := Integrate{}.Decide(
+				batchNode("", "", false),
+				Rows{Epic: store.ChangeRow{Tasks: tc.tasks}, Runs: tc.runs},
+			)
 			if act.Kind != ActPrepare || !reflect.DeepEqual(act.Tasks, tc.want) {
 				t.Errorf("Decide() = %+v, want a prepare of %v", act, tc.want)
 			}
@@ -106,10 +110,10 @@ func TestIntegrationGroupBatchTakesWholeGroups(t *testing.T) {
 
 // groupBatchNode returns the integrate run at batchPath on candidate cand-1 whose composed entries and leftOut entries
 // are given, with a planner selection for the batch and task 2's first round.
-func groupBatchNode(composed, leftOut string, refsChecked bool) Node {
+func groupBatchNode(composed, leftOut string) Node {
 	return batchNode("cand-1", withPlanner(
 		`{"base":"base-1","candidate":"cand-1","composed":[`+composed+`],"leftOut":[`+leftOut+`]}`, [2]int64{2, 1},
-	), refsChecked)
+	), true)
 }
 
 // groupEpic returns integrateEpic with tasks in place of its own.
@@ -132,7 +136,7 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 	reopened := []store.ChangeTask{grouped(1, taskDone, groupFailedBatch), grouped(2, taskOpen, ""), {
 		Seq: 3, Status: taskDone, Batch: batchPath,
 	}}
-	below := groupRun(groupFailedBatch, outcomeFailed, "bad", "base-1", groupPair)
+	below := groupRun(outcomeFailed, "bad", "base-1", groupPair)
 	onBelow := batchNode("cand-1", withPlanner(
 		`{"base":"bad","candidate":"cand-1","composed":[{"task":3,"commit":"c3"}],"leftOut":[]}`), true)
 	gates := []store.NodeCheck{passedCheck("done 1"), passedCheck("done 2")}
@@ -141,11 +145,11 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 		node Node
 		rows Rows
 	}{
-		{"a peer left out for its base", groupBatchNode(one, wrongFor, true), Rows{Epic: groupEpic(peers...)}},
-		{"a peer whose rounds clashed", groupBatchNode(one, conflict, true), Rows{
+		{"a peer left out for its base", groupBatchNode(one, wrongFor), Rows{Epic: groupEpic(peers...)}},
+		{"a peer whose rounds clashed", groupBatchNode(one, conflict), Rows{
 			Epic: groupEpic(peers...), Rounds: []store.IntegrateRound{recordedRound(1, RoundClash, "", "", "")},
 		}},
-		{"a retry of a candidate whose peer was sent back", groupBatchNode(groupPair, "", true), Rows{
+		{"a retry of a candidate whose peer was sent back", groupBatchNode(groupPair, ""), Rows{
 			Epic: groupEpic(grouped(1, taskDone, batchPath), grouped(2, taskOpen, "")), Checks: gates,
 		}},
 		{"unrelated work on a failed candidate whose peer was sent back", onBelow, Rows{
@@ -168,9 +172,10 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 // before an unrelated conflicting task, whose round would otherwise be gated on a candidate that lacks the peer.
 func TestIntegrationGroupConflictingPeerGoesFirst(t *testing.T) {
 	t.Parallel()
-	node := groupBatchNode(`{"task":1,"commit":"c1"}`,
+	node := groupBatchNode(
+		`{"task":1,"commit":"c1"}`,
 		`{"task":3,"reason":"T3 conflicts","conflicts":["c.go"]},{"task":4,"reason":"T4 conflicts","conflicts":["b.go"]}`,
-		true)
+	)
 	rows := Rows{Epic: groupEpic(
 		grouped(1, taskDone, batchPath), store.ChangeTask{Seq: 3, Status: taskDone, Batch: batchPath},
 		grouped(4, taskDone, batchPath),
@@ -189,7 +194,7 @@ func TestIntegrationGroupLetsStartedWorkEnd(t *testing.T) {
 		Epic:   groupEpic(grouped(1, taskDone, batchPath), grouped(2, taskOpen, "")),
 		Checks: []store.NodeCheck{runningCheck("done 1")},
 	}
-	if act := (Integrate{}).Decide(groupBatchNode(groupPair, "", true), rows); act.Kind != ActNone {
+	if act := (Integrate{}).Decide(groupBatchNode(groupPair, ""), rows); act.Kind != ActNone {
 		t.Errorf("Decide() = %+v, want none while the gate runs", act)
 	}
 }
@@ -202,7 +207,7 @@ func TestIntegrationGroupCompleteCandidateAdvances(t *testing.T) {
 		`{"base":"bad","candidate":"cand-1","composed":[{"task":2,"commit":"c2"}],"leftOut":[]}`), true)
 	rows := Rows{
 		Epic:   groupEpic(grouped(1, taskDone, groupFailedBatch), grouped(2, taskDone, batchPath)),
-		Runs:   []store.NodeRun{groupRun(groupFailedBatch, outcomeFailed, "bad", "base-1", `{"task":1,"commit":"c1"}`)},
+		Runs:   []store.NodeRun{groupRun(outcomeFailed, "bad", "base-1", `{"task":1,"commit":"c1"}`)},
 		Checks: []store.NodeCheck{passedCheck("done 1"), passedCheck("done 2")},
 	}
 	if act := (Integrate{}).Decide(node, rows); act.Kind != ActAdvance {

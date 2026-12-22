@@ -31,7 +31,16 @@ func TestIntegrationGroupPerTurn(t *testing.T) {
 		plan.Questions = nil
 		plan.Tasks[0].IntegrationGroup, plan.Tasks[1].IntegrationGroup = 17, 17
 		plan.Tasks[1].DependsOn = []string{plan.Tasks[0].Title}
-		if err := s.CompleteTurn(ctx, claimEpic, turn, plan, completedAt().Add(delta)); !errors.Is(err, ErrBadDependency) {
+		if err := s.CompleteTurn(
+			ctx,
+			claimEpic,
+			turn,
+			plan,
+			completedAt().Add(delta),
+		); !errors.Is(
+			err,
+			ErrBadDependency,
+		) {
 			t.Fatalf("accepted circular wait: %v", err)
 		}
 		plan.Tasks[1].DependsOn = nil
@@ -81,7 +90,8 @@ func TestIntegrationGroupSplitAndRevise(t *testing.T) {
 	}
 	s = reopenOrdinary(t, s)
 	tasks = splitTasksOf(ctx, t, s)
-	if len(tasks) != 7 || !slices.Equal(tasks[1].DependsOn, []int64{4}) || !slices.Equal(tasks[2].DependsOn, []int64{7}) {
+	if len(tasks) != 7 || !slices.Equal(tasks[1].DependsOn, []int64{4}) ||
+		!slices.Equal(tasks[2].DependsOn, []int64{7}) {
 		t.Fatal("lost revised or re-routed dependencies")
 	}
 	for i, want := range []int64{1, 2, 2, 1, 0, 1, 1} {

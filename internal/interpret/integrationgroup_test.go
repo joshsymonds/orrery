@@ -31,11 +31,23 @@ func TestIntegrationGroupStartsNoBatchForOneContribution(t *testing.T) {
 	turns := []store.EpicTurn{turnAt(1, "work")}
 	reg := integrateKinds(kinds.Integrate{})
 	pair := []store.ChangeTask{joint(openTask(1, 1)), joint(doneTask(2, 1))}
-	if acts := Decide(rollingFlow(), rowsOf(turns, pair, runningPlan(0)), reg); startsIntegrate(acts) || endsPlan(acts) {
+	if acts := Decide(
+		rollingFlow(),
+		rowsOf(turns, pair, runningPlan(0)),
+		reg,
+	); startsIntegrate(acts) ||
+		endsPlan(acts) {
 		t.Errorf("Decide = %+v, want no batch and the plan running while T1 builds", acts)
 	}
 	unrelated := append([]store.ChangeTask{doneTask(3, 1)}, pair...)
-	if acts := Decide(rollingFlow(), rowsOf(turns, unrelated, runningPlan(0)), reg); !startsAt(acts, "plan/S3/integrate") {
+	if acts := Decide(
+		rollingFlow(),
+		rowsOf(turns, unrelated, runningPlan(0)),
+		reg,
+	); !startsAt(
+		acts,
+		"plan/S3/integrate",
+	) {
 		t.Errorf("Decide = %+v, want the batch of unrelated T3 started", acts)
 	}
 }
@@ -87,7 +99,7 @@ func TestIntegrationGroupWalksAgainAfterEachCorrection(t *testing.T) {
 			ended(startOf("plan/L2g1/integrate", "integrate", "integrate", 0), outcomePassed),
 		}
 		return rowsOf([]store.EpicTurn{turnAt(1, "work")}, []store.ChangeTask{first, joint(doneTask(2, 1))},
-			append(used, runs...)...)
+			slices.Concat(used, runs)...)
 	}
 	reg := integrateKinds(kinds.Integrate{})
 	if acts := Decide(rollingFlow(), rows(1), reg); startsIntegrate(acts) {
@@ -111,7 +123,7 @@ func (w *integrateWorld) requireComposed(path string, tasks ...int64) {
 	if err := json.Unmarshal([]byte(runAt(w.t, w.s, path).Result), &result); err != nil {
 		w.t.Fatalf("result of %s: %v", path, err)
 	}
-	var composed []int64
+	composed := make([]int64, 0, len(result.Composed))
 	for _, commit := range result.Composed {
 		composed = append(composed, commit.Task)
 	}
@@ -125,7 +137,10 @@ func (w *integrateWorld) planUnrelated(title string) {
 	w.t.Helper()
 	w.kick()
 	completeTurn(w.t, w.s, store.PlannerTurnResult{
-		Decisions: []string{}, Tasks: []store.EpicTaskInput{runTask(title, title+".go")}, Outline: title, Outcome: "work",
+		Decisions: []string{},
+		Tasks:     []store.EpicTaskInput{runTask(title, title+".go")},
+		Outline:   title,
+		Outcome:   "work",
 	})
 	w.pass()
 }
@@ -169,7 +184,13 @@ func TestIntegrationGroupRepairsOnePeerAndKeepsTheOther(t *testing.T) {
 
 	// A retry reuses the failed candidate, which holds the T2 that was sent back.
 	gates := len(w.fakes.checks.calls)
-	if err := w.s.RetryNode(t.Context(), runEpic, "integrate", store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+	if err := w.s.RetryNode(
+		t.Context(),
+		runEpic,
+		"integrate",
+		store.Maker{By: store.MakerOwner},
+		runClock(),
+	); err != nil {
 		t.Fatalf("RetryNode: %v", err)
 	}
 	w.pass()

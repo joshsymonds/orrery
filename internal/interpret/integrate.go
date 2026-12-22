@@ -587,7 +587,8 @@ func (r *Runner) endBatch(ctx context.Context, epic store.ChangeRow, act Action,
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Over: epic.StoredBase,
 	}
 	keeps := act.Outcome == outcomeFailed && composedAny(act.Run.Result)
-	if keeps && slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
+	if keeps &&
+		slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
 		runs, err := r.store.NodeRuns(ctx, epic.ID)
 		if err != nil {
 			return fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)

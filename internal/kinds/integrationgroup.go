@@ -10,9 +10,12 @@ import (
 // groupPeers returns the tasks that integrate together with task, in the order of tasks: the other tasks of its
 // integration group, but no split one, whose descendants stand in its place. A task of no group has none.
 func groupPeers(task store.ChangeTask, tasks []store.ChangeTask) []store.ChangeTask {
+	if task.IntegrationGroup == 0 {
+		return nil
+	}
 	var peers []store.ChangeTask
 	for _, other := range tasks {
-		if task.IntegrationGroup != 0 && other.IntegrationGroup == task.IntegrationGroup &&
+		if other.IntegrationGroup == task.IntegrationGroup &&
 			other.Seq != task.Seq && other.Status != store.TaskSplit {
 			peers = append(peers, other)
 		}

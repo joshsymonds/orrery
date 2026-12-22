@@ -58,7 +58,9 @@ func checkEncodedPlan(value json.RawMessage, ret Return, legacy bool) []string {
 				failures = append(failures, fmt.Sprintf("tasks[%d] depends_on: %s", i, parsed.DependsOnError))
 			}
 		} else if !legacy {
-			failures = append(failures, checkList(fmt.Sprintf("tasks[%d] depends_on", i), task.Depends, new([]string))...)
+			failures = append(
+				failures,
+				checkList(fmt.Sprintf("tasks[%d] depends_on", i), task.Depends, new([]string))...)
 		}
 		if err := checkEncodedEvidence(task.Evidence, legacy); err != nil {
 			failures = append(failures, fmt.Sprintf("tasks[%d] evidence: %v", i, err))
