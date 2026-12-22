@@ -104,8 +104,8 @@ func upstreamIntegrated(commands []journeys.Event, written string) bool {
 // when there is one, and the review of their integration.
 func upstreamParticipants(t *testing.T, conflict bool) []journeys.Event {
 	t.Helper()
-	trace := upstreamTrace()
-	written := movedHead(trace, upstreamWritten)
+	events := upstreamTrace()
+	written := movedHead(events, upstreamWritten)
 	facts := policyFacts(t)
 	writer, review := facts[0], facts[1]
 	launch := *writer.Policy
@@ -119,7 +119,7 @@ func upstreamParticipants(t *testing.T, conflict bool) []journeys.Event {
 	if conflict {
 		turns = []participantFact{writer, resolver, review}
 	}
-	events := append(trace, journeys.Event{
+	events = append(events, journeys.Event{
 		Source: "peer", Kind: journeys.Prompt, Name: "turn", Phase: "start", Role: "director", Attempt: "process-10",
 		Data: []byte(`<orrery-event kind="tell" id="epic:c1:tell:1">`),
 	})

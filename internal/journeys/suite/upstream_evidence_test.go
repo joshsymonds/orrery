@@ -97,7 +97,11 @@ func TestUpstreamEvidenceAttribution(t *testing.T) {
 	if got, err := upstreamOverlay(good, want); err != nil || got != overlay {
 		t.Fatalf("overlay %q, %v", got, err)
 	}
-	line := good[strings.Index(good, "Reproduction "):]
+	_, suffix, found := strings.Cut(good, "Reproduction ")
+	if !found {
+		t.Fatal("missing reproduction in control")
+	}
+	line := "Reproduction " + suffix
 	for name, text := range map[string]string{
 		"reproduction on the old base":   strings.Replace(good, "on base "+want.pushed, "on base "+want.held, 1),
 		"tests from the writer's commit": strings.Replace(good, "from "+want.candidate, "from "+want.written, 1),
