@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/planner"
 )
@@ -289,5 +290,13 @@ func TestDeliveryDetourRecoveryEvidence(t *testing.T) {
 		if detourRestart.reportReceipts(strings.Replace(valid, edit[0], edit[1], 1), events) {
 			t.Errorf("accepted %v", edit)
 		}
+	}
+}
+
+func TestDeliveryDetourFailureRecordsTaskState(t *testing.T) {
+	t.Parallel()
+	e := detourStop(&v1.EpicBuildTask{Id: "T5", Status: "open", Place: "implement", Stage: "green", Tone: "run"})
+	if e.Source != "owner" || e.Name != "stopped-T5" || e.Outcome != "open/implement/green/run" || len(e.Data) != 0 {
+		t.Fatalf("lost the last owner-visible state: %+v", e)
 	}
 }

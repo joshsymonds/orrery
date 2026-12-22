@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
@@ -170,6 +171,7 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 			e.Name == "combined" && e.Source == "director"
 	})
 	if err != nil || e.Name != "combined" {
+		w.recordStop(ctx, rec)
 		return errors.New("report delivery failed before fulfillment")
 	}
 	if err := w.rt.readTranscript(ctx, rec); err != nil {
@@ -446,4 +448,26 @@ func (w *detour) restartWithReceipts(ctx context.Context, t *turn) error {
 		moveFact(t, phase, "")
 	}
 	return nil
+}
+
+// On failure only, take one bounded owner snapshot before the private
+// controller is torn down. Commands alone cannot tell which Task is held.
+func (w *detour) recordStop(ctx context.Context, rec journeys.Recorder) {
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	tasks, err := w.tasks(read)
+	if err != nil {
+		rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "stopped-tasks", Outcome: "unavailable"})
+		return
+	}
+	for _, task := range tasks {
+		rec.Emit(detourStop(task))
+	}
+}
+
+func detourStop(task *v1.EpicBuildTask) journeys.Event {
+	return journeys.Event{
+		Source: "owner", Kind: journeys.Protocol, Name: "stopped-" + task.GetId(),
+		Outcome: strings.Join([]string{task.GetStatus(), task.GetPlace(), task.GetStage(), task.GetTone()}, "/"),
+	}
 }
