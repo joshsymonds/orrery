@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 )
@@ -56,59 +56,32 @@ const ledgerLinksSQL = `SELECT r.id,r.text,COALESCE(l.task,0),COALESCE(l.contrib
  UNION ALL SELECT task,requirement,true FROM epic_task_contributes WHERE epic=$1) l ON l.requirement=r.id
  WHERE r.epic=$1 ORDER BY r.position,l.task`
 
-// readLedgerLinks gives a live row its claims and their task links in one read. The caller's full row already has them.
-func readLedgerLinks(ctx context.Context, tx *sql.Tx, row *ChangeRow) (err error) {
-	rows, err := tx.QueryContext(ctx, ledgerLinksSQL, row.ID)
+// readLinks fills the index directly from one ordered query. Task receipts
+// are shared across claims and never copied into each Requirement.
+func (l *DeliveryLedger) readLinks(ctx context.Context, tx *sql.Tx, change string) (err error) {
+	rows, err := tx.QueryContext(ctx, ledgerLinksSQL, change)
 	if err != nil {
 		return fmt.Errorf("list requirement links: %w", err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); err == nil && closeErr != nil {
-			err = fmt.Errorf("close requirement links: %w", closeErr)
-		}
-	}()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
-		var r ChangeRequirement
-		var seq int64
-		var contributes bool
-		if err = rows.Scan(&r.ID, &r.Text, &seq, &contributes); err != nil {
+		var r LedgerRequirement
+		var link LedgerLink
+		if err = rows.Scan(&r.ID, &r.Claim, &link.Task, &link.Contributes); err != nil {
 			return fmt.Errorf("read requirement link: %w", err)
 		}
-		if n := len(row.Requirements); n == 0 || row.Requirements[n-1].ID != r.ID {
-			row.Requirements = append(row.Requirements, r)
+		if n := len(l.Requirements); n == 0 || l.Requirements[n-1].ID != r.ID {
+			l.Requirements = append(l.Requirements, r)
 		}
-		i := slices.IndexFunc(row.Tasks, func(task ChangeTask) bool { return task.Seq == seq })
-		switch {
-		case i < 0:
-		case contributes:
-			row.Tasks[i].Contributes = append(row.Tasks[i].Contributes, r.ID)
-		default:
-			row.Tasks[i].Requirements = append(row.Tasks[i].Requirements, r.ID)
+		if link.Task != 0 {
+			last := &l.Requirements[len(l.Requirements)-1]
+			last.Tasks = append(last.Tasks, link)
 		}
 	}
 	if err = rows.Err(); err != nil {
 		return fmt.Errorf("read requirement links: %w", err)
 	}
 	return nil
-}
-
-// ledgerOf arranges change's observations. receipts holds the latest engine capture under each receipt path.
-func ledgerOf(change ChangeRow, receipts map[string]LedgerReceipt) DeliveryLedger {
-	ledger := DeliveryLedger{Candidate: change.Candidate, Tasks: make(map[int64]LedgerTask, len(change.Tasks))}
-	for _, r := range change.Requirements {
-		entry := LedgerRequirement{ID: r.ID, Claim: r.Text}
-		for _, task := range change.Tasks {
-			owns := slices.Contains(task.Requirements, r.ID)
-			if owns || slices.Contains(task.Contributes, r.ID) {
-				entry.Tasks = append(entry.Tasks, LedgerLink{Task: task.Seq, Contributes: !owns})
-			}
-		}
-		ledger.Requirements = append(ledger.Requirements, entry)
-	}
-	for _, task := range change.Tasks {
-		ledger.Tasks[task.Seq] = ledgerTaskOf(task, receipts)
-	}
-	return ledger
 }
 
 func ledgerTaskOf(task ChangeTask, receipts map[string]LedgerReceipt) LedgerTask {

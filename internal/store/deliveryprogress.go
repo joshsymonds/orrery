@@ -112,7 +112,7 @@ func (s *Store) deliveryProgress(
 			break
 		}
 	}
-	if err = p.read(ctx, tx, change); err != nil {
+	if err = p.read(ctx, tx, change, live); err != nil {
 		return DeliveryProgress{}, errors.Join(fmt.Errorf("progress for %s: %w", change.ID, err), tx.Rollback())
 	}
 	if err = tx.Commit(); err != nil {
@@ -124,7 +124,7 @@ func (s *Store) deliveryProgress(
 const progressAgreementSQL = `SELECT contract,version,revision FROM delivery_changes
  WHERE change_id=$1 ORDER BY revision DESC LIMIT 1`
 
-func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRow) error {
+func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRow, live bool) error {
 	err := tx.QueryRowContext(ctx, progressAgreementSQL, p.Change).Scan(&p.Contract, &p.Version, &p.Plan)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read agreement link: %w", err)
@@ -147,12 +147,18 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 	if opErr := p.readTasks(ctx, tx, change); opErr != nil {
 		return opErr
 	}
-	receipts, err := p.readReceipts(ctx, tx, change.Tasks)
+	receipts, err := p.readReceipts(ctx, tx, change.Tasks, live)
 	if err != nil {
 		return err
 	}
-	p.Ledger = ledgerOf(change, receipts)
-	return nil
+	if !live {
+		return nil
+	}
+	p.Ledger = DeliveryLedger{Candidate: change.Candidate, Tasks: make(map[int64]LedgerTask, len(change.Tasks))}
+	for _, task := range change.Tasks {
+		p.Ledger.Tasks[task.Seq] = ledgerTaskOf(task, receipts)
+	}
+	return p.Ledger.readLinks(ctx, tx, change.ID)
 }
 
 // An edge in a Plan is not a live wait. The dependent must still be held
@@ -431,9 +437,9 @@ type progressCapture struct {
 
 // readReceipts returns the latest red and green capture of each proof by receipt path.
 func (p *DeliveryProgress) readReceipts(
-	ctx context.Context, tx *sql.Tx, tasks []ChangeTask,
+	ctx context.Context, tx *sql.Tx, tasks []ChangeTask, live bool,
 ) (_ map[string]LedgerReceipt, err error) {
-	wanted, err := p.captureInputs(tasks)
+	wanted, err := p.captureInputs(tasks, live)
 	if err != nil || len(wanted) == 0 {
 		return nil, err
 	}
@@ -508,11 +514,11 @@ func (p *DeliveryProgress) recordJudged(task ChangeTask) {
 	}
 }
 
-func (p *DeliveryProgress) captureInputs(tasks []ChangeTask) ([]progressCapture, error) {
+func (p *DeliveryProgress) captureInputs(tasks []ChangeTask, live bool) ([]progressCapture, error) {
 	wanted := make([]progressCapture, 0, 2*len(tasks))
 	for _, task := range tasks {
 		switch {
-		case task.Status != taskDone && task.Status != taskOpen:
+		case task.Status != taskDone && (!live || task.Status != taskOpen):
 			continue
 		case !task.OrdinaryCaptures():
 			if task.Status == taskDone && task.Build.Revision != "" {
@@ -523,7 +529,7 @@ func (p *DeliveryProgress) captureInputs(tasks []ChangeTask) ([]progressCapture,
 		for _, side := range []struct{ phase, revision string }{
 			{evidence.PhaseRed, task.Build.Base}, {evidence.PhaseGreen, task.Build.Revision},
 		} {
-			if side.revision == "" {
+			if side.revision == "" || (!live && side.phase == evidence.PhaseRed) {
 				continue
 			}
 			captures, err := task.phaseCaptures(side.phase, side.revision)

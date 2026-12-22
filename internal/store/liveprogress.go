@@ -38,10 +38,7 @@ func readProgressInputs(ctx context.Context, tx *sql.Tx, row *ChangeRow) error {
 		return fmt.Errorf("decode progress questions: %w", err)
 	}
 	row.OpenQuestions = countOpenQuestions(row.Questions)
-	if err = readProgressTasks(ctx, q, row); err != nil {
-		return err
-	}
-	return readLedgerLinks(ctx, tx, row)
+	return readProgressTasks(ctx, q, row)
 }
 
 func readProgressTasks(ctx context.Context, q *sqlcgen.Queries, row *ChangeRow) error {

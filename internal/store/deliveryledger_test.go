@@ -69,11 +69,14 @@ func TestLedgerJudgedRuns(t *testing.T) {
 	}
 	split := ChangeTask{Seq: 2, Status: TaskSplit, Contributes: []string{"R2"}}
 	open := ChangeTask{Seq: 3, Status: taskOpen, Contributes: []string{"R2"}, Evidence: item}
-	p := DeliveryProgress{Ledger: ledgerOf(ChangeRow{
-		Candidate:    "assembled",
-		Requirements: []ChangeRequirement{{ID: "R1", Text: "First"}, {ID: "R2", Text: "Second"}},
-		Tasks:        []ChangeTask{task, split, open},
-	}, nil)}
+	p := DeliveryProgress{Ledger: DeliveryLedger{Candidate: "assembled", Requirements: []LedgerRequirement{
+		{ID: "R1", Claim: "First", Tasks: []LedgerLink{{Task: 1}}},
+		{
+			ID:    "R2",
+			Claim: "Second",
+			Tasks: []LedgerLink{{Task: 1}, {Task: 2, Contributes: true}, {Task: 3, Contributes: true}},
+		},
+	}, Tasks: map[int64]LedgerTask{1: ledgerTaskOf(task, nil), 2: ledgerTaskOf(split, nil), 3: ledgerTaskOf(open, nil)}}}
 	got := strings.Join(p.LedgerLines(), "\n")
 	for _, want := range []string{
 		"Assembled candidate: assembled",
@@ -86,5 +89,21 @@ func TestLedgerJudgedRuns(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("ledger lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestPlannerProgressOmitsOwnerLedger(t *testing.T) {
+	t.Parallel()
+	s := plannedOrdinaryEpic(t)
+	row, err := s.Epic(t.Context(), ordinaryEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.DeliveryProgress(t.Context(), row, ordinaryAt(100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Ledger.Tasks != nil || len(p.LedgerLines()) != 0 {
+		t.Error("planner assembled an unused owner ledger")
 	}
 }
