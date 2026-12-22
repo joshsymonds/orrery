@@ -146,6 +146,7 @@ func (r *Runner) assessTaskProof(
 	if previous := pendingAssessment(*view); previous != nil {
 		ctx = enginehost.WithTaskAssessment(ctx, previous)
 	}
+	req.IdentifyAfter = pendingIdentification(*view)
 	err := r.proofStages.RequireSolution(ctx, req, plan)
 	if err == nil {
 		return nil
@@ -164,9 +165,22 @@ func solutionError(ctx context.Context, view *View, req enginehost.TaskProofRequ
 	}
 	// Identification happens before the witness stage is frozen. A concrete
 	// question belongs to the planner. An unavailable service has no answer.
-	_, ambiguous := errors.AsType[*enginehost.ClaimIdentificationError](err)
-	_, failed := errors.AsType[*enginehost.WitnessStepError](err)
+	question, ambiguous := errors.AsType[*enginehost.ClaimIdentificationError](err)
+	step, failed := errors.AsType[*enginehost.WitnessStepError](err)
 	if (ambiguous || failed) && ctx.Err() == nil {
+		if identificationReceipt(*view) {
+			if ambiguous {
+				view.identifyAfter = question.Step
+			} else {
+				view.identifyAfter = step.Step
+			}
+		}
+		if view.identifyAfter != "" {
+			view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
+				"retry_task asks for a fresh identification on check %s without another capture or writer.",
+				req.Task, req.Candidate, err, req.Run)
+			return nil
+		}
 		view.proofPark = fmt.Sprintf("%s at %s: %v. change_approach can clarify the witness. "+
 			"retry_task repeats this capture and asks for a fresh identification. The writer gate is retained.",
 			req.Task, req.Candidate, err)
@@ -208,6 +222,25 @@ func onlyAssessmentErrors(err error) bool {
 	}
 	_, ok := errors.AsType[*enginehost.TaskAssessmentError](err)
 	return ok
+}
+
+func identificationReceipt(view View) bool {
+	return view.Task.Build.Stage == StageGreen && view.ordinaryCheck != nil &&
+		view.Task.MatchesCapture(view.Epic, *view.ordinaryCheck)
+}
+
+func identificationKey(view View) string {
+	return noVerdictKey(view, "witness identification", view.ordinaryCheck.ID, view.Task.Build.Base)
+}
+
+// A parked identification made no assertion about the candidate. Retain the
+// receipt, but let a planner retry ask again after the exact unanswered step.
+func pendingIdentification(view View) string {
+	if !identificationReceipt(view) || view.Task.Build.NoVerdicts == "" {
+		return ""
+	}
+	step, _ := repeatOf(view.Task.Build.NoVerdicts, identificationKey(view))
+	return step
 }
 
 func assessmentRun(view View) string {

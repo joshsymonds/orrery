@@ -776,7 +776,7 @@ const claimFields = "assertion tests literal basis"
 // ClaimIdentificationError reports a final verifier response
 // requiring a planner decision. Transient transport errors stay resumable.
 type ClaimIdentificationError struct {
-	Reason string
+	Step, Reason string
 }
 
 func (e *ClaimIdentificationError) Error() string {
@@ -850,7 +850,7 @@ func (m ProofModel) IdentifyClaim(
 		return nil, "", err
 	}
 	if gap := answer.claimGap(item); gap != "" {
-		return nil, "", &ClaimIdentificationError{Reason: fmt.Sprintf(
+		return nil, "", &ClaimIdentificationError{Step: answer.step, Reason: fmt.Sprintf(
 			"task %s slot %d: %s. %s", receiver.Task, receiver.GetSlot(), gap, answer.Reason,
 		)}
 	}

@@ -16,15 +16,21 @@ import (
 // WitnessStepID binds the identification to the inputs before a claim exists.
 // The step row survives the interval between the model return and either
 // preparing the witness or parking the task. Neither outcome is proof credit.
-func (m ProofModel) WitnessStepID(inputs proof.ActivationSpec, receiver *v1.ProofRecord_Consumer) (string, error) {
+func (m ProofModel) WitnessStepID(
+	inputs proof.ActivationSpec, receiver *v1.ProofRecord_Consumer, after string,
+) (string, error) {
 	activation, err := proof.FreezeActivation(inputs)
 	if err != nil {
 		return "", fmt.Errorf("freeze witness inputs: %w", err)
 	}
 	// Pin the substantive question, excluding volatile proof index entries and session tokens.
-	return identificationID(strings.Join([]string{
+	id := identificationID(strings.Join([]string{
 		activation.Key(), m.Start.Agent, m.Start.Role, m.Start.Workspace, m.claimQuestion(receiver), claimFields,
-	}, "\x00")), nil
+	}, "\x00"))
+	if after != "" {
+		id = identificationID(id + "\x00after\x00" + after)
+	}
+	return id, nil
 }
 
 func identificationID(input string) string {

@@ -76,7 +76,8 @@ func implementerCheck(_ context.Context, value json.RawMessage) []string {
 // a parked build waits until the epic is unparked or the park of its own task is released. A waiting build waits until
 // the tasks it waits for are integrated (decideWait), and an asked build until its question is answered (decideAsked).
 // A planner retry clears past decisions and no verdicts, except a rejected assessment whose diagnostic must reach
-// the verifier on the same receipt. A task whose try waits for its change of approach before its first unit (approachAwaited),
+// the verifier on the same receipt or an unresolved identification of that receipt.
+// A task whose try waits for its change of approach before its first unit (approachAwaited),
 // and a task with a checking version moves to red before its implementer (checkingDue). A unit an
 // infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). An ordinary red or green
 // unit is decided by its engine-run capture (decideOrdinary). Every other build is decided by its stage (decideStage).
@@ -97,7 +98,7 @@ func Decide(view View) Action {
 			return Action{Kind: ActNone}
 		}
 		build.Decided = ""
-		if pendingAssessment(view) != nil {
+		if pendingAssessment(view) != nil || pendingIdentification(view) != "" {
 			build.Held = ""
 			return Action{Kind: ActMove, Next: build}
 		}
@@ -152,6 +153,8 @@ func decideStagedProof(view View) Action {
 		build.NoVerdicts = ""
 		if build.Stage == StageRed && view.ordinaryCheck != nil {
 			build.NoVerdicts = withSeen("", view.ordinaryCheck.ID, baselineRefusalKey(view))
+		} else if view.identifyAfter != "" {
+			build.NoVerdicts = withSeen("", view.identifyAfter, identificationKey(view))
 		}
 		build.Held = HeldParked
 		return Action{Kind: ActPark, Next: build, Reason: view.proofPark}
