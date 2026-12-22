@@ -83,6 +83,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		dialog("dropped-stream"),
 		dialog("misdelivery"),
 	}
+	all = append(all, mixedCases()...)
 	all = slices.Concat(all, routes(), partitionCases(), contentionCases(), legacyRoute(historicalReviewer))
 	for i := range all {
 		if slices.Contains(all[i].Groups, "fleet") {

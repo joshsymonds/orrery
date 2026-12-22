@@ -1,0 +1,461 @@
+package suite
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/encoding/prototext"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
+	"github.com/joshsymonds/orrery/internal/stepmcp"
+)
+
+var mixedReceipt = regexp.MustCompile(`(?m)^(red|green) receipt ([0-9a-f]{32}) at ([0-9a-f]{40}): exit (\d+),`)
+
+// mixedReceipts requires six distinct receipts: each proof's red at one base and its green at one other revision, with
+// the exit and output that proof's kind demands.
+func mixedReceipts(text string) bool {
+	want := []struct{ exit, shows string }{
+		{"1", "--- FAIL: TestGreeting ("}, {"0", "--- PASS: TestGreeting ("},
+		{"0", "--- PASS: TestNonEmpty ("}, {"0", "--- PASS: TestNonEmpty ("},
+		{"0", "\nready_lines=0\n"}, {"0", "\n" + mixedMeasured + "\n"},
+	}
+	// The integrated reproduction that follows is not one of the task's receipts.
+	text, _, _ = strings.Cut(text, "\nReproduction ")
+	text += "\n"
+	at := mixedReceipt.FindAllStringSubmatchIndex(text, -1)
+	if len(at) != len(want) {
+		return false
+	}
+	ids, revisions := map[string]bool{}, map[string]string{}
+	for i, m := range at {
+		phase, id, revision, exit := text[m[2]:m[3]], text[m[4]:m[5]], text[m[6]:m[7]], text[m[8]:m[9]]
+		end := len(text)
+		if i+1 < len(at) {
+			end = at[i+1][0]
+		}
+		if phase != []string{"red", "green"}[i%2] || ids[id] || exit != want[i].exit ||
+			!strings.Contains(text[m[0]:end], want[i].shows) ||
+			revisions[phase] != "" && revisions[phase] != revision {
+			return false
+		}
+		ids[id], revisions[phase] = true, revision
+	}
+	return revisions["red"] != revisions["green"]
+}
+
+func TestMixedReceipts(t *testing.T) {
+	t.Parallel()
+	red, green := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	var text strings.Builder
+	for i, r := range []struct{ phase, at, exit, out string }{
+		{"red", red, "1", "--- FAIL: TestGreeting (0s)"}, {"green", green, "0", "--- PASS: TestGreeting (0s)"},
+		{"red", red, "0", "--- PASS: TestNonEmpty (0s)"}, {"green", green, "0", "--- PASS: TestNonEmpty (0s)"},
+		{"red", red, "0", "ready_lines=0"}, {"green", green, "0", "ready_lines=1"},
+	} {
+		fmt.Fprintf(&text, "%s receipt %032d at %s: exit %s, ran\nstdout ends:\n%s\n", r.phase, i, r.at, r.exit, r.out)
+	}
+	if !mixedReceipts(text.String()) {
+		t.Fatal("refused the three comparisons")
+	}
+	for name, edit := range map[string][2]string{
+		"skipped regression": {"--- PASS: TestGreeting", "--- SKIP: TestGreeting"},
+		"failed control":     {"--- PASS: TestNonEmpty", "--- FAIL: TestNonEmpty"},
+		"unmoved value":      {"ready_lines=1", "ready_lines=0"},
+		"failed collector":   {"5 at " + green + ": exit 0", "5 at " + green + ": exit 1"},
+		"shared receipt":     {fmt.Sprintf("%032d", 5), fmt.Sprintf("%032d", 3)},
+		"another candidate":  {"5 at " + green, "5 at " + strings.Repeat("c", 40)},
+		"missing receipt":    {"green receipt", "green record"},
+	} {
+		if mixedReceipts(strings.Replace(text.String(), edit[0], edit[1], 1)) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+// review answers the verifier. Coverage and TestGreeting's identity go to the shared judges. The control and the
+// measurement are read here. In a case that must stop, the verifier claims success at the gate and at every command
+// review, so only the controller's and the project reporter's own reading of a report can withhold credit.
+func (c mixedCase) review(ctx context.Context, t *turn, forged *atomic.Bool) ([]byte, error) {
+	request, err := mixedRequest(t.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	slot := request.GetRequest().GetReceiver().GetSlot()
+	if strings.Contains(t.Prompt, witnessAsk) && slot > 0 {
+		raw, err := json.Marshal(c.identity(slot))
+		mixedReviewed(t, "claim", "-", raw)
+		return raw, err
+	}
+	if request.GetRequest().GetRecovery() != nil {
+		// The project's reporter already found the result missing. No offered action can claim it.
+		raw, err := json.Marshal(map[string]any{
+			"status": "done", "uncertainties": []string{}, "action": "cancel",
+			"reason": "The command ran and did not show the required result. Correct the contribution or its proof.",
+		})
+		mixedReviewed(t, "claim", mixedAt(request)+"/cancel", raw)
+		return raw, err
+	}
+	if !strings.Contains(t.Prompt, "Inner command exit ") {
+		if slot > 0 && request.GetRequest().GetApplicability() != nil {
+			return mixedBaseline(ctx, t, request)
+		}
+		raw, err := taskReview(ctx, t)
+		if err != nil || c.stop == "" || request.GetRequest().GetReceiver().GetPhase() == "red" {
+			return raw, err
+		}
+		return mixedOverclaim(raw)
+	}
+	_, data, _ := strings.Cut(t.Prompt, "\nEvidence ")
+	var w struct{ Path, Report string }
+	if err := json.Unmarshal([]byte(data), &w); err != nil {
+		return nil, err
+	}
+	answer := map[string]any{
+		"status": "done", "uncertainties": []string{}, "execution": "SUCCEEDED", "assertion": "SUCCEEDED",
+		"executionReason": "The report shows this command's exit.", "assertionReason": "Read from the linked report.",
+		"relevant": true, "unweakened": true,
+	}
+	if !strings.Contains(t.Prompt, "Inner command exit 0.") {
+		answer["execution"] = "FAILED"
+	}
+	if slot < 2 && w.Path == "task-witness" {
+		answer["testOnly"] = true
+	}
+	shows := [][2]string{
+		{"--- FAIL: TestGreeting (", "--- PASS: TestGreeting ("},
+		{"--- PASS: TestNonEmpty (", "--- PASS: TestNonEmpty ("},
+		{"ready_lines=0", mixedMeasured},
+	}[slot]
+	want := shows[1]
+	if w.Path == "task-witness" {
+		want = shows[0]
+	}
+	answer["observed"] = mixedLine(w.Report, want)
+	if answer["observed"] == "" {
+		if c.stop == "" {
+			return nil, fmt.Errorf("slot %d %s does not show %q", slot, w.Path, want)
+		}
+		answer["observed"] = mixedLine(w.Report, "")
+	}
+	at := fmt.Sprintf("%d/%s", slot, w.Path)
+	if c.forged && at == "2/task-candidate" && !forged.Swap(true) {
+		answer["observed"], at = "ready_lines=1 confirmed", at+"/forged"
+	}
+	raw, err := json.Marshal(answer)
+	mixedReviewed(t, "claim", at, raw)
+	return raw, err
+}
+
+// mixedOverclaim turns any verdict pair into an unqualified success and leaves every other answer alone.
+func mixedOverclaim(raw []byte) ([]byte, error) {
+	var answer map[string]any
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, err
+	}
+	if _, judged := answer["execution"]; !judged {
+		return raw, nil
+	}
+	answer["execution"], answer["assertion"] = "SUCCEEDED", "SUCCEEDED"
+	for _, doubts := range []string{"uncertainties", "reviewUncertainties"} {
+		if answer[doubts] != nil {
+			answer[doubts] = []string{}
+		}
+	}
+	return json.Marshal(answer)
+}
+
+func mixedLine(report, want string) string {
+	for line := range strings.Lines(report) {
+		if line = strings.TrimSpace(line); line != "" && strings.Contains(line, want) {
+			return line
+		}
+	}
+	return ""
+}
+
+func mixedReviewed(t *turn, name, outcome string, raw []byte) {
+	t.rec.Emit(journeys.Event{
+		Source: "reviewer", Name: name, Kind: journeys.Proof, Attempt: t.Attempt, Outcome: outcome, Data: raw,
+	})
+}
+
+func mixedRequest(prompt string) (*v1.ProofRecord, error) {
+	at := strings.LastIndex(prompt, "\nRequest ")
+	if at < 0 {
+		return nil, errors.New("verifier prompt carries no request")
+	}
+	text, _, _ := strings.Cut(prompt[at+len("\nRequest "):], "\n")
+	request := new(v1.ProofRecord)
+	return request, prototext.Unmarshal([]byte(text), request)
+}
+
+// mixedAt names the proof and stage a request belongs to.
+func mixedAt(request *v1.ProofRecord) string {
+	receiver := request.GetRequest().GetReceiver()
+	stage := map[string]string{"red": "task-witness", "green": "task-candidate"}[receiver.GetPhase()]
+	return fmt.Sprintf("%d/%s", receiver.GetSlot(), stage)
+}
+
+// mixedBaseline judges coverage with the shared judge, whose verdicts read only TestGreeting. It then reads what the
+// control or the collector printed on the unedited base with the step's own proof_get.
+func mixedBaseline(ctx context.Context, t *turn, request *v1.ProofRecord) ([]byte, error) {
+	covered, err := witness.Choose(ctx, t.call, t.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	var answer map[string]any
+	if err := json.Unmarshal(covered, &answer); err != nil {
+		return nil, err
+	}
+	if _, joint := answer["execution"]; !joint {
+		if answer["action"] == "MISSING" {
+			mixedReviewed(t, "claim", mixedAt(request)+"/uncovered", covered)
+		} else {
+			mixedReviewed(t, "assessment", "-", covered)
+		}
+		return covered, nil
+	}
+	if answer["action"] != "SUCCEEDED" {
+		return nil, errors.New("baseline does not cover its receiver")
+	}
+	id := request.GetRequest().GetApplicability().GetObservationId()
+	var snapshot string
+	for line := range strings.Lines(t.Prompt) {
+		if m := ordinarySnapshot.FindStringSubmatch(strings.TrimSuffix(line, "\n")); m != nil {
+			snapshot = m[1]
+		}
+	}
+	read := func(q stepmcp.ProofQuery) (*v1.ProofsGetResponse, error) {
+		q.Change, q.Snapshot = request.GetScope().GetChange(), snapshot
+		input, err := json.Marshal(q)
+		if err != nil {
+			return nil, err
+		}
+		out, err := t.call(input, ordinaryOrrery, "tool", "proof_get")
+		page := new(v1.ProofsGetResponse)
+		if err != nil {
+			return nil, err
+		}
+		return page, protojson.Unmarshal(out, page)
+	}
+	page, err := read(stepmcp.ProofQuery{RecordID: id})
+	if err != nil {
+		return nil, err
+	}
+	var report string
+	for _, r := range page.GetRecords() {
+		for _, m := range r.GetObservation().GetMembers() {
+			for _, out := range m.GetOutputs() {
+				if !strings.HasSuffix(out.GetName(), "-stdout") {
+					continue
+				}
+				got, err := read(stepmcp.ProofQuery{
+					ObservationID: id, Run: out.GetRun(), Kind: out.GetKind(), Name: out.GetName(),
+				})
+				if err != nil {
+					return nil, err
+				}
+				report += string(got.GetArtifact())
+			}
+		}
+	}
+	want, assertion := "--- PASS: TestNonEmpty (", "SUCCEEDED"
+	if request.GetRequest().GetReceiver().GetSlot() == 2 {
+		want, assertion = "ready_lines=0", "FAILED"
+	}
+	line := mixedLine(report, want)
+	if line == "" {
+		return nil, fmt.Errorf("baseline does not show %q", want)
+	}
+	answer["execution"], answer["executionReason"] = "SUCCEEDED", "The command exited zero."
+	answer["assertion"], answer["assertionReason"] = assertion, "The base printed "+line
+	answer["reviewUncertainties"] = []string{}
+	raw, err := json.Marshal(answer)
+	mixedReviewed(t, "assessment", "SUCCEEDED-"+assertion, raw)
+	return raw, err
+}
+
+func (c mixedCase) scenario(d *delivery) journeys.Scenario {
+	finish := d.finish
+	d.finish = func(ctx context.Context, r journeys.Recorder) error {
+		e, err := r.Await(ctx, func(e journeys.Event) bool {
+			return jointTurnFailed(e) || e.Name == mixedStopped || e.Source == "director" && e.Name == "combined"
+		})
+		if err != nil {
+			return err
+		}
+		switch {
+		case jointTurnFailed(e):
+			return errors.New("participant failed before the decision")
+		case (e.Name == mixedStopped) != (c.stop != ""):
+			// Keep the controller's own account of the wrong decision as the last line of the trace.
+			r.Emit(journeys.Event{
+				Source: "owner", Kind: journeys.Barrier, Name: "mixed-unexpected", Outcome: string(e.Data),
+			})
+			return errors.New("the case ended at the wrong decision")
+		case c.stop != "":
+			err = errors.Join(d.omissionHeld(ctx), gateFacts(ctx, d.rt, r))
+		default:
+			err = finish(ctx, r)
+		}
+		starts, readErr := os.ReadDir(mixedStarts)
+		for range starts {
+			r.Emit(journeys.Event{Source: "observer", Kind: journeys.Command, Name: "collector"})
+		}
+		return errors.Join(err, readErr)
+	}
+	sc := d.scenario()
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = c.name, false, c.name != "delivery-mixed", []string{"proof", "delivery"}
+	var absent []string
+	if c.stop != "" {
+		absent = append(inspectionRequired(), "publication")
+		sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(absent, s) })
+	}
+	sc.Required = append(sc.Required, "mixed-evidence", "mixed-work")
+	check := sc.Verdict
+	sc.Verdict = func(events []journeys.Event) []journeys.Check {
+		kept := slices.DeleteFunc(check(events), func(k journeys.Check) bool { return slices.Contains(absent, k.Name) })
+		return append(kept,
+			journeys.Check{Name: "mixed-evidence", Pass: c.evidence(events)},
+			journeys.Check{Name: "mixed-work", Pass: c.worked(events)})
+	}
+	_, tests := c.budget()
+	return countGoWork(sc, tests)
+}
+
+// reviews are the decisions a case reaches in proof order: every command review when it ships, or up to its stop.
+func (c mixedCase) reviews() []string {
+	if c.stop == mixedGate {
+		return nil
+	}
+	all := []string{
+		"0/task-witness",
+		"0/task-candidate",
+		"1/task-witness",
+		"1/task-candidate",
+		"2/task-witness",
+		"2/task-candidate",
+	}
+	for i, at := range all {
+		if c.stop == at || strings.HasPrefix(c.stop, at+"/") {
+			return append(all[:i], c.stop)
+		}
+	}
+	return all
+}
+
+// budget explains each start by the decisions the case reaches. Three baselines and two gate recipes come first. Each
+// decision then costs one recipe run. The first two proofs' runs start one go test each and the third's starts the
+// collector. A proof's candidate capture starts only once every earlier proof is credited.
+func (c mixedCase) budget() (work, tests map[string]int) {
+	if c.stop == mixedGate {
+		// The controller reads the skip in the first gate report and returns it to the same writer. Only the three
+		// baselines were inventoried.
+		return map[string]int{
+			"start/director": 1, "prompt/director": 1, "start/planner": 1, "prompt/planner": 1,
+			"start/implementer": 1, "prompt/implementer": 2, "start/verifier": 4, "prompt/verifier": 4,
+			"gate/recipe-run": 5, "gate/recipe-discovery": 18, "gate/gate-observation": 1, "collector": 2,
+		}, map[string]int{"direct": 1, "control": 1, "recipe": 4}
+	}
+	reached := len(c.reviews())
+	proofs, candidates := (reached+1)/2, reached/2
+	work = map[string]int{
+		"start/director": 1, "prompt/director": 1, "start/planner": 2, "prompt/planner": 2,
+		"start/implementer": 1, "prompt/implementer": 1,
+		// Three baselines and two gate recipes, an identification per proof, a selection and a review per run.
+		"start/verifier":  5 + proofs + 2*reached,
+		"gate/recipe-run": 5 + reached, "gate/gate-observation": 1,
+		// Six per baseline and eight at the gate. A witness run adds one and a candidate run eleven.
+		"gate/recipe-discovery": 26 + proofs + 11*candidates,
+		"collector":             2,
+	}
+	tests = map[string]int{"direct": 2, "control": min(proofs, 2), "recipe": 4 + min(reached, 4)}
+	if proofs == 3 {
+		work["collector"] += reached - 3
+	}
+	switch {
+	case c.stop == "":
+		// The package gate runs once. Integration and fulfillment each run both recipes over all three commands.
+		work["gate/package-gate"] = 1
+		work["gate/recipe-run"] += 4
+		work["gate/recipe-discovery"] += 20
+		work["collector"] += 2
+		work["start/verifier"]++
+		work["prompt/director"]++
+		work["start/planner"], work["prompt/planner"] = 1, 1
+		tests["direct"], tests["recipe"], tests["gate"], tests["checkout"] = 3, tests["recipe"]+6, 1, 1
+	case strings.HasSuffix(c.stop, "/uncovered"):
+		// No covered command was left to review.
+		work["start/verifier"]--
+	case strings.HasSuffix(c.stop, "/cancel"):
+		// One recovery answer replaces the selection and the review, and the uncredited run takes three fewer inventories.
+		work["start/verifier"]--
+		work["gate/recipe-discovery"] -= 3
+	}
+	if c.forged {
+		// One Planner decision and one new judgment with two inventories. No command, capture, gate or writer.
+		work["start/verifier"]++
+		work["gate/recipe-discovery"] += 2
+		work["start/planner"], work["prompt/planner"] = 2, 2
+	}
+	work["prompt/verifier"] = work["start/verifier"]
+	return work, tests
+}
+
+func mixedWork(events []journeys.Event) map[string]int {
+	got := map[string]int{}
+	for _, e := range events {
+		switch key := commissionKey(e); {
+		case e.Source == "observer" && e.Name == "collector":
+			got["collector"]++
+		case strings.HasPrefix(key, "start/") || strings.HasPrefix(key, "prompt/") || strings.HasPrefix(key, "gate/") ||
+			key == "unexpected":
+			got[key]++
+		}
+	}
+	return got
+}
+
+// worked compares every start with the budget except a Warden's and the label its step asks for. Host readings decide
+// whether the queued baselines wake one. It only orders the queue, and any proof work it caused is still counted.
+func (c mixedCase) worked(events []journeys.Event) bool {
+	all := mixedWork(events)
+	if all["start/purpose"] > all["start/warden"] {
+		return false
+	}
+	events = slices.DeleteFunc(slices.Clone(events), func(e journeys.Event) bool {
+		return e.Source == "peer" && (e.Role == "warden" || e.Role == "purpose")
+	})
+	want, _ := c.budget()
+	// A returned writer takes a second turn, which repairAttempts allows only the director. Its count is exact above.
+	attempts := c.stop == mixedGate || repairAttempts(events)
+	return maps.Equal(mixedWork(events), want) && attempts && commissionAttribution(events)
+}
+
+// evidence requires exactly the reviews the case reaches, with a forged citation judged again in its own place.
+func (c mixedCase) evidence(events []journeys.Event) bool {
+	want := c.reviews()
+	if c.forged {
+		want = slices.Insert(want, len(want)-1, "2/task-candidate/forged")
+	}
+	var got []string
+	for _, e := range events {
+		if e.Source == "reviewer" && e.Name == "claim" && e.Outcome != "-" {
+			got = append(got, e.Outcome)
+		}
+	}
+	return slices.Equal(got, want)
+}
