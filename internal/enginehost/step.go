@@ -396,6 +396,10 @@ type Steps struct {
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
 	closing   chan struct{}
 	closeOnce sync.Once
+	// startsEnded closes at EndStarts, once, under startsOnce, and bounds the cleanup of a start that failed. The flow's
+	// drives make starts, and orreryd's shutdown waits for them before Close, so closing would come too late to end it.
+	startsEnded chan struct{}
+	startsOnce  sync.Once
 	// purposes counts the purpose calls under way, which Close waits for. A call is added under mu, and only while
 	// closing is open (see askStepPurpose).
 	purposes sync.WaitGroup
@@ -474,6 +478,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 	steps.metrics = cfg.Metrics
 	steps.idle = sync.NewCond(&steps.mu)
 	steps.closing = make(chan struct{})
+	steps.startsEnded = make(chan struct{})
 	return steps
 }
 
@@ -851,23 +856,28 @@ func (s *Steps) resolveStart(
 // startFailed handles a StartStep error for the step id run runs. A refusal stored nothing, so it removes the step's
 // worktree and returns the refusal with an empty id. Any other error ends the step failed, naming the start fault, since
 // its session never started, and returns its id with the error. The caller's ctx may have ended the start, so the
-// removal and the failed end run without it.
+// removal and the failed end run without it. The step has no loop for Close to end, so EndStarts ends its host work.
 func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err error) (string, error) {
 	var refused stepRefusedError
 	if errors.As(err, &refused) {
 		return s.refuseStart(ctx, id, run.cleanup, refused.err)
 	}
+	run.closing = s.startsEnded
 	run.finishFault(context.WithoutCancel(ctx), store.StepFaultStart, err.Error())
 	return id, fmt.Errorf("start step %s: %w", id, err)
 }
 
 // refuseStart refuses a start that stored nothing. It runs cleanup, when there is one, to remove the step's worktree,
-// without the caller's ctx so a canceled start still cleans up, and returns err with an empty id.
+// without the caller's ctx so a canceled start still cleans up, and returns err with an empty id. EndStarts ends the
+// cleanup, and the worktree it leaves is logged. No step row holds that worktree, so SweepWorktrees removes it when its
+// host is next ready, and a start under the same id clears it first (see addStartWorktree).
 func (s *Steps) refuseStart(
 	ctx context.Context, id string, cleanup func(context.Context) error, err error,
 ) (string, error) {
 	if cleanup != nil {
-		if cleanErr := cleanup(context.WithoutCancel(ctx)); cleanErr != nil {
+		cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), s.startsEnded)
+		defer cancel()
+		if cleanErr := cleanup(cleanCtx); cleanErr != nil {
 			s.logger.ErrorContext(ctx, "clean up refused step", "step", id, "err", cleanErr)
 		}
 	}

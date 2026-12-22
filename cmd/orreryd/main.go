@@ -3450,6 +3450,9 @@ func (h *sessionHost) shutdown() {
 		})
 		h.phase("flow", func() {
 			h.stopFlow()
+			// A drive may be cleaning up a failed start on a host that can no longer answer, as the controller's own node
+			// cannot once the signal has closed the session socket. That work ends before the drives are waited for.
+			h.steps.EndStarts()
 			<-h.flowDone
 		})
 		h.phase("node checks", h.checks.Close)

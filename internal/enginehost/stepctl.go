@@ -477,6 +477,7 @@ func (s *Steps) removeRestartedStep(ctx context.Context, row store.StepRow) {
 // wait on a host that cannot answer (see finishEnd), a purpose call or a restarted step's cleanup under way is cancelled,
 // and no start asks for a purpose after it (see askStepPurpose, cleanRestartedStep).
 func (s *Steps) Close() {
+	s.EndStarts()
 	if s.closing != nil {
 		s.closeOnce.Do(func() { close(s.closing) })
 	}
@@ -495,6 +496,15 @@ func (s *Steps) Close() {
 	s.mu.Unlock()
 	s.purposes.Wait()
 	s.cleanups.Wait()
+}
+
+// EndStarts ends the host work that failed starts still do to clean up, so a caller that waits for its starts before it
+// calls Close does not wait on a host that cannot answer. The loops of started steps, and their cleanup, go on until
+// Close.
+func (s *Steps) EndStarts() {
+	if s.startsEnded != nil {
+		s.startsOnce.Do(func() { close(s.startsEnded) })
+	}
 }
 
 // cancelOnClose returns a context of ctx that is also cancelled once closing closes, and the func that cancels it, which
