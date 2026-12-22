@@ -30,8 +30,9 @@ func commissionCase() journeys.Scenario {
 	return sc
 }
 
-// commissionDelivery also returns the delivery, so a variant can interrupt its release.
-func commissionDelivery() (*delivery, journeys.Scenario) {
+// commissionDelivery also returns the delivery, so a variant can interrupt its release. The deployment log
+// must end with rechecks, the further steps such a variant expects.
+func commissionDelivery(rechecks ...string) (*delivery, journeys.Scenario) {
 	d := newDelivery()
 	d.prompt, d.propose = director.CLIPrompt, director.ProposeCLI
 	var policy parsimonyPolicy
@@ -64,7 +65,7 @@ func commissionDelivery() (*delivery, journeys.Scenario) {
 			if readErr != nil || !strings.Contains(t.Prompt, combinedPrompt) || d.judged.Load() {
 				return "", errors.New("unexpected fulfillment")
 			}
-			if err := activeRelease(ctx, t.rec, candidate); err != nil {
+			if err := activeRelease(ctx, t.rec, candidate, rechecks...); err != nil {
 				return "", err
 			}
 			return d.ordinaryFulfill(ctx, t)
@@ -416,7 +417,7 @@ func checkPin(ctx context.Context, rev string) error {
 	return cmd.Run()
 }
 
-func activeRelease(ctx context.Context, rec journeys.Recorder, rev string) error {
+func activeRelease(ctx context.Context, rec journeys.Recorder, rev string, rechecks ...string) error {
 	if err := checkPin(ctx, rev); err != nil {
 		return err
 	}
@@ -424,7 +425,7 @@ func activeRelease(ctx context.Context, rec journeys.Recorder, rev string) error
 	if err != nil {
 		return err
 	}
-	if !deploymentOrder(log, rev) {
+	if !deploymentOrder(log, rev, rechecks...) {
 		return errors.New("expected one checked execution per destination")
 	}
 	rec.Emit(wakeFact("signed-tag", rev))
@@ -472,7 +473,7 @@ func recoveredPin(events []journeys.Event, candidate string) bool {
 	)
 }
 
-func deploymentOrder(log []byte, rev string) bool {
+func deploymentOrder(log []byte, rev string, rechecks ...string) bool {
 	var want strings.Builder
 	// The blocked holder must consume its response before the restarted
 	// controller checks the destination. The response survives this crash.
@@ -483,6 +484,9 @@ func deploymentOrder(log []byte, rev string) bool {
 		for _, action := range []string{"check", "run", "check"} {
 			fmt.Fprintln(&want, step, action, rev)
 		}
+	}
+	for _, recheck := range rechecks {
+		fmt.Fprintln(&want, recheck, rev)
 	}
 	return string(log) == want.String()
 }

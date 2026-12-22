@@ -161,7 +161,8 @@ func (r runner) launch(parent context.Context, name, mode string, c *control) (j
 		return res, errors.Join(err, bwrapErr, statusErr)
 	}
 	defer unix.Close(initFD)
-	commissions := name == commissionCLI || name == publishCutCase || name == publishLostCase
+	commissions := name == commissionCLI || name == publishCutCase || name == publishLostCase ||
+		name == destinationName
 	if name == parsimonyCase || commissions {
 		var stages []byte
 		if commissions {
