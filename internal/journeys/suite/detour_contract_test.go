@@ -300,3 +300,16 @@ func TestDeliveryDetourFailureRecordsTaskState(t *testing.T) {
 		t.Fatalf("lost the last owner-visible state: %+v", e)
 	}
 }
+
+func TestDeliveryDetourFailureSeparatesStepFromTask(t *testing.T) {
+	t.Parallel()
+	step := &v1.EpicStep{
+		Task: "T5", Agent: "implementer", Stage: "checks", End: "done", Reason: "private details",
+		GateName: "check", Checks: []*v1.EpicStepCheck{{Ok: true, Detail: "private result"}, {Ok: false}},
+	}
+	e := detourStepStop(step)
+	if e.Source != "owner" || e.Name != "stopped-step-T5" || len(e.Data) != 0 ||
+		e.Outcome != "implementer/checks/done gate=check passed=1/2 held=false limited=false" {
+		t.Fatalf("missing or unsafe step diagnostic: %+v", e)
+	}
+}

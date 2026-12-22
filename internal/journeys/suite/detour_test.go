@@ -449,14 +449,17 @@ func (w *detour) restartWithReceipts(ctx context.Context, t *turn) error {
 func (w *detour) recordStop(ctx context.Context, rec journeys.Recorder) {
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	tasks, err := w.tasks(read)
+	resp, err := w.rt.client.Epics.Get(read, connect.NewRequest(&v1.EpicsGetRequest{Id: director.ChangeID}))
 	if err != nil {
 		rec.Emit(
 			journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "stopped-tasks", Outcome: "unavailable"},
 		)
 		return
 	}
-	for _, task := range tasks {
+	for _, step := range resp.Msg.GetSteps() {
+		rec.Emit(detourStepStop(step))
+	}
+	for _, task := range resp.Msg.GetBuildTasks() {
 		rec.Emit(detourStop(task))
 	}
 }
@@ -478,5 +481,22 @@ func (w *detour) awaitConsumer(ctx context.Context, t *turn, head string) error 
 		return awaitReport(ctx, t, "composed-T2")
 	default:
 		return awaitReport(ctx, t, "composed-T3")
+	}
+}
+
+// A step can finish its checks while the owning Task is still waiting for
+// the builder. Keep both projections from one read, without step output.
+func detourStepStop(step *v1.EpicStep) journeys.Event {
+	passed := 0
+	for _, check := range step.GetChecks() {
+		if check.GetOk() {
+			passed++
+		}
+	}
+	return journeys.Event{
+		Source: "owner", Kind: journeys.Protocol, Name: "stopped-step-" + step.GetTask(),
+		Outcome: fmt.Sprintf("%s/%s/%s gate=%s passed=%d/%d held=%t limited=%t",
+			step.GetAgent(), step.GetStage(), step.GetEnd(), step.GetGateName(),
+			passed, len(step.GetChecks()), step.GetHeld(), step.GetLimited()),
 	}
 }
