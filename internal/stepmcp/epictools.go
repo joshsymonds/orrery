@@ -37,7 +37,7 @@ type epicListArgs struct{}
 // list items or text runes; their pointers distinguish an explicit zero from an omitted value.
 type epicGetArgs struct {
 	ID          string `json:"id"                    jsonschema:"the id of the stored change"`
-	Part        string `json:"part,omitempty"        jsonschema:"the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; planner/<topic>, local guidance; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary"`
+	Part        string `json:"part,omitempty"        jsonschema:"the part of the change to read: tasks, turns, decisions, questions, requirements, amendments or history, one line per item; contract, workflow or report, its text; releases, deployment step results as JSON; planner/<topic>, local guidance; or task, question, decision, turn, requirement or amendment, one item. Omit it for the one-screen summary"`
 	Task        string `json:"task,omitempty"        jsonschema:"the id of the task to read, such as T3: required with part task, and refused with any other part"`
 	Question    string `json:"question,omitempty"    jsonschema:"the id of the question to read, such as Q2: required with part question, and refused with any other part"`
 	Decision    string `json:"decision,omitempty"    jsonschema:"the id of the decision to read, such as DL3: required with part decision, and refused with any other part"`
@@ -212,7 +212,7 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 				"decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the " +
 				"matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement " +
 				"such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) " +
-				"includes the prior and proposed items. contract, workflow, report and single items return " +
+				"includes the prior and proposed items. releases gives step positions, attempts, heads, pass flags and reasons as JSON. contract, workflow, report, releases and single items return " +
 				"limit runes from offset, 8000 by default, and name the offset that continues when text " +
 				"remains.",
 			InputSchema: in.get,

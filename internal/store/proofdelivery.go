@@ -282,6 +282,8 @@ func deliveryInputs(
 			switch {
 			case input.Identity == "" && input.Sha256 != "":
 				return false, fmt.Sprintf("source %s has a digest but no delivered revision", change.Id)
+			case change.ReleasedRevision == "":
+				return false, fmt.Sprintf("source %s has no released revision yet", change.Id)
 			case input.Identity != "" && input.Identity != change.ReleasedRevision:
 				return false, fmt.Sprintf(
 					"different delivered combination: %s is now at %s",

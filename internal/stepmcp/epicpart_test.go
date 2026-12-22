@@ -577,19 +577,31 @@ func TestSiblingRefreshLivePage(t *testing.T) {
 }
 
 func TestReleaseRead(t *testing.T) {
- t.Parallel()
- args:=epicGetArgs{ID:"greet",Part:"releases"}
- if err:=checkEpicGetArgs(args,false);err!=nil{t.Fatal(err)}
- epic:=&v1.StoredEpic{Releases:[]*v1.EpicReleaseRun{
-  {Part:"review",Reason:"unrelated"},
-  {Part:"release",Position:5,Attempt:1,Head:"candidate",Passed:true,Reason:"worker β queued"},
- }}
- body,err:=epicGetText(args,epic)
- if err!=nil||strings.Contains(body,"unrelated"){t.Fatalf("release page %q: %v",body,err)}
- var runs []struct{Head,Reason string; Passed bool; Attempt, Position int64}
- if json.Unmarshal([]byte(body),&runs)!=nil||len(runs)!=1||runs[0].Head!="candidate"||!runs[0].Passed||
-  runs[0].Reason!="worker β queued"||runs[0].Position!=5||runs[0].Attempt!=1{t.Fatal(body)}
- args.Limit=new(4)
- page,err:=epicGetText(args,epic)
- if err!=nil||!strings.Contains(page,"offset 4 continues"){t.Fatalf("unpaged %q: %v",page,err)}
+	t.Parallel()
+	args := epicGetArgs{ID: "greet", Part: "releases"}
+	if err := checkEpicGetArgs(args, false); err != nil {
+		t.Fatal(err)
+	}
+	epic := &v1.StoredEpic{Releases: []*v1.EpicReleaseRun{
+		{Part: "review", Reason: "unrelated"},
+		{Part: "release", Position: 5, Attempt: 1, Head: "candidate", Passed: true, Reason: "worker β queued"},
+	}}
+	body, err := epicGetText(args, epic)
+	if err != nil || strings.Contains(body, "unrelated") {
+		t.Fatalf("release page %q: %v", body, err)
+	}
+	var runs []struct {
+		Head, Reason      string
+		Passed            bool
+		Attempt, Position int64
+	}
+	if json.Unmarshal([]byte(body), &runs) != nil || len(runs) != 1 || runs[0].Head != "candidate" || !runs[0].Passed ||
+		runs[0].Reason != "worker β queued" || runs[0].Position != 5 || runs[0].Attempt != 1 {
+		t.Fatal(body)
+	}
+	args.Limit = new(4)
+	page, err := epicGetText(args, epic)
+	if err != nil || !strings.Contains(page, "offset 4 continues") {
+		t.Fatalf("unpaged %q: %v", page, err)
+	}
 }

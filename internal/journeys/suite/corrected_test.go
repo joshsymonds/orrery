@@ -168,8 +168,8 @@ func correctedOrder(events []journeys.Event) bool {
 		{jointJudged(correctedUnshipped), "director", "refused"},
 		{jointNamed("correction-reviewed"), "observer", "ok"},
 		{jointJudged(correctedSuperseded), "director", "refused"},
-		{jointJudged(jointCombined), "director", "ok"},
 		{jointNamed("corrected-behavior"), "observer", "ok"},
+		{jointJudged(jointCombined), "director", "ok"},
 	} {
 		i := jointOne(events, step.match)
 		if i <= last || events[i].Source != step.source || events[i].Outcome != step.outcome {

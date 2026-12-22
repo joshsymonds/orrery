@@ -241,9 +241,11 @@ func TestCorrectedReceipts(t *testing.T) {
 	passes := "exit 0, " + workflow.ShippedWitnessPasses + "\n"
 	red, green := "red receipt "+passes, "green receipt "+passes
 	const repro = "Reproduction R2 (overlay x) exit 1, farewell 2 = \"hello, goodbye, goodbye\""
-	const preserved="Reproduction R1 (overlay x) exit 0, --- PASS: TestGreeting\n"
-	if repeatedReceipts(red + green + repro) {t.Fatal("lost the greeting control")}
-	green+=preserved
+	const preserved = "Reproduction R1 (overlay x) exit 0, --- PASS: TestGreeting\n"
+	if repeatedReceipts(red + green + repro) {
+		t.Fatal("lost the greeting control")
+	}
+	green += preserved
 	if !repeatedReceipts(red + green + repro) {
 		t.Fatal("lost the reproduced failure")
 	}

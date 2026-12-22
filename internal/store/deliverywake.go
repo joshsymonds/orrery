@@ -95,7 +95,8 @@ func compositionBrief(contract string, version, plan int64, observation string) 
 		"Owner (2026-12-11) “Keeping prompts and context sizes small, with querying tools if the model wants to dig in further.” "+
 		"Use proof_get context delivery by contract, then recordId. Check actual release revisions, "+
 		"each contributor, joint sources and uncovered regression risks. "+
-		"Verify the running build and behavior at each required destination. A queued update leaves both unverified. "+
+		"If a claim requires a running build, read change_get part releases. Verify the revision and behavior "+
+		"at each required destination. A queued update leaves both unverified. "+
 		"Report material effects of intervening commits outside the Plan separately, citing their revisions "+
 		"and any gaps in attribution. Resolve failed interactions "+
 		"or report fails or undetermined. Refresh the snapshot. "+

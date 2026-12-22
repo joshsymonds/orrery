@@ -64,7 +64,7 @@ func CorrectionPlanner() ([]byte, error) {
 		},
 	}
 	return taskPlan(
-		task,
+		task, FarewellRequirement,
 		"One task replaces the remembered text and strengthens the test that missed it.",
 		"The stronger "+FarewellTest+" fails at the released base, where the second farewell says goodbye twice.",
 		nil,

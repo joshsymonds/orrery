@@ -162,6 +162,14 @@ func (c *correctedPlay) fulfill(ctx context.Context, t *turn) (string, error) {
 		return "", err
 	}
 	jointJudgedAs(t.rec, correctedSuperseded, "refused")
+	said, err := released.Farewells(ctx, findingHome, head)
+	if err != nil {
+		return "", err
+	}
+	if !slices.Equal(said, correctedFarewells()) {
+		return "", fmt.Errorf("the corrected farewell still differs: %q", said)
+	}
+	t.rec.Emit(wakeFact("corrected-behavior", head))
 	if err := director.JudgeJoint(ctx, t.call); err != nil {
 		return "", err
 	}
@@ -284,8 +292,11 @@ func (c *correctedPlay) review(ctx context.Context, t *turn) ([]byte, error) {
 func repeatedReceipts(text string) bool {
 	_, rest, ok := strings.Cut(text, "red receipt ")
 	red, rest, greenOK := strings.Cut(rest, "green receipt ")
-	green, repro, reproOK := strings.Cut(rest, "Reproduction R2 ")
-	return ok && greenOK && reproOK &&
+	green, remaining, keepOK := strings.Cut(rest, "Reproduction R1 ")
+	preserved, repro, reproOK := strings.Cut(remaining, "Reproduction R2 ")
+	return ok && greenOK && keepOK && reproOK &&
+		strings.Contains(preserved, "(overlay ") && strings.Contains(preserved, "exit 0,") &&
+		strings.Contains(preserved, "--- PASS: TestGreeting") &&
 		strings.Contains(red, "exit 0,") && strings.Contains(red, workflow.ShippedWitnessPasses) &&
 		strings.Contains(green, "exit 0,") && strings.Contains(green, workflow.ShippedWitnessPasses) &&
 		strings.Contains(repro, "(overlay ") && strings.Contains(repro, "exit 1,") &&
@@ -363,14 +374,6 @@ func (c *correctedPlay) observe(ctx context.Context, rec journeys.Recorder) erro
 	if err := jointObserved(rec, director.CorrectiveChangeID, second, later); err != nil {
 		return err
 	}
-	said, err := released.Farewells(ctx, findingHome, second)
-	if err != nil {
-		return err
-	}
-	if !slices.Equal(said, correctedFarewells()) {
-		return fmt.Errorf("the corrected farewell still differs: %q", said)
-	}
-	rec.Emit(wakeFact("corrected-behavior", second))
 	if !observedGateResults(
 		mergeGateDir,
 		movedHead(events, "greeting-tip")+" 0",

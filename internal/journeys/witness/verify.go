@@ -718,7 +718,10 @@ func (v *verifier) sameRun(
 ) (bool, error) {
 	rec, ok, err := v.record(ctx, id)
 	if err != nil || !ok || rec.GetObservation() == nil ||
-		rec.GetScope().GetCandidate() != req.GetScope().GetCandidate() ||
+		rec.GetScope().GetCandidate() != req.GetRequest().GetReceiver().GetScope().GetCandidate() ||
+		rec.GetScope().GetTarget() != req.GetRequest().GetReceiver().GetScope().GetTarget() ||
+		rec.GetScope().GetRepository() != req.GetRequest().GetReceiver().GetScope().GetRepository() ||
+		rec.GetScope().GetDeliverySnapshot() != req.GetRequest().GetReceiver().GetScope().GetDeliverySnapshot() ||
 		rec.GetScope().GetChange() != v.change {
 		return false, err
 	}
