@@ -64,13 +64,15 @@ type TaskProofResolver interface {
 // TaskProofPlan supplies the trusted portion of the receiver and the complete
 // due inventory. Lifecycle fields are set by the caller.
 type TaskProofPlan struct {
-	Exclusive   bool // The declaration requires independent samples or has overrides.
-	Unbound     bool
-	Spec        proof.ActivationSpec
-	Authority   proof.RunAuthority
-	Binding     proof.StageBinding
-	Obligations []string
-	Links       []string
+	// CheckControls closes the set only after both halves of the last slot have settled.
+	CheckControls func(context.Context) error
+	Exclusive     bool // The declaration requires independent samples or has overrides.
+	Unbound       bool
+	Spec          proof.ActivationSpec
+	Authority     proof.RunAuthority
+	Binding       proof.StageBinding
+	Obligations   []string
+	Links         []string
 }
 
 // TaskPlan resolves a policy before a gate is installed or evidence is credited.
@@ -447,6 +449,9 @@ func (s ProofStages) RequireSolution(ctx context.Context, req TaskProofRequest, 
 	candidate := *plan
 	candidate.Spec.Claim, candidate.Spec.ClaimBasis = before.Spec.Claim, before.Spec.ClaimBasis
 	_, err = s.RequireTaskProof(ctx, req, &candidate)
+	if err == nil && before.CheckControls != nil {
+		return before.CheckControls(ctx)
+	}
 	return err
 }
 

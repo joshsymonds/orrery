@@ -593,6 +593,23 @@ func (b *reviewSession) recover(run *WitnessRun, rec *v1.ProofRecord_Recovery, o
 	return nil
 }
 
+func (b Basis) demonstratesChange() bool { return b == Defect || b == Direct }
+
+// UncoveredControl checks one candidate's sealed receipts. A task control
+// proves preservation only. Its change needs an independent observation.
+func UncoveredControl(claims []RecipeClaim) *RecipeClaim {
+	for i := range claims {
+		c := &claims[i]
+		if c.Basis == Preservation && !slices.ContainsFunc(claims, func(d RecipeClaim) bool {
+			return d.Basis.demonstratesChange() && d.Task == c.Task && d.Requirement == c.Requirement &&
+				c.Run != "" && d.Run != "" && d.Run != c.Run
+		}) {
+			return c
+		}
+	}
+	return nil
+}
+
 // A passing preservation control never substitutes for the requested change.
 func (b WitnessBatch) controlsCovered() bool {
 	for i := range b.Slots {
@@ -601,7 +618,7 @@ func (b WitnessBatch) controlsCovered() bool {
 			continue
 		}
 		if !slices.ContainsFunc(b.Slots, func(delta WitnessSlot) bool {
-			return (delta.Basis == Defect || delta.Basis == Direct) &&
+			return delta.Basis.demonstratesChange() &&
 				delta.Receiver.Requirement == control.Receiver.Requirement &&
 				delta.Baseline.Expectation.Id == control.DeltaExpectationID &&
 				delta.Baseline.Attempt.GetAttempt().GetRun() != control.Baseline.Attempt.GetAttempt().GetRun()
@@ -1073,7 +1090,7 @@ func (run *WitnessRun) checkOverlay(spec ActivationSpec, red bool) error {
 		return ErrIntegrity
 	}
 	switch spec.ClaimBasis {
-	case Defect, AlreadySatisfied:
+	case Defect, Preservation, AlreadySatisfied:
 		if red && len(spec.Overlay) == 0 {
 			return ErrUnavailable
 		}

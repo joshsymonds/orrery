@@ -243,8 +243,52 @@ func (p *productionStages) ResolveTaskProof(
 		if checkErr := p.identify(ctx, epic, req, &plan); checkErr != nil {
 			return nil, checkErr
 		}
+		plan.CheckControls = p.taskControls(epic, req, plan.Spec.ClaimBasis)
 	}
 	return &plan, nil
+}
+
+// A delta in the closing slot already supplies independent proof for earlier
+// controls. Otherwise check the settled siblings, including when a control
+// came first. Do not read sibling receipts while another slot is still due.
+func (p *productionStages) taskControls(
+	epic store.ChangeRow, req enginehost.TaskProofRequest, basis proof.Basis,
+) func(context.Context) error {
+	if basis == proof.Defect || basis == proof.Direct {
+		return nil
+	}
+	for _, task := range epic.Tasks {
+		if fmt.Sprintf("T%d", task.Seq) != req.Task {
+			continue
+		}
+		if req.Slot == nil || int(*req.Slot) > len(task.AdditionalEvidence) {
+			break
+		}
+		if slices.ContainsFunc(task.AdditionalEvidence[*req.Slot:], func(item evidence.Item) bool {
+			return !item.AfterRelease
+		}) {
+			return nil
+		}
+		task.Build.ProofPos = int64(*req.Slot)
+		return func(ctx context.Context) error {
+			claims, err := p.st.PriorSolutionClaims(ctx, epic.ID, task, req.Requirement)
+			if err != nil {
+				return err
+			}
+			return checkControls(append(claims, proof.RecipeClaim{
+				Task: req.Task, Run: req.Run, Requirement: req.Requirement, Basis: basis,
+			}))
+		}
+	}
+	return func(context.Context) error { return proof.ErrStale }
+}
+
+func checkControls(claims []proof.RecipeClaim) error {
+	if c := proof.UncoveredControl(claims); c != nil {
+		return fmt.Errorf("%w: %s preservation run %s needs separate evidence of the change for %s",
+			enginehost.ErrTaskEvidenceGap, c.Task, c.Run, c.Requirement)
+	}
+	return nil
 }
 
 func matchesRelease(
@@ -1303,6 +1347,9 @@ func (p *productionStages) sealedTaskClaims(
 			}
 			limit = max(limit, item.Limit)
 		}
+	}
+	if err := checkControls(claims); err != nil {
+		return nil, 0, err
 	}
 	return claims, limit, nil
 }
