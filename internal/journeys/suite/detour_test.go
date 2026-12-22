@@ -39,6 +39,21 @@ type detour struct {
 // integration gate so a fast runner cannot combine two batches into one.
 func deliveryDetour(v reportVariant) journeys.Scenario {
 	w := &detour{reportVariant: v, delivery: v.project()}
+	w.files["main.go"] = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "daily" {
+		fmt.Println(daily())
+		return
+	}
+	fmt.Println(greeting())
+}
+`
 	w.files[gateCheckScript] = strings.Replace(w.files[gateCheckScript], "exec go test", `
 case "$(git log -1 --format=%s)" in
     "Merge T2 "*) echo T2 >"$HOME/report-gate" ;;
@@ -165,6 +180,9 @@ func (w *detour) finishReports(ctx context.Context, rec journeys.Recorder) error
 	if err != nil || !combinedReady(r) || fulfilledRevision(r) == "" ||
 		fulfilledRevision(r) != movedHead(rec.Snapshot(), "reports-verified") {
 		return errors.New("fulfillment does not cite the reviewed publication")
+	}
+	if err := w.observeBehaviors(ctx, rec, fulfilledRevision(r)); err != nil {
+		return err
 	}
 	return errors.Join(w.measurementHistory(ctx, rec), gateFacts(ctx, w.rt, rec))
 }

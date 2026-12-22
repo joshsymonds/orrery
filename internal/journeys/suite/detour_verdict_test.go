@@ -288,6 +288,7 @@ func (v reportVariant) reportsOverlap(events []journeys.Event) bool {
 func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 	sc.Required = append(
 		sc.Required,
+		"demonstrated-behaviors",
 		"recovery-progress",
 		"report-overlap",
 		"accounting-consumer",
@@ -301,6 +302,7 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			check(events),
+			journeys.Check{Name: "demonstrated-behaviors", Pass: demonstratedBehaviors(events)},
 			journeys.Check{Name: "recovery-progress", Pass: reportOrder(events, "report-recovery", "repair-held")},
 			journeys.Check{Name: "report-overlap", Pass: w.reportsOverlap(events)},
 			journeys.Check{

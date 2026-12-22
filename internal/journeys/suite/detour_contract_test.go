@@ -21,7 +21,7 @@ func TestDeliveryDetourSelection(t *testing.T) {
 		t.Fatalf("missing detour journey: %v", err)
 	}
 	sc := cases[0]
-	for _, name := range []string{"recovery-progress", "report-overlap", "accounting-consumer",
+	for _, name := range []string{"demonstrated-behaviors", "recovery-progress", "report-overlap", "accounting-consumer",
 		"independent-review", "publication", "assessment-reads", "delivery-work", "verification-work",
 		"go-test-invocations", "warden-work"} {
 		if sc.Smoke || !slices.Contains(sc.Required, name) {
