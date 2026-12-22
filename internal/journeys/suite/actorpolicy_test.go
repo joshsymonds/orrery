@@ -205,28 +205,41 @@ func policyChecks(events []journeys.Event) []journeys.Check {
 // implementer exactly build.ImplementerSchema, the verifier a proof judgment that can only complete, closed to other
 // properties and requiring its status and reason.
 func policyOffered(raw json.RawMessage, role string) bool {
-	var offered map[string]any
-	if json.Unmarshal(raw, &offered) != nil {
-		return false
+	if role == "implementer" {
+		return policyExtends(raw, build.ImplementerSchema)
 	}
-	properties, ok := offered["properties"].(map[string]any)
+	offered, ok := policyBase(raw)
 	if !ok {
 		return false
 	}
-	upkeep, ok := properties["upkeep"].(map[string]any)
-	if !ok || upkeep["type"] != "array" {
-		return false
-	}
-	delete(properties, "upkeep")
-	if role == "implementer" {
-		var base any
-		return json.Unmarshal([]byte(build.ImplementerSchema), &base) == nil && reflect.DeepEqual(offered, base)
-	}
+	properties, _ := offered["properties"].(map[string]any)
 	required, _ := offered["required"].([]any)
 	return role == "verifier" && offered["type"] == "object" && offered["additionalProperties"] == false &&
 		reflect.DeepEqual(properties["status"], map[string]any{"type": "string", "enum": []any{"done"}}) &&
 		reflect.DeepEqual(properties["reason"], map[string]any{"type": "string"}) &&
 		slices.Contains(required, "status") && slices.Contains(required, "reason")
+}
+
+// policyExtends reports whether raw is exactly schema with the upkeep array production adds to a step with an epic.
+func policyExtends(raw json.RawMessage, schema string) bool {
+	offered, ok := policyBase(raw)
+	var base map[string]any
+	return ok && json.Unmarshal([]byte(schema), &base) == nil && reflect.DeepEqual(offered, base)
+}
+
+// policyBase decodes raw without its upkeep array, and reports whether raw offered one.
+func policyBase(raw json.RawMessage) (map[string]any, bool) {
+	var offered map[string]any
+	if json.Unmarshal(raw, &offered) != nil {
+		return nil, false
+	}
+	properties, _ := offered["properties"].(map[string]any)
+	upkeep, _ := properties["upkeep"].(map[string]any)
+	if upkeep["type"] != "array" {
+		return nil, false
+	}
+	delete(properties, "upkeep")
+	return offered, true
 }
 
 // policyTooled reports whether a participant's process ran at least one command, every one succeeded and, for the
