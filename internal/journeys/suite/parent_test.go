@@ -41,7 +41,8 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		countTests(blueprintRestart()),
 		countTests(blueprintImage()),
 		countGoWork(deliveryRoster(), map[string]int{"direct": 3, "recipe": 4, "gate": 2, "checkout": 1}),
-		deliveryPolicy(),
+		deliveryPolicy(false),
+		deliveryPolicy(true),
 		countGoWork(
 			ordinaryParsimony(),
 			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},

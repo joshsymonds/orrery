@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 
 	"google.golang.org/protobuf/encoding/prototext"
 
@@ -24,13 +25,21 @@ const (
 // reviewers and the integrated review all apply to the same single edit, so
 // its work compares directly with ordinary-delivery, delivery-roster and the
 // witness cases.
-func deliveryPolicy() journeys.Scenario {
+func deliveryPolicy(retry bool) journeys.Scenario {
 	d := newDelivery()
 	d.installPolicy()
 	d.propose = director.ProposeDefaultRoster
 	d.participant = d.policyTurn
+	if retry {
+		d.requestClarification()
+	}
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Groups = policyCase, false, []string{"proof", "delivery"}
+	if retry {
+		sc.Name, sc.Sad = policyCase+"-retry", true
+		sc.Required = append(sc.Required, "retry-decision")
+		sc.Groups = append(sc.Groups, "recovery")
+	}
 	verify := sc.Verdict
 	sc.Required = append(sc.Required, gateRequired()...)
 	sc.Required = append(sc.Required, policyRequired()...)
@@ -45,13 +54,18 @@ func deliveryPolicy() journeys.Scenario {
 		checks = append(checks, gateChecksFor(events, 1)...)
 		checks = append(checks, policyChecks(events)...)
 		release := withoutTaskQuestions(events)
+		if retry {
+			var recovered bool
+			release, recovered = policyRecovery(events, release)
+			checks = append(checks, journeys.Check{Name: "retry-decision", Pass: recovered})
+		}
 		return append(checks,
 			journeys.Check{Name: "task-stages", Pass: taskStages(events)},
 			journeys.Check{Name: "stage-recipes", Pass: stageRecipes(events)},
 			journeys.Check{Name: "default-reviewers", Pass: rosterDecisions(release)},
 			journeys.Check{Name: "release-credits", Pass: rosterCredits(release)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
-			journeys.Check{Name: "delivery-work", Pass: policyWork(events)},
+			journeys.Check{Name: "delivery-work", Pass: policyWork(events, retry)},
 			journeys.Check{Name: "verification-work", Pass: publicationWork(events, policyCounts())},
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 		)
@@ -156,4 +170,32 @@ func readPolicyQuestion(prompt string) (policyQuestion, error) {
 		return q, errors.New("unexpected task question")
 	}
 	return q, nil
+}
+
+// Interrupt only identification. Keep the roster, proofs and checks of the
+// uninterrupted delivery, including the final positive identification.
+func (d *delivery) requestClarification() {
+	var asked, retried atomic.Bool
+	d.participant = func(ctx context.Context, t *turn) (string, error) {
+		switch {
+		case t.role == "verifier" && strings.Contains(t.Prompt, witnessAsk):
+			if !asked.Swap(true) {
+				return identifyGreeting(ctx, t, false)
+			}
+			if !retried.Load() {
+				return "", errors.New("verifier repeated before planner decision")
+			}
+			moveFact(t, "fresh-identification", "")
+		case t.role == "planner" && d.planned.Load():
+			if !asked.Load() || !strings.Contains(t.Prompt, witnessDoubt) || retried.Swap(true) {
+				return "", errors.New("missing witness doubt or repeated recovery")
+			}
+			if err := d.unresolvedWitness(ctx); err != nil {
+				return "", err
+			}
+			moveFact(t, "policy-retry", "")
+			return retryGreeting(t)
+		}
+		return d.policyTurn(ctx, t)
+	}
 }

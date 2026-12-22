@@ -155,14 +155,23 @@ func policyBudget(events []journeys.Event) map[string]int {
 }
 
 // policyWork compares every start, prompt, command, gate and proof launch.
-func policyWork(events []journeys.Event) bool {
+func policyWork(events []journeys.Event, retry bool) bool {
 	got := map[string]int{}
 	for _, e := range events {
 		if key := commissionKey(e); key != "" {
 			got[key]++
 		}
 	}
-	return maps.Equal(got, policyBudget(events)) && repairAttempts(events) && commissionAttribution(events)
+	want := policyBudget(events)
+	if retry {
+		want["start/planner"]++
+		want["prompt/planner"]++
+		want["start/verifier"]++
+		want["prompt/verifier"]++
+		want["verifier/git"] += 3
+		want["reviewer/identification"]++
+	}
+	return maps.Equal(got, want) && repairAttempts(events) && commissionAttribution(events)
 }
 
 func policyVerdict(t *testing.T, events []journeys.Event, name string) bool {
@@ -361,5 +370,51 @@ func TestDeliveryPolicyRetry(t *testing.T) {
 		if !slices.Contains(cases[0].Required, name) {
 			t.Errorf("missing retry check %s", name)
 		}
+	}
+}
+
+// Check the recovery separately from the normal roster sequence. Only the
+// planner answering the recorded doubt is additional to that sequence.
+func policyRecovery(events, release []journeys.Event) ([]journeys.Event, bool) {
+	var retry string
+	for _, e := range events {
+		if e.Source == "peer" && e.Kind == journeys.Prompt && e.Phase == "start" && e.Role == "planner" &&
+			strings.Contains(string(e.Data), witnessDoubt) {
+			if retry != "" {
+				return nil, false
+			}
+			retry = e.Attempt
+		}
+	}
+	if retry == "" || !reportOrder(events, "identification", "policy-retry", "fresh-identification", "publication") {
+		return nil, false
+	}
+	return slices.DeleteFunc(release, func(e journeys.Event) bool { return e.Role == "planner" && e.Attempt == retry }), true
+}
+
+func TestDeliveryPolicyRequiresDistinctRecovery(t *testing.T) {
+	t.Parallel()
+	events := []journeys.Event{
+		{Source: "reviewer", Name: "identification", Outcome: "ambiguous"},
+		{Source: "peer", Kind: journeys.Prompt, Phase: "start", Role: "planner", Attempt: "retry", Data: []byte(witnessDoubt)},
+		{Source: "observer", Role: "planner", Attempt: "retry", Name: "policy-retry"},
+		{Source: "observer", Role: "verifier", Attempt: "next", Name: "fresh-identification"},
+		{Source: "observer", Name: "publication"},
+	}
+	check := func(es []journeys.Event) bool {
+		_, ok := policyRecovery(es, slices.Clone(es))
+		return ok
+	}
+	if !check(events) {
+		t.Fatal("missing recovery")
+	}
+	for i := range events {
+		if check(slices.Delete(slices.Clone(events), i, i+1)) {
+			t.Errorf("accepted missing event %d", i)
+		}
+	}
+	events[2], events[3] = events[3], events[2]
+	if check(events) {
+		t.Error("accepted identification before retry")
 	}
 }
