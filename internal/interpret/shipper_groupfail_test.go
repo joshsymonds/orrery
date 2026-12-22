@@ -83,11 +83,12 @@ func TestGroupFailureReturnsToShipper(t *testing.T) {
 		t.Error("Shipper received duplicate or unbounded command output")
 	}
 	for id := range tips {
- 		d, err := store.LastShipping(w.flowOf(id).Releases)
- 		if err != nil || strings.Count(d.Reason, interactionFailure) != 1 || strings.Contains(d.Reason, strings.Repeat("irrelevant",500)) {
- 			t.Error("duplicate or unbounded logs in shipping queue")
- 		}
- 	}
+		d, err := store.LastShipping(w.flowOf(id).Releases)
+		if err != nil || strings.Count(d.Reason, interactionFailure) != 1 ||
+			strings.Contains(d.Reason, strings.Repeat("irrelevant", 500)) {
+			t.Error("duplicate or unbounded logs in shipping queue")
+		}
+	}
 	for _, fact := range []string{combined, interactionFailure} {
 		if !strings.Contains(calls[1].Prompt, fact) {
 			t.Errorf("the Shipper is not told %q:\n%s", fact, calls[1].Prompt)
@@ -140,14 +141,39 @@ func TestGroupFailureRestartWake(t *testing.T) {
 	fresh.proofStages, fresh.steps, fresh.logger = w.runner.proofStages, w.ordered, w.runner.logger
 	w.fakes.steps.wake = fresh.Wake
 	fresh.passDrives(t.Context())
+	drain := func() {
+		for range settlePasses {
+			woken := fresh.takeWoken()
+			if len(woken) == 0 {
+				return
+			}
+			fresh.passEpics(t.Context(), fresh.openWoken(t.Context(), woken))
+			waitDrives(fresh)
+		}
+		t.Fatal("peer wakes never settled")
+	}
+	drain()
 	w.endCheck(peer.ID, 0, "passed", "")
 	open := fresh.openWoken(t.Context(), []string{peer.Epic})
-	if !slices.ContainsFunc(open, func(e store.ChangeRow) bool {return e.ID==first.Epic}) {
+	if !slices.ContainsFunc(open, func(e store.ChangeRow) bool { return e.ID == first.Epic }) {
 		t.Fatalf("wait for %s's verdict did not survive restart: %s", peer.Epic, w.logs)
 	}
-	fresh.passEpics(t.Context(),open)
-	waitDrives(fresh)
+	fresh.Wake([]string{peer.Epic})
+	drain()
 	if w.flowOf(first.Epic).Epic.Phase != store.PhaseStopped {
 		t.Fatalf("did not isolate failed Change after peer passed: %s", w.logs)
+	}
+}
+
+// A pause after a pass cannot turn a single refusal into a joint failure.
+func TestGroupFailureAfterPassingPeerPaused(t *testing.T) {
+	w, _, _, failed := partialShipment(t)
+	if err := w.s.PauseEpic(t.Context(), runEpic, store.Maker{By: store.MakerOwner}, runClock()); err != nil {
+		t.Fatal(err)
+	}
+	w.endCheck(failed.ID, 1, "", interactionFailure)
+	w.pass()
+	if !w.flowOf(runEpic).Epic.Paused || w.flowOf(failed.Epic).Epic.Phase != store.PhaseStopped {
+		t.Fatalf("did not preserve the peer's hold and isolate the refusal: %s", w.logs)
 	}
 }

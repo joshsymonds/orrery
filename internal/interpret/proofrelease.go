@@ -137,17 +137,20 @@ func (r *Runner) releaseBarrier(
 	if err == nil {
 		return true, nil
 	}
-	// A hold can interrupt a peer's review before the first launch. Its
-	// missing verdict belongs to the withdrawn group. Check ownership before
-	// parking the publisher. A missing verdict can result from a stop
-	// during review. A prior effect still needs reconciliation.
-	firstLaunch := position == 1 && mode == authorizeShipment && !errors.Is(err, proof.ErrCheckRunning)
-	if firstLaunch || position > 0 && errors.Is(err, proof.ErrStale) {
+	if recheckSelection(position, mode, err) {
 		if changed, readErr := r.changedSelection(ctx, epic.ID, "", err, at); changed || readErr != nil {
 			return false, readErr
 		}
 	}
 	return false, r.releaseRefusal(ctx, epic, act, position, start, at, err)
+}
+
+// A hold can interrupt review before the first launch. Check whether
+// the selection was withdrawn before parking the publisher. An in-flight
+// effect still needs reconciliation.
+func recheckSelection(position int64, mode shipmentCheck, err error) bool {
+	first := position == 1 && mode == authorizeShipment && !errors.Is(err, proof.ErrCheckRunning)
+	return first || position > 0 && errors.Is(err, proof.ErrStale)
 }
 
 func (r *Runner) releaseRefusal(

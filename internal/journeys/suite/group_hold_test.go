@@ -95,21 +95,7 @@ func (d *delivery) groupHoldTurn(ctx context.Context, t *turn) (string, error) {
 		}
 	case "judge":
 		if movedHead(t.rec.Snapshot(), "peer-review") != "" {
-			answer, err := overlapShipping(t)
-			if err == nil {
-				rows := groupOffer.FindAllStringSubmatch(t.Prompt, -1)
-				if len(rows) != 2 {
-					return "", errors.New("expected two Changes after the hold")
-				}
-				for _, row := range rows {
-					if row[1] == director.ChangeID && row[2] == "true" {
-						moveFact(t, "solo-selected", row[4])
-					} else if row[1] != director.JointChangeID || row[2] != "false" {
-						return "", errors.New("held peer was eligible for publication")
-					}
-				}
-			}
-			return answer, err
+			return selectAfterHold(t)
 		}
 	case "verifier":
 		p, err := parseOrdinaryReview(t.Prompt)
@@ -132,12 +118,27 @@ func (d *delivery) groupHoldTurn(ctx context.Context, t *turn) (string, error) {
 	return d.groupedTurn(ctx, t)
 }
 
+func selectAfterHold(t *turn) (string, error) {
+	rows := groupOffer.FindAllStringSubmatch(t.Prompt, -1)
+	if len(rows) != 2 {
+		return "", errors.New("expected two Changes after the hold")
+	}
+	for _, row := range rows {
+		if row[1] == director.ChangeID && row[2] == "true" {
+			moveFact(t, "solo-selected", row[4])
+		} else if row[1] != director.JointChangeID || row[2] != "false" {
+			return "", errors.New("held peer was eligible for publication")
+		}
+	}
+	return overlapShipping(t)
+}
+
 func (d *delivery) pauseGroupMember(ctx context.Context, rec journeys.Recorder) error {
 	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "peer-review" || jointTurnFailed(e) })
 	if err != nil || e.Name != "peer-review" {
 		return errors.New("missing peer review")
 	}
-	if err = d.noPublication(ctx); err != nil {
+	if err := d.noPublication(ctx); err != nil {
 		return err
 	}
 	peer := director.JointChangeID
@@ -158,10 +159,10 @@ func (d *delivery) pauseGroupMember(ctx context.Context, rec journeys.Recorder) 
 	if _, err = api.Pause(ctx, connect.NewRequest(&v1.EpicsPauseRequest{Id: peer})); err != nil {
 		return err
 	}
-	if err = awaitOmission(ctx, rec, "hold-notice"); err != nil {
+	if err := awaitOmission(ctx, rec, "hold-notice"); err != nil {
 		return err
 	}
-	if err = d.rt.settleDirector(ctx, rec); err != nil {
+	if err := d.rt.settleDirector(ctx, rec); err != nil {
 		return err
 	}
 	first, counts, err := firstPublication(ctx, rec)
@@ -196,7 +197,7 @@ func (d *delivery) pauseGroupMember(ctx context.Context, rec journeys.Recorder) 
 	) {
 		return errors.New("missing separate gates on the original tips and both checks on the abandoned candidate")
 	}
-	if err = gateFacts(ctx, d.rt, rec); err != nil {
+	if err := gateFacts(ctx, d.rt, rec); err != nil {
 		return err
 	}
 	data, err := json.Marshal(counts)

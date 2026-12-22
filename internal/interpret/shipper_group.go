@@ -179,8 +179,8 @@ func (r *Runner) checkShipment(
 		return err
 	}
 	reason := out.reason
-	if out.refused {
-		shared, sharedErr := r.sharedRefusal(ctx, flow.Epic.ID, d, result.Combined, reason, at)
+	if out.refused != nil {
+		shared, sharedErr := r.sharedRefusal(ctx, d, *out.refused, at)
 		if sharedErr != nil {
 			return sharedErr
 		}
@@ -215,7 +215,7 @@ func (r *Runner) checkShipment(
 
 // peerRefusal only observes. The peer drives its own gates and settles its
 // own lost or stale work. An older round may have the very same Git head.
-func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head string) (string, error) {
+func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head string) (*store.NodeCheck, error) {
 	run := peer.Runs[0]
 	if !mergePending(peer, run) {
 		position := store.ReleaseIntegratorPosition(store.ReleaseGeneration(peer.Releases, run.Attempt))
@@ -223,80 +223,96 @@ func (r *Runner) peerRefusal(ctx context.Context, peer store.EpicFlow, head stri
 			return rec.Part == store.ReleasePartIntegrator && rec.Attempt == run.Attempt &&
 				rec.Position == position && rec.Head == head && rec.Passed
 		}) {
-			return "", nil
+			return nil, nil
 		}
-		return "", errMergeChecking
+		return nil, errMergeChecking
 	}
 	if len(peer.Checks) == 0 {
-		return "", errMergeChecking
+		return nil, errMergeChecking
 	}
-	spec, err := r.mergeAgreement(ctx, peer.Epic)
-	if errors.Is(err, proof.ErrStale) || errors.Is(err, proof.ErrForbidden) || errors.Is(err, proof.ErrUnavailable) {
-		return "", errMergeChecking
-	}
+	out, err := r.inspectMerge(ctx, peer, run, head, r.resolveDoneGates(ctx, peer.Epic))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	checks, err := mergeChecks(peer, run, head, spec, r.resolveDoneGates(ctx, peer.Epic))
-	if err != nil {
-		return "", errMergeChecking
+	if out.refused != nil {
+		return out.refused, nil
 	}
-	for _, want := range checks {
-		_, receiptErr := peer.MergeReceipt(want)
-		if errors.Is(receiptErr, proof.ErrInvalid) {
-			return fmt.Sprintf("%s gate %s: %v", peer.Epic.ID, want.Gate, receiptErr), nil
-		}
-		if receiptErr != nil {
-			return "", errMergeChecking
-		}
-	}
-	return "", errMergeChecking
+	return nil, errMergeChecking
 }
 
-// When every member's gates refuse the combined commit, the failure belongs
-// to the combination. Return why, so the Shipper chooses again. An empty
-// reason leaves the refusal with this Change, because a peer's gates passed
-// the same commit. Wait for a peer whose gates have not settled.
+// Restore the cross-Change wake even on a startup pass that goes directly
+// to the integrator. Any peer pass leaves this refusal with its own Change.
+// Otherwise wait for all current verdicts, or withdraw a displaced group.
 func (r *Runner) sharedRefusal(
-	ctx context.Context,
-	id string,
-	d store.Shipping,
-	head, refusal string,
-	at time.Time,
+	ctx context.Context, d store.Shipping, failed store.NodeCheck, at time.Time,
 ) (string, error) {
-	queue, err := r.store.ShippingQueue(ctx, id, at)
+	queue, err := r.store.ShippingQueue(ctx, failed.Epic, at)
 	if err != nil {
 		return "", fmt.Errorf("read group members: %w", err)
 	}
-	refusals := []string{
-		fmt.Sprintf("The gates refused combined commit %s of %s.", head, strings.Join(d.Members, ", ")),
-		id + ": " + refusal,
+	r.watchShipping(failed.Epic, queue)
+	_, selectionErr := store.SelectedShipping(queue, d)
+	if selectionErr != nil && !errors.Is(selectionErr, proof.ErrStale) {
+		return "", fmt.Errorf("read selected group: %w", selectionErr)
 	}
-	members, err := store.SelectedShipping(queue, d)
-	if errors.Is(err, proof.ErrStale) {
-		return strings.Join(append(refusals, err.Error()), "\n"), nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read selected group: %w", err)
-	}
-	for _, e := range members {
-		if e.ID == id {
+	refused := []store.NodeCheck{failed}
+	for _, e := range queue {
+		if e.ID == failed.Epic || !slices.Contains(d.Members, e.ID) || e.Last.ID != d.ID {
 			continue
 		}
-		peer, readErr := r.store.GroupMerge(ctx, e, head, kinds.IntegratorStepID)
+		peer, readErr := r.store.GroupMerge(ctx, e, failed.Revision, kinds.IntegratorStepID)
 		if errors.Is(readErr, proof.ErrStale) {
-			return "", errMergeChecking
+			continue
 		}
 		if readErr != nil {
 			return "", fmt.Errorf("read group member %s: %w", e.ID, readErr)
 		}
-		why, peerErr := r.peerRefusal(ctx, peer, head)
-		if peerErr != nil || why == "" {
+		why, peerErr := r.peerRefusal(ctx, peer, failed.Revision)
+		if errors.Is(peerErr, errMergeChecking) {
+			continue
+		}
+		if peerErr != nil || why == nil {
 			return "", peerErr
 		}
-		refusals = append(refusals, why)
+		refused = append(refused, *why)
 	}
-	return strings.Join(refusals, "\n"), nil
+	if selectionErr == nil && len(refused) != len(d.Members) {
+		return "", errMergeChecking
+	}
+	return groupDiagnostics(refused, selectionErr), nil
+}
+
+// A shipping decision is read on every queue visit. Keep the output on
+// its original node check, index each refusal, and quote shared lines once.
+func groupDiagnostics(refused []store.NodeCheck, displaced error) string {
+	const excerptLines = 8
+	var b strings.Builder
+	fmt.Fprintf(&b, "Gate failures on combined commit %s.", refused[0].Revision)
+	if displaced != nil {
+		fmt.Fprintf(&b, "\nSelection changed: %v", displaced)
+	}
+	for _, c := range refused {
+		fmt.Fprintf(&b, "\n%s gate %s check %s exit %d timeout %t", c.Epic, c.Gate, c.ID, c.Exit, c.TimedOut)
+	}
+	seen := make(map[string]bool)
+	for _, c := range refused {
+		lines := slices.Clone(c.KeyLines)
+		for _, stream := range []string{c.Stderr, c.Stdout} {
+			tail := strings.Split(strings.TrimSpace(stream), "\n")
+			lines = append(lines, tail[max(0, len(tail)-excerptLines):]...)
+		}
+		for _, raw := range lines {
+			line := firstLine(strings.TrimSpace(kinds.TriageText(raw)))
+			if line != "" && !seen[line] {
+				fmt.Fprintf(&b, "\n%s", line)
+				seen[line] = true
+			}
+			if len(seen) == excerptLines {
+				return b.String()
+			}
+		}
+	}
+	return b.String()
 }
 
 const groupMergeStep = "Shipper clean merge"

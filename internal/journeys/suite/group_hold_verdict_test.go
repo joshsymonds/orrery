@@ -71,7 +71,7 @@ func TestGroupHoldPublicationControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
+	got := make([]string, 0, len(cases))
 	for _, c := range cases {
 		got = append(got, c.Name)
 	}

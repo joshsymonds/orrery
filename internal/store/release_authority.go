@@ -110,7 +110,7 @@ func (s *Store) GroupMerge(
 			return proof.ErrStale
 		}
 		f.Epic, f.Runs, f.Releases = a.Epic, []NodeRun{a.Run}, a.Releases
-		if err = loadGateSections(ctx, q, &f.Epic); err != nil {
+		if err := loadGateSections(ctx, q, &f.Epic); err != nil {
 			return err
 		}
 		rows, err := q.ListOrdinaryChecks(ctx, sqlcgen.ListOrdinaryChecksParams{

@@ -120,8 +120,9 @@ func mergeChecks(
 
 // Pass the reason to the release state machine so recovery sees a durable stop.
 type mergeOutcome struct {
+	missing *store.NodeCheck
 	reason  string
-	refused bool // only an admitted failure under the current agreement
+	refused *store.NodeCheck // only an admitted failure under the current agreement
 }
 
 func mergeStop(stage string, reason error) (mergeOutcome, error) {
@@ -144,6 +145,29 @@ func (r *Runner) driveMerge(
 	head string,
 	gates []resolvedGate,
 ) (mergeOutcome, error) {
+	out, err := r.inspectMerge(ctx, flow, run, head, gates)
+	if err != nil || out.missing == nil {
+		return out, err
+	}
+	check := *out.missing
+	if flow.Epic.RemoteOnly() {
+		return mergeOutcome{
+			reason: "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout.",
+		}, nil
+	}
+	if r.checks == nil {
+		return mergeOutcome{}, missingService("check")
+	}
+	if _, err = r.checks.Run(ctx, check); err != nil {
+		return mergeOutcome{}, fmt.Errorf("run merge gate %s: %w", check.Gate, err)
+	}
+	return mergeOutcome{}, errMergeChecking
+}
+
+// Reading another Change's verdict must never start its gate.
+func (r *Runner) inspectMerge(
+	ctx context.Context, flow store.EpicFlow, run store.NodeRun, head string, gates []resolvedGate,
+) (mergeOutcome, error) {
 	if !mergePending(flow, run) {
 		return mergeOutcome{reason: "Release stopped because the merge is no longer authorized."}, nil
 	}
@@ -161,24 +185,21 @@ func (r *Runner) driveMerge(
 	for _, check := range checks {
 		_, readErr := flow.MergeReceipt(check)
 		if errors.Is(readErr, store.ErrNoNodeCheck) {
-			if flow.Epic.RemoteOnly() {
-				return mergeOutcome{
-					reason: "Release stopped before admission. A remote-only gate requires a runner that can attest the merge checkout.",
-				}, nil
-			}
-			if r.checks == nil {
-				return mergeOutcome{}, missingService("check")
-			}
-			if _, err = r.checks.Run(ctx, check); err != nil {
-				return mergeOutcome{}, fmt.Errorf("run merge gate %s: %w", check.Gate, err)
-			}
-			return mergeOutcome{}, errMergeChecking
+			return mergeOutcome{missing: &check}, nil
 		}
 		if readErr != nil {
-			return mergeOutcome{
-				reason:  fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr),
-				refused: errors.Is(readErr, proof.ErrInvalid),
-			}, nil
+			out := mergeOutcome{
+				reason: fmt.Sprintf("Release stopped at Done gate %s on merge %s: %v", check.Gate, head, readErr),
+			}
+			if errors.Is(readErr, proof.ErrInvalid) {
+				for i := range flow.Checks {
+					if flow.Checks[i].ID == check.ID {
+						out.refused = &flow.Checks[i]
+						break
+					}
+				}
+			}
+			return out, nil
 		}
 	}
 	return mergeOutcome{}, nil

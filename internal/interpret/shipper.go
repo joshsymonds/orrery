@@ -290,9 +290,10 @@ Now %s (Unix %d). Observed Git heads by Change:
 	return nil
 }
 
-// Keep the full reasons in the journal. Quote distinct diagnostic lines
+// Full gate output stays with the node checks. Quote distinct diagnostic lines
 // once per offer so a common failure does not multiply the prompt.
 func writeReturnedGroups(b *strings.Builder, queue []store.ShippingEntry) {
+	const excerptLines = 16
 	var seen []string
 	for _, e := range queue {
 		if !e.Ready() || e.Last.State != store.ShippingReturned || len(e.Last.Members) < 2 ||
@@ -308,7 +309,7 @@ func writeReturnedGroups(b *strings.Builder, queue []store.ShippingEntry) {
 				fmt.Fprintf(b, "%q\n", line)
 				lines[line] = true
 			}
-			if len(lines) == 16 {
+			if len(lines) == excerptLines {
 				b.WriteString("[excerpt ends]\n")
 				break
 			}

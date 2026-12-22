@@ -48,7 +48,14 @@ func groupfailCase() journeys.Scenario {
 	d.configure = func() error { return os.Mkdir(mergeGateDir, 0o700) }
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Sad, sc.Groups = groupfailName, false, true, []string{"delivery-publication"}
-	sc.Required = append(sc.Required, "concurrent-writers", "shipper-decisions", "isolated", "verification-work")
+	sc.Required = append(
+		sc.Required,
+		"concurrent-writers",
+		"shipper-decisions",
+		"isolated",
+		"verification-work",
+		"delivery-work",
+	)
 	verdict := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		checks := slices.DeleteFunc(verdict(events), func(c journeys.Check) bool { return c.Name == "proposal" })
@@ -59,6 +66,7 @@ func groupfailCase() journeys.Scenario {
 			journeys.Check{Name: "shipper-decisions", Pass: groupfailDecisions(events)},
 			journeys.Check{Name: "isolated", Pass: movedHead(events, "greeting-isolated") != "" &&
 				movedHead(events, "greeting-isolated") == movedHead(events, "merge-checked")},
+			journeys.Check{Name: "delivery-work", Pass: repairWork(events, groupfailBudget())},
 			journeys.Check{Name: "verification-work", Pass: publicationWork(events, groupfailCounts())},
 		)
 	}
@@ -66,6 +74,20 @@ func groupfailCase() journeys.Scenario {
 		"greeting-capture": 2, "farewell-capture": 2, "farewell-reproduction": 1, "direct": 1,
 		"gate": 6, "recipe": 2, "checkout": 1,
 	})
+}
+
+// Wait, group, reconsider the refusal, refresh after a concurrent push,
+// and consider the remaining member. Only one Change reaches review.
+func groupfailBudget() map[string]int {
+	b := overlapBudget()
+	b["start/judge"], b["prompt/judge"] = 5, 5
+	b["start/planner"], b["prompt/planner"] = 3, 3
+	b["start/integrator"], b["prompt/integrator"], b["integrator/git"] = 2, 2, 8
+	b["start/verifier"], b["prompt/verifier"] = 1, 1
+	b["verifier/git"], b["verifier/orrery"] = 5, 17
+	b["prompt/director"], b["director/orrery"] = 3, 4
+	delete(b, "event/director/judgment")
+	return b
 }
 
 // Two integration gates, one refused gate per member on the group, then one
@@ -300,6 +322,9 @@ func (d *delivery) observeGroupfail(ctx context.Context, rec journeys.Recorder) 
 		return errors.New("lost the neighbor's push")
 	}
 	for _, name := range []string{"farewell-tip", "group-refused", "farewell-merge"} {
+		if movedHead(events, name) == "" {
+			return errors.New("missing private revision: " + name)
+		}
 		if git("cat-file", "-e", movedHead(events, name)+"^{commit}") == nil {
 			return errors.New(name + " reached the private origin")
 		}
@@ -313,7 +338,7 @@ func (d *delivery) observeGroupfail(ctx context.Context, rec journeys.Recorder) 
 		return err
 	}
 	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: "publication", Outcome: "ok", Data: data})
-	rec.Emit(wakeFact("greeting-isolated", head))
+	rec.Emit(wakeFact("greeting-isolated", jointReleasedAt(r, director.ChangeID)))
 	return gateFacts(ctx, d.rt, rec)
 }
 
@@ -323,10 +348,17 @@ func groupfailRecord(r *v1.DeliveryRecord, head string) error {
 	if head == "" || jointReleasedAt(r, director.ChangeID) != head || jointReleasedAt(r, director.JointChangeID) != "" {
 		return errors.New("wrong release credit")
 	}
+	found := false
 	for _, c := range r.GetPlan().GetChanges() {
+		if c.GetId() == director.JointChangeID {
+			found = true
+		}
 		if c.GetId() == director.JointChangeID && c.GetPhase() != "stopped" {
 			return errors.New("the farewell did not stop at its own failure")
 		}
+	}
+	if !found {
+		return errors.New("missing farewell in delivery plan")
 	}
 	if r.GetState() == "fulfilled" {
 		return errors.New("a partial delivery was fulfilled")
@@ -357,7 +389,7 @@ func TestGroupFailureCredit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*v1.DeliveryRecord){
-		"missing peer": func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[:1] },
+		"missing peer":         func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[:1] },
 		"failed peer credited": func(r *v1.DeliveryRecord) { r.Plan.Changes[1].ReleasedRevision = wakeMerge },
 		"other revision":       func(r *v1.DeliveryRecord) { r.Plan.Changes[0].ReleasedRevision = wakeCandidate },
 		"peer still releasing": func(r *v1.DeliveryRecord) { r.Plan.Changes[1].Phase = "releasing" },
