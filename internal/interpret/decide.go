@@ -642,10 +642,14 @@ func (p pass) metAtBase(def workflow.Node, run store.NodeRun) []string {
 // writes no trigger. A failed batch ends with a trigger that wakes the planner. A passed batch ends with one only when
 // it leaves no work behind (leavesWork), so the planner is not woken while a task of the epic is open or unintegrated,
 // and only when it does not close a plan the planner already declared complete
-// (kinds.ClosesPlan).
+// (kinds.ClosesPlan). A failed end whose candidate only a peer of an integration group keeps from advancing names the
+// advance as its Work (kinds.Integrate.Decide, settleBatch).
 func (p pass) batch(run store.NodeRun, act kinds.Action) Action {
 	out := Action{
 		Kind: ActBatch, Path: run.Path, Attempt: run.Attempt, Outcome: act.Outcome, Output: act.Output, Run: run,
+	}
+	if act.Outcome == outcomeFailed && act.Revision != "" {
+		out.Work = kinds.ActAdvance
 	}
 	if run.Revision != "" && (act.Outcome != outcomePassed || (!p.leavesWork(run) && !kinds.ClosesPlan(run, p.rows))) {
 		out.Trigger = p.batchTrigger(run, act.Outcome, act.Output)

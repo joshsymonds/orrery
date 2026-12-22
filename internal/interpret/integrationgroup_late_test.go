@@ -1,8 +1,10 @@
 package interpret
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -53,6 +55,29 @@ func TestIntegrationGroupLateSendBackLeavesNoCandidate(t *testing.T) {
 				t.Errorf("candidate = %s, holds the T2 sent back %v, want none", got, w.holds(got, bad))
 			}
 		})
+	}
+}
+
+// TestIntegrationGroupSentBackBeforeTheBranchMoves: an advance decided on the whole pair is carried out after T2 was
+// sent back. The branch does not move, and the batch ends failed naming T2 with no candidate left.
+func TestIntegrationGroupSentBackBeforeTheBranchMoves(t *testing.T) {
+	t.Parallel()
+	w, _, _ := jointOnMovedBase(t)
+	decided := epicOf(t, w.s)
+	w.sendBackPeer()
+	if err := w.runner.carry(t.Context(), decided, Action{
+		Kind: ActWork, Work: kinds.ActAdvance, NodeKind: kindIntegrate, Path: "plan/S3/integrate",
+		Run: runAt(t, w.s, "plan/S3/integrate"),
+	}); err != nil {
+		t.Fatalf("carry: %v", err)
+	}
+	w.requireUnmoved(decided.Base, decided.StoredBase)
+	run := runAt(t, w.s, "plan/S3/integrate")
+	if run.Outcome != outcomeFailed || !strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
+		t.Errorf("T3's batch = %s with output %q, want failed naming the open peer", run.Outcome, run.Output)
+	}
+	if got := epicOf(t, w.s).Candidate; got != "" {
+		t.Errorf("candidate = %s, want none", got)
 	}
 }
 

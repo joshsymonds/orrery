@@ -453,8 +453,8 @@ func composedRound(result string, seq int64, commit string, reports ...string) (
 		Base: batch.Base, Joined: batch.Joined, Candidate: batch.Candidate,
 		RoundProofs: append(batch.RoundProofs, reports...),
 		Composed:    slices.Concat(batch.Composed, []batchCommit{{Task: seq, Commit: commit}}),
-		LeftOut:    make([]batchLeftOut, 0, len(batch.LeftOut)),
-		Migrations: batch.Migrations, Verification: batch.Verification, RoundVerifications: batch.RoundVerifications,
+		LeftOut:     make([]batchLeftOut, 0, len(batch.LeftOut)),
+		Migrations:  batch.Migrations, Verification: batch.Verification, RoundVerifications: batch.RoundVerifications,
 	}
 	for _, left := range batch.LeftOut {
 		if left.Task != seq {
@@ -611,6 +611,49 @@ func sendBackReason(conflict, ending, base, change string) string {
 	return cutText(conflict+"\n"+cutText(ending, sendBackNoteMax)+"\n"+changed, store.TurnReasonMax)
 }
 
+// settleBatch carries out the end of an integrate run as the pass decided it (endBatch), unless the run's candidate has
+// landed: every check of it passed, and the branch is there already, as a restart between the branch's move and the
+// batch's end leaves it. A peer sent back since then does not take the group off the branch, so the advance is finished
+// under the same proof, and the peer's correction lands on it later.
+func (r *Runner) settleBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
+	if act.Work != kinds.ActAdvance {
+		return r.endBatch(ctx, epic, act, at)
+	}
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return err
+	}
+	tip, ok, err := build.BranchTip(ctx, host, epic.Repository, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read branch of epic %s: %w", epic.ID, err)
+	}
+	if !ok || tip != act.Run.Revision {
+		return r.endBatch(ctx, epic, act, at)
+	}
+	runs, err := r.store.NodeRuns(ctx, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)
+	}
+	p := pass{rows: kinds.Rows{Epic: epic, Runs: runs}}
+	return r.advance(ctx, epic, p.batch(act.Run, kinds.Action{
+		Outcome: outcomePassed, Output: "the branch reached the candidate before this end was recorded, and since then " +
+			act.Output,
+	}), at)
+}
+
+// incompleteGroups returns why the candidate of run may not advance or be built on (kinds.IncompleteGroups), read from
+// epic and its stored node runs. An epic with no integration group reads no run.
+func (r *Runner) incompleteGroups(ctx context.Context, epic store.ChangeRow, run store.NodeRun) ([]string, error) {
+	if !slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
+		return nil, nil
+	}
+	runs, err := r.store.NodeRuns(ctx, epic.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)
+	}
+	return kinds.IncompleteGroups(run, kinds.Rows{Epic: epic, Runs: runs}), nil
+}
+
 // endBatch ends the integrate run of act, which ended without an advance, with its outcome, and keeps the epic's
 // candidate on its stored base. A failed run that composed a task leaves as the candidate its revision joined with the
 // stored base (compose.Join): the revision itself when it builds on the stored base, and otherwise the merge of the
@@ -621,14 +664,15 @@ func sendBackReason(conflict, ending, base, change string) string {
 func (r *Runner) endBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Over: epic.StoredBase,
+		Held: epic.Candidate,
 	}
 	keeps := act.Outcome == outcomeFailed && composedAny(act.Run.Result)
-	if keeps && slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
-		runs, err := r.store.NodeRuns(ctx, epic.ID)
+	if keeps {
+		lacks, err := r.incompleteGroups(ctx, epic, act.Run)
 		if err != nil {
-			return fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)
+			return err
 		}
-		keeps = len(kinds.IncompleteGroups(act.Run, kinds.Rows{Epic: epic, Runs: runs})) == 0
+		keeps = len(lacks) == 0
 	}
 	if keeps {
 		host, err := r.hostOf(epic)
@@ -727,6 +771,21 @@ func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow,
 		if reason != "" {
 			return r.parkBatch(ctx, epic, act, reason, at)
 		}
+		// The proof ran after the pass read the epic, and a peer may have been sent back meanwhile.
+		now, readErr := r.store.Epic(ctx, epic.ID)
+		if readErr != nil {
+			return fmt.Errorf("read epic %s: %w", epic.ID, readErr)
+		}
+		lacks, readErr := r.incompleteGroups(ctx, now, act.Run)
+		if readErr != nil {
+			return readErr
+		}
+		if len(lacks) > 0 {
+			p := pass{rows: kinds.Rows{Epic: now}}
+			return r.endBatch(ctx, now, p.batch(act.Run, kinds.Action{
+				Outcome: outcomeFailed, Output: strings.Join(append(lacks, act.Output), "\n"),
+			}), at)
+		}
 		if err = compose.Advance(
 			ctx, host, epic.Repository, build.BranchRef(epic.ID), act.Run.Revision, epic.StoredBase,
 		); err != nil {
@@ -739,7 +798,7 @@ func (r *Runner) advanceVerifiedBatch(ctx context.Context, epic store.ChangeRow,
 	}
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Run.Attempt, Outcome: outcomePassed, Output: act.Output, Over: act.Run.Revision,
-		SendBacks: sends,
+		Held: epic.Candidate, SendBacks: sends,
 	}
 	if epic.Candidate != "" {
 		joined, joins, joinErr := compose.Join(

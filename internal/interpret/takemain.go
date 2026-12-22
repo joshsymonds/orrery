@@ -644,6 +644,7 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 	end := store.TakeMainEnd{
 		Path: act.Path, Attempt: act.Run.Attempt, Outcome: outcomePassed, Output: act.Output, From: result.Base,
 		Merge: merge, Origin: result.Origin, Trigger: act.Trigger, Tell: takeMainOutcome(outcomePassed, act.Output),
+		Held: now.Candidate,
 	}
 	if now.Candidate != "" {
 		joined, joins, joinErr := compose.Join(ctx, host, now.Repository, merge, now.Candidate, joinPrefix(now))

@@ -75,7 +75,8 @@ type leftOutTask struct {
 // planner's verification, runs the gates and replays the candidate's tests on the original base.
 // A missing selection or incomplete reproduction fails the batch. Review judges the witness.
 // A candidate that lacks a member of an integration group it holds work of, and that no round can still add, starts
-// nothing more and ends failed naming the member, once the work already running on it has ended.
+// nothing more and ends failed naming the member, once the work already running on it has ended. That end names the run's
+// Revision when the candidate would have advanced without the lack: its branch may be there already, after a restart.
 func (k Integrate) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Revision == "" {
@@ -97,7 +98,11 @@ func (k Integrate) Decide(node Node, rows Rows) Action {
 		return act
 	}
 	if lacks := settledLacks(run, rows, result); len(lacks) > 0 {
-		return settle(run, lackLines(lacks, run), nil, leftOut)
+		end := settle(run, lackLines(lacks, run), nil, leftOut)
+		if act.Kind == ActAdvance {
+			end.Revision = run.Revision
+		}
+		return end
 	}
 	return act
 }
