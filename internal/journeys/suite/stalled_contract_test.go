@@ -437,3 +437,29 @@ func TestDeliveryStalledMissingRetryInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryStalledRejectsMissingOrRuledGrants(t *testing.T) {
+	t.Parallel()
+	events := make([]journeys.Event, 0, 12)
+	for _, name := range []string{
+		"gate", "direct", "accounting-base", "report-capture", "weekly-capture", "accounting-capture",
+	} {
+		events = append(events,
+			journeys.Event{Source: "go-tests", Kind: journeys.Command, Name: name},
+			journeys.Event{
+				Source: "observer", Kind: journeys.Proof, Name: "stall-grants", Phase: name, Outcome: "ok",
+				Data: []byte(`[{"granted":true}]`),
+			},
+		)
+	}
+	if !stalledGrants(events) {
+		t.Fatal("valid grants rejected")
+	}
+	for _, data := range []string{`[]`, `[{}]`, `[{"granted":true,"ruled":true}]`, `[{"granted":true},{"granted":true}]`} {
+		bad := slices.Clone(events)
+		bad[1].Data = []byte(data)
+		if stalledGrants(bad) {
+			t.Errorf("accepted %s", data)
+		}
+	}
+}

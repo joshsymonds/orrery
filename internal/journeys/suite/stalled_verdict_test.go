@@ -300,7 +300,8 @@ func stalledGrants(events []journeys.Event) bool {
 			continue
 		}
 		var sizes []gateSize
-		if e.Source != "observer" || e.Outcome != "ok" || got[e.Phase] != 0 || json.Unmarshal(e.Data, &sizes) != nil || len(sizes) == 0 {
+		if e.Source != "observer" || e.Outcome != "ok" || got[e.Phase] != 0 || json.Unmarshal(e.Data, &sizes) != nil ||
+			len(sizes) == 0 {
 			return false
 		}
 		for _, s := range sizes {
