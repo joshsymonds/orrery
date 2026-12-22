@@ -364,24 +364,25 @@ func (c mixedCase) reviews() []string {
 // collector. A proof's candidate capture starts only once every earlier proof is credited.
 func (c mixedCase) budget() (work, tests map[string]int) {
 	if c.stop == mixedGate {
-		// The controller reads the skip in the first gate report and returns it to the same writer. Only the three
-		// baselines were inventoried.
+		// The controller reads the skip in the first gate report and returns it to the same writer. The refused gate
+		// report earns no assessment.
 		return map[string]int{
 			"start/director": 1, "prompt/director": 1, "start/planner": 1, "prompt/planner": 1,
 			"start/implementer": 1, "prompt/implementer": 2, "start/verifier": 4, "prompt/verifier": 4,
-			"gate/recipe-run": 5, "gate/recipe-discovery": 18, "gate/gate-observation": 1, "collector": 2,
+			"gate/recipe-run": 5, "gate/recipe-discovery": 9, "gate/gate-observation": 1, "collector": 2,
 		}, map[string]int{"direct": 1, "control": 1, "recipe": 4}
 	}
 	reached := len(c.reviews())
-	proofs, candidates := (reached+1)/2, reached/2
+	proofs := (reached+1)/2
 	work = map[string]int{
 		"start/director": 1, "prompt/director": 1, "start/planner": 2, "prompt/planner": 2,
 		"start/implementer": 1, "prompt/implementer": 1,
 		// Three baselines and two gate recipes, an identification per proof and one assessment per run.
 		"start/verifier":  5 + proofs + reached,
 		"gate/recipe-run": 5 + reached, "gate/gate-observation": 1,
-		// Six per baseline and eight at the gate. A witness run adds one and a candidate run eleven.
-		"gate/recipe-discovery": 26 + proofs + 11*candidates,
+		// Inventory and closing check for each run. Only the first two witnesses
+		// apply overlays, which also require reservation and launch discovery.
+		"gate/recipe-discovery": 2*(5+reached) + 2*min(proofs, 2),
 		"collector":             2,
 	}
 	tests = map[string]int{"direct": 2, "control": min(proofs, 2), "recipe": 4 + min(reached, 4)}
@@ -393,15 +394,12 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 		// The package gate runs once. Integration and fulfillment each run both recipes over all three commands.
 		work["gate/package-gate"] = 1
 		work["gate/recipe-run"] += 4
-		work["gate/recipe-discovery"] += 20
+		work["gate/recipe-discovery"] += 12
 		work["collector"] += 2
 		work["start/verifier"]++
 		work["prompt/director"]++
 		work["start/planner"], work["prompt/planner"] = 1, 1
 		tests["direct"], tests["recipe"], tests["gate"], tests["checkout"] = 3, tests["recipe"]+6, 1, 1
-	case strings.HasSuffix(c.stop, "/cancel"):
-		// One recovery answer replaces the assessment, and the uncredited run takes three fewer inventories.
-		work["gate/recipe-discovery"] -= 3
 	}
 	if c.forged {
 		// One Planner decision and one new judgment with two inventories. No command, capture, gate or writer.
@@ -492,6 +490,10 @@ func (c mixedCase) commands(events []journeys.Event) bool {
 	switch {
 	case c.stop == "":
 		want["director/orrery"], want["verifier/orrery"], want["verifier/git"] = 39, 76, 9
+		if c.forged {
+			// The reassessment reads the retained evidence again.
+			want["verifier/orrery"] += 2
+		}
 	case c.stop != mixedGate:
 		want["verifier/orrery"] += 4 * (1 + (len(c.reviews())+1)/2)
 		want["verifier/git"] = 3

@@ -27,7 +27,7 @@ func destinationBudget(events []journeys.Event) map[string]int {
 	b["verifier/git"] += 7
 	b["verifier/orrery"] += 18
 	b["gate/recipe-run"] += len(ordinaryObligations())
-	b["gate/recipe-discovery"] += 8
+	b["gate/recipe-discovery"] += 4
 	return b
 }
 

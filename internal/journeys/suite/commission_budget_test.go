@@ -47,7 +47,7 @@ func commissionBudget(name string, events []journeys.Event) map[string]int {
 		// The baseline and both task-gate obligations reserve directly
 		// from their inventories, saving one discovery each. All eleven
 		// recipes still run, including the witness and candidate.
-		b["gate/recipe-discovery"], b["gate/recipe-run"] = 68, 11
+		b["gate/recipe-discovery"], b["gate/recipe-run"] = 40, 11
 		b["gate/package-gate"], b["gate/changed-package-gate"] = 2, 1
 		b["implementer/git"] = 5
 		b["verifier/git"], b["verifier/orrery"] = 24, 56

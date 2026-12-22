@@ -99,7 +99,7 @@ func witnessCommand(inject bool) journeys.Scenario {
 				Name: "command-work",
 				Pass: commandAttempts(events, inject) && commissionAttribution(events) &&
 					maps.Equal(counts, map[string]int{
-						"gate/recipe-discovery": 46, "gate/recipe-run": 9,
+						"gate/recipe-discovery": 24, "gate/recipe-run": 9,
 						"gate/package-gate": 1, "gate/gate-observation": 1,
 						"start/director": 1, "prompt/director": 2,
 						"start/planner": 1, "prompt/planner": 1,

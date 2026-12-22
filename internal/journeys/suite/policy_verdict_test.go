@@ -122,7 +122,7 @@ func withoutTaskQuestions(events []journeys.Event) []journeys.Event {
 }
 
 func policyCounts() released.Counts {
-	return released.Counts{Published: 1, Checked: 2, Discover: 46, Run: 9, Gates: 1}
+	return released.Counts{Published: 1, Checked: 2, Discover: 24, Run: 9, Gates: 1}
 }
 
 // policyBudget is the ordinary delivery plus what each policy adds. The
@@ -140,7 +140,7 @@ func policyBudget(events []journeys.Event) map[string]int {
 	b["start/verifier"] += 6
 	b["prompt/verifier"] += 6
 	b["reviewer/assessment"], b["reviewer/claim"] = 3, 3
-	b["gate/recipe-discovery"] += 26
+	b["gate/recipe-discovery"] += 12
 	b["gate/recipe-run"] += 5
 	b["verifier/git"] += 17
 	b["verifier/orrery"] += 24
