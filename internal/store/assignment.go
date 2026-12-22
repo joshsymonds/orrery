@@ -85,15 +85,15 @@ func checkAssignmentEvidence(spec *enginev1.EpicContract, refuse func(string, ..
 		refuse("requirements: an assignment needs at least one with evidence")
 	}
 	for field, item := range AssignmentItems(spec) {
+		if item.GetKind() == string(evidence.KindClosure) {
+			refuse("%s.kind: closure must stand alone in a correction round", field)
+		}
 		for _, line := range evidence.CheckTask(EvidenceItemOf(item)) {
 			refuse("%s.%s", field, line)
 		}
 	}
-	// CheckTask allows both of these on a task, but here neither would ever be observed.
+	// Only a Requirement can carry an observation past publication.
 	for i, item := range spec.GetAssignment().GetAdditionalEvidence() {
-		if item.GetKind() == string(evidence.KindClosure) {
-			refuse("assignment.additional_evidence[%d].kind: closure must stand alone in a correction round", i)
-		}
 		if item.GetAfterRelease() {
 			refuse(
 				"assignment.additional_evidence[%d].after_release: only a Requirement's item is read after release",

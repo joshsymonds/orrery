@@ -199,7 +199,8 @@ const outcomeSubjects = outcomeSteps + `, runs AS (
         -- A reopened design inherits its writer and reason from the revised
         -- task. The reopening turn did not make the selection.
         (SELECT COALESCE(json_agg(choice ORDER BY choice.version)::text,'[]') FROM (
-            SELECT 1 AS version, CASE WHEN t.revises = 0 THEN 'planner' ELSE 'inherited' END AS source,
+            SELECT 1 AS version, CASE WHEN t.revises <> 0 THEN 'inherited'
+                WHEN t.turn = 0 THEN 'director' ELSE 'planner' END AS source,
                 COALESCE(p.step,'') AS step,
                 t.writer, t.writer_reason AS reason WHERE t.writer <> ''
             UNION ALL

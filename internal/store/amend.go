@@ -790,6 +790,10 @@ func applyAmendment(
 		}); err != nil {
 			return fmt.Errorf("apply amendment %d of epic %s: %w", amendment.Seq, amendment.Epic, err)
 		}
+		if head.Phase == PhaseHeld && amendment.Amender == AmenderOrreryd {
+			// The revised agreement supplies the first work. There is no earlier work to replan.
+			return nil
+		}
 		return finishAmendment(ctx, queries, amendment, outcome, at)
 	}
 	green, repro := amendmentGreenIDs(amendment, 0)

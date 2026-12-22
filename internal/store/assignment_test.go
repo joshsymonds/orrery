@@ -75,6 +75,11 @@ func TestAssignmentRefusedAtProposal(t *testing.T) {
 			extra(func(item *enginev1.EvidenceItem) { item.AfterRelease, item.BaselineShows = true, "" }),
 			"assignment.additional_evidence[1].after_release",
 		},
+		"closure as primary proof": {
+			func(spec *enginev1.EpicContract) {
+				spec.Requirements[0].Item = &enginev1.EvidenceItem{Kind: "closure", Conclusion: "The finding is closed."}
+			}, "requirements[0].item.kind",
+		},
 		"extra closure": {
 			extra(func(item *enginev1.EvidenceItem) {
 				proto.Reset(item)
@@ -205,6 +210,9 @@ func TestHeldAssignmentKeepsCurrentEvidenceAndBase(t *testing.T) {
 		assignChange(t, held, func(spec *enginev1.EpicContract) {
 			spec.Assignment.Candidate = candidate
 			spec.Requirements[0].Item.Limit = seconds
+			if seconds == 90 {
+				spec.Requirements[0].Text = "The joined check responds."
+			}
 		})
 	}
 	limit(60)
@@ -237,6 +245,10 @@ func TestHeldAssignmentKeepsCurrentEvidenceAndBase(t *testing.T) {
 	}
 	if task = directTask(t, s, graphSecondID, phaseAccepted); task.Evidence.Limit != 90 {
 		t.Fatalf("started task = %+v", task)
+	}
+	states, err := s.PlanStates(t.Context())
+	if err != nil || slices.ContainsFunc(states, func(state EpicPlanState) bool { return state.Epic == graphSecondID }) {
+		t.Fatalf("the revised assignment asked for planning: %+v, %v", states, err)
 	}
 }
 
