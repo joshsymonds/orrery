@@ -89,6 +89,13 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			requireWardenWork(&all[i])
 		}
 	}
+	if explicit && proof == "delivery-rebuild" {
+		return registry.Select(all, []string{
+			string(detourHappy), string(detourDailyRequired), "delivery-detour-extract", string(detourLong),
+			string(detourRepairs), string(detourRequired), string(detourRestart), policyCase, policyCase + "-retry",
+			string(detourStalled), string(detourStalled) + "-retry", "witness-retry",
+		})
+	}
 	if explicit && proof == "private-delivery" {
 		return registry.Select(all, []string{
 			"ordinary-delivery", parsimonyCase, ordinaryMoveCase, brokenMergeCase, moveAgainCase, ordinaryRestartCase,
@@ -249,5 +256,25 @@ func TestDeliveryRosterSelection(t *testing.T) {
 		if !slices.Equal(names, want) {
 			t.Errorf("%s runs %v, want %v", pack, names, want)
 		}
+	}
+}
+
+func TestDeliveryRebuildSelection(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("delivery-rebuild", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, sc := range cases {
+		names = append(names, sc.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{
+		"delivery-detour", "delivery-detour-daily-required", "delivery-detour-extract", "delivery-detour-long",
+		"delivery-detour-repairs", "delivery-detour-required", "delivery-detour-restart",
+		"delivery-policy", "delivery-policy-retry", "delivery-stalled", "delivery-stalled-retry", "witness-retry",
+	}) {
+		t.Errorf("incomplete delivery rebuild comparison %v", names)
 	}
 }
