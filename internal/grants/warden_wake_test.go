@@ -482,3 +482,24 @@ func testWardenCloseStopsTimers(t *testing.T) {
 	r.clock.advance(time.Hour)
 	r.noWake(t)
 }
+
+// Three checks from the same project arrive while both members are
+// starting. The third waits on the two reservations, not a stalled host.
+func TestWardenCapDuringPreparation(t *testing.T) {
+	t.Parallel()
+	pool := awakePool(t, "gate", 2, "gate1", "gate2")
+	req := captureRequest(pool, "example")
+	queued := []*waiter{
+		{req: req, reason: WaitMembers}, {req: req, reason: WaitMembers}, {req: req, reason: WaitCap},
+	}
+	key := req.Needs[0].poolOf()
+	use := &poolUse{def: pool, running: 2}
+	b := Broker{pools: map[poolKey]*poolUse{key: use}}
+	if got := b.unpreparedLocked(queued); len(got) != 0 {
+		t.Errorf("preparing members caused an idle wake for %d requests", len(got))
+	}
+	use.running = 0
+	if got := b.unpreparedLocked(queued); len(got) != len(queued) {
+		t.Fatalf("a stuck pool needs attention, got %d requests", len(got))
+	}
+}
