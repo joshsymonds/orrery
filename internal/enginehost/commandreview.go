@@ -229,10 +229,10 @@ func (m ProofModel) commandRun(
 	if err != nil {
 		return nil, err
 	}
-	if err := run.ReadCommand(capture, func(out *v1.ProofRecord_Output) ([]byte, error) {
+	if readErr := run.ReadCommand(capture, func(out *v1.ProofRecord_Output) ([]byte, error) {
 		return m.output(ctx, run.Observation, out)
-	}); err != nil {
-		return nil, err
+	}); readErr != nil {
+		return nil, fmt.Errorf("bind command report: %w", readErr)
 	}
 	return run, nil
 }

@@ -404,8 +404,8 @@ func (g *proofGraph) peerSource(
 		return nil, checkErr
 	}
 	if spec.Change == g.in.Scope.Change {
-		if err := g.checkEarlier(ctx, source.owner.key, receiver); err != nil {
-			return nil, err
+		if checkErr := g.checkEarlier(ctx, source.owner.key, receiver); checkErr != nil {
+			return nil, checkErr
 		}
 	}
 	return source, nil
