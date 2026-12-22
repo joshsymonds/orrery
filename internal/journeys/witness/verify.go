@@ -119,22 +119,40 @@ func Receiver(prompt string) (*v1.ProofRecord_Consumer, error) {
 // ProofModel closes the prompt with three lines: the request in protobuf text, its citations and its evidence in JSON.
 // A stage review or joint request carries no evidence of its own.
 func parse(prompt string) (snapshot string, req *v1.ProofRecord, expectation string, err error) {
+	q, err := parseRequest(prompt)
+	if err == nil && q.evidence != noEvidence {
+		err = ErrUnsupported
+	}
+	if err != nil {
+		return "", nil, "", err
+	}
+	return q.snapshot, q.req, q.expectation, nil
+}
+
+// noEvidence closes a prompt whose verifier must read the evidence itself.
+const noEvidence = "null"
+
+// question is what a ProofModel prompt pins.
+type question struct {
+	snapshot, expectation, evidence string
+	req                             *v1.ProofRecord
+}
+
+func parseRequest(prompt string) (question, error) {
+	var zero question
 	malformed := errors.New("witness: the prompt names no pinned snapshot and request")
 	lines := strings.Split(strings.TrimRight(prompt, "\n"), "\n")
 	const tail = 3
 	if len(lines) <= tail {
-		return "", nil, "", malformed
+		return zero, malformed
 	}
 	closing := lines[len(lines)-tail:]
 	text, isRequest := strings.CutPrefix(closing[0], "Request ")
 	citations, isCitations := strings.CutPrefix(closing[1], "Citations ")
 	evidence, isEvidence := strings.CutPrefix(closing[2], "Evidence ")
-	req = new(v1.ProofRecord)
+	req := new(v1.ProofRecord)
 	if !isRequest || !isCitations || !isEvidence || prototext.Unmarshal([]byte(text), req) != nil {
-		return "", nil, "", malformed
-	}
-	if strings.TrimSpace(evidence) != "null" {
-		return "", nil, "", ErrUnsupported
+		return zero, malformed
 	}
 	for i, line := range slices.Backward(lines[:len(lines)-tail]) {
 		match := pinnedIndex.FindStringSubmatch(line)
@@ -143,15 +161,15 @@ func parse(prompt string) (snapshot string, req *v1.ProofRecord, expectation str
 		}
 		index := new(v1.ProofsGetResponse)
 		if prototext.Unmarshal([]byte(match[2]), index) != nil || index.GetSnapshot() != match[1] {
-			return "", nil, "", malformed
+			return zero, malformed
 		}
-		expectation, err = reviewed(prompt, lines[:i], req, citations)
+		expectation, err := reviewed(prompt, lines[:i], req, citations)
 		if err != nil {
-			return "", nil, "", err
+			return zero, err
 		}
-		return match[1], req, expectation, nil
+		return question{snapshot: match[1], expectation: expectation, evidence: strings.TrimSpace(evidence), req: req}, nil
 	}
-	return "", nil, "", malformed
+	return zero, malformed
 }
 
 // The instructions a joint request carries: ProofModel's applicability and review instructions, and the line before

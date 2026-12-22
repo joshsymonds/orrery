@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/witness"
 )
 
 func directCase(name string) journeys.Scenario {
@@ -72,8 +73,8 @@ func directCase(name string) journeys.Scenario {
 						"basis":         "direct",
 					},
 				)
-			case strings.Contains(t.Prompt, "Inner command exit "):
-				raw, err = directAnswer(t, name)
+			case strings.Contains(t.Prompt, commandReport):
+				raw, err = directAnswer(ctx, t, name)
 			default:
 				raw, err = taskReview(ctx, t)
 			}
@@ -101,7 +102,7 @@ func retryMeasurement(t *turn) (string, error) {
 	return string(t.Structured), err
 }
 
-func directAnswer(t *turn, name string) ([]byte, error) {
+func directAnswer(ctx context.Context, t *turn, name string) ([]byte, error) {
 	_, data, _ := strings.Cut(t.Prompt, "\nEvidence ")
 	var w struct {
 		Path, Basis, Report, Instructions string
@@ -146,13 +147,8 @@ func directAnswer(t *turn, name string) ([]byte, error) {
 			return nil, errors.New("missing second measurement")
 		}
 		quote.Observed = value
-	case "witness-pause":
-		t.Hold = true
-		t.afterHold = func() { moveFact(t, "measurement-held", quote.Observed) }
-		return nil, nil
 	}
-	moveFact(t, w.Path, quote.Observed)
-	return json.Marshal(
+	ruling, err := json.Marshal(
 		map[string]any{
 			"status":          "done",
 			"uncertainties":   []string{},
@@ -165,4 +161,19 @@ func directAnswer(t *turn, name string) ([]byte, error) {
 			"unweakened":      true,
 		},
 	)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := witness.Command(ctx, t.call, t.Prompt, ruling)
+	if err != nil {
+		return nil, err
+	}
+	if name == "witness-pause" {
+		// The verifier has read its evidence and holds the answer.
+		t.Hold = true
+		t.afterHold = func() { moveFact(t, "measurement-held", quote.Observed) }
+		return nil, nil
+	}
+	moveFact(t, w.Path, quote.Observed)
+	return answer, nil
 }

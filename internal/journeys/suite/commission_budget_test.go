@@ -51,8 +51,10 @@ func commissionBudget(name string, events []journeys.Event) map[string]int {
 		b["gate/package-gate"], b["gate/changed-package-gate"] = 2, 1
 		b["implementer/git"] = 5
 		b["verifier/git"], b["verifier/orrery"] = 24, 56
-		b["reviewer/assessment"], b["reviewer/claim"] = 7, 3
-		b["start/verifier"], b["prompt/verifier"] = 11, 11
+		// The witness and the candidate each take one claim call, which also
+		// rules on coverage.
+		b["reviewer/assessment"], b["reviewer/claim"] = 5, 3
+		b["start/verifier"], b["prompt/verifier"] = 9, 9
 		b["start/"+parsimonyRole], b["prompt/"+parsimonyRole] = 1, 1
 		b[parsimonyRole+"/git"], b["reviewer/specialist-step"] = 5, 1
 	} else {

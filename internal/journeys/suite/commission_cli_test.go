@@ -217,9 +217,15 @@ func (d *delivery) writeCLI(t *turn) ([]byte, error) {
 	return []byte(`{"status":"done"}`), nil
 }
 
+// commandReport marks a Task side's question, which carries that command's own report.
+const commandReport = "Inner command exit "
+
 func taskReview(ctx context.Context, t *turn) ([]byte, error) {
 	raw, err := claimjudge.Judge(ctx, t.call, t.Prompt)
 	kind := "claim"
+	if err == nil && strings.Contains(t.Prompt, commandReport) {
+		raw, err = witness.Command(ctx, t.call, t.Prompt, raw)
+	}
 	if errors.Is(err, claimjudge.ErrUnsupported) {
 		kind = "selection"
 		raw, err = selection.Decide(ctx, t.call, t.Prompt)

@@ -88,6 +88,7 @@ func recoveryOptions(j proof.Judgment) []string {
 }
 
 const claimsField = "claims"
+const uncertaintiesField = "uncertainties"
 
 func proofFieldType(name string) string {
 	switch name {
@@ -104,10 +105,13 @@ func proofSchema(fields string, req *proof.Record) (string, error) {
 }
 
 // Only a decision with its own explanation needs a reason. The batch rows
-// and witness verdicts carry theirs individually. Use the offer, never the
+// and witness verdicts carry theirs individually. A joint command review also
+// decides applicability, which reason explains. Use the offer, never the
 // shape of the submitted answer, to decide which contract to enforce.
 func needsProofReason(fields string) bool {
-	return fields != choicesField && fields != claimsField && !slices.Contains(strings.Fields(fields), "relevant")
+	names := strings.Fields(fields)
+	return fields != choicesField && fields != claimsField &&
+		(slices.Contains(names, actionField) || !slices.Contains(names, "relevant"))
 }
 
 func optionalProofField(name string) bool {
@@ -116,7 +120,7 @@ func optionalProofField(name string) bool {
 
 func judgmentSchema(fields string, j proof.Judgment) (string, error) {
 	req := j.Request
-	const uncertaintyKey, additionalKey = "uncertainties", "additionalProperties"
+	const uncertaintyKey, additionalKey = uncertaintiesField, "additionalProperties"
 
 	const itemsKey, propertiesKey, requiredKey = "items", "properties", "required"
 	uncertainty := map[string]any{nodeType: schemaArray, itemsKey: map[string]string{nodeType: schemaString}}
@@ -417,7 +421,7 @@ func commandExecution(exit int32) string {
 	return strings.TrimPrefix(proof.CommandOutcome(exit).String(), "OUTCOME_")
 }
 
-func executionInstruction(in proof.ReviewInput) string {
+func executionInstruction(in proof.ReviewInput, doubts string) string {
 	if in.CommandExit == nil {
 		return verdictInstruction
 	}
@@ -426,8 +430,8 @@ func executionInstruction(in proof.ReviewInput) string {
 		"The inner command exited %d (execution=%s). This does not settle the assertion. "+
 		"Judge the assertion as SUCCEEDED or FAILED on decisive evidence. "+
 		"Use MISSING for insufficient evidence or CONTRADICTORY for conflicting evidence. "+
-		"Give each verdict its own reason citing evidence. Each entry in uncertainties blocks credit for both verdicts.",
-		exit, commandExecution(exit))
+		"Give each verdict its own reason citing evidence. Each entry in %s blocks credit for both verdicts.",
+		exit, commandExecution(exit), doubts)
 	if exit != 0 && in.Witness.Path == TaskWitness && in.Witness.Basis == proof.Defect {
 		text += " An attributable failure of the required tests before the fix means execution=FAILED and assertion=SUCCEEDED."
 	}
@@ -436,8 +440,9 @@ func executionInstruction(in proof.ReviewInput) string {
 
 // Keep the fields and instructions together. A supplied quote for a pinned
 // literal is still checked, and even a completed report can need follow-up.
-func witnessOffer(in proof.ReviewInput) (string, string) {
-	text := executionInstruction(in) +
+// doubts names the return field that holds the verdict doubts.
+func witnessOffer(in proof.ReviewInput, doubts string) (string, string) {
+	text := executionInstruction(in, doubts) +
 		" Explain relevance to the exact claim (relevant) and whether weakening is ruled out (unweakened) in assertionReason. " +
 		"Reject unrelated failures, passing siblings, ambiguous reports and generic exit status. " +
 		"Put non-blocking caveats in executionReason or assertionReason."
@@ -472,7 +477,7 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	if len(in.Assertions) != 1 || in.Witness == nil || in.Request.GetRequest().GetReview() == nil {
 		return nil, proof.ErrInvalid
 	}
-	instruction, fields := witnessOffer(in)
+	instruction, fields := witnessOffer(in, uncertaintiesField)
 	if exp := in.Assertions[0].Expectation; exp != nil {
 		instruction += fmt.Sprintf("\nAssigned expectation %s", judgeExpectation(exp))
 	}
@@ -489,7 +494,13 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 	if answer.Uncertainties == nil {
 		return nil, proof.ErrInvalid
 	}
-	pair := answer.pair(in.Request.GetRequest(), in.Assertions[0].Expectation.GetMember())
+	return answer.witnessReturn(in, answer.pair(in.Request.GetRequest(), in.Assertions[0].Expectation.GetMember()))
+}
+
+// witnessReturn joins the verdicts to the finding and any request for further work in the same answer.
+func (answer proofAnswer) witnessReturn(
+	in proof.ReviewInput, pair *v1.ProofRecord_Verdicts,
+) (*proof.ReviewReturn, error) {
 	reply := &proof.ReviewReturn{
 		Verdicts: []*v1.ProofRecord_Verdicts{pair},
 		Finding: &proof.Finding{
@@ -641,19 +652,21 @@ const applicabilityFields = "action basis"
 // uncertainties, so verdict doubts have their own field and never reach coverage.
 const assessFields = applicabilityFields + " " + reviewFields + " " + reviewDoubtsField
 
-const assessInstruction = "Compare both exact manifests, overlays, claims and witnesses for this stage. " +
+const coverageInstruction = "Compare both exact manifests, overlays, claims and witnesses for this stage. " +
 	"Explain applicability to the receiver in reason and cite evidence in basis. " +
 	"For any coverage gap or unresolved request uncertainty set action, execution and assertion to MISSING, " +
 	"leave verdict reasons and reviewUncertainties empty. No verdict is recorded without applicability. " +
-	"Only for demonstrated coverage set action SUCCEEDED. Judge execution separately from the named assertion. " +
+	"Only for demonstrated coverage set action SUCCEEDED. "
+
+const assessInstruction = coverageInstruction + "Judge execution separately from the named assertion. " +
 	"Give each its own outcome and reason citing evidence. An applicable run may fail, contradict or lack proof. " +
 	"Reject unrelated failures, passing siblings, ambiguous reports and exit status alone. " +
 	"Each reviewUncertainties entry blocks release and reuse for both verdicts without changing applicability. " +
 	"Keep non-blocking caveats in the relevant explanation."
 
-// AssessProof asks one read-only verifier whether an ordinary observation applies to the receiver and how execution
-// and the cited expectation's assertion turned out. The host binds every identity. A MISSING applicability returns no
-// verdict.
+// AssessProof asks one read-only verifier whether an observation applies to the receiver and how execution and the
+// cited expectation's assertion turned out. The host binds every identity. A MISSING applicability returns no verdict.
+// A Task's witness or candidate is judged on its own command's report.
 func (m ProofModel) AssessProof(
 	ctx context.Context,
 	j proof.Judgment,
@@ -661,6 +674,9 @@ func (m ProofModel) AssessProof(
 ) (*proof.Record, *v1.ProofRecord_Verdicts, error) {
 	if !assessBound(j, expectation) {
 		return nil, nil, proof.ErrInvalid
+	}
+	if commandStage(j.Stage.Stage) && len(j.Request.Uncertainties) == 0 {
+		return m.assessCommand(ctx, j, expectation)
 	}
 	if group := releaseGroupOf(ctx); group != nil && group.key == j.Stage && j.Stage.Stage != releaseStage {
 		if !m.bound(j.Request) {

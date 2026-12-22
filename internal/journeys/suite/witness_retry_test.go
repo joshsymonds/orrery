@@ -247,14 +247,14 @@ func witnessWork(events []journeys.Event) bool {
 			counts[commissionKey(e)]++
 		}
 	}
-	// One baseline, two gate assessments, two identifications, two
-	// selections, two command reviews and the integrated release review.
+	// One baseline, two gate assessments, two identifications, one
+	// assessment per Task side and the integrated release review.
 	return repairAttempts(events) && commissionAttribution(events) && maps.Equal(counts, map[string]int{
 		"gate/recipe-discovery": 46, "gate/recipe-run": 9,
 		"gate/package-gate": 1, "gate/gate-observation": 1,
 		"start/director": 1, "prompt/director": 4,
 		"start/planner": 3, "prompt/planner": 3,
 		"start/implementer": 1, "prompt/implementer": 1,
-		"start/verifier": 10, "prompt/verifier": 10,
+		"start/verifier": 8, "prompt/verifier": 8,
 	})
 }

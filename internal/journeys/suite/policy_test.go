@@ -122,7 +122,6 @@ func (d *delivery) policyTurn(ctx context.Context, t *turn) (string, error) {
 // The questions a task stage asks of its verifier.
 const (
 	policyIdentify = "identify"
-	policyApply    = "apply"
 	policyAssess   = "assess"
 	policyCommand  = "command"
 )
@@ -160,12 +159,12 @@ func readPolicyQuestion(prompt string) (policyQuestion, error) {
 	switch {
 	case strings.Contains(prompt, witnessAsk):
 		q.Ask = policyIdentify
+	case req.GetApplicability() == nil || !strings.Contains(prompt, "\nReview expectation "):
+		return q, errors.New("coverage and verdict asked apart")
 	case json.Unmarshal([]byte(evidence), &command) == nil && command.Report != "":
 		q.Ask, q.Path = policyCommand, command.Path
-	case req.GetApplicability() != nil && strings.Contains(prompt, "\nReview expectation "):
+	case strings.TrimSpace(evidence) == "null":
 		q.Ask = policyAssess
-	case req.GetApplicability() != nil:
-		q.Ask = policyApply
 	default:
 		return q, errors.New("unexpected task question")
 	}

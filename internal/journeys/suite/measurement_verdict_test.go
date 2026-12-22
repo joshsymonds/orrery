@@ -225,9 +225,9 @@ func measurementWork(name string, events []journeys.Event) bool {
 		delete(want, "event/director/combined")
 		delete(want, "verifier/git")
 		want["director/orrery"] = 4
-		want["start/verifier"], want["prompt/verifier"] = 6, 6
+		want["start/verifier"], want["prompt/verifier"] = 5, 5
 		want["verifier/orrery"] = 22
-		want["reviewer/assessment"] = 4
+		want["reviewer/assessment"] = 3
 		want["gate/recipe-discovery"], want["gate/recipe-run"] = 19, 4
 		if name == "witness-pause" {
 			want["gate/recipe-discovery"] = 18
@@ -237,8 +237,8 @@ func measurementWork(name string, events []journeys.Event) bool {
 		}
 	} else {
 		want["gate/recipe-discovery"], want["gate/recipe-run"], want["gate/package-gate"] = 46, 9, 1
-		want["reviewer/assessment"], want["reviewer/ordinary-review"] = 5, 1
-		want["start/verifier"], want["prompt/verifier"] = 9, 9
+		want["reviewer/assessment"], want["reviewer/ordinary-review"] = 3, 1
+		want["start/verifier"], want["prompt/verifier"] = 7, 7
 		want["verifier/git"], want["verifier/orrery"] = 4, 46
 		want["director/orrery"] += 6
 	}

@@ -108,7 +108,7 @@ func (c mixedCase) review(ctx context.Context, t *turn, forged *atomic.Bool) ([]
 		mixedReviewed(t, "claim", mixedAt(request)+"/cancel", raw)
 		return raw, err
 	}
-	if !strings.Contains(t.Prompt, "Inner command exit ") {
+	if !strings.Contains(t.Prompt, commandReport) {
 		if slot > 0 && request.GetRequest().GetApplicability() != nil {
 			return mixedBaseline(ctx, t, request)
 		}
@@ -154,7 +154,11 @@ func (c mixedCase) review(ctx context.Context, t *turn, forged *atomic.Bool) ([]
 	if c.forged && at == "2/task-candidate" && !forged.Swap(true) {
 		answer["observed"], at = "ready_lines=1 confirmed", at+"/forged"
 	}
-	raw, err := json.Marshal(answer)
+	ruling, err := json.Marshal(answer)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := witness.Command(ctx, t.call, t.Prompt, ruling)
 	mixedReviewed(t, "claim", at, raw)
 	return raw, err
 }
@@ -221,11 +225,11 @@ func mixedBaseline(ctx context.Context, t *turn, request *v1.ProofRecord) ([]byt
 		return nil, err
 	}
 	if _, joint := answer["execution"]; !joint {
-		if answer["action"] == "MISSING" {
-			mixedReviewed(t, "claim", mixedAt(request)+"/uncovered", covered)
-		} else {
-			mixedReviewed(t, "assessment", "-", covered)
+		// Only a question with unresolved inputs asks for coverage alone.
+		if answer["action"] != "MISSING" {
+			return nil, errors.New("coverage was asked apart from its verdict")
 		}
+		mixedReviewed(t, "claim", mixedAt(request)+"/uncovered", covered)
 		return covered, nil
 	}
 	if answer["action"] != "SUCCEEDED" {
@@ -373,8 +377,8 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 	work = map[string]int{
 		"start/director": 1, "prompt/director": 1, "start/planner": 2, "prompt/planner": 2,
 		"start/implementer": 1, "prompt/implementer": 1,
-		// Three baselines and two gate recipes, an identification per proof, a selection and a review per run.
-		"start/verifier":  5 + proofs + 2*reached,
+		// Three baselines and two gate recipes, an identification per proof and one assessment per run.
+		"start/verifier":  5 + proofs + reached,
 		"gate/recipe-run": 5 + reached, "gate/gate-observation": 1,
 		// Six per baseline and eight at the gate. A witness run adds one and a candidate run eleven.
 		"gate/recipe-discovery": 26 + proofs + 11*candidates,
@@ -395,12 +399,8 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 		work["prompt/director"]++
 		work["start/planner"], work["prompt/planner"] = 1, 1
 		tests["direct"], tests["recipe"], tests["gate"], tests["checkout"] = 3, tests["recipe"]+6, 1, 1
-	case strings.HasSuffix(c.stop, "/uncovered"):
-		// No covered command was left to review.
-		work["start/verifier"]--
 	case strings.HasSuffix(c.stop, "/cancel"):
-		// One recovery answer replaces the selection and the review, and the uncredited run takes three fewer inventories.
-		work["start/verifier"]--
+		// One recovery answer replaces the assessment, and the uncredited run takes three fewer inventories.
 		work["gate/recipe-discovery"] -= 3
 	}
 	if c.forged {

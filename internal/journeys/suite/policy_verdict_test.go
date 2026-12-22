@@ -86,9 +86,7 @@ func policyStages() []string {
 		"task-gate assess/accepted-claim/SUCCEEDED-SUCCEEDED",
 		"task-gate assess/greeting-test/SUCCEEDED-SUCCEEDED",
 		"task-witness identify/accepted-claim",
-		"task-witness apply/accepted-claim",
 		"task-witness command/accepted-claim/FAILED-SUCCEEDED",
-		"task-candidate apply/accepted-claim",
 		"task-candidate command/accepted-claim/SUCCEEDED-SUCCEEDED",
 	}
 }
@@ -138,10 +136,10 @@ func policyBudget(events []journeys.Event) map[string]int {
 	for _, role := range append(changeReviewers(), floorRole, releaseRole) {
 		b["start/"+role], b["prompt/"+role], b[role+"/git"] = 1, 1, 5
 	}
-	// Task proof adds eight questions, five recipe runs and their discoveries.
-	b["start/verifier"] += 8
-	b["prompt/verifier"] += 8
-	b["reviewer/assessment"], b["reviewer/claim"] = 5, 3
+	// Task proof adds six questions, five recipe runs and their discoveries.
+	b["start/verifier"] += 6
+	b["prompt/verifier"] += 6
+	b["reviewer/assessment"], b["reviewer/claim"] = 3, 3
 	b["gate/recipe-discovery"] += 26
 	b["gate/recipe-run"] += 5
 	b["verifier/git"] += 17
@@ -205,9 +203,7 @@ func policyQuestions(t *testing.T) []journeys.Event {
 	ask(policyQuestion{policyAssess, "k2", "", "check", "greeting-test", solution}, passed)
 	ask(policyQuestion{policyAssess, "k2", "", "claim", claim, solution}, passed)
 	ask(policyQuestion{policyIdentify, "", "", "red", claim, "base"}, "")
-	ask(policyQuestion{policyApply, "k3", "", "red", claim, "base"}, "")
 	ask(policyQuestion{policyCommand, "k3", "task-witness", "red", claim, "base"}, "/FAILED-SUCCEEDED")
-	ask(policyQuestion{policyApply, "k4", "", "green", claim, solution}, "")
 	ask(policyQuestion{policyCommand, "k4", "task-candidate", "green", claim, solution}, passed)
 	return append(events, journeys.Event{
 		Source: "peer", Kind: journeys.Prompt, Name: "turn", Role: "verifier", Phase: "start",
@@ -250,8 +246,8 @@ func TestDeliveryPolicyTaskStages(t *testing.T) {
 			t.Errorf("accepted another outcome of question %d", i)
 		}
 	}
-	if policyVerdict(t, change(5, func(q *policyQuestion) { q.Path = "task-candidate" }), "task-stages") ||
-		policyVerdict(t, change(4, func(q *policyQuestion) { q.Key = "k9" }), "task-stages") {
+	if policyVerdict(t, change(4, func(q *policyQuestion) { q.Path = "task-candidate" }), "task-stages") ||
+		policyVerdict(t, change(0, func(q *policyQuestion) { q.Key = "k3" }), "task-stages") {
 		t.Error("accepted a witness from another stage")
 	}
 	late := append(slices.Clone(events[1:]), events[0])
