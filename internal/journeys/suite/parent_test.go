@@ -65,6 +65,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		deliveryDetour(detourLong),
 		deliveryDetour(detourRepairs),
 		deliverySibling(false), deliverySibling(true),
+		deliveryPaired(),
 		deliveryStalled(detourStalled, ""), deliveryStalled(detourStalledAll, ""),
 		deliveryStalled(detourStalled, retrySame), deliveryStalled(detourStalled, retrySample),
 		witnessOmitted(),
