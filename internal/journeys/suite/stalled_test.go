@@ -23,15 +23,25 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 )
 
-// stalledFailure is the ruling which hands the broken repair to the Planner.
-const stalledFailure = "Keeping the last occurrence changes b, a, b into a, b. Preserve the first occurrence instead. Accounting needs another approach."
+const (
+	// stalledFailure is the ruling which hands the broken repair to the Planner.
+	stalledFailure = "Keeping the last occurrence changes b, a, b into a, b. Its Engineer's correction drops b altogether. Preserve the first occurrence instead. Accounting needs another approach."
+	// The correction's own narrow test checks what the first capture showed
+	// wrong. Only the agreed witness shows that the delivery is now lost.
+	correctedAssertion = `if got := account([]string{"b", "a", "a"}); len(got) == 0 || got[0] != "b" { t.Fatal("first delivery moved", got) }`
+	correctedRepair    = "corrected-T6"
+	previousTry        = "\nFrom your previous try on this task: "
+)
 
 // The Planner splits the renderer from accounting but overlooks that daily
 // needs only the renderer. Weekly, the identical consumer, is the control.
-// The case ends at the next real recovery decision.
+//
+// The first failed capture returns to accounting's Engineer with no model
+// between. The correction is new work that fails the same agreed witness, so a
+// ruling hands it to the Planner. The case ends at that recovery decision.
 //
 // With retry, the Planner twice repeats accounting unchanged before the brief
-// is captured. Neither retry touches the repair.
+// is captured. Neither retry touches the corrected repair.
 type stalled struct {
 	*detour
 	retry, remeasure           bool
@@ -74,6 +84,9 @@ func (w *stalled) playStalled(ctx context.Context, t *turn) (string, error) {
 		return w.holdWeekly(ctx, t)
 	case t.role == "implementer" && w.recovery.Load() > 0:
 		return w.returnUnchanged(t)
+	case t.role == "implementer" && strings.Contains(t.Prompt, "You implement task T6 ") &&
+		movedHead(t.rec.Snapshot(), "written-T6") != "":
+		return w.correctRepair(t)
 	case t.role == "verifier", t.role == "director" && strings.Contains(t.Prompt, combinedPrompt):
 		moveFact(t, "unexpected-stalled-review", "")
 		return "", errors.New("review of an undelivered report")
@@ -92,12 +105,64 @@ func (w *stalled) holdWeekly(ctx context.Context, t *turn) (string, error) {
 	return "", w.beforeWrite(ctx, t, r.id, head)
 }
 
-// The repair failed its own witness. End the try and leave the choice of
-// approach to the Planner. Carry out an unchanged retry when it asks for one.
+// A correction starts from committed work on the renderer. It has a new failed
+// baseline there, and its brief carries the measurement that rejected the try.
+func (w *stalled) correctRepair(t *turn) (string, error) {
+	events := t.rec.Snapshot()
+	if w.rulings.Load() != 0 || movedHead(events, correctedRepair) != "" {
+		return "", errors.New("the failed capture did not return directly to its Engineer once")
+	}
+	_, note, _ := strings.Cut(t.Prompt, previousTry)
+	failed := stalledReceipt.FindStringSubmatch(note)
+	if failed == nil || failed[1] != movedHead(events, "written-T6") ||
+		!strings.Contains(note, rejectedRepairs()[0].output) {
+		return "", errors.New("correction without the failed measurement of its own commit")
+	}
+	base, red, _, err := committedRepair(t)
+	if err != nil {
+		return "", err
+	}
+	moveFact(t, "correction-base", base)
+	moveFact(t, "correction-red", red)
+	moveFact(t, "correction-cause", failed[2])
+	r := w.assignments()[4]
+	r.assertion = correctedAssertion
+	if _, err := t.call([]byte(r.witness()), "tee", "--", r.files()[1]); err != nil {
+		return "", err
+	}
+	t.Structured, err = commitRepair(t, r, rejectedRepairs()[1].source, correctedRepair)
+	return string(t.Structured), err
+}
+
+// committedRepair returns the Task base, its failed baseline receipt and the
+// clean, committed HEAD that a later try of accounting starts from.
+func committedRepair(t *turn) (base, red, head string, err error) {
+	dirty, err := fanoutGit(t, "status", "--porcelain")
+	if err != nil {
+		return "", "", "", err
+	}
+	if head, err = fanoutGit(t, "rev-parse", "HEAD"); err != nil {
+		return "", "", "", err
+	}
+	at, receipt := ordinaryTaskBase.FindStringSubmatch(t.Prompt), ordinaryReceipt.FindStringSubmatch(t.Prompt)
+	switch {
+	case at == nil || receipt == nil || receipt[2] != at[1] || receipt[3] != "1":
+		return "", "", "", errors.New("try without a failed baseline at its base")
+	case dirty != "" || head == at[1]:
+		return "", "", "", errors.New("the try did not start from the committed repair")
+	}
+	return at[1], receipt[1], head, nil
+}
+
+// The Engineer's correction failed the same witness, so the engine asks for a
+// ruling. End the try and leave the choice of approach to the Planner. Carry
+// out an unchanged retry when it asks for one.
 func (w *stalled) handBack(t *turn) (string, error) {
 	n := w.rulings.Add(1)
-	if !strings.Contains(t.Prompt, rejectedRepairs()[0].output) {
-		return "", errors.New("ruling without the failed witness")
+	corrected := movedHead(t.rec.Snapshot(), correctedRepair)
+	if corrected == "" || !strings.Contains(t.Prompt, corrected) ||
+		!strings.Contains(t.Prompt, rejectedRepairs()[1].output) {
+		return "", errors.New("ruling without the failed witness of the Engineer's correction")
 	}
 	retries, returns := w.recovery.Load(), w.returns.Load()
 	if w.retry && retries == returns+1 {
@@ -113,14 +178,15 @@ func (w *stalled) handBack(t *turn) (string, error) {
 		}
 		return string(t.Structured), nil
 	}
-	if n != 2*returns+1 {
+	// A retry that fails again on the same tree goes to the Planner unruled.
+	if n != 1 {
 		return "", errors.New("repeated ruling on the same failed repair")
 	}
-	moveFact(t, fmt.Sprintf("repair-handed-back-%d", returns), "")
+	moveFact(t, "repair-handed-back", "")
 	var err error
 	t.Structured, err = json.Marshal(map[string]any{
 		"status": "done", "decision": "fail", "failure": stalledFailure,
-		"reason": "The accounting witness fails at the writer's commit. The Planner chooses the next approach.",
+		"reason": "The accounting witness still fails after the Engineer's correction. The Planner chooses the next approach.",
 	})
 	return string(t.Structured), err
 }
@@ -160,31 +226,20 @@ func (w *stalled) retryUnchanged(t *turn) (string, error) {
 	return string(t.Structured), err
 }
 
-// The writer finds its repair already committed and returns it. The controller
-// moves the first retry onto the integrated renderer, so that commit is new.
-// The second retry returns the very commit whose capture already failed.
+// The writer finds its corrected repair already committed on the integrated
+// renderer and returns it. Both retries hand back the very commit whose capture
+// already failed.
 func (w *stalled) returnUnchanged(t *turn) (string, error) {
 	if !w.retry || !strings.Contains(t.Prompt, "You implement task T6 ") {
 		return "", errors.New("unexpected writer after recovery")
 	}
-	dirty, err := fanoutGit(t, "status", "--porcelain")
+	base, red, head, err := committedRepair(t)
 	if err != nil {
 		return "", err
-	}
-	head, err := fanoutGit(t, "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	if dirty != "" {
-		return "", errors.New("the retry did not start from the committed repair")
-	}
-	base, red := ordinaryTaskBase.FindStringSubmatch(t.Prompt), ordinaryReceipt.FindStringSubmatch(t.Prompt)
-	if base == nil || red == nil || red[2] != base[1] || red[3] != "1" {
-		return "", errors.New("retry without a failed baseline at its base")
 	}
 	n := w.returns.Add(1)
-	moveFact(t, fmt.Sprintf("retry-base-%d", n), base[1])
-	moveFact(t, fmt.Sprintf("retry-red-%d", n), red[1])
+	moveFact(t, fmt.Sprintf("retry-base-%d", n), base)
+	moveFact(t, fmt.Sprintf("retry-red-%d", n), red)
 	moveFact(t, fmt.Sprintf("returned-%d", n), head)
 	t.Structured = []byte(`{"status":"done"}`)
 	return string(t.Structured), nil

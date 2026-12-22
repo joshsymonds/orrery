@@ -20,8 +20,9 @@ import (
 func TestDeliveryStalledSelection(t *testing.T) {
 	t.Parallel()
 	common := []string{
-		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
-		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission", "go-test-invocations", "warden-work",
+		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "direct-correction", "undelivered",
+		"stalled-work", "brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
+		"go-test-invocations", "warden-work",
 	}
 	for name, required := range map[string][]string{
 		"delivery-stalled":           common,
@@ -76,7 +77,8 @@ func TestDeliveryStalledPlan(t *testing.T) {
 }
 
 // Daily passes with the renderer alone, so waiting for accounting is needless.
-// The plausible repair passes the writer's own test and fails the agreed one.
+// Each plausible repair passes the writer's own test and fails the agreed one,
+// for a reason of its own.
 func TestDeliveryStalledDependency(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -86,7 +88,7 @@ func TestDeliveryStalledDependency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func(test, want string) {
+	run := func(test, want string) string {
 		t.Helper()
 		cmd := exec.CommandContext(
 			t.Context(), "go", "test", "-p=1", "-parallel=2", "-count=1", "-v", "-run", "^"+test+"$", ".",
@@ -96,6 +98,7 @@ func TestDeliveryStalledDependency(t *testing.T) {
 		if (err == nil) != (want == "PASS") || !strings.Contains(string(out), "--- "+want+": "+test+" ") {
 			t.Fatalf("%s: want %s, got %v\n%s", test, want, err, out)
 		}
+		return string(out)
 	}
 	for path, body := range detourStalled.project().files {
 		if path == "go.mod" || !strings.Contains(path, "/") && strings.HasSuffix(path, ".go") {
@@ -111,10 +114,18 @@ func TestDeliveryStalledDependency(t *testing.T) {
 	run(daily.test, "PASS")
 	write(accounting.files()[1], detourStalled.committedTest(accounting))
 	run(accounting.test, "FAIL")
-	write(accounting.files()[0], "package main\n\n"+accounting.source+"\n")
-	run(accounting.test, "PASS")
-	write(accounting.files()[1], accounting.witness())
-	run(accounting.test, "FAIL")
+	corrected := accounting
+	corrected.assertion = correctedAssertion
+	for i, own := range []string{detourStalled.committedTest(accounting), corrected.witness()} {
+		repair := rejectedRepairs()[i]
+		write(accounting.files()[0], "package main\n\n"+repair.source+"\n")
+		write(accounting.files()[1], own)
+		run(accounting.test, "PASS")
+		write(accounting.files()[1], accounting.witness())
+		if out := run(accounting.test, "FAIL"); !strings.Contains(out, repair.output) {
+			t.Fatalf("repair %d failed without %q:\n%s", i, repair.output, out)
+		}
+	}
 }
 
 // stalledTrace is the recovery decision as the retry case records it. Extra
@@ -155,10 +166,15 @@ func stalledExample(w *stalled) stalledTrace {
 		}
 		tr.branch.Files[r.id] = "package main\n\n" + body + "\n"
 	}
-	first, moved := fanoutCommit("c"), fanoutCommit("d")
+	first, corrected := fanoutCommit("c"), fanoutCommit("d")
+	correction := func(name, id string) journeys.Event {
+		e := wakeFact(name, id)
+		e.Role, e.Attempt = "implementer", "correction"
+		return e
+	}
 	tr.brief = "\n## Tasks\n- T5 [done] Renderer\n- T6 [open] Accounting parked\n" +
 		"  rung 1 failed: exited 1 at " + first + " (check " + stalledFirst + ")\nduplicate delivery [a b]\n" +
-		"  rung 2 failed: exited 1 at " + moved + " (check " + stalledMoved + ")\nduplicate delivery [a b]\n" +
+		"  rung 2 failed: exited 1 at " + corrected + " (check " + stalledMoved + ")\nduplicate delivery [a]\n" +
 		"\n## Delivery progress\n" + tr.waits + "\nDone tasks with green receipts: exit 0 T5, judged pass 0\n" +
 		"\n## Park chain T6\n" + stalledFailure + "\n\n## Spent lines\nNone.\n"
 	tr.facts = []journeys.Event{
@@ -167,17 +183,26 @@ func stalledExample(w *stalled) stalledTrace {
 		wakeFact("base-T3", tr.branch.Revision),
 		wakeFact("writing-T3", tr.branch.Revision),
 		wakeFact("written-T6", first),
-		wakeFact("repair-handed-back-0", ""),
+		correction("correction-base", tr.branch.Revision),
+		correction("correction-red", stalledBase),
+		correction("correction-cause", stalledFirst),
+		correction(correctedRepair, corrected),
+		wakeFact("repair-handed-back", ""),
 		wakeFact("unchanged-retry-1", ""),
 		wakeFact("retry-red-1", stalledBase),
-		wakeFact("returned-1", moved),
+		wakeFact("returned-1", corrected),
 		wakeFact("unchanged-retry-2", ""),
 		wakeFact("retry-red-2", stalledBase),
-		wakeFact("returned-2", moved),
+		wakeFact("returned-2", corrected),
 		wakeFact("retry-base-1", tr.branch.Revision),
 		wakeFact("retry-base-2", tr.branch.Revision),
 	}
 	return tr
+}
+
+// fact returns the one recorded fact called name, for a control to change.
+func (tr stalledTrace) fact(name string) *journeys.Event {
+	return &tr.facts[jointOne(tr.facts, jointNamed(name))]
 }
 
 func (tr stalledTrace) events(t *testing.T) []journeys.Event {
@@ -213,7 +238,7 @@ func failedStalled(t *testing.T, sc journeys.Scenario, events []journeys.Event) 
 	var failed []string
 	for _, c := range sc.Verdict(events) {
 		state := slices.Contains(
-			[]string{"renderer-integrated", "daily-held", "accounting-failed", "undelivered"},
+			[]string{"renderer-integrated", "daily-held", "accounting-failed", "direct-correction", "undelivered"},
 			c.Name,
 		)
 		if !c.Pass && (state || strings.HasPrefix(c.Name, "brief-") || c.Name == "unchanged-work") {
@@ -267,11 +292,35 @@ func TestDeliveryStalledEvidence(t *testing.T) {
 		},
 		"same commit captured twice": {again(stalledAgain), []string{"unchanged-work"}},
 		"writer changed the retry": {
-			func(tr *stalledTrace) { tr.facts[11].Data = []byte(fanoutCommit("e")) },
+			func(tr *stalledTrace) { tr.fact("returned-2").Data = []byte(fanoutCommit("e")) },
 			[]string{"brief-receipts", "unchanged-work"},
 		},
 		"retry on another baseline": {
-			func(tr *stalledTrace) { tr.facts[10].Data = []byte(stalledAgain) }, []string{"unchanged-work"},
+			func(tr *stalledTrace) { tr.fact("retry-red-2").Data = []byte(stalledAgain) }, []string{"unchanged-work"},
+		},
+		"model before the correction": {
+			func(tr *stalledTrace) {
+				i := jointOne(tr.facts, jointNamed("correction-base"))
+				tr.facts = slices.Insert(tr.facts, i, budgetExample("start/planner"))
+			},
+			[]string{"direct-correction"},
+		},
+		"correction by the first try": {
+			func(tr *stalledTrace) { tr.fact("written-T6").Attempt = "correction" }, []string{"direct-correction"},
+		},
+		"correction by the planner": {
+			func(tr *stalledTrace) { tr.fact(correctedRepair).Role = "planner" }, []string{"direct-correction"},
+		},
+		"correction for another failure": {
+			func(tr *stalledTrace) { tr.fact("correction-cause").Data = []byte(stalledRed) },
+			[]string{"direct-correction"},
+		},
+		"correction off the renderer": {
+			func(tr *stalledTrace) { tr.fact("correction-base").Data = []byte(fanoutCommit("e")) },
+			[]string{"direct-correction", "unchanged-work"},
+		},
+		"brief repeats the first cause": {
+			replace("duplicate delivery [a]", "duplicate delivery [a b]"), []string{"brief-cause"},
 		},
 		"daily delivered": {delivered("T2"), []string{"undelivered"}},
 		"daily started": {
@@ -304,10 +353,15 @@ func TestDeliveryStalledEvidence(t *testing.T) {
 		},
 		"brief hides renderer receipt": {replace("exit 0 T5,", "exit 0 none,"), []string{"brief-receipts"}},
 		"brief shows the baseline": {
-			replace("(check "+stalledFirst+")", "(check "+stalledRed+")"), []string{"brief-receipts"},
+			replace("(check "+stalledFirst+")", "(check "+stalledRed+")"),
+			[]string{"direct-correction", "brief-receipts"},
+		},
+		"brief shows the moved baseline": {
+			replace("(check "+stalledMoved+")", "(check "+stalledBase+")"), []string{"brief-receipts"},
 		},
 		"brief names another commit": {
-			replace(fanoutCommit("c"), fanoutCommit("e")), []string{"brief-receipts"},
+			replace(fanoutCommit("c"), fanoutCommit("e")),
+			[]string{"direct-correction", "brief-cause", "brief-receipts"},
 		},
 	} {
 		tr := stalledExample(w)
@@ -372,6 +426,7 @@ func TestDeliveryStalledWork(t *testing.T) {
 		model("implementer", "i1"), command("implementer/git", "i1", 4), command("implementer/tee", "i1", 2),
 		model("implementer", "i2"), command("implementer/git", "i2", 4), command("implementer/tee", "i2", 2),
 		model("implementer", "i3"), command("implementer/git", "i3", 2),
+		model("implementer", "i4"), command("implementer/git", "i4", 5), command("implementer/tee", "i4", 2),
 		[]journeys.Event{
 			decision("planner-decision", ""), decision("planner-decision", ""),
 			decision("change-decision", "orreryd"), decision("change-decision", "orreryd"),
@@ -384,11 +439,11 @@ func TestDeliveryStalledWork(t *testing.T) {
 	retries := slices.Concat(
 		events,
 		model("planner", "p5"), model("planner", "p6"), model("planner", "p7"),
-		model("planner", "p8"), model("planner", "p9"),
-		model("implementer", "i4"), command("implementer/git", "i4", 2),
+		model("planner", "p8"),
 		model("implementer", "i5"), command("implementer/git", "i5", 2),
+		model("implementer", "i6"), command("implementer/git", "i6", 2),
 		slices.Repeat([]journeys.Event{decision("planner-decision", "")}, 2),
-		slices.Repeat([]journeys.Event{decision("change-decision", "orreryd")}, 5),
+		slices.Repeat([]journeys.Event{decision("change-decision", "orreryd")}, 4),
 	)
 	if !once.stalledWork(events) || !retry.stalledWork(retries) || retry.stalledWork(events) ||
 		once.stalledWork(retries) {
@@ -431,7 +486,10 @@ func TestDeliveryStalledRequiresObservedBranch(t *testing.T) {
 func TestDeliveryStalledMissingRetryInputs(t *testing.T) {
 	t.Parallel()
 	w := &stalled{retry: true, detour: &detour{reportVariant: detourStalled}}
-	for _, name := range []string{"retry-base-1", "retry-base-2", "retry-red-2", "returned-2"} {
+	for _, name := range []string{
+		"retry-base-1", "retry-base-2", "retry-red-1", "retry-red-2", "returned-1", "returned-2",
+		"correction-base", "correction-red", correctedRepair,
+	} {
 		events := stalledExample(w).events(t)
 		i := jointOne(events, jointNamed(name))
 		events = slices.Delete(events, i, i+1)
@@ -484,7 +542,7 @@ func TestDeliveryStalledAll(t *testing.T) {
 		wakeFact("base-T5", base), wakeFact("red-T5", stalledFirst),
 		wakeFact("base-T6", base), wakeFact("red-T6", stalledRed), wakeFact("after-split", base),
 		wakeFact("written-T5", fanoutCommit("a")), wakeFact("renderer-landed", tr.branch.Revision),
-		wakeFact("written-T6", fanoutCommit("c")), wakeFact("repair-handed-back-0", ""),
+		wakeFact("written-T6", fanoutCommit("c")), wakeFact("repair-handed-back", ""),
 	}
 	check := func(name string, want bool) {
 		t.Helper()
@@ -543,7 +601,8 @@ func TestDeliveryStalledRequiresFreshSample(t *testing.T) {
 	run := "exited 1 at " + fanoutCommit("d") + " (check "
 	tr.brief = strings.Replace(tr.brief, run+stalledMoved+")", run+stalledMoved+")\n"+run+stalledAgain+")", 1)
 	sample(false)
-	tr.facts = slices.Insert(tr.facts, 10, wakeFact("sample-requested", ""))
+	i := jointOne(tr.facts, jointNamed("retry-red-2"))
+	tr.facts = slices.Insert(tr.facts, i, wakeFact("sample-requested", ""))
 	sample(true)
 	tr.brief = strings.Replace(tr.brief, stalledAgain, stalledMoved, 1)
 	sample(false)

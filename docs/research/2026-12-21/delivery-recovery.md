@@ -43,6 +43,15 @@ At `7b867adb9`, this unchanged return spent another gate and another accounting 
 
 The two paths both start one Director, five implementers and nine Planner processes. Two fewer test processes saved **zero model starts** here. This is evidence for the physical reuse boundary. It leaves decision and writer costs visible for the Change lead experiments. The receipt query now selects matching task, generation, phase, slot and revision in SQL. There are still separate reads at handoff and before capture. No database speedup was measured.
 
+On 22 December the cases follow [decision 0015](../../decisions/0015-candidate-delivery.md). The first failed capture returns to accounting's Engineer with no model between, on the integrated renderer. The Engineer commits a different repair, which fails the same agreed witness for a new reason. That repeat gets a ruling, and the ruling hands accounting to the Planner. Both retries now return the corrected commit itself. An unchanged retry adds no gate or capture, and the requested sample adds one of each. Counted on `15d7a4039` with these fixtures, all four passed:
+
+| Journey | Model starts | Go tests | Package gates |
+|---|---:|---:|---:|
+| `delivery-stalled` | 11 | 13 | 4 |
+| `delivery-stalled-all` | 10 | 12 | 4 |
+| `delivery-stalled-retry` | 17 | 13 | 4 |
+| `delivery-stalled-remeasure` | 17 | 15 | 5 |
+
 Fable's second review exposed lost sampling through a grant or resume, an early return before the new step was recorded, and refusal of an explicit false outside the rerun branch. The regressions at `67760083f` pass with `328065a9c`. The history retains prior decisions, including those recorded with the earlier schema.
 
 ## Integrated comparison

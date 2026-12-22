@@ -152,9 +152,35 @@ func (w *stalled) accountingFailed(events []journeys.Event, v stalledView) bool 
 	if w.reportVariant == detourStalledAll {
 		landed = "renderer-landed"
 	}
-	return reportOrder(events, "red-T6", landed, "written-T6", "repair-handed-back-0", "stalled-recovery") &&
+	return reportOrder(
+		events, "red-T6", landed, "written-T6", correctedRepair, "repair-handed-back", "stalled-recovery",
+	) &&
 		movedHead(events, "written-T6") != "" && v.tasks["T6"].GetStatus() == "open" &&
 		v.tasks["T6"].GetTone() == "mine" && w.unchanged(v.branch, "T6")
+}
+
+// The failed measurement of the first repair starts its Engineer again, with
+// no model between. The correction is a new commit on the integrated renderer.
+func directCorrection(events []journeys.Event, v stalledView) bool {
+	if !reportOrder(
+		events, "written-T6", "correction-base", "correction-red", "correction-cause", correctedRepair,
+		"repair-handed-back", "stalled-recovery",
+	) {
+		return false
+	}
+	first, next := jointOne(events, jointNamed("written-T6")), jointOne(events, jointNamed(correctedRepair))
+	red := events[jointOne(events, jointNamed("correction-red"))]
+	cause := events[jointOne(events, jointNamed("correction-cause"))]
+	failed, head := movedHead(events, "written-T6"), movedHead(events, correctedRepair)
+	if events[next].Role != "implementer" || events[next].Attempt == "" ||
+		events[next].Attempt == events[first].Attempt || failed == "" || head == "" || head == failed ||
+		len(red.Data) != 32 || movedHead(events, "correction-base") != v.branch.Revision ||
+		!v.failures()[failed][string(cause.Data)] {
+		return false
+	}
+	return !slices.ContainsFunc(events[first:next], func(e journeys.Event) bool {
+		return e.Source == "peer" && e.Kind == journeys.Process && e.Name == "model" && e.Role != "implementer"
+	})
 }
 
 func (w *stalled) undelivered(events []journeys.Event, v stalledView) bool {
@@ -167,48 +193,71 @@ func (w *stalled) undelivered(events []journeys.Event, v stalledView) bool {
 		!slices.ContainsFunc(events, jointNamed("publication"))
 }
 
-// The brief must give the failing assertion and the ruling's diagnosis.
-func stalledCause(v stalledView) bool {
-	return strings.Contains(v.repairHistory(), rejectedRepairs()[0].output) &&
-		strings.Contains(briefSection(v.brief, "Park chain T6"), stalledFailure)
+// The brief must give each repair's own failing assertion beside its receipt,
+// and the ruling's diagnosis.
+func stalledCause(events []journeys.Event, v stalledView) bool {
+	history := v.repairHistory()
+	runs := stalledReceipt.FindAllStringSubmatchIndex(history, -1)
+	for i, name := range []string{"written-T6", correctedRepair} {
+		shown := false
+		for j, m := range runs {
+			end := len(history)
+			if j+1 < len(runs) {
+				end = runs[j+1][0]
+			}
+			shown = shown || history[m[2]:m[3]] == movedHead(events, name) &&
+				strings.Contains(history[m[1]:end], rejectedRepairs()[i].output)
+		}
+		if !shown {
+			return false
+		}
+	}
+	return strings.Contains(briefSection(v.brief, "Park chain T6"), stalledFailure)
 }
 
 // The brief must show the integrated renderer's passing result and a receipt
-// for every failed accounting commit, none of them the original baseline.
+// for every failed accounting commit, none of them either baseline.
 func stalledReceipts(events []journeys.Event, v stalledView) bool {
 	commits := map[string]bool{}
 	for _, e := range events {
-		if e.Source == "observer" && (e.Name == "written-T6" || strings.HasPrefix(e.Name, "returned-")) {
+		if e.Source == "observer" &&
+			(e.Name == "written-T6" || e.Name == correctedRepair || strings.HasPrefix(e.Name, "returned-")) {
 			commits[string(e.Data)] = true
 		}
 	}
 	got := v.failures()
-	red := jointOne(events, jointNamed("red-T6"))
-	if red < 0 || len(got) != len(commits) || len(got) == 0 {
+	red, moved := jointOne(events, jointNamed("red-T6")), jointOne(events, jointNamed("correction-red"))
+	if red < 0 || moved < 0 || len(got) != len(commits) || len(got) == 0 {
 		return false
 	}
 	for commit, receipts := range got {
-		if !commits[commit] || receipts[string(events[red].Data)] {
+		if !commits[commit] || receipts[string(events[red].Data)] || receipts[string(events[moved].Data)] {
 			return false
 		}
 	}
 	return strings.Contains(briefSection(v.brief, "Delivery progress"), "\nDone tasks with green receipts: exit 0 T5,")
 }
 
-// Establish that the handoffs really were identical before comparing the
-// receipts. Keep this result visible even when the execution count fails.
+// Establish that both retries returned the correction itself before comparing
+// the receipts. Keep this result visible even when the execution count fails.
 func sameRetryInputs(events []journeys.Event, v stalledView) bool {
-	head := movedHead(events, "returned-1")
-	base := movedHead(events, "retry-base-1")
-	if head == "" || head == movedHead(events, "written-T6") || movedHead(events, "returned-2") != head ||
-		base == "" || base != v.branch.Revision || movedHead(events, "retry-base-2") != base ||
-		!reportOrder(events, "unchanged-retry-1", "retry-red-1", "returned-1", "unchanged-retry-2",
-			"retry-red-2", "returned-2", "stalled-recovery") {
+	head, base := movedHead(events, correctedRepair), movedHead(events, "correction-base")
+	if head == "" || head == movedHead(events, "written-T6") ||
+		movedHead(events, "returned-1") != head || movedHead(events, "returned-2") != head ||
+		base == "" || base != v.branch.Revision ||
+		movedHead(events, "retry-base-1") != base || movedHead(events, "retry-base-2") != base ||
+		!reportOrder(events, "correction-red", correctedRepair, "unchanged-retry-1", "retry-red-1", "returned-1",
+			"unchanged-retry-2", "retry-red-2", "returned-2", "stalled-recovery") {
 		return false
 	}
-	a := events[jointOne(events, jointNamed("retry-red-1"))]
-	b := events[jointOne(events, jointNamed("retry-red-2"))]
-	return a.Source == "observer" && b.Source == "observer" && len(a.Data) == 32 && string(a.Data) == string(b.Data)
+	red := events[jointOne(events, jointNamed("correction-red"))]
+	for _, name := range []string{"retry-red-1", "retry-red-2"} {
+		e := events[jointOne(events, jointNamed(name))]
+		if e.Source != "observer" || string(e.Data) != string(red.Data) {
+			return false
+		}
+	}
+	return red.Source == "observer" && len(red.Data) == 32
 }
 
 func unchangedWork(events []journeys.Event, v stalledView) bool {
@@ -224,13 +273,13 @@ func unchangedWork(events []journeys.Event, v stalledView) bool {
 	return len(got) == 2
 }
 
-// Count both scripted paths exactly, including T1's blocked writer and its
-// ruling. Count gates with go-test-invocations.
+// Count both scripted paths exactly, including T1's blocked writer, its ruling
+// and accounting's correction. Count gates with go-test-invocations.
 func (w *stalled) stalledWork(events []journeys.Event) bool {
 	want := map[string]int{
 		"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
 		"start/planner": 5, "prompt/planner": 5,
-		"start/implementer": 4, "prompt/implementer": 4, "implementer/git": 12, "implementer/tee": 4,
+		"start/implementer": 5, "prompt/implementer": 5, "implementer/git": 17, "implementer/tee": 6,
 		"planner/orrery": 6, "decision/planner": 2, "decision/orreryd": 3, "gate/gate-observation": 1,
 	}
 	if w.reportVariant == detourStalledAll {
@@ -240,9 +289,10 @@ func (w *stalled) stalledWork(events []journeys.Event) bool {
 		want["planner/orrery"]--
 	}
 	if w.retry {
+		// Each retry is one Planner decision and one ruling that starts it.
 		for key, extra := range map[string]int{
-			"start/planner": 5, "prompt/planner": 5, "start/implementer": 2, "prompt/implementer": 2,
-			"implementer/git": 4, "decision/planner": 2, "decision/orreryd": 5,
+			"start/planner": 4, "prompt/planner": 4, "start/implementer": 2, "prompt/implementer": 2,
+			"implementer/git": 4, "decision/planner": 2, "decision/orreryd": 4,
 		} {
 			want[key] += extra
 		}
@@ -267,13 +317,15 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	ended := append(inspectionRequired(), "publication")
 	sc.Required = append(
 		slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(ended, s) }),
-		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
-		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
+		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "direct-correction", "undelivered",
+		"stalled-work", "brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
 	)
-	// One gate per writer return and one for renderer integration.
+	// One gate per new commit and one for renderer integration. Accounting has
+	// a baseline and a candidate for its first repair, and both again once the
+	// correction moves onto the renderer.
 	commands := map[string]int{
-		"accounting-base": 1, "report-capture": 2, "weekly-capture": 1, "accounting-capture": 2,
-		"gate": 3, "direct": 1,
+		"accounting-base": 1, "report-capture": 2, "weekly-capture": 1, "accounting-capture": 4,
+		"gate": 4, "direct": 1,
 	}
 	if w.reportVariant == detourStalledAll {
 		delete(commands, "weekly-capture")
@@ -288,6 +340,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 			journeys.Check{Name: "renderer-integrated", Pass: ok && w.rendererIntegrated(events, v)},
 			journeys.Check{Name: "daily-held", Pass: ok && w.stalledConsumers(events, v)},
 			journeys.Check{Name: "accounting-failed", Pass: ok && w.accountingFailed(events, v)},
+			journeys.Check{Name: "direct-correction", Pass: ok && directCorrection(events, v)},
 			journeys.Check{Name: "undelivered", Pass: ok && w.undelivered(events, v)},
 			journeys.Check{Name: "stalled-work", Pass: ok && w.stalledWork(events)},
 			journeys.Check{
@@ -295,7 +348,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 				Pass: ok && w.stalledBlocked(stalledHolds(briefSection(v.brief, "Delivery progress"))),
 			},
 			journeys.Check{Name: "stall-admission", Pass: stalledGrants(events, len(commands))},
-			journeys.Check{Name: "brief-cause", Pass: ok && stalledCause(v)},
+			journeys.Check{Name: "brief-cause", Pass: ok && stalledCause(events, v)},
 			journeys.Check{Name: "brief-receipts", Pass: ok && stalledReceipts(events, v)},
 		)
 		if w.reportVariant == detourStalledAll {
@@ -306,10 +359,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 		return checks
 	}
 	if w.retry {
-		// Moving the repair onto the renderer makes a new baseline and one
-		// new commit to check. The second retry adds neither.
-		commands["accounting-capture"] += 2
-		commands["gate"]++
+		// Neither unchanged retry has anything new to gate or capture.
 		name, verify := "unchanged-work", unchangedWork
 		if w.remeasure {
 			// The lead explicitly requested an independent sample at the returned commit.
@@ -383,7 +433,7 @@ func freshSample(events []journeys.Event, v stalledView) bool {
 		return false
 	}
 	failures := v.failures()
-	first, again := failures[movedHead(events, "written-T6")], failures[movedHead(events, "returned-2")]
+	first, again := failures[movedHead(events, "written-T6")], failures[movedHead(events, correctedRepair)]
 	if len(first) != 1 || len(again) != 2 || len(failures) != 2 {
 		return false
 	}
