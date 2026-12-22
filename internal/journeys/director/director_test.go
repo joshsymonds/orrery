@@ -574,3 +574,43 @@ func TestProposeIntegrationRetainsProjectReviewerInBothScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestProposePairedKeepsBothScopesAndWitness(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, proposedRecord())
+	if err := director.ProposePaired(
+		t.Context(),
+		w.call,
+		filepath.Join(t.TempDir(), "greeting"),
+		journeyHost,
+		requestAt(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	agreement := only(t, w.contracts.proposes, "contract_propose").GetContract()
+	change := only(t, only(t, w.delivery.decisions, "plan_decide").GetProposed().GetChanges(), "plan")
+	spec, err := store.DeliverySpecification(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*enginev1.EpicContract{agreement, spec} {
+		if only(
+			t,
+			c.GetExclusions(),
+			"scope",
+		) != "Only edit opening.go, closing.go and greeting_test.go. Preserve TestGreeting." {
+			t.Errorf("unexpected scope %q", c.GetExclusions())
+		}
+		if !strings.Contains(c.GetApproach(), "opening.go") || !strings.Contains(c.GetApproach(), "closing.go") ||
+			!strings.Contains(c.GetApproach(), "independent verifier") {
+			t.Error("missing paired repair or review")
+		}
+		if only(t, c.GetDoneGates(), "gate") != "check" ||
+			!strings.Contains(
+				strings.Join(only(t, c.GetRequirements(), "claim").GetItem().GetCapture(), " "),
+				"^TestGreeting$",
+			) {
+			t.Error("missing gate or witness")
+		}
+	}
+}

@@ -78,3 +78,13 @@ func ProposeQuery(ctx context.Context, call Call, repo, host string, when time.T
 		return c
 	})
 }
+
+// ProposePaired asks for the greeting repair across two independently editable helpers.
+func ProposePaired(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+		c := specification(id, repo)
+		c.Approach = "greeting() joins opening() from opening.go and closing() from closing.go. Correct both parts so it returns hello. " + greetingChecks
+		c.Exclusions = []string{"Only edit opening.go, closing.go and greeting_test.go. Preserve TestGreeting."}
+		return c
+	})
+}
