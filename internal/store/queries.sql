@@ -1546,10 +1546,38 @@ SELECT * FROM epic_triggers WHERE epic = $1 AND turn = $2 ORDER BY id;
 -- name: ListEpicTriggers :many
 SELECT * FROM epic_triggers WHERE epic = $1 ORDER BY created, id;
 
--- name: ListEpicsWithTurnsOrUntoldTells :many
-SELECT * FROM epics
+-- name: ListAttentionEpics :many
+-- Each listed Change costs several reads per pass. One with no planner turn is
+-- listed only while the owner or its steerer is owed something, so a directly
+-- assigned Change that has shipped drops out.
+SELECT epics.id FROM epics
 WHERE EXISTS (SELECT 1 FROM epic_turns WHERE epic_turns.epic = epics.id)
    OR EXISTS (SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.told = 0)
+   OR EXISTS (SELECT 1 FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
+   OR epics.id IN (
+       SELECT due_resumes.target FROM due_resumes
+       WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'epic')
+   OR epics.id IN (
+       SELECT steps.epic FROM due_resumes JOIN steps ON steps.id = due_resumes.target
+       WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step')
+   -- A discarded prompt of a release stop is sent again while the release is stopped (releaseStopNotice).
+   OR (epics.phase = 'stopped' AND epics.park_class = 'release_step')
+   -- The steerer has not been sent the phase (EpicPhaseEventKind, EpicPhaseEvent). A stopped one is sent nothing.
+   OR (epics.phase IN ('released', 'stopped', 'ended_with_gaps', 'done')
+       AND EXISTS (SELECT 1 FROM sessions WHERE sessions.id = epics.steerer AND sessions.state <> 'stopped')
+       AND NOT EXISTS (
+           SELECT 1 FROM caller_events
+           WHERE caller_events.event = 'epic:' || epics.id || ':' || epics.phase
+               AND caller_events.session = epics.steerer))
+   -- A notice is out that a pass clears once nothing is needed. With no turn, a tell for the owner is always a need, so
+   -- the pass never clears that Change's notice.
+   OR ((EXISTS (SELECT 1 FROM pending_notices WHERE pending_notices.epic = epics.id)
+           OR EXISTS (
+               SELECT 1 FROM notice_history
+               WHERE notice_history.host = '' AND notice_history.pane = '' AND notice_history.session = ''
+                   AND notice_history.epic = epics.id AND notice_history.alert_id <> '' AND notice_history.cleared = 0))
+       AND NOT EXISTS (
+           SELECT 1 FROM epic_tells WHERE epic_tells.epic = epics.id AND epic_tells.audience = 'owner'))
 ORDER BY epics.id;
 
 -- name: GetLatestEndedEpicTurn :one
