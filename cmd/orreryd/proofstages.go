@@ -519,6 +519,9 @@ func (p *productionStages) loadProject(
 		return project, proof.ErrStale
 	}
 	project = enginehost.ProjectRecipes{Hosts: hosts, Stage: key, Pin: *epic.ProofPin, Arrived: epic.Created}
+	if p.host != nil {
+		project.Logger = p.host.logger
+	}
 	if bindErr := p.bindRecipes(ctx, &project, epic, spec, key, in); bindErr != nil {
 		return project, bindErr
 	}

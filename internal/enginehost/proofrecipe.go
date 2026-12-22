@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -30,6 +31,7 @@ const (
 
 // ProjectRecipes is constructed by trusted preparation for a receiving stage.
 type ProjectRecipes struct {
+	Logger       *slog.Logger
 	inventory    discoveryResults
 	Discovery    *RecipeDiscovery
 	Hosts        hostexec.Hosts
@@ -176,7 +178,7 @@ func (project *ProjectRecipes) Materialize(
 	id string,
 	in proof.ResolvedInputs,
 ) (proof.Recipe, error) {
-	actual, err := project.DiscoverStage(ctx, auth, key, in.InputRequest)
+	actual, err := project.DiscoverStage(probeFor(ctx, "materialize"), auth, key, in.InputRequest)
 	if err != nil {
 		return proof.Recipe{}, err
 	}
@@ -284,6 +286,9 @@ func (exchange *projectExchange) inspect(ctx context.Context, receiver string) (
 
 func (exchange *projectExchange) measure(ctx context.Context) (manifest *v1.ProofRecord_Manifest, err error) {
 	project := exchange.project
+	if project.Logger != nil {
+		defer exchange.traceProbe(ctx, time.Now(), &manifest, &err)
+	}
 	host, err := project.reviewedHost(ctx)
 	if err != nil {
 		return nil, err
@@ -557,7 +562,8 @@ func (project *ProjectRecipes) Check(
 	// Launch always performs its own live discovery and keeps its private wire response.
 	launch := *project
 	launch.inventory, launch.Discovery = nil, nil
-	actual, exchange, err := launch.discover(ctx, auth, src.Inputs.InputRequest)
+	probe := probeFor(ctx, "launch")
+	actual, exchange, err := launch.discover(probe, auth, src.Inputs.InputRequest)
 	if err != nil {
 		return ProofCheck{}, err
 	}

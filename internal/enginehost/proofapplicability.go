@@ -62,7 +62,7 @@ func (p ProofApplicability) evaluate(
 		return nil, zero, fmt.Errorf("resolve application: %w", err)
 	}
 	input := proof.InputRequest{Receiver: req.GetRequest().Receiver, Requested: chain.Receiver.Manifest.GetManifest()}
-	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.verifyInputs(probeFor(ctx, "before-assessment"), auth, input); verifyInputsErr != nil {
 		return nil, zero, verifyInputsErr
 	}
 	answer, err := p.judge(ctx, auth, req, chain)
@@ -73,7 +73,7 @@ func (p ProofApplicability) evaluate(
 	if checkDecisionErr := chain.CheckDecision(req, decision); checkDecisionErr != nil {
 		return nil, zero, fmt.Errorf("decision: %w", checkDecisionErr)
 	}
-	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.verifyInputs(probeFor(ctx, "after-assessment"), auth, input); verifyInputsErr != nil {
 		return nil, zero, verifyInputsErr
 	}
 	result := applicationResult(req, decision, chain)
@@ -148,7 +148,7 @@ func (p ProofApplicability) Check(
 	if err != nil {
 		return fmt.Errorf("resolve applied inputs: %w", err)
 	}
-	if verifyInputsErr := p.verifyInputs(ctx, auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.verifyInputs(probeFor(ctx, "consume"), auth, input); verifyInputsErr != nil {
 		return verifyInputsErr
 	}
 	if checkProofApplicationErr := p.Store.CheckProofApplication(

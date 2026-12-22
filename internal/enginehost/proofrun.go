@@ -201,7 +201,7 @@ func (driver *runDriver) reserve(
 ) (proof.Reservation, error) {
 	// Only the reservation resolver sees the completed inventory. Ownership,
 	// launch and both sides of judgment use the original context.
-	probe := inventory.reservationContext(ctx, driver.auth)
+	probe := inventory.reservationContext(probeFor(ctx, "reservation"), driver.auth)
 	in, err := driver.host.Services.Resolver.Resolve(probe, driver.auth, set.Inputs.InputRequest)
 	if err != nil {
 		return proof.Reservation{}, fmt.Errorf("resolve inputs: %w", err)

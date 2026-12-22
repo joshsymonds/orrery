@@ -1497,7 +1497,7 @@ func (d ProofStageDriver) prepareMember(
 			Coverage:          &v1.ProofRecord_Coverage{Basis: base, Kind: phase},
 		},
 	}
-	in, err := discovery.DiscoverStage(ctx, driver.auth, key, req)
+	in, err := discovery.DiscoverStage(probeFor(ctx, "inventory"), driver.auth, key, req)
 	if err != nil {
 		return member, fmt.Errorf("discovery: %w", err)
 	}
