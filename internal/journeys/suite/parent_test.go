@@ -96,6 +96,9 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	all = slices.Concat(all, mixedCases(), routes(), partitionCases(), contentionCases(),
 		legacyRoute(historicalReviewer))
 	for i := range all {
+		if slices.Contains(all[i].Groups, "delivery-interruption") {
+			requireInterruptionWork(&all[i])
+		}
 		if slices.Contains(all[i].Groups, "fleet") {
 			requireWardenWork(&all[i])
 		}
