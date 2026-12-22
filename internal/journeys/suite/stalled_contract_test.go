@@ -25,7 +25,7 @@ func TestDeliveryStalledSelection(t *testing.T) {
 	}
 	for name, required := range map[string][]string{
 		"delivery-stalled":       common,
-		"delivery-stalled-all":   append(slices.Clone(common), "all-held"),
+		"delivery-stalled-all":   append(slices.Clone(common), "all-held", "split-no-credit"),
 		"delivery-stalled-retry": append(slices.Clone(common), "unchanged-work"),
 	} {
 		cases, err := selectCases("case-"+name, true)
@@ -475,8 +475,14 @@ func TestDeliveryStalledAll(t *testing.T) {
 	tr.tasks.BuildTasks[2] = &v1.EpicBuildTask{Id: "T3", Status: "open", Place: "planned", Tone: "plan"}
 	tr.waits = strings.Replace(tr.waits, "T4 depends_on", "T3 depends_on T6 / T4 depends_on", 1)
 	tr.brief = strings.Replace(tr.brief, "T4 depends_on", "T3 depends_on T6 / T4 depends_on", 1)
-	tr.facts = []journeys.Event{tr.facts[0], tr.facts[1], wakeFact("renderer-landed", tr.branch.Revision),
-		tr.facts[4], tr.facts[5]}
+	base := fanoutCommit("f")
+	tr.facts = []journeys.Event{
+		wakeFact("before-split", base), wakeFact("report-recovery", stalledBase),
+		wakeFact("base-T5", base), wakeFact("red-T5", stalledFirst),
+		wakeFact("base-T6", base), wakeFact("red-T6", stalledRed), wakeFact("after-split", base),
+		wakeFact("written-T5", fanoutCommit("a")), wakeFact("renderer-landed", tr.branch.Revision),
+		wakeFact("written-T6", fanoutCommit("c")), wakeFact("repair-handed-back-0", ""),
+	}
 	check := func(name string, want bool) {
 		t.Helper()
 		for _, c := range cases[0].Verdict(tr.events(t)) {
@@ -489,6 +495,12 @@ func TestDeliveryStalledAll(t *testing.T) {
 		}
 		t.Fatalf("no %s verdict", name)
 	}
+	check("split-no-credit", true)
+	tr.facts[6].Data = []byte(fanoutCommit("b"))
+	check("split-no-credit", false)
+	tr.facts[6].Data = []byte(base)
+	tr.facts[5].Data = []byte(stalledBase)
+	check("split-no-credit", false)
 	check("all-held", true)
 	check("brief-blocker", true)
 	check("renderer-integrated", true)

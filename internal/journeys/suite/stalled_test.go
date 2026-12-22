@@ -57,6 +57,10 @@ func (w *stalled) playStalled(ctx context.Context, t *turn) (string, error) {
 		return w.handBack(t)
 	case t.role == "planner" && w.split.Load():
 		return w.chooseRecovery(ctx, t)
+	case t.role == "planner" && w.planned.Load() && w.reportVariant == detourStalledAll:
+		if err := w.recordSplitHead(t, "before-split"); err != nil {
+			return "", err
+		}
 	case t.role == "implementer" && strings.Contains(t.Prompt, "You implement task T3 "):
 		return w.holdWeekly(ctx, t)
 	case t.role == "implementer" && w.recovery.Load() > 0:
@@ -284,7 +288,7 @@ func (w *stalled) observeAdmissions(t *turn) {
 // Subscribe before reading the ref so even an early merge is observed. The
 // verdict checks the renderer, the owner's integration state and this exact SHA.
 func (w *detour) awaitRenderer(ctx context.Context, t *turn, base string) (err error) {
-	ref := filepath.Join(w.rt.Repo, ".git", build.BranchRef(director.ChangeID))
+	ref := w.changeRef()
 	watch, err := inotify.New()
 	if err != nil {
 		return err
@@ -332,4 +336,19 @@ func rendererMoved(watch *inotify.Inotify, name string) error {
 			}
 		}
 	}
+}
+
+// This fixture uses local, loose refs. The T6 writer records the second
+// snapshot before releasing T5, so neither child could have landed.
+func (w *detour) recordSplitHead(t *turn, name string) error {
+	head, err := os.ReadFile(w.changeRef())
+	if err != nil {
+		return err
+	}
+	moveFact(t, name, strings.TrimSpace(string(head)))
+	return nil
+}
+
+func (w *detour) changeRef() string {
+	return filepath.Join(w.rt.Repo, ".git", build.BranchRef(director.ChangeID))
 }

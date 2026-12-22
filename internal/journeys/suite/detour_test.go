@@ -330,6 +330,11 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		if !strings.Contains(t.Prompt, "duplicate delivery") {
 			return errors.New("missing actual accounting failure")
 		}
+		if w.reportVariant == detourStalledAll {
+			if err := w.recordSplitHead(t, "after-split"); err != nil {
+				return err
+			}
+		}
 		t.rec.Emit(
 			journeys.Event{
 				Source:  "peer",

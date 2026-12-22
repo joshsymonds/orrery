@@ -276,7 +276,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	}
 	if w.reportVariant == detourStalledAll {
 		delete(commands, "weekly-capture")
-		sc.Required = append(sc.Required, "all-held")
+		sc.Required = append(sc.Required, "all-held", "split-no-credit")
 	}
 	base := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
@@ -297,7 +297,10 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 			journeys.Check{Name: "brief-receipts", Pass: ok && stalledReceipts(events, v)},
 		)
 		if w.reportVariant == detourStalledAll {
-			checks = append(checks, journeys.Check{Name: "all-held", Pass: ok && w.stalledConsumers(events, v)})
+			checks = append(checks,
+				journeys.Check{Name: "all-held", Pass: ok && w.stalledConsumers(events, v)},
+				journeys.Check{Name: "split-no-credit", Pass: ok && splitWithoutCredit(events, v)},
+			)
 		}
 		return checks
 	}
@@ -342,4 +345,25 @@ func stalledGrants(events []journeys.Event, want int) bool {
 		got[e.Phase] = len(sizes)
 	}
 	return len(got) == want && maps.Equal(got, ran)
+}
+
+// A split has no delivery effect. The parent’s passing baseline must not
+// substitute for either child's new, discriminating baseline.
+func splitWithoutCredit(events []journeys.Event, v stalledView) bool {
+	head := movedHead(events, "before-split")
+	if head == "" || movedHead(events, "after-split") != head || movedHead(events, "base-T5") != head ||
+		movedHead(events, "base-T6") != head || v.tasks["T1"].GetStatus() != "split" || v.tasks["T1"].GetGreen() != nil ||
+		!reportOrder(events, "before-split", "report-recovery", "red-T6", "after-split", "written-T5") ||
+		!reportOrder(events, "report-recovery", "red-T5", "written-T5") {
+		return false
+	}
+	ids := map[string]bool{}
+	for _, name := range []string{"report-recovery", "red-T5", "red-T6"} {
+		e := events[jointOne(events, jointNamed(name))]
+		if e.Source != "observer" || len(e.Data) != 32 || ids[string(e.Data)] {
+			return false
+		}
+		ids[string(e.Data)] = true
+	}
+	return true
 }
