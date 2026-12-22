@@ -49,12 +49,17 @@ type groupLack struct {
 	task, lacks store.ChangeTask
 }
 
-// groupLacks returns what the candidate of run lacks of the integration groups it holds work of: work run composed, or
-// a failed batch below its candidate did (failedChain). Each member is named once, with the first task that needs it.
-func groupLacks(run store.NodeRun, rows Rows) []groupLack {
-	if !slices.ContainsFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
-		return nil
-	}
+// InheritsCandidate reports whether this integration may include work
+// from an earlier, failed batch. Only that work can be sent back while
+// this batch holds its own claims.
+func InheritsCandidate(run store.NodeRun, epic store.ChangeRow) bool {
+	base := resultBase(run)
+	return base != "" && base != epic.StoredBase
+}
+
+// candidateClaims indexes the actual ancestry, including earlier failed
+// attempts below this batch. Only the newest claim of each task counts.
+func candidateClaims(run store.NodeRun, rows Rows) map[int64]string {
 	held := make(map[int64]string)
 	for _, batch := range append([]store.NodeRun{run}, failedChain(run, rows)...) {
 		composed, err := composedSeqs(batch.Result)
@@ -67,6 +72,18 @@ func groupLacks(run store.NodeRun, rows Rows) []groupLack {
 			}
 		}
 	}
+	return held
+}
+
+// groupLacks returns the missing contributions of groups the candidate
+// touches, and any withdrawn work it inherited from earlier batches.
+func groupLacks(run store.NodeRun, rows Rows) []groupLack {
+	if !InheritsCandidate(run, rows.Epic) && !slices.ContainsFunc(rows.Epic.Tasks, func(task store.ChangeTask) bool {
+		return task.IntegrationGroup != 0
+	}) {
+		return nil
+	}
+	held := candidateClaims(run, rows)
 	// Check each group once. A receipt from a different failed branch
 	// cannot stand in for membership in this candidate or its landed base.
 	var landed []store.NodeRun
@@ -74,7 +91,14 @@ func groupLacks(run store.NodeRun, rows Rows) []groupLack {
 	var lacks []groupLack
 	for _, task := range rows.Epic.Tasks {
 		group := task.IntegrationGroup
-		if _, here := held[task.Seq]; !here || group == 0 || checked[group] {
+		claim, here := held[task.Seq]
+		if !here || checked[group] {
+			continue
+		}
+		if group == 0 {
+			if claim != run.Path && (task.Batch != claim || task.Status != taskDone) {
+				lacks = append(lacks, groupLack{task: task, lacks: task})
+			}
 			continue
 		}
 		checked[group] = true
@@ -82,21 +106,26 @@ func groupLacks(run store.NodeRun, rows Rows) []groupLack {
 			if member.IntegrationGroup != group || member.Status == store.TaskSplit {
 				continue
 			}
-			if member.Status == taskDone && member.Batch != "" {
-				if held[member.Seq] == member.Batch {
-					continue
-				}
-				if landed == nil {
-					landed = landedRuns(rows)
-				}
-				if landedTask(member, landed) {
-					continue
-				}
+			if currentContribution(member, held, rows, &landed) {
+				continue
 			}
 			lacks = append(lacks, groupLack{task: task, lacks: member})
 		}
 	}
 	return lacks
+}
+
+func currentContribution(member store.ChangeTask, held map[int64]string, rows Rows, landed *[]store.NodeRun) bool {
+	if member.Status != taskDone || member.Batch == "" {
+		return false
+	}
+	if held[member.Seq] == member.Batch {
+		return true
+	}
+	if *landed == nil {
+		*landed = landedRuns(rows)
+	}
+	return landedTask(member, *landed)
 }
 
 // IncompleteGroups returns why the candidate of run, an integrate run, may not advance or be built on: a line for each
