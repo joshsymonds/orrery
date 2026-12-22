@@ -84,9 +84,43 @@ ORRERY_JOURNEY_PROOF=all go test -timeout 20m -parallel=2 -count=1 -v \
   ./internal/journeys/suite
 ```
 
+### Comparing the same work under two project policies
+
+The original mixed project explicitly requires task assessments. The comparison project already delegated assessment to release. Its old three-start run could publish without a blind identification or an isolated reproduction of the supporting test. The new run adds one blind identification for the whole assignment. One independent reviewer judges the three comparisons alongside its existing duties. Both projects keep the mandatory package gate.
+
+These are two inputs to the same controller at `a100e7d08`, with the same assignment, test edits, measurement, private destination and scripted peers. The strict project also requires task gate recipes. The difference measures the cost of the two policies on that input. It does not measure a speedup on Orrery's own pinned project, which still binds task evidence and gates in [its policy](../../.orrery/proof-stages.toml).
+
+| From agreement through fulfillment | Explicit task stages | Integrated assessment |
+|---|---:|---:|
+| Director / Engineer / verifier starts | 1 / 1 / 13 | 1 / 1 / 2 |
+| All prompt bytes | 113,121 | 32,889 |
+| Recipe discoveries | 38 | 12 |
+| Recipe executions | 15 | 4 |
+| Go test invocations | 21 | 12 |
+| Measurement collector starts | 7 | 2 |
+| Package gates | 1 | 1 |
+| Wall seconds in this run | 67.17 | 26.94 |
+
+The collector ran once at the base and once on the solution. Each of the two tests ran on the original base, on the solution and with the assembled test files isolated on the base. The third observation distinguishes a defect from a change to the test itself. The other six Go invocations cover the mandatory package gate, four recipe checks across publication and fulfillment, and a checkout of the published tree. Discoveries count inventory calls separately from test execution. Host contention and concurrency affect elapsed time. These model processes were deterministic peers.
+
+The integrated review receives each assertion, both receipt IDs and the actual output tails. The controller checks the reviewer's citations against the retained output and requires a separate demonstration of change alongside a preservation control. Its release snapshot now provides both the task and integration evidence. The former extra Change and check reads are gone. A replay of an identical blind question reuses the answer. A changed solution needs fresh identification. The selected overlay keeps the key of its original fleet check. The regression test added at `e9e602061` caught the controller accepting a matching check from an assignment the integrated tree does not contain. The controller now validates the selected overlays once, shows them to the reviewer and checks its answers against those same receipts. A controller test also withdraws an overlay during review without changing the candidate revision and requires a stale result.
+
+The two-way run at `a100e7d08` overlapped heavy checks on Vermissian. Twelve of 19 cases passed. Six failed on an unexpected Warden prompt, and `delivery-mixed-zero` failed during cleanup. The original private reports record the Warden starts and omit their triggers. Host load is a hypothesis. Failed Journey logs now include recognized controller wake categories without copying the prompt. The expected work, timeouts and admission rules are unchanged.
+
+With the competing builds finished, all 12 selected Journeys passed together at `dd610abb5` with this plan in progress. They made 188 checks, including 100 in the seven comparison cases, with zero Warden starts. The run includes all seven previous failures. Those cover the existing-candidate offer, restart, planned skip and independent refusal. The successful comparison used four starts, 32,993 prompt bytes, 12 discoveries, 12 Go test invocations and 38.01 wall seconds. Both the change and its preservation variant reached private publication and combined fulfillment. The reviewer attempted approval with a skipped test, an uncompiled overlay, a broken passing control, an unchanged zero measurement and a fabricated quotation. Each stopped before publication, leaving the agreement unfulfilled. Reproduce the selection from the development shell with a private output directory.
+
+```sh
+export ORRERY_JOURNEY_OUTPUT="$(mktemp -d)"
+ORRERY_JOURNEY_PROOF=all go test -failfast -timeout 20m -parallel=2 -v -count=1 \
+  -run '^TestJourneys$/^(delivery-comparison(-control|-preservation|-forged|-uncompiled|-zero|-skipped)?|delivery-mixed-zero|ordinary-skip|ordinary-refusal|ordinary-restart|delivery-existing)$' \
+  ./internal/journeys/suite
+```
+
+Run `scripts/test-journeys prove delivery-evidence` in the development shell to exercise both policy fixtures, their negative cases and the existing retries. Use the individual names `delivery-comparison` and `delivery-mixed` to compare successful delivery.
+
 ### What still needs work
 
 * The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller still owns complex fan-out. Autonomous delegation by one Engineer across arbitrary fleet members is unproven.
-* The mixed policy still requires 12 intermediate judgments before independent acceptance. Consolidating those judgments needs a proof that one investigation preserves the blind challenge, controls, distinct receipts, correction and invalidation guarantees. Keep the mixed negative cases and explicit obligations intact when doing that work.
+* The mixed project and Orrery still pin task stages. The direct comparison applies to multi-item engine captures on assigned Changes where the policy allows it. Before moving a project, map every required reporter, artifact, gate and independent sample to a surviving check. Still demonstrate a correction after a rejected integrated comparison, with retained useful work and invalidation when the target changes. Preserve existing pins.
 * Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The prompt requests dispositions for prior findings without enforcing a structured disposition per finding.
 * This branch grew overall. Much of the added code exercises the new paths and their refusal cases. The removed work includes routine planner starts on direct assignments, unnecessary writer starts for eligible offers, predicted-output routing, routine recovery handoffs for clear defects, and duplicate repository path checks. Independent review and a cutover decision remain before production use.
