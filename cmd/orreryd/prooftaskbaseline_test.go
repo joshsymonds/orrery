@@ -120,6 +120,7 @@ func (f *baselineBuild) RunTask(
 }
 
 func TestProductionTaskBaseline(t *testing.T) {
+	t.Parallel()
 	t.Run("restart before retention and additional contribution", func(t *testing.T) { productionBaseline(t, false) })
 	t.Run("stale evidence cannot advance", func(t *testing.T) { productionBaseline(t, true) })
 }
@@ -359,6 +360,7 @@ func (r *baselineRefusal) Launch(
 }
 
 func TestProductionTaskBaselineMissingApplicabilityWakesPlanner(t *testing.T) {
+	t.Parallel()
 	t.Run("same base", func(t *testing.T) { missingBaseline(t, baselineSetup{}) })
 	t.Run("moved base", func(t *testing.T) { missingBaseline(t, baselineSetup{moveBase: true}) })
 }
@@ -480,6 +482,7 @@ func (b *baselineFixture) takeAction(t *testing.T, turn int64, action store.Epic
 // A planner can also revise the supplied proof. Only the proposed item may run red
 // while the previously applied version still governs the task.
 func TestProductionTaskBaselineCheckingVersion(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	b := newBaselineFixture(t, baselineSetup{moveBase: true})
 	before := b.pass(t)
@@ -641,6 +644,7 @@ func (r *interruptedReceipt) checkAdvance(
 }
 
 func TestProofReceiverRestartAfterReceipt(t *testing.T) {
+	t.Parallel()
 	b := newBaselineFixture(t, baselineSetup{moveBase: true})
 	services := &b.driver.Runs.Services
 	r := &interruptedReceipt{
@@ -727,6 +731,7 @@ admit_limit = 60
 }
 
 func TestProductionTaskCommandReceipts(t *testing.T) {
+	t.Parallel()
 	b := newBaselineFixture(t, baselineSetup{commandOnly: true})
 	b.commandChecks(t, nil)
 	stages := &commandStages{activationPlacement: b.activationPlacement}
@@ -875,10 +880,12 @@ func (s *commandStages) ReviewTaskCommand(
 // Both independent verifiers must reach judgment before either answer is
 // released. Interrupt after settlement to exercise re-entry from the ledger.
 func TestProductionParallelBaselines(t *testing.T) {
+	t.Parallel()
 	checkBaselineReplay(t, 2, false)
 }
 
 func TestProductionBaselinePause(t *testing.T) {
+	t.Parallel()
 	t.Run("parallel", func(t *testing.T) { checkBaselineReplay(t, 2, true) })
 	t.Run("serial", func(t *testing.T) { checkBaselineReplay(t, 1, true) })
 }

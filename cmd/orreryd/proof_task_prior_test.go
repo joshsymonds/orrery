@@ -205,6 +205,7 @@ func handoffWriter(t *testing.T, s *groupStage, change string) {
 }
 
 func TestWriterGateChangeForcesRun(t *testing.T) {
+	t.Parallel()
 	s := measuredWriter(t)
 	due := groupObligations()
 	assertOneGroupLaunch(t, s, "writer", due)
@@ -250,6 +251,7 @@ func reuseWriterPriors(s *groupStage, only string) *atomic.Int64 {
 }
 
 func TestWriterCandidatePriors(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := measuredWriter(t)
 	due := groupObligations()
@@ -293,6 +295,7 @@ func TestWriterCandidatePriors(t *testing.T) {
 }
 
 func TestWriterPriorWithdrawal(t *testing.T) {
+	t.Parallel()
 	for _, hop := range []string{"producer", "intermediate"} {
 		t.Run(hop, func(t *testing.T) {
 			ctx := t.Context()
@@ -347,6 +350,7 @@ func TestWriterPriorWithdrawal(t *testing.T) {
 }
 
 func TestWriterPriorStopsAtNewerFailure(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := measuredWriter(t)
 	due := []string{"android-jvm-test", "assembleDebug", "lintDebug"}
@@ -405,6 +409,7 @@ func TestWriterPriorStopsAtNewerFailure(t *testing.T) {
 // Two candidates can run task-check in the same writer turn. A's negative
 // review commits after B's passing review, before the return of C.
 func TestWriterPriorReviewOrder(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := measuredWriter(t)
 	due := []string{"android-jvm-test"}
@@ -443,6 +448,7 @@ func TestWriterPriorReviewOrder(t *testing.T) {
 }
 
 func TestWriterPriorUnmeasuredRound(t *testing.T) {
+	t.Parallel()
 	s := measuredWriter(t)
 	due := groupObligations()
 	assertOneGroupLaunch(t, s, "writer", due)
@@ -477,6 +483,7 @@ func (interruptedWriterReview) CompleteStage(context.Context, proof.RunAuthority
 }
 
 func TestWriterPriorInterruptedWithdrawal(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := measuredWriter(t)
 	due := []string{"android-jvm-test"}
@@ -506,6 +513,7 @@ func TestWriterPriorInterruptedWithdrawal(t *testing.T) {
 }
 
 func TestWriterPriorOverlap(t *testing.T) {
+	t.Parallel()
 	for _, timing := range []string{"during selection", "before settlement", "after settlement"} {
 		t.Run(timing, func(t *testing.T) {
 			ctx := t.Context()

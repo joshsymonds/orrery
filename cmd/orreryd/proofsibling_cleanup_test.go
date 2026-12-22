@@ -261,6 +261,7 @@ func firstPass(
 }
 
 func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
+	t.Parallel()
 	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
 	firstPass(t, b, gate, plan, cleanup)
@@ -300,6 +301,7 @@ func TestTaskGateSiblingCleanupKeepsIndependentObligations(t *testing.T) {
 // A sibling whose cleanup failed stays attached to its reservation. Its obligation must not be discovered or offered
 // again, even when rediscovery would produce a different manifest and so a new reservation.
 func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T) {
+	t.Parallel()
 	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
 	attached := plan.Obligations[0]
@@ -351,6 +353,7 @@ func TestTaskGateSiblingCleanupDoesNotRediscoverAttachedObligation(t *testing.T)
 // When the only obligation due is one still attached to a failed sibling, nothing independent remains. The drive
 // returns the cleanup failure without running the binding, so nothing is discovered or offered.
 func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) {
+	t.Parallel()
 	cleanup := enginehost.ProofCleanupError{Err: errors.New("clear holder timed out")}
 	b, gate, plan, sibling := writerTaskGate(t, cleanup)
 	sibling.refuse = plan.Obligations[0]
@@ -371,6 +374,7 @@ func TestTaskGateSiblingCleanupWithNothingIndependentSkipsBinding(t *testing.T) 
 }
 
 func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		failure error

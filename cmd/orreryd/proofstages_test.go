@@ -128,6 +128,7 @@ func productionFixtureFiles(
 }
 
 func TestProductionProofActivation(t *testing.T) {
+	t.Parallel()
 	p, pin, stages, policy := productionFixture(t)
 	st, repo, base := p.st, pin.Repository, pin.Base
 	t.Run("composition and release", func(t *testing.T) {
@@ -912,6 +913,7 @@ func productionRequest(t *testing.T, p *productionStages, row store.ChangeRow) i
 }
 
 func TestProductionReleaseAuthority(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"installed", "merged", "edited", "stale", "re-prepared"} {
 		t.Run(name, func(t *testing.T) {
 			p, pin, stages, policy := productionFixture(t)
@@ -1308,10 +1310,12 @@ func TestUpgradeWriterGateResolution(t *testing.T) {
 // Keep the real reviewed declaration and bind one writer obligation for the
 // scripted verifier. The earlier baseline was refused before send_back.
 func TestProductionWriterGateReadoption(t *testing.T) {
+	t.Parallel()
 	testWriterProofReturn(t, false)
 }
 
 func TestProductionEarlyWriterGate(t *testing.T) {
+	t.Parallel()
 	testWriterProofReturn(t, true)
 }
 

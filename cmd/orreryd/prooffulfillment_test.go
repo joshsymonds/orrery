@@ -176,6 +176,7 @@ func makeDeliveryCase(
 }
 
 func TestProductionFulfillmentProof(t *testing.T) {
+	t.Parallel()
 	t.Run("same daemon", func(t *testing.T) { exerciseFulfillment(t, false) })
 	t.Run("restarted", func(t *testing.T) { exerciseFulfillment(t, true) })
 }
@@ -286,6 +287,7 @@ func exerciseFulfillment(t *testing.T, reboot bool) {
 }
 
 func TestProductionRetainedFulfillment(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	var err error
 	fixture := newDeliveryCase(t, true, false)
@@ -403,6 +405,7 @@ func judgeInteraction(t *testing.T, st *store.Store, change string, runs []strin
 }
 
 func TestProductionFulfillmentInventory(t *testing.T) {
+	t.Parallel()
 	t.Run("separate", func(t *testing.T) { checkFulfillmentInventory(t, false) })
 	t.Run("shared", func(t *testing.T) { checkFulfillmentInventory(t, true) })
 	t.Run("joint acceptance", checkSharedAcceptance)
