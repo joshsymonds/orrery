@@ -202,7 +202,7 @@ func newestAttempt(
 	ctx context.Context, host hostexec.Host, repo, prefix string, filter ...string,
 ) (int64, string, error) {
 	args := append([]string{"for-each-ref", "--format=%(refname) %(objectname)"}, filter...)
-	listing, err := runGit(ctx, host, repo, append(args, prefix[:strings.LastIndex(prefix, "/")+1])...)
+	listing, err := runGit(ctx, host, repo, append(args, prefix+"*")...)
 	if err != nil {
 		return 0, "", fmt.Errorf("list attempts %s: %w", prefix, err)
 	}
@@ -285,8 +285,8 @@ func checkBaseKept(ctx context.Context, host hostexec.Host, path, wip, base, to 
 		return err
 	}
 	// A rebase in progress hides the work the move would carry.
-	if err := abortRebase(ctx, host, path); err != nil {
-		return err
+	if abortErr := abortRebase(ctx, host, path); abortErr != nil {
+		return abortErr
 	}
 	held, err := isAncestor(ctx, host, path, base, headRef)
 	if err != nil || !held {
@@ -330,8 +330,8 @@ func MoveTaskWorktree(
 	if _, err := host.Stat(ctx, path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err := abortRebase(ctx, host, path); err != nil {
-		return err
+	if abortErr := abortRebase(ctx, host, path); abortErr != nil {
+		return abortErr
 	}
 	// The snapshot is taken afresh, so a wip left by an earlier move that did not finish is replaced, not reused.
 	if _, err := runGit(ctx, host, path, "update-ref", "-d", wip); err != nil {
