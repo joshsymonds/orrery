@@ -101,6 +101,8 @@ type NodeChecks struct {
 	cancels map[string]context.CancelCauseFunc
 	ends    map[string]chan struct{}
 	drives  sync.WaitGroup
+	// shut is closed by Close, and ends the clean-ups that go on after a drive's own context has ended (see cleanup).
+	shut chan struct{}
 	// calls counts the calls under way that can start or end work (see callsInFlight).
 	calls callsInFlight
 }
@@ -143,6 +145,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		lost:         cfg.Lost,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
+		shut:         make(chan struct{}),
 	}
 }
 
@@ -320,24 +323,25 @@ func (n *NodeChecks) finish(id string) {
 }
 
 // drive runs check to its end on its host (see checkHost), and records it (see record), even when ctx has ended, with the
-// Go module path of repo on that host as the end's module (RepositoryModule). readoptGranted stores the module the same
-// way for a check it readopts. A run that detaches records nothing, and
+// Go module path of repo on that host as the end's module (RepositoryModule). The module is read before the check runs, so
+// Close cutting the read short leaves the check for a restart, and no end is stored without a module its repository has.
+// readoptGranted stores the module the same way for a check it readopts. A run that detaches records nothing, and
 // neither does one cut short before its gate launched, so a restart runs the check again. A check whose host cannot be
-// read is left for a restart too.
+// read is left for a restart too. Close waits for the drive, so no host call of it may outlast Close: one that did would
+// hold the shutdown on a host that cannot answer.
 func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeCheck) {
 	host, hostName, err := n.checkHost(ctx, check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
 	}
+	module := RepositoryModule(ctx, host, repo)
 	end, err := n.run(ctx, host, hostName, repo, &check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
 	}
-	// The check has run, so its module is read even when ctx has ended: a read cut short would store no module for a
-	// repository that has one.
-	end.Module = RepositoryModule(context.WithoutCancel(ctx), host, repo)
+	end.Module = module
 	n.commitResult(ctx, host, check, end)
 }
 
@@ -441,9 +445,7 @@ func (n *NodeChecks) run(
 		if !launched && ctx.Err() != nil {
 			// Nothing ran, so the worktree is removed and the check is left for a restart to run.
 			cut := fmt.Errorf("run node check %s: %w", check.ID, ctx.Err())
-			return store.NodeCheckEnd{}, errors.Join(
-				cut, removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree),
-			)
+			return store.NodeCheckEnd{}, errors.Join(cut, n.cleanup(ctx, host, repo, worktree))
 		}
 		reason := captureNotStarted(err)
 		if launched && ctx.Err() != nil {
@@ -457,15 +459,13 @@ func (n *NodeChecks) run(
 
 // notStarted ends the check with id as not started for err, before its gate launched, on host. When ctx has ended, nothing
 // ran and err may be the cut itself, so the worktree is removed, nothing is recorded, and the check is left for a restart
-// to run.
+// to run, which first clears a worktree that Close kept this from removing (readoptUnlaunched).
 func (n *NodeChecks) notStarted(
 	ctx context.Context, host hostexec.Host, repo, worktree, id string, err error,
 ) (store.NodeCheckEnd, error) {
 	if ctx.Err() != nil {
 		cut := fmt.Errorf("run node check %s: %w", id, ctx.Err())
-		return store.NodeCheckEnd{}, errors.Join(
-			cut, removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree),
-		)
+		return store.NodeCheckEnd{}, errors.Join(cut, n.cleanup(ctx, host, repo, worktree))
 	}
 	return n.end(ctx, host, repo, worktree, nil, captureNotStarted(err)), nil
 }
@@ -662,7 +662,8 @@ func (n *NodeChecks) checkGate(
 // end removes worktree on host, leaving the holder for commitResult, and returns how the check ended: the outcome of result
 // when its gate ran to one, with its tails and key lines, and the reason of the ruling that ended the gate when one did,
 // else reason as the reason it did not run. A failure to clean up is logged and changes nothing the check found: what
-// the gate left is already in hand, so a check that passed still passes.
+// the gate left is already in hand, so a check that passed still passes. Close cuts the removal short the same way: the end
+// is still recorded, and the worktree it leaves is logged. No later run of the check clears it, since the check has ended.
 func (n *NodeChecks) end(
 	ctx context.Context, host hostexec.Host, repo, worktree string, result *gateResult, reason string,
 ) store.NodeCheckEnd {
@@ -681,19 +682,29 @@ func (n *NodeChecks) end(
 			ended.Exit, ended.NotRun = -1, result.capacityHandoff
 		}
 	}
-	cleanErr := removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree)
+	cleanErr := n.cleanup(ctx, host, repo, worktree)
 	if cleanErr != nil {
 		n.logger.WarnContext(ctx, "node check cleanup failed", "worktree", worktree, "holder", holder, "err", cleanErr)
 	}
 	return ended
 }
 
+// cleanup removes worktree on host whatever state ctx is in, so a drive that was cut still cleans up, until Close ends it.
+func (n *NodeChecks) cleanup(ctx context.Context, host hostexec.Host, repo, worktree string) error {
+	cleanCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), n.shut)
+	defer cancel()
+	return removeStepWorktree(cleanCtx, host, repo, worktree)
+}
+
 // Close cancels every drive and waits for each to return. Under a gate scope each drive is canceled with errGateDetach,
 // which leaves its check's gate running under its holder for a restarted orreryd to re-adopt. Without one the cancel kills
-// the gate. Run returns an error from then on.
+// the gate. A worktree removal under way ends too, since its host may never answer. Run returns an error from then on.
 func (n *NodeChecks) Close() {
 	defer n.calls.enter()()
 	n.mu.Lock()
+	if !n.closed {
+		close(n.shut)
+	}
 	n.closed = true
 	var cause error
 	if n.gateScope != "" {
