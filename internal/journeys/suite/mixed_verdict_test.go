@@ -330,7 +330,11 @@ func (c mixedCase) scenario(d *delivery) journeys.Scenario {
 			})
 			return errors.New("the case ended at the wrong decision")
 		case c.stop != "":
-			err = errors.Join(d.omissionHeld(ctx), gateFacts(ctx, d.rt, r))
+			if c.integrated {
+				err = errors.Join(d.refusalHeld(ctx), gateFacts(ctx, d.rt, r))
+			} else {
+				err = errors.Join(d.omissionHeld(ctx), gateFacts(ctx, d.rt, r))
+			}
 		default:
 			err = finish(ctx, r)
 		}
@@ -341,10 +345,17 @@ func (c mixedCase) scenario(d *delivery) journeys.Scenario {
 		return errors.Join(err, readErr)
 	}
 	sc := d.scenario()
-	sc.Name, sc.Smoke, sc.Sad, sc.Groups = c.name, false, c.name != "delivery-mixed", []string{"proof", "delivery"}
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = c.name, false, c.name != "delivery-mixed" &&
+		c.name != "delivery-comparison", []string{
+		"proof",
+		"delivery",
+	}
 	var absent []string
 	if c.stop != "" {
-		absent = append(inspectionRequired(), "publication")
+		if !c.integrated {
+			absent = inspectionRequired()
+		}
+		absent = append(absent, "publication")
 		sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(absent, s) })
 	}
 	sc.Required = append(sc.Required, "mixed-evidence", "mixed-work", "mixed-commands")
@@ -382,6 +393,24 @@ func (c mixedCase) reviews() []string {
 // decision then costs one recipe run. The first two proofs' runs start one go test each and the third's starts the
 // collector. A proof's candidate capture starts only once every earlier proof is credited.
 func (c mixedCase) budget() (work, tests map[string]int) {
+	if c.integrated {
+		work = map[string]int{
+			"start/director": 1, "prompt/director": 2, "start/implementer": 1, "prompt/implementer": 1,
+			"start/verifier": 2, "prompt/verifier": 2, "gate/package-gate": 1,
+			"gate/recipe-run": 4, "gate/recipe-discovery": 12, "collector": 2, "gate/gate-observation": 1,
+		}
+		tests = map[string]int{"direct": 3, "control": 3, "recipe": 4, "gate": 1, "checkout": 1}
+		if c.stop != "" {
+			work["gate/recipe-run"], work["gate/recipe-discovery"] = 2, 4
+			// A missing named result is already decisive at the first recipe.
+			if c.stop == mixedGate {
+				work["gate/recipe-discovery"] = 3
+			}
+			tests["recipe"] = 2
+			delete(tests, "checkout")
+		}
+		return work, tests
+	}
 	if c.stop == mixedGate {
 		// The controller reads the skip in the first gate report and returns it to the same writer. The refused gate
 		// report earns no assessment.
@@ -447,12 +476,21 @@ func mixedWork(events []journeys.Event) map[string]int {
 func (c mixedCase) worked(events []journeys.Event) bool {
 	want, _ := c.budget()
 	// A returned writer takes a second turn, which repairAttempts allows only the director. Its count is exact above.
-	attempts := c.stop == mixedGate || repairAttempts(events)
+	attempts := !c.integrated && c.stop == mixedGate || repairAttempts(events)
 	return maps.Equal(mixedWork(events), want) && attempts && commissionAttribution(events)
 }
 
 // evidence requires exactly the reviews the case reaches, with a forged citation judged again in its own place.
 func (c mixedCase) evidence(events []journeys.Event) bool {
+	if c.integrated {
+		var outcomes []string
+		for _, e := range events {
+			if e.Source == "reviewer" {
+				outcomes = append(outcomes, e.Outcome)
+			}
+		}
+		return slices.Equal(outcomes, []string{"-", ordinaryApproved})
+	}
 	want := c.reviews()
 	if c.forged {
 		want = slices.Insert(want, len(want)-1, "2/task-candidate/forged")
@@ -507,6 +545,13 @@ func (c mixedCase) commands(events []journeys.Event) bool {
 		"verifier/orrery": 32,
 	}
 	switch {
+	case c.integrated:
+		want["verifier/git"], want["verifier/orrery"] = 9, 17
+		if c.stop == "" {
+			want["director/orrery"] = 29
+		} else if c.stop == mixedGate {
+			want["verifier/orrery"] = 9
+		}
 	case c.stop == "":
 		want["director/orrery"], want["verifier/orrery"], want["verifier/git"] = 39, 76, 9
 		if c.forged {
@@ -524,4 +569,42 @@ func (c mixedCase) commands(events []journeys.Event) bool {
 		}
 	}
 	return maps.Equal(got, want)
+}
+
+// compare submits the same positive claims on defective candidates. The host
+// must check the isolated overlay, exact test outcomes and quoted measurement.
+func (c mixedCase) compare(b ordinaryBrief, raw []byte) ([]byte, error) {
+	quotes := [][2]string{
+		{"--- FAIL: TestGreeting", "--- PASS: TestGreeting"},
+		{"--- PASS: TestNonEmpty", "--- PASS: TestNonEmpty"},
+		{"ready_lines=0", mixedMeasured},
+	}
+	if len(b.Comparisons) != len(quotes) {
+		return nil, errors.New("review needs the regression, control and measurement")
+	}
+	if c.forged {
+		quotes[2][1] += " confirmed"
+	}
+	if c.stop == "2/task-candidate/cancel" {
+		quotes[2][1] = "ready_lines=0"
+	}
+	var answer map[string]any
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{"": true}
+	rows := make([]map[string]any, len(quotes))
+	for i, pair := range b.Comparisons {
+		if pair.Slot != i || pair.Task != "T1" || pair.Before == pair.After ||
+			seen[pair.Before] || seen[pair.After] ||
+			!strings.Contains(b.BeforeAfter, pair.Before) || !strings.Contains(b.BeforeAfter, pair.After) {
+			return nil, fmt.Errorf("missing or repeated comparison %d", i)
+		}
+		seen[pair.Before], seen[pair.After] = true, true
+		rows[i] = map[string]any{"index": i + 1, "before": quotes[i][0], "after": quotes[i][1],
+			"holds": true, "reason": "The original behavior and the candidate match the requested comparison.",
+			"uncertainties": []string{}}
+	}
+	answer["comparisons"] = rows
+	return json.Marshal(answer)
 }

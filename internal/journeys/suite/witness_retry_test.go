@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	witnessAsk   = "Before running the capture, identify the specific assertion"
+	witnessAsk   = "identify the specific assertion for task"
 	witnessDoubt = "Is the plain output Example required alongside TestGreeting?"
 	witnessNote  = "The Example also checks plain output outside this named capture."
 )

@@ -20,7 +20,8 @@ import (
 // twice, and a collector that exits zero both times measures ready_lines=0 and then ready_lines=1. Each edit a
 // variant makes breaks one proof and leaves the other two sound, so only that proof's own evidence can expose it.
 type mixedCase struct {
-	name string
+	integrated bool
+	name       string
 	// tests and solution are the files the writer commits.
 	tests, solution string
 	// forged makes the verifier's first review of the measurement cite a line the report does not hold.
@@ -135,12 +136,24 @@ func mixedCases() []journeys.Scenario {
 			c.control = proof.AlreadySatisfied
 		}
 		out = append(out, deliveryMixed(c))
+		// Run the same work under the project that requires only integrated acceptance.
+		c.integrated = true
+		c.name = strings.Replace(c.name, "delivery-mixed", "delivery-comparison", 1)
+		if c.forged {
+			c.name, c.stop = "delivery-comparison-forged", "fabricated quotation"
+		}
+		out = append(out, deliveryMixed(c))
 	}
 	return out
 }
 
-func mixedProject() *delivery {
-	d := witnessDelivery()
+func mixedProject(integrated bool) *delivery {
+	var d *delivery
+	if integrated {
+		d = newDelivery()
+	} else {
+		d = witnessDelivery()
+	}
 	d.files["main.go"] = mixedMain
 	d.files[workflow.GreetingFile] = mixedSource("before", 0)
 	d.files[workflow.TestFile] = mixedTests
@@ -161,14 +174,20 @@ func mixedProject() *delivery {
 }
 
 func deliveryMixed(c mixedCase) journeys.Scenario {
-	d := mixedProject()
+	d := mixedProject(c.integrated)
 	d.propose = director.CommissionMixed
 	var wrote, forged, retried atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		var raw []byte
 		var err error
 		switch {
-		case t.role == "planner" && forged.Load() && !retried.Swap(true):
+		case c.integrated && c.stop != "" && t.role == "director" && !strings.Contains(t.Prompt, d.prompt):
+			if strings.Contains(t.Prompt, "verify the combined delivered result.") {
+				return "", errors.New("bad comparison sent for fulfillment")
+			}
+			moveFact(t, mixedStopped, t.Prompt)
+			return "Publication must wait for valid comparisons.", nil
+		case t.role == "planner" && !c.integrated && forged.Load() && !retried.Swap(true):
 			// The rejected citation must leave the contribution uncredited and
 			// unpublished before a new judgment of the same receipt.
 			if err := d.omissionHeld(ctx); err != nil {
@@ -186,7 +205,7 @@ func deliveryMixed(c mixedCase) journeys.Scenario {
 			if err := d.noPublication(ctx); err != nil {
 				return "", err
 			}
-			raw, err = mixedRelease(ctx, t)
+			raw, err = c.mixedRelease(ctx, t)
 		case t.role == "verifier":
 			raw, err = c.review(ctx, t, &forged)
 		default:
@@ -217,17 +236,30 @@ func (c mixedCase) write(t *turn) ([]byte, error) {
 }
 
 // The release reviewer reads all three comparisons of the one contribution beside its usual challenges.
-func mixedRelease(ctx context.Context, t *turn) ([]byte, error) {
+func (c mixedCase) mixedRelease(ctx context.Context, t *turn) ([]byte, error) {
 	p, err := parseOrdinaryReview(t.Prompt)
 	if err != nil {
 		return nil, err
 	}
-	return reviewWithChanges(ctx, t, p, func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+	answer, err := reviewWithChanges(ctx, t, p, func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+		if c.integrated && c.stop != "" {
+			// An overly optimistic reviewer tries to accept a broken control.
+			// The engine must inspect the attributed reports before publication.
+			checks, err := ordinaryChanges(call, b)
+			for i := range checks {
+				checks[i].Blocking = false
+			}
+			return checks, err
+		}
 		if !mixedReceipts(b.BeforeAfter) {
 			return nil, errors.New("missing one of the three before and after comparisons")
 		}
 		return ordinaryChanges(call, b)
 	})
+	if err != nil || !c.integrated {
+		return answer, err
+	}
+	return c.compare(p.brief, answer)
 }
 
 func (c mixedCase) identity(slot uint32) map[string]any {

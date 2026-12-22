@@ -58,6 +58,11 @@ func ordinaryReviewPrompt(prompt string) bool {
 
 // ordinaryBrief is the Release line, as enginehost.ReleaseBrief encodes it.
 type ordinaryBrief struct {
+	Comparisons []struct {
+		Task, Basis, Before, After, Literal string
+		Slot                                int
+		Tests                               []string
+	}
 	Design        string `json:"design"`
 	Contract      string `json:"contract"`
 	Effective     string `json:"effective"`
