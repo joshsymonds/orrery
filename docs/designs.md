@@ -84,6 +84,26 @@ For example, suppose an attended voice trial becomes an opt-in home experiment. 
 
 Marking a check `afterRelease` changes when it runs. Code for the check in the same Change still goes through review before release. Retain all agreed measurements and thresholds for the combined result.
 
+### Commission an Engineer
+
+Prefer one responsible Engineer for each Change. Include this object inside the Change specification in the Plan. The agreement already describes the outcome and each comparison. Pick an eligible profile and a project command gate.
+
+```json
+{
+  "assignment": {
+    "writer": "implementer",
+    "writerReason": "One output change with an existing focused test.",
+    "files": ["greeting.go", "greeting_test.go"],
+    "testChanges": ["greeting_test.go"],
+    "gate": "check"
+  }
+}
+```
+
+For work that already exists, add `candidate` with the full commit ID on the selected host. Preserve its original base and the work on a side ref. The controller observes the baseline, checks the revision and file ownership and compares the assembled result. It can omit a writer when the integrated mandatory gate covers the entire assignment and no separate task policy needs the writer. The Engineer handles any needed correction. A comparison reconstructed today establishes what differs between revisions. Only a contemporaneous receipt establishes when a test first ran.
+
+Omit the assignment when the Change needs separate planning, for example to select independent contributions and their proofs. Existing accepted Plans retain their decisions.
+
 ## 3. Starts-after edges
 
 `after` is a list on the dependent Change. Each entry names the predecessor `change` and a `reason`: the behaviour the dependent needs before it can start. Both ends belong to the Plan; the graph must be acyclic. Build shared interfaces and structures first and run independent Changes in parallel. A shared file, a convenient ordering or a preference to see real data first does not create a dependency. Within a Change the planner makes the same judgement for tasks.

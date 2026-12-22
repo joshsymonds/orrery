@@ -2,7 +2,9 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · Review the remaining duplicate measurements before D1.** Start from the [comparison](../research/2026-12-22/evidence-reuse.md) and [interactive inventory](../research/2026-12-22/delivery-map/index.html). Trace the raw Task receipt beside the reviewed execution. Prototype a single measured baseline that can issue both records when the outputs, inputs and sampling duties coincide. Keep the provider trial paused. Independent review and cutover remain pending.
+**Historical checkpoint.** Continue in [candidate delivery](delivery-core.md) under [decision 0015](../decisions/0015-candidate-delivery.md).
+
+**Earlier next action · Review the remaining duplicate measurements before D1.** Start from the [comparison](../research/2026-12-22/evidence-reuse.md) and [interactive inventory](../research/2026-12-22/delivery-map/index.html). Trace the raw Task receipt beside the reviewed execution. Prototype a single measured baseline that can issue both records when the outputs, inputs and sampling duties coincide. Keep the provider trial paused. Independent review and cutover remain pending.
 
 ## How to hand off work
 
