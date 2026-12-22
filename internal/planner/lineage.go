@@ -94,7 +94,7 @@ func lineOf(ctx context.Context, triggers triggerReader, epic store.ChangeRow, s
 			break
 		}
 		line = append(line, task.Seq)
-		if task.Turn == 0 {
+		if task.DirectAssignment() {
 			// The Director assigned it, so it replaced nothing. The store keeps pending triggers under turn 0.
 			break
 		}

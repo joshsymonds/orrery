@@ -96,7 +96,7 @@ func Prompt(
 	WriteSection(&out, "Reading the Change", readingLines(epic.ID))
 	last, found := lastTurn(epic.Turns, turn)
 	// Every note is new to the first planner of a Change the Director assigned.
-	found = found || slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.Turn == 0 })
+	found = found || epic.DirectAssignment()
 	contract, err := CompactContractLines(epic)
 	if err != nil {
 		return "", fmt.Errorf("contract section: %w", err)
