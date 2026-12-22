@@ -58,6 +58,10 @@ func discover(ctx context.Context, req Request, recipe proof.Recipe, execute Exe
 		tree.androidInputs(result)
 	}
 	result.Coverage.Gaps = append(result.Coverage.Gaps, scope.gaps...)
+	result.Config = append(
+		result.Config,
+		record(proof.RuntimeCheckSeal, proof.RuntimeCheckIdentity, proof.RuntimeCheckProvenance, true),
+	)
 	if err := seal(req, expected, result); err != nil {
 		return Result{}, err
 	}
@@ -179,10 +183,6 @@ func seal(req Request, expected []Expected, result *manifest) error {
 	if err != nil {
 		return fmt.Errorf("encode discovery authority: %w", err)
 	}
-	result.Config = append(
-		result.Config,
-		record(proof.RuntimeCheckSeal, proof.RuntimeCheckIdentity, proof.RuntimeCheckProvenance, true),
-	)
 	// Both Go batches keep their own reports, sockets and holder builds.
 	// Each batch also reaps orphaned test resources before running. Seal
 	// the resolved package and test list, leaving the standalone cleanup
