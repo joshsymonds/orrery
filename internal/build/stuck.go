@@ -106,21 +106,26 @@ func (r *Runner) failed(ctx context.Context, epic string, seq int64, action stri
 // failed as one of the task's failed actions since its build last moved did, with its build unchanged, the task is
 // making no progress: a
 // pass would only take the action again. The task then parks held parked with a planner park whose reason names the
-// action and its error, so the planner is woken to decide what to do, and the task waits for it.
-func (r *Runner) afterAction(ctx context.Context, epic store.ChangeRow, view View) string {
+// action and its error, so the planner is woken to decide what to do, and the task waits for it. A waiting build ends
+// its try instead, and the orchestrator decides: a park would replace its wait, and its release would start a writer
+// with the resume never made. afterAction returns the problem, and whether it moved the build on.
+func (r *Runner) afterAction(ctx context.Context, epic store.ChangeRow, view View) (string, bool) {
 	seq, from := view.Task.Seq, view.Task.Build
 	failure, stuck := r.stuck.settle(epic.ID, seq, from)
 	if !stuck {
 		if failure.err != "" {
-			return failure.action + ": " + failure.err
+			return failure.action + ": " + failure.err, false
 		}
-		return ""
+		return "", false
+	}
+	reason := fmt.Sprintf("%s makes no progress: %s failed again with its build unchanged: %s",
+		taskLabel(seq), failure.action, failure.err)
+	if from.Held == HeldWaiting {
+		return reason, r.fail(ctx, epic, view, Action{Kind: ActFail, Reason: reason})
 	}
 	next := from
 	next.Held = HeldParked
-	reason := fmt.Sprintf("%s makes no progress: %s failed again with its build unchanged: %s",
-		taskLabel(seq), failure.action, failure.err)
 	r.written(ctx, epic.ID, seq, "park task that makes no progress",
 		r.store.ParkTask(ctx, epic.ID, seq, from, next, store.ParkClassTask, reason, r.now()))
-	return reason
+	return reason, false
 }

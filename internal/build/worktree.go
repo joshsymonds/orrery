@@ -107,12 +107,9 @@ func AddTaskWorktree(
 	if err != nil {
 		return err
 	}
-	ref, err := nextTaskBranch(ctx, host, repo, epic, seq)
+	ref, err := cutTaskBranch(ctx, host, repo, epic, seq, base)
 	if err != nil {
 		return err
-	}
-	if _, err = runGit(ctx, host, repo, "update-ref", ref, base, ""); err != nil {
-		return fmt.Errorf("create task branch: %w", err)
 	}
 	if _, err = runGit(ctx, host, repo, "worktree", "add", "--detach", abs, ref); err != nil {
 		return fmt.Errorf("add worktree: %w", err)
@@ -177,40 +174,96 @@ func finishAttach(ctx context.Context, host hostexec.Host, path, epic string, se
 	return nil
 }
 
-// nextTaskBranch returns the full name of the task branch the next attempt of task seq of epic is committed to: one
-// above the highest attempt of the task's existing task branches, or attempt 1 when it has none.
-func nextTaskBranch(ctx context.Context, host hostexec.Host, repo, epic string, seq int64) (string, error) {
+// cutTaskBranch creates the next task branch of task seq of epic at base, one attempt above its highest existing one, or
+// attempt 1 when it has none, and returns its full name. It is created create-only, so no existing branch moves. Its
+// BaseRef names base before any worktree is put on the branch.
+func cutTaskBranch(ctx context.Context, host hostexec.Host, repo, epic string, seq int64, base string) (string, error) {
 	newest, err := newestTaskBranch(ctx, host, repo, epic, seq)
 	if err != nil {
 		return "", err
 	}
-	return TaskBranchRef(epic, seq, newest+1), nil
+	ref := TaskBranchRef(epic, seq, newest+1)
+	if _, err = runGit(ctx, host, repo, "update-ref", ref, base, ""); err != nil {
+		return "", fmt.Errorf("create task branch: %w", err)
+	}
+	return ref, setTaskBase(ctx, host, repo, epic, seq, newest+1, base)
 }
 
-// newestTaskBranch returns the highest attempt of the task branches of task seq of epic, and 0 when it has none. A ref
-// under the epic's task branches whose name after the task's prefix is not a decimal attempt is not an attempt, and is
-// skipped.
+// newestTaskBranch returns the highest attempt of the task branches of task seq of epic, and 0 when it has none.
 func newestTaskBranch(ctx context.Context, host hostexec.Host, repo, epic string, seq int64) (int64, error) {
-	listing, err := runGit(
-		ctx, host, repo, "for-each-ref", "--format=%(refname)", taskBranchesPrefix+Slug(epic)+"/",
-	)
+	newest, _, err := newestAttempt(ctx, host, repo, taskBranchPrefix(epic, seq))
+	return newest, err
+}
+
+// newestAttempt returns the highest attempt k of the refs of repo named prefix then k, among those the for-each-ref
+// options filter keep, with the commit it names, and 0 when there is none. A ref whose name after prefix is not a
+// decimal attempt is not an attempt, and is skipped.
+func newestAttempt(
+	ctx context.Context, host hostexec.Host, repo, prefix string, filter ...string,
+) (int64, string, error) {
+	args := append([]string{"for-each-ref", "--format=%(refname) %(objectname)"}, filter...)
+	listing, err := runGit(ctx, host, repo, append(args, prefix[:strings.LastIndex(prefix, "/")+1])...)
 	if err != nil {
-		return 0, fmt.Errorf("list task branches: %w", err)
+		return 0, "", fmt.Errorf("list attempts %s: %w", prefix, err)
 	}
-	prefix := taskBranchPrefix(epic, seq)
 	var highest int64
-	for name := range strings.SplitSeq(listing, "\n") {
+	var commit string
+	for line := range strings.SplitSeq(listing, "\n") {
+		name, target, _ := strings.Cut(line, " ")
 		attempt, found := strings.CutPrefix(name, prefix)
 		if !found || attempt == "" || strings.Trim(attempt, "0123456789") != "" {
 			continue
 		}
 		k, parseErr := strconv.ParseInt(attempt, 10, 64)
 		if parseErr != nil {
-			return 0, fmt.Errorf("read task branch %s: %w", name, parseErr)
+			return 0, "", fmt.Errorf("read attempt %s: %w", name, parseErr)
 		}
-		highest = max(highest, k)
+		if k > highest {
+			highest, commit = k, target
+		}
 	}
-	return highest, nil
+	return highest, commit, nil
+}
+
+// BaseRef returns the ref that names the base the work on TaskBranchRef k of task seq of epic builds on.
+func BaseRef(epic string, seq, k int64) string {
+	return baseRefPrefix(epic, seq) + decimal(k)
+}
+
+// baseRefPrefix is the full name every BaseRef of task seq of epic starts with, before its attempt k.
+func baseRefPrefix(epic string, seq int64) string {
+	return refsOrreryPrefix + Slug(epic) + "/base/" + taskLabel(seq) + "."
+}
+
+// setTaskBase records base as the base of attempt k of the task branches of task seq of epic.
+func setTaskBase(ctx context.Context, host hostexec.Host, repo, epic string, seq, k int64, base string) error {
+	if _, err := runGit(ctx, host, repo, "update-ref", BaseRef(epic, seq, k), base); err != nil {
+		return fmt.Errorf("record the base of the task branch: %w", err)
+	}
+	return nil
+}
+
+// checkoutBase returns the base the work in the worktree at path, an implement worktree of task seq of epic, builds on.
+// A move takes effect in git before the build stores its base, so a controller stopped between the two leaves recorded,
+// the build's base, behind the checkout. The newest BaseRef that HEAD holds is the base the checkout is on, since HEAD
+// does not hold the base of a move that never took effect. It is recorded when there is no worktree, or no BaseRef for
+// its work. It is recorded too while a rebase hides the work: only a writer leaves one, and a writer starts on the base
+// its build stored.
+func checkoutBase(
+	ctx context.Context, host hostexec.Host, path, epic string, seq int64, recorded string,
+) (string, error) {
+	if _, err := host.Stat(ctx, filepath.Join(path, ".git")); errors.Is(err, fs.ErrNotExist) {
+		return recorded, nil
+	}
+	rebasing, err := rebaseInProgress(ctx, host, path)
+	if err != nil || rebasing {
+		return recorded, err
+	}
+	held, base, err := newestAttempt(ctx, host, path, baseRefPrefix(epic, seq), "--merged="+headRef)
+	if err != nil || held == 0 {
+		return recorded, err
+	}
+	return base, nil
 }
 
 // errBaseWithdrawn is a base a checkout cannot move to, because it holds a base the new one was built without.
@@ -254,17 +307,18 @@ const mergeConflict = 1
 
 // MoveTaskWorktree moves the implement worktree at path on host onto to, keeping its work, committed or not, and gives
 // that work a new task branch of task seq of epic that holds it merged into to. A path that does not exist holds no
-// work, and nothing moves. A worktree whose HEAD already reaches to was moved before. It changes nothing but the HEAD
-// of a move cut before its attach, which is put on the branch the move cut (finishAttach). Otherwise the move runs as
-// these steps, each of which git either finishes or refuses:
+// work, and nothing moves. A worktree whose HEAD already reaches to was moved before, or its writer merged to. Only its
+// base is recorded, and a move cut before its attach is finished (settleReached). Otherwise the move runs as these
+// steps, each of which git either finishes or refuses:
 //
 //  1. snapshot: a rebase left in progress is aborted (abortRebase), and wip is cleared. Then the worktree's whole state,
 //     untracked files included, is committed on HEAD through a scratch index (snapshotWorktree), and wip, a ref of the
 //     task's own, is set at that commit. The worktree is not touched.
 //  2. merge: the snapshot is merged into to with merge-tree, without a checkout (mergeWork). A merge git refuses
 //     returns the error, and moves no ref but wip.
-//  3. cut: the task's next branch, one attempt above its highest existing one, is created create-only at to, then
-//     advanced to the merge commit, whose first parent is to and whose second parent is the snapshot.
+//  3. cut: the task's next branch, one attempt above its highest existing one, is created create-only at to, and its
+//     BaseRef set to to (cutTaskBranch). The branch is then advanced to the merge commit, whose first parent is to and
+//     whose second parent is the snapshot.
 //  4. attach: HEAD is detached at the snapshot, the index and files are read from the merge, and HEAD is made symbolic
 //     to the new branch by its full ref (attachBranch).
 //  5. finish: wip is deleted while it names the snapshot.
@@ -288,7 +342,7 @@ func MoveTaskWorktree(
 		return err
 	}
 	if reached {
-		return finishAttach(ctx, host, path, epic, seq)
+		return settleReached(ctx, host, path, epic, seq, to)
 	}
 	snapshot, err := snapshotWorktree(ctx, host, path, wip)
 	if err != nil {
@@ -298,12 +352,9 @@ func MoveTaskWorktree(
 	if err != nil {
 		return err
 	}
-	ref, err := nextTaskBranch(ctx, host, path, epic, seq)
+	ref, err := cutTaskBranch(ctx, host, path, epic, seq, to)
 	if err != nil {
 		return err
-	}
-	if _, err = runGit(ctx, host, path, "update-ref", ref, to, ""); err != nil {
-		return fmt.Errorf("create task branch: %w", err)
 	}
 	if _, err = runGit(ctx, host, path, "update-ref", ref, merge, to); err != nil {
 		return fmt.Errorf("advance task branch: %w", err)
@@ -316,6 +367,21 @@ func MoveTaskWorktree(
 		return fmt.Errorf("delete %s: %w", wip, err)
 	}
 	return nil
+}
+
+// settleReached settles the worktree at path, whose HEAD already reaches to. It records to as the base of the task's
+// newest branch, since a writer can have merged to itself, and finishes a move cut before its attach (finishAttach).
+func settleReached(ctx context.Context, host hostexec.Host, path, epic string, seq int64, to string) error {
+	newest, err := newestTaskBranch(ctx, host, path, epic, seq)
+	if err != nil {
+		return err
+	}
+	if newest > 0 {
+		if err = setTaskBase(ctx, host, path, epic, seq, newest, to); err != nil {
+			return err
+		}
+	}
+	return finishAttach(ctx, host, path, epic, seq)
 }
 
 // mergeWork writes the merge of snapshot into to, with to as its first parent and snapshot as its second, and returns
@@ -451,19 +517,28 @@ func enterSnapshot(ctx context.Context, host hostexec.Host, path, snapshot strin
 
 // abortRebase aborts a rebase the worktree at path on host holds in progress, and does nothing when it holds none.
 func abortRebase(ctx context.Context, host hostexec.Host, path string) error {
+	rebasing, err := rebaseInProgress(ctx, host, path)
+	if err != nil || !rebasing {
+		return err
+	}
+	if _, err = runGit(ctx, host, path, "rebase", "--abort"); err != nil {
+		return fmt.Errorf("abort rebase: %w", err)
+	}
+	return nil
+}
+
+// rebaseInProgress reports whether the worktree at path on host holds a rebase in progress.
+func rebaseInProgress(ctx context.Context, host hostexec.Host, path string) (bool, error) {
 	for _, name := range []string{"rebase-merge", "rebase-apply"} {
 		dir, err := runGit(ctx, host, path, "rev-parse", "--path-format=absolute", "--git-path", name)
 		if err != nil {
-			return fmt.Errorf("find rebase state: %w", err)
+			return false, fmt.Errorf("find rebase state: %w", err)
 		}
 		if _, err = host.Stat(ctx, dir); err == nil {
-			if _, err = runGit(ctx, host, path, "rebase", "--abort"); err != nil {
-				return fmt.Errorf("abort rebase: %w", err)
-			}
-			return nil
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // WipRef returns the ref a move of task seq of epic keeps the task's uncommitted work in while it runs.

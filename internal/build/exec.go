@@ -421,11 +421,11 @@ func withCarryNote(version store.TaskVersionInput, deliverable, note string) sto
 
 // carry carries the kept work of the task of view onto the base the try next starts on: the epic's candidate, or its
 // stored base when it has none, as readRequest reads a waiting build's base. A base that is empty or is the task's own
-// base carries nothing. When git merges the implement worktree's work onto that base and cuts the task's next branch
-// there (moveWork), next moves onto that base (onBase). When the move is refused, the work is kept on CarryRef, and next
-// keeps its base, with the note that names the ref returned for the try's version (withCarryNote). It returns next, the
-// note, and true. A move left unfinished and a keep that fails are reported, and carry returns false, so nothing is
-// written and the next pass tries again.
+// base carries nothing, when the checkout is on it too (checkoutBase). When git merges the implement worktree's work
+// onto that base and cuts the task's next branch there (moveWork), next moves onto that base (onBase). When the move is
+// refused, the work is kept on CarryRef, and next takes the base the checkout is on, with the note that names the ref
+// returned for the try's version (withCarryNote). It returns next, the note, and true. A move left unfinished and a keep
+// that fails are reported, and carry returns false, so nothing is written and the next pass tries again.
 func (r *Runner) carry(
 	ctx context.Context, epic store.ChangeRow, view View, next store.TaskBuild,
 ) (store.TaskBuild, string, bool) {
@@ -434,16 +434,16 @@ func (r *Runner) carry(
 	if newBase == "" {
 		newBase = epic.StoredBase
 	}
-	if newBase == "" || newBase == from.Base {
-		return next, "", true
-	}
-	host, err := r.hostOf(epic)
+	host, base, err := r.checkout(ctx, epic, view)
 	if err != nil {
 		r.failed(ctx, epic.ID, seq, "carry work", err)
 		return next, "", false
 	}
+	if newBase == "" || (newBase == base && base == from.Base) {
+		return onBase(view.Task, next, base), "", true
+	}
 	path, wip := ImplementWorktree(r.stateDir, epic.ID, view.Task), WipRef(epic.ID, seq)
-	moveErr := r.moveWork(ctx, host, epic, view, newBase)
+	moveErr := r.moveWork(ctx, host, epic, view, base, newBase)
 	if moveErr == nil {
 		return onBase(view.Task, next, newBase), "", true
 	}
@@ -460,24 +460,35 @@ func (r *Runner) carry(
 	note := fmt.Sprintf(
 		"orreryd could not carry %s's work onto the epic's branch at %s: %v. The work of the earlier tries stays in "+
 			"this task's worktree on its base %s, and is kept at %s (commit %s).",
-		taskLabel(seq), newBase, moveErr, from.Base, ref, commit,
+		taskLabel(seq), newBase, moveErr, base, ref, commit,
 	)
-	return next, note, true
+	return onBase(view.Task, next, base), note, true
+}
+
+// checkout returns epic's host and the base the implement worktree of view's task is on (checkoutBase).
+func (r *Runner) checkout(ctx context.Context, epic store.ChangeRow, view View) (hostexec.Host, string, error) {
+	host, err := r.hostOf(epic)
+	if err != nil {
+		return nil, "", err
+	}
+	path := ImplementWorktree(r.stateDir, epic.ID, view.Task)
+	base, err := checkoutBase(ctx, host, path, epic.ID, view.Task.Seq, view.Task.Build.Base)
+	return host, base, err
 }
 
 // errMoveUnfinished is a move that failed with the checkout already on its new base, or where that cannot be read. The
 // build must then record neither base. The move is whole once it runs again.
 var errMoveUnfinished = errors.New("the move did not finish")
 
-// moveWork moves the implement worktree of view's task onto to, keeping its work (MoveTaskWorktree). It refuses a base
-// that lacks the one the work builds on (checkBaseKept). An error is a refusal that left the checkout on its own base,
-// unless it is errMoveUnfinished.
+// moveWork moves the implement worktree of view's task, which is on base, onto to, keeping its work (MoveTaskWorktree).
+// It refuses a to that lacks base (checkBaseKept). An error is a refusal that left the checkout on base, unless it is
+// errMoveUnfinished.
 func (r *Runner) moveWork(
-	ctx context.Context, host hostexec.Host, epic store.ChangeRow, view View, to string,
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, view View, base, to string,
 ) error {
 	seq, path := view.Task.Seq, ImplementWorktree(r.stateDir, epic.ID, view.Task)
 	wip := WipRef(epic.ID, seq)
-	err := checkBaseKept(ctx, host, path, wip, view.Task.Build.Base, to)
+	err := checkBaseKept(ctx, host, path, wip, base, to)
 	if errors.Is(err, errBaseWithdrawn) {
 		return err
 	}
@@ -506,12 +517,17 @@ func (r *Runner) grant(ctx context.Context, epic store.ChangeRow, view View, act
 
 // decide carries out an orchestrator's rerun, grant or re-brief: in one write the task's version, action's Version, is
 // stored with the files it adds and removes, its build moves to action's, and the decision is recorded
-// (store.Store.RerunTask).
+// (store.Store.RerunTask). It moves no work. The build takes the base the checkout is on, which an interrupted handoff
+// can have left unrecorded (checkoutBase).
 func (r *Runner) decide(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq := view.Task.Seq
-	err := r.store.RerunTask(
-		ctx, epic.ID, seq, view.Task.Build, action.Next, action.Version, *action.Decision, r.now(),
-	)
+	_, base, err := r.checkout(ctx, epic, view)
+	if err != nil {
+		r.failed(ctx, epic.ID, seq, "carry out decision", err)
+		return false
+	}
+	next := onBase(view.Task, action.Next, base)
+	err = r.store.RerunTask(ctx, epic.ID, seq, view.Task.Build, next, action.Version, *action.Decision, r.now())
 	return r.written(ctx, epic.ID, seq, "carry out decision", err)
 }
 
@@ -559,13 +575,15 @@ const askRefusedClass = "ask: the store refused the question"
 // that holds the work merged into the revision (moveWork), then stores action's build. A refused move ends the try
 // through fail, with `T<seq> could not move onto the new base <base>: <error>` as its failure, and the orchestrator
 // decides the next try, which carries the work onto its base (nextTry). A move left unfinished is reported and writes
-// nothing, so the next pass finishes it.
+// nothing, so the next pass finishes it. One that fails the same way again ends the try too (afterAction).
 func (r *Runner) resume(ctx context.Context, epic store.ChangeRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
-	host, err := r.hostOf(epic)
-	if err == nil {
-		err = r.moveWork(ctx, host, epic, view, action.Revision)
+	host, base, err := r.checkout(ctx, epic, view)
+	if err != nil {
+		r.failed(ctx, epic.ID, seq, "resume build", err)
+		return false
 	}
+	err = r.moveWork(ctx, host, epic, view, base, action.Revision)
 	if errors.Is(err, errMoveUnfinished) {
 		r.failed(ctx, epic.ID, seq, "resume build", err)
 		return false
