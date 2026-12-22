@@ -43,10 +43,10 @@ func TestAdvanceVerdict(t *testing.T) {
 	events := []journeys.Event{
 		wakeFact("advance-from", wakeCandidate),
 		wakeFact("advance-to", wakeMerge),
-		node(beforeCut, "running", "", wakeMerge, 1),
+		node(beforeCut, "running", "", wakeMerge, 0),
 		{Source: "fixture", Kind: journeys.Process, Name: "daemon", Phase: "exit", Outcome: "killed"},
 		{Source: "fixture", Kind: journeys.Process, Name: "daemon", Phase: "ready"},
-		node(afterCut, "ended", "passed", wakeMerge, 1),
+		node(afterCut, "ended", "passed", wakeMerge, 0),
 		wakeFact(upstreamHeld, wakeCandidate),
 		wakeFact(upstreamTaken, wakeMerge),
 	}
@@ -60,9 +60,9 @@ func TestAdvanceVerdict(t *testing.T) {
 		}
 	}
 	for _, bad := range []journeys.Event{
-		node(afterCut, "ended", "passed", wakeCandidate, 1),
+		node(afterCut, "ended", "passed", wakeCandidate, 0),
 		node(afterCut, "ended", "passed", wakeMerge, 2),
-		node(afterCut, "ended", "failed", wakeMerge, 1),
+		node(afterCut, "ended", "failed", wakeMerge, 0),
 	} {
 		trace := slices.Clone(events)
 		trace[5] = bad
@@ -70,7 +70,7 @@ func TestAdvanceVerdict(t *testing.T) {
 			t.Error("wrong revision, attempt or outcome")
 		}
 	}
-	events[2] = node(beforeCut, "ended", "passed", wakeMerge, 1)
+	events[2] = node(beforeCut, "ended", "passed", wakeMerge, 0)
 	if advanceVerified(events) {
 		t.Error("already settled before interruption")
 	}

@@ -68,7 +68,9 @@ func (s cutStore) TakeMainProof(_ context.Context, spec proof.ActivationSpec) (p
 	if s.stages.lost {
 		return proof.ActivationSpec{}, proof.ErrStale
 	}
-	if held.Node != spec.Node || held.Attempt != spec.Attempt || held.Candidate != spec.Candidate {
+	spec.InputDigest = held.InputDigest
+	check, err := proof.FreezeActivation(spec)
+	if err != nil || check != s.stages.key.Activation {
 		return proof.ActivationSpec{}, proof.ErrStale
 	}
 	return held, nil
