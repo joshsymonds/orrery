@@ -15,7 +15,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -616,7 +615,7 @@ func shapeRefusals(ret orchestratorReturn, profiles roles.File) []string {
 func replacementFiles(files []string) []string {
 	var refusals []string
 	for i, file := range files {
-		if reason := planner.FileRefusal(file); reason != "" {
+		if reason := evidence.FileRefusal(file); reason != "" {
 			refusals = append(refusals, fmt.Sprintf("needs_files[%d]: %s", i, reason))
 		} else if slices.Contains(files[:i], file) {
 			refusals = append(refusals, fmt.Sprintf("needs_files[%d]: named twice", i))
@@ -763,7 +762,7 @@ func (ret orchestratorReturn) unused(names ...string) []string {
 // stateRefusals returns the refusals of a rerun, grant or re_brief against the epic's tasks: an after_tasks entry that is
 // this task, no task of the epic, a task that is neither open nor accepted and pending, a task that waits on this one
 // (after_tasks and depends_on both count, directly or through another task), or a task named twice; a file of
-// version.files that planner.FileRefusal refuses, that is already the task's, or that is named twice, a file another
+// version.files that evidence.FileRefusal refuses, that is already the task's, or that is named twice, a file another
 // task holds being granted at once; a file of version.remove that is not one of the task's; and a test change that is
 // none of the files the task has once the version removes and adds its files. Any other decision has none. An
 // after_tasks entry that is integrated is not refused, since the wait for it is already over.
@@ -845,13 +844,13 @@ func filesLeft(task store.ChangeTask, remove []string) []string {
 }
 
 // grantRefusal returns why file may not be granted to task, given the files before it, or "" when it may: a path
-// planner.FileRefusal refuses, a file that is already the task's, or a file named twice. A file another task holds is
+// evidence.FileRefusal refuses, a file that is already the task's, or a file named twice. A file another task holds is
 // granted at once, as a free file is, so it is not refused here.
 func grantRefusal(file string, task store.ChangeTask, before []string) string {
 	if slices.Contains(before, file) {
 		return file + " is named twice"
 	}
-	if reason := planner.FileRefusal(file); reason != "" {
+	if reason := evidence.FileRefusal(file); reason != "" {
 		return file + " is refused: " + reason
 	}
 	if slices.Contains(task.Files, file) {

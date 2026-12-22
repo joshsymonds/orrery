@@ -9,7 +9,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -52,7 +51,7 @@ func implementerCheck(_ context.Context, value json.RawMessage) []string {
 	check := func(name string, files []store.DeclaredFile) {
 		seen := make(map[string]bool)
 		for i, file := range files {
-			if why := planner.FileRefusal(file.Path); why != "" {
+			if why := evidence.FileRefusal(file.Path); why != "" {
 				failures = append(failures, fmt.Sprintf("%s[%d].path: %s", name, i, why))
 			} else if seen[file.Path] {
 				failures = append(failures, fmt.Sprintf("%s[%d].path: give one reason per path", name, i))

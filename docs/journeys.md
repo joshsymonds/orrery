@@ -21,7 +21,8 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys commission-grouped` | Two concurrent Changes, one combined commit and publication, independent receipts and combined fulfillment |
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
-| `just journeys ordinary-delivery` | [Four-process delivery](research/2026-12-19/one-controller.md) with the integrated review and Director assessments |
+| `just journeys ordinary-delivery` | The smoke delivery under its private report name. One Director, Engineer and independent reviewer, with no separate Planner start |
+| `just journeys delivery-existing` | Start with a real side commit. Require the before comparison, owned files, mandatory gate and independent review. Check that the published commit includes the offer with the same tree. Only the Director and reviewer start |
 | `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |

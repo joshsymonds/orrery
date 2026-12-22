@@ -177,7 +177,7 @@ func testsLines(item Item) []string {
 	case (item.Kind == KindCapture || item.Kind == KindSupplied) && len(item.Tests) > 0:
 		lines = append(lines, fmt.Sprintf("tests: set on a %s item", item.Kind))
 	}
-	return append(lines, pathLines("tests", item.Tests)...)
+	return append(lines, PathLines("tests", item.Tests)...)
 }
 
 // markLines returns the refusal of the afterRelease mark: only a test or capture item is read after release, so the
@@ -234,7 +234,7 @@ func artifactLines(item Item) []string {
 	if len(item.Capture) == 0 && len(item.Artifacts) > 0 {
 		lines = append(lines, "artifacts: set without a capture")
 	}
-	return append(lines, pathLines("artifacts", item.Artifacts)...)
+	return append(lines, PathLines("artifacts", item.Artifacts)...)
 }
 
 // suppliedLines returns the refusals of the supplied field: supplied files beside a capture, and each bad path.
@@ -243,22 +243,17 @@ func suppliedLines(item Item) []string {
 	if len(item.Capture) > 0 && len(item.Supplied) > 0 {
 		lines = append(lines, "supplied: set beside a capture")
 	}
-	return append(lines, pathLines("supplied", item.Supplied)...)
+	return append(lines, PathLines("supplied", item.Supplied)...)
 }
 
-// pathLines returns one line per element of files that is not a usable repository file path, naming the element by
+// PathLines returns one line per element of files that is not a usable repository file path, naming the element by
 // its index in field. An element gets at most one line: the first rule it breaks.
-func pathLines(field string, files []string) []string {
+func PathLines(field string, files []string) []string {
 	var lines []string
 	seen := make(map[string]bool, len(files))
 	for j, file := range files {
-		var reason string
-		switch {
-		case !fileFormOK(file):
-			reason = "not a normalized repository-relative file path"
-		case inGitDir(file):
-			reason = "inside a .git directory"
-		case seen[file]:
+		reason := FileRefusal(file)
+		if reason == "" && seen[file] {
 			reason = "named twice within the list"
 		}
 		seen[file] = true
@@ -267,6 +262,17 @@ func pathLines(field string, files []string) []string {
 		}
 	}
 	return lines
+}
+
+// FileRefusal checks one file for both ownership and evidence declarations.
+func FileRefusal(file string) string {
+	if !fileFormOK(file) {
+		return "not a normalized repository-relative file path"
+	}
+	if inGitDir(file) {
+		return "inside a .git directory"
+	}
+	return ""
 }
 
 // fileFormOK reports whether file is a normalized repository-relative file path: non-empty, no surrounding white
