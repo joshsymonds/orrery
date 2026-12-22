@@ -181,12 +181,15 @@ func (d *delivery) reviewPaired(ctx context.Context, t *turn) ([]byte, error) {
 	if p.brief.Origin != p.brief.AgreementBase || p.brief.Origin != *d.initial.Load() {
 		return nil, errors.New("the paired review expected a stable destination")
 	}
-	return reviewWithChanges(ctx, t, p, d.pairedChanges)
+	return reviewWithChanges(ctx, t, p, func(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
+		return d.pairedChanges(call, b, ordinaryReceipts(b.BeforeAfter))
+	})
 }
 
-// pairedChanges requires exactly both repairs and the CLI example between the destination and the candidate.
-func (d *delivery) pairedChanges(call witness.Call, b ordinaryBrief) ([]ordinaryChallenge, error) {
-	if len(b.Steps) != 2 || len(b.Skips) != 0 || len(b.Requirements) != 1 || !ordinaryReceipts(b.BeforeAfter) {
+// pairedChanges requires exactly both repairs and the CLI example between the destination and the candidate. receipts
+// is whether the caller found its own before and after results in the brief.
+func (d *delivery) pairedChanges(call witness.Call, b ordinaryBrief, receipts bool) ([]ordinaryChallenge, error) {
+	if len(b.Steps) != 2 || len(b.Skips) != 0 || len(b.Requirements) != 1 || !receipts {
 		return nil, errors.New("unexpected release scope or missing before and after results")
 	}
 	if _, err := call(nil, "git", "merge-base", "--is-ancestor", b.Origin, b.Candidate); err != nil {

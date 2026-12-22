@@ -91,6 +91,10 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	}
 	all = slices.Concat(all, mixedCases(), routes(), partitionCases(), contentionCases(),
 		legacyRoute(historicalReviewer))
+	// The controller integrates a lone contribution, so both fail. They run only by name until it can hold one.
+	if explicit && strings.HasPrefix(proof, "case-"+pairedCase+"-") {
+		all = append(all, deliveryPairedTwo(false), deliveryPairedTwo(true))
+	}
 	for i := range all {
 		if slices.Contains(all[i].Groups, "fleet") {
 			requireWardenWork(&all[i])
