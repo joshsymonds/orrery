@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
 )
@@ -34,7 +35,7 @@ func TestCommissionGroupReviewOwner(t *testing.T) {
 		if err := json.Unmarshal(e.Data, &got); err != nil {
 			t.Fatal(err)
 		}
-		got.Change = id
+		got.Change, got.Caller = id, "step-"+attempt
 		e.Data = routeJSON(t, got)
 		return e
 	}
@@ -44,6 +45,15 @@ func TestCommissionGroupReviewOwner(t *testing.T) {
 	}
 	if !groupReviews(reviews, wakeMerge) {
 		t.Fatal("rejected separate approvals")
+	}
+	step := &v1.EpicStep{Id:"step-review-a", Agent:"verifier", End:"done", ReadOnly:true}
+	if !groupReviewer(reviews, director.ChangeID, []*v1.EpicStep{step}) ||
+		groupReviewer(reviews, director.JointChangeID, []*v1.EpicStep{step}) {
+		t.Fatal("approval is not bound to the Change's recorded step")
+	}
+	step.End = "stopped"
+	if groupReviewer(reviews, director.ChangeID, []*v1.EpicStep{step}) {
+		t.Fatal("credited an interrupted reviewer")
 	}
 	reviews[1].Attempt, reviews[3].Attempt = "review-b", "review-a"
 	if groupReviews(reviews, wakeMerge) {

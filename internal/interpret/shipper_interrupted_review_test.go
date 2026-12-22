@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"testing"
+ "strings"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -35,6 +36,10 @@ func TestShipperPeerReviewInterrupted(t *testing.T) {
 					t.Fatal("missing proof silently dropped")
 				}
 				return
+			}
+			d, err := store.LastShipping(w.flowOf(runEpic).Releases)
+			if err != nil || d.State != store.ShippingReturned || !strings.Contains(d.Reason, "solution") {
+				t.Fatalf("review failure missing from withdrawn group: %s %v", d.Reason, err)
 			}
 			w.ledger.missing = ""
 			if !w.flowOf(releaseSecondEpic).Epic.Paused {
