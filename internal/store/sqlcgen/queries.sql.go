@@ -16597,6 +16597,73 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 	return items, nil
 }
 
+const listOrdinaryChecks = `-- name: ListOrdinaryChecks :many
+SELECT source_ordinal, id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller, step, cpu_usec, peak_bytes, gate, module, build, stopped, sample, sample_key, sample_note FROM epic_node_checks
+WHERE epic = $1 AND revision = $2
+    AND path = ANY($3::text[]) AND state = 'ended'
+ORDER BY created, id
+`
+
+type ListOrdinaryChecksParams struct {
+	Epic     string
+	Revision string
+	Paths    []string
+}
+
+func (q *Queries) ListOrdinaryChecks(ctx context.Context, arg ListOrdinaryChecksParams) ([]EpicNodeCheck, error) {
+	rows, err := q.db.QueryContext(ctx, listOrdinaryChecks, arg.Epic, arg.Revision, pq.Array(arg.Paths))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicNodeCheck
+	for rows.Next() {
+		var i EpicNodeCheck
+		if err := rows.Scan(
+			&i.SourceOrdinal,
+			&i.ID,
+			&i.Epic,
+			&i.Path,
+			&i.Revision,
+			&i.Argv,
+			&i.LimitSeconds,
+			&i.Needs,
+			&i.State,
+			&i.GrantID,
+			&i.Holder,
+			&i.Exit,
+			&i.TimedOut,
+			&i.NotRun,
+			&i.Stdout,
+			&i.Stderr,
+			&i.Created,
+			&i.Ended,
+			&i.KeyLines,
+			&i.OnController,
+			&i.Step,
+			&i.CpuUsec,
+			&i.PeakBytes,
+			&i.Gate,
+			&i.Module,
+			&i.Build,
+			&i.Stopped,
+			&i.Sample,
+			&i.SampleKey,
+			&i.SampleNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwedDesignLines = `-- name: ListOwedDesignLines :many
 WITH initial AS (
     SELECT id, conversation FROM designs

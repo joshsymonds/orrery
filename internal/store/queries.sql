@@ -1880,6 +1880,12 @@ SELECT * FROM epic_node_checks WHERE id = $1;
 -- name: ListEpicNodeChecks :many
 SELECT * FROM epic_node_checks WHERE epic = $1 ORDER BY created, id;
 
+-- name: ListOrdinaryChecks :many
+SELECT * FROM epic_node_checks
+WHERE epic = sqlc.arg(epic) AND revision = sqlc.arg(revision)
+    AND path = ANY(sqlc.arg(paths)::text[]) AND state = 'ended'
+ORDER BY created, id;
+
 -- name: ListStepNodeChecks :many
 SELECT * FROM epic_node_checks WHERE step = $1 AND step != '' ORDER BY created, id;
 

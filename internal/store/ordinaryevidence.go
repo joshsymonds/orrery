@@ -101,6 +101,25 @@ func (task ChangeTask) ordinaryItem(phase string, pos int64) evidence.Item {
 	return at.RunItem(phase)
 }
 
+// OrdinaryChecks reads just the completed samples for a single handoff.
+// Keep every matching position in creation order. ordinaryReceipts still
+// verifies the command, execution and applicability of each sample.
+func (s *Store) OrdinaryChecks(
+	ctx context.Context, epic string, task ChangeTask, phase, revision string,
+) ([]NodeCheck, error) {
+	paths := make([]string, 1+len(task.AdditionalEvidence))
+	for pos := range paths {
+		paths[pos] = OrdinaryReceiptPath(task.Seq, task.Generation, phase, int64(pos))
+	}
+	rows, err := sqlcgen.New(s.read).ListOrdinaryChecks(ctx, sqlcgen.ListOrdinaryChecksParams{
+		Epic: epic, Revision: revision, Paths: paths,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list %s checks of %s T%d: %w", phase, epic, task.Seq, err)
+	}
+	return convertInOrder(rows, nodeCheckOf)
+}
+
 // OrdinaryBaseline returns the red receipt of each proof position of task among checks, the checks of its epic in
 // created order: the newest check under the position's path at the task's base, of the position's capture, that ran
 // (ranCheck). A position with none, as an item due after release has, holds the zero NodeCheck.

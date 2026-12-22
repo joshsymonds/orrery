@@ -244,7 +244,7 @@ func ordinaryGreenFailure(check store.NodeCheck) string {
 
 // ordinaryBaseline returns the red receipt of each proof position of task in epic (store.OrdinaryBaseline).
 func (r *Runner) ordinaryBaseline(ctx context.Context, epic string, task store.ChangeTask) ([]store.NodeCheck, error) {
-	checks, err := r.store.NodeChecks(ctx, epic)
+	checks, err := r.store.OrdinaryChecks(ctx, epic, task, StageRed, task.Build.Base)
 	if err != nil {
 		return nil, fmt.Errorf("read node checks of epic %s: %w", epic, err)
 	}

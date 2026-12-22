@@ -272,7 +272,9 @@ type Store interface {
 	Epics(ctx context.Context) ([]store.ChangeRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
-	NodeChecks(ctx context.Context, epic string) ([]store.NodeCheck, error)
+	OrdinaryChecks(
+		ctx context.Context, epic string, task store.ChangeTask, phase, revision string,
+	) ([]store.NodeCheck, error)
 	BaseCost(ctx context.Context, epic string) ([]store.NodeCheck, error)
 	MeasuredDurations(ctx context.Context, project string) ([]store.MeasuredDuration, error)
 	SetTaskBuild(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
