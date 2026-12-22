@@ -280,9 +280,11 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 	})
 }
 
-func reportProgress(prompt string) bool {
-	_, section, ok := strings.Cut(prompt, "## Delivery progress\n")
-	body, _, _ := strings.Cut(section, "\n## ")
-	return ok && satisfiedNote.MatchString(prompt) && strings.Contains(body, "T1") &&
+// reportProgress requires the live state of every Task and, in T1's own park,
+// the receipt its Engineer cited.
+func reportProgress(prompt, receipt string) bool {
+	body := briefSection(prompt, "Delivery progress")
+	return receipt != "" && strings.Contains(briefSection(prompt, "Park chain T1"), receipt) &&
+		strings.Contains(body, "T1") &&
 		strings.Contains(body, "T2") && strings.Contains(body, "T3") && strings.Contains(body, "T4")
 }

@@ -73,21 +73,21 @@ exec go test`, 1)
 func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 	var err error
 	switch {
+	case w.blockedTurn(t):
+		return w.playBlocked(t)
 	case t.role == "planner" && !w.planned.Swap(true):
 		t.Structured, err = w.plan()
 	case t.role == "planner" && !w.split.Swap(true):
-		if !satisfiedNote.MatchString(t.Prompt) {
-			return "", errors.New("reassessment missing its baseline receipt")
-		}
 		if err := w.confirmRecovery(ctx); err != nil {
 			return "", err
 		}
-		if !reportProgress(t.Prompt) {
+		receipt := blockedReceipt(t.rec.Snapshot())
+		if !reportProgress(t.Prompt, receipt) {
 			t.Hold = true
 			t.afterHold = func() { moveFact(t, "missing-recovery-progress", "") }
 			return "", nil
 		}
-		moveFact(t, "report-recovery", satisfiedNote.FindStringSubmatch(t.Prompt)[1])
+		moveFact(t, blockageSplit, receipt)
 		t.Structured, err = w.splitPlan()
 	case w.reportVariant == detourRepairs && t.role == "judge":
 		t.Structured, err = w.triageRepair(t)
@@ -209,9 +209,9 @@ func (w *detour) confirmRecovery(ctx context.Context) error {
 		return err
 	}
 	tasks := resp.Msg.GetBuildTasks()
-	if len(tasks) != 4 || tasks[0].GetId() != "T1" || tasks[0].GetStage() != "implement" ||
-		tasks[0].GetTone() != "mine" {
-		return errors.New("expected the passing baseline to park T1")
+	if len(tasks) != 4 || tasks[0].GetId() != "T1" || tasks[0].GetPlace() != "implement" ||
+		tasks[0].GetStage() != "orchestrate" || tasks[0].GetTone() != "mine" {
+		return errors.New("expected the blocked Engineer's ruling to park T1")
 	}
 	for i, task := range tasks[1:] {
 		if task.GetId() != fmt.Sprintf("T%d", i+2) || task.GetStage() != "" || task.GetPlace() != "planned" {

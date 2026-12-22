@@ -20,7 +20,7 @@ import (
 func TestDeliveryStalledSelection(t *testing.T) {
 	t.Parallel()
 	common := []string{
-		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
+		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
 		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission", "go-test-invocations", "warden-work",
 	}
 	for name, required := range map[string][]string{
@@ -368,12 +368,14 @@ func TestDeliveryStalledWork(t *testing.T) {
 		model("director", "d"), command("director/orrery", "d", 4), command("director/tee", "d", 1),
 		model("planner", "p1"), model("planner", "p2"), model("planner", "p3"), model("planner", "p4"),
 		command("planner/orrery", "p4", 6),
+		model("implementer", "blocked"), command("implementer/git", "blocked", 2), model("planner", "ruling"),
 		model("implementer", "i1"), command("implementer/git", "i1", 4), command("implementer/tee", "i1", 2),
 		model("implementer", "i2"), command("implementer/git", "i2", 4), command("implementer/tee", "i2", 2),
 		model("implementer", "i3"), command("implementer/git", "i3", 2),
 		[]journeys.Event{
 			decision("planner-decision", ""), decision("planner-decision", ""),
 			decision("change-decision", "orreryd"), decision("change-decision", "orreryd"),
+			decision("change-decision", "orreryd"),
 			budgetExample("gate/gate-observation"),
 		},
 	)

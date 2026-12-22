@@ -59,8 +59,8 @@ func (w *sibling) siblingWork(events []journeys.Event) bool {
 			actions++
 		}
 	}
-	// The split, the revised dependency and each ruling.
-	recorded := 3
+	// The split, the revised dependency and each ruling, including T1's.
+	recorded := 4
 	if w.conflict {
 		recorded += 2
 	}
@@ -156,7 +156,7 @@ func (w *sibling) checkSibling(sc journeys.Scenario) journeys.Scenario {
 		{"demonstrated-behaviors", w.demonstratedBehaviors},
 		{
 			"recovery-progress",
-			func(es []journeys.Event) bool { return reportOrder(es, "report-recovery", "repair-held") },
+			func(es []journeys.Event) bool { return blockageRecovered(es, "repair-held") },
 		},
 		{"report-overlap", w.reportsOverlap},
 		{"accounting-consumer", w.control},

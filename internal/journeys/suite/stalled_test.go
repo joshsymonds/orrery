@@ -60,6 +60,8 @@ func deliveryStalled(v reportVariant, mode string) journeys.Scenario {
 
 func (w *stalled) playStalled(ctx context.Context, t *turn) (string, error) {
 	switch {
+	case w.blockedTurn(t):
+		return w.playBlocked(t)
 	case findingHeldTo(t, build.OrchestratorSchema):
 		return w.handBack(t)
 	case t.role == "planner" && w.split.Load():

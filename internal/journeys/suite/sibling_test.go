@@ -74,6 +74,8 @@ exec go test`, 1)
 func (w *sibling) playSibling(ctx context.Context, t *turn) (string, error) {
 	var err error
 	switch {
+	case w.blockedTurn(t):
+		return w.playBlocked(t)
 	case findingHeldTo(t, build.OrchestratorSchema):
 		t.Structured, err = w.selectBase(t)
 	case t.role == "planner" && w.planned.Load() && !w.split.Swap(true):
@@ -99,14 +101,14 @@ func (w *sibling) playSibling(ctx context.Context, t *turn) (string, error) {
 }
 
 func (w *sibling) splitEarly(ctx context.Context, t *turn) ([]byte, error) {
-	receipt := satisfiedNote.FindStringSubmatch(t.Prompt)
-	if receipt == nil || !reportProgress(t.Prompt) {
-		return nil, errors.New("recovery missing its baseline or progress")
+	receipt := blockedReceipt(t.rec.Snapshot())
+	if !reportProgress(t.Prompt, receipt) {
+		return nil, errors.New("recovery missing its blockage or progress")
 	}
 	if err := w.confirmRecovery(ctx); err != nil {
 		return nil, err
 	}
-	moveFact(t, "report-recovery", receipt[1])
+	moveFact(t, blockageSplit, receipt)
 	return siblingSplit()
 }
 

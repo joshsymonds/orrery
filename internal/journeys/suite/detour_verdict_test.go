@@ -179,17 +179,18 @@ func (w *detour) checkGrants(t *turn, name string, argv []string, n int) error {
 // reportBudget is the work each variant's deterministic participants cause.
 func (v reportVariant) reportBudget() map[string]int {
 	// Eight command_metrics queries plus proposal and combined judgment.
+	// T1's blocked writer reads its checkout twice and takes one ruling.
 	b := map[string]int{
 		"start/director":           1,
 		"prompt/director":          2,
 		"director/orrery":          35,
 		"director/tee":             1,
 		"event/director/combined":  1,
-		"start/planner":            2,
-		"prompt/planner":           2,
-		"start/implementer":        5,
-		"prompt/implementer":       5,
-		"implementer/git":          24,
+		"start/planner":            3,
+		"prompt/planner":           3,
+		"start/implementer":        6,
+		"prompt/implementer":       6,
+		"implementer/git":          26,
 		"implementer/tee":          10,
 		"start/verifier":           1,
 		"prompt/verifier":          1,
@@ -229,7 +230,7 @@ func (v reportVariant) reportWork(events []journeys.Event) bool {
 	) {
 		b["director/orrery"]--
 	}
-	wantActions := 1
+	wantActions := 2 // The ruling on T1 and its split.
 	if v.ledgerRequired() {
 		wantActions++
 	}
@@ -322,7 +323,7 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 		return append(
 			check(events),
 			journeys.Check{Name: "demonstrated-behaviors", Pass: w.demonstratedBehaviors(events)},
-			journeys.Check{Name: "recovery-progress", Pass: reportOrder(events, "report-recovery", "repair-held")},
+			journeys.Check{Name: "recovery-progress", Pass: blockageRecovered(events, "repair-held")},
 			journeys.Check{Name: "report-overlap", Pass: w.reportsOverlap(events)},
 			journeys.Check{
 				Name: "accounting-consumer",

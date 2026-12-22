@@ -224,13 +224,14 @@ func unchangedWork(events []journeys.Event, v stalledView) bool {
 	return len(got) == 2
 }
 
-// Count both scripted paths exactly. Count gates with go-test-invocations.
+// Count both scripted paths exactly, including T1's blocked writer and its
+// ruling. Count gates with go-test-invocations.
 func (w *stalled) stalledWork(events []journeys.Event) bool {
 	want := map[string]int{
 		"start/director": 1, "prompt/director": 1, "director/orrery": 4, "director/tee": 1,
-		"start/planner": 4, "prompt/planner": 4,
-		"start/implementer": 3, "prompt/implementer": 3, "implementer/git": 10, "implementer/tee": 4,
-		"planner/orrery": 6, "decision/planner": 2, "decision/orreryd": 2, "gate/gate-observation": 1,
+		"start/planner": 5, "prompt/planner": 5,
+		"start/implementer": 4, "prompt/implementer": 4, "implementer/git": 12, "implementer/tee": 4,
+		"planner/orrery": 6, "decision/planner": 2, "decision/orreryd": 3, "gate/gate-observation": 1,
 	}
 	if w.reportVariant == detourStalledAll {
 		want["start/implementer"]--
@@ -266,7 +267,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	ended := append(inspectionRequired(), "publication")
 	sc.Required = append(
 		slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(ended, s) }),
-		"renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
+		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "undelivered", "stalled-work",
 		"brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
 	)
 	// One gate per writer return and one for renderer integration.
@@ -283,6 +284,7 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 		v, ok := readStalled(events)
 		checks := append(
 			slices.DeleteFunc(base(events), func(c journeys.Check) bool { return slices.Contains(ended, c.Name) }),
+			journeys.Check{Name: "recovery-progress", Pass: blockageRecovered(events, "red-T6")},
 			journeys.Check{Name: "renderer-integrated", Pass: ok && w.rendererIntegrated(events, v)},
 			journeys.Check{Name: "daily-held", Pass: ok && w.stalledConsumers(events, v)},
 			journeys.Check{Name: "accounting-failed", Pass: ok && w.accountingFailed(events, v)},
