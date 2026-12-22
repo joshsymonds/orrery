@@ -51,7 +51,7 @@ func (s *identifyingSessions) StartStep(ctx context.Context, step enginehost.Ste
 	if err != nil {
 		return fmt.Errorf("encode identification: %w", err)
 	}
-	if err = s.remoteGrantStepSessions.StartStep(ctx, step); err != nil {
+	if err := s.remoteGrantStepSessions.StartStep(ctx, step); err != nil {
 		return err
 	}
 	started := <-s.started

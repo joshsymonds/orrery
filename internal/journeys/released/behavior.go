@@ -97,9 +97,9 @@ func buildRevision(ctx context.Context, host hostexec.Host, dir, repo, commit st
 	}
 	cache := os.Getenv("GOCACHE")
 	if cache == "" {
-		root, err := os.UserCacheDir()
-		if err != nil {
-			return "", fmt.Errorf("released: build cache: %w", err)
+		root, cacheErr := os.UserCacheDir()
+		if cacheErr != nil {
+			return "", fmt.Errorf("released: build cache: %w", cacheErr)
 		}
 		cache = filepath.Join(root, "go-build")
 	}
