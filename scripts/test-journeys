@@ -137,8 +137,12 @@ case $ORRERY_JOURNEY_PROOF in
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
   delivery-paired)
-    focused 'TestDeliveryPaired TestIntegrationGroup' \
+    focused 'TestDeliveryPaired TestIntegrationGroup TestWithdrawnTaskUnderMovedBase' \
       ./internal/journeys/suite ./internal/planner ./internal/store ./internal/build ./internal/kinds ./internal/interpret
+    ;;
+  delivery-correction-regression)
+    focused 'TestRegressionSelected TestRegressionVerdict TestLateReleaseReview TestEndReviewRerun TestGapRoundRerunsReview TestReleaseReviewerRunsAgain' \
+      ./internal/journeys/suite ./internal/store ./internal/interpret
     ;;
   delivery-base)
     focused 'TestAdvance TestDeliveryBase TestDeliverySibling TestDeliveryUpstream TestUpstream TestTakeMainRecover TestTakeMainProof TestHandoff' \
