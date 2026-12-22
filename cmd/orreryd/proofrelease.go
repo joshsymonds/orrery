@@ -24,7 +24,6 @@ type releaseFacts interface {
 	Delivery(ctx context.Context, req *v1.DeliveryGetRequest) (*v1.DeliveryRecord, error)
 	ReleaseAuthority(ctx context.Context, id, path string, launch bool) (store.ReleaseAuthority, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
-	OrdinaryEvidence(ctx context.Context, change string) (string, error)
 }
 
 // releaseReview is the controller's integrated release review. It reads the live agreement, release
@@ -363,7 +362,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	if err != nil {
 		return brief, err
 	}
-	evidence, err := r.facts.OrdinaryEvidence(ctx, spec.Change)
+	evidence, err := now.attempt.OrdinaryEvidence()
 	if err != nil {
 		return brief, fmt.Errorf("release before and after: %w", err)
 	}

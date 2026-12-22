@@ -107,7 +107,7 @@ func TestOrdinaryEvidence(t *testing.T) {
 	endedOrdinaryCheck(t, s, ordinaryGreenID, evidence.PhaseGreen, ordinaryCandidate, 0, ordinaryPassOut, 10)
 	deliverOrdinaryTask(t, s)
 
-	text, err := s.OrdinaryEvidence(context.Background(), ordinaryEpic)
+	text, err := ordinarySnapshot(t, s).OrdinaryEvidence()
 	if err != nil {
 		t.Fatalf("OrdinaryEvidence: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestOrdinaryEvidenceRefusesMissingReceipts(t *testing.T) {
 			t.Parallel()
 			s := plannedOrdinaryEpic(t)
 			tc.setup(t, s)
-			text, err := s.OrdinaryEvidence(t.Context(), ordinaryEpic)
+			text, err := ordinarySnapshot(t, s).OrdinaryEvidence()
 			if err == nil {
 				t.Fatalf("OrdinaryEvidence = %q with no error, want one naming %q", text, tc.want)
 			}
@@ -278,7 +278,7 @@ func TestOrdinaryReceiptOrderWithinSecond(t *testing.T) {
 	endedOrdinaryCheck(t, st, "z-pass", evidence.PhaseGreen, ordinaryCandidate, 0, ordinaryPassOut, 10)
 	endedOrdinaryCheck(t, st, "a-fail", evidence.PhaseGreen, ordinaryCandidate, 1, ordinaryFailOut, 10)
 	deliverOrdinaryTask(t, st)
-	if text, err := st.OrdinaryEvidence(t.Context(), ordinaryEpic); err == nil ||
+	if text, err := ordinarySnapshot(t, st).OrdinaryEvidence(); err == nil ||
 		!strings.Contains(err.Error(), "no passing green receipt") {
 		t.Fatalf("later failure lost to ID ordering: %q, %v", text, err)
 	}
@@ -346,4 +346,13 @@ func TestOrdinaryChecksScope(t *testing.T) {
 		got[2].Path != OrdinaryReceiptPath(1, 0, green, 1) {
 		t.Fatalf("handoff receipts = %+v, err=%v", got, err)
 	}
+}
+
+func ordinarySnapshot(t *testing.T, s *Store) EpicFlow {
+	t.Helper()
+	flow, err := s.EpicFlow(t.Context(), ordinaryEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return flow
 }

@@ -195,10 +195,6 @@ func (f *releaseFactsFake) EpicFlow(context.Context, string) (store.EpicFlow, er
 	return f.attempt, nil
 }
 
-func (f *releaseFactsFake) OrdinaryEvidence(context.Context, string) (string, error) {
-	return "retained evidence", nil
-}
-
 // newReleaseFacts is a release of candidate tip at attempt 1, on agreement v2 plan 3, whose integration stored tip.
 func newReleaseFacts() *releaseFactsFake {
 	return &releaseFactsFake{

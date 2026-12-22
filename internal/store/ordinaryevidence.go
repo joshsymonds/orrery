@@ -183,15 +183,9 @@ func ranCheck(check NodeCheck) bool {
 // the reviewer forms its challenges from the claims and the receipts. It fails, naming every gap, when a task is still
 // open, when a delivered task lacks a red receipt at its base or a passing green receipt at its candidate, or when no
 // task was delivered. A task the planner ended otherwise is listed as not delivered.
-func (s *Store) OrdinaryEvidence(ctx context.Context, change string) (string, error) {
-	epic, err := s.Epic(ctx, change)
-	if err != nil {
-		return "", fmt.Errorf("ordinary evidence of %s: %w", change, err)
-	}
-	checks, err := s.NodeChecks(ctx, change)
-	if err != nil {
-		return "", fmt.Errorf("ordinary evidence of %s: read node checks: %w", change, err)
-	}
+// Use the same transactional snapshot as integration and gate selection.
+func (flow EpicFlow) OrdinaryEvidence() (string, error) {
+	epic, checks := flow.Epic, flow.Checks
 	var text strings.Builder
 	fmt.Fprintf(&text, "Change %s: %s\n", epic.ID, epic.Title)
 	fmt.Fprintf(&text, "Integrated candidate: %s\n", orNone(epic.Candidate))
@@ -213,7 +207,7 @@ func (s *Store) OrdinaryEvidence(ctx context.Context, change string) (string, er
 		missing = append(missing, "no task was delivered")
 	}
 	if len(missing) > 0 {
-		return "", fmt.Errorf("ordinary evidence of %s is incomplete: %s", change, strings.Join(missing, "; "))
+		return "", fmt.Errorf("ordinary evidence of %s is incomplete: %s", epic.ID, strings.Join(missing, "; "))
 	}
 	return text.String(), nil
 }
