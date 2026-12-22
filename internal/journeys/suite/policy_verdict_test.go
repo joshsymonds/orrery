@@ -389,14 +389,24 @@ func policyRecovery(events, release []journeys.Event) ([]journeys.Event, bool) {
 	if retry == "" || !reportOrder(events, "identification", "policy-retry", "fresh-identification", "publication") {
 		return nil, false
 	}
-	return slices.DeleteFunc(release, func(e journeys.Event) bool { return e.Role == "planner" && e.Attempt == retry }), true
+	return slices.DeleteFunc(
+		release,
+		func(e journeys.Event) bool { return e.Role == "planner" && e.Attempt == retry },
+	), true
 }
 
 func TestDeliveryPolicyRequiresDistinctRecovery(t *testing.T) {
 	t.Parallel()
 	events := []journeys.Event{
 		{Source: "reviewer", Name: "identification", Outcome: "ambiguous"},
-		{Source: "peer", Kind: journeys.Prompt, Phase: "start", Role: "planner", Attempt: "retry", Data: []byte(witnessDoubt)},
+		{
+			Source:  "peer",
+			Kind:    journeys.Prompt,
+			Phase:   "start",
+			Role:    "planner",
+			Attempt: "retry",
+			Data:    []byte(witnessDoubt),
+		},
 		{Source: "observer", Role: "planner", Attempt: "retry", Name: "policy-retry"},
 		{Source: "observer", Role: "verifier", Attempt: "next", Name: "fresh-identification"},
 		{Source: "observer", Name: "publication"},

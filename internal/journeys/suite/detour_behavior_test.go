@@ -98,7 +98,10 @@ func TestDetourRejectsFalseProgress(t *testing.T) {
 		{Source: "observer", Name: "reports-verified", Outcome: "ok", Data: []byte(fanoutCommit("5"))},
 	}
 	for i, id := range []string{"1", "2", "3", "4", "5"} {
-		events = append(events, reportObservation(fanoutCommit(id), released.ReportBehavior{Daily: i > 0, Greeting: i == 4}))
+		events = append(
+			events,
+			reportObservation(fanoutCommit(id), released.ReportBehavior{Daily: i > 0, Greeting: i == 4}),
+		)
 	}
 	if !detourHappy.demonstratedBehaviors(events) || detourDailyRequired.demonstratedBehaviors(events) {
 		t.Fatal("missing observed progression")
