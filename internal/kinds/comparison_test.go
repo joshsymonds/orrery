@@ -41,8 +41,14 @@ func assignedEpic() store.ChangeRow {
 // assignedChoice is the selection a direct assignment settles to: every gate runs and no reproduction is skipped.
 func assignedChoice(reproductions ...ReproductionChoice) string {
 	return verifiedOne(Verification{
-		Step: "Director assignment", Turn: 1, Deferred: DeferredToRelease,
-		Gates: []GateChoice{{Gate: "just check", Run: true}, {Gate: "just lint", Run: true}}, Reproductions: reproductions,
+		Step:     "Director assignment",
+		Turn:     1,
+		Deferred: DeferredToRelease,
+		Gates: []GateChoice{
+			{Gate: "just check", Run: true},
+			{Gate: "just lint", Run: true},
+		},
+		Reproductions: reproductions,
 	})
 }
 

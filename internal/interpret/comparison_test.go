@@ -26,7 +26,10 @@ func (w *integrateWorld) assignSupported(support evidence.Item) {
 	task.Evidence = reproRequirements()[0].Item
 	task.AdditionalEvidence = []evidence.Item{support}
 	if err = w.s.CompleteTurn(w.t.Context(), runEpic, turn.Seq, store.PlannerTurnResult{
-		Decisions: []string{}, Tasks: []store.EpicTaskInput{task}, Outline: "assigned", Outcome: store.PlanOutcomeAssigned,
+		Decisions: []string{},
+		Tasks:     []store.EpicTaskInput{task},
+		Outline:   "assigned",
+		Outcome:   store.PlanOutcomeAssigned,
 	}, runClock()); err != nil {
 		w.t.Fatal(err)
 	}

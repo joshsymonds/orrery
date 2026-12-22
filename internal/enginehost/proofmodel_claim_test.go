@@ -354,7 +354,10 @@ func TestBlindIdentitiesNoIndex(t *testing.T) {
 
 func TestBlindIdentitiesForRelease(t *testing.T) {
 	t.Parallel()
-	w := &witnessSteps{rows: map[string]store.StepRow{}, answer: strings.Replace(pairIdentities, `"which control?"`, "", 1)}
+	w := &witnessSteps{
+		rows:   map[string]store.StepRow{},
+		answer: strings.Replace(pairIdentities, `"which control?"`, "", 1),
+	}
 	m, r, item := claimFixture(&assessProbe{})
 	m.Reader, m.Steps = w, w
 	r.Slot = nil

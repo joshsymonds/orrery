@@ -22,6 +22,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys conversation-happy` | One send, delivery, receipt and acknowledgment |
 | `just journeys delivery-proposal` | A new agreement, real Git work, checks, private publication and combined fulfillment |
 | `just journeys delivery-mixed` | One direct assignment with a regression, a passing control and a measurement. Checks exact model starts, discovery calls and test executions through fulfillment. |
+| `just journeys delivery-comparison` | The same three observations under integrated assessment. Require one blind identification, one independent review, the mandatory package gate, private publication and combined fulfillment. |
 | `just journeys ordinary-delivery` | The smoke delivery under its private report name. One Director, Engineer and independent reviewer, with no separate Planner start |
 | `just journeys delivery-existing` | Start with a real side commit. Require the before comparison, owned files, mandatory gate and independent review. Check that the published commit includes the offer with the same tree. Only the Director and reviewer start |
 | `just journeys ordinary-parsimony` | Exercise the project's test parsimony reviewer and compare the stored baseline, task and two integration reports |
@@ -57,7 +58,7 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `scripts/test-journeys prove delivery-publication` | Reject a bad combination, move the target, pause a reviewer and interrupt private pushes. Check [release authority, Git effects and work](research/2026-12-22/delivery-interruption.md). |
 | `scripts/test-journeys prove delivery-fulfillment` | Distinguish a stopped deployment, a successful queue entry, a lost measurement and a shipped defect. Check [current citations, historical judgments and recovery costs](research/2026-12-22/delivery-fulfillment.md). |
 | `scripts/test-journeys prove delivery-correction-regression` | Move a defect from stdout to stderr, interrupt the release reviewer, reject late approval and require [both findings and one publication](research/2026-12-21/delivery-correction.md). |
-| `scripts/test-journeys prove delivery-evidence` | Compare regression, preservation and measurement in one contribution. Check false credit, reinterpretation of a receipt and an explicit request for a new sample. |
+| `scripts/test-journeys prove delivery-evidence` | Compare regression, preservation and measurement in one contribution under both task-stage and integrated policies. Check false credit, reinterpretation of a receipt and an explicit request for a new sample. |
 | `scripts/test-journeys prove delivery-rebuild` | Compare integrated behavior, private proof and review, recovery and unchanged retries. See the [original failures](research/2026-12-21/delivery-rebuild.md) and [recovery controls](research/2026-12-21/delivery-recovery.md). |
 | `just journeys delivery-policy` | Require task proof, mandatory gate, five independent reviewers, integrated review and combined fulfillment on one edit |
 | `just journeys delivery-policy-retry` | Revisit witness identification with no additional physical checks under that same policy |
