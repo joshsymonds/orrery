@@ -145,6 +145,10 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 		node Node
 		rows Rows
 	}{
+		{"a peer claimed outside this candidate", groupBatchNode(one, ""), Rows{
+			Epic: groupEpic(grouped(1, taskDone, batchPath), grouped(2, taskDone, groupFailedBatch)),
+			Runs: []store.NodeRun{below}, Checks: gates,
+		}},
 		{"a peer left out for its base", groupBatchNode(one, wrongFor), Rows{Epic: groupEpic(peers...)}},
 		{"a peer whose rounds clashed", groupBatchNode(one, conflict), Rows{
 			Epic: groupEpic(peers...), Rounds: []store.IntegrateRound{recordedRound(1, RoundClash, "", "", "")},
@@ -212,5 +216,21 @@ func TestIntegrationGroupCompleteCandidateAdvances(t *testing.T) {
 	}
 	if act := (Integrate{}).Decide(node, rows); act.Kind != ActAdvance {
 		t.Errorf("Decide() = %+v, want an advance", act)
+	}
+}
+
+func TestIntegrationGroupConsumerWaitsForCorrection(t *testing.T) {
+	t.Parallel()
+	consumer := store.ChangeTask{Seq: 3, Status: taskOpen, DependsOn: []int64{1}}
+	rows := Rows{
+		Epic: groupEpic(grouped(1, taskDone, groupFailedBatch), grouped(2, taskOpen, ""), consumer),
+		Runs: []store.NodeRun{groupRun(outcomeFailed, "bad", "base-1", groupPair)}, Stranded: []int64{1},
+	}
+	if act, waiting := awaitDependencies(consumer, rows); !waiting || act.Kind != ActNone {
+		t.Fatalf("consumer should wait quietly during correction: %+v", act)
+	}
+	rows.Epic.Tasks[1].Status = taskGap
+	if act, waiting := awaitDependencies(consumer, rows); !waiting || act.Kind != ActWake {
+		t.Fatalf("lost peer needs recovery: %+v", act)
 	}
 }

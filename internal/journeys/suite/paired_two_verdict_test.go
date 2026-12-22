@@ -312,6 +312,11 @@ func TestDeliveryPairedTwoVerdict(t *testing.T) {
 				e.Attempt = "first"
 			}
 		},
+		"the broken commit below the correction": func(e *journeys.Event) {
+			if e.Name == pairCheck && e.Outcome == "ok" {
+				e.Data = []byte(strings.Replace(string(e.Data), `"closing-again"`, `"closing","closing-again"`, 1))
+			}
+		},
 		"the broken commit published": func(e *journeys.Event) {
 			e.Data = []byte(strings.Replace(string(e.Data), "closing-again", "closing", 1))
 		},
