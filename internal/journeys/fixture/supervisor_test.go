@@ -155,21 +155,26 @@ func TestSupervisorStartsInOrderOnReadiness(t *testing.T) {
 	rec := newRecorder()
 	sup, err := startAll(t.Context(), rec, t.TempDir(), []launch{
 		child(t, "daemon", "ready", readiness{notify: true}),
-		child(t, "server", "line", readiness{line: listening}),
+		child(t, nodeName, "ready", readiness{notify: true}),
+		child(t, "serve", "line", readiness{line: listening}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := rec.Snapshot()
 	daemonReady := slices.IndexFunc(events, phase("daemon", "ready"))
-	serverFirst := slices.IndexFunc(events, func(e journeys.Event) bool { return e.Name == "server" })
-	if daemonReady < 0 || serverFirst < daemonReady || !slices.ContainsFunc(events, phase("server", "ready")) {
+	serverFirst := slices.IndexFunc(events, func(e journeys.Event) bool { return e.Name == "serve" })
+	if daemonReady < 0 || serverFirst < daemonReady || !slices.ContainsFunc(events, phase("serve", "ready")) {
 		t.Fatalf("readiness out of order or missing: daemon ready at %d, server first at %d", daemonReady, serverFirst)
 	}
-	if err = sup.close(t.Context()); err != nil {
+	if err = (&World{sup: sup}).Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"daemon", "server"} {
+	events = rec.Snapshot()
+	if slices.IndexFunc(events, phase(nodeName, "exit")) <= slices.IndexFunc(events, phase("daemon", "exit")) {
+		t.Error("controller lost the local member before draining active work")
+	}
+	for _, name := range []string{"daemon", "serve"} {
 		if !slices.ContainsFunc(rec.Snapshot(), phase(name, "exit")) {
 			t.Errorf("%s not reaped by close", name)
 		}

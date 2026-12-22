@@ -64,10 +64,19 @@ func Start(ctx context.Context, rec journeys.Recorder) (*World, error) {
 	return start(ctx, rec, os.Getenv)
 }
 
-// Close stops the world's processes, latest first. It fails when any of them exited before Close, exited uncleanly or
+// Close keeps the local node available while the controller drains its steps.
+// It fails when any of the processes exited before Close, exited uncleanly or
 // had to be killed once ctx ended. A forced close records the first process it killed as a cleanup event, so the
 // failure names that process.
 func (w *World) Close(ctx context.Context) error {
+	// The supervisor closes in reverse order. A restart may have moved either process.
+	for i, p := range w.sup.procs {
+		if p.name == nodeName {
+			copy(w.sup.procs[1:i+1], w.sup.procs[:i])
+			w.sup.procs[0] = p
+			break
+		}
+	}
 	err := errors.Join(w.sup.close(ctx), w.fleet.close())
 	if w.stopTime != nil {
 		err = errors.Join(err, w.stopTime())
