@@ -69,7 +69,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		deliveryDetour(detourLong),
 		deliveryDetour(detourRepairs),
 		deliverySibling(false), deliverySibling(true),
-		deliveryPaired(), deliveryPairedTwo(false), deliveryPairedTwo(true),
+		deliveryPaired(), deliveryPairedDelegated(), deliveryPairedTwo(false), deliveryPairedTwo(true),
 		deliveryPairedNeighbor(),
 		deliveryRegression(),
 		deliveryStalled(detourStalled, ""), deliveryStalled(detourStalledAll, ""),
@@ -124,7 +124,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		})
 	}
 	if explicit && proof == "delivery-paired" {
-		return registry.Select(all, []string{pairedCase, pairedTwoCase, pairedRepairCase, pairedNeighborCase})
+		return registry.Select(all, []string{pairedCase, pairedDelegatedCase, pairedTwoCase, pairedRepairCase, pairedNeighborCase})
 	}
 	if explicit && proof == "delivery-base" {
 		return registry.Select(all, []string{

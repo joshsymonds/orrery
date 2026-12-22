@@ -119,7 +119,8 @@ func briefClose(base string) string {
 		"Only the first command starts. Submit each next command separately after the previous one ends, without related. Warden decides whether to cover the sequence." + "\n" +
 		writerHistoryHint + "\n" + siblingHint + "\n" +
 		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. " +
-		"Ending your turn is your return.\n"
+		"If step_start is available, delegate independent edits in separate linked worktrees with ownedPaths. " +
+		"End a turn without done to await step_end. Inspect and merge accepted commits before returning done.\n"
 }
 
 // briefLines splits a rendered brief into its lines by position, without their newlines.
@@ -761,6 +762,23 @@ func TestWriterHistoryHints(t *testing.T) {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("missing %q", want)
 			}
+		}
+	}
+}
+
+func TestDelegateDoesNotSupplyTheEngineerReturn(t *testing.T) {
+	t.Parallel()
+	for _, schema := range []string{ImplementerSchema, previousImplementerSchema} {
+		if implementerStep(store.StepRow{Caller: "parent", Schema: schema}) {
+			t.Error("a child was mistaken for the assigned writer")
+		}
+		if !implementerStep(store.StepRow{Role: roleImplementer, Schema: schema}) {
+			t.Error("lost the assigned writer")
+		}
+	}
+	for _, want := range []string{"step_start", "ownedPaths", "step_end", "merge"} {
+		if !strings.Contains(strings.Join(worktreeLines("base", "verify"), " "), want) {
+			t.Errorf("Engineer brief missing %q", want)
 		}
 	}
 }

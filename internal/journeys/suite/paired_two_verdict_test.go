@@ -368,7 +368,10 @@ func TestDeliveryPairedComparison(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(
 		names,
-		[]string{"delivery-paired", "delivery-paired-neighbor", "delivery-paired-repair", "delivery-paired-two"},
+		[]string{
+			"delivery-paired", "delivery-paired-delegated", "delivery-paired-neighbor",
+			"delivery-paired-repair", "delivery-paired-two",
+		},
 	) {
 		t.Fatalf("missing control or paired path: %v", names)
 	}

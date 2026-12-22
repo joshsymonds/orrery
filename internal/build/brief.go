@@ -24,7 +24,8 @@ var ImplementerSchema string
 var previousImplementerSchema string
 
 func implementerStep(row store.StepRow) bool {
-	return row.Schema == ImplementerSchema || row.Schema == previousImplementerSchema
+	return (row.Caller == "" || row.Role == roleImplementer) &&
+		(row.Schema == ImplementerSchema || row.Schema == previousImplementerSchema)
 }
 
 // redLogTailBytes is how many bytes of each of a red run's logs the brief carries: the end of the log, where the
@@ -233,7 +234,8 @@ func worktreeLines(base, verification string) []string {
 		writerHistoryHint,
 		siblingHint,
 		"Finish every command before returning. Use command_wait for outstanding IDs. Start no background shell or monitor. " +
-			"Ending your turn is your return.",
+			"If step_start is available, delegate independent edits in separate linked worktrees with ownedPaths. " +
+			"End a turn without done to await step_end. Inspect and merge accepted commits before returning done.",
 	}
 }
 
