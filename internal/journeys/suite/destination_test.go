@@ -394,6 +394,6 @@ func (d *destination) observeRecord(ctx context.Context, rec journeys.Recorder) 
 	if err != nil {
 		return err
 	}
-	rec.Emit(journeys.Event{Source: "observer", Kind: journeys.Proof, Name: destinationRecord, Outcome: "ok", Data: data})
+	rec.Emit(wakeFact(destinationRecord, string(data)))
 	return nil
 }
