@@ -126,7 +126,7 @@ func TestObserveReportsCreditsOnlyDemonstratedBehavior(t *testing.T) {
 	both := w.later(t, greets)
 	regressed := w.later(t, map[string]string{"daily.go": dailyBefore})
 	restored := w.later(t, map[string]string{"daily.go": dailyDone})
-	tip := w.later(t, map[string]string{"greeting.go": "package main\n\nfunc greeting() string { return \"before\" }\n"})
+	tip := w.later(t, map[string]string{"greeting.go": project.Files()["greeting.go"]})
 
 	// Stage one wrong program and leave another, unbuildable, on disk.
 	for _, content := range []string{"package main\n\nfunc main() {}\n", "package main\n\nfunc main() {"} {
@@ -267,7 +267,7 @@ func TestObserveReportsRejectsUnfinishedCommands(t *testing.T) {
 	t.Parallel()
 	const fail = "\tfmt.Fprintln(os.Stderr, \"" + decoy + "\")\n\tos.Exit(3)\n"
 	for name, edits := range map[string]map[string]string{
-		"build":           {"daily.go": "package main\n\nfunc daily() string { return " + "missing }\n"},
+		"build":           {"daily.go": "package main\n\nfunc daily() string { return missing }\n"},
 		"no program":      {"main.go": "package greeting\n"},
 		"daily command":   {"main.go": replaced(t, reportsMain, "\t\treturn\n", "\t"+fail)},
 		"default command": {"main.go": replaced(t, reportsMain, "fmt.Println(greeting())\n", "fmt.Println(greeting())\n"+fail)},
