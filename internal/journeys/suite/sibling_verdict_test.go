@@ -20,18 +20,28 @@ func siblingCommands() map[string]int {
 
 // siblingBudget adds one ruling and one more weekly writer to the required
 // detour. The weekly turns run seven and four git commands where it ran six.
-func siblingBudget() map[string]int {
+// The conflicting writer also edits accounting.go. Resolving that takes two
+// more rulings and a writer that inspects, clears and commits the overlap.
+func (w *sibling) siblingBudget() map[string]int {
 	want := detourRequired.reportBudget()
 	for key, extra := range map[string]int{
 		"start/planner": 1, "prompt/planner": 1, "start/implementer": 1, "prompt/implementer": 1, "implementer/git": 5,
 	} {
 		want[key] += extra
 	}
+	if w.conflict {
+		for key, extra := range map[string]int{
+			"start/planner": 2, "prompt/planner": 2, "start/implementer": 1, "prompt/implementer": 1,
+			"implementer/git": 6, "implementer/tee": 2,
+		} {
+			want[key] += extra
+		}
+	}
 	return want
 }
 
-func siblingWork(events []journeys.Event) bool {
-	want, got := siblingBudget(), map[string]int{}
+func (w *sibling) siblingWork(events []journeys.Event) bool {
+	want, got := w.siblingBudget(), map[string]int{}
 	if slices.ContainsFunc(events, func(e journeys.Event) bool {
 		return e.Name == "assessment-page" && e.Outcome == "pair"
 	}) {
@@ -49,8 +59,12 @@ func siblingWork(events []journeys.Event) bool {
 			actions++
 		}
 	}
-	// The split, the revised dependency and the ruling.
-	return decisions == 2 && actions == 3 && repairAttempts(events) && commissionAttribution(events) &&
+	// The split, the revised dependency and each ruling.
+	recorded := 3
+	if w.conflict {
+		recorded += 2
+	}
+	return decisions == 2 && actions == recorded && repairAttempts(events) && commissionAttribution(events) &&
 		ordinaryAssessmentWork(events) && maps.Equal(got, want)
 }
 
@@ -104,11 +118,29 @@ func noStaleCredit(events []journeys.Event) bool {
 		!strings.Contains(text, string(events[early].Data))
 }
 
+// conflictKept holds when git's refusal reached a ruling, the refused commit
+// stayed under its own ref, and a different writer cleared the overlap before
+// the base was selected again.
+func conflictKept(events []journeys.Event) bool {
+	if !reportOrder(events, "stable-T3", "base-selected", "move-refused", "kept-T3", "cleared-T3", "base-reselected",
+		"base-T3") {
+		return false
+	}
+	cleared := movedHead(events, "cleared-T3")
+	writer := events[jointOne(events, jointNamed("cleared-T3"))].Attempt
+	return movedHead(events, "kept-T3") != "" && cleared != "" && cleared != movedHead(events, "retained-T3") &&
+		cleared != movedHead(events, "written-T3") && writer != "" &&
+		writer != events[jointOne(events, jointNamed("stable-T3"))].Attempt &&
+		writer != events[jointOne(events, jointNamed("base-T3"))].Attempt
+}
+
+type siblingCheck struct {
+	name string
+	pass func([]journeys.Event) bool
+}
+
 func (w *sibling) checkSibling(sc journeys.Scenario) journeys.Scenario {
-	checks := []struct {
-		name string
-		pass func([]journeys.Event) bool
-	}{
+	checks := []siblingCheck{
 		{"live-checkout", liveCheckout},
 		{"moved-checkout", movedCheckout},
 		{"no-stale-credit", noStaleCredit},
@@ -121,11 +153,14 @@ func (w *sibling) checkSibling(sc journeys.Scenario) journeys.Scenario {
 				reportOrder(es, "written-T4", ordinaryReviewEvent, "publication", "reports-verified", "combined")
 		}},
 		{"assessment-reads", ordinaryAssessmentWork},
-		{"delivery-work", siblingWork},
+		{"delivery-work", w.siblingWork},
 		{"verification-work", func(es []journeys.Event) bool {
 			return ordinaryProofWorkForGates(es, w.gates()) && jointOne(es, jointNamed("reports-admitted")) >= 0
 		}},
 		{"owner-conversation", func(es []journeys.Event) bool { return conversationFor(es, w.prompt) }},
+	}
+	if w.conflict {
+		checks = append(checks, siblingCheck{"conflict-kept", conflictKept})
 	}
 	for _, c := range checks {
 		sc.Required = append(sc.Required, c.name)
@@ -144,20 +179,63 @@ func (w *sibling) checkSibling(sc journeys.Scenario) journeys.Scenario {
 
 func TestDeliverySiblingSelection(t *testing.T) {
 	t.Parallel()
-	cases, err := selectCases("case-"+siblingCase, true)
-	if err != nil || len(cases) != 1 {
-		t.Fatalf("missing sibling journey: %v", err)
-	}
-	passed := map[string]bool{}
-	for _, c := range cases[0].Verdict([]journeys.Event{budgetExample("start/warden")}) {
-		passed[c.Name] = c.Pass
-	}
-	for _, name := range []string{
+	common := []string{
 		"live-checkout", "moved-checkout", "no-stale-credit", "demonstrated-behaviors", "delivery-work",
 		"go-test-invocations", "warden-work",
+	}
+	for journey, required := range map[string][]string{
+		siblingCase:     common,
+		siblingConflict: append(slices.Clone(common), "conflict-kept"),
 	} {
-		if pass, ok := passed[name]; !ok || pass || !slices.Contains(cases[0].Required, name) {
-			t.Errorf("missing evidence satisfied %s", name)
+		cases, err := selectCases("case-"+journey, true)
+		if err != nil || len(cases) != 1 {
+			t.Fatalf("missing %s: %v", journey, err)
+		}
+		passed := map[string]bool{}
+		for _, c := range cases[0].Verdict([]journeys.Event{budgetExample("start/warden")}) {
+			passed[c.Name] = c.Pass
+		}
+		for _, name := range required {
+			if pass, ok := passed[name]; !ok || pass || !slices.Contains(cases[0].Required, name) {
+				t.Errorf("%s: missing evidence satisfied %s", journey, name)
+			}
+		}
+	}
+}
+
+func TestDeliverySiblingConflictEvidence(t *testing.T) {
+	t.Parallel()
+	fact := func(name, attempt, data string) journeys.Event {
+		e := wakeFact(name, data)
+		e.Attempt = attempt
+		return e
+	}
+	retained, cleared := fanoutCommit("3"), fanoutCommit("7")
+	trace := []journeys.Event{
+		fact("retained-T3", "first", retained),
+		fact("stable-T3", "first", retained),
+		fact("base-selected", "ruling", ""),
+		fact("move-refused", "refusal", ""),
+		fact("kept-T3", "second", fanoutCommit("8")),
+		fact("cleared-T3", "second", cleared),
+		fact("base-reselected", "again", ""),
+		fact("base-T3", "third", fanoutCommit("2")),
+		fact("written-T3", "third", fanoutCommit("4")),
+	}
+	if !conflictKept(trace) {
+		t.Fatal("rejected a kept and resolved conflict")
+	}
+	for name, edit := range map[string]func([]journeys.Event){
+		"nothing kept":          func(es []journeys.Event) { es[4].Data = nil },
+		"no refusal":            func(es []journeys.Event) { es[3].Name = "other" },
+		"overlap never cleared": func(es []journeys.Event) { es[5].Data = []byte(retained) },
+		"cleared by its author": func(es []journeys.Event) { es[5].Attempt = "first" },
+		"moved before clearing": func(es []journeys.Event) { es[5], es[7] = es[7], es[5] },
+	} {
+		events := slices.Clone(trace)
+		edit(events)
+		if conflictKept(events) {
+			t.Errorf("accepted %s", name)
 		}
 	}
 }

@@ -13,25 +13,39 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/inotify"
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/planner"
 )
 
 const (
-	siblingCase = "delivery-sibling"
+	siblingCase     = "delivery-sibling"
+	siblingConflict = "delivery-sibling-conflict"
 	// siblingQuestion is what the weekly writer reports once accounting lands beside it.
 	siblingQuestion = "Weekly counts a retried Friday once only with T6's account. T6 is integrated but absent from this checkout. My edit is committed. Refresh the base."
 	siblingRuling   = "T6 is composed on the Change branch and absent from T3's base. Move the committed weekly report onto it."
+	// clearedQuestion is its second request, after giving up its overlapping repair.
+	clearedQuestion = "Weekly no longer edits accounting. T6's version now applies cleanly. Refresh the base again."
+	overlapRuling   = "Git refused the move because T3 also rewrote account. T6 owns that repair. Restore accounting.go to the task base, keep the weekly report and ask for the refresh again."
 )
 
 // sibling splits the prerequisite without noticing that weekly counts retries.
 // Its writer therefore starts beside accounting, commits the right report and
 // stays live while accounting lands. The same edit can pass only on the new
 // base, so credit from the old checkout cannot be mistaken for progress.
-type sibling struct{ *detour }
+//
+// With conflict, that writer first repairs accounting itself. Git refuses to
+// move its commit, and both versions must survive until a writer resolves it.
+type sibling struct {
+	*detour
+	conflict bool
+}
 
-func deliverySibling() journeys.Scenario {
-	w := &sibling{&detour{reportVariant: detourRequired, delivery: detourRequired.project()}}
+func deliverySibling(conflict bool) journeys.Scenario {
+	w := &sibling{
+		conflict: conflict,
+		detour:   &detour{reportVariant: detourRequired, delivery: detourRequired.project()},
+	}
 	w.files[gateCheckScript] = strings.Replace(w.files[gateCheckScript], "exec go test", `
 case "$(git log -1 --format=%s)" in
     "Merge T2 "*) echo T2 >"$HOME/report-gate" ;;
@@ -40,7 +54,10 @@ esac
 exec go test`, 1)
 	w.participant, w.finish = w.playSibling, w.finishReports
 	sc := w.scenario()
-	sc.Name, sc.Smoke, sc.Groups = siblingCase, false, []string{"repair", "detours"}
+	sc.Name, sc.Smoke, sc.Sad, sc.Groups = siblingCase, false, conflict, []string{"repair", "detours"}
+	if conflict {
+		sc.Name = siblingConflict
+	}
 	setup := sc.Setup
 	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
 		if err := setup(ctx, rec); err != nil {
@@ -61,9 +78,13 @@ func (w *sibling) playSibling(ctx context.Context, t *turn) (string, error) {
 	case t.role == "implementer" && strings.Contains(t.Prompt, "You implement task T6 "):
 		t.Structured, err = w.landAccounting(ctx, t)
 	case t.role == "implementer" && strings.Contains(t.Prompt, "You implement task T3 "):
-		if movedHead(t.rec.Snapshot(), "retained-T3") == "" {
+		events := t.rec.Snapshot()
+		switch {
+		case movedHead(events, "retained-T3") == "":
 			t.Structured, err = w.retainWeekly(ctx, t)
-		} else {
+		case w.conflict && movedHead(events, "cleared-T3") == "":
+			t.Structured, err = w.clearOverlap(t)
+		default:
 			t.Structured, err = w.resumeWeekly(t)
 		}
 	case t.role == "director" && strings.Contains(t.Prompt, combinedPrompt):
@@ -172,6 +193,19 @@ func (w *sibling) retainWeekly(ctx context.Context, t *turn) ([]byte, error) {
 	}
 	moveFact(t, "early-base-T3", head)
 	moveFact(t, "early-red-T3", brief.receipt)
+	// The sibling's files must stay out of this checkout. The conflicting
+	// writer has its own accounting.go, so only the test can show that.
+	foreign := []string{"accounting.go", "accounting_test.go"}
+	if w.conflict {
+		own := "package main\n\n" + rejectedRepairs()[0].source + "\n"
+		if _, err = t.call([]byte(own), "tee", "--", foreign[0]); err != nil {
+			return nil, err
+		}
+		if _, err = fanoutGit(t, "add", "--", foreign[0]); err != nil {
+			return nil, err
+		}
+		foreign = foreign[1:]
+	}
 	if err = w.commit(t, r, "retained-T3"); err != nil {
 		return nil, err
 	}
@@ -190,7 +224,7 @@ func (w *sibling) retainWeekly(ctx context.Context, t *turn) ([]byte, error) {
 	if err != nil || dirty != "" {
 		return nil, errors.New("the live checkout changed under its writer")
 	}
-	if _, err = fanoutGit(t, "diff", "--quiet", brief.base, "--", "accounting.go", "accounting_test.go"); err != nil {
+	if _, err = fanoutGit(t, append([]string{"diff", "--quiet", brief.base, "--"}, foreign...)...); err != nil {
 		return nil, errors.New("accounting reached the live checkout")
 	}
 	moveFact(t, "stable-T3", head)
@@ -236,17 +270,68 @@ func (w *sibling) awaitLanded(ctx context.Context, commit string) (landed string
 	}
 }
 
-// selectBase is the Orchestrator's one ruling: name the composed sibling.
+// clearOverlap is the writer after the refused move. Its checkout must still be
+// its own commit on the base its brief names, with that commit kept by name.
+func (w *sibling) clearOverlap(t *turn) ([]byte, error) {
+	_, brief, err := w.weeklyBrief(t)
+	if err != nil {
+		return nil, err
+	}
+	events := t.rec.Snapshot()
+	retained := movedHead(events, "retained-T3")
+	head, err := fanoutGit(t, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	ref := build.CarryRef(director.ChangeID, 3, 2)
+	if !strings.Contains(t.Prompt, ref) || brief.base != movedHead(events, "early-base-T3") || head != retained {
+		return nil, errors.New("the refused move lost the writer's commit, its base or its kept ref")
+	}
+	kept, err := fanoutGit(t, "rev-parse", "--verify", ref)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = fanoutGit(t, "merge-base", "--is-ancestor", retained, kept); err != nil {
+		return nil, errors.New("the kept ref does not hold the retained commit")
+	}
+	moveFact(t, "kept-T3", kept)
+	repair := w.assignments()[4]
+	if _, err = t.call([]byte("package main\n\n"+repair.base+"\n"), "tee", "--", repair.files()[0]); err != nil {
+		return nil, err
+	}
+	if _, err = fanoutGit(t, "commit", "-qm", "Leave accounting to its own task", "--", repair.files()[0]); err != nil {
+		return nil, err
+	}
+	if head, err = fanoutGit(t, "rev-parse", "HEAD"); err != nil {
+		return nil, err
+	}
+	moveFact(t, "cleared-T3", head)
+	return json.Marshal(map[string]string{"status": "needs_context", "question": clearedQuestion})
+}
+
+// selectBase names the composed sibling when a writer asks for it. When git
+// refuses that move, the ruling says which edit to give up instead.
 func (w *sibling) selectBase(t *turn) ([]byte, error) {
 	events := t.rec.Snapshot()
-	if !strings.Contains(t.Prompt, siblingQuestion) || movedHead(events, "stable-T3") == "" ||
-		jointOne(events, jointNamed("base-selected")) >= 0 {
+	first := jointOne(events, jointNamed("base-selected")) < 0
+	refused := "T3 could not move onto the new base " + movedHead(events, "sibling-landed")
+	fact, ruling := "", map[string]any{
+		"status": "done", "decision": "rerun", "writer": "implementer", "after_tasks": []int{6}, "reason": siblingRuling,
+	}
+	switch {
+	case first && movedHead(events, "stable-T3") != "" && strings.Contains(t.Prompt, siblingQuestion):
+		fact = "base-selected"
+	case w.conflict && !first && movedHead(events, "cleared-T3") != "" && strings.Contains(t.Prompt, clearedQuestion):
+		fact = "base-reselected"
+	case w.conflict && !first && strings.Contains(t.Prompt, refused):
+		fact, ruling["reason"] = "move-refused", overlapRuling
+		delete(ruling, "after_tasks")
+	}
+	if fact == "" || jointOne(events, jointNamed(fact)) >= 0 {
 		return nil, errors.New("unexpected ruling")
 	}
-	moveFact(t, "base-selected", "")
-	return json.Marshal(map[string]any{
-		"status": "done", "decision": "rerun", "writer": "implementer", "after_tasks": []int{6}, "reason": siblingRuling,
-	})
+	moveFact(t, fact, "")
+	return json.Marshal(ruling)
 }
 
 // resumeWeekly checks what the next writer actually received. The retained
