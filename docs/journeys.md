@@ -48,6 +48,10 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
 | `scripts/test-journeys prove private-delivery` | Run the controller tests and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
+| `scripts/test-journeys prove delivery-rebuild` | Compare integrated behavior, private proof and review, recovery and unchanged retries. See the [measured failure](research/2026-12-21/delivery-rebuild.md). |
+| `just journeys delivery-policy` | Require task proof, mandatory gate, five independent reviewers, integrated review and combined fulfillment on one edit |
+| `just journeys delivery-policy-retry` | Revisit witness identification with no additional physical checks under that same policy |
+| `scripts/test-journeys prove stalls` | Stop at the next recovery decision after a poor split, with and without unchanged retries |
 | `just journeys delivery-roster` | Exercise the project’s default independent reviewers and verify both task and candidate gate grants |
 | `just journeys delivery-proof-restart` | Interrupt integrated review, recover the retained observations and complete fulfillment |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
@@ -58,9 +62,11 @@ The other proof names are `runtime`, `conversation`, `timing`, `delivery`, `proo
 
 ### Delivery while a repair is in progress
 
-`scripts/test-journeys prove detours` runs the five cases and their focused checks. The first four deliver through private publication and combined judgment. A barrier holds accounting open. Order is proved by actual process starts, task status and Git ancestry. The separate extraction case ends at dispatch so it can check authorization before either Change ships.
+`scripts/test-journeys prove detours` runs seven cases and their focused checks. Six deliver through private publication and combined judgment. A barrier holds accounting open. Order is proved by actual process starts, task status and Git ancestry. The separate extraction case ends at dispatch so it can check authorization before either Change ships.
 
-The four delivery cases each expect one Director process with two prompts, two Planner starts, five writers and one integrated verifier. They check one initial weak baseline, ten child and consumer captures, ten package gates, five integration reproductions, twenty discoveries, four recipe runs and a fresh checkout check. An extra retry, owner intervention, Warden ruling or model start fails the case. The checks count observed commands independently of elapsed time and byte counts. The [five historical decisions](research/2026-12-21/detour/README.md) exercise model judgment separately.
+The ordinary, restart, long and two real dependency cases each expect one Director process with two prompts, two Planner starts, five writers and one integrated verifier. They check one initial weak baseline, ten child and consumer captures, ten package gates, five integration reproductions, twenty discoveries, four recipe runs and a fresh checkout check. The three-repair case adds two failed package gates, two triage starts and two more turns of the same accounting writer. It requires unchanged daily work. An unexpected retry, owner intervention, Warden ruling or model start fails the case.
+
+An outside observer checks each integrated revision in a fresh checkout, builds the CLI offline and runs both agreed examples. The reports count those builds and program executions separately from project gates. Passing a maintenance check earns no credit for a missing example. The checks count observed commands independently of elapsed time and byte counts. The [five historical decisions](research/2026-12-21/detour/README.md) exercise model judgment separately.
 
 ## Inspect a failure
 

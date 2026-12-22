@@ -2,7 +2,7 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · A1** — Make the observer fail when maintenance lands but neither agreed CLI example works. Then prove it can distinguish one working example from two. Start at `862c6d91d` on `work/delivery-rebuild`. No implementation or measurement has been completed yet.
+**Next action · B1** — On `work/delivery-rebuild`, use `scripts/test-journeys case delivery-stalled-retry` to separate a new attempt from a request for a fresh measurement. The second unchanged return repeats one package gate and one failed accounting capture. Keep this failure visible. Preserve the ability to request a fresh sample and the requirement to pass every mandatory gate before advancing. Continue with mixed evidence below. [Measurements and controls](../research/2026-12-21/delivery-rebuild.md).
 
 ## How to hand off work
 
@@ -14,10 +14,10 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 
 | ID | Outcome and decisive check | Depends on | Status and evidence |
 |---|---|---|---|
-| A1 | An outside observer runs the agreed examples from actual integrated Git revisions. Maintenance-only progress earns zero behaviors. | — | Ready |
-| A2 | The private fixture exercises representative task proof, gates, reviewers and recovery. Prove those paths ran. | — | Ready |
-| A3 | A deliberately poor Planner exposes the delivery stall. Compare independent and genuinely dependent consumers and record the starting costs. | A1, A2 | Planned |
-| B1 | Regression, preservation and measurement can coexist. A new interpretation can reuse a receipt. | A3 | Planned |
+| A1 | An outside observer runs the agreed examples from actual integrated Git revisions. Maintenance-only progress earns zero behaviors. | — | Demonstrated at `344153596` and `4948c90ad` · [report](../research/2026-12-21/delivery-rebuild.md) |
+| A2 | The private fixture exercises representative task proof, gates, reviewers and recovery. Prove those paths ran. | — | Demonstrated at `8fc2a00cb` and `495f462aa` · [report](../research/2026-12-21/delivery-rebuild.md) |
+| A3 | A deliberately poor Planner exposes the delivery stall. Compare independent and genuinely dependent consumers and record the starting costs. | A1, A2 | Failure reproduced at `e072dea20`. Controls at `3fa0b1846` and `b54c7ba9a` · [report](../research/2026-12-21/delivery-rebuild.md) |
+| B1 | Regression, preservation and measurement can coexist. A new interpretation can reuse a receipt. | A3 | Active on `work/delivery-rebuild`. Identification reuse at `57fd4ef52`. Unchanged failed handoff and mixed evidence open · [report](../research/2026-12-21/delivery-rebuild.md) |
 | B2 | Retained work survives a base change, conflict and restart without silently continuing on a stale checkout. | A3 | Planned |
 | B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Planned |
 | B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Planned |
