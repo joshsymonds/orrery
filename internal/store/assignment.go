@@ -184,7 +184,12 @@ func assignmentTask(row ChangeRow, a *enginev1.EngineerAssignment) EpicTaskInput
 
 // refreshHeldAssignment gives a held Change's T1 the evidence a revision just
 // agreed. The task has not started, so nothing was observed under the old items.
-func refreshHeldAssignment(ctx context.Context, db sqlcgen.DBTX, id string, assignment *enginev1.EngineerAssignment) error {
+func refreshHeldAssignment(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	id string,
+	assignment *enginev1.EngineerAssignment,
+) error {
 	stored, err := sqlcgen.New(db).ListEpicRequirements(ctx, id)
 	if err != nil {
 		return err

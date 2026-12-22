@@ -315,7 +315,12 @@ func (s *Store) CreateContractEpic(ctx context.Context, row ChangeRow, version i
 
 // insertEpic stores the Change and its first work together. An accepted
 // assignment is T1. Only a Change without one asks the planner to start.
-func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow, assignment *enginev1.EngineerAssignment) error {
+func insertEpic(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	row ChangeRow,
+	assignment *enginev1.EngineerAssignment,
+) error {
 	stored, err := queries.CountEpic(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("count epic %s: %w", row.ID, err)
@@ -342,7 +347,15 @@ func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow, as
 		return fmt.Errorf("insert workflow nodes of epic %s: %w", row.ID, err)
 	}
 	if assignment != nil {
-		return insertTasks(ctx, queries, row.ID, 0, []EpicTaskInput{assignmentTask(row, assignment)}, taskFanOut{}, row.Created)
+		return insertTasks(
+			ctx,
+			queries,
+			row.ID,
+			0,
+			[]EpicTaskInput{assignmentTask(row, assignment)},
+			taskFanOut{},
+			row.Created,
+		)
 	}
 	return insertTrigger(ctx, queries, row.ID, createdTriggerID, createdTriggerCause, row.Created)
 }

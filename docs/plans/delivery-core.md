@@ -47,7 +47,7 @@ The [measured run](../research/2026-12-22/candidate-delivery.md) covers implemen
 
 | Boundary | Failing control | Result at the integrated revision |
 |---|---|---|
-| Accepted assignment | Missing planner step blocked verification. Missing planner role parked an initial assignment. | A typed assignment settles the creation trigger and recovers after interruption. An absent step on an ordinary planner turn still earns no verification. No planner starts in the greeting or Blueprint happy cases. |
+| Accepted assignment | Missing planner step blocked verification. Missing planner role parked an initial assignment. | The accepted Plan writes T1 without a creation trigger or planner turn. Its verification record survives interruption. An absent step on an ordinary planner turn still earns no verification. No planner starts in the greeting or Blueprint happy cases. |
 | Existing work | The offered-commit Journey caught an unexpected writer. | The controller checks the execution host, ancestry, scope, clean checkout and protected tests. The reviewer judges the assembled revision. The observer checks ancestry and tree identity after private publication. |
 | Baseline | A completed observation that contradicted a prediction parked the assignment. | The Engineer receives the receipt. Timeouts stay unresolved. Passing controls, missing tests, broken builds and non-discriminating evidence have distinct controls. |
 | Correction | A new confirmed defect or failed capture started an extra model. Four stalled-work cases failed when this turn disappeared. | The Engineer receives the concrete defect. A second failed repair exposes why help is needed. Unchanged retry keeps the 13 Go calls and four gates. Explicit remeasurement adds two calls and one gate. |

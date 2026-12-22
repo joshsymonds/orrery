@@ -97,8 +97,13 @@ func TestAttentionTurnlessStuckResume(t *testing.T) {
 			step := stepAddOf("s1")
 			step.Epic = claimEpic
 			applyDue(t, s, step)
-			attentionExec(t, s,
-				`INSERT INTO due_resumes (id, kind, target, resets, state) VALUES ('d1', $1, $2, 1, 'due')`, kind, target)
+			attentionExec(
+				t,
+				s,
+				`INSERT INTO due_resumes (id, kind, target, resets, state) VALUES ('d1', $1, $2, 1, 'due')`,
+				kind,
+				target,
+			)
 			requireListed(t, s, false, "a due resume that is not stuck")
 			attentionExec(t, s, `UPDATE due_resumes SET stuck = 1, told = 1 WHERE id = 'd1'`)
 			if entry := requireListed(t, s, true, "a stuck resume"); len(entry.Stuck) != 1 {

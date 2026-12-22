@@ -247,7 +247,8 @@ func TestHeldAssignmentKeepsCurrentEvidenceAndBase(t *testing.T) {
 		t.Fatalf("started task = %+v", task)
 	}
 	states, err := s.PlanStates(t.Context())
-	if err != nil || slices.ContainsFunc(states, func(state EpicPlanState) bool { return state.Epic == graphSecondID }) {
+	if err != nil ||
+		slices.ContainsFunc(states, func(state EpicPlanState) bool { return state.Epic == graphSecondID }) {
 		t.Fatalf("the revised assignment asked for planning: %+v, %v", states, err)
 	}
 }

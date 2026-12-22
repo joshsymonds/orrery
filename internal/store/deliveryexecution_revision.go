@@ -172,7 +172,12 @@ func (rev executionRevision) projectRequirement(ctx context.Context, db sqlcgen.
 	return nil
 }
 
-func (rev executionRevision) projectClaim(ctx context.Context, db sqlcgen.DBTX, head sqlcgen.Epic, id, text string) error {
+func (rev executionRevision) projectClaim(
+	ctx context.Context,
+	db sqlcgen.DBTX,
+	head sqlcgen.Epic,
+	id, text string,
+) error {
 	change := head.ID
 	result, err := db.ExecContext(ctx, `UPDATE epic_requirements SET text=$1 WHERE epic=$2 AND id=$3`, text, change, id)
 	if err != nil {

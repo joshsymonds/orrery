@@ -2191,12 +2191,12 @@ func (x *EpicTurn) GetEnded() int64 {
 	return 0
 }
 
-// EpicTask is one task a planner turn planned.
+// EpicTask is work assigned by the Director or planned in a planner turn.
 type EpicTask struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The task's id, T<seq>.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// The position of the turn that planned the task, counted from 1.
+	// The planner turn, counted from 1, or 0 for the Director's initial assignment.
 	Turn int64 `protobuf:"varint,2,opt,name=turn,proto3" json:"turn,omitempty"`
 	// The task's title.
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`

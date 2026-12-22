@@ -43,7 +43,10 @@ func assignedProposal(d *delivery, budget func([]journeys.Event) map[string]int)
 			return err
 		}
 		// A synthetic turn starts no model and would pass the role counts.
-		h, err := d.rt.client.Epics.History(ctx, connect.NewRequest(&v1.EpicsHistoryRequest{Id: director.ChangeID, Limit: 200}))
+		h, err := d.rt.client.Epics.History(
+			ctx,
+			connect.NewRequest(&v1.EpicsHistoryRequest{Id: director.ChangeID, Limit: 200}),
+		)
 		if err != nil {
 			return err
 		}

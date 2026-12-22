@@ -172,7 +172,11 @@ func TestUsageLocalWriterSelections(t *testing.T) {
 func TestUsageDirectorSelection(t *testing.T) {
 	path := pipelineStore(t)
 	pipelineLedger(t, ledger.Path(path))
-	seedUsageSQL(t, path, "UPDATE epic_tasks SET turn=0, writer='engineer', writer_reason='Direct work.' WHERE epic='e' AND seq=1")
+	seedUsageSQL(
+		t,
+		path,
+		"UPDATE epic_tasks SET turn=0, writer='engineer', writer_reason='Direct work.' WHERE epic='e' AND seq=1",
+	)
 	out, err := runUsage(t, "--local", "--store", path, "--change", "e", "--json")
 	var report struct {
 		Rows []struct {
