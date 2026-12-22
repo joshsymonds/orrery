@@ -121,11 +121,14 @@ type ChangeTask struct {
 	Generation int64
 	// DependsOn are the seqs of the tasks the task depends on, in the order its planner named them, nil for none.
 	DependsOn []int64
-	Kind      string
-	Revises   int64
-	SplitFrom int64
-	Fault     TaskFault
-	Park      TaskPark
+	// IntegrationGroup is the seq of the first original peer of the tasks this task integrates together with, and 0 for a
+	// task that integrates on its own. A split task's descendants hold its group.
+	IntegrationGroup int64
+	Kind             string
+	Revises          int64
+	SplitFrom        int64
+	Fault            TaskFault
+	Park             TaskPark
 }
 
 // EpicQuestion is one question a planner turn asked, with its state. Turn is the seq of the turn that asked it. Label,

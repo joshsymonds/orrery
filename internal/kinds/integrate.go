@@ -59,11 +59,14 @@ type Integrate struct{}
 // and the tasks it left out, each with its reason and, for a merge conflict, the paths it conflicted at.
 type integrateResult struct {
 	Composed []json.RawMessage `json:"composed"`
-	LeftOut  []struct {
-		Task      int64    `json:"task"`
-		Reason    string   `json:"reason"`
-		Conflicts []string `json:"conflicts"`
-	} `json:"leftOut"`
+	LeftOut  []leftOutTask     `json:"leftOut"`
+}
+
+// leftOutTask is a task a batch left out, as its result records it.
+type leftOutTask struct {
+	Task      int64    `json:"task"`
+	Reason    string   `json:"reason"`
+	Conflicts []string `json:"conflicts"`
 }
 
 // Decide decides an integrate run. Without a revision it prepares the batch, or ends passed when the batch is empty.
@@ -71,6 +74,8 @@ type integrateResult struct {
 // then reads what compose made of the batch, and ends failed when nothing was composed. Otherwise it settles the
 // planner's verification, runs the gates and replays the candidate's tests on the original base.
 // A missing selection or incomplete reproduction fails the batch. Review judges the witness.
+// A candidate that lacks a member of an integration group it holds work of, and that no round can still add, starts
+// nothing more and ends failed naming the member, once the work already running on it has ended.
 func (k Integrate) Decide(node Node, rows Rows) Action {
 	run := node.Run
 	if run.Revision == "" {
@@ -83,12 +88,24 @@ func (k Integrate) Decide(node Node, rows Rows) Action {
 			Output: "integrate result is not a JSON compose result: " + err.Error(),
 		}
 	}
-	if act, settled := k.conflictRounds(run, rows, result); !settled {
-		return act
-	}
 	leftOut := make([]string, 0, len(result.LeftOut))
 	for _, left := range result.LeftOut {
 		leftOut = append(leftOut, left.Reason)
+	}
+	act := k.decideCandidate(run, rows, result, leftOut)
+	if act.Kind == ActNone || act.Kind == ActEnd {
+		return act
+	}
+	if lacks := settledLacks(run, rows, result); len(lacks) > 0 {
+		return settle(run, lackLines(lacks, run), nil, leftOut)
+	}
+	return act
+}
+
+// decideCandidate decides the claimed batch of run, whose result is given with the reasons of the tasks it left out.
+func (k Integrate) decideCandidate(run store.NodeRun, rows Rows, result integrateResult, leftOut []string) Action {
+	if act, settled := k.conflictRounds(run, rows, result); !settled {
+		return act
 	}
 	if len(result.Composed) == 0 {
 		return Action{Kind: ActEnd, Outcome: outcomeFailed, Output: outputOf(nil, leftOut)}
@@ -143,11 +160,16 @@ func verifyCandidate(
 	return plannedOutcome(run, rows, tests, lines, leftOut)
 }
 
-// conflictRounds decides the task integrator rounds of each task the batch left out for a merge conflict, in the order
-// the batch left them out. It returns the action the first task whose rounds are not settled asks for, and settled true
-// once every such task is settled: composed by one of its rounds, or left out with its rounds ended.
+// conflictRounds decides the task integrator rounds of each task the batch left out for a merge conflict, the tasks of
+// integration groups first, since every other round is gated on a candidate that may need them, and otherwise in the
+// order the batch left them out. It returns the action the first task whose rounds are not settled asks for, and settled
+// true once every such task is settled: composed by one of its rounds, or left out with its rounds ended.
 func (k Integrate) conflictRounds(run store.NodeRun, rows Rows, result integrateResult) (Action, bool) {
-	for _, left := range result.LeftOut {
+	ordered := slices.Clone(result.LeftOut)
+	slices.SortStableFunc(ordered, func(a, b leftOutTask) int {
+		return ungrouped(a.Task, rows.Epic.Tasks) - ungrouped(b.Task, rows.Epic.Tasks)
+	})
+	for _, left := range ordered {
 		if len(left.Conflicts) == 0 {
 			continue
 		}
@@ -457,7 +479,7 @@ func prepareBatch(run store.NodeRun, rows Rows) Action {
 	if action := prepare(rows); action.Kind == ActNone {
 		return action
 	}
-	tasks := batchOf(run.Path, rows.Epic.Tasks)
+	tasks := batchOf(run.Path, rows)
 	if len(tasks) == 0 {
 		return Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no accepted task to integrate"}
 	}
@@ -465,14 +487,16 @@ func prepareBatch(run store.NodeRun, rows Rows) Action {
 }
 
 // batchOf returns the seqs of the batch of the integrate run at path, in seq order: the tasks that run claimed, or else
-// the accepted tasks no run has claimed.
-func batchOf(path string, tasks []store.ChangeTask) []int64 {
+// the accepted tasks no run has claimed, but none whose integration group is not ready (GroupBlockers). A claimed task
+// stays in its run's batch whatever its group, so its claim is always composed or left out.
+func batchOf(path string, rows Rows) []int64 {
+	tasks := rows.Epic.Tasks
 	var claimed, accepted []int64
 	for i := range tasks {
 		switch {
 		case tasks[i].Batch == path:
 			claimed = append(claimed, tasks[i].Seq)
-		case tasks[i].Status == taskDone && tasks[i].Batch == "":
+		case tasks[i].Status == taskDone && tasks[i].Batch == "" && len(GroupBlockers(tasks[i], rows, path)) == 0:
 			accepted = append(accepted, tasks[i].Seq)
 		}
 	}
