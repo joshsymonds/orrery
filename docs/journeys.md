@@ -26,13 +26,13 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-refusal` | Green package with the promised CLI example missing |
 | `just journeys ordinary-skip` | Discretionary check omitted on a false premise |
 | `just journeys ordinary-controls` | One planning turn predicts a missing test and a passing control. Count one physical run of each and require both receipts at the first writer, before any edit or publication. |
-| `just journeys ordinary-satisfied` | Baseline already passes, so the planner receives the receipt before a writer starts |
+| `just journeys ordinary-satisfied` | Baseline already passes. The engineer receives that receipt and returns blocked before editing, and the Orchestrator and planner each receive the same receipt. Require one physical test run, no green credit and no publication |
 | `just journeys witness-direct` | Quote consecutive lines from the passing serial and parallel captures. Require one writer, one integrated task, independent review, private publication and fulfillment |
 | `just journeys witness-token` | Same delivery with just the measured token quoted, to isolate the effect of quote length |
 | `just journeys witness-forged` | Change a test name in a real quote while preserving the measured count. Require a blocked handoff before candidate assessment |
 | `just journeys witness-ambiguous` | Print two conflicting counts and quote only the real one. Require the same hold without another capture or writer |
 | `just journeys witness-pause` | Pause while a verifier holds a real command report. Observe the same step stopped, with no credit or publication |
-| `just journeys witness-split` | Split a prerequisite while a dependent waits. At its first writer check both integrated commits and both functions in the dependent's actual Git base. Require one physical check per child and one per distinct successful integration batch reported by the owner API |
+| `just journeys witness-split` | An engineer returns blocked because its planned capture exits 0 with both functions missing. Split that prerequisite into parts whose captures fail first, while a dependent waits. At its first writer check both integrated commits and both functions in the dependent's actual Git base. Require one physical check per child and one per distinct successful integration batch reported by the owner API |
 | `just journeys delivery-detour` | Split a weak accounting proof. Integrate the shared renderer, overlap both reports while the repair is held, and require accounting before the final consumer. |
 | `just journeys delivery-detour-required` | The weekly report now deduplicates entries and the greeting uses its helper. Only daily may advance during the repair. Check the revised edge in the actual writer checkout. |
 | `just journeys delivery-detour-restart` | Kill and restart the controller after both children have red receipts. Require those exact receipts at integrated review. |

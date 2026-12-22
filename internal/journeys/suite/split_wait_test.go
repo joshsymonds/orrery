@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/evidence"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -20,9 +21,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/planner"
 )
 
-// T2 assembles the table from two functions. Its original prerequisite T1
-// measures the available functions, then the planner splits it into T3 and
-// T4. Both real commits must be in the base of the first T2 writer.
+// T2 assembles the table from two functions. Its prerequisite T1 only counts
+// the available functions, and the count exits 0 whether or not they exist.
+// The engineer cannot change that proof, so it returns blocked and the planner
+// splits T1 into T3 and T4, whose captures fail until each function exists.
+// Both real commits must be in the base of the first T2 writer.
 func splitWaitCase() journeys.Scenario {
 	d := newDelivery()
 	d.prompt, d.propose = director.AudiencePrompt, director.ProposeAudiences
@@ -41,11 +44,19 @@ fi
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		var err error
 		switch {
+		case findingHeldTo(t, build.OrchestratorSchema):
+			return handOffBlocked(t, "split-ruled")
 		case t.role == "planner" && !d.planned.Swap(true):
 			t.Structured, err = splitPlan()
-		case t.role == "planner" && satisfiedNote.MatchString(t.Prompt) && !split.Swap(true):
-			moveFact(t, "split-requested", "")
+		case t.role == "planner" && !split.Swap(true):
+			receipt := blockedReceipt(t.rec.Snapshot())
+			if receipt == "" || !strings.Contains(t.Prompt, receipt) {
+				return "", errors.New("planner woken without the engineer's baseline receipt")
+			}
+			moveFact(t, "split-requested", receipt)
 			t.Structured, err = splitReturn()
+		case t.role == "implementer" && strings.Contains(t.Prompt, "You implement task T1 "):
+			return splitBlocked(t)
 		case t.role == "implementer":
 			t.Structured, err = d.splitWriter(ctx, t)
 		default:
@@ -173,6 +184,17 @@ func splitReturn() ([]byte, error) {
 	)
 }
 
+// splitBlocked is T1's engineer. Its receipt exits 0 with neither function
+// present, so the planned capture would credit an empty commit.
+func splitBlocked(t *turn) (string, error) {
+	brief := readSatisfiedBrief(t.Prompt)
+	if !brief.measuredBase("0") || brief.stdout != "functions=0" {
+		return "", errors.New("missing the count of absent functions at the writer base")
+	}
+	return returnBlocked(t, brief, "scripts/functions exits 0 with functions=0, so this capture passes with either "+
+		"function missing. The task's proof is not mine to change, and each function needs a check that fails without it.")
+}
+
 func (d *delivery) splitWriter(ctx context.Context, t *turn) ([]byte, error) {
 	resp, err := d.rt.client.Epics.Get(ctx, connect.NewRequest(&v1.EpicsGetRequest{Id: director.ChangeID}))
 	if err != nil {
@@ -184,7 +206,7 @@ func (d *delivery) splitWriter(ctx context.Context, t *turn) ([]byte, error) {
 	}
 	brief := readSatisfiedBrief(t.Prompt)
 	head, err := fanoutGit(t, "rev-parse", "HEAD")
-	if err != nil || head != brief.Base || brief.At != head || brief.Exit != "1" {
+	if err != nil || head != brief.Base || !brief.measuredBase("1") {
 		return nil, errors.New("missing failed receipt at the writer base")
 	}
 	if strings.Contains(t.Prompt, "You implement task T2 ") {
@@ -257,22 +279,37 @@ func recordSplitBatches(r journeys.Recorder, nodes []*v1.EpicNode) error {
 	return nil
 }
 
+// splitOrdered holds when the split follows the engineer's blocked return and
+// its ruling on one receipt, and the dependent waits for both descendants.
 func splitOrdered(events []journeys.Event) bool {
+	receipt := blockedReceipt(events)
 	var markers []string
 	for _, e := range events {
 		if e.Name == "publication" || e.Name == ordinaryReviewEvent {
 			return false
 		}
-		if e.Source == "observer" &&
-			(strings.HasPrefix(e.Name, "waiting-T") || strings.HasPrefix(e.Name, "written-T") || strings.HasPrefix(e.Name, "split-")) {
+		switch {
+		case e.Source == satisfiedSource:
+			var brief satisfiedBrief
+			if json.Unmarshal(e.Data, &brief) != nil || brief.Receipt != receipt {
+				return false
+			}
+			markers = append(markers, e.Name)
+		case e.Source == "observer" && e.Name == "split-requested" && string(e.Data) != receipt:
+			return false
+		case e.Source == "observer" &&
+			(strings.HasPrefix(e.Name, "waiting-T") || strings.HasPrefix(e.Name, "written-T") || strings.HasPrefix(e.Name, "split-")):
 			markers = append(markers, e.Name)
 		}
 	}
-	if len(markers) != 6 || markers[0] != "split-requested" || markers[5] != "split-dependent" {
+	if receipt == "" || len(markers) != 8 {
 		return false
 	}
-	slices.Sort(markers[1:5])
-	return slices.Equal(markers[1:5], []string{"waiting-T3", "waiting-T4", "written-T3", "written-T4"})
+	slices.Sort(markers[3:7])
+	return slices.Equal(markers, []string{
+		satisfiedWriter, "split-ruled", "split-requested",
+		"waiting-T3", "waiting-T4", "written-T3", "written-T4", "split-dependent",
+	})
 }
 
 func TestSplitWaitJourney(t *testing.T) {

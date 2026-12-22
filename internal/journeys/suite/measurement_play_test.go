@@ -13,7 +13,7 @@ import (
 
 func directCase(name string) journeys.Scenario {
 	d := measurementProject(name == "witness-ambiguous")
-	var wrote, retried atomic.Bool
+	var wrote atomic.Bool
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		var raw []byte
 		var err error
@@ -28,9 +28,6 @@ func directCase(name string) journeys.Scenario {
 			switch {
 			case !d.planned.Swap(true):
 				raw, err = measurementPlan()
-			case !wrote.Load() && satisfiedNote.MatchString(t.Prompt) && !retried.Swap(true):
-				moveFact(t, "baseline-reassessed", "")
-				return retryMeasurement(t)
 			case measurementChallenge(name) && wrote.Load():
 				t.Hold = true
 				t.afterHold = func() { moveFact(t, "measurement-blocked", "") }
@@ -89,17 +86,6 @@ func directCase(name string) journeys.Scenario {
 		return string(raw), nil
 	}
 	return measurementScenario(d, name)
-}
-
-func retryMeasurement(t *turn) (string, error) {
-	const why = "A passing command measured zero parallel cases. Keep the baseline and implement the requested two."
-	var err error
-	t.Structured, err = json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "decisions": []string{why}, "tasks": []any{},
-		"questions": []any{},
-		"actions":   []map[string]string{{"kind": "retry_task", "args": `{"task":1}`, "reason": why}},
-	})
-	return string(t.Structured), err
 }
 
 func directAnswer(ctx context.Context, t *turn, name string) ([]byte, error) {
