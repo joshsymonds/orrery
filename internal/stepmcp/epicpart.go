@@ -148,16 +148,7 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	paged := pageArgs{offset: args.Offset, limit: args.Limit}
 	switch args.Part {
 	case partTasks:
-		page := pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged)
-		if epic.GetTaskCandidate() != "" || epic.GetStoredBase() != "" {
-			page = fmt.Sprintf(
-				"candidate %s, stored base %s\n%s",
-				cmp.Or(epic.GetTaskCandidate(), "none"),
-				cmp.Or(epic.GetStoredBase(), "none"),
-				page,
-			)
-		}
-		return page, nil
+		return taskListPage(epic, paged), nil
 	case partTurns:
 		return pageList(partTurns, mapItems(epic.GetTurns(), turnItem), paged), nil
 	case partDecisions:
@@ -190,6 +181,19 @@ func epicPartText(args epicGetArgs, epic *v1.StoredEpic) (string, error) {
 	default:
 		return itemPartText(args, epic)
 	}
+}
+
+func taskListPage(epic *v1.StoredEpic, paged pageArgs) string {
+	page := pageList(partTasks, mapItems(epic.GetTasks(), taskItem), paged)
+	if epic.GetTaskCandidate() != "" || epic.GetStoredBase() != "" {
+		page = fmt.Sprintf(
+			"candidate %s, stored base %s\n%s",
+			cmp.Or(epic.GetTaskCandidate(), "none"),
+			cmp.Or(epic.GetStoredBase(), "none"),
+			page,
+		)
+	}
+	return page
 }
 
 // itemPartText returns one item as paged protobuf JSON, including the entire evidence spec when present.

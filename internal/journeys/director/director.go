@@ -415,9 +415,10 @@ func JudgeQueued(ctx context.Context, call Call, head string) error {
 		return err
 	}
 	var runs []struct {
-		Position       int64
-		Head, Evidence string
-		Passed         bool
+		Position int64  `json:"position"`
+		Head     string `json:"head"`
+		Evidence string `json:"evidence"`
+		Passed   bool   `json:"passed"`
 	}
 	const workers = 5
 	if json.Unmarshal(page, &runs) != nil || len(runs) != workers {

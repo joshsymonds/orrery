@@ -137,6 +137,7 @@ case $ORRERY_JOURNEY_PROOF in
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
   delivery-fulfillment)
+    focused 'TestReleaseRead TestEpicByPart' ./internal/stepmcp
     focused 'TestCorrectedReleaseDelivery TestStackedReleaseDelivery' ./scripts/proofproject
     focused 'TestFulfillment TestJoint TestCommissionGroup TestObservationGap TestDestination TestCorrected' ./internal/journeys/suite
     focused 'TestDeliveryProof TestDeliveryJudgment TestProofDelivery TestLegacyDeliveryJudgment TestDeliveryWake' ./internal/store

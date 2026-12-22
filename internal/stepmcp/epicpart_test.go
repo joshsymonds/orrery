@@ -506,7 +506,8 @@ func TestEpicByPartToolsListAdvertisesTheArguments(t *testing.T) {
 		"requirement (with requirement such as R2) includes the exact claim and evidence item",
 		"amendment (with amendment such as A2) includes the prior and proposed items",
 		"task, question, decision, turn, requirement and amendment return that item whole as protobuf JSON",
-		"contract, workflow, report and single items return limit runes from offset, 8000 by default",
+		"releases gives step positions, attempts, heads, pass flags, evidence and reasons as JSON",
+		"contract, workflow, report, releases and single items return limit runes from offset, 8000 by default",
 		"name the offset that continues",
 	}
 	for _, phrase := range says {
