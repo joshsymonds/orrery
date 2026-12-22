@@ -130,7 +130,7 @@ func (k StageKey) Key() string {
 // for another claim. Every other input to the activation stays pinned.
 func (k StageKey) ForRequirement(id string) (StageKey, bool) {
 	var spec ActivationSpec
-	if k.Stage != "fulfillment" || id == "" || json.Unmarshal([]byte(k.Activation.Identity()), &spec) != nil ||
+	if k.Stage != fulfillmentStage || id == "" || json.Unmarshal([]byte(k.Activation.Identity()), &spec) != nil ||
 		spec.Requirement == "" || spec.InputDigest == "" {
 		return StageKey{}, false
 	}
@@ -277,8 +277,10 @@ func (a Activation) SelectionBase(scope *v1.ProofRecord_Scope) string {
 }
 
 const (
-	takeMainStage = "take_main"
-	releaseStage  = "release"
+	takeMainStage    = "take_main"
+	releaseStage     = "release"
+	fulfillmentStage = "fulfillment"
+	integrateStage   = "integrate"
 )
 
 // BlockedReader reports a reviewed exclusion whose only missing prerequisite

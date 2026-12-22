@@ -382,7 +382,8 @@ func delegatedContributions(events []journeys.Event) bool {
 		}
 		held, commit := facts[delegatedHeld], facts[delegatedCommit]
 		step := string(facts[delegatedStarted].Data)
-		if held.Host != delegatedHost(r) || step == "" || steps[step] || string(held.Data) != step || string(facts[delegatedReturned].Data) != step ||
+		if held.Host != delegatedHost(r) || step == "" || steps[step] ||
+			string(held.Data) != step || string(facts[delegatedReturned].Data) != step ||
 			facts[delegatedStarted].Attempt != engineer || facts[delegatedReturned].Attempt != engineer ||
 			held.Attempt == "" || attempts[held.Attempt] || commit.Attempt != held.Attempt ||
 			string(facts[delegatedObserved].Data) != delegatedContribution(string(commit.Data), base, r.file()) ||

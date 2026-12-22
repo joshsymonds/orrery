@@ -230,8 +230,7 @@ func (p *productionStages) ResolveTaskProof(
 	if err != nil {
 		return nil, err
 	}
-	if req.Gate == "" && req.Amendment == 0 && (req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate) &&
-		integratesClaims(epic, policy) && kinds.PlainAssignment(*task) {
+	if comparisonStage(req) && integratesClaims(epic, policy) && kinds.PlainAssignment(*task) {
 		return &enginehost.TaskProofPlan{Unbound: true}, nil
 	}
 	var delivery *v1.DeliveryRecord
@@ -253,6 +252,10 @@ func (p *productionStages) ResolveTaskProof(
 		plan.CheckControls = p.taskControls(*task, req, plan.Spec.ClaimBasis)
 	}
 	return &plan, nil
+}
+
+func comparisonStage(req enginehost.TaskProofRequest) bool {
+	return req.Gate == "" && req.Amendment == 0 && (req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate)
 }
 
 // A delta in the closing slot already supplies independent proof for earlier
@@ -616,7 +619,7 @@ func (p *productionStages) PrepareStage(
 	if err != nil {
 		return key, fmt.Errorf("register stage: %w", err)
 	}
-	if binding.Stage == "release" {
+	if binding.Stage == releaseStage {
 		return key, nil
 	}
 	if key.Stage == enginehost.TaskGate && enginehost.ShareableTaskGate(auth, spec, binding) {
@@ -646,7 +649,7 @@ func (p *productionStages) ProveRelease(
 	due []string,
 ) error {
 	var spec proof.ActivationSpec
-	if key.Stage != "release" || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil {
+	if key.Stage != releaseStage || json.Unmarshal([]byte(key.Activation.Identity()), &spec) != nil {
 		return proof.ErrInvalid
 	}
 	epic, err := p.st.Epic(ctx, spec.Change)
@@ -684,10 +687,11 @@ func (p *productionStages) drive(
 	if epic.ProofPin == nil || epic.ProofPin.SHA256 != spec.DeclarationDigest {
 		return proof.ErrStale
 	}
-	if key.Stage == "release" || spec.Composition != nil {
-		if err := p.prepareComparisons(ctx, epic, spec); err != nil {
-			return err
-		}
+	if key.Stage == releaseStage || spec.Composition != nil {
+		err = p.prepareComparisons(ctx, epic, spec)
+	}
+	if err != nil {
+		return err
 	}
 	// A sibling whose physical cleanup failed keeps its own run open for a later resume. A task gate still judges its
 	// independent obligations, and the cleanup failure is returned with whatever the stage then reports.
@@ -1402,37 +1406,49 @@ func (p *productionStages) sealedTaskClaims(
 			!slices.Contains(task.Contributes, id) {
 			continue
 		}
+		var rows []proof.RecipeClaim
+		var duration int64
+		var err error
 		if integrated && kinds.PlainAssignment(task) {
 			if task.Status != "done" {
 				continue
 			}
-			rows, duration, err := p.integratedClaims(ctx, spec, task, in)
-			if err != nil {
-				return nil, 0, fmt.Errorf("integrated claim T%d: %w", task.Seq, err)
-			}
-			claims = append(claims, rows...)
-			limit = max(limit, duration)
+			rows, duration, err = p.integratedClaims(ctx, spec, task, in)
+		} else {
+			rows, duration, err = p.recordedClaims(ctx, epic.ID, task, in)
+		}
+		if err != nil {
+			return nil, 0, fmt.Errorf("claims for T%d: %w", task.Seq, err)
+		}
+		claims = append(claims, rows...)
+		limit = max(limit, duration)
+	}
+	return claims, limit, nil
+}
+
+func (p *productionStages) recordedClaims(
+	ctx context.Context, change string, task store.ChangeTask, in proof.InputRequest,
+) ([]proof.RecipeClaim, int64, error) {
+	var claims []proof.RecipeClaim
+	var limit int64
+	items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
+	for slot, item := range items {
+		if item.AfterRelease {
 			continue
 		}
-		items := append([]evidence.Item{task.Evidence}, task.AdditionalEvidence...)
-		for slot, item := range items {
-			if item.AfterRelease {
+		expected, err := p.st.SolutionClaims(ctx, change, task, slot)
+		if err != nil {
+			return nil, 0, fmt.Errorf("solution T%d slot %d: %w", task.Seq, slot, err)
+		}
+		for _, claim := range expected {
+			if in.Receiver.Requirement != "" && claim.Requirement != in.Receiver.Requirement {
 				continue
 			}
-			expected, err := p.st.SolutionClaims(ctx, epic.ID, task, slot)
-			if err != nil {
-				return nil, 0, fmt.Errorf("solution T%d slot %d: %w", task.Seq, slot, err)
-			}
-			for _, claim := range expected {
-				if in.Receiver.Requirement != "" && claim.Requirement != in.Receiver.Requirement {
-					continue
-				}
-				claim.Agreement = in.Receiver.Scope.Effective
-				claim.Phase = in.Receiver.Phase
-				claims = append(claims, claim)
-			}
-			limit = max(limit, item.Limit)
+			claim.Agreement = in.Receiver.Scope.Effective
+			claim.Phase = in.Receiver.Phase
+			claims = append(claims, claim)
 		}
+		limit = max(limit, item.Limit)
 	}
 	return claims, limit, nil
 }

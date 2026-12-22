@@ -371,7 +371,7 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	if err != nil {
 		return fmt.Errorf("resolve caller of step %s: %w", op.ID, err)
 	}
-	// A directly labelled step takes its epic's host. A step may name an epic no store holds, since steps carry no foreign key to epics, and
+	// A directly labeled step takes its epic's host. A step may name an epic no store holds, since steps carry no foreign key to epics, and
 	// such a step keeps its own host.
 	host := op.Host
 	if op.Epic != "" && !op.Delegated {

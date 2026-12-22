@@ -164,7 +164,7 @@ type BoundCheck struct {
 // implements, if any. An unmapped check can only match another unmapped
 // check. Either way the reporter must also seal the physical measurement.
 func (binding StageBinding) CompositionChecks(phase string) ([]BoundCheck, bool) {
-	if (binding.Stage != takeMainStage && binding.Stage != "integrate") || binding.Gate != "" ||
+	if (binding.Stage != takeMainStage && binding.Stage != integrateStage) || binding.Gate != "" ||
 		!binding.Scope.Required || !binding.AllowsCheckObservers(nil) || !slices.Contains(binding.Scope.Phases, phase) {
 		return nil, false
 	}
@@ -180,7 +180,7 @@ func (binding StageBinding) CompositionChecks(phase string) ([]BoundCheck, bool)
 func (binding StageBinding) validateChecks() error {
 	seen := names{}
 	for _, check := range binding.Checks {
-		if binding.Stage != takeMainStage && binding.Stage != "integrate" || binding.Gate != "" ||
+		if binding.Stage != takeMainStage && binding.Stage != integrateStage || binding.Gate != "" ||
 			!binding.Scope.Required || binding.Scope.AfterRelease || !seen.add(check.Name) ||
 			!slices.Contains(binding.Scope.Phases, check.Phase) || len(check.Argv) == 0 ||
 			check.Argv[0] == "" || check.Limit <= 0 {
@@ -259,12 +259,8 @@ func (policy StagePolicy) CanIntegrateClaims(pin *Pin) bool {
 	if !policy.IntegratedComparisons || pin == nil || pin.Overrides != nil {
 		return false
 	}
-	red, witness, green := TaskEvidenceBindings(policy.Bindings)
-	if !red || !witness || !green {
-		return false
-	}
 	var claim string
-	var release, fulfillment bool
+	covered := make(map[string]bool)
 	for _, b := range policy.Bindings {
 		switch b.Stage {
 		case TaskBaseline, TaskWitness, TaskCandidate:
@@ -273,15 +269,23 @@ func (policy StagePolicy) CanIntegrateClaims(pin *Pin) bool {
 				return false
 			}
 			claim = id
-		case "release", "fulfillment", "integrate", "take_main", "round":
-			if !b.Scope.Required || !slices.Contains(b.Scope.Phases, "claim") {
+		case releaseStage, fulfillmentStage, integrateStage, takeMainStage, "round":
+			if !b.requiresClaim() {
 				return false
 			}
-			release = release || b.Stage == "release"
-			fulfillment = fulfillment || b.Stage == "fulfillment"
+		}
+		covered[b.Stage] = true
+	}
+	for _, stage := range []string{TaskBaseline, TaskWitness, TaskCandidate, releaseStage, fulfillmentStage} {
+		if !covered[stage] {
+			return false
 		}
 	}
-	return release && fulfillment
+	return true
+}
+
+func (b StageBinding) requiresClaim() bool {
+	return b.Scope.Required && slices.Contains(b.Scope.Phases, "claim")
 }
 
 func (b StageBinding) onlyClaim(decl Declaration) string {
@@ -293,15 +297,21 @@ func (b StageBinding) onlyClaim(decl Declaration) string {
 		if !slices.Contains(ob.Scope.Phases, b.Scope.Phases[0]) {
 			continue
 		}
-		if id != "" || !ob.Scope.Required || ob.Scope.AfterRelease || !slices.Contains(ob.Scope.Phases, "claim") ||
-			len(ob.Witnesses) != 1 || ob.Witnesses[0].Artifact != "" ||
-			!slices.ContainsFunc(decl.Recipes, func(r Recipe) bool {
-				return r.ID == ob.Recipe && len(r.Members) == 1 && len(r.Members[0].Artifacts) == 0 &&
-					len(r.Discovery) == 1 && r.Discovery[0].Kind == "claim" && r.Discovery[0].Required
-			}) {
+		if id != "" || !ob.plainClaim(decl.Recipes) {
 			return ""
 		}
 		id = ob.ID
 	}
 	return id
+}
+
+func (ob Obligation) plainClaim(recipes []Recipe) bool {
+	if !ob.Scope.Required || ob.Scope.AfterRelease || !slices.Contains(ob.Scope.Phases, "claim") ||
+		len(ob.Witnesses) != 1 || ob.Witnesses[0].Artifact != "" {
+		return false
+	}
+	return slices.ContainsFunc(recipes, func(r Recipe) bool {
+		return r.ID == ob.Recipe && len(r.Members) == 1 && len(r.Members[0].Artifacts) == 0 &&
+			len(r.Discovery) == 1 && r.Discovery[0].Kind == "claim" && r.Discovery[0].Required
+	})
 }

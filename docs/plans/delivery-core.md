@@ -118,9 +118,48 @@ ORRERY_JOURNEY_PROOF=all go test -failfast -timeout 20m -parallel=2 -v -count=1 
 
 Run `scripts/test-journeys prove delivery-evidence` in the development shell to exercise both policy fixtures, their negative cases and the existing retries. Use the individual names `delivery-comparison` and `delivery-mixed` to compare successful delivery.
 
+### Moving a pinned claim to integrated assessment
+
+The project can keep all ten of its bindings. The controller recognizes the optional top-level setting `integrated_comparisons = true` in `.orrery/proof-stages.toml`. A directly assigned contribution with one linked Requirement and plain command receipts can use it when all three task assessments cover only the same mandatory claim reporter. Its task gate still runs. The integrated review gets the actual before and after evidence. The same typed assertions, witnesses and separate runs feed the project recipes on the assembled and delivered revisions. Authority and current receipt checks still apply. Other duties, independent samples, named artifacts and previous pins keep their original assessments.
+
+Deploy the reader before enabling the setting. An earlier daemon rejects the new TOML key. The controller commit therefore keeps the existing project file readable. Enable only after the operator confirms that all readers and any rollback version understand the setting. Keep each older pin with its work.
+
+The following private Journeys ran against the working tree based on `bf1b56488`. Each used real processes, PostgreSQL and Git, with scripted models. Compare the first row to the original fifteen-start mixed project. The two correction cases use the four-start integrated project. Elapsed time includes machine load and is a measurement only.
+
+| Journey | Starts | Prompt bytes | Discoveries | Recipes | Go tests | Collector starts | Seconds |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `delivery-comparison-pinned` | 6 | 44,651 | 16 | 6 | 16 | 4 | 36.77 |
+| `delivery-comparison-corrected` | 6 | 81,353 | 16 | 6 | 14 | 2 | 36.86 |
+| `delivery-comparison-corrected-moved` | 7 | 88,899 | 16 | 6 | 15 | 2 | 42.72 |
+
+The pinned project retains two independent task gate assessments besides the four starts of the integrated project. It measures the contribution at the base, on the solution, on the assembled candidate and at fulfillment. A skipped requirement cannot remove a mandatory task comparison. The new tests cover exact command counts, before and after reports, the approved candidate and private delivery.
+
+Both correction cases begin with a fabricated citation. Recovery authorizes a second review. That review has to address the indexed original finding using the actual receipt. The original Engineer and the blind question each start once. The release recipes run for each attempt and again at fulfillment. A target change additionally starts an integrator and checks the new merge. The new candidate needs its own approval.
+
+The first concurrent selection passed 13 of 14 Journeys. It included the four fleet scenarios, restarts, missing evidence, a refusal and both corrections. A controlled test held the fixture node between its first heartbeat becoming due and the controller receiving its health. The old barrier allowed a gate to observe missing readings. The new barrier waits for the report and checks the stored readings. The original six Warden prompts lacked wake reasons, so their exact triggers remain unknown. The mixed zero measurement reached its expected refusal but the daemon exceeded the cleanup deadline.
+
+The later two-way run at the working tree for `4505e36b8` passed both corrections, the pinned case and the zero-measurement refusal. Cleanup of the latter took 0.34 seconds. The earlier missed drain deadline remains unexplained. On a forced stop the supervisor now records the last recognized drain phase and step, without copying log bodies.
+
+Blind identification reads previous successful answers across retries of the same assignment. A failed or uncertain answer stays visible with its step and cause. Only an authorized new node attempt can replace it. Changed assignments, actors, base, solution, items, claims or policy inputs cannot silently inherit that answer. The review still binds the assembled candidate. A failing store control reproduced an unregistered retry being treated as authorized. The corrected store rejects missing and stale attempts.
+
+### One Engineer across two fleet members
+
+The paired Journey began with an out-of-root workspace refusal. The first corrected run on one member passed all 29 checks with a planning step. The two-member tests then exposed a host refusal, a contribution recorded on the wrong host and an early repeated handoff that stopped both contributors. A separate interruption test found the controller willing to reattach a live contributor after its Engineer's stop had committed. Each has a regression control.
+
+The working tree committed as `d1bb6d95a` ran `delivery-paired-delegated` concurrently with `delivery-comparison-pinned`. Both passed. Reproduce with `just journeys delivery-paired-delegated` and `just journeys delivery-comparison-pinned` in the development shell.
+
+| Journey | Checks | Starts | Prompt bytes | Discoveries | Recipes | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| Two contributors | 29 | 5 | 25,695 | 12 | 4 | 15.88 |
+| Integrated policy with task gates | 15 | 6 | 45,022 | 16 | 6 | 17.75 |
+
+The Director commissioned the Engineer directly. Two real joined worker processes in private host namespaces each wrote one repair. The test checks the process host, overlapping work, base revision, owned paths, returned commit, explicit Git fetch, both parents in published history and the behavior with each part separately and together. The Engineer's repository must lack each commit before transfer. One independent reviewer accepted the assembled result. No Planner, separate contributor judge, Warden or owner intervention ran. The private filesystem supplies Git transport between independent object stores. This exercises no live provider or public remote.
+
+Explicit Change labels keep the placement restriction. A contributor can request a member through normal placement and inherit the assignment for admission, pause and budget. Workspaces and transfer still have to be arranged by the Engineer. The controller checks open descendants before handoff and restores only those whose Engineer has not ended. The lookup follows indexed caller links without reading other steps’ prompts, results or verdicts.
+
 ### What still needs work
 
-* The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller still owns complex fan-out. Autonomous delegation by one Engineer across arbitrary fleet members is unproven.
-* The mixed project and Orrery still pin task stages. The direct comparison applies to multi-item engine captures on assigned Changes where the policy allows it. Before moving a project, map every required reporter, artifact, gate and independent sample to a surviving check. Still demonstrate a correction after a rejected integrated comparison, with retained useful work and invalidation when the target changes. Preserve existing pins.
-* Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The prompt requests dispositions for prior findings without enforcing a structured disposition per finding.
+* The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller can still orchestrate split work. Delegation now covers concurrent members with provisioned paths. Work across physical machines with separate filesystems requires a reachable Git transport and its own observation.
+* Activate the reviewed policy in a separate rollout after the reader is available. The pinned Journey tests a private project with the same claim and gate structure. A production rollout would require its own observation of the real project.
+* Receipt links describe work at their own revisions. Use the assembled review and delivered evidence for acceptance. Older unlabeled reviews do not automatically contribute findings. The reviewer must now supply an explicit indexed disposition for every prior finding in the brief.
 * This branch grew overall. Much of the added code exercises the new paths and their refusal cases. The removed work includes routine planner starts on direct assignments, unnecessary writer starts for eligible offers, predicted-output routing, routine recovery handoffs for clear defects, and duplicate repository path checks. Independent review and a cutover decision remain before production use.

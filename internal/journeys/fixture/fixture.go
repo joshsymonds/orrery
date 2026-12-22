@@ -177,12 +177,13 @@ func (w *World) firstHeartbeat(
 	driver *clock.Driver,
 	reported func(context.Context) error,
 ) error {
+	const nextHeartbeat = 2
 	var err error
 	if err = driver.AwaitWaitOf(ctx, fleetctl.HeartbeatInterval); err == nil {
 		err = driver.Advance(fleetctl.HeartbeatInterval)
 	}
 	if err == nil {
-		err = driver.AwaitWaitsOf(ctx, fleetctl.HeartbeatInterval, 2)
+		err = driver.AwaitWaitsOf(ctx, fleetctl.HeartbeatInterval, nextHeartbeat)
 	}
 	if err == nil {
 		err = reported(ctx)

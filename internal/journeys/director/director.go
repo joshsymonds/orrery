@@ -203,7 +203,7 @@ func greeting(id, repo string) *enginev1.EpicContract {
 		}},
 		Approach:   "Change the text greeting() returns in greeting.go from before to hello. " + greetingChecks,
 		Exclusions: []string{"Only edit greeting.go and greeting_test.go. Preserve TestGreeting."},
-		DoneGates:  []string{"check"},
+		DoneGates:  []string{greetingGate},
 		// Inherit both release steps and the postcondition from the pinned private project.
 	}
 	return c

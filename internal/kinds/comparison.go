@@ -49,14 +49,18 @@ func Comparisons(epic store.ChangeRow) ComparisonPlan {
 		}
 	}
 	for _, task := range epic.Tasks {
-		if task.Status != taskDone || !task.OrdinaryCaptures() {
-			continue
-		}
-		if plan.Required && PlainAssignment(task) || !plan.Required && len(task.AdditionalEvidence) > 0 {
+		if task.Status == taskDone && plan.includes(task) {
 			plan.Tasks = append(plan.Tasks, task)
 		}
 	}
 	return plan
+}
+
+func (plan ComparisonPlan) includes(task store.ChangeTask) bool {
+	if plan.Required {
+		return PlainAssignment(task)
+	}
+	return len(task.AdditionalEvidence) > 0 && task.OrdinaryCaptures()
 }
 
 // PlainAssignment describes the contribution whose evidence can be

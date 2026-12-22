@@ -8,6 +8,8 @@ import (
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
+const greetingGate = "check"
+
 // ProposeDefaultRoster leaves all reviewer assignments to the project's
 // defaults in both the agreement and the Change.
 func ProposeDefaultRoster(ctx context.Context, call Call, repo, host string, when time.Time) error {
@@ -122,7 +124,7 @@ func CommissionPaired(ctx context.Context, call Call, repo, host string, when ti
 					greetingTestPath,
 				},
 				TestChanges: []string{greetingTestPath},
-				Gate:        "check",
+				Gate:        greetingGate,
 			}
 		}
 		return c
@@ -153,8 +155,14 @@ func commissionedGreeting(id, repo string) *enginev1.EpicContract {
 	c := specification(id, repo)
 	if id == ChangeID {
 		c.Assignment = &enginev1.EngineerAssignment{
-			Writer: "implementer", WriterReason: "Single constant and CLI example with an existing named regression.",
-			Files: []string{"greeting.go", greetingTestPath}, TestChanges: []string{greetingTestPath}, Gate: "check",
+			Writer:       "implementer",
+			WriterReason: "Single constant and CLI example with an existing named regression.",
+			Files: []string{
+				"greeting.go",
+				greetingTestPath,
+			},
+			TestChanges: []string{greetingTestPath},
+			Gate:        greetingGate,
 		}
 	}
 	return c

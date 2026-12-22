@@ -22,6 +22,8 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys"
 )
 
+const fixtureSource = "fixture"
+
 const (
 	// notifyReady is the sd_notify(3) state orreryd sends once it serves.
 	notifyReady = "READY=1"
@@ -111,7 +113,7 @@ func (s *supervisor) close(ctx context.Context) error {
 	s.procs = nil
 	if culprit != "" {
 		s.rec.Emit(journeys.Event{
-			Source: "fixture", Kind: journeys.Cleanup, Name: culprit, Phase: "exit", Outcome: killed,
+			Source: fixtureSource, Kind: journeys.Cleanup, Name: culprit, Phase: "exit", Outcome: killed,
 		})
 	}
 	return errors.Join(errs...)
@@ -136,7 +138,7 @@ func (s *supervisor) recordDrain(p *proc) error {
 	}
 	last := phases[len(phases)-1]
 	s.rec.Emit(journeys.Event{
-		Source: "fixture", Kind: journeys.Cleanup, Name: p.name, Phase: "drain",
+		Source: fixtureSource, Kind: journeys.Cleanup, Name: p.name, Phase: "drain",
 		Outcome: fmt.Sprintf("%s%s %s", last[1], last[2], last[3]), Cause: p.startID,
 	})
 	return nil
@@ -177,7 +179,7 @@ func (s *supervisor) begin(ctx context.Context, dir string, l launch) (*proc, er
 func (s *supervisor) emit(p *proc, step, outcome string) string {
 	return s.rec.Emit(
 		journeys.Event{
-			Source:  "fixture",
+			Source:  fixtureSource,
 			Kind:    journeys.Process,
 			Name:    p.name,
 			Phase:   step,

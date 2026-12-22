@@ -51,7 +51,7 @@ func (f priorFinding) label() string {
 
 // indexFindings numbers every earlier finding from 1 in the order the brief gives them, and returns them in that
 // order. The caller's reviews are left as they were.
-func (brief *ReleaseBrief) indexFindings() []priorFinding {
+func indexFindings(brief *ReleaseBrief) []priorFinding {
 	var all []priorFinding
 	brief.PriorReviews = slices.Clone(brief.PriorReviews)
 	for i := range brief.PriorReviews {

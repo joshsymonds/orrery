@@ -20,6 +20,7 @@ import (
 )
 
 const fulfillmentStage = "fulfillment"
+const releaseStage = "release"
 
 // fulfillmentRetry is how long a failed read or attention write waits on the controller's clock before retry.
 const fulfillmentRetry = 5 * time.Second

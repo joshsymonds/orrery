@@ -371,11 +371,13 @@ func correctionOrdered(events []journeys.Event, moved bool) bool {
 	if err != nil || refused == "" {
 		return false
 	}
-	want, current := []string{correctionForged, correctionStopped, correctionResumed, correctionTold}, refused
+	want := []string{correctionForged, correctionStopped, correctionResumed, correctionTold,
+		correctionRetained, ordinaryReviewEvent, "combined", "publication"}
+	current := refused
 	if moved {
 		want = []string{
 			correctionForged, correctionStopped, "target-advanced", correctionResumed, correctionTold,
-			"merge-commit", "merge-checked",
+			"merge-commit", "merge-checked", correctionRetained, ordinaryReviewEvent, "combined", "publication",
 		}
 		current = movedHead(events, "merge-commit")
 		if current == refused || current != movedHead(events, "merge-checked") ||
@@ -383,7 +385,7 @@ func correctionOrdered(events []journeys.Event, moved bool) bool {
 			return false
 		}
 	}
-	want = append(want, correctionRetained, ordinaryReviewEvent, "combined", "publication")
+
 	var got []string
 	for _, e := range events {
 		switch e.Name {

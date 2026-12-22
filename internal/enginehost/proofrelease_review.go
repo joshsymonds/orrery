@@ -185,7 +185,7 @@ func (m ProofModel) ReviewRelease(
 	if err := m.bindRelease(brief, claims); err != nil {
 		return nil, err
 	}
-	prior := brief.indexFindings()
+	prior := indexFindings(&brief)
 	stepID, err := newSessionID()
 	if err != nil {
 		return nil, fmt.Errorf("allocate release review: %w", err)
