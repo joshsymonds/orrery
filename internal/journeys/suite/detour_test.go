@@ -23,11 +23,16 @@ import (
 type reportVariant string
 
 const (
-	detourHappy    reportVariant = "delivery-detour"
-	detourRequired reportVariant = "delivery-detour-required"
-	detourLong     reportVariant = "delivery-detour-long"
-	detourRestart  reportVariant = "delivery-detour-restart"
+	detourHappy         reportVariant = "delivery-detour"
+	detourDailyRequired reportVariant = "delivery-detour-daily-required"
+	detourRequired      reportVariant = "delivery-detour-required"
+	detourLong          reportVariant = "delivery-detour-long"
+	detourRestart       reportVariant = "delivery-detour-restart"
 )
+
+func (v reportVariant) ledgerRequired() bool {
+	return v == detourRequired || v == detourDailyRequired
+}
 
 type detour struct {
 	reportVariant
@@ -274,9 +279,9 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 	moveFact(t, "written-"+r.id, commit)
 	waitFor := ""
 	switch {
-	case w.reportVariant == detourRequired && r.id == "T4":
+	case w.ledgerRequired() && r.id == "T4":
 		waitFor = "composed-T3"
-	case w.reportVariant != detourRequired && r.id == "T3":
+	case !w.ledgerRequired() && r.id == "T3":
 		waitFor = "composed-T2"
 	}
 	if waitFor != "" {
@@ -311,7 +316,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			},
 		)
 		waitFor := "composed-T3"
-		if w.reportVariant == detourRequired {
+		if w.ledgerRequired() {
 			waitFor = "composed-T2"
 		}
 		if err := awaitReport(ctx, t, waitFor); err != nil {
@@ -322,8 +327,8 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			tasks[5].GetPlace() != "implement" {
 			return errors.New("consumer advanced during accounting repair")
 		}
-		if w.reportVariant == detourRequired && (tasks[2].GetStage() != "" || tasks[2].GetPlace() != "planned") {
-			return errors.New("weekly accounting consumer advanced before repair")
+		if w.ledgerRequired() && (tasks[2].GetStage() != "" || tasks[2].GetPlace() != "planned") {
+			return errors.New("ledger consumer advanced before repair")
 		}
 		t.rec.Emit(
 			journeys.Event{
@@ -350,7 +355,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		return err
 	}
 	deps := []string{"T5"}
-	if id == "T4" || id == "T3" && w.reportVariant == detourRequired {
+	if id == "T4" || id == "T3" && w.ledgerRequired() {
 		deps = append(deps, "T6")
 	} else if tasks[5].GetPlace() != "implement" || tasks[3].GetPlace() != "planned" || tasks[3].GetStage() != "" {
 		return errors.New("expected a held repair and untouched consumer")
@@ -364,17 +369,17 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 			return err
 		}
 	}
-	if id == "T4" && w.reportVariant == detourRequired {
-		weekly := movedHead(t.rec.Snapshot(), "written-T3")
-		if weekly == "" || tasks[2].GetPlace() != "integrated" {
-			return errors.New("missing revised weekly prerequisite")
+	if id == "T4" && w.ledgerRequired() {
+		ledger := movedHead(t.rec.Snapshot(), "written-T3")
+		if ledger == "" || tasks[2].GetPlace() != "integrated" {
+			return errors.New("missing revised ledger prerequisite")
 		}
-		if _, err := fanoutGit(t, "merge-base", "--is-ancestor", weekly, head); err != nil {
+		if _, err := fanoutGit(t, "merge-base", "--is-ancestor", ledger, head); err != nil {
 			return err
 		}
 	}
 	moveFact(t, "writing-"+id, head)
-	if w.reportVariant == detourRequired {
+	if w.ledgerRequired() {
 		return nil
 	}
 	if id == "T2" {

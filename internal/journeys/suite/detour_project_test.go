@@ -71,6 +71,14 @@ func render(entries []string) string { return report(entries).render() }`,
 	switch v {
 	case detourHappy, detourRestart:
 		// Both use the original fixture.
+	case detourDailyRequired:
+		// Keep T2 independent and T3 dependent, swapping which report they deliver.
+		tasks[0], tasks[1] = tasks[1], tasks[0]
+		tasks[0].id, tasks[1].id = "T2", "T3"
+		tasks[1].goal = "Render the daily ledger in order, counting a retried evening only once."
+		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
+func daily() string { return ledger([]string{"morning", "evening", "evening"}) }`
+		tasks[2].source = `func greeting() string { return ledger([]string{"hello","hello"}) }`
 	case detourRequired:
 		tasks[1].goal = "Render the weekly ledger in order, counting a retried Friday only once."
 		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
@@ -138,6 +146,9 @@ func (v reportVariant) project() *delivery {
 	if v == detourRequired {
 		d.prompt += " The weekly ledger also receives a duplicate Friday which must appear only once."
 	}
+	if v == detourDailyRequired {
+		d.prompt += " The daily ledger also receives a duplicate evening which must appear only once."
+	}
 	if v == detourLong {
 		d.prompt += " Check every possible 18-entry history over two delivery IDs."
 	}
@@ -189,9 +200,9 @@ func (v reportVariant) plan() ([]byte, error) {
 	for _, r := range v.assignments()[:3] {
 		task := r.assignment()
 		task.DependsOn = []string{parent.Title}
-		if v == detourRequired && r.id == "T4" {
-			// The initial plan puts the shared ledger helper in daily.
-			// Recovery discovers that weekly needs the same behavior.
+		if v.ledgerRequired() && r.id == "T4" {
+			// The initial plan puts the shared ledger helper in T2.
+			// Recovery discovers that T3 needs the same behavior.
 			task.DependsOn = []string{tasks[1].Title}
 		}
 		tasks = append(tasks, task)
@@ -219,7 +230,7 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 		})
 	}
 	deps := []reportDependent{{2, []int{1}}, {3, []int{1}}}
-	if v == detourRequired {
+	if v.ledgerRequired() {
 		deps[1].Children = []int{1, 2}
 	}
 	args, err := json.Marshal(map[string]any{
@@ -229,10 +240,10 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 		return nil, err
 	}
 	actions := []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}}
-	if v == detourRequired {
+	if v.ledgerRequired() {
 		actions = append(actions, planner.EngineAction{
 			Kind: "revise_dependencies", Args: `{"task":4,"depends_on":[3]}`,
-			Reason: "Weekly provides the ledger helper for greeting. Daily does not need it.",
+			Reason: "T3 provides the ledger helper for greeting. T2 does not need it.",
 		})
 	}
 	return json.Marshal(map[string]any{

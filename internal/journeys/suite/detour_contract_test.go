@@ -106,6 +106,9 @@ func TestDeliveryDetourAccountingDependency(t *testing.T) {
 	run(selection, []string{"TestDaily", "TestWeekly", "TestReport"}, []string{"TestAccounting", "TestGreeting"})
 	apply(detourRequired.assignments()[1])
 	run("^TestWeekly$", nil, []string{"TestWeekly"})
+	apply(tasks[1])
+	apply(detourDailyRequired.assignments()[1])
+	run("^TestDaily$", nil, []string{"TestDaily"})
 	apply(tasks[4])
 	run(
 		selection,

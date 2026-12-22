@@ -29,7 +29,7 @@ func (w *detour) observeBehaviors(ctx context.Context, rec journeys.Recorder, ti
 	}
 	events := rec.Snapshot()
 	order := []string{"T5", "T2", "T3", "T6", "T4"}
-	if w.reportVariant == detourRequired {
+	if w.ledgerRequired() {
 		order[2], order[3] = order[3], order[2]
 	}
 	rows := strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -70,8 +70,11 @@ func reportObservation(commit string, got released.ReportBehavior) journeys.Even
 	}
 }
 
-func demonstratedBehaviors(events []journeys.Event) bool {
+func (v reportVariant) demonstratedBehaviors(events []journeys.Event) bool {
 	want := []string{"neither", "daily", "daily", "daily", "both"}
+	if v == detourDailyRequired {
+		want[1], want[2] = "neither", "neither"
+	}
 	seen := make(map[string]bool)
 	var last string
 	for _, e := range events {
@@ -97,7 +100,7 @@ func TestDetourRejectsFalseProgress(t *testing.T) {
 	for i, id := range []string{"1", "2", "3", "4", "5"} {
 		events = append(events, reportObservation(fanoutCommit(id), released.ReportBehavior{Daily: i > 0, Greeting: i == 4}))
 	}
-	if !demonstratedBehaviors(events) {
+	if !detourHappy.demonstratedBehaviors(events) || detourDailyRequired.demonstratedBehaviors(events) {
 		t.Fatal("missing observed progression")
 	}
 	for _, change := range []func([]journeys.Event){
@@ -111,7 +114,7 @@ func TestDetourRejectsFalseProgress(t *testing.T) {
 	} {
 		bad := append([]journeys.Event(nil), events...)
 		change(bad)
-		if demonstratedBehaviors(bad) {
+		if detourHappy.demonstratedBehaviors(bad) {
 			t.Errorf("accepted false progress: %v", bad)
 		}
 	}

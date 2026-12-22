@@ -211,7 +211,7 @@ func (v reportVariant) reportWork(events []journeys.Event) bool {
 		b["director/orrery"]--
 	}
 	wantActions := 1
-	if v == detourRequired {
+	if v.ledgerRequired() {
 		wantActions++
 		b["implementer/git"] += 2
 	}
@@ -260,7 +260,7 @@ func (v reportVariant) reportsOverlap(events []journeys.Event) bool {
 		return false
 	}
 	ids := []string{"T2"}
-	if v != detourRequired {
+	if !v.ledgerRequired() {
 		if !reportOrder(events, "written-T5", "writing-T3", "written-T2") ||
 			!reportOrder(events, "writing-T2", "written-T3", "composed-T3", "repair-released") ||
 			!reportOrder(events, "writing-T3", "written-T3") ||
@@ -302,7 +302,7 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
 			check(events),
-			journeys.Check{Name: "demonstrated-behaviors", Pass: demonstratedBehaviors(events)},
+			journeys.Check{Name: "demonstrated-behaviors", Pass: w.demonstratedBehaviors(events)},
 			journeys.Check{Name: "recovery-progress", Pass: reportOrder(events, "report-recovery", "repair-held")},
 			journeys.Check{Name: "report-overlap", Pass: w.reportsOverlap(events)},
 			journeys.Check{
@@ -347,7 +347,7 @@ func (w *detour) checkReports(sc journeys.Scenario) journeys.Scenario {
 
 func (v reportVariant) control(events []journeys.Event) bool {
 	switch v {
-	case detourRequired:
+	case detourRequired, detourDailyRequired:
 		return reportOrder(
 			events,
 			"written-T6",
