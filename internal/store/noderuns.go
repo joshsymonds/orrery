@@ -121,9 +121,13 @@ func nodeRunOf(run sqlcgen.EpicNodeRun) NodeRun {
 // not added, so a repeat changes nothing.
 func (s *Store) StartNodes(ctx context.Context, epic string, runs []NodeRun, trigger *NodeTrigger, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if len(runs) == 1 && runs[0].Task == 1 && runs[0].Kind == "build" {
-			if blocked, err := queries.AssignmentStartBlocked(ctx, epic); err != nil || blocked {
-				return err
+		if len(runs) == 1 && runs[0].Task == 1 {
+			blocked, err := queries.AssignmentStartBlocked(ctx, epic)
+			if err != nil {
+				return fmt.Errorf("check initial assignment of %s: %w", epic, err)
+			}
+			if blocked {
+				return nil
 			}
 		}
 		if err := insertNodeRuns(ctx, queries, epic, runs, at); err != nil {

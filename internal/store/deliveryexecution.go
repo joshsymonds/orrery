@@ -99,9 +99,9 @@ func insertExecution(
 	change *v1.DeliveryChange,
 	revision int64,
 ) error {
-	spec, err := DeliverySpecification(change)
-	if err != nil {
-		return err
+	spec, specErr := DeliverySpecification(change)
+	if specErr != nil {
+		return specErr
 	}
 	if err := validateExecution(row, change, spec); err != nil {
 		return err

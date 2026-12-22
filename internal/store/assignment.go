@@ -179,7 +179,7 @@ func refreshUnstartedAssignment(
 ) error {
 	stored, err := sqlcgen.New(db).ListEpicRequirements(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("read assignment requirements of %s: %w", id, err)
 	}
 	requirements, err := convertInOrder(stored, requirementOf)
 	if err != nil {

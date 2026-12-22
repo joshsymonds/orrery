@@ -285,10 +285,21 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)
 	}
+	return m.askBound(ctx, judgment, instruction, fields, detail, replay)
+}
+
+func (m ProofModel) askBound(
+	ctx context.Context,
+	judgment proof.Judgment,
+	instruction, fields string,
+	detail []byte,
+	replay answerReplay,
+) (proofAnswer, error) {
+	var zero proofAnswer
 	var stale string
 	for {
 		if err := ctx.Err(); err != nil {
-			return zero, err
+			return zero, fmt.Errorf("prepare proof judge: %w", err)
 		}
 		question, existing, err := m.question(ctx, judgment, instruction, fields, detail, replay)
 		if err != nil {
@@ -315,7 +326,7 @@ func (m ProofModel) ask(
 		}
 		start.Prompt += fmt.Sprintf(
 			"\nRequest %s\nCitations %q\nEvidence %s",
-			judgeRequest(req),
+			judgeRequest(judgment.Request),
 			citationIDs(judgment),
 			detail,
 		)

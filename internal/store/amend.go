@@ -790,11 +790,7 @@ func applyAmendment(
 		}); err != nil {
 			return fmt.Errorf("apply amendment %d of epic %s: %w", amendment.Seq, amendment.Epic, err)
 		}
-		if head.Phase == PhaseHeld && amendment.Amender == AmenderOrreryd {
-			// The revised agreement supplies the first work. There is no earlier work to replan.
-			return nil
-		}
-		return finishAmendment(ctx, queries, amendment, outcome, at)
+		return finishAmendment(ctx, queries, amendment, outcome, at, head.Phase == PhaseHeld)
 	}
 	green, repro := amendmentGreenIDs(amendment, 0)
 	if _, err = queries.CaptureEpicAmendment(ctx, sqlcgen.CaptureEpicAmendmentParams{
@@ -1035,7 +1031,7 @@ func applyCaptured(
 	}); err != nil {
 		return fmt.Errorf("apply amendment %d of epic %s: %w", amendment.Seq, amendment.Epic, err)
 	}
-	return finishAmendment(ctx, queries, amendment, outcome, at)
+	return finishAmendment(ctx, queries, amendment, outcome, at, false)
 }
 
 // greenOutcome returns the outcome of the green run and reproduction of a capturing amendment, as its trigger's cause
@@ -1080,9 +1076,10 @@ func greenOutcome(amendment EvidenceAmendment, green EvidenceRun, repro NodeChec
 // or by a conversation also adds a tell with the same text, which tells the owner of it. A recapture (Recaptured) adds
 // neither: its item is the one the planner planned on, and the plan's next pass reads its green.
 func finishAmendment(
-	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, outcome string, at time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, outcome string, at time.Time, held bool,
 ) error {
-	if Recaptured(amendment) {
+	// A held revision updates the first work. There is nothing to replan.
+	if Recaptured(amendment) || held && amendment.Amender == AmenderOrreryd {
 		return nil
 	}
 	cause := fmt.Sprintf("evidence of %s amended by the %s (A%d): %s", amendment.Requirement, amendment.Amender,
