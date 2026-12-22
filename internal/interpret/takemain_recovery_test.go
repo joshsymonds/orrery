@@ -71,12 +71,13 @@ func (s cutStore) TakeMainProof(_ context.Context, spec proof.ActivationSpec) (p
 // frozenStages keeps the first registration of the merge and refuses any other for the same attempt, as the store does.
 type frozenStages struct {
 	proof.UnavailableStages
-	pin     *proof.Pin
-	policy  *proof.StagePin
-	spec    proof.ActivationSpec
-	key     proof.StageKey
-	refused int
-	failed  bool
+	pin      *proof.Pin
+	policy   *proof.StagePin
+	spec     proof.ActivationSpec
+	key      proof.StageKey
+	refused  int
+	prepared int
+	failed   bool
 }
 
 func newFrozenStages(t *testing.T, w takeWorld) *frozenStages {
@@ -110,6 +111,7 @@ func (f *frozenStages) PrepareStage(
 		f.refused++
 		return proof.StageKey{}, store.ErrStageRegistrationConflict
 	}
+	f.prepared++
 	return key, nil
 }
 
@@ -334,10 +336,14 @@ func TestTakeMainRecoversWithItsRecordedProof(t *testing.T) {
 	t.Parallel()
 	w := provedCut(t)
 	held := w.stages.key
+	prepared := w.stages.prepared
 	w.accept(3, w.stored, w.commit(w.stored, "c.go", "three\n"))
 	w.runner.passDrivesOf(t.Context(), epicOf(t, w.s))
 	if w.logs.Len() != 0 {
 		t.Fatalf("recovery logged an error: %s", w.logs)
+	}
+	if w.stages.prepared != prepared {
+		t.Error("recovery drove the recorded proof again")
 	}
 	if w.stages.refused != 1 || w.stages.key != held {
 		t.Fatalf("%d registrations refused, want the changed inputs refused once", w.stages.refused)
