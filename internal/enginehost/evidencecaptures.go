@@ -152,7 +152,8 @@ type Captures struct {
 	cancels map[string]context.CancelCauseFunc
 	drives  sync.WaitGroup
 	// shut is closed by Close. The end of a capture the warden cancelled is recorded and settled under a context that
-	// ends with it (see endContext), since the warden's cancel has already ended the drive's own context.
+	// ends with it (see endContext), since the warden's cancel has already ended the drive's own context. It also ends the
+	// worktree removals that go on after a drive's context has ended.
 	shut chan struct{}
 }
 
@@ -179,6 +180,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		hosts = hostexec.LocalHosts()
 	}
 	turns := newCaptureTurns()
+	shut := make(chan struct{})
 	return &Captures{
 		store:      cfg.Store,
 		steps:      cfg.Steps,
@@ -193,6 +195,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			gateScope:    cfg.GateScope,
 			blobs:        evidenceBlobs{dir: captureBlobsDir(cfg.StateDir)},
 			turns:        turns,
+			closing:      shut,
 			ledger:       cfg.Store,
 			load:         cfg.HostLoad,
 			live:         cfg.Live,
@@ -208,7 +211,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 		now:      now,
 		logger:   logger,
 		cancels:  map[string]context.CancelCauseFunc{},
-		shut:     make(chan struct{}),
+		shut:     shut,
 	}
 }
 
@@ -718,12 +721,10 @@ func (c *Captures) resumeTurn(
 ) {
 	own := filepath.Join(c.captures.worktrees, capture.ID)
 	if capture.Grant == "" {
-		if clearErr := clearUnlaunchedWorktree(
-			context.WithoutCancel(ctx),
-			host,
-			key.repository,
-			own,
-		); clearErr != nil {
+		clearCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), c.shut)
+		clearErr := clearUnlaunchedWorktree(clearCtx, host, key.repository, own)
+		cancel()
+		if clearErr != nil {
 			c.turns.leave(key, entry)
 			c.logger.WarnContext(ctx, "clear worktree of unlaunched capture", "capture", capture.ID, "err", clearErr)
 			return
@@ -979,7 +980,8 @@ func endedCapture(capture store.Capture, end store.EvidenceCapture) store.Captur
 
 // settleAndRecord settles the briefs of capture, retires the worktree it ran in (see retireWorktree), then records the end of
 // the capture's pending work, which the step that asked for it waits on until the caller-event pass tells it (see
-// CaptureWorkKind). Briefs that cannot be settled leave the capture unrecorded, for a restart's Resume to settle and record.
+// CaptureWorkKind). Briefs that cannot be settled leave the capture unrecorded, for a restart's Resume to settle and record,
+// and so does a worktree that Close kept from being retired, so the restart retires it.
 // The end is recorded once the store takes it, which is retried while the store refuses it, until ctx ends.
 func (c *Captures) settleAndRecord(ctx context.Context, capture store.Capture) {
 	if c.briefs != nil {
@@ -995,7 +997,10 @@ func (c *Captures) settleAndRecord(ctx context.Context, capture store.Capture) {
 			return
 		}
 	}
-	c.retireWorktree(ctx, capture)
+	if !c.retireWorktree(ctx, capture) {
+		c.logger.InfoContext(ctx, "capture work end left for a restart, which retires its worktree", "capture", capture.ID)
+		return
+	}
 	err := c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {
 		return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, capture.Ended)
 	})
@@ -1171,6 +1176,8 @@ func (c *Captures) finishRetiredProof(
 		return
 	}
 	ended := endedCapture(capture, end)
+	// The work end is recorded even when Close cut the retirement: a restart only records the work end of such a capture (see
+	// recordRetiredWorkEnd), and would not retire its worktree.
 	c.retireWorktree(ctx, ended)
 	err = c.retry(ctx, "capture work end", capture.ID, func(storeCtx context.Context) error {
 		return c.store.RecordWorkEnd(storeCtx, captureKindName, capture.ID, ended.Ended)

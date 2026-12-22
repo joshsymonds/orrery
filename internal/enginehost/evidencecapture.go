@@ -56,8 +56,11 @@ type evidenceCapture struct {
 	// judges none.
 	lost *MachineLoss
 	// turns serializes the adds and removals of the worktrees the captures share (see captureTurns).
-	turns  *captureTurns
-	logger *slog.Logger
+	turns *captureTurns
+	// closing closes when the Captures close, which ends the removal of a capture's own worktree (see endAt). A nil closing
+	// never closes.
+	closing <-chan struct{}
+	logger  *slog.Logger
 	// hosts resolves the names a capture's gate that a ruling moves is moved to, and roots holds the roots of each of
 	// those hosts (see gateMoveReady).
 	hosts hostexec.Hosts
@@ -382,7 +385,8 @@ func (c evidenceCapture) end(
 }
 
 // endAt ends a capture whose gate ran in worktree, the worktree of repo, as end does. When own is set, the worktree is one of its
-// own, which only that capture uses, as readopt runs one, so it is removed too. A failure to remove it is added to NotCaptured.
+// own, which only that capture uses, as readopt runs one, so it is removed too. A failure to remove it is added to NotCaptured,
+// and so is a removal the Captures' Close ended, which is not known to have been carried out.
 func (c evidenceCapture) endAt(
 	ctx context.Context,
 	repo, worktree string,
@@ -395,7 +399,9 @@ func (c evidenceCapture) endAt(
 	if !own {
 		return capture
 	}
-	return captureFinished(capture, removeStepWorktree(context.WithoutCancel(ctx), c.hostOf(), repo, worktree))
+	removeCtx, cancel := cancelOnClose(context.WithoutCancel(ctx), c.closing)
+	defer cancel()
+	return captureFinished(capture, removeStepWorktree(removeCtx, c.hostOf(), repo, worktree))
 }
 
 // keepLog stores one of the capture's output tails as a log blob and returns its hash and size. An empty tail stores no
