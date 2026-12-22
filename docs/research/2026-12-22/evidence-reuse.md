@@ -47,7 +47,7 @@ Additional controls rejected a prior pass contradicted while a verifier held its
 
 The final focused run used `55dd4e201` with the report in progress. All six scenarios below passed together, including all three earlier failures. The 97 checks include 30 for delivery policy, 19 for the blocked repair and 8 for fleet stall detection. This was a targeted rerun. The full suite has not been rerun on that revision. Preflight, the focused PostgreSQL and engine controls, and the reporter and Journey harness tests passed.
 
-The original private reports are on Vermissian under `~/.local/state/orrery-direct/evidence-ledger-ae8faae2a/lead/`. Compare `journeys.3BXTRXMM` with `journeys.TLGt7XoD`. See `baseline-stall.log`, `held-red.log`, `stale-red.log`, `history-red.log`, `ledger-controls.log` and `ledger-preflight.log` for the controls.
+The original private reports are on Vermissian under `~/.local/state/orrery-direct/evidence-ledger-ae8faae2a/lead/`. Compare `journeys.3BXTRXMM/` with `journeys.TLGt7XoD/`. See `baseline-stall.log`, `held-red.log`, `stale-red.log`, `history-red.log`, `ledger-controls.log` and `ledger-preflight.log` for the controls.
 
 Run from the rebuild checkout in the development shell. Keep the Journey output directory private.
 
