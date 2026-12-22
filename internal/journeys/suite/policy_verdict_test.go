@@ -349,3 +349,17 @@ func TestDeliveryPolicyStageRecipes(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryPolicyRetry(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("case-delivery-policy-retry", true)
+	if err != nil || len(cases) != 1 {
+		t.Fatalf("missing full policy recovery: %v", err)
+	}
+	for _, name := range []string{"retry-decision", "go-test-invocations", "task-stages", "default-reviewers",
+		"delivery-work", "release-credits", "publication"} {
+		if !slices.Contains(cases[0].Required, name) {
+			t.Errorf("missing retry check %s", name)
+		}
+	}
+}
