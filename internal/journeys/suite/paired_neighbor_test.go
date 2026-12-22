@@ -126,7 +126,7 @@ func (w *pairedNeighbor) changed(p pairedPart) map[string]string {
 
 func (w *pairedNeighbor) write(ctx context.Context, t *turn) ([]byte, error) {
 	m := regressionTask.FindStringSubmatch(t.Prompt)
-	i := slices.IndexFunc(neighborParts(), func(p pairedPart) bool { return m != nil && p.task == m[1] })
+	i := slices.IndexFunc(neighborParts(), func(p pairedPart) bool { return len(m) > 1 && p.task == m[1] })
 	if i < 0 {
 		return nil, errors.New("unexpected author")
 	}
