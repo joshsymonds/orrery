@@ -346,6 +346,7 @@ func TestTakeMainRecoversWithItsRecordedProof(t *testing.T) {
 		t.Errorf("take main output = %q, want the recorded proof %s", run.Output, held.Key())
 	}
 	w.requireRecovered()
+	w.accept(4, w.stored, w.commit(w.stored, "d.go", "four\n"))
 	w.pass()
 	if got := resultBaseOf(t, runAt(t, w.s, integrateNextBatch)); got != w.merge {
 		t.Errorf("the sibling composed on %s, want the merge %s", got, w.merge)
@@ -360,8 +361,8 @@ func TestTakeMainRecoveryRefusesFailedRecordedProof(t *testing.T) {
 	w.stages.failed = true
 	w.accept(3, w.stored, w.commit(w.stored, "c.go", "three\n"))
 	w.runner.passDrivesOf(t.Context(), epicOf(t, w.s))
-	if !strings.Contains(w.logs.String(), store.ErrStageRegistrationConflict.Error()) {
-		t.Errorf("log = %q, want the refused registration", w.logs)
+	if !strings.Contains(w.logs.String(), "without passing proof") {
+		t.Errorf("log = %q, want the recorded proof named as not passing", w.logs)
 	}
 	epic := epicOf(t, w.s)
 	if run := w.took(); run.State != store.NodeRunning || epic.StoredBase != w.stored || epic.Base != w.base {
