@@ -61,14 +61,13 @@ func correctedRecords(first, second string) (rejected, final *v1.DeliveryRecord)
 		Contract: director.ContractID, State: "fulfilled", Snapshot: "new", Judgment: "same", Version: 1,
 		OwnerVersion: 1, AcceptedPlan: 1,
 		Decisions: correctedDecisions(append(begun, [2]string{"director", "plan"}, [2]string{"judge", "judge"})...),
-		Plan: &v1.DeliveryPlan{Revision: 2, Changes: []*v1.DeliveryChange{greeting, farewell, {
+		Plan: &v1.DeliveryPlan{Revision: 2, Changes: []*v1.DeliveryChange{{
 			Id: director.CorrectiveChangeID, ReleasedRevision: second, AuthorizedVersion: 1, AuthorizedPlan: 2,
 		}}},
 		Requirements: []*v1.DeliveryRequirement{
-			correctedRequirement("R1", director.ChangeID, "holds",
-				correctedProofOf("greeting", director.ChangeID, "observation", first, 2)),
+			correctedRequirement("R1", director.CorrectiveChangeID, "holds",
+				correctedProofOf("greeting", director.CorrectiveChangeID, "interaction", second, 2)),
 			correctedRequirement("R2", director.CorrectiveChangeID, "holds",
-				correctedProofOf("farewell", director.JointChangeID, "observation", first, 2),
 				correctedProofOf("correction", director.CorrectiveChangeID, "interaction", second, 2)),
 		},
 	}
@@ -100,19 +99,19 @@ func TestCorrectedCombination(t *testing.T) {
 		"still rejected":          func(r *v1.DeliveryRecord) { r.State = "needs_work" },
 		"first Plan":              func(r *v1.DeliveryRecord) { r.Plan.Revision = 1 },
 		"new owner agreement":     func(r *v1.DeliveryRecord) { r.OwnerVersion = 2 },
-		"changed authority":       func(r *v1.DeliveryRecord) { r.Plan.Changes[1].AuthorizedPlan = 2 },
-		"shipped Change dropped":  func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[1:] },
-		"correction not released": func(r *v1.DeliveryRecord) { r.Plan.Changes[2].ReleasedRevision = "" },
+		"changed authority":       func(r *v1.DeliveryRecord) { r.Plan.Changes[0].AuthorizedPlan = 1 },
+		"no successor":  func(r *v1.DeliveryRecord) { r.Plan.Changes = r.Plan.Changes[1:] },
+		"correction not released": func(r *v1.DeliveryRecord) { r.Plan.Changes[0].ReleasedRevision = "" },
 		"old owner":               func(r *v1.DeliveryRecord) { r.Requirements[1].Owner = director.JointChangeID },
 		"no citation":             func(r *v1.DeliveryRecord) { r.Requirements[0].Verdict.Runs = nil },
-		"unknown run":             func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict.Runs[1] = "other" },
+		"unknown run":             func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict.Runs[0] = "other" },
 		"correction uncited":      func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict.Runs = []string{"farewell"} },
-		"contributor uncited":     func(r *v1.DeliveryRecord) { r.Requirements[1].Verdict.Runs = []string{"correction"} },
+		"old greeting":func(r *v1.DeliveryRecord){r.Requirements[0].Evidence[0].Revision=wakeMerge},
 		"proof of the first Plan": func(r *v1.DeliveryRecord) { r.Requirements[0].Evidence[0].Plan = 1 },
-		"inapplicable proof":      func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[1].Applicable = false },
+		"inapplicable proof":      func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Applicable = false },
 		"failing proof":           func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Verdict = "fails" },
-		"proof of the defect":     func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[1].Revision = wakeMerge },
-		"no interaction":          func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[1].Phase = "observation" },
+		"proof of the defect":     func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Revision = wakeMerge },
+		"no interaction":          func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Phase = "observation" },
 	} {
 		_, r := correctedRecords(wakeMerge, wakeCandidate)
 		change(r)
