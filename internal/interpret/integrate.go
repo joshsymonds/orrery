@@ -20,10 +20,12 @@ import (
 // batch composed on, the candidate it made, the tasks that became commits and the tasks left out, each with its reason,
 // and how it checked its tasks' migrations, nil when its project declares none. Verification is the batch's
 // verification choice once it is recorded, and RoundVerifications the choice of each task integrator round's merged
-// commit that has one, which the integrate kind reads before it runs any Done gate (see verify).
+// commit that has one, which the integrate kind reads before it runs any Done gate (see verify). Joined is the revision of
+// the failed batch the base merges with the stored base (joinedBatch), "" when the base is no such merge.
 type batchResult struct {
 	RoundProofs        []string                  `json:"roundProofs,omitempty"`
 	Base               string                    `json:"base"`
+	Joined             string                    `json:"joined,omitempty"`
 	Candidate          string                    `json:"candidate"`
 	Composed           []batchCommit             `json:"composed"`
 	LeftOut            []batchLeftOut            `json:"leftOut"`
@@ -115,7 +117,11 @@ func (r *Runner) prepareBatch(ctx context.Context, epic store.ChangeRow, act Act
 		return fmt.Errorf("compose batch of node %s: %w", act.Path, err)
 	}
 	result.LeftOut = append(result.LeftOut, collided...)
-	encoded, err := encodeBatch(result, checked)
+	joined, err := joinedBatch(ctx, host, epic, runs, base)
+	if err != nil {
+		return err
+	}
+	encoded, err := encodeBatch(result, checked, joined)
 	if err != nil {
 		return fmt.Errorf("encode batch of node %s: %w", act.Path, err)
 	}
@@ -150,6 +156,34 @@ func batchBase(ctx context.Context, host hostexec.Host, epic store.ChangeRow) (s
 		return epic.StoredBase, nil
 	}
 	return joined, nil
+}
+
+// joinedBatch returns the revision of the newest failed batch among runs whose work base holds and the stored base of
+// epic does not, when base is a merge of the two (compose.Join) and so no batch's own revision. It returns "" for any
+// other base. The batch composed on base records it, so the work below the merge is still found by run
+// (kinds.IncompleteGroups).
+func joinedBatch(
+	ctx context.Context, host hostexec.Host, epic store.ChangeRow, runs []store.NodeRun, base string,
+) (string, error) {
+	if base == epic.StoredBase {
+		return "", nil
+	}
+	out, err := gitOutput(ctx, host, epic.Repository, "rev-list", "--topo-order", base, "^"+epic.StoredBase)
+	if err != nil {
+		return "", fmt.Errorf("list the work of batch base %s above the stored base %s: %w", base, epic.StoredBase, err)
+	}
+	for commit := range strings.FieldsSeq(out) {
+		if slices.ContainsFunc(runs, func(run store.NodeRun) bool {
+			return run.Kind == kindIntegrate && run.Revision == commit && run.State == store.NodeEnded &&
+				run.Outcome == outcomeFailed
+		}) {
+			if commit == base {
+				return "", nil
+			}
+			return commit, nil
+		}
+	}
+	return "", nil
 }
 
 // strandedTasks returns, in seq order, the done tasks of epic whose work a failed batch composed and base does not
@@ -382,11 +416,12 @@ func candidateRef(epic store.ChangeRow, run store.NodeRun) string {
 	return fmt.Sprintf("refs/orrery/%s/candidate/%s-%d", build.Slug(epic.ID), run.ID, run.Attempt)
 }
 
-// encodeBatch returns result, with checked, how the batch checked its tasks' migrations, as the JSON an integrate run
-// claims its batch with. Its lists are never null, and a check with no directory is left out.
-func encodeBatch(result compose.Result, checked batchMigrations) (string, error) {
+// encodeBatch returns result, with checked, how the batch checked its tasks' migrations, and joined, the failed batch its
+// base merges (joinedBatch), as the JSON an integrate run claims its batch with. Its lists are never null, and a check
+// with no directory is left out.
+func encodeBatch(result compose.Result, checked batchMigrations, joined string) (string, error) {
 	out := batchResult{
-		Base: result.Base, Candidate: result.Candidate,
+		Base: result.Base, Joined: joined, Candidate: result.Candidate,
 		Composed: make([]batchCommit, 0, len(result.Composed)),
 		LeftOut:  make([]batchLeftOut, 0, len(result.LeftOut)),
 	}
@@ -415,8 +450,9 @@ func composedRound(result string, seq int64, commit string, reports ...string) (
 		return "", fmt.Errorf("integrate result does not decode: %w", err)
 	}
 	out := batchResult{
-		Base: batch.Base, Candidate: batch.Candidate, RoundProofs: append(batch.RoundProofs, reports...),
-		Composed:   slices.Concat(batch.Composed, []batchCommit{{Task: seq, Commit: commit}}),
+		Base: batch.Base, Joined: batch.Joined, Candidate: batch.Candidate,
+		RoundProofs: append(batch.RoundProofs, reports...),
+		Composed:    slices.Concat(batch.Composed, []batchCommit{{Task: seq, Commit: commit}}),
 		LeftOut:    make([]batchLeftOut, 0, len(batch.LeftOut)),
 		Migrations: batch.Migrations, Verification: batch.Verification, RoundVerifications: batch.RoundVerifications,
 	}

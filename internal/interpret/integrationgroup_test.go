@@ -243,8 +243,8 @@ func TestIntegrationGroupConflictLeavesNoHalfCandidate(t *testing.T) {
 }
 
 // jointOnMovedBase fails the batch of the pair T1 and T2, moves the stored base under its candidate with a clean
-// take_main, and starts the batch of unrelated T3 on the merge of the two. T2 is then sent back while T3's gate runs.
-// It returns the world, T1's contribution and T2's.
+// take_main, and starts the batch of unrelated T3 on the merge of the two, whose gate runs. It returns the world, T1's
+// contribution and T2's.
 func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
 	t.Helper()
 	w := newTakeWorld(t)
@@ -276,14 +276,31 @@ func jointOnMovedBase(t *testing.T) (takeWorld, string, string) {
 	if !w.holds(w.candidate("plan/S3/integrate"), joined) {
 		t.Fatal("T3's batch does not build on the joined candidate")
 	}
-	w.kick()
-	w.carryOut(w.actionTurn(store.EpicActionInput{Kind: store.ActionSendBack, Task: 2, Reason: "b.go is wrong"}))
 	return w, first, bad
 }
 
+// sendBackPeer sends T2 back while other work of the epic runs.
+func (w *integrateWorld) sendBackPeer() {
+	w.t.Helper()
+	w.kick()
+	w.carryOut(w.actionTurn(store.EpicActionInput{Kind: store.ActionSendBack, Task: 2, Reason: "b.go is wrong"}))
+}
+
+// TestIntegrationGroupLandsWholeUnderAMovedBase: a merged candidate that still holds the whole pair lands it with the
+// unrelated work composed on it.
+func TestIntegrationGroupLandsWholeUnderAMovedBase(t *testing.T) {
+	t.Parallel()
+	w, first, second := jointOnMovedBase(t)
+	w.green("plan/S3/integrate")
+	landed := w.requireAdvanced("plan/S3/integrate")
+	if !w.holds(landed, first) || !w.holds(landed, second) {
+		t.Error("the branch lacks a contribution of the pair")
+	}
+}
+
 // TestIntegrationGroupSentBackUnderAMovedBase: whatever the gate of unrelated work on a merged candidate says, a peer
-// sent back meanwhile keeps that candidate from advancing and from being built on. The unrelated work then lands alone,
-// and the kept contribution lands with the correction.
+// sent back meanwhile keeps that candidate from advancing and from being built on. The kept contribution and the
+// unrelated work then land with the correction.
 func TestIntegrationGroupSentBackUnderAMovedBase(t *testing.T) {
 	t.Parallel()
 	for name, exit := range map[string]int{"gate passes": 0, "gate fails": 1} {
@@ -291,17 +308,29 @@ func TestIntegrationGroupSentBackUnderAMovedBase(t *testing.T) {
 			t.Parallel()
 			w, first, bad := jointOnMovedBase(t)
 			stored := epicOf(t, w.s).StoredBase
+			w.sendBackPeer()
 			w.endGate("plan/S3/integrate", exit, "")
 			w.pass()
 			run := runAt(t, w.s, "plan/S3/integrate")
-			if run.State != store.NodeEnded || run.Outcome != outcomeFailed {
-				t.Errorf("T3's batch = %+v, want ended failed", run)
+			if run.State != store.NodeEnded || run.Outcome != outcomeFailed ||
+				exit == 0 && !strings.Contains(run.Output, "T1 integrates only together with T2, which is open") {
+				t.Errorf("T3's batch = %+v, want ended failed, naming the open peer when its gate passed", run)
 			}
 			epic := epicOf(t, w.s)
 			tip := w.git("rev-parse", integrateBranch)
 			if epic.StoredBase != stored || tip != stored || epic.Candidate != "" {
 				t.Fatalf("stored base %s, branch %s and candidate %q, want %s, %s and none: holds T1 %v, the T2 sent back %v",
 					epic.StoredBase, tip, epic.Candidate, stored, stored, w.holds(tip, first), w.holds(tip, bad))
+			}
+
+			w.reaccept(2, w.base, w.commit(w.base, "b.go", "good\n"))
+			w.pass()
+			const corrected = "plan/L2g1/integrate"
+			w.requireComposed(corrected, 1, 2, 3)
+			w.green(corrected)
+			landed := w.requireAdvanced(corrected)
+			if got := w.file(landed, "b.go"); got != "good" || w.holds(landed, bad) {
+				t.Errorf("b.go = %q, holds the T2 sent back %v, want only the correction", got, w.holds(landed, bad))
 			}
 		})
 	}

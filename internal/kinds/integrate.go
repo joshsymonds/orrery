@@ -629,8 +629,8 @@ func batchesAt(rows Rows, revision string) (bool, []store.NodeRun) {
 	return false, failed
 }
 
-// composedBase returns the base the integrate run composed its batch on, as its result names it, or the stored base
-// when its result names none.
+// composedBase returns the commit failedChain walks on from below the integrate run (resultBase), or the stored base when
+// its result names none.
 func composedBase(run store.NodeRun, rows Rows) string {
 	if base := resultBase(run); base != "" {
 		return base
@@ -638,13 +638,19 @@ func composedBase(run store.NodeRun, rows Rows) string {
 	return rows.Epic.StoredBase
 }
 
-// resultBase returns the base an integrate run's result names, or "" when it names none or does not decode.
+// resultBase returns the commit below an integrate run's batch, or "" when its result names none or does not decode: the
+// base it composed on, or, when that base is a merge of a failed batch with a stored base that moved, the revision of
+// that failed batch. No run ended at the merge itself, so a walk by revision would lose the work it holds.
 func resultBase(run store.NodeRun) string {
 	var result struct {
-		Base string `json:"base"`
+		Base   string `json:"base"`
+		Joined string `json:"joined"`
 	}
 	if json.Unmarshal([]byte(run.Result), &result) != nil {
 		return ""
+	}
+	if result.Joined != "" {
+		return result.Joined
 	}
 	return result.Base
 }
