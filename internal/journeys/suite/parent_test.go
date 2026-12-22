@@ -77,6 +77,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		witnessGateDoubt(),
 		queryCase(),
 		overlapCase(),
+		observationgapDelivery(),
 		groupHoldCase(),
 		groupedCase(),
 		groupfailCase(),
