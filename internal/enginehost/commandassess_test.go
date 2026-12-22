@@ -38,7 +38,12 @@ func (p *commandProbe) ReadProofs(
 	return &v1.ProofsGetResponse{Version: proof.Version, Artifact: []byte(p.outputs[selector.Output.Name])}, nil
 }
 
-func (p *commandProbe) Epic(context.Context, string) (store.ChangeRow, error) { return p.epic, nil }
+func (p *commandProbe) Epic(_ context.Context, id string) (store.ChangeRow, error) {
+	if id != "yes" {
+		return store.ChangeRow{}, proof.ErrForbidden
+	}
+	return p.epic, nil
+}
 
 func (p *commandProbe) Subscribe(_ context.Context, ids []string) (*StepSubscription, error) {
 	start := p.starts[len(p.starts)-1]

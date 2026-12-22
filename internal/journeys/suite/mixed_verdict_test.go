@@ -373,7 +373,7 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 		}, map[string]int{"direct": 1, "control": 1, "recipe": 4}
 	}
 	reached := len(c.reviews())
-	proofs := (reached+1)/2
+	proofs := (reached + 1) / 2
 	work = map[string]int{
 		"start/director": 1, "prompt/director": 1, "start/planner": 2, "prompt/planner": 2,
 		"start/implementer": 1, "prompt/implementer": 1,
@@ -389,8 +389,7 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 	if proofs == 3 {
 		work["collector"] += reached - 3
 	}
-	switch {
-	case c.stop == "":
+	if c.stop == "" {
 		// The package gate runs once. Integration and fulfillment each run both recipes over all three commands.
 		work["gate/package-gate"] = 1
 		work["gate/recipe-run"] += 4

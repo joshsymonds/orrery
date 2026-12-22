@@ -30,8 +30,7 @@ func (d ProofStageDriver) ReviewLinkedBaseline(
 ) (bool, error) {
 	key := auth.Access.Stage
 	ob, phase, due := baselineObligation(pin, binding)
-	if !due || key.Stage != TaskBaseline || spec.Requirement == "" || len(rows) > 0 ||
-		auth.Fresh || auth.Independent || auth.FreshnessID != "" || !matchesBinding(key, spec, binding, pin) {
+	if !due || !linkedReader(auth, spec, rows) || !matchesBinding(key, spec, binding, pin) {
 		return false, nil
 	}
 	capture, found, err := d.linkedCapture(ctx, auth)
@@ -60,6 +59,11 @@ func (d ProofStageDriver) ReviewLinkedBaseline(
 		return false, fmt.Errorf("settle linked baseline: %w", err)
 	}
 	return true, nil
+}
+
+func linkedReader(auth proof.RunAuthority, spec proof.ActivationSpec, rows []proof.StageProgress) bool {
+	return auth.Access.Stage.Stage == TaskBaseline && spec.Requirement != "" && len(rows) == 0 &&
+		!auth.Fresh && !auth.Independent && auth.FreshnessID == ""
 }
 
 func (d ProofStageDriver) linkedCapture(

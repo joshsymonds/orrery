@@ -3,6 +3,7 @@ package proof
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -1134,4 +1135,46 @@ func (c *ClaimExpectation) SolutionReport(report string) bool {
 
 func (slot *WitnessSlot) claimAuthority(path string, consumer *v1.ProofRecord_Consumer) bool {
 	return consumer.Requirement != "" || path == taskWitnessPath && slot.Claim != nil
+}
+
+// ReadCommand binds the sole command and stdout to the authorized capture.
+// Both proposed and filed applications use this decoder. The caller checks
+// ownership and authenticates each artifact through its scoped reader.
+func (run *WitnessRun) ReadCommand(capture []string, read func(*v1.ProofRecord_Output) ([]byte, error)) error {
+	obs := run.Observation.GetObservation()
+	if len(obs.GetMembers()) != 1 || len(capture) == 0 {
+		return ErrIntegrity
+	}
+	var err error
+	var command struct {
+		Argv []string `json:"argv"`
+		Exit *int32   `json:"exitCode"`
+	}
+	for _, out := range obs.Members[0].Outputs {
+		switch {
+		case strings.HasSuffix(out.Name, "-stdout"):
+			if run.Output != nil {
+				return ErrConflict
+			}
+			run.Output = out
+			run.Report, err = read(out)
+			if err != nil {
+				return fmt.Errorf("read stdout: %w", err)
+			}
+		case strings.HasSuffix(out.Name, "-command"):
+			data, readErr := read(out)
+			if readErr != nil {
+				return fmt.Errorf("read command: %w", readErr)
+			}
+			if command.Exit != nil || json.Unmarshal(data, &command) != nil || command.Exit == nil {
+				return ErrIntegrity
+			}
+		}
+	}
+	if run.Output == nil || command.Exit == nil || !slices.Equal(command.Argv, capture) {
+		return ErrIntegrity
+	}
+	run.Current, run.Complete = true, true
+	run.CommandExit = command.Exit
+	return nil
 }

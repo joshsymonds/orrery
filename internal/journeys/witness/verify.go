@@ -167,7 +167,12 @@ func parseRequest(prompt string) (question, error) {
 		if err != nil {
 			return zero, err
 		}
-		return question{snapshot: match[1], expectation: expectation, evidence: strings.TrimSpace(evidence), req: req}, nil
+		return question{
+			snapshot:    match[1],
+			expectation: expectation,
+			evidence:    strings.TrimSpace(evidence),
+			req:         req,
+		}, nil
 	}
 	return zero, malformed
 }

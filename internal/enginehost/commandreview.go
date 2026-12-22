@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -109,7 +108,11 @@ func ownReport(req *v1.ProofRecord_Request) bool {
 func commandReview(req, expectation *proof.Record) *proof.Record {
 	applied := req.Id + "/applied"
 	return &proof.Record{
-		Version: req.Version, Id: applied + "/review", RequestId: applied + "/review", Actor: req.Actor, Scope: req.Scope,
+		Version:   req.Version,
+		Id:        applied + "/review",
+		RequestId: applied + "/review",
+		Actor:     req.Actor,
+		Scope:     req.Scope,
 		Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
 			Receiver: req.GetRequest().Receiver,
 			Operation: &v1.ProofRecord_Request_Review{Review: &v1.ProofRecord_Review{
@@ -226,34 +229,11 @@ func (m ProofModel) commandRun(
 	if err != nil {
 		return nil, err
 	}
-	var command struct {
-		Argv []string `json:"argv"`
-		Exit *int32   `json:"exitCode"`
+	if err := run.ReadCommand(capture, func(out *v1.ProofRecord_Output) ([]byte, error) {
+		return m.output(ctx, run.Observation, out)
+	}); err != nil {
+		return nil, err
 	}
-	for _, out := range obs.Members[0].Outputs {
-		switch {
-		case strings.HasSuffix(out.Name, "-stdout"):
-			if run.Output != nil {
-				return nil, proof.ErrConflict
-			}
-			run.Output = out
-			if run.Report, err = m.output(ctx, run.Observation, out); err != nil {
-				return nil, err
-			}
-		case strings.HasSuffix(out.Name, "-command"):
-			data, readErr := m.output(ctx, run.Observation, out)
-			if readErr != nil {
-				return nil, readErr
-			}
-			if command.Exit != nil || json.Unmarshal(data, &command) != nil || command.Exit == nil {
-				return nil, proof.ErrIntegrity
-			}
-		}
-	}
-	if run.Output == nil || command.Exit == nil || !slices.Equal(command.Argv, capture) {
-		return nil, proof.ErrIntegrity
-	}
-	run.CommandExit, run.Current, run.Complete = command.Exit, true, true
 	return run, nil
 }
 

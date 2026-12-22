@@ -608,7 +608,10 @@ func (driver *runDriver) jointAssessment(ctx context.Context, app ProofApplicabi
 		decision, verdicts, err := model.AssessProof(ctx, j, proto.CloneOf(owner.Expectation))
 		if err != nil {
 			if commandStage(j.Stage.Stage) {
-				if rejected := driver.rejectedReview(commandReview(j.Request, owner.Expectation), err); rejected != nil {
+				if rejected := driver.rejectedReview(
+					commandReview(j.Request, owner.Expectation),
+					err,
+				); rejected != nil {
 					return nil, rejected
 				}
 			}
