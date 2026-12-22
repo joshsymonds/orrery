@@ -30,7 +30,9 @@ func (r *Runner) assign(ctx context.Context, turn store.EpicTurn) bool {
 	if err == nil {
 		err = r.recordAssignment(ctx, turn, a)
 	}
-	if err != nil && ctx.Err() == nil {
+	if errors.Is(err, store.ErrChangePaused) {
+		r.release(ctx, turn.Epic, turn.Seq, store.TurnFree{Reason: stepStopped})
+	} else if err != nil && ctx.Err() == nil {
 		r.release(ctx, turn.Epic, turn.Seq, store.TurnFree{Reason: err.Error(), Park: err.Error()})
 	}
 	return true
@@ -41,7 +43,11 @@ func (r *Runner) recordAssignment(ctx context.Context, turn store.EpicTurn, a *e
 	if err != nil {
 		return fmt.Errorf("read assignment: %w", err)
 	}
-	if row.Paused {
+	stopped, err := r.store.TurnStopped(ctx, turn.Epic, turn.Seq)
+	if err != nil {
+		return fmt.Errorf("check assignment hold: %w", err)
+	}
+	if row.Paused || stopped {
 		return store.ErrChangePaused
 	}
 	if len(row.Requirements) == 0 {
@@ -70,7 +76,7 @@ func (r *Runner) recordAssignment(ctx context.Context, turn store.EpicTurn, a *e
 		func(name string) error { return r.resolve.Judge(ctx, row, name) })
 	refusals = append(refusals, writerRefusals(ret, r.resolve)...)
 	if len(refusals) > 0 {
-		return fmt.Errorf("Director assignment: %s", strings.Join(refusals, "\n"))
+		return fmt.Errorf("director assignment: %s", strings.Join(refusals, "\n"))
 	}
 	if err = r.store.CompleteTurn(ctx, turn.Epic, turn.Seq, planOf(ret), r.now()); err != nil {
 		return fmt.Errorf("record assignment: %w", err)

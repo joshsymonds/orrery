@@ -124,9 +124,9 @@ func Commission(candidate string) func(context.Context, Call, string, string, ti
 					WriterReason: "Single constant and CLI example with an existing named regression.",
 					Files: []string{
 						"greeting.go",
-						"greeting_test.go",
+						greetingTestPath,
 					},
-					TestChanges: []string{"greeting_test.go"},
+					TestChanges: []string{greetingTestPath},
 					Gate:        "check",
 					Candidate:   candidate,
 				}

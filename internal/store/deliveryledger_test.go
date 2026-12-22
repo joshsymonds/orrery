@@ -53,11 +53,19 @@ func TestLedgerJudgedRuns(t *testing.T) {
 	later := item
 	later.AfterRelease = true
 	task := ChangeTask{
-		Seq: 1, Status: taskDone, Requirements: []string{"R1", "R2"}, Evidence: item,
+		Seq:                1,
+		Status:             taskDone,
+		Requirements:       []string{"R1", "R2"},
+		Evidence:           item,
 		Build:              TaskBuild{Base: "base", Revision: "candidate"},
 		AdditionalEvidence: []evidence.Item{later},
 		Red:                &EvidenceRun{ID: "red", Revision: "base", State: runEnded, Verdict: evidence.VerdictHolds},
-		Green:              &EvidenceRun{ID: "green", Revision: "older", State: runEnded, Verdict: evidence.VerdictHolds},
+		Green: &EvidenceRun{
+			ID:       "green",
+			Revision: "older",
+			State:    runEnded,
+			Verdict:  evidence.VerdictHolds,
+		},
 	}
 	split := ChangeTask{Seq: 2, Status: TaskSplit, Contributes: []string{"R2"}}
 	open := ChangeTask{Seq: 3, Status: taskOpen, Contributes: []string{"R2"}, Evidence: item}

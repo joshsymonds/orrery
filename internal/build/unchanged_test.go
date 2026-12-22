@@ -48,8 +48,13 @@ func unchangedFixture(t *testing.T, extra map[string]any) (*passFixture, string)
 	if extra != nil {
 		id := f.task().Build.Step
 		f.steps.rows[id] = store.StepRow{
-			ID: id, Schema: ImplementerSchema, End: endReturned, Status: statusBlocked, Workspace: dir, Revision: f.base,
-			Result: `{"status":"blocked","reason":"the capture looks flaky"}`,
+			ID:        id,
+			Schema:    ImplementerSchema,
+			End:       endReturned,
+			Status:    statusBlocked,
+			Workspace: dir,
+			Revision:  f.base,
+			Result:    `{"status":"blocked","reason":"the capture looks flaky"}`,
 		}
 		unchangedDecide(f, extra)
 	}

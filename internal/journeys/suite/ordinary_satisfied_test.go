@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -33,10 +32,6 @@ const (
 	satisfiedWork        = "satisfied-work"
 	satisfiedUnpublished = "satisfied-unpublished"
 )
-
-// satisfiedNote matches the planner note of the former baseline park. The engine no longer writes it. Only the detour
-// and sibling cases still read it.
-var satisfiedNote = regexp.MustCompile(`\bT1 red: the capture passed at the base \(exit 0, check ([0-9a-f]{32})\)`)
 
 // satisfiedBrief is what a writer was told about the base: the task base and the first baseline receipt.
 type satisfiedBrief struct {
@@ -288,7 +283,13 @@ func TestReassessedByEngineer(t *testing.T) {
 			t.Fatal(err)
 		}
 		return journeys.Event{
-			Source: satisfiedSource, Kind: journeys.Proof, Name: name, Role: role, Attempt: name, Outcome: "ok", Data: raw,
+			Source:  satisfiedSource,
+			Kind:    journeys.Proof,
+			Name:    name,
+			Role:    role,
+			Attempt: name,
+			Outcome: "ok",
+			Data:    raw,
 		}
 	}
 	brief := func(prompt string) journeys.Event {

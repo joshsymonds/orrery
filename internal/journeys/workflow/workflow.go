@@ -260,6 +260,7 @@ func taskPlan(task *planner.Task, reproduced, oneTask, redAtBase string, extra [
 	return raw, nil
 }
 
+// CLIExample is the agreed demonstration that accompanies the greeting implementation.
 const CLIExample = `
 func Example() {
 	main()

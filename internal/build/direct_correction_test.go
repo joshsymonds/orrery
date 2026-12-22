@@ -66,7 +66,11 @@ func TestDirectCorrectionNamesWorkItCouldNotMove(t *testing.T) {
 	directCorrectionStarted(f, before)
 	task := f.task()
 	if task.Build.Base != f.base || len(task.Versions) != 1 {
-		t.Fatalf("base %s with versions %+v, want the task's base and one carry version", task.Build.Base, task.Versions)
+		t.Fatalf(
+			"base %s with versions %+v, want the task's base and one carry version",
+			task.Build.Base,
+			task.Versions,
+		)
 	}
 	version, ref := task.Versions[0], CarryRef(passEpic, 1, 2)
 	if version.Source != store.SourceCarry || version.State != store.VersionApplied || version.Decision != "" ||

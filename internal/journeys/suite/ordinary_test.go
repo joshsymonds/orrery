@@ -13,29 +13,24 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-// Compare the direct assignment with the same project and proof policy
-// when a separate planning decision is requested.
+// The smoke and private report names exercise the same direct assignment.
 func ordinaryDelivery() journeys.Scenario {
-	d := newDelivery()
-	d.propose = director.Commission("")
-	sc := commissioned(d, ordinaryCommands)
+	sc := proposal()
 	sc.Name, sc.Smoke = "ordinary-delivery", false
 	return sc
 }
 
-func commissioned(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+func proposal() journeys.Scenario {
+	d := newDelivery()
+	d.propose = director.Commission("")
 	return checkDecisions(d, true, func(events []journeys.Event) map[string]int {
-		calls := budget(events)
+		calls := ordinaryCommands(events)
 		delete(calls, "start/planner")
 		delete(calls, "prompt/planner")
 		return calls
 	}, func(events []journeys.Event) bool {
 		return deliveryDecisions(events, "director", "implementer", "verifier", "director")
 	})
-}
-
-func proposal() journeys.Scenario {
-	return checkedProposal(newDelivery(), ordinaryCommands)
 }
 
 func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {

@@ -189,7 +189,7 @@ func greeting(id, repo string) *enginev1.EpicContract {
 			Id: requirement, Text: "Running the program prints hello: greeting() returns hello.",
 			Item: &enginev1.EvidenceItem{
 				Kind:  string(evidence.KindTest),
-				Tests: []string{"greeting_test.go"},
+				Tests: []string{greetingTestPath},
 				Judge: "verifier",
 				Capture: []string{
 					envCommand,
@@ -212,6 +212,8 @@ func greeting(id, repo string) *enginev1.EpicContract {
 	}
 	return c
 }
+
+const greetingTestPath = "greeting_test.go"
 
 const greetingChecks = "main.go already prints " +
 	"greeting(), and the existing TestGreeting in greeting_test.go fails until it returns hello. Append an Example of main to the test file." +

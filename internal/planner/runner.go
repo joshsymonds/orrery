@@ -303,7 +303,7 @@ func (r *Runner) claim(ctx context.Context, epic string) (store.EpicTurn, bool) 
 func (r *Runner) parkTurn(ctx context.Context, epic, reason, held string) {
 	defer r.turns.Done()
 	turn, ok := r.claim(ctx, epic)
-	if !ok {
+	if !ok || r.assign(ctx, turn) {
 		return
 	}
 	r.release(ctx, epic, turn.Seq, store.TurnFree{Reason: reason, Park: reason, DecidedUnder: &held})

@@ -80,19 +80,21 @@ func (w *detour) reportBlocked(t *turn) ([]byte, error) {
 // ruleBlocked hands the blockage to the Planner. Another writer would have the
 // same Task and the same capture.
 func ruleBlocked(t *turn) ([]byte, error) {
-	receipt := blockedReceipt(t.rec.Snapshot())
+	receipt := detourReceipt(t.rec.Snapshot())
 	if receipt == "" || !strings.Contains(t.Prompt, blockedReason+receipt) {
 		return nil, errors.New("ruling without the Engineer's blockage")
 	}
 	moveFact(t, blockageRuled, receipt)
 	return json.Marshal(map[string]string{
-		"status": "done", "decision": "fail", "failure": blockedFailure + receipt,
-		"reason": "The capture passes at the base and cannot fail for this work. Splitting a Task is the Planner's decision.",
+		"status":   "done",
+		"decision": "fail",
+		"failure":  blockedFailure + receipt,
+		"reason":   "The capture passes at the base and cannot fail for this work. Splitting a Task is the Planner's decision.",
 	})
 }
 
-// blockedReceipt is the baseline the Engineer cited, empty until it has.
-func blockedReceipt(events []journeys.Event) string {
+// detourReceipt is the baseline the Engineer cited, empty until it has.
+func detourReceipt(events []journeys.Event) string {
 	if i := jointOne(events, jointNamed(blockedTask)); i >= 0 {
 		return string(events[i].Data)
 	}
@@ -105,7 +107,7 @@ func blockageRecovered(events []journeys.Event, next string) bool {
 	if !reportOrder(events, blockedTask, blockageRuled, blockageSplit, next) {
 		return false
 	}
-	receipt, attempts := blockedReceipt(events), map[string]bool{}
+	receipt, attempts := detourReceipt(events), map[string]bool{}
 	for _, step := range [][2]string{
 		{blockedTask, "implementer"}, {blockageRuled, "planner"}, {blockageSplit, "planner"},
 	} {

@@ -136,6 +136,12 @@ func guardText(refusals []guard.Refusal) string {
 	return "guard refused: " + strings.Join(texts, "; ")
 }
 
+func initialAssignment(epic store.ChangeRow, task store.ChangeTask) bool {
+	b := task.Build
+	return len(epic.Turns) == 1 && epic.Turns[0].Assigned() && task.Seq == 1 && b.Attempt == 1 && b.Rerun == 0 &&
+		b.Base == epic.Base
+}
+
 // useOffer compares an existing commit on the initial assignment. Further
 // attempts belong to the Engineer. Keep the ordinary writer protocol whenever
 // a check depends on that protocol, including a bound proof gate.
@@ -147,8 +153,7 @@ func (r *Runner) useOffer(
 ) (handled, changed bool) {
 	task := view.Task
 	b := task.Build
-	if len(epic.Turns) != 1 || !epic.Turns[0].Assigned() || task.Seq != 1 || b.Attempt != 1 || b.Rerun != 0 ||
-		b.Base != epic.Base {
+	if !initialAssignment(epic, task) {
 		return false, false
 	}
 	a, err := r.store.Assignment(ctx, epic.ID)

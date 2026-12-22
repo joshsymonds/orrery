@@ -43,7 +43,7 @@ func offeredDelivery() journeys.Scenario {
 		}
 		rec.Emit(journeys.Event{Source: "owner", Kind: journeys.Protocol, Name: "offered", Outcome: candidate})
 		d.propose = director.Commission(candidate)
-		if err = actor(ctx, rec); err != nil {
+		if err := actor(ctx, rec); err != nil {
 			return err
 		}
 		approved, err := approvedCandidate(rec.Snapshot())

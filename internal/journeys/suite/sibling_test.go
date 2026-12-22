@@ -101,7 +101,7 @@ func (w *sibling) playSibling(ctx context.Context, t *turn) (string, error) {
 }
 
 func (w *sibling) splitEarly(ctx context.Context, t *turn) ([]byte, error) {
-	receipt := blockedReceipt(t.rec.Snapshot())
+	receipt := detourReceipt(t.rec.Snapshot())
 	if !reportProgress(t.Prompt, receipt) {
 		return nil, errors.New("recovery missing its blockage or progress")
 	}

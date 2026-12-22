@@ -81,7 +81,7 @@ func (w *detour) playReport(ctx context.Context, t *turn) (string, error) {
 		if err := w.confirmRecovery(ctx); err != nil {
 			return "", err
 		}
-		receipt := blockedReceipt(t.rec.Snapshot())
+		receipt := detourReceipt(t.rec.Snapshot())
 		if !reportProgress(t.Prompt, receipt) {
 			t.Hold = true
 			t.afterHold = func() { moveFact(t, "missing-recovery-progress", "") }
