@@ -195,6 +195,46 @@ func TestProofAnswerSurvivesRestart(t *testing.T) {
 	}
 }
 
+// A shared assessment replays for the same receivers only, and only when every receiver could record its answer.
+func TestProofAnswerBatchReplay(t *testing.T) {
+	t.Parallel()
+	activation, err := proof.FreezeActivation(
+		proof.ActivationSpec{Actor: "session", Authority: "pin", Change: "yes", Node: "sync", Candidate: "tip"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const row = `"reason":"same manifest","action":"SUCCEEDED","basis":"manifest","execution":"SUCCEEDED",` +
+		`"assertion":"FAILED","executionReason":"exit 1","assertionReason":"printed goodbye","reviewUncertainties":[]}`
+	const answer = `{"status":"done","claims":[{"index":1,` + row + `,{"index":2,` + row + `]}`
+	f := newAdoptFixture("assess")
+	f.steps.answer = answer
+	claims := make([]ReleaseClaim, 2)
+	for i, name := range []string{"first", "second"} {
+		one := newAssessFixture("")
+		one.judgment.Request.GetRequest().Receiver.Obligation = name
+		one.judgment.Stage = proof.StageKey{Activation: activation, Stage: "sync"}
+		claims[i] = ReleaseClaim{Judgment: one.judgment, Expectation: one.expectation}
+	}
+	ask := func(starts int) {
+		t.Helper()
+		out, askErr := f.model.AssessProofs(t.Context(), claims)
+		if askErr != nil || len(out) != 2 || out[0].Err != nil || out[1].Err != nil {
+			t.Fatalf("assessments %+v: %v", out, askErr)
+		}
+		if f.steps.starts != starts {
+			t.Fatalf("starts=%d, want %d", f.steps.starts, starts)
+		}
+	}
+	ask(1)
+	ask(1)
+	f.steps.edit(func(r *store.StepRow) { r.Result = strings.Replace(answer, "exit 1", " ", 1) })
+	ask(2)
+	// The prompt shows this receiver only by its id, so the exact request has to distinguish it.
+	claims[1].Judgment.Request.GetRequest().Receiver.Obligation = "third"
+	ask(3)
+}
+
 // Every difference in the question or the verifier needs its own answer.
 func TestProofAnswerNeedsSameQuestion(t *testing.T) {
 	t.Parallel()
