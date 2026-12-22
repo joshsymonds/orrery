@@ -14,6 +14,8 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 
 Start at `3623a7922`. Opus owns sibling and upstream Journeys on `work/rebuild-sibling` and `work/rebuild-upstream`, retained edits and conflict recovery on `work/rebuild-checkout` and controller reconciliation on `work/rebuild-advance`. The integration lead owns the private Git interruption, comparison and verification on `work/delivery-rebuild`. Test the real branch update with the controller still owing durable completion. Require one resulting advance and evidence tied to the chosen revision.
 
+The individual sibling and upstream cases now pass. Fable identified a move interrupted before a candidate's withdrawal and insufficient explanations when recovery cannot finish. Opus owns the follow-ups on `work/rebuild-withdraw` and `work/rebuild-notify`. The integrated acceptance run is `scripts/test-journeys prove delivery-base`. The B3 one-assignment control has started independently on `work/rebuild-paired`. No gate policy changes are authorized by the experiment.
+
 ## Milestones
 
 | ID | Outcome and decisive check | Depends on | Status and evidence |
