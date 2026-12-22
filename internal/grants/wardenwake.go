@@ -184,6 +184,8 @@ func (b *Broker) wardenHostLocked(host string, granted []grantRun, now time.Time
 // request needs, its wait is that work in progress, which ends on its own, so the request is left out, and nothing
 // runs is read again at the settle the command ends in. A request that waits on members with no member command running
 // for its pools, such as one whose member was left unavailable, waits for something the pools will not end, and counts.
+// A cap includes reservations ahead of the request. A preparing member in
+// its own pool will cause another settle even before any grant can start.
 // A request the last decision gave no reason, as a broker that reads no host state gives every request, is judged by
 // its pools' rules alone, so it is read as one that waits on members.
 func (b *Broker) unpreparedLocked(waits []*waiter) []*waiter {
@@ -192,7 +194,8 @@ func (b *Broker) unpreparedLocked(waits []*waiter) []*waiter {
 		if waiting.reason == WaitHostUnread && len(b.unsampledOfLocked(waiting)) > 0 {
 			continue
 		}
-		if (waiting.reason == WaitMembers || waiting.reason == "") && b.preparingLocked(waiting) {
+		preparing := waiting.reason == WaitMembers || waiting.reason == WaitCap || waiting.reason == ""
+		if preparing && b.preparingLocked(waiting) {
 			continue
 		}
 		unprepared = append(unprepared, waiting)
