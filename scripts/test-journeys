@@ -137,7 +137,8 @@ case $ORRERY_JOURNEY_PROOF in
     focused 'TestFleet TestPartition TestRemote TestContention TestStall' ./internal/journeys/suite
     ;;
   delivery-base)
-    focused 'TestAdvance TestDeliveryBase TestDeliverySibling TestDeliveryUpstream' ./internal/journeys/suite
+    focused 'TestAdvance TestDeliveryBase TestDeliverySibling TestDeliveryUpstream TestTakeMainRecover TestTakeMainProof TestHandoff' \
+      ./internal/journeys/suite ./internal/interpret ./internal/store ./internal/build
     ;;
   delivery-evidence)
     focused 'TestDeliveryEvidence TestMixed TestDeliveryStalled' ./internal/journeys/suite

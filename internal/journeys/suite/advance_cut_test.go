@@ -25,7 +25,7 @@ type refAdvance struct{ from, to string }
 
 // The private checkout has no inherited hooks. Hold Git *after* the
 // compare-and-swap but before the caller can see update-ref return.
-func armAdvance(repo string) (*advanceCut, error) {
+func armAdvance(repo, kind string) (*advanceCut, error) {
 	hooks := filepath.Join(repo, ".git", "hooks")
 	if err := os.MkdirAll(hooks, 0700); err != nil {
 		return nil, err
@@ -46,7 +46,13 @@ func armAdvance(repo string) (*advanceCut, error) {
 		return nil, errors.Join(err, moved.Close())
 	}
 	cut := &advanceCut{moved, release}
-	if err := installRefHook(repo, advanceHook); err != nil {
+	script := advanceHook
+	if kind == batchCut {
+		// Let the take finish. The next advance must be the integrator's
+		// resolution as measured independently by the reviewer and reflog.
+		script = strings.Replace(script, "# select", `if mkdir "$dir/taken" 2>/dev/null; then continue; fi`, 1)
+	}
+	if err := installRefHook(repo, script); err != nil {
 		return nil, errors.Join(err, cut.close())
 	}
 	return cut, nil
@@ -72,6 +78,7 @@ dir=$(dirname "$0")
 while read -r old new ref; do
     [[ $ref == CHANGE_REF && $old != "$new" && $old != 0000000000000000000000000000000000000000 ]] || continue
     [[ $new != 0000000000000000000000000000000000000000 ]] || continue
+    # select
     mkdir "$dir/claimed" 2>/dev/null || exit 0
     exec 3<>"$dir/release"
     printf '%s %s\n' "$old" "$new" >"$dir/moved"
@@ -121,7 +128,7 @@ func TestAdvanceCutAfterGitBeforeAcknowledgement(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	git("init", "-q", "--template=", "--initial-branch=main")
-	cut, err := armAdvance(repo)
+	cut, err := armAdvance(repo, takeCut)
 	if err != nil {
 		t.Fatal(err)
 	}

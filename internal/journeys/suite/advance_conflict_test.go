@@ -24,7 +24,7 @@ func upstreamConflict(restart bool) journeys.Scenario {
 	sc := u.withHistory()
 	sc.Name = upstreamCase + "-conflict"
 	if restart {
-		return withAdvanceRestart(sc, u.rt)
+		return withAdvanceRestart(sc, u.rt, batchCut)
 	}
 	return sc
 }
