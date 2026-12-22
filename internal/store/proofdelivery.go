@@ -240,6 +240,10 @@ func (g *deliveryProjection) measureDelivery(
 		item.InapplicableReason = "no after-release binding"
 		return item, nil
 	}
+	if replacedInput(g.delivery.Plan, item.Change, manifest) {
+		item.InapplicableReason = "different delivered combination"
+		return item, nil
+	}
 	if jointInputs(g.delivery.Plan, item.Change, manifest) {
 		item.Phase = jointObservation
 	}
@@ -254,6 +258,20 @@ func (g *deliveryProjection) measureDelivery(
 		item.Phase = afterObservation
 	}
 	return item, nil
+}
+
+// An observation made before verification has no snapshot to fence it. If it
+// names a peer at another revision, it measured a combination that was replaced.
+// An absent or unresolved peer leaves it a local result.
+func replacedInput(plan *v1.DeliveryPlan, local string, manifest *v1.ProofRecord_Manifest) bool {
+	for _, change := range plan.Changes {
+		if change.Id != local && slices.ContainsFunc(manifest.Sources, func(input *v1.ProofRecord_Input) bool {
+			return input.Name == change.Id && input.Identity != "" && input.Identity != change.ReleasedRevision
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // A local candidate identifies itself. Every other delivered Change must

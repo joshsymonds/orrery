@@ -25,8 +25,12 @@ func combinationMeasurement(
 	m := manifest.GetManifest()
 	m.Coverage = &v1.ProofRecord_Coverage{Members: []string{"open", "close"}}
 	if peer != "" {
+		name := graphFirstID
+		if f.scope.Change == name {
+			name = graphSecondID
+		}
 		m.Sources = []*v1.ProofRecord_Input{
-			{Name: graphFirstID, Identity: peer, Provenance: "checked out producer", State: traceOK},
+			{Name: name, Identity: peer, Provenance: "checked out producer", State: traceOK},
 		}
 	}
 	records := f.captureReport(t, "", f.primary, []byte("joined report"), exit)
