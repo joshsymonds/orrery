@@ -311,7 +311,8 @@ func (driver *runDriver) finishRecovery(
 }
 
 // cleanBefore cleans a retained observation before an action other than resume retires the attempt. Resume keeps the
-// checkout in use. If cleanup fails, the action is not committed, and the planner judges again on the next pass.
+// checkout in use. If cleanup fails, the action is not committed. The next pass asks again, and an unchanged question
+// gets the same decision.
 func (driver *runDriver) cleanBefore(ctx context.Context, action string, observed []string) error {
 	if action == recoveryResume || len(observed) == 0 {
 		return nil

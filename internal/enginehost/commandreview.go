@@ -17,8 +17,8 @@ import (
 )
 
 // CommandReviewer retains the distinction between an interrupted verifier
-// and a rejected return. Command steps have fresh IDs, so ProofModel's
-// stable witness identification replay does not supply their terminal cause.
+// and a rejected return. The row of the step it started or joined supplies
+// the terminal cause.
 type CommandReviewer struct{ ProofModel }
 
 type commandStep struct {
@@ -33,6 +33,16 @@ func (s *commandStep) Start(ctx context.Context, start StepStart) (string, error
 	}
 	s.id = id
 	return id, nil
+}
+
+// Subscribe also names a verifier that was already answering the same question.
+func (s *commandStep) Subscribe(ctx context.Context, ids []string) (*StepSubscription, error) {
+	s.id = ids[0]
+	sub, err := s.EvidenceSteps.Subscribe(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("observe command verifier: %w", err)
+	}
+	return sub, nil
 }
 
 // Review distinguishes a rejected verifier response from a failure to run the verifier.
@@ -130,8 +140,13 @@ func (c *jointCommand) Review(ctx context.Context, in proof.ReviewInput) (*proof
 		offer, witnessFields := witnessOffer(in, reviewDoubtsField)
 		question := revisionQuestion(j, fmt.Sprintf("%s%s\nAssigned expectation %s\nReview expectation %q",
 			coverageInstruction, offer, judgeExpectation(in.Assertions[0].Expectation), c.expectation.Id))
+		replay := singleAssessment(j, c.expectation)
+		if issue, ok := ctx.Value(taskAssessmentKey{}).(*TaskAssessmentError); ok &&
+			issue.matches(j.Stage.Stage, commandReview(j.Request, c.expectation)) {
+			replay = answerReplay{}
+		}
 		answer, err := m.ask(
-			ctx, j, question, applicabilityFields+" "+witnessFields+" "+reviewDoubtsField, in.Witness)
+			ctx, j, question, applicabilityFields+" "+witnessFields+" "+reviewDoubtsField, in.Witness, replay)
 		if err != nil {
 			return nil, err
 		}

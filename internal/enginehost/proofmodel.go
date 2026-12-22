@@ -242,30 +242,13 @@ func (m ProofModel) ask(
 	judgment proof.Judgment,
 	instruction, fields string,
 	extra any,
+	replay answerReplay,
 ) (proofAnswer, error) {
 	var zero proofAnswer
 	if !m.bound(judgment.Request) {
 		return zero, proof.ErrForbidden
 	}
-	var stepID string
-	var err error
-	if m.Start.ID != "" && fields == claimFields {
-		var existing bool
-		stepID, existing, err = m.witnessStep(ctx)
-		if existing {
-			return m.await(ctx, stepID, fields)
-		}
-	} else {
-		stepID, err = newSessionID()
-	}
-	if err != nil {
-		return zero, fmt.Errorf("allocate proof judge: %w", err)
-	}
 	req := judgment.Request
-	start, err := m.prepare(ctx, judgment, instruction, fields, stepID)
-	if err != nil {
-		return zero, err
-	}
 	if req.GetRequest().GetRecovery() != nil {
 		if diagnostics := m.recoveryDiagnostics(ctx, judgment); diagnostics != "" {
 			extra = diagnostics
@@ -275,13 +258,24 @@ func (m ProofModel) ask(
 	if err != nil {
 		return zero, fmt.Errorf("judge evidence: %w", err)
 	}
+	question, existing, err := m.question(ctx, judgment, instruction, fields, detail, replay)
+	if err != nil {
+		return zero, fmt.Errorf("allocate proof judge: %w", err)
+	}
+	if existing {
+		return m.await(ctx, question.step, fields)
+	}
+	start, err := m.prepare(ctx, judgment, instruction, fields, question.step)
+	if err != nil {
+		return zero, err
+	}
 	start.Prompt += fmt.Sprintf(
 		"\nRequest %s\nCitations %q\nEvidence %s",
 		judgeRequest(req),
 		citationIDs(judgment),
 		detail,
 	)
-	id, err := m.startJudge(ctx, start)
+	id, err := m.startQuestion(ctx, start, question)
 	if err != nil {
 		return zero, err
 	}
@@ -341,13 +335,12 @@ func (m ProofModel) prepare(
 }
 
 func (m ProofModel) await(ctx context.Context, id, fields string) (proofAnswer, error) {
-	var answer proofAnswer
 	result, err := m.awaitResult(ctx, id)
 	if err != nil {
-		return answer, err
+		return proofAnswer{}, err
 	}
-	if json.Unmarshal([]byte(result), &answer) != nil || answer.Status != verdictDone ||
-		needsProofReason(fields) && blank(answer.Reason) {
+	answer, parsed := parseProofAnswer(result, fields)
+	if !parsed {
 		if m.Start.ID != "" {
 			return proofAnswer{}, &WitnessStepError{Step: id, End: "done", Reason: "unusable verifier response"}
 		}
@@ -487,6 +480,7 @@ func (m ProofModel) Review(ctx context.Context, in proof.ReviewInput) (*proof.Re
 		instruction,
 		fields,
 		in.Witness,
+		reviewReplay(ctx, in.Request),
 	)
 	if err != nil {
 		return nil, err
@@ -561,7 +555,9 @@ func (m ProofModel) Decide(ctx context.Context, judgment proof.Judgment) (*proof
 	default:
 		return nil, proof.ErrInvalid
 	}
-	answer, err := m.ask(ctx, judgment, instruction, fields, nil)
+	answer, err := m.ask(ctx, judgment, instruction, fields, nil, answerReplay{usable: func(a proofAnswer) bool {
+		return a.recordable(judgment)
+	}})
 	if err != nil {
 		return nil, err
 	}
@@ -688,7 +684,7 @@ func (m ProofModel) AssessProof(
 		}
 	}
 	question, fields := assessmentOffer(j, expectation)
-	answer, err := m.ask(ctx, j, question, fields, nil)
+	answer, err := m.ask(ctx, j, question, fields, nil, singleAssessment(j, expectation))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -840,6 +836,7 @@ func (m ProofModel) IdentifyClaim(
 		m.claimQuestion(receiver),
 		claimFields,
 		item,
+		answerReplay{},
 	)
 	if err != nil {
 		return nil, "", err
@@ -1039,6 +1036,7 @@ func (m ProofModel) DecideSelections(ctx context.Context, js []proof.Judgment) (
 		instruction+selectionRowDoubts+facts.String(),
 		choicesField,
 		rows,
+		selectionReplay(js),
 	)
 	if err != nil {
 		return nil, err
