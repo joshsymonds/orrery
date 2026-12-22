@@ -27,6 +27,7 @@ const (
 	detourRequired reportVariant = "delivery-detour-required"
 	detourLong     reportVariant = "delivery-detour-long"
 	detourRestart  reportVariant = "delivery-detour-restart"
+	detourStalled  reportVariant = "delivery-stalled"
 )
 
 type detour struct {
@@ -213,32 +214,42 @@ func (w *detour) tasks(ctx context.Context) ([]*v1.EpicBuildTask, error) {
 	return tasks, nil
 }
 
-func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
+// reportBrief matches the writer to its assignment and checks that the failed
+// capture it was given ran on the checkout it is about to edit.
+func (w *detour) reportBrief(t *turn) (reportTask, string, error) {
 	all := w.assignments()
 	i := slices.IndexFunc(
 		all,
 		func(r reportTask) bool { return strings.Contains(t.Prompt, "You implement task "+r.id+" ") },
 	)
 	if i < 0 {
-		return nil, errors.New("unexpected writer")
+		return reportTask{}, "", errors.New("unexpected writer")
 	}
 	r := all[i]
 	capture := "Capture: /usr/bin/env go test -overlay=" + r.file + "-overlay.json -count=1 -v -run '^" + r.test + "$' ."
 	brief, err := readCaptureBrief(t.Prompt, capture, r.test)
 	if err != nil {
-		return nil, err
+		return reportTask{}, "", err
 	}
 	head, err := fanoutGit(t, "rev-parse", "HEAD")
 	if err != nil || head != brief.base {
-		return nil, errors.New("writer checkout differs from failed capture")
+		return reportTask{}, "", errors.New("writer checkout differs from failed capture")
 	}
 	moveFact(t, "base-"+r.id, head)
 	moveFact(t, "red-"+r.id, brief.receipt)
+	return r, head, nil
+}
+
+func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
+	r, head, err := w.reportBrief(t)
+	if err != nil {
+		return nil, err
+	}
 	if err := w.beforeWrite(ctx, t, r.id, head); err != nil {
 		return nil, err
 	}
 	files := r.files()
-	for i, body := range []string{"package main\n\n" + r.source + "\n", r.testSource()} {
+	for i, body := range []string{"package main\n\n" + r.source + "\n", w.committedTest(r)} {
 		if _, err := t.call([]byte(body), "tee", "--", files[i]); err != nil {
 			return nil, err
 		}
@@ -269,6 +280,16 @@ func (w *detour) writeReport(ctx context.Context, t *turn) ([]byte, error) {
 	return []byte(`{"status":"done"}`), nil
 }
 
+// committedTest is the test the writer commits beside its source. The stalled
+// repair commits a narrower test, so its own gate passes and only the
+// controller's capture of the agreed witness can reject the work.
+func (v reportVariant) committedTest(r reportTask) string {
+	if v == detourStalled && r.id == "T6" {
+		r.assertion = `if got := account([]string{"b", "b", "a"}); len(got) != 2 { t.Fatal("adjacent redelivery", got) }`
+	}
+	return r.testSource()
+}
+
 func (r reportTask) testSource() string {
 	if r.id == "T4" {
 		return r.witness() + fanoutExample
@@ -295,6 +316,9 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		waitFor := "composed-T3"
 		if w.reportVariant == detourRequired {
 			waitFor = "composed-T2"
+		}
+		if w.reportVariant == detourStalled {
+			waitFor = "writing-T3"
 		}
 		if err := awaitReport(ctx, t, waitFor); err != nil {
 			return err
@@ -356,7 +380,7 @@ func (w *detour) beforeWrite(ctx context.Context, t *turn, id, head string) erro
 		}
 	}
 	moveFact(t, "writing-"+id, head)
-	if w.reportVariant == detourRequired {
+	if w.reportVariant == detourRequired || w.reportVariant == detourStalled {
 		return nil
 	}
 	if id == "T2" {

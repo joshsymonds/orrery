@@ -13,6 +13,7 @@ import (
 const (
 	detourParent       = "Build the report interface and account for duplicate deliveries"
 	detourWhy          = "The old test repeats one entry. Split the shared renderer from accounting so only real consumers wait for both."
+	stalledWhy         = "The old test repeats one entry. Split the renderer from accounting and free weekly, which only joins entries. Keep the other reports behind the whole prerequisite."
 	detourVerification = `{"gates":[{"gate":"check","run":true,"reason":"Run all committed tests."}],"reproductions":[{"requirement":"R1","run":true,"reason":"Challenge the new greeting test on the agreed base."}]}`
 )
 
@@ -79,6 +80,12 @@ func weekly() string { return ledger([]string{"Monday", "Friday", "Friday"}) }`
 	case detourLong:
 		tasks[4].goal += " Check every 18-entry history over two delivery IDs."
 		tasks[4].assertion += reportHistories
+	case detourStalled:
+		// A plausible first repair which misses a redelivery behind another
+		// entry. The agreed witness still rejects it.
+		tasks[4].source = `import "slices"
+
+func account(entries []string) []string { return slices.Compact(slices.Clone(entries)) }`
 	}
 	return tasks
 }
@@ -218,9 +225,13 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 			"gate": a.Gate, "evidence": a.Evidence,
 		})
 	}
-	deps := []reportDependent{{2, []int{1}}, {3, []int{1}}}
+	why, deps := detourWhy, []reportDependent{{2, []int{1}}, {3, []int{1}}}
 	if v == detourRequired {
 		deps[1].Children = []int{1, 2}
+	}
+	if v == detourStalled {
+		// Omitting daily leaves it waiting for every child.
+		why, deps = stalledWhy, deps[1:]
 	}
 	args, err := json.Marshal(map[string]any{
 		"task": 1, "tasks": tasks, "dependents": deps,
@@ -228,7 +239,7 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	actions := []planner.EngineAction{{Kind: "split", Reason: detourWhy, Args: string(args)}}
+	actions := []planner.EngineAction{{Kind: "split", Reason: why, Args: string(args)}}
 	if v == detourRequired {
 		actions = append(actions, planner.EngineAction{
 			Kind: "revise_dependencies", Args: `{"task":4,"depends_on":[3]}`,
@@ -236,7 +247,7 @@ func (v reportVariant) splitPlan() ([]byte, error) {
 		})
 	}
 	return json.Marshal(map[string]any{
-		"status": "done", "outcome": "complete", "tasks": []any{}, "decisions": []string{detourWhy},
+		"status": "done", "outcome": "complete", "tasks": []any{}, "decisions": []string{why},
 		"questions": []any{}, "actions": actions,
 	})
 }
