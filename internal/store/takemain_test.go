@@ -247,10 +247,17 @@ func TestTakeMainProofReturnsTheAttemptsRegistration(t *testing.T) {
 	}
 
 	for name, mutate := range map[string]func(*proof.ActivationSpec){
-		"attempt":   func(s *proof.ActivationSpec) { s.Attempt++ },
-		"merge":     func(s *proof.ActivationSpec) { s.Candidate = takeOrigin },
-		"request":   func(s *proof.ActivationSpec) { s.Node = TakeMainPath(2) },
-		"agreement": func(s *proof.ActivationSpec) { s.Effective.Version++ },
+		"attempt":    func(s *proof.ActivationSpec) { s.Attempt++ },
+		"merge":      func(s *proof.ActivationSpec) { s.Candidate = takeOrigin },
+		"request":    func(s *proof.ActivationSpec) { s.Node = TakeMainPath(2) },
+		"agreement":  func(s *proof.ActivationSpec) { s.Effective.Version++ },
+		"actor":      func(s *proof.ActivationSpec) { s.Actor += "2" },
+		"authority":  func(s *proof.ActivationSpec) { s.Authority += "2" },
+		"resolution": func(s *proof.ActivationSpec) { s.ResolutionDigest += "2" },
+		"policy":     func(s *proof.ActivationSpec) { s.PolicyDigest += "2" },
+		"base":       func(s *proof.ActivationSpec) { s.ExecutionBase = takeOrigin },
+		"repository": func(s *proof.ActivationSpec) { s.Repository += "2" },
+		"scope":      func(s *proof.ActivationSpec) { s.Composition = &proof.Composition{Tasks: []int64{23}} },
 	} {
 		other := changed
 		mutate(&other)
