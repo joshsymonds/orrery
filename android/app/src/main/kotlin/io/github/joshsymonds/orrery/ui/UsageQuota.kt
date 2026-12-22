@@ -15,6 +15,9 @@ internal data class QuotaIdentity(val provider: String, val kind: QuotaKeyKind, 
 internal val QuotaIdentity.nodeSubscription: Boolean
     get() = provider == "antigravity" || provider == "muse"
 
+internal val QuotaIdentity.showInUsageBand: Boolean
+    get() = kind == QuotaKeyKind.Account || nodeSubscription
+
 internal data class QuotaSource(val key: String, val kind: String, val host: String?, val seat: String?)
 internal data class QuotaClaim(val claim: String, val period: String?)
 

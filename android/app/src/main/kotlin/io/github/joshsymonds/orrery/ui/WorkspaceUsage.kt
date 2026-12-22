@@ -113,13 +113,21 @@ internal data class ProviderLimits(
     val limits: List<Limit>,
     val stale: Boolean,
     val extra: Int,
+    val title: String? = null,
 ) {
     val next get() = limits.mapNotNull { it.seconds }.filter { it > 0 }.minOrNull()
 }
 
+// Antigravity reports separate pools in no guaranteed order. Never combine their percentages.
+private val QuotaRow.geminiPool: Boolean
+    get() = identity.provider == "antigravity" && sources.any { it.seat == "Gemini Models" }
+
 internal fun QuotaPresentation.providerLimits(): List<ProviderLimits> =
-    rows.filter { it.identity.kind == QuotaKeyKind.Account }.groupBy { it.identity.provider }.map { (provider, group) ->
-        val account = group.firstOrNull { it.current == true } ?: group.firstOrNull { it.isDefault == true } ?: group.first()
+    rows.filter { it.identity.showInUsageBand }.groupBy { it.identity.provider }.map { (provider, group) ->
+        val account = group.firstOrNull { it.current == true }
+            ?: group.firstOrNull { it.isDefault == true }
+            ?: group.firstOrNull { it.geminiPool }
+            ?: group.first()
         val windows = account.windows.sortedBy { it.durationSeconds ?: Long.MAX_VALUE }.map { w ->
             val name = when (w.key.claim) {
                 "7d_oi" -> "Fable"
@@ -129,7 +137,8 @@ internal fun QuotaPresentation.providerLimits(): List<ProviderLimits> =
             Limit(name, w.percent, (w.reset as? QuotaReset.Remaining)?.seconds, w.limited == true)
         }
         ProviderLimits(provider, windows, readFailed || account.unavailable ||
-            account.windows.any { it.freshness == QuotaFreshness.Stale }, group.size - 1)
+            account.windows.any { it.freshness == QuotaFreshness.Stale }, group.size - 1,
+            if (account.geminiPool) "Gemini" else null)
     }
 
 private fun legacyLimits(legacy: List<UsageRow>, now: Long): List<ProviderLimits> {
@@ -169,7 +178,8 @@ internal fun LimitStrip(quota: QuotaPresentation?, legacy: List<UsageRow>, now: 
 
 @Composable
 private fun LimitRow(group: ProviderLimits) {
-    val name = group.provider.replaceFirstChar { it.titlecase() } + if (group.extra > 0) " +${group.extra}" else ""
+    val title = group.title ?: group.provider.replaceFirstChar { it.titlecase() }
+    val name = title + if (group.extra > 0) " +${group.extra}" else ""
     Row(
         Modifier.fillMaxWidth().padding(vertical = T.Space.two),
         verticalAlignment = Alignment.CenterVertically,

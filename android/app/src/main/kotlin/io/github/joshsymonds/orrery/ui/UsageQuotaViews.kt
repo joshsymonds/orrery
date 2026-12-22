@@ -134,7 +134,7 @@ private val codexColumns = listOf(
 
 @Composable
 private fun AccountBand(quota: QuotaPresentation) {
-    val accounts = quota.rows.filter { it.identity.kind == QuotaKeyKind.Account || it.identity.nodeSubscription }
+    val accounts = quota.rows.filter { it.identity.showInUsageBand }
     if (quota.readFailed || quota.mode == QuotaMode.Unavailable) {
         Text("Unavailable", style = OrreryTokens.Type.small, color = OrreryTokens.Level.warn)
     }
@@ -256,7 +256,7 @@ private fun QuotaRows(
         Text(message, modifier = inset, style = OrreryTokens.Type.body, color = OrreryTokens.Ink.two)
     }
     val counts = quota.rows.groupingBy { it.heading(false) }.eachCount()
-    val (accounts, sources) = quota.rows.partition { it.identity.kind == QuotaKeyKind.Account || it.identity.nodeSubscription }
+    val (accounts, sources) = quota.rows.partition { it.identity.showInUsageBand }
     @Composable
     fun cards(rows: List<QuotaRow>) {
         rows.forEach { row ->
