@@ -620,10 +620,7 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 		return err
 	}
 	merge := act.Run.Revision
-	report, err := r.takeMainProof(ctx, now, act, result.Base)
-	if refusal, refused := errors.AsType[*takeMainRefusal](err); refused {
-		return errors.Join(err, r.tellTakeMainRefusal(ctx, now, act.Run, refusal, at))
-	}
+	report, err := r.checkTakeMainAdvance(ctx, now, act, result.Base, at)
 	if err != nil || report.waiting && !report.failed {
 		return err
 	}
@@ -663,6 +660,21 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 	return nil
 }
 
+// A refused proof needs a planner turn while the run stays open.
+func (r *Runner) checkTakeMainAdvance(
+	ctx context.Context,
+	epic store.ChangeRow,
+	act Action,
+	base string,
+	at time.Time,
+) (compositionReport, error) {
+	report, err := r.takeMainProof(ctx, epic, act, base)
+	if refusal, refused := errors.AsType[*takeMainRefusalError](err); refused {
+		err = errors.Join(err, r.tellTakeMainRefusal(ctx, epic, act.Run, refusal, at))
+	}
+	return report, err
+}
+
 // A parallel task can finish evidence after this merge froze its inputs.
 // The same attempt cannot register the changed identity. Return the failed
 // merge to the planner only while both bases still show the original tip.
@@ -694,6 +706,15 @@ func (r *Runner) takeMainProof(
 	if err == nil {
 		return report, nil
 	}
+	return failUnmovedMerge(ctx, report, err, target.commit)
+}
+
+func failUnmovedMerge(
+	ctx context.Context,
+	report compositionReport,
+	err error,
+	commit string,
+) (compositionReport, error) {
 	// Keep the failed merge recoverable until every membership is retired.
 	// An interrupted branch advance must never lose its proof.
 	if report.retireMerge != nil {
@@ -704,7 +725,7 @@ func (r *Runner) takeMainProof(
 			failed: true,
 			text: fmt.Sprintf(
 				"\nMerge %s failed proof: %s. Review the pinned selection and uncovered inputs with the Director before retrying.",
-				target.commit,
+				commit,
 				report.text,
 			),
 		}, nil
@@ -715,7 +736,7 @@ func (r *Runner) takeMainProof(
 	return compositionReport{
 		failed: true,
 		text: fmt.Sprintf("Merge %s cannot register its current proof inputs against the frozen attempt. "+
-			"Review concurrent changes and evidence before requesting a fresh take_main.", target.commit),
+			"Review concurrent changes and evidence before requesting a fresh take_main.", commit),
 	}, nil
 }
 
@@ -726,21 +747,21 @@ type takeMainProofs interface {
 
 var _ takeMainProofs = (*store.Store)(nil)
 
-// takeMainRefusal is why the recorded proof of a merge does not hold once its epic's branch is at the merge. The run
+// takeMainRefusalError is why the recorded proof of a merge does not hold once its epic's branch is at the merge. The run
 // cannot end: a failed end says nothing moved, and a passed one needs the proof.
-type takeMainRefusal struct{ cause error }
+type takeMainRefusalError struct{ cause error }
 
-func (e *takeMainRefusal) Error() string { return e.cause.Error() }
+func (e *takeMainRefusalError) Error() string { return e.cause.Error() }
 
-func (e *takeMainRefusal) Unwrap() error { return e.cause }
+func (e *takeMainRefusalError) Unwrap() error { return e.cause }
 
-// takeMainRefused returns err as a takeMainRefusal when cause, the answer it reports, is the proof service's own
+// takeMainRefused returns err as a takeMainRefusalError when cause, the answer it reports, is the proof service's own
 // refusal. A service that did not answer refused nothing, so any other err is returned as it is, for a later pass.
 func takeMainRefused(cause, err error) error {
 	_, unstartable := errors.AsType[*enginehost.UnstartableMergeError](cause)
 	if unstartable || errors.Is(cause, proof.ErrStale) || errors.Is(cause, proof.ErrForbidden) ||
 		errors.Is(cause, proof.ErrInvalid) || errors.Is(cause, proof.ErrIntegrity) {
-		return &takeMainRefusal{cause: err}
+		return &takeMainRefusalError{cause: err}
 	}
 	return err
 }
@@ -756,7 +777,7 @@ func takeMainRefusalID(epic string, run store.NodeRun) string {
 // be recorded. Nothing else is written. An epic that moved since it was read may have been refused only for the read's
 // age, so it is left to the pass that move wakes.
 func (r *Runner) tellTakeMainRefusal(
-	ctx context.Context, epic store.ChangeRow, run store.NodeRun, refusal *takeMainRefusal, at time.Time,
+	ctx context.Context, epic store.ChangeRow, run store.NodeRun, refusal *takeMainRefusalError, at time.Time,
 ) error {
 	now, err := r.store.Epic(ctx, epic.ID)
 	if err != nil {
@@ -804,7 +825,7 @@ func (r *Runner) refusedTakeMain(ctx context.Context, epic string, act Action) (
 // conflict are what the run's current inputs gave. A task that changes after an interrupted advance changes those
 // inputs. Its attempt refuses them with conflict, and the branch cannot go back for a fresh request. The recorded proof
 // is of this merge, so the stage service checks its authority and evidence again under its own key. One that does not
-// hold ends nothing: the position of the branch alone is no proof. It is a takeMainRefusal unless it is still awaited.
+// hold ends nothing: the position of the branch alone is no proof. It is a takeMainRefusalError unless it is still awaited.
 func (r *Runner) reconcileTakeMain(
 	ctx context.Context,
 	epic store.ChangeRow,
@@ -813,7 +834,7 @@ func (r *Runner) reconcileTakeMain(
 ) (compositionReport, error) {
 	var report compositionReport
 	if conflict == nil {
-		return checked, &takeMainRefusal{cause: fmt.Errorf("the recorded proof failed:%s", checked.text)}
+		return checked, &takeMainRefusalError{cause: fmt.Errorf("the recorded proof failed:%s", checked.text)}
 	}
 	reg := checked.registration
 	if reg == nil {
@@ -844,7 +865,7 @@ func (r *Runner) reconcileTakeMain(
 	if report.failed || report.waiting || len(reg.bindings) == 0 {
 		err = fmt.Errorf("the branch is at %s without passing proof:%s: %w", recorded.Candidate, report.text, conflict)
 		if report.failed || len(reg.bindings) == 0 {
-			err = &takeMainRefusal{cause: err}
+			err = &takeMainRefusalError{cause: err}
 		}
 		return report, err
 	}

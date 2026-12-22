@@ -377,8 +377,8 @@ func settleReached(ctx context.Context, host hostexec.Host, path, epic string, s
 		return err
 	}
 	if newest > 0 {
-		if err = setTaskBase(ctx, host, path, epic, seq, newest, to); err != nil {
-			return err
+		if baseErr := setTaskBase(ctx, host, path, epic, seq, newest, to); baseErr != nil {
+			return baseErr
 		}
 	}
 	return finishAttach(ctx, host, path, epic, seq)
