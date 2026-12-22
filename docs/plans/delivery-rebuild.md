@@ -10,6 +10,10 @@ This file tracks the rebuild. The integration lead owns the table and the next a
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
 
+### B2 work in progress
+
+Start at `3623a7922`. Opus owns sibling and upstream Journeys on `work/rebuild-sibling` and `work/rebuild-upstream`, retained edits and conflict recovery on `work/rebuild-checkout` and controller reconciliation on `work/rebuild-advance`. The integration lead owns the private Git interruption, comparison and verification on `work/delivery-rebuild`. Test the real branch update with the controller still owing durable completion. Require one resulting advance and evidence tied to the chosen revision.
+
 ## Milestones
 
 | ID | Outcome and decisive check | Depends on | Status and evidence |
@@ -18,7 +22,7 @@ Replace each status with active, blocked or demonstrated as work proceeds. Inclu
 | A2 | The private fixture exercises representative task proof, gates, reviewers and recovery. Prove those paths ran. | — | Demonstrated at `8fc2a00cb` and `495f462aa` · [report](../research/2026-12-21/delivery-rebuild.md) |
 | A3 | A deliberately poor Planner exposes the delivery stall. Compare independent and genuinely dependent consumers and record the starting costs. | A1, A2 | Demonstrated at `c50d2404e`. [Original failures](../research/2026-12-21/delivery-rebuild.md) · [14-case comparison](../research/2026-12-21/delivery-recovery.md) |
 | B1 | Regression, preservation and measurement can coexist. A new interpretation can reuse a receipt. | A3 | Demonstrated at `c1e210d8c`. [Mixed evidence, reassessment and sampling](../research/2026-12-21/delivery-recovery.md) |
-| B2 | Retained work survives a base change, conflict and restart without silently continuing on a stale checkout. | A3 | Planned |
+| B2 | Retained work survives a base change, conflict and restart without silently continuing on a stale checkout. | A3 | Active on `work/delivery-rebuild` |
 | B3 | One Change lead can resolve a shared failure across Tasks. Two mutually necessary patches can be evaluated together. | A3, B1, B2 | Planned |
 | B4 | Independent review detects an interaction and a new defect introduced by its correction. Both findings remain attributable. | A3, B3 | Planned |
 | C1 | Fleet interruption, holds, target movement and grouped publication preserve authority and avoid duplicate effects. | B3, B4 | Planned |
