@@ -324,14 +324,16 @@ func (c mixedCase) scenario(d *delivery) journeys.Scenario {
 		absent = append(inspectionRequired(), "publication")
 		sc.Required = slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(absent, s) })
 	}
-	sc.Required = append(sc.Required, "mixed-evidence", "mixed-work")
+	sc.Required = append(sc.Required, "mixed-evidence", "mixed-work", "mixed-commands")
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		kept := slices.DeleteFunc(check(events), func(k journeys.Check) bool { return slices.Contains(absent, k.Name) })
 		return append(kept,
 			journeys.Check{Name: "mixed-evidence", Pass: c.evidence(events)},
-			journeys.Check{Name: "mixed-work", Pass: c.worked(events)})
+			journeys.Check{Name: "mixed-work", Pass: c.worked(events)},
+			journeys.Check{Name: "mixed-commands", Pass: c.commands(events)})
 	}
+	requireWardenWork(&sc)
 	_, tests := c.budget()
 	return countGoWork(sc, tests)
 }
@@ -342,7 +344,8 @@ func (c mixedCase) reviews() []string {
 		return nil
 	}
 	all := []string{
-		"0/task-witness", "0/task-candidate", "1/task-witness", "1/task-candidate", "2/task-witness", "2/task-candidate",
+		"0/task-witness", "0/task-candidate",
+		"1/task-witness", "1/task-candidate", "2/task-witness", "2/task-candidate",
 	}
 	for i, at := range all {
 		if c.stop == at || strings.HasPrefix(c.stop, at+"/") {
@@ -444,4 +447,60 @@ func (c mixedCase) evidence(events []journeys.Event) bool {
 		}
 	}
 	return slices.Equal(got, want)
+}
+
+func TestMixedCommandCounts(t *testing.T) {
+	t.Parallel()
+	var events []journeys.Event
+	for key, n := range map[string]int{
+		"director/orrery": 39, "director/tee": 1, "implementer/git": 6, "implementer/tee": 2,
+		"verifier/orrery": 76, "verifier/git": 9,
+	} {
+		role, tool, _ := strings.Cut(key, "/")
+		for range n {
+			events = append(events, journeys.Event{
+				Source: "peer", Phase: "start", Kind: journeys.Command, Name: tool, Role: role,
+			})
+		}
+	}
+	c := mixedCase{}
+	if !c.commands(events) {
+		t.Fatal("complete command trace rejected")
+	}
+	if c.commands(events[1:]) {
+		t.Fatal("missing command")
+	}
+	extra := events[0]
+	extra.Role = "warden"
+	if c.commands(append(events, extra)) {
+		t.Fatal("unexpected work")
+	}
+	events[0].Role = "planner"
+	if c.commands(events) {
+		t.Fatal("wrong command attribution")
+	}
+}
+
+// Count peer tool starts separately from the programs started by the controller.
+// Before publication the Director sets up the project. Each reached proof
+// adds four verifier reads. A complete release also inspects Git and the delivery.
+func (c mixedCase) commands(events []journeys.Event) bool {
+	want := map[string]int{
+		"director/orrery": 4, "director/tee": 1, "implementer/git": 6, "implementer/tee": 2,
+		"verifier/orrery": 32,
+	}
+	switch {
+	case c.stop == "":
+		want["director/orrery"], want["verifier/orrery"], want["verifier/git"] = 39, 76, 9
+	case c.stop != mixedGate:
+		want["verifier/orrery"] += 4 * (1 + (len(c.reviews())+1)/2)
+		want["verifier/git"] = 3
+	}
+	got := map[string]int{}
+	for _, e := range events {
+		if e.Source == "peer" && e.Kind == journeys.Command && e.Phase == "start" {
+			got[commissionKey(e)]++
+		}
+	}
+	return maps.Equal(got, want)
 }

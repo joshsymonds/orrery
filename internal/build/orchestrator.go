@@ -1339,17 +1339,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 			Move: store.RungMove{MovedBy: store.MovedByCannotMeet}, Park: handOffText(view, ret),
 		}
 	case decisionAsk:
-		next.Held = HeldAsked
-		next.Decided = ""
-		question := ret.Question
-		text := fmt.Sprintf("%s (%s): %s", taskLabel(seq), question.Catastrophe, question.Text)
-		return Action{
-			Kind: ActAsk, Next: next, Reason: text, Decision: decision,
-			Question: &store.EpicQuestionInput{
-				Label: question.Label, Text: text, Choices: question.Choices, Recommended: question.Recommended,
-				Why: question.Why, Confidence: question.Confidence,
-			},
-		}
+		return carryQuestion(view, ret, next, decision)
 	}
 	next.Stage = StageImplement
 	if slices.Contains(ret.Version.Changed, "evidence") {
@@ -1379,6 +1369,20 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		}
 	}
 	return Action{Kind: ActDecide, Next: next, Decision: decision, Version: versionInput(view, ret)}
+}
+
+func carryQuestion(view View, ret orchestratorReturn, next store.TaskBuild, decision *store.TaskDecision) Action {
+	next.Held = HeldAsked
+	next.Decided = ""
+	question := ret.Question
+	text := fmt.Sprintf("%s (%s): %s", taskLabel(view.Task.Seq), question.Catastrophe, question.Text)
+	return Action{
+		Kind: ActAsk, Next: next, Reason: text, Decision: decision,
+		Question: &store.EpicQuestionInput{
+			Label: question.Label, Text: text, Choices: question.Choices, Recommended: question.Recommended,
+			Why: question.Why, Confidence: question.Confidence,
+		},
+	}
 }
 
 // A grant or resume within the same try preserves its pending request for a fresh measurement.

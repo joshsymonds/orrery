@@ -273,7 +273,7 @@ func (p *productionStages) taskControls(
 		return func(ctx context.Context) error {
 			claims, err := p.st.PriorSolutionClaims(ctx, epic.ID, task, req.Requirement)
 			if err != nil {
-				return err
+				return fmt.Errorf("check prior task proofs: %w", err)
 			}
 			return checkControls(append(claims, proof.RecipeClaim{
 				Task: req.Task, Run: req.Run, Requirement: req.Requirement, Basis: basis,
@@ -1315,7 +1315,14 @@ func (p *productionStages) solutionClaims(
 			return nil, 0, nil
 		}
 	}
-	return p.sealedTaskClaims(ctx, epic, in)
+	claims, limit, err := p.sealedTaskClaims(ctx, epic, in)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := checkControls(claims); err != nil {
+		return nil, 0, err
+	}
+	return claims, limit, nil
 }
 
 func (p *productionStages) sealedTaskClaims(
@@ -1347,9 +1354,6 @@ func (p *productionStages) sealedTaskClaims(
 			}
 			limit = max(limit, item.Limit)
 		}
-	}
-	if err := checkControls(claims); err != nil {
-		return nil, 0, err
 	}
 	return claims, limit, nil
 }

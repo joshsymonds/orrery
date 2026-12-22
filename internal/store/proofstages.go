@@ -1574,7 +1574,7 @@ func (s *Store) PriorSolutionClaims(
 	ctx context.Context, change string, task ChangeTask, requirement string,
 ) ([]proof.RecipeClaim, error) {
 	var claims []proof.RecipeClaim
-	for slot := 0; slot < int(task.Build.ProofPos); slot++ {
+	for slot := range int(task.Build.ProofPos) {
 		rows, err := s.solutionClaims(ctx, change, task, slot)
 		if err != nil {
 			return nil, err
@@ -1597,6 +1597,9 @@ func (s *Store) SolutionClaims(
 	task ChangeTask,
 	slot int,
 ) ([]proof.RecipeClaim, error) {
+	if slot < 0 || slot > len(task.AdditionalEvidence) {
+		return nil, proof.ErrInvalid
+	}
 	if task.OrdinaryCaptures() && task.Status != taskDone {
 		return nil, nil
 	}
