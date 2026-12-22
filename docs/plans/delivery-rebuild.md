@@ -57,6 +57,12 @@ After A, split work across evidence, composition, recovery and independent asses
 
 Change one policy dimension at a time. Compare typed evidence and safe resume first, then judgment placement and gate placement separately. Remove superseded coordination only after proving its replacement. Use one production controller.
 
+### B2 starting points
+
+The [detour restart](../../internal/journeys/suite/detour_test.go) interrupts before either writer edits its tree. The [competing push](../../internal/journeys/suite/ordinary_move_test.go) happens during review, after the writer returned. Its failing variant merges cleanly and breaks a test. None of those controls establishes what happens to an active writer with a retained edit or a Git conflict.
+
+Reuse the real checkout and neighbor clone. Observe the writer's initial revision, retained commit, branch movement and first checkout after handoff independently. For the crash case, interrupt the [controller advance](../../internal/interpret/takemain.go) after the real Git effect and before [durable completion](../../internal/store/takemain.go). Check the ref history as well as the recovered owner view. A second effective move, an unaccounted edit or credit borrowed from the obsolete base must fail the Journey.
+
 ## C · Exercise the whole delivery
 
 * **Interrupted execution.** Lose communication before launch and after a real effect. Require one effective operation, no blind replay, an honored hold and an unaffected neighbor completing authorized work.
