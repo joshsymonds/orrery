@@ -250,7 +250,7 @@ func TestGatherersCloseBehindAnEndedRetirement(t *testing.T) {
 }
 
 // The capture's checkout exists but its host has not acknowledged the add. The gatherer must leave the queue on
-// shutdown without cancelling the capture that owns the checkout. Once its reply arrives, only that capture runs.
+// shutdown without canceling the capture that owns the checkout. Once its reply arrives, only that capture runs.
 func TestGatherersCloseBehindAnUnansweredAdd(t *testing.T) {
 	t.Parallel()
 	s, c, host := closeGatherersBehindCapture(t, callWorktreeAdd)
