@@ -34,6 +34,8 @@ func TestOrchestratorScopedReturns(t *testing.T) {
 		`{"status":"blocked","evidence":"Missing the current agreement"}`,
 		plainRerun + `}`,
 		plainRerun + `,"remeasure":true}`,
+		`{"status":"blocked","evidence":"waiting","remeasure":false}`,
+		`{"status":"done","decision":"fail","reason":"x","failure":"x","remeasure":false}`,
 		plainRerun + `,"version":{"test_changes":[]}}`,
 		`{"status":"done","decision":"fail","failure":"Missing prerequisite","reason":"No task supplies it"}`,
 		`{"status":"done","decision":"cannot_meet","failure":"Incompatible APIs","reason":"See api.go:2"}`,

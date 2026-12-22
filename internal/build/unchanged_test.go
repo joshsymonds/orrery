@@ -196,3 +196,52 @@ func TestUnmeasuredHandoffStillNeedsItsGate(t *testing.T) {
 		t.Errorf("skipped the mandatory gate: %+v", build)
 	}
 }
+
+func TestRemeasureFollowsOpenTry(t *testing.T) {
+	t.Parallel()
+	const grant = `{"status":"done","decision":"grant","writer":"implementer","reason":"requested","version":{"files":["b.go"]}}`
+	for _, tc := range []struct {
+		reply string
+		want  ActionKind
+	}{
+		{grant, ActDecide},
+		{plainRerun + "}", ActResumeHeld},
+	} {
+		view := orchView(1, orchDone(tc.reply))
+		view.Task.Build.Decided = remember("", seen{Name: "prior", Key: "prior", Remeasure: true})
+		if tc.want == ActResumeHeld {
+			view.Returned.End = ""
+		}
+		ret, ok := parseOrchestratorReturn(view.Step)
+		if !ok {
+			t.Fatal("invalid decision fixture")
+		}
+		action := carry(view, ret, Action{})
+		if action.Kind != tc.want || !remeasures(action.Next.Decided) {
+			t.Errorf("wanted an outstanding sample after %s, got %s %s", tc.want, action.Kind, action.Next.Decided)
+		}
+	}
+}
+
+func TestUnchangedHandoffBeforeStepWrite(t *testing.T) {
+	t.Parallel()
+	f, failed := unchangedFixture(t, nil)
+	row, err := f.store.Epic(t.Context(), passEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := f.store.NodeChecks(t.Context(), passEpic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := row.Tasks[0].Build.Step
+	row.Tasks[0].Build.Step = ""
+	ask := UnchangedHandoff(&assessmentStore{row: row, receipts: checks})
+	commit := buildHead(t, ImplementWorktree(f.stateDir, passEpic, f.task()))
+	if got, err := ask(t.Context(), passEpic, "T1", step, commit); err != nil || got != failed {
+		t.Fatalf("before step write: got receipt %q, %v, want %q", got, err, failed)
+	}
+	if got, err := ask(t.Context(), passEpic, "T1", "previous", commit); err != nil || got != "" {
+		t.Fatalf("answered a stale step with %q, %v", got, err)
+	}
+}
