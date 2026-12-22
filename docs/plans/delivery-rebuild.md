@@ -2,13 +2,17 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · Efficiency before D1.** Measure repeated discovery, judgment and gate work against the original mixed and moving-base cases. Keep the provider trial paused. Independent review and cutover follow the comparison.
+**Next action · Efficiency before D1.** Use the [delivery map](../research/2026-12-22/delivery-map/README.md) and [interactive inventory](../research/2026-12-22/delivery-map/index.html) to compare the cost of full decisions and repeated evidence collection. Keep the provider trial paused. Independent review and cutover follow the comparison.
 
 ## How to hand off work
 
 This file tracks the rebuild. The integration lead owns the table and the next action. Use separate Git worktrees for parallel work and commit the failing test, correction and verification in reviewable increments. Test and release directly outside the live Change workflow. Keep `orrery-0668c87/provider-setup-v3` paused and preserve its work. Use private destinations throughout the experiments.
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
+
+### Efficiency audit at `3c2a3884e`
+
+The mixed case used 21 verifier starts, including 15 for three repeated sequences of identification, applicability and command review. The [audit](../research/2026-12-22/delivery-map/README.md#where-to-intervene) proposes testing a joint judgment per side first, then measuring duplicate captures, literal gates and adjacent discoveries. These are experiments. Keep independent review, the isolated witness and every mandatory duty. Instrument physical work by input, wait and reason before crediting savings. Trace recovery separately from throughput.
 
 ### C2 handoff at `24f6aec09`
 
