@@ -252,6 +252,9 @@ type stepRunConfig struct {
 	promptSections []store.PromptSection
 	// metrics counts each prompt a turn refuses (see promptRefused). A nil metrics counts none.
 	metrics *telemetry.Daemon
+	// endDelegates stops the steps an engineer delegated to, once its end is stored with reason (see
+	// Steps.endDelegatesOf). It is nil for any other step.
+	endDelegates func(ctx context.Context, reason string)
 	// holderWait, when set, reads the attach wait of the step's holder by its session id, as Manager.HolderWait does, and
 	// the channel that closes at the wait's next change. A re-adopted step has one; a step that is not re-adopted reads
 	// none, so a nil holderWait reads no wait (see readHolderWait).
@@ -1361,6 +1364,12 @@ func (r *stepRun) candidateChecks(
 	checks []store.StepCheck,
 ) ([]store.StepCheck, bool) {
 	passed := true
+	if r.checkedImplementer() {
+		if why := r.delegatesFailure(ctx); why != "" {
+			checks = append(checks, store.StepCheck{Round: round, Name: stepLoopDelegatesName, Detail: why})
+			passed = false
+		}
+	}
 	var ran []stepCheck
 	switch {
 	case r.checkedImplementer() && commit == "":
@@ -1939,8 +1948,8 @@ func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
 }
 
 // finishEnd ends the step once. It stores stepEnd and publishes the end once it is stored, stops the session unless
-// limitReleased says a limit released it, runs cleanup and closes ended. The stop and the cleanup run on the step's host
-// and end when the Steps closes, so a Steps that closes while a step ends does not wait on a host that cannot answer; a
+// limitReleased says a limit released it, stops an engineer's delegates, runs cleanup and closes ended. The stop and the
+// cleanup run on the step's host and end when the Steps closes, so a Steps that closes while a step ends does not wait on a host that cannot answer; a
 // worktree left so stays on its host. A store, stop or cleanup error is logged, since
 // nothing above finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports
 // whether this call acted.
@@ -1971,6 +1980,9 @@ func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 			if err := r.sessions.Stop(hostCtx, r.id); err != nil {
 				r.logger.ErrorContext(ctx, "stop step session", "step", r.id, "err", err)
 			}
+		}
+		if r.endDelegates != nil {
+			r.endDelegates(ctx, stepEnd.Reason)
 		}
 		if r.cleanup != nil {
 			if err := r.cleanup(hostCtx); err != nil {

@@ -69,7 +69,7 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 	}
 	cfg := stepRunConfig{
 		id: row.ID, sessions: s.sessions, writer: s.writer, logger: s.logger, publish: s.publish, wake: s.stored,
-		host: host,
+		host: host, endDelegates: s.endDelegatesOf(row.Role, row.ReadOnly, row.Epic, row.Task, row.ID),
 	}
 	if row.Worktree != "" {
 		cfg.cleanup = func(ctx context.Context) error {
@@ -233,6 +233,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		promptBytes:    row.PromptBytes,
 		promptSections: row.PromptSections,
 		metrics:        s.metrics,
+		endDelegates:   s.endDelegatesOf(row.Role, row.ReadOnly, row.Epic, row.Task, row.ID),
 	}
 	folder := readoptPlace(&cfg, row, host)
 	cfg.hostState = s.readoptHostState(row, host)
@@ -417,9 +418,9 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 }
 
 // cleanRestartedStep cleans up the row of a step endRestarted stored engine_restarted: its observer unregistered from
-// adopter when there is one, at once, and then its worktree removed and its gate holder stopped and cleared, in a goroutine
-// the caller does not wait on. Those run on the row's host, and Reconcile, which orreryd's start runs before a remote host
-// can reach it, must not wait on a host. The goroutine is counted in s.calls until it returns, so the work is seen as under
+// adopter when there is one, at once, and then the steps it delegated to stopped (see endDelegatesOf), its worktree
+// removed and its gate holder stopped and cleared, in a goroutine the caller does not wait on. Those run on the row's
+// host, and Reconcile, which orreryd's start runs before a remote host can reach it, must not wait on a host. The goroutine is counted in s.calls until it returns, so the work is seen as under
 // way until then, and in s.cleanups, which Close waits for. Its context is detached from the caller's cancellation and ends
 // when Close begins, so Close does not wait on a host that cannot answer either; once Close has begun nothing is cleaned,
 // and a worktree or holder left so stays on its host. A worktree or gate holder that cannot be removed or cleared is logged
@@ -428,7 +429,8 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 	if adopter != nil {
 		adopter.ExpectStep(row.ID, nil)
 	}
-	if row.Worktree == "" && row.GateHolder == "" {
+	endDelegates := s.endDelegatesOf(row.Role, row.ReadOnly, row.Epic, row.Task, row.ID)
+	if row.Worktree == "" && row.GateHolder == "" && endDelegates == nil {
 		return
 	}
 	s.mu.Lock()
@@ -446,6 +448,9 @@ func (s *Steps) cleanRestartedStep(ctx context.Context, row store.StepRow, adopt
 		defer s.cleanups.Done()
 		cleanCtx, cancel := cancelOnClose(startctx.Leave(context.WithoutCancel(ctx)), s.closing)
 		defer cancel()
+		if endDelegates != nil {
+			endDelegates(cleanCtx, row.Reason)
+		}
 		s.removeRestartedStep(cleanCtx, row)
 	}()
 }

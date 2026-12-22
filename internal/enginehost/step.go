@@ -538,10 +538,15 @@ func stepSessionHost(hostName, own string) string {
 // and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
 // the start does not wait for; a failed call or write is only logged. The row stores start.Role, the bytes of the
 // prompt the session is started with, and its largest sections (see promptSectionsOf). The session's StepSession
-// carries start.Role and the prompt's section (see promptSection).
+// carries start.Role and the prompt's section (see promptSection). A start made for a Change's engineer takes the
+// engineer's epic and task (see scopeDelegate), and one whose engineer ends meanwhile is stopped and refused.
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
 	if err := s.checkStart(ctx, start); err != nil {
+		return "", err
+	}
+	start, engineer, err := s.scopeDelegate(ctx, start)
+	if err != nil {
 		return "", err
 	}
 	hostName, host, err := s.startHost(ctx, start)
@@ -610,6 +615,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		lost:       s.lost,
 		hosts:      s.hosts, roots: s.roots,
 		role: start.Role, promptBytes: add.PromptBytes, promptSections: add.PromptSections, metrics: s.metrics,
+		endDelegates: s.endDelegatesOf(start.Role, start.ReadOnly, start.Epic, start.Task, id),
 	}
 	if start.ReadOnly {
 		if err = s.addReadOnlyStep(ctx, host, start, id, commit, &add, &cfg); err != nil {
@@ -622,7 +628,13 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		return s.refuseStart(ctx, id, cfg.cleanup, err)
 	}
 
-	return s.launchStep(ctx, start, cfg, offered, add)
+	if id, err = s.launchStep(ctx, start, cfg, offered, add); err != nil {
+		return id, err
+	}
+	if err = s.checkDelegated(ctx, engineer, id); err != nil {
+		return "", err
+	}
+	return id, nil
 }
 
 func (s *Steps) launchStep(
