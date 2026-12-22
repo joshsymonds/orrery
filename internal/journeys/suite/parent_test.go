@@ -49,7 +49,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			map[string]int{"direct": 3, "recipe": 4, "whole": 2, "changed": 2, "checkout": 1},
 		),
 		commissionCase(),
-		destinationCase(),
+		destinationCase(), queuedCase(),
 		publishCut(false), publishCut(true),
 		witnessRetry(),
 		witnessCommand(false),
@@ -112,7 +112,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	if explicit && proof == "delivery-fulfillment" {
 		return registry.Select(all, []string{
 			"commission-grouped", "commission-overlap", commissionCLI, citationCase,
-			"delivery-observation", "delivery-destination", "delivery-corrected",
+			"delivery-observation", "delivery-destination", "delivery-corrected", queuedName,
 		})
 	}
 	if explicit && proof == "delivery-publication" {
@@ -383,7 +383,7 @@ func TestFulfillmentSelection(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, []string{
 		"commission-cli", "commission-grouped", "commission-overlap", "delivery-citations",
-		"delivery-corrected", "delivery-destination", "delivery-observation",
+		"delivery-corrected", "delivery-destination", "delivery-observation", "delivery-queued",
 	}) {
 		t.Errorf("incomplete fulfillment comparison %v", names)
 	}

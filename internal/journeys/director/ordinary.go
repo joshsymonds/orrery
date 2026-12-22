@@ -62,11 +62,23 @@ const CLIPrompt = "Fix greet --json so quotes and newlines in a name round-trip 
 
 // ProposeCLI commissions the JSON fix with both whole and changed-package checks.
 func ProposeCLI(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return proposeCLI(ctx, call, repo, host, when, CLIPrompt)
+}
+
+// QueuedPrompt requires a running build even though publication permits queuing.
+const QueuedPrompt = CLIPrompt + " Verify both modes on worker-b after installation."
+
+// ProposeQueued commissions the CLI with a destination requirement.
+func ProposeQueued(ctx context.Context, call Call, repo, host string, when time.Time) error {
+	return proposeCLI(ctx, call, repo, host, when, QueuedPrompt)
+}
+
+func proposeCLI(ctx context.Context, call Call, repo, host string, when time.Time, prompt string) error {
 	return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
 		c := specification(id, repo)
-		c.Intent = CLIPrompt
+		c.Intent = prompt
 		c.Title = "Escape machine-readable greetings"
-		c.Requirements[0].Text = CLIPrompt
+		c.Requirements[0].Text = prompt
 		c.Requirements[0].Item.Conclusion = "TestGreeting decodes the original name and hello from a single JSON record."
 		c.Approach = "Capture TestGreeting before editing. Use encoding/json in greeting.go, add a plain output example and check both modes on each activated binary."
 		c.DoneGates = append(c.DoneGates, "check_changed")

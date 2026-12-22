@@ -584,19 +584,19 @@ func TestReleaseRead(t *testing.T) {
 	}
 	epic := &v1.StoredEpic{Releases: []*v1.EpicReleaseRun{
 		{Part: "review", Reason: "unrelated"},
-		{Part: "release", Position: 5, Attempt: 1, Head: "candidate", Passed: true, Reason: "worker β queued"},
+		{Part: "release", Position: 5, Attempt: 1, Head: "candidate", Passed: true, Evidence: "worker β queued"},
 	}}
 	body, err := epicGetText(args, epic)
 	if err != nil || strings.Contains(body, "unrelated") {
 		t.Fatalf("release page %q: %v", body, err)
 	}
 	var runs []struct {
-		Head, Reason      string
+		Head, Evidence    string
 		Passed            bool
 		Attempt, Position int64
 	}
 	if json.Unmarshal([]byte(body), &runs) != nil || len(runs) != 1 || runs[0].Head != "candidate" || !runs[0].Passed ||
-		runs[0].Reason != "worker β queued" || runs[0].Position != 5 || runs[0].Attempt != 1 {
+		runs[0].Evidence != "worker β queued" || runs[0].Position != 5 || runs[0].Attempt != 1 {
 		t.Fatal(body)
 	}
 	args.Limit = new(4)

@@ -58,27 +58,7 @@ func destinationCase() journeys.Scenario {
 	d.delivery, sc = commissionDelivery(destinationCheck)
 	sc.Name, sc.Groups = destinationName, []string{"delivery-fulfillment"}
 	sc.Required = append(slices.Clone(sc.Required), destinationOrder, destinationRecord)
-	configure := d.configure
-	d.configure = func() error {
-		if err := configure(); err != nil {
-			return err
-		}
-		return destinationDeploy(d.files)
-	}
-	setup, cleanup := sc.Setup, sc.Cleanup
-	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
-		if err := setup(ctx, rec); err != nil {
-			return err
-		}
-		return d.connectAll(ctx)
-	}
-	sc.Cleanup = func(ctx context.Context) error {
-		var err error
-		for _, a := range d.agents {
-			err = errors.Join(err, a.disconnect())
-		}
-		return errors.Join(err, cleanup(ctx))
-	}
+	d.installAgents(&sc)
 	participant, finish := d.participant, d.finish
 	d.participant = func(ctx context.Context, t *turn) (string, error) {
 		switch {
@@ -396,4 +376,28 @@ func (d *destination) observeRecord(ctx context.Context, rec journeys.Recorder) 
 	}
 	rec.Emit(wakeFact(destinationRecord, string(data)))
 	return nil
+}
+
+func (d *destination) installAgents(sc *journeys.Scenario) {
+	configure := d.configure
+	d.configure = func() error {
+		if err := configure(); err != nil {
+			return err
+		}
+		return destinationDeploy(d.files)
+	}
+	setup, cleanup := sc.Setup, sc.Cleanup
+	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
+		if err := setup(ctx, rec); err != nil {
+			return err
+		}
+		return d.connectAll(ctx)
+	}
+	sc.Cleanup = func(ctx context.Context) error {
+		var err error
+		for _, a := range d.agents {
+			err = errors.Join(err, a.disconnect())
+		}
+		return errors.Join(err, cleanup(ctx))
+	}
 }

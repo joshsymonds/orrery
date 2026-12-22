@@ -350,42 +350,14 @@ func prepareRelease(ctx context.Context, repo string) error {
 }
 
 func (d *delivery) finishCLI(ctx context.Context, rec journeys.Recorder) error {
-	pushed, err := os.OpenFile(findingHome+"/pushed", os.O_RDWR|unix.O_NONBLOCK, 0)
+	if err := d.restartAtPin(ctx, rec); err != nil {
+		return err
+	}
+	candidate, err := approvedCandidate(rec.Snapshot())
 	if err != nil {
 		return err
 	}
-	defer pushed.Close()
-	go func() {
-		buf := make([]byte, 41)
-		n, err := pushed.Read(buf)
-		if err == nil {
-			rec.Emit(wakeFact("pin-pushed", strings.TrimSpace(string(buf[:n]))))
-		}
-	}()
-	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "pin-pushed" || jointTurnFailed(e) })
-	candidate, reviewErr := approvedCandidate(rec.Snapshot())
-	if err != nil || reviewErr != nil || string(e.Data) != candidate {
-		return errors.New("pin not pushed")
-	}
-	if err := checkPin(ctx, candidate); err != nil {
-		return err
-	}
-	if err := d.rt.CrashDaemon(); err != nil {
-		return err
-	}
-	if err := d.rt.Restart(ctx, "daemon"); err != nil {
-		return err
-	}
-	response, err := os.OpenFile(findingHome+"/response", os.O_RDWR|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer response.Close()
-	if _, err := response.WriteString("resume\n"); err != nil {
-		return err
-	}
-	rec.Emit(wakeFact("publication-restart", candidate))
-	e, err = rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "combined" || jointTurnFailed(e) })
+	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "combined" || jointTurnFailed(e) })
 	if err != nil || e.Name != "combined" {
 		return errors.New("no combined answer")
 	}
@@ -453,6 +425,11 @@ func activeRelease(ctx context.Context, rec journeys.Recorder, rev string, reche
 }
 
 func recoveredPin(events []journeys.Event, candidate string) bool {
+	return pinOrder(events, candidate, "workers-active")
+}
+
+func pinOrder(events []journeys.Event, candidate, workers string) bool {
+	observed := []string{"pin-pushed", "publication-restart", "controller-active", workers}
 	var order []string
 	for _, e := range events {
 		switch {
@@ -460,7 +437,7 @@ func recoveredPin(events []journeys.Event, candidate string) bool {
 			if e.Phase == "ready" || e.Phase == "exit" && e.Outcome == "killed" {
 				order = append(order, e.Phase)
 			}
-		case e.Source == "observer" && slices.Contains([]string{"pin-pushed", "publication-restart", "controller-active", "workers-active"}, e.Name):
+		case e.Source == "observer" && slices.Contains(observed, e.Name):
 			if e.Outcome != "ok" || string(e.Data) != candidate {
 				return false
 			}
@@ -469,7 +446,7 @@ func recoveredPin(events []journeys.Event, candidate string) bool {
 	}
 	return slices.Equal(
 		order,
-		[]string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", "workers-active"},
+		[]string{"pin-pushed", "exit", "ready", "publication-restart", "controller-active", workers},
 	)
 }
 
@@ -489,4 +466,43 @@ func deploymentOrder(log []byte, rev string, rechecks ...string) bool {
 		fmt.Fprintln(&want, recheck, rev)
 	}
 	return string(log) == want.String()
+}
+
+func (d *delivery) restartAtPin(ctx context.Context, rec journeys.Recorder) error {
+	pushed, err := os.OpenFile(findingHome+"/pushed", os.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer pushed.Close()
+	go func() {
+		buf := make([]byte, 41)
+		n, err := pushed.Read(buf)
+		if err == nil {
+			rec.Emit(wakeFact("pin-pushed", strings.TrimSpace(string(buf[:n]))))
+		}
+	}()
+	e, err := rec.Await(ctx, func(e journeys.Event) bool { return e.Name == "pin-pushed" || jointTurnFailed(e) })
+	candidate, reviewErr := approvedCandidate(rec.Snapshot())
+	if err != nil || reviewErr != nil || string(e.Data) != candidate {
+		return errors.New("pin not pushed")
+	}
+	if err := checkPin(ctx, candidate); err != nil {
+		return err
+	}
+	if err := d.rt.CrashDaemon(); err != nil {
+		return err
+	}
+	if err := d.rt.Restart(ctx, "daemon"); err != nil {
+		return err
+	}
+	response, err := os.OpenFile(findingHome+"/response", os.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer response.Close()
+	if _, err := response.WriteString("resume\n"); err != nil {
+		return err
+	}
+	rec.Emit(wakeFact("publication-restart", candidate))
+	return nil
 }

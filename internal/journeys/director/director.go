@@ -236,7 +236,7 @@ func plan(repo, host string, change *enginev1.EpicContract) (json.RawMessage, er
 	switch change.Intent {
 	case QueryPrompt:
 		reason = "First safe use follows a verified indexed lookup against the same history."
-	case CLIPrompt:
+	case CLIPrompt, QueuedPrompt:
 		reason = "A single CLI fix ships after review and verification of the signed, pinned build on the private destinations."
 	}
 	proposed, err := protojson.Marshal(&orreryv1.DeliveryPlan{
@@ -392,4 +392,48 @@ func run(ctx context.Context, call Call, step string, input []byte, argv ...stri
 		return nil, fmt.Errorf("director: %s: %w", step, ctxErr)
 	}
 	return nil, fmt.Errorf("director: %s failed", step)
+}
+
+// JudgeQueued reads the release record through the Director's own tools.
+// The fifth step can succeed with worker-b offline, leaving the running build unknown.
+func JudgeQueued(ctx context.Context, call Call, head string) error {
+	now, err := readSummary(ctx, call)
+	if err != nil {
+		return err
+	}
+	claim, err := readClaim(ctx, call, requirement)
+	if err != nil {
+		return err
+	}
+	if now.state != store.PhaseVerifying || now.snapshot == "" || claim.GetOwner() != ChangeID ||
+		claim.GetClaim() != QueuedPrompt ||
+		len(holding(claim)) == 0 {
+		return errors.New("missing accepted worker requirement or released proof")
+	}
+	page, err := tool(ctx, call, "change_get", map[string]string{"id": ChangeID, "part": "releases"})
+	if err != nil {
+		return err
+	}
+	var runs []struct {
+		Position       int64
+		Head, Evidence string
+		Passed         bool
+	}
+	const workers = 5
+	if json.Unmarshal(page, &runs) != nil || len(runs) != workers {
+		return errors.New("missing deployment record")
+	}
+	last := runs[len(runs)-1]
+	reason := "worker-b has " + head + " queued and does not run it"
+	if last.Position != workers || last.Head != head || !last.Passed ||
+		!slices.Contains(strings.Split(last.Evidence, "\n"), reason) {
+		return errors.New("no queue receipt for the candidate")
+	}
+	_, err = tool(
+		ctx,
+		call,
+		"plan_decide",
+		judgment(now, reason, verdict{Requirement: requirement, Verdict: evidence.VerdictUndetermined, Reason: reason}),
+	)
+	return err
 }

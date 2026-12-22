@@ -434,13 +434,22 @@ func releasePage(runs []*v1.EpicReleaseRun, page pageArgs) (string, error) {
 		Head     string `json:"head"`
 		Passed   bool   `json:"passed"`
 		Reason   string `json:"reason"`
+		Evidence string `json:"evidence"`
 	}
 	rows := make([]result, 0, len(runs))
 	for _, r := range runs {
 		if r.GetPart() == "release" || r.GetPart() == "named" {
 			rows = append(
 				rows,
-				result{r.GetPart(), r.GetPosition(), r.GetAttempt(), r.GetHead(), r.GetPassed(), r.GetReason()},
+				result{
+					r.GetPart(),
+					r.GetPosition(),
+					r.GetAttempt(),
+					r.GetHead(),
+					r.GetPassed(),
+					r.GetReason(),
+					r.GetEvidence(),
+				},
 			)
 		}
 	}

@@ -282,3 +282,16 @@ func TestDestinationNeedsItsRecheck(t *testing.T) {
 		t.Error("the uninterrupted commission accepted a recheck")
 	}
 }
+
+func TestDestinationQueue(t *testing.T) {
+	t.Parallel()
+	cases, err := selectCases("case-delivery-queued", true)
+	if err != nil || len(cases) != 1 {
+		t.Fatalf("missing queued release: %v", err)
+	}
+	for _, name := range []string{"undetermined", "queue-receipt", "delivery-work", "assessment-reads"} {
+		if !slices.Contains(cases[0].Required, name) {
+			t.Errorf("missing %s", name)
+		}
+	}
+}

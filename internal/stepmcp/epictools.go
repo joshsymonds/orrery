@@ -212,7 +212,8 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 				"decision, turn, requirement and amendment return that item whole as protobuf JSON. Use the " +
 				"matching key, e.g. task T3, question Q2, decision DL3 or turn 3. requirement (with requirement " +
 				"such as R2) includes the exact claim and evidence item; amendment (with amendment such as A2) " +
-				"includes the prior and proposed items. releases gives step positions, attempts, heads, pass flags and reasons as JSON. contract, workflow, report, releases and single items return " +
+				"includes the prior and proposed items. releases gives step positions, attempts, heads, pass flags, " +
+				"evidence and reasons as JSON. contract, workflow, report, releases and single items return " +
 				"limit runes from offset, 8000 by default, and name the offset that continues when text " +
 				"remains.",
 			InputSchema: in.get,
