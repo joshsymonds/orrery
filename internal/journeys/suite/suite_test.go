@@ -102,6 +102,11 @@ func TestJourneys(t *testing.T) {
 			}
 			if err != nil {
 				for _, ev := range res.Events {
+					if ev.Role == "warden" && ev.Phase == "start" && len(ev.Data) > 0 {
+						if reason := wardenDiagnostic(string(ev.Data)); reason != "" {
+							t.Logf("Warden wake %s", reason)
+						}
+					}
 					t.Logf("%v %s %s %s %s %s", ev.Elapsed, ev.Source, ev.Kind, ev.Name, ev.Phase, ev.Outcome)
 				}
 				t.Fatal(err)

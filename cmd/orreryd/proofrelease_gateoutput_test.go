@@ -396,7 +396,7 @@ func TestReleaseReviewRejectsWithdrawnOverlay(t *testing.T) {
 	t.Parallel()
 	facts := newReleaseFacts()
 	facts.attempt.Epic.ID = "c"
-	withIntegration(t, facts, nil, candidateGateTail, candidateGateStderr)
+	withIntegration(t, facts, gateOutputRoster(t, orreryParsimony), candidateGateTail, candidateGateStderr)
 	spec := proof.ActivationSpec{
 		Actor: "director", Change: "c", Node: "release", Candidate: "tip", Attempt: 1,
 		Effective: proof.AgreementRevision{Contract: "C1", Version: 2, Plan: 3},
