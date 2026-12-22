@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/reviewers"
@@ -270,7 +271,7 @@ type EpicDecision struct {
 // and Time. An id already stored is ErrEpicExists and changes nothing.
 func (s *Store) CreateEpic(ctx context.Context, row ChangeRow) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		return insertEpic(ctx, queries, row)
+		return insertEpic(ctx, queries, row, nil)
 	})
 }
 
@@ -308,20 +309,13 @@ func (s *Store) CreateContractEpic(ctx context.Context, row ChangeRow, version i
 		if !shipped {
 			row.Phase = PhaseHeld
 		}
-		return insertEpic(ctx, queries, row)
+		return insertEpic(ctx, queries, row, nil)
 	})
 }
 
-// insertEpic stores row with queries, as CreateEpic stores it, with the trigger that asks for its first planner turn.
-func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
-	if err := insertEpicRow(ctx, queries, row); err != nil {
-		return err
-	}
-	return insertTrigger(ctx, queries, row.ID, createdTriggerID, createdTriggerCause, row.Created)
-}
-
-// insertEpicRow stores row and its sections, and no work. An id already stored is ErrEpicExists.
-func insertEpicRow(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow) error {
+// insertEpic stores the Change and its first work together. An accepted
+// assignment is T1. Only a Change without one asks the planner to start.
+func insertEpic(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow, assignment *enginev1.EngineerAssignment) error {
 	stored, err := queries.CountEpic(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("count epic %s: %w", row.ID, err)
@@ -347,7 +341,10 @@ func insertEpicRow(ctx context.Context, queries *sqlcgen.Queries, row ChangeRow)
 	if err = insertWorkflowNodes(ctx, queries, row); err != nil {
 		return fmt.Errorf("insert workflow nodes of epic %s: %w", row.ID, err)
 	}
-	return nil
+	if assignment != nil {
+		return insertTasks(ctx, queries, row.ID, 0, []EpicTaskInput{assignmentTask(row, assignment)}, taskFanOut{}, row.Created)
+	}
+	return insertTrigger(ctx, queries, row.ID, createdTriggerID, createdTriggerCause, row.Created)
 }
 
 // The trigger an epic that needs planning starts with: id `created` for cause `epic created`.

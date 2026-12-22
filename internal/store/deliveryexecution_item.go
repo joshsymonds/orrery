@@ -5,16 +5,11 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
 
 // The preparation step cannot substitute claims or proof material between
 // review and execution, even if every canonical id still matches.
-func validatePreparedRequirements(row ChangeRow, change *v1.DeliveryChange) error {
-	spec, err := DeliverySpecification(change)
-	if err != nil {
-		return err
-	}
+func validatePreparedRequirements(row ChangeRow, spec *enginev1.EpicContract) error {
 	expected := make(map[string]ChangeRequirement, len(spec.GetRequirements()))
 	for _, requirement := range spec.GetRequirements() {
 		expected[requirement.GetId()] = RequirementOf(requirement)

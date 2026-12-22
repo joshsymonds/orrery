@@ -15,6 +15,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/evidence"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // DirectAssignment identifies the task issued by acceptance. Planner turns
@@ -152,4 +153,58 @@ func (s *Store) Assignment(ctx context.Context, change string) (*enginev1.Engine
 		return nil, ErrNoAssignment
 	}
 	return spec.GetAssignment(), nil
+}
+
+// assignmentTask is the whole Change as one task. It never quotes the base,
+// which moves when a held Change starts.
+func assignmentTask(row ChangeRow, a *enginev1.EngineerAssignment) EpicTaskInput {
+	task := EpicTaskInput{
+		Title: row.Title, Deliverable: row.Intent + "\n" + row.Approach,
+		Writer: a.GetWriter(), WriterReason: a.GetWriterReason(), Files: a.GetFiles(), TestChanges: a.GetTestChanges(),
+		Gate: a.GetGate(),
+	}
+	if candidate := a.GetCandidate(); candidate != "" {
+		task.Deliverable += "\nOffered commit " + candidate + " against this Change's base. Inspect this work. " +
+			"Fast-forward your private branch to it with git merge --ff-only before any corrections. " +
+			"Return the unchanged commit if sound. Report any blockage. The baseline is a reconstructed comparison."
+	}
+	for i, requirement := range row.Requirements {
+		task.Requirements = append(task.Requirements, requirement.ID)
+		if i == 0 {
+			task.Evidence = requirement.Item
+		} else {
+			task.AdditionalEvidence = append(task.AdditionalEvidence, requirement.Item)
+		}
+	}
+	for _, item := range a.GetAdditionalEvidence() {
+		task.AdditionalEvidence = append(task.AdditionalEvidence, EvidenceItemOf(item))
+	}
+	return task
+}
+
+// refreshHeldAssignment gives a held Change's T1 the evidence a revision just
+// agreed. The task has not started, so nothing was observed under the old items.
+func refreshHeldAssignment(ctx context.Context, db sqlcgen.DBTX, id string, assignment *enginev1.EngineerAssignment) error {
+	stored, err := sqlcgen.New(db).ListEpicRequirements(ctx, id)
+	if err != nil {
+		return err
+	}
+	requirements, err := convertInOrder(stored, requirementOf)
+	if err != nil {
+		return err
+	}
+	task := assignmentTask(ChangeRow{Requirements: requirements}, assignment)
+	item, err := encodeItem(task.Evidence)
+	if err != nil {
+		return err
+	}
+	proofs, err := encodeList(task.AdditionalEvidence)
+	if err != nil {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, `UPDATE epic_tasks SET evidence=$1,additional_evidence=$2
+ WHERE epic=$3 AND seq=1 AND turn=0`, item, proofs, id); err != nil {
+		return fmt.Errorf("revise the assignment of held change %s: %w", id, err)
+	}
+	return nil
 }

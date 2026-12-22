@@ -623,7 +623,7 @@ func TestTakeMainSuppliesCurrentReviewEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := w.took()
-	if flow.Epic.StoredBase != merge || flow.Epic.Base != origin || kinds.PlannedTurn(run.Result) != 1 ||
+	if flow.Epic.StoredBase != merge || flow.Epic.Base != origin || kinds.GoverningVerification(run.Result).Turn != 1 ||
 		!strings.Contains(run.Output, "release proves R1") || strings.Contains(run.Output, "not yet green") {
 		t.Fatalf("merge did not record deferred proof and the planner turn: %+v", run)
 	}

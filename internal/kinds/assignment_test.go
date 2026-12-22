@@ -54,6 +54,7 @@ func TestAssignmentVerificationSkipsNothing(t *testing.T) {
 		want   ActionKind
 	}{
 		"complete":     {func(*Verification) {}, ActRepro},
+		"two sources":  {func(v *Verification) { v.Turn = 1 }, ActEnd},
 		"no source":    {func(v *Verification) { v.Assignment = false }, ActEnd},
 		"skipped gate": {func(v *Verification) { v.Gates[0].Run = false }, ActEnd},
 		"skipped reproduction": {func(v *Verification) {

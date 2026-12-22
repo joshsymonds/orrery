@@ -92,7 +92,13 @@ func (rev executionRevision) project(
 	if !proto.Equal(original, updated) || len(prior) != len(next) {
 		return fmt.Errorf("change %s: retain its execution settings and assigned ids, or use a new id", head.ID)
 	}
-	return rev.projectRows(ctx, db, head, prior, next)
+	if err = rev.projectRows(ctx, db, head, prior, next); err != nil {
+		return err
+	}
+	if head.Phase == PhaseHeld && updated.GetAssignment() != nil {
+		return refreshHeldAssignment(ctx, db, head.ID, updated.GetAssignment())
+	}
+	return nil
 }
 
 func (rev executionRevision) projectRows(ctx context.Context, db sqlcgen.DBTX, head sqlcgen.Epic,

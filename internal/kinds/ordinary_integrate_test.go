@@ -125,7 +125,7 @@ func TestPlannedTurn(t *testing.T) {
 		},
 		{"a result that does not decode", "{", 0},
 	} {
-		if got := PlannedTurn(tc.result); got != tc.want {
+		if got := GoverningVerification(tc.result).Turn; got != tc.want {
 			t.Errorf("%s: PlannedTurn = %d, want %d", tc.name, got, tc.want)
 		}
 	}

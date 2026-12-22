@@ -63,7 +63,10 @@ type RoundVerification struct {
 
 // governed reports whether v names what authorizes it: a planner turn, or a direct assignment that skips nothing.
 func (v Verification) governed() bool {
-	return v.Turn > 0 || v.Assignment && len(v.Reproductions) == 0 &&
+	if !v.Assignment {
+		return v.Turn > 0
+	}
+	return v.Turn == 0 && len(v.Reproductions) == 0 &&
 		!slices.ContainsFunc(v.Gates, func(choice GateChoice) bool { return !choice.Run })
 }
 
@@ -284,7 +287,7 @@ func recordedVerifications(result string) (*Verification, []RoundVerification) {
 	// an advance or review, even if the result was saved before a restart.
 	validate := func(v *Verification) {
 		if !v.governed() && v.Unplanned == "" {
-			*v = UnplannedVerification(v.Step, "the recorded selection names no planner turn")
+			*v = UnplannedVerification(v.Step, "the recorded selection lacks a valid assignment or planner turn")
 		}
 	}
 	if recorded.Verification != nil {

@@ -22,7 +22,7 @@ const noCapture = "integration captures no Requirement, and the release proves e
 // are settled against the batch's test items; a task integrator round reproduces nothing (VerifyScope.Round), so a
 // round records none and ignores none. Integration captures no Requirement (DeferredToRelease), so each Requirement the
 // selection names is ignored with why, and the planner is woken (ClosesPlan). The verification records turn's seq
-// (Verification.Turn), so the run's later records read the same turn (PlannedTurn). A selection that is blank or does
+// (Verification.Turn), so the run's later records read the same turn (GoverningVerification). A selection that is blank or does
 // not decode makes the verification Unplanned and fails the run so the planner can choose again.
 func SettlePlannedVerification(
 	turn store.EpicTurn,
@@ -69,14 +69,13 @@ func SettlePlannedVerification(
 // assignmentSource names a direct assignment as the source of a verification.
 const assignmentSource = "Director assignment"
 
-// FullSelection names no gate and no reproduction, so settlement runs every one.
-const FullSelection = `{"gates":[]}`
-
-// SettleAssignment returns the full verification of a direct assignment. It names the assignment and no planner turn.
+// SettleAssignment checks all Done gates and leaves every reproduction selected.
 func SettleAssignment(gates []DoneGate, scope VerifyScope) Verification {
-	verified := SettlePlannedVerification(store.EpicTurn{}, FullSelection, gates, scope)
-	verified.Step, verified.Assignment = assignmentSource, true
-	return verified
+	settled, _ := SettleGates(gates, nil)
+	return Verification{
+		Assignment: true, Step: assignmentSource, Deferred: DeferredToRelease,
+		Gates: settled, CompositionBase: scope.CompositionBase,
+	}
 }
 
 // PlannedSource names planner turn as the source of a planned verification: `planner turn <seq> (step <id>)`.
@@ -87,21 +86,9 @@ func PlannedSource(turn store.EpicTurn) string {
 	return fmt.Sprintf("planner turn %d (step %s)", turn.Seq, turn.Step)
 }
 
-// PlannedTurn returns the planner turn whose selection the first planned verification recorded on result, an integrate
-// run's result, was read from, and 0 when none is recorded. A run's task integrator rounds record before its batch, so
-// the first round's record is the first. Every later record of the run's attempt reads that turn, so a planner turn
-// that lands between two records does not change what verifies the run.
-func PlannedTurn(result string) int64 {
-	return governing(result).Turn
-}
-
-// RunsAssignment reports whether that first record is a direct assignment's, which every later record then keeps.
-func RunsAssignment(result string) bool {
-	return governing(result).Assignment
-}
-
-// governing returns the first verification result records that names its authority, and otherwise the batch's.
-func governing(result string) Verification {
+// GoverningVerification returns the first recorded authority. Later rounds and
+// the batch keep that same assignment or planner turn across restarts.
+func GoverningVerification(result string) Verification {
 	batch, rounds := recordedVerifications(result)
 	for _, round := range rounds {
 		if round.Turn != 0 || round.Assignment {

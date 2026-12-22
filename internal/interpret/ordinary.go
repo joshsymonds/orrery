@@ -39,7 +39,7 @@ func (r *Runner) verify(ctx context.Context, epic store.ChangeRow, act Action, a
 
 // plannedVerification returns the verification of a target of the integrate run whose result is result, settled from
 // the planner's selection (kinds.SettlePlannedVerification) against gates, read only when a selection is, and scope.
-// The selection is read from the turn the run's first record read (kinds.PlannedTurn), so every record of one attempt
+// The selection is read from the turn the run's first record read (kinds.GoverningVerification), so every record of one attempt
 // runs under one selection, and otherwise from the latest succeeded turn that returned one (plannedSelection). A turn
 // that cannot be read, or no turn with a selection, records the verification as unplanned with why. The run fails
 // and wakes the planner to choose again. A direct assignment asks for the full verification (kinds.SettleAssignment)
@@ -48,10 +48,11 @@ func plannedVerification(
 	ctx context.Context, steps plannerTurns, epic store.ChangeRow, result string, gates func() []kinds.DoneGate,
 	scope kinds.VerifyScope,
 ) (kinds.Verification, error) {
-	if kinds.RunsAssignment(result) {
+	pinned := kinds.GoverningVerification(result)
+	if pinned.Assignment {
 		return kinds.SettleAssignment(gates(), scope), nil
 	}
-	turn, selection, unplanned, err := plannedSelection(ctx, steps, epic.Turns, kinds.PlannedTurn(result))
+	turn, selection, unplanned, err := plannedSelection(ctx, steps, epic.Turns, pinned.Turn)
 	switch {
 	case err != nil:
 		return kinds.Verification{}, err
@@ -71,7 +72,7 @@ func plannedVerification(
 }
 
 // plannedSelection returns the planner turn whose selection governs a run, with that selection, or why none can be
-// read. pinned is the turn an earlier record of the run read (kinds.PlannedTurn), 0 when none has: that turn governs,
+// read. pinned is the turn an earlier record of the run read (kinds.GoverningVerification), 0 when none has: that turn governs,
 // whatever turns came after it. Otherwise the latest succeeded turn whose return carries a selection governs; a later
 // turn whose return selects none, such as one that answered a question, leaves the earlier selection standing. A turn
 // whose step is not stored, or whose return does not decode, is why no selection can be read: it may have selected, so
@@ -104,10 +105,9 @@ func plannedSelection(
 // turnSelection returns the selection turn's return carries, "" when it carries none, or why its return cannot be read:
 // its step is not stored, or its return does not decode. A store error other than a missing step is returned.
 func turnSelection(ctx context.Context, steps plannerTurns, turn store.EpicTurn) (string, string, error) {
-	// A direct assignment requests the full verification scope. The existing
-	// settlement defaults run every unnamed gate and test, including on take-main.
+	// Earlier controllers recorded a full assignment as a planner turn.
 	if turn.Assigned() {
-		return kinds.FullSelection, "", nil
+		return `{"gates":[]}`, "", nil
 	}
 	row, err := steps.Step(ctx, turn.Step)
 	if errors.Is(err, store.ErrNoStep) {

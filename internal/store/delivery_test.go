@@ -914,7 +914,7 @@ func createHistoricalChange(t *testing.T, s *Store, row ChangeRow) {
 	t.Helper()
 	reviewers := row.Reviewers
 	row.Reviewers = nil
-	if err := insertEpic(t.Context(), sqlcgen.New(sqliteMigrationFixture{s.db.DB}), row); err != nil {
+	if err := insertEpic(t.Context(), sqlcgen.New(sqliteMigrationFixture{s.db.DB}), row, nil); err != nil {
 		t.Fatal(err)
 	}
 	list := func(items []string) string {
