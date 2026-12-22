@@ -92,8 +92,8 @@ func (rev executionRevision) project(
 	if !proto.Equal(original, updated) || len(prior) != len(next) {
 		return fmt.Errorf("change %s: retain its execution settings and assigned ids, or use a new id", head.ID)
 	}
-	if err = rev.projectRows(ctx, db, head, prior, next); err != nil {
-		return err
+	if projectErr := rev.projectRows(ctx, db, head, prior, next); projectErr != nil {
+		return projectErr
 	}
 	if updated.GetAssignment() != nil {
 		return refreshUnstartedAssignment(ctx, db, head.ID, updated.GetAssignment())
