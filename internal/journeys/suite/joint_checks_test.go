@@ -242,7 +242,10 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string, grou
 		want = "interaction"
 	}
 	owner := false
+	seen := make(map[string]bool)
 	for _, run := range v.GetRuns() {
+		if seen[run] {return false}
+		seen[run] = true
 		proves := func(p *v1.DeliveryProof) bool {
 			if !grouped && p.GetChange() == director.ChangeID && p.GetPhase() == "interaction" {
 				return false
@@ -251,6 +254,11 @@ func jointCredited(req *v1.DeliveryRequirement, released map[string]string, grou
 				p.GetVerdict() == "holds" && p.GetVersion() == 1 && p.GetPlan() == 1 &&
 				(p.GetChange() == req.GetOwner() || slices.Contains(req.GetContributors(), p.GetChange())) &&
 				p.GetRevision() != "" && p.GetRevision() == released[p.GetChange()]
+		}
+		for _, p := range req.GetEvidence() {
+			if p.GetApplicable() && p.GetRun() == run && !proves(p) {
+				return false
+			}
 		}
 		if !slices.ContainsFunc(req.GetEvidence(), proves) {
 			return false

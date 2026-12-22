@@ -54,6 +54,10 @@ func groupedCase() journeys.Scenario {
 	d := overlapDelivery()
 	d.participant = d.groupedTurn
 	d.finish = d.observeGroup
+	return groupedScenario(d, groupedBudget)
+}
+
+func groupedScenario(d *delivery, budget func() map[string]int) journeys.Scenario {
 	sc := d.scenario()
 	sc.Name, sc.Smoke, sc.Groups = "commission-grouped", false, []string{"commissioning"}
 	setup := sc.Setup
@@ -96,7 +100,7 @@ func groupedCase() journeys.Scenario {
 				Name: "combined",
 				Pass: jointRecorded(events, hi, notices) && pairFulfilled(r, true) != nil && combinedReady(r),
 			},
-			journeys.Check{Name: "delivery-work", Pass: jointAssessmentWork(events, groupedBudget())},
+			journeys.Check{Name: "delivery-work", Pass: jointAssessmentWork(events, budget())},
 			journeys.Check{Name: "verification-work", Pass: publicationWork(events, want)},
 		)
 	}
