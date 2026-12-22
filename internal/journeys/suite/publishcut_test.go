@@ -25,7 +25,6 @@ const (
 	publishAccepted  = "-accepted"
 	publishLost      = "-lost"
 	publishRestarted = "-restarted"
-	publishResumed   = "-resumed"
 	publishOutcome   = "publication-outcome"
 )
 
@@ -47,13 +46,14 @@ type published struct {
 
 // publishCut interrupts commission-cli after origin accepts main and again
 // after it accepts the signed tag. With lost set, the holder and the Git
-// client die too, so nobody receives origin's answer and the Planner decides.
+// client die too, so nobody receives origin's answer. Both cases require the
+// exact work, decisions and owner record of the uninterrupted release, except
+// for the authority a replacement step rechecks (see publishLostWork).
 func publishCut(lost bool) journeys.Scenario {
 	d, sc := commissionDelivery()
 	sc.Name, sc.Groups = publishCutCase, []string{"delivery-publication"}
 	if lost {
 		sc.Name = publishLostCase
-		d.participant = resumePublication(d.participant)
 	}
 	sc.Required = append(slices.Clone(sc.Required), "publication-cuts", "publication-effects", "publication-owner")
 	actor, verdict := sc.Actor, sc.Verdict
@@ -68,7 +68,7 @@ func publishCut(lost bool) journeys.Scenario {
 		done := make(chan error, 1)
 		go func() {
 			for i, name := range []string{publishMain, publishTag} {
-				if cutErr := d.interruptPublication(run, rec, cuts, name, int64(i+1), lost); cutErr != nil {
+				if cutErr := d.interruptPublication(run, rec, cuts, name, i, lost); cutErr != nil {
 					cancel()
 					done <- fmt.Errorf("interrupt %s: %w", name, cutErr)
 					return
@@ -86,7 +86,6 @@ func publishCut(lost bool) journeys.Scenario {
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		checks := verdict(events)
 		if lost {
-			// Each lost step costs one more Planner decision and no other work.
 			for i := range checks {
 				if checks[i].Name == "delivery-work" {
 					checks[i].Pass = publishLostWork(events) && commissionAttribution(events)
@@ -97,14 +96,14 @@ func publishCut(lost bool) journeys.Scenario {
 		return append(checks,
 			journeys.Check{Name: "publication-cuts", Pass: publishCutOrder(events, lost)},
 			journeys.Check{Name: "publication-effects", Pass: ok && out.once()},
-			journeys.Check{Name: "publication-owner", Pass: ok && out.recovered(lost)},
+			journeys.Check{Name: "publication-owner", Pass: ok && out.recovered()},
 		)
 	}
 	return sc
 }
 
 func (d *delivery) interruptPublication(
-	ctx context.Context, rec journeys.Recorder, cuts *publishCuts, name string, position int64, lost bool,
+	ctx context.Context, rec journeys.Recorder, cuts *publishCuts, name string, step int, lost bool,
 ) error {
 	move, err := cuts.cuts[name].observe(ctx)
 	if err != nil {
@@ -114,15 +113,15 @@ func (d *delivery) interruptPublication(
 	if err != nil {
 		return err
 	}
-	if got, readErr := readOrigin(ctx,"rev-parse", move.to+"^{commit}"); readErr != nil || got != candidate {
+	if got, readErr := readOrigin(ctx, "rev-parse", move.to+"^{commit}"); readErr != nil || got != candidate {
 		return errors.New("origin accepted another revision")
 	}
-	epic, err := d.release(ctx)
+	r, err := d.release(ctx)
 	if err != nil {
 		return err
 	}
-	if steps := epic.GetReleaseSteps(); int64(len(steps)) < position || steps[position-1].GetState() != "running" {
-		return errors.New("the owner already sees the step settled")
+	if steps := r.GetReleaseSteps(); len(steps) <= step || steps[step].GetState() != "running" {
+		return errors.New("the controller already settled the step")
 	}
 	rec.Emit(wakeFact(name+publishAccepted, candidate))
 	if err := d.rt.CrashDaemon(); err != nil {
@@ -139,35 +138,6 @@ func (d *delivery) interruptPublication(
 	}
 	rec.Emit(wakeFact(name+publishRestarted, candidate))
 	return cuts.release(name)
-}
-
-// resumePublication answers the Planner turn each lost step starts. It gives
-// no word about the refs: the resumed step must read origin itself.
-func resumePublication(next script) script {
-	return func(ctx context.Context, t *turn) (string, error) {
-		if t.role != "planner" || !strings.Contains(t.Prompt, "Class: release_step") {
-			return next(ctx, t)
-		}
-		name := publishMain
-		if movedHead(t.rec.Snapshot(), publishMain+publishResumed) != "" {
-			name = publishTag
-		}
-		event, err := t.rec.Await(ctx, func(e journeys.Event) bool { return e.Name == name+publishRestarted })
-		if err != nil {
-			return "", err
-		}
-		const why = "The holder died before origin answered. Read origin again and continue from what it holds."
-		raw, err := json.Marshal(map[string]any{
-			"status": "done", "decisions": []string{why}, "tasks": []any{}, "questions": []any{}, "outcome": "complete",
-			"actions": []map[string]string{{"kind": "resume_release", "args": "{}", "reason": why}},
-		})
-		if err != nil {
-			return "", err
-		}
-		moveFact(t, name+publishResumed, string(event.Data))
-		t.Structured = raw
-		return string(raw), nil
-	}
 }
 
 func readOrigin(ctx context.Context, args ...string) (string, error) {
@@ -189,27 +159,27 @@ func (d *delivery) observePublication(ctx context.Context, rec journeys.Recorder
 		return err
 	}
 	out := published{Base: *d.initial.Load(), Candidate: candidate}
-	refs, err := readOrigin(ctx,"for-each-ref", "--format=%(objectname) %(objecttype) %(*objectname) %(refname)")
+	refs, err := readOrigin(ctx, "for-each-ref", "--format=%(objectname) %(objecttype) %(*objectname) %(refname)")
 	if err != nil {
 		return err
 	}
 	out.Refs = strings.Split(refs, "\n")
-	if out.Tag, err = readOrigin(ctx,"rev-parse", "refs/tags/v0.0.1"); err != nil {
+	if out.Tag, err = readOrigin(ctx, "rev-parse", "refs/tags/v0.0.1"); err != nil {
 		return err
 	}
 	if out.Effects, err = cuts.effects(); err != nil {
 		return err
 	}
-	epic, err := d.release(ctx)
+	r, err := d.release(ctx)
 	if err != nil {
 		return err
 	}
-	for _, run := range epic.GetReleases() {
+	for _, run := range r.GetReleases() {
 		if run.GetPart() == "release" {
 			out.Runs = append(out.Runs, publishedRun{run.GetPosition(), run.GetAttempt(), run.GetPassed(), run.GetHead()})
 		}
 	}
-	for _, step := range epic.GetReleaseSteps() {
+	for _, step := range r.GetReleaseSteps() {
 		out.Steps = append(out.Steps, step.GetState())
 	}
 	data, err := json.Marshal(out)
@@ -234,7 +204,7 @@ func readPublished(events []journeys.Event) (out published, ok bool) {
 }
 
 // once requires a single effective update of main and a single annotated tag,
-// and that origin holds exactly those.
+// and that origin holds exactly those refs. checkPin verifies the signature.
 func (p published) once() bool {
 	return findingCommitID.MatchString(p.Candidate) && p.Base != p.Candidate && p.Tag != p.Candidate &&
 		slices.Equal(p.Effects, []string{
@@ -246,30 +216,32 @@ func (p published) once() bool {
 	})
 }
 
-// recovered requires every step to pass once at the candidate. A lost step
-// keeps its failure and passes at the next attempt.
-func (p published) recovered(lost bool) bool {
+// recovered requires each of the five steps to be recorded once, passed at the
+// candidate in the same attempt. An interruption is not a failed step.
+func (p published) recovered() bool {
 	const steps = 5
 	var want []publishedRun
-	first := int64(0)
-	if len(p.Runs) > 0 {
-		first = p.Runs[0].Attempt
+	for position := int64(1); position <= steps && len(p.Runs) > 0; position++ {
+		want = append(want, publishedRun{position, p.Runs[0].Attempt, true, p.Candidate})
 	}
-	attempt := first
-	for position := int64(1); position <= steps; position++ {
-		if lost && position <= 2 {
-			want = append(want, publishedRun{Position: position, Attempt: attempt})
-			attempt++
+	return len(want) == steps && slices.Equal(p.Runs, want) &&
+		slices.Equal(p.Steps, slices.Repeat([]string{"passed"}, steps))
+}
+
+// publishLostWork allows each of the two lost steps' replacements to discover
+// both release obligations again. A step can publish, so its start is always
+// authorized afresh. No recipe, gate or model runs again.
+func publishLostWork(events []journeys.Event) bool {
+	const lostSteps = 2
+	want := commissionBudget(commissionCLI, events)
+	want["gate/recipe-discovery"] += lostSteps * len(ordinaryObligations())
+	got := map[string]int{}
+	for _, e := range events {
+		if key := commissionKey(e); key != "" {
+			got[key]++
 		}
-		want = append(want, publishedRun{position, attempt, true, p.Candidate})
 	}
-	got := slices.Clone(p.Runs)
-	for i := range got {
-		if !got[i].Passed {
-			got[i].Head = ""
-		}
-	}
-	return slices.Equal(got, want) && slices.Equal(p.Steps, slices.Repeat([]string{"passed"}, steps))
+	return maps.Equal(got, want)
 }
 
 func publishCutOrder(events []journeys.Event, lost bool) bool {
@@ -280,16 +252,14 @@ func publishCutOrder(events []journeys.Event, lost bool) bool {
 	var want, got []string
 	facts := map[string]bool{}
 	for _, name := range []string{publishMain, publishTag} {
-		steps := []string{name + publishAccepted, "exit", "ready", name + publishRestarted}
+		want = append(want, name+publishAccepted, "exit")
 		if lost {
-			steps = []string{
-				name + publishAccepted, "exit", name + publishLost, "ready", name + publishRestarted, name + publishResumed,
-			}
+			want = append(want, name+publishLost)
 		}
-		for _, step := range steps {
-			facts[step] = step != "exit" && step != "ready"
+		want = append(want, "ready", name+publishRestarted)
+		for _, fact := range []string{publishAccepted, publishLost, publishRestarted} {
+			facts[name+fact] = true
 		}
-		want = append(want, steps...)
 	}
 	for _, e := range events {
 		switch {
@@ -308,23 +278,10 @@ func publishCutOrder(events []journeys.Event, lost bool) bool {
 	return slices.Equal(got, want)
 }
 
-func publishLostWork(events []journeys.Event) bool {
-	want := commissionBudget(commissionCLI, events)
-	want["start/planner"] += 2
-	want["prompt/planner"] += 2
-	got := map[string]int{}
-	for _, e := range events {
-		if key := commissionKey(e); key != "" {
-			got[key]++
-		}
-	}
-	return maps.Equal(got, want)
-}
-
 func TestPublishCutOutcome(t *testing.T) {
 	t.Parallel()
 	id := func(c string) string { return strings.Repeat(c, 40) }
-	outcome := func(lost bool) published {
+	outcome := func() published {
 		p := published{Base: id("a"), Candidate: id("b"), Tag: id("c"), Steps: slices.Repeat([]string{"passed"}, 5)}
 		p.Effects = []string{
 			p.Base + " " + p.Candidate + " refs/heads/main", unborn + " " + p.Tag + " refs/tags/v0.0.1",
@@ -332,47 +289,77 @@ func TestPublishCutOutcome(t *testing.T) {
 		p.Refs = []string{
 			p.Candidate + " commit  refs/heads/main", p.Tag + " tag " + p.Candidate + " refs/tags/v0.0.1",
 		}
-		attempt := int64(0)
 		for position := int64(1); position <= 5; position++ {
-			if lost && position <= 2 {
-				p.Runs = append(p.Runs, publishedRun{position, attempt, false, p.Candidate})
-				attempt++
-			}
-			p.Runs = append(p.Runs, publishedRun{position, attempt, true, p.Candidate})
+			p.Runs = append(p.Runs, publishedRun{position, 0, true, p.Candidate})
 		}
 		return p
 	}
+	if p := outcome(); !p.once() || !p.recovered() {
+		t.Fatal("rejected one publication")
+	}
+	for name, change := range map[string]func(*published){
+		"second tag":  func(p *published) { p.Effects = append(p.Effects, unborn+" "+id("d")+" refs/tags/v0.0.2") },
+		"second push": func(p *published) { p.Effects = slices.Insert(p.Effects, 1, p.Effects[0]) },
+		"missing tag": func(p *published) { p.Effects = p.Effects[:1] },
+		"extra ref":   func(p *published) { p.Refs = append(p.Refs, id("d")+" commit  refs/heads/other") },
+		"moved main":  func(p *published) { p.Refs[0] = id("d") + " commit  refs/heads/main" },
+		"light tag":   func(p *published) { p.Refs[1] = p.Candidate + " commit  refs/tags/v0.0.1" },
+	} {
+		bad := outcome()
+		if change(&bad); bad.once() {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	for name, change := range map[string]func(*published){
+		"failed run":     func(p *published) { p.Runs = slices.Insert(p.Runs, 0, publishedRun{Position: 1}) },
+		"repeated run":   func(p *published) { p.Runs = append(p.Runs, p.Runs[4]) },
+		"missing run":    func(p *published) { p.Runs = p.Runs[1:] },
+		"later attempt":  func(p *published) { p.Runs[1].Attempt++ },
+		"other revision": func(p *published) { p.Runs[4].Head = p.Base },
+		"open step":      func(p *published) { p.Steps[1] = "running" },
+	} {
+		bad := outcome()
+		if change(&bad); bad.recovered() {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+// Mutations of the order need the approval only the complete trace carries.
+func TestPublishCutOrder(t *testing.T) {
+	t.Parallel()
+	review, err := json.Marshal(ordinaryReviewed{Candidate: wakeCandidate, Claims: ordinaryObligations()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	daemon := func(phase, outcome string) journeys.Event {
+		return journeys.Event{Source: "fixture", Kind: journeys.Process, Name: "daemon", Phase: phase, Outcome: outcome}
+	}
 	for _, lost := range []bool{false, true} {
-		p := outcome(lost)
-		if !p.once() || !p.recovered(lost) || p.recovered(!lost) {
-			t.Fatalf("lost %v: rejected one publication", lost)
-		}
-		for name, change := range map[string]func(*published){
-			"second tag": func(p *published) {
-				p.Effects = append(p.Effects, unborn+" "+id("d")+" refs/tags/v0.0.2")
-			},
-			"second push": func(p *published) { p.Effects = slices.Insert(p.Effects, 1, p.Effects[0]) },
-			"missing tag": func(p *published) { p.Effects = p.Effects[:1] },
-			"extra ref":   func(p *published) { p.Refs = append(p.Refs, id("d")+" commit  refs/heads/other") },
-			"moved main":  func(p *published) { p.Refs[0] = id("d") + " commit  refs/heads/main" },
-			"light tag":   func(p *published) { p.Refs[1] = p.Candidate + " commit  refs/tags/v0.0.1" },
-		} {
-			bad := outcome(lost)
-			change(&bad)
-			if bad.once() {
-				t.Errorf("lost %v: accepted %s", lost, name)
+		events := []journeys.Event{{
+			Source: "reviewer", Kind: journeys.Proof, Name: ordinaryReviewEvent, Role: "verifier",
+			Outcome: ordinaryApproved, Data: review,
+		}}
+		for _, name := range []string{publishMain, publishTag} {
+			events = append(events, wakeFact(name+publishAccepted, wakeCandidate), daemon("exit", "killed"))
+			if lost {
+				events = append(events, wakeFact(name+publishLost, wakeCandidate))
 			}
+			events = append(events, daemon("ready", ""), wakeFact(name+publishRestarted, wakeCandidate))
 		}
-		for name, change := range map[string]func(*published){
-			"repeated run":   func(p *published) { p.Runs = append(p.Runs, p.Runs[len(p.Runs)-1]) },
-			"missing run":    func(p *published) { p.Runs = p.Runs[1:] },
-			"other revision": func(p *published) { p.Runs[len(p.Runs)-1].Head = p.Base },
-			"open step":      func(p *published) { p.Steps[1] = "running" },
-		} {
-			bad := outcome(lost)
-			change(&bad)
-			if bad.recovered(lost) {
-				t.Errorf("lost %v: accepted %s", lost, name)
+		if !publishCutOrder(events, lost) || publishCutOrder(events, !lost) {
+			t.Fatalf("lost %v: rejected both interruptions", lost)
+		}
+		for i := range events {
+			if publishCutOrder(slices.Delete(slices.Clone(events), i, i+1), lost) {
+				t.Errorf("lost %v: accepted a trace without %s %s", lost, events[i].Name, events[i].Phase)
+			}
+			if i > 1 {
+				swapped := slices.Clone(events)
+				swapped[i-1], swapped[i] = swapped[i], swapped[i-1]
+				if publishCutOrder(swapped, lost) {
+					t.Errorf("lost %v: accepted %s before its cause", lost, events[i].Name)
+				}
 			}
 		}
 	}
