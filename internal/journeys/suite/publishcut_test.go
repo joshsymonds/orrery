@@ -25,6 +25,7 @@ const (
 	publishAccepted  = "-accepted"
 	publishLost      = "-lost"
 	publishRestarted = "-restarted"
+	publishHeld      = "-held"
 	publishOutcome   = "publication-outcome"
 )
 
@@ -40,6 +41,7 @@ type publishedRun struct {
 type published struct {
 	Base, Candidate, Tag string
 	Refs, Effects        []string
+	Pushes               []pushAttempt
 	Runs                 []publishedRun
 	Steps                []string
 }
@@ -58,7 +60,8 @@ func publishCut(lost bool) journeys.Scenario {
 	sc.Required = append(slices.Clone(sc.Required), "publication-cuts", "publication-effects", "publication-owner")
 	actor, verdict := sc.Actor, sc.Verdict
 	sc.Actor = func(ctx context.Context, rec journeys.Recorder) (err error) {
-		cuts, err := armPublication(filepath.Join(findingHome, "origin.git"))
+		origin, config := filepath.Join(findingHome, "origin.git"), filepath.Join(findingHome, ".gitconfig")
+		cuts, err := armPublication(ctx, origin, config)
 		if err != nil {
 			return err
 		}
@@ -95,7 +98,7 @@ func publishCut(lost bool) journeys.Scenario {
 		out, ok := readPublished(events)
 		return append(checks,
 			journeys.Check{Name: "publication-cuts", Pass: publishCutOrder(events, lost)},
-			journeys.Check{Name: "publication-effects", Pass: ok && out.once()},
+			journeys.Check{Name: "publication-effects", Pass: ok && out.once() && out.pushedOnce(lost)},
 			journeys.Check{Name: "publication-owner", Pass: ok && out.recovered()},
 		)
 	}
@@ -116,12 +119,8 @@ func (d *delivery) interruptPublication(
 	if got, readErr := readOrigin(ctx, "rev-parse", move.to+"^{commit}"); readErr != nil || got != candidate {
 		return errors.New("origin accepted another revision")
 	}
-	r, err := d.release(ctx)
-	if err != nil {
+	if err := d.unsettled(ctx, step); err != nil {
 		return err
-	}
-	if steps := r.GetReleaseSteps(); len(steps) <= step || steps[step].GetState() != "running" {
-		return errors.New("the controller already settled the step")
 	}
 	rec.Emit(wakeFact(name+publishAccepted, candidate))
 	if err := d.rt.CrashDaemon(); err != nil {
@@ -137,7 +136,36 @@ func (d *delivery) interruptPublication(
 		return err
 	}
 	rec.Emit(wakeFact(name+publishRestarted, candidate))
-	return cuts.release(name)
+	if !lost {
+		// The restarted controller answers here while the first push still
+		// waits for origin. The step's state is stored, so this does not show
+		// that the controller has reattached to the holder. The verdict covers
+		// that: one push, which ends, and no work by a replacement step.
+		if err := d.unsettled(ctx, step); err != nil {
+			return err
+		}
+		pushes, err := cuts.attempts()
+		if err != nil {
+			return err
+		}
+		if len(pushes) != step+1 || pushes[step].Exit != pushUnended {
+			return fmt.Errorf("the held push ended or was repeated: %v", pushes)
+		}
+		rec.Emit(wakeFact(name+publishHeld, candidate))
+	}
+	return cuts.release(ctx, name)
+}
+
+// unsettled requires the owner to read the step as running.
+func (d *delivery) unsettled(ctx context.Context, step int) error {
+	r, err := d.release(ctx)
+	if err != nil {
+		return err
+	}
+	if steps := r.GetReleaseSteps(); len(steps) <= step || steps[step].GetState() != "running" {
+		return errors.New("the controller already settled the step")
+	}
+	return nil
 }
 
 func readOrigin(ctx context.Context, args ...string) (string, error) {
@@ -168,6 +196,9 @@ func (d *delivery) observePublication(ctx context.Context, rec journeys.Recorder
 		return err
 	}
 	if out.Effects, err = cuts.effects(); err != nil {
+		return err
+	}
+	if out.Pushes, err = cuts.attempts(); err != nil {
 		return err
 	}
 	r, err := d.release(ctx)
@@ -219,6 +250,18 @@ func (p published) once() bool {
 	})
 }
 
+// pushedOnce requires one push command each for main, the tag and the pin, even
+// where a repeat would change nothing. A lost client never reported its end.
+func (p published) pushedOnce(lost bool) bool {
+	exit := 0
+	if lost {
+		exit = pushUnended
+	}
+	return slices.Equal(p.Pushes, []pushAttempt{
+		{p.Candidate + ":refs/heads/main", exit}, {"refs/tags/v0.0.1", exit}, {"HEAD:main", 0},
+	})
+}
+
 // recovered requires each of the five steps to be recorded once, passed at the
 // candidate in the same attempt. An interruption is not a failed step.
 func (p published) recovered() bool {
@@ -260,7 +303,10 @@ func publishCutOrder(events []journeys.Event, lost bool) bool {
 			want = append(want, name+publishLost)
 		}
 		want = append(want, "ready", name+publishRestarted)
-		for _, fact := range []string{publishAccepted, publishLost, publishRestarted} {
+		if !lost {
+			want = append(want, name+publishHeld)
+		}
+		for _, fact := range []string{publishAccepted, publishLost, publishRestarted, publishHeld} {
 			facts[name+fact] = true
 		}
 	}
@@ -328,6 +374,42 @@ func TestPublishCutOutcome(t *testing.T) {
 	}
 }
 
+// A repeated push that finds origin up to date succeeds and leaves the effects
+// and refs of one publication.
+func TestPublishCutPushes(t *testing.T) {
+	t.Parallel()
+	base, candidate, tag := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	outcome := func(exit int) published {
+		return published{
+			Base: base, Candidate: candidate, Tag: tag,
+			Effects: []string{base + " " + candidate + " refs/heads/main", unborn + " " + tag + " refs/tags/v0.0.1"},
+			Refs:    []string{candidate + " commit  refs/heads/main", tag + " tag " + candidate + " refs/tags/v0.0.1"},
+			Pushes: []pushAttempt{
+				{candidate + ":refs/heads/main", exit}, {"refs/tags/v0.0.1", exit}, {"HEAD:main", 0},
+			},
+		}
+	}
+	for lost, exit := range map[bool]int{false: 0, true: pushUnended} {
+		if p := outcome(exit); !p.once() || !p.pushedOnce(lost) {
+			t.Errorf("lost %v: rejected one push each", lost)
+		}
+		if outcome(exit).pushedOnce(!lost) {
+			t.Errorf("lost %v: accepted the other ending", lost)
+		}
+		for i, push := range outcome(0).Pushes {
+			repeated, missing := outcome(exit), outcome(exit)
+			repeated.Pushes = slices.Insert(repeated.Pushes, i+1, push)
+			missing.Pushes = slices.Delete(missing.Pushes, i, i+1)
+			if repeated.pushedOnce(lost) {
+				t.Errorf("lost %v: accepted a repeated push of %s", lost, push.Refspec)
+			}
+			if missing.pushedOnce(lost) {
+				t.Errorf("lost %v: accepted no push of %s", lost, push.Refspec)
+			}
+		}
+	}
+}
+
 // Mutations of the order need the approval only the complete trace carries.
 func TestPublishCutOrder(t *testing.T) {
 	t.Parallel()
@@ -349,6 +431,9 @@ func TestPublishCutOrder(t *testing.T) {
 				events = append(events, wakeFact(name+publishLost, wakeCandidate))
 			}
 			events = append(events, daemon("ready", ""), wakeFact(name+publishRestarted, wakeCandidate))
+			if !lost {
+				events = append(events, wakeFact(name+publishHeld, wakeCandidate))
+			}
 		}
 		if !publishCutOrder(events, lost) || publishCutOrder(events, !lost) {
 			t.Fatalf("lost %v: rejected both interruptions", lost)
