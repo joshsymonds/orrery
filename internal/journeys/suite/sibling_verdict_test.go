@@ -88,7 +88,16 @@ func liveCheckout(events []journeys.Event) bool {
 // movedCheckout holds when another writer received the selected base and
 // returned a new commit there.
 func movedCheckout(events []journeys.Event) bool {
-	if !reportOrder(events, "stable-T3", "base-selected", "base-T3", "red-T3", "writing-T3", "written-T3", "composed-T3") {
+	if !reportOrder(
+		events,
+		"stable-T3",
+		"base-selected",
+		"base-T3",
+		"red-T3",
+		"writing-T3",
+		"written-T3",
+		"composed-T3",
+	) {
 		return false
 	}
 	base, written := movedHead(events, "base-T3"), movedHead(events, "written-T3")
@@ -145,7 +154,10 @@ func (w *sibling) checkSibling(sc journeys.Scenario) journeys.Scenario {
 		{"moved-checkout", movedCheckout},
 		{"no-stale-credit", noStaleCredit},
 		{"demonstrated-behaviors", w.demonstratedBehaviors},
-		{"recovery-progress", func(es []journeys.Event) bool { return reportOrder(es, "report-recovery", "repair-held") }},
+		{
+			"recovery-progress",
+			func(es []journeys.Event) bool { return reportOrder(es, "report-recovery", "repair-held") },
+		},
 		{"report-overlap", w.reportsOverlap},
 		{"accounting-consumer", w.control},
 		{"independent-review", func(es []journeys.Event) bool {

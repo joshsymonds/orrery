@@ -29,7 +29,7 @@ func (h *handoffCut) Git(ctx context.Context, call hostexec.GitCall) ([]byte, er
 		h.lost = true
 		return nil, errHandoffCut
 	}
-	return h.Host.Git(ctx, call) //nolint:wrapcheck // The fake stands in for the host.
+	return h.Host.Git(ctx, call)
 }
 
 // losesAttach names the call that puts a worktree's HEAD on its task branch, the last step before the move is whole.
@@ -148,7 +148,7 @@ func TestHandoffCarryRecordsTheBaseTheCheckoutIsOn(t *testing.T) {
 				t.Errorf("attempt %d on %s with %d versions, want try 2 on %s with none",
 					task.Build.Attempt, task.Build.Base, len(task.Versions), ahead)
 			}
-			ladderCarryMerged(t, worktree, 2, ahead)
+			ladderCarryMerged(t, worktree, ahead)
 		})
 	}
 }
@@ -177,7 +177,7 @@ func TestHandoffResumeFinishesAMoveThatTookEffect(t *testing.T) {
 	if build := f.task().Build; build.Attempt != 1 || build.Base != ahead || build.Held != "" {
 		t.Errorf("build %+v, want try 1 resumed on %s", build, ahead)
 	}
-	ladderCarryMerged(t, worktree, 2, ahead)
+	ladderCarryMerged(t, worktree, ahead)
 }
 
 // A handoff to another writer moves the kept work onto the integrated base. The collected red belongs to the base it
@@ -204,7 +204,7 @@ func TestHandoffCarryRefreshesCollectedEvidence(t *testing.T) {
 	f.endOrchestrator(orchID(0, 0), orchReturn(t, map[string]any{"decision": "rerun", "writer": recoveryProfile}))
 	f.runner.pass(f.ctx)
 
-	ladderCarryMerged(t, worktree, 2, ahead)
+	ladderCarryMerged(t, worktree, ahead)
 	if got := f.task(); got.Build.Base != ahead || got.Build.Attempt != 2 || got.Red != nil {
 		t.Fatalf("want try 2 on %s without the red of %s, got %+v", ahead, f.base, got.Build)
 	}
@@ -346,7 +346,11 @@ func TestHandoffResumeConflictPreservesBothCommits(t *testing.T) {
 	if task.Build.Attempt != 2 || task.Build.Base != f.base || f.lastStart().Revision != f.base {
 		t.Fatalf("want try 2 on %s, got %+v", f.base, task.Build)
 	}
-	if kept := f.receipts(); !slices.EqualFunc(kept, receipts, func(a, b store.NodeCheck) bool { return a.ID == b.ID }) {
+	if kept := f.receipts(); !slices.EqualFunc(
+		kept,
+		receipts,
+		func(a, b store.NodeCheck) bool { return a.ID == b.ID },
+	) {
 		t.Errorf("receipts changed on an unchanged base: %+v", kept)
 	}
 	ref := CarryRef(passEpic, 1, 2)

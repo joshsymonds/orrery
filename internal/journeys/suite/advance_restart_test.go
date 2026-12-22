@@ -9,12 +9,11 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/journeys/director"
-
-	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/journeys"
@@ -155,10 +154,10 @@ func interruptAdvance(ctx context.Context, rt *runtime, rec journeys.Recorder, c
 	}
 	rec.Emit(wakeFact("advance-from", move.from))
 	rec.Emit(wakeFact("advance-to", move.to))
-	if err = recordAdvance(ctx, rt, rec, beforeCut, move.to); err != nil {
+	if err := recordAdvance(ctx, rt, rec, beforeCut, move.to); err != nil {
 		return err
 	}
-	if err = rt.CrashDaemon(); err != nil {
+	if err := rt.CrashDaemon(); err != nil {
 		return err
 	}
 	return rt.Restart(ctx, "daemon")

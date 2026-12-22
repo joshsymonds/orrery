@@ -115,11 +115,11 @@ func siblingSplit() ([]byte, error) {
 		return nil, err
 	}
 	var ret map[string]json.RawMessage
-	if err = json.Unmarshal(raw, &ret); err != nil {
+	if err := json.Unmarshal(raw, &ret); err != nil {
 		return nil, err
 	}
-	var actions []planner.EngineAction
-	if err = json.Unmarshal(ret["actions"], &actions); err != nil {
+	actions := make([]planner.EngineAction, 0, 1)
+	if err := json.Unmarshal(ret["actions"], &actions); err != nil {
 		return nil, err
 	}
 	actions = append(actions, planner.EngineAction{
@@ -152,7 +152,7 @@ func (w *sibling) landAccounting(ctx context.Context, t *turn) ([]byte, error) {
 	}
 	t.rec.Emit(hold)
 	for _, name := range []string{"composed-T2", "retained-T3"} {
-		if err = awaitReport(ctx, t, name); err != nil {
+		if err := awaitReport(ctx, t, name); err != nil {
 			return nil, err
 		}
 	}
@@ -165,7 +165,7 @@ func (w *sibling) landAccounting(ctx context.Context, t *turn) ([]byte, error) {
 	}
 	hold.Name, hold.Phase = "repair-released", "met"
 	t.rec.Emit(hold)
-	if err = w.commit(t, r, "written-T6"); err != nil {
+	if err := w.commit(t, r, "written-T6"); err != nil {
 		return nil, err
 	}
 	return []byte(`{"status":"done"}`), nil
@@ -206,10 +206,10 @@ func (w *sibling) retainWeekly(ctx context.Context, t *turn) ([]byte, error) {
 		}
 		foreign = foreign[1:]
 	}
-	if err = w.commit(t, r, "retained-T3"); err != nil {
+	if err := w.commit(t, r, "retained-T3"); err != nil {
 		return nil, err
 	}
-	if err = awaitReport(ctx, t, "written-T6"); err != nil {
+	if err := awaitReport(ctx, t, "written-T6"); err != nil {
 		return nil, err
 	}
 	landed, err := w.awaitLanded(ctx, movedHead(t.rec.Snapshot(), "written-T6"))
@@ -316,7 +316,11 @@ func (w *sibling) selectBase(t *turn) ([]byte, error) {
 	first := jointOne(events, jointNamed("base-selected")) < 0
 	refused := "T3 could not move onto the new base " + movedHead(events, "sibling-landed")
 	fact, ruling := "", map[string]any{
-		"status": "done", "decision": "rerun", "writer": "implementer", "after_tasks": []int{6}, "reason": siblingRuling,
+		"status":      "done",
+		"decision":    "rerun",
+		"writer":      "implementer",
+		"after_tasks": []int{6},
+		"reason":      siblingRuling,
 	}
 	switch {
 	case first && movedHead(events, "stable-T3") != "" && strings.Contains(t.Prompt, siblingQuestion):
@@ -378,7 +382,7 @@ func (w *sibling) fulfill(ctx context.Context, t *turn) (string, error) {
 	if err != nil || w.judged.Load() {
 		return "", errors.New("missing fresh review")
 	}
-	if err = w.siblingAdmissions(t); err != nil {
+	if err := w.siblingAdmissions(t); err != nil {
 		return "", err
 	}
 	t.beforeJudgment = func() error {

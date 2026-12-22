@@ -27,12 +27,12 @@ func ladderCarryFixture(t *testing.T, stage string, attempt int64) (*passFixture
 	return f, worktree
 }
 
-// ladderCarryMerged fails the test unless the worktree at path is on task 1's branch at attempt k, whose commit merges
+// ladderCarryMerged fails the test unless the worktree at path is on task 1's branch at attempt 2, whose commit merges
 // the work into onto: its first parent is onto, and its second parent is the work, which holds the worktree's commit
 // of mine.go. The files hold the work, and nothing is uncommitted.
-func ladderCarryMerged(t *testing.T, path string, k int64, onto string) {
+func ladderCarryMerged(t *testing.T, path, onto string) {
 	t.Helper()
-	branch := TaskBranchRef(passEpic, 1, k)
+	branch := TaskBranchRef(passEpic, 1, 2)
 	if got := buildRun(t, path, "rev-parse", "--symbolic-full-name", "HEAD"); got != branch {
 		t.Errorf("worktree HEAD is attached to %s, want %s", got, branch)
 	}
@@ -200,7 +200,7 @@ func ladderCarryMovesOnto(t *testing.T, setBase func(*passFixture, string)) {
 	if task.Build.Attempt != 2 || task.Build.Base != ahead {
 		t.Errorf("build attempt %d base %s, want rung 2 on %s", task.Build.Attempt, task.Build.Base, ahead)
 	}
-	ladderCarryMerged(t, worktree, 2, ahead)
+	ladderCarryMerged(t, worktree, ahead)
 	if n := len(task.Versions); n != 0 {
 		t.Errorf("task has %d versions, want no carry version", n)
 	}
