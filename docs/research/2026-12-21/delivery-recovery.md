@@ -67,3 +67,43 @@ The reviewed comparison at `c50d2404e` ran with three concurrent cases. The tabl
 | `delivery-stalled-remeasure` | Pass | 15 | 29 | 15 | 5 | 260,207 | 36.0 |
 | `delivery-stalled-retry` | Pass | 15 | 29 | 13 | 4 | 260,155 | 34.24 |
 | `witness-retry` | Pass | 15 | 109 | 14 | 1 | 152,664 | 52.34 |
+
+## B1 · Three kinds of evidence in one contribution
+
+Run `scripts/test-journeys prove delivery-evidence`. The project is a private greeting program with one Task. Before implementation the writer must see all three observations. At release the independent review must read six distinct receipts on the same base and candidate pair. The Director judges the combined result after private publication.
+
+| Observation | Before | After | Negative control |
+|---|---|---|---|
+| Named regression | TestGreeting fails | TestGreeting passes | A skip at the gate or an uncompilable pre-fix overlay cannot substitute for the named failure. |
+| Preservation | TestNonEmpty passes | TestNonEmpty passes | Breaking the control on the isolated base prevents attribution. |
+| Successful collector | Exit 0, ready_lines=0 | Exit 0, ready_lines=1 | A successful command still measuring zero earns no credit. A fabricated quotation requires a new judgment. |
+
+The controls use real commands. Separate scripts count the collector and Go test invocations. The harness checks per-role starts, peer commands, review attribution, discovery, recipe and package-gate runs, Warden work, intervention and private publication. A passing negative case means the incorrect contribution stayed uncredited and unpublished.
+
+### Two defects in the controller
+
+1. The identification schema offered `preservation`, but the command validator rejected it as an unavailable proof service. The same exact test was accepted with the `already satisfied` label. The comparison exercises both labels. `beb750487` reproduces the overlay rejection. A control now has to pass before and after. It still needs a separate regression or direct observation for the same Task and Requirement. A deferred proof cannot fill this gap. The final decision is checked again against the sealed composition.
+2. Three checks queued together against two pool members. At `8db9b8c93`, three of ten cases stopped at an unexpected Warden start. A private instrumented run recorded a host idle wake for a node check waiting on the project cap. The cap includes reservations of earlier requests. Preparing members can hold both places before the first grant. `3b2077e5f` reproduced the wake and `61719870f` waits for the settle already guaranteed by preparation on a needed pool. The test also requires the stuck requests to count when preparation ends. The fixture still requires zero Warden calls. No pool limit or admission rule changed.
+
+Fable's review moved the companion check ahead of the last witness and candidate reviews. A missing delta routes to the Planner for a proof change. An unavailable sibling receipt is a stale read and costs no writer attempt. Only the current link is read. Batch and command controls use the same coverage rule. The tests cover separate and shared runs, both orders, multiple links, after-release items, withdrawn activations and ordinary and collected evidence. The store projection tests use synthetic rows in isolation. No Journey seeds progress.
+
+### Cost of a corrected quotation
+
+All ten cases passed 134 assertions in 237 seconds of suite time. Three also appear in the earlier comparison. The seven new cases bring the two selections to 21 distinct Journeys.
+
+The successful mixed case used one Director, one Planner, one writer and **21 verifier starts**. That is five initial decisions, three identifications, twelve selections and judgments over six comparisons, and one independent review. The case ran 15 recipes, 82 discoveries, seven collector processes and 21 Go test processes. Correcting a false quote used one more Planner, one more verifier and two more discoveries. It repeated no writer, recipe run, collector, Go test, package gate or peer command. This leaves substantial opportunity to reduce the cost of deciding and discovering. A passing result here establishes attribution and reuse, with no claim that these counts are desirable for everyday work.
+
+The evidence comparison at `c1e210d8c` ran with three concurrent cases. The table counts actual processes. Director prompts can share one process, as can successive writer turns. Tool commands are starts by the scripted peers. They exclude controller launches and independent observer work. The Go test count includes capture, recipe, gate and checkout test processes. It excludes builds and CLI example executions. Elapsed time includes setup and teardown.
+
+| Journey | Result | Model starts | Peer commands | Go tests | Package gates | Prompt bytes | Seconds |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `delivery-mixed` | Pass | 24 | 133 | 21 | 1 | 162,860 | 95.15 |
+| `delivery-mixed-control` | Pass | 16 | 60 | 11 | 0 | 126,204 | 68.03 |
+| `delivery-mixed-corrected` | Pass | 26 | 133 | 21 | 1 | 196,329 | 120.19 |
+| `delivery-mixed-preservation` | Pass | 24 | 133 | 21 | 1 | 162,850 | 74.14 |
+| `delivery-mixed-skipped` | Pass | 7 | 45 | 6 | 0 | 60,546 | 47.11 |
+| `delivery-mixed-uncompiled` | Pass | 12 | 56 | 8 | 0 | 106,757 | 52.7 |
+| `delivery-mixed-zero` | Pass | 23 | 64 | 12 | 0 | 164,781 | 89.63 |
+| `delivery-stalled-remeasure` | Pass | 15 | 29 | 15 | 5 | 260,207 | 39.16 |
+| `delivery-stalled-retry` | Pass | 15 | 29 | 13 | 4 | 260,153 | 23.0 |
+| `witness-retry` | Pass | 15 | 109 | 14 | 1 | 153,203 | 76.01 |
