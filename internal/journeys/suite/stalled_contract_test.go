@@ -20,9 +20,19 @@ import (
 func TestDeliveryStalledSelection(t *testing.T) {
 	t.Parallel()
 	common := []string{
-		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "direct-correction", "undelivered",
-		"stalled-work", "brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
-		"go-test-invocations", "warden-work",
+		"recovery-progress",
+		"renderer-integrated",
+		"daily-held",
+		"accounting-failed",
+		"direct-correction",
+		"undelivered",
+		"stalled-work",
+		"brief-blocker",
+		"brief-cause",
+		"brief-receipts",
+		"stall-admission",
+		"go-test-invocations",
+		"warden-work",
 	}
 	for name, required := range map[string][]string{
 		"delivery-stalled":           common,

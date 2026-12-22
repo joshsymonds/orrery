@@ -317,8 +317,17 @@ func (w *stalled) checkStalled(sc journeys.Scenario) journeys.Scenario {
 	ended := append(inspectionRequired(), "publication")
 	sc.Required = append(
 		slices.DeleteFunc(sc.Required, func(s string) bool { return slices.Contains(ended, s) }),
-		"recovery-progress", "renderer-integrated", "daily-held", "accounting-failed", "direct-correction", "undelivered",
-		"stalled-work", "brief-blocker", "brief-cause", "brief-receipts", "stall-admission",
+		"recovery-progress",
+		"renderer-integrated",
+		"daily-held",
+		"accounting-failed",
+		"direct-correction",
+		"undelivered",
+		"stalled-work",
+		"brief-blocker",
+		"brief-cause",
+		"brief-receipts",
+		"stall-admission",
 	)
 	// One gate per new commit and one for renderer integration. Accounting has
 	// a baseline and a candidate for its first repair, and both again once the

@@ -185,8 +185,10 @@ func (w *stalled) handBack(t *turn) (string, error) {
 	moveFact(t, "repair-handed-back", "")
 	var err error
 	t.Structured, err = json.Marshal(map[string]any{
-		"status": "done", "decision": "fail", "failure": stalledFailure,
-		"reason": "The accounting witness still fails after the Engineer's correction. The Planner chooses the next approach.",
+		"status":   "done",
+		"decision": "fail",
+		"failure":  stalledFailure,
+		"reason":   "The accounting witness still fails after the Engineer's correction. The Planner chooses the next approach.",
 	})
 	return string(t.Structured), err
 }
