@@ -121,8 +121,14 @@ func (f *baselineBuild) RunTask(
 
 func TestProductionTaskBaseline(t *testing.T) {
 	t.Parallel()
-	t.Run("restart before retention and additional contribution", func(t *testing.T) { productionBaseline(t, false) })
-	t.Run("stale evidence cannot advance", func(t *testing.T) { productionBaseline(t, true) })
+	t.Run("restart before retention and additional contribution", func(t *testing.T) {
+		t.Parallel()
+		productionBaseline(t, false)
+	})
+	t.Run("stale evidence cannot advance", func(t *testing.T) {
+		t.Parallel()
+		productionBaseline(t, true)
+	})
 }
 
 type baselineFixture struct {
@@ -361,8 +367,14 @@ func (r *baselineRefusal) Launch(
 
 func TestProductionTaskBaselineMissingApplicabilityWakesPlanner(t *testing.T) {
 	t.Parallel()
-	t.Run("same base", func(t *testing.T) { missingBaseline(t, baselineSetup{}) })
-	t.Run("moved base", func(t *testing.T) { missingBaseline(t, baselineSetup{moveBase: true}) })
+	t.Run("same base", func(t *testing.T) {
+		t.Parallel()
+		missingBaseline(t, baselineSetup{})
+	})
+	t.Run("moved base", func(t *testing.T) {
+		t.Parallel()
+		missingBaseline(t, baselineSetup{moveBase: true})
+	})
 }
 
 func missingBaseline(t *testing.T, setup baselineSetup) *baselineFixture {
@@ -886,8 +898,14 @@ func TestProductionParallelBaselines(t *testing.T) {
 
 func TestProductionBaselinePause(t *testing.T) {
 	t.Parallel()
-	t.Run("parallel", func(t *testing.T) { checkBaselineReplay(t, 2, true) })
-	t.Run("serial", func(t *testing.T) { checkBaselineReplay(t, 1, true) })
+	t.Run("parallel", func(t *testing.T) {
+		t.Parallel()
+		checkBaselineReplay(t, 2, true)
+	})
+	t.Run("serial", func(t *testing.T) {
+		t.Parallel()
+		checkBaselineReplay(t, 1, true)
+	})
 }
 
 func checkBaselineReplay(t *testing.T, count int, pause bool) {

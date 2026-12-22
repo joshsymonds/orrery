@@ -440,9 +440,9 @@ func (graph *proofGraph) verifyObservation(
 	// resolution collects content addresses for the final byte check.
 	view := proofView{proofReadConfig: graph.reads, q: graph.q, access: graph.access}
 	return graph.authorizeOutputs(ctx, chain.Observation, func(linked *proofOutput) error {
-		blob, err := view.outputBlob(ctx, chain.Observation, linked, &physical.run)
-		if err != nil {
-			return err
+		blob, blobErr := view.outputBlob(ctx, chain.Observation, linked, &physical.run)
+		if blobErr != nil {
+			return blobErr
 		}
 		if batch := graph.batchBlobs; batch != nil && batch.seen != nil {
 			batch.include(blob, chain.Observation.Id, linked.GetName())

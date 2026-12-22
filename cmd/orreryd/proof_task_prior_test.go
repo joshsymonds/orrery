@@ -298,6 +298,7 @@ func TestWriterPriorWithdrawal(t *testing.T) {
 	t.Parallel()
 	for _, hop := range []string{"producer", "intermediate"} {
 		t.Run(hop, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			s := measuredWriter(t)
 			due := groupObligations()
@@ -516,6 +517,7 @@ func TestWriterPriorOverlap(t *testing.T) {
 	t.Parallel()
 	for _, timing := range []string{"during selection", "before settlement", "after settlement"} {
 		t.Run(timing, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			s := measuredWriter(t)
 			due := []string{"android-jvm-test"}

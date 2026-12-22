@@ -392,6 +392,7 @@ func TestTaskGateSiblingFailuresThatMustStopStillStop(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			b, gate, plan, sibling := writerTaskGate(t, tc.failure)
 			firstPass(t, b, gate, plan, tc.failure)
 			before := maps.Clone(sibling.launched)
