@@ -482,7 +482,7 @@ func (driver *runDriver) observeFresh(ctx context.Context) error {
 	if !proto.Equal(done.GetAttempt(), driver.work.Attempt) || !slices.Equal(done.ObservationIds, ids) {
 		return proof.ErrIntegrity
 	}
-	return driver.settle(ctx, ids)
+	return driver.settle(context.WithValue(ctx, capturedReports{}, ids), ids)
 }
 
 // settle cleans the retained attempt, delivers its reports, and completes the attempt once nothing remains unresolved.

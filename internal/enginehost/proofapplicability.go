@@ -41,7 +41,24 @@ func (p ProofApplicability) Apply(
 	return result, receipt, nil
 }
 
-// evaluate brackets the responder with fresh discovery. Its output is
+type capturedReports struct{}
+
+// The physical reporter just verified the inputs of its own attempt.
+// Judge that sealed observation, then recheck live inputs after the model
+// wait. The store authenticates the measurement and its receiver on read
+// and again on append. A restart, peer or historical citation enters cold.
+func (p ProofApplicability) beginAssessment(
+	ctx context.Context, auth proof.RunAuthority, input proof.InputRequest, chain proof.ApplicationEvidence,
+) error {
+	ids, _ := ctx.Value(capturedReports{}).([]string)
+	if chain.OwnExecution && chain.Observation.GetId() != "" && slices.Contains(ids, chain.Observation.Id) &&
+		len(proof.InputGaps(input.Requested)) == 0 {
+		return nil
+	}
+	return p.verifyInputs(probeFor(ctx, "before-assessment"), auth, input)
+}
+
+// evaluate judges the immutable record. Its output is
 // provisional until the authorized append validates the entire graph.
 func (p ProofApplicability) evaluate(
 	ctx context.Context,
@@ -62,7 +79,7 @@ func (p ProofApplicability) evaluate(
 		return nil, zero, fmt.Errorf("resolve application: %w", err)
 	}
 	input := proof.InputRequest{Receiver: req.GetRequest().Receiver, Requested: chain.Receiver.Manifest.GetManifest()}
-	if verifyInputsErr := p.verifyInputs(probeFor(ctx, "before-assessment"), auth, input); verifyInputsErr != nil {
+	if verifyInputsErr := p.beginAssessment(ctx, auth, input, chain); verifyInputsErr != nil {
 		return nil, zero, verifyInputsErr
 	}
 	answer, err := p.judge(ctx, auth, req, chain)
