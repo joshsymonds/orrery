@@ -537,3 +537,18 @@ func TestLatestAttemptCheckIsOffered(t *testing.T) {
 	obs := a.start(t, releaseKind, "tree").prove(t, traceOK)
 	a.start(t, releaseKind, "tree").wantOffer(t, obs)
 }
+
+// A selection can wait on the model while another check finishes. A stored
+// citation must not let a later receiver silently choose the old pass.
+func TestEarlierAttemptCannotOutliveContradiction(t *testing.T) {
+	t.Parallel()
+	a := newChangeAttempts(t)
+	first := a.start(t, releaseKind, "tree")
+	obs := first.prove(t, traceOK)
+	a.start(t, releaseKind, "tree").prove(t, v1.ProofRecord_OUTCOME_FAILED)
+	latest := a.start(t, releaseKind, "tree")
+	latest.wantOffer(t)
+	if err := latest.settle(t, first, obs, traceOK); !errors.Is(err, ErrStalePeerSource) {
+		t.Fatalf("applied an obsolete pass after a newer failure: %v", err)
+	}
+}

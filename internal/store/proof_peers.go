@@ -33,7 +33,7 @@ func (g *proofGraph) completedChecks(
 	if len(eligible) == 0 {
 		return nil
 	}
-	earlier, peers, err := g.checkSources(ctx)
+	earlier, peers, err := g.checkSources(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -65,12 +65,15 @@ func (g *proofGraph) sharesEvidence(auth proof.RunAuthority) bool {
 }
 
 // checkSources separates this Change's other activations from its peers'.
-func (g *proofGraph) checkSources(ctx context.Context) (earlier, peers []*proofGraph, err error) {
+func (g *proofGraph) checkSources(ctx context.Context, localOnly bool) (earlier, peers []*proofGraph, err error) {
 	specs, err := g.peerSpecs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, peer := range specs {
+		if localOnly && peer.spec.Change != g.owner.spec.Change {
+			continue
+		}
 		source, sourceErr := g.peerGraph(ctx, peer.spec, peer.stage)
 		switch {
 		case unavailablePeer(sourceErr):
@@ -251,7 +254,7 @@ func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec, s
 	}
 	key := proof.StageKey{Stage: stage, Activation: activation}
 	owner := &stageOwner{key: key, spec: spec, writes: g.owner.writes}
-	source, err := g.historical(ctx, owner.scope())
+	source, err := g.checkScope(ctx, owner.scope())
 	if err != nil {
 		return nil, err
 	}
@@ -261,6 +264,17 @@ func (g *proofGraph) peerGraph(ctx context.Context, spec proof.ActivationSpec, s
 		return nil, checkErr
 	}
 	return source, nil
+}
+
+// Reuse this transaction's already authorized scope and pinned policy for
+// the same Change. Another scope still requires its own authority check.
+func (g *proofGraph) checkScope(ctx context.Context, scope *proofScope) (*proofGraph, error) {
+	if !proto.Equal(scope, g.in.Scope) {
+		return g.historical(ctx, scope)
+	}
+	source := *g
+	source.historicalRun = true
+	return &source, nil
 }
 
 // Only the physical producer may supply evidence. The producing verdict is
@@ -389,7 +403,42 @@ func (g *proofGraph) peerSource(
 	if checkErr := source.checkPrior(ctx, app.Source, app.ObservationId); checkErr != nil {
 		return nil, checkErr
 	}
+	if spec.Change == g.in.Scope.Change {
+		if err := g.checkEarlier(ctx, source.owner.key, receiver); err != nil {
+			return nil, err
+		}
+	}
 	return source, nil
+}
+
+// A proposal can race another attempt. Recheck the same ordered progress as
+// selection, once per receiving graph. A newer failed or unresolved check
+// prevents silent use of an older pass, even with an explicit citation.
+func (g *proofGraph) checkEarlier(ctx context.Context, key proof.StageKey, receiver *proofConsumer) error {
+	if g.previousChecks == nil || g.previousKey != g.owner.key {
+		sources, _, err := g.checkSources(ctx, true)
+		if err != nil {
+			return err
+		}
+		reviews, err := g.earlierReviews(ctx, sources)
+		if err != nil {
+			return err
+		}
+		g.previousKey, g.previousChecks = g.owner.key, reviews
+	}
+	for _, r := range g.previousChecks[receiver.Obligation] {
+		if !g.matchesCheck(r.source.owner.binding, receiver.Phase) {
+			continue
+		}
+		if r.source.owner.key == key {
+			return nil
+		}
+		pair := g.nodes[r.row.VerdictID].GetResult().GetReview()
+		if r.row.Disposition != proof.Settled || !successfulPrior(pair) {
+			break
+		}
+	}
+	return fmt.Errorf("%w: superseded attempt for %s", ErrStalePeerSource, receiver.Obligation)
 }
 
 type checkPeer struct {
