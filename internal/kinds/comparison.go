@@ -29,7 +29,7 @@ type ComparisonPlan struct {
 // Comparisons resolves the pinned policy once for the whole assignment.
 func Comparisons(epic store.ChangeRow) ComparisonPlan {
 	var plan ComparisonPlan
-	if !slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) {
+	if !epic.Commissioned() {
 		return plan
 	}
 	if epic.ProofStages != nil {
@@ -66,7 +66,8 @@ func (plan ComparisonPlan) includes(task store.ChangeTask) bool {
 // PlainAssignment describes the contribution whose evidence can be
 // remeasured entirely from the engine's original command receipts.
 func PlainAssignment(task store.ChangeTask) bool {
-	if task.Turn != 1 || len(task.Requirements)+len(task.Contributes) != 1 || !task.OrdinaryCaptures() {
+	if (!task.DirectAssignment() && (task.Turn != 1 || task.Seq != 1)) ||
+		len(task.Requirements)+len(task.Contributes) != 1 || !task.OrdinaryCaptures() {
 		return false
 	}
 	for _, item := range slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence) {

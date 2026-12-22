@@ -29,6 +29,7 @@ func assignedEpic() store.ChangeRow {
 	epic.Requirements = epic.Requirements[:1]
 	epic.Turns = []store.EpicTurn{{Seq: 1, State: turnSucceeded, Outcome: store.PlanOutcomeAssigned}}
 	task := batchTask(1, []string{"R1"}, nil)
+	task.Turn = 1
 	task.Evidence = epic.Requirements[0].Item
 	repeated := reproItem("the same run, another conclusion")
 	measured := evidenceItem("it is quick")
@@ -123,6 +124,7 @@ func TestComparisonTasksAreDeliveredDirectAssignments(t *testing.T) {
 		want bool
 	}{
 		"assigned":           {func(*store.ChangeRow) {}, true},
+		"direct":             {func(e *store.ChangeRow) { e.Turns = nil; e.Tasks[0].Turn = 0 }, true},
 		"planned":            {func(e *store.ChangeRow) { e.Turns = []store.EpicTurn{plannedTurn()} }, false},
 		"no turn":            {func(e *store.ChangeRow) { e.Turns = nil }, false},
 		"open task":          {func(e *store.ChangeRow) { e.Tasks[0].Status = "open" }, false},

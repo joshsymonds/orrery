@@ -294,3 +294,16 @@ func TestGuardFactsCommitsPassTheGuard(t *testing.T) {
 		})
 	}
 }
+
+func TestInitialAssignmentOfferExpiresOnRecovery(t *testing.T) {
+	t.Parallel()
+	task := store.ChangeTask{Seq: 1, Build: store.TaskBuild{Attempt: 1, Base: "base"}}
+	epic := store.ChangeRow{Base: "base", Tasks: []store.ChangeTask{task}}
+	if !initialAssignment(epic, task) {
+		t.Error("the accepted assignment lost its offered candidate")
+	}
+	epic.Turns = []store.EpicTurn{{Seq: 1, Step: "recovery"}}
+	if initialAssignment(epic, task) {
+		t.Error("a recovery turn must not revive the original offer")
+	}
+}

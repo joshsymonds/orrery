@@ -138,8 +138,9 @@ func guardText(refusals []guard.Refusal) string {
 
 func initialAssignment(epic store.ChangeRow, task store.ChangeTask) bool {
 	b := task.Build
-	return len(epic.Turns) == 1 && epic.Turns[0].Assigned() && task.Seq == 1 && b.Attempt == 1 && b.Rerun == 0 &&
-		b.Base == epic.Base
+	initial := len(epic.Turns) == 0 && task.DirectAssignment() ||
+		len(epic.Turns) == 1 && epic.Turns[0].Assigned() && task.Seq == 1
+	return initial && b.Attempt == 1 && b.Rerun == 0 && b.Base == epic.Base
 }
 
 // useOffer compares an existing commit on the initial assignment. Further

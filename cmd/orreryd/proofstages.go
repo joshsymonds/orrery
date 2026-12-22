@@ -1412,7 +1412,7 @@ func (p *productionStages) solutionClaims(
 }
 
 func integratesClaims(epic store.ChangeRow, policy proof.StagePolicy) bool {
-	return epic.WriterUpgrade == nil && slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) &&
+	return epic.WriterUpgrade == nil && epic.Commissioned() &&
 		policy.CanIntegrateClaims(epic.ProofPin)
 }
 

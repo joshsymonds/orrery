@@ -17,7 +17,23 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 )
 
-// PlanOutcomeAssigned records a Director assignment with no planning step.
+// DirectAssignment identifies the task issued by acceptance. Planner turns
+// start at one, including the first recovery after a direct assignment.
+func (task ChangeTask) DirectAssignment() bool {
+	return task.Seq == 1 && task.Turn == 0
+}
+
+// DirectAssignment reports whether acceptance created the first task.
+func (row ChangeRow) DirectAssignment() bool {
+	return len(row.Tasks) != 0 && row.Tasks[0].DirectAssignment()
+}
+
+// Commissioned includes assignments recorded by earlier controllers as turns.
+func (row ChangeRow) Commissioned() bool {
+	return row.DirectAssignment() || slices.ContainsFunc(row.Turns, EpicTurn.Assigned)
+}
+
+// PlanOutcomeAssigned identifies a historical assignment with no planning step.
 const PlanOutcomeAssigned = "assigned"
 
 // Assigned reports a successful direct commission, which never has a model step.
