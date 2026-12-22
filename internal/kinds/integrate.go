@@ -145,8 +145,9 @@ func verifyCandidate(
 			leftOut,
 		)
 	}
-	tasks := integratedTasks(run, rows, ComparisonTasks(rows.Epic))
-	tests = append(tests, supplementaryTests(tasks, rows.Epic.Requirements)...)
+	plan := Comparisons(rows.Epic)
+	plan.Tasks = integratedTasks(run, rows, plan.Tasks)
+	tests = plan.tests(tests, rows.Epic.Requirements)
 	gate, act, settled := doneGates(run, rows, verified, run.Kind)
 	if !settled {
 		return act

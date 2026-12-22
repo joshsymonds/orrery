@@ -19,21 +19,21 @@ import (
 // release reviewer sees the answers alongside their corresponding receipts.
 func (r *releaseReview) comparisons(
 	ctx context.Context, spec proof.ActivationSpec, witness kinds.IntegrationWitness, checks []store.NodeCheck,
-	epic store.ChangeRow, brief *enginehost.ReleaseBrief,
+	brief *enginehost.ReleaseBrief,
 ) error {
 	for _, task := range witness.Tasks {
 		pairs, due, err := comparisonPairs(witness, task, checks)
 		if err != nil {
 			return err
 		}
+		if witness.Required && len(due) != 1+len(task.AdditionalEvidence) {
+			return proof.ErrMissingProgress
+		}
 		if len(due) == 0 {
 			continue
 		}
 		var claims []proof.RecipeClaim
-		if kinds.IntegratedClaim(epic, task) {
-			if len(due) != 1+len(task.AdditionalEvidence) {
-				return proof.ErrMissingProgress
-			}
+		if witness.Required {
 			claims, err = r.stages.assignmentClaims(ctx, spec, task, false)
 		} else {
 			claims, err = r.blindClaims(ctx, spec, task, brief.Requirements, due)
@@ -138,8 +138,12 @@ func (p *productionStages) identifyItems(
 // stage driver, inventory and reviewer agree on the question, while each
 // physical check is still bound to its own candidate and delivery snapshot.
 func (p *productionStages) prepareComparisons(ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec) error {
-	for _, task := range kinds.ComparisonTasks(epic) {
-		if !kinds.IntegratedClaim(epic, task) || spec.Composition != nil && !slices.Contains(spec.Composition.Tasks, task.Seq) {
+	plan := kinds.Comparisons(epic)
+	if !plan.Required {
+		return nil
+	}
+	for _, task := range plan.Tasks {
+		if spec.Composition != nil && !slices.Contains(spec.Composition.Tasks, task.Seq) {
 			continue
 		}
 		if _, err := p.assignmentClaims(ctx, spec, task, true); err != nil {
@@ -156,18 +160,12 @@ func (p *productionStages) assignmentClaims(
 	if len(links) != 1 || task.Build.Revision == "" || task.Build.Base == "" {
 		return nil, proof.ErrStale
 	}
-	d, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: spec.Change})
+	claim, err := p.st.DeliveryClaim(ctx, spec.Effective.Contract, spec.Effective.Version, links[0])
 	if err != nil {
 		return nil, fmt.Errorf("read agreement: %w", err)
 	}
-	for _, req := range d.Requirements {
-		if req.Id == links[0] && d.Contract == spec.Effective.Contract && d.Version == spec.Effective.Version &&
-			d.Plan.GetRevision() == spec.Effective.Plan {
-			items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
-			return p.identifyItems(ctx, spec, task, items, req.Id+" "+req.Claim, start)
-		}
-	}
-	return nil, proof.ErrStale
+	items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
+	return p.identifyItems(ctx, spec, task, items, links[0]+" "+claim, start)
 }
 
 // Attach identities to the exact successful runs. They select what the
@@ -185,13 +183,14 @@ func (p *productionStages) integratedClaims(
 	}
 	receipts := store.OrdinaryCandidate(checks, task)
 	items := slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence)
+	link := linkedRequirements(task)[0]
 	var limit int64
 	for i, item := range items {
 		if receipts[i].ID == "" {
 			return nil, 0, proof.ErrMissingProgress
 		}
 		c := &claims[i]
-		c.Task, c.Run, c.Requirement = fmt.Sprintf("T%d", task.Seq), receipts[i].ID, linkedRequirements(task)[0]
+		c.Task, c.Run, c.Requirement = fmt.Sprintf("T%d", task.Seq), receipts[i].ID, link
 		c.Agreement, c.Phase = in.Receiver.Scope.Effective, in.Receiver.Phase
 		c.Conclusion, c.Argv, c.Witnesses = item.Conclusion, item.Capture, c.Structured.Tests
 		limit = max(limit, item.Limit)

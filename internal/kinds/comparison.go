@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -20,32 +19,50 @@ type reproduction struct {
 	item evidence.Item
 }
 
-// ComparisonTasks returns the completed assignments due at independent
-// acceptance. A pinned policy can explicitly move a plain claim here.
-func ComparisonTasks(epic store.ChangeRow) []store.ChangeTask {
+// ComparisonPlan is the list of contributions due at independent review.
+// Required means that these comparisons also fulfill project bindings.
+type ComparisonPlan struct {
+	Tasks    []store.ChangeTask
+	Required bool
+}
+
+// Comparisons resolves the pinned policy once for the whole assignment.
+func Comparisons(epic store.ChangeRow) ComparisonPlan {
+	var plan ComparisonPlan
 	if !slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) {
-		return nil
+		return plan
 	}
-	var tasks []store.ChangeTask
-	assessed := assessesTasks(epic)
+	if epic.ProofStages != nil {
+		policy, err := epic.ProofStages.Policy(epic.ProofPin)
+		if err != nil {
+			return plan
+		}
+		plan.Required = policy.CanIntegrateClaims(epic.ProofPin) && epic.WriterUpgrade == nil
+		if policy.HasTaskEvidence() && !plan.Required {
+			return plan
+		}
+	}
+	if epic.WriterUpgrade != nil {
+		policy, err := epic.WriterUpgrade.Policy.Policy(epic.ProofPin)
+		if err != nil || policy.HasTaskEvidence() {
+			return plan
+		}
+	}
 	for _, task := range epic.Tasks {
 		if task.Status != taskDone || !task.OrdinaryCaptures() {
 			continue
 		}
-		if !assessed && len(task.AdditionalEvidence) > 0 || assessed && IntegratedClaim(epic, task) {
-			tasks = append(tasks, task)
+		if plan.Required && PlainAssignment(task) || !plan.Required && len(task.AdditionalEvidence) > 0 {
+			plan.Tasks = append(plan.Tasks, task)
 		}
 	}
-	return tasks
+	return plan
 }
 
-// IntegratedClaim reports whether this assignment's reviewed binding
-// delegates the plain command receipts to integrated acceptance. Other
-// assessments still run at their original boundaries.
-func IntegratedClaim(epic store.ChangeRow, task store.ChangeTask) bool {
-	if epic.ProofStages == nil || epic.WriterUpgrade != nil || !task.OrdinaryCaptures() ||
-		!slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) || task.Turn != 1 ||
-		len(task.Requirements)+len(task.Contributes) != 1 {
+// PlainAssignment describes the contribution whose evidence can be
+// remeasured entirely from the engine's original command receipts.
+func PlainAssignment(task store.ChangeTask) bool {
+	if task.Turn != 1 || len(task.Requirements)+len(task.Contributes) != 1 || !task.OrdinaryCaptures() {
 		return false
 	}
 	for _, item := range slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence) {
@@ -54,23 +71,7 @@ func IntegratedClaim(epic store.ChangeRow, task store.ChangeTask) bool {
 			return false
 		}
 	}
-	policy, err := epic.ProofStages.Policy(epic.ProofPin)
-	return err == nil && policy.CanIntegrateClaims(epic.ProofPin)
-}
-
-// assessesTasks reports whether a policy of epic binds a task evidence stage, or cannot be read to say it does not.
-func assessesTasks(epic store.ChangeRow) bool {
-	var pins []proof.StagePin
-	if epic.ProofStages != nil {
-		pins = append(pins, *epic.ProofStages)
-	}
-	if epic.WriterUpgrade != nil {
-		pins = append(pins, epic.WriterUpgrade.Policy)
-	}
-	return slices.ContainsFunc(pins, func(pin proof.StagePin) bool {
-		policy, err := pin.Policy(epic.ProofPin)
-		return err != nil || policy.HasTaskEvidence()
-	})
+	return true
 }
 
 // ComparisonWitness finds the same completed overlay printed in the brief.
@@ -103,13 +104,11 @@ func integratedTasks(run store.NodeRun, rows Rows, tasks []store.ChangeTask) []s
 	return slices.DeleteFunc(tasks, func(task store.ChangeTask) bool { return !landedTask(task, landed) })
 }
 
-// supplementaryTests returns the tests that run beside the Requirements' reproductions for the candidate of run: each
-// distinct test of the comparison tasks whose work the candidate holds. A test that a Requirement names is
-// left to that Requirement's own choice, run or skipped.
-func supplementaryTests(tasks []store.ChangeTask, requirements []store.ChangeRequirement) []reproduction {
-	var tests []reproduction
-	for _, test := range taskTests(tasks) {
-		if requiredTest(requirements, test.item) ||
+// tests shares a selected reproduction across its consumers. Only the
+// independent task duty survives a skip of the matching requirement.
+func (plan ComparisonPlan) tests(tests []reproduction, requirements []store.ChangeRequirement) []reproduction {
+	for _, test := range taskTests(plan.Tasks) {
+		if !plan.Required && requiredTest(requirements, test.item) ||
 			slices.ContainsFunc(tests, func(prior reproduction) bool { return sameTest(prior.item, test.item) }) {
 			continue
 		}

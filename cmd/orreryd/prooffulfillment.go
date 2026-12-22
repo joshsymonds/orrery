@@ -412,13 +412,14 @@ func (c *fulfillmentCollector) checkClaims(
 ) error {
 	var gaps []error
 	checks := make(fulfillmentInventories)
+	identified := make(map[string]error)
 	var pending []*fulfillmentReceiver
 	for _, r := range receivers {
 		// Replacement is a continuation of the original pass. Keep live
 		// sibling rows as hints without retrying their reviews or starting
 		// another round of measurements on a moving environment.
 		hintOnly := !recheck && inputs.Registered(r.spec.Change, r.spec.Requirement)
-		due, checkErr := c.recheck(ctx, r, checks, hintOnly)
+		due, checkErr := c.recheck(ctx, r, checks, identified, hintOnly)
 		if checkErr != nil {
 			gaps = append(gaps, r.gap(checkErr))
 		} else if due {
@@ -517,7 +518,7 @@ func (m fulfillmentInventories) inventory(p *productionStages, r *fulfillmentRec
 // A wake can follow an interrupted review or changed external inputs without
 // changing a released revision. Only live, reviewed rows settle a receiver.
 func (c *fulfillmentCollector) recheck(
-	ctx context.Context, r *fulfillmentReceiver, checks fulfillmentInventories, hintOnly bool,
+	ctx context.Context, r *fulfillmentReceiver, checks fulfillmentInventories, identified map[string]error, hintOnly bool,
 ) (bool, error) {
 	p := c.stages
 	if err := r.inspect(ctx, p); err != nil {
@@ -530,6 +531,15 @@ func (c *fulfillmentCollector) recheck(
 	// after inspecting the borrower. Only live hints can skip discovery.
 	if hintOnly {
 		return false, nil
+	}
+	// The Director or agreement may have changed since publication. After
+	// checking authority, resolve the current question once per Change.
+	// A failure belongs to every receiver and cannot cause a sibling retry.
+	if _, seen := identified[r.spec.Change]; !seen {
+		identified[r.spec.Change] = p.prepareComparisons(ctx, *r.epic, r.spec)
+	}
+	if err := identified[r.spec.Change]; err != nil {
+		return false, err
 	}
 	for _, row := range r.rows {
 		if row.Key != r.auth.Access.Stage || !row.Resolved() {

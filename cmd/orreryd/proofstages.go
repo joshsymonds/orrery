@@ -231,7 +231,7 @@ func (p *productionStages) ResolveTaskProof(
 		return nil, err
 	}
 	if req.Gate == "" && req.Amendment == 0 && (req.Stage == proof.TaskBaseline || req.Stage == proof.TaskCandidate) &&
-		kinds.IntegratedClaim(epic, *task) {
+		integratesClaims(epic, policy) && kinds.PlainAssignment(*task) {
 		return &enginehost.TaskProofPlan{Unbound: true}, nil
 	}
 	var delivery *v1.DeliveryRecord
@@ -1121,16 +1121,11 @@ func (p *productionStages) stageClaim(
 	spec proof.ActivationSpec,
 ) (string, error) {
 	if spec.Requirement != "" {
-		delivery, err := p.st.Delivery(ctx, &v1.DeliveryGetRequest{Change: spec.Change})
+		claim, err := p.st.DeliveryClaim(ctx, spec.Effective.Contract, spec.Effective.Version, spec.Requirement)
 		if err != nil {
 			return "", fmt.Errorf("stage claim: %w", err)
 		}
-		for _, requirement := range delivery.Requirements {
-			if requirement.Id == spec.Requirement {
-				return requirement.Claim, nil
-			}
-		}
-		return "", proof.ErrForbidden
+		return claim, nil
 	}
 	if spec.TaskStage == "" {
 		return "", nil
@@ -1369,6 +1364,7 @@ func (p *productionStages) solutionClaims(
 	epic store.ChangeRow, spec proof.ActivationSpec,
 	in proof.InputRequest,
 ) ([]proof.RecipeClaim, int64, error) {
+	var integrated bool
 	// Only task-stage policies produce sealed task claims. The raw command
 	// receipts are still due for independent review in every project.
 	if epic.ProofStages != nil {
@@ -1376,11 +1372,12 @@ func (p *productionStages) solutionClaims(
 		if err != nil {
 			return nil, 0, fmt.Errorf("solution policy: %w", err)
 		}
+		integrated = integratesClaims(epic, policy)
 		if !policy.HasTaskEvidence() {
 			return nil, 0, nil
 		}
 	}
-	claims, limit, err := p.sealedTaskClaims(ctx, epic, spec, in)
+	claims, limit, err := p.sealedTaskClaims(ctx, epic, spec, in, integrated)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1390,8 +1387,13 @@ func (p *productionStages) solutionClaims(
 	return claims, limit, nil
 }
 
+func integratesClaims(epic store.ChangeRow, policy proof.StagePolicy) bool {
+	return epic.WriterUpgrade == nil && slices.ContainsFunc(epic.Turns, store.EpicTurn.Assigned) &&
+		policy.CanIntegrateClaims(epic.ProofPin)
+}
+
 func (p *productionStages) sealedTaskClaims(
-	ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec, in proof.InputRequest,
+	ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec, in proof.InputRequest, integrated bool,
 ) ([]proof.RecipeClaim, int64, error) {
 	var claims []proof.RecipeClaim
 	var limit int64
@@ -1400,7 +1402,7 @@ func (p *productionStages) sealedTaskClaims(
 			!slices.Contains(task.Contributes, id) {
 			continue
 		}
-		if kinds.IntegratedClaim(epic, task) {
+		if integrated && kinds.PlainAssignment(task) {
 			if task.Status != "done" {
 				continue
 			}

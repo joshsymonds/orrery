@@ -141,7 +141,7 @@ func TestComparisonTasksAreDeliveredDirectAssignments(t *testing.T) {
 	} {
 		epic := assignedEpic()
 		tc.edit(&epic)
-		got := ComparisonTasks(epic)
+		got := Comparisons(epic).Tasks
 		if tc.want && !reflect.DeepEqual(got, epic.Tasks) || !tc.want && got != nil {
 			t.Errorf("%s: ComparisonTasks = %+v, want eligible %t", name, got, tc.want)
 		}
@@ -286,5 +286,26 @@ func TestReproductionItem(t *testing.T) {
 		if _, err := ReproductionItem(epic, ref); err == nil {
 			t.Errorf("%q names a stored item, want a refusal", ref)
 		}
+	}
+}
+
+func TestMandatoryComparisonSurvivesRequirementSkip(t *testing.T) {
+	t.Parallel()
+	epic := assignedEpic()
+	task := epic.Tasks[0]
+	task.AdditionalEvidence = nil
+	// An optional skip applies only to the requirement. When a policy
+	// delegated the same test to integration its receipt is mandatory.
+	plan := ComparisonPlan{Tasks: []store.ChangeTask{task}, Required: true}
+	if got := plan.tests(nil, epic.Requirements); len(got) != 1 || got[0].ref != ComparisonRef(task.Seq, 0) {
+		t.Fatalf("lost the only comparison: %+v", got)
+	}
+	selected := []reproduction{{"R1", task.Evidence}}
+	if got := plan.tests(selected, epic.Requirements); len(got) != 1 || got[0].ref != "R1" {
+		t.Fatalf("did not share the selected test: %+v", got)
+	}
+	plan.Required = false
+	if got := plan.tests(nil, epic.Requirements); len(got) != 0 {
+		t.Fatalf("overrode a discretionary skip: %+v", got)
 	}
 }

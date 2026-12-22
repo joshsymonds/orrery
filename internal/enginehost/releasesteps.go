@@ -187,7 +187,7 @@ func (w *managedWork) identifyReproduction(flow store.EpicFlow, run store.NodeRu
 		return
 	}
 	// A supplementary overlay reproduces a node check, whose fleet key is a gate.
-	for _, task := range kinds.ComparisonTasks(flow.Epic) {
+	for _, task := range kinds.Comparisons(flow.Epic).Tasks {
 		for pos := range 1 + len(task.AdditionalEvidence) {
 			if matches(kinds.ComparisonRef(task.Seq, pos)) {
 				red := store.OrdinaryBaseline(flow.Checks, task)[pos]
