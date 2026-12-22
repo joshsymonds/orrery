@@ -2,13 +2,19 @@
 
 21 December 2026 · [Decision 0013](../decisions/0013-demonstrated-behavior.md) · [Delivery history](delivery.md) · [Journeys](../journeys.md) · [Current guarantees](../designs.md)
 
-**Next action · Efficiency before D1.** Use the [delivery map](../research/2026-12-22/delivery-map/README.md) and [interactive inventory](../research/2026-12-22/delivery-map/index.html) to compare the cost of full decisions and repeated evidence collection. Keep the provider trial paused. Independent review and cutover follow the comparison.
+**Next action · Review the remaining duplicate measurements before D1.** Start from the [comparison](../research/2026-12-22/evidence-reuse.md) and [interactive inventory](../research/2026-12-22/delivery-map/index.html). Trace the raw Task receipt beside the reviewed execution. Prototype a single measured baseline that can issue both records when the outputs, inputs and sampling duties coincide. Keep the provider trial paused. Independent review and cutover remain pending.
 
 ## How to hand off work
 
 This file tracks the rebuild. The integration lead owns the table and the next action. Use separate Git worktrees for parallel work and commit the failing test, correction and verification in reviewable increments. Test and release directly outside the live Change workflow. Keep `orrery-0668c87/provider-setup-v3` paused and preserve its work. Use private destinations throughout the experiments.
 
 Replace each status with active, blocked or demonstrated as work proceeds. Include the responsible branch while active. For a blocker, name the unresolved input and the decision that would unlock it. For a demonstrated result, link the integrated commit and a reproducible report under `docs/research/` with the failing control, successful trace, exact command, counts, exceptions and limits. Record review findings and verification there. Update the next action at each handoff. A merged patch alone leaves its row open.
+
+### Evidence reuse at `55dd4e201`
+
+[Decision 0014](../decisions/0014-evidence-reuse.md) separates the original observation, the finding and each authorized use. The [integrated evidence](../research/2026-12-22/evidence-reuse.md) records 18 starts instead of 24 and 38 discoveries instead of 82 for the mixed task. A pre-fix and a candidate judgment each cover applicability, execution and the assertion. Blind identification and independent review remain. The controller can join a surviving verifier or read its answer again. A later contradiction invalidates a borrowed check.
+
+The same workload still runs 15 recipes, 21 Go test commands and 85 verifier commands. Measure the effect of shared linked baselines in a full Journey, preserve independent named artifacts and compare literal gate output before proposing further sharing. Controller and reporter tests cover sharing today. Review any in-flight multi-Requirement baseline pinned to the previous reporter before cutover.
 
 ### Efficiency audit at `3c2a3884e`
 
