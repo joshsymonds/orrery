@@ -81,3 +81,59 @@ func checkIdentificationPark(t *testing.T, failure error) {
 		}
 	}
 }
+
+// A new interpretation is a new model step, not another candidate measurement.
+// A release of the park must still find that exact successful receipt.
+func TestRetryIdentificationKeepsOnlyTheMatchingCapture(t *testing.T) {
+	t.Parallel()
+	data := assessmentTasks(1, StageGreen)
+	task := data.row.Tasks[0]
+	check := data.receipts[1]
+	v := View{Epic: passEpic, Task: task, ordinaryCheck: &check, staged: true}
+	if err := solutionError(t.Context(), &v, evidenceReceiver(v.Epic, task, check.ID),
+		&enginehost.ClaimIdentificationError{Step: "judge1", Reason: "which test?"}); err != nil {
+		t.Fatal(err)
+	}
+	park := Decide(v)
+	if park.Kind != ActPark || !strings.Contains(park.Reason, "without another capture") {
+		t.Fatalf("expected reassessment of the same capture: %s", park.Reason)
+	}
+	held := View{Epic: v.Epic, Task: task, ordinaryCheck: &check, staged: true, TaskParked: true}
+	held.Task.Build = park.Next
+	if Decide(held).Kind != ActNone {
+		t.Fatal("resumed before planner decision")
+	}
+	held.TaskParked = false
+	retry := Decide(held)
+	if retry.Kind != ActMove || retry.Next.Held != "" || retry.Next.Rerun != 0 {
+		t.Fatalf("recaptured: %+v", retry)
+	}
+	resumed := held
+	resumed.Task.Build = retry.Next
+	if got := pendingIdentification(resumed); got != "judge1" {
+		t.Fatalf("lost prior identification on release: %q", got)
+	}
+	if err := solutionError(t.Context(), &resumed, evidenceReceiver(v.Epic, task, check.ID),
+		&enginehost.WitnessStepError{Step: "judge2", End: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	repark := Decide(resumed)
+	resumed.Task.Build = repark.Next
+	if repark.Kind != ActPark || pendingIdentification(resumed) != "judge2" {
+		t.Fatal("further recovery must follow the most recent failed verifier")
+	}
+	for _, mutate := range []func(*store.NodeCheck){
+		func(c *store.NodeCheck) { c.Revision = "other" },
+		func(c *store.NodeCheck) { c.Exit = 1 },
+		func(c *store.NodeCheck) { c.Argv = []string{"other"} },
+		func(c *store.NodeCheck) { c.TimedOut = true },
+		func(c *store.NodeCheck) { c.ID = "stale" },
+	} {
+		other := check
+		mutate(&other)
+		held.ordinaryCheck = &other
+		if Decide(held).Next.Rerun != 1 {
+			t.Errorf("kept inapplicable receipt: %+v", other)
+		}
+	}
+}
