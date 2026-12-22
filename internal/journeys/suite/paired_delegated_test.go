@@ -41,6 +41,10 @@ func delegatedHost(r pairedRepair) string {
 	return "worker-b"
 }
 
+func delegatedRepo(r pairedRepair) string {
+	return filepath.Join(delegatedDir, delegatedHost(r), "project.git")
+}
+
 func delegatedWorkspace(r pairedRepair) string {
 	return filepath.Join(delegatedDir, delegatedHost(r), r.name)
 }
@@ -84,7 +88,7 @@ func delegatedCommands(events []journeys.Event) map[string]int {
 	b := assignmentCommands(events)
 	b["start/implementer"] = 3
 	b["prompt/implementer"] = 5 // The assignment, one end per contribution, and each contributor's brief.
-	b["implementer/git"] = 18   // Ten by the Engineer and four by each contributor.
+	b["implementer/git"] = 24   // Sixteen by the Engineer and four by each contributor.
 	b["implementer/tee"] = 3    // The CLI example and each repair.
 	b["implementer/orrery"] = 9 // Its own status, then each contribution's start, status, commit and owned check.
 	b["verifier/git"] = 8       // Ancestry, the paths, and three files at both revisions.
@@ -125,17 +129,45 @@ func (w *pairedDelegated) delegate(t *turn) error {
 	}
 	moveFact(t, pairedBase, head)
 	for _, r := range pairedRepairs() {
-		if _, err = fanoutGit(t, "worktree", "add", "-q", "--detach", delegatedWorkspace(r), head); err != nil {
+		// Use the private filesystem as transport. Each member has a separate
+		// object store, so a commit cannot reach the candidate by accident.
+		repo := delegatedRepo(r)
+		if _, err = fanoutGit(t, "clone", "-q", "--bare", "--no-local",
+			"-c", "user.name=Contributor", "-c", "user.email=worker@example.invalid", ".", repo); err != nil {
+			return err
+		}
+		if _, err = fanoutGit(
+			t,
+			"-C",
+			repo,
+			"worktree",
+			"add",
+			"-q",
+			"--detach",
+			delegatedWorkspace(r),
+			head,
+		); err != nil {
 			return err
 		}
 	}
 	for _, r := range pairedRepairs() {
 		out, startErr := delegatedTool(t, "step_start", map[string]any{
-			"agent": workflow.Writer, "host": delegatedHost(r), "workspace": delegatedWorkspace(r), "revision": head,
-			"ownedPaths": []string{r.file()}, "schema": json.RawMessage(delegatedSchema),
-			"purpose": "Correct " + r.name,
-			"prompt": fmt.Sprintf("%s%s. In this worktree make %s() in %s return %q. Change and commit only that file. "+
-				"Return status done and the commit.", delegatedAsk, r.name, r.name, r.file(), r.fixed),
+			"agent":      workflow.Writer,
+			"host":       delegatedHost(r),
+			"workspace":  delegatedWorkspace(r),
+			"revision":   head,
+			"ownedPaths": []string{r.file()},
+			"schema":     json.RawMessage(delegatedSchema),
+			"purpose":    "Correct " + r.name,
+			"prompt": fmt.Sprintf(
+				"%s%s. In this worktree make %s() in %s return %q. Change and commit only that file. "+
+					"Return status done and the commit.",
+				delegatedAsk,
+				r.name,
+				r.name,
+				r.file(),
+				r.fixed,
+			),
 		})
 		var started struct {
 			ID string `json:"id"`
@@ -234,10 +266,17 @@ func (w *pairedDelegated) integrate(t *turn) error {
 		if readErr != nil || !strings.HasPrefix(owned, "owned round 1: passed") {
 			return fmt.Errorf("the %s contribution has no passing owned check", r.name)
 		}
+		available, err := t.call([]byte(commit+"\n"), "git", "cat-file", "--batch-check")
+		if err != nil || strings.TrimSpace(string(available)) != commit+" missing" {
+			return fmt.Errorf("the %s object store is not isolated", r.name)
+		}
+		if _, err = fanoutGit(t, "fetch", "-q", "--no-tags", delegatedWorkspace(r), "HEAD"); err != nil {
+			return err
+		}
 		if _, err = fanoutGit(t, "merge", "-q", "--no-ff", "-m", "Merge the corrected "+r.name, commit); err != nil {
 			return err
 		}
-		if _, err = fanoutGit(t, "worktree", "remove", delegatedWorkspace(r)); err != nil {
+		if _, err = fanoutGit(t, "-C", delegatedRepo(r), "worktree", "remove", delegatedWorkspace(r)); err != nil {
 			return err
 		}
 	}
@@ -317,7 +356,8 @@ func delegatedContributions(events []journeys.Event) bool {
 		if !strings.HasPrefix(e.Name, delegatedPrefix) {
 			continue
 		}
-		if _, repeated := at[e.Name]; repeated || e.Source != "observer" || e.Kind != journeys.Proof || e.Outcome != "ok" {
+		if _, repeated := at[e.Name]; repeated || e.Source != "observer" || e.Kind != journeys.Proof ||
+			e.Outcome != "ok" {
 			return false
 		}
 		at[e.Name] = i
@@ -346,7 +386,8 @@ func delegatedContributions(events []journeys.Event) bool {
 			facts[delegatedStarted].Attempt != engineer || facts[delegatedReturned].Attempt != engineer ||
 			held.Attempt == "" || attempts[held.Attempt] || commit.Attempt != held.Attempt ||
 			string(facts[delegatedObserved].Data) != delegatedContribution(string(commit.Data), base, r.file()) ||
-			at[delegatedCommit+r.name] > at[delegatedReturned+r.name] || at[delegatedReturned+r.name] > written {
+			at[delegatedCommit+r.name] > at[delegatedReturned+r.name] ||
+			at[delegatedReturned+r.name] > written {
 			return false
 		}
 		steps[step], attempts[held.Attempt] = true, true

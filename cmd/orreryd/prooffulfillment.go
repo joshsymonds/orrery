@@ -518,7 +518,11 @@ func (m fulfillmentInventories) inventory(p *productionStages, r *fulfillmentRec
 // A wake can follow an interrupted review or changed external inputs without
 // changing a released revision. Only live, reviewed rows settle a receiver.
 func (c *fulfillmentCollector) recheck(
-	ctx context.Context, r *fulfillmentReceiver, checks fulfillmentInventories, identified map[string]error, hintOnly bool,
+	ctx context.Context,
+	r *fulfillmentReceiver,
+	checks fulfillmentInventories,
+	identified map[string]error,
+	hintOnly bool,
 ) (bool, error) {
 	p := c.stages
 	if err := r.inspect(ctx, p); err != nil {

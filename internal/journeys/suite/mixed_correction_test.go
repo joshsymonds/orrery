@@ -311,10 +311,18 @@ func (c *comparisonCorrection) correct(
 	if prior[0].Findings[0].Index != 1 {
 		return nil, errors.New("previous finding lacks a stable index")
 	}
-	verdict["priorFindings"] = []any{map[string]any{
-		"index": 1, "resolved": true, "uncertainties": []string{},
-		"reason": fmt.Sprintf("Receipt %s contains %q. The corrected citation uses that exact line.", pair.After, mixedMeasured),
-	}}
+	verdict["priorFindings"] = []any{
+		map[string]any{
+			"index":         1,
+			"resolved":      true,
+			"uncertainties": []string{},
+			"reason": fmt.Sprintf(
+				"Receipt %s contains %q. The corrected citation uses that exact line.",
+				pair.After,
+				mixedMeasured,
+			),
+		},
+	}
 	answer, err = json.Marshal(verdict)
 	if err != nil {
 		return nil, err
@@ -585,7 +593,11 @@ func TestMixedCorrectionReadsPriorReviews(t *testing.T) {
 	if prior, err := correctionPriors(plain); err != nil || len(prior) != 0 {
 		t.Fatalf("a first review has prior findings %v, %v", prior, err)
 	}
-	again := ordinaryTestPrompt(t, strings.Replace(ordinaryTestBrief, `"steps":`, finding+`"steps":`, 1), "accepted-claim")
+	again := ordinaryTestPrompt(
+		t,
+		strings.Replace(ordinaryTestBrief, `"steps":`, finding+`"steps":`, 1),
+		"accepted-claim",
+	)
 	prior, err := correctionPriors(again)
 	if err != nil || !correctionFinding(prior, "s", "tip") {
 		t.Fatalf("lost the prior finding: %v, %v", prior, err)

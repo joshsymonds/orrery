@@ -54,7 +54,13 @@ func (s *Steps) scopeDelegate(ctx context.Context, start StepStart) (StepStart, 
 	case start.Epic != "" && start.Epic != row.Epic, start.Task != "" && start.Task != row.Task:
 		return StepStart{}, "", fmt.Errorf(
 			"%w: engineer %s works on task %s of change %s, not task %q of change %q; omit epic and task to use its own",
-			ErrDelegate, row.ID, row.Task, row.Epic, start.Task, start.Epic)
+			ErrDelegate,
+			row.ID,
+			row.Task,
+			row.Epic,
+			start.Task,
+			start.Epic,
+		)
 	}
 	start.Epic, start.Task, start.Unjudged = row.Epic, row.Task, true
 	return start, row.ID, nil
@@ -121,13 +127,19 @@ func (r *stepRun) delegatesFailure(ctx context.Context) string {
 	}
 	var why []string
 	if len(direct) > 0 {
-		why = append(why, fmt.Sprintf("steps you started are still running: %s. To wait, end the turn with a status other "+
-			"than %q: this step stays open and each end arrives here. Or stop them with step_stop",
-			strings.Join(direct, ", "), r.doneValue))
+		why = append(
+			why,
+			fmt.Sprintf("steps you started are still running: %s. To wait, end the turn with a status other "+
+				"than %q: this step stays open and each end arrives here. Or stop them with step_stop",
+				strings.Join(direct, ", "), r.doneValue),
+		)
 	}
 	if len(nested) > 0 {
-		why = append(why, fmt.Sprintf("steps your delegates started are still running: %s. Their ends do not arrive here. "+
-			"Read them with step_status, or stop them with step_stop", strings.Join(nested, ", ")))
+		why = append(
+			why,
+			fmt.Sprintf("steps your delegates started are still running: %s. Their ends do not arrive here. "+
+				"Read them with step_status, or stop them with step_stop", strings.Join(nested, ", ")),
+		)
 	}
 	if len(why) == 0 {
 		return ""

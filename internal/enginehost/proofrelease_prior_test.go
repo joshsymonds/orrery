@@ -110,7 +110,10 @@ func TestReleaseReviewOpenPriorFindingBlocksWithoutACopy(t *testing.T) {
 		for i, v := range verdicts {
 			doubts := v.Verdicts.GetAssertion().GetUncertainties()
 			if v.Err != nil || len(doubts) != 1 || !strings.Contains(doubts[0], tc.want) ||
-				!strings.Contains(doubts[0], "step second") || !strings.Contains(doubts[0], "the base did not compile") {
+				!strings.Contains(
+					doubts[0],
+					"step second",
+				) || !strings.Contains(doubts[0], "the base did not compile") {
 				t.Errorf("%s: claim %d is not blocked by the finding: %+v", name, i+1, v)
 			}
 		}

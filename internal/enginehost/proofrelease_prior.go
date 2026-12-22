@@ -39,7 +39,14 @@ func (f priorFinding) label() string {
 	if about != "" {
 		about = " (" + about + ")"
 	}
-	return fmt.Sprintf("Prior finding %d from review step %s on %s%s: %q", f.Index, f.step, f.revision, about, f.Finding)
+	return fmt.Sprintf(
+		"Prior finding %d from review step %s on %s%s: %q",
+		f.Index,
+		f.step,
+		f.revision,
+		about,
+		f.Finding,
+	)
 }
 
 // indexFindings numbers every earlier finding from 1 in the order the brief gives them, and returns them in that

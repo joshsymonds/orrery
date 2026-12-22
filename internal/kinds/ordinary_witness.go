@@ -127,7 +127,12 @@ func OrdinaryWitness(rows Rows) (IntegrationWitness, error) {
 	if len(integratedTasks(run, rows, tasks)) != len(tasks) {
 		return IntegrationWitness{}, errors.New("the passed integration lacks a comparison task")
 	}
-	w := IntegrationWitness{Tasks: tasks, Required: plan.Required, Skips: plannedSkips(choice), requirements: rows.Epic.Requirements}
+	w := IntegrationWitness{
+		Tasks:        tasks,
+		Required:     plan.Required,
+		Skips:        plannedSkips(choice),
+		requirements: rows.Epic.Requirements,
+	}
 	tests = plan.tests(tests, w.requirements)
 	var facts strings.Builder
 	for _, test := range tests {

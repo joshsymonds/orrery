@@ -124,7 +124,10 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		})
 	}
 	if explicit && proof == "delivery-paired" {
-		return registry.Select(all, []string{pairedCase, pairedDelegatedCase, pairedTwoCase, pairedRepairCase, pairedNeighborCase})
+		return registry.Select(
+			all,
+			[]string{pairedCase, pairedDelegatedCase, pairedTwoCase, pairedRepairCase, pairedNeighborCase},
+		)
 	}
 	if explicit && proof == "delivery-base" {
 		return registry.Select(all, []string{
@@ -135,12 +138,26 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	}
 	if explicit && proof == "delivery-evidence" {
 		return registry.Select(all, []string{
-			"delivery-comparison", "delivery-comparison-control", "delivery-comparison-forged",
-			"delivery-comparison-pinned", "delivery-comparison-preservation", "delivery-comparison-skipped", "delivery-comparison-uncompiled",
-			"delivery-comparison-zero", correctionCase, correctionMovedCase,
-			"delivery-mixed", "delivery-mixed-preservation", "delivery-mixed-corrected",
-			"delivery-mixed-skipped", "delivery-mixed-uncompiled", "delivery-mixed-control", "delivery-mixed-zero",
-			string(detourStalled) + retrySame, string(detourStalled) + retrySample, "witness-retry",
+			"delivery-comparison",
+			"delivery-comparison-control",
+			"delivery-comparison-forged",
+			"delivery-comparison-pinned",
+			"delivery-comparison-preservation",
+			"delivery-comparison-skipped",
+			"delivery-comparison-uncompiled",
+			"delivery-comparison-zero",
+			correctionCase,
+			correctionMovedCase,
+			"delivery-mixed",
+			"delivery-mixed-preservation",
+			"delivery-mixed-corrected",
+			"delivery-mixed-skipped",
+			"delivery-mixed-uncompiled",
+			"delivery-mixed-control",
+			"delivery-mixed-zero",
+			string(detourStalled) + retrySame,
+			string(detourStalled) + retrySample,
+			"witness-retry",
 		})
 	}
 	if explicit && proof == "delivery-rebuild" {
@@ -347,12 +364,26 @@ func TestDeliveryEvidenceSelection(t *testing.T) {
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, []string{
-		"delivery-comparison", "delivery-comparison-control", "delivery-comparison-corrected",
-		"delivery-comparison-corrected-moved", "delivery-comparison-forged", "delivery-comparison-pinned", "delivery-comparison-preservation",
-		"delivery-comparison-skipped", "delivery-comparison-uncompiled", "delivery-comparison-zero",
-		"delivery-mixed", "delivery-mixed-control", "delivery-mixed-corrected", "delivery-mixed-preservation",
-		"delivery-mixed-skipped", "delivery-mixed-uncompiled", "delivery-mixed-zero",
-		"delivery-stalled-remeasure", "delivery-stalled-retry", "witness-retry",
+		"delivery-comparison",
+		"delivery-comparison-control",
+		"delivery-comparison-corrected",
+		"delivery-comparison-corrected-moved",
+		"delivery-comparison-forged",
+		"delivery-comparison-pinned",
+		"delivery-comparison-preservation",
+		"delivery-comparison-skipped",
+		"delivery-comparison-uncompiled",
+		"delivery-comparison-zero",
+		"delivery-mixed",
+		"delivery-mixed-control",
+		"delivery-mixed-corrected",
+		"delivery-mixed-preservation",
+		"delivery-mixed-skipped",
+		"delivery-mixed-uncompiled",
+		"delivery-mixed-zero",
+		"delivery-stalled-remeasure",
+		"delivery-stalled-retry",
+		"witness-retry",
 	}) {
 		t.Errorf("incomplete delivery evidence comparison %v", names)
 	}

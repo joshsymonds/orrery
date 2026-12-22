@@ -66,7 +66,8 @@ func PlainAssignment(task store.ChangeTask) bool {
 		return false
 	}
 	for _, item := range slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence) {
-		if item.Judge != "verifier" || item.AfterRelease || len(item.Artifacts)+len(item.Supplied)+len(item.Sources) != 0 ||
+		if item.Judge != "verifier" || item.AfterRelease ||
+			len(item.Artifacts)+len(item.Supplied)+len(item.Sources) != 0 ||
 			(item.Kind != evidence.KindTest && item.Kind != evidence.KindCapture) {
 			return false
 		}

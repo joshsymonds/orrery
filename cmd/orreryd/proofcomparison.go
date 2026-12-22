@@ -142,7 +142,11 @@ func (p *productionStages) identifyItems(
 // Only a registered stage may commission the blind identification. The
 // stage driver, inventory and reviewer agree on the question, while each
 // physical check is still bound to its own candidate and delivery snapshot.
-func (p *productionStages) prepareComparisons(ctx context.Context, epic store.ChangeRow, spec proof.ActivationSpec) error {
+func (p *productionStages) prepareComparisons(
+	ctx context.Context,
+	epic store.ChangeRow,
+	spec proof.ActivationSpec,
+) error {
 	plan := kinds.Comparisons(epic)
 	if !plan.Required {
 		return nil

@@ -114,8 +114,15 @@ func CommissionPaired(ctx context.Context, call Call, repo, host string, when ti
 		c := pairedGreeting(id, repo)
 		if id == ChangeID {
 			c.Assignment = &enginev1.EngineerAssignment{
-				Writer: "implementer", WriterReason: "The shared behavior needs both halves in one candidate.",
-				Files: []string{"opening.go", "closing.go", greetingTestPath}, TestChanges: []string{greetingTestPath}, Gate: "check",
+				Writer:       "implementer",
+				WriterReason: "The shared behavior needs both halves in one candidate.",
+				Files: []string{
+					"opening.go",
+					"closing.go",
+					greetingTestPath,
+				},
+				TestChanges: []string{greetingTestPath},
+				Gate:        "check",
 			}
 		}
 		return c
