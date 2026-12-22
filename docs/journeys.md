@@ -48,10 +48,10 @@ Use the [development shell](../CONTRIBUTING.md#dev-shell) on Linux. Prepare depe
 | `just journeys ordinary-move-again` | Advance private main during the review of a merge, review the next merge and verify both neighbors survive |
 | `just journeys ordinary-move-failure` | Advance private main with a conflicting test and require a stop before publication with the neighboring commit intact |
 | `scripts/test-journeys prove private-delivery` | Run the controller tests and compare ordinary delivery, parsimony, all three moving-target cases and review recovery in a single build |
-| `scripts/test-journeys prove delivery-rebuild` | Compare integrated behavior, private proof and review, recovery and unchanged retries. See the [measured failure](research/2026-12-21/delivery-rebuild.md). |
+| `scripts/test-journeys prove delivery-rebuild` | Compare integrated behavior, private proof and review, recovery and unchanged retries. See the [original failures](research/2026-12-21/delivery-rebuild.md) and [recovery controls](research/2026-12-21/delivery-recovery.md). |
 | `just journeys delivery-policy` | Require task proof, mandatory gate, five independent reviewers, integrated review and combined fulfillment on one edit |
 | `just journeys delivery-policy-retry` | Revisit witness identification with no additional physical checks under that same policy |
-| `scripts/test-journeys prove stalls` | Stop at the next recovery decision after a poor split, with and without unchanged retries |
+| `scripts/test-journeys prove stalls` | Compare a partial and an all-consumers stall. Distinguish unchanged handoffs from a requested new sample using [the recovery controls](research/2026-12-21/delivery-recovery.md) |
 | `just journeys delivery-roster` | Exercise the project’s default independent reviewers and verify both task and candidate gate grants |
 | `just journeys delivery-proof-restart` | Interrupt integrated review, recover the retained observations and complete fulfillment |
 | `just happy` or `just sad` | Successful paths or failure and recovery cases |
