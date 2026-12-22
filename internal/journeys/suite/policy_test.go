@@ -40,7 +40,9 @@ func deliveryPolicy() journeys.Scenario {
 	)
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		checks := verify(events)
-		checks = append(checks, rosterGateChecks(events)...)
+		// The bound task proof replaces the command the roster's floor would
+		// otherwise need, so the mandatory Done gate is the only package gate.
+		checks = append(checks, gateChecksFor(events, 1)...)
 		checks = append(checks, policyChecks(events)...)
 		release := withoutTaskQuestions(events)
 		return append(checks,
@@ -54,12 +56,17 @@ func deliveryPolicy() journeys.Scenario {
 			journeys.Check{Name: "owner-conversation", Pass: ordinaryConversation(events)},
 		)
 	}
-	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 9, "gate": 2, "checkout": 1})
+	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 9, "gate": 1, "checkout": 1})
 }
 
 // installPolicy requires the task-stage proof of witnessDelivery on any
 // delivery of the greeting project. It keeps the delivery's other files.
-func (d *delivery) installPolicy() {}
+func (d *delivery) installPolicy() {
+	policy := witnessDelivery().files
+	for _, file := range []string{".orrery/proofs.toml", ".orrery/proof-stages.toml"} {
+		d.files[file] = policy[file]
+	}
+}
 
 // policyTurn answers the task-stage questions as the witness cases do and
 // leaves every other participant to the roster case.
@@ -79,8 +86,8 @@ func (d *delivery) policyTurn(ctx context.Context, t *turn) (string, error) {
 		return "", err
 	}
 	var answer struct{ Execution, Assertion string }
-	if err = json.Unmarshal(raw, &answer); err != nil {
-		return "", err
+	if decodeErr := json.Unmarshal(raw, &answer); decodeErr != nil {
+		return "", decodeErr
 	}
 	data, err := json.Marshal(q)
 	if err != nil {
@@ -101,14 +108,14 @@ func (d *delivery) policyTurn(ctx context.Context, t *turn) (string, error) {
 // The questions a task stage asks of its verifier.
 const (
 	policyIdentify = "identify"
-	policySelect   = "select"
+	policyApply    = "apply"
 	policyAssess   = "assess"
 	policyCommand  = "command"
 )
 
 // policyQuestion is what one live request binds. Key is the stage key that
-// starts the receiver's consumer ID. The selection and the review of one
-// stage share it, and no two stages do.
+// starts the receiver's consumer ID. Every question about one stage's
+// observation shares it, and no two stages do.
 type policyQuestion struct {
 	Ask        string `json:"ask"`
 	Key        string `json:"key"`
@@ -141,10 +148,10 @@ func readPolicyQuestion(prompt string) (policyQuestion, error) {
 		q.Ask = policyIdentify
 	case json.Unmarshal([]byte(evidence), &command) == nil && command.Report != "":
 		q.Ask, q.Path = policyCommand, command.Path
-	case req.GetSelection() != nil:
-		q.Ask = policySelect
-	case req.GetApplicability() != nil || req.GetReview() != nil:
+	case req.GetApplicability() != nil && strings.Contains(prompt, "\nReview expectation "):
 		q.Ask = policyAssess
+	case req.GetApplicability() != nil:
+		q.Ask = policyApply
 	default:
 		return q, errors.New("unexpected task question")
 	}
