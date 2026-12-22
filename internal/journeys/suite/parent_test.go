@@ -35,6 +35,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 		jointCase(),
 		fanoutCase(),
 		countTests(greeting()),
+		countTests(offeredDelivery()),
 		countTests(blueprintDelivery()),
 		countTests(blueprintObservation()),
 		blueprintMismatch(),

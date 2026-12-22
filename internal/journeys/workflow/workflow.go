@@ -260,7 +260,7 @@ func taskPlan(task *planner.Task, reproduced, oneTask, redAtBase string, extra [
 	return raw, nil
 }
 
-const cliExample = `
+const CLIExample = `
 func Example() {
 	main()
 	// Output: hello
@@ -294,7 +294,7 @@ func Write(call Call, fixed string) ([]byte, error) {
 	if start != before {
 		return nil, fmt.Errorf("workflow: greeting() at %s returns %q, want %q", base, start, before)
 	}
-	if _, err = run(call, []byte(cliExample), "tee", "-a", "--", TestFile); err != nil {
+	if _, err = run(call, []byte(CLIExample), "tee", "-a", "--", TestFile); err != nil {
 		return nil, err
 	}
 	if _, err = run(call, []byte(fixed), "tee", "--", GreetingFile); err != nil {
@@ -358,7 +358,7 @@ func reviewChanges(call Call, base, commit string, assertions int, changed []str
 		problem = seen + "."
 	case !slices.Equal(changed, []string{GreetingFile, TestFile}):
 		problem = seen + ". The task requires the implementation and CLI example only."
-	case updated != initial+"\n"+strings.TrimSuffix(cliExample, "\n"):
+	case updated != initial+"\n"+strings.TrimSuffix(CLIExample, "\n"):
 		problem = "The diff must preserve TestGreeting and append the CLI example."
 	case got != hello:
 		problem = fmt.Sprintf("%s, and the task asks for %q.", seen, hello)

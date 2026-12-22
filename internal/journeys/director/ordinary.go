@@ -112,3 +112,26 @@ func ProposePaired(ctx context.Context, call Call, repo, host string, when time.
 		return c
 	})
 }
+
+// Commission places the engineering decision in the Change of the accepted Plan.
+func Commission(candidate string) func(context.Context, Call, string, string, time.Time) error {
+	return func(ctx context.Context, call Call, repo, host string, when time.Time) error {
+		return propose(ctx, call, repo, host, when, func(id, repo string) *enginev1.EpicContract {
+			c := specification(id, repo)
+			if id == ChangeID {
+				c.Assignment = &enginev1.EngineerAssignment{
+					Writer:       "implementer",
+					WriterReason: "Single constant and CLI example with an existing named regression.",
+					Files: []string{
+						"greeting.go",
+						"greeting_test.go",
+					},
+					TestChanges: []string{"greeting_test.go"},
+					Gate:        "check",
+					Candidate:   candidate,
+				}
+			}
+			return c
+		})
+	}
+}

@@ -179,12 +179,16 @@ func policyPermitted(f policyObserved) bool {
 // policyChecks judges the participant facts among a delivery's events against each one's own process: its turns'
 // ends, its commands and the Director's wakes. Every check fails when any fact does not decode.
 func policyChecks(events []journeys.Event) []journeys.Check {
+	return acceptanceChecks(events, true)
+}
+
+func acceptanceChecks(events []journeys.Event, engineered bool) []journeys.Check {
 	v := policyRead(events)
 	present := func(role string) bool {
 		return slices.ContainsFunc(v.facts, func(f policyObserved) bool { return f.Role == role })
 	}
 	return v.judged([]journeys.Check{
-		{Name: "participant-roles", Pass: present("implementer") && present("verifier") &&
+		{Name: "participant-roles", Pass: present("implementer") == engineered && present("verifier") &&
 			v.every(func(f policyObserved) bool {
 				return (f.Role == "implementer" || f.Role == "verifier") && v.ran(f)
 			})},

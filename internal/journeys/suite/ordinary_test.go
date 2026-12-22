@@ -8,16 +8,30 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/journeys"
+	"github.com/joshsymonds/orrery/internal/journeys/director"
 	"github.com/joshsymonds/orrery/internal/journeys/released"
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-// The comparison case and smoke test exercise the same delivery and retain
-// separate reports for callers that request both.
+// Compare the direct assignment with the same project and proof policy
+// when a separate planning decision is requested.
 func ordinaryDelivery() journeys.Scenario {
-	sc := proposal()
+	d := newDelivery()
+	d.propose = director.Commission("")
+	sc := commissioned(d, ordinaryCommands)
 	sc.Name, sc.Smoke = "ordinary-delivery", false
 	return sc
+}
+
+func commissioned(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+	return checkDecisions(d, true, func(events []journeys.Event) map[string]int {
+		calls := budget(events)
+		delete(calls, "start/planner")
+		delete(calls, "prompt/planner")
+		return calls
+	}, func(events []journeys.Event) bool {
+		return deliveryDecisions(events, "director", "implementer", "verifier", "director")
+	})
 }
 
 func proposal() journeys.Scenario {
@@ -25,6 +39,14 @@ func proposal() journeys.Scenario {
 }
 
 func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) journeys.Scenario {
+	return checkDecisions(d, true, budget, ordinaryDecisions)
+}
+
+func checkDecisions(
+	d *delivery, engineered bool,
+	budget func([]journeys.Event) map[string]int,
+	decisions func([]journeys.Event) bool,
+) journeys.Scenario {
 	sc := d.scenario()
 	sc.Required = slices.Concat(
 		sc.Required,
@@ -35,9 +57,9 @@ func checkedProposal(d *delivery, budget func([]journeys.Event) map[string]int) 
 	check := sc.Verdict
 	sc.Verdict = func(events []journeys.Event) []journeys.Check {
 		return append(
-			slices.Concat(check(events), gateChecks(events), policyChecks(events)),
+			slices.Concat(check(events), gateChecks(events), acceptanceChecks(events, engineered)),
 			journeys.Check{Name: "owner-conversation", Pass: conversationFor(events, d.prompt)},
-			journeys.Check{Name: "ordinary-decisions", Pass: ordinaryDecisions(events)},
+			journeys.Check{Name: "ordinary-decisions", Pass: decisions(events)},
 			journeys.Check{Name: "assessment-reads", Pass: ordinaryAssessmentWork(events)},
 			journeys.Check{Name: "delivery-work", Pass: withinDeliveryBudget(events, budget(events))},
 			journeys.Check{Name: "verification-work", Pass: ordinaryProofWork(events)},

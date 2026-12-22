@@ -67,6 +67,9 @@ func SettlePlannedVerification(
 
 // PlannedSource names planner turn as the source of a planned verification: `planner turn <seq> (step <id>)`.
 func PlannedSource(turn store.EpicTurn) string {
+	if turn.Assigned() {
+		return "Director assignment"
+	}
 	return fmt.Sprintf("planner turn %d (step %s)", turn.Seq, turn.Step)
 }
 

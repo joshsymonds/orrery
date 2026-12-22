@@ -134,6 +134,9 @@ func (r *Runner) snapshotRefs(ctx context.Context, epic store.ChangeRow, view Vi
 		r.failed(ctx, epic.ID, seq, "snapshot refs", err)
 		return false
 	}
+	if handled, changed := r.useOffer(ctx, host, epic, view); handled {
+		return changed
+	}
 	snap, tell, err := snapshotOf(ctx, host, r.store, epic)
 	if err != nil {
 		r.failed(ctx, epic.ID, seq, "snapshot refs", err)

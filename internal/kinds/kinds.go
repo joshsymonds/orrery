@@ -221,7 +221,8 @@ func declaredComplete(mark int64, rows Rows) bool {
 			last, found = *turn, true
 		}
 	}
-	return found && last.Seq > mark && last.State == turnSucceeded && last.Outcome == outcomeComplete
+	return found && last.Seq > mark && last.State == turnSucceeded &&
+		(last.Outcome == outcomeComplete || last.Assigned())
 }
 
 // amending reports whether an evidence amendment of the epic is under way: an amend_evidence action still pending, or an

@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleet"
+	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/proof"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -269,6 +270,7 @@ func environmentRerun(view View, unit, earlier, failed string) Action {
 
 // Store is the store a Runner reads and moves tasks through.
 type Store interface {
+	Assignment(ctx context.Context, change string) (*enginev1.EngineerAssignment, error)
 	BuildEpics(ctx context.Context) ([]string, error)
 	Epic(ctx context.Context, id string) (store.ChangeRow, error)
 	Epics(ctx context.Context) ([]store.ChangeRow, error)

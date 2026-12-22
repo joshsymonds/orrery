@@ -188,6 +188,9 @@ message EpicContract {
   // Demonstrations and clarifications accepted with this agreement version.
   repeated DesignBlueprint blueprints = 23;
 
+  // A Change may commission one responsible Engineer directly in its accepted Plan.
+  EngineerAssignment assignment = 24;
+
   message ProofOverrides {
     uint32 version = 1;
     string declaration_sha256 = 2;
@@ -2077,4 +2080,15 @@ message ShippingEpicResponse {
   // The requested Change's phase and whether a hold blocks it.
   string phase = 12;
   bool blocked = 13;
+}
+
+// The agreement already names every observation and mandatory check.
+message EngineerAssignment {
+  string writer = 1;
+  string writer_reason = 2;
+  repeated string files = 3;
+  repeated string test_changes = 4;
+  string gate = 5;
+  // Optional existing commit offered for inspection and integration against the pinned base.
+  string candidate = 6;
 }
