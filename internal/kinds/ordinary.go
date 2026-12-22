@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -173,32 +174,32 @@ func unplannedCause(verified Verification) string {
 }
 
 // plannedOutcome settles a planned batch whose Done gates passed and whose reproductions of tests have ended. A
-// reproduction the independent reviewer cannot judge (reproductionShortfall) fails the batch with its Requirement and
+// reproduction the independent reviewer cannot judge (reproductionShortfall) fails the batch with its name and
 // why, so the planner chooses the recovery. Otherwise the batch advances with a line for each reproduction, what ran
 // where and how it exited, and then the line that no Requirement is proven at integration (deferredProof). No
 // reproduction's exit is a cause: whether the test caught the defect is the reviewer's judgment.
-func plannedOutcome(run store.NodeRun, rows Rows, tests []store.ChangeRequirement, lines, leftOut []string) Action {
+func plannedOutcome(run store.NodeRun, rows Rows, tests []reproduction, lines, leftOut []string) Action {
 	var causes []string
 	for _, test := range tests {
-		check, _, _ := reproCheck(rows.Checks, run, test.ID)
-		if why := reproductionShortfall(check, test); why != "" {
-			causes = append(causes, "the reproduction of "+test.ID+
+		check, _, _ := reproCheck(rows.Checks, run, test.ref)
+		if why := reproductionShortfall(check, test.item); why != "" {
+			causes = append(causes, "the reproduction of "+test.ref+
 				" did not complete, so the independent reviewer has no output of it to judge: "+why)
 			continue
 		}
 		lines = append(lines, fmt.Sprintf(
 			"reproduction %s ran %s's test files on the epic's base %s (overlay %s) and exited %d; "+
 				"the independent reviewer judges what it shows",
-			test.ID, run.Revision, rows.Epic.Base, check.Revision, check.Exit))
+			test.ref, run.Revision, rows.Epic.Base, check.Revision, check.Exit))
 	}
 	return settle(run, causes, append(lines, deferredProof(rows)...), leftOut)
 }
 
-// reproductionShortfall returns why check, the reproduction of test the integrate run decides on (reproCheck), gives the
+// reproductionShortfall returns why check, the reproduction of item the integrate run decides on (reproCheck), gives the
 // independent reviewer nothing to judge, and "" when it does: it ended, ran, was not stopped by a ruling, did not time
-// out, did not exit store.EnvironmentExit, names the overlay revision it ran at, and ran the argv and limit test's item
+// out, did not exit store.EnvironmentExit, names the overlay revision it ran at, and ran the argv and limit item
 // names. It holds exactly when the witness's completedReproduction does.
-func reproductionShortfall(check store.NodeCheck, test store.ChangeRequirement) string {
+func reproductionShortfall(check store.NodeCheck, item evidence.Item) string {
 	switch {
 	case check.State != store.NodeEnded:
 		return "it has not ended"
@@ -215,10 +216,10 @@ func reproductionShortfall(check store.NodeCheck, test store.ChangeRequirement) 
 			store.EnvironmentExit)
 	case check.Revision == "":
 		return "it names no overlay revision it ran at"
-	case !slices.Equal(check.Argv, test.Item.Capture):
-		return fmt.Sprintf("it ran %q, and the item captures %q", check.Argv, test.Item.Capture)
-	case check.Limit != test.Item.Limit:
-		return fmt.Sprintf("it ran with limit %d, and the item's limit is %d", check.Limit, test.Item.Limit)
+	case !slices.Equal(check.Argv, item.Capture):
+		return fmt.Sprintf("it ran %q, and the item captures %q", check.Argv, item.Capture)
+	case check.Limit != item.Limit:
+		return fmt.Sprintf("it ran with limit %d, and the item's limit is %d", check.Limit, item.Limit)
 	}
 	return ""
 }

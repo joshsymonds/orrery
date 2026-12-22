@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -104,15 +105,15 @@ func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
 		return "", nil, fmt.Errorf("no test reproduction selected on %s for the independent reviewer", run.Revision)
 	}
 	var facts strings.Builder
-	for _, req := range tests {
-		check, _, ok := reproCheck(rows.Checks, run, req.ID)
-		if !ok || !completedReproduction(check, req) {
-			return "", nil, fmt.Errorf("no completed reproduction for %s on %s", req.ID, run.Revision)
+	for _, test := range tests {
+		check, _, ok := reproCheck(rows.Checks, run, test.ref)
+		if !ok || !completedReproduction(check, test.item) {
+			return "", nil, fmt.Errorf("no completed reproduction for %s on %s", test.ref, run.Revision)
 		}
 		fmt.Fprintf(
 			&facts,
 			"Reproduction %s at %s with tests from %s on base %s (overlay %s), argv %q, exit %d, stdout %q, stderr %q\n",
-			req.ID,
+			test.ref,
 			check.ID,
 			run.Revision,
 			rows.Epic.Base,
@@ -126,12 +127,12 @@ func OrdinaryWitness(rows Rows) (string, []PlannedSkip, error) {
 	return facts.String(), plannedSkips(choice), nil
 }
 
-func completedReproduction(check store.NodeCheck, req store.ChangeRequirement) bool {
+func completedReproduction(check store.NodeCheck, item evidence.Item) bool {
 	return check.State == store.NodeEnded && check.NotRun == "" && !check.TimedOut && check.Revision != "" &&
 		check.Stopped == "" &&
 		check.Exit != store.EnvironmentExit &&
-		slices.Equal(check.Argv, req.Item.Capture) &&
-		check.Limit == req.Item.Limit
+		slices.Equal(check.Argv, item.Capture) &&
+		check.Limit == item.Limit
 }
 
 // plannedSkips returns, in recorded order, each gate choice records as not run and each reproduction it skips with a

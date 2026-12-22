@@ -145,6 +145,7 @@ func verifyCandidate(
 			leftOut,
 		)
 	}
+	tests = append(tests, supplementaryTests(run, rows)...)
 	gate, act, settled := doneGates(run, rows, verified, run.Kind)
 	if !settled {
 		return act
@@ -660,19 +661,19 @@ func resultBase(run store.NodeRun) string {
 	return result.Base
 }
 
-// reproductions decides the reproductions of the Requirements that name a test item, once the Done gates have passed. A
-// reproduction with no check starts, and one lost at a restart is started again as its rerun, however often
-// (reproCheck). A reproduction still running makes the run wait. Once all checks end, plannedOutcome checks
-// that each selected test produced output the reviewer can judge.
-func reproductions(run store.NodeRun, rows Rows, tests []store.ChangeRequirement) (Action, bool) {
+// reproductions decides the reproductions of tests, the selected Requirements' and then the assigned tasks'
+// supplementary ones (supplementaryTests), once the Done gates have passed. A reproduction with no check starts, and one
+// lost at a restart is started again as its rerun, however often (reproCheck). A reproduction still running makes the
+// run wait. Once all checks end, plannedOutcome checks that each test produced output the reviewer can judge.
+func reproductions(run store.NodeRun, rows Rows, tests []reproduction) (Action, bool) {
 	var ids, items []string
 	running := false
-	for _, requirement := range tests {
-		check, work, ok := reproCheck(rows.Checks, run, requirement.ID)
+	for _, test := range tests {
+		check, work, ok := reproCheck(rows.Checks, run, test.ref)
 		switch {
 		case !ok:
 			ids = append(ids, work)
-			items = append(items, requirement.ID)
+			items = append(items, test.ref)
 		case check.State == store.NodeRunning:
 			running = true
 		}
@@ -686,7 +687,7 @@ func reproductions(run store.NodeRun, rows Rows, tests []store.ChangeRequirement
 	return Action{}, true
 }
 
-// reproCheck returns the reproduction of Requirement id that the integrate run decides on, and its work id: the check,
+// reproCheck returns the reproduction id names (reproduction.ref) that the run decides on, and its work id: the check,
 // or, when the check was lost at a restart, its rerun, walked on through each rerun a restart lost in turn. A loss at a
 // restart is never the change's doing, so no count ends the walk, but a rerun lost at a restart just as the run before
 // it was is where the walk ends, as chainWalk ends a part on it: the reproduction may be what takes orreryd down, so it

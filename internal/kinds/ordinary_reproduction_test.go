@@ -165,7 +165,7 @@ func TestOrdinaryReproductionSkippedIsNotRequired(t *testing.T) {
 // refuses (completedReproduction), so a batch that advanced always has a witness to give.
 func TestReproductionShortfallAgreesWithTheWitness(t *testing.T) {
 	t.Parallel()
-	test := store.ChangeRequirement{ID: "R1", Item: reproItem("the suite passes")}
+	item := reproItem("the suite passes")
 	base := reproRan("repro R1", "overlay-R1", 1)
 	changes := map[string]func(*store.NodeCheck){
 		"complete":          func(*store.NodeCheck) {},
@@ -186,9 +186,9 @@ func TestReproductionShortfallAgreesWithTheWitness(t *testing.T) {
 	for name, change := range changes {
 		check := base
 		change(&check)
-		why := reproductionShortfall(check, test)
-		if (why == "") != completedReproduction(check, test) {
-			t.Errorf("%s: shortfall %q, witness complete %t", name, why, completedReproduction(check, test))
+		why := reproductionShortfall(check, item)
+		if (why == "") != completedReproduction(check, item) {
+			t.Errorf("%s: shortfall %q, witness complete %t", name, why, completedReproduction(check, item))
 		}
 	}
 }

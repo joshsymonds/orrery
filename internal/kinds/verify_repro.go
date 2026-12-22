@@ -35,10 +35,14 @@ func settleReproductions(tests []string, choices []ReproductionChoice) ([]Reprod
 }
 
 // Both scheduling and judging use the recorded batch selection. A skip creates no check or verdict.
-func (v Verification) reproductionTests(requirements []store.ChangeRequirement) []store.ChangeRequirement {
-	return slices.DeleteFunc(testRequirements(requirements), func(test store.ChangeRequirement) bool {
-		return slices.ContainsFunc(v.Reproductions, func(choice ReproductionChoice) bool {
+func (v Verification) reproductionTests(requirements []store.ChangeRequirement) []reproduction {
+	var tests []reproduction
+	for _, test := range testRequirements(requirements) {
+		if !slices.ContainsFunc(v.Reproductions, func(choice ReproductionChoice) bool {
 			return choice.Requirement == test.ID && !choice.Run && choice.Reason != ""
-		})
-	})
+		}) {
+			tests = append(tests, reproduction{ref: test.ID, item: test.Item})
+		}
+	}
+	return tests
 }
