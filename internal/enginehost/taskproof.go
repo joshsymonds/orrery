@@ -26,6 +26,10 @@ const (
 // TaskProofRequest identifies the lifecycle inputs to the trusted stage driver.
 // Run and Baseline are existing gatherer links, never verdicts.
 type TaskProofRequest struct {
+	// IdentifyAfter gives a planner-requested interpretation its own step.
+	// It is not an input to the measurement or its proof activation.
+	IdentifyAfter string `json:"-"`
+
 	Change      string        `json:"change"`
 	Task        string        `json:"task"`
 	Base        string        `json:"base"`

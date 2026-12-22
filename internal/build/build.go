@@ -84,6 +84,7 @@ type View struct {
 	staged          bool
 	proofWaiting    bool
 	proofPark       string
+	identifyAfter   string
 	assessment      *enginehost.TaskAssessmentError
 	proofFailure    string
 	ordinaryCheck   *store.NodeCheck

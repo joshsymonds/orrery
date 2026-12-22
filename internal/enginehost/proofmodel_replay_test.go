@@ -138,13 +138,27 @@ func TestWitnessIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := m.WitnessStepID(inputs, receiver)
+		id, err := m.WitnessStepID(inputs, receiver, r.IdentifyAfter)
 		if err != nil || checkID(id) != nil {
 			t.Fatalf("identification id %q: %v", id, err)
 		}
 		return id
 	}
 	first := key(req, spec)
+	retry := req
+	retry.IdentifyAfter = first
+	second := key(retry, spec)
+	if second == first || key(retry, spec) != second {
+		t.Fatal("identification retry must be distinct and replayable")
+	}
+	before, err := req.WitnessInputs(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := retry.WitnessInputs(spec)
+	if err != nil || before.InputDigest != after.InputDigest {
+		t.Fatal("identification retry changed the receipt inputs")
+	}
 	if key(req, spec) != first {
 		t.Fatal("identical input changed")
 	}
