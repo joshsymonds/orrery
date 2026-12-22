@@ -17,7 +17,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/failtext"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -27,7 +26,6 @@ import (
 
 // Store is the store a Runner reads and settles planner turns through. *store.Store satisfies it.
 type Store interface {
-	Assignment(ctx context.Context, change string) (*enginev1.EngineerAssignment, error)
 	BuildPlannerUnavailable(ctx context.Context, id string, turn int64, reason string) error
 	PlanStates(ctx context.Context) ([]store.EpicPlanState, error)
 	ClaimTurn(ctx context.Context, epic string, at time.Time) (store.EpicTurn, error)
@@ -303,7 +301,7 @@ func (r *Runner) claim(ctx context.Context, epic string) (store.EpicTurn, bool) 
 func (r *Runner) parkTurn(ctx context.Context, epic, reason, held string) {
 	defer r.turns.Done()
 	turn, ok := r.claim(ctx, epic)
-	if !ok || r.assign(ctx, turn) {
+	if !ok {
 		return
 	}
 	r.release(ctx, epic, turn.Seq, store.TurnFree{Reason: reason, Park: reason, DecidedUnder: &held})
@@ -316,9 +314,6 @@ func (r *Runner) runTurn(ctx context.Context, epic, agent string) {
 	defer r.turns.Done()
 	turn, ok := r.claim(ctx, epic)
 	if !ok {
-		return
-	}
-	if r.assign(ctx, turn) {
 		return
 	}
 	origin := r.moveEpicBase(ctx, epic)
@@ -535,9 +530,6 @@ func (r *Runner) recoverTurn(ctx context.Context, turn store.EpicTurn) {
 // its text, as a pass parks it. Otherwise origin's default branch is read and the step started as runTurn does both, and
 // the start settles the turn as runTurn's does, a refused start by refuse and a started step by resume.
 func (r *Runner) restart(ctx context.Context, turn store.EpicTurn) {
-	if r.assign(ctx, turn) {
-		return
-	}
 	agent, roleErr := r.agent()
 	if roleErr != nil {
 		reason := roleErr.Error()

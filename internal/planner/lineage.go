@@ -94,6 +94,10 @@ func lineOf(ctx context.Context, triggers triggerReader, epic store.ChangeRow, s
 			break
 		}
 		line = append(line, task.Seq)
+		if task.Turn == 0 {
+			// The Director assigned it, so it replaced nothing. The store keeps pending triggers under turn 0.
+			break
+		}
 		claimed, err := triggers.TurnTriggers(ctx, epic.ID, task.Turn)
 		if err != nil {
 			return nil, fmt.Errorf("read triggers of turn %d of epic %s: %w", task.Turn, epic.ID, err)
