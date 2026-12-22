@@ -621,6 +621,9 @@ func (r *Runner) advanceTakeMain(ctx context.Context, epic store.ChangeRow, act 
 	}
 	merge := act.Run.Revision
 	report, err := r.takeMainProof(ctx, now, act, result.Base)
+	if refusal, refused := errors.AsType[*takeMainRefusal](err); refused {
+		return errors.Join(err, r.tellTakeMainRefusal(ctx, now, act.Run, refusal, at))
+	}
 	if err != nil || report.waiting && !report.failed {
 		return err
 	}
@@ -669,17 +672,27 @@ func (r *Runner) takeMainProof(
 ) (compositionReport, error) {
 	target := compositionTarget{stage: kindTakeMain, commit: act.Run.Revision}
 	report, err := r.compositionProof(ctx, epic, act, target)
-	if err == nil || ctx.Err() != nil {
+	if (err == nil && !report.failed) || ctx.Err() != nil {
 		return compositionOutcome(ctx, report, err)
 	}
-	// Only a refusal for the matching activation carries authority to retire its membership.
-	_, refused := errors.AsType[*enginehost.UnstartableMergeError](err)
-	if epic.StoredBase != base || (report.retireMerge == nil && (refused || errors.Is(err, proof.ErrInvalid))) {
+	if epic.StoredBase != base {
 		return report, err
 	}
 	tip, readErr := r.branchHead(ctx, epic)
-	if readErr != nil || tip != base || tip == target.commit {
-		return r.reconcileTakeMain(ctx, epic, act, target, tip, readErr, err)
+	if readErr == nil && tip == target.commit {
+		return r.reconcileTakeMain(ctx, epic, act, target, report, err)
+	}
+	// Only a refusal for the matching activation carries authority to retire its membership.
+	_, refused := errors.AsType[*enginehost.UnstartableMergeError](err)
+	if report.retireMerge == nil && (refused || errors.Is(err, proof.ErrInvalid)) {
+		return report, err
+	}
+	// Failed proof cannot end the run while the branch is unread: it may already be at the merge.
+	if readErr != nil || (err != nil && tip != base) {
+		return report, errors.Join(err, readErr)
+	}
+	if err == nil {
+		return report, nil
 	}
 	// Keep the failed merge recoverable until every membership is retired.
 	// An interrupted branch advance must never lose its proof.
@@ -713,22 +726,91 @@ type takeMainProofs interface {
 
 var _ takeMainProofs = (*store.Store)(nil)
 
-// reconcileTakeMain reports the proof the run of act registered before its branch reached target's commit. A task
-// that changes after an interrupted advance changes the inputs the run would register now. Its attempt refuses them with
-// conflict, and the branch cannot go back for a fresh request. The recorded proof is of this merge, so the stage
-// service checks its authority and evidence again under its own key. One that does not hold ends nothing: the position
-// of the branch alone is no proof.
+// takeMainRefusal is why the recorded proof of a merge does not hold once its epic's branch is at the merge. The run
+// cannot end: a failed end says nothing moved, and a passed one needs the proof.
+type takeMainRefusal struct{ cause error }
+
+func (e *takeMainRefusal) Error() string { return e.cause.Error() }
+
+func (e *takeMainRefusal) Unwrap() error { return e.cause }
+
+// takeMainRefused returns err as a takeMainRefusal when cause, the answer it reports, is the proof service's own
+// refusal. A service that did not answer refused nothing, so any other err is returned as it is, for a later pass.
+func takeMainRefused(cause, err error) error {
+	_, unstartable := errors.AsType[*enginehost.UnstartableMergeError](cause)
+	if unstartable || errors.Is(cause, proof.ErrStale) || errors.Is(cause, proof.ErrForbidden) ||
+		errors.Is(cause, proof.ErrInvalid) || errors.Is(cause, proof.ErrIntegrity) {
+		return &takeMainRefusal{cause: err}
+	}
+	return err
+}
+
+// takeMainRefusalID is the id of the trigger that tells the planner the recovery of run was refused. It names the
+// request and the attempt alone, so passes, restarts and a cause that changes add no second one.
+func takeMainRefusalID(epic string, run store.NodeRun) string {
+	return triggerPrefix + store.NodeRunID(epic, run.Path, run.Round,
+		fmt.Sprintf("take main attempt %d recovery refused", run.Attempt))
+}
+
+// tellTakeMainRefusal wakes the planner of epic once for run with why its merge, which the branch already holds, cannot
+// be recorded. Nothing else is written. An epic that moved since it was read may have been refused only for the read's
+// age, so it is left to the pass that move wakes.
+func (r *Runner) tellTakeMainRefusal(
+	ctx context.Context, epic store.ChangeRow, run store.NodeRun, refusal *takeMainRefusal, at time.Time,
+) error {
+	now, err := r.store.Epic(ctx, epic.ID)
+	if err != nil {
+		return fmt.Errorf("read epic %s: %w", epic.ID, err)
+	}
+	if now.Revision != epic.Revision {
+		return nil
+	}
+	cause := fmt.Sprintf("take main %s attempt %d cannot finish. The branch %s is already at its merge %s, but the merge's "+
+		"proof was refused: %s\nThe stored base is still %s and the base %s. The run stays open with its proof kept, and "+
+		"other integration waits for it. Each later pass of the Change inspects the proof again and finishes the run once "+
+		"it holds. Do not move the branch or ask for another take_main, which would wait behind this run. If the proof "+
+		"needs a decision, send this cause to the Director with request_plan_review.",
+		run.Path, run.Attempt, build.BranchRef(epic.ID), run.Revision, refusal, epic.StoredBase, epic.Base)
+	trigger := &store.NodeTrigger{ID: takeMainRefusalID(epic.ID, run), Cause: cause}
+	if err = r.store.StartNodes(ctx, epic.ID, nil, trigger, at); err != nil {
+		return fmt.Errorf("wake the planner for the refused take main %s: %w", run.Path, err)
+	}
+	return nil
+}
+
+// refusedTakeMain reports whether act is the advance of a take main run whose planner was told its recovery was
+// refused. Its drive is the first action of every pass while the run stays open, so the walk gives the planner its turn
+// beside it.
+func (r *Runner) refusedTakeMain(ctx context.Context, epic string, act Action) (bool, error) {
+	if act.Kind != ActWork || act.NodeKind != kindTakeMain || act.Work != kinds.ActAdvance {
+		return false, nil
+	}
+	told, err := r.store.TriggerIDs(ctx, epic, takeMainRefusalID(epic, act.Run))
+	if err != nil {
+		return false, fmt.Errorf("read the refusal of take main %s: %w", act.Path, err)
+	}
+	return len(told) > 0, nil
+}
+
+// reconcileTakeMain reports the proof the run of act registered before its branch reached target's commit. checked and
+// conflict are what the run's current inputs gave. A task that changes after an interrupted advance changes those
+// inputs. Its attempt refuses them with conflict, and the branch cannot go back for a fresh request. The recorded proof
+// is of this merge, so the stage service checks its authority and evidence again under its own key. One that does not
+// hold ends nothing: the position of the branch alone is no proof. It is a takeMainRefusal unless it is still awaited.
 func (r *Runner) reconcileTakeMain(
 	ctx context.Context,
 	epic store.ChangeRow,
 	act Action,
 	target compositionTarget,
-	tip string,
-	readErr, conflict error,
+	checked compositionReport,
+	conflict error,
 ) (compositionReport, error) {
 	var report compositionReport
-	if readErr != nil || tip != target.commit || !errors.Is(conflict, store.ErrStageRegistrationConflict) {
-		return report, errors.Join(conflict, readErr)
+	if conflict == nil {
+		return checked, &takeMainRefusal{cause: fmt.Errorf("the recorded proof failed:%s", checked.text)}
+	}
+	if !errors.Is(conflict, store.ErrStageRegistrationConflict) {
+		return report, takeMainRefused(conflict, conflict)
 	}
 	reader, ok := r.store.(takeMainProofs)
 	if !ok {
@@ -736,11 +818,11 @@ func (r *Runner) reconcileTakeMain(
 	}
 	current, err := r.compositionSpec(ctx, epic, act, target)
 	if err != nil {
-		return report, errors.Join(conflict, err)
+		return report, takeMainRefused(err, errors.Join(conflict, err))
 	}
 	recorded, err := reader.TakeMainProof(ctx, current)
 	if err != nil {
-		return report, errors.Join(conflict, fmt.Errorf("read the recorded proof: %w", err))
+		return report, takeMainRefused(err, errors.Join(conflict, fmt.Errorf("read the recorded proof: %w", err)))
 	}
 	policy, err := proof.ParseStagePolicy(epic.ProofStages.Original)
 	if err != nil {
@@ -754,7 +836,7 @@ func (r *Runner) reconcileTakeMain(
 	}
 	rows, err := r.proofStages.InspectDelivery(ctx, r.compositionAccess(recorded), activation)
 	if err != nil {
-		return report, errors.Join(conflict, fmt.Errorf("inspect recorded proof: %w", err))
+		return report, takeMainRefused(err, errors.Join(conflict, fmt.Errorf("inspect recorded proof: %w", err)))
 	}
 	matched := false
 	for _, binding := range policy.Bindings {
@@ -765,12 +847,11 @@ func (r *Runner) reconcileTakeMain(
 		}
 	}
 	if report.failed || report.waiting || !matched {
-		return report, fmt.Errorf(
-			"the branch is at %s without passing proof:%s: %w",
-			target.commit,
-			report.text,
-			conflict,
-		)
+		err = fmt.Errorf("the branch is at %s without passing proof:%s: %w", target.commit, report.text, conflict)
+		if report.failed || !matched {
+			err = &takeMainRefusal{cause: err}
+		}
+		return report, err
 	}
 	return report, nil
 }
