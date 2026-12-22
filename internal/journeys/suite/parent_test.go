@@ -90,6 +90,13 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 			requireWardenWork(&all[i])
 		}
 	}
+	if explicit && proof == "delivery-evidence" {
+		return registry.Select(all, []string{
+			"delivery-mixed", "delivery-mixed-preservation", "delivery-mixed-corrected",
+			"delivery-mixed-skipped", "delivery-mixed-uncompiled", "delivery-mixed-control", "delivery-mixed-zero",
+			string(detourStalled) + retrySame, string(detourStalled) + retrySample, "witness-retry",
+		})
+	}
 	if explicit && proof == "delivery-rebuild" {
 		return registry.Select(all, []string{
 			string(detourHappy), string(detourDailyRequired), "delivery-detour-extract", string(detourLong),
