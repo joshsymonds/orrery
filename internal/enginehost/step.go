@@ -869,8 +869,8 @@ func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err er
 
 // refuseStart refuses a start that stored nothing. It runs cleanup, when there is one, to remove the step's worktree,
 // without the caller's ctx so a canceled start still cleans up, and returns err with an empty id. EndStarts ends the
-// cleanup, and the worktree it leaves is logged. No step row holds that worktree, so SweepWorktrees removes it when its
-// host is next ready, and a start under the same id clears it first (see addStartWorktree).
+// cleanup for all callers at shutdown. A failed removal is logged. SweepWorktrees on the next ready host or a start
+// under the same id can clear a recognized leftover. Ambiguous entries are left alone (see addStartWorktree).
 func (s *Steps) refuseStart(
 	ctx context.Context, id string, cleanup func(context.Context) error, err error,
 ) (string, error) {
