@@ -139,6 +139,8 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 	below := groupRun(outcomeFailed, "bad", "base-1", groupPair)
 	onBelow := batchNode("cand-1", withPlanner(
 		`{"base":"bad","candidate":"cand-1","composed":[{"task":3,"commit":"c3"}],"leftOut":[]}`), true)
+	onMerged := batchNode("cand-1", withPlanner(
+		`{"base":"merged","joined":"bad","candidate":"cand-1","composed":[{"task":3,"commit":"c3"}],"leftOut":[]}`), true)
 	gates := []store.NodeCheck{passedCheck("done 1"), passedCheck("done 2")}
 	cases := []struct {
 		name string
@@ -157,6 +159,9 @@ func TestIntegrationGroupIncompleteCandidateFails(t *testing.T) {
 			Epic: groupEpic(grouped(1, taskDone, batchPath), grouped(2, taskOpen, "")), Checks: gates,
 		}},
 		{"unrelated work on a failed candidate whose peer was sent back", onBelow, Rows{
+			Epic: groupEpic(reopened...), Runs: []store.NodeRun{below}, Checks: gates,
+		}},
+		{"unrelated work on a failed candidate merged with a moved base", onMerged, Rows{
 			Epic: groupEpic(reopened...), Runs: []store.NodeRun{below}, Checks: gates,
 		}},
 	}

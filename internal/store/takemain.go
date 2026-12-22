@@ -182,9 +182,10 @@ func (s *Store) TakeMainProof(ctx context.Context, spec proof.ActivationSpec) (p
 // TakeMainEnd is how the node run of a request to take origin's default branch ends: the run at Path at Attempt ends
 // with Outcome and Output. A passed end that names a Merge moves the epic: From is the stored base the merge was made
 // on, Merge the merge commit the stored base moves to, Origin the commit of origin's default branch it merged, which
-// the base moves to, and Candidate the epic's candidate joined with Merge, "" when the epic then holds none. An end
-// with no Merge moves nothing. Trigger, when not nil, is added pending to wake the planner, and Tell, when not "",
-// is told to the epic's steerer.
+// the base moves to, and Candidate the epic's candidate joined with Merge, "" when the epic then holds none. Held is
+// that candidate as it was read for the join: one cleared since (clearedSince) leaves the epic with none. An end with no
+// Merge moves nothing. Trigger, when not nil, is added pending to wake the planner, and Tell, when not "", is told to the
+// epic's steerer.
 type TakeMainEnd struct {
 	Path      string
 	Attempt   int64
@@ -194,6 +195,7 @@ type TakeMainEnd struct {
 	Merge     string
 	Origin    string
 	Candidate string
+	Held      string
 	Trigger   *NodeTrigger
 	Tell      string
 }
@@ -217,8 +219,16 @@ func (s *Store) EndTakeMain(ctx context.Context, epic string, end TakeMainEnd, a
 			return nil
 		}
 		if end.Outcome == nodePassedOutcome && end.Merge != "" {
+			head, headErr := epicHead(ctx, queries, epic)
+			if headErr != nil {
+				return headErr
+			}
+			candidate := end.Candidate
+			if clearedSince(end.Held, head) {
+				candidate = ""
+			}
 			moved, moveErr := queries.TakeEpicMain(ctx, sqlcgen.TakeEpicMainParams{
-				Base: end.Origin, StoredBase: end.Merge, Candidate: end.Candidate, ID: epic, FromStoredBase: end.From,
+				Base: end.Origin, StoredBase: end.Merge, Candidate: candidate, ID: epic, FromStoredBase: end.From,
 			})
 			if moveErr != nil {
 				return fmt.Errorf("move the bases of epic %s: %w", epic, moveErr)

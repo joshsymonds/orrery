@@ -1035,7 +1035,7 @@ func (r *Runner) carry(ctx context.Context, epic store.ChangeRow, act Action) er
 	case ActParkEpic:
 		err = r.store.ParkEpicWaking(ctx, epic.ID, act.Reason, *act.Trigger, at)
 	case ActBatch:
-		err = r.endBatch(ctx, epic, act, at)
+		err = r.settleBatch(ctx, epic, act, at)
 	case ActTakeMain:
 		err = r.endTakeMain(ctx, epic, act, at)
 	case ActStopTry, ActReview, ActGapReview, ActClosure, ActConclude, ActGapRound, ActRerun:
