@@ -529,21 +529,8 @@ func (s *deliveryService) prepareChange(
 	if err != nil {
 		return store.ChangeRow{}, err
 	}
-	if candidate := spec.GetAssignment().GetCandidate(); candidate != "" {
-		resolved, resolveErr := stepGitResolve(ctx, site.host, row.Repository, candidate)
-		if resolveErr != nil || resolved != candidate || resolved == row.Base {
-			return store.ChangeRow{}, refuseEpic(
-				connect.CodeInvalidArgument,
-				"assignment.candidate must name a different, available full commit",
-			)
-		}
-		base, baseErr := stepGit(ctx, site.host, row.Repository, "merge-base", row.Base, resolved)
-		if baseErr != nil || base != row.Base {
-			return store.ChangeRow{}, refuseEpic(
-				connect.CodeInvalidArgument,
-				"assignment.candidate must descend from the accepted base",
-			)
-		}
+	if err = s.epics.checkAssignment(ctx, spec, row, site.getenv); err != nil {
+		return store.ChangeRow{}, err
 	}
 	if s.epics.stages == nil {
 		return store.ChangeRow{}, refuseEpic(connect.CodeFailedPrecondition, "delivery proof service unavailable")

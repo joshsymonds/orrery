@@ -30,6 +30,9 @@ func validateDeliveryPlan(contract, body string, plan *v1.DeliveryPlan, previous
 	if agreement.GetId() != contract {
 		return fmt.Errorf("agreement id %q does not match contract %s", agreement.GetId(), contract)
 	}
+	if agreement.GetAssignment() != nil {
+		return errors.New("an agreement cannot carry an assignment; put it in the specification of one change")
+	}
 	if len(plan.GetChanges()) == 0 {
 		return errors.New("provide a plan with at least one change")
 	}
@@ -76,6 +79,9 @@ func validateDeliveryProjection(change, previous *v1.DeliveryChange, owners map[
 	// A delivered specification records what shipped. A later graph can
 	// reassign or drop those obligations without rewriting that specification.
 	shipped := ShippedPhase(previous.GetPhase()) && sameExecutionSpec(previous, change)
+	if err = CheckAssignment(specification); err != nil && !shipped {
+		return err
+	}
 	projected := slices.Concat(change.GetOwns(), change.GetContributes())
 	if len(projected) == 0 && !shipped {
 		return errors.New("name the requirements this change owns or contributes to")
