@@ -428,14 +428,14 @@ func (p pass) bodyRunning(path string) bool {
 	})
 }
 
-// complete ends an integrating plan built on claimed, integrated work. Missing claims wake
-// the planner. The release proves the Requirements on the integrated candidate.
+// complete ends an integrating plan built on claimed, integrated work. Missing claims, and contributions that wait for a
+// lost peer of their integration group, wake the planner. The release proves the Requirements on the integrated candidate.
 func (p pass) complete(def workflow.Node, run store.NodeRun, act kinds.Action) []Action {
 	ends := p.endsUnder(run.Path, act.Outcome, act.Output)
 	if !slices.ContainsFunc(def.Body, func(node workflow.Node) bool { return node.Kind == kindIntegrate }) {
 		return []Action{{Kind: ActEnd, Ends: ends}}
 	}
-	missing := kinds.IntegratedUnbuilt(p.rows)
+	missing := slices.Concat(kinds.IntegratedUnbuilt(p.rows), kinds.WaitingGroups(p.rows))
 	if len(missing) == 0 {
 		return []Action{{Kind: ActEnd, Ends: ends, Built: true}}
 	}
@@ -447,7 +447,7 @@ func (p pass) complete(def workflow.Node, run store.NodeRun, act kinds.Action) [
 
 // settle decides the walks of a running plan run, and reports whether the plan has settled: no walk is unfinished and
 // no done task of the plan is unclaimed. A walk runs the plan body's nodes that are not build nodes, under its prefix:
-// the settle walk of a task (settlePrefix), or its late walk (latePrefix) at each of its reopen generations. Every walk
+// the settle walk of a task (settlePrefix), or its late walk (latePrefix) at each of its walk generations. Every walk
 // already started is decided on each pass, so each one ends. A new walk starts only when no walk of the plan is
 // unfinished, no integrate run under the plan is running or parked (integrating), and some done task of the plan
 // (kinds.PlanTask) is claimed by no batch (unclaimedTask). Whether that task is open or building does not matter. The
@@ -467,7 +467,7 @@ func (p pass) settle(def workflow.Node, run store.NodeRun) ([]Action, bool) {
 			continue
 		}
 		prefixes := []string{settlePrefix(run.Path, task.Seq)}
-		for generation := int64(0); generation <= task.Generation; generation++ {
+		for generation := int64(0); generation <= p.walkGeneration(task); generation++ {
 			prefixes = append(prefixes, latePrefix(run.Path, task.Seq, generation))
 		}
 		for _, prefix := range prefixes {
@@ -483,7 +483,7 @@ func (p pass) settle(def workflow.Node, run store.NodeRun) ([]Action, bool) {
 	if unclaimed && ended && !p.integrating(run.Path) {
 		prefix := settlePrefix(run.Path, task.Seq)
 		if integrates && p.hasRunUnder(prefix) {
-			prefix = latePrefix(run.Path, task.Seq, task.Generation)
+			prefix = latePrefix(run.Path, task.Seq, p.walkGeneration(task))
 		}
 		if !p.hasRunUnder(prefix) {
 			walked, done := p.walk(nodes, scope{prefix: prefix, round: run.Round, where: planBody})
@@ -510,15 +510,31 @@ func settlePrefix(path string, seq int64) string {
 	return fmt.Sprintf("%s/S%d/", path, seq)
 }
 
-// unclaimedTask returns the done task of the plan run with the highest seq that no batch claims (kinds.PlanTask), and
-// whether there is one. A task that a send_back reopened has no claim, and neither has a task done since the last batch
-// claimed its tasks.
+// walkGeneration returns the generation task's late walks run at: its reopen generation, or for a task of an
+// integration group the sum of the group's, split tasks included. The task the walk is named for may be a peer of the
+// one that was sent back, and the sum only grows, so each correction of any member opens one walk.
+func (p pass) walkGeneration(task store.ChangeTask) int64 {
+	if task.IntegrationGroup == 0 {
+		return task.Generation
+	}
+	var sum int64
+	for _, member := range p.rows.Epic.Tasks {
+		if member.IntegrationGroup == task.IntegrationGroup {
+			sum += member.Generation
+		}
+	}
+	return sum
+}
+
+// unclaimedTask returns the done task of the plan run with the highest seq that no batch claims (kinds.PlanTask) and
+// that no peer of its integration group blocks (kinds.GroupBlockers), and whether there is one. A task that a send_back
+// reopened has no claim, and neither has a task done since the last batch claimed its tasks.
 func (p pass) unclaimedTask(run store.NodeRun) (store.ChangeTask, bool) {
 	var found store.ChangeTask
 	ok := false
 	for _, task := range p.rows.Epic.Tasks {
 		if kinds.PlanTask(task, run, p.rows.Runs) && task.Status == taskDone && task.Batch == "" &&
-			(!ok || task.Seq > found.Seq) {
+			(!ok || task.Seq > found.Seq) && len(kinds.GroupBlockers(task, p.rows, "")) == 0 {
 			found, ok = task, true
 		}
 	}
@@ -638,10 +654,12 @@ func (p pass) batch(run store.NodeRun, act kinds.Action) Action {
 }
 
 // leavesWork reports whether a passed integrate run at run's path leaves work behind: a task of the epic is open, or
-// unintegrated (see unintegrated). A task that ended as a gap or failed leaves nothing behind.
+// unintegrated (see unintegrated). A task that ended as a gap or failed leaves nothing behind, and neither does a done
+// one that waits for such a peer of its integration group: no later batch takes it until the planner acts.
 func (p pass) leavesWork(run store.NodeRun) bool {
 	return slices.ContainsFunc(p.rows.Epic.Tasks, func(task store.ChangeTask) bool {
-		return task.Status == taskOpen || unintegrated(task, run)
+		return task.Status == taskOpen ||
+			unintegrated(task, run) && len(kinds.GroupBlockers(task, p.rows, run.Path)) == 0
 	})
 }
 

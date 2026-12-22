@@ -63,8 +63,9 @@ type batchLeftOut struct {
 // prepareBatch composes the batch of an integrate run and pins the candidate under the run. The batch composes on the
 // epic's batch base (batchBase), and holds, with the tasks act names, each task whose work a failed batch composed and
 // the batch base does not hold (strandedTasks), so that work is composed again or left out with its reason, never
-// lost. The tasks compose in the order composeOrder gives: a producer before its consumer, and otherwise in seq order.
-// A task that adds a migration whose version origin's main or the batch base uses for another file is left out for its
+// lost. A stranded task that a peer of its integration group blocks (kinds.GroupBlockers) keeps its claim on the failed
+// batch, and the batch that takes the peer composes it. The tasks compose in the order composeOrder gives: a producer
+// before its consumer, and otherwise in seq order. A task that adds a migration whose version origin's main or the batch base uses for another file is left out for its
 // task integrator to renumber (batchMigrationsOf, collidingTasks). It claims the batch with the candidate, the refs as
 // they are now and the result compose made, and claims every task of the batch: the tasks act names, and each stranded
 // task, whose claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later
@@ -86,6 +87,10 @@ func (r *Runner) prepareBatch(ctx context.Context, epic store.ChangeRow, act Act
 	if err != nil {
 		return err
 	}
+	stranded = slices.DeleteFunc(stranded, func(seq int64) bool {
+		task, _ := taskBySeq(epic.Tasks, seq)
+		return len(kinds.GroupBlockers(task, kinds.Rows{Epic: epic, Runs: runs}, act.Path)) > 0
+	})
 	seqs := slices.Concat(stranded, act.Tasks)
 	slices.Sort(seqs)
 	seqs = slices.Compact(seqs)
@@ -575,12 +580,21 @@ func sendBackReason(conflict, ending, base, change string) string {
 // stored base (compose.Join): the revision itself when it builds on the stored base, and otherwise the merge of the
 // stored base into it, as a batch composed on a stored base that a newer batch has since moved needs. A revision that
 // does not merge with the stored base leaves the candidate as it is, and the next batch composes the run's tasks again
-// (strandedTasks). Any other run ends with the candidate as it is.
+// (strandedTasks). So does a revision that holds an integration group in part (kinds.IncompleteGroups), which no other
+// work may build on. Any other run ends with the candidate as it is.
 func (r *Runner) endBatch(ctx context.Context, epic store.ChangeRow, act Action, at time.Time) error {
 	end := store.BatchEnd{
 		Path: act.Path, Attempt: act.Attempt, Outcome: act.Outcome, Output: act.Output, Over: epic.StoredBase,
 	}
-	if act.Outcome == outcomeFailed && composedAny(act.Run.Result) {
+	keeps := act.Outcome == outcomeFailed && composedAny(act.Run.Result)
+	if keeps && slices.ContainsFunc(epic.Tasks, func(task store.ChangeTask) bool { return task.IntegrationGroup != 0 }) {
+		runs, err := r.store.NodeRuns(ctx, epic.ID)
+		if err != nil {
+			return fmt.Errorf("read node runs of epic %s: %w", epic.ID, err)
+		}
+		keeps = len(kinds.IncompleteGroups(act.Run, kinds.Rows{Epic: epic, Runs: runs})) == 0
+	}
+	if keeps {
 		host, err := r.hostOf(epic)
 		if err != nil {
 			return err
