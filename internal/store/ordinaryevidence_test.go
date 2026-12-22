@@ -314,3 +314,36 @@ func TestOrdinaryReceiptsRequireThePlannedCommand(t *testing.T) {
 		}
 	}
 }
+
+// The builder needs one handoff, even on a Change with a long history.
+// Include additional proofs and every sample, ordered as NodeChecks orders
+// them. The receipt matcher still checks the command and limit.
+func TestOrdinaryChecksScope(t *testing.T) {
+	t.Parallel()
+	s := plannedOrdinaryEpic(t)
+	const green = evidence.PhaseGreen
+	task := ChangeTask{Seq: 1, AdditionalEvidence: []evidence.Item{{Capture: ordinaryCapture()}}}
+	endedOrdinaryCheck(t, s, "other-base", green, buildBase, 1, "former", 10)
+	endedOrdinaryCheck(t, s, "other-phase", evidence.PhaseRed, ordinaryCandidate, 1, "baseline", 20)
+	endedOrdinaryCheck(t, s, "z", green, ordinaryCandidate, 1, "failure", 30)
+	endedOrdinaryCheck(t, s, "a", green, ordinaryCandidate, 0, "passed", 40)
+	for i, path := range []string{
+		OrdinaryReceiptPath(2, 0, green, 0), OrdinaryReceiptPath(1, 1, green, 0),
+		OrdinaryReceiptPath(1, 0, green, 1), OrdinaryReceiptPath(1, 0, green, 2),
+	} {
+		check := NodeCheck{
+			ID: path, Epic: ordinaryEpic, Path: path, Revision: ordinaryCandidate, Argv: ordinaryCapture(), Limit: 600,
+		}
+		if err := s.AddNodeCheck(t.Context(), check, ordinaryAt(50+int64(i))); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.EndNodeCheck(t.Context(), check.ID, NodeCheckEnd{}, ordinaryAt(60)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.OrdinaryChecks(t.Context(), ordinaryEpic, task, green, ordinaryCandidate)
+	if err != nil || len(got) != 3 || got[0].ID != "z" || got[1].ID != "a" ||
+		got[2].Path != OrdinaryReceiptPath(1, 0, green, 1) {
+		t.Fatalf("handoff receipts = %+v, err=%v", got, err)
+	}
+}
