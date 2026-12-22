@@ -69,8 +69,8 @@ func render(entries []string) string { return report(entries).render() }`,
 		},
 	}
 	switch v {
-	case detourHappy, detourRestart:
-		// Both use the original fixture.
+	case detourHappy, detourRestart, detourRepairs:
+		// All use the original fixture and land the same implementation.
 	case detourRequired:
 		tasks[1].goal = "Render the weekly ledger in order, counting a retried Friday only once."
 		tasks[1].source = `func ledger(entries []string) string { return report(account(entries)).render() }
