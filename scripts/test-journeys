@@ -139,7 +139,7 @@ case $ORRERY_JOURNEY_PROOF in
   delivery-fulfillment)
     focused 'TestCorrectedReleaseDelivery TestStackedReleaseDelivery' ./scripts/proofproject
     focused 'TestFulfillment TestJoint TestCommissionGroup TestObservationGap TestDestination TestCorrected' ./internal/journeys/suite
-    focused 'TestDeliveryProof TestDeliveryJudgment TestProofDelivery TestLegacyDeliveryJudgment TestDeliveryWakeOnComposedResult' ./internal/store
+    focused 'TestDeliveryProof TestDeliveryJudgment TestProofDelivery TestLegacyDeliveryJudgment TestDeliveryWake' ./internal/store
     ;;
   delivery-publication)
     focused 'TestGroupHold TestCommissionGroup TestGroupFailure TestPublishCut' ./internal/journeys/suite

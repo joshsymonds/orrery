@@ -110,6 +110,9 @@ func TestDeliveryWakeRoutesJudgmentAndPendingDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	repair := requireDirectorWake(t, s, "writer", "corrective Change")
+	if !strings.Contains(repair.Line.Words, "released commit") || !strings.Contains(repair.Line.Words, "successor") {
+		t.Fatalf("missing recovery path for a superseded release: %s", repair.Line.Words)
+	}
 	if repair.ID == initial.ID {
 		t.Fatal("correction shared the verification event")
 	}

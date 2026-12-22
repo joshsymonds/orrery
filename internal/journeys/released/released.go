@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	omitVCS = "-buildvcs=false"
 	// reviewedEnv is the variable scripts/command-env exports, as a trace records it.
 	reviewedEnv = "GREETING_COMMAND_ENV=reviewed"
 	// namedTest is the Go test the released checkout must pass.
@@ -243,7 +244,7 @@ func exerciseClone(ctx context.Context, host *hostexec.Local, clone string, test
 		}
 	}
 	if _, err = host.Command(ctx, hostexec.CommandCall{
-		Dir: clone, Argv: []string{"go", "build", "-buildvcs=false", "-o", bin, "."},
+		Dir: clone, Argv: []string{"go", "build", omitVCS, "-o", bin, "."},
 	}); err != nil {
 		return fmt.Errorf("released: %w", failed(ctx, "go build of the released checkout", err))
 	}

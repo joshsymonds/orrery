@@ -13,12 +13,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/journeys/workflow"
 )
 
-func correctedProofOf(run, change, phase, revision string, plan int64) *v1.DeliveryProof {
+func correctedProofOf(run, change, revision string, plan int64) *v1.DeliveryProof {
 	return &v1.DeliveryProof{
 		Version:    1,
 		Run:        run,
 		Change:     change,
-		Phase:      phase,
+		Phase:      "interaction",
 		Revision:   revision,
 		Plan:       plan,
 		Verdict:    "holds",
@@ -49,39 +49,41 @@ func correctedDecisions(made ...[2]string) []*v1.DeliveryDecision {
 }
 
 // correctedRecords are the delivery as rejected at first and as fulfilled once second shipped.
-func correctedRecords(first, second string) (rejected, final *v1.DeliveryRecord) {
+func correctedRecords() (rejected, final *v1.DeliveryRecord) {
+	first, second := wakeMerge, wakeCandidate
 	greeting := &v1.DeliveryChange{
 		Id: director.ChangeID, ReleasedRevision: first, AuthorizedVersion: 1, AuthorizedPlan: 1,
 	}
 	farewell := &v1.DeliveryChange{
 		Id: director.JointChangeID, ReleasedRevision: first, AuthorizedVersion: 1, AuthorizedPlan: 1,
 	}
-	begun := [][2]string{{"director", "plan"}, {"owner", "begin"}, {"judge", "judge"}}
+	decisions := [][2]string{{"director", "plan"}, {"owner", "begin"}, {"judge", "judge"},
+		{"director", "plan"}, {"judge", "judge"}}
 	rejected = &v1.DeliveryRecord{
 		Contract: director.ContractID, State: "needs_work", Snapshot: "old", Judgment: "twice", Version: 1,
-		OwnerVersion: 1, AcceptedPlan: 1, Decisions: correctedDecisions(begun...),
+		OwnerVersion: 1, AcceptedPlan: 1, Decisions: correctedDecisions(decisions[:3]...),
 		Plan: &v1.DeliveryPlan{Revision: 1, Changes: []*v1.DeliveryChange{greeting, farewell}},
 		Requirements: []*v1.DeliveryRequirement{
 			correctedRequirement("R1", director.ChangeID, "holds",
-				correctedProofOf("old-greeting", director.ChangeID, "interaction", first, 1)),
+				correctedProofOf("old-greeting", director.ChangeID, first, 1)),
 			correctedRequirement("R2", director.JointChangeID, "fails",
-				correctedProofOf("old-farewell", director.JointChangeID, "interaction", first, 1)),
+				correctedProofOf("old-farewell", director.JointChangeID, first, 1)),
 		},
 	}
 	final = &v1.DeliveryRecord{
 		Contract: director.ContractID, State: "fulfilled", Snapshot: "new", Judgment: "same", Version: 1,
 		OwnerVersion: 1, AcceptedPlan: 1,
-		Decisions: correctedDecisions(append(begun, [2]string{"director", "plan"}, [2]string{"judge", "judge"})...),
+		Decisions: correctedDecisions(decisions...),
 		Plan: &v1.DeliveryPlan{Revision: 2, Changes: []*v1.DeliveryChange{{
 			Id: director.CorrectiveChangeID, ReleasedRevision: second, AuthorizedVersion: 1, AuthorizedPlan: 2,
 		}}},
 		Requirements: []*v1.DeliveryRequirement{
 			correctedRequirement("R1", director.CorrectiveChangeID, "holds",
-				correctedProofOf("shared", director.CorrectiveChangeID, "interaction", second, 2),
-				correctedProofOf("greeting", director.CorrectiveChangeID, "interaction", second, 2)),
+				correctedProofOf("shared", director.CorrectiveChangeID, second, 2),
+				correctedProofOf("greeting", director.CorrectiveChangeID, second, 2)),
 			correctedRequirement("R2", director.CorrectiveChangeID, "holds",
-				correctedProofOf("shared", director.CorrectiveChangeID, "interaction", second, 2),
-				correctedProofOf("correction", director.CorrectiveChangeID, "interaction", second, 2)),
+				correctedProofOf("shared", director.CorrectiveChangeID, second, 2),
+				correctedProofOf("correction", director.CorrectiveChangeID, second, 2)),
 		},
 	}
 	return proto.CloneOf(rejected), proto.CloneOf(final)
@@ -89,7 +91,7 @@ func correctedRecords(first, second string) (rejected, final *v1.DeliveryRecord)
 
 func TestCorrectedRejection(t *testing.T) {
 	t.Parallel()
-	rejected, final := correctedRecords(wakeMerge, wakeCandidate)
+	rejected, final := correctedRecords()
 	if !rejectedPair(rejected, wakeMerge) {
 		t.Fatal("lost a recorded rejection")
 	}
@@ -104,7 +106,7 @@ func TestCorrectedRejection(t *testing.T) {
 
 func TestCorrectedCombination(t *testing.T) {
 	t.Parallel()
-	_, final := correctedRecords(wakeMerge, wakeCandidate)
+	_, final := correctedRecords()
 	if !correctedDelivery(final, wakeMerge, wakeCandidate) {
 		t.Fatal("lost the fulfilled correction")
 	}
@@ -127,7 +129,7 @@ func TestCorrectedCombination(t *testing.T) {
 		"proof of the defect":     func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Revision = wakeMerge },
 		"no interaction":          func(r *v1.DeliveryRecord) { r.Requirements[1].Evidence[0].Phase = "observation" },
 	} {
-		_, r := correctedRecords(wakeMerge, wakeCandidate)
+		_, r := correctedRecords()
 		change(r)
 		if correctedDelivery(r, wakeMerge, wakeCandidate) {
 			t.Errorf("accepted %s", name)
@@ -137,7 +139,7 @@ func TestCorrectedCombination(t *testing.T) {
 
 func TestCorrectedHistory(t *testing.T) {
 	t.Parallel()
-	rejected, final := correctedRecords(wakeMerge, wakeCandidate)
+	rejected, final := correctedRecords()
 	if !correctedHistory(rejected, proto.CloneOf(rejected), final) {
 		t.Fatal("lost the unchanged history")
 	}
@@ -199,10 +201,11 @@ func TestCorrectedPublications(t *testing.T) {
 	t.Parallel()
 	published := func(change func([]jointRelease) []jointRelease) []journeys.Event {
 		first, second := correctedCounts()
-		var events []journeys.Event
-		for _, r := range change([]jointRelease{
+		releases := change([]jointRelease{
 			{director.ChangeID, wakeMerge, first}, {director.CorrectiveChangeID, wakeCandidate, second},
-		}) {
+		})
+		events := make([]journeys.Event, 0, len(releases))
+		for _, r := range releases {
 			data, err := json.Marshal(r)
 			if err != nil {
 				t.Fatal(err)

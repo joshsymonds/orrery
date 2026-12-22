@@ -131,7 +131,11 @@ func updateDeliveryAttention(
 			break
 		}
 		next.Words = fmt.Sprintf(
-			"Contract %s remains open. Read plan_get for the verdicts. Repair evidence or plan a corrective Change with plan_decide. Keep shipped history. Owner 2026-12-12: involve me only if the agreement is meaningfully changed or threatened, or implementation goes wildly out of scope.",
+			"Contract %s remains open. Read plan_get for the verdicts. Repair evidence or plan a corrective Change "+
+				"with plan_decide. Keep shipped history. If a fix replaces a group’s contribution, a successor based "+
+				"on its released commit can take over and prove all its claims. Omit replaced members from the new Plan. "+
+				"Owner 2026-12-12: involve me only if the agreement is meaningfully changed or threatened, "+
+				"or implementation goes wildly out of scope.",
 			contract,
 		)
 	case PhaseVerifying:

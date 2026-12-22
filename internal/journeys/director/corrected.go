@@ -160,18 +160,18 @@ func JudgeSuperseded(ctx context.Context, call Call, old Judged) error {
 	}
 	snapshot, greeting, farewell := now, now, now
 	snapshot.Snapshot, greeting.Greeting, farewell.Farewells = old.Snapshot, old.Greeting, old.Farewells
-	if err = attempt(ctx, call, current, snapshot, "old snapshot", refusedSnapshot); err != nil {
-		return err
+	if refusal := attempt(ctx, call, current, snapshot, "old snapshot", refusedSnapshot); refusal != nil {
+		return refusal
 	}
-	if err = attempt(
+	if refusal := attempt(
 		ctx,
 		call,
 		current,
 		greeting,
 		"old greeting",
 		fmt.Sprintf(refusedCitation, old.Greeting[0]),
-	); err != nil {
-		return err
+	); refusal != nil {
+		return refusal
 	}
 	return attempt(ctx, call, current, farewell, "old farewell", fmt.Sprintf(refusedCitation, old.Farewells[0]))
 }

@@ -106,6 +106,8 @@ After an interrupted request, read the Plan and the individual Change phases bef
 
 Submit the whole replacement graph. Keep an unchanged member with an id-only entry such as `{"id":"repo/ui"}`. The controller expands that reference from the current Plan; new members need full specifications. When replacing a Change, give new execution material a new id. Keep the title, repository, host, base, target and specification of a retained execution intact. A held Change can acquire a different set of dependencies; a Change already under way cannot retroactively wait for another predecessor. Keep a paused execution or explicitly close it before replacement. Stop in-flight work before removing it. A replacement Plan supersedes removed unfinished work and leaves shipped or closed history intact.
 
+For example, two Changes shipped at one commit. The Director discovers a defect in a file that the project reporter measures for both Changes. If a correction would overwrite that contribution, a new Plan can replace the pair with one successor based on the exact released commit. Assign it both Requirements and verify both on the corrected tree. The first Plan, releases and judgment remain available by revision and snapshot. See the [correction Journey](research/2026-12-22/delivery-fulfillment.md#the-published-behavior-fails).
+
 ## 5. Authority and progress
 
 The owner's direction, 2026-12-12:

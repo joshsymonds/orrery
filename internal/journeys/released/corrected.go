@@ -54,7 +54,7 @@ func Farewells(ctx context.Context, home, commit string) ([]string, error) {
 			return fmt.Errorf("released: write the farewell observer: %w", writeErr)
 		}
 		out, runErr := host.Command(ctx, hostexec.CommandCall{
-			Dir: clone, Argv: []string{"go", "run", "-buildvcs=false", "."},
+			Dir: clone, Argv: []string{"go", "run", omitVCS, "."},
 		})
 		if runErr != nil {
 			return fmt.Errorf("released: %w", failed(ctx, "the farewell observer", runErr))

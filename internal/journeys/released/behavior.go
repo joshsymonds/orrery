@@ -106,7 +106,7 @@ func buildRevision(ctx context.Context, host hostexec.Host, dir, repo, commit st
 	if _, err = host.Command(ctx, hostexec.CommandCall{Dir: checkout, Argv: []string{
 		"/usr/bin/env", "-i", "HOME=" + dir, "PATH=" + os.Getenv("PATH"), "GOCACHE=" + cache,
 		"GOENV=off", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK=off",
-		"go", "build", "-trimpath", "-buildvcs=false", "-o", bin, ".",
+		"go", "build", "-trimpath", omitVCS, "-o", bin, ".",
 	}}); err != nil {
 		return "", fmt.Errorf("released: %w", failed(ctx, "go build of the observed revision", err))
 	}

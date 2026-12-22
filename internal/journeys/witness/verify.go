@@ -641,6 +641,10 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 		}
 		return encode("applicability", a)
 	}
+	return v.choose(ctx, req, prompt)
+}
+
+func (v *verifier) choose(ctx context.Context, req *v1.ProofRecord, prompt string) (json.RawMessage, error) {
 	sel := req.GetRequest().GetSelection()
 	if len(sel.GetObligationIds()) != 1 || len(sel.GetManifestIds()) != 1 {
 		return nil, ErrUnsupported
@@ -654,7 +658,7 @@ func Choose(ctx context.Context, call Call, prompt string) (json.RawMessage, err
 	if !found || !obligation.GetRequired() || !proto.Equal(obligation.GetConsumer(), req.GetRequest().GetReceiver()) {
 		return nil, errors.New("selection missing required receiver")
 	}
-	j := judgment{candidate: req.GetScope().GetCandidate(), snapshot: snapshot}
+	j := judgment{candidate: req.GetScope().GetCandidate(), snapshot: v.snapshot}
 	if manifestErr := v.manifest(ctx, "requested", sel.ManifestIds[0], &j); manifestErr != nil {
 		return nil, manifestErr
 	}
