@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/proof"
@@ -111,7 +112,12 @@ func aggregateClaims(result *Result, count int) error {
 			return fmt.Errorf("unexpected claim member")
 		}
 		aggregate.Reason += member.Reason + "\n"
-		aggregate.Outputs = append(aggregate.Outputs, member.Outputs...)
+		for _, out := range member.Outputs {
+			// Claims that share a command cite the same outputs.
+			if !slices.Contains(aggregate.Outputs, out) {
+				aggregate.Outputs = append(aggregate.Outputs, out)
+			}
+		}
 	}
 	observation.Members = []*v1.ProofRecord_Member{aggregate}
 	observation.Coverage.Members = []string{aggregate.Name}
