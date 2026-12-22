@@ -265,7 +265,7 @@ func (m ProofModel) ask(
 	if existing {
 		return m.await(ctx, question.step, fields)
 	}
-	start, err := m.prepare(ctx, judgment, instruction, fields, question.step)
+	start, err := m.prepare(ctx, judgment, instruction, question)
 	if err != nil {
 		return zero, err
 	}
@@ -292,18 +292,18 @@ func citationIDs(j proof.Judgment) []string {
 
 // prepare builds the shared question pinned to one proof snapshot and its return schema. The caller supplies the
 // request and citations alongside it, in the step prompt or the Director's structured assessment entry.
-// The read tokens in the prompt belong to session, the step that will read them. An empty session leaves them with
+// The read tokens in the prompt belong to q.step, the step that will read them. An empty step leaves them with
 // the bound principal, who then answers the same question in its own session.
 func (m ProofModel) prepare(
 	ctx context.Context,
 	j proof.Judgment,
-	instruction, fields, session string,
+	instruction string, q proofQuestion,
 ) (StepStart, error) {
 	req := j.Request
 	if !m.bound(req) {
 		return StepStart{}, proof.ErrForbidden
 	}
-	m.Access.PromptSession = session
+	m.Access.PromptSession = q.step
 	role, err := proof.BuildContext(
 		ctx,
 		m.Reader,
@@ -322,14 +322,17 @@ func (m ProofModel) prepare(
 	// step validates its schema and the proof caller checks the decision
 	// against the bound evidence. Persist this distinction across readoption.
 	start.Unjudged = true
-	start.ID = session
-	start.Prompt, err = proofJudgePrompt(ctx, role, j, instruction, fields)
+	start.ID = q.step
+	start.Prompt, err = proofJudgePrompt(ctx, role, j, instruction, q)
 	if err != nil {
 		return StepStart{}, err
 	}
-	start.Schema, err = judgmentSchema(fields, j)
-	if err != nil {
-		return StepStart{}, err
+	start.Schema = q.schema
+	if start.Schema == "" {
+		start.Schema, err = judgmentSchema(q.fields, j)
+		if err != nil {
+			return StepStart{}, err
+		}
 	}
 	return start, nil
 }

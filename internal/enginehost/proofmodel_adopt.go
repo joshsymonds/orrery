@@ -43,13 +43,13 @@ func questionDigest(parts ...any) (string, error) {
 // questionID names the substantive question: who asks which verifier, on which checkout, with what instructions,
 // evidence, requests and citations. Snapshot and continuation tokens belong to one session and are left out.
 func (m ProofModel) questionID(
-	ctx context.Context, j proof.Judgment, replay answerReplay, instruction, schema string, detail []byte,
+	j proof.Judgment, replay answerReplay, instruction string, q proofQuestion, detail []byte,
 ) (string, error) {
 	start := m.Start
 	parts := []any{
 		m.Access.Principal.Kind, m.Access.Principal.ID, m.Access.Stage.Key(),
 		start.Agent, start.Agents, start.Role, start.Workspace, start.Revision, start.Epic, start.Host,
-		instruction, schema, detail,
+		instruction, q.schema, detail, judgeAuthority, judgeEvidence, proofPriority, proof.Priorities,
 	}
 	encode := proto.MarshalOptions{Deterministic: true}
 	for _, bound := range append([]proof.Judgment{j}, replay.judgments...) {
@@ -64,31 +64,43 @@ func (m ProofModel) questionID(
 			parts = append(parts, data)
 		}
 	}
-	id, err := questionDigest(parts...)
-	if err != nil || j.Request.GetRequest().GetSelection() == nil {
-		return id, err
-	}
-	// A selection weighs the costs and failures known so far, so a later one makes it a new question.
-	m.Access.PromptSession = id
-	role, err := proof.BuildContext(ctx, m.Reader, m.Access, "proof judge", &v1.ProofsGetRequest{
-		Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: j.Request.Scope.Change},
-	})
-	if err != nil {
-		return "", fmt.Errorf("selection question: %w", err)
-	}
-	history, err := role.Page(ctx, "history", "", "")
-	if err != nil {
-		return "", fmt.Errorf("selection question costs: %w", err)
-	}
-	parts = []any{id}
-	for _, entry := range history.GetContext().GetEntries() {
-		data, encodeErr := encode.Marshal(entry)
-		if encodeErr != nil {
-			return "", fmt.Errorf("selection question cost: %w", encodeErr)
+	if q.history != nil {
+		data, err := encode.Marshal(q.history)
+		if err != nil {
+			return "", fmt.Errorf("selection question history: %w", err)
 		}
 		parts = append(parts, data)
 	}
 	return questionDigest(parts...)
+}
+
+// Read the decision inputs directly. Only a new verifier needs an index
+// and tokens bound to its session. Check its pinned history before launch.
+func (m ProofModel) selectionHistory(ctx context.Context, change string) (*v1.ProofsGetResponse, error) {
+	req := &v1.ProofsGetRequest{
+		Version: proof.Version, Root: &v1.ProofsGetRequest_Change{Change: change},
+		PageSize: proof.ContextPageSize,
+		Selector: &v1.ProofsGetRequest_Context{Context: &v1.ProofsGetRequest_ContextSelector{Section: "history"}},
+	}
+	page, err := m.Reader.ReadProofs(ctx, m.Access, req)
+	if err != nil {
+		return nil, fmt.Errorf("selection question costs: %w", err)
+	}
+	if !proof.ContextAnswered(req, page) || page.GetSnapshot() == "" {
+		return nil, proof.ErrUnavailable
+	}
+	return historyFacts(page), nil
+}
+
+// Preserve availability, costs, failures and the presence of another page.
+// The opaque read tokens belong only to the intended step.
+func historyFacts(page *v1.ProofsGetResponse) *v1.ProofsGetResponse {
+	facts := proto.CloneOf(page)
+	facts.Snapshot = ""
+	if facts.Continuation != "" {
+		facts.Continuation = "more"
+	}
+	return facts
 }
 
 // questionStep returns the verifier that already answers this question, or the id its next one starts under. An
@@ -116,6 +128,7 @@ func (m ProofModel) questionStep(ctx context.Context, q proofQuestion) (string, 
 // proofQuestion is the step a question is asked under. A nil reader has no earlier verifier to observe.
 type proofQuestion struct {
 	reader               stepReader
+	history              *v1.ProofsGetResponse
 	usable               func(proofAnswer) bool
 	step, fields, schema string
 }
@@ -152,7 +165,12 @@ func (m ProofModel) question(
 	if q.schema, err = judgmentSchema(fields, j); err != nil {
 		return q, false, err
 	}
-	if q.step, err = m.questionID(ctx, j, replay, instruction, q.schema, detail); err != nil {
+	if j.Request.GetRequest().GetSelection() != nil {
+		if q.history, err = m.selectionHistory(ctx, j.Request.Scope.Change); err != nil {
+			return q, false, err
+		}
+	}
+	if q.step, err = m.questionID(j, replay, instruction, q, detail); err != nil {
 		return q, false, err
 	}
 	q.step, existing, err = m.questionStep(ctx, q)

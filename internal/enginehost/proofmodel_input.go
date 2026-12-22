@@ -135,7 +135,7 @@ func proofJudgePrompt(
 	ctx context.Context,
 	role *proof.RoleContext,
 	j proof.Judgment,
-	instruction, fields string,
+	instruction string, q proofQuestion,
 ) (string, error) {
 	req := j.Request.GetRequest()
 	priority := proofPriority + judgeEvidence
@@ -148,6 +148,9 @@ func proofJudgePrompt(
 		history, err := role.Page(ctx, "history", "", "")
 		if err != nil {
 			return "", fmt.Errorf("selection costs: %w", err)
+		}
+		if q.history != nil && !proto.Equal(q.history, historyFacts(history)) {
+			return "", proof.ErrStale
 		}
 		// The history page shares the index pin. Keep every cost, failure,
 		// focus key and continuation, even when no prior is eligible.
@@ -162,7 +165,7 @@ func proofJudgePrompt(
 			"Check risks outside gates. Omitted history scopes match the request. Prior costs and failures follow in the context=history page below.\n" + costs.String()
 	case req.GetRecovery() != nil:
 		priority = proofPriority + "Owner (2026-12-12) delegates recovery. Judge only this interruption. Treat missing artifacts as uncertainty."
-	case fields == claimFields:
+	case q.fields == claimFields:
 		priority = proofPriority
 	}
 	return fmt.Sprintf(
