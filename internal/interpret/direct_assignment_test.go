@@ -68,6 +68,20 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 	plan := acts[0].Runs[0]
 	plan.State = store.NodeRunning
 	rows.Runs = []store.NodeRun{plan}
+	for _, hold := range []func(*kinds.Rows){
+		func(r *kinds.Rows) { r.Pending = 1 },
+		func(r *kinds.Rows) { r.Actions = 1 },
+		func(r *kinds.Rows) { r.Epic.Turns = []store.EpicTurn{{Seq: 1, State: turnRunning}} },
+		func(r *kinds.Rows) { r.Epic.OpenQuestions = 1 },
+	} {
+		blocked := rows
+		hold(&blocked)
+		for _, action := range Decide(flow, blocked, reg) {
+			if action.Kind == ActStart {
+				t.Errorf("T1 raced a pending decision: %+v", action)
+			}
+		}
+	}
 	built := false
 	for _, act := range Decide(flow, rows, reg) {
 		if act.Trigger != nil {

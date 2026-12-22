@@ -911,6 +911,18 @@ SELECT * FROM epic_workflow_nodes WHERE epic = $1 ORDER BY position;
 -- name: ListAllEpicWorkflowNodes :many
 SELECT * FROM epic_workflow_nodes ORDER BY epic, position;
 
+-- name: AssignmentStartBlocked :one
+-- A kick, pause or planner claim may have landed since the interpreter read T1.
+SELECT EXISTS (
+    SELECT FROM epic_tasks t JOIN epics e ON e.id = t.epic
+    WHERE t.epic = $1 AND t.seq = 1 AND t.turn = 0 AND t.generation = 0
+      AND (e.paused <> 0 OR e.phase = 'held' OR t.status <> 'open'
+        OR EXISTS (SELECT FROM epic_triggers WHERE epic = $1 AND state = 'pending')
+        OR EXISTS (SELECT FROM epic_turns WHERE epic = $1 AND state = 'running')
+        OR EXISTS (SELECT FROM planner_actions WHERE epic = $1 AND state = 'pending')
+        OR EXISTS (SELECT FROM epic_questions WHERE epic = $1 AND state = 'open'))
+);
+
 -- name: InsertEpicNodeRun :exec
 INSERT INTO epic_node_runs (epic, path, id, node, kind, task, round, state, outcome, loop_round, granted, mark, started, ended, attempt)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)

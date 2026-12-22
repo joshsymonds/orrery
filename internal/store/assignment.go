@@ -182,9 +182,9 @@ func assignmentTask(row ChangeRow, a *enginev1.EngineerAssignment) EpicTaskInput
 	return task
 }
 
-// refreshHeldAssignment gives a held Change's T1 the evidence a revision just
-// agreed. The task has not started, so nothing was observed under the old items.
-func refreshHeldAssignment(
+// refreshUnstartedAssignment keeps an unstarted T1 on the latest agreement,
+// including during a pause. A build fixes the original inputs for recovery.
+func refreshUnstartedAssignment(
 	ctx context.Context,
 	db sqlcgen.DBTX,
 	id string,
@@ -208,8 +208,9 @@ func refreshHeldAssignment(
 		return err
 	}
 	if _, err = db.ExecContext(ctx, `UPDATE epic_tasks SET evidence=$1,additional_evidence=$2
- WHERE epic=$3 AND seq=1 AND turn=0`, item, proofs, id); err != nil {
-		return fmt.Errorf("revise the assignment of held change %s: %w", id, err)
+ WHERE epic=$3 AND seq=1 AND turn=0 AND generation=0 AND status='open'
+ AND NOT EXISTS (SELECT 1 FROM epic_node_runs WHERE epic=$3 AND kind='build' AND task=1)`, item, proofs, id); err != nil {
+		return fmt.Errorf("revise the assignment of change %s: %w", id, err)
 	}
 	return nil
 }

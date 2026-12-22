@@ -854,6 +854,13 @@ func (p pass) startTasks(run store.NodeRun, build workflow.Node, prefix string) 
 			}
 			continue
 		}
+		// An intervention before commissioning gets the first word. Once
+		// built, T1 uses the same recovery path as any other task.
+		if task.DirectAssignment() && task.Generation == 0 &&
+			(p.rows.Pending != 0 || p.rows.Actions != 0 || p.rows.Epic.OpenQuestions != 0 ||
+				slices.ContainsFunc(p.rows.Epic.Turns, turnIsRunning)) {
+			continue
+		}
 		child := store.NodeRun{
 			Path: path, ID: store.NodeRunID(p.rows.Epic.ID, path, run.Round, p.causeOf(task)), Node: build.ID,
 			Kind: kindBuild, Task: task.Seq, Round: run.Round,

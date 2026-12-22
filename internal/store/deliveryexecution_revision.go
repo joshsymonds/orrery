@@ -95,8 +95,8 @@ func (rev executionRevision) project(
 	if err = rev.projectRows(ctx, db, head, prior, next); err != nil {
 		return err
 	}
-	if head.Phase == PhaseHeld && updated.GetAssignment() != nil {
-		return refreshHeldAssignment(ctx, db, head.ID, updated.GetAssignment())
+	if updated.GetAssignment() != nil {
+		return refreshUnstartedAssignment(ctx, db, head.ID, updated.GetAssignment())
 	}
 	return nil
 }

@@ -288,3 +288,67 @@ func TestAssignmentBindsStartedExecution(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectAssignmentInterventionBeforeBuild(t *testing.T) {
+	t.Parallel()
+	s := graphStore(t)
+	request := graphProposal()
+	first := request.Proposed.Changes[0]
+	setLimit := func(seconds int64) {
+		assignChange(t, first, func(spec *enginev1.EpicContract) { spec.Requirements[0].Item.Limit = seconds })
+	}
+	setLimit(60)
+	beginAssigned(t, s, decideGraph(t, s, request).GetPlan())
+	owner := Maker{By: MakerOwner}
+	if err := s.PauseEpic(t.Context(), graphFirstID, owner, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	request.Plan, request.Action, request.Reason = 1, "revise", "Make the check longer"
+	request.Body = strings.ReplaceAll(graphAgreement, "Joined result", "Combined result")
+	setLimit(90)
+	decideGraph(t, s, request)
+	if got := directTask(t, s, graphFirstID, phaseAccepted).Evidence.Limit; got != 90 {
+		t.Errorf("T1 still measures with limit %d, want 90", got)
+	}
+	if err := s.ResumeEpic(t.Context(), graphFirstID, owner, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.KickEpic(t.Context(), graphFirstID, "Check the inputs first", owner, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	// The interpreter could have chosen this start just before the kick.
+	run := NodeRun{ID: "build", Node: "build", Path: "plan/build/T1", Kind: "build", Task: 1}
+	if err := s.StartNodes(t.Context(), graphFirstID, []NodeRun{run}, nil, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	if runs, err := s.NodeRuns(t.Context(), graphFirstID); err != nil || len(runs) != 0 {
+		t.Errorf("stale start raced pending instructions: %+v, %v", runs, err)
+	}
+	turn, err := s.ClaimTurn(t.Context(), graphFirstID, epicCreated())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.CompleteTurn(
+		t.Context(),
+		graphFirstID,
+		turn.Seq,
+		PlannerTurnResult{Outcome: PlanOutcomeComplete},
+		epicCreated(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.StartNodes(t.Context(), graphFirstID, []NodeRun{run}, nil, epicCreated()); err != nil {
+		t.Fatal(err)
+	}
+	if runs, readErr := s.NodeRuns(t.Context(), graphFirstID); readErr != nil || len(runs) != 1 {
+		t.Fatalf("settled intervention did not release the build: %+v, %v", runs, readErr)
+	}
+	request.Plan, request.Version, request.Reason = 2, 2, "New proof after start"
+	request.Body = strings.ReplaceAll(graphAgreement, "Joined result", "Combined response")
+	setLimit(120)
+	decideGraph(t, s, request)
+	row := executionHead(t, s, graphFirstID, phaseAccepted)
+	if row.Requirements[0].Item.Limit != 120 || row.Tasks[0].Evidence.Limit != 90 {
+		t.Error("a revision must update the claim and keep the started task's evidence")
+	}
+}
