@@ -499,7 +499,12 @@ func (c mixedCase) evidence(events []journeys.Event) bool {
 				outcomes = append(outcomes, e.Outcome)
 			}
 		}
-		return slices.Equal(outcomes, []string{"-", ordinaryApproved})
+		want := []string{"-", ordinaryApproved}
+		if c.pinned {
+			// Both mandatory task gate recipes settle before identification.
+			want = slices.Concat([]string{"SUCCEEDED-SUCCEEDED", "SUCCEEDED-SUCCEEDED"}, want)
+		}
+		return slices.Equal(outcomes, want)
 	}
 	want := c.reviews()
 	if c.forged {
@@ -555,6 +560,10 @@ func (c mixedCase) commands(events []journeys.Event) bool {
 		"verifier/orrery": 32,
 	}
 	switch {
+	case c.pinned:
+		// The two gate reports and delivery of all three assertions require
+		// additional evidence reads by the verifier and the Director.
+		want["director/orrery"], want["verifier/git"], want["verifier/orrery"] = 38, 9, 39
 	case c.integrated:
 		want["verifier/git"], want["verifier/orrery"] = 9, 17
 		switch c.stop {

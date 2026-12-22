@@ -136,7 +136,7 @@ func selectCases(proof string, explicit bool) ([]journeys.Scenario, error) {
 	if explicit && proof == "delivery-evidence" {
 		return registry.Select(all, []string{
 			"delivery-comparison", "delivery-comparison-control", "delivery-comparison-forged",
-			"delivery-comparison-preservation", "delivery-comparison-skipped", "delivery-comparison-uncompiled",
+			"delivery-comparison-pinned", "delivery-comparison-preservation", "delivery-comparison-skipped", "delivery-comparison-uncompiled",
 			"delivery-comparison-zero", correctionCase, correctionMovedCase,
 			"delivery-mixed", "delivery-mixed-preservation", "delivery-mixed-corrected",
 			"delivery-mixed-skipped", "delivery-mixed-uncompiled", "delivery-mixed-control", "delivery-mixed-zero",
@@ -348,7 +348,7 @@ func TestDeliveryEvidenceSelection(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, []string{
 		"delivery-comparison", "delivery-comparison-control", "delivery-comparison-corrected",
-		"delivery-comparison-corrected-moved", "delivery-comparison-forged", "delivery-comparison-preservation",
+		"delivery-comparison-corrected-moved", "delivery-comparison-forged", "delivery-comparison-pinned", "delivery-comparison-preservation",
 		"delivery-comparison-skipped", "delivery-comparison-uncompiled", "delivery-comparison-zero",
 		"delivery-mixed", "delivery-mixed-control", "delivery-mixed-corrected", "delivery-mixed-preservation",
 		"delivery-mixed-skipped", "delivery-mixed-uncompiled", "delivery-mixed-zero",

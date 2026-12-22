@@ -140,7 +140,7 @@ func startWith(
 		launches[0].env = append(launches[0].env, opts.controller.Env())
 	}
 	var driver *clock.Driver
-	if files != nil {
+	if files != nil || f != nil {
 		driver, err = clock.NewDriver(runDir, time.Now())
 		if err != nil {
 			return nil, fmt.Errorf("node clock: %w", err)

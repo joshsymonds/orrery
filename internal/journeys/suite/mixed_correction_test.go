@@ -56,6 +56,7 @@ type correctionPrior struct {
 	Step     string `json:"step"`
 	Revision string `json:"revision"`
 	Findings []struct {
+		Index     int    `json:"index"`
 		Duty      string `json:"duty"`
 		Challenge string `json:"challenge"`
 		Finding   string `json:"finding"`
@@ -303,6 +304,21 @@ func (c *comparisonCorrection) correct(
 	if err != nil {
 		return nil, err
 	}
+	var verdict map[string]any
+	if err := json.Unmarshal(answer, &verdict); err != nil {
+		return nil, err
+	}
+	if prior[0].Findings[0].Index != 1 {
+		return nil, errors.New("previous finding lacks a stable index")
+	}
+	verdict["priorFindings"] = []any{map[string]any{
+		"index": 1, "resolved": true, "uncertainties": []string{},
+		"reason": fmt.Sprintf("Receipt %s contains %q. The corrected citation uses that exact line.", pair.After, mixedMeasured),
+	}}
+	answer, err = json.Marshal(verdict)
+	if err != nil {
+		return nil, err
+	}
 	return c.sound.compare(p.brief, answer)
 }
 
@@ -406,15 +422,15 @@ func correctionConversation(events []journeys.Event) bool {
 		})
 }
 
-// correctionBudget is the comparison's own work and what the refusal adds. A release attempt has its own identity, so
-// the blind question is asked again and both release recipes run again. The writer, the six captures, the isolated
+// correctionBudget is the comparison's own work and what the refusal adds. The reviewer sees the prior
+// finding. The contribution is unchanged, so the blind question is reused. The writer, the six captures, the isolated
 // reproductions and the package gate are not repeated. A moved target costs one integrator and the merge's own gate.
 func correctionBudget(moved bool) (work, tests map[string]int) {
 	work, tests = mixedCase{integrated: true}.budget()
 	work["start/planner"], work["prompt/planner"] = 1, 1
 	work["prompt/director"] += 2
-	work["start/verifier"] += 2
-	work["prompt/verifier"] += 2
+	work["start/verifier"]++
+	work["prompt/verifier"]++
 	work["gate/recipe-run"] += 2
 	work["gate/recipe-discovery"] += 4
 	tests["recipe"] += 2
@@ -426,11 +442,11 @@ func correctionBudget(moved bool) (work, tests map[string]int) {
 	return work, tests
 }
 
-// correctionCommands counts peer tool starts. The second identification and review read as much as the first.
+// correctionCommands counts peer tool starts. The second review reads Git again, excluding the three blind identification reads.
 func correctionCommands(moved bool) map[string]int {
 	want := map[string]int{
 		"director/orrery": 29, "director/tee": 1, "implementer/git": 6, "implementer/tee": 2,
-		"verifier/git": 2 * 9, "verifier/orrery": 2 * 17,
+		"verifier/git": 3 + 2*6, "verifier/orrery": 2 * 17,
 	}
 	if moved {
 		// The merge takes four, and its reviewer reads what it added.
