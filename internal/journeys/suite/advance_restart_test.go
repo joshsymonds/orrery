@@ -165,7 +165,9 @@ func interruptAdvance(ctx context.Context, rt *runtime, rec journeys.Recorder, c
 	return rt.Restart(ctx, "daemon")
 }
 
-func advanceRestart(sc journeys.Scenario, rt *runtime) journeys.Scenario {
+func advanceRestart() journeys.Scenario {
+	u := upstreamDelivery(neighbor(false))
+	sc, rt := u.withHistory(), u.rt
 	sc.Name = "delivery-upstream-restart"
 	sc.Required = append(slices.Clone(sc.Required), "advance-recovered")
 	actor, verdict := sc.Actor, sc.Verdict

@@ -65,7 +65,10 @@ func upstreamDelivery(n neighborChange) *upstream {
 }
 
 func deliveryUpstream() journeys.Scenario {
-	u := upstreamDelivery(neighbor(false))
+	return upstreamDelivery(neighbor(false)).withHistory()
+}
+
+func (u *upstream) withHistory() journeys.Scenario {
 	sc := u.scenario()
 	setup := sc.Setup
 	sc.Setup = func(ctx context.Context, rec journeys.Recorder) error {
