@@ -157,6 +157,31 @@ The Director commissioned the Engineer directly. Two real joined worker processe
 
 Explicit Change labels keep the placement restriction. A contributor can request a member through normal placement and inherit the assignment for admission, pause and budget. Workspaces and transfer still have to be arranged by the Engineer. The controller checks open descendants before handoff and restores only those whose Engineer has not ended. The lookup follows indexed caller links without reading other steps’ prompts, results or verdicts.
 
+### Concurrent acceptance run
+
+At `c5c8d01ec`, all 20 selected Journeys passed all 294 checks in 122 seconds on Vermissian. Three worlds could run at once under a shared six-core quota and 11 GiB memory cap. The four Warden starts were required, two for `fleet-contention` and two for `fleet-remote-only`. No other Journey woke Warden. The original zero measurement stopped publication and drained in 0.37 seconds. The five defective comparison inputs also stopped publication. Existing work, interruption, target movement and corrections passed. The run did not establish why the original daemon failed to drain.
+
+| Through combined fulfillment | Starts | Prompt bytes | Discoveries | Recipe runs | Go invocations |
+|---|---:|---:|---:|---:|---:|
+| Existing candidate | 2 | 17,413 | 12 | 4 | 9 |
+| Direct with supporting comparisons | 4 | 33,058 | 12 | 4 | 12 |
+| Two contributors in independent clones | 5 | 25,612 | 12 | 4 | 9 |
+| Integrated comparisons with mandatory task gates | 6 | 44,820 | 16 | 6 | 16 |
+| Corrected review | 6 | 81,522 | 16 | 6 | 14 |
+| Corrected review after target moved | 7 | 89,068 | 16 | 6 | 15 |
+
+The peers supply deterministic model responses. The numbers measure the work requested by the controller. They do not predict subscription latency, cache hits or model judgment quality. From the development shell, retain the reports and check the selection size as well as the exit code.
+
+```sh
+export ORRERY_JOURNEY_OUTPUT="$(mktemp -d)"
+ORRERY_JOURNEY_PROOF=all go test -timeout 20m -parallel=3 -v -count=1 \
+  -run '^TestJourneys$/^(delivery-comparison(-control|-preservation|-forged|-uncompiled|-zero|-skipped|-pinned|-corrected|-corrected-moved)?|delivery-mixed-zero|delivery-paired-delegated|delivery-existing|ordinary-(restart|skip|refusal)|fleet-(work|contention|remote-only|join))$' \
+  ./internal/journeys/suite
+jq -se 'length == 20 and all(.[]; .Passed and all(.Checks[]; .Pass))' "$ORRERY_JOURNEY_OUTPUT"/*.json
+```
+
+The reader passed `just preflight d7af66185` and the affected tests in the controller, store, engine host, policy, tools, kinds, clock and Journey packages. The follow-up branch `work/delivery-core-activate` changes only the project opt-in and its test. The policy test first failed against the unmodified file and then passed against the opt-in along with the whole check inventory, stage and Android input tests. Run the reader first. After confirming the readers, enable the project setting for new pins. No activation edits an existing pin or clears delivery history.
+
 ### What still needs work
 
 * The Director guide and smoke path commission an Engineer directly. Work without an assignment still invokes planning. Existing task records, split and dependency operations, exceptional rulings and required project policies have active consumers. The controller can still orchestrate split work. Delegation now covers concurrent members with provisioned paths. Work across physical machines with separate filesystems requires a reachable Git transport and its own observation.
