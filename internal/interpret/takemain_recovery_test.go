@@ -62,6 +62,9 @@ func (cutStore) DesignConversation(context.Context, string) (string, error) { re
 // TakeMainProof returns the registration the stages hold, as the store reads it.
 func (s cutStore) TakeMainProof(_ context.Context, spec proof.ActivationSpec) (proof.ActivationSpec, error) {
 	held := s.stages.spec
+	if s.stages.lost {
+		return proof.ActivationSpec{}, proof.ErrStale
+	}
 	if held.Node != spec.Node || held.Attempt != spec.Attempt || held.Candidate != spec.Candidate {
 		return proof.ActivationSpec{}, proof.ErrStale
 	}
@@ -78,6 +81,11 @@ type frozenStages struct {
 	refused  int
 	prepared int
 	failed   bool
+	waiting  bool
+	// lost makes the recorded registration one the current authority no longer matches.
+	lost bool
+	// inspect, when set, ends each inspection of the recorded proof with its error.
+	inspect func() error
 }
 
 func newFrozenStages(t *testing.T, w takeWorld) *frozenStages {
@@ -120,6 +128,14 @@ func (f *frozenStages) InspectDelivery(
 ) ([]proof.StageProgress, error) {
 	if activation != f.key.Activation {
 		return nil, proof.ErrStale
+	}
+	if f.inspect != nil {
+		return nil, f.inspect()
+	}
+	if f.waiting {
+		return []proof.StageProgress{{
+			Key: f.key, Obligation: "regression", Revision: 1, Disposition: proof.Outstanding,
+		}}, nil
 	}
 	outcome := v1.ProofRecord_OUTCOME_SUCCEEDED
 	if f.failed {
@@ -359,20 +375,136 @@ func TestTakeMainRecoversWithItsRecordedProof(t *testing.T) {
 	}
 }
 
+// recovery runs one pass and its drives, and reports whether the pass gave the planner its turn.
+func (w cutWorld) recovery() bool {
+	w.t.Helper()
+	walked := w.runner.walkFlow(w.t.Context(), epicOf(w.t, w.s), integrateFlow())
+	waitDrives(w.runner)
+	return walked.planTurn
+}
+
+// sibling accepts another task, which changes the inputs the merge's attempt would register now.
+func (w cutWorld) sibling(task int64, path string) {
+	w.t.Helper()
+	w.accept(task, w.stored, w.commit(w.stored, path, "more\n"))
+}
+
+// requireOpen fails unless the run is still open at the merge with neither base moved and no effect repeated.
+func (w cutWorld) requireOpen() {
+	w.t.Helper()
+	run, epic := w.took(), epicOf(w.t, w.s)
+	if run.State != store.NodeRunning || epic.StoredBase != w.stored || epic.Base != w.base {
+		w.t.Fatalf("run %+v, base %s and stored base %s, want no end without proof", run, epic.Base, epic.StoredBase)
+	}
+	if got := w.effects(w.merge); !reflect.DeepEqual(got, w.before) {
+		w.t.Errorf("effects = %+v, want none repeated from %+v", got, w.before)
+	}
+}
+
+// refusalRead claims the planner's turn and returns the one cause it reads that names the merge.
+func (w cutWorld) refusalRead() string {
+	w.t.Helper()
+	turn, err := w.s.ClaimTurn(w.t.Context(), runEpic, runClock())
+	if err != nil {
+		w.t.Fatalf("ClaimTurn: %v", err)
+	}
+	triggers, err := w.s.TurnTriggers(w.t.Context(), runEpic, turn.Seq)
+	if err != nil {
+		w.t.Fatalf("TurnTriggers: %v", err)
+	}
+	var told []string
+	for _, trigger := range triggers {
+		if strings.Contains(trigger.Cause, w.merge) {
+			told = append(told, trigger.Cause)
+		}
+	}
+	if len(told) != 1 {
+		w.t.Fatalf("the planner's triggers = %+v, want one that names the merge", triggers)
+	}
+	return told[0]
+}
+
 // TestTakeMainRecoveryRefusesFailedRecordedProof: a branch at the merge is no proof. When the recorded proof does not
-// hold, the bases stay and nothing says the merge ended.
+// hold, the run stays open and the bases stay. The planner is woken once with why, across passes and controllers, and
+// gets its turn beside the open run. Proof that holds again ends the run.
 func TestTakeMainRecoveryRefusesFailedRecordedProof(t *testing.T) {
 	t.Parallel()
-	w := provedCut(t)
-	w.stages.failed = true
-	w.accept(3, w.stored, w.commit(w.stored, "c.go", "three\n"))
-	w.runner.passDrivesOf(t.Context(), epicOf(t, w.s))
-	if !strings.Contains(w.logs.String(), "without passing proof") {
-		t.Errorf("log = %q, want the recorded proof named as not passing", w.logs)
+	for _, tc := range []struct {
+		name, cause          string
+		failed, lost, change bool
+	}{
+		{name: "failed after a sibling changed the inputs", cause: "unsuccessful evidence", failed: true, change: true},
+		{name: "failed with the same inputs", cause: "unsuccessful evidence", failed: true},
+		{name: "no live registration", cause: proof.ErrStale.Error(), lost: true, change: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := provedCut(t)
+			w.stages.failed, w.stages.lost = tc.failed, tc.lost
+			if tc.change {
+				w.sibling(3, "c.go")
+			}
+			pending := w.pending()
+			w.recovery()
+			w.requireOpen()
+			if got := w.pending(); got != pending+1 {
+				t.Fatalf("pending triggers = %d, want %d: the refusal wakes the planner", got, pending+1)
+			}
+			restartTake(&w.takeWorld, cutStore{Store: w.s, stages: w.stages})
+			if !w.recovery() {
+				t.Error("the open run kept the planner from its turn")
+			}
+			told := w.refusalRead()
+			for _, want := range []string{
+				takePath, "attempt 0", integrateBranch, w.stored, tc.cause, "request_plan_review",
+			} {
+				if !strings.Contains(told, want) {
+					t.Errorf("cause = %q, want it to hold %q", told, want)
+				}
+			}
+			w.recovery()
+			w.requireOpen()
+			if got := w.pending(); got != 0 {
+				t.Errorf("pending triggers = %d after the planner read the refusal, want no repeat", got)
+			}
+			w.stages.failed, w.stages.lost = false, false
+			w.recovery()
+			w.requireRecovered()
+		})
 	}
-	epic := epicOf(t, w.s)
-	if run := w.took(); run.State != store.NodeRunning || epic.StoredBase != w.stored || epic.Base != w.base {
-		t.Errorf("run %+v, base %s and stored base %s, want no end without proof", run, epic.Base, epic.StoredBase)
+}
+
+// TestTakeMainRecoveryWaitsQuietly: proof still being judged, a service that cannot answer and inputs that moved during
+// the inspection refuse nothing. The run stays open for a later pass and the planner is not woken.
+func TestTakeMainRecoveryWaitsQuietly(t *testing.T) {
+	t.Parallel()
+	for name, hold := range map[string]func(w cutWorld){
+		"proof outstanding":   func(w cutWorld) { w.stages.waiting = true },
+		"service unavailable": func(w cutWorld) { w.stages.inspect = func() error { return proof.ErrUnavailable } },
+		"inputs moved": func(w cutWorld) {
+			w.stages.inspect = func() error {
+				w.sibling(4, "d.go")
+				return proof.ErrStale
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := provedCut(t)
+			w.sibling(3, "c.go")
+			hold(w)
+			pending := w.pending()
+			if w.recovery() {
+				t.Error("the pass gave the planner a turn for a wait")
+			}
+			w.requireOpen()
+			if got := w.pending(); got != pending {
+				t.Errorf("pending triggers = %d, want %d", got, pending)
+			}
+			w.stages.waiting, w.stages.inspect = false, nil
+			w.recovery()
+			w.requireRecovered()
+		})
 	}
 }
 
