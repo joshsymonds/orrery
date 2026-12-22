@@ -62,24 +62,57 @@ type ReleaseEpicReview struct {
 	Verdict  string `json:"verdict"`
 }
 
-// ReleaseBrief is the compact, host-read context of one release review: the agreement revisions, the agreed
-// Requirements, the candidate and the bases it is compared against, the destination and its effects, the authority,
-// the retained before and after evidence, and each check the selection skipped before any diff existed. The reviewer
-// reads anything else, including the paths the diff changes, through its tools. A brief with no skips omits them, and
-// its prompt carries no skip instruction.
+// ReleaseFinding is one result an earlier release review left unresolved: a blocking challenge under its duty, or what
+// kept a claim from a clean success.
+type ReleaseFinding struct {
+	Duty      string `json:"duty,omitempty"`
+	Challenge string `json:"challenge,omitempty"`
+	Finding   string `json:"finding"`
+}
+
+// ReleasePriorReview attributes unresolved findings to the earlier review step and the candidate it judged.
+type ReleasePriorReview struct {
+	Step     string           `json:"step"`
+	Revision string           `json:"revision"`
+	Findings []ReleaseFinding `json:"findings"`
+}
+
+// PriorReleaseReview reads what the completed release review step left unresolved, and reports whether it left anything.
+func PriorReleaseReview(step store.StepRow) (ReleasePriorReview, bool) {
+	prior := ReleasePriorReview{Step: step.ID, Revision: step.Revision}
+	var answer releaseAnswer
+	if err := json.Unmarshal([]byte(step.Result), &answer); err != nil {
+		prior.Findings = []ReleaseFinding{{Finding: "The stored review cannot be read: " + err.Error()}}
+		return prior, true
+	}
+	for _, ch := range answer.Challenges {
+		if ch.Blocking {
+			prior.Findings = append(prior.Findings,
+				ReleaseFinding{Duty: ch.Duty, Challenge: ch.Challenge, Finding: ch.Finding})
+		}
+	}
+	for _, claim := range answer.Claims {
+		// A blocking challenge already states why the claims it names stay open.
+		if text := claim.unresolved(); text != "" && !answer.blocks(claim.Index) {
+			prior.Findings = append(prior.Findings, ReleaseFinding{Finding: text})
+		}
+	}
+	return prior, len(prior.Findings) > 0
+}
+
+// ReleaseBrief is the compact, host-read context of one release review, encoded in reading order. The agreement, the
+// candidate with its destination and the duties come first, so the reviewer can derive its challenges from them. What
+// earlier reviews found, the Change's own approach and skips, and the retained evidence follow. The reviewer reads
+// anything else through its tools. An absent optional part is omitted, along with its instruction.
 type ReleaseBrief struct {
-	EpicReviews   []ReleaseEpicReview  `json:"epicReviews,omitempty"`
-	GateOutput    string               `json:"gateOutput,omitempty"`
-	Duties        []ReleaseDuty        `json:"duties"`
-	Intent        string               `json:"intent"`
-	Approach      string               `json:"approach"`
-	Exclusions    []string             `json:"exclusions"`
 	Design        string               `json:"design"`
 	Contract      string               `json:"contract"`
 	Original      string               `json:"original"`
 	Effective     string               `json:"effective"`
 	Authorized    string               `json:"authorized"`
 	Requirements  []ReleaseRequirement `json:"requirements"`
+	Intent        string               `json:"intent"`
+	Exclusions    []string             `json:"exclusions"`
 	Change        string               `json:"change"`
 	Repository    string               `json:"repository"`
 	Candidate     string               `json:"candidate"`
@@ -91,8 +124,13 @@ type ReleaseBrief struct {
 	Steps         []ReleaseStep        `json:"steps"`
 	Authority     string               `json:"authority"`
 	Director      string               `json:"director"`
-	BeforeAfter   string               `json:"beforeAfter"`
+	Duties        []ReleaseDuty        `json:"duties"`
+	PriorReviews  []ReleasePriorReview `json:"priorReviews,omitempty"`
+	EpicReviews   []ReleaseEpicReview  `json:"epicReviews,omitempty"`
+	Approach      string               `json:"approach"`
 	Skips         []kinds.PlannedSkip  `json:"skips,omitempty"`
+	GateOutput    string               `json:"gateOutput,omitempty"`
+	BeforeAfter   string               `json:"beforeAfter"`
 }
 
 // releaseReviewMarker opens the instruction of every integrated release review prompt.
@@ -107,19 +145,27 @@ const releasePriority = `Owner (2026-12-17): "We should only test deltas that we
 	`Retain required independence and an explicit verdict for each obligation."`
 
 const releaseInstruction = releaseReviewMarker + " You are the fresh independent reviewer of this release " +
-	"candidate and the verifier of every release claim below, in one read-only session. " +
-	"Before reading the writer's explanation, derive challenges from the accepted agreement in Release. " +
+	"candidate and the verifier of every release claim below, in one read-only investigation of conformance, " +
+	"security, performance, and reliability and engineering quality. " +
+	"Start from the accepted agreement in Release and derive the challenges that would expose a broken promise. " +
+	"Only then read approach and beforeAfter, which include the authors' accounts, and test those accounts. " +
 	"Inspect the actual diff this publication makes at its destination, from origin to candidate, and the whole " +
 	"Change from agreementBase to candidate, with git in this workspace. Check the release steps, their targets and " +
-	"undo, and the retained beforeAfter evidence. Read the cited records, including each named test's outputs, with " +
-	"proof_get at the pinned snapshot, and gather any further evidence you need with your read-only tools. " +
-	"Release duties are every reviewer responsibility this one review carries; check each duty's must, mustNot and " +
-	"prompt. Return challenges from every source: agreement, risk (missing, unsafe, brittle or operationally " +
-	"expensive behavior), destination and before-after, each with your finding and the one duty it answers, and " +
-	"answer every duty with at least one challenge. Mark a challenge blocking only when it must " +
-	"stop this release, and list in its claims every claim index it affects. Each claim a blocking challenge names " +
-	"must carry that finding in reviewUncertainties or a non-SUCCEEDED assertion. Give non-blocking caveats in " +
+	"undo. Read the cited records, including each named test's outputs, with proof_get at the pinned snapshot, and " +
+	"gather any further evidence you need with your read-only tools. " +
+	"Release duties are every responsibility this review carries, including required specialists. Check each " +
+	"duty's must, mustNot and prompt, and answer it with at least one challenge. Return challenges from every " +
+	"source: agreement, risk (missing, unsafe, brittle or operationally expensive behavior), destination and " +
+	"before-after. In each finding cite the code, record or output that shows it. Mark a challenge blocking only " +
+	"when it must stop this release, and list in its claims every claim index it affects. Each claim a blocking " +
+	"challenge names must carry that finding in reviewUncertainties or a non-SUCCEEDED assertion. Give non-blocking caveats in " +
 	"findings. Explain your overall release decision in reason. Return exactly one entry per claim index. For each claim: "
+
+// releasePriorInstruction is given only to a review whose Change has unresolved findings from an earlier one.
+const releasePriorInstruction = "The priorReviews field holds what earlier independent reviews of this Change left " +
+	"unresolved, each on the revision it judged. After deriving your own challenges, check every finding against this " +
+	"candidate and the effective agreement, along with the interactions its correction affects. Report the result in a " +
+	"challenge naming the earlier step. A finding that still stands blocks the claims it affects."
 
 // releaseSkipInstruction is given only to a review whose brief has skips.
 const releaseSkipInstruction = "The skips field lists checks and the reasons they were omitted " +
@@ -253,6 +299,9 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 		releaseInstruction,
 		assessInstruction,
 	)
+	if len(brief.PriorReviews) > 0 {
+		b.WriteString(releasePriorInstruction + "\n")
+	}
 	if len(brief.EpicReviews) > 0 {
 		b.WriteString(
 			"Each epicReviews entry names a specialist duty and the step that passed it on this candidate. Challenge any gap you find.\n",
@@ -367,6 +416,21 @@ func (got releaseClaimAnswer) answer() proofAnswer {
 		ExecutionReason: got.ExecutionReason, AssertionReason: got.AssertionReason,
 		ReviewUncertainties: got.ReviewUncertainties,
 	}
+}
+
+// unresolved gives what kept this claim from a clean success, or "" for a clean one.
+func (got releaseClaimAnswer) unresolved() string {
+	var open []string
+	for _, part := range []struct{ name, outcome, reason string }{
+		{"applicability", got.Action, got.Reason},
+		{"execution", got.Execution, got.ExecutionReason},
+		{"assertion", got.Assertion, got.AssertionReason},
+	} {
+		if part.outcome != successOutcome {
+			open = append(open, fmt.Sprintf("%s %s: %s", part.name, part.outcome, part.reason))
+		}
+	}
+	return strings.Join(slices.Concat(open, got.ReviewUncertainties), "; ")
 }
 
 type releaseAnswer struct {

@@ -63,10 +63,34 @@ func (r *releaseReview) JudgeRelease(
 	if err != nil {
 		return nil, err
 	}
-	m.Start.Role = "release-reviewer"
-	m.Start.Purpose = "Review the integrated release candidate and judge every release claim."
+	m.Start = reviewerStart(m.Start, spec)
 	defer r.stages.driver.Runs.LogProofTime(spec.Change, "release review", key.Key(), time.Now())
 	return r.judge(ctx, spec, brief, claims, m.ReviewRelease)
+}
+
+const releaseReviewerRole = "release-reviewer"
+
+// reviewerStart labels the review with its release node, as every other step of a release is, so the flow a later
+// review reads holds what this one found.
+func reviewerStart(start enginehost.StepStart, spec proof.ActivationSpec) enginehost.StepStart {
+	start.Role, start.Task = releaseReviewerRole, spec.Node
+	start.Purpose = "Review the integrated release candidate and judge every release claim."
+	return start
+}
+
+// priorReviews returns the unresolved findings of the Change's completed release reviews, in the order they started.
+// The next reviewer judges whether each still stands on its candidate.
+func priorReviews(steps []store.StepRow) []enginehost.ReleasePriorReview {
+	var prior []enginehost.ReleasePriorReview
+	for _, step := range steps {
+		if step.Role != releaseReviewerRole || !step.ReadOnly || step.End != "done" {
+			continue
+		}
+		if review, open := enginehost.PriorReleaseReview(step); open {
+			prior = append(prior, review)
+		}
+	}
+	return prior
 }
 
 // releaseReviewer runs one integrated review of a brief and its claims: enginehost.ProofModel.ReviewRelease.
@@ -374,6 +398,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		BeforeAfter:   releaseBeforeAfter(spec.Candidate, now, evidence, witness),
 		Skips:         skips,
 		Duties:        releaseDuties(attempt.Epic.Reviewers, attempt.Epic.Exclusions, now.epicReviews),
+		PriorReviews:  priorReviews(attempt.Steps),
 		EpicReviews:   now.epicReviews,
 		GateOutput:    now.gateOutput,
 		Intent:        attempt.Epic.Intent,
@@ -447,8 +472,9 @@ func releaseBeforeAfter(candidate string, now releaseLive, evidence, witness str
 	return b.String()
 }
 
-// integratedDuties are the responsibilities the integrated release review always carries, whatever the roster
-// enables. Any additional pinned obligations are joined by releaseDuties.
+// integratedDuties are the four dimensions of independent acceptance and publication safety, which one review always
+// carries whatever the roster enables. The assurance duty covers reliability and engineering quality. Any additional
+// pinned obligations are joined by releaseDuties.
 func integratedDuties() []enginehost.ReleaseDuty {
 	return []enginehost.ReleaseDuty{
 		{
@@ -480,6 +506,8 @@ func integratedDuties() []enginehost.ReleaseDuty {
 					"passing on the candidate, and those tests would fail if the behavior they cover were removed.",
 			},
 			MustNot: []string{
+				"The candidate loses work, repeats an effect or leaves inconsistent state when it is interrupted, " +
+					"retried, reordered or run concurrently.",
 				"The candidate breaks an existing consumer of the behavior it changes, weakens a check that judges " +
 					"it, or leaves it brittle or hard to maintain.",
 			},
