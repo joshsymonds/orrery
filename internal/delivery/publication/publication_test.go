@@ -21,6 +21,12 @@ import (
 // helperEnv holds the destination that TestHelperProcess publishes when the test binary re-runs as a controller.
 const helperEnv = "ORRERY_PUBLICATION_TEST_TARGET"
 
+// Where a controller that TestHelperProcess runs is killed.
+const (
+	diesInstalled = "after the replacement"
+	diesStaged    = "before the replacement"
+)
+
 const (
 	listOne = "#!/bin/sh\necho \"[${1:-null}]\"\n"
 	listTwo = "#!/bin/sh\necho \"[$1]\"\n"
@@ -93,8 +99,8 @@ func (p *project) loose(t *testing.T, spec string) string {
 	return filepath.Join(p.repo, ".git", "objects", id[:2], id[2:])
 }
 
-// interceptStaging puts a git first on PATH that runs script instead of git once a publication has begun to write
-// beside the destination. Every other call reaches the real git.
+// interceptStaging puts a git first on PATH that runs script before git from the second time the artifact's content is
+// read, which is when a publication writes it beside the destination. Every other call only reaches the real git.
 func (p *project) interceptStaging(t *testing.T, script string) {
 	t.Helper()
 	git, err := exec.LookPath("git")
@@ -107,7 +113,7 @@ func (p *project) interceptStaging(t *testing.T, script string) {
 	}
 	write(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
 real='%s' installed='%s' root='%s'
-if ls "$installed"/.orrery-publication-* >/dev/null 2>&1; then
+if [ "$3 $4" = "cat-file blob" ] && ! mkdir "$root/read" 2>/dev/null; then
 %s
 fi
 exec "$real" "$@"
@@ -334,28 +340,39 @@ func TestSameSizeDifferentContentIsNotConfirmed(t *testing.T) {
 }
 
 // TestHelperProcess is not a test. The restart tests re-run the test binary with helperEnv set, as a controller that
-// installs that target and is killed before it can report the receipt.
+// installs that target and is killed before it can report the receipt, or before it replaces the destination.
 func TestHelperProcess(t *testing.T) {
 	fields := strings.Split(os.Getenv(helperEnv), "\n")
-	if len(fields) != 4 {
+	if len(fields) != 5 {
 		return
 	}
 	target := Target{Repository: fields[0], Revision: fields[1], Artifact: fields[2], Destination: fields[3]}
+	die := func() {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+			t.Fatal(err)
+		}
+		select {}
+	}
+	if fields[4] == diesStaged {
+		_, err := target.install(t.Context(), func(int, string, int, string, uint) error {
+			die()
+			return nil
+		})
+		t.Fatal(err)
+	}
 	if _, err := target.Install(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	select {}
+	die()
 }
 
-// controller starts another process that installs target. The channel closes once the process has ended.
-func controller(t *testing.T, target Target) (*exec.Cmd, <-chan struct{}) {
+// controller starts another process that installs target and dies where dies says. The channel closes once the process
+// has ended.
+func controller(t *testing.T, target Target, dies string) (*exec.Cmd, <-chan struct{}) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHelperProcess$")
 	cmd.Env = append(os.Environ(), helperEnv+"="+
-		strings.Join([]string{target.Repository, target.Revision, target.Artifact, target.Destination}, "\n"))
+		strings.Join([]string{target.Repository, target.Revision, target.Artifact, target.Destination, dies}, "\n"))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +395,7 @@ func wantKilled(t *testing.T, cmd *exec.Cmd, ended <-chan struct{}) {
 func TestRestartAfterALostReplyConfirmsWithoutRepeating(t *testing.T) {
 	p := newProject(t)
 	target := p.target(p.one)
-	cmd, ended := controller(t, target)
+	cmd, ended := controller(t, target, diesInstalled)
 	wantKilled(t, cmd, ended)
 
 	before := tree(t, p.installed)
@@ -395,7 +412,7 @@ func TestRestartAfterACrashBeforeTheEffectInstallsOnce(t *testing.T) {
 	write(t, target.Destination, listOne, 0o700)
 	path := os.Getenv("PATH")
 	wait := p.holdStaging(t)
-	cmd, ended := controller(t, target)
+	cmd, ended := controller(t, target, diesInstalled)
 	wait(ended)
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -403,9 +420,8 @@ func TestRestartAfterACrashBeforeTheEffectInstallsOnce(t *testing.T) {
 	wantKilled(t, cmd, ended)
 	t.Setenv("PATH", path)
 
-	if got, err := os.ReadFile(target.Destination); err != nil || string(got) != listOne {
-		t.Fatalf("after the crash the destination holds %q, error %v", got, err)
-	}
+	// Half-written content never has a name, since nothing could tell it from another's file.
+	wantInstalled(t, p, listOne)
 	got, err := target.Inspect(t.Context())
 	wantReceipt(t, got, err, Receipt{Digest: digestOf(listTwo)})
 	got, err = target.Install(t.Context())
@@ -454,9 +470,11 @@ func TestCancelAfterTheContentIsWrittenLeavesTheDestination(t *testing.T) {
 	p := newProject(t)
 	target := p.target(p.two)
 	write(t, target.Destination, listOne, 0o700)
+	p.interceptStaging(t, `"$real" "$@" && touch "$root/written"
+exit`)
 	got, err := target.Install(lateCancel{Context: t.Context(), ended: func() bool {
-		info, statErr := os.Stat(filepath.Join(p.installed, stagingName("list")))
-		return statErr == nil && info.Size() == int64(len(listTwo))
+		_, statErr := os.Stat(filepath.Join(p.root, "written"))
+		return statErr == nil
 	}})
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrUncertain) ||
 		got != (Receipt{Digest: digestOf(listTwo)}) {
@@ -499,7 +517,7 @@ func TestInstallRefusesWhileAnotherIsUnderWay(t *testing.T) {
 	p := newProject(t)
 	path := os.Getenv("PATH")
 	wait := p.holdStaging(t)
-	cmd, ended := controller(t, p.target(p.one))
+	cmd, ended := controller(t, p.target(p.one), diesInstalled)
 	wait(ended)
 	t.Setenv("PATH", path)
 
@@ -517,6 +535,254 @@ func TestInstallRefusesWhileAnotherIsUnderWay(t *testing.T) {
 	for _, changed := range []bool{true, false} {
 		got, err = p.target(p.two).Install(t.Context())
 		wantReceipt(t, got, err, Receipt{Digest: digestOf(listTwo), Confirmed: true, Changed: changed})
+	}
+	wantInstalled(t, p, listTwo)
+}
+
+// stagingName returns the name that installing target writes under before the replacement, learned by installing it in
+// a directory of its own.
+func (p *project) stagingName(t *testing.T, target Target) string {
+	t.Helper()
+	dir := filepath.Join(p.root, "rehearsal")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target.Destination = filepath.Join(dir, filepath.Base(target.Destination))
+	var name string
+	_, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string, flags uint) error {
+		name = from
+		return unix.Renameat2(fromDir, from, toDir, to, flags)
+	})
+	if err != nil || name == "" {
+		t.Fatalf("staged under %q, error %v", name, err)
+	}
+	return name
+}
+
+func TestInstallKeepsAnothersFileAtItsStagingName(t *testing.T) {
+	file := func(content string, mode fs.FileMode) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			t.Helper()
+			write(t, path, content, mode)
+		}
+	}
+	for name, create := range map[string]func(t *testing.T, path string){
+		"notes":                  file("mine\n", 0o600),
+		"an empty file":          file("", 0o600),
+		"part of the program":    file(listTwo[:len(listTwo)/2], 0o600),
+		"another program":        file(listOne, 0o755),
+		"a file it may not read": file("mine\n", 0),
+		"a directory": func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a symlink to the program": func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.Symlink("../repo/bin/list", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a pipe": func(t *testing.T, path string) {
+			t.Helper()
+			if err := unix.Mkfifo(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newProject(t)
+			target := p.target(p.two)
+			foreign := filepath.Join(p.installed, p.stagingName(t, target))
+			create(t, foreign)
+			before := tree(t, p.installed)[foreign]
+			for _, changed := range []bool{true, false} {
+				got, err := target.Install(t.Context())
+				if want := (Receipt{Digest: digestOf(listTwo), Confirmed: true, Changed: changed}); err != nil ||
+					got != want {
+					t.Errorf("got receipt %+v, error %v; want %+v", got, err, want)
+				}
+				after := tree(t, p.installed)
+				if after[foreign] != before {
+					t.Errorf("another's file changed from %q to %q", before, after[foreign])
+				}
+				if len(after) != len([]string{p.installed, foreign, target.Destination}) {
+					t.Errorf("the directory holds %v", after)
+				}
+			}
+			if got, err := os.ReadFile(target.Destination); err != nil || string(got) != listTwo {
+				t.Errorf("installed %q, error %v", got, err)
+			}
+		})
+	}
+}
+
+func TestAFailedInstallKeepsAnothersFileThatTookItsStagingName(t *testing.T) {
+	p := newProject(t)
+	target := p.target(p.two)
+	write(t, target.Destination, listOne, 0o700)
+	lost := errors.New("reply lost")
+	var foreign string
+	got, err := target.install(t.Context(), func(_ int, from string, _ int, _ string, _ uint) error {
+		foreign = filepath.Join(p.installed, from)
+		write(t, filepath.Join(p.root, "new"), "mine\n", 0o600)
+		return errors.Join(lost, os.Rename(filepath.Join(p.root, "new"), foreign))
+	})
+	if !errors.Is(err, lost) || errors.Is(err, ErrUncertain) || got != (Receipt{Digest: digestOf(listTwo)}) {
+		t.Errorf("got receipt %+v, error %v; want a certain failure", got, err)
+	}
+	if held, readErr := os.ReadFile(foreign); readErr != nil || string(held) != "mine\n" {
+		t.Errorf("another's file holds %q, error %v", held, readErr)
+	}
+	if held, readErr := os.ReadFile(target.Destination); readErr != nil || string(held) != listOne {
+		t.Errorf("the destination holds %q, error %v", held, readErr)
+	}
+}
+
+func TestInstallKeepsAFileCreatedJustBeforeItsReplacement(t *testing.T) {
+	p := newProject(t)
+	target := p.target(p.two)
+	got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string, flags uint) error {
+		write(t, target.Destination, "mine\n", 0o600)
+		return unix.Renameat2(fromDir, from, toDir, to, flags)
+	})
+	if err == nil || errors.Is(err, ErrUncertain) || got != (Receipt{Digest: digestOf(listTwo)}) {
+		t.Errorf("got receipt %+v, error %v; want a refusal that changed nothing", got, err)
+	}
+	wantInstalled(t, p, "mine\n")
+}
+
+// crashStaged kills a controller that has written target's content beside the destination and not yet replaced it. It
+// returns the path of what the controller left.
+func (p *project) crashStaged(t *testing.T, target Target) string {
+	t.Helper()
+	cmd, ended := controller(t, target, diesStaged)
+	wantKilled(t, cmd, ended)
+	left, err := filepath.Glob(filepath.Join(p.installed, ".orrery-publication-*"))
+	if err != nil || len(left) != 1 {
+		t.Fatalf("the crash left %v, error %v; want one staged file", left, err)
+	}
+	return left[0]
+}
+
+func TestTheNextInstallRemovesWhatACrashLeft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		next    func(p *project) string
+		content string
+		changed bool
+	}{
+		"retried":               {func(p *project) string { return p.two }, listTwo, true},
+		"already as authorized": {func(p *project) string { return p.one }, listOne, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newProject(t)
+			write(t, filepath.Join(p.installed, "list"), listOne, 0o700)
+			p.crashStaged(t, p.target(p.two))
+			got, err := p.target(tc.next(p)).Install(t.Context())
+			wantReceipt(t, got, err, Receipt{Digest: digestOf(tc.content), Confirmed: true, Changed: tc.changed})
+			wantInstalled(t, p, tc.content)
+		})
+	}
+	t.Run("superseded", func(t *testing.T) {
+		p := newProject(t)
+		p.crashStaged(t, p.target(p.two))
+		got, err := p.target(p.one).Install(t.Context())
+		wantReceipt(t, got, err, Receipt{Digest: digestOf(listOne), Confirmed: true, Changed: true})
+		wantInstalled(t, p, listOne)
+	})
+}
+
+func TestTheNextInstallKeepsWhatIsNotItsOwn(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, p *project, left string) (kept string){
+		"another edited what a crash left": func(t *testing.T, _ *project, left string) string {
+			t.Helper()
+			write(t, left, listTwo+"# mine\n", 0o700)
+			return left
+		},
+		"another copied what a crash left": func(t *testing.T, _ *project, left string) string {
+			t.Helper()
+			write(t, left+"-copy", listTwo, 0o700)
+			return left + "-copy"
+		},
+		"a crash left another destination's program": func(t *testing.T, p *project, left string) string {
+			t.Helper()
+			if err := os.Remove(left); err != nil {
+				t.Fatal(err)
+			}
+			other := p.target(p.two)
+			other.Destination = filepath.Join(p.installed, "other")
+			return p.crashStaged(t, other)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newProject(t)
+			target := p.target(p.two)
+			kept := change(t, p, p.crashStaged(t, target))
+			before := tree(t, p.installed)[kept]
+			got, err := target.Install(t.Context())
+			wantReceipt(t, got, err, Receipt{Digest: digestOf(listTwo), Confirmed: true, Changed: true})
+			after := tree(t, p.installed)
+			if after[kept] != before {
+				t.Errorf("%s changed from %q to %q", kept, before, after[kept])
+			}
+			if len(after) != len([]string{p.installed, kept, target.Destination}) {
+				t.Errorf("the directory holds %v", after)
+			}
+		})
+	}
+}
+
+// TestInstallLeavesTheStagedFileOfOneUnderWay installs while another installation has staged its content, when what it
+// staged looks like what a crash leaves.
+func TestInstallLeavesTheStagedFileOfOneUnderWay(t *testing.T) {
+	p := newProject(t)
+	target := p.target(p.two)
+	write(t, target.Destination, listOne, 0o700)
+	got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string, flags uint) error {
+		before := tree(t, p.installed)
+		for _, revision := range []string{p.one, p.two} {
+			if other, otherErr := p.target(revision).Install(t.Context()); otherErr == nil ||
+				errors.Is(otherErr, ErrUncertain) || other.Confirmed || other.Changed {
+				t.Errorf("got receipt %+v, error %v; want a refusal", other, otherErr)
+			}
+		}
+		wantUnchanged(t, p.installed, before)
+		return unix.Renameat2(fromDir, from, toDir, to, flags)
+	})
+	wantReceipt(t, got, err, Receipt{Digest: digestOf(listTwo), Confirmed: true, Changed: true})
+	wantInstalled(t, p, listTwo)
+}
+
+func TestConcurrentInstallsEachReportTheTruth(t *testing.T) {
+	p := newProject(t)
+	const callers = 8
+	type outcome struct {
+		receipt Receipt
+		err     error
+	}
+	outcomes := make(chan outcome, callers)
+	start := make(chan struct{})
+	for range callers {
+		go func() {
+			<-start
+			receipt, err := p.target(p.two).Install(t.Context())
+			outcomes <- outcome{receipt, err}
+		}()
+	}
+	close(start)
+	changed := 0
+	for range callers {
+		got := <-outcomes
+		if errors.Is(got.err, ErrUncertain) || got.receipt.Confirmed != (got.err == nil) {
+			t.Errorf("got receipt %+v, error %v; want a confirmation or a refusal", got.receipt, got.err)
+		}
+		if got.receipt.Changed {
+			changed++
+		}
+	}
+	if changed != 1 {
+		t.Errorf("%d callers replaced the destination, want 1", changed)
 	}
 	wantInstalled(t, p, listTwo)
 }
@@ -710,8 +976,8 @@ func TestTheReplacementsReply(t *testing.T) {
 		p := newProject(t)
 		target := p.target(p.two)
 		write(t, target.Destination, listOne, 0o700)
-		got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string) error {
-			return errors.Join(unix.Renameat(fromDir, from, toDir, to), lost)
+		got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string, flags uint) error {
+			return errors.Join(unix.Renameat2(fromDir, from, toDir, to, flags), lost)
 		})
 		wantReceipt(t, got, err, Receipt{Digest: digestOf(listTwo), Confirmed: true, Changed: true})
 		wantInstalled(t, p, listTwo)
@@ -720,7 +986,7 @@ func TestTheReplacementsReply(t *testing.T) {
 		p := newProject(t)
 		target := p.target(p.two)
 		write(t, target.Destination, listOne, 0o700)
-		got, err := target.install(t.Context(), func(int, string, int, string) error { return lost })
+		got, err := target.install(t.Context(), func(int, string, int, string, uint) error { return lost })
 		if !errors.Is(err, lost) || errors.Is(err, ErrUncertain) || got != (Receipt{Digest: digestOf(listTwo)}) {
 			t.Fatalf("got receipt %+v, error %v; want a certain failure", got, err)
 		}
@@ -731,13 +997,19 @@ func TestTheReplacementsReply(t *testing.T) {
 			p := newProject(t)
 			target := p.target(p.two)
 			hidden := filepath.Join(p.root, "hidden")
-			got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string) error {
-				renameErr := errors.Join(unix.Renameat(fromDir, from, toDir, to), os.Rename(p.installed, hidden))
-				if renameErr != nil {
-					t.Error(renameErr)
-				}
-				return reply
-			})
+			got, err := target.install(
+				t.Context(),
+				func(fromDir int, from string, toDir int, to string, flags uint) error {
+					renameErr := errors.Join(
+						unix.Renameat2(fromDir, from, toDir, to, flags),
+						os.Rename(p.installed, hidden),
+					)
+					if renameErr != nil {
+						t.Error(renameErr)
+					}
+					return reply
+				},
+			)
 			if !errors.Is(err, ErrUncertain) || got != (Receipt{Digest: digestOf(listTwo), Changed: reply == nil}) {
 				t.Fatalf("got receipt %+v, error %v; want the uncertainty kept", got, err)
 			}
@@ -753,8 +1025,8 @@ func TestTheReplacementsReply(t *testing.T) {
 	t.Run("made then replaced by another", func(t *testing.T) {
 		p := newProject(t)
 		target := p.target(p.two)
-		got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string) error {
-			renameErr := unix.Renameat(fromDir, from, toDir, to)
+		got, err := target.install(t.Context(), func(fromDir int, from string, toDir int, to string, flags uint) error {
+			renameErr := unix.Renameat2(fromDir, from, toDir, to, flags)
 			write(t, filepath.Join(p.root, "new"), "mine\n", 0o700)
 			return errors.Join(renameErr, os.Rename(filepath.Join(p.root, "new"), target.Destination))
 		})

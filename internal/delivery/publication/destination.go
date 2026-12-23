@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,6 +21,8 @@ const (
 	ownerRun = 0o100
 	// othersWrite is the mode bit that lets every user write.
 	othersWrite = 0o002
+	// stagingPrefix starts every name that content is given before it takes the destination's place.
+	stagingPrefix = ".orrery-publication-"
 )
 
 // directory is the open directory of a destination. Every name is used relative to it, so a path that is changed while
@@ -33,6 +37,12 @@ type observation struct {
 	exists    bool
 	stat      unix.Stat_t
 	confirmed bool
+}
+
+// stagedFile is a complete file of this installation beside its destination.
+type stagedFile struct {
+	name string
+	stat unix.Stat_t
 }
 
 // openDirectory opens the existing directory at path, which must belong to this user, be closed to writes by every
@@ -105,17 +115,12 @@ func (d directory) observe(name string, program artifact) (observation, error) {
 	if err != nil || !found.exists || found.stat.Size != program.size || found.stat.Mode&ownerRun == 0 {
 		return found, err
 	}
-	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	file, digest, err := d.read(name)
 	if err != nil {
-		return found, fmt.Errorf("publication: open %s in %s: %w", name, d.file.Name(), err)
+		return found, err
 	}
-	file := os.NewFile(uintptr(fd), name)
 	defer file.Close()
-	content := sha256.New()
-	if _, err = io.Copy(content, file); err != nil {
-		return found, fmt.Errorf("publication: read %s in %s: %w", name, d.file.Name(), err)
-	}
-	if digestText(content) != program.digest {
+	if digest != program.digest {
 		return found, nil
 	}
 	if err = errors.Join(file.Sync(), d.file.Sync()); err != nil {
@@ -129,7 +134,7 @@ func (d directory) observe(name string, program artifact) (observation, error) {
 	}
 	// The file read is the file named, and it did not change while it was read.
 	var read unix.Stat_t
-	if err = unix.Fstat(fd, &read); err != nil {
+	if err = unix.Fstat(int(file.Fd()), &read); err != nil {
 		return found, fmt.Errorf("publication: stat %s in %s: %w", name, d.file.Name(), err)
 	}
 	now, err := d.look(name)
@@ -141,6 +146,21 @@ func (d directory) observe(name string, program artifact) (observation, error) {
 	}
 	found.confirmed = true
 	return found, nil
+}
+
+// read opens the regular file at name and returns it with the digest of its content.
+func (d directory) read(name string) (*os.File, string, error) {
+	fd, err := unix.Openat(d.fd(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, "", fmt.Errorf("publication: open %s in %s: %w", name, d.file.Name(), err)
+	}
+	file := os.NewFile(uintptr(fd), name)
+	content := sha256.New()
+	if _, err = io.Copy(content, file); err != nil {
+		return nil, "", errors.Join(
+			fmt.Errorf("publication: read %s in %s: %w", name, d.file.Name(), err), file.Close())
+	}
+	return file, digestText(content), nil
 }
 
 // stillHolds checks that path still leads to this directory and that the name there is still what before observed.
@@ -160,45 +180,102 @@ func (d directory) stillHolds(path string, before observation) error {
 	return nil
 }
 
-// write creates the staged file for name with mode, fills it with fill and puts it on disk.
-func (d directory) write(name string, mode uint32, fill func(io.Writer) error) (unix.Stat_t, error) {
-	var staged unix.Stat_t
-	if err := d.discard(name); err != nil {
-		return staged, err
-	}
-	fd, err := unix.Openat(
-		d.fd(),
-		stagingName(name),
-		unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC,
-		unix.S_IRUSR|unix.S_IWUSR,
-	)
+// write puts what fill writes on disk in this directory, in a file with mode that has no name yet. A crash leaves
+// nothing of it.
+func (d directory) write(mode uint32, fill func(io.Writer) error) (*os.File, error) {
+	fd, err := unix.Openat(d.fd(), ".", unix.O_WRONLY|unix.O_TMPFILE|unix.O_CLOEXEC, unix.S_IRUSR|unix.S_IWUSR)
 	if err != nil {
-		return staged, fmt.Errorf("publication: stage %s in %s: %w", name, d.file.Name(), err)
+		return nil, fmt.Errorf("publication: create an unnamed file in %s: %w", d.file.Name(), err)
 	}
-	file := os.NewFile(uintptr(fd), stagingName(name))
-	defer file.Close()
-	if fillErr := fill(file); fillErr != nil {
-		return staged, fillErr
+	file := os.NewFile(uintptr(fd), "unnamed file")
+	if err = fill(file); err != nil {
+		return nil, errors.Join(err, file.Close())
 	}
-	if err = errors.Join(unix.Fchmod(fd, mode), file.Sync(), unix.Fstat(fd, &staged)); err != nil {
-		return staged, fmt.Errorf("publication: stage %s in %s: %w", name, d.file.Name(), err)
+	if err = errors.Join(unix.Fchmod(fd, mode), file.Sync()); err != nil {
+		return nil, errors.Join(fmt.Errorf("publication: write in %s: %w", d.file.Name(), err), file.Close())
 	}
-	return staged, nil
+	return file, nil
 }
 
-// discard removes the staged file for name, if there is one.
-func (d directory) discard(name string) error {
-	if err := unix.Unlinkat(d.fd(), stagingName(name), 0); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fmt.Errorf("publication: remove the staged %s in %s: %w", name, d.file.Name(), err)
+// name gives file, which holds the content of digest, the first staging name for name that nothing else has.
+func (d directory) name(file *os.File, name, digest string) (stagedFile, error) {
+	var staged stagedFile
+	if err := unix.Fstat(int(file.Fd()), &staged.stat); err != nil {
+		return staged, fmt.Errorf("publication: stat the staged %s in %s: %w", name, d.file.Name(), err)
+	}
+	open := fmt.Sprintf("/proc/self/fd/%d", file.Fd())
+	for attempt := 0; ; attempt++ {
+		staged.name = stagingName(name, digest, attempt)
+		err := unix.Linkat(unix.AT_FDCWD, open, d.fd(), staged.name, unix.AT_SYMLINK_FOLLOW)
+		if err == nil {
+			return staged, nil
+		}
+		if !errors.Is(err, unix.EEXIST) {
+			return staged, fmt.Errorf("publication: stage %s in %s: %w", name, d.file.Name(), err)
+		}
+	}
+}
+
+// discard removes staged and reports whether it did. Another's file that has taken the name stays.
+func (d directory) discard(staged stagedFile) (bool, error) {
+	var now unix.Stat_t
+	err := unix.Fstatat(d.fd(), staged.name, &now, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) || err == nil && !sameFile(now, staged.stat) {
+		return false, nil
+	}
+	if err == nil {
+		err = unix.Unlinkat(d.fd(), staged.name, 0)
+	}
+	if err != nil {
+		return false, fmt.Errorf("publication: remove the staged %s in %s: %w", staged.name, d.file.Name(), err)
+	}
+	return true, nil
+}
+
+// recover removes the staged files that crashed installations of name left. The caller holds the lock, so no running
+// installation owns one. Only a file whose name is the one its own content is staged under is taken for such: whatever
+// else has a staging name belongs to another, and stays.
+func (d directory) recover(name string) error {
+	entries, err := d.file.ReadDir(-1)
+	if err != nil {
+		return fmt.Errorf("publication: list %s: %w", d.file.Name(), err)
+	}
+	for _, entry := range entries {
+		_, suffix, _ := strings.Cut(strings.TrimPrefix(entry.Name(), stagingPrefix), "-")
+		attempt, parseErr := strconv.Atoi(suffix)
+		if parseErr != nil || !strings.HasPrefix(entry.Name(), stagingPrefix) || !entry.Type().IsRegular() {
+			continue
+		}
+		var stat unix.Stat_t
+		if err = unix.Fstatat(d.fd(), entry.Name(), &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return fmt.Errorf("publication: stat %s in %s: %w", entry.Name(), d.file.Name(), err)
+		}
+		if int64(stat.Uid) != int64(os.Geteuid()) || stat.Mode&unix.S_IRUSR == 0 {
+			continue
+		}
+		file, digest, readErr := d.read(entry.Name())
+		if readErr != nil {
+			return readErr
+		}
+		err = errors.Join(unix.Fstat(int(file.Fd()), &stat), file.Close())
+		if err != nil {
+			return fmt.Errorf("publication: stat %s in %s: %w", entry.Name(), d.file.Name(), err)
+		}
+		if stagingName(name, digest, attempt) != entry.Name() {
+			continue
+		}
+		if _, err = d.discard(stagedFile{name: entry.Name(), stat: stat}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// stagingName returns the name content for name is written under before it takes name's place. It is the same on every
-// call, so an installation finds what a crashed one left.
-func stagingName(name string) string {
-	sum := sha256.Sum256([]byte(name))
-	return ".orrery-publication-" + hex.EncodeToString(sum[:])
+// stagingName returns the name that content with digest is given before it takes name's place. It follows from the
+// content, so a file proves by its name that an installation of name left it. Attempts number the names to try.
+func stagingName(name, digest string, attempt int) string {
+	sum := sha256.Sum256([]byte(name + "\x00" + digest))
+	return stagingPrefix + hex.EncodeToString(sum[:]) + "-" + strconv.Itoa(attempt)
 }
 
 // installedMode returns the mode of the file that takes the observed one's place: its access, with its owner and
