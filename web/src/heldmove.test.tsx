@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { render, type VNode } from "preact";
 
 import { ConvoRow, type RunItem } from "./convorow";
-import { shippedSlices } from "./fixtures/slices";
+import { sampleSlices } from "./fixtures/slices";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
 import { HeldCard, type HeldPill, HeldSheet } from "./heldcard";
 import { type Row, rowsFrom } from "./rows";
@@ -98,8 +98,8 @@ test("PaneMotion data-move HeldCard and HeldSheet carry their move, and none whe
 // The fixture tree of the inbox, as the page places it on the serving host. lampKey is the conversation the ConvoRow checks
 // draw, and explore and dev the sub-agent and the shell running for it.
 const tree = buildTree({
-  rows: rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions),
-  host: shippedSlices.host.host,
+  rows: rowsFrom(sampleSlices.panes.panes, sampleSlices.sessions.sessions, sampleSlices.headless.sessions),
+  host: sampleSlices.host.host,
   view: "inbox",
 });
 const lampKey = "pane:halyard:%11";

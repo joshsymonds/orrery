@@ -8,7 +8,7 @@ import { PageStory } from "./catalog/pagestory";
 import type { Stories } from "./catalog/story";
 import { askSlices } from "./fixtures/ask";
 import { convoLoading, convoSendingSlices, convoSentWords, convoSlices, convoWorkingSlices } from "./fixtures/convo";
-import { dockSlices, gatesSession, warmupSession } from "./fixtures/dock";
+import { dockSlices, mergeSession, warmupSession } from "./fixtures/dock";
 import {
   type AskAnswer,
   emptySlices,
@@ -16,7 +16,7 @@ import {
   noticeStackSlices,
   type PickerRowInit,
   type Slices,
-  shippedSlices,
+  sampleSlices,
 } from "./fixtures/slices";
 import { createFixtureTransport, type FixtureTransport } from "./fixtures/transport";
 import type { Address } from "./router";
@@ -159,7 +159,7 @@ const fixtureStory =
   );
 
 const warmupAt: Address = { view: "inbox", entry: { kind: "session", id: warmupSession } };
-const gatesAt: Address = { view: "inbox", entry: { kind: "session", id: gatesSession } };
+const gatesAt: Address = { view: "inbox", entry: { kind: "session", id: mergeSession } };
 const pane17At: Address = { view: "inbox", entry: { kind: "pane", host: "halyard", pane: "%17" } };
 
 // newField is New session's one field.
@@ -179,7 +179,7 @@ async function askNew(root: HTMLElement, words: string): Promise<void> {
 // fixtureWith is a fixture transport that answers Picker.Ask with the answer each words names, and serves everything
 // else as the shipped slices do.
 function fixtureWith(asks: [string, AskAnswer][]): FixtureTransport {
-  return createFixtureTransport({ ...shippedSlices, asks: new Map(asks) });
+  return createFixtureTransport({ ...sampleSlices, asks: new Map(asks) });
 }
 
 // The New session words of round 6's New stories, and the rows Picker.Ask answers them with: the go-to row for pane %12,
@@ -267,11 +267,11 @@ export const Page: Stories = {
   ),
   "inbox-archived": () => <PageStory address={{ view: "archived", entry: null }} />,
   "inbox-loading": () => (
-    <PageStory address={inbox} fixture={createFixtureTransport({ ...shippedSlices, hold: new Set([panesList]) })} />
+    <PageStory address={inbox} fixture={createFixtureTransport({ ...sampleSlices, hold: new Set([panesList]) })} />
   ),
   "inbox-empty": () => <PageStory address={inbox} fixture={createFixtureTransport(emptySlices)} />,
   "inbox-error": () => (
-    <PageStory address={inbox} fixture={createFixtureTransport({ ...shippedSlices, fail: new Set([panesList]) })} />
+    <PageStory address={inbox} fixture={createFixtureTransport({ ...sampleSlices, fail: new Set([panesList]) })} />
   ),
   // dock-running and dock-background hold the session's first sub-agent, and its first shell, open as a card (round 8, D11,
   // section 4), from their lines above the composer.
@@ -346,7 +346,7 @@ export const Page: Stories = {
     clickWhen(root, ".ask .opt", "One query per week"),
   ),
   "ask-stale": fixtureStory(staleAt, askSlices["ask-stale"]),
-  "ask-decline": fixtureStory(beaconAt, shippedSlices, (root) =>
+  "ask-decline": fixtureStory(beaconAt, sampleSlices, (root) =>
     clickWhen(root, 'button[aria-label="More for this question"]'),
   ),
   "ask-unanswerable": fixtureStory(beaconAt, askSlices["ask-unanswerable"]),

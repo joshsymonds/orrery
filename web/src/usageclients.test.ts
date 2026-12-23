@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 
 import { createClients } from "./client";
-import { shippedSlices, type Slices } from "./fixtures/slices";
+import { sampleSlices, type Slices } from "./fixtures/slices";
 import { createFixtureTransport } from "./fixtures/transport";
 import { usageReadings, usageServe, usageSpend } from "./fixtures/usage";
 
@@ -34,7 +34,7 @@ test("UsageClients: createClients(...).usage calls Usage.Readings and Usage.Spen
 
 test("UsageClients: the fixture transport serves Usage.Readings and Usage.Spend from the slices, with no unserved entry", async () => {
   const slices: Slices = {
-    ...shippedSlices,
+    ...sampleSlices,
     readings: usageReadings.slice(0, 1),
     spend: usageSpend.slice(0, 1),
   };

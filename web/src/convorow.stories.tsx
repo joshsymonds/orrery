@@ -7,7 +7,7 @@ import type { VNode } from "preact";
 import type { Stories } from "./catalog/story";
 import { ConvoRow as ConvoRowView, type RunItem, RunRow as RunRowView } from "./convorow";
 import { liveEpoch } from "./fixtures/clock";
-import { shippedSlices } from "./fixtures/slices";
+import { sampleSlices } from "./fixtures/slices";
 import type { HeldThing } from "./held";
 import { inboxColumn } from "./inboxframe";
 import { InboxRow } from "./inboxrow";
@@ -20,8 +20,8 @@ const now = Date.parse(liveEpoch) / 1000;
 
 // tree is the inbox tree of the fixtures, as the page places them on the serving host.
 const tree = buildTree({
-  rows: rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions),
-  host: shippedSlices.host.host,
+  rows: rowsFrom(sampleSlices.panes.panes, sampleSlices.sessions.sessions, sampleSlices.headless.sessions),
+  host: sampleSlices.host.host,
   view: "inbox",
 });
 

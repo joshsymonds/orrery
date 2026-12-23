@@ -4,14 +4,14 @@ import { test } from "node:test";
 import { render } from "preact";
 
 import { Dir } from "./dir";
-import { shippedSlices } from "./fixtures/slices";
+import { sampleSlices } from "./fixtures/slices";
 import { rowsFrom, type Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { styleDeclaration } from "./teststyle";
 import type { Convo, Project } from "./tree";
 
 // rows are the fixture rows, read as load.ts reads them.
-const rows = rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions);
+const rows = rowsFrom(sampleSlices.panes.panes, sampleSlices.sessions.sessions, sampleSlices.headless.sessions);
 
 // first, second and third are the first three fixture rows, the conversations the cards below draw.
 const [first, second, third] = rows;

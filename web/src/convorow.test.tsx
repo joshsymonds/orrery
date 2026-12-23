@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { type VNode, render } from "preact";
 
 import { ConvoRow, type RunItem } from "./convorow";
-import { shippedSlices } from "./fixtures/slices";
+import { sampleSlices } from "./fixtures/slices";
 import type { HeldMove, HeldThing } from "./held";
 import { rowsFrom, type Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -14,8 +14,8 @@ import { buildTree, type Convo } from "./tree";
 
 // tree is the inbox tree of the fixtures, as the page places them on the serving host.
 const tree = buildTree({
-  rows: rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions),
-  host: shippedSlices.host.host,
+  rows: rowsFrom(sampleSlices.panes.panes, sampleSlices.sessions.sessions, sampleSlices.headless.sessions),
+  host: sampleSlices.host.host,
   view: "inbox",
 });
 

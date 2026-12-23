@@ -6,7 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 
 import { PageStory } from "./catalog/pagestory";
 import type { Stories } from "./catalog/story";
-import { fullSlices, hotSlices, scrolledSlices, warmupSession } from "./fixtures/head";
+import { fullSlices, hotSlices, warmupSession } from "./fixtures/head";
 import { createFixtureTransport, type FixtureTransport } from "./fixtures/transport";
 import { pagingQuery } from "./reader";
 import type { Address } from "./router";
@@ -83,7 +83,7 @@ export const Page: Stories = {
   ),
   "dock-full": () => <PageStory address={warmup} fixture={createFixtureTransport(fullSlices)} />,
   "phone-head-scrolled": () => (
-    <PageStory address={warmup} fixture={createFixtureTransport(scrolledSlices)} after={scrollToTop} />
+    <PageStory address={warmup} fixture={createFixtureTransport(fullSlices)} after={scrollToTop} />
   ),
   "phone-head-hidden": () => (
     <PageStory

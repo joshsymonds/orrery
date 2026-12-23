@@ -8,7 +8,7 @@ import type { Stories } from "./catalog/story";
 import { ConvoRow as ConvoRowView } from "./convorow";
 import { Dir as DirView } from "./dir";
 import { liveEpoch } from "./fixtures/clock";
-import { shippedSlices } from "./fixtures/slices";
+import { sampleSlices } from "./fixtures/slices";
 import { inboxColumn } from "./inboxframe";
 import { InboxRow } from "./inboxrow";
 import type { MenuEntry } from "./menu";
@@ -20,8 +20,8 @@ const now = Date.parse(liveEpoch) / 1000;
 
 // projects are the fixture projects, as the inbox tree places the fixture rows on the serving host.
 const projects = buildTree({
-  rows: rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions),
-  host: shippedSlices.host.host,
+  rows: rowsFrom(sampleSlices.panes.panes, sampleSlices.sessions.sessions, sampleSlices.headless.sessions),
+  host: sampleSlices.host.host,
   view: "inbox",
 });
 

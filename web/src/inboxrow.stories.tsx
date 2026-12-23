@@ -5,7 +5,7 @@ import type { VNode } from "preact";
 
 import type { Stories } from "./catalog/story";
 import { liveEpoch } from "./fixtures/clock";
-import { shippedSlices } from "./fixtures/slices";
+import { sampleSlices } from "./fixtures/slices";
 import { inboxColumn } from "./inboxframe";
 import { InboxRow as InboxRowView, type RowMore } from "./inboxrow";
 import type { MenuEntry } from "./menu";
@@ -15,7 +15,7 @@ import { type Row, rowsFrom } from "./rows";
 const now = Date.parse(liveEpoch) / 1000;
 
 // rows are the fixture rows, read as load.ts reads them.
-const rows = rowsFrom(shippedSlices.panes.panes, shippedSlices.sessions.sessions, shippedSlices.headless.sessions);
+const rows = rowsFrom(sampleSlices.panes.panes, sampleSlices.sessions.sessions, sampleSlices.headless.sessions);
 
 // rowOf is the fixture row with key, which the fixtures must hold.
 function rowOf(key: string): Row {
