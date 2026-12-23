@@ -28,8 +28,10 @@ func (p *deliveryProject) parallel(t *testing.T) (*deliveryPeer, *deliveryPeer, 
 	d := p.next(t, "Director", "agreement")
 	for _, id := range []string{"transport", "render"} {
 		var integrates []string
+		owned := []string{"wire"}
 		if id == "render" {
 			integrates = []string{"transport"}
+			owned = []string{"list", "left", "right"}
 		}
 		d.act(
 			t,
@@ -39,7 +41,7 @@ func (p *deliveryProject) parallel(t *testing.T) (*deliveryPeer, *deliveryPeer, 
 				"id":         id,
 				"objective":  id + " reconnect receipt once",
 				"integrates": integrates,
-				"owned":      []string{"list", "left", "right", "wire"},
+				"owned":      owned,
 				"blueprints": []string{"empty", "populated"},
 			},
 		)
@@ -125,6 +127,20 @@ func TestDeliveryJ2(t *testing.T) {
  sed -i '2i if [ "$1" = reconnect ]; then cat left wire; exit; fi' list`)
 	a.act(t, "combine", "submit", fields{"id": "combined", "changes": []string{"render", "transport"}})
 	a.finish(t, "ready", "Combined")
+	assembled := p.until(t, func(s *v1.Design) bool {
+		for _, i := range s.Invocations {
+			if i.Id == a.Session {
+				return i.State == "ended"
+			}
+		}
+		return false
+	})
+	for _, i := range assembled.Invocations {
+		if i.Id == a.Session && i.Fault != "" {
+			t.Fatal(i.Fault)
+		}
+	}
+
 	r := p.next(t, "Reviewer", "candidate")
 	obs := r.example(t, "replay", []string{"./list", "reconnect"}, 0, "receipt\nreceipt")
 	finding := r.act(t, "duplicate", "finding", fields{"text": "Duplicate receipt", "observations": []string{obs}})
@@ -239,6 +255,14 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 				},
 				false,
 			)
+			two.run(
+				t,
+				fields{
+					"tool":  "delivery_inspect",
+					"input": fields{"designId": "list", "part": "diff", "id": "build-one"},
+				},
+				false,
+			)
 			d.finish(t, "done", "Other Change outstanding")
 		}
 	}
@@ -275,6 +299,41 @@ func TestDeliveryJ2IndependentReleases(t *testing.T) {
 	})
 	if len(state.Releases) != 2 || len(state.Invocations) != 9 || len(state.Delivered.Releases) != 2 {
 		t.Fatal(state)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ2ForeignEdit(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	a, b, _, _ := p.parallel(t)
+	revision := b.commit(t, "echo receipt >wire")
+	b.finish(t, "ready", "Wire")
+	p.until(t, func(s *v1.Design) bool {
+		for _, ch := range s.Changes {
+			if ch.Commission.Id == "transport" {
+				return ch.Revision == revision
+			}
+		}
+		return false
+	})
+	a.run(t, fields{"argv": []string{"git", "merge", "--ff-only", revision}}, true)
+	a.commit(t, "echo other >wire")
+	a.run(
+		t,
+		fields{
+			"tool": "delivery_act",
+			"input": fields{
+				"operationId": "other",
+				"designId":    "list",
+				"generation":  1,
+				"submit":      fields{"id": "wrong", "changes": []string{"render", "transport"}},
+			},
+		},
+		false,
+	)
+	if len(p.inspect(t, 0).Design.Candidates) > 0 {
+		t.Fatal("accepted edit outside integration authority")
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
