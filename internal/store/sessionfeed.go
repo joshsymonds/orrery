@@ -9,7 +9,8 @@ type sessionChange struct {
 // free again. seq is the largest seq of the events rows the write inserted, 0 when it inserted none, so a write that
 // changed owed state with no event appended has seq 0. sessions is the sorted, distinct session ids the write names:
 // the session of each events row it inserted, each engine text row it inserted, updated or deleted, each caller event,
-// put-off mark and prompt state it inserted, updated or deleted. The prune of old events, which names no session, calls nothing for
+// put-off mark and prompt state it inserted, updated or deleted, and the caller of each step it inserted or updated when
+// the caller is set. The prune of old events, which names no session, calls nothing for
 // its deletes. A write that rolls back, fails to commit or names no session calls nothing. A nil fn clears the hook.
 // It is safe to call while writes run.
 func (s *Store) OnSessionEvents(fn func(seq int64, sessions []string)) {

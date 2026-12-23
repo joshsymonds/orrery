@@ -119,6 +119,22 @@ type DeviceInbox struct {
 	Settled any
 }
 
+type DueResume struct {
+	ID      string
+	Kind    string
+	Target  string
+	Resets  int64
+	State   string
+	Probe   int64
+	Since   int64
+	Attempt int64
+	Blind   int64
+	Stuck   int64
+	Told    int64
+	Account string
+	Chain   int64
+}
+
 type EngineRateLimit struct {
 	SessionID string
 	Status    string
@@ -253,6 +269,15 @@ type PendingNoticeID struct {
 	High int64
 }
 
+type PendingWork struct {
+	Session string
+	Kind    string
+	Work    string
+	Event   string
+	Started int64
+	Ended   int64
+}
+
 type PromptState struct {
 	Seq       int64
 	SessionID string
@@ -351,6 +376,150 @@ type SessionUsageKey struct {
 	ID       string
 	Kind     string
 	UsageKey string
+}
+
+type Step struct {
+	ID              string
+	Agent           string
+	Prompt          string
+	OutputSchema    string
+	Workspace       string
+	Revision        string
+	Worktree        string
+	DoneValue       string
+	ReadOnly        bool
+	Owned           string
+	Started         int64
+	Checks          string
+	Result          string
+	Status          string
+	EndValue        string
+	Reason          string
+	Ended           int64
+	LoopRound       int64
+	LoopOwnerNudge  string
+	LoopHeld        bool
+	LoopSeq         int64
+	LoopLimited     bool
+	LoopLimitKind   string
+	LoopLimitResets int64
+	CheckoutHead    string
+	CheckoutHash    string
+	LoopStage       string
+	LoopStageFrom   int64
+	Agents          string
+	Unowned         int64
+	Caller          string
+	LinesCounted    int64
+	LinesFiles      int64
+	LinesAdded      int64
+	LinesRemoved    int64
+	Host            string
+	Purpose         string
+	LoopFailures    string
+	Fault           string
+	Role            string
+	PromptBytes     int64
+	PromptSections  string
+	Scratch         bool
+}
+
+type StepDetail struct {
+	ID              string
+	Agent           string
+	Prompt          string
+	OutputSchema    string
+	Workspace       string
+	Revision        string
+	Worktree        string
+	DoneValue       string
+	ReadOnly        bool
+	Owned           string
+	Started         int64
+	Checks          string
+	Result          string
+	Status          string
+	EndValue        string
+	Reason          string
+	Ended           int64
+	LoopRound       int64
+	LoopOwnerNudge  string
+	LoopHeld        bool
+	LoopSeq         int64
+	LoopLimited     bool
+	LoopLimitKind   string
+	LoopLimitResets int64
+	CheckoutHead    string
+	CheckoutHash    string
+	LoopStage       string
+	LoopStageFrom   int64
+	Agents          string
+	Unowned         int64
+	Caller          string
+	LinesCounted    int64
+	LinesFiles      int64
+	LinesAdded      int64
+	LinesRemoved    int64
+	Host            string
+	Purpose         string
+	LoopFailures    string
+	Fault           string
+	Role            string
+	PromptBytes     int64
+	PromptSections  string
+	Scratch         bool
+	Harness         string
+	Model           string
+}
+
+type StepListing struct {
+	ID              string
+	Agent           string
+	Workspace       string
+	Revision        string
+	Worktree        string
+	ReadOnly        bool
+	Started         int64
+	Checks          string
+	Status          string
+	EndValue        string
+	Reason          string
+	Ended           int64
+	Purpose         string
+	LoopLimited     bool
+	LoopLimitKind   string
+	LoopLimitResets int64
+	LoopStage       string
+	LoopStageFrom   int64
+	Caller          string
+	Summary         string
+	Host            string
+}
+
+type StepSessionListing struct {
+	ID              string
+	Agent           string
+	Workspace       string
+	Revision        string
+	Worktree        string
+	ReadOnly        bool
+	Started         int64
+	Checks          string
+	Status          string
+	EndValue        string
+	Reason          string
+	Ended           int64
+	Purpose         string
+	LoopLimited     bool
+	LoopLimitKind   string
+	LoopLimitResets int64
+	LoopStage       string
+	LoopStageFrom   int64
+	Caller          string
+	Summary         string
+	Host            string
+	Harness         string
+	Model           string
 }
 
 type UsageAccountRevision struct {

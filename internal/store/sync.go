@@ -395,9 +395,10 @@ func appendEvent(ctx context.Context, queries *sqlcgen.Queries, sessionID, kind,
 //
 // The write is one timed store call (see WithLogger), from the wait for the connection until it is free again.
 //
-// A write that commits and names a session (see OnSessionEvents) calls the hook OnSessionEvents set, once, after the
-// connection is free again, so the hook may read the store. A write that commits then calls each housekeeping hook its
-// statements were marked for (see withHousekeepMark), once per id, the same way.
+// A write that commits after one of its statements ran with a context from withCallerEvent calls the hook OnCallerEvent
+// set, once, after the connection is free again, so the hook may read the store. A write that commits and names a session
+// (see OnSessionEvents) then calls the hook OnSessionEvents set, once. A write that commits then calls each housekeeping
+// hook its statements were marked for (see withHousekeepMark), once per id, the same way.
 func (s *Store) write(ctx context.Context, fn func(queries *sqlcgen.Queries) error) error {
 	return s.writeDB(ctx, func(db sqlcgen.DBTX) error { return fn(sqlcgen.New(db)) })
 }
@@ -461,6 +462,9 @@ func (s *Store) writeScoped(ctx context.Context, scope postgres.Scope, fn func(s
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
+	if w.callerEvent {
+		s.fireCallerEvent()
+	}
 	s.fireSessionEvents(sessionChange{seq: changes.Seq, sessions: changes.Sessions})
 	s.fireHousekeep(w.housekeep)
 	return nil
@@ -497,6 +501,8 @@ type writeConn struct {
 	timer *callTimer
 	store *Store
 	conn  *sql.Tx
+	// callerEvent is set once a statement run with a context from withCallerEvent succeeds in this write.
+	callerEvent bool
 	// housekeep is the marks of the statements run with a context from withHousekeepMark that succeeded in this write,
 	// each once, in the order they first ran. housekeepSeen holds the same marks.
 	housekeep     []housekeepMark
@@ -550,6 +556,9 @@ func (w *writeConn) ExecContext(ctx context.Context, query string, args ...any) 
 	result, err := w.conn.ExecContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("execute store write: %w", err)
+	}
+	if _, marked := ctx.Value(callerEventKey{}).(bool); marked {
+		w.callerEvent = true
 	}
 	if mark, marked := ctx.Value(housekeepMarkKey{}).(housekeepMark); marked {
 		w.recordHousekeep(mark)

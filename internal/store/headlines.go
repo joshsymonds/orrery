@@ -43,7 +43,7 @@ func (s *Store) HeadlineDueSessions(ctx context.Context) ([]HeadlineDueSession, 
 
 // HeadlineDueSession returns the engine session id as HeadlineDueSessions lists it, and true, when the session is due. It
 // returns false, and no error, when it is not: a session whose newest turn end is not later than its headline_at, a
-// pane session, and an unknown id.
+// step or pane session, and an unknown id.
 func (s *Store) HeadlineDueSession(ctx context.Context, id string) (HeadlineDueSession, bool, error) {
 	row, err := sqlcgen.New(s.read).GetHeadlineDueSession(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -82,7 +82,7 @@ func (s *Store) RecentTurns(ctx context.Context, id string, items int) ([]Recent
 
 // SetSessionHeadline stores headline, summary and at as the headline, conversation summary and time of the write of the
 // engine session id, in one statement. The summary is trimmed and cut to conversationSummaryRunes runes, and a blank
-// summary leaves the stored one. A pane session, and an unknown id, is not written and is not an error.
+// summary leaves the stored one. A pane or step session, and an unknown id, is not written and is not an error.
 func (s *Store) SetSessionHeadline(ctx context.Context, id, headline, summary string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.SetSessionHeadline(ctx, sqlcgen.SetSessionHeadlineParams{

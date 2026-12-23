@@ -10,12 +10,12 @@ import (
 )
 
 // Caller names the session that made a call. A non-empty Session names the sessions row with that id. Otherwise the
-// caller is a tmux pane, and Server and Pane name its row under Host, the orrery name of the host the pane is on. A
-// pane caller with an empty Host names only rows stored with an empty host.
+// caller is a tmux pane, and Server and Pane name its row under Host, the orrery name of the host the pane is on. A pane
+// caller with an empty Host names only rows stored with an empty host.
 type Caller struct{ Session, Server, Pane, Host string }
 
-// resolveCaller returns the id of the sessions row caller names, or "" when none does. A caller with a session id
-// names the row with that id, whatever its kind. Any other caller names the pane row with its server and pane.
+// resolveCaller returns the id of the sessions row caller names, or "" when none does. A caller with a session id names
+// the row with that id, whatever its kind. Any other caller names the pane row with its server and pane.
 func resolveCaller(ctx context.Context, queries *sqlcgen.Queries, caller Caller) (string, error) {
 	if caller.Session != "" {
 		row, err := queries.GetSession(ctx, caller.Session)

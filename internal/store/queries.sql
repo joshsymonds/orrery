@@ -10,9 +10,6 @@ SELECT * FROM sessions WHERE host = sqlc.arg(host) AND server = sqlc.arg(server)
 -- name: ListHostSessions :many
 SELECT * FROM sessions WHERE host = $1 AND kind = '' ORDER BY id;
 
--- name: GetPaneSession :one
-SELECT id FROM sessions WHERE kind = '' AND server = $1 AND pane = $2 AND host = $3 ORDER BY id LIMIT 1;
-
 -- name: InsertSession :exec
 INSERT INTO sessions (id, server, pane, host, started) VALUES ($1, $2, $3, $4, $5);
 
@@ -77,7 +74,7 @@ INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host, started
 VALUES ($1, '', '', $2, $3, $4, $5, $6, $7, $8, $9, $10);
 
 -- name: GetEngineSession :one
-SELECT * FROM sessions WHERE id = $1 AND kind = 'engine';
+SELECT * FROM sessions WHERE id = $1 AND kind IN ('engine', 'step');
 
 -- name: SetSessionTitle :exec
 UPDATE sessions SET title = $1 WHERE id = $2 AND kind = 'engine' AND title = '';
@@ -162,27 +159,7 @@ ORDER BY events.seq DESC
 LIMIT sqlc.arg(items)::bigint;
 
 -- name: ListEngineSessions :many
-SELECT * FROM sessions WHERE kind = 'engine' ORDER BY id;
-
--- name: ListKnownDirs :many
-SELECT sessions.dir FROM sessions
-WHERE sessions.kind = 'engine' AND sessions.dir <> ''
-GROUP BY sessions.dir
-ORDER BY MAX(CASE
-    WHEN pg_input_is_valid(substring(sessions.changed FROM '^\s*([+-]?[0-9]+)'), 'bigint')
-    THEN substring(sessions.changed FROM '^\s*([+-]?[0-9]+)')::bigint
-    ELSE 0 END) DESC, sessions.dir;
-
--- name: ListClaudeSessionDirectories :many
-SELECT claude_session, dir FROM sessions
-WHERE claude_session <> '' AND dir <> ''
-ORDER BY id;
-
--- name: GetClaudeSessionDirectory :one
-SELECT dir FROM sessions
-WHERE claude_session = $1 AND dir <> ''
-ORDER BY id
-LIMIT 1;
+SELECT * FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id;
 
 -- name: ListHeadlessSessions :many
 SELECT
@@ -201,7 +178,7 @@ ORDER BY sessions.id;
 -- name: UpdateEngineSession :execrows
 UPDATE sessions
 SET state = $1, changed = $2, seen = $3, question = $4, claude_session = $5, reason = $6, held = $7, model = $8, native_thread = $9
-WHERE id = $10 AND kind = 'engine';
+WHERE id = $10 AND kind IN ('engine', 'step');
 
 -- name: SetSessionLatestReply :exec
 UPDATE sessions
@@ -227,18 +204,18 @@ SET consumed = sqlc.arg(consumed),
     turn_output = COALESCE(sqlc.narg(turn_output), turn_output),
     background = COALESCE(sqlc.narg(background), background),
     awaited = COALESCE(sqlc.narg(awaited), awaited)
-WHERE id = sqlc.arg(id) AND kind = 'engine';
+WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineLaunch :execrows
 UPDATE sessions
 SET consumed = 0, replay_from = 0, background = FALSE, awaited = FALSE, prompts_from = sqlc.arg(prompts_from),
     carried = sqlc.arg(carried), model = sqlc.arg(model), effort = sqlc.arg(effort)
-WHERE id = sqlc.arg(id) AND kind = 'engine';
+WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpdateEngineUntrack :execrows
 UPDATE sessions
 SET consumed = NULL, replay_from = 0
-WHERE id = sqlc.arg(id) AND kind = 'engine';
+WHERE id = sqlc.arg(id) AND kind IN ('engine', 'step');
 
 -- name: UpsertEngineText :exec
 INSERT INTO engine_text (session_id, message_id, block_index, parent_tool_use_id, kind, text)
@@ -325,6 +302,7 @@ SELECT prompts.write_id, CAST(COALESCE((orrery_internal.project_json(prompts.pay
 FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
   AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'owner'
+  AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id = sqlc.arg(id) AND sessions.kind = 'step')
   AND EXISTS (SELECT 1 FROM queued)
   AND prompts.write_id IN (SELECT queued.write_id FROM queued)
   AND NOT EXISTS (
@@ -475,40 +453,8 @@ DELETE FROM engine_rate_limits WHERE session_id = $1;
 -- name: GetEngineRateLimit :one
 SELECT * FROM engine_rate_limits WHERE session_id = $1;
 
--- name: GetSessionClaude :one
-SELECT usage_key FROM session_usage_keys WHERE id = $1;
-
--- name: ListSessionUsesOfClaudeSessions :many
-SELECT usage_key, kind FROM session_usage_keys
-WHERE usage_key = ANY(sqlc.arg(usage_keys)::text[])
-ORDER BY usage_key, id;
-
 -- name: ListBilledAccountSeats :many
 SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id;
-
--- name: InsertCallerEvent :exec
-INSERT INTO caller_events (event, session, at)
-SELECT sqlc.arg(event), sqlc.arg(session), sqlc.arg(at)
-WHERE NOT EXISTS (
-    SELECT 1 FROM events AS prompts
-    WHERE prompts.session_id = sqlc.arg(session) AND prompts.kind = 'engine_prompt'
-      AND (orrery_internal.project_json(prompts.payload) #>> '{promptId}') = sqlc.arg(event)
-      AND prompts.seq = (SELECT MAX(newest.seq) FROM events AS newest
-                         WHERE newest.session_id = prompts.session_id AND newest.kind = 'engine_prompt'
-                           AND (orrery_internal.project_json(newest.payload) #>> '{promptId}') = sqlc.arg(event))
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND EXISTS (
-          SELECT 1 FROM prompt_states AS states
-          WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
-            AND states.state IN ('canceled', 'discarded')
-            AND states.seq = (SELECT MAX(latest.seq) FROM prompt_states AS latest
-                              WHERE latest.session_id = states.session_id AND latest.write_id = states.write_id)
-      )
-)
-ON CONFLICT (event, session) DO NOTHING;
-
--- name: CountCallerEvent :one
-SELECT COUNT(*) FROM caller_events WHERE event = $1 AND session = $2;
 
 -- name: UpsertArchivedRow :exec
 INSERT INTO archived_rows (kind, id, archived_at, unarchived_at) VALUES ($1, $2, $3, 0)
@@ -608,7 +554,8 @@ INSERT INTO prompt_states (session_id, write_id, state)
 SELECT prompts.session_id, prompts.write_id, 'discarded' FROM events AS prompts
 WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
   AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
-  AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') <> 'owner'
+  AND (COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') <> 'owner'
+       OR (SELECT sessions.kind FROM sessions WHERE sessions.id = sqlc.arg(id)) = 'step')
   AND NOT EXISTS (
       SELECT 1 FROM prompt_states AS states
       WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
@@ -653,31 +600,6 @@ FROM events
 WHERE events.session_id = sqlc.arg(id) AND events.kind = 'engine_prompt'
   AND events.write_id IN (SELECT value FROM json_array_elements_text(sqlc.arg(write_ids)::text::json) AS item(value))
 ORDER BY events.seq;
-
--- name: UnmarkEventOfWrite :exec
-DELETE FROM caller_events
-WHERE caller_events.session = sqlc.arg(session_id) AND caller_events.event IN (
-    SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
-    WHERE prompts.session_id = sqlc.arg(session_id) AND prompts.kind = 'engine_prompt'
-      AND prompts.write_id <> '' AND prompts.write_id = sqlc.arg(write_id)
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
-);
-
--- name: UnmarkUnstartedEvents :exec
-DELETE FROM caller_events
-WHERE caller_events.session = sqlc.arg(id) AND caller_events.event IN (
-    SELECT (orrery_internal.project_json(prompts.payload) #>> '{promptId}') FROM events AS prompts
-    WHERE prompts.session_id = sqlc.arg(id) AND prompts.kind = 'engine_prompt' AND prompts.write_id <> ''
-      AND prompts.seq > (SELECT sessions.prompts_from FROM sessions WHERE sessions.id = sqlc.arg(id))
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{sender}'), '') = 'event'
-      AND COALESCE((orrery_internal.project_json(prompts.payload) #>> '{promptId}'), '') <> ''
-      AND NOT EXISTS (
-          SELECT 1 FROM prompt_states AS states
-          WHERE states.session_id = prompts.session_id AND states.write_id = prompts.write_id
-            AND states.state <> 'queued'
-      )
-);
 
 -- name: InsertLLMAccount :exec
 INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created, kind, seat) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);

@@ -96,6 +96,7 @@ BEGIN
     CASE TG_ARGV[0]
         WHEN 'session_id' THEN key_value := changed.session_id;
         WHEN 'session' THEN key_value := changed.session;
+        WHEN 'caller' THEN key_value := changed.caller;
     END CASE;
     IF TG_TABLE_NAME = 'events' THEN
         event_seq := NEW.seq;
@@ -129,6 +130,8 @@ CREATE TRIGGER capture_session AFTER INSERT OR UPDATE OR DELETE ON put_off_quest
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.capture_change('session_id');
 CREATE TRIGGER capture_session AFTER INSERT OR UPDATE OR DELETE ON prompt_states
     FOR EACH ROW EXECUTE FUNCTION orrery_internal.capture_change('session_id');
+CREATE TRIGGER capture_session AFTER INSERT OR UPDATE ON steps
+    FOR EACH ROW EXECUTE FUNCTION orrery_internal.capture_change('caller');
 
 -- Call in the writing transaction. Publish this result only after COMMIT has
 -- succeeded and the database connection is available again.

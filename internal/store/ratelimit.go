@@ -19,8 +19,8 @@ type EngineRateLimited struct {
 	ResetsAt time.Time
 }
 
-// EngineRateLimitCleared deletes the stored rate limit of session ID, so RateLimit of the session
-// reads false until a later EngineRateLimited stores a new row. A session with no row is not an error. It appends no
+// EngineRateLimitCleared deletes the stored rate limit of session ID, so RateLimit and StepRateLimit of the session
+// read false until a later EngineRateLimited stores a new row. A session with no row is not an error. It appends no
 // event.
 type EngineRateLimitCleared struct {
 	ID string
@@ -59,6 +59,20 @@ func (s *Store) RateLimit(ctx context.Context, session string) (RateLimit, bool,
 	}
 	if err != nil {
 		return RateLimit{}, false, fmt.Errorf("get rate limit of session %s: %w", session, err)
+	}
+	return rateLimitOf(row), true, nil
+}
+
+// StepRateLimit returns the stored rate limit of session id and true when its status is "rejected" and it was stored
+// at or after the at of the session's newest engine_prompt event. It returns the zero value and false otherwise. A
+// session with no prompt compares against zero.
+func (s *Store) StepRateLimit(ctx context.Context, id string) (RateLimit, bool, error) {
+	row, err := sqlcgen.New(s.read).GetStepRateLimit(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RateLimit{}, false, nil
+	}
+	if err != nil {
+		return RateLimit{}, false, fmt.Errorf("get step rate limit of session %s: %w", id, err)
 	}
 	return rateLimitOf(row), true, nil
 }

@@ -22,7 +22,7 @@ type EngineEvent struct {
 }
 
 // EngineHistory is a headless engine session's row, the events after a cursor in seq order, and the session's
-// unfinished text in ListEngineText order. ClaudeSession is the Claude session id the
+// unfinished text in ListEngineText order. Kind is KindEngine or KindStep. ClaudeSession is the Claude session id the
 // row holds, empty when it has none. Host is the orrery name of the host the session runs on, or "" when none is
 // named. Unfinished is empty when the session has no unfinished block.
 type EngineHistory struct {
@@ -45,6 +45,7 @@ type EngineHistory struct {
 }
 
 // EngineEventPage is the events of a headless engine session before a seq, newest first, and the session's kind.
+// Kind is KindEngine or KindStep.
 type EngineEventPage struct {
 	Kind   string
 	Events []EngineEvent
@@ -71,7 +72,7 @@ func (r *Reader) EngineHistory(ctx context.Context, id string, after int64, limi
 	return history, nil
 }
 
-// EngineEventsBefore reads the events of the engine session id with a seq below before: at most limit of
+// EngineEventsBefore reads the events of the engine or step session id with a seq below before: at most limit of
 // them, newest first, with their raw payloads, and the session's kind. It does both in one read transaction on a
 // connection it opens and closes. It returns the errors EngineHistory returns: one that matches ErrNoEngineSession
 // when no engine session has the id, one that matches ErrUnavailable when the file is missing or the database is
@@ -92,7 +93,7 @@ func (r *Reader) EngineEventsBefore(ctx context.Context, id string, before int64
 	return page, nil
 }
 
-// EngineTurnEnds reads the engine_turn_ended events of the engine session id, oldest first, with their raw
+// EngineTurnEnds reads the engine_turn_ended events of the engine or step session id, oldest first, with their raw
 // payloads. Every turn the store keeps is read, so the answer covers as long as the store keeps the events. It does
 // both in one read transaction on a connection it opens and closes. It returns the errors EngineHistory returns: one
 // that matches ErrNoEngineSession when no engine session has the id, and one that matches ErrUnavailable when the file
@@ -137,7 +138,7 @@ func readEngineTx(ctx context.Context, db *sql.DB, read func(queries *sqlcgen.Qu
 	return readEngineDBTx(ctx, db, func(tx sqlcgen.DBTX) error { return read(sqlcgen.New(tx)) })
 }
 
-// readEngineDBTx shares a snapshot between typed queries and direct reads of the delivery graph.
+// readEngineDBTx runs read in one read transaction on db, giving it the transaction itself.
 func readEngineDBTx(ctx context.Context, db interface {
 	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 }, read func(sqlcgen.DBTX) error) error {
@@ -154,7 +155,7 @@ func readEngineDBTx(ctx context.Context, db interface {
 	return nil
 }
 
-// engineSession returns the row of the engine session id, or an error that matches ErrNoEngineSession when
+// engineSession returns the row of the engine or step session id, or an error that matches ErrNoEngineSession when
 // no such session exists.
 func engineSession(ctx context.Context, queries *sqlcgen.Queries, id string) (sqlcgen.Session, error) {
 	session, err := queries.GetEngineSession(ctx, id)
@@ -227,7 +228,7 @@ func readEngineEventsBefore(
 	return EngineEventPage{Kind: session.Kind, Events: engineEvents(rows)}, nil
 }
 
-// readEngineTurnEnds reads the engine_turn_ended events of the engine session id, oldest first.
+// readEngineTurnEnds reads the engine_turn_ended events of the engine or step session id, oldest first.
 func readEngineTurnEnds(ctx context.Context, queries *sqlcgen.Queries, id string) ([]EngineEvent, error) {
 	if _, err := engineSession(ctx, queries, id); err != nil {
 		return nil, err

@@ -391,6 +391,117 @@ CREATE TABLE usage_account_revision (
 CREATE INDEX host_inbox_host_kind_id ON host_inbox (host, kind, id);
 CREATE INDEX host_inbox_host_kind_follow_untaken ON host_inbox (host, kind, follow)
     WHERE taken IS NULL AND settled IS NULL;
+CREATE TABLE steps (
+    id TEXT PRIMARY KEY,
+    agent TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    output_schema TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    worktree TEXT NOT NULL,
+    done_value TEXT NOT NULL,
+    read_only BOOLEAN NOT NULL,
+    owned TEXT NOT NULL,
+    started BIGINT NOT NULL,
+    checks TEXT NOT NULL,
+    result TEXT NOT NULL,
+    status TEXT NOT NULL,
+    end_value TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    ended BIGINT NOT NULL,
+    loop_round BIGINT NOT NULL DEFAULT 0,
+    loop_owner_nudge TEXT NOT NULL DEFAULT '',
+    loop_held BOOLEAN NOT NULL DEFAULT FALSE,
+    loop_seq BIGINT NOT NULL DEFAULT 0,
+    loop_limited BOOLEAN NOT NULL DEFAULT FALSE,
+    loop_limit_kind TEXT NOT NULL DEFAULT '',
+    loop_limit_resets BIGINT NOT NULL DEFAULT 0,
+    checkout_head TEXT NOT NULL DEFAULT '',
+    checkout_hash TEXT NOT NULL DEFAULT '',
+    loop_stage TEXT NOT NULL DEFAULT '',
+    loop_stage_from BIGINT NOT NULL DEFAULT 0,
+    agents TEXT NOT NULL DEFAULT '',
+    unowned BIGINT NOT NULL DEFAULT 0,
+    caller TEXT NOT NULL DEFAULT '',
+    lines_counted BIGINT NOT NULL DEFAULT 0,
+    lines_files BIGINT NOT NULL DEFAULT 0,
+    lines_added BIGINT NOT NULL DEFAULT 0,
+    lines_removed BIGINT NOT NULL DEFAULT 0,
+    host TEXT NOT NULL DEFAULT '',
+    purpose TEXT NOT NULL DEFAULT '',
+    loop_failures TEXT NOT NULL DEFAULT '[]',
+    fault TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT '',
+    prompt_bytes BIGINT NOT NULL DEFAULT 0,
+    prompt_sections TEXT NOT NULL DEFAULT '[]',
+    scratch BOOLEAN NOT NULL DEFAULT FALSE CHECK (NOT scratch OR read_only)
+);
+CREATE INDEX steps_open ON steps (id) WHERE end_value = '';
+CREATE INDEX steps_unread ON steps (caller, ended, id) WHERE end_value <> '' AND caller <> '';
+CREATE TABLE due_resumes (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind = 'step'),
+    target TEXT NOT NULL,
+    resets BIGINT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('due', 'done')),
+    probe BIGINT NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)),
+    since BIGINT NOT NULL DEFAULT 0,
+    attempt BIGINT NOT NULL DEFAULT 0,
+    blind BIGINT NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)),
+    stuck BIGINT NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)),
+    told BIGINT NOT NULL DEFAULT 0 CHECK (told IN (0, 1)),
+    account TEXT NOT NULL DEFAULT '',
+    chain BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
+CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
+CREATE TABLE pending_work (
+    session TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    work TEXT NOT NULL,
+    event TEXT NOT NULL,
+    started BIGINT NOT NULL,
+    ended BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, work)
+);
+CREATE INDEX pending_work_session ON pending_work (session);
+CREATE VIEW step_listings AS
+SELECT
+    steps.id,
+    steps.agent,
+    steps.workspace,
+    steps.revision,
+    steps.worktree,
+    steps.read_only,
+    steps.started,
+    steps.checks,
+    steps.status,
+    steps.end_value,
+    steps.reason,
+    steps.ended,
+    steps.purpose,
+    steps.loop_limited,
+    steps.loop_limit_kind,
+    steps.loop_limit_resets,
+    steps.loop_stage,
+    steps.loop_stage_from,
+    steps.caller,
+    CASE WHEN steps.result IS JSON OBJECT THEN
+        CASE WHEN json_typeof(orrery_internal.project_json(steps.result) -> 'summary') = 'string'
+             THEN orrery_internal.project_json(steps.result) ->> 'summary' ELSE '' END
+        ELSE '' END AS summary,
+    steps.host
+FROM steps;
+CREATE VIEW step_session_listings AS
+SELECT step_listings.*,
+       CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
+       CAST(COALESCE(sessions.model, '') AS TEXT) AS model
+FROM step_listings LEFT JOIN sessions ON sessions.id = step_listings.id AND sessions.kind = 'step';
+CREATE VIEW step_details AS
+SELECT steps.*,
+       CAST(COALESCE(sessions.harness, '') AS TEXT) AS harness,
+       CAST(COALESCE(sessions.model, '') AS TEXT) AS model
+FROM steps LEFT JOIN sessions ON sessions.id = steps.id AND sessions.kind = 'step';
 -- Fresh database seeds
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);
 INSERT INTO "usage_account_revision" ("id", "revision") VALUES (1,1);

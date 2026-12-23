@@ -18,6 +18,9 @@ import (
 // KindEngine is the sessions.kind of a headless engine session. Pane sessions have kind "".
 const KindEngine = "engine"
 
+// KindStep is the sessions.kind of a step session. It is an engine-style row that the Reader never lists.
+const KindStep = "step"
+
 // Engine event kinds appended to the events table. Each payload is a JSON object fixed per kind.
 const (
 	EventEngineAdded            = "engine_added"
@@ -45,7 +48,7 @@ type EngineOp interface {
 	applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error
 }
 
-// EngineAdd inserts a session row of Kind and appends engine_added. An empty Kind is KindEngine.
+// EngineAdd inserts a session row of Kind and appends engine_added. Kind is KindEngine or KindStep; empty is KindEngine.
 // Host is the orrery name of the host the session runs on, stored in the row's host column; empty stores "".
 // Harness, Model and Effort record the launch choice with the session. An empty Harness means Claude.
 type EngineAdd struct {
@@ -83,6 +86,7 @@ type EngineSet struct {
 
 // Senders of an engine prompt, stored as its sender.
 const (
+	PromptSenderBrief  = "brief"
 	PromptSenderCron   = "cron"
 	PromptSenderEngine = "engine"
 	PromptSenderEvent  = "event"
@@ -90,7 +94,7 @@ const (
 )
 
 // EnginePrompt appends engine_prompt for a prompt sent to a session. PromptID is the client-chosen id of the
-// prompt, stored only when non-empty. Sender is stored only when non-empty. Client is the
+// prompt, stored only when non-empty. Sender and Round are stored only when non-empty and non-zero. Client is the
 // X-Orrery-Client of the request that sent the prompt, stored only when non-empty. WriteID is the prompt's write id,
 // stored in the event's write_id column and left out of the payload.
 type EnginePrompt struct {
@@ -98,6 +102,7 @@ type EnginePrompt struct {
 	Text     string
 	PromptID string
 	Sender   string
+	Round    int
 	Client   string
 	WriteID  string
 }
@@ -282,6 +287,7 @@ type enginePromptPayload struct {
 	Text     string `json:"text"`
 	PromptID string `json:"promptId,omitempty"`
 	Sender   string `json:"sender,omitempty"`
+	Round    int    `json:"round,omitempty"`
 	Client   string `json:"client,omitempty"`
 }
 
@@ -514,7 +520,7 @@ func isEngineSession(ctx context.Context, queries *sqlcgen.Queries, session stri
 
 func (op EnginePrompt) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	payload, err := json.Marshal(enginePromptPayload{
-		Text: op.Text, PromptID: op.PromptID, Sender: op.Sender, Client: op.Client,
+		Text: op.Text, PromptID: op.PromptID, Sender: op.Sender, Round: op.Round, Client: op.Client,
 	})
 	if err != nil {
 		return fmt.Errorf("encode %s payload: %w", EventEnginePrompt, err)
@@ -588,7 +594,7 @@ func (op EngineConsumed) applyEngine(ctx context.Context, queries *sqlcgen.Queri
 }
 
 // engineRowAffected reports the outcome of an engine session UPDATE that matched affected rows. No row means the
-// id names no engine session.
+// id names no engine or step session.
 func engineRowAffected(id string, affected int64) error {
 	switch affected {
 	case 1:

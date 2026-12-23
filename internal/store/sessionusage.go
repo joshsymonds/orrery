@@ -86,10 +86,11 @@ func (r *Reader) readClaudeSessionChunks(
 	})
 }
 
-// SessionUse is what an orrery session that made requests was: its kind, as sessions.kind holds it, KindEngine or "" for
-// a pane session.
+// SessionUse is what an orrery session that made requests was: its kind, as sessions.kind holds it (KindStep,
+// KindEngine, or "" for a pane session), and, for a step session, Agent, the agent the step ran as.
 type SessionUse struct {
-	Kind string
+	Kind  string
+	Agent string
 }
 
 // SessionUses returns, for each ledger key in claudeSessions that an orrery session carries, what that session
@@ -107,7 +108,7 @@ func (r *Reader) SessionUses(ctx context.Context, claudeSessions []string) (map[
 			}
 			for _, row := range rows {
 				if _, answered := uses[row.UsageKey]; !answered {
-					uses[row.UsageKey] = SessionUse{Kind: row.Kind}
+					uses[row.UsageKey] = SessionUse{Kind: row.Kind, Agent: row.Agent}
 				}
 			}
 			return nil

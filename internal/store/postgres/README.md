@@ -17,8 +17,8 @@ session startup.
 capture. There are no migrations. The controller records a version and a digest
 of both files when a database is provisioned, and `OpenController` checks them
 on every new physical connection, so a database only opens with the files that
-created it. sqlc reads `baseline.sql` and `../queries.sql` and writes
-`../sqlcgen`.
+created it. sqlc reads `baseline.sql`, `../queries.sql` and `../queries/`
+and writes `../sqlcgen`.
 
 ## Tests
 

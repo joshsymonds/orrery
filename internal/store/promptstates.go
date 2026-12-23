@@ -78,7 +78,7 @@ type EnginePromptsDiscard struct {
 
 // EngineUnstartedDiscard records PromptDiscarded for every prompt of the engine session ID that Claude has not started:
 // the prompts above the session's prompts_from whose states are none or queued, the selection EnginePromptsDiscard makes.
-// The session keeps its owner prompts queued, so they stay owed.
+// A session that is not a step keeps its owner prompts queued, so they stay owed; a step's owner prompts are discarded.
 // It deletes the caller_events mark of each event prompt it discards, as EnginePromptsDiscard does.
 type EngineUnstartedDiscard struct {
 	ID string
@@ -92,7 +92,7 @@ type EngineOwedDiscard struct {
 
 // EngineReportedDiscard records PromptDiscarded for the prompt that carries WriteID in the engine session ID, as an
 // EnginePromptState with that state does, including the caller_events mark of an event prompt. It records nothing for an
-// owner prompt, so that prompt stays queued and owed.
+// owner prompt of a session that is not a step, so that prompt stays queued and owed.
 type EngineReportedDiscard struct {
 	ID      string
 	WriteID string
@@ -161,10 +161,26 @@ func (op EngineReportedDiscard) applyEngine(ctx context.Context, queries *sqlcge
 	if err != nil {
 		return fmt.Errorf("count owner prompts of write %s of session %s: %w", op.WriteID, op.ID, err)
 	}
-	if owners > 0 {
+	step, err := isStepSession(ctx, queries, op.ID)
+	if err != nil {
+		return err
+	}
+	if owners > 0 && !step {
 		return nil
 	}
 	return EnginePromptState{ID: op.ID, WriteID: op.WriteID, State: PromptDiscarded}.applyEngine(ctx, queries, now)
+}
+
+// isStepSession reports whether session is a step session, a row of kind step. A session with no row is not one.
+func isStepSession(ctx context.Context, queries *sqlcgen.Queries, session string) (bool, error) {
+	row, err := queries.GetSession(ctx, session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read session %s: %w", session, err)
+	}
+	return row.Kind == KindStep, nil
 }
 
 // PromptStates returns the prompts of the engine session id that have a lifecycle state, each with its newest state, in

@@ -40,6 +40,34 @@ func decodeList[T any](stored string) ([]T, error) {
 	return items, nil
 }
 
+// mapInOrder converts items in order. No items map to nil, so an empty section reads back nil.
+func mapInOrder[S, T any](items []S, convert func(S) T) []T {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]T, 0, len(items))
+	for _, item := range items {
+		out = append(out, convert(item))
+	}
+	return out
+}
+
+// convertInOrder converts items in order, as mapInOrder does, and stops at the first conversion error.
+func convertInOrder[S, T any](items []S, convert func(S) (T, error)) ([]T, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	out := make([]T, 0, len(items))
+	for _, item := range items {
+		converted, err := convert(item)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, converted)
+	}
+	return out, nil
+}
+
 // boolInt returns the stored form of a flag: 1 for true, 0 for false.
 func boolInt(flag bool) int64 {
 	if flag {

@@ -35,6 +35,8 @@ type Store struct {
 	// read pool reports its calls through its own report.
 	observer CallObserver
 
+	// callerEvent is the hook OnCallerEvent sets, nil when none is set.
+	callerEvent atomic.Pointer[func()]
 	// sessionEvents is the hook OnSessionEvents sets, nil when none is set.
 	sessionEvents atomic.Pointer[func(seq int64, sessions []string)]
 	// turnEnded and accountAdded are the hooks OnTurnEnded and OnAccountAdded set, nil when none is set.
@@ -66,8 +68,8 @@ func (s *Store) engineLiveIDs() []string {
 
 // OnTurnEnded sets fn as the hook that a store write appending an engine session's turn end calls, once for each
 // session it ends a turn of, with the session's id, synchronously, right after it commits and its connection is free
-// again. A write that rolls back or fails to commit calls nothing. A nil fn clears the hook. It is safe to call while
-// writes run.
+// again. A step session's turn end, and a write that rolls back or fails to commit, call nothing. A nil fn clears the
+// hook. It is safe to call while writes run.
 func (s *Store) OnTurnEnded(fn func(session string)) {
 	if fn == nil {
 		s.turnEnded.Store(nil)
