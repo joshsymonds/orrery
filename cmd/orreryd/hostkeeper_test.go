@@ -11,10 +11,10 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
-// TestUpdateOrreryKeeperReadsHostsToml checks that the keeper newHostKeeper builds answers the controller's own name, as
+// TestHostKeeperReadsHostsToml checks that the keeper newHostKeeper builds answers the controller's own name, as
 // one of its hosts, and each remote host that the hosts file under XDG_CONFIG_HOME lists, before that host has reported
 // anything, with heard 0.
-func TestUpdateOrreryKeeperReadsHostsToml(t *testing.T) {
+func TestHostKeeperReadsHostsToml(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	config := t.TempDir()

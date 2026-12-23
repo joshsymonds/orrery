@@ -28,7 +28,7 @@ func TestCursorBackpressureSurvivesReconnect(t *testing.T) {
 	for i := int64(2); i <= 100; i++ {
 		put(i)
 	}
-	marker := queueUpdate(t, k, followHost, "new-build")
+	marker := queueMarker(t, k, followHost, "new-build")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	k = rig.newKeeper()
@@ -42,7 +42,7 @@ func TestCursorBackpressureSurvivesReconnect(t *testing.T) {
 	if w := <-works; w.GetId() != first.GetId() {
 		t.Fatalf("missing replay: %v", w)
 	}
-	second := queueUpdate(t, k, followHost, "next-build")
+	second := queueMarker(t, k, followHost, "next-build")
 	if w := <-works; w.GetId() != second {
 		t.Fatalf("second cursor before settlement: %v", w)
 	}

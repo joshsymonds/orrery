@@ -210,15 +210,15 @@ func queueRaw(t *testing.T, st *store.Store, host string, kind fleetv1.WorkKind,
 }
 
 // startOpenTake runs a Take of host, and returns once that Take is open, so a Call, Send or Watch that follows finds it
-// open. It queues an update that only an open Take sends, receives it through the Take, and settles it. It returns the
-// Take's cancel, the Work channel after that update, and the channel of the Take's return value.
+// open. It queues a marker that only an open Take sends, receives it through the Take, and settles it. It returns the
+// Take's cancel, the Work channel after that marker, and the channel of the Take's return value.
 func startOpenTake(t *testing.T, keeper *fleetctl.Keeper) (context.CancelFunc, <-chan *fleetv1.Work, <-chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	marker := queueUpdate(t, keeper, paneHost, "0000")
+	marker := queueMarker(t, keeper, paneHost, "0000")
 	works, done := runTake(ctx, keeper)
 	if got := <-works; got.GetId() != marker {
-		t.Fatalf("first Work = %s, want the marker update %s", got.GetId(), marker)
+		t.Fatalf("first Work = %s, want the marker %s", got.GetId(), marker)
 	}
 	reportFrom(t, keeper, resultReport(marker))
 	return cancel, works, done
@@ -429,9 +429,9 @@ func TestOfflineSendQueuesKeeperCallWithdrawnOnCallerExit(t *testing.T) {
 	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
 		t.Fatalf("unsettled after the cancel's Result = %v, want the call's item settled", ids)
 	}
-	marker := queueUpdate(t, rig.keeper, "b", "1111")
+	marker := queueMarker(t, rig.keeper, "b", "1111")
 	if next := <-works; next.GetId() != marker {
-		t.Fatalf("next Work = %s, want the update %s: the cancelled call is not sent again", next.GetId(), marker)
+		t.Fatalf("next Work = %s, want the marker %s: the cancelled call is not sent again", next.GetId(), marker)
 	}
 	endTake(t, cancelTake, takeErr)
 }

@@ -39,8 +39,8 @@ func queueHeld(t *testing.T, st *store.Store, kind fleetv1.WorkKind, work *fleet
 	return strconv.FormatInt(id, 10)
 }
 
-// queueHeldSend queues a send_text of text in paneHost's inbox through the store, as queueHeld does. A behind host's Keeper refuses
-// a pane send, so the store is the only way to hold one for it. It returns the item's id in decimal.
+// queueHeldSend queues a send_text of text in paneHost's inbox through the store, as queueHeld does. It returns the item's id in
+// decimal.
 func queueHeldSend(t *testing.T, st *store.Store, text string) string {
 	t.Helper()
 	return queueHeld(t, st, fleetv1.WorkKind_WORK_KIND_SEND_TEXT, sendTextWork(text))
@@ -61,64 +61,68 @@ func awaitQueued(clock *durableClock, keeper *fleetctl.Keeper) {
 	_, _ = keeper.Ready(paneHost)
 }
 
-// TestProtocolSkewUpdatesKeeper checks what the Keeper does with a host whose stored heartbeat reports another protocol
-// than ProtocolVersion, a host that is behind. A Take of a behind host sends only its UpdateOrrery, and host work and the
-// other items wait, unrefused. Once its heartbeat reports the controller's protocol, the host is ready and its held items are
-// sent.
-func TestProtocolSkewUpdatesKeeper(t *testing.T) {
+// steppedTake is a Take of paneHost whose passes the test runs one at a time (see Keeper.StepTake), so what a pass does not send
+// is known once the pass returns.
+type steppedTake struct {
+	pass func(send func(*fleetv1.TakeResponse) error) error
+}
+
+// openSteppedTake opens a steppedTake, which ends with the test.
+func openSteppedTake(t *testing.T, keeper *fleetctl.Keeper) steppedTake {
+	t.Helper()
+	pass, end, err := keeper.StepTake(t.Context(), paneHost)
+	if err != nil {
+		t.Fatalf("StepTake: %v", err)
+	}
+	t.Cleanup(end)
+	return steppedTake{pass: pass}
+}
+
+// run runs one pass, and returns the Works it sent, in order.
+func (s steppedTake) run(t *testing.T) []*fleetv1.Work {
+	t.Helper()
+	var sent []*fleetv1.Work
+	err := s.pass(func(resp *fleetv1.TakeResponse) error {
+		sent = append(sent, resp.GetWork())
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	return sent
+}
+
+// workIDs returns the ids of works, in order.
+func workIDs(works []*fleetv1.Work) []string {
+	ids := make([]string, 0, len(works))
+	for _, work := range works {
+		ids = append(ids, work.GetId())
+	}
+	return ids
+}
+
+// TestProtocolSkewKeeper checks what the Keeper does with a host that is behind: one whose stored heartbeat reports a protocol
+// other than ProtocolVersion. Its Take sends nothing, and its items wait, unrefused. Once its heartbeat reports the controller's
+// protocol, the host is ready and its held items are sent.
+func TestProtocolSkewKeeper(t *testing.T) {
 	t.Parallel()
-	t.Run("behind_host_is_sent_only_its_update", func(t *testing.T) {
+	t.Run("behind_host_is_sent_nothing", func(t *testing.T) {
 		t.Parallel()
 		rig := newPaneRig(t)
-		ctx, cancel := context.WithCancel(t.Context())
-		t.Cleanup(cancel)
-		marker := queueUpdate(t, rig.keeper, paneHost, "0000")
-		// The Take's send blocks until the test releases it, so the test decides when the Take's pass has read the inbox.
-		entered := make(chan *fleetv1.Work, 8)
-		release := make(chan struct{})
-		done := make(chan error, 1)
-		go func() {
-			done <- rig.keeper.Take(ctx, paneHost, func(resp *fleetv1.TakeResponse) error {
-				entered <- resp.GetWork()
-				select {
-				case <-release:
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			})
-		}()
-		if got := <-entered; got.GetId() != marker {
-			t.Fatalf("first Work = %s, want the marker update %s", got.GetId(), marker)
-		}
-
-		// The host work is stored while the host is still ready. It is an item of a sessions kind that no caller waits for, stored
-		// through the store, which is synchronous, so the item is in place before the heartbeat below.
-		hostWork := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_SESSIONS, sessionsWork())
 		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
+		hostWork := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_SESSIONS, sessionsWork())
 		held := queueHeldSend(t, rig.store, "held")
-		update := queueUpdate(t, rig.keeper, paneHost, "1111")
-		close(release)
-		if got := <-entered; got.GetId() != update {
-			t.Fatalf("Work after the behind heartbeat = %s, want the update %s: "+
-				"the held send %s and the host work %s wait", got.GetId(), update, held, hostWork)
+		take := openSteppedTake(t, rig.keeper)
+		if sent := take.run(t); len(sent) != 0 {
+			t.Fatalf("a behind host was sent %v, want nothing", sent)
 		}
-		// A fence queued now is the next Work. Had the held send or the host work been sent, it would come before the fence.
-		fence := queueUpdate(t, rig.keeper, paneHost, "2222")
-		if got := <-entered; got.GetId() != fence {
-			t.Fatalf("Work = %s, want the fence %s: the held send %s or the host work %s was sent",
-				got.GetId(), fence, held, hostWork)
+		requireStoredItem(t, rig.store, hostWork, fleetv1.WorkKind_WORK_KIND_SESSIONS, false)
+		requireStoredItem(t, rig.store, held, fleetv1.WorkKind_WORK_KIND_SEND_TEXT, false)
+
+		reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+		if got, want := workIDs(take.run(t)), []string{hostWork, held}; !slices.Equal(got, want) {
+			t.Fatalf("sent after the match = %v, want the held items %v in order", got, want)
 		}
-		if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{marker, hostWork, held, update, fence}) {
-			t.Fatalf("unsettled = %v, want the marker, the host work, the held send and both updates still unsettled",
-				ids)
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("Take ended with %v, want its stream open", err)
-		default:
-		}
-		endTake(t, cancel, done)
 	})
 
 	t.Run("call_to_a_behind_host_waits_not_fails", func(t *testing.T) {
@@ -126,27 +130,25 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		rig := newDurableRig(t)
 		keeper := rig.newKeeper()
 		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		take := openSteppedTake(t, keeper)
 		clearQueued(rig.clock)
 		answers := startCallHost(t.Context(), keeper, sessionsWork())
 		awaitQueued(rig.clock, keeper)
-
-		// The behind host's Take sends only updates. The call's item is stored before the fence is queued, so a Take that sent the
-		// call would send it before the fence.
-		fence := queueUpdate(t, keeper, paneHost, "1111")
-		if got := <-works; got.GetId() != fence {
-			t.Fatalf("Work = %s, want the fence %s: the call to the behind host was sent", got.GetId(), fence)
+		if sent := take.run(t); len(sent) != 0 {
+			t.Fatalf("a behind host was sent %v, want the call to wait", sent)
 		}
 
 		// Once the host reports the controller's protocol, the call is sent, and it is answered with its Result, not refused.
 		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
-		sent := receiveWork(t, works, answers)
-		want := &fleetv1.Result{Id: sent.GetId(), Ok: true, Detail: "two sessions"}
+		sent := take.run(t)
+		if len(sent) != 1 || sent[0].GetSessions() == nil {
+			t.Fatalf("sent after the match = %v, want the call", sent)
+		}
+		want := &fleetv1.Result{Id: sent[0].GetId(), Ok: true, Detail: "two sessions"}
 		reportFrom(t, keeper, reportOf(want))
 		if answer := <-answers; answer.err != nil || !proto.Equal(answer.result, want) {
 			t.Fatalf("CallHost = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
 		}
-		endTake(t, cancelTake, takeErr)
 	})
 
 	t.Run("pane_work_to_a_behind_host_waits_queued", func(t *testing.T) {
@@ -154,9 +156,10 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		rig := newDurableRig(t)
 		keeper := rig.newKeeper()
 		reportFrom(t, keeper, protocolHeartbeat(behindProtocol))
-		cancelTake, works, takeErr := startOpenTake(t, keeper)
+		take := openSteppedTake(t, keeper)
 		clearQueued(rig.clock)
 		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
 		calls := startCall(ctx, keeper, screenWork())
 		awaitQueued(rig.clock, keeper)
 		sends := startSend(ctx, keeper, sendTextWork("hi"))
@@ -164,12 +167,8 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		watches := startWatch(ctx, keeper, func(*orreryv1.WatchConversationResponse) error { return nil })
 		awaitQueued(rig.clock, keeper)
 
-		// The behind host's Take sends only updates, so the call, the send and the watch, each stored before the fence,
-		// wait. The fence is the first Work the Take sends, and none of them has answered.
-		fence := queueUpdate(t, keeper, paneHost, "1111")
-		if got := <-works; got.GetId() != fence {
-			t.Fatalf("Work = %s, want the fence %s: a call, send or watch to the behind host was sent",
-				got.GetId(), fence)
+		if sent := take.run(t); len(sent) != 0 {
+			t.Fatalf("a behind host was sent %v, want the call, the send and the watch to wait", sent)
 		}
 		select {
 		case answer := <-calls:
@@ -181,24 +180,15 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		default:
 		}
 
-		// Once the host reports the controller's protocol, the three are sent. The call is answered with the Result its
-		// host gives, not refused.
+		// Once the host reports the controller's protocol, the three are sent in the order they were queued. The call is
+		// answered with the Result its host gives, not refused.
 		reportFrom(t, keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
-		sent := make(map[string]string, 3)
-		for range 3 {
-			work := receiveWork(t, works, nil)
-			switch {
-			case work.GetScreen() != nil:
-				sent["screen"] = work.GetId()
-			case work.GetSendText() != nil:
-				sent["send_text"] = work.GetId()
-			case work.GetWatchConversation() != nil:
-				sent["watch_conversation"] = work.GetId()
-			default:
-				t.Fatalf("Work %s after the match = %v, want the call, the send or the watch", work.GetId(), work)
-			}
+		sent := take.run(t)
+		if len(sent) != 3 || sent[0].GetScreen() == nil || sent[1].GetSendText() == nil ||
+			sent[2].GetWatchConversation() == nil {
+			t.Fatalf("sent after the match = %v, want the call, the send and the watch", sent)
 		}
-		want := &fleetv1.Result{Id: sent["screen"], Ok: true, Detail: "two sessions"}
+		want := &fleetv1.Result{Id: sent[0].GetId(), Ok: true, Detail: "two sessions"}
 		reportFrom(t, keeper, reportOf(want))
 		if answer := <-calls; answer.err != nil || !proto.Equal(answer.result, want) {
 			t.Fatalf("Call = %v, %v, want the Result %v, not a refusal", answer.result, answer.err, want)
@@ -211,7 +201,6 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		if err := <-watches; err != nil {
 			t.Fatalf("Watch = %v, want nil once its caller left", err)
 		}
-		endTake(t, cancelTake, takeErr)
 	})
 
 	t.Run("ready_when_protocol_matches", func(t *testing.T) {
@@ -220,26 +209,19 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
 		opened := make(chan string, 2)
 		rig.keeper.OnReady(func(host string) { opened <- host })
-		update := queueUpdate(t, rig.keeper, paneHost, "1111")
 		held := queueHeldSend(t, rig.store, "held")
-		ctx, cancel := context.WithCancel(t.Context())
-		t.Cleanup(cancel)
-		works, done := runTake(ctx, rig.keeper)
-		// The update is the Take's first Work, so the Take is open and behind when Ready is asked below.
-		if got := <-works; got.GetId() != update {
-			t.Fatalf("first Work = %s, want the update %s", got.GetId(), update)
-		}
+		take := openSteppedTake(t, rig.keeper)
 		ready, changed := rig.keeper.Ready(paneHost)
 		if ready {
 			t.Fatal("Ready = true for a behind host, want false")
+		}
+		if sent := take.run(t); len(sent) != 0 {
+			t.Fatalf("a behind host was sent %v, want nothing", sent)
 		}
 		select {
 		case <-changed:
 			t.Fatal("Ready's channel closed while the host is behind")
 		default:
-		}
-		if len(opened) != 0 {
-			t.Fatal("OnReady was called while the host is behind")
 		}
 
 		reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
@@ -256,12 +238,75 @@ func TestProtocolSkewUpdatesKeeper(t *testing.T) {
 		default:
 			t.Fatal("OnReady was not called when the host's heartbeat matched the controller's protocol")
 		}
-		if got := <-works; got.GetId() != held {
-			t.Fatalf("Work after the match = %s, want the held send %s", got.GetId(), held)
+		if got := workIDs(take.run(t)); !slices.Equal(got, []string{held}) {
+			t.Fatalf("sent after the match = %v, want the held send %s", got, held)
 		}
 		if ready, _ := rig.keeper.Ready(paneHost); !ready {
 			t.Fatal("Ready = false once the host matched, want true")
 		}
-		endTake(t, cancel, done)
 	})
+}
+
+// TestBehindHostTakeStaysOpen checks that a running Take of a behind host keeps its stream open while its items wait, and sends
+// them on that same stream once the host's heartbeat reports the controller's protocol.
+func TestBehindHostTakeStaysOpen(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	cancel, works, done := startOpenTake(t, rig.keeper)
+	reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
+	held := queueHeldSend(t, rig.store, "held")
+	reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+	select {
+	case got := <-works:
+		if got.GetId() != held {
+			t.Fatalf("Work after the match = %s, want the held send %s", got.GetId(), held)
+		}
+	case err := <-done:
+		t.Fatalf("Take ended with %v, want its stream open", err)
+	}
+	endTake(t, cancel, done)
+}
+
+// TestFleetR1_ClaimedBatchDowngrade changes protocol during the first send of a claimed batch, then restores compatibility on the
+// same Take. The rest of the batch waits while the host is behind, and is then sent once, in order.
+func TestFleetR1_ClaimedBatchDowngrade(t *testing.T) {
+	t.Parallel()
+	rig := newPaneRig(t)
+	first := queueMarker(t, rig.keeper, paneHost, "%1")
+	follow := queueHeld(t, rig.store, fleetv1.WorkKind_WORK_KIND_FOLLOW, followWork("synthetic-session"))
+	send := queueHeldSend(t, rig.store, "queued before downgrade")
+	take := openSteppedTake(t, rig.keeper)
+
+	var sent []string
+	err := take.pass(func(resp *fleetv1.TakeResponse) error {
+		sent = append(sent, resp.GetWork().GetId())
+		if len(sent) == 1 {
+			reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(sent, []string{first}) {
+		t.Fatalf("downgraded pass sent %v, %v, want only the first item %s", sent, err, first)
+	}
+	items, err := rig.store.UnsettledWork(t.Context(), paneHost)
+	if err != nil || !slices.Equal(idsOf(items), []string{first, follow, send}) {
+		t.Fatalf("unsettled = %v, %v, want %s %s %s", idsOf(items), err, first, follow, send)
+	}
+	for _, item := range items {
+		if item.Taken.IsZero() {
+			t.Fatalf("item %d was not claimed with the batch", item.ID)
+		}
+	}
+	if again := take.run(t); len(again) != 0 {
+		t.Fatalf("a pass while behind sent %v, want nothing", again)
+	}
+
+	reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
+	if got, want := workIDs(take.run(t)), []string{follow, send}; !slices.Equal(got, want) {
+		t.Fatalf("resumed ids = %v, want %v in order", got, want)
+	}
+	// The resumed items stay unsettled, and another pass of the same Take sends neither again.
+	if again := take.run(t); len(again) != 0 {
+		t.Fatalf("a pass after the resumption sent %v again", again)
+	}
 }

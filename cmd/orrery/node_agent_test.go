@@ -60,8 +60,7 @@ const (
 	nodeAgentController = "controller-node"
 	// nodeAgentHost is the name of the agent's host in hosts.toml, which the controller's relay admits as its peer.
 	nodeAgentHost = "b"
-	// nodeAgentBuild is the build that each agent runs, so the update item that starts each agent's Take is answered at
-	// once.
+	// nodeAgentBuild is the build that each agent runs.
 	nodeAgentBuild = "3333333333333333333333333333333333333333"
 	// nodeAgentRelay is the --relay value of the flag tests, which dial nothing.
 	nodeAgentRelay = "127.0.0.1:7777"
@@ -222,20 +221,27 @@ func startNodeAgentController(t *testing.T) *nodeAgentFleet {
 	return &nodeAgentFleet{keeper: keeper, relayAddr: relayAddr}
 }
 
-// queueBarrier queues an UpdateOrrery for nodeAgentBuild in the host's inbox, and returns its id. The agent runs that
-// build, so it answers the item at once. A Take sends the stored items of its host when it opens, so the item's Result
-// shows that the agent's Take is open, and the controller can call the host through it.
-func (c *nodeAgentFleet) queueBarrier(t *testing.T) string {
+// awaitTake returns once the agent has answered a call, which shows that its Take is open and the controller can call the host
+// through it. The call checks a folder, which the agent answers at once, and awaitTake reads the reports up to its Result. It
+// fails the test when served closes first, which is when the agent has returned.
+func (c *nodeAgentFleet) awaitTake(t *testing.T, served <-chan struct{}) {
 	t.Helper()
-	argv := []string{"install-orrery", nodeAgentBuild}
-	id, queued, err := c.keeper.QueueUpdate(t.Context(), nodeAgentHost, nodeAgentBuild, argv, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		select {
+		case <-served:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	result, err := c.keeper.Call(ctx, nodeAgentHost, &fleetv1.Work{Kind: &fleetv1.Work_CheckFolder{
+		CheckFolder: &fleetv1.CheckFolder{Dir: "/"},
+	}})
 	if err != nil {
-		t.Fatalf("QueueUpdate: %v", err)
+		t.Fatalf("call the agent: %v", err)
 	}
-	if !queued {
-		t.Fatalf("QueueUpdate queued nothing for %s", nodeAgentHost)
-	}
-	return id
+	c.awaitReport(t, served, func(req *fleetv1.ReportRequest) bool { return req.GetResult().GetId() == result.GetId() })
 }
 
 // awaitReport returns the first report that the keeper stores and that match accepts, and skips the others. It fails the
@@ -366,8 +372,7 @@ func startNodeAgentOn(
 			t.Errorf("orrery node: %v", err)
 		}
 	})
-	id := ctl.queueBarrier(t)
-	ctl.awaitReport(t, served, func(req *fleetv1.ReportRequest) bool { return req.GetResult().GetId() == id })
+	ctl.awaitTake(t, served)
 	return run
 }
 

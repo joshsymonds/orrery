@@ -81,7 +81,7 @@ func resultOfReport(result *fleetv1.Result) *fleetv1.ReportRequest {
 	return &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: result}}
 }
 
-// TestInboxBatchTakePassClaimsInOneWrite queues n updates for a host and runs one Take over them. The Take's pass reads the
+// TestInboxBatchTakePassClaimsInOneWrite queues n items for a host and runs one Take over them. The Take's pass reads the
 // host's unsettled items once and claims all n in one write, and then it sends them in id order.
 func TestInboxBatchTakePassClaimsInOneWrite(t *testing.T) {
 	t.Parallel()
@@ -89,7 +89,7 @@ func TestInboxBatchTakePassClaimsInOneWrite(t *testing.T) {
 	keeper, _, counter := batchKeeper(t, io.Discard)
 	ids := make([]string, 0, n)
 	for i := range n {
-		ids = append(ids, queueUpdate(t, keeper, "b", strconv.Itoa(1000+i)))
+		ids = append(ids, queueMarker(t, keeper, "b", strconv.Itoa(1000+i)))
 	}
 
 	writes := len(counter.Writes())
@@ -125,9 +125,9 @@ func TestInboxBatchSettleReadsNoList(t *testing.T) {
 	t.Parallel()
 	keeper, st, counter := batchKeeper(t, io.Discard)
 	ids := []string{
-		queueUpdate(t, keeper, "b", "1111"),
-		queueUpdate(t, keeper, "b", "2222"),
-		queueUpdate(t, keeper, "b", "3333"),
+		queueMarker(t, keeper, "b", "1111"),
+		queueMarker(t, keeper, "b", "2222"),
+		queueMarker(t, keeper, "b", "3333"),
 	}
 	if sent := takeWorks(t, keeper, "b", len(ids)); len(sent) != len(ids) {
 		t.Fatalf("Take sent %d Works, want %d", len(sent), len(ids))
@@ -159,8 +159,8 @@ func TestInboxBatchRedeliveryAfterDroppedStream(t *testing.T) {
 	t.Parallel()
 	keeper, st, _ := batchKeeper(t, io.Discard)
 	ctx := t.Context()
-	first := queueUpdate(t, keeper, "b", "1111")
-	second := queueUpdate(t, keeper, "b", "2222")
+	first := queueMarker(t, keeper, "b", "1111")
+	second := queueMarker(t, keeper, "b", "2222")
 
 	errDropped := errors.New("stream dropped")
 	var delivered []*fleetv1.Work
@@ -174,7 +174,7 @@ func TestInboxBatchRedeliveryAfterDroppedStream(t *testing.T) {
 	if !errors.Is(err, errDropped) {
 		t.Fatalf("Take over a dropped stream = %v, want the send's error", err)
 	}
-	if len(delivered) != 1 || !proto.Equal(delivered[0], updateWork(first, "1111")) {
+	if len(delivered) != 1 || !proto.Equal(delivered[0], markerWork(first, "1111")) {
 		t.Fatalf("before the drop, Take delivered %v, want only %s", delivered, first)
 	}
 	items, err := st.UnsettledWork(ctx, "b")
@@ -183,8 +183,8 @@ func TestInboxBatchRedeliveryAfterDroppedStream(t *testing.T) {
 	}
 
 	again := takeWorks(t, keeper, "b", 2)
-	if len(again) != 2 || !proto.Equal(again[0], updateWork(first, "1111")) ||
-		!proto.Equal(again[1], updateWork(second, "2222")) {
+	if len(again) != 2 || !proto.Equal(again[0], markerWork(first, "1111")) ||
+		!proto.Equal(again[1], markerWork(second, "2222")) {
 		t.Fatalf("the next Take sent %v, want %s then %s", again, first, second)
 	}
 }
@@ -247,7 +247,7 @@ func TestInboxBatchLateResultForSettledRow(t *testing.T) {
 	var logs bytes.Buffer
 	keeper, st, _ := batchKeeper(t, &logs)
 	ctx := t.Context()
-	id := queueUpdate(t, keeper, "b", "1111")
+	id := queueMarker(t, keeper, "b", "1111")
 	if sent := takeWorks(t, keeper, "b", 1); len(sent) != 1 {
 		t.Fatalf("Take sent %d Works, want 1", len(sent))
 	}

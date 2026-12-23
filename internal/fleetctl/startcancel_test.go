@@ -90,7 +90,7 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 		}
 		cancels = append(cancels, got)
 	}
-	fence := queueUpdate(t, second, paneHost, "1111")
+	fence := queueMarker(t, second, paneHost, "1111")
 	if got := <-secondWorks; got.GetId() != fence {
 		t.Fatalf("the Work after the cancels = %s, want the fence %s: an orphaned item was sent", got.GetId(), fence)
 	}
@@ -105,35 +105,29 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 	endTake(t, cancelSecond, secondDone)
 }
 
-// TestFleetWorkDurableStartKeepsSendsAndUpdates checks that a start leaves the rows it does not cancel unsettled, and that the
-// next Take sends each of them: an UpdateOrrery and a send.
-func TestFleetWorkDurableStartKeepsSendsAndUpdates(t *testing.T) {
+// TestFleetWorkDurableStartKeepsSends checks that a start leaves a send unsettled, and that the next Take sends it.
+func TestFleetWorkDurableStartKeepsSends(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
 	first := rig.newKeeper()
-	// With no Take open, the update and the send are queued untaken, and a send to a host with no Take answers queued at once.
-	update := queueUpdate(t, first, paneHost, "1111")
+	// A send to a host with no Take is queued untaken, and answers queued at once.
 	sendID, queued, result, err := first.Send(t.Context(), paneHost, sendTextWork("hi"))
 	if err != nil || !queued || result != nil {
 		t.Fatalf("Send = queued %v, result %v, error %v, want queued with no result", queued, result, err)
 	}
-	ids := []string{update, sendID}
 
 	second := rig.newKeeper()
 	if err := second.CancelOrphans(t.Context()); err != nil {
 		t.Fatalf("CancelOrphans: %v", err)
 	}
-	if unsettled := unsettledIDs(t, rig.store); !slices.Equal(unsettled, ids) {
-		t.Fatalf("unsettled after the start = %v, want the kept rows %v and no cancel", unsettled, ids)
+	if unsettled := unsettledIDs(t, rig.store); !slices.Equal(unsettled, []string{sendID}) {
+		t.Fatalf("unsettled after the start = %v, want the kept send %s and no cancel", unsettled, sendID)
 	}
 
 	secondCtx, cancelSecond := context.WithCancel(t.Context())
 	secondWorks, secondDone := runTake(secondCtx, second)
-	if got := <-secondWorks; got.GetId() != ids[0] || got.GetUpdateOrrery() == nil {
-		t.Fatalf("the first Work after the start = %v, want the UpdateOrrery %s", got, ids[0])
-	}
-	if got := <-secondWorks; !proto.Equal(got, withID(sendTextWork("hi"), ids[1])) {
-		t.Fatalf("the second Work after the start = %v, want the send %s", got, ids[1])
+	if got := <-secondWorks; !proto.Equal(got, withID(sendTextWork("hi"), sendID)) {
+		t.Fatalf("the first Work after the start = %v, want the send %s", got, sendID)
 	}
 	endTake(t, cancelSecond, secondDone)
 }

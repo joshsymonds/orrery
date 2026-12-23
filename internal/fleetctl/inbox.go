@@ -192,11 +192,11 @@ func (k *Keeper) signalTakeLocked(host string) {
 // claimQueued claims in one write each unsettled item of host that open may send now and that handled does not hold, and
 // returns the items the write left unsettled, in id order. The host's unsettled items are read once, under k.mu, so the decision
 // to send an item and a cancel of it, which also reads under k.mu, cannot both settle it: the claim marks each item taken before
-// a cancel can see it. An item that an unsettled cancel names waits. An item the
-// write leaves out, because a Result settled it in the meantime, counts as handled, and is added to handled without a send.
-// It claims nothing while the host is behind, or once open has ended. A cursor write does not wait for mu, so a cursor that Keeper.Cursor replaces before the
-// claim is claimed with its newest body, which the claim reads inside its write and returns for the send; a cursor put after the
-// claim finds its predecessor taken, so it is a new item, which the Take wakes for and sends.
+// a cancel can see it. An item that an unsettled cancel names waits. An item the write leaves out, because a Result settled it in
+// the meantime, counts as handled, and is added to handled without a send. It claims nothing while the host is behind, or once
+// open has ended. A cursor write does not wait for mu, so a cursor that Keeper.Cursor replaces before the claim is claimed with
+// its newest body, which the claim reads inside its write and returns for the send; a cursor put after the claim finds its
+// predecessor taken, so it is a new item, which the Take wakes for and sends.
 func (k *Keeper) claimQueued(
 	ctx context.Context,
 	host string,

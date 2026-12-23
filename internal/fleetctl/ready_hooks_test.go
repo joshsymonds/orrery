@@ -8,7 +8,7 @@ import (
 
 // TestReadyHooksEveryRegisteredHookIsCalled checks that OnReady adds a hook rather than replacing one: with two hooks
 // registered, a Take that opens for a host calls both with that host, and after OnReady(nil) a Take calls neither. A queued
-// update is the signal that the Take is open: a Work is sent only after its hooks were called. The test waits only on channels.
+// item is the signal that the Take is open: a Work is sent only after its hooks were called. The test waits only on channels.
 func TestReadyHooksEveryRegisteredHookIsCalled(t *testing.T) {
 	t.Parallel()
 	keeper, _, _ := testKeeper(t, io.Discard)
@@ -17,7 +17,7 @@ func TestReadyHooksEveryRegisteredHookIsCalled(t *testing.T) {
 	keeper.OnReady(func(host string) { first <- host })
 	keeper.OnReady(func(host string) { second <- host })
 
-	queued := queueUpdate(t, keeper, "c", "1111")
+	queued := queueMarker(t, keeper, "c", "1111")
 	ctx, cancel := context.WithCancel(t.Context())
 	got, done := startTake(ctx, keeper, "c")
 	if work := <-got; work.GetId() != queued {
@@ -46,7 +46,7 @@ func TestReadyHooksEveryRegisteredHookIsCalled(t *testing.T) {
 	<-done
 
 	keeper.OnReady(nil)
-	next := queueUpdate(t, keeper, "c", "2222")
+	next := queueMarker(t, keeper, "c", "2222")
 	again, cancelAgain := context.WithCancel(t.Context())
 	gotAgain, doneAgain := startTake(again, keeper, "c")
 	if work := <-gotAgain; work.GetId() != next {

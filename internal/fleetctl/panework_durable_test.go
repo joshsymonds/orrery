@@ -115,7 +115,7 @@ func TestPaneWorkMessagesCallWithdrawnOnlyByCancel(t *testing.T) {
 
 // TestPaneWorkMessagesCallQueuedWithNoTake checks that a call is queued whether or not its host holds a Take, and whether or not
 // the host is behind. With no Take it waits, and the first Take sends it, and its Result answers the call. A behind host's Take
-// sends only its update, so the call waits until the host reports the controller's protocol, and then the Take sends it.
+// sends nothing, so the call waits until the host reports the controller's protocol, and then the Take sends it.
 func TestPaneWorkMessagesCallQueuedWithNoTake(t *testing.T) {
 	t.Parallel()
 	rig := newPaneRig(t)
@@ -134,14 +134,10 @@ func TestPaneWorkMessagesCallQueuedWithNoTake(t *testing.T) {
 	}
 	endTake(t, cancelTake, takeErr)
 
+	cancelBehind, behindWorks, behindErr := startOpenTake(t, rig.keeper)
 	reportFrom(t, rig.keeper, protocolHeartbeat(behindProtocol))
-	marker := queueUpdate(t, rig.keeper, paneHost, "1111")
 	behindAnswers := startCall(ctx, rig.keeper, screenWork())
-	behindCtx, cancelBehind := context.WithCancel(ctx)
-	behindWorks, behindErr := runTake(behindCtx, rig.keeper)
-	if first := <-behindWorks; first.GetId() != marker {
-		t.Fatalf("behind host's first Work = %s, want the update %s: its Take sends no call", first.GetId(), marker)
-	}
+	awaitUnsettled(t, rig.store, rig.queued, 1)
 	reportFrom(t, rig.keeper, protocolHeartbeat(fleetctl.ProtocolVersion))
 	next := <-behindWorks
 	if next.GetScreen() == nil {
@@ -288,12 +284,12 @@ func TestPaneWorkMessagesAskerGoneCancelsWatch(t *testing.T) {
 			t.Fatalf("delta of the cancelled watch = %v, want ErrNoWatch", err)
 		}
 
-		// The update is queued after the watch, so a Take that sent the watch would send it first.
-		marker := queueUpdate(t, rig.keeper, paneHost, "1111")
+		// The marker is queued after the watch, so a Take that sent the watch would send it first.
+		marker := queueMarker(t, rig.keeper, paneHost, "1111")
 		takeCtx, cancelTake := context.WithCancel(t.Context())
 		works, takeErr := runTake(takeCtx, rig.keeper)
 		if first := <-works; first.GetId() != marker {
-			t.Fatalf("first Work = %s, want the update %s: the cancelled watch %s is not sent",
+			t.Fatalf("first Work = %s, want the marker %s: the cancelled watch %s is not sent",
 				first.GetId(), marker, watchID)
 		}
 		endTake(t, cancelTake, takeErr)

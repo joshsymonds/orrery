@@ -14,13 +14,14 @@ import (
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// nodeTakeBuild is the build that the take test queues an UpdateOrrery for.
+// nodeTakeBuild is the build that the nodes of the report and take tests run.
 const nodeTakeBuild = "0123456789abcdef0123456789abcdef01234567"
 
 // nodeTakeKeeper is the controller's keeper for the take test: the real fleetctl.Keeper, whose Report hands the Result of
@@ -130,13 +131,12 @@ func TestHostTakesThroughTheRelayDialsNoHost(t *testing.T) {
 		Store: st,
 		Now:   func() time.Time { return time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC) },
 	})
-	argv := []string{"install-orrery", nodeTakeBuild}
-	id, queued, err := controller.QueueUpdate(t.Context(), "b", nodeTakeBuild, argv, nil)
-	if err != nil {
-		t.Fatalf("QueueUpdate: %v", err)
-	}
-	if !queued {
-		t.Fatalf("QueueUpdate queued nothing for b")
+	// The host holds no Take yet, so the send is queued and answers at once.
+	id, queued, _, err := controller.Send(t.Context(), "b", &fleetv1.Work{Kind: &fleetv1.Work_MarkSeen{
+		MarkSeen: &orreryv1.MarkSeenRequest{Pane: "%1"},
+	}})
+	if err != nil || !queued {
+		t.Fatalf("Send = queued %v, error %v, want queued", queued, err)
 	}
 
 	keeper := &nodeTakeKeeper{Keeper: controller, settled: make(chan *fleetv1.Result, 16)}

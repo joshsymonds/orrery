@@ -97,7 +97,7 @@ func TestOutputNoWriteWaitDuringCursorWrite(t *testing.T) {
 
 // TestOutputNoWriteWaitDuringClaimOrSettle holds open, under the inbox mutex, the claim write of a Take pass and then the settle write
 // of a Result, and checks that the pushes of the follow are answered and read while each write is held. The Take sends the follow
-// and then an update queued after it, and the update's Result is the settle that is held.
+// and then an item queued after it, and that item's Result is the settle that is held.
 func TestOutputNoWriteWaitDuringClaimOrSettle(t *testing.T) {
 	t.Parallel()
 	keeper, _, counter := batchKeeper(t, io.Discard)
@@ -125,14 +125,14 @@ func TestOutputNoWriteWaitDuringClaimOrSettle(t *testing.T) {
 		t.Fatalf("Take ended before it sent the follow: %v", err)
 	}
 
-	update := queueUpdate(t, keeper, followHost, "1111")
+	marker := queueMarker(t, keeper, followHost, "1111")
 	select {
 	case work := <-sent:
-		if work.GetId() != update {
-			t.Fatalf("the Work sent after the follow is %s, want the update %s", work.GetId(), update)
+		if work.GetId() != marker {
+			t.Fatalf("the Work sent after the follow is %s, want the marker %s", work.GetId(), marker)
 		}
 	case err := <-ended:
-		t.Fatalf("Take ended before it sent the update: %v", err)
+		t.Fatalf("Take ended before it sent the marker: %v", err)
 	}
 
 	settleHold := counter.Hold(func(call store.Call) bool { return batchCount(call, "SettleInboxItem") > 0 })
@@ -140,7 +140,7 @@ func TestOutputNoWriteWaitDuringClaimOrSettle(t *testing.T) {
 	settled := make(chan error, 1)
 	go func() {
 		_, err := keeper.Report(ctx, followHost, &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{
-			Result: &fleetv1.Result{Id: update, Ok: true},
+			Result: &fleetv1.Result{Id: marker, Ok: true},
 		}})
 		settled <- err
 	}()
@@ -149,6 +149,6 @@ func TestOutputNoWriteWaitDuringClaimOrSettle(t *testing.T) {
 	pushAndRead(t, keeper, follow, feed, 6, "ghijkl")
 	settleHold.Release()
 	if err := <-settled; err != nil {
-		t.Fatalf("Report of the update's Result: %v", err)
+		t.Fatalf("Report of the marker's Result: %v", err)
 	}
 }

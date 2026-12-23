@@ -415,7 +415,7 @@ func TestFleetWorkDurableKeeperCancelOnCallerGone(t *testing.T) {
 		// The Take sends the fence and nothing else, so the canceled item is never sent.
 		takeCtx, cancelTake := context.WithCancel(t.Context())
 		works, done := runTake(takeCtx, keeper)
-		fence := queueUpdate(t, keeper, paneHost, "1111")
+		fence := queueMarker(t, keeper, paneHost, "1111")
 		if got := <-works; got.GetId() != fence {
 			t.Fatalf("the first Work = %s, want the fence %s: the canceled item was sent", got.GetId(), fence)
 		}
@@ -455,7 +455,7 @@ func TestFleetWorkDurableKeeperCancelOnCallerGone(t *testing.T) {
 		}
 
 		// A fence queued now is sent after the cancel, and the canceled item is still never sent.
-		fence := queueUpdate(t, restarted, paneHost, "1111")
+		fence := queueMarker(t, restarted, paneHost, "1111")
 		if got := <-newWorks; got.GetId() != fence {
 			t.Fatalf(
 				"the Work after the cancel = %s, want the fence %s: the canceled item was sent again",
@@ -532,7 +532,7 @@ func TestFleetWorkDurableStartCancelsRemovedKinds(t *testing.T) {
 	// The first Work the Take sends is the fence, so the removed kind item is not handed to the host.
 	takeCtx, cancelTake := context.WithCancel(t.Context())
 	works, done := runTake(takeCtx, keeper)
-	fence := queueUpdate(t, keeper, paneHost, "1111")
+	fence := queueMarker(t, keeper, paneHost, "1111")
 	if got := <-works; got.GetId() != fence {
 		t.Fatalf("the first Work = %s, want the fence %s: the removed kind item was sent", got.GetId(), fence)
 	}

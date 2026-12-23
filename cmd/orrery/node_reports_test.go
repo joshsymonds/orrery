@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -57,8 +56,8 @@ type nodeTimer struct {
 }
 
 // nodeReportClock is the clock of the node's reports and of its Take loop. A timer of fleetctl.HeartbeatInterval is handed
-// to the test, which fires it when the next heartbeat is due, so that no heartbeat waits on the wall clock. The unit watch
-// tick of an install lasts as long, so the test fires that tick the same way. Any other After is the reconnect wait of the
+// to the test, which fires it when the next heartbeat is due, so that no heartbeat waits on the wall clock. Any other
+// After is the reconnect wait of the
 // Take loop, which passes at once, so a node whose Take stream ends opens its next Take without a test firing anything.
 // Its duration is recorded on waits, which a test may wait on. Each caller of After has at most one timer pending, so the
 // timers buffer never fills and After never blocks. A nil waits records nothing.
@@ -145,7 +144,7 @@ func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 }
 
 // startNodeReportsWith runs orrery node as startNodeReports does, with the flags of extra added to its command line and
-// the seams of seams. The stateDir, clock, build and runUnit seams are set by startNodeReportsWith, so seams sets the
+// the seams of seams. The stateDir, clock and build seams are set by startNodeReportsWith, so seams sets the
 // others.
 func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock, extra []string, seams nodeSeams) {
 	t.Helper()
@@ -165,12 +164,7 @@ func startNodeReportsWith(t *testing.T, relayAddr string, clock *nodeReportClock
 	started := newNodeStartedClock(clock)
 	seams.stateDir = t.TempDir()
 	seams.clock = started
-	// The node runs as the build that the take test queues its UpdateOrrery for, so an item for it is answered on the
-	// target build. runUnit fails any install, so no test starts a real unit.
 	seams.build = nodeTakeBuild
-	seams.runUnit = func(context.Context, string, []string) error {
-		return errors.New("node reports test runs no install")
-	}
 	cfg.seams = seams
 	shell, err := exec.LookPath("sh")
 	if err != nil {

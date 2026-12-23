@@ -132,11 +132,11 @@ func TestOfflineSendQueuesNoticeNoneWhenAnswered(t *testing.T) {
 		t.Fatalf("newHostKeeper: %v", err)
 	}
 
-	// An update queued first is the marker that shows the host's open Take has begun, so the send that follows waits on
+	// A send queued first is the marker that shows the host's open Take has begun, so the send that follows waits on
 	// that Take.
-	marker, queued, err := keeper.QueueUpdate(ctx, sendNoticeHost, "synthetic-build", nil, nil)
+	marker, queued, _, err := keeper.Send(ctx, sendNoticeHost, sendNoticeWork())
 	if err != nil || !queued {
-		t.Fatalf("QueueUpdate = queued %v, error %v, want queued", queued, err)
+		t.Fatalf("Send of the marker = queued %v, error %v, want queued", queued, err)
 	}
 	works, stop := startSendNoticeTake(t, keeper, sendNoticeHost)
 	if got := <-works; got.GetId() != marker {

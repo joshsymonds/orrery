@@ -37,13 +37,13 @@ func TestSettleWaitingTogetherOneWrite(t *testing.T) {
 	ctx := t.Context()
 	ids := make([]int64, 0, settleTogetherWaiting+1)
 	for i := range settleTogetherWaiting + 1 {
-		body, err := proto.Marshal(updateWork("", strconv.Itoa(2000+i)))
+		body, err := proto.Marshal(markerWork("", strconv.Itoa(2000+i)))
 		if err != nil {
-			t.Fatalf("marshal update %d: %v", i, err)
+			t.Fatalf("marshal item %d: %v", i, err)
 		}
-		id, err := st.QueueWork(ctx, "b", fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY, body, inboxNow())
+		id, err := st.QueueWork(ctx, "b", fleetv1.WorkKind_WORK_KIND_MARK_SEEN, body, inboxNow())
 		if err != nil {
-			t.Fatalf("queue update %d: %v", i, err)
+			t.Fatalf("queue item %d: %v", i, err)
 		}
 		ids = append(ids, id)
 	}

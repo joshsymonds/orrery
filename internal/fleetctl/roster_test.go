@@ -10,10 +10,10 @@ import (
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 )
 
-// TestUpdateOrreryListsEveryHostsTomlHost checks that Hosts answers each host that Config.Hosts names, heard or not,
+// TestHostsListsEveryHostsTomlHost checks that Hosts answers each host that Config.Hosts names, heard or not,
 // and then each other host with a stored report or an unsettled item, in host order and each once. Host a is named and
-// has never reported, host b is named and has sent a heartbeat, and host c is not named and has a queued UpdateOrrery.
-func TestUpdateOrreryListsEveryHostsTomlHost(t *testing.T) {
+// has never reported, host b is named and has sent a heartbeat, and host c is not named and has an unsettled item.
+func TestHostsListsEveryHostsTomlHost(t *testing.T) {
 	t.Parallel()
 	st, _ := openKeeperStore(t)
 	clock := &fakeClock{now: time.Unix(keeperStart, 0)}
@@ -25,12 +25,12 @@ func TestUpdateOrreryListsEveryHostsTomlHost(t *testing.T) {
 	if _, err := keeper.Report(t.Context(), "b", heartbeat); err != nil {
 		t.Fatalf("Report of b: %v", err)
 	}
-	update := queueUpdate(t, keeper, "c", "4444")
+	queueMarker(t, keeper, "c", "4444")
 
 	want := []*fleetv1.HostRecord{
 		{Name: "a"},
 		{Name: "b", Heard: keeperStart, Build: build, Protocol: fleetctl.ProtocolVersion},
-		{Name: "c", Updates: []*fleetv1.QueuedUpdate{{Id: update, TargetBuild: "4444"}}},
+		{Name: "c"},
 	}
 	hosts, err := keeper.Hosts(t.Context())
 	if err != nil {
