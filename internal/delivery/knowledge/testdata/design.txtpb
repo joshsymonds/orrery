@@ -1,0 +1,153 @@
+# proto-file: orrery/engine/v1/delivery.proto
+# proto-message: orrery.engine.v1.Design
+generation: 2
+execution: EXECUTION_INTENT_ACTIVE
+owner: "example-owner"
+agreements {
+  operation_id: "agree-list" design_id: "list" intent: "Render lists as JSON" repository: "/home/user/project"
+  base: "base1" checks: "./check" authorize_work: true destinations: "/home/user/installed" artifact: "list"
+  profiles { key: "Engineer" value: "example-peer" }
+  blueprints { id: "empty" expected: "list prints []" references: "example-wireframe" }
+  blueprints { id: "retired" expected: "list prints null" }
+}
+agreements {
+  operation_id: "amend" design_id: "list" expected_generation: 1 intent: "Render lists as JSON and preserve Unicode"
+  repository: "/home/user/project" base: "base1" checks: "./check" authorize_work: true
+  destinations: "/home/user/installed" artifact: "list" constraints: "No network"
+  profiles { key: "Engineer" value: "example-peer" }
+  blueprints { id: "empty" expected: "list prints []" references: "example-wireframe" }
+  blueprints { id: "receipt" expected: "one receipt on reconnect" }
+  blueprints { id: "logged" expected: "every call is logged" }
+}
+changes {
+  commission { id: "render" objective: "Repair empty list" blueprints: "empty" blueprints: "retired" owned: "list" }
+  generation: 2 engineer: "e-render" revision: "rev-render" candidate: "k2" phase: "reviewing"
+  conditions { name: "Accepted" value: false subject { kind: SUBJECT_KIND_CANDIDATE id: "k1" } generation: 1 source: "r1" }
+}
+changes {
+  commission { id: "transport" objective: "Reconnect once" blueprints: "receipt" owned: "wire" }
+  generation: 2 engineer: "e-transport" revision: "rev-transport" candidate: "k2" phase: "reviewing"
+}
+changes {
+  commission { id: "audit" objective: "Log calls" blueprints: "logged" owned: "log" }
+  generation: 2 engineer: "e-audit" revision: "rev-audit" candidate: "k9" phase: "reviewing"
+}
+assignments {
+  brief { id: "left" title: "Left marker" brief: "Supply the left marker" owned: "left" base: "base1" }
+  change: "render" execution: "i-left" paths: "left"
+}
+assignments {
+  brief { id: "right" title: "Right marker" brief: "Supply the right marker" owned: "right" base: "base1" }
+  change: "render" execution: "i-right" revision: "rev-right" paths: "right" disposition: "integrated"
+}
+assignments {
+  brief { id: "sink" title: "Sink" brief: "Write the sink" owned: "log" base: "base1" }
+  change: "audit" execution: "i-sink" revision: "rev-sink" paths: "log"
+}
+candidates { submission { id: "k1" changes: "render" changes: "transport" base: "base1" } revision: "rev-k1" generation: 1 }
+candidates {
+  submission { id: "k2" changes: "render" changes: "transport" base: "base1" inputs: "go.sum" }
+  revision: "rev-k2" generation: 2 previous: "k1" checks: "check-k2"
+}
+candidates { submission { id: "k9" changes: "audit" base: "base1" } revision: "rev-k9" generation: 2 }
+reviews { candidate: "k1" execution: "r1" generation: 1 conclusion: CONCLUSION_CHANGES_REQUESTED findings: "duplicate" }
+reviews { candidate: "k2" execution: "r2" generation: 2 }
+reviews { candidate: "k9" execution: "r9" generation: 2 }
+releases {
+  candidate: "k2" destinations: "/home/user/installed" execution: "s2"
+  attempts { destination: "/home/user/installed" digest: "digest-k2" uncertainty: "Reply lost" operation_id: "install" }
+}
+releases { candidate: "k9" destinations: "/home/user/installed" }
+observations {
+  id: "replay" actor: "r1" generation: 1 unix_millis: 1000 revision: "rev-k1" origin: "capture" argv: "./list" exit_code: 0
+  evidence { text: "receipt\nreceipt" subject { kind: SUBJECT_KIND_CANDIDATE id: "k1" } }
+}
+observations {
+  id: "wire-log" actor: "e-transport" generation: 1 unix_millis: 1001 origin: "reported"
+  evidence { text: "Wire sends one receipt" subject { kind: SUBJECT_KIND_CHANGE id: "transport" } }
+}
+observations {
+  id: "wire-idle" actor: "e-transport" generation: 1 unix_millis: 1002 origin: "reported"
+  evidence { text: "Wire idles quietly" subject { kind: SUBJECT_KIND_CHANGE id: "transport" } }
+}
+observations {
+  id: "left-try" actor: "i-left" generation: 2 unix_millis: 1003 origin: "reported"
+  evidence { text: "Marker needs a newline" subject { kind: SUBJECT_KIND_ASSIGNMENT id: "left" } }
+}
+observations {
+  id: "sink-full" actor: "i-sink" generation: 2 unix_millis: 1004 origin: "reported"
+  evidence { text: "Sink fills" subject { kind: SUBJECT_KIND_ASSIGNMENT id: "sink" } }
+}
+observations {
+  id: "phone" actor: "d2" generation: 2 unix_millis: 1005 origin: "reported"
+  evidence { text: "Owner saw null on phone" subject { kind: SUBJECT_KIND_DESIGN id: "list" } }
+}
+findings {
+  id: "duplicate" actor: "r1" generation: 1
+  evidence {
+    text: "Duplicate receipt" observations: "replay" observations: "wire-log"
+    subject { kind: SUBJECT_KIND_CANDIDATE id: "k1" }
+  }
+  dispositions { finding: "duplicate" explanation: "One source" }
+}
+findings {
+  id: "old-null" actor: "d1" generation: 1
+  evidence { text: "Null is ambiguous" subject { kind: SUBJECT_KIND_BLUEPRINT id: "retired" } }
+}
+findings {
+  id: "device" actor: "d2" generation: 2
+  evidence { text: "Device behavior differs" observations: "phone" subject { kind: SUBJECT_KIND_DESIGN id: "list" } }
+}
+findings {
+  id: "slow-sink" actor: "e-audit" generation: 2
+  evidence { text: "Sink blocks" observations: "sink-full" subject { kind: SUBJECT_KIND_CHANGE id: "audit" } }
+}
+invocations {
+  id: "d1" role: "Director" subject { kind: SUBJECT_KIND_DESIGN id: "list" } cause: "agreement" generation: 1
+  state: "ended" status: "done" summary: "Commissioned"
+}
+invocations {
+  id: "e-render" role: "Engineer" subject { kind: SUBJECT_KIND_CHANGE id: "render" } cause: "correction" generation: 2
+  base: "base1" workspace: "/home/user/render" state: "ended" status: "ready" summary: "Trust my reasoning about replay"
+  revision: "rev-render" paths: "list"
+}
+invocations {
+  id: "e-transport" role: "Engineer" subject { kind: SUBJECT_KIND_CHANGE id: "transport" } generation: 2 state: "ended"
+}
+invocations { id: "e-audit" role: "Engineer" subject { kind: SUBJECT_KIND_CHANGE id: "audit" } generation: 2 state: "ended" }
+invocations { id: "i-left" role: "Implementer" subject { kind: SUBJECT_KIND_ASSIGNMENT id: "left" } generation: 2 }
+invocations {
+  id: "i-right" role: "Implementer" subject { kind: SUBJECT_KIND_ASSIGNMENT id: "right" } generation: 2 state: "ended"
+}
+invocations { id: "i-sink" role: "Implementer" subject { kind: SUBJECT_KIND_ASSIGNMENT id: "sink" } generation: 2 }
+invocations { id: "r1" role: "Reviewer" subject { kind: SUBJECT_KIND_CANDIDATE id: "k1" } generation: 1 state: "ended" }
+invocations { id: "r2" role: "Reviewer" subject { kind: SUBJECT_KIND_CANDIDATE id: "k2" } generation: 2 }
+invocations { id: "r9" role: "Reviewer" subject { kind: SUBJECT_KIND_CANDIDATE id: "k9" } generation: 2 }
+invocations { id: "s2" role: "Shipper" subject { kind: SUBJECT_KIND_RELEASE id: "k2" } generation: 2 }
+invocations { id: "d2" role: "Director" subject { kind: SUBJECT_KIND_DESIGN id: "list" } generation: 2 cause: "amend" }
+history {
+  operation_id: "agree-list" actor: "example-owner" generation: 1 version: 1 cause: "agree"
+  subject { kind: SUBJECT_KIND_DESIGN id: "list" }
+}
+history {
+  operation_id: "marker-note" actor: "i-left" generation: 2 version: 2 cause: "note" detail: "Markers end with a newline"
+  subject { kind: SUBJECT_KIND_ASSIGNMENT id: "left" }
+}
+history {
+  operation_id: "install" actor: "s2" generation: 2 version: 3 cause: "publish"
+  subject { kind: SUBJECT_KIND_RELEASE id: "k2" }
+}
+history { operation_id: "bare" actor: "e-render" generation: 2 version: 4 cause: "note" detail: "Replay twice" }
+history {
+  operation_id: "sink-note" actor: "i-sink" generation: 2 version: 5 cause: "note" detail: "Sink is bounded"
+  subject { kind: SUBJECT_KIND_ASSIGNMENT id: "sink" }
+}
+waits { reason { event: "phone" detail: "physical device" } recipient: "e-render" }
+waits { reason { event: "reset" detail: "usage limit" } recipient: "e-render" satisfied: true }
+waits { reason { event: "disk" detail: "larger disk" } recipient: "e-audit" }
+signals { event: "phone" detail: "Device attached" }
+signals { event: "disk" detail: "Disk ordered" }
+notices { id: "n-right" recipient: "e-render" source: "i-right" cause: "returned" }
+notices { id: "n-read" recipient: "e-render" source: "i-left" cause: "returned" acknowledged: true }
+notices { id: "n-sink" recipient: "e-audit" source: "i-sink" cause: "returned" }
+delivered { releases: "k2" explanation: "Not yet judged" }
