@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -143,6 +144,16 @@ func openStoreForInspection(t *testing.T, path string) *sql.DB {
 	return db
 }
 
+// storedEvents returns the whole event log in seq order.
+func storedEvents(t *testing.T, q *sqlcgen.Queries) []sqlcgen.Event {
+	t.Helper()
+	events, err := q.EventPageAfter(t.Context(), sqlcgen.EventPageAfterParams{Seq: 0, Limit: math.MaxInt64})
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	return events
+}
+
 // sessionField returns the row field that store field name holds, or nil for an unknown name.
 func sessionField(row *sqlcgen.Session, name string) *string {
 	switch name {
@@ -270,10 +281,7 @@ func TestStoreMirrorsHooksIntoRowsAndEvents(t *testing.T) {
 	if len(sessions) != 1 {
 		t.Fatalf("store has %d sessions, want the one pane", len(sessions))
 	}
-	events, err := q.ListEvents(ctx)
-	if err != nil {
-		t.Fatalf("list events: %v", err)
-	}
+	events := storedEvents(t, q)
 	rebuilt := replayEvents(t, events)
 	if len(rebuilt) != len(sessions) {
 		t.Fatalf("replayed %d sessions, store has %d; events %+v", len(rebuilt), len(sessions), events)

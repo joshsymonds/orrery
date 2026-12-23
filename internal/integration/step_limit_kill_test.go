@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,12 +23,10 @@ import (
 // limitKillPrompt is the prompt that makes the fake claude end its turn at a usage limit.
 const limitKillPrompt = "LIMIT"
 
-// limitKillResets is the reset, in unix seconds, of the seven_day limit the LIMIT turn reports.
+// limitKillResets is the reset, in unix seconds, of the seven_day limit the LIMIT turn reports. It falls in March 2030.
+// The orreryds' due passes read the system clock, so before then they never find the limit reset and resume the step:
+// the test resumes it itself.
 const limitKillResets = 1900000000
-
-// limitKillDueAt is the --due-at both orreryds run with, an hour before limitKillResets, so their due passes never find
-// the limit reset and resume the step: the test resumes it itself.
-const limitKillDueAt = limitKillResets - 3600
 
 // TestStepLimitSigkillKeepsLimitedStepAndResumesDone proves that a writing step whose turn ends at a usage limit stays
 // limited across a SIGKILL and restart of orreryd, with its limit's kind and reset, and that a resume after the restart
@@ -37,9 +34,8 @@ const limitKillDueAt = limitKillResets - 3600
 func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 	t.Parallel()
 	r := newStepReadoptRig(t)
-	dueAt := strconv.Itoa(limitKillDueAt)
 	r.f.nodeClock = newClockDriver(t)
-	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--due-at", dueAt)
+	daemon := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
 	r.f.waitHostReport(t, time.Time{})
 	id := r.startStep(t, limitKillPrompt)
 	t.Cleanup(func() { clearHolder(t, filepath.Join(r.stateDir, "holders", id)) })
@@ -50,7 +46,7 @@ func TestStepLimitSigkillKeepsLimitedStepAndResumesDone(t *testing.T) {
 
 	killOrreryd(t, daemon)
 	prior := r.f.priorHostReport(t)
-	restarted := r.f.startOrreryd(t, true, "--holder-scope", r.scope, "--due-at", dueAt)
+	restarted := r.f.startOrreryd(t, true, "--holder-scope", r.scope)
 	step := r.step(t, id)
 	if end := step.GetEnd(); end != "" {
 		t.Fatalf("step %s ended %q after the restart, want it open", id, end)

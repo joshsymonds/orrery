@@ -94,10 +94,7 @@ func TestEngineFourSessionsKeepPaneSyncs(t *testing.T) {
 		f.waitForHistory(t, id, hasStreamBlocks)
 	}
 
-	events, err := q.ListEvents(t.Context())
-	if err != nil {
-		t.Fatalf("list events: %v", err)
-	}
+	events := storedEvents(t, q)
 	paneID := readOption(t, client, pane, protocol.OptionID)
 	if got := eventStates(t, events, paneID); !slices.Equal(got, want) {
 		t.Fatalf("pane %s event log states = %v, want %v", paneID, got, want)

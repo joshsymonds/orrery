@@ -89,10 +89,7 @@ func TestSummaryReachesRowAndEvents(t *testing.T) {
 	// summarizer calls for after its run writes them, or through a later tidy.
 	row := f.waitForSummaryRow(t, db, f.pane, exampleSummary, exampleLabel)
 
-	events, err := sqlcgen.New(db).ListEvents(t.Context())
-	if err != nil {
-		t.Fatalf("list events: %v", err)
-	}
+	events := storedEvents(t, sqlcgen.New(db))
 	// A session_changed event must carry the summary and one must carry the label; one event may carry both.
 	if !hasChangedField(t, events, row.ID, "summary", exampleSummary) {
 		t.Fatalf("store has no %s for session %s setting summary %q; events %+v",
