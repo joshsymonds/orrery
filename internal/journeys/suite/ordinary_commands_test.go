@@ -80,14 +80,14 @@ if [[ ${1:-} == test ]]; then
             kind=recipe
         elif is test "${farewell[@]}"; then
             kind=farewell-recipe
+        elif is test -count=1 -v -run '^Example$' .; then
+            kind=example
         fi
     elif [[ ! -v GREETING_COMMAND_ENV ]]; then
         if is "${capture[@]}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=direct
         elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^TestNonEmpty$' .; then
             kind=control
-        elif [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]] && is test -count=1 -v -run '^Example$' .; then
-            kind=example
         elif is test -overlay=greeting-overlay.json "${capture[@]:1}" && [[ -n ${ORRERY_RUN_INFO-} && ! -v ORRERY_GATE_HOLDER_ID ]]; then
             kind=greeting-capture
         elif is test "${farewell[@]}"; then

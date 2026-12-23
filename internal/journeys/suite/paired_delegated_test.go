@@ -81,7 +81,7 @@ func deliveryPairedDelegated() journeys.Scenario {
 			journeys.Check{Name: "delegated-contributions", Pass: delegatedContributions(events)},
 			journeys.Check{Name: "example-first", Pass: testFirst(events)})
 	}
-	// countTests' work and one more go test the counter has no name for: the Engineer's run of its example.
+	// testFirst independently verifies the command grant and the failed example's receipt.
 	return countGoWork(sc, map[string]int{"direct": 3, "recipe": 4, "gate": 1, "checkout": 1, "example": 1})
 }
 

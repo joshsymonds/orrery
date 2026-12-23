@@ -45,8 +45,8 @@ func TestGoCounterNamesOnlyExpectedInvocations(t *testing.T) {
 	}{
 		{"recipe member", reviewed, "", member, "recipe"},
 		{"recipe claim capture", reviewed, "", capture, "recipe"},
-		{"Engineer example", []string{"ORRERY_RUN_INFO=fixture"}, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "example"},
-		{"unadmitted example", nil, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "unknown"},
+		{"Engineer example", reviewed, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "example"},
+		{"unreviewed example", nil, "", []string{"test", "-count=1", "-v", "-run", "^Example$", "."}, "unknown"},
 		{"direct capture", []string{"ORRERY_RUN_INFO=fixture"}, "", capture, "direct"},
 		{"greeting overlay", []string{"ORRERY_RUN_INFO=fixture"}, "", greetingOverlay, "greeting-capture"},
 		{"unadmitted overlay", nil, "", greetingOverlay, "unknown"},
