@@ -159,6 +159,10 @@ func (p *deliveryProject) journey(t *testing.T) {
 	commit := p.repair(t)
 	p.accept(t)
 	state := p.fulfill(t, p.ship(t))
+	_, finding := p.request(t, "Inspect", fields{"designId": "list", "part": "findings", "id": "conforms"})
+	if !strings.Contains(finding, commit) || !strings.Contains(finding, "unixMillis") {
+		t.Error("Finding lacks its subject revision or time", finding)
+	}
 	if len(state.Invocations) != 5 || len(state.Changes) != 1 || len(state.Changes[0].Commission.Blueprints) != 2 ||
 		len(state.Assignments) != 0 ||
 		len(state.Candidates) != 1 ||

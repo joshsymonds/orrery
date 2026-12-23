@@ -75,6 +75,12 @@ func TestDeliveryJ4(t *testing.T) {
 			}
 			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
 			e.notice(t, "patch")
+			if status == "done" || status == "blocked" {
+				_, body := p.request(t, "Inspect", fields{"designId": "list", "part": "work", "id": "patch"})
+				if !strings.Contains(body, "ASSIGNMENT_OUTCOME_"+strings.ToUpper(status)) {
+					t.Errorf("missing typed assignment outcome in %s", body)
+				}
+			}
 			e.act(
 				t,
 				"use",
@@ -442,6 +448,7 @@ func TestDeliveryJ10Authority(t *testing.T) {
 	for name, action := range map[string]any{
 		"delegate":   fields{"id": "other", "title": "bad", "brief": "out of scope", "owned": []string{"check"}},
 		"commission": change,
+		"capture":    fields{"argv": []string{"./list"}, "blueprints": []string{"missing"}},
 		"publish":    p.target,
 		"fulfill":    fields{"explanation": "Self-accept"},
 	} {
