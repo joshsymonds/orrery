@@ -97,7 +97,7 @@ type PreviousAttempt struct {
 // A correction starts on the rejected candidate, while checks and receipts
 // still compare the whole change with the original agreement base.
 func workHead(epic store.ChangeRow, task store.ChangeTask) string {
-	if task.DirectAssignment() && epic.Phase == "correcting" && epic.StoredBase != "" && len(epic.Turns) == 0 {
+	if task.DirectAssignment() && epic.Phase == "correcting" && epic.StoredBase != "" {
 		return epic.StoredBase
 	}
 	return task.Build.Base
@@ -124,7 +124,7 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask) []string {
 	if head := workHead(epic, task); head != task.Build.Base {
 		lines = append(
 			lines,
-			"Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
+			"Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If the finding needs reassessment, request it before returning done. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
 		)
 	}
 	return lines

@@ -92,6 +92,7 @@ type View struct {
 	ordinaryEarlier []store.NodeCheck
 	ordinaryReds    []store.NodeCheck
 	unchanged       *retainedFailure
+	returnedHead    string // Integrated submission retained for correction, if different from the comparison base.
 	baselines       []View // Independent initial red units, in proof order.
 
 	Epic         string

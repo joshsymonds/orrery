@@ -77,3 +77,68 @@ func (s *correctionStore) CorrectTry(_ context.Context, _ string, _ int64, from,
 	s.ends = append(s.ends, excEnd{from: from, to: to, move: move})
 	return nil
 }
+
+// An intervention between the review and the first corrective checkout can
+// add a turn without changing the assignment or its comparison base.
+func TestCorrectionAfterIntervention(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	task := startTask(setup.base)
+	task.Seq, task.Build.Attempt = 1, 2
+	epic.Turns = []store.EpicTurn{{Seq: 1, State: "succeeded"}}
+	epic.Phase = "correcting"
+	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "retained submission")
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	start, err := r.implementerStart(t.Context(), epic, task, "correction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := buildHead(t, start.Workspace); got != epic.StoredBase || start.Revision != setup.base ||
+		!strings.Contains(start.Prompt, "retained submission "+epic.StoredBase) {
+		t.Errorf("checkout %s, checks against %s, want retained %s against %s",
+			got, start.Revision, epic.StoredBase, setup.base)
+	}
+}
+
+// A successful HEAD check against the agreement alone cannot distinguish
+// a correction from handing back exactly the submission the reviewer refused.
+func TestCorrectionRequiresWork(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	task := startTask(setup.base)
+	task.Seq, task.Build.Attempt = 1, 2
+	epic.Phase = "correcting"
+	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "refused")
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	start, err := r.implementerStart(t.Context(), epic, task, "correction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, changed := range []bool{false, true} {
+		if changed {
+			guardCommitFiles(t, start.Workspace, map[string]string{"thing.go": "package thing\n"})
+		}
+		head := buildHead(t, start.Workspace)
+		step := &store.StepRow{ID: start.ID, Workspace: start.Workspace, End: endDone,
+			Schema: ImplementerSchema, Revision: start.Revision, LoopRound: 1,
+			Checks: []store.StepCheck{{Name: "head", Round: 1, Revision: head, OK: true}}}
+		view := View{Task: task, Step: step}
+		if err := r.readHandoff(t.Context(), epic, &view); err != nil {
+			t.Fatal(err)
+		}
+		action, refused := completionRefusal(view, step)
+		if refused == changed ||
+			refused && (action.Kind != ActFail || action.Park == "" || !strings.Contains(action.Reason, head)) {
+			t.Errorf(
+				"head %s changed=%t refusal=%t action=%s reason=%s",
+				head,
+				changed,
+				refused,
+				action.Kind,
+				action.Reason,
+			)
+		}
+	}
+}
