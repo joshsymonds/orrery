@@ -213,12 +213,20 @@ func (s *state) finishExecution(i *v1.Invocation, row store.StepRow) {
 		s.change(i.Subject.Id).Revision = i.Revision
 	}
 	if row.End == "stopped" && row.Reason == "" {
-		if i.Role == engineer {
-			s.change(i.Subject.Id).Phase = blocked
-		}
+		s.stopped(i)
 		return
 	}
 	s.routeReturn(i, row)
+}
+
+// Stopping a worker ends its execution. Its Engineer still needs the outcome.
+func (s *state) stopped(i *v1.Invocation) {
+	switch i.Role {
+	case engineer:
+		s.change(i.Subject.Id).Phase = blocked
+	case implementer:
+		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, "assignment stopped")
+	}
 }
 
 // The checkout checks describe the workspace at return. Review reads
@@ -636,7 +644,8 @@ func (s *state) inform(ch *v1.Change, source, cause string) {
 func (s *state) routeCorrections(i *v1.Invocation, k *v1.Candidate) bool {
 	routed := false
 	for _, f := range s.Findings {
-		if !s.reviewFinding(i, f) || f.CorrectionChange == "" || len(f.Dispositions) > 0 {
+		if !s.reviewFinding(i, f) || f.CorrectionChange == "" ||
+			int64(len(f.Dispositions)) > f.DispositionsBeforeCorrection {
 			continue
 		}
 		ch := s.change(f.CorrectionChange)
@@ -710,10 +719,7 @@ func (c *Controller) drain(ctx context.Context) error {
 }
 
 func (s *state) available(ch *v1.Change, i *v1.Invocation) {
-	if s.reassemble(ch, i) {
-		return
-	}
-	used := false
+	used := s.reassemble(ch, i)
 	for _, a := range s.Changes {
 		if a.Generation == s.Generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id) {
 			used = true

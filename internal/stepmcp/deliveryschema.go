@@ -167,7 +167,7 @@ func offered(role, name string) bool {
 	case "correct":
 		return role == director || role == "Reviewer"
 	case "resolve":
-		return role != "Implementer" && role != "Shipper"
+		return role != "Implementer" && role != "Shipper" && role != "Specialist"
 	default:
 		return true
 	}

@@ -388,3 +388,14 @@ results and subscription usage. They are not estimates of tokens or cost.
   questions on revisions within one agreement. A fresh commission after
   amendment leaves prior waits historical unless explicitly retained.
   Four related journeys passed in 7.705 s. Reviews on 7dc70a31f pending.
+- 98d9b864e passed gnomon preflight, check-changed (216 s), full check
+  (84.8%, 97 budgets) and Linux Nix checks. Astra c517757d on 7dc70a31f
+  confirmed the CLI omission fixed above and rejected both dimensions.
+  Eight more cases failed before fixes. New probes initially collided with
+  an existing test filename. 60f3ef083 restored the original byte-for-byte
+  alongside the eight new tests. All 13 passed together in 19.240 s, plus
+  delivery, stepmcp and focused lint. Distinguish waits by operation,
+  keep specialists advisory, preserve earlier judgments when routing a
+  correction, report stopped Assignments, permit queued stops, wake every
+  matching consumer of a corrected contribution, keep Review probe commits
+  reachable and leave unchanged agreements in place. Fable verdict pending.

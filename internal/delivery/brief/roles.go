@@ -110,7 +110,7 @@ func actions(role string, specialist bool) []string {
 			correct,
 			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} retains accepted work or a Change (SUBJECT_KIND_CHANGE) after amendment.`,
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
-				`records Delivered. Use accounted (subject, explanation) for an omitted Change, partial Release or obsolete wait (SUBJECT_KIND_WAIT, event ID).`,
+				`records Delivered. Use accounted (subject, explanation) for an omitted Change, partial Release or obsolete wait (SUBJECT_KIND_WAIT, operation ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
 			retryCheck,
 			observe,

@@ -3128,17 +3128,18 @@ func (x *Observation) GetArtifacts() []string {
 }
 
 type Finding struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Id               string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Actor            string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
-	Generation       int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
-	Evidence         *Evidence              `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
-	Dispositions     []*Disposition         `protobuf:"bytes,5,rep,name=dispositions,proto3" json:"dispositions,omitempty"`
-	Revision         string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
-	UnixMillis       int64                  `protobuf:"varint,7,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
-	CorrectionChange string                 `protobuf:"bytes,8,opt,name=correction_change,json=correctionChange,proto3" json:"correction_change,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state                        protoimpl.MessageState `protogen:"open.v1"`
+	Id                           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Actor                        string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
+	Generation                   int64                  `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
+	Evidence                     *Evidence              `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	Dispositions                 []*Disposition         `protobuf:"bytes,5,rep,name=dispositions,proto3" json:"dispositions,omitempty"`
+	Revision                     string                 `protobuf:"bytes,6,opt,name=revision,proto3" json:"revision,omitempty"`
+	UnixMillis                   int64                  `protobuf:"varint,7,opt,name=unix_millis,json=unixMillis,proto3" json:"unix_millis,omitempty"`
+	CorrectionChange             string                 `protobuf:"bytes,8,opt,name=correction_change,json=correctionChange,proto3" json:"correction_change,omitempty"`
+	DispositionsBeforeCorrection int64                  `protobuf:"varint,9,opt,name=dispositions_before_correction,json=dispositionsBeforeCorrection,proto3" json:"dispositions_before_correction,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *Finding) Reset() {
@@ -3225,6 +3226,13 @@ func (x *Finding) GetCorrectionChange() string {
 		return x.CorrectionChange
 	}
 	return ""
+}
+
+func (x *Finding) GetDispositionsBeforeCorrection() int64 {
+	if x != nil {
+		return x.DispositionsBeforeCorrection
+	}
+	return 0
 }
 
 type Invocation struct {
@@ -3430,6 +3438,7 @@ type Dependency struct {
 	Satisfied      bool                   `protobuf:"varint,3,opt,name=satisfied,proto3" json:"satisfied,omitempty"`
 	Inline         bool                   `protobuf:"varint,4,opt,name=inline,proto3" json:"inline,omitempty"`
 	SignalPosition int64                  `protobuf:"varint,5,opt,name=signal_position,json=signalPosition,proto3" json:"signal_position,omitempty"`
+	OperationId    string                 `protobuf:"bytes,6,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -3497,6 +3506,13 @@ func (x *Dependency) GetSignalPosition() int64 {
 		return x.SignalPosition
 	}
 	return 0
+}
+
+func (x *Dependency) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
 }
 
 type Notice struct {
@@ -4199,7 +4215,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\bredacted\x18\f \x01(\bR\bredacted\x12\x1c\n" +
 	"\tartifacts\x18\r \x03(\tR\tartifactsB\f\n" +
 	"\n" +
-	"_exit_code\"\xb4\x02\n" +
+	"_exit_code\"\xfa\x02\n" +
 	"\aFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1e\n" +
@@ -4211,7 +4227,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
-	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xd2\x04\n" +
+	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\x12D\n" +
+	"\x1edispositions_before_correction\x18\t \x01(\x03R\x1cdispositionsBeforeCorrection\"\xd2\x04\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4238,14 +4255,15 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"discussion\x18\x13 \x01(\bR\n" +
 	"discussion\x12#\n" +
-	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\"\xbb\x01\n" +
+	"\routside_scope\x18\x14 \x01(\bR\foutsideScope\"\xde\x01\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x1c\n" +
 	"\tsatisfied\x18\x03 \x01(\bR\tsatisfied\x12\x16\n" +
 	"\x06inline\x18\x04 \x01(\bR\x06inline\x12'\n" +
-	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\"\xf5\x01\n" +
+	"\x0fsignal_position\x18\x05 \x01(\x03R\x0esignalPosition\x12!\n" +
+	"\foperation_id\x18\x06 \x01(\tR\voperationId\"\xf5\x01\n" +
 	"\x06Notice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\trecipient\x18\x02 \x01(\tR\trecipient\x12\x16\n" +

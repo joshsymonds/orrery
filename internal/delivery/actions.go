@@ -209,7 +209,7 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 		return invalid("name an event and the reason to wait")
 	}
 	signal.Detail, _ = capture.Mask(signal.Detail)
-	w := &v1.Dependency{Reason: signal, Recipient: i.Id}
+	w := &v1.Dependency{Reason: signal, Recipient: i.Id, OperationId: out.Id}
 	s.Waits = append(s.Waits, w)
 	if signal.Change != "" {
 		ch := s.change(signal.Change)

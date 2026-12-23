@@ -20,6 +20,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 const (
@@ -359,9 +360,6 @@ func (c *Controller) Agree(
 
 // Future role profiles and check timeouts leave the agreement in force.
 func settingsOnly(before, after *v1.AgreeRequest) bool {
-	if before.CheckTimeoutSeconds == after.CheckTimeoutSeconds && maps.Equal(before.Profiles, after.Profiles) {
-		return false
-	}
 	prior := proto.CloneOf(before)
 	prior.Profiles = after.Profiles
 	prior.OperationId, prior.ExpectedGeneration, prior.CheckTimeoutSeconds = after.OperationId, after.ExpectedGeneration, after.CheckTimeoutSeconds
@@ -611,8 +609,19 @@ func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
 	if s.closed() && i != nil && i.State == ended {
 		return nil
 	}
+	if i != nil && i.State == queued {
+		// A crash after starting the step can leave it queued in the Design.
+		if _, err := c.db.Step(ctx, id); errors.Is(err, store.ErrNoStep) {
+			i.State, i.Fault = ended, "stopped before launch"
+			if s.responsible(i) {
+				s.stopped(i)
+			}
+			return nil
+		}
+		return errors.Join(c.steps.Stop(ctx, id))
+	}
 	if i == nil || i.State != running {
-		return stale("select a running execution or check")
+		return stale("select a queued or running execution or check")
 	}
 	return errors.Join(c.steps.Stop(ctx, id))
 }

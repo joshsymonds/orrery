@@ -103,10 +103,11 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	if ch == nil || f == nil || ch.Generation != s.Generation {
 		return invalid("select a Change and Finding")
 	}
-	if f.CorrectionChange != "" || len(f.Dispositions) > 0 {
+	if f.CorrectionChange != "" && int64(len(f.Dispositions)) == f.DispositionsBeforeCorrection {
 		return stale("select an open, unrouted Finding")
 	}
 	f.CorrectionChange = m.Change
+	f.DispositionsBeforeCorrection = int64(len(f.Dispositions))
 	if i.Role == reviewer {
 		if ch.Candidate != i.Subject.Id || !s.reviewFinding(i, f) {
 			return denied("route a Finding on the reviewed Candidate")
@@ -262,7 +263,7 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 		return err
 	}
 	for _, f := range s.Findings {
-		if f.CorrectionChange != "" && len(f.Dispositions) == 0 {
+		if f.CorrectionChange != "" && int64(len(f.Dispositions)) == f.DispositionsBeforeCorrection {
 			return stale("record a disposition for correction " + f.Id)
 		}
 	}
@@ -390,7 +391,8 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding := make(map[v1.SubjectKind]map[string]bool)
 	outstanding[changeKind] = map[string]bool{}
 	outstanding[releaseKind] = map[string]bool{}
-	outstanding[waitKind] = s.outstandingWaits(m)
+	waits, aliases := s.outstandingWaits(m)
+	outstanding[waitKind] = waits
 	for _, ch := range s.Changes {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			outstanding[changeKind][ch.Commission.Id] = true
@@ -404,6 +406,9 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	for _, entry := range m.Accounted {
 		ids := outstanding[entry.Subject.GetKind()]
 		id := entry.Subject.GetId()
+		if entry.Subject.GetKind() == waitKind && !ids[id] && aliases[id] != "" {
+			id = aliases[id]
+		}
 		if !ids[id] || entry.Explanation == "" {
 			return invalid("explain the treatment of a Change, wait or incomplete Release")
 		}
@@ -495,17 +500,26 @@ func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
 	}
 }
 
-func (s *state) outstandingWaits(m *v1.Fulfillment) map[string]bool {
+// An event can satisfy multiple requests. Use each operation's identity
+// to account for a wait, allowing the event name when unambiguous.
+func (s *state) outstandingWaits(m *v1.Fulfillment) (map[string]bool, map[string]string) {
+	aliases := map[string]string{}
 	waits := map[string]bool{}
 	for _, w := range s.Waits {
 		i := s.invocation(w.Recipient)
-		if w.Satisfied || i.Generation != s.Generation || !s.responsible(i) {
+		if w.Satisfied || !s.currentRecipient(i) || !s.responsible(i) {
 			continue
 		}
 		if i.Role == engineer && omitted(m, i.Subject.Id) || i.Role == director && omitted(m, w.Reason.Change) {
 			continue
 		}
-		waits[w.Reason.Event] = true
+		id := cmp.Or(w.OperationId, w.Reason.Event)
+		waits[id] = true
+		if _, exists := aliases[w.Reason.Event]; exists {
+			aliases[w.Reason.Event] = ""
+		} else {
+			aliases[w.Reason.Event] = id
+		}
 	}
-	return waits
+	return waits, aliases
 }

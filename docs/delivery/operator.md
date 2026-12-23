@@ -87,8 +87,8 @@ Use `part` to read the index, agreement, work, observations, findings, history o
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
-to stop a running step, including after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
-Stopping an Engineer leaves the Change blocked until a decision to retry or reassign it.
+to stop queued or running work, including a running step after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
+Stopping an Implementer reports the partial result to the Engineer. Stopping an Engineer leaves the Change blocked until a decision to retry or reassign it.
 Orrery stops running work after withdrawal. At Delivered it stops omitted work and
 lets the Director finish the closing turn. Running roles can record evidence, notes,
 waits, questions, answers, acknowledgments, assessments and dispositions during pause.
@@ -146,7 +146,9 @@ A commit outside the assigned paths remains reachable with an explicit scope fau
 A revised commission can adopt it when the new scope covers the work.
 
 A Reviewer can use `consult` with a focused question. The specialist works read-only on
-that Candidate. The commissioning Reviewer gets its answer and decides the Review.
+that Candidate. The specialist can report disagreement in a Finding. The commissioning Reviewer
+gets its answer and decides the Review. Routing a correction after an earlier disposition
+preserves that assessment and leaves the new correction open until answered.
 An Implementer asks its Engineer first. A running asker gets a notice of an answer,
 and a wait that already has an answer returns it inline. A role can include source
 references in `artifacts` on an observation or finding. A reported source is attributed
@@ -178,7 +180,8 @@ echo '{"designId":"list","part":"history"}' | orrery delivery inspect
 When several questions share an event, select the ask operation with `questionId`.
 An Engineer can set `change` on a wait for another Change's retained contribution.
 A Director can revise a commission by using its Change ID again. An explicit owned
-path of `.` covers the repository. Changing only profiles or check timeouts
+path of `.` covers the repository. Reaffirming an identical agreement keeps the current
+generation and execution. Changing only profiles or check timeouts
 applies to future starts without advancing the agreement generation. If the Reviewer
 cannot start, inspect the owner notice, correct the profile and retry that execution.
 
@@ -191,7 +194,8 @@ when its prior acceptance still applies. The original assessment stays historica
 base, check list or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
 Releases. Each entry names a subject and gives an explanation. A Director can also account
-for an obsolete wait with kind `SUBJECT_KIND_WAIT` and the event ID. This leaves
+for an obsolete wait with kind `SUBJECT_KIND_WAIT` and its operation ID. An event name
+also works when it identifies one outstanding wait unambiguously. This leaves
 the wait unanswered in history. Accounting for an omitted Change also covers
 a Director wait for that contribution.
 

@@ -152,6 +152,11 @@ func (c *Controller) runCapture(
 		run = c.captureBase(ctx, s.agreement().Repository, dir, a)
 	default:
 		run = captureWorkspace(ctx, dir, a.Argv)
+		if run.revision != "" {
+			if err := workspace.Pin(context.WithoutCancel(ctx), s.agreement().Repository, run.revision); err != nil {
+				run.limits = append(run.limits, "Could not retain capture revision: "+err.Error())
+			}
+		}
 	}
 	gate.Lock()
 	current, err := c.load(context.WithoutCancel(ctx), s.id)

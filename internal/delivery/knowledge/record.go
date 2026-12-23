@@ -99,7 +99,7 @@ func (s *scope) find(d *v1.Design, id string, given *v1.Evidence, now time.Time)
 }
 
 func (s *scope) resolve(d *v1.Design, given *v1.Disposition) error {
-	if s.actor.Role == implementer || s.actor.Role == shipper {
+	if s.actor.Role == implementer || s.actor.Role == shipper || s.actor.Consultation != "" {
 		return fmt.Errorf("%w: the Director, the responsible Engineer or a Reviewer disposes of a finding; "+
 			"record an observation or a finding with what you know", ErrForbidden)
 	}

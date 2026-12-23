@@ -267,7 +267,7 @@ func (p *page) findings(v view, changes []string) {
 	reviewing := v.i.GetRole() == Reviewer
 	var entries []string
 	for _, f := range v.d.GetFindings() {
-		settled := len(f.GetDispositions()) > 0
+		settled := int64(len(f.GetDispositions())) > f.DispositionsBeforeCorrection
 		if changes != nil && !slices.Contains(changes, f.GetCorrectionChange()) &&
 			!v.concerns(f.GetEvidence().GetSubject(), changes) ||
 			settled && !reviewing {
@@ -308,7 +308,10 @@ func (p *page) attention(v view) {
 			p.line("Question", clip(w.GetReason().GetDetail(), maxExtract))
 		}
 		if !w.GetSatisfied() && v.responsible(w.GetRecipient()) {
-			waits = append(waits, facts(w.GetReason().GetEvent(), clip(w.GetReason().GetDetail(), maxExtract)))
+			waits = append(
+				waits,
+				facts(w.GetReason().GetEvent(), w.OperationId, clip(w.GetReason().GetDetail(), maxExtract)),
+			)
 		}
 	}
 	p.list("Waiting for", waits)

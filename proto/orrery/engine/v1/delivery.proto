@@ -338,6 +338,7 @@ message Finding {
   string revision = 6;
   int64 unix_millis = 7;
   string correction_change = 8;
+  int64 dispositions_before_correction = 9;
 }
 
 message Invocation {
@@ -369,6 +370,7 @@ message Dependency {
   bool satisfied = 3;
   bool inline = 4;
   int64 signal_position = 5;
+  string operation_id = 6;
 }
 
 message Notice {
