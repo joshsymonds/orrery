@@ -31,7 +31,7 @@ It does not define how the screens look, how the limits probe samples a limit, o
 | Interface | Symbol | Used by |
 | --- | --- | --- |
 | Public accounts | `proto/orrery/v1/accounts.proto: Accounts`, with `Add` (which takes a seat as well as a token), `List`, `Rename`, `Remove`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetGroup`, `SetDefault`, `LimitQuestions` and `AnswerLimit` | clients of `orrery serve`: the accounts and groups screens, the account band, the limit question |
-| Public pins | `proto/orrery/v1/pins.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `orrery serve`: the directory pin flow and the account band's reason |
+| Public pins | `proto/orrery/v1/accounts.proto: Pins`, with `List`, `Put` (with `from`), `Remove` and `Resolve` | clients of `orrery serve`: the directory pin flow and the account band's reason |
 | Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `orrery serve`, through the routes screen |
 | Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `orrery serve` only, on orreryd's session socket; never on the public orrery serve API |
 | Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account` | the in-app notices, for a limit question |
