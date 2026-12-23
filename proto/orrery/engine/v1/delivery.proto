@@ -69,6 +69,7 @@ message ControlRequest {
     string stop = 8;
     string acknowledge = 9;
     PublicationGrant grant = 10;
+    string message = 11;
   }
 }
 
@@ -186,6 +187,7 @@ message ActRequest {
     string acknowledge = 18;
     Assessment assess = 19;
     string consult = 20;
+    Accounting retain = 21;
   }
 }
 
@@ -269,6 +271,7 @@ message Candidate {
   repeated string checks = 5;
   string previous = 6;
   string assembler = 7;
+  int64 retained_generation = 8;
 }
 
 enum Conclusion {

@@ -172,6 +172,9 @@ func TestDeliveryJ6(t *testing.T) {
 				t.Fatal("missing notice in handoff")
 			}
 			follow.finish(t, "blocked", "Need investigation")
+			decision := p.next(t, "Director", "Engineer blocked")
+			decision.finish(t, "done", "Discussed check and Review with owner")
+			p.returned(t, decision.Session)
 			if verdict == "inconclusive" {
 				p.control(t, "again", "retry", s.Reviews[0].Execution)
 				r := p.next(t, "Reviewer", "retry")

@@ -255,3 +255,152 @@ func TestDeliveryJ12Historical(t *testing.T) {
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
+
+func TestDeliveryJ3Repository(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	d.act(
+		t,
+		"repo",
+		"commission",
+		fields{"id": "render", "objective": "Repair repo", "blueprints": []string{"empty"}, "owned": []string{"."}},
+	)
+	d.finish(t, "done", "Commissioned")
+	e := p.next(t, "Engineer", "commission")
+	e.commit(t, "mkdir nested && echo result >nested/fixture")
+	e.act(t, "submit", "submit", fields{"id": "full", "changes": []string{"render"}})
+	e.finish(t, "ready", "Prepared")
+	p.next(t, "Reviewer", "candidate")
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ9OwnerMessage(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.agree(t)
+	d := p.next(t, "Director", "agreement")
+	p.control(t, "clarify", "message", "What is planned for empty output?")
+	d.notice(t, "clarify", "What is planned")
+	d.act(t, "respond", "note", "An empty JSON array")
+	d.finish(t, "done", "Answered")
+	p.returned(t, d.Session)
+	p.control(t, "follow", "message", "Would that work with CSV?")
+	d = p.next(t, "Director", "Would that work")
+	d.act(t, "question", "ask", fields{"event": "format", "detail": "Should we add CSV?"})
+	d.finish(t, "done", "Asked owner")
+	s := p.returned(t, d.Session)
+	if len(s.Agreements) != 1 || len(s.Changes) != 0 || len(s.Waits) != 1 {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ7Retain(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	first := p.agreement()
+	delete(first, "destinations")
+	if code, body := p.request(t, "Agree", first); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "agreement")
+	d.act(
+		t,
+		"c-render",
+		"commission",
+		fields{
+			"id":         "render",
+			"objective":  "Repair empty list",
+			"blueprints": []string{"empty", "populated"},
+			"owned":      []string{"list", "example"},
+		},
+	)
+	d.act(
+		t,
+		"c-wire",
+		"commission",
+		fields{
+			"id":         "wire",
+			"objective":  "Add wire marker",
+			"blueprints": []string{"populated"},
+			"owned":      []string{"wire"},
+			"target":     "Accepted",
+		},
+	)
+	d.finish(t, "done", "Commissioned two")
+	a, b := p.pair(t, "Engineer", "commission", "render")
+	a.commit(t, `sed -i 's/:-null/-/' list`)
+	a.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
+	a.finish(t, "ready", "Fixed")
+	p.accept(t)
+	p.until(t, func(s *v1.Design) bool {
+		for _, n := range s.Notices {
+			if n.Cause == "publication authority needed" {
+				return true
+			}
+		}
+		return false
+	})
+
+	b.act(t, "wait", "wait", fields{"event": "wire", "detail": "waiting for approval"})
+	b.finish(t, "blocked", "Pending approval")
+	p.returned(t, b.Session)
+	amend := p.agreement()
+	delete(amend, "destinations")
+	amend["operationId"] = "narrow"
+	amend["expectedGeneration"] = "1"
+	amend["intent"] = "Keep list rendering as agreed. Drop wire."
+	if code, body := p.request(t, "Agree", amend); code != 200 {
+		t.Fatal(body)
+	}
+	d = p.next(t, "Director", "amendment")
+	d.generation = 2
+	d.act(
+		t,
+		"retain",
+		"retain",
+		fields{
+			"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
+			"explanation": "Only the independent wire feature changed",
+		},
+	)
+	if code, body := p.request(
+		t,
+		"Control",
+		fields{
+			"designId":    "list",
+			"generation":  2,
+			"operationId": "grant",
+			"grant":       fields{"candidate": "fixed", "destinations": []string{p.target}},
+		},
+	); code != 200 {
+		t.Fatal(body)
+	}
+	sh := p.next(t, "Shipper", "accepted")
+	sh.generation = 2
+	sh.act(t, "install", "publish", p.target)
+	sh.finish(t, "released", "Installed")
+	d.notice(t, "released")
+	o := d.act(t, "live", "capture", fields{"release": "fixed", "destination": p.target, "argv": []string{p.target}})
+	d.act(
+		t,
+		"done",
+		"fulfill",
+		fields{
+			"releases":     []string{"fixed"},
+			"observations": []string{o.Id},
+			"explanation":  "Confirmed",
+			"accounted": []fields{
+				{"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "wire"}, "explanation": "Removed in amendment"},
+			},
+		},
+	)
+	d.finish(t, "done", "Delivered")
+	s := p.returned(t, d.Session)
+	if s.Delivered == nil || len(s.Reviews) != 1 || s.Reviews[0].Generation != 1 || len(s.Candidates) != 1 {
+		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}

@@ -700,3 +700,33 @@ func TestDeliveryActOutlivesItsCancellation(t *testing.T) {
 		t.Fatalf("orrery mcp exit = %d, want %d; stderr %q", code, exitOK, cmd.stderr.String())
 	}
 }
+
+func TestDeliveryTell(t *testing.T) {
+	t.Parallel()
+	fake := &deliveryFake{}
+	result := runOrreryCommand(
+		t,
+		envFrom(nil),
+		startDelivery(t, fake),
+		"What happens for empty input?",
+		"delivery",
+		"tell",
+		"list",
+		"2",
+		"clarify",
+	)
+	if result.code != exitOK {
+		t.Fatal(result.stderr)
+	}
+	requireOneCall(
+		t,
+		fake.take(),
+		"Control",
+		&v1.ControlRequest{
+			DesignId:    "list",
+			Generation:  2,
+			OperationId: "clarify",
+			Action:      &v1.ControlRequest_Message{Message: "What happens for empty input?"},
+		},
+	)
+}

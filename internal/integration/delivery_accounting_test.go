@@ -51,6 +51,9 @@ func TestDeliveryJ7ReducedScope(t *testing.T) {
 	old := p.next(t, "Engineer", "commission")
 	old.finish(t, "blocked", "Owner no longer wants this")
 	p.returned(t, old.Session)
+	decision := p.next(t, "Director", "Engineer blocked")
+	decision.finish(t, "done", "Owner will amend the Design")
+	p.returned(t, decision.Session)
 	amend := p.agreement()
 	amend["operationId"] = "amend"
 	amend["expectedGeneration"] = "1"
