@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -186,6 +187,10 @@ func readDeliveryProofs(
 	if err != nil {
 		return err
 	}
+	assigned, err := readAssignedProofs(ctx, db, slices.Collect(maps.Keys(changes))...)
+	if err != nil {
+		return err
+	}
 	rows, err := db.QueryContext(ctx, deliveryProofQuery, record.GetPlan().GetRevision(), record.GetContract())
 	if err != nil {
 		return fmt.Errorf("read delivery proof: %w", err)
@@ -229,11 +234,31 @@ func readDeliveryProofs(
 		if err != nil {
 			return fmt.Errorf("proof %s: %w", proof.Run, err)
 		}
+		if task == 1 {
+			if err = assigned[proof.Change].attribute(proof); err != nil {
+				return fmt.Errorf("subject of %s: %w", proof.Run, err)
+			}
+		}
 		proof.Applicable = proof.InapplicableReason == ""
 		requirement.Evidence = append(requirement.Evidence, proof)
 	}
 	if err = rows.Err(); err != nil {
 		return fmt.Errorf("list delivery proofs: %w", err)
+	}
+	return nil
+}
+
+// attribute keeps a link the assignment filed for every Requirement visible under each. Another Requirement's accepted
+// evidence is never this one's to cite, whatever it measured. Support stays applicable and says what it is.
+func (a assignedProofs) attribute(proof *v1.DeliveryProof) error {
+	note, sibling, err := a.note(proof.Specification, proof.Requirement)
+	switch {
+	case err != nil || note == "":
+		return err
+	case sibling:
+		proof.InapplicableReason = note
+	default:
+		proof.Reason = strings.TrimSpace(proof.Reason + " [" + note + "]")
 	}
 	return nil
 }

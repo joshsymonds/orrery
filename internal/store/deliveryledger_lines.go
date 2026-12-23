@@ -8,8 +8,9 @@ import (
 // ledgerClaimBytes shortens a claim on its index line. The exact claim is in change_get part requirement.
 const ledgerClaimBytes = 160
 
-// LedgerLines renders the ledger for the owner and Director. A task's receipts appear once, under the
-// first Requirement it serves. Lines leaves them out, so a planner prompt carries counts only.
+// LedgerLines renders the ledger for the owner and Director. Each receipt appears once: under the Requirement
+// it was accepted for, or else under the first one its task serves. Lines leaves them out, so a planner prompt
+// carries counts only.
 func (p *DeliveryProgress) LedgerLines() []string {
 	if len(p.Ledger.Requirements) == 0 {
 		return nil
@@ -30,12 +31,16 @@ func (p *DeliveryProgress) LedgerLines() []string {
 			lines = append(lines, "  no task covers it, before and candidate unknown")
 		}
 		for _, link := range r.Tasks {
-			if first, ok := shown[link.Task]; ok {
+			task := p.Ledger.Tasks[link.Task]
+			first, ok := shown[link.Task]
+			if !ok {
+				shown[link.Task] = r.ID
+			}
+			if ok && task.Subjects == nil {
 				lines = append(lines, fmt.Sprintf("  T%d%s as under %s", link.Task, link.role(), first))
 				continue
 			}
-			shown[link.Task] = r.ID
-			lines = append(lines, p.Ledger.Tasks[link.Task].lines(link)...)
+			lines = append(lines, task.lines(link, r.ID, first)...)
 		}
 	}
 	return lines
@@ -48,7 +53,9 @@ func (link LedgerLink) role() string {
 	return ""
 }
 
-func (task LedgerTask) lines(link LedgerLink) []string {
+// lines renders the proofs of requirement. Where subjects are known it leaves out another Requirement's proof and names
+// support, whose receipts are already under first when that is set.
+func (task LedgerTask) lines(link LedgerLink, requirement, first string) []string {
 	label := fmt.Sprintf("  T%d %s%s", link.Task, task.Status, link.role())
 	if task.Note != "" {
 		return []string{label + ": " + task.Note}
@@ -58,6 +65,17 @@ func (task LedgerTask) lines(link LedgerLink) []string {
 		line := label
 		if len(task.Proofs) > 1 {
 			line += fmt.Sprintf(" proof %d", pos+1)
+		}
+		if task.Subjects != nil && task.Subjects[pos] != requirement {
+			if task.Subjects[pos] != "" {
+				continue
+			}
+			if first != "" {
+				lines = append(lines, fmt.Sprintf("  T%d proof %d (%s) as under %s",
+					link.Task, pos+1, supportsAssignment, first))
+				continue
+			}
+			line += " (" + supportsAssignment + ")"
 		}
 		if proof.AfterRelease {
 			lines = append(lines, line+": due after release, unknown here")
