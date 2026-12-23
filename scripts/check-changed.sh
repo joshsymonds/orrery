@@ -67,7 +67,9 @@ fi
 
 echo "check-changed: $(printf '%s\n' "$changed" | wc -l) changed files"
 
-has() { printf '%s\n' "$changed" | grep -qE "$1"; }
+# These greps read every line rather than stop at the first match with -q: on a long list that ends printf with SIGPIPE,
+# and pipefail then reports the match as a miss, which skips the check.
+has() { printf '%s\n' "$changed" | grep -E "$1" >/dev/null; }
 
 # The directory of a changed file's package: the nearest directory, the file's own or one above it, that still exists
 # and holds a .go file, else ".". go ignores testdata, so a file under one, even a .go file, belongs to the package above.
@@ -266,7 +268,7 @@ if has '^docs/' || has '\.go$'; then just doc-cites; fi
 if has '^internal/store/.*\.sql$' || has '^sqlc\.yaml$'; then just sqlc-diff; fi
 if has '^(internal/store/|devenv-base\.nix$|flake\.nix$|sqlc\.yaml$)'; then just postgres-test; fi
 if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
-if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
+if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vE '^web/build/' >/dev/null; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
 if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix)$'; then just lint-cache-test; fi

@@ -12,6 +12,7 @@
 # holdertest stub, so a change to engine selects server, with cmd/orrery, internal/integration and internal/tmuxconf. A
 # Go file under internal/base/testdata, which base embeds and go list never names, selects base and its importers, and
 # preflight lints base alone. A selected cmd/orreryd (a scratch one imports daemon) selects internal/integration.
+# A list of changed files longer than a pipe holds still runs every check it selects.
 #
 # Usage: scripts/check-changed-test.sh   (exits 0 when every case passes)
 
@@ -394,6 +395,32 @@ if [ "$rc" -eq 0 ] && contains_line "$out" "$daemon_line"; then
     pass "./internal/integration, not ./internal/tmuxconf, is selected with ./cmd/orreryd when a package cmd/orreryd imports (./internal/daemon) changed"
 else
     fail "a change cmd/orreryd is built from does not select exactly ./internal/integration with it" "$out"
+fi
+
+# A changed list far longer than a pipe holds, whose docs/ and Go files come first, still runs every check they select.
+# Long directory names make the list long with few files.
+segment=$(printf 'd%.0s' {1..200})
+bulk="web/$segment/$segment/$segment/$segment"
+mkdir -p "$repo/docs" "$repo/$bulk"
+printf 'changed\n' >"$repo/docs/first.md"
+printf 'package base\n' >"$repo/internal/base/added.go"
+for i in {1..400}; do : >"$repo/$bulk/$i.ts"; done
+trace_tests=yes run_check "$base_head"
+out_bulk=$out rc_bulk=$rc
+trace_tests=yes run_check --preflight "$base_head"
+out_bulk_pre=$out rc_bulk_pre=$rc
+rm -rf -- "$repo/docs" "$repo/web" "$repo/internal/base/added.go"
+if [ "$rc_bulk" -eq 0 ] && contains "$out_bulk" "TestHostSeam" && contains_line "$out_bulk" "just doc-cites" \
+    && contains_line "$out_bulk" "just web-check web-page"; then
+    pass "a long list of changed files runs the scan, doc-cites and the web checks"
+else
+    fail "a long list of changed files skips a check it selects" "$out_bulk"
+fi
+if [ "$rc_bulk_pre" -eq 0 ] && contains "$out_bulk_pre" "TestHostSeam" \
+    && contains_line "$out_bulk_pre" "just doc-cites"; then
+    pass "preflight runs the scan and doc-cites for a long list of changed files"
+else
+    fail "preflight skips a check for a long list of changed files" "$out_bulk_pre"
 fi
 
 if [ "$failures" -ne 0 ]; then
