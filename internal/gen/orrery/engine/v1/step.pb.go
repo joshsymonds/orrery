@@ -1549,7 +1549,7 @@ var File_orrery_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
-	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xf7\x02\n" +
+	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xc9\x03\n" +
 	"\x10StartStepRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1567,7 +1567,8 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\aharness\x18\x12 \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x14 \x01(\tR\x06effortJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
-	"J\x04\b\v\x10\x10\"#\n" +
+	"J\x04\b\v\x10\x10R\x04gateR\x12gate_limit_secondsR\x13model_limit_secondsR\x04epicR\x04taskR\tgate_nameR\n" +
+	"gates_file\"#\n" +
 	"\x11StartStepResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"!\n" +
 	"\x0fStopStepRequest\x12\x0e\n" +
@@ -1576,7 +1577,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11StepStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
 	"\x12StepStatusResponse\x12*\n" +
-	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\xb6\x06\n" +
+	"\x04step\x18\x01 \x01(\v2\x16.orrery.engine.v1.StepR\x04step\"\x90\a\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1c\n" +
@@ -1607,7 +1608,7 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\fprompt_bytes\x18! \x01(\x03R\vpromptBytes\x12L\n" +
 	"\x0fprompt_sections\x18\" \x03(\v2#.orrery.engine.v1.StepPromptSectionR\x0epromptSections\x12\x18\n" +
 	"\aharness\x18# \x01(\tR\aharness\x12\x14\n" +
-	"\x05model\x18$ \x01(\tR\x05modelJ\x04\b\x0e\x10\x11J\x04\b\x17\x10\x1aJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1e\"=\n" +
+	"\x05model\x18$ \x01(\tR\x05modelJ\x04\b\x0e\x10\x11J\x04\b\x17\x10\x1aJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x05doingR\x04epicR\x04taskR\tgate_nameR\x12gate_limit_secondsR\bverdictsR\fred_evidenceR\x0egreen_evidence\"=\n" +
 	"\x11StepPromptSection\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x03R\x05bytes\"\x7f\n" +
@@ -1628,21 +1629,22 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x0fStepResultField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\rR\x04size\"X\n" +
+	"\x04size\x18\x03 \x01(\rR\x04size\"n\n" +
 	"\x14ReadStepCheckRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05check\x18\x02 \x01(\tR\x05check\x12\x14\n" +
-	"\x05round\x18\x03 \x01(\rR\x05roundJ\x04\b\x04\x10\a\"o\n" +
+	"\x05round\x18\x03 \x01(\rR\x05roundJ\x04\b\x04\x10\aR\x05linesR\x06beforeR\x05match\"\x9d\x01\n" +
 	"\x15ReadStepCheckResponse\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\n" +
-	"\">\n" +
+	"R\x04keptR\x06outputR\n" +
+	"first_lineR\x05totalR\vnext_before\"R\n" +
 	"\x10ListStepsRequest\x12\x18\n" +
-	"\arunning\x18\x03 \x01(\bR\arunningJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x04\x10\x05\"G\n" +
+	"\arunning\x18\x03 \x01(\bR\arunningJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x04\x10\x05R\x04epicR\x04taskR\x06caller\"N\n" +
 	"\x11ListStepsResponse\x12,\n" +
-	"\x05steps\x18\x01 \x03(\v2\x16.orrery.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03\"!\n" +
+	"\x05steps\x18\x01 \x03(\v2\x16.orrery.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03R\x05ended\"!\n" +
 	"\x0fHoldStepRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x12\n" +
 	"\x10HoldStepResponse\"6\n" +
@@ -1652,12 +1654,12 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11NudgeStepResponse\"#\n" +
 	"\x11ResumeStepRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x14\n" +
-	"\x12ResumeStepResponse\"c\n" +
+	"\x12ResumeStepResponse\"x\n" +
 	"\tStepCheck\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\b2\xa8\x06\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\bR\x06stdoutR\x06stderrR\x03log2\xa8\x06\n" +
 	"\x05Steps\x12T\n" +
 	"\tStartStep\x12\".orrery.engine.v1.StartStepRequest\x1a#.orrery.engine.v1.StartStepResponse\x12Q\n" +
 	"\bStopStep\x12!.orrery.engine.v1.StopStepRequest\x1a\".orrery.engine.v1.StopStepResponse\x12W\n" +

@@ -49,6 +49,7 @@ service Steps {
 // StartStepRequest asks for a new step.
 message StartStepRequest {
   reserved 8, 9, 11 to 15;
+  reserved "gate", "gate_limit_seconds", "model_limit_seconds", "epic", "task", "gate_name", "gates_file";
 
   // The agent the step runs as.
   string agent = 1;
@@ -117,6 +118,7 @@ message StepStatusResponse {
 // Step is a step's row.
 message Step {
   reserved 14 to 16, 23 to 25, 28, 29;
+  reserved "doing", "epic", "task", "gate_name", "gate_limit_seconds", "verdicts", "red_evidence", "green_evidence";
 
   // The step's id.
   string id = 1;
@@ -274,6 +276,7 @@ message StepResultField {
 // ReadStepCheckRequest asks for one check of a step.
 message ReadStepCheckRequest {
   reserved 4 to 6;
+  reserved "lines", "before", "match";
 
   // The step's id.
   string id = 1;
@@ -289,6 +292,7 @@ message ReadStepCheckRequest {
 // ReadStepCheckResponse carries one check: whether it passed, and its detail.
 message ReadStepCheckResponse {
   reserved 5 to 9;
+  reserved "kept", "output", "first_line", "total", "next_before";
 
   // The round the check ran in.
   uint32 round = 1;
@@ -306,6 +310,7 @@ message ReadStepCheckResponse {
 // ListStepsRequest asks for the steps the calling session started. The call's caller headers name that session.
 message ListStepsRequest {
   reserved 1, 2, 4;
+  reserved "epic", "task", "caller";
 
   // The inbox asks for running steps to determine which conversations are busy.
   bool running = 3;
@@ -314,6 +319,7 @@ message ListStepsRequest {
 // ListStepsResponse carries the matching steps, oldest first.
 message ListStepsResponse {
   reserved 2;
+  reserved "ended";
 
   // The caller's steps.
   repeated Step steps = 1;
@@ -352,6 +358,7 @@ message ResumeStepResponse {}
 // StepCheck is one check a step's return ran.
 message StepCheck {
   reserved 5 to 7;
+  reserved "stdout", "stderr", "log";
 
   // The round the check ran in.
   uint32 round = 1;
