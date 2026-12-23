@@ -201,7 +201,7 @@ func (Plan) Decide(node Node, rows Rows) Action {
 // evidence amendment may be under way either, neither an amend_evidence action still pending nor an amendment checking
 // or capturing, since its end decides what the plan has built and wakes the planner.
 func planComplete(mark int64, rows Rows) bool {
-	if rows.Pending != 0 || rows.Actions != 0 || anyTaskOpen(rows.Epic.Tasks) || amending(rows) {
+	if rows.Pending != 0 || rows.Actions != 0 || anyTaskOpen(rows.Epic.Tasks) || Amending(rows) {
 		return false
 	}
 	return declaredComplete(mark, rows)
@@ -224,9 +224,9 @@ func declaredComplete(mark int64, rows Rows) bool {
 	return found && last.Seq > mark && last.State == turnSucceeded && last.Outcome == outcomeComplete
 }
 
-// amending reports whether an evidence amendment of the epic is under way: an amend_evidence action still pending, or an
+// Amending reports whether an evidence amendment of the epic is under way: an amend_evidence action still pending, or an
 // amendment checking or capturing.
-func amending(rows Rows) bool {
+func Amending(rows Rows) bool {
 	if rows.AmendActions > 0 {
 		return true
 	}

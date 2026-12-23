@@ -80,7 +80,7 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 		blocked := rows
 		hold(&blocked)
 		for _, action := range Decide(flow, blocked, reg) {
-			if action.Kind == ActStart {
+			if action.Kind == ActStart || action.NodeKind == store.EngineerRun {
 				t.Errorf("T1 raced a pending decision: %+v", action)
 			}
 		}
@@ -92,6 +92,13 @@ func TestDirectAssignmentStartsWithoutAPlanner(t *testing.T) {
 	}
 	if turn, work := buildRuns(acts); turn || len(work) != 1 || work[0] != 1 {
 		t.Fatalf("commission did not reach execution: turn=%v, work=%v", turn, work)
+	}
+	for _, amendment := range []string{store.AmendmentChecking, store.AmendmentCapturing} {
+		waiting := rows
+		waiting.Epic.Amendments = []store.EvidenceAmendment{{State: amendment}}
+		if actions := Decide(flow, waiting, reg); len(actions) != 0 {
+			t.Errorf("dispatched while evidence was %s: %+v", amendment, actions)
+		}
 	}
 	rows.Epic.Tasks[0].Status = taskDone
 	acts = Decide(flow, rows, reg)

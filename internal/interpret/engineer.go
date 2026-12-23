@@ -22,7 +22,7 @@ func (p pass) engineer(def workflow.Node, run store.NodeRun) []Action {
 	if p.rows.Pending != 0 || p.rows.Actions != 0 || slices.ContainsFunc(epic.Turns, turnIsRunning) {
 		return []Action{{Kind: ActRun, Path: run.Path, NodeKind: kindPlan}}
 	}
-	if epic.OpenQuestions != 0 {
+	if epic.OpenQuestions != 0 || kinds.Amending(p.rows) {
 		return nil
 	}
 	work := epic.Tasks[0]

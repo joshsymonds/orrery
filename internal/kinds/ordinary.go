@@ -250,7 +250,7 @@ func deferredProof(rows Rows) []string {
 // composed and those of the failed batches below it (failedChain), which a fix-forward composes on. Anything else is new
 // to the planner, and the batch's end wakes it as before.
 func ClosesPlan(run store.NodeRun, rows Rows) bool {
-	if run.Kind != kindIntegrate || run.Revision == "" || rows.Pending != 0 || rows.Actions != 0 || amending(rows) {
+	if run.Kind != kindIntegrate || run.Revision == "" || rows.Pending != 0 || rows.Actions != 0 || Amending(rows) {
 		return false
 	}
 	var result integrateResult

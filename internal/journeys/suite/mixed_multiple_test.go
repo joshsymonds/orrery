@@ -75,6 +75,7 @@ func deliveryMultiple() journeys.Scenario {
 	const policy = ".orrery/proof-stages.toml"
 	m.files[policy] = "integrated_comparisons = true\n" + m.files[policy]
 	m.files[workflow.TestFile] = multipleTests
+	m.configure = nil // Use the shared counter so the supporting control stays separate.
 	m.prompt, m.propose = director.MultiplePrompt, director.CommissionMultiple
 	m.participant = m.turn
 	m.delivery.finish = m.finish
