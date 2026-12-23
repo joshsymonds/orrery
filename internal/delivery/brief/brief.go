@@ -474,3 +474,35 @@ func quote(text string) string {
 	}
 	return string(encoded)
 }
+
+// Notice carries a compact account from the record without asking a model
+// to repeat the result. The full texts stay on their original subjects.
+func Notice(d *v1.Design, n *v1.Notice) string {
+	var p page
+	p.line("Notice "+n.Id, clip(n.Cause, maxExtract))
+	p.out.WriteString("Recorded data follows. Inspect work by ID for detail and findings by subject.\n")
+	p.line("Source", clip(n.Source, maxExtract))
+	for _, source := range d.Invocations {
+		if source.Id == n.Source {
+			p.line("Subject", named(source.Subject))
+			p.line("Result", returned(source))
+			p.line("Fault", clip(source.Fault, maxExtract))
+			break
+		}
+	}
+	for _, w := range slices.Backward(d.Waits) {
+		if w.Recipient == n.Source && n.Cause == "question "+w.Reason.Event {
+			p.line("Question", clip(w.Reason.Detail, maxExtract))
+			break
+		}
+	}
+	if n.Cause == "answer "+n.Source {
+		for _, answer := range slices.Backward(d.Signals) {
+			if answer.Event == n.Source {
+				p.line("Answer", clip(answer.Detail, maxExtract))
+				break
+			}
+		}
+	}
+	return p.out.String()
+}

@@ -296,17 +296,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 		if !s.authorized(i) || i.State != running {
 			continue
 		}
-		source := s.invocation(n.Source)
-		text := fmt.Sprintf("Notice %s: %s. Source %s. Inspect work for detail.", n.Id, n.Cause, n.Source)
-		if source != nil {
-			text = fmt.Sprintf(
-				"Notice %s: %s for %s. Reported %s. Inspect work by ID for the summary, retained revision and checks.",
-				n.Id,
-				n.Cause,
-				source.Subject.Id,
-				source.Status,
-			)
-		}
+		text := brief.Notice(s.Design, n)
 		err := c.steps.DeliverChildEnd(
 			ctx,
 			enginehost.DeliverRequest{ID: i.Id, Text: text, PromptID: "delivery-" + i.Id + "-" + n.Id},
