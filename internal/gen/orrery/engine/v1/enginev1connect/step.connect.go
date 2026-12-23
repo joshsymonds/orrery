@@ -67,12 +67,12 @@ type StepsClient interface {
 	// field's value, and one that also names an item returns one element of that array field. A value is paged over its
 	// runes: it is cut to the request's limit from its offset, and next_offset names where the rest starts.
 	ReadStepResult(context.Context, *connect.Request[v1.ReadStepResultRequest]) (*connect.Response[v1.ReadStepResultResponse], error)
-	// ReadStepCheck returns one check's detail and a slice of its output, bounded. The check is the one the request names,
-	// in the round it names or in its last round. The output is a slice of the check's stored stdout and stderr: at most
-	// 80 lines, each cut to 150 runes, and the detail is cut to 4000 runes.
+	// ReadStepCheck returns whether one check passed and its detail, cut to 4000 runes. The check is the one the request
+	// names, in the round it names or in its last round.
 	ReadStepCheck(context.Context, *connect.Request[v1.ReadStepCheckRequest]) (*connect.Response[v1.ReadStepCheckResponse], error)
-	// ListSteps lists the steps, oldest first. A listed step carries no result: its summary carries what a list reads of
-	// it.
+	// ListSteps lists the steps the session the call's caller headers name started: each step still running plus the 20
+	// most recently ended, oldest first. A listed step carries no result: its summary carries what a list reads of it. A
+	// call with no caller headers refuses with failed_precondition.
 	ListSteps(context.Context, *connect.Request[v1.ListStepsRequest]) (*connect.Response[v1.ListStepsResponse], error)
 	// HoldStep interrupts the step's running turn and holds the step until a nudge or a stop. The interrupted turn is no
 	// round. A step with no turn running or one already held refuses with failed_precondition.
@@ -227,12 +227,12 @@ type StepsHandler interface {
 	// field's value, and one that also names an item returns one element of that array field. A value is paged over its
 	// runes: it is cut to the request's limit from its offset, and next_offset names where the rest starts.
 	ReadStepResult(context.Context, *connect.Request[v1.ReadStepResultRequest]) (*connect.Response[v1.ReadStepResultResponse], error)
-	// ReadStepCheck returns one check's detail and a slice of its output, bounded. The check is the one the request names,
-	// in the round it names or in its last round. The output is a slice of the check's stored stdout and stderr: at most
-	// 80 lines, each cut to 150 runes, and the detail is cut to 4000 runes.
+	// ReadStepCheck returns whether one check passed and its detail, cut to 4000 runes. The check is the one the request
+	// names, in the round it names or in its last round.
 	ReadStepCheck(context.Context, *connect.Request[v1.ReadStepCheckRequest]) (*connect.Response[v1.ReadStepCheckResponse], error)
-	// ListSteps lists the steps, oldest first. A listed step carries no result: its summary carries what a list reads of
-	// it.
+	// ListSteps lists the steps the session the call's caller headers name started: each step still running plus the 20
+	// most recently ended, oldest first. A listed step carries no result: its summary carries what a list reads of it. A
+	// call with no caller headers refuses with failed_precondition.
 	ListSteps(context.Context, *connect.Request[v1.ListStepsRequest]) (*connect.Response[v1.ListStepsResponse], error)
 	// HoldStep interrupts the step's running turn and holds the step until a nudge or a stop. The interrupted turn is no
 	// round. A step with no turn running or one already held refuses with failed_precondition.

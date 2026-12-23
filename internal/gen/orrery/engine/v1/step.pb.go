@@ -40,8 +40,6 @@ type StartStepRequest struct {
 	OwnedPaths []string `protobuf:"bytes,7,rep,name=owned_paths,json=ownedPaths,proto3" json:"owned_paths,omitempty"`
 	// The status the step's done return carries. Empty means "done".
 	DoneValue string `protobuf:"bytes,10,opt,name=done_value,json=doneValue,proto3" json:"done_value,omitempty"`
-	// How many seconds of model time the step may use. Zero means 60 minutes.
-	ModelLimitSeconds uint32 `protobuf:"varint,11,opt,name=model_limit_seconds,json=modelLimitSeconds,proto3" json:"model_limit_seconds,omitempty"`
 	// What the step is for. Optional: a start without one gets a model-written purpose.
 	Purpose string `protobuf:"bytes,16,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	// The orrery name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
@@ -139,13 +137,6 @@ func (x *StartStepRequest) GetDoneValue() string {
 		return x.DoneValue
 	}
 	return ""
-}
-
-func (x *StartStepRequest) GetModelLimitSeconds() uint32 {
-	if x != nil {
-		return x.ModelLimitSeconds
-	}
-	return 0
 }
 
 func (x *StartStepRequest) GetPurpose() string {
@@ -993,7 +984,7 @@ func (x *StepResultField) GetSize() uint32 {
 	return 0
 }
 
-// ReadStepCheckRequest asks for one check of a step and a slice of its output.
+// ReadStepCheckRequest asks for one check of a step.
 type ReadStepCheckRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The step's id.
@@ -1002,14 +993,7 @@ type ReadStepCheckRequest struct {
 	Check string `protobuf:"bytes,2,opt,name=check,proto3" json:"check,omitempty"`
 	// The round to read the check in. Zero reads the check's last round. A round the check did not run in is refused, and
 	// the refusal names the rounds it ran in.
-	Round uint32 `protobuf:"varint,3,opt,name=round,proto3" json:"round,omitempty"`
-	// The most lines the slice holds. Zero means 40, and a larger count reads as 80.
-	Lines uint32 `protobuf:"varint,4,opt,name=lines,proto3" json:"lines,omitempty"`
-	// The line the slice ends before, numbered from 1: the slice holds the lines numbered below it. Zero means after the
-	// last line. A number past the total lines + 1 is refused, and next_before pages backward from a slice.
-	Before uint32 `protobuf:"varint,5,opt,name=before,proto3" json:"before,omitempty"`
-	// Only the lines that contain this text, as plain text. Empty keeps every line.
-	Match         string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
+	Round         uint32 `protobuf:"varint,3,opt,name=round,proto3" json:"round,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1065,28 +1049,7 @@ func (x *ReadStepCheckRequest) GetRound() uint32 {
 	return 0
 }
 
-func (x *ReadStepCheckRequest) GetLines() uint32 {
-	if x != nil {
-		return x.Lines
-	}
-	return 0
-}
-
-func (x *ReadStepCheckRequest) GetBefore() uint32 {
-	if x != nil {
-		return x.Before
-	}
-	return 0
-}
-
-func (x *ReadStepCheckRequest) GetMatch() string {
-	if x != nil {
-		return x.Match
-	}
-	return ""
-}
-
-// ReadStepCheckResponse carries one check's detail and the slice of its output the request asked for.
+// ReadStepCheckResponse carries one check: whether it passed, and its detail.
 type ReadStepCheckResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The round the check ran in.
@@ -1096,15 +1059,7 @@ type ReadStepCheckResponse struct {
 	// Whether the check passed.
 	Ok bool `protobuf:"varint,3,opt,name=ok,proto3" json:"ok,omitempty"`
 	// The check's detail, cut to 4000 runes: 3999 runes and an ellipsis when it is longer.
-	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
-	// The slice's lines joined with newlines, each line cut to 150 runes: 149 runes and an ellipsis when it is longer.
-	Output string `protobuf:"bytes,6,opt,name=output,proto3" json:"output,omitempty"`
-	// The number of the slice's first line, numbered from 1 over the lines that match. Zero when the slice is empty.
-	FirstLine uint32 `protobuf:"varint,7,opt,name=first_line,json=firstLine,proto3" json:"first_line,omitempty"`
-	// The count of the lines that match the request's match: the lines the slice is taken from.
-	Total uint32 `protobuf:"varint,8,opt,name=total,proto3" json:"total,omitempty"`
-	// The before that reads the lines above the slice: first_line when it is past line 1, otherwise zero.
-	NextBefore    uint32 `protobuf:"varint,9,opt,name=next_before,json=nextBefore,proto3" json:"next_before,omitempty"`
+	Detail        string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1167,42 +1122,9 @@ func (x *ReadStepCheckResponse) GetDetail() string {
 	return ""
 }
 
-func (x *ReadStepCheckResponse) GetOutput() string {
-	if x != nil {
-		return x.Output
-	}
-	return ""
-}
-
-func (x *ReadStepCheckResponse) GetFirstLine() uint32 {
-	if x != nil {
-		return x.FirstLine
-	}
-	return 0
-}
-
-func (x *ReadStepCheckResponse) GetTotal() uint32 {
-	if x != nil {
-		return x.Total
-	}
-	return 0
-}
-
-func (x *ReadStepCheckResponse) GetNextBefore() uint32 {
-	if x != nil {
-		return x.NextBefore
-	}
-	return 0
-}
-
-// ListStepsRequest asks for the steps.
+// ListStepsRequest asks for the steps the calling session started. The call's caller headers name that session.
 type ListStepsRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Only steps that have not ended, held ones among them.
-	Running bool `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
-	// When set, the answer lists only the steps whose caller is the session the call's caller headers name. That is each
-	// step still running plus the 20 most recently ended, oldest first. It cannot be combined with running.
-	Caller        bool `protobuf:"varint,4,opt,name=caller,proto3" json:"caller,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1237,24 +1159,10 @@ func (*ListStepsRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *ListStepsRequest) GetRunning() bool {
-	if x != nil {
-		return x.Running
-	}
-	return false
-}
-
-func (x *ListStepsRequest) GetCaller() bool {
-	if x != nil {
-		return x.Caller
-	}
-	return false
-}
-
-// ListStepsResponse carries the matching steps, oldest first.
+// ListStepsResponse carries the caller's steps, oldest first.
 type ListStepsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The matching steps.
+	// The caller's steps.
 	Steps         []*Step `protobuf:"bytes,1,rep,name=steps,proto3" json:"steps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1565,11 +1473,7 @@ type StepCheck struct {
 	// Whether the check passed.
 	Ok bool `protobuf:"varint,3,opt,name=ok,proto3" json:"ok,omitempty"`
 	// The check's detail, such as the failure it reported.
-	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
-	// The tail of the check's stdout, redacted.
-	Stdout string `protobuf:"bytes,5,opt,name=stdout,proto3" json:"stdout,omitempty"`
-	// The tail of the check's stderr, redacted.
-	Stderr        string `protobuf:"bytes,6,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	Detail        string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1632,25 +1536,11 @@ func (x *StepCheck) GetDetail() string {
 	return ""
 }
 
-func (x *StepCheck) GetStdout() string {
-	if x != nil {
-		return x.Stdout
-	}
-	return ""
-}
-
-func (x *StepCheck) GetStderr() string {
-	if x != nil {
-		return x.Stderr
-	}
-	return ""
-}
-
 var File_orrery_engine_v1_step_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\n" +
-	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xb9\x03\n" +
+	"\x1borrery/engine/v1/step.proto\x12\x10orrery.engine.v1\"\xf7\x02\n" +
 	"\x10StartStepRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x16\n" +
@@ -1662,14 +1552,13 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"ownedPaths\x12\x1d\n" +
 	"\n" +
 	"done_value\x18\n" +
-	" \x01(\tR\tdoneValue\x12.\n" +
-	"\x13model_limit_seconds\x18\v \x01(\rR\x11modelLimitSeconds\x12\x18\n" +
+	" \x01(\tR\tdoneValue\x12\x18\n" +
 	"\apurpose\x18\x10 \x01(\tR\apurpose\x12\x12\n" +
 	"\x04host\x18\x11 \x01(\tR\x04host\x12\x18\n" +
 	"\aharness\x18\x12 \x01(\tR\aharness\x12\x14\n" +
 	"\x05model\x18\x13 \x01(\tR\x05model\x12\x16\n" +
 	"\x06effort\x18\x14 \x01(\tR\x06effortJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
-	"J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10\"#\n" +
+	"J\x04\b\v\x10\x10\"#\n" +
 	"\x11StartStepResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"!\n" +
 	"\x0fStopStepRequest\x12\x0e\n" +
@@ -1730,28 +1619,18 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x0fStepResultField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\rR\x04size\"\x96\x01\n" +
+	"\x04size\x18\x03 \x01(\rR\x04size\"X\n" +
 	"\x14ReadStepCheckRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05check\x18\x02 \x01(\tR\x05check\x12\x14\n" +
-	"\x05round\x18\x03 \x01(\rR\x05round\x12\x14\n" +
-	"\x05lines\x18\x04 \x01(\rR\x05lines\x12\x16\n" +
-	"\x06before\x18\x05 \x01(\rR\x06before\x12\x14\n" +
-	"\x05match\x18\x06 \x01(\tR\x05match\"\xdd\x01\n" +
+	"\x05round\x18\x03 \x01(\rR\x05roundJ\x04\b\x04\x10\a\"o\n" +
 	"\x15ReadStepCheckResponse\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x16\n" +
-	"\x06output\x18\x06 \x01(\tR\x06output\x12\x1d\n" +
-	"\n" +
-	"first_line\x18\a \x01(\rR\tfirstLine\x12\x14\n" +
-	"\x05total\x18\b \x01(\rR\x05total\x12\x1f\n" +
-	"\vnext_before\x18\t \x01(\rR\n" +
-	"nextBeforeJ\x04\b\x05\x10\x06\"P\n" +
-	"\x10ListStepsRequest\x12\x18\n" +
-	"\arunning\x18\x03 \x01(\bR\arunning\x12\x16\n" +
-	"\x06caller\x18\x04 \x01(\bR\x06callerJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"G\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\n" +
+	"\"\x18\n" +
+	"\x10ListStepsRequestJ\x04\b\x01\x10\x05\"G\n" +
 	"\x11ListStepsResponse\x12,\n" +
 	"\x05steps\x18\x01 \x03(\v2\x16.orrery.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03\"!\n" +
 	"\x0fHoldStepRequest\x12\x0e\n" +
@@ -1763,14 +1642,12 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x11NudgeStepResponse\"#\n" +
 	"\x11ResumeStepRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x14\n" +
-	"\x12ResumeStepResponse\"\x93\x01\n" +
+	"\x12ResumeStepResponse\"c\n" +
 	"\tStepCheck\x12\x14\n" +
 	"\x05round\x18\x01 \x01(\rR\x05round\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
-	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x16\n" +
-	"\x06stdout\x18\x05 \x01(\tR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x06 \x01(\tR\x06stderrJ\x04\b\a\x10\b2\xa8\x06\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\b2\xa8\x06\n" +
 	"\x05Steps\x12T\n" +
 	"\tStartStep\x12\".orrery.engine.v1.StartStepRequest\x1a#.orrery.engine.v1.StartStepResponse\x12Q\n" +
 	"\bStopStep\x12!.orrery.engine.v1.StopStepRequest\x1a\".orrery.engine.v1.StopStepResponse\x12W\n" +
