@@ -1,4 +1,4 @@
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 
 import type { Alert, InboxTakeResponse } from "./gen/orrery/v1/inbox_pb";
 import {
@@ -6,8 +6,6 @@ import {
   InAppNoticeSchema,
   type ListedNotice,
   ListedNoticeSchema,
-  type NoticeBlock,
-  NoticeBlockSchema,
   type NoticeKey,
   NoticeKeySchema,
 } from "./gen/orrery/v1/notice_pb";
@@ -48,9 +46,8 @@ function emptyKey(): NoticeKey {
 
 // alertKeyOf reads an alert's key, as internal/alertinbox writes it, into the notice key the page names a notice by. The
 // forms are 'pane:<host>:<pane>' (the host may be empty and the pane splits at the first colon after the host),
-// 'session:<id>', 'epic:<id>', 'alert:<name>', 'account:<rest>' and 'design:<design>:<part>:<id>', where part is epic,
-// contract, question or step. Each value is the rest of the string after its prefix. A key of any other form is an empty
-// notice key.
+// 'session:<id>', 'alert:<name>' and 'account:<rest>'. Each value is the rest of the string after its prefix. A key of any
+// other form is an empty notice key.
 export function alertKeyOf(key: string): NoticeKey {
   const parts = splitOnce(key);
   if (parts === undefined) {
@@ -64,37 +61,10 @@ export function alertKeyOf(key: string): NoticeKey {
     }
     case "session":
       return create(NoticeKeySchema, { session: rest });
-    case "epic":
-      return create(NoticeKeySchema, { epic: rest });
     case "alert":
       return create(NoticeKeySchema, { alert: rest });
     case "account":
       return create(NoticeKeySchema, { account: rest });
-    case "design": {
-      const design = splitOnce(rest);
-      const part = design === undefined ? undefined : splitOnce(design[1]);
-      if (design === undefined || part === undefined) {
-        return emptyKey();
-      }
-      const init: MessageInitShape<typeof NoticeKeySchema> = { design: design[0] };
-      switch (part[0]) {
-        case "epic":
-          init.designEpic = part[1];
-          break;
-        case "contract":
-          init.designContract = part[1];
-          break;
-        case "question":
-          init.designQuestion = part[1];
-          break;
-        case "step":
-          init.designStep = part[1];
-          break;
-        default:
-          return emptyKey();
-      }
-      return create(NoticeKeySchema, init);
-    }
     default:
       return emptyKey();
   }
@@ -150,11 +120,6 @@ function onStack(book: AlertBook, alert: Alert): boolean {
   return !book.cleared.has(alert.id) && !alert.quiet && !book.endedHere.has(alert.id);
 }
 
-// alertBlock is the block an alert opens on, as a notice names it, or undefined when the alert names none.
-function alertBlock(alert: Alert): NoticeBlock | undefined {
-  return alert.block === "" ? undefined : create(NoticeBlockSchema, { kind: alert.block });
-}
-
 // byNewest orders alerts newest first by time. Alerts of one time keep their order.
 function byNewest(a: Alert, b: Alert): number {
   if (a.time === b.time) {
@@ -184,8 +149,6 @@ export function stackNotices(book: AlertBook): InAppNotice[] {
       state: alert.state,
       title: alert.title,
       body: alert.body,
-      block: alertBlock(alert),
-      message: alert.message,
     }),
   );
 }
@@ -198,10 +161,8 @@ export function centreRows(book: AlertBook): ListedNotice[] {
       state: alert.state,
       title: alert.title,
       body: alert.body,
-      block: alertBlock(alert),
       time: alert.time,
       read: isRead(book, alert),
-      message: alert.message,
     }),
   );
 }

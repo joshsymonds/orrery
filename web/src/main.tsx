@@ -8,19 +8,15 @@ import { desktopRowReads, restoreConversation } from "./desktop/restore";
 import { renderWorkspace } from "./desktop/workspace";
 import { createClients, createTransport } from "./client";
 import { pageDevice, register } from "./device";
-import { type EpicsView, epicsView, noEpics } from "./epics";
 import { Tabs } from "./gen/orrery/v1/tabs_pb";
-import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import type { Design } from "./gen/orrery/v1/designs_pb";
 import type { HostStatusResponse, Pane, WatchResponse } from "./gen/orrery/v1/orrery_pb";
 import { localHeadStore } from "./headfold";
 import { watchInbox } from "./inboxtake";
 import { listHolds } from "./listholds";
-import { changedOnly, type HeldEpic, loadEpics, type Refetch } from "./loadepics";
 import { loadConversations, loadRows } from "./load";
 import { bundledBuild, holdsUnsentText, watchPageBuild } from "./pagebuild";
 import { type Viewing, watchPresence } from "./presence";
-import { type Affects, affectsOf, stepSessions } from "./refresh";
+import { changesRows } from "./refresh";
 import { type Address, type Entry, formatAddress, parseAddress } from "./router";
 import type { Row } from "./rows";
 import { realClock, type SeenWindow } from "./seen";
@@ -44,10 +40,6 @@ const noAffects: Affects = { rows: false, epics: false };
 interface Loaded {
   rows: Row[];
   error: string;
-  epics: EpicsView;
-  epicsError: string;
-  contracts: Contract[];
-  designs: Design[];
 }
 
 // PageBuild is the build the page was bundled with and how it reloads itself.
@@ -102,11 +94,6 @@ function coalesced(run: () => Promise<void>, stopped: () => boolean): (queued: b
   return go;
 }
 
-// joinRefetch is the refetch that names every epic either names.
-function joinRefetch(held: Refetch | null, next: Refetch): Refetch {
-  return held === null ? next : new Set([...held, ...next]);
-}
-
 // pageStorage is the page's local storage, or null where the browser refuses to give it.
 function pageStorage(): Storage | null {
   try {
@@ -116,25 +103,19 @@ function pageStorage(): Storage | null {
   }
 }
 
-// start renders App into root and loads the rows and the epics. Each rows load that reports a seq above 0 opens
-// Events.Watch from it. An event reloads only what it can change (affectsOf): the rows, the epics, both or neither, so
-// the streaming text of an agent's reply reloads nothing. The events of a burst share one reload after eventReloadMs.
-// The rows load and the epics load each run one at a time: a reload asked for while one is in flight runs once that
-// one ends, however many were asked for meanwhile, except that a tick's rows reload is dropped. An epics load lists the epics and asks Epics.Get only for each live
-// epic it holds no detail for, whose listed message changed, or that it names. Each poll tick loads the epics and names
-// the epic the page shows, so a change only Epics.Get carries reaches an open epic page within a tick; moving the view
-// onto a live epic loads the epics naming it at once. A tick also reads the host's status and moves the age labels to the current time, and
-// while the stream is down it reloads the rows too. While the stream is open, a tick lists the conversations alone, so a
-// row whose answer now reads archived leaves the inbox with no event. A stream that fails unavailable reopens from the last seq it
-// delivered after retryMs. Once the stream ends or fails any other way, the poll reloads the rows, and the next
-// successful rows load reopens the stream.
+// start renders App into root and loads the rows. Each rows load that reports a seq above 0 opens Events.Watch from it. An
+// event that changes no row (changesRows), such as the streaming text of an agent's reply, reloads nothing. The events of a
+// burst share one reload after eventReloadMs. The rows load runs one at a time: a reload asked for while one is in flight
+// runs once that one ends, however many were asked for meanwhile, except that a tick's reload is dropped. A tick also reads
+// the host's status and moves the age labels to the current time, and while the stream is down it reloads the rows too.
+// While the stream is open, a tick lists the conversations alone, so a row whose answer now reads archived leaves the inbox
+// with no event. A stream that fails unavailable reopens from the last seq it delivered after retryMs. Once the stream ends
+// or fails any other way, the poll reloads the rows, and the next successful rows load reopens the stream.
 //
 // While win's document is hidden the page fetches nothing and holds no stream: hiding it closes Events.Watch and marks
 // the page stale, a tick does nothing, a rows load that lands opens no stream, and a page hidden at start opens none.
-// When it becomes visible a stale page reads the host, and reloads the rows, whose load reopens Events.Watch, and the
-// epics, asking Epics.Get for each live epic whose listed message
-// changed and for the epic the page shows. An epic's listed message carries its revision, which every write to the
-// epic but its steps' moves, so nothing an Epics.Get answers changes unseen. The usage the inbox band draws is read by
+// When it becomes visible a stale page reads the host, and reloads the rows, whose load reopens Events.Watch. The usage the
+// inbox band draws is read by
 // createUsageReads, which the page ticks at start, on each tick and on becoming visible, and which makes no call while
 // the page is hidden. The host's status is read under its own guard, and a refused read hands App null. The page also reports its input: watchPresence sends each Presence.Report request, its input age and
 // the view App shows, and a failed report is dropped. The returned function stops reloading, aborts the stream, stops
@@ -158,7 +139,7 @@ export function start(
   desktop?: DesktopSession,
 ): () => void {
   const session = desktop && { restore: restoreConversation, ...desktop };
-  let loaded: Loaded = { rows: [], error: "", epics: noEpics, epicsError: "", contracts: [], designs: [] };
+  let loaded: Loaded = { rows: [], error: "" };
   // The page's alert inbox: book holds the alerts and their marks that the stack, the notice centre and both bells draw,
   // and alertsFailed is whether the latest Inbox.List failed. alertsRetry is the timer that reads the list again.
   let book: AlertBook = emptyBook;
@@ -167,16 +148,7 @@ export function start(
   let host: HostStatusResponse | null = null;
   let quotaTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  // The held epic details, each with the Epics.List message it was fetched against, kept across epics loads.
-  let held: ReadonlyMap<string, HeldEpic> = new Map();
-  // The ids of the step sessions the loaded epics hold, which tell a step's events from a row's.
-  let steps: ReadonlySet<string> = new Set();
-  // The epics the next epics load asks Epics.Get for whatever their listed message, joined from every ask since the
-  // last load started, or null when nothing was asked.
-  let refetch: Refetch | null = null;
   let hostLoading = false;
-  // What the events waiting for their reload can change, joined across the burst.
-  let eventAffects: Affects = noAffects;
   let eventTimer: ReturnType<typeof setTimeout> | undefined;
   let stream: AbortController | null = null;
   // The panes of the last full rows load, which a conversations load rebuilds the rows from.
@@ -184,14 +156,12 @@ export function start(
   // Whether a tick or an event asked for a load while the page was hidden.
   let stale = false;
   // The address App is given, which is undefined until one applies, so App opens nothing before then. holding is the
-  // address with an entry that waits on its list's first answer. rowsAnswered and epicsAnswered are whether the rows,
-  // which a session or a pane is held by, and the epics, which a step or an epic is held by, have answered their first
-  // load.
+  // address with an entry that waits on its list's first answer. rowsAnswered is whether the rows have
+  // answered their first load, and rowsComplete whether the latest answer was whole.
   let address: Address | undefined;
   let holding: Held | null = null;
   let rowsAnswered = false;
   let rowsComplete = false;
-  let epicsAnswered = false;
 
   const hidden = () => win.document.visibilityState === "hidden";
   // usage is the latest usage the reads have landed, which App draws in the inbox's band.
@@ -231,12 +201,9 @@ export function start(
       renderWorkspace({
         rows: loaded.rows,
         ...(desktop && { rowsComplete }),
-        answered: rowsAnswered && epicsAnswered,
-        listFailed: loaded.error !== "" || loaded.epicsError !== "",
-        onRetry: retryLists,
-        epics: loaded.epics,
-        contracts: loaded.contracts,
-        designs: loaded.designs,
+        answered: rowsAnswered,
+        listFailed: loaded.error !== "",
+        onRetry: reloadRows,
         now: Math.floor(ms / 1000),
         clients,
         alerts: book,
@@ -255,21 +222,14 @@ export function start(
     );
   };
 
-  // listAnswered reports whether the list an entry is in has answered its first load: the rows for a session or a pane,
-  // the epics for a step or an epic, and both for a contract, whose panel rests on the cursor's row, and for a project,
-  // whose page is drawn from the tree of both. The accounts page and the hosts view are drawn from no list, so they have
-  // answered at once.
+  // listAnswered reports whether the rows have answered whole, which a session, a pane and a project's page wait for. The
+  // accounts page and the hosts view are drawn from no list, so they have answered at once.
   const listAnswered = (entry: Entry): boolean => {
     switch (entry.kind) {
       case "session":
       case "pane":
-        return rowsComplete;
-      case "contract":
       case "project":
-        return rowsComplete && epicsAnswered;
-      case "step":
-      case "epic":
-        return epicsAnswered;
+        return rowsComplete;
       case "accounts":
       case "hosts":
         return true;
@@ -285,7 +245,7 @@ export function start(
     }
     const pending = holding;
     holding = null;
-    if (listHolds(pending, loaded.rows, loaded.epics, loaded.contracts)) {
+    if (listHolds(pending, loaded.rows)) {
       address = pending;
       return;
     }
@@ -365,36 +325,6 @@ export function start(
     }
   };
 
-  // runEpics runs one epics load at a time, each taking the refetch asked for since the last one started.
-  const runEpics = coalesced(async () => {
-    const asked = refetch ?? changedOnly;
-    refetch = null;
-    const next = await loadEpics(clients, held, asked, loaded.contracts);
-    if (stopped) {
-      return;
-    }
-    if (next.error && epicsAnswered && !loaded.epicsError) return;
-    held = next.held;
-    steps = stepSessions(next.epics, next.details);
-    loaded = {
-      ...loaded,
-      epics: epicsView(next.epics, next.details),
-      epicsError: next.error,
-      contracts: next.contracts,
-      designs: next.designs,
-    };
-    epicsAnswered = true;
-    settleAddress();
-    draw();
-  }, isStopped);
-
-  // reloadEpics asks for an epics load that also asks Epics.Get for the epics also names. One asked for while a load is
-  // in flight runs once that load ends.
-  const reloadEpics = (also: Refetch) => {
-    refetch = joinRefetch(refetch, also);
-    runEpics(true);
-  };
-
   const labels = desktop && connectLabels(desktop.bridge, () => loaded.rows, rows => {
     loaded = { ...loaded, rows };
     draw();
@@ -456,34 +386,21 @@ export function start(
   }, isStopped);
   // pollConversations asks for a conversations load that is dropped while one is in flight, as a tick's is.
   const pollConversations = () => runConversations(false);
-  // retryLists runs the rows and the epics loads at once, as Try now asks.
-  const retryLists = () => {
-    reloadRows();
-    reloadEpics(changedOnly);
-  };
-
-  // shownEpic is the refetch that names the epic the page shows, or names none when it shows no epic.
-  const shownEpic = (): Refetch => (viewing.case === "viewingEpic" ? new Set([viewing.value]) : changedOnly);
-
-  // onEvent reloads what event can change, after eventReloadMs, joined with the burst it lands in. While the page is
+  // onEvent reloads the rows when event can change one, after eventReloadMs, joined with the burst it lands in. While the page is
   // hidden it only marks the page stale.
   const onEvent = (event: WatchResponse) => {
-    const affects = affectsOf(event, steps);
-    if (!affects.rows && !affects.epics) {
+    if (!changesRows(event)) {
       return;
     }
     if (hidden()) {
       stale = true;
       return;
     }
-    eventAffects = { rows: eventAffects.rows || affects.rows, epics: eventAffects.epics || affects.epics };
     if (eventTimer !== undefined) {
       return;
     }
     eventTimer = setTimeout(() => {
       eventTimer = undefined;
-      const due = eventAffects;
-      eventAffects = noAffects;
       if (stopped) {
         return;
       }
@@ -491,12 +408,7 @@ export function start(
         stale = true;
         return;
       }
-      if (due.rows) {
-        reloadRows();
-      }
-      if (due.epics) {
-        reloadEpics(changedOnly);
-      }
+      reloadRows();
     }, eventReloadMs);
   };
 
@@ -532,9 +444,8 @@ export function start(
     }
   };
 
-  // The view App shows is kept for the presence watch, which reads it at each report, and for the epics loads, which
-  // name the epic it shows. A change of it sends at once while the page is visible and focused, and a move onto an epic
-  // loads the epics naming it. The watch is made before the first draw, so onViewing never meets no watch.
+  // The view App shows is kept for the presence watch, which reads it at each report. A change of it
+  // sends at once while the page is visible and focused. The watch is made before the first draw, so onViewing never meets no watch.
   let viewing: Viewing = { case: undefined };
   const presence = watchPresence(
     win,
@@ -546,16 +457,8 @@ export function start(
     () => viewing,
   );
   const onViewing = (next: Viewing) => {
-    // Only a live epic is ever asked for, so a move onto an ended one loads nothing.
-    const moved =
-      next.case === "viewingEpic" &&
-      (viewing.case !== "viewingEpic" || viewing.value !== next.value) &&
-      loaded.epics.listed.get(next.value)?.live === true;
     viewing = next;
     presence.viewChanged();
-    if (moved && !hidden()) {
-      reloadEpics(shownEpic());
-    }
   };
 
   // closeStreams ends Events.Watch. The stream slot is freed at once, so the rows load that showing the page starts
@@ -614,7 +517,7 @@ export function start(
   }, undefined, device);
 
   // onVisibility closes the streams of a page that is hidden and marks it stale, and reloads a stale page as it becomes
-  // visible: the host, the rows, which reopen Events.Watch, and the epics that changed or that the page shows.
+  // visible: the host and the rows, which reopen Events.Watch.
   const onVisibility = () => {
     if (stopped) {
       return;
@@ -635,7 +538,6 @@ export function start(
     stale = false;
     void loadHostStatus();
     reloadRows();
-    reloadEpics(shownEpic());
   };
 
   const loadedHash = windowHash();
@@ -650,7 +552,6 @@ export function start(
     stale = true;
   } else {
     reloadRows();
-    reloadEpics(changedOnly);
     void loadHostStatus();
   }
   usageReads.tick();
@@ -662,7 +563,6 @@ export function start(
       return;
     }
     void loadHostStatus();
-    reloadEpics(shownEpic());
     usageReads.tick();
     // Installed titles include pane labels, absent from the conversations-only poll.
     if (desktop || stream === null || !rowsComplete) {

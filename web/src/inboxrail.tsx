@@ -2,16 +2,13 @@
 // the session finder. A project tile is a button with its count, its whole name set sideways and its dots, drawn as round 7's B2c
 // tile; a project with nothing waiting and nothing new is drawn quiet. One project's flyout opens beside its tile.
 
-import { Fragment, type JSX, type RefObject } from "preact";
+import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-import { EpicMark } from "./epicmark";
-import { markDetailOf } from "./epicrow";
 import { Icon, type IconName, StateGlyph } from "./glyphs";
-import type { HeldMove } from "./held";
 import { ageText, quietRow, SecondLine } from "./inboxrow";
 import { Mark } from "./mark";
-import type { FlyoutModel, FlyoutRow, LineageConvo, LineageMark, LineageRun, RailTileModel } from "./railtiles";
+import type { FlyoutModel, FlyoutRow, RailTileModel } from "./railtiles";
 import { ReplyText } from "./text";
 import { UsageRailTile } from "./usagerail";
 import type { UsageRailInput } from "./usagequotaview";
@@ -83,142 +80,6 @@ export function ProjectTile({
   );
 }
 
-// RailLineage draws a project's lineage on the rail, the tree's nesting in small: a pill for each conversation that works a
-// design or holds an open thing of its own, holding the conversation's mark, which opens the conversation when it has a
-// row; what runs for it, while it is the tab; the conversation's own marks, then a pill for each design, its mark on a head
-// with a rounded top, touching a smaller pill under it that holds its running steps, while its conversation is the tab, and
-// a mark for each contract or epic in order: a contract's document, and an epic's rim, quiet once the epic has ended. A
-// design's mark, a running thing's and a child's each call onPress with its key. The conversation that holds the open thing
-// is the tab, on the bracket's ground out to the rail's edge (round 8, section 4); its mark is a neck, and the open mark a
-// lozenge, each drawn out to the rail's edge (D12, D14). move is the motion of the change that holds the open thing, which
-// each held conversation mark and open mark carries as data-move. projectKey is the project whose tile the block lies
-// under, which the block carries for the pointer.
-export function RailLineage({
-  projectKey,
-  convos,
-  move = "",
-  onPress,
-}: {
-  projectKey: string;
-  convos: readonly LineageConvo[];
-  move?: HeldMove;
-  onPress: (key: string) => void;
-}): JSX.Element {
-  const motion = move === "" ? undefined : move;
-  return (
-    <div class="rail-lineage" data-project={projectKey}>
-      {convos.map((convo) => (
-        <div class="lconvo" key={convo.key} data-held={convo.held ? "tab" : undefined}>
-          <button
-            type="button"
-            class="lmark lconv"
-            aria-label="Open the conversation"
-            title="Open the conversation"
-            disabled={!convo.row}
-            data-held={convo.held ? "convo" : undefined}
-            data-move={convo.held ? motion : undefined}
-            onClick={() => onPress(convo.key)}
-          >
-            <Icon name="chat" />
-          </button>
-          {convo.running.map((run) => (
-            <RunButton key={run.key} run={run} move={motion} onPress={onPress} />
-          ))}
-          {convo.own.map((mark) => (
-            <LineageButton key={mark.key} mark={mark} move={motion} onPress={onPress} />
-          ))}
-          {convo.designs.map((design) => (
-            <div class="ldesign" key={design.key}>
-              <button
-                type="button"
-                class={design.open ? "lmark open" : "lmark"}
-                data-held={design.open ? "open" : undefined}
-                data-move={design.open ? motion : undefined}
-                aria-label={`design: ${design.name}`}
-                title={`design: ${design.name}`}
-                onClick={() => onPress(design.key)}
-              >
-                <DesignIcon />
-              </button>
-              <div class="lwell">
-                {design.steps.map((run) => (
-                  <RunButton key={run.key} run={run} move={motion} onPress={onPress} />
-                ))}
-                {design.marks.map((mark) => (
-                  <LineageButton key={mark.key} mark={mark} move={motion} onPress={onPress} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// LineageButton draws an epic's or contract's mark on the lineage, which calls onPress with its key: a contract's document,
-// or an epic's rim, as its tree row draws it, quiet once the epic has ended. The open one is held, and carries move as
-// data-move.
-function LineageButton({
-  mark,
-  move,
-  onPress,
-}: {
-  mark: LineageMark;
-  move: HeldMove | undefined;
-  onPress: (key: string) => void;
-}): JSX.Element {
-  const classes = ["lmark", mark.open && "open", mark.ended && "ended"].filter(Boolean).join(" ");
-  return (
-    <button
-      type="button"
-      class={classes}
-      data-held={mark.open ? "open" : undefined}
-      data-move={mark.open ? move : undefined}
-      aria-label={`${mark.kind === "epic" ? "Change" : mark.kind}: ${mark.name}`}
-      title={`${mark.kind === "epic" ? "Change" : mark.kind}: ${mark.name}`}
-      onClick={() => onPress(mark.key)}
-    >
-      {mark.kind === "contract" ? <Icon name="doc" /> : <EpicMark detail={mark.detail ?? markDetailOf(undefined)} size={24} />}
-    </button>
-  );
-}
-
-// RunButton draws a running thing's mark on the tab: its glyph, working or quiet, named by who it is and what it is for. It
-// calls onPress with its key; the open one is held, and carries move as data-move.
-function RunButton({
-  run,
-  move,
-  onPress,
-}: {
-  run: LineageRun;
-  move: HeldMove | undefined;
-  onPress: (key: string) => void;
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      class={run.open ? "lmark lrun open" : "lmark lrun"}
-      data-held={run.open ? "open" : undefined}
-      data-move={run.open ? move : undefined}
-      aria-label={`running: ${run.who} · ${run.what}`}
-      title={`running: ${run.who} · ${run.what}`}
-      onClick={() => onPress(run.key)}
-    >
-      <StateGlyph state={run.quiet ? "idle" : "working"} />
-    </button>
-  );
-}
-
-// DesignIcon draws round 8's design mark: two marks on a line, a third beside them, and the links that join them.
-function DesignIcon(): JSX.Element {
-  return (
-    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4" />
-    </svg>
-  );
-}
-
 // ProjectFlyout draws one project's flyout: its name with its counts and its path, its rows that wait on you and then its
 // new rows, the line that counts the rest, and its foot, which opens the project's page. The
 // first row is the cursor, the row a click on the tile or ⏎ opens; with no rows, the page is. A press on a row calls
@@ -268,42 +129,29 @@ export function ProjectFlyout({
 }
 
 // FlyoutLine draws one row of a flyout: a conversation's row with its glyph, title, age and second line, as the inbox
-// draws it; or a hung epic or contract that waits, with its name, its age and what it asks.
-function FlyoutLine({ row, now, cur, onOpen }: { row: FlyoutRow; now: number; cur: boolean; onOpen: () => void }) {
-  const unseen = row.kind === "row" && row.row.unseen;
+// draws it.
+function FlyoutLine({ row: { key, row }, now, cur, onOpen }: { row: FlyoutRow; now: number; cur: boolean; onOpen: () => void }) {
   return (
-    <div class={cur ? "pf-row cur" : "pf-row"} data-key={row.key} data-unseen={unseen ? "" : undefined} onClick={onOpen}>
-      {row.kind === "row" ? (
-        <>
-          <StateGlyph state={quietRow(row.row) ? "idle" : row.row.state} />
-          <span class="t">
-            <ReplyText text={row.row.label} />
-          </span>
-          <span class="age">{ageText(row.row.changed, now)}</span>
-          <SecondLine row={row.row} now={now} />
-        </>
-      ) : (
-        <>
-          <StateGlyph state="waiting" />
-          <span class="t">{row.name}</span>
-          <span class="age">{ageText(row.changed, now)}</span>
-          {row.ask !== "" && <span class="s asks">{row.ask}</span>}
-        </>
-      )}
+    <div class={cur ? "pf-row cur" : "pf-row"} data-key={key} data-unseen={row.unseen ? "" : undefined} onClick={onOpen}>
+      <StateGlyph state={quietRow(row) ? "idle" : row.state} />
+      <span class="t">
+        <ReplyText text={row.label} />
+      </span>
+      <span class="age">{ageText(row.changed, now)}</span>
+      <SecondLine row={row} now={now} />
     </div>
   );
 }
 
 // InboxRail draws the collapsed inbox's rail: the mark tile expands the inbox, the project tiles follow the model's order
-// in a scroll area of their own, each with its lineage under it, and New, Search, Notices and the session finder sit under the spring.
-// Notices counts the unread notices and opens the centre. The pointer over a project tile or its lineage calls onHover with
-// the project's key, over the flyout keeps it, and over any other part of the rail, or leaving it, calls onHoverOff. A press
-// on a lineage mark calls onLineage with its key. The flyout, when given, lies beside the rail, level with its tile's top
-// and held inside the rail's height. usage, when given, is the account in use: its usage tile is drawn directly above New,
-// and its popover, when given, lies beside the rail, its foot level with that tile's foot.
+// in a scroll area of their own, and New, Search, Notices and the session finder sit under the spring. Notices counts the
+// unread notices and opens the centre. The pointer over a project tile calls onHover with the project's key, over the
+// flyout keeps it, and over any other part of the rail, or leaving it, calls onHoverOff. The flyout, when given, lies
+// beside the rail, level with its tile's top and held inside the rail's height. usage, when given, is the account in use:
+// its usage tile is drawn directly above New, and its popover, when given, lies beside the rail, its foot level with that
+// tile's foot.
 export function InboxRail({
   tiles,
-  move = "",
   flyout,
   now,
   onMark,
@@ -312,7 +160,6 @@ export function InboxRail({
   onHoverOff,
   onFlyoutRow,
   onFlyoutPage,
-  onLineage,
   usage,
   onNew,
   onSearch,
@@ -321,7 +168,6 @@ export function InboxRail({
   onPicker,
 }: {
   tiles: readonly RailTileModel[];
-  move?: HeldMove;
   flyout: FlyoutModel | null;
   now: number;
   onMark: () => void;
@@ -330,7 +176,6 @@ export function InboxRail({
   onHoverOff: () => void;
   onFlyoutRow: (row: FlyoutRow) => void;
   onFlyoutPage: (key: string) => void;
-  onLineage?: (key: string) => void;
   usage?: UsageRailInput & { popover?: JSX.Element };
   onNew: () => void;
   onSearch: () => void;
@@ -377,9 +222,7 @@ export function InboxRail({
     if (target?.closest(".pfly") != null) {
       return;
     }
-    const tile = target?.closest(".rail-tiles > .vtile");
-    const lineage = target?.closest(".rail-tiles > .rail-lineage");
-    const key = tile?.getAttribute("data-key") ?? lineage?.getAttribute("data-project");
+    const key = target?.closest(".rail-tiles > .vtile")?.getAttribute("data-key");
     if (key != null) {
       onHover(key);
     } else {
@@ -397,17 +240,9 @@ export function InboxRail({
       <RailTile mark bare label="Expand the inbox" tip="Expand the inbox" onClick={onMark} />
       <span class="rail-sep" />
       <div class="rail-tiles" ref={tilesRef}>
-        {tiles.map((tile) => {
-          const lineage = tile.lineage ?? [];
-          return (
-            <Fragment key={tile.key}>
-              <ProjectTile tile={tile} open={flyout?.key === tile.key} onClick={() => onTile(tile.key)} />
-              {lineage.length > 0 && (
-                <RailLineage projectKey={tile.key} convos={lineage} move={move} onPress={(key) => onLineage?.(key)} />
-              )}
-            </Fragment>
-          );
-        })}
+        {tiles.map((tile) => (
+          <ProjectTile key={tile.key} tile={tile} open={flyout?.key === tile.key} onClick={() => onTile(tile.key)} />
+        ))}
       </div>
       {flyout !== null && (
         <ProjectFlyout model={flyout} now={now} flyRef={flyRef} onRow={onFlyoutRow} onPage={onFlyoutPage} />

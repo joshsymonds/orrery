@@ -1,21 +1,16 @@
 import type { Conversation } from "./conversation";
-import type { Epic, EpicQuestion } from "./gen/orrery/v1/epics_pb";
-import { makerOf } from "./happenings";
 import { parseQuestion, readQuestion } from "./question";
 import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
 
-// The kind of an Ask: a session's question, a session's or pane's permission, a pane's question, an epic's question, or
-// an epic's park.
-export type AskKind = "session" | "permission" | "pane" | "epic" | "park";
+// The kind of an Ask: a session's question, a session's or pane's permission, or a pane's question.
+export type AskKind = "session" | "permission" | "pane";
 
 // One option of an Ask, numbered from 1. answerable is false past the ninth, which no key picks.
 export interface AskOption {
   n: number;
   name: string;
   does: string;
-  recommended: boolean;
-  why: string;
   answerable: boolean;
 }
 
@@ -36,13 +31,7 @@ export interface AskModel {
   options: AskOption[];
   putOff: boolean;
   archive: { kind: "session" | "headless"; id: string } | null;
-  target: AskTarget | null;
-  epic: { id: string; questionId: string } | null;
-  // escalation is the line that names who escalated an epic's question and why. It is absent while the question is not
-  // escalated.
-  escalation?: string;
-  // offersOther is true when the question offers other, the owner's own words beside its choices. It is absent otherwise.
-  offersOther?: boolean;
+  target: AskTarget;
 }
 
 // Only the first nine options can be picked by a key.
@@ -85,7 +74,6 @@ export function conversationAsk(row: Row, conversation: Conversation | null): As
         questionHash: row.questionHash,
         changed: row.changed,
       },
-      epic: null,
     };
     if (shape.kind === "askUser") {
       const parsed = parseQuestion(row.question);
@@ -132,53 +120,6 @@ export function conversationAsk(row: Row, conversation: Conversation | null): As
     putOff,
     archive,
     target: { kind: "headless", id: row.id, requestId: request.id, options: request.options },
-    epic: null,
-  };
-}
-
-// epicAsk is an epic's question: its choices in the order the planner declared them, with the recommended one's why.
-// The owner's own answer, Something else, is not an option; the drawing adds it when the question offers other.
-export function epicAsk(epic: Epic, question: EpicQuestion): AskModel {
-  const recommendation = question.recommendation;
-  const model: AskModel = {
-    kind: "epic",
-    who: joinWords([epicProject(epic), epic.slug]),
-    asked: Number(question.asked),
-    question: question.text,
-    command: null,
-    options: question.choices.map((choice, index) => {
-      const recommended = recommendation !== undefined && recommendation.choice === choice.id;
-      return optionOf(index + 1, choice.id, choice.does, recommended, recommended ? recommendation.why : "");
-    }),
-    putOff: false,
-    archive: null,
-    target: null,
-    epic: { id: epic.id, questionId: question.id },
-  };
-  if (question.escalated > 0n) {
-    const maker =
-      question.escalationBy === "" ? "unknown" : makerOf(question.escalationBy, question.escalationSession, undefined);
-    model.escalation = `escalated by ${maker}: ${question.escalationReason}`;
-  }
-  if (question.offersOther) {
-    model.offersOther = true;
-  }
-  return model;
-}
-
-// parkAsk is an epic's park: its parked reason, with the one answer that runs the parked work again.
-export function parkAsk(epic: Epic, parked: string): AskModel {
-  return {
-    kind: "park",
-    who: joinWords([epicProject(epic), epic.slug]),
-    asked: Number(epic.phaseAt),
-    question: parked,
-    command: null,
-    options: [optionOf(1, "Retry", "Run the parked work again")],
-    putOff: false,
-    archive: null,
-    target: null,
-    epic: { id: epic.id, questionId: "" },
   };
 }
 
@@ -200,19 +141,13 @@ function permissionQuestion(tool: string, detail: string): string {
   return tool === "Bash" && detail !== "" ? "Run this command?" : `Use ${tool}?`;
 }
 
-// epicProject is the project an epic's Ask names: its repository's directory, or its repository id when it has no path.
-export function epicProject(epic: Epic): string {
-  const directory = lastPathElement(epic.path);
-  return directory === "" ? epic.repository : directory;
-}
-
-// archiveOf is the Epics.Archive target of a row: none for a pane with no orrery id.
+// archiveOf is the archive target of a row: none for a pane with no orrery id.
 function archiveOf(row: Row): AskModel["archive"] {
   return row.archiveKind === "none" ? null : { kind: row.archiveKind, id: row.archiveId };
 }
 
-function optionOf(n: number, name: string, does = "", recommended = false, why = ""): AskOption {
-  return { n, name, does, recommended, why, answerable: n <= lastKeyedOption };
+function optionOf(n: number, name: string, does = ""): AskOption {
+  return { n, name, does, answerable: n <= lastKeyedOption };
 }
 
 // joinWords joins the parts that are not empty with the middle dot the Ask's who uses.

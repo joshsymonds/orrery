@@ -2,8 +2,8 @@ import { type DeviceStorage, deviceStorageKey } from "./device";
 import { type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 
 // One entry per message so simultaneous windows never replace each other's sends.
-// The desktop already saves the draft. Keep only its digest and the About prefix
-// until Send accepts it and the pane clears its draft.
+// The desktop already saves the draft. Keep only its digest, with no text, until
+// Send accepts it and the pane clears its draft.
 export interface SayDraft {
   pane: string;
   text: string;

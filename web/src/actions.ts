@@ -86,6 +86,13 @@ export async function answer(
   return true;
 }
 
+// setArchived archives a row, or unarchives it, through Control.Archive or Control.Unarchive with the row's archive kind and
+// id. It is not called for a row whose archive kind is none.
+export async function setArchived(clients: Clients, row: Row, archived: boolean): Promise<void> {
+  const request = { kind: row.archiveKind, id: row.archiveId };
+  await (archived ? clients.control.archive(request) : clients.control.unarchive(request));
+}
+
 // reasonOf runs call and resolves "" when the server took it, or the server's reason when it refused the call or the call
 // failed.
 async function reasonOf(call: () => Promise<unknown>): Promise<string> {
@@ -273,7 +280,7 @@ export async function propose(clients: Clients, text: string): Promise<StartProp
   return reply.proposals;
 }
 
-// An empty host is the controller's own. Empty overrides leave the harness and model to the Director role.
+// An empty host is the controller's own. Empty overrides leave the harness and model to the server.
 export async function start(
   clients: Clients, dir: string, message: string, id: string, host: string,
   overrides: { harness?: string; model?: string } = {},

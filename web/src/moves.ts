@@ -14,15 +14,12 @@ export interface Placed { row: Row; spot: Spot }
 export interface Move { row: Row; from: Spot; to: Spot }
 
 // spotsOf maps each conversation row by its key to the Spot where it is drawn: in the inbox, a project's convos on the
-// tree line and its ended on the ended line; in the archived view, a project's convos on the archived line. A Convo
-// with a null row is a stand-in and is not drawn as a conversation, so it has no entry.
+// tree line and its ended on the ended line; in the archived view, a project's convos on the archived line.
 export function spotsOf(inbox: readonly Project[], archived: readonly Project[]): Map<string, Placed> {
   const spots = new Map<string, Placed>();
   const place = (project: Project, convos: readonly Convo[], line: Line) => {
     for (const convo of convos) {
-      if (convo.row !== null) {
-        spots.set(convo.row.key, { row: convo.row, spot: { project: project.key, name: project.name, line } });
-      }
+      spots.set(convo.key, { row: convo.row, spot: { project: project.key, name: project.name, line } });
     }
   };
   for (const project of inbox) {

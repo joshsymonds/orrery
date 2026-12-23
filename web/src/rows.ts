@@ -1,6 +1,6 @@
 import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
 
-// The kind Epics.Archive takes to archive a row: session for a Sessions.List row, and for a pane with an orrery_id,
+// The kind Control.Archive takes to archive a row: session for a Sessions.List row, and for a pane with an orrery_id,
 // which archives as the session that id names; headless for a headless session; and none for a pane with no
 // orrery_id, which has no archive control.
 export type ArchiveKind = "session" | "headless" | "none";
@@ -10,7 +10,7 @@ export interface Row {
   key: string;
   // The pane's id (such as %3) for a pane row, the session's id for a session row.
   id: string;
-  // The id Epics.Archive and Epics.Unarchive take with archiveKind: the pane's orrery_id for a pane row, the
+  // The id Control.Archive and Control.Unarchive take with archiveKind: the pane's orrery_id for a pane row, the
   // session's id for a session or headless row, and empty for a pane with no orrery_id.
   archiveId: string;
   kind: "pane" | "session";

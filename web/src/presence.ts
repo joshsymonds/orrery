@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 
 import { type PresenceReportRequest, PresenceReportRequestSchema } from "./gen/orrery/v1/orrery_pb";
+import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
 
 const WINDOW_MS = 30_000;
@@ -9,27 +10,13 @@ const INPUT_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"];
 // The viewing oneof of a Presence.Report request: the key of what the page shows, or no key.
 export type Viewing = PresenceReportRequest["viewing"];
 
-// The entry the cursor rests on, as the viewing key reads it: a row's kind and id, a step's, or an epic's.
-export interface ViewedEntry {
-  kind: "pane" | "session" | "epic" | "step";
-  id: string;
-}
-
-// viewingOf maps the cursor's entry to the viewing key of its report. A pane row keys its pane, a session row or a
-// step keys its session (a step's id is its session's), and an epic entry keys its epic. No entry keys nothing.
-export function viewingOf(entry: ViewedEntry | null | undefined): Viewing {
-  if (!entry) {
+// viewingOf maps the conversation the page shows to the viewing key of its report: a pane row keys its pane, and a session
+// row its session. No row keys nothing.
+export function viewingOf(row: Pick<Row, "kind" | "id"> | null | undefined): Viewing {
+  if (!row) {
     return { case: undefined };
   }
-  switch (entry.kind) {
-    case "pane":
-      return { case: "viewingPane", value: entry.id };
-    case "session":
-    case "step":
-      return { case: "viewingSession", value: entry.id };
-    case "epic":
-      return { case: "viewingEpic", value: entry.id };
-  }
+  return row.kind === "pane" ? { case: "viewingPane", value: row.id } : { case: "viewingSession", value: row.id };
 }
 
 // Reports send a Presence.Report request carrying the page's input age, the milliseconds since its newest input; the

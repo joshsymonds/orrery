@@ -13,8 +13,6 @@ import type { Row } from "./rows";
 import { ContextMeter, contextFigure, PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
-import type { WorkLinkItem } from "./work";
-import { WorkLink } from "./worklink";
 
 // HeadProps is what the conversation's Head draws: the row and its conversation, the strip's host and whether it shows,
 // the fold, and what each control does.
@@ -37,14 +35,8 @@ export interface HeadProps {
   onHide: () => void;
   onShow: () => void;
   menu: HeadMenu;
-  // workLinks is what the middle conversation works on, drawn in the title row after its title as links: the things, and
-  // what a link opens. Absent, the head draws no links.
-  workLinks?: HeadWorkLinks;
-  // sheetKey is the key of the thing the phone's sheet holds under this head. Its work link is lit, and a band of its ground
-  // runs under the head. Absent, nothing is lit and no band is drawn.
-  sheetKey?: string;
-  // sheetMove is the move the sheet under this head carries. While it opens, the band carries it too, and arrives over the
-  // state's time (flows 10a); absent, the band carries none.
+  // sheetMove is the move of the sheet the phone holds under this head. While a sheet is held, a band of its ground runs
+  // under the head, and while it opens, the band moves with it. Absent, no band is drawn.
   sheetMove?: HeldMove;
   // usage is the conversation's usage readout, drawn in the title row after the context meter's place and before Find, open
   // or folded, whether or not the meters are shown. Absent, the title row draws none.
@@ -56,16 +48,7 @@ export interface HeadProps {
   now?: number;
 }
 
-// HeadWorkLinks is what the title row's work links draw: the things the conversation works on, what a link opens, and what
-// "+n" calls, which holds the list of all of them.
-export interface HeadWorkLinks {
-  items: readonly WorkLinkItem[];
-  onOpen: (item: WorkLinkItem) => void;
-  onAll: () => void;
-}
-
-// HeadMenu is what the More menu's items do. openWindow opens the conversation in a window of its own (round 8, D7: it moved
-// into More from the title row).
+// HeadMenu is what the More menu's items do. openWindow opens the conversation in a window of its own.
 export interface HeadMenu {
   stripsShown: boolean;
   toggleStrips: () => void;
@@ -82,17 +65,16 @@ interface MenuItem {
   run: () => void;
 }
 
-// moreTip is what More's tip says it holds (round 8, D7: its tip names what it holds).
+// moreTip is what More's tip says it holds.
 const moreTip = "Open in a new window, archive, hide the machine";
 
-// Head is a conversation's header (round 8, D7 and D9): its title row, with the work links after the title when given, the
-// context, the usage readout when given, and Find and More, each a raised button that says what it is in a word; then the
-// machine's band while the head is open. Nothing under the title row names what waits on the owner: that reaches him in the
-// chat and on the inbox's row (D9). On the phone the folded head is the title row alone, with no line of asks or badges;
-// the host is named after the project only while the machine's band is not drawn, since the band names the machine; Find
-// is in More, and Back and More are raised. The phone's More holds Hide the header while the head is open and Show the
-// header while it is folded. With a sheetKey, the work link of that thing is lit, and a band of its ground runs under the
-// head.
+// Head is a conversation's header: its title row, with the context, the usage readout when given, and Find and More, each a
+// raised button that says what it is in a word; then the machine's band while the head is open. Nothing under the title row
+// names what waits on the owner: that reaches him in the chat and on the inbox's row. On the phone the folded head is the
+// title row alone, with no line of asks or badges; the host is named after the project only while the machine's band is not
+// drawn, since the band names the machine; Find is in More, and Back and More are raised. The phone's More holds Hide the
+// header while the head is open and Show the header while it is folded. With a sheetMove, a band of the sheet's ground runs
+// under the head.
 export function Head({
   row,
   conversation,
@@ -109,8 +91,6 @@ export function Head({
   onHide,
   onShow,
   menu,
-  workLinks,
-  sheetKey,
   sheetMove,
   usage,
   entry,
@@ -186,12 +166,6 @@ export function Head({
   // layout draws it bare.
   const context = conversation?.state?.context;
   const figure = showStrip && context !== undefined ? contextFigure(context) : null;
-  // The work links follow the title at the desk. On the phone they stand on the crumbs' first line, after the project's
-  // name, so the title keeps its own line and the commands keep their room (round 8, the phone's subject-epic).
-  const links =
-    workLinks === undefined ? null : (
-      <WorkLink items={workLinks.items} narrow={narrow} lit={sheetKey} onOpen={workLinks.onOpen} onAll={workLinks.onAll} />
-    );
   const more = <>
     <button
       type="button"
@@ -222,7 +196,6 @@ export function Head({
         {directory && <button class="dt-directory" title={directory} onClick={onProject} disabled={!onProject}>{directory}</button>}
         {band}
         {unreachable && <span class="dt-offline">Offline</span>}
-        {links}
         {context && figure && <ContextMeter context={context} figure={figure} />}
         {usage}
         <div class="acts" ref={actions}>{more}</div>
@@ -235,7 +208,6 @@ export function Head({
       <TitleRow
         crumbs={[
           ...(dirName === "" ? [] : [{ label: dirName, place: true, host: band === null ? host?.host : undefined, onGo: onProject }]),
-          ...(narrow && links !== null ? [{ label: links, work: true }] : []),
           { label: title },
         ]}
         onBack={onBack}
@@ -244,7 +216,6 @@ export function Head({
         state={unreachable ? "offline" : undefined}
         glyph={unreachable ? "unreachable" : undefined}
       >
-        {!narrow && links}
         {context !== undefined && figure !== null && <ContextMeter context={context} figure={figure} />}
         {usage}
         <button type="button" class="btn find" aria-label="Find in this conversation" title="Find in this conversation" onClick={() => onFind()}>
@@ -254,7 +225,7 @@ export function Head({
         {more}
       </TitleRow>
       {band}
-      {sheetKey !== undefined && (
+      {sheetMove !== undefined && (
         <div class="head-band" data-move={sheetMove === "open" ? "open" : undefined} aria-hidden="true" />
       )}
     </div>

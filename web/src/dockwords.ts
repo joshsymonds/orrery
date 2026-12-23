@@ -4,7 +4,7 @@ import { clock } from "./reader";
 // The words the web dock says, as pure functions of its facts. Times are unix seconds. Android says the same words in
 // ui/DockWords.kt and ui/DockTrayWords.kt.
 
-export type DockKind = "session" | "pane" | "shell" | "step";
+export type DockKind = "session" | "pane" | "shell";
 
 export interface DockTool {
   name: string;
@@ -18,15 +18,13 @@ export interface DockFacts {
   state: string;
   interrupting: boolean;
   interruptingSince: number; // unix seconds, 0 when unknown
-  turnSince: number; // unix seconds, 0 when unset; a step's started time for a step
+  turnSince: number; // unix seconds, 0 when unset
   tool: DockTool | null;
   changed: number; // unix seconds of the state's last change, 0 when unknown
   reason: string;
   interruptedAt: number; // unix seconds of the newest item when it is the interrupted rule, else 0
   putOff: boolean;
   archived: boolean; // whether the row is archived; an archived waiting row reads idle, as the inbox's does
-  // doing is what the step is doing, or why it is held (DL-G24).
-  step: { label: string; held: boolean; doing: string } | null;
 }
 
 export type DockControl = "interrupt" | "interrupting" | "resume" | "none";
@@ -128,12 +126,6 @@ function running(word: string, facts: DockFacts, clockText: string): StateLine {
 export const putOffWords = "waiting on a question you put off";
 
 export function stateLine(facts: DockFacts, now: number): StateLine {
-  if (facts.kind === "step" && facts.step !== null) {
-    if (facts.step.held) {
-      return { ...plain("held", "held"), what: facts.step.doing };
-    }
-    return running("running", facts, since(facts.turnSince, now));
-  }
   if (facts.interrupting && facts.state === "working") {
     return {
       ...plain("interrupting", "interrupting…", [], "interrupting"),
@@ -180,12 +172,6 @@ export function placeholder(facts: DockFacts, narrow: boolean): string {
   const n = facts.name;
   if (facts.kind === "shell") {
     return "Type a command…";
-  }
-  if (facts.kind === "step" && facts.step !== null) {
-    const { label, held } = facts.step;
-    return held
-      ? `Nudge ${label}. It resumes with your words`
-      : `Nudge ${label}. It interrupts the turn, then gives it your words`;
   }
   if (facts.interrupting && facts.state === "working") {
     return `Stopping ${n}…`;
@@ -240,21 +226,6 @@ export function trayWhy(kind: "session" | "pane", rows: readonly TrayRowFacts[])
     return "Claude takes them as its next turns";
   }
   return "Claude takes them at its next tool result";
-}
-
-// waitsLine counts the pending events that wait on you. A request counts only when a question was put off.
-export function waitsLine(pending: readonly { waits: string }[], putOff: boolean): string {
-  const speak = pending.filter((event) => event.waits === "speak").length;
-  if (speak > 0) {
-    return speak === 1 ? "1 event waits until you speak" : `${speak} events wait until you speak`;
-  }
-  const request = putOff ? pending.filter((event) => event.waits === "request").length : 0;
-  if (request > 0) {
-    return request === 1
-      ? "1 event waits on the question you put off"
-      : `${request} events wait on the question you put off`;
-  }
-  return "";
 }
 
 export const dockLines = {

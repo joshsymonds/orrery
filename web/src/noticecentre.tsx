@@ -55,7 +55,7 @@ export function NoticeCentre({
       {rows.length === 0 ? (
         <div class="blank">
           <span class="t-body">No notices.</span>
-          <span>Questions, endings and failures from sessions and Changes you are not looking at collect here.</span>
+          <span>Questions, endings and failures from sessions you are not looking at collect here.</span>
         </div>
       ) : (
         noticeDays(rows, now, timeZone).map((day, index) => (

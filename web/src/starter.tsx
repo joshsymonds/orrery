@@ -174,7 +174,7 @@ export function Starter({
                 value={harness}
                 onChange={(event) => setHarness(event.currentTarget.value)}
               >
-                <option value="">Director default</option>
+                <option value="">Default</option>
                 {harnesses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </select>
               <Icon name="chevronDown" />

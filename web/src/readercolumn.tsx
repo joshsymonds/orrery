@@ -5,27 +5,22 @@ import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { currentIntent } from "./activity";
 import * as actions from "./actions";
-import type { Clients, SendOutcome } from "./actions";
+import type { Clients } from "./actions";
 import { Ask, AskLine } from "./ask";
 import { type AskModel, conversationAsk } from "./askmodel";
 import { type AskState, answeredOf, askKey, askView } from "./askstate";
-import type { EpicCalls } from "./card";
-import type { RowAbout } from "./contracts";
 import { type Conversation, shownConversation } from "./conversation";
 import { Dock, type DockHandle } from "./dock";
-import { rowFacts, stepFacts } from "./dockfacts";
-import type { StepItem } from "./epics";
+import { rowFacts } from "./dockfacts";
 import { FindBar, type Match } from "./find";
 import { noTrouble, type Trouble } from "./follow";
 import { Head, type HeadProps } from "./head";
 import { foldOf } from "./headfold";
 import type { HeldMove } from "./held";
 import type { HostSight } from "./hostreach";
-import { type ContractCalls, JumpToLatest, Reader, type ReaderHandle } from "./reader";
-import type { SayDraft } from "./pendingsay";
+import { JumpToLatest, Reader, type ReaderHandle } from "./reader";
 import type { Row } from "./rows";
 import type { Sending, SentText } from "./sending";
-import { TitleRow } from "./titlerow";
 
 // FindState is a column's find bar, open on the row it was opened on: the query typed in it, and the match it shows, an
 // index into the matches the query finds in that row's conversation. A bar whose row leaves its column is closed.
@@ -43,8 +38,7 @@ interface Reading {
 }
 
 // ColumnHead is what App gives a column's head for its row and conversation: the strip, the host's entry the strip's label
-// reads, the note, the More menu, the middle column's work links, the thing the sheet holds under the head, and the press
-// on the project's name. The column adds the fold, which it reads from its own reader, and the page's clock.
+// reads, the note, the More menu, the move of the sheet held under the head, and the press on the project's name. The column adds the fold, which it reads from its own reader, and the page's clock.
 export type ColumnHead = Pick<
   HeadProps,
   | "host"
@@ -52,8 +46,6 @@ export type ColumnHead = Pick<
   | "showStrip"
   | "note"
   | "menu"
-  | "workLinks"
-  | "sheetKey"
   | "sheetMove"
   | "onProject"
   | "usage"
@@ -64,9 +56,6 @@ const columnNames = {
   cursor: { section: "read", label: "reader", reply: "reply" },
   pinned: { section: "read pinned", label: "pinned reader", reply: "pin-reply" },
 } as const;
-
-// A step keeps no seen mark. Infinity makes no item newer than it, so the step's reader draws no since-you-looked rule.
-const stepSeenAt = Number.POSITIVE_INFINITY;
 
 // noHosts is the host sight of a column given none: no host is listed, so none reads offline.
 const noHosts: HostSight = new Map();
@@ -96,22 +85,18 @@ export interface AskCalls {
 // ReaderColumnProps are the state and callbacks a reader column draws from. App keeps all of it; the column only draws.
 export interface ReaderColumnProps {
   column: "cursor" | "pinned";
-  // bare is whether the column draws its reader and dock without its head, as the phone's conversation sheet does.
-  bare?: boolean;
   clients: Clients;
   now: number;
-  // The row the column shows: the cursor's row, or the pinned row. Null hides the column when no step is given either.
+  // The row the column shows: the cursor's row, or the pinned row. Null hides the column.
   row: Row | null;
   // The conversation the column's reader holds, when its stream belongs to row.
   conversation: Conversation | null;
-  // What keeps the column's conversation from being current: the trouble of row's stream, or of the step's.
+  // What keeps the column's conversation from being current: the trouble of row's stream.
   trouble?: Trouble;
   // The rows that keep a dock in this column. The shown row gets one before the effect that keeps it has run.
   rows: Row[];
   // The rows whose interrupt mark holds, by row key: the column reads only whether a row is marked.
   interrupts: Pick<ReadonlyMap<string, number>, "has">;
-  // pageStrip draws the strip under a step's title row, or under no row.
-  pageStrip: (row: Row | null, conversation: Conversation | null) => ComponentChildren;
   // held is what the column draws under its head and beside the chat: the thing held open at the desk, as App gives it.
   held?: ComponentChildren;
   // holds is whether the held layout holds the column, with the chat beside what it holds. It is false while a card folds away
@@ -147,13 +132,6 @@ export interface ReaderColumnProps {
   reader: { current: ReaderHandle | null };
   older: { current: () => void };
   sending: Sending[];
-  epicCalls: EpicCalls;
-  // contractCalls are the reader's contract calls, which its contract lines draw through.
-  contractCalls?: ContractCalls;
-  // about is the About the shown row's dock holds: its next message leads with it, and onClearAbout clears it, on Not
-  // about this and once that message is sent.
-  about?: RowAbout | null;
-  onClearAbout?: () => void;
   addSending: (rowKey: string, sent: SentText) => void;
   // deliverSending marks a sent message delivered, once its delivered receipt arrives.
   deliverSending?: (rowKey: string, promptId: string) => void;
@@ -169,12 +147,6 @@ export interface ReaderColumnProps {
   // interrupt is a session row's Send now interrupt, which resolves the texts the interrupt cancelled. No Send now is
   // drawn without it.
   interrupt?: (row: Row) => Promise<string[]>;
-  // The cursor column's step, when the cursor rests on one: the step it draws, the step boxes it keeps, and their inputs.
-  step?: StepItem | null;
-  steps?: StepItem[];
-  stepInputs?: { current: Map<string, HTMLTextAreaElement> };
-  // ended is what stands in place of a kept row's dock, when it gives a node for the row; null keeps the dock.
-  ended?: (row: Row) => ComponentChildren | null;
   // activity is what runs under the conversation, drawn above its composer: the activity lines of its running things.
   // Nothing is drawn without it.
   activity?: ComponentChildren;
@@ -185,12 +157,10 @@ export interface ReaderColumnProps {
 
 // ReaderColumn draws one reader column: the cursor's, or the pinned row's beside the list. It draws the row's head, the
 // find bar while one is open, the reader of the row, and the send box, with a dock for each kept row and only the
-// shown row's dock visible. The cursor column also draws its step, when one is given: the step's title row, its reader,
-// and a dock for each kept step. The column keeps only how its reader is scrolled: whether it is at the newest line, and
+// shown row's dock visible. The column keeps only how its reader is scrolled: whether it is at the newest line, and
 // whether the owner tapped the folded head open since.
 export function ReaderColumn({
   column,
-  bare = false,
   clients,
   now,
   row,
@@ -198,7 +168,6 @@ export function ReaderColumn({
   trouble = noTrouble,
   rows,
   interrupts,
-  pageStrip,
   head,
   narrow,
   hidden,
@@ -214,10 +183,6 @@ export function ReaderColumn({
   reader,
   older,
   sending,
-  epicCalls,
-  contractCalls,
-  about = null,
-  onClearAbout,
   addSending,
   deliverSending,
   retractSending,
@@ -226,10 +191,6 @@ export function ReaderColumn({
   ask,
   onInterrupt,
   interrupt,
-  step = null,
-  steps = [],
-  stepInputs,
-  ended,
   activity,
   held,
   holds = true,
@@ -241,7 +202,6 @@ export function ReaderColumn({
   const view = column === "cursor" && row && ownsRow(desktop, row) ? desktop : undefined;
   const names = columnNames[column];
   const rowKey = row?.key ?? "";
-  const stepKey = step?.key ?? "";
   // section is the column's root, and reading is where the page sat when the find bar it draws last opened.
   const section = useRef<HTMLElement>(null);
   const reading = useRef<Reading | null>(null);
@@ -272,25 +232,15 @@ export function ReaderColumn({
   const answered = ask === undefined || model !== null ? null : answeredOf(ask.state);
   const askNode =
     ask === undefined || model === null || key === null ? null : askFor(ask, model, key, now, narrow);
-  // sendRow sends a dock's message to its row; the Dock leads it with the shown row's About, which is cleared once the
-  // message is sent.
-  const sendRow = async (entry: Row, text: string, promptId: string, draft?: SayDraft): Promise<SendOutcome> => {
-    const aboutOf = entry.key === rowKey ? about : null;
-    const outcome = await actions.send(clients, entry, text, promptId, draft);
-    if (aboutOf !== null) {
-      onClearAbout?.();
-    }
-    return outcome;
-  };
   return (
     <section
       ref={section}
       class={held === undefined ? names.section : `${names.section}${holds ? " held" : " leaving"}`}
       data-move={move === "" ? undefined : move}
       aria-label={names.label}
-      hidden={row === null && step === null}
+      hidden={row === null}
     >
-      {row !== null && !bare && (
+      {row !== null && (
         <Head
           {...head(row, conversation)}
           row={row}
@@ -326,13 +276,6 @@ export function ReaderColumn({
           }}
         />
       )}
-      {sheet === undefined && step !== null && (
-        <TitleRow
-          crumbs={[{ label: stepWhere(step) }, { label: step.label }]}
-          onBack={onBack}
-          strip={pageStrip(null, null)}
-        />
-      )}
       {sheet === undefined && row !== null && (
         <Reader
           conversation={shown}
@@ -349,7 +292,7 @@ export function ReaderColumn({
               ? undefined
               : {
                   after: answered.after,
-                  line: <AskLine state="answered" n={answered.n} name={answered.name} question={answered.question} />,
+                  line: <AskLine name={answered.name} question={answered.question} />,
                 }
           }
           onToggleOpen={onToggleOpen}
@@ -363,25 +306,7 @@ export function ReaderColumn({
           }}
           sending={sending}
           find={finding === null ? undefined : { query: finding.query, matches, current }}
-          epicCalls={epicCalls}
-          contractCalls={contractCalls}
           hint={shellPane ? shellHint : undefined}
-          trouble={trouble}
-        />
-      )}
-      {sheet === undefined && step !== null && (
-        <Reader
-          conversation={shown}
-          seenAt={stepSeenAt}
-          now={now}
-          open={open}
-          step={step.step}
-          onToggleOpen={onToggleOpen}
-          onOlder={() => older.current()}
-          onNewest={setAtNewest}
-          register={(handle) => {
-            reader.current = handle;
-          }}
           trouble={trouble}
         />
       )}
@@ -390,79 +315,51 @@ export function ReaderColumn({
         {activity}
         {dockRows(rows, row).map((entry) => (
           <div key={entry.key} class={names.reply} hidden={entry.key !== rowKey}>
-            {ended?.(entry) ?? (
-              <Dock
-                desktop={entry.key === rowKey ? view : undefined}
-                reading={entry.key === rowKey && !atNewest}
-                intent={entry.key === rowKey ? intent : ""}
-                facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
-                now={now}
-                session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}
-                send={(text, promptId, draft) => sendRow(entry, text, promptId, draft)}
-                host={entry.host}
-                hostEntry={sight.get(entry.host)}
-                pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}
-                newPromptId={actions.newPromptId}
-                register={(handle) => registerHandle(handles, entry.key, handle)}
-                onInterrupt={onInterrupt === undefined ? undefined : () => onInterrupt(entry)}
-                interrupt={interrupt === undefined || entry.kind !== "session" ? undefined : () => interrupt(entry)}
-                resume={
-                  entry.kind === "session"
-                    ? async () => {
-                        await clients.control.resume({ id: entry.id });
-                      }
-                    : undefined
+            <Dock
+              desktop={entry.key === rowKey ? view : undefined}
+              reading={entry.key === rowKey && !atNewest}
+              intent={entry.key === rowKey ? intent : ""}
+              facts={rowFacts(entry, entry.key === rowKey ? conversation : null, interrupts.has(entry.key))}
+              now={now}
+              session={entry.kind === "session" ? { id: entry.id, says: clients.outbox.says } : undefined}
+              send={(text, promptId, draft) => actions.send(clients, entry, text, promptId, draft)}
+              host={entry.host}
+              hostEntry={sight.get(entry.host)}
+              pull={entry.kind === "pane" ? () => actions.pullQueued(clients, entry) : null}
+              newPromptId={actions.newPromptId}
+              register={(handle) => registerHandle(handles, entry.key, handle)}
+              onInterrupt={onInterrupt === undefined ? undefined : () => onInterrupt(entry)}
+              interrupt={interrupt === undefined || entry.kind !== "session" ? undefined : () => interrupt(entry)}
+              resume={
+                entry.kind === "session"
+                  ? async () => {
+                      await clients.control.resume({ id: entry.id });
+                    }
+                  : undefined
+              }
+              queued={entry.key === rowKey ? conversation?.state?.waiting : undefined}
+              sessionQueue={entry.key === rowKey ? conversation?.queued : undefined}
+              withdraw={
+                entry.kind === "session" ? (promptId) => actions.withdrawQueued(clients, entry, promptId) : undefined
+              }
+              items={entry.key === rowKey ? shown?.items : undefined}
+              onSending={(sent) => {
+                if (view && entry.key === rowKey) reader.current?.followLatest();
+                addSending(entry.key, sent);
+              }}
+              settled={(promptId) => clients.outbox.settled(promptId)}
+              onDelivered={(promptId) => deliverSending?.(entry.key, promptId)}
+              onUnsent={(promptId) => retractSending(entry.key, promptId)}
+              inputRef={(element) => {
+                if (element === null) {
+                  inputs.current.delete(entry.key);
+                } else {
+                  inputs.current.set(entry.key, element);
                 }
-                about={entry.key === rowKey ? about?.text : undefined}
-                aboutId={entry.key === rowKey ? about?.id : undefined}
-                onClearAbout={onClearAbout}
-                queued={entry.key === rowKey ? conversation?.state?.waiting : undefined}
-                sessionQueue={entry.key === rowKey ? conversation?.queued : undefined}
-                withdraw={
-                  entry.kind === "session" ? (promptId) => actions.withdrawQueued(clients, entry, promptId) : undefined
-                }
-                items={entry.key === rowKey ? shown?.items : undefined}
-                pending={entry.key === rowKey ? conversation?.state?.pending : undefined}
-                onSending={(sent) => {
-                  if (view && entry.key === rowKey) reader.current?.followLatest();
-                  addSending(entry.key, sent);
-                }}
-                settled={(promptId) => clients.outbox.settled(promptId)}
-                onDelivered={(promptId) => deliverSending?.(entry.key, promptId)}
-                onUnsent={(promptId) => retractSending(entry.key, promptId)}
-                inputRef={(element) => {
-                  if (element === null) {
-                    inputs.current.delete(entry.key);
-                  } else {
-                    inputs.current.set(entry.key, element);
-                  }
-                }}
-              />
-            )}
+              }}
+            />
           </div>
         ))}
-        {dockRows(steps, step).map((entry) => {
-          const calls = stepCalls(clients, entry.id);
-          return (
-            <div key={entry.id} class={names.reply} hidden={entry.key !== stepKey}>
-              <Dock
-                facts={stepFacts(entry, entry.key === stepKey ? shown : null)}
-                now={now}
-                send={calls.nudge}
-                pull={null}
-                newPromptId={actions.newPromptId}
-                stepCalls={{ hold: calls.hold, stop: calls.stop }}
-                inputRef={(element) => {
-                  if (element === null) {
-                    stepInputs?.current.delete(entry.key);
-                  } else {
-                    stepInputs?.current.set(entry.key, element);
-                  }
-                }}
-              />
-            </div>
-          );
-        })}
       </div>
     </section>
   );
@@ -494,22 +391,6 @@ function askFor(ask: AskCalls, model: AskModel, key: string, now: number, narrow
 // working where the list still says otherwise.
 export function headState(row: Row, conversation: Conversation | null): string {
   return rowFacts(row, conversation, false).state;
-}
-
-// stepCalls are the owner's calls on one step, each naming the step by its id: Steps.Nudge with the text, Steps.Hold,
-// and Steps.Stop. The page has no other call on a step.
-export function stepCalls(clients: Clients, id: string) {
-  return {
-    nudge: async (text: string): Promise<void> => {
-      await clients.steps.nudge({ id, text });
-    },
-    hold: async (): Promise<void> => {
-      await clients.steps.hold({ id });
-    },
-    stop: async (): Promise<void> => {
-      await clients.steps.stop({ id });
-    },
-  };
 }
 
 // registerHandle keeps a dock's handle under its row key while the dock is mounted, and drops it on null.
@@ -556,9 +437,4 @@ function returnTo(section: HTMLElement | null, reading: Reading | null): void {
 // readerOf is the reader a column draws for its row, if it draws one.
 function readerOf(section: HTMLElement | null): HTMLElement | null {
   return section?.querySelector<HTMLElement>(".reader") ?? null;
-}
-
-// stepWhere is a step's where line: its epic, its agent, and its round.
-function stepWhere(step: StepItem): string {
-  return `${step.epicSlug} › ${step.agent} · step · round ${step.round}`;
 }

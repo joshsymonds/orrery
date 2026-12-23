@@ -23,12 +23,8 @@ export type AskState =
 const refusedWords = "Not answered: the question changed before your answer arrived. This is what it asks now.";
 
 // askKey names the question an Ask answers: a pane's row and its question hash, or a headless session's open request.
-// It is null for an Ask with no answer target, which an epic's question is.
-export function askKey(row: Row, model: AskModel): string | null {
+export function askKey(row: Row, model: AskModel): string {
   const target = model.target;
-  if (target === null) {
-    return null;
-  }
   return target.kind === "pane" ? `${row.key}#${target.questionHash}` : target.requestId;
 }
 

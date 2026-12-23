@@ -119,14 +119,7 @@ export function Dir({
   );
 }
 
-// conversationCount is how many conversations a project holds: each row once, however many times it is drawn, and no
-// thing drawn as its own row, which has no conversation of its own.
+// conversationCount is how many conversations a project holds.
 function conversationCount(project: Project): number {
-  const keys = new Set<string>();
-  for (const convo of [...project.convos, ...project.ended]) {
-    if (convo.row !== null) {
-      keys.add(convo.row.key);
-    }
-  }
-  return keys.size;
+  return project.convos.length + project.ended.length;
 }

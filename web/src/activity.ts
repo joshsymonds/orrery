@@ -1,7 +1,7 @@
 import { activityParts } from "./activity.gen.mjs";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 
-// Both Director harnesses can end a progress update with this Markdown paragraph.
+// Both harnesses can end a progress update with this Markdown paragraph.
 // Only the immediately following calls inherit it. Never interpret an owner's
 // message, command, result or generic bold text as an agent's intent.
 export function activityNote(item?: ConversationItem): { title: string; text: string } | undefined {

@@ -1,6 +1,5 @@
 import type { Conversation } from "./conversation";
 import type { DockFacts, DockKind, DockTool } from "./dockwords";
-import type { StepItem } from "./epics";
 import type { ConversationItem, Pane } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
@@ -81,27 +80,5 @@ export function rowFacts(row: Row, conversation: Conversation | null, interrupti
     interruptedAt: interruptedAt(items),
     putOff: (streamState?.request?.putOff ?? false) || (streamPane?.putOff ?? false),
     archived: row.archived,
-    step: null,
-  };
-}
-
-export function stepFacts(
-  step: Pick<StepItem, "label" | "held" | "started" | "doing">,
-  conversation: Conversation | null,
-): DockFacts {
-  return {
-    kind: "step",
-    name: step.label,
-    state: "working",
-    interrupting: false,
-    interruptingSince: 0,
-    turnSince: step.started,
-    tool: runningCall(conversation?.items ?? []),
-    changed: 0,
-    reason: "",
-    interruptedAt: 0,
-    putOff: false,
-    archived: false,
-    step: { label: step.label, held: step.held, doing: step.doing },
   };
 }

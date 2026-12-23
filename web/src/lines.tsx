@@ -8,11 +8,9 @@ import { createContext, type ComponentChildren } from "preact";
 import { useContext, useLayoutEffect, useState } from "preact/hooks";
 
 import { elapsed } from "./dockwords";
-import { designToolLine } from "./designtools";
 import { useFlash } from "./flash";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, type IconName } from "./glyphs";
-import { Markdown } from "./markdown";
 import { MarkedText, ReplyText } from "./text";
 
 // partCurrent is the offset within a part of an item's searched text where the current match starts, when it starts in
@@ -33,7 +31,7 @@ export function useReveal(revealed: boolean, setShown: (shown: boolean) => void)
   }, [revealed]);
 }
 
-// toolIcons is the icon of each tool kind the design names. A tool not in it draws the gear.
+// toolIcons is the icon of each tool kind. A tool not in it draws the gear.
 const toolIcons = new Map<string, IconName>([
   ["Read", "doc"],
   ["Write", "edit"],
@@ -64,10 +62,8 @@ function ChangeCounts({ added, removed }: { added: bigint; removed: bigint }) {
 // result is a button: a click shows the result under the line, as an opened element, and a second click folds it again.
 // A failed result marks the line with a cross. A running call's line carries the running class and the running mark. The
 // result opens when the current match moves into it, and then its match is marked. A result that counts lines it added or
-// removed draws +N and −M after the input. query and current are as ItemRow's are. A design's or a contract's tool call is
-// drawn compactly (round 8, section 4): its short name and the words of its input a reader needs, designToolLine's, marked
-// with the query but holding no current match, since its words are not the searched input. tail, when given, ends the
-// line: the running clock of the step a design's call started, which the reader draws.
+// removed draws +N and −M after the input. query and current are as ItemRow's are.
+// tail, when given, ends the line, as its running clock does.
 export function ToolLine({
   item,
   result,
@@ -93,18 +89,13 @@ export function ToolLine({
   const expanded = shell && (shown || inputCurrent >= 0);
   const resultCurrent = result === undefined ? -1 : partCurrent(current, called.length + 1, result.text.length);
   useReveal(resultCurrent >= 0, setShown);
-  const compact = item.kind === "tool" ? designToolLine(item.tool, item.input) : null;
-  const className = `line tool call${compact === null ? "" : " design-tool"}${running ? " running" : ""}${flashing ? " flash" : ""}`;
+  const className = `line tool call${running ? " running" : ""}${flashing ? " flash" : ""}`;
   const line = (
     <>
       <Icon name={toolIcon(item.tool)} />
-      <b>{compact?.name ?? toolName(item.tool)}</b>
+      <b>{toolName(item.tool)}</b>
       <span class={expanded ? "in invocation" : "in"}>
-        {compact === null ? (
-          <MarkedText text={expanded ? called : toolSummary(item.tool, called, item.command ? "full" : "preview")} query={query} current={inputCurrent} />
-        ) : (
-          <MarkedText text={compact.words} query={query} current={-1} />
-        )}
+        <MarkedText text={expanded ? called : toolSummary(item.tool, called, item.command ? "full" : "preview")} query={query} current={inputCurrent} />
       </span>
       {result !== undefined && (result.added > 0n || result.removed > 0n) && (
         <span class="more"><ChangeCounts added={result.added} removed={result.removed} /></span>
@@ -177,7 +168,6 @@ function duration(start: bigint, end?: bigint) {
 export function ToolRun({
   calls,
   query,
-  tailOf,
   title,
   live = false,
   detailed = false,
@@ -185,7 +175,6 @@ export function ToolRun({
 }: {
   calls: RunCall[];
   query: string;
-  tailOf?: (call: RunCall) => ComponentChildren;
   title?: string;
   live?: boolean;
   detailed?: boolean;
@@ -267,10 +256,7 @@ export function ToolRun({
                   query={query}
                   current={call.current}
                   onOpen={() => setShown(true)}
-                  tail={<>
-                    {tailOf?.(call)}
-                    {call.running ? <LiveClock start={call.item.time} /> : duration(call.item.time, call.result?.time)}
-                  </>}
+                  tail={call.running ? <LiveClock start={call.item.time} /> : duration(call.item.time, call.result?.time)}
                 />
               ))}
             </div>
@@ -301,12 +287,11 @@ export function sameCalls(previous: RunCall[], next: RunCall[]): boolean {
   );
 }
 
-// toolCounts names each tool of a run once, in first-seen order, with its count when it is more than one. A design's or a
-// contract's tool goes by its short name, as its line does.
+// toolCounts names each tool of a run once, in first-seen order, with its count when it is more than one.
 function toolCounts(calls: RunCall[]): string {
   const counts = new Map<string, number>();
   for (const call of calls) {
-    const tool = designToolLine(call.item.tool, "")?.name ?? toolName(call.item.tool);
+    const tool = toolName(call.item.tool);
     counts.set(tool, (counts.get(tool) ?? 0) + 1);
   }
   return [...counts].map(([tool, count]) => (count > 1 ? `${tool} ×${count}` : tool)).join(", ");
@@ -364,41 +349,5 @@ export function NoticeLine({ item, query, current }: { item: ConversationItem; q
         />
       )}
     </div>
-  );
-}
-
-// EngineFold draws a prompt a step's engine sent as one line that opens to its text: Brief with from the engine for a brief,
-// and Engine with the text's first line for an engine prompt. The line is drawn as written and is not marked. The text is
-// marked, and it opens when the current match is in it, as useReveal says.
-export function EngineFold({ item, query, current }: { item: ConversationItem; query: string; current: number }) {
-  const [shown, setShown] = useState(false);
-  const [flashing, flash] = useFlash();
-  useReveal(current >= 0, setShown);
-  const brief = item.sender === "brief";
-  const [first] = item.text.split("\n");
-  const kind = brief ? "brief" : "engine";
-  return (
-    <>
-      <button
-        type="button"
-        class={flashing ? `line fold ${kind} flash` : `line fold ${kind}`}
-        data-shape="line"
-        onClick={() => {
-          flash();
-          setShown((value) => !value);
-        }}
-      >
-        <Icon name={shown ? "chevronDown" : "chevronRight"} />
-        <b>{brief ? "Brief" : "Engine"}</b>
-        <span class="names">{brief ? "from the engine" : first}</span>
-      </button>
-      {shown && (
-        <div class="opened">
-          <div class="reply">
-            <Markdown text={item.text} query={query} current={current} />
-          </div>
-        </div>
-      )}
-    </>
   );
 }

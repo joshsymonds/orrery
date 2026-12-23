@@ -1,28 +1,18 @@
 import { groupActivity } from "./activity.gen.mjs";
 import { isShell, toolName, toolSummary } from "./shell";
 import { activityNote } from "./activity";
-import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Component, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { ViewContext } from "./desktop/context";
 import { agentFinishedTask, TaskLine } from "./backgroundrow";
-import { CheckBlock, EventBlock, YouBlock } from "./blocks";
-import { type EpicCalls, EpicWidget } from "./card";
-import { ContractBlock } from "./contractblock";
+import { EventBlock, YouBlock } from "./blocks";
 import { type Conversation, shownConversation } from "./conversation";
-import { DesignBlock, type RecordLink, type RecordLook, recordLook, refusedDesignOf, refusedLook } from "./designrecord";
-import type { DesignRecord } from "./designrecords";
-import { stepOfRecords } from "./designrows";
-import { designToolLine, startedStepOf } from "./designtools";
 import { elapsed } from "./dockwords";
 import type { Match } from "./find";
 import { historyLimit, noTrouble, type Trouble } from "./follow";
-import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
-import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import type { EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
-import { EngineFold, NoticeLine, readerNowContext, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
-import { type QuestionAnswer, QuestionThread } from "./questionthread";
+import { NoticeLine, readerNowContext, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { imageContext } from "./markdown";
 import { Reply } from "./reply";
 import { Rule } from "./rules";
@@ -58,87 +48,17 @@ export function JumpToLatest({ reader }: { reader: { current: ReaderHandle | nul
   );
 }
 
-// ContractCalls are the calls a reader draws its contract lines through: the contracts the list holds, and onOpen,
-// which a press on a line calls with the contract's id.
-export interface ContractCalls {
-  contracts: readonly Contract[];
-  onOpen: (id: string) => void;
-}
-
-// DesignCalls are what a conversation's design items draw through, which App provides to the readers it draws: the record
-// each design's read holds, by the design's id, and the answer a question takes, the same answer DesignPage sends.
-// openDesign holds a design open from a record's link, and brings the anchor of a question on its page into view when it is
-// not "" (round 8, section 4).
-export interface DesignCalls {
-  records: ReadonlyMap<string, DesignRecord>;
-  answer: (design: string, question: bigint, answer: QuestionAnswer) => Promise<void>;
-  openDesign?: (design: string, anchor: string) => void;
-}
-
-// designCallsContext holds the design calls of the App a reader is drawn in. A reader drawn outside App holds none, so each
-// question it names draws as loading.
-const designCallsContext = createContext<DesignCalls | null>(null);
-
-// useDesignCalls is the design calls of the App the reader is drawn in, or null outside App: a step's end reads the record
-// of the design whose step it was through them.
-export function useDesignCalls(): DesignCalls | null {
-  return useContext(designCallsContext);
-}
-
-// StepClock draws the running clock of the step a design's tool call started (round 8, section 4: "design_steelman
-// discovery · 3:12"): the step its result names, found in its design's record, timed from its start to the reader's now.
-// A step that has ended, one no record holds, or a reader with no now or no design calls draws nothing.
-function StepClock({ result }: { result: ConversationItem }): JSX.Element | null {
-  const calls = useContext(designCallsContext);
-  const now = useContext(readerNowContext);
-  const id = result.error ? "" : startedStepOf(result.text);
-  const held = id === "" || calls === null ? null : stepOfRecords(calls.records, id);
-  if (held === null || now === undefined || held.step.status !== "running") {
-    return null;
-  }
-  return <span class="end step-clock">{elapsed(now - Number(held.step.created))}</span>;
-}
-
-// stepClockOf is a tool call's line's tail: the StepClock of a design's call with a result, and nothing for any other.
-function stepClockOf(item: ConversationItem, result: ConversationItem | undefined): JSX.Element | undefined {
-  if (result === undefined || item.kind !== "tool" || designToolLine(item.tool, "") === null) {
-    return undefined;
-  }
-  return <StepClock result={result} />;
-}
-
-// runCallTail is a run's call's line's tail, as stepClockOf gives it.
-function runCallTail(call: RunCall): JSX.Element | undefined {
-  return stepClockOf(call.item, call.result);
-}
-
-// withDesignCalls draws children in the design calls given, which every reader among them reads. It is the one way App gives
-// its readers the calls, so a reader drawn elsewhere holds none.
-export function withDesignCalls(calls: DesignCalls, children: ComponentChildren): JSX.Element {
-  return <designCallsContext.Provider value={calls}>{children}</designCallsContext.Provider>;
-}
-
 // Reader draws one conversation: its items, the new rule before the first row newer than seenAt, a day rule before
 // the first row when its local day is not the day of now (unix seconds; a reader given no now draws no leading day
 // rule) and between two rows of different local days, the question's Ask after them, and the session's unfinished text
 // and thinking. A result is never a row: it folds under the call it answers, and a result whose call is not held is
 // hidden. Three or more tool calls in a row fold into one run line that opens to a line per call. A call still running,
 // with nothing but calls and results after it and no question drawn, carries the running rail and mark, and so does a
-// run that holds one. A call that creates an epic is never in a run: once its result is not an error, and the reader is
-// given epic calls, the epic's card draws in its place.
-// A prompt draws by its sender, with or without a step (DL-G3). An owner's prompt, and one with no sender, is YOU: a
-// YouBlock with its time. An event prompt is an EventBlock from the engine; an event whose text is an epic's event
-// block draws as the event's ring when the reader holds epic calls, and one whose text is a step's end draws as its
-// step card, with the step's facts and time. A cron prompt is an EventBlock labelled CRON. A brief, and an engine prompt
-// of round 0, is an EngineFold line. An engine prompt of round 1 or more is a CheckBlock of its round's checks, which
-// are the step's when the reader has a step. A prompt of any other sender draws no row.
+// run that holds one.
+// A prompt draws by its sender. An owner's prompt, and one with no sender, is YOU: a YouBlock with its time. A cron prompt is
+// an EventBlock labelled CRON, and a prompt of any other sender is an EventBlock from the engine.
 // A reply is a Reply, and unfinished text a live Reply with its caret; an unfinished thinking block is a ThinkingLine.
-// An agent_finished item is a TaskLine. An asked design item draws each question it names as a QuestionThread in the
-// conversation, read from its design's record through the design calls withDesignCalls gives, with the record's log lines
-// the thread holds; a question whose record has not loaded draws a loading line, and one whose record failed draws the
-// error. Any other design item draws one line, a DesignBlock: a rail and a mark by its kind, a label, what was done, more
-// after a middot, and a link to its design, its question or its contract (round 8, section 4). A tool call a design refused
-// because another conversation works it is followed by the line that says so. A kind the reader does not know draws no row.
+// An agent_finished item is a TaskLine. A kind the reader does not know draws no row.
 // The reader is its own scroll container: a conversation that replaces a null one opens at its bottom, pinned there. A
 // reader pinned to its bottom, within nearBottomPixels of it as the owner last scrolled, stays there: after a render
 // that draws items or live text, and whenever its own box or a row's box changes size, as the composer area above or
@@ -149,15 +69,13 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // With answered, its line draws after the item its answer named as newest, or after every item when that item is no
 // longer drawn, and a run of tool calls ends where the line falls. Items that arrive later draw after the line.
 // With find, every case-insensitive occurrence of its query is a mark in what the reader draws of a reply, a prompt, a
-// call's input and result, a notice, a compaction's summary, an agent-finished line, a step's brief, an epic's event
-// sentence, and live text. Background rows, contract lines, thinking, the Ask, sending rows, a move's line, the card of
-// an epic that was created, and the interrupted line are not searched. The current match, find.current's index in
+// call's input and result, a notice, a compaction's summary, an agent-finished line, and live text. Background rows,
+// thinking, the Ask, sending rows and the interrupted line are not searched. The current match, find.current's index in
 // find.matches, is the mark with class current: it is scrolled into view as it arrives, and the fold, call or run that
 // holds it opens. A fold opens when the current match moves into it, and the owner can close it; it opens again only
 // when the current match moves into it once more.
 // A background task the conversation's state holds draws no row: while it runs it is a line above the composer, and once it
-// ends it is the line the conversation holds where it ended (round 8, D1, section 4). A caller event the conversation holds
-// pending is not drawn: it draws as its card once its prompt arrives. After the items and live text the sending entries
+// ends it is the line the conversation holds where it ended. After the items and live text the sending entries
 // draw, each in a row of its own: a YOU block marked sending until its delivered receipt arrives, then a YOU block as
 // any row of the owner's. They are not items: they keep no key and no place in the scroll place, and a reader at its
 // bottom keeps it as a new row arrives.
@@ -176,15 +94,12 @@ export function Reader({
   asking = false,
   ask = null,
   answered,
-  step,
   onToggleOpen,
   onOlder,
   onNewest,
   register,
   sending = [],
   find,
-  epicCalls,
-  contractCalls,
   now,
   hint = "Say something below to begin.",
   trouble = noTrouble,
@@ -200,15 +115,12 @@ export function Reader({
   asking?: boolean; // whether an open question is drawn after the items, which ends the calls still running
   ask?: ComponentChildren; // the question's Ask, drawn after the items
   answered?: { after: string | null; line: ComponentChildren }; // the answered line, and the key of the item it follows
-  step?: EpicStep;
   onToggleOpen?: () => void;
   onOlder?: () => void;
   onNewest?: (atNewest: boolean) => void; // told each time the owner's scroll or a page changes whether the reader is pinned
   register?: (handle: ReaderHandle | null) => void; // gets the handle while mounted, and null once unmounted
   sending?: Sending[];
   find?: { query: string; matches: Match[]; current: number };
-  epicCalls?: EpicCalls;
-  contractCalls?: ContractCalls;
   hint?: string; // what an empty reader says in place of asking for something below
 }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
@@ -231,9 +143,6 @@ export function Reader({
         : conversationItems.findIndex((item) => item.kind !== "result" && item.kind !== "blocked" && Number(item.time) > seenAt),
     [conversationItems, seenAt],
   );
-  // A contract line draws in place of its call row, so while the reader holds contract calls the call is never folded
-  // into a run.
-  const contracted = contractCalls !== undefined;
   // The answered line falls after the item its answer named, so a run of tool calls ends there. Without a line the index
   // is -1, which ends no run.
   const answeredAt = answered === undefined ? -1 : answeredIndexOf(answered.after, keys);
@@ -244,8 +153,8 @@ export function Reader({
   const callsEnded = waiting || active === false || !!replying || !visibleTurn(conversation);
   const watching = active === true && !callsEnded;
   const groups = useMemo(
-    () => groupRows(conversationItems ?? [], newIndex, results, contracted, answeredAt, watching),
-    [conversationItems, newIndex, results, contracted, answeredAt, watching],
+    () => groupRows(conversationItems ?? [], newIndex, answeredAt, watching),
+    [conversationItems, newIndex, answeredAt, watching],
   );
   // The rows reach onToggleOpen through toggle, so the callback a row holds is the same function on every render, and a
   // caller's new callback does not make a row draw again. A row gets a toggle only when the caller passed one, since a
@@ -254,16 +163,6 @@ export function Reader({
   toggle.current = onToggleOpen;
   const toggleOpen = useCallback(() => toggle.current?.(), []);
   const rowToggle = onToggleOpen === undefined ? undefined : toggleOpen;
-  // The rows reach the epic calls through rowCalls, which carries the epics of the caller's calls and passes each call
-  // to the calls of the latest render. It is made again only when the epics change or the calls come or go, so a
-  // caller's new calls object over the same epics does not make a card or ring row draw again, while a new epics load
-  // does, and the card draws what it holds then.
-  const latestCalls = useRef(epicCalls);
-  latestCalls.current = epicCalls;
-  const rowCalls = useMemo(
-    () => (epicCalls === undefined ? undefined : callsAt(latestCalls, epicCalls)),
-    [epicCalls?.epics],
-  );
   // query is what the reader marks, and focus is the current match, when there is a query and a current one.
   const query = find?.query ?? "";
   const focus = find !== undefined && query !== "" && find.current >= 0 ? find.matches[find.current] : undefined;
@@ -543,7 +442,6 @@ export function Reader({
           detailed={detailed}
           calls={calls}
           query={query}
-          tailOf={runCallTail}
         />,
       );
       continue;
@@ -560,12 +458,9 @@ export function Reader({
         result={results.get(first)}
         running={running.has(first)}
         open={open && items[first].kind === "compaction"}
-        step={step}
         onToggleOpen={rowToggle}
         query={query}
         current={currentAt(first)}
-        epicCalls={group.epic ? rowCalls : undefined}
-        contractCalls={group.contract ? contractCalls : undefined}
       />,
     );
   }
@@ -684,12 +579,9 @@ interface ItemRowProps {
   result: ConversationItem | undefined;
   running: boolean;
   open: boolean;
-  step?: EpicStep;
   onToggleOpen?: () => void;
   query: string;
   current: number;
-  epicCalls?: EpicCalls;
-  contractCalls?: ContractCalls;
 }
 
 function ItemRow({
@@ -699,12 +591,9 @@ function ItemRow({
   result,
   running,
   open,
-  step,
   onToggleOpen,
   query,
   current,
-  epicCalls,
-  contractCalls,
 }: ItemRowProps) {
   // An item whose body draws nothing draws no row at all: no gutter time, and no owner's-turn gap.
   const body = itemBody({
@@ -712,20 +601,16 @@ function ItemRow({
     result,
     running,
     open,
-    step,
     onToggleOpen,
     query,
     current,
-    epicCalls,
-    contractCalls,
   });
   if (body === null) {
     return null;
   }
-  // Its row carries the owner-turn class, which sets the gap above it, unless the row is an epic's event ring.
-  const ringed = item.kind === "prompt" && epicCalls !== undefined && epicEventOf(item.text) !== null;
+  // The owner's row carries the owner-turn class, which sets the gap above it.
   return (
-    <div data-entry={entry} class={ownersTurn(item) && !ringed ? "t owner-turn" : "t"}>
+    <div data-entry={entry} class={ownersTurn(item) ? "t owner-turn" : "t"}>
       <span class="gut">{item.kind === "interrupted" ? "" : clock(item.time)}</span>
       <div class="body">{body}</div>
     </div>
@@ -736,8 +621,7 @@ function ItemRow({
 const MemoItemRow = memo(ItemRow, sameItemRow);
 
 // sameItemRow is whether new props draw the row the old ones drew: the same item, result, running and open state and
-// toggle, a step that reads the same, the same find query and current match, and the same epic calls when the row reads
-// them. An item or result is compared by its object, which the held items keep from one delta to the next.
+// toggle, and the same find query and current match. An item or result is compared by its object, which the held items keep from one delta to the next.
 function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
   return (
     previous.entry === next.entry &&
@@ -748,66 +632,7 @@ function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
     previous.open === next.open &&
     previous.onToggleOpen === next.onToggleOpen &&
     previous.query === next.query &&
-    previous.current === next.current &&
-    sameStep(previous.step, next.step) &&
-    previous.epicCalls === next.epicCalls &&
-    previous.contractCalls === next.contractCalls
-  );
-}
-
-// readsEpicCalls is whether a row of item draws from the epic calls: an event prompt whose text is an epic's event block,
-// which draws as the event's ring, or a step's end, which draws as a card that opens the step; or a call that creates an
-// epic, which draws its epic's card. Every other row reads nothing of them, so the calls it is given do not change it.
-function readsEpicCalls(item: ConversationItem): boolean {
-  if (item.kind === "prompt") {
-    return epicEventOf(item.text) !== null || (item.sender === "event" && stepEventOf(item.text) !== null);
-  }
-  return (item.kind === "tool" || item.kind === "question") && item.epic !== "";
-}
-
-// readsContractCalls is whether a row of item draws from the contract calls: a tool call that writes a contract, which
-// draws its contract line in place of its call row when the result is not an error, and a design's record, whose link may
-// open a contract the list holds.
-function readsContractCalls(item: ConversationItem): boolean {
-  return (item.kind === "tool" && item.contract !== "") || item.kind === "design";
-}
-
-// drawsContractLine is whether a tool call draws its contract's line in place of its call row: it writes a contract and
-// its result is not an error. The reader draws the line only while it holds contract calls.
-function drawsContractLine(item: ConversationItem, result: ConversationItem | undefined): boolean {
-  return item.contract !== "" && result !== undefined && !result.error;
-}
-
-// callsAt makes epic calls over the epics of made that pass each call to the calls latest holds when the call is made,
-// or to made once latest holds none. A row holding them reaches the caller's latest calls without drawing again.
-function callsAt(latest: { current: EpicCalls | undefined }, made: EpicCalls): EpicCalls {
-  const current = (): EpicCalls => latest.current ?? made;
-  return {
-    get: (id) => current().get(id),
-    answer: (id, question, choice, text) => current().answer(id, question, choice, text),
-    openEpic: (id) => current().openEpic(id),
-    openStep: (epic, step) => current().openStep(epic, step),
-    stepResult: (id) => current().stepResult(id),
-    sessionTitle: (session) => current().sessionTitle?.(session),
-    get now() {
-      return current().now;
-    },
-    epics: made.epics,
-  };
-}
-
-// sameStep is whether two steps read the same to a row: both absent, or both present with checks that match in order by
-// name, round and ok. A row reads nothing else of a step, so a step rebuilt with the same checks is the same step.
-function sameStep(previous: EpicStep | undefined, next: EpicStep | undefined): boolean {
-  if (previous === undefined || next === undefined) {
-    return previous === next;
-  }
-  return (
-    previous.checks.length === next.checks.length &&
-    previous.checks.every((check, index) => {
-      const other = next.checks[index];
-      return other !== undefined && check.name === other.name && check.round === other.round && check.ok === other.ok;
-    })
+    previous.current === next.current
   );
 }
 
@@ -834,69 +659,20 @@ function itemBody({
   result,
   running,
   open,
-  step,
   onToggleOpen,
   query,
   current,
-  epicCalls,
-  contractCalls,
 }: {
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
   open: boolean;
-  step?: EpicStep;
   onToggleOpen?: () => void;
   query: string;
   current: number;
-  epicCalls?: EpicCalls;
-  contractCalls?: ContractCalls;
 }): JSX.Element | null {
   switch (item.kind) {
-    case "prompt": {
-      if (item.sender === "event") {
-        const stepEnd = stepEventOf(item.text);
-        if (stepEnd !== null) {
-            return (
-            <StepCard
-              event={stepEnd}
-              facts={item.stepFacts}
-              time={item.time}
-              calls={epicCalls}
-              query={query}
-              current={current}
-            />
-          );
-        }
-      }
-      if (item.sender === "cron") {
-        return <EventBlock text={item.text} time={item.time} cron query={query} current={current} />;
-      }
-      if (epicCalls !== undefined) {
-        const event = epicEventOf(item.text);
-        if (event !== null) {
-          return <EventRing event={event} calls={epicCalls} query={query} current={current} />;
-        }
-      }
-      if (item.sender === "event") {
-        return <EventBlock text={item.text} time={item.time} query={query} current={current} />;
-      }
-      if (foldsAsEngine(item)) {
-        return <EngineFold item={item} query={query} current={current} />;
-      }
-      if (item.sender === "engine") {
-        // A send-back of round 1 or more draws its round's checks: the step's, when the reader has a step, else none.
-        return (
-          <CheckBlock
-            text={item.text}
-            round={item.round}
-            checks={step?.checks ?? []}
-            time={item.time}
-            query={query}
-            current={current}
-          />
-        );
-      }
+    case "prompt":
       if (ownersTurn(item)) {
         return (
           <YouBlock
@@ -908,41 +684,12 @@ function itemBody({
           />
         );
       }
-      return null;
-    }
+      return (
+        <EventBlock text={item.text} time={item.time} cron={item.sender === "cron"} query={query} current={current} />
+      );
     case "tool":
-    case "question": {
-      // An epic call whose result is not an error draws its epic's card in place of its row, when the reader holds
-      // epic calls.
-      if (item.epic !== "" && epicCalls !== undefined && result !== undefined && !result.error) {
-        return <EpicWidget epic={item.epic} calls={epicCalls} />;
-      }
-      // A tool call that writes a contract draws the contract's line in place of its row, when the reader holds
-      // contract calls.
-      if (contractCalls !== undefined && drawsContractLine(item, result)) {
-        return (
-          <ContractBlock
-            id={item.contract}
-            contract={contractCalls.contracts.find((contract) => contract.id === item.contract)}
-            onOpen={contractCalls.onOpen}
-          />
-        );
-      }
-      // A write to a design that another conversation works is refused: its line is followed by the line that says so
-      // (round 8, section 4).
-      const refused = refusedDesignOf(result);
-      const line = (
-        <ToolLine item={item} result={result} running={running} query={query} current={current} tail={stepClockOf(item, result)} />
-      );
-      return refused === "" ? (
-        line
-      ) : (
-        <>
-          {line}
-          <RecordLine look={refusedLook(refused)} contractCalls={contractCalls} />
-        </>
-      );
-    }
+    case "question":
+      return <ToolLine item={item} result={result} running={running} query={query} current={current} />;
     case "notice":
       return <NoticeLine item={item} query={query} current={current} />;
     case "compaction":
@@ -955,101 +702,9 @@ function itemBody({
       return <Reply text={item.text} query={query} current={current} />;
     case "agent_finished":
       return <TaskLine {...agentFinishedTask(item)} query={query} current={current} />;
-    case "design": {
-      if (item.design?.what === "asked") {
-        const questions = questionIdsOf(item.design.ids);
-        return questions.length === 0 ? null : <AskedQuestions design={item.design.design} questions={questions} />;
-      }
-      return item.design === undefined ? null : <DesignRecordLine item={item} contractCalls={contractCalls} />;
-    }
     default:
       return null;
   }
-}
-
-// AskedQuestions draws each question an asked design item names as its own thread, with the box and Accept the design page
-// draws, read from the design's record and given the log lines that name it. Where the design calls open a design, each
-// thread's head links "also in the design", which holds the design open at the question's own thread (round 8, the
-// question threads). In each question's place it draws the loading line while the record has not loaded, the record's error
-// when its read failed, and the line that says so when the record holds no stage or no such question. None of these is a
-// stand-in for the question.
-function AskedQuestions({ design, questions }: { design: string; questions: bigint[] }): JSX.Element {
-  const calls = useContext(designCallsContext);
-  const record = calls?.records.get(design);
-  const openDesign = calls?.openDesign;
-  return (
-    <>
-      {questions.map((id) => {
-        const key = String(id);
-        if (calls === null || record === undefined) {
-          return <p key={key} class="inote">the design is loading</p>;
-        }
-        if (record.error !== "") {
-          return <p key={key} class="inote error" role="alert">{record.error}</p>;
-        }
-        if (record.get === null) {
-          return <p key={key} class="inote">the design is loading</p>;
-        }
-        const stage = record.get.stage;
-        if (stage === undefined) {
-          return <p key={key} class="inote">the stage record is unavailable</p>;
-        }
-        const question = stage.questions.find((candidate) => candidate.id === id);
-        if (question === undefined) {
-          return <p key={key} class="inote">{`Q${id} is not in the design's record`}</p>;
-        }
-        return (
-          <QuestionThread
-            key={key}
-            question={question}
-            lines={record.get.log.filter((line) => line.ids.includes(`Q${id}`))}
-            place="conversation"
-            onAnswer={(answer) => calls.answer(design, id, answer)}
-            onOther={openDesign === undefined ? undefined : () => openDesign(design, `Q${id}`)}
-          />
-        );
-      })}
-    </>
-  );
-}
-
-// questionIdsOf returns the number each Q<n> id names, in order. An id of any other form names no question.
-function questionIdsOf(ids: string[]): bigint[] {
-  const questions: bigint[] = [];
-  for (const id of ids) {
-    const digits = /^Q(\d+)$/.exec(id)?.[1];
-    if (digits !== undefined) {
-      questions.push(BigInt(digits));
-    }
-  }
-  return questions;
-}
-
-// DesignRecordLine draws a design item that is not a question's asking as its DesignBlock (round 8, section 4), read with its
-// design's record when the design calls hold it.
-function DesignRecordLine({ item, contractCalls }: { item: ConversationItem; contractCalls?: ContractCalls }): JSX.Element {
-  const calls = useContext(designCallsContext);
-  const record = calls?.records.get(item.design?.design ?? "")?.get ?? undefined;
-  return <RecordLine look={recordLook(item, record)} contractCalls={contractCalls} />;
-}
-
-// RecordLine draws a record's line, its link opening what it names: a design, through the design calls, with the anchor of
-// a question on its page; and a contract the list holds through the contract calls, or else its design. With neither call
-// held the link opens nothing.
-function RecordLine({ look, contractCalls }: { look: RecordLook; contractCalls?: ContractCalls }): JSX.Element {
-  const calls = useContext(designCallsContext);
-  const openDesign = calls?.openDesign;
-  const open = (link: RecordLink) => {
-    if (link.kind === "contract") {
-      if (contractCalls !== undefined && contractCalls.contracts.some((contract) => contract.id === link.id)) {
-        contractCalls.onOpen(link.id);
-      }
-      return;
-    }
-    openDesign?.(link.design, link.anchor);
-  };
-  const opens = openDesign !== undefined || (look.link.kind === "contract" && contractCalls !== undefined);
-  return <DesignBlock look={look} onOpen={opens ? open : undefined} />;
 }
 
 // Detailed view retains the long-call telemetry, including total wait, blocked
@@ -1071,12 +726,6 @@ export function BlockedLine({ item }: { item: ConversationItem }): JSX.Element {
 // carries the owner-turn class, and its body draws as a YouBlock.
 function ownersTurn(item: ConversationItem): boolean {
   return item.kind === "prompt" && (item.sender === "owner" || item.sender === "");
-}
-
-// foldsAsEngine is whether a prompt draws as an EngineFold line, with or without a step: a brief, or an engine prompt of
-// round 0.
-function foldsAsEngine(item: ConversationItem): boolean {
-  return item.kind === "prompt" && (item.sender === "brief" || (item.sender === "engine" && item.round === 0));
 }
 
 // MemoToolRun draws a ToolRun again only when its find query or its calls change: sameCalls compares them by content.
@@ -1177,8 +826,6 @@ function visibleTurn(conversation: Conversation | null): boolean {
 }
 
 interface Group {
-  epic?: boolean;
-  contract?: boolean;
   indices: number[];
   title?: string;
   progress?: string;
@@ -1191,8 +838,6 @@ interface Group {
 function groupRows(
   items: ConversationItem[],
   newIndex: number,
-  results: Map<number, ConversationItem>,
-  contracted: boolean,
   answeredAt: number,
   watching: boolean,
 ): Group[] {
@@ -1213,11 +858,6 @@ function groupRows(
     }
     run = [];
   };
-  const foldable = (item: ConversationItem, index: number) =>
-    item.kind === "tool" &&
-    item.epic === "" &&
-    !(contracted && drawsContractLine(item, results.get(index))) &&
-    refusedDesignOf(results.get(index)) === "";
   items.forEach((item, index) => {
     // The answered line falls after the item at answeredAt, so the run that holds it ends there, before any result.
     if (index === answeredAt + 1) {
@@ -1226,14 +866,14 @@ function groupRows(
     if (item.kind === "result") {
       return;
     }
-    const folds = foldable(item, index);
+    const folds = item.kind === "tool";
     if (index === newIndex || !folds) {
       endRun();
     }
     if (folds) {
       run.push(index);
     } else {
-      rows.push({ indices: [index], epic: readsEpicCalls(item), contract: readsContractCalls(item) });
+      rows.push({ indices: [index] });
     }
   });
   endRun(watching);

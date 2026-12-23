@@ -1,7 +1,6 @@
 import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-import { EpicMark } from "./epicmark";
 import type { InAppNotice } from "./gen/orrery/v1/notice_pb";
 import { Icon, StateGlyph } from "./glyphs";
 import type { Row } from "./rows";
@@ -79,8 +78,8 @@ interface NoticeStackProps {
 }
 
 // NoticeStack shows the notices as a stack of two-line rows under the page's title row: the first three that are still on
-// it, then an "N more in Notices" link for the rest, which calls onMore. A row's act (Open the conversation, Answer, Read or
-// Open) calls onOpen with its notice, and a row's Bring it back calls onBringBack with the row it takes, leaving the notice on
+// it, then an "N more in Notices" link for the rest, which calls onMore. A row's act (Open the conversation or Open) calls
+// onOpen with its notice, and a row's Bring it back calls onBringBack with the row it takes, leaving the notice on
 // the stack. A refused Bring it back shows the reason it resolves on that row. Its Dismiss calls onRead and drops the row at
 // once. A row
 // also leaves the stack noticeLifetimeMillis after it first shows, and nothing is told of that. Each row's clock starts
@@ -223,11 +222,9 @@ export function NoticeStack({
   );
 }
 
-// NoticeLeadMark draws a notice's lead: its epic's mark at 24, its session's or pane's state glyph, or its icon.
+// NoticeLeadMark draws a notice's lead: its session's or pane's state glyph, or its icon.
 function NoticeLeadMark({ lead }: { lead: NoticeLead }): JSX.Element {
   switch (lead.kind) {
-    case "mark":
-      return <EpicMark detail={lead.detail} size={24} />;
     case "glyph":
       return <StateGlyph state={lead.state} />;
     case "icon":
@@ -250,10 +247,10 @@ interface NoticeProps {
   onClick?: () => void;
 }
 
-// Notice draws one notice in two lines, as round 6 draws it with round 8's tones. The first line is its lead, its
+// Notice draws one notice in two lines. The first line is its lead, its
 // directory in the place colour and its words, then its age. The second is the body's first line, since a body may hold
-// several lines. Its rail and its lead take its head's tone (attention while it waits on the owner, ok, bad, live), which
-// data-tone names. A stack row is a status block with its act when it has one (Open the conversation, Answer, Read or
+// several lines. Its rail and its lead take its head's tone (attention while it waits on the owner, bad, live), which
+// data-tone names. A stack row is a status block with its act when it has one (Open the conversation or
 // Open), primary while the notice is attention; a quiet Bring it back when it has onBringBack; and a quiet Dismiss, which
 // takes it off the stack. A refusal of that Bring it back is drawn as a line under the body. A flat row is one button,
 // marked unread while it is unread, and holds no control.

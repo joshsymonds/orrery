@@ -1,7 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { type SendOutcome, isReceiptFailure } from "./actions";
-import { aboutMessage } from "./contracts";
 import type { JSX, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
@@ -17,14 +16,12 @@ import {
   stateLine,
   trayLabel,
   trayWhy,
-  waitsLine,
 } from "./dockwords";
 import { useFlash } from "./flash";
 import { type MessageReceipt, ReceiptState } from "./gen/orrery/v1/inbox_pb";
 import type {
   ConversationItem,
   HostEntry,
-  PendingEvent,
   QueuedMessage,
   WaitingMessage,
 } from "./gen/orrery/v1/orrery_pb";
@@ -38,10 +35,6 @@ import { ReplyText } from "./text";
 
 // deskQuery holds at a desk width. Narrower than it, the dock says its short queue prompt.
 const deskQuery = "(min-width: 760px)";
-
-// noEvents is what a dock holds when it is given no pending events. One array serves every render, so the waits line
-// stays cleared after a send until the page passes a new list.
-const noEvents: PendingEvent[] = [];
 
 // A message this dock sent while its conversation was working. It stays in the tray until the conversation's items hold
 // its prompt, it leaves the session queue after it was in it (wasQueued), the turn ends or its send fails.
@@ -72,17 +65,8 @@ function settleLocal(entries: LocalQueued[], items: ConversationItem[], queue: Q
 // Claude had already taken the message in, failed when the call was refused.
 type WithdrawOutcome = "took" | "failed";
 
-// pendingKey names a set of pending events by each one's id and wait, so the same events carried by a later state read
-// as unchanged.
-function pendingKey(pending: readonly PendingEvent[]): string {
-  return pending.map((event) => `${event.id}:${event.waits}`).join("|");
-}
-
-// lineIcons are the drawings of the icons the dock's lines lead with, from the round-6 wireframe's icons.js: the bell of
-// the waits line, the chat of the about line and the warning of an error note.
+// lineIcons are the drawings of the icons the dock's lines lead with: the warning of an error note.
 const lineIcons = {
-  bell: "M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 13.5a1.5 1.5 0 0 0 3 0",
-  chat: "M3 3h10v7H8l-3 3v-3H3z",
   warn: "M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3",
 } as const;
 
@@ -113,10 +97,6 @@ export interface DockHandle {
 // is followed through settled: its delivered receipt calls onDelivered, and a failed one calls onUnsent and puts the
 // draft back in the box with the refused line, leaving no id for the next send of that text to reuse.
 //
-// With stepCalls the dock is a step's box: its send nudges the step, its Interrupt holds it, and More opens the
-// question Stop {label}? before Stop calls the step's stop. A nudge keeps its draft when it fails, and its outcome
-// shows on the line under the box as the step's own words.
-//
 // The tray draws under the state line, under one head that counts its rows, oldest first: the conversation's waiting
 // messages, then the session's queued messages, then the messages this dock sent while the conversation was working,
 // except those the session queue carries under their prompt id, then the session's discarded messages. A row's words
@@ -124,8 +104,7 @@ export interface DockHandle {
 // note when Claude had already taken it in or the take back was refused. A discarded message is marked not delivered
 // and carries a put back. The head says what the rows will do, and carries Take all back for a pane and Send now for a
 // working session that has an interrupt: Send now interrupts the turn and says each cancelled text again, and the texts
-// it could not say go back into the box. The waits line counts the pending events that wait on the owner, and the about
-// line says what the message is about until Not about this clears it.
+// it could not say go back into the box.
 export function Dock(props: {
   desktop?: ViewContext;
   facts: DockFacts; // the row's facts, which the state line and the placeholder read
@@ -133,8 +112,8 @@ export function Dock(props: {
   intent?: string;
   now: number; // unix seconds, for the state line's ages and clocks
   session?: { id: string; says: Outbox["says"] };
-  send: (text: string, promptId: string, draft?: SayDraft) => Promise<SendOutcome | void>; // a step's nudge resolves nothing
-  host?: string; // the row's host, named by a queued send's note and a refused Say's line; none for a step
+  send: (text: string, promptId: string, draft?: SayDraft) => Promise<SendOutcome>;
+  host?: string; // the row's host, named by a queued send's note and a refused Say's line
   hostEntry?: HostEntry; // the row's host as the page holds it, judged offline at now or not
   pull: (() => Promise<string>) | null; // null: no pull for this row (sessions)
   newPromptId: () => string;
@@ -151,11 +130,6 @@ export function Dock(props: {
   onInterrupt?: () => void; // the state line's Interrupt: the row's Escape path; no Interrupt control when absent
   interrupt?: () => Promise<string[]>; // Send now's interrupt, resolving the texts it cancelled; no Send now when absent
   resume?: () => Promise<void>; // the state line's Resume on a cut-off session; no Resume control when absent
-  pending?: PendingEvent[]; // the session's pending events, for the waits line
-  about?: string; // what the message is about; no about line when absent
-  aboutId?: string; // the name of what the message is about, such as office-alerts R4: the row with its contract, in bold before the words
-  onClearAbout?: () => void; // Not about this: the about line is cleared, and this is called
-  stepCalls?: { hold: () => Promise<void>; stop: () => Promise<void> }; // a step's hold and stop; its send nudges it
 }): JSX.Element {
   const {
     facts,
@@ -178,17 +152,12 @@ export function Dock(props: {
     onInterrupt,
     interrupt,
     resume,
-    pending = noEvents,
-    about,
-    aboutId,
-    onClearAbout,
-    stepCalls,
   } = props;
   const { state } = facts;
   const line = stateLine(facts, now);
   // While reading history the dock remains in view. Keep the operation's
   // intent and clock there, leaving the interrupt control in its usual place.
-  if (line.tone === "working" && facts.kind !== "step") {
+  if (line.tone === "working") {
     if (props.intent && (props.reading || facts.tool)) {
       line.tool = "";
       line.what = props.reading ? props.intent : "";
@@ -231,19 +200,10 @@ export function Dock(props: {
   const [outcomes, setOutcomes] = useState<Map<string, WithdrawOutcome>>(() => new Map());
   // The prompt ids of the discarded messages put back in the box, whose rows are hidden for the dock's life.
   const [putBackIds, setPutBackIds] = useState<string[]>([]);
-  // The pending events, by id and wait, that the last successful send left the waits line hidden for. It is drawn again
-  // once the pending events differ from them, and not when a later state carries the same ones again.
-  const [waitsCleared, setWaitsCleared] = useState<string | null>(null);
   // Whether a Send now is in flight: its control is spent until it settles, so a second press interrupts nothing.
   const [sendingNow, setSendingNow] = useState(false);
   const sendNowInFlight = useRef(false);
-  // The about text Not about this cleared. The about line is drawn again only for a different about.
-  const [aboutCleared, setAboutCleared] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
-  // Whether a step's Stop question is open: its More pressed, and not yet confirmed or kept.
-  const [stopOpen, setStopOpen] = useState(false);
-  // The text of a step's nudge whose outcome is not known. Enter does not send it again until the text changes.
-  const unknownText = useRef<string | null>(null);
   const inFlight = useRef(false);
   const retryable = useRef<SentText | null>(null);
   const accepted = useRef(new Map<string, string>());
@@ -336,70 +296,13 @@ export function Dock(props: {
     unsentLine(failure);
   }
 
-  // clearLines drops the outcome lines a new call draws over.
-  function clearLines(): void {
-    setError("");
-    setNote("");
-  }
-
-  // stepFailed shows a step call's failure: a refusal with its message, and any other failure as its unknown line.
-  function stepFailed(failure: unknown, refused: string, unknownLine: string): void {
-    const outcome = outcomeOf(failure);
-    setError(outcome.outcome === "refused" ? `${refused}: ${outcome.message}` : unknownLine);
-  }
-
-  // nudgeStep sends a step's text as a nudge, once. A refused nudge keeps the draft. A nudge whose outcome is unknown
-  // keeps it too, and Enter sends that text no more until it changes.
-  async function nudgeStep(): Promise<void> {
-    const sent = draft.current;
-    if (inFlight.current || sent.trim() === "" || sent === unknownText.current) {
-      return;
-    }
-    inFlight.current = true;
-    clearLines();
-    try {
-      await send(sent, newPromptId());
-      unknownText.current = null;
-      // Text typed while the nudge was in flight stays in the box.
-      setText((current) => (current === sent ? "" : current));
-      setNote("nudge landed");
-    } catch (failure) {
-      unknownText.current = outcomeOf(failure).outcome === "unknown" ? sent : null;
-      stepFailed(failure, "nudge refused", "nudge not known: it may have landed; nothing was resent");
-    } finally {
-      inFlight.current = false;
-    }
-  }
-
-  // holdStep holds a step and shows its landed line, or its failure.
-  async function holdStep(hold: () => Promise<void>): Promise<void> {
-    clearLines();
-    try {
-      await hold();
-      setNote("interrupt landed");
-    } catch (failure) {
-      stepFailed(failure, "interrupt refused", "interrupt not known");
-    }
-  }
-
-  // stopStep closes the Stop question and stops a step, showing its stopped line, or its failure.
-  async function stopStep(stop: () => Promise<void>): Promise<void> {
-    setStopOpen(false);
-    clearLines();
-    try {
-      await stop();
-      setNote("stopped");
-    } catch (failure) {
-      stepFailed(failure, "stop refused", "stop not known");
-    }
-  }
-
   // An unanswered Send can still land. Only its own receipt, prompt or
   // queue entry confirms it. An edit detaches the draft from that id.
   function confirm(id: string, delivered: boolean) {
     if (!mounted.current || retryable.current?.promptId !== id) return;
     forgetRetry();
-    clearLines();
+    setError("");
+    setNote("");
     if (delivered) setText("");
     else setError(dockLines.sendRefused);
   }
@@ -449,14 +352,13 @@ export function Dock(props: {
         // Leave its entry alone when the box already holds a recovered draft.
         if (retryable.current) continue;
         const saved = draft.current;
-        const text = say.digest ? say.text + saved : say.text;
+        const text = say.digest ? saved : say.text;
         if (say.digest && (await draftDigest(text)) !== say.digest) {
           session.says.forget(say.id);
           continue;
         }
         if (!mounted.current || saved !== draft.current) return;
-        // Show the full wire text, including any About prefix. Leave the
-        // underlying pane draft intact until the owner edits or sends it.
+        // Leave the underlying pane draft intact until the owner edits or sends it.
         draft.current = text;
         redraw((n) => n + 1);
         retryable.current = { text, promptId: say.id };
@@ -473,55 +375,44 @@ export function Dock(props: {
 
   async function submit(): Promise<void> {
     if (!mounted.current || (desktop && !selected(desktop))) return;
-    if (stepCalls !== undefined) {
-      await nudgeStep();
-      return;
-    }
     const sent = draft.current;
     if (inFlight.current || sent.trim() === "") {
       return;
     }
     flash();
-    // The message sent: the draft, led by the About while one is shown, so what is recorded as sending, what is drawn
-    // above the box and what is sent are the same text.
-    const message =
-      shownAbout !== null && aboutId !== undefined ? aboutMessage({ id: aboutId, text: shownAbout }, sent) : sent;
     inFlight.current = true;
     let retry: SayDraft | undefined;
     if (session && desktop) {
-      const [digest] = await Promise.all([draftDigest(message), desktop.flushDraft?.(), restoring.current]);
+      const [digest] = await Promise.all([draftDigest(sent), desktop.flushDraft?.(), restoring.current]);
       if (!mounted.current || draft.current !== sent) {
         inFlight.current = false;
         return;
       }
-      const previous = retryable.current && session.says.read(retryable.current.promptId);
-      const prefix = previous && previous.digest === digest ? previous.text : message.slice(0, -sent.length);
-      retry = { pane: desktop.pane.id, text: prefix, digest };
+      retry = { pane: desktop.pane.id, text: "", digest };
     } else if (session) {
-      retry = { pane: "", text: message };
+      retry = { pane: "", text: sent };
     }
-    if (retryable.current?.text !== message) forgetRetry();
-    const checking = [...accepted.current].find(([, text]) => text === message)?.[0];
+    if (retryable.current?.text !== sent) forgetRetry();
+    const checking = [...accepted.current].find(([, text]) => text === sent)?.[0];
     const promptId = retryable.current?.promptId ?? checking ?? newPromptId();
-    if (!checking) retryable.current = { text: message, promptId };
+    if (!checking) retryable.current = { text: sent, promptId };
     setError("");
     setNote("");
     desktop?.onDelivery({ phase: "sending", promptId });
-    if (!checking) onSending?.({ text: message, promptId });
+    if (!checking) onSending?.({ text: sent, promptId });
     if (!checking && state === "working") {
-      setLocal((current) => [...current, { promptId, text: message, wasQueued: false }]);
+      setLocal((current) => [...current, { promptId, text: sent, wasQueued: false }]);
     }
     try {
-      const outcome = await send(message, promptId, retry);
-      if (outcome) desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
+      const outcome = await send(sent, promptId, retry);
+      desktop?.onDelivery({ phase: "accepted", promptId, receipt: outcome }, sent);
       retryable.current = null;
-      setWaitsCleared(pendingKey(pending));
       // Text typed while the send was in flight stays in the box.
       setText((current) => (current === sent ? "" : current));
-      if (outcome !== undefined && outcome.queued && host !== undefined) {
+      if (outcome.queued && host !== undefined) {
         setNote(dockLines.sendQueued(host));
       }
-      if (!checking) follow(promptId, sent, message);
+      if (!checking) follow(promptId, sent);
     } catch (failure) {
       // A failed receipt leaves no id to reuse, so the next send of the text mints a new one. A send that got no answer
       // keeps its id, so its repeat carries the same message.
@@ -544,11 +435,11 @@ export function Dock(props: {
   // message away, puts its draft back in the box after any text typed since, and shows the refused line. A failed one
   // after the dock is gone leaves the message as it is, since no box is left to take its text. Nothing is followed
   // without settled.
-  function follow(promptId: string, original: string, message = original): void {
+  function follow(promptId: string, original: string): void {
     if (settled === undefined) {
       return;
     }
-    if (session) accepted.current.set(promptId, message);
+    if (session) accepted.current.set(promptId, original);
     void settled(promptId).then((receipt) => {
       accepted.current.delete(promptId);
       if (receipt.state === ReceiptState.DELIVERED) {
@@ -700,14 +591,6 @@ export function Dock(props: {
     ...undelivered.map(() => ({ waits: "", cancelled: true })),
   ];
   const trayKind = facts.kind === "session" ? "session" : "pane";
-  // The waits line is drawn until a send resolves, and again once the pending events change.
-  const waits = waitsCleared === pendingKey(pending) ? "" : waitsLine(pending, facts.putOff);
-  const shownAbout = about !== undefined && about !== aboutCleared ? about : null;
-  // An about taken away forgets what Not about this cleared, so the same about given again is drawn again.
-  if (about === undefined && aboutCleared !== null) {
-    setAboutCleared(null);
-  }
-
   // trayRow draws one row: its label when it is cancelled, its text, its control and its note, when it has them.
   const trayRow = (key: string, rowText: string, cancelled: boolean, control: JSX.Element | null, rowNote: string) => (
     <div key={key} class={cancelled ? "tray-row you cancelled" : "tray-row you"}>
@@ -734,43 +617,15 @@ export function Dock(props: {
           )}
           {line.clock !== "" && <span class="clock">{line.clock}</span>}
           <span class="end">
-            {!stopOpen && line.control === "interrupt" && (stepCalls !== undefined || onInterrupt !== undefined) && (
-              <Ctl
-                label="Interrupt"
-                icon="stop"
-                tone="bad"
-                kbd={stepCalls === undefined ? "esc" : undefined}
-                onClick={stepCalls === undefined ? onInterrupt : () => void holdStep(stepCalls.hold)}
-              />
+            {line.control === "interrupt" && onInterrupt !== undefined && (
+              <Ctl label="Interrupt" icon="stop" tone="bad" kbd="esc" onClick={onInterrupt} />
             )}
             {line.control === "interrupting" && <Ctl label="Interrupting…" disabled />}
             {line.control === "resume" && resume !== undefined && (
               <Ctl label="Resume" icon="play" tone="go" onClick={() => void resumeRow(resume)} />
             )}
-            {stepCalls !== undefined && stopOpen && (
-              <span class="confirm">
-                <span>{`Stop ${facts.name}?`}</span>
-                <Ctl label={`Stop ${facts.name}`} tone="bad" onClick={() => void stopStep(stepCalls.stop)} />
-                <Ctl label="Keep it running" onClick={() => setStopOpen(false)} />
-              </span>
-            )}
-            {stepCalls !== undefined && !stopOpen && (
-              <Ctl
-                only
-                label="Stop this step…"
-                icon="more"
-                expanded={stopOpen}
-                onClick={() => setStopOpen((open) => !open)}
-              />
-            )}
           </span>
         </div>
-        {waits !== "" && (
-          <div class="dock-waits">
-            <LineIcon name="bell" />
-            <span>{waits}</span>
-          </div>
-        )}
         {drawn.length > 0 && (
           <div class="tray">
             <div class="tray-head">
@@ -816,31 +671,6 @@ export function Dock(props: {
                 "",
               ),
             )}
-          </div>
-        )}
-        {shownAbout !== null && (
-          <div class="quote">
-            <LineIcon name="chat" />
-            <span class="text">
-              {"about "}
-              {aboutId !== undefined && (
-                <>
-                  <b class="about-row">{aboutId}</b>
-                  {" · "}
-                </>
-              )}
-              {shownAbout}
-            </span>
-            <Ctl
-              only
-              label="Not about this"
-              icon="close"
-              onClick={() => {
-                forgetRetry();
-                setAboutCleared(shownAbout);
-                onClearAbout?.();
-              }}
-            />
           </div>
         )}
         <div class="dock-input">
