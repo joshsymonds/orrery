@@ -305,10 +305,13 @@ message ReadStepCheckResponse {
 
 // ListStepsRequest asks for the steps the calling session started. The call's caller headers name that session.
 message ListStepsRequest {
-  reserved 1 to 4;
+  reserved 1, 2, 4;
+
+  // The inbox asks for running steps to determine which conversations are busy.
+  bool running = 3;
 }
 
-// ListStepsResponse carries the caller's steps, oldest first.
+// ListStepsResponse carries the matching steps, oldest first.
 message ListStepsResponse {
   reserved 2;
 

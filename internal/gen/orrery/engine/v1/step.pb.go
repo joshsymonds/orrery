@@ -1124,7 +1124,9 @@ func (x *ReadStepCheckResponse) GetDetail() string {
 
 // ListStepsRequest asks for the steps the calling session started. The call's caller headers name that session.
 type ListStepsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The inbox asks for running steps to determine which conversations are busy.
+	Running       bool `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1159,7 +1161,14 @@ func (*ListStepsRequest) Descriptor() ([]byte, []int) {
 	return file_orrery_engine_v1_step_proto_rawDescGZIP(), []int{13}
 }
 
-// ListStepsResponse carries the caller's steps, oldest first.
+func (x *ListStepsRequest) GetRunning() bool {
+	if x != nil {
+		return x.Running
+	}
+	return false
+}
+
+// ListStepsResponse carries the matching steps, oldest first.
 type ListStepsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The caller's steps.
@@ -1629,8 +1638,9 @@ const file_orrery_engine_v1_step_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x03 \x01(\bR\x02ok\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detailJ\x04\b\x05\x10\n" +
-	"\"\x18\n" +
-	"\x10ListStepsRequestJ\x04\b\x01\x10\x05\"G\n" +
+	"\">\n" +
+	"\x10ListStepsRequest\x12\x18\n" +
+	"\arunning\x18\x03 \x01(\bR\arunningJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x04\x10\x05\"G\n" +
 	"\x11ListStepsResponse\x12,\n" +
 	"\x05steps\x18\x01 \x03(\v2\x16.orrery.engine.v1.StepR\x05stepsJ\x04\b\x02\x10\x03\"!\n" +
 	"\x0fHoldStepRequest\x12\x0e\n" +

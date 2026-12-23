@@ -78,6 +78,7 @@ type StepStore interface {
 	StepWorked(ctx context.Context, id string) (bool, error)
 	StepRateLimit(ctx context.Context, id string) (store.RateLimit, bool, error)
 	OpenWork(ctx context.Context, session string) ([]store.PendingWork, error)
+	RunningStepListings(ctx context.Context) ([]store.StepListing, error)
 	CallerStepListings(ctx context.Context, caller string) ([]store.StepListing, error)
 	CallerSession(ctx context.Context, caller store.Caller) (string, bool, error)
 }
@@ -479,6 +480,15 @@ func (s *Steps) Status(ctx context.Context, id string) (store.StepRow, error) {
 		return store.StepRow{}, fmt.Errorf("read step %s: %w", id, err)
 	}
 	return row, nil
+}
+
+// RunningListings returns the listings of the steps that have not ended, oldest first. It reads no ended step's row.
+func (s *Steps) RunningListings(ctx context.Context) ([]store.StepListing, error) {
+	listings, err := s.store.RunningStepListings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list running step listings: %w", err)
+	}
+	return listings, nil
 }
 
 // runLoop runs run in its own goroutine under a context derived from ctx's values, not its cancellation, so the loop

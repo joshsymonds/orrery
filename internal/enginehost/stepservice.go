@@ -24,6 +24,7 @@ type StepCommands interface {
 	Start(ctx context.Context, start StepStart) (string, error)
 	Stop(ctx context.Context, id string) error
 	Status(ctx context.Context, id string) (store.StepRow, error)
+	RunningListings(ctx context.Context) ([]store.StepListing, error)
 	CallerListings(ctx context.Context, caller store.Caller) ([]store.StepListing, error)
 	Hold(ctx context.Context, id string) error
 	Held(id string) bool
@@ -198,8 +199,7 @@ func (s *stepService) ReadStepCheck(
 	return connect.NewResponse(resp), nil
 }
 
-// ListSteps answers the listing of each step the call's caller session started, with the held flag its id has and no
-// result. The call must carry caller headers that name the session.
+// ListSteps returns running steps for the inbox or the steps started by the calling session.
 func (s *stepService) ListSteps(
 	ctx context.Context,
 	req *connect.Request[v1.ListStepsRequest],
@@ -207,11 +207,17 @@ func (s *stepService) ListSteps(
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	caller, ok := callerOf(req.Header())
-	if !ok {
-		return nil, stepCommandError(fmt.Errorf("%w: the call carries no caller headers", ErrNoCaller))
+	var listings []store.StepListing
+	var err error
+	if req.Msg.GetRunning() {
+		listings, err = s.steps.RunningListings(ctx)
+	} else {
+		caller, ok := callerOf(req.Header())
+		if !ok {
+			return nil, stepCommandError(fmt.Errorf("%w: the call carries no caller headers", ErrNoCaller))
+		}
+		listings, err = s.steps.CallerListings(ctx, caller)
 	}
-	listings, err := s.steps.CallerListings(ctx, caller)
 	if err != nil {
 		return nil, stepCommandError(err)
 	}
