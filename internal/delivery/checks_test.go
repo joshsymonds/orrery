@@ -70,9 +70,15 @@ func newCheckFixture(t *testing.T, script string, intervals clock.Clock) *checkF
 	s := f.state(t)
 	s.Generation = 1
 	s.Execution = active
-	s.Agreements = []*v1.AgreeRequest{{
-		DesignId: s.id, Repository: repo, Base: revision, Checks: []string{"echo run >>'" + f.runs + "'\n" + script},
-	}}
+	s.Agreements = []*v1.AgreeRequest{
+		{
+			DesignId:            s.id,
+			Repository:          repo,
+			Base:                revision,
+			CheckTimeoutSeconds: 120,
+			Checks:              []string{"echo run >>'" + f.runs + "'\n" + script},
+		},
+	}
 	// The Engineer's own generation is behind, so a notice is recorded for it and
 	// no session is asked to take it.
 	s.Invocations = []*v1.Invocation{{
@@ -259,6 +265,9 @@ func TestCheckIsBounded(t *testing.T) {
 		conn.Close()
 		f.Wait()
 		t.Fatalf("running check has no limit: %v", err)
+	}
+	if limit != 2*time.Minute {
+		t.Errorf("project asked for two minutes, got %v", limit)
 	}
 	if err = driver.Advance(limit); err != nil {
 		t.Fatal(err)

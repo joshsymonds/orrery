@@ -296,22 +296,23 @@ func (x *Blueprint) GetReferences() []string {
 }
 
 type AgreeRequest struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	OperationId        string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	DesignId           string                 `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
-	Intent             string                 `protobuf:"bytes,3,opt,name=intent,proto3" json:"intent,omitempty"`
-	Repository         string                 `protobuf:"bytes,4,opt,name=repository,proto3" json:"repository,omitempty"`
-	Base               string                 `protobuf:"bytes,5,opt,name=base,proto3" json:"base,omitempty"`
-	Checks             []string               `protobuf:"bytes,6,rep,name=checks,proto3" json:"checks,omitempty"`
-	Blueprints         []*Blueprint           `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	AuthorizeWork      bool                   `protobuf:"varint,8,opt,name=authorize_work,json=authorizeWork,proto3" json:"authorize_work,omitempty"`
-	Destinations       []string               `protobuf:"bytes,9,rep,name=destinations,proto3" json:"destinations,omitempty"`
-	Artifact           string                 `protobuf:"bytes,10,opt,name=artifact,proto3" json:"artifact,omitempty"`
-	ExpectedGeneration int64                  `protobuf:"varint,11,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
-	Constraints        string                 `protobuf:"bytes,12,opt,name=constraints,proto3" json:"constraints,omitempty"`
-	Profiles           map[string]string      `protobuf:"bytes,13,rep,name=profiles,proto3" json:"profiles,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	OperationId         string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	DesignId            string                 `protobuf:"bytes,2,opt,name=design_id,json=designId,proto3" json:"design_id,omitempty"`
+	Intent              string                 `protobuf:"bytes,3,opt,name=intent,proto3" json:"intent,omitempty"`
+	Repository          string                 `protobuf:"bytes,4,opt,name=repository,proto3" json:"repository,omitempty"`
+	Base                string                 `protobuf:"bytes,5,opt,name=base,proto3" json:"base,omitempty"`
+	Checks              []string               `protobuf:"bytes,6,rep,name=checks,proto3" json:"checks,omitempty"`
+	Blueprints          []*Blueprint           `protobuf:"bytes,7,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	AuthorizeWork       bool                   `protobuf:"varint,8,opt,name=authorize_work,json=authorizeWork,proto3" json:"authorize_work,omitempty"`
+	Destinations        []string               `protobuf:"bytes,9,rep,name=destinations,proto3" json:"destinations,omitempty"`
+	Artifact            string                 `protobuf:"bytes,10,opt,name=artifact,proto3" json:"artifact,omitempty"`
+	ExpectedGeneration  int64                  `protobuf:"varint,11,opt,name=expected_generation,json=expectedGeneration,proto3" json:"expected_generation,omitempty"`
+	Constraints         string                 `protobuf:"bytes,12,opt,name=constraints,proto3" json:"constraints,omitempty"`
+	Profiles            map[string]string      `protobuf:"bytes,13,rep,name=profiles,proto3" json:"profiles,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	CheckTimeoutSeconds uint32                 `protobuf:"varint,14,opt,name=check_timeout_seconds,json=checkTimeoutSeconds,proto3" json:"check_timeout_seconds,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *AgreeRequest) Reset() {
@@ -433,6 +434,13 @@ func (x *AgreeRequest) GetProfiles() map[string]string {
 		return x.Profiles
 	}
 	return nil
+}
+
+func (x *AgreeRequest) GetCheckTimeoutSeconds() uint32 {
+	if x != nil {
+		return x.CheckTimeoutSeconds
+	}
+	return 0
 }
 
 type AgreeResponse struct {
@@ -3631,7 +3639,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\bexpected\x18\x02 \x01(\tR\bexpected\x12\x1e\n" +
 	"\n" +
 	"references\x18\x03 \x03(\tR\n" +
-	"references\"\xb0\x04\n" +
+	"references\"\xe4\x04\n" +
 	"\fAgreeRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1b\n" +
 	"\tdesign_id\x18\x02 \x01(\tR\bdesignId\x12\x16\n" +
@@ -3650,7 +3658,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	" \x01(\tR\bartifact\x12/\n" +
 	"\x13expected_generation\x18\v \x01(\x03R\x12expectedGeneration\x12 \n" +
 	"\vconstraints\x18\f \x01(\tR\vconstraints\x12H\n" +
-	"\bprofiles\x18\r \x03(\v2,.orrery.engine.v1.AgreeRequest.ProfilesEntryR\bprofiles\x1a;\n" +
+	"\bprofiles\x18\r \x03(\v2,.orrery.engine.v1.AgreeRequest.ProfilesEntryR\bprofiles\x122\n" +
+	"\x15check_timeout_seconds\x18\x0e \x01(\rR\x13checkTimeoutSeconds\x1a;\n" +
 	"\rProfilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +

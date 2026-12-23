@@ -19,8 +19,8 @@ import (
 const (
 	// settle is how long a run waits, once its command has exited, for the last output of processes it left behind.
 	settle = 2 * time.Second
-	// noExit is the exit code of a command that did not run or whose end was not seen.
-	noExit = -1
+	// NoExit is the exit code of a command that did not run or whose end was not seen.
+	NoExit = -1
 	// signalExit plus a signal's number is the exit code of a command that signal ended, as a shell reports it.
 	signalExit = 128
 )
@@ -51,7 +51,7 @@ func Run(ctx context.Context, dir string, argv []string) (Result, error) {
 }
 
 func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Result, error) {
-	unseen := Result{ExitCode: noExit}
+	unseen := Result{ExitCode: NoExit}
 	if err := checkRequest(ctx, dir, argv); err != nil {
 		return unseen, err
 	}
@@ -84,7 +84,7 @@ func run(ctx context.Context, clk clock.Clock, dir string, argv []string) (Resul
 	got := written.text.result()
 	got.Truncated = got.Truncated || !seen.output
 	got.Host = host
-	got.ExitCode = noExit
+	got.ExitCode = NoExit
 	if seen.exit {
 		got.ExitCode = exitCode(cmd.ProcessState)
 	}

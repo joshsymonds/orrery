@@ -30,6 +30,7 @@ message AgreeRequest {
   int64 expected_generation = 11;
   string constraints = 12;
   map<string, string> profiles = 13;
+  uint32 check_timeout_seconds = 14;
 }
 
 message AgreeResponse {
