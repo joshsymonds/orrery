@@ -440,7 +440,22 @@ func reopenTask(
 	if err := setTaskStatus(ctx, queries, epic, task.Seq, taskOpen); err != nil {
 		return err
 	}
-	if err := moveTask(ctx, queries, epic, task.Seq, from, sentBackBuild(from, base, cause)); err != nil {
+	next := sentBackBuild(from, base, cause)
+	opening := RungMove{MovedBy: MovedBySendBack, Cause: cause}
+	if task.Seq == 1 && task.Turn == 0 {
+		rows, readErr := queries.ListEpicTaskRungs(ctx, epic)
+		if readErr != nil {
+			return fmt.Errorf("read submission of %s: %w", epic, readErr)
+		}
+		work := ChangeTask{Seq: task.Seq, Rungs: taskRungsOf(rows)[task.Seq]}
+		opening.Step, opening.Assertion = work.submissionReview()
+		if opening.Step != "" {
+			// A fresh generation must earn its own receipts, still against
+			// the original agreement. The checkout retains the submission.
+			next.Base, next.Stage = from.Base, evidence.PhaseRed
+		}
+	}
+	if err := moveTask(ctx, queries, epic, task.Seq, from, next); err != nil {
 		return err
 	}
 	if err := overtakeAsk(ctx, queries, epic, task.Seq, from, reopenedHow, at); err != nil {
@@ -449,7 +464,7 @@ func reopenTask(
 	if err := queries.ClearEpicTaskBatch(ctx, sqlcgen.ClearEpicTaskBatchParams{Epic: epic, Seq: task.Seq}); err != nil {
 		return fmt.Errorf("clear batch of task %d of epic %s: %w", task.Seq, epic, err)
 	}
-	if err := restartLadder(ctx, queries, epic, task.Seq, cause, at); err != nil {
+	if err := restartLadder(ctx, queries, epic, task.Seq, opening, at); err != nil {
 		return err
 	}
 	return insertSendBackVersion(ctx, queries, epic, task.Seq, decision, reason, at)

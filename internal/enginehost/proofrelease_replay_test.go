@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,5 +382,29 @@ func TestPromptFrameMatchesTheStartedStep(t *testing.T) {
 	guidanceMove(t, repo, guidanceSymlinkCommit(t, repo))
 	if _, _, err = f.steps.PromptFrame(t.Context(), start); err == nil {
 		t.Fatal("unreadable guidance was reported as none")
+	}
+}
+
+// Returning a still-open finding adds no duplicate challenge. Keep the
+// reviewer step available to recover that decision after a restart.
+func TestReleaseReturnOnPriorAloneSurvivesRestart(t *testing.T) {
+	t.Parallel()
+	f := newReturnedFixture(t)
+	f.steps.answer = priorAnswer(t, func(a map[string]any, rows []map[string]any) {
+		a["returnToEngineer"] = true
+		rows[0]["resolved"], rows[0]["reason"] = false, "still prints goodbye"
+	})
+	older := priorFixture("").brief.PriorReviews
+	f.brief.PriorReviews = older
+	verdicts, err := f.review(t)
+	if err != nil || len(verdicts) != 2 || verdicts[0].Correction == nil {
+		t.Fatalf("missing initial correction: %v, %v", verdicts, err)
+	}
+	f.restart(t)
+	f.brief.PriorReviews = append(slices.Clone(older), f.brief.PriorReviews...)
+	again, err := f.review(t)
+	if err != nil || len(again) != 2 || !reflect.DeepEqual(again[0].Correction, verdicts[0].Correction) ||
+		len(f.steps.started) != 1 {
+		t.Fatalf("%d starts, lost the stored correction: %v", len(f.steps.started), err)
 	}
 }

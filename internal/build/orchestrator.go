@@ -1608,7 +1608,7 @@ func resumeWait(view View, next store.TaskBuild) Action {
 func onBase(task store.ChangeTask, next store.TaskBuild, base string) store.TaskBuild {
 	// The checkout can advance during a release correction. Its Git base
 	// is the refused submission. The evidence still spans the whole Change.
-	if submissionFinding(task) != "" {
+	if task.SubmissionFinding() != "" {
 		return next
 	}
 	collected := next.RedRun != "" || next.ProofRuns != ""

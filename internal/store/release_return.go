@@ -274,3 +274,30 @@ func CanReturnSubmission(change string, runs []ReleaseRun) (bool, error) {
 	}
 	return shipping.State != ShippingSelected || len(shipping.Members) == 1 && shipping.Members[0] == change, nil
 }
+
+// SubmissionFinding is the outstanding release review, distinct from any
+// task gate or subsequent failure. A send_back carries it into the next
+// generation alongside the planner's own cause.
+func (task ChangeTask) SubmissionFinding() string {
+	_, finding := task.submissionReview()
+	return finding
+}
+
+func (task ChangeTask) submissionReview() (step, finding string) {
+	if !task.DirectAssignment() {
+		return "", ""
+	}
+	for i := len(task.Rungs) - 1; i >= 0; i-- {
+		rung := task.Rungs[i]
+		if rung.Step == "" || rung.Gate != "" {
+			continue
+		}
+		switch rung.MovedBy {
+		case MovedByFinding:
+			return rung.Step, rung.Cause
+		case MovedBySendBack:
+			return rung.Step, rung.Assertion
+		}
+	}
+	return "", ""
+}

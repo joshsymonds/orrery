@@ -422,7 +422,7 @@ func restartLadder(
 	queries *sqlcgen.Queries,
 	epic string,
 	seq int64,
-	cause string,
+	opening RungMove,
 	at time.Time,
 ) error {
 	err := queries.NextEpicTaskGeneration(ctx, sqlcgen.NextEpicTaskGenerationParams{Epic: epic, Seq: seq})
@@ -430,7 +430,8 @@ func restartLadder(
 		return fmt.Errorf("move task %d of epic %s to its next generation: %w", seq, epic, err)
 	}
 	if _, err = queries.InsertEpicTaskRung(ctx, sqlcgen.InsertEpicTaskRungParams{
-		Epic: epic, Task: seq, Rung: 1, Kind: RungAttempt, MovedBy: MovedBySendBack, Cause: cause, Created: at.Unix(),
+		Epic: epic, Task: seq, Rung: 1, Kind: RungAttempt, MovedBy: opening.MovedBy, Cause: opening.Cause,
+		Step: opening.Step, Assertion: opening.Assertion, Created: at.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert rung 1 of task %d of epic %s: %w", seq, epic, err)
 	}

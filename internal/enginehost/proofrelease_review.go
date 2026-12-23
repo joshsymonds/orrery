@@ -116,7 +116,9 @@ func PriorReleaseReview(step store.StepRow, checks ...store.NodeCheck) (ReleaseP
 		}
 	}
 	prior.Findings = append(prior.Findings, answer.priorComparisons(step, checks)...)
-	return prior, len(prior.Findings) > 0
+	// A return solely on an earlier finding has no new challenge to
+	// repeat, but its step still identifies a decision awaiting recovery.
+	return prior, len(prior.Findings) > 0 || answer.ReturnToEngineer && len(answer.PriorFindings) > 0
 }
 
 // ReleaseBrief is the compact, host-read context of one release review, encoded in reading order. The agreement, the
@@ -230,13 +232,6 @@ func releaseVerdicts(
 	if err := json.Unmarshal([]byte(result), &answer); err != nil {
 		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
 	}
-	if !answer.validRoute(brief) {
-		return nil, fmt.Errorf(
-			"release review step %s needs an Engineer and a blocking finding to request correction: %w",
-			id,
-			proof.ErrInvalid,
-		)
-	}
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
 	}
@@ -247,7 +242,8 @@ func releaseVerdicts(
 			proof.ErrInvalid)
 	}
 	report, findings := answer.comparisonResults(brief.Comparisons)
-	disposed, doubts := answer.priorResults(prior)
+	disposed, open := answer.priorResults(prior)
+	doubts := open
 	summary := answer.summary(id, brief.EpicReviews) + report + disposed
 	for _, finding := range findings {
 		doubts = append(doubts, finding.Challenge+" "+finding.Finding)
@@ -256,38 +252,39 @@ func releaseVerdicts(
 	for i, c := range claims {
 		out[i] = answer.verdict(id, summary, doubts, i+1, c)
 	}
-	if correctionErr := answer.routeCorrection(brief, id, out); correctionErr != nil {
+	if correctionErr := answer.routeCorrection(brief, id, out, open); correctionErr != nil {
 		return nil, correctionErr
 	}
 	return out, nil
 }
 
-func (a releaseAnswer) validRoute(brief ReleaseBrief) bool {
-	return !a.ReturnToEngineer || brief.Commissioned && slices.ContainsFunc(a.Challenges,
-		func(c releaseChallenge) bool { return c.Blocking })
-}
-
-func (a releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out []ReleaseVerdict) error {
-	if a.ReturnToEngineer {
-		var findings []string
-		for _, ch := range a.Challenges {
-			if ch.Blocking {
-				findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
-			}
+func (a releaseAnswer) routeCorrection(brief ReleaseBrief, id string, out []ReleaseVerdict, open []string) error {
+	if !a.ReturnToEngineer {
+		return nil
+	}
+	findings := slices.Clone(open)
+	for _, ch := range a.Challenges {
+		if ch.Blocking {
+			findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
 		}
-		request := &CandidateCorrectionError{
-			Change:    brief.Change,
-			Candidate: brief.Candidate,
-			Step:      id,
-			Findings:  strings.Join(findings, "\n"),
+	}
+	if !brief.Commissioned || len(findings) == 0 {
+		return fmt.Errorf(
+			"release review step %s needs an Engineer and a blocking finding to request correction: %w",
+			id,
+			proof.ErrInvalid,
+		)
+	}
+	request := &CandidateCorrectionError{
+		Change: brief.Change, Candidate: brief.Candidate, Step: id, Findings: strings.Join(findings, "\n"),
+	}
+	for i := range out {
+		if out[i].Err != nil {
+			return out[i].Err
 		}
-		for i := range out {
-			if out[i].Err != nil {
-				return out[i].Err
-			}
-			if a.blocks(i + 1) {
-				out[i].Correction = request
-			}
+		// An unresolved prior finding blocks the whole candidate.
+		if len(open) > 0 || a.blocks(i+1) {
+			out[i].Correction = request
 		}
 	}
 	return nil
@@ -395,7 +392,8 @@ func releaseInstructions(brief ReleaseBrief) string {
 	if brief.Commissioned {
 		b.WriteString("Owner decision 0015 (2026-12-22): one responsible Engineer owns corrections. " +
 			"For a concrete defect in this candidate set returnToEngineer to true and name the blocking challenge, " +
-			"evidence and affected claims. Send unresolved authority or missing review evidence through the ordinary refusal.\n")
+			"evidence and affected claims. For a defect that persists, use the unresolved priorFindings entry alone. " +
+			"Send unresolved authority or missing review evidence through the ordinary refusal.\n")
 	}
 	if len(brief.PriorReviews) > 0 {
 		b.WriteString(releasePriorInstruction + "\n")
