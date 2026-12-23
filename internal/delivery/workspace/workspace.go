@@ -1,0 +1,300 @@
+// Package workspace holds the local Git operations software delivery works with: an isolated worktree at an exact
+// commit, the retention of the commits made in it, its safe removal, and queries over the retained history. It reads
+// and records only what Git holds. It never makes a commit, resets a worktree or discards work that has no other copy,
+// and it knows nothing of roles, checks or publication.
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+)
+
+var (
+	// ErrRevision means a revision does not name a commit in the repository, or is not the full commit id that
+	// Checkout and Retain require. A branch name is not an identity, since it moves.
+	ErrRevision = errors.New("not an exact commit")
+	// ErrNotWorkspace means the directory is not an isolated worktree of the repository. It is left as it is.
+	ErrNotWorkspace = errors.New("not an isolated worktree of the repository")
+	// ErrDirty means the worktree holds uncommitted work or an unfinished Git operation. It is left as it is.
+	ErrDirty = errors.New("worktree has uncommitted work")
+	// ErrMoved means Checkout found the worktree at another commit. It is left as it is.
+	ErrMoved = errors.New("worktree is at another commit")
+	// ErrNotDescendant means the worktree's commit does not descend from the base.
+	ErrNotDescendant = errors.New("work does not descend from its base")
+	// ErrScope means a commit changed a path outside the owned paths, or an owned path is malformed.
+	ErrScope = errors.New("outside the owned paths")
+	// ErrUnretained means the worktree holds the only reference to a commit, so removing it would lose the commit.
+	ErrUnretained = errors.New("commit is not retained")
+)
+
+// retainedRefs is where Retain keeps commits reachable. Each ref is named by the commit it holds, so retaining is
+// repeatable and two retentions never compete for a name.
+const retainedRefs = "refs/orrery/retained/"
+
+// Revision is retained work.
+type Revision struct {
+	// Commit is the full id of the retained commit.
+	Commit string
+	// Paths are the paths that any commit after the base changed, sorted. A path that was changed and changed back is
+	// among them, since the retained history holds that change.
+	Paths []string
+}
+
+// Checkout makes dir an isolated worktree of repo, with HEAD detached at revision, a full commit id. A worktree already
+// there is reused when it is clean at that commit; ignored files in it stay. Anything else there is refused and left
+// as it is: ErrDirty and ErrMoved say that it holds work, ErrNotWorkspace that it is something else. What an
+// interrupted Checkout or Remove left behind is cleared first, as is Git's record of a worktree whose directory was
+// deleted, unless that record is the only reference to a commit (ErrUnretained). Both paths must be absolute. Hooks do
+// not run.
+func Checkout(ctx context.Context, repo, dir, revision string) error {
+	p, err := open(ctx, repo, dir)
+	if err != nil {
+		return err
+	}
+	commit, err := exactCommit(ctx, repo, revision)
+	if err != nil {
+		return err
+	}
+	unlock, err := p.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	found, err := p.find(ctx)
+	if err != nil {
+		return err
+	}
+	switch found.state {
+	case present:
+		return p.reuse(ctx, found, commit)
+	case foreign:
+		if !emptyDir(p.dir) {
+			return fmt.Errorf("%w: %s", ErrNotWorkspace, dir)
+		}
+	case incomplete:
+		err = p.discard(ctx)
+	case lost:
+		if found.head != commit {
+			err = p.requireReachable(ctx, found.head)
+		}
+		if err == nil {
+			err = p.forget(ctx)
+		}
+	case missing:
+	}
+	if err != nil {
+		return err
+	}
+	return p.create(ctx, commit)
+}
+
+// Retain keeps the work committed in the worktree dir of repo reachable from a ref, so it outlives the worktree, and
+// returns it. The worktree must be clean, its HEAD must descend from base, a full commit id, or be base itself, and
+// every commit after base may change only owned paths. An owned path ending in "/" owns everything below that
+// directory; any other owns that exact path. A nil owned is unrestricted, while an empty one that is not nil owns
+// nothing. Both sides of a rename count, as does a change a later commit undoes. A refusal retains nothing and leaves
+// the worktree as it is.
+//
+// A commit that pins a submodule is retained without the submodule's own commits, which Remove then protects.
+func Retain(ctx context.Context, repo, dir, base string, owned []string) (Revision, error) {
+	p, err := open(ctx, repo, dir)
+	if err != nil {
+		return Revision{}, err
+	}
+	err = checkOwned(owned)
+	if err != nil {
+		return Revision{}, err
+	}
+	from, err := exactCommit(ctx, repo, base)
+	if err != nil {
+		return Revision{}, err
+	}
+	found, err := p.find(ctx)
+	if err != nil {
+		return Revision{}, err
+	}
+	if found.state != present {
+		return Revision{}, fmt.Errorf("%w: %s", ErrNotWorkspace, dir)
+	}
+	tree, err := p.inspect(ctx, found)
+	if err != nil {
+		return Revision{}, err
+	}
+	err = tree.requireClean(p.dir)
+	if err != nil {
+		return Revision{}, err
+	}
+	descends := false
+	if tree.head != "" {
+		if descends, err = isAncestor(ctx, repo, from, tree.head); err != nil {
+			return Revision{}, err
+		}
+	}
+	if !descends {
+		return Revision{}, fmt.Errorf("%w: HEAD of %s is %q, base is %s", ErrNotDescendant, dir, tree.head, from)
+	}
+	paths, err := touchedPaths(ctx, repo, from, tree.head)
+	if err != nil {
+		return Revision{}, err
+	}
+	if outside := unowned(paths, owned); len(outside) > 0 {
+		return Revision{}, fmt.Errorf("%w: commits after %s change %s", ErrScope, from, listPaths(outside))
+	}
+	if _, err = git(ctx, repo, nil, "update-ref", retainedRefs+tree.head, tree.head); err != nil {
+		return Revision{}, fmt.Errorf("retain %s: %w", tree.head, err)
+	}
+	return Revision{Commit: tree.head, Paths: paths}, nil
+}
+
+// Remove removes the worktree dir of repo and Git's record of it. A worktree that is already gone is not an error.
+// Ignored files go with it. It refuses to lose work: ErrDirty when the worktree is not clean, and ErrUnretained when no
+// ref of the repository reaches its commit, or when a submodule in it holds a commit its remotes do not. Retain the
+// commit first. A worktree someone locked is refused too.
+func Remove(ctx context.Context, repo, dir string) error {
+	p, err := open(ctx, repo, dir)
+	if err != nil {
+		return err
+	}
+	unlock, err := p.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	found, err := p.find(ctx)
+	if err != nil {
+		return err
+	}
+	switch found.state {
+	case missing:
+		return nil
+	case foreign:
+		return fmt.Errorf("%w: %s", ErrNotWorkspace, dir)
+	case incomplete:
+		return p.discard(ctx)
+	case lost:
+		err = p.requireReachable(ctx, found.head)
+		if err != nil {
+			return err
+		}
+		return p.forget(ctx)
+	case present:
+	}
+	tree, err := p.inspect(ctx, found)
+	if err != nil {
+		return err
+	}
+	err = tree.requireClean(p.dir)
+	if err != nil {
+		return err
+	}
+	err = p.requireReachable(ctx, tree.head)
+	if err != nil {
+		return err
+	}
+	err = requireSharedSubmodules(ctx, p.dir)
+	if err != nil {
+		return err
+	}
+	// The mark lets a later call finish a removal that is interrupted after it has deleted files.
+	if _, err = git(ctx, repo, nil, "worktree", "lock", "--reason", discardable, p.dir); err != nil {
+		return fmt.Errorf("remove worktree %s: %w", dir, err)
+	}
+	return p.discard(ctx)
+}
+
+// Contains reports whether ancestor is head or an ancestor of head in repo. Each may be any name of a commit.
+func Contains(ctx context.Context, repo, head, ancestor string) (bool, error) {
+	if err := checkAbsolute(repo); err != nil {
+		return false, err
+	}
+	to, err := resolveCommit(ctx, repo, head)
+	if err != nil {
+		return false, err
+	}
+	from, err := resolveCommit(ctx, repo, ancestor)
+	if err != nil {
+		return false, err
+	}
+	return isAncestor(ctx, repo, from, to)
+}
+
+// touchedPaths returns the paths changed by the commits of repo that head reaches and base does not, sorted. A merge
+// counts the paths where it differs from all its parents, which is what the merge itself wrote. The net difference is
+// counted too, since a merge can take one parent's older version of a path.
+func touchedPaths(ctx context.Context, repo, base, head string) ([]string, error) {
+	commits, err := git(ctx, repo, nil, "rev-list", base+".."+head)
+	if err != nil {
+		return nil, fmt.Errorf("list commits after %s: %w", base, err)
+	}
+	// Submodule configuration can hide a changed pin, so it is overridden.
+	names := []string{"diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none"}
+	each, err := git(
+		ctx,
+		repo,
+		[]byte(commits),
+		append(slices.Clone(names), "--stdin", "--root", "-c", "--no-commit-id")...)
+	if err != nil {
+		return nil, fmt.Errorf("list paths changed after %s: %w", base, err)
+	}
+	net, err := git(ctx, repo, nil, append(names, base, head)...)
+	if err != nil {
+		return nil, fmt.Errorf("compare %s with %s: %w", base, head, err)
+	}
+	paths := append(records(each), records(net)...)
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
+}
+
+// checkOwned refuses an owned path that is not a plain path relative to the repository, since it would own nothing.
+func checkOwned(owned []string) error {
+	for _, entry := range owned {
+		name := strings.TrimSuffix(entry, "/")
+		if !plainPath(name) {
+			return fmt.Errorf("%w: owned path %q is not a plain path relative to the repository", ErrScope, entry)
+		}
+	}
+	return nil
+}
+
+// unowned returns the paths no entry of owned covers. A nil owned covers every path.
+func unowned(paths, owned []string) []string {
+	if owned == nil {
+		return nil
+	}
+	var outside []string
+	for _, path := range paths {
+		if !slices.ContainsFunc(owned, func(entry string) bool {
+			return path == entry || strings.HasSuffix(entry, "/") && strings.HasPrefix(path, entry)
+		}) {
+			outside = append(outside, path)
+		}
+	}
+	return outside
+}
+
+// listedPaths caps the paths an error names.
+const listedPaths = 20
+
+// listPaths quotes the first paths for an error and counts the rest.
+func listPaths(paths []string) string {
+	shown := paths[:min(len(paths), listedPaths)]
+	text := fmt.Sprintf("%q", shown)
+	if more := len(paths) - len(shown); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
+// emptyDir reports whether dir is a directory, not a link to one, with nothing in it.
+func emptyDir(dir string) bool {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	return err == nil && len(entries) == 0
+}
