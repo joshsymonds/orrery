@@ -100,12 +100,10 @@ func TestStepEventCardPendingListsOwedStepEnds(t *testing.T) {
 			ID: "step:step-a", Kind: CallerKindStepEnd, Step: "step-a", Agent: "implementer", End: "done",
 			Status: "passed",
 			Brief:  "Return: First line...\nNot shown: return (22 bytes)\nReason: looks good\nMore: step_result id step-a",
-			Facts:  StepFacts{Seconds: 60},
 		},
 		"engine-2": {
 			ID: "step:step-b", Kind: CallerKindStepEnd, Step: "step-b", Agent: "implementer", End: "done",
 			Status: "passed", Brief: "Return: Other\nNot shown: none\nReason: looks good\nMore: step_result id step-b",
-			Facts: StepFacts{Seconds: 120},
 		},
 	} {
 		if got := readPending(t, path, session); !reflect.DeepEqual(got, []PendingEvent{want}) {

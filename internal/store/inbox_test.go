@@ -32,7 +32,7 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 	queued := time.Unix(1700004000, 0)
 	taken := time.Unix(1700004100, 0)
 	settled := time.Unix(1700004200, 0)
-	const kind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
+	const kind = fleetv1.WorkKind_WORK_KIND_SCREEN
 
 	first, err := s.QueueWork(ctx, "b", kind, []byte("w1"), queued)
 	if err != nil {
@@ -140,7 +140,7 @@ func TestQueueWorkSettlingLandsInOneWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openWriterAt(t, path)
 	queued := time.Unix(1700004000, 0)
-	const kind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
+	const kind = fleetv1.WorkKind_WORK_KIND_SCREEN
 
 	first, err := s.QueueWork(ctx, "b", kind, []byte("w1"), queued)
 	if err != nil {

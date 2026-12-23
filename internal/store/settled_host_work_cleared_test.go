@@ -8,9 +8,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestSettledHostWorkClearedAtSettle queues a git, a file, a launch and a command item for one host. SettleWork settles
-// the git and the file item, and SettleWorks settles a second git and file item with the launch and the command. The git
-// and file rows are gone after their settle, which is one write each. The launch and command rows are settled and kept: a
+// TestSettledHostWorkClearedAtSettle queues a git, a file, a launch and a send-text item for one host. SettleWork settles
+// the git and the file item, and SettleWorks settles a second git and file item with the launch and the send. The git
+// and file rows are gone after their settle, which is one write each. The launch and send rows are settled and kept: a
 // prune an hour after the settle keeps them, and only a prune past the retention deletes them.
 func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 	t.Parallel()
@@ -32,7 +32,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 	gitTwo := queue(fleetv1.WorkKind_WORK_KIND_GIT)
 	fileTwo := queue(fleetv1.WorkKind_WORK_KIND_FILE)
 	launchID := queue(fleetv1.WorkKind_WORK_KIND_LAUNCH)
-	commandID := queue(fleetv1.WorkKind_WORK_KIND_COMMAND)
+	sendID := queue(fleetv1.WorkKind_WORK_KIND_SEND_TEXT)
 
 	for _, id := range []int64{gitID, fileID} {
 		before := len(counter.Writes())
@@ -48,7 +48,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 		{Host: host, ID: gitTwo, Result: []byte("git"), At: settledAt},
 		{Host: host, ID: fileTwo, Result: []byte("file"), At: settledAt},
 		{Host: host, ID: launchID, Result: []byte("launch"), At: settledAt},
-		{Host: host, ID: commandID, Result: []byte("command"), At: settledAt},
+		{Host: host, ID: sendID, Result: []byte("send"), At: settledAt},
 	}
 	results, err := st.SettleWorks(ctx, settles)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 	}
 	wantKinds := []fleetv1.WorkKind{
 		fleetv1.WorkKind_WORK_KIND_GIT, fleetv1.WorkKind_WORK_KIND_FILE,
-		fleetv1.WorkKind_WORK_KIND_LAUNCH, fleetv1.WorkKind_WORK_KIND_COMMAND,
+		fleetv1.WorkKind_WORK_KIND_LAUNCH, fleetv1.WorkKind_WORK_KIND_SEND_TEXT,
 	}
 	for i, result := range results {
 		if !result.Settled || result.Item.ID != settles[i].ID || result.Item.Kind != wantKinds[i] {
@@ -70,7 +70,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 			t.Fatalf("WorkItem %d after its settle = held %t, %v; want the git or file row gone", id, held, err)
 		}
 	}
-	for _, id := range []int64{launchID, commandID} {
+	for _, id := range []int64{launchID, sendID} {
 		item, held, err := st.WorkItem(ctx, host, id)
 		if err != nil || !held || !item.Settled.Equal(settledAt) || string(item.Result) == "" {
 			t.Fatalf("WorkItem %d after its settle = %+v held %t, %v; want it settled and kept", id, item, held, err)
@@ -80,7 +80,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 	if err := st.Prune(ctx, settledAt.Add(time.Hour)); err != nil {
 		t.Fatalf("Prune an hour after the settle: %v", err)
 	}
-	for _, id := range []int64{launchID, commandID} {
+	for _, id := range []int64{launchID, sendID} {
 		if _, held, err := st.WorkItem(ctx, host, id); err != nil || !held {
 			t.Fatalf("WorkItem %d after a prune before retention = held %t, %v; want it kept", id, held, err)
 		}
@@ -89,7 +89,7 @@ func TestSettledHostWorkClearedAtSettle(t *testing.T) {
 	if err := st.Prune(ctx, settledAt.Add(store.EventRetention+time.Hour)); err != nil {
 		t.Fatalf("Prune past retention: %v", err)
 	}
-	for _, id := range []int64{launchID, commandID} {
+	for _, id := range []int64{launchID, sendID} {
 		if _, held, err := st.WorkItem(ctx, host, id); err != nil || held {
 			t.Fatalf("WorkItem %d after a prune past retention = held %t, %v; want it deleted", id, held, err)
 		}

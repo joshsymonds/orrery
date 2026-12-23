@@ -14,7 +14,7 @@ import (
 )
 
 // countedKind is the kind of the work the counting tests queue.
-const countedKind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
+const countedKind = fleetv1.WorkKind_WORK_KIND_SCREEN
 
 // queueCounted queues work of countedKind for host, and returns the id the store gave it.
 func queueCounted(ctx context.Context, st *store.Store, host string, work string) (int64, error) {

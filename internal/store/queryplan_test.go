@@ -48,7 +48,6 @@ func TestReaderQueryPlans(t *testing.T) {
 		"PutOffQuestions":     {"ListPutOffQuestions"},
 		"PaneSends":           {"ListPaneSends"},
 		"PendingCallerEvents": {"ListPendingCallerSteps"},
-		"StepFacts":           {"ListStepFacts"},
 		"Accounts":            {"ListLLMAccounts"},
 		"Default":             {"GetAccountDefault"},
 		"Routes":              {"GetRouteRegistry", "ListRouteSeats", "ListRouteContexts", "ListRouteBindings"},

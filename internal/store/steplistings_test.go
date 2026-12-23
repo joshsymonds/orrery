@@ -129,7 +129,7 @@ func TestStepListingsCarryEveryListedFieldOfTheRow(t *testing.T) {
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{
 		StepReturn{ID: "running", Result: `{"summary":"synthetic"}`, Checks: []StepCheck{
-			{Round: 1, Name: "head", OK: false, Detail: "exit 1", Stdout: "synthetic out", Stderr: "synthetic err"},
+			{Round: 1, Name: "head", OK: false, Detail: "exit 1"},
 		}},
 		StepLoop{
 			ID: "running", Round: 2, Limited: true, LimitKind: "synthetic-kind", LimitResets: t0.Add(time.Hour),

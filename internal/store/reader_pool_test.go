@@ -38,7 +38,7 @@ func TestReaderPoolOpensOneConnection(t *testing.T) {
 		{"Events", func(r *Reader) error { _, err := r.Events(ctx, 0, 10); return err }},
 		{"Dirs", func(r *Reader) error { _, err := r.Dirs(ctx); return err }},
 		{"LastTurnEnds", func(r *Reader) error { _, err := r.LastTurnEnds(ctx); return err }},
-		{"StepFacts", func(r *Reader) error { _, err := r.StepFacts(ctx, []string{"step-1"}); return err }},
+		{"PendingCallerEvents", func(r *Reader) error { _, err := r.PendingCallerEvents(ctx, "engine-1"); return err }},
 	}
 	for _, read := range reads {
 		r := NewPooledReader(path)

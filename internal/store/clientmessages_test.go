@@ -313,9 +313,13 @@ func TestClientMessageStore(t *testing.T) {
 		if !begun.Begun {
 			t.Errorf("ClientMessage after BeginClientMessage: Begun = false, want true")
 		}
-		if got, want := rawRows(t, raw, `SELECT begun FROM client_messages WHERE id = $1`, "message-a"),
-			[][]any{{int64(1700000030)}}; !reflect.DeepEqual(got, want) {
-			t.Errorf("begun column = %v, want %v", got, want)
+		var begunAt int64
+		if err := raw.QueryRowContext(ctx, `SELECT begun FROM client_messages WHERE id = $1`, "message-a").
+			Scan(&begunAt); err != nil {
+			t.Fatalf("read begun column: %v", err)
+		}
+		if begunAt != 1700000030 {
+			t.Errorf("begun column = %d, want 1700000030", begunAt)
 		}
 		if err := s.BeginClientMessage(ctx, "message-a", 1700000040); !errors.Is(err, store.ErrClientMessageTaken) {
 			t.Errorf("second BeginClientMessage: err = %v, want ErrClientMessageTaken", err)

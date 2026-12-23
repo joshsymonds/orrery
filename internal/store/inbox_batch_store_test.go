@@ -11,7 +11,7 @@ import (
 )
 
 // batchKind is the kind of the work the batch tests queue.
-const batchKind = fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY
+const batchKind = fleetv1.WorkKind_WORK_KIND_SCREEN
 
 // openBatchStore opens a migrated store whose calls are counted, and returns it with its Counter.
 func openBatchStore(t *testing.T) (*store.Store, *storetest.Counter) {
