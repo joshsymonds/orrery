@@ -9,6 +9,15 @@ How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md). The behaviour is
 they share. Use `just preflight [BASE]` to catch formatting, lint and architecture issues together before submitting
 edits. Pass the commit you started from as BASE. Keep mandatory checks intact.
 
+## Software delivery design
+
+[Software delivery](docs/delivery.md) is the agreed target, separate from the running harness. Read it before designing
+or implementing delivery. Follow the linked state, communication and evidence specifications for the boundary you change.
+Use Design, Blueprint, Change, Assignment, Candidate, Review, Release, Observation and Finding consistently. One Engineer
+owns a Change and can implement directly or delegate to Implementers. Keep the agreement, status and knowledge durable;
+keep model contexts replaceable. Record facts once, leave significance to the responsible model, and require a consumer
+for every structured return field. Released records publication. Delivered ends the Design's mandate, including wakes.
+
 ## Verification
 
 Start with what changed since the last applicable result, including inputs outside the tree and interactions introduced

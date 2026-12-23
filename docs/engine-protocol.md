@@ -1,6 +1,8 @@
 # Engine protocol findings
 
-This page records the stream-json protocol observed in a live recording against Claude Code 2.1.321. Each factual claim cites a fixture line as `internal/engine/capture/testdata/<file>:<line>`, with 1-based line numbers. Source claims cite the Go file and line. Fixture values are sanitised: strings outside the allow-list read `redacted`, an unlisted number reads 0 and an unlisted boolean reads false (`capture.sanitiseRun.scalar` and `capture.sanitiseRun.scalar`), and ids read like `uuid_1`.
+This page records the stream-json protocol observed in a live recording against Claude Code 2.1.321. Each factual claim cites a fixture line as `internal/engine/capture/testdata/<file>:<line>`, with 1-based line numbers. Source claims cite the implementing symbols. Fixture values are sanitised: strings outside the allow-list read `redacted`, an unlisted number reads 0 and an unlisted boolean reads false (`capture.sanitiseRun.scalar`), and ids read like `uuid_1`.
+
+The [step tools](#14-step-tools) below are the current harness interface. The proposed [delivery handoffs](delivery/interfaces.md) distinguish a model's constrained return from recorded facts and acceptance of the software. They do not change the general-purpose step protocol.
 
 ## Native Codex protocol
 

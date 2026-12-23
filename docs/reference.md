@@ -4,7 +4,9 @@ This document gives the wire formats, option values, file modes, commands and AP
 
 Module path: `github.com/joshsymonds/orrery`.
 
-The Go code that implements each part lives in one of two packages:
+The [software delivery specification](delivery.md) describes future work. Its roles, subjects and model returns are not commands or wire formats in this reference. In particular, [step completion](#step-lifecycle) describes a harness execution, not acceptance or publication of a software change.
+
+Two packages used throughout the pane reference are:
 
 - `internal/protocol`: pane state, tmux option names, the `orrery list --json` element, environment names, the daemon socket path, the summarizer sentinel, the summary model map, the question hash, and the hook-to-daemon frame.
 - `internal/tmuxctl`: the tmux client that runs the `tmux` binary and reads and writes the per-pane options.
@@ -23,7 +25,7 @@ Go type: `type State string`. `func ParseState(s string) (State, error)` returns
 
 A headless engine session also has the states `stopped`, `failed`, `interrupted` and `lost`. They are not pane states, and `ParseState` refuses them. See [Headless sessions](#headless-sessions).
 
-No hook fires when the person interrupts a turn, so serve ends that turn. When a host lists its panes (its node's `Panes.List`, and the pane read of its `Panes.WatchConversation`), each `working` or `waiting` pane whose `@orrery_transcript` file exists is checked for an interruption line, `[Request interrupted by user]`, written after its `@orrery_changed`. A pane with one becomes `done`, with `@orrery_changed` set to the time of the listing and `@orrery_tool` and `@orrery_question` unset, as a `Stop` leaves it. A `waiting` pane's question is unset with it. The listing shows the pane after that change. A transcript file that does not exist is skipped, and any other read or tmux error fails the listing.
+When listing a `working` or `waiting` pane, the host also checks its transcript for an interruption after both the last state change and the start of the current turn. An interrupted pane becomes `done`; the host updates `@orrery_changed` and clears `@orrery_tool`, `@orrery_question` and `@orrery_held`. A missing transcript leaves the pane unchanged.
 
 No hook event moves a pane's state: the session registry does (`state.ApplyPane`, `state.registryTarget`). A transition stored from a `StopFailure` hook before then still reads as a `done` that failed with the hook's API error (`daemon.Transition.SetHookFacts`).
 
@@ -47,30 +49,23 @@ Options are set at pane scope with tmux 3.8 `set-option -p`, except `@orrery_dir
 | `protocol.OptionSummary` | `@orrery_summary` | single-line text |
 | `protocol.OptionConversationSummary` | `@orrery_conversation_summary` | single-line text, at most 240 runes: what the conversation is about and where it stands, written by the pane's summary run; `""` when unset (see [Inbox](#inbox)) |
 | `protocol.OptionLabel` | `@orrery_label` | single-line text: the pane's name, written once from its first summary and renamed only by the owner through `Panes.Rename`; `""` when unset (see [Inbox](#inbox)) |
-| `protocol.OptionContext` | `@orrery_context` | the proxy context name from the pane's last applied hook frame, the `SummaryContext` (section 8) of its `anthropicBaseUrl`; `""` for the default route |
+| `protocol.OptionContext` | `@orrery_context` | the context from the applicable directory stamp, otherwise the session base URL (section 8); unset on a stamp lookup error |
 | `protocol.OptionDir` | `@orrery_dir` | the absolute project directory after `filepath.Clean`, symlinks not resolved; session scope, see below |
-| `protocol.OptionClaudeSession` | `@orrery_claude_session` | the Claude Code session id, the hook payload's `session_id` |
-| `protocol.OptionTranscript` | `@orrery_transcript` | the Claude Code transcript path, the hook payload's `transcript_path` |
-| `protocol.OptionTool` | `@orrery_tool` | compact single-line JSON of the tool a `PreToolUse` started that no end event has cleared, with the keys `id`, `name`, `input`, `start` (see below) |
+| `protocol.OptionClaudeSession` | `@orrery_claude_session` | the Claude Code session id from the registry update |
+| `protocol.OptionTranscript` | `@orrery_transcript` | the transcript path for the registered session |
+| `protocol.OptionTool` | `@orrery_tool` | compact single-line JSON of the newest open tool call in the transcript, with the keys `id`, `name`, `input`, `start` (see below) |
 | `protocol.OptionCommand` | `@orrery_command` | the pane's foreground command, `#{pane_current_command}`, as tmux read it at the pane's last state write (see below) |
 | `protocol.OptionHeld` | `@orrery_held` | decimal unix seconds of the transcript line that ended the pane's turn while its registry entry reads `busy`, so the pane is `working` with no turn running (section 1); unset otherwise |
 | `protocol.OptionID` | `@orrery_id` | the pane's row id in the store: 32 lowercase hex characters from 128 random bits. orreryd mints it once, when the pane has none, and keeps it. It is the `id` key of the `sessions` table (see [Store](#store)) |
 
-orreryd writes `@orrery_claude_session` and `@orrery_transcript` from every hook frame whose hook decodes, when the payload value is non-empty. SessionEnd keeps both options, except SessionEnd with reason `clear`, which unsets both. `@orrery_transcript` is not a list field.
+The node records non-empty session ids and transcript paths when a session binds to the pane. An unbound update clears both options (`state.SessionValueWrites`, `state.unboundWrites`). `@orrery_transcript` is not a list field.
 
-`@orrery_tool` is written from the hook events of its pane:
-
-- `PreToolUse` with a non-empty `tool_use_id` sets it. A `PreToolUse` without one leaves it unchanged.
-- `PostToolUse` and `PostToolUseFailure` unset it when their `tool_use_id` equals the stored `id`. When their `tool_use_id` is absent or empty, differs from the stored `id`, or the stored value does not decode, they leave it unchanged.
-- `Stop`, `StopFailure` and `SessionEnd` unset it.
-- Any other event leaves it unchanged.
-- While the pane is `done`, a tool event less than 5 seconds after `@orrery_changed` is a late frame. It leaves the pane's state, `@orrery_changed`, `@orrery_question`, and `@orrery_tool` unchanged. `@orrery_context`, `@orrery_claude_session`, and `@orrery_transcript` are still written from it as from any frame.
-- Apart from a late frame, a `PreToolUse`, `PostToolUse`, or `PostToolUseFailure` whose `tool_use_id` is present, not `null`, and not a JSON string is an error, and so is a `PreToolUse` with a non-empty `tool_use_id` whose `tool_name` is present, not `null`, and not a JSON string. Other events never read either field. orreryd writes no option from an erroring event.
+A registry update that writes the turn's tool takes `@orrery_tool` from the transcript. With no open call or when the pane is `done`, the node unsets the option (`state.toolOption`).
 
 The value is compact single-line JSON with the keys `id`, `name`, `input`, and `start`, in that order:
 
-- `id` is the `tool_use_id`, `name` is the `tool_name`, and `start` is the unix seconds of the `PreToolUse`.
-- `input` is the display text of `tool_input`. When `tool_input` is an object, it is the first non-empty string value among `command`, `file_path`, `path`, `pattern`, `url`, `query`, `prompt`, and `description`, tried in that order. Otherwise it is the compact JSON of `tool_input`. Absent, `null`, or invalid input gives `""`. Line breaks become spaces, and the text is cut to 200 runes.
+- `id` and `name` identify the tool call; `start` is its transcript timestamp in unix seconds.
+- `input` is the display text of the call input. When the input is an object, it is the first non-empty string value among `command`, `file_path`, `path`, `pattern`, `url`, `query`, `prompt`, and `description`, tried in that order. Otherwise it is the compact JSON of `tool_input`. Absent, `null`, or invalid input gives `""`. Line breaks become spaces, and the text is cut to 200 runes.
 
 Example value. Every value is synthetic: `{"id":"example-tool-use","name":"Bash","input":"example command","start":1700000250}`.
 
@@ -187,7 +182,7 @@ type Server struct { Name string; Socket string }
 
 - Constants: `protocol.EnvSummarizer = "ORRERY_SUMMARIZER"` and `protocol.SummarizerValue = "1"`.
 - `func IsSummarizer(getenv func(string) string) bool` returns true exactly when `ORRERY_SUMMARIZER` equals `"1"`.
-- The summarizer sets this variable on its own `claude` subprocess. The hook drops events that come from such a process.
+- The summarizer sets this variable on its own `claude` subprocess. The session registry watcher excludes such processes.
 
 ## 8. Summary model map
 
@@ -202,44 +197,42 @@ Example context routes. Both URLs are synthetic:
 
 ## 9. Hook-to-daemon frame
 
-Claude Code hooks send their events to the daemon as frames.
-
-The daemon socket is bound by the machine's `orrery node`, not by `orreryd`: on the controller's machine that is the controller's own node, and on each host it is that host's node. The node applies a pane's frame to the tmux server of its own machine, and it forwards each read, input and seen report to the controller through `Fleet` (see [Host protocol](#host-protocol)). Where this section says that `orreryd` receives a frame or answers a question, read the node of the machine whose socket it is.
+The machine's `orrery node` binds the daemon socket for local reports and sessions questions. The frame retains its historical name, `HookFrame`. Plain `orrery hook` sends no frame. `orrery hook cron` uses the Crons service on `sessions.sock`. Pane state comes from the registry and transcript (section 1).
 
 `type HookFrame struct` has these JSON keys:
 
 | Go field | Go type | JSON key | Source |
 |---|---|---|---|
-| Hook | `json.RawMessage` | `hook` | the Claude Code hook's stdin JSON object, verbatim |
-| TmuxPane | string | `tmuxPane` | `$TMUX_PANE` |
-| Tmux | string | `tmux` | `$TMUX` |
-| Cwd | string | `cwd` | the hook process working directory |
-| AnthropicBaseURL | string | `anthropicBaseUrl` | `$ANTHROPIC_BASE_URL` |
+| TmuxPane | string | `tmuxPane` | pane id for seen and read reports |
+| Tmux | string | `tmux` | retained string field |
+| Cwd | string | `cwd` | retained string field |
+| AnthropicBaseURL | string | `anthropicBaseUrl` | retained string field |
 | Seen | int64 | `seen` | the seen time of a seen report, omitted at zero |
 | Read | int64 | `read` | the read time of a read report, omitted at zero |
 | Input | int64 | `input` | the input time of an input report, unix seconds, omitted at zero |
+| View | `ViewKey` | `view` | optional viewing key on an input report, omitted at zero |
 | Ask | string | `ask` | the question a sender puts to the daemon socket's node: `"sessions"` in a sessions question, omitted when empty (`protocol.HookFrame.Ask`, `protocol.SessionsAsk`) |
 
 Wire format:
 
 - One frame per connection.
 - One JSON object, terminated by `\n`. The object is written on a single line.
-- A frame with `seen` above zero and no `hook` is a seen report. The node that receives it sends no state change for it, and reports the seen time to the controller as `Fleet.ReportSeen`.
-- A frame with `read` above zero and neither `hook` nor `seen` is a read report: a host's word that the phone read the pane at that time. The node that receives it sends no state change for it. It reports the pane and the time to the controller as `Fleet.ReportRead`, which keeps the time as the pane's newest read (see [Notice routing](#notice-routing)), and it drops a report whose `tmuxPane` is empty.
-- A frame with `input` above zero and neither `hook`, `seen` nor `read` is an input report: serve's word that the web view had input at that time. The node that receives it sends no state change for it, and it touches no pane. It reports the input to the controller as `Fleet.ReportInput`, and the controller keeps the newest input it receives for the host (see [Notice routing](#notice-routing), rule 2). A zero `input` is absent, not an input report. A frame with no `view`, or with a `view` that holds no key, carries no key. A `view` on any other frame, or one naming more than one key, is refused. The controller keeps each host's newest input report's time and key as that host's viewing report (see [Notice routing](#notice-routing), rule 2).
-- A frame with `ask` set to `"sessions"` and none of `hook`, `seen`, `read` or `input` is a sessions question. The node writes one JSON line on the same connection, `{"sessions":true}`, since a node always runs sessions, then closes the connection. The write has a 1 s deadline. The node writes nothing for any other frame (`daemon.answerTimeout`, `daemon.frameHandler.serveConn`, `daemon.frameHandler.answerSessions`, `cmd/orrery.localSockets.serveDaemon`). A daemon configured without sessions writes `{"sessions":false}`.
+- A frame with `seen` above zero is a seen report. The node that receives it sends no state change for it, and reports the seen time to the controller as `Fleet.ReportSeen`.
+- A frame with `read` above zero and no `seen` is a read report: a host's word that the phone read the pane at that time. The node that receives it sends no state change for it. It reports the pane and the time to the controller as `Fleet.ReportRead`, which keeps the time as the pane's newest read (see [Notice routing](#notice-routing)), and it drops a report whose `tmuxPane` is empty.
+- A frame with `input` above zero and neither `seen` nor `read` is an input report: serve's word that the web view had input at that time. The node that receives it sends no state change for it, and it touches no pane. It reports the input to the controller as `Fleet.ReportInput`, and the controller keeps the newest input it receives for the host (see [Notice routing](#notice-routing), rule 2). A zero `input` is absent, not an input report. A frame with no `view`, or with a `view` that holds no key, carries no key. A `view` on any other frame, or one naming more than one key, is refused. The controller keeps each host's newest input report's time and key as that host's viewing report (see [Notice routing](#notice-routing), rule 2).
+- A frame with `ask` set to `"sessions"` and none of `seen`, `read`, `input` or `view` is a sessions question. The node writes one JSON line on the same connection, `{"sessions":true}`, since a node always runs sessions, then closes the connection. The write has a 1 s deadline. The node writes nothing for any other frame (`daemon.answerTimeout`, `daemon.frameHandler.serveConn`, `daemon.frameHandler.answerSessions`, `cmd/orrery.localSockets.serveDaemon`). A daemon configured without sessions writes `{"sessions":false}`.
 
 Functions:
 
 - `func WriteFrame(w io.Writer, frame HookFrame) error` writes exactly that format.
-- `func ReadFrame(r io.Reader) (HookFrame, error)` decodes one frame. It has no line-length limit, because hook payloads can be large. It returns an error on malformed JSON, on a frame with both `seen` above zero and `hook`, on a frame whose `read` is below zero, and on a frame with `read` above zero together with `hook` or `seen`. It also returns an error on a frame whose `input` is below zero, and on a frame with `input` above zero together with `hook`, a non-zero `seen` or a non-zero `read`. It also returns an error on a frame whose `ask` is not `"sessions"`, and on a frame with `ask` together with `hook`, a non-zero `seen`, a non-zero `read` or a non-zero `input` (`protocol.checkSessionsQuestion`, `protocol.ReadFrame`). Otherwise it returns an error when `hook` is missing, is `null`, or is not a JSON object, unless the frame is a seen report, a read report, an input report or a sessions question.
+- `func ReadFrame(r io.Reader) (HookFrame, error)` decodes one frame. It has no line-length limit. It refuses malformed JSON, missing or conflicting report kinds, negative times and unknown questions. Only an input report can name a viewing key, and it may name at most one (`protocol.ReadFrame`, `protocol.checkView`).
 - `func WriteSessionsAnswer(w io.Writer, on bool) error` writes `{"sessions":true}` or `{"sessions":false}` as one JSON object terminated by `\n` (`protocol.WriteSessionsAnswer`).
 - `func ReadSessionsAnswer(r io.Reader) (bool, error)` decodes one answer. It returns an error on end of input, on malformed JSON, and on an object whose `sessions` key is missing or is not a boolean (`protocol.ReadSessionsAnswer`).
 
-Example frame. Every value is synthetic. The wire form is this object on one line, terminated by `\n`:
+Example seen report. The value is synthetic. The wire form is this object on one line, terminated by `\n`:
 
 ```json
-{"hook":{"hook_event_name":"Stop","session_id":"example-session"},"tmuxPane":"%1","tmux":"/tmp/example-tmux,1234,0","cwd":"/home/user/project","anthropicBaseUrl":"https://proxy.example.com/ctx/example-context"}
+{"tmuxPane":"%1","tmux":"","cwd":"","anthropicBaseUrl":"","seen":1700000000}
 ```
 
 Example read report. The value is synthetic. The wire form is this object on one line, terminated by `\n`:
@@ -291,7 +284,7 @@ orrery [-L NAME | -S PATH] [--socket PATH] SUBCOMMAND
 
 Subcommands:
 
-- `hook` reads one Claude Code hook JSON object on stdin, sends it to `orreryd` as a frame (section 9), and always exits 0 silently.
+- `hook` discards stdin and exits 0 silently. `hook cron` answers a cron tool call through the Crons service (see [Claude Code hook settings](#claude-code-hook-settings)).
 - `notices` relays the desk stream of `orreryd`: it prints each line on stdout and sends each stdin line to the stream. See [orrery notices](#orrery-notices).
 - `desk --sound FILE [--host HOST]...` shows the notices of this machine and of each `HOST` as desktop popups. See [orrery desk](#orrery-desk).
 - `list --json` prints the pane list defined in section 3.
@@ -436,7 +429,7 @@ orreryd [-L NAME | -S PATH] [--socket PATH] [--claude PATH] [--summary-model CON
 - `-h`, `-help` or `--help` prints the usage text on stdout and exits 0 before any work (`cmd/orreryd.report`).
 - `--claude PATH` sets the `claude` binary the summarizer runs, and the binary each headless session runs.
 - `--summary-model CONTEXT=MODEL` maps a proxy context (section 8) to a summary model. Repeat the flag for each context. A context with no mapping uses `claude-haiku-5-5`. The done judge (see [Notice routing](#notice-routing)) uses the same map.
-- Each hook frame that the machine's node applies sets `@orrery_context` on the frame's pane to that frame's context (section 2).
+- The machine's node sets `@orrery_context` when applying a pane registry update (section 2).
 - `--push-host HOST` names a push relay host that a Web Push subscription may use. Repeat the flag for each host. The default is `ntfy.sh`. A subscription whose endpoint is on another host is refused (section 12).
 - `orreryd` sends one `READY=1` datagram to the `NOTIFY_SOCKET` it started with, once it serves. Without `--sessions` the send comes once the store open has returned, opened or not. With `--sessions` it comes once the sessions start, after `sessions.sock` listens, so a failed start sends nothing. A failed send is logged as `notify systemd, serving anyway`, and serving goes on. An empty `NOTIFY_SOCKET` sends nothing. The socket is a unixgram path, or an abstract name that starts with `@` (`cmd/orreryd.serve`, `cmd/orreryd.notifyReady`, `sdnotify.Ready`). `orreryd` reads `NOTIFY_SOCKET` and removes it from its environment at start, before any child environment is captured (`cmd/orreryd.run`, `cmd/orreryd.startSessions`). `READY=1` only takes effect under a `Type=notify` unit; under `Type=simple` it has no effect.
 - The controller's `orreryd` start waits on no host Result before READY. From process start to READY, the start's context is marked once the store is open and before the Keeper attaches, and the mark ends just before READY=1 is sent (`startctx.Begin`, `startctx.Starting`, `cmd/orreryd.serve`). The Keeper refuses at once, as unreachable, every host await under that context: `fleetctl.Keeper.CallHost`, `fleetctl.Keeper.AwaitStops` and `fleetctl.Keeper.Call` each answer with a `fleetctl.StartAwaitError` that names the host and the kind of Work, and they store and queue nothing. Work the start spawns leaves that context (`startctx.Leave`) and waits for its host as it does outside the start. A start not READY by the flight threshold, 10 seconds, writes its goroutine stacks once (`cmd/orreryd.watchStart`).
@@ -1119,8 +1112,8 @@ orrery desk --sound /example/sounds/notice.oga --host example-host
 | `XDG_RUNTIME_DIR` | `orrery`, `orreryd` | default socket directory when no path is set (section 5) |
 | `XDG_STATE_HOME` | `orrery` (`serve`), `orreryd` | base directory of the push store, `$XDG_STATE_HOME/orrery/push.json` (section 11, orreryd), of the notice log, `$XDG_STATE_HOME/orrery/notices.jsonl` (see [Notice log](#notice-log)), and of the store, `$XDG_STATE_HOME/orrery/orrery.db` (see [Store](#store)) |
 | `HOME` | `orrery` (`serve`), `orreryd` | used for the push store when `XDG_STATE_HOME` is unset, at `$HOME/.local/state/orrery/push.json`, and for the notice log and the store, at `$HOME/.local/state/orrery/notices.jsonl` and `$HOME/.local/state/orrery/orrery.db`. `serve` also uses it as the home directory that `Control.Start` admits directories under (see [Control API](#control-api)) |
-| `ANTHROPIC_BASE_URL` | `orrery` (`hook`, `debug summarize`) | the session's base URL. The hook sends it in each frame (section 9), and each summary and each done judge (see [Notice routing](#notice-routing)) runs through its own session's base URL. |
-| `ORRERY_SUMMARIZER` | `orrery` (`hook`) | summarizer sentinel (section 7). `orreryd` sets it on each summary run. Summaries also run with hooks disabled. |
+| `ANTHROPIC_BASE_URL` | `orrery` (`debug summarize`), session environment | the session base URL, used for proxy context and summary routing (section 8). |
+| `ORRERY_SUMMARIZER` | `orrery node` | summarizer sentinel (section 7). `orreryd` sets it on each summary run. Summaries also run with hooks disabled. |
 | `SHELL` | `orreryd` | the login shell that starts each headless session, when `--session-shell` is not given (see [Headless sessions](#headless-sessions)) |
 | `HOME` | `orrery` (`tree`, `open`) | `$HOME/Personal` is the default parent directory of new projects. `$HOME` is also the directory that roots are relative to, and the roots file falls back to `$HOME/.config/orrery/roots` (see [Roots](#roots)). The store file falls back to `$HOME/.local/state/orrery/orrery.db` when `XDG_STATE_HOME` is unset, and `orrery open` and the tree's `N` read it read-only for the known-directory lookup (see [Store](#store)) |
 | `XDG_STATE_HOME` | `orrery` (`tree`, `open`) | base directory of the archive file (see [Archive](#archive)) and of the store file, `$XDG_STATE_HOME/orrery/orrery.db`, which `orrery open` and the tree's `N` read read-only for the known-directory lookup (see [Store](#store)) |
@@ -2203,7 +2196,7 @@ Reset and resume:
 Timing:
 
 - The stream's content comes from the transcript file, not from hooks. While the stream is open, serve holds one inotify instance for it, closed when the stream ends. It watches the transcript file the pane's `@orrery_transcript` names for `IN_MODIFY`, and the file's directory for `IN_CREATE` and `IN_MOVED_TO`. The stream reads the pane and its transcript when it opens and each time the file is written. An entry with the transcript's name created or moved into the directory, the file's removal or rename, and `IN_Q_OVERFLOW` make the stream re-read the transcript from its end, as a reset (`server.transcriptWatch`).
-- orreryd's change feed carries the hooks' changes to the pane, which the state's `pane` shows. When the feed names the pane's `@orrery_id` (or, before the pane has one, any session), and once whenever the feed reopens, the stream reads the pane only. It reads the transcript too only when the pane differs from the one it last sent, or names another transcript. A pane that names another transcript re-arms the watch on that file and its directory before the read, and that read is a reset.
+- orreryd's change feed carries the node's changes to the pane, which the state's `pane` shows. When the feed names the pane's `@orrery_id` (or, before the pane has one, any session), and once whenever the feed reopens, the stream reads the pane only. It reads the transcript too only when the pane differs from the one it last sent, or names another transcript. A pane that names another transcript re-arms the watch on that file and its directory before the read, and that read is a reset.
 - A delta is sent when the transcript has gained complete lines or the state has changed. A line is complete once its newline is written, so a line written in parts is sent when its last part lands.
 - When the kernel refuses the stream its inotify instance or a watch, the stream reads the pane and its transcript on every feed wake, and before each keepalive. A transcript that grows with no hook to tell of it is then read within 5 seconds.
 - After 5 seconds without a message, the stream sends a keepalive: a message with only `transcript` and `seq` set, and it reports the pane read. While its inotify watch holds, a keepalive does not read the pane. Each message restarts the 5 seconds, so a quiet stream sends one about every 5 seconds.

@@ -2,30 +2,29 @@
 
 [Install the standalone Linux Wayland app](docs/linux-desktop.md) to use the served Inbox in native windows.
 
-orrery shows the state of every Claude Code session you run in tmux. It is for
-people who keep several sessions open at once and do not want to visit each pane
-to learn which one is working, which one waits for an answer, and which one has
-finished.
+Orrery is a harness for coding-agent sessions. Follow Claude Code panes in tmux,
+run conversations and standalone steps on your hosts, and use the terminal, web,
+Android or desktop client to see what is working, waiting or finished.
+
+The [software delivery specification](docs/delivery.md) describes the agreed next
+version: from an owner's Design to an observed, delivered result. The instructions
+below describe the current harness.
 
 ![orrery tree: projects with panes marked working, waiting, or done, and a preview of the selected pane](docs/img/tree.png)
 
-A Claude Code hook reports each session's state to a local daemon socket, which the
-`orrery node` on that machine binds. The node writes the state into the pane's tmux
-options, and `orrery tree` and `orrery list` read it back. A pane that waits or
-finishes raises a notice, and the controller, `orreryd`, routes the notice to your
-desk or to your phone. With `--sessions`, `orreryd` also runs headless Claude Code
-sessions and steps on the hosts they name, which the web page and the phone
-can drive.
+Each host's `orrery node` watches Claude Code's session registry and transcripts
+and updates the pane's tmux options. `orrery tree` and `orrery list` read those
+options. The controller, `orreryd`, routes notices to your desk or phone. With
+`--sessions`, it runs headless conversations and steps on the hosts they name.
+Conversations can start steps through the [MCP tools](docs/engine-protocol.md#14-step-tools).
 
 ## Architecture
 
-orrery is built as two binaries from this tree. `orrery` is the Claude Code hook
-and the command-line client, and `orrery node` is the host agent that runs on every
-machine that runs work, the controller's own included. The node binds the machine's
-daemon socket and its `notices.sock`, applies hook frames to tmux, and runs the
-machine's sessions and steps. The controller, `orreryd`, stores its state in
-PostgreSQL 18, routes notices and binds only `sessions.sock`, apart from the loopback
-listener that `--metrics-listen` adds. `orrery serve` reads the store and forwards
+Orrery ships two binaries. `orrery` is the command-line client, and `orrery node`
+is the host agent that runs on every machine that runs work, the controller's own
+included. The node binds the local daemon socket and `notices.sock` and runs the
+machine's sessions and steps. `orreryd` stores its state in PostgreSQL 18 and
+serves sessions over `sessions.sock`. `orrery serve` reads the store and forwards
 control calls to `orreryd`, and the web page and the Android app reach it over
 Connect.
 
@@ -43,7 +42,7 @@ flowchart LR
   hook["orrery hook cron"]
   node["orrery node per machine: daemon socket and notices.sock"]
   holder["orrery holder per session, on its host"]
-  child["claude stream-json process"]
+  child["provider process"]
   sess["orreryd sessions.sock services"]
   store[("PostgreSQL 18 on the controller")]
   router["notice router"]
@@ -55,7 +54,8 @@ flowchart LR
   app["Android app"]
 
   pane -- "hook JSON on stdin" --> hook
-  hook -- "one frame on the hook socket" --> node
+  hook -- "cron RPC via sessions.sock" --> sess
+  pane -- "registry and transcript" --> node
   node -- "state writes" --> opts
   node -- "reports to the controller" --> sess
   sess -- "work in each host's inbox" --> node
@@ -82,63 +82,21 @@ component diagram, the sequence of one turn, and the data model.
 
 Run the commands below from the root of a clone of this repository, inside the
 devenv shell (`devenv shell`; see [CONTRIBUTING.md](CONTRIBUTING.md#dev-shell)).
-They use a private tmux server, a temporary state directory, and a stand-in for
-`claude`, so they do not touch your own tmux or a running `orreryd`. `--claude true`
-makes sure the daemon can never start Claude. The demo hook event carries no
-transcript, so the daemon's summary attempt stops before it runs anything and logs a
-`read transcript excerpt failed` warning; you can ignore it.
+This example starts a private tmux server and sets a synthetic pane state directly.
+No provider, daemon, database or running Orrery installation is needed. Normally
+the node writes the state; plain `orrery hook` no longer reports pane events.
 
 ```sh
-set -eu
-
-d=$(mktemp -d)
-export XDG_STATE_HOME="$d/state" XDG_RUNTIME_DIR="$d/run" ORRERY_SOCKET="$d/orreryd.sock"
-# The hook sends nothing from an orrery-started session (ORRERY_SESSION) or from a summarizer (ORRERY_SUMMARIZER).
-unset TMUX TMUX_PANE ORRERY_SESSION ORRERY_SUMMARIZER
-mkdir -p "$d/bin" "$d/project" "$d/run"
-chmod 700 "$d/run"
-
-orreryd_pid=
-stop() {
-  if [ -n "$orreryd_pid" ]; then
-    kill "$orreryd_pid" 2>/dev/null || true
-    wait "$orreryd_pid" 2>/dev/null || true
-  fi
-  tmux -L orrery-quickstart kill-server 2>/dev/null || true
-  rm -rf "$d"
-}
-trap stop EXIT
-
-wait_until() {
-  i=0
-  until "$@"; do
-    i=$((i + 1))
-    if [ "$i" -ge 100 ]; then
-      echo "timed out: $*" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
-}
-pane_state_is() {
-  orrery -L orrery-quickstart list --json | grep -q "\"state\":\"$1\""
-}
-
-go build -o "$d/bin/" ./cmd/orrery ./cmd/orreryd
-export PATH="$d/bin:$PATH"
-
-tmux -L orrery-quickstart -f /dev/null new-session -d -s demo -c "$d/project" sleep 600
-pane=$(tmux -L orrery-quickstart display-message -p -t demo:0.0 '#{pane_id}')
-
-orreryd -L orrery-quickstart --claude true &
-orreryd_pid=$!
-wait_until test -S "$ORRERY_SOCKET"
-
-printf '%s\n' '{"hook_event_name":"UserPromptSubmit","session_id":"example-session","prompt":"example prompt"}' \
-  | TMUX_PANE="$pane" orrery -L orrery-quickstart hook
-wait_until pane_state_is working
-
-orrery -L orrery-quickstart list --json
+(
+  set -eu
+  unset TMUX TMUX_PANE
+  d=$(mktemp -d)
+  socket="$d/tmux.sock"
+  trap 'tmux -S "$socket" kill-server 2>/dev/null || true; rm -f -- "$socket"; rmdir "$d"' EXIT
+  tmux -S "$socket" -f /dev/null new-session -d -s demo
+  tmux -S "$socket" set-option -p -t demo: @orrery_state working
+  go run ./cmd/orrery -S "$socket" list --json
+)
 ```
 
 `orrery list --json` prints one object per pane. For the demo pane, `state` is
@@ -271,6 +229,7 @@ lists the recipes.
 
 ## Documentation
 
+- [Software delivery](docs/delivery.md) specifies the intended roles, durable state, model handoffs, evidence and completion boundary.
 - [docs/architecture.md](docs/architecture.md) explains the processes, what they share, and how a session's state, a headless turn and a step move between them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev shell, the `just` targets, lint and coverage, generated code, and test conventions.
 - [docs/reference.md](docs/reference.md) is the reference: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/reference.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/reference.md#12-http-api).

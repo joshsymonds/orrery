@@ -2,6 +2,17 @@
 
 This file explains how to work on orrery as the tree stands: the dev shell, the `just` targets, the lint and coverage standard, CI, generated code, the test conventions, and how fixtures are recorded. The commands named here are recipes in `justfile`, scripts in `scripts/`, or tools the dev shell provides. Running `just` with no argument lists the recipes.
 
+## Documenting software delivery
+
+[The delivery specification](docs/delivery.md) records the agreed design. Keep future behavior there; document shipped
+behavior in the [reference](docs/reference.md) and [architecture](docs/architecture.md) as it lands. Update the entry
+points when a capability changes from proposed to available. A design example alone never adds a tool or grants authority.
+
+For changes to a handoff, identify the sender, reader, action, durable subject and failure behavior. Follow the
+[communication contracts](docs/delivery/interfaces.md) and the generation rules below. Exercise recovery and imperfect
+model returns independently of whether an implementation fulfills its objective. The [evaluation guide](docs/delivery/evidence.md#test-orrery-at-three-levels)
+separates mechanical tests, model competence and actual delivery outcomes. All mandatory checks still apply.
+
 ## Dev shell
 
 The Go toolchain comes from a devenv shell. `devenv.nix` imports `devenv-base.nix`, and `devenv.yaml` pins nixpkgs. Enter the shell with:
