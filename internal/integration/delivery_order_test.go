@@ -99,18 +99,11 @@ func TestDeliveryOrderSpecialist(t *testing.T) {
 	sp.finish(t, "inconclusive", "Waiting for answer")
 	p.returned(t, sp.Session)
 	d.act(t, "ans", "answer", fields{"event": "numbers", "detail": "yes, please check"})
-	s := p.inspect(t, 0).Design
-	for _, i := range s.Invocations {
-		if i.Cause == "numbers" {
-			return
-		}
+	r.notice(t, "specialist returned", "Waiting for answer")
+	r.notice(t, "numbers", "yes, please check")
+	if s := p.inspect(t, 0).Design; len(s.Invocations) != 5 {
+		t.Fatal(s.Invocations)
 	}
-	for _, n := range s.Notices {
-		if strings.Contains(n.Cause, "numbers") {
-			return
-		}
-	}
-	t.Error("no continuation or notification of specialist answer")
 }
 
 func TestDeliveryOrderForwardIntegration(t *testing.T) {
@@ -197,7 +190,6 @@ func TestDeliveryOrderNarrowGrant(t *testing.T) {
 	if len(s.Reviews) != 1 || len(s.Releases) != 1 || !s.Releases[0].Released || len(s.Releases[0].Destinations) != 1 {
 		t.Fatal(s.Releases)
 	}
-
 }
 
 func TestDeliveryOrderEarlyResume(t *testing.T) {
@@ -269,4 +261,22 @@ func TestDeliveryOrderPin(t *testing.T) {
 	if refs := p.git(t, "for-each-ref", "--contains="+p.base); refs == "" {
 		t.Error("agreed base remains unreachable", p.base)
 	}
+}
+
+func TestDeliveryOrderSecondPause(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
+	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
+	p.control(t, "second", "execution", "EXECUTION_INTENT_PAUSED")
+	got := e.act(t, "park", "wait", fields{"event": "resume", "detail": "owner paused the work again"})
+	if got.Answer != nil {
+		t.Fatal("consumed resume for previous pause")
+	}
+	e.finish(t, "blocked", "Paused")
+	p.returned(t, e.Session)
+	p.control(t, "resume-again", "execution", "EXECUTION_INTENT_ACTIVE")
+	p.next(t, "Engineer", "resume")
 }
