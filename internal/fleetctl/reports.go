@@ -20,10 +20,10 @@ import (
 // is stored as the host's newest health message, received at the controller's clock, and renews its heard time as a
 // heartbeat does, but it leaves the stored heartbeat and the pane rows as they are; a health with no time is refused,
 // since its host time would be unknown. The Result of one Work is stored as the settlement of that item of the host's
-// inbox before Report returns, and it goes to the caller that waits on the item, when one does; otherwise it is passed to
-// Config.Owned for an owned item. A delta of an open watch is buffered for the caller that watches it, and Report returns
-// at once; a delta that names no open watch is refused with ErrNoWatch. An Output is one push of the stdout of a follow, and
-// its answer is what push gives: the need of a push at a gap, or a hold when no feed takes the follow. Any other report is
+// inbox before Report returns, and it goes to the caller that waits on the item, when one does; otherwise a failed
+// send is passed to Config.Undelivered, and the work of a pane message to Config.PaneResult. A delta of an open watch is
+// buffered for the caller that watches it, and Report returns at once; a delta that names no open watch is refused with
+// ErrNoWatch. An Output is one push of the stdout of a follow, and its answer is what push gives: the need of a push at a gap, or a hold when no feed takes the follow. Any other report is
 // answered with an empty ReportResponse.
 func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) (*fleetv1.ReportResponse, error) {
 	if out, ok := req.GetBody().(*fleetv1.ReportRequest_Output); ok {

@@ -56,14 +56,12 @@ func TestFleetIsProtobufNoStringVocabulary(t *testing.T) {
 // TestFleetIsProtobufNoEncodedFields shows that the only bytes fields of the fleet proto are the raw payloads the test names,
 // so that no field carries JSON or another encoding. Each named payload must be a bytes field, so the list cannot go stale.
 func TestFleetIsProtobufNoEncodedFields(t *testing.T) {
-	// rawPayloads are the bytes fields that carry raw payloads: the stdin of a git run, the stdout and stderr of a git run and
-	// of a command, the data of a file, the stdout a follow pushes and the stdin a write sends to a followed holder.
+	// rawPayloads are the bytes fields that carry raw payloads: the stdin of a git run, the stdout and stderr of a git run,
+	// the data of a file, the stdout a follow pushes and the stdin a write sends to a followed holder.
 	rawPayloads := []string{
 		"orrery.fleet.v1.GitSpec.stdin",
 		"orrery.fleet.v1.GitAnswer.stdout",
 		"orrery.fleet.v1.GitAnswer.stderr",
-		"orrery.fleet.v1.CommandAnswer.stdout",
-		"orrery.fleet.v1.CommandAnswer.stderr",
 		"orrery.fleet.v1.FileSpec.data",
 		"orrery.fleet.v1.FileAnswer.data",
 		"orrery.fleet.v1.FileAnswer.additional_data", // Whole files after the first in a rooted batch.

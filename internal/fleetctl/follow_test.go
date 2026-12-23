@@ -229,7 +229,7 @@ func TestSessionOutputPushedKeeperCursorReplaced(t *testing.T) {
 }
 
 // TestSessionOutputPushedKeeperNotCancelledAtStart checks that CancelOrphans leaves a follow, its write and its cursor unsettled,
-// since the session's row owns them, while it still cancels an unowned item of another kind.
+// since the session's row owns them, while it still cancels an item of another kind.
 func TestSessionOutputPushedKeeperNotCancelledAtStart(t *testing.T) {
 	t.Parallel()
 	keeper, st, _ := testKeeper(t, io.Discard)
@@ -245,7 +245,7 @@ func TestSessionOutputPushedKeeperNotCancelledAtStart(t *testing.T) {
 		t.Fatalf("marshal write: %v", err)
 	}
 	if _, err = st.QueueWork(
-		ctx, followHost, fleetv1.WorkKind_WORK_KIND_WRITE, store.WorkOwner{}, write, inboxNow(),
+		ctx, followHost, fleetv1.WorkKind_WORK_KIND_WRITE, write, inboxNow(),
 	); err != nil {
 		t.Fatalf("QueueWork write: %v", err)
 	}
@@ -254,7 +254,7 @@ func TestSessionOutputPushedKeeperNotCancelledAtStart(t *testing.T) {
 		t.Fatalf("marshal check folder: %v", err)
 	}
 	if _, err = st.QueueWork(
-		ctx, followHost, fleetv1.WorkKind_WORK_KIND_CHECK_FOLDER, store.WorkOwner{}, folder, inboxNow(),
+		ctx, followHost, fleetv1.WorkKind_WORK_KIND_CHECK_FOLDER, folder, inboxNow(),
 	); err != nil {
 		t.Fatalf("QueueWork check folder: %v", err)
 	}
@@ -293,14 +293,12 @@ func TestSessionOutputPushedKeeperSettles(t *testing.T) {
 	if again := followItem(t, keeper); again != follow {
 		t.Fatalf("Follow of a session with an unsettled follow = %s, want its follow %s", again, follow)
 	}
-	byDir, err := keeper.Follow(ctx, followHost, &fleetv1.Work{Kind: &fleetv1.Work_Follow{Follow: &fleetv1.Follow{
-		HolderDir: "/gate", Gate: true,
-	}}})
+	other, err := keeper.Follow(ctx, followHost, followWork("s2"))
 	if err != nil {
-		t.Fatalf("Follow of a holder_dir: %v", err)
+		t.Fatalf("Follow of another session: %v", err)
 	}
-	if byDir == follow {
-		t.Fatalf("Follow of a holder_dir = %s, the session's follow", byDir)
+	if other == follow {
+		t.Fatalf("Follow of another session = %s, the first session's follow", other)
 	}
 
 	feed := keeper.Feed(followHost, follow, 0)

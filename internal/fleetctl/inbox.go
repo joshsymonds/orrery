@@ -2,7 +2,6 @@ package fleetctl
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -324,7 +323,7 @@ func sendItem(host string, item store.InboxItem, send func(*fleetv1.TakeResponse
 	return nil
 }
 
-// orphan is a Result that settled an item no caller in this process waits on: the item, and the Result that settled it.
+// orphan is the Result of a pane send that no caller in this process waits on: the item, and the Result that settled it.
 // undeliver is set for a send whose Result failed, which Config.Undelivered receives. message is set for the work of a pane
 // message, which Config.PaneResult receives.
 type orphan struct {
@@ -334,27 +333,23 @@ type orphan struct {
 	message   bool
 }
 
-// notify hands each orphan to Config.Undelivered when it is a failed send, to Config.Owned when its item is owned, and to
-// Config.PaneResult when it is a pane message's work. Each is called with no lock held.
-func (k *Keeper) notify(host string, orphans []orphan) error {
-	var errs []error
-	for _, entry := range orphans {
-		work, err := workOf(entry.item)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if entry.undeliver && k.cfg.Undelivered != nil {
-			k.cfg.Undelivered(host, work, entry.result)
-		}
-		if owner, owned := ownerOfItem(entry.item); owned && k.cfg.Owned != nil {
-			k.cfg.Owned(host, owner, work, entry.result)
-		}
-		if entry.message && k.cfg.PaneResult != nil {
-			k.cfg.PaneResult(host, entry.item.ID, entry.result)
-		}
+// notify hands entry to Config.Undelivered when it is a failed send, and to Config.PaneResult when it is a pane message's work.
+// Each is called with no lock held. The zero orphan calls neither.
+func (k *Keeper) notify(host string, entry orphan) error {
+	if !entry.undeliver && !entry.message {
+		return nil
 	}
-	return errors.Join(errs...)
+	work, err := workOf(entry.item)
+	if err != nil {
+		return err
+	}
+	if entry.undeliver && k.cfg.Undelivered != nil {
+		k.cfg.Undelivered(host, work, entry.result)
+	}
+	if entry.message && k.cfg.PaneResult != nil {
+		k.cfg.PaneResult(host, entry.item.ID, entry.result)
+	}
+	return nil
 }
 
 // isMessageWork reports whether item is the work of a pane message that SendMessage queued: a send_text or send_keys that a
@@ -371,8 +366,8 @@ func (k *Keeper) isMessageWork(ctx context.Context, item store.InboxItem) (bool,
 }
 
 // settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item of host
-// is logged and changes nothing. A Result that settles an item no caller waits for is passed on as notify describes. The Result
-// waits in the queue of Results to settle, and is stored with the others that wait in one write (see settleQueued).
+// is logged and changes nothing. A Result that settles a pane send no caller waits for is passed on as notify describes. The
+// Result waits in the queue of Results to settle, and is stored with the others that wait in one write (see settleQueued).
 func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result) error {
 	id, ok := workID(result.GetId())
 	if !ok {
@@ -389,23 +384,23 @@ func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result
 	if settleErr := k.settleQueued(ctx, req); settleErr != nil {
 		return settleErr
 	}
-	return k.notify(host, req.orphans)
+	return k.notify(host, req.orphan)
 }
 
 // settleReq is one Result waiting to be settled: the Result of item id of host, marshaled as body, which arrived at at. lead is
 // closed when the write that is running hands the writing of the queue to it, and done is closed once its Result is settled or
-// refused. Once done is closed, orphans holds the items the Result settled that no caller waits for, and err is what the write
-// failed with, if it did.
+// refused. Once done is closed, orphan is what the Result leaves for notify to pass on, if anything, and err is what the
+// write failed with, if it did.
 type settleReq struct {
-	host    string
-	id      int64
-	result  *fleetv1.Result
-	body    []byte
-	at      time.Time
-	lead    chan struct{}
-	done    chan struct{}
-	orphans []orphan
-	err     error
+	host   string
+	id     int64
+	result *fleetv1.Result
+	body   []byte
+	at     time.Time
+	lead   chan struct{}
+	done   chan struct{}
+	orphan orphan
+	err    error
 }
 
 // settleQueued queues req among the Results waiting to be settled, and returns once req is settled or refused. When no write is
@@ -453,8 +448,8 @@ func (k *Keeper) leadSettles(ctx context.Context) {
 }
 
 // writeSettles settles the Results of batch in one write under k.mu, and finishes each one (see finishSettleLocked): its
-// waiter is finished, its feed is finished, or its item is returned as an orphan for its caller to notify. A write that fails
-// fails every Result of the batch. Each Result's caller is woken once the write ends, with its own outcome. The write runs on ctx
+// waiter is finished, its feed is finished, or its pane send is returned as an orphan for its caller to notify. A write that
+// fails fails every Result of the batch. Each Result's caller is woken once the write ends, with its own outcome. The write runs on ctx
 // without its cancellation, since it stores the Results of other callers as well.
 func (k *Keeper) writeSettles(ctx context.Context, batch []*settleReq) {
 	ctx = context.WithoutCancel(ctx)
@@ -466,7 +461,7 @@ func (k *Keeper) writeSettles(ctx context.Context, batch []*settleReq) {
 	settled, err := k.cfg.Store.SettleWorks(ctx, settles)
 	if err == nil {
 		for i, req := range batch {
-			req.orphans, req.err = k.finishSettleLocked(ctx, req, settled[i])
+			req.orphan, req.err = k.finishSettleLocked(ctx, req, settled[i])
 		}
 	}
 	k.mu.Unlock()
@@ -480,60 +475,54 @@ func (k *Keeper) writeSettles(ctx context.Context, batch []*settleReq) {
 
 // finishSettleLocked finishes req after its settle, which settled reports. A Result that settled nothing is logged and changes
 // nothing. A Result that settled its item hands the Result to the caller that waits on the item, or to the feed of its follow,
-// and otherwise returns the item as an orphan. A Result of a cancel also settles the item it names, when that item is still
-// unsettled, since the host answers the cancel and not the item. The caller holds k.mu.
-func (k *Keeper) finishSettleLocked(ctx context.Context, req *settleReq, settled store.Settled) ([]orphan, error) {
+// and otherwise returns a failed send, or the work of a pane message, as an orphan. A Result of a cancel also settles the item it
+// names, when that item is still unsettled, since the host answers the cancel and not the item. The caller holds k.mu.
+func (k *Keeper) finishSettleLocked(ctx context.Context, req *settleReq, settled store.Settled) (orphan, error) {
 	if !settled.Settled {
 		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", req.host, "id", req.id)
-		return nil, nil
+		return orphan{}, nil
 	}
 	if waiting := k.waiters[req.id]; waiting != nil {
 		k.finishLocked(req.id, waiting, req.result)
-		return nil, nil
+		return orphan{}, nil
 	}
 	if k.finishFeedLocked(req.host, req.id, req.result) {
-		return nil, nil
+		return orphan{}, nil
 	}
 	item := settled.Item
 	if item.Kind == fleetv1.WorkKind_WORK_KIND_CURSOR {
 		k.signalTakeLocked(req.host)
 	}
+	if item.Kind == kindCancel {
+		return orphan{}, k.cancelTargetLocked(ctx, req.host, item)
+	}
 	message, err := k.isMessageWork(ctx, item)
 	if err != nil {
-		return nil, err
+		return orphan{}, err
 	}
-	orphans := []orphan{{
-		item: item, result: req.result, undeliver: !req.result.GetOk() && sendKind(item.Kind), message: message,
-	}}
-	if item.Kind == kindCancel {
-		target, targetErr := k.cancelTargetLocked(ctx, req.host, item)
-		if targetErr != nil {
-			return nil, targetErr
-		}
-		orphans = append(orphans, target...)
-	}
-	return orphans, nil
+	undeliver := !req.result.GetOk() && sendKind(item.Kind)
+	return orphan{item: item, result: req.result, undeliver: undeliver, message: message}, nil
 }
 
-// cancelTargetLocked settles the item that cancel names with a canceled Result, when that item is unsettled, and returns it as an
-// orphan. The item is read by its id. The caller holds k.mu.
-func (k *Keeper) cancelTargetLocked(ctx context.Context, host string, cancel store.InboxItem) ([]orphan, error) {
+// cancelTargetLocked settles the item that cancel names with a canceled Result, when that item is unsettled. The item is
+// read by its id. The caller holds k.mu.
+func (k *Keeper) cancelTargetLocked(ctx context.Context, host string, cancel store.InboxItem) error {
 	work, err := workOf(cancel)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	target, ok := workID(work.GetCancel().GetWork())
 	if !ok {
-		return nil, nil
+		return nil
 	}
 	item, held, err := k.cfg.Store.WorkItem(ctx, host, target)
 	if err != nil {
-		return nil, fmt.Errorf("read work %d of %s: %w", target, host, err)
+		return fmt.Errorf("read work %d of %s: %w", target, host, err)
 	}
-	if !held || !item.Settled.IsZero() {
-		return nil, nil
+	if held && item.Settled.IsZero() {
+		k.settleCanceledLocked(ctx, host, item)
 	}
-	return k.settleCanceledLocked(ctx, host, item), nil
+	return nil
 }
 
 // QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
@@ -577,7 +566,6 @@ func (k *Keeper) QueueUpdate(
 		ctx,
 		host,
 		kindUpdateOrrery,
-		store.WorkOwner{},
 		body,
 		k.cfg.Now(),
 		superseded,
@@ -621,8 +609,8 @@ func supersededResult(old, queued int64, target string) ([]byte, error) {
 }
 
 // CancelOrphans cancels the unsettled inbox items that the previous controller's callers left. It runs once when the
-// controller starts, before its Fleet service takes streams, over every unsettled item of every host. Those are the items no
-// drive owns, other than an UpdateOrrery, a send and a cancel, and each item of a kind this build no longer knows, which an
+// controller starts, before its Fleet service takes streams, over every unsettled item of every host. Those are the items
+// other than an UpdateOrrery, a send, a cancel and a follow's items, and each item of a kind this build no longer knows, which an
 // older build queued and no node can carry out. Other items stay unsettled and are sent on the next Take as they were. An item
 // no Take has sent is settled on the controller with a Result of code canceled, and it is never sent. An item a Take has sent
 // gets a cancel Work that names it, unless an unsettled cancel already names it, and the cancel's Result settles the item too.
@@ -644,8 +632,6 @@ func (k *Keeper) CancelOrphans(ctx context.Context) error {
 			continue
 		}
 		if item.Taken.IsZero() {
-			// The orphan settleCanceledLocked returns has no one to pass it to: an unowned item has no drive, and an owned item of
-			// a kind this build does not know has a drive of the previous build, which no flow waits on at start.
 			k.settleCanceledLocked(ctx, item.Host, item)
 		} else if !named[item.ID] {
 			k.queueCancelLocked(ctx, item.Host, item.ID)
@@ -654,16 +640,13 @@ func (k *Keeper) CancelOrphans(ctx context.Context) error {
 	return nil
 }
 
-// cancelsOnStart reports whether a controller that starts cancels item. An item of a kind this build does not know is cancelled
-// whatever owns it, since no node can carry it out and a Take would otherwise hand it to one. Any other item must have no drive
-// owner, and be neither an UpdateOrrery, a send, a cancel nor a follow's item. A follow, its writes and its cursors are settled by
+// cancelsOnStart reports whether a controller that starts cancels item. An item of a kind this build does not know is cancelled,
+// since no node can carry it out and a Take would otherwise hand it to one. Any other item is cancelled when it is neither an
+// UpdateOrrery, a send, a cancel nor a follow's item. A follow, its writes and its cursors are settled by
 // their Results or a cancel, and their session's row owns them, so they are left unsettled.
 func cancelsOnStart(item store.InboxItem) bool {
 	if _, known := fleetv1.WorkKind_name[int32(item.Kind)]; !known {
 		return true
-	}
-	if _, owned := ownerOfItem(item); owned {
-		return false
 	}
 	if followKind(item.Kind) {
 		return false
@@ -736,14 +719,6 @@ func itemOf(items []store.InboxItem, id int64) (store.InboxItem, bool) {
 		}
 	}
 	return store.InboxItem{}, false
-}
-
-// ownerOfItem returns the Owner that item was queued under, and whether it has one.
-func ownerOfItem(item store.InboxItem) (Owner, bool) {
-	if item.Owner.Epic == "" {
-		return Owner{}, false
-	}
-	return Owner{Epic: item.Owner.Epic, Seq: item.Owner.Seq}, true
 }
 
 // workID parses an id that a Work or a Result names its item by, in decimal. The bool is false when id is not one.

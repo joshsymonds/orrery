@@ -202,7 +202,7 @@ func queueRaw(t *testing.T, st *store.Store, host string, kind fleetv1.WorkKind,
 	if err != nil {
 		t.Fatalf("marshal %s work: %v", kind, err)
 	}
-	id, err := st.QueueWork(t.Context(), host, kind, store.WorkOwner{}, body, inboxNow())
+	id, err := st.QueueWork(t.Context(), host, kind, body, inboxNow())
 	if err != nil {
 		t.Fatalf("QueueWork %s: %v", kind, err)
 	}

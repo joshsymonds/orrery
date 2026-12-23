@@ -63,13 +63,6 @@ func TestHostWorkCallAnswers(t *testing.T) {
 	endTake(t, cancelTake, takeErr)
 }
 
-// commandWork returns the Work of a command host-work kind, without an id. A CallHost of it waits without a bound.
-func commandWork() *fleetv1.Work {
-	return &fleetv1.Work{Kind: &fleetv1.Work_Command{Command: &fleetv1.Command{
-		Command: &fleetv1.CommandSpec{Dir: "/", Argv: []string{"true"}},
-	}}}
-}
-
 // fileWork returns the Work of a file host-work kind, without an id. A CallHost of it waits without a bound.
 func fileWork() *fleetv1.Work {
 	return &fleetv1.Work{Kind: &fleetv1.Work_File{File: &fleetv1.File{}}}
@@ -85,7 +78,7 @@ func TestHostWorkRunEndsCancelSent(t *testing.T) {
 		rig := newPaneRig(t)
 		cancelTake, works, takeErr := startOpenTake(t, rig.keeper)
 		ctx, cancel := context.WithCancel(t.Context())
-		answers := startCallHost(ctx, rig.keeper, commandWork())
+		answers := startCallHost(ctx, rig.keeper, gitWork())
 		sent := <-works
 		cancel()
 		if unavailable := unavailableOf(t, (<-answers).err); unavailable.Host != paneHost {

@@ -41,8 +41,7 @@ func (b *syncBuffer) String() string {
 
 // TestSettledHostWorkClearedLateResultIgnored answers a git call with its Result, which settles and clears the item's row.
 // A second Result for the same id then names no row: the Keeper logs it as an unknown result, and it changes nothing. The
-// row stays gone, the caller is answered once, and Config.Owned is not called, since the caller that waited took the first
-// Result.
+// row stays gone, and the caller is answered once.
 func TestSettledHostWorkClearedLateResultIgnored(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -53,12 +52,9 @@ func TestSettledHostWorkClearedLateResultIgnored(t *testing.T) {
 		Now:    rig.clock.Now,
 		After:  rig.clock.After,
 		Logger: slog.New(slog.NewTextHandler(logs, nil)),
-		Owned: func(host string, owner fleetctl.Owner, work *fleetv1.Work, result *fleetv1.Result) {
-			rig.owned <- ownedCall{host: host, owner: owner, work: work, result: result}
-		},
 	})
 	cancelTake, works, takeErr := startOpenTake(t, keeper)
-	answers := startCallHost(fleetctl.WithOwner(ctx, fleetctl.Owner{Epic: "epic-a", Seq: 3}), keeper, gitWork())
+	answers := startCallHost(ctx, keeper, gitWork())
 	sent := <-works
 	id := sent.GetId()
 	if !proto.Equal(sent, withID(gitWork(), id)) {
@@ -90,9 +86,6 @@ func TestSettledHostWorkClearedLateResultIgnored(t *testing.T) {
 	case extra := <-answers:
 		t.Fatalf("CallHost answered again after the late Result: %v, %v", extra.result, extra.err)
 	default:
-	}
-	if len(rig.owned) != 0 {
-		t.Fatalf("Owned was called %d times, want none: the caller that waited took the first Result", len(rig.owned))
 	}
 	if _, held, err := rig.store.WorkItem(ctx, paneHost, itemID); err != nil || held {
 		t.Fatalf("WorkItem %d after the late Result = held %t, %v; want the git row still gone", itemID, held, err)

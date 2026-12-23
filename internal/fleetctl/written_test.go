@@ -90,8 +90,7 @@ func writtenOf(t *testing.T, keeper *fleetctl.Keeper, follow string) []string {
 func TestWrittenListsTheHoldersAppliedWritesOfItsLaunchOnward(t *testing.T) {
 	t.Parallel()
 	keeper, st, _ := testKeeper(t, io.Discard)
-	const dir = "/holders/d"
-	s1 := &fleetv1.Follow{Session: "s1", HolderDir: dir}
+	s1 := &fleetv1.Follow{Session: "s1"}
 
 	f0 := writtenFollow(t, keeper, s1)
 	writtenSettle(t, keeper, f0, true)
@@ -144,8 +143,7 @@ func TestWrittenListsTheHoldersAppliedWritesOfItsLaunchOnward(t *testing.T) {
 }
 
 // TestWrittenWithoutASuccessfulLaunchListsEveryEarlierFollowOfTheHolder pins the no-launch case: a session whose only
-// launch failed, and a holder that names only a holder directory. Every earlier follow of the holder counts, since no
-// launch starts a new process.
+// launch failed. Every earlier follow of the holder counts, since no launch started a new process.
 func TestWrittenWithoutASuccessfulLaunchListsEveryEarlierFollowOfTheHolder(t *testing.T) {
 	t.Parallel()
 	keeper, st, _ := testKeeper(t, io.Discard)
@@ -160,17 +158,6 @@ func TestWrittenWithoutASuccessfulLaunchListsEveryEarlierFollowOfTheHolder(t *te
 	writtenSettle(t, keeper, y, true)
 	if got, want := writtenOf(t, keeper, second), []string{"x", "y"}; !slices.Equal(got, want) {
 		t.Errorf("Written(%s) of a session with a failed launch = %v, want %v", second, got, want)
-	}
-
-	g1 := writtenFollow(t, keeper, &fleetv1.Follow{HolderDir: "/holders/g"})
-	writtenSettle(t, keeper, g1, true)
-	wg1 := writtenWrite(t, st, g1, "g1")
-	writtenSettle(t, keeper, wg1, true)
-	g2 := writtenFollow(t, keeper, &fleetv1.Follow{HolderDir: "/holders/g"})
-	wg2 := writtenWrite(t, st, g2, "g2")
-	writtenSettle(t, keeper, wg2, true)
-	if got, want := writtenOf(t, keeper, g2), []string{"g1", "g2"}; !slices.Equal(got, want) {
-		t.Errorf("Written(%s) of a holder directory = %v, want %v", g2, got, want)
 	}
 }
 

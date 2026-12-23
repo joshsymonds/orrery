@@ -372,7 +372,7 @@ func (k *Keeper) queuePane(
 ) (int64, bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	id, err := k.cfg.Store.QueueWork(ctx, host, kind, store.WorkOwner{}, body, k.cfg.Now())
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, body, k.cfg.Now())
 	if err != nil {
 		return 0, false, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
@@ -394,15 +394,9 @@ func (k *Keeper) finishLocked(id int64, waiting *waiter, result *fleetv1.Result)
 }
 
 // cancelCaller cancels item id of host, whose caller stopped waiting for it, as cancelHost cancels host work. It returns the
-// Result that settled the item first, or nil when none did. An item the cancel settles is passed on as notify passes an
-// orphan, and a failure to pass it on is logged.
+// Result that settled the item first, or nil when none did.
 func (k *Keeper) cancelCaller(ctx context.Context, host string, id int64, waiting *waiter) *fleetv1.Result {
-	bg := context.WithoutCancel(ctx)
-	result, orphans := k.cancelHost(bg, host, id, waiting)
-	if err := k.notify(host, orphans); err != nil {
-		k.cfg.Logger.ErrorContext(bg, "fleetctl: notify a canceled item", "host", host, "id", id, "error", err)
-	}
-	return result
+	return k.cancelHost(context.WithoutCancel(ctx), host, id, waiting)
 }
 
 // unanswered distinguishes a caller ending its wait from a stale host report.

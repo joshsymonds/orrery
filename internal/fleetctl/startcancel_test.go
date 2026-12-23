@@ -11,7 +11,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -55,10 +54,11 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 	takenSessions := receiveWork(t, works, sessions)
 	endTake(t, cancelTake, takeDone)
 
-	// With no Take open, the watch and the command are queued and stay untaken. The watch is queued first, so its id is the lower.
+	// With no Take open, the watch and a second host work item are queued and stay untaken. The watch is queued first, so its
+	// id is the lower.
 	startWatch(context.Background(), first, func(*orreryv1.WatchConversationResponse) error { return nil })
 	awaitUnsettled(t, rig.store, queued, 3)
-	startCallHost(context.Background(), first, commandWork())
+	startCallHost(context.Background(), first, sessionsWork())
 	ids := awaitUnsettled(t, rig.store, queued, 4)
 	taken := []string{takenCall.GetId(), takenSessions.GetId()}
 	untaken := ids[2:]
@@ -105,27 +105,19 @@ func TestFleetWorkDurableStartCancelsOrphanedWork(t *testing.T) {
 	endTake(t, cancelSecond, secondDone)
 }
 
-// TestFleetWorkDurableStartKeepsSendsUpdatesAndDriveWork checks that a start leaves the rows it does not cancel unsettled, and
-// that the next Take sends each of them: an UpdateOrrery, a send, and a host-work item a drive owns.
-func TestFleetWorkDurableStartKeepsSendsUpdatesAndDriveWork(t *testing.T) {
+// TestFleetWorkDurableStartKeepsSendsAndUpdates checks that a start leaves the rows it does not cancel unsettled, and that the
+// next Take sends each of them: an UpdateOrrery and a send.
+func TestFleetWorkDurableStartKeepsSendsAndUpdates(t *testing.T) {
 	t.Parallel()
 	rig := newDurableRig(t)
-	owner := fleetctl.Owner{Epic: "orrery-0668c87/fleet-durable-messages", Seq: 7}
 	first := rig.newKeeper()
-	takeCtx, cancelTake := context.WithCancel(t.Context())
-	works, takeDone := runTake(takeCtx, first)
-	ownedCtx := fleetctl.WithOwner(context.Background(), owner)
-	owned := startCallHost(ownedCtx, first, sessionsWork())
-	ownedSent := receiveWork(t, works, owned)
-	endTake(t, cancelTake, takeDone)
-
 	// With no Take open, the update and the send are queued untaken, and a send to a host with no Take answers queued at once.
 	update := queueUpdate(t, first, paneHost, "1111")
 	sendID, queued, result, err := first.Send(t.Context(), paneHost, sendTextWork("hi"))
 	if err != nil || !queued || result != nil {
 		t.Fatalf("Send = queued %v, result %v, error %v, want queued with no result", queued, result, err)
 	}
-	ids := []string{ownedSent.GetId(), update, sendID}
+	ids := []string{update, sendID}
 
 	second := rig.newKeeper()
 	if err := second.CancelOrphans(t.Context()); err != nil {
@@ -137,53 +129,13 @@ func TestFleetWorkDurableStartKeepsSendsUpdatesAndDriveWork(t *testing.T) {
 
 	secondCtx, cancelSecond := context.WithCancel(t.Context())
 	secondWorks, secondDone := runTake(secondCtx, second)
-	if got := <-secondWorks; !proto.Equal(got, withID(sessionsWork(), ids[0])) {
-		t.Fatalf("the first Work after the start = %v, want the owned host work under %s", got, ids[0])
+	if got := <-secondWorks; got.GetId() != ids[0] || got.GetUpdateOrrery() == nil {
+		t.Fatalf("the first Work after the start = %v, want the UpdateOrrery %s", got, ids[0])
 	}
-	if got := <-secondWorks; got.GetId() != ids[1] || got.GetUpdateOrrery() == nil {
-		t.Fatalf("the second Work after the start = %v, want the UpdateOrrery %s", got, ids[1])
-	}
-	if got := <-secondWorks; !proto.Equal(got, withID(sendTextWork("hi"), ids[2])) {
-		t.Fatalf("the third Work after the start = %v, want the send %s", got, ids[2])
+	if got := <-secondWorks; !proto.Equal(got, withID(sendTextWork("hi"), ids[1])) {
+		t.Fatalf("the second Work after the start = %v, want the send %s", got, ids[1])
 	}
 	endTake(t, cancelSecond, secondDone)
-}
-
-// TestFleetWorkDurableStartResultAfterRestart checks that a row a start keeps unsettled is settled by a Result that arrives
-// after the restart: the controller passes the Result on to the owner the row was queued under, since no caller waits for it.
-func TestFleetWorkDurableStartResultAfterRestart(t *testing.T) {
-	t.Parallel()
-	rig := newDurableRig(t)
-	owner := fleetctl.Owner{Epic: "orrery-0668c87/fleet-durable-messages", Seq: 7}
-	first := rig.newKeeper()
-	takeCtx, cancelTake := context.WithCancel(t.Context())
-	works, takeDone := runTake(takeCtx, first)
-	owned := startCallHost(fleetctl.WithOwner(context.Background(), owner), first, sessionsWork())
-	sent := receiveWork(t, works, owned)
-	endTake(t, cancelTake, takeDone)
-
-	second := rig.newKeeper()
-	if err := second.CancelOrphans(t.Context()); err != nil {
-		t.Fatalf("CancelOrphans: %v", err)
-	}
-	if ids := unsettledIDs(t, rig.store); !slices.Equal(ids, []string{sent.GetId()}) {
-		t.Fatalf("unsettled after the start = %v, want the kept owned item %s", ids, sent.GetId())
-	}
-	result := &fleetv1.Result{Id: sent.GetId(), Ok: true, Detail: "two sessions"}
-	reportFrom(t, second, reportOf(result))
-	if ids := unsettledIDs(t, rig.store); len(ids) != 0 {
-		t.Fatalf("unsettled after the Result = %v, want none", ids)
-	}
-	select {
-	case call := <-rig.owned:
-		if call.host != paneHost || call.owner != owner || !proto.Equal(call.result, result) ||
-			!proto.Equal(call.work, withID(sessionsWork(), sent.GetId())) {
-			t.Fatalf("Owned(%s, %+v, %v, %v), want the Result of the kept owned item",
-				call.host, call.owner, call.work, call.result)
-		}
-	default:
-		t.Fatal("Owned was not called for the Result of the kept owned item")
-	}
 }
 
 // TestFleetWorkDurableStartPrunesWithEvents checks that a row a start cancels is pruned with the events once it is older than

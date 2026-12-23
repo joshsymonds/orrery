@@ -63,7 +63,7 @@ func TestRecentHeartbeatDuringHostWait(t *testing.T) {
 	defer endTake(t, end, done)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	answers := startCallHost(ctx, rig.keeper, commandWork())
+	answers := startCallHost(ctx, rig.keeper, gitWork())
 	<-works
 	cancel()
 	err := (<-answers).err

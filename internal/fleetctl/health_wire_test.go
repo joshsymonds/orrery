@@ -9,7 +9,7 @@ import (
 )
 
 // TestHealthInboxWireHasNoHostState reads the descriptors of the fleet proto and fails unless the wire has retired the
-// host_state ask and the heartbeat's load fields. Work keeps holder_alive, which stays a point-in-time ask. Heartbeat
+// host_state ask and the heartbeat's load fields. Heartbeat
 // keeps its panes, folders, roots, build and protocol, and ReportRequest carries the health that replaces its load.
 func TestHealthInboxWireHasNoHostState(t *testing.T) {
 	file := fleetv1.File_orrery_fleet_v1_fleet_proto
@@ -23,12 +23,8 @@ func TestHealthInboxWireHasNoHostState(t *testing.T) {
 	}
 
 	t.Run("work_has_no_host_state", func(t *testing.T) {
-		work := fields(t, "Work")
-		if work.ByName("host_state") != nil {
+		if fields(t, "Work").ByName("host_state") != nil {
 			t.Error("Work has a host_state field, want none")
-		}
-		if work.ByName("holder_alive") == nil {
-			t.Error("Work has no holder_alive field, want one")
 		}
 	})
 

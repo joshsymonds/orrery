@@ -28,9 +28,8 @@ const kindCancel = fleetv1.WorkKind_WORK_KIND_CANCEL
 // CallHost, from launch on.
 func hostKind(kind string) bool {
 	switch kind {
-	case "launch", "stop", "kill", "clear", "stop_orphan", "sessions", "git", "command",
-		"file", "gate_launch", "gate_stop", "gate_clear", "exit_record", "kill_leftovers",
-		"process_alive", "holder_alive", "wake_pane", "decline_pane", "follow", "write", "cursor", "open_pane":
+	case "launch", "stop", "kill", "clear", "stop_orphan", "sessions", "git", "file",
+		"wake_pane", "decline_pane", "follow", "write", "cursor", "open_pane":
 		return true
 	}
 	return false
@@ -39,8 +38,7 @@ func hostKind(kind string) bool {
 // CallHost stores work in host's inbox as a host-work item, and answers with the Result the host gives it. The item waits for
 // the host however long that takes: each Take of host sends every unsettled item of its inbox, so a Take that ends, or is
 // replaced, leaves the item to the next Take, and it is answered by the first Result that settles it. CallHost queues whether or
-// not host holds an open Take, and whether or not it is behind, and it has no timeout of its own. The item's owner is the one
-// OwnerOf gives ctx, which Config.Owned receives the Result of when no caller waits for it.
+// not host holds an open Take, and whether or not it is behind, and it has no timeout of its own.
 //
 // When ctx ends first, the item is cancelled. An item no Take has sent is settled on the controller with a Result of code
 // canceled, and is never sent. An item a Take has sent gets a cancel Work that names it, which the host carries out, and the
@@ -238,8 +236,8 @@ func (k *Keeper) queueFollowWork(
 	return id, waiting, nil
 }
 
-// queueHost stores work of kind in host's inbox, owned by the Owner that ctx carries, and registers a new waiter for the new item
-// under its store id. Both happen under k.mu, so a Take that sends the item finds its waiter in place.
+// queueHost stores work of kind in host's inbox, and registers a new waiter for the new item under its store id. Both
+// happen under k.mu, so a Take that sends the item finds its waiter in place.
 func (k *Keeper) queueHost(
 	ctx context.Context,
 	host string,
@@ -248,10 +246,7 @@ func (k *Keeper) queueHost(
 ) (int64, *waiter, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	owner, _ := OwnerOf(ctx)
-	id, err := k.cfg.Store.QueueWork(
-		ctx, host, kind, store.WorkOwner{Epic: owner.Epic, Seq: owner.Seq}, body, k.cfg.Now(),
-	)
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, body, k.cfg.Now())
 	if err != nil {
 		return 0, nil, fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
@@ -272,11 +267,7 @@ func (k *Keeper) awaitResult(ctx context.Context, host string, id int64, waiting
 	case <-ctx.Done():
 	}
 	bg := context.WithoutCancel(ctx)
-	result, orphans := k.cancelHost(bg, host, id, waiting)
-	if err := k.notify(host, orphans); err != nil {
-		k.cfg.Logger.ErrorContext(bg, "fleetctl: notify a canceled item", "host", host, "id", id, "error", err)
-	}
-	if result != nil {
+	if result := k.cancelHost(bg, host, id, waiting); result != nil {
 		return result, nil
 	}
 	return nil, k.unanswered(bg, host, ctx.Err())
@@ -284,13 +275,12 @@ func (k *Keeper) awaitResult(ctx context.Context, host string, id int64, waiting
 
 // cancelHost ends the wait of waiting on item id, whose caller's ctx has ended. A Result that settled the item first is returned,
 // and nothing is cancelled. Otherwise the waiter is forgotten, and the item is cancelled: when no Take has sent it, it is
-// settled canceled here, and it is returned as an orphan for Config.Owned; when a Take has sent it, a cancel Work that names it
-// is queued on host's inbox.
-func (k *Keeper) cancelHost(ctx context.Context, host string, id int64, waiting *waiter) (*fleetv1.Result, []orphan) {
+// settled canceled here; when a Take has sent it, a cancel Work that names it is queued on host's inbox.
+func (k *Keeper) cancelHost(ctx context.Context, host string, id int64, waiting *waiter) *fleetv1.Result {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if waiting.result != nil {
-		return waiting.result, nil
+		return waiting.result
 	}
 	if k.waiters[id] == waiting {
 		delete(k.waiters, id)
@@ -298,40 +288,36 @@ func (k *Keeper) cancelHost(ctx context.Context, host string, id int64, waiting 
 	items, err := k.cfg.Store.UnsettledWork(ctx, host)
 	if err != nil {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: cancel work", "host", host, "id", id, "error", err)
-		return nil, nil
+		return nil
 	}
 	item, found := itemOf(items, id)
 	if !found {
-		return nil, nil
+		return nil
 	}
 	if item.Taken.IsZero() {
-		return nil, k.settleCanceledLocked(ctx, host, item)
+		k.settleCanceledLocked(ctx, host, item)
+		return nil
 	}
 	k.queueCancelLocked(ctx, host, id)
-	return nil, nil
+	return nil
 }
 
-// settleCanceledLocked settles item, which no Take has sent, with a canceled Result, and returns it as an orphan. The caller
-// holds k.mu.
-func (k *Keeper) settleCanceledLocked(ctx context.Context, host string, item store.InboxItem) []orphan {
+// settleCanceledLocked settles item, which no Take has sent, with a canceled Result. The caller holds k.mu.
+func (k *Keeper) settleCanceledLocked(ctx context.Context, host string, item store.InboxItem) {
 	result := canceledResult(item.ID)
 	body, err := proto.Marshal(result)
 	if err != nil {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: marshal a canceled result", "host", host, "id", item.ID, "error", err)
-		return nil
+		return
 	}
 	settled, err := k.cfg.Store.SettleWork(ctx, host, item.ID, body, k.cfg.Now())
 	if err != nil {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: settle a canceled item", "host", host, "id", item.ID, "error", err)
-		return nil
+		return
 	}
-	if !settled {
-		return nil
+	if settled {
+		k.finishFeedLocked(host, item.ID, result)
 	}
-	if k.finishFeedLocked(host, item.ID, result) {
-		return nil
-	}
-	return []orphan{{item: item, result: result}}
 }
 
 // queueCancelLocked queues on host's inbox a cancel Work that names item id, and wakes host's open Take to send it. The caller
@@ -344,7 +330,7 @@ func (k *Keeper) queueCancelLocked(ctx context.Context, host string, id int64) {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: marshal a cancel", "host", host, "id", id, "error", err)
 		return
 	}
-	cancelID, err := k.cfg.Store.QueueWork(ctx, host, kindCancel, store.WorkOwner{}, body, k.cfg.Now())
+	cancelID, err := k.cfg.Store.QueueWork(ctx, host, kindCancel, body, k.cfg.Now())
 	if err != nil {
 		k.cfg.Logger.ErrorContext(ctx, "fleetctl: queue a cancel", "host", host, "id", id, "error", err)
 		return

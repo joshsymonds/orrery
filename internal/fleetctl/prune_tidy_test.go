@@ -41,7 +41,7 @@ func TestPruneOnlyFromTidyHeartbeatMakesNoPrune(t *testing.T) {
 		t.Fatalf("SyncPane at the stale time: %v", err)
 	}
 	item, err := st.QueueWork(
-		ctx, keeperHost, fleetv1.WorkKind_WORK_KIND_SCREEN, store.WorkOwner{}, []byte("old"), stale,
+		ctx, keeperHost, fleetv1.WorkKind_WORK_KIND_SCREEN, []byte("old"), stale,
 	)
 	if err != nil {
 		t.Fatalf("QueueWork at the stale time: %v", err)

@@ -9,21 +9,16 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Compile-time checks that a followFeed reports the attach wait and the stall of its follow.
-var (
-	_ fleethost.AttachWaitFeed = (*followFeed)(nil)
-	_ fleethost.StallFeed      = (*followFeed)(nil)
-)
+// Compile-time check that a followFeed reports the attach wait of its follow.
+var _ fleethost.AttachWaitFeed = (*followFeed)(nil)
 
 // feedKey names the feed of one follow: the host the follow runs on, and the follow's id, in decimal.
 type feedKey struct {
@@ -56,14 +51,11 @@ func newFollowFeed(k *Keeper, key feedKey, from int64) *followFeed {
 }
 
 // followWait is what the node of one follow reported: the attach wait as it stands, and changed, which closes at the next change in
-// it; and the stall of the follow's gate as it stands, and stallChanged, which closes at the next change in that. The Keeper keeps
-// one for each follow that reported a wait or a stall, whether or not a feed is registered for the follow, and drops it once the
-// follow settles.
+// it. The Keeper keeps one for each follow that reported a wait, whether or not a feed is registered for the follow, and drops it
+// once the follow settles.
 type followWait struct {
-	wait         hostexec.AttachWait
-	changed      chan struct{}
-	stall        hostexec.Stall
-	stallChanged chan struct{}
+	wait    hostexec.AttachWait
+	changed chan struct{}
 }
 
 // Read gives the pushed bytes not yet read, in offset order, and blocks while there are none and the follow has not settled.
@@ -100,21 +92,6 @@ func (f *followFeed) AttachWait() (hostexec.AttachWait, <-chan struct{}) {
 	}
 	reported := f.keeper.waitLocked(f.key)
 	return reported.wait, reported.changed
-}
-
-// Stall returns the stall of the follow's gate that the node reported, as hostexec.StallWatcher describes it, and a channel that
-// closes at the next change in it. A follow with no report reads as no stall. A settled follow waits for nothing, so its channel is
-// nil. The caller holds no lock, and the feed takes Keeper.feedsMu, never the other way round.
-func (f *followFeed) Stall() (hostexec.Stall, <-chan struct{}) {
-	f.keeper.feedsMu.Lock()
-	defer f.keeper.feedsMu.Unlock()
-	select {
-	case <-f.done:
-		return hostexec.Stall{}, nil
-	default:
-	}
-	reported := f.keeper.waitLocked(f.key)
-	return reported.stall, reported.stallChanged
 }
 
 // Result returns the Result that settled the follow, which is nil until Done closes.
@@ -172,11 +149,11 @@ func (f *followFeed) shut() {
 	f.cond.Broadcast()
 }
 
-// Follow queues a subscription to a session or gate. It outlives the drive
-// that requested it, so the drive does not own the item. Each Take sends
-// the item until a Result or a cancel settles it. Startup leaves it intact.
-// A follow for the same session or holder directory reuses the existing
-// item and raises replay_from if needed to avoid replaying a trimmed offset.
+// Follow queues a subscription to a session. It outlives the call that
+// requested it. Each Take sends the item until a Result or a cancel settles
+// it. Startup leaves it intact. A follow for the same session reuses the
+// existing item and raises replay_from if needed to avoid replaying a trimmed
+// offset.
 // The host need not have an open Take.
 func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (string, error) {
 	kind, body, err := encodeWork(work)
@@ -215,7 +192,7 @@ func (k *Keeper) Follow(ctx context.Context, host string, work *fleetv1.Work) (s
 			return id, nil
 		}
 	}
-	id, err := k.cfg.Store.QueueWork(ctx, host, kind, store.WorkOwner{}, body, k.cfg.Now())
+	id, err := k.cfg.Store.QueueWork(ctx, host, kind, body, k.cfg.Now())
 	if err != nil {
 		return "", fmt.Errorf("queue %s for %s: %w", kindName(kind), host, err)
 	}
@@ -237,13 +214,9 @@ func followKind(kind fleetv1.WorkKind) bool {
 	}
 }
 
-// sameHolder reports whether the follows a and b name the same holder: the same session, or the same holder directory, when
-// either one names it.
+// sameHolder reports whether the follows a and b name the same holder: that of the same session.
 func sameHolder(a, b *fleetv1.Follow) bool {
-	if a.GetSession() != "" && a.GetSession() == b.GetSession() {
-		return true
-	}
-	return a.GetHolderDir() != "" && a.GetHolderDir() == b.GetHolderDir()
+	return a.GetSession() != "" && a.GetSession() == b.GetSession()
 }
 
 // Feed registers the reader of the pushes of the follow named follow on host, from the stdout offset from, and returns the
@@ -313,7 +286,7 @@ func followFailure(follow string, code fleetv1.ResultCode, detail string) *fleet
 	return &fleetv1.Result{Id: follow, Detail: detail, ResultCode: code}
 }
 
-// push answers one push of the stdout of a follow of host. An Output that carries an attach wait or a stall is a report: it is
+// push answers one push of the stdout of a follow of host. An Output that carries an attach wait is a report: it is
 // recorded for the follow whether or not a feed is registered, and it is answered with nothing, since a report neither holds nor
 // restarts the follow. Any other Output is a push of bytes. A push whose follow has a feed registered is taken by the feed, and the
 // answer is the need of a push at a gap, or none. A push with no feed registered is held, so the node pushes nothing more for the
@@ -327,10 +300,6 @@ func (k *Keeper) push(host string, out *fleetv1.Output) *fleetv1.ReportResponse 
 		k.recordWaitLocked(key, report)
 		return &fleetv1.ReportResponse{}
 	}
-	if report := out.GetStall(); report != nil {
-		k.recordStallLocked(key, report)
-		return &fleetv1.ReportResponse{}
-	}
 	feed := k.feeds[key]
 	if feed == nil {
 		return &fleetv1.ReportResponse{Hold: true}
@@ -338,12 +307,12 @@ func (k *Keeper) push(host string, out *fleetv1.Output) *fleetv1.ReportResponse 
 	return &fleetv1.ReportResponse{Need: feed.accept(out.GetOffset(), out.GetData())}
 }
 
-// waitLocked returns the record of the follow key, which is made, with no wait and no stall, when the follow has none yet. The
+// waitLocked returns the record of the follow key, which is made, with no wait, when the follow has none yet. The
 // caller holds k.feedsMu.
 func (k *Keeper) waitLocked(key feedKey) *followWait {
 	w := k.waits[key]
 	if w == nil {
-		w = &followWait{changed: make(chan struct{}), stallChanged: make(chan struct{})}
+		w = &followWait{changed: make(chan struct{})}
 		k.waits[key] = w
 	}
 	return w
@@ -362,23 +331,8 @@ func (k *Keeper) recordWaitLocked(key feedKey, report *fleetv1.AttachWait) {
 	entry.changed = make(chan struct{})
 }
 
-// recordStallLocked stores the stall that report gives the follow key: whether the stall is ongoing, which Ended says otherwise,
-// how long it has run, and the stall point its command is judged against. Each reader of the stall wakes. The caller holds
-// k.feedsMu.
-func (k *Keeper) recordStallLocked(key feedKey, report *fleetv1.StallReport) {
-	entry := k.waitLocked(key)
-	entry.stall = hostexec.Stall{
-		Stalled:   !report.GetEnded(),
-		Stall:     time.Duration(report.GetStallUsec()) * time.Microsecond,
-		Point:     time.Duration(report.GetPointUsec()) * time.Microsecond,
-		PointRuns: int(report.GetPointRuns()),
-	}
-	close(entry.stallChanged)
-	entry.stallChanged = make(chan struct{})
-}
-
-// dropWaitLocked forgets the attach wait and the stall of the follow key, once the follow has settled, and wakes each reader of
-// them. The caller holds k.feedsMu.
+// dropWaitLocked forgets the attach wait of the follow key, once the follow has settled, and wakes each reader of
+// it. The caller holds k.feedsMu.
 func (k *Keeper) dropWaitLocked(key feedKey) {
 	entry := k.waits[key]
 	if entry == nil {
@@ -386,11 +340,10 @@ func (k *Keeper) dropWaitLocked(key feedKey) {
 	}
 	delete(k.waits, key)
 	close(entry.changed)
-	close(entry.stallChanged)
 }
 
 // finishFeedLocked settles the feed of the follow of item id on host with result, when a reader has registered one, and reports
-// whether it did. The feed is then unregistered, so the pushes of its follow are held, and the follow's attach wait and stall are
+// whether it did. The feed is then unregistered, so the pushes of its follow are held, and the follow's attach wait is
 // dropped, since a settled follow waits for nothing. The caller holds k.mu, and finishFeedLocked takes feedsMu after it.
 func (k *Keeper) finishFeedLocked(host string, id int64, result *fleetv1.Result) bool {
 	key := feedKey{host: host, follow: strconv.FormatInt(id, 10)}
@@ -475,11 +428,8 @@ const launchPage = 64
 // holderLaunch finds the successful launch of the session that held names, which precedes the item before, in inbox order.
 // It reads the settled launches of host newest first, a page at a time below before, and stops at the first one that is ok
 // for that session, so a host with many launches of other sessions is not read whole. A refusal (including HOLDER_LIVE) starts
-// no new process. Directory-only follows are gate holders, not sessions, and have no session launch.
+// no new process.
 func (k *Keeper) holderLaunch(ctx context.Context, host string, held *fleetv1.Follow, before int64) (int64, error) {
-	if held.GetSession() == "" {
-		return 0, nil
-	}
 	next := before
 	for {
 		page, err := k.cfg.Store.SettledInboxOfKindBefore(

@@ -41,7 +41,7 @@ func TestSettleWaitingTogetherOneWrite(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal update %d: %v", i, err)
 		}
-		id, err := st.QueueWork(ctx, "b", fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY, store.WorkOwner{}, body, inboxNow())
+		id, err := st.QueueWork(ctx, "b", fleetv1.WorkKind_WORK_KIND_UPDATE_ORRERY, body, inboxNow())
 		if err != nil {
 			t.Fatalf("queue update %d: %v", i, err)
 		}

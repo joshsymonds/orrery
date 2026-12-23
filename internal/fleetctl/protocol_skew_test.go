@@ -32,7 +32,7 @@ func queueHeld(t *testing.T, st *store.Store, kind fleetv1.WorkKind, work *fleet
 	if err != nil {
 		t.Fatalf("marshal the held %s: %v", kind, err)
 	}
-	id, err := st.QueueWork(t.Context(), paneHost, kind, store.WorkOwner{}, body, inboxNow())
+	id, err := st.QueueWork(t.Context(), paneHost, kind, body, inboxNow())
 	if err != nil {
 		t.Fatalf("QueueWork %s: %v", kind, err)
 	}

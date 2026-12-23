@@ -197,13 +197,13 @@ func TestInboxBatchCancel(t *testing.T) {
 	keeper, st, _ := batchKeeper(t, io.Discard)
 	ctx := t.Context()
 	untaken, err := st.QueueWork(
-		ctx, "b", fleetv1.WorkKind_WORK_KIND_LAUNCH, store.WorkOwner{}, batchLaunch(t), inboxNow(),
+		ctx, "b", fleetv1.WorkKind_WORK_KIND_LAUNCH, batchLaunch(t), inboxNow(),
 	)
 	if err != nil {
 		t.Fatalf("queue untaken launch: %v", err)
 	}
 	taken, err := st.QueueWork(
-		ctx, "c", fleetv1.WorkKind_WORK_KIND_LAUNCH, store.WorkOwner{}, batchLaunch(t), inboxNow(),
+		ctx, "c", fleetv1.WorkKind_WORK_KIND_LAUNCH, batchLaunch(t), inboxNow(),
 	)
 	if err != nil {
 		t.Fatalf("queue taken launch: %v", err)
