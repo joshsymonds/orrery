@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 
 	"connectrpc.com/connect"
 
@@ -11,21 +12,36 @@ import (
 	"github.com/joshsymonds/orrery/internal/stepmcp"
 )
 
-// newToolTable returns the table of the MCP tools. Its clients call the Steps and Crons services on the session socket
-// beside the daemon socket that opts names, and stamp the caller's session on their requests, read through getenv. Its
-// step tools wait on opts' clock. The table opens no listener and no store.
+// newToolTable returns the table of the MCP tools. A delivery session, named by getenv's ORRERY_SESSION, gets the
+// delivery tools and no other. Any other caller gets the step and cron tools. The clients call their services on
+// the session socket and stamp the caller's session on their requests, read through getenv. The tools wait on opts'
+// clock. The table opens no listener and no store.
 func newToolTable(opts globals, getenv func(string) string) (*stepmcp.Table, error) {
-	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	client, err := sessionClient(opts, getenv)
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)
 	}
-	client := cli.SessionHTTPClient(protocol.SessionSocketPath(socket))
 	caller := connect.WithInterceptors(stepmcp.CallerInterceptor(getenv))
-	steps := enginev1connect.NewStepsClient(client, cli.SessionBaseURL, caller)
-	crons := enginev1connect.NewCronsClient(client, cli.SessionBaseURL, caller)
-	table, err := stepmcp.NewTable(steps, stepmcp.WithCrons(crons), stepmcp.WithClock(opts.clock))
+	var table *stepmcp.Table
+	if protocol.DeliverySession(getenv(protocol.EnvSession)) {
+		delivery := enginev1connect.NewDeliveryClient(client, cli.SessionBaseURL, caller)
+		table, err = stepmcp.NewDeliveryTable(delivery, stepmcp.WithClock(opts.clock))
+	} else {
+		steps := enginev1connect.NewStepsClient(client, cli.SessionBaseURL, caller)
+		crons := enginev1connect.NewCronsClient(client, cli.SessionBaseURL, caller)
+		table, err = stepmcp.NewTable(steps, stepmcp.WithCrons(crons), stepmcp.WithClock(opts.clock))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("tool table: %w", err)
 	}
 	return table, nil
+}
+
+// sessionClient returns the HTTP client of the session socket beside the daemon socket that opts names.
+func sessionClient(opts globals, getenv func(string) string) (*http.Client, error) {
+	socket, err := protocol.SocketPath(opts.daemonSocket, getenv)
+	if err != nil {
+		return nil, fmt.Errorf("session socket: %w", err)
+	}
+	return cli.SessionHTTPClient(protocol.SessionSocketPath(socket)), nil
 }

@@ -185,6 +185,19 @@ const (
 // EnvSession is the marker that names an orrery-started headless session.
 const EnvSession = "ORRERY_SESSION"
 
+// deliverySessionPrefix starts the id of every delivery session, and deliverySessionLen is the length of the id.
+const (
+	deliverySessionPrefix = "d311beef"
+	deliverySessionLen    = 32
+)
+
+// DeliverySession reports whether id is one the controller assigns to a delivery role: exactly 32 lowercase hexadecimal
+// digits that start with d311beef. The form selects the tools a session is served and grants no authority.
+func DeliverySession(id string) bool {
+	return len(id) == deliverySessionLen && strings.HasPrefix(id, deliverySessionPrefix) &&
+		strings.Trim(id, "0123456789abcdef") == ""
+}
+
 // Request headers that name the session a client call runs in: HeaderSession carries EnvSession, and HeaderTmux and
 // HeaderTmuxPane carry the TMUX and TMUX_PANE of a session in tmux.
 const (

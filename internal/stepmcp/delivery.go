@@ -1,0 +1,161 @@
+package stepmcp
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/rpcretry"
+)
+
+// deliveryActName is the tool that records on a Design. mutatingTool names it too.
+const deliveryActName = "delivery_act"
+
+// deliveryInstructions is the text a delivery session's server sends as Instructions in its initialize reply.
+//
+//go:embed delivery_instructions.txt
+var deliveryInstructions string
+
+// NewDeliveryTable returns the table of a delivery session: delivery_act and delivery_inspect, each calling delivery,
+// and no other tool. Both of its servers serve the two tools, so a session gets them whether or not its provider starts
+// the step server. The options set the clock retries wait on.
+func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (*Table, error) {
+	set := serverOptions{clock: rpcretry.SystemClock{}}
+	for _, opt := range opts {
+		opt(&set)
+	}
+	actInput, err := requestSchema(&v1.ActRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("new delivery server: %w", err)
+	}
+	inspectInput, err := requestSchema(&v1.InspectRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("new delivery server: %w", err)
+	}
+	return sortedTable([]Tool{
+		{
+			Name: deliveryActName,
+			Step: true,
+			Description: "Record one decision, request or observation on a Design, as your role permits. " +
+				"Give exactly one action.",
+			InputSchema: actInput,
+			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
+				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Act, call.Arguments, checkAct))
+			},
+		},
+		{
+			Name:        "delivery_inspect",
+			Step:        true,
+			Description: "Read one part of a Design's record. id narrows it to one subject.",
+			InputSchema: inspectInput,
+			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
+				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Inspect, call.Arguments, checkInspect))
+			},
+		},
+	}, deliveryInstructions, deliveryInstructions)
+}
+
+// ErrDeliveryRequest is wrapped by the error CallDelivery returns for a request that is not a well-formed one of its
+// operation. Nothing is sent.
+var ErrDeliveryRequest = errors.New("invalid delivery request")
+
+// deliveryMessage is the pointer to a Delivery message, which carries its protobuf methods.
+type deliveryMessage[T any] interface {
+	*T
+	proto.Message
+}
+
+// CallDelivery makes call with the request raw holds as protojson, and returns its response as compact protojson. An
+// unknown or repeated field, a second action, a mutation without an operationId and a request check refuses are errors
+// wrapping ErrDeliveryRequest; a nil check refuses none. A call that fails with Unavailable is repeated with the same
+// request: the controller finds a mutation's first result by its operationId, and a read changes nothing.
+func CallDelivery[Req, Res any, ReqMessage deliveryMessage[Req], ResMessage deliveryMessage[Res]](
+	ctx context.Context,
+	clock rpcretry.Clock,
+	call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error),
+	raw []byte,
+	check func(ReqMessage) error,
+) (string, error) {
+	req := ReqMessage(new(Req))
+	if err := protojson.Unmarshal(raw, req); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrDeliveryRequest, err)
+	}
+	if keyed, ok := any(req).(interface{ GetOperationId() string }); ok {
+		if err := requireString("operationId", keyed.GetOperationId()); err != nil {
+			return "", fmt.Errorf("%w: %w", ErrDeliveryRequest, err)
+		}
+	}
+	if check != nil {
+		if err := check(req); err != nil {
+			return "", fmt.Errorf("%w: %w", ErrDeliveryRequest, err)
+		}
+	}
+	var res *connect.Response[Res]
+	err := rpcretry.Do(ctx, clock, rpcretry.Unavailable, func(callCtx context.Context) error {
+		var callErr error
+		res, callErr = call(callCtx, connect.NewRequest((*Req)(req)))
+		return errors.Join(callErr)
+	})
+	if err != nil {
+		return "", errors.Join(err)
+	}
+	encoded, err := protojson.Marshal(ResMessage(res.Msg))
+	if err != nil {
+		return "", fmt.Errorf("encode result: %w", err)
+	}
+	// protojson varies its spacing on purpose. Compact it, so a result reads the same each time.
+	var text bytes.Buffer
+	if err = json.Compact(&text, encoded); err != nil {
+		return "", fmt.Errorf("encode result: %w", err)
+	}
+	return text.String(), nil
+}
+
+// deliveryResult returns text as a tool's one text block, or err as its tool error.
+func deliveryResult(text string, err error) (ToolResult, error) {
+	if err != nil {
+		return ToolResult{}, err
+	}
+	return ToolResult{Content: []Content{{Type: textContentType, Text: text}}}, nil
+}
+
+// checkAct reports what an act lacks to name its Design, the agreement it was decided under or its action.
+func checkAct(req *v1.ActRequest) error {
+	if err := requireString("designId", req.GetDesignId()); err != nil {
+		return err
+	}
+	if req.GetGeneration() == 0 {
+		return errors.New("generation is required")
+	}
+	if req.GetAction() == nil {
+		return fmt.Errorf("one action is required: %s", strings.Join(choiceNames(req), ", "))
+	}
+	return nil
+}
+
+// checkInspect reports a read that names no Design or a part the record does not have.
+func checkInspect(req *v1.InspectRequest) error {
+	if err := requireString("designId", req.GetDesignId()); err != nil {
+		return err
+	}
+	if parts := deliveryParts(); !slices.Contains(parts, req.GetPart()) {
+		return fmt.Errorf("part %q is none of %s", req.GetPart(), strings.Join(parts, ", "))
+	}
+	return nil
+}
+
+// deliveryParts returns the parts of a Design's record that delivery_inspect reads.
+func deliveryParts() []string {
+	return []string{"index", "agreement", "work", "observations", "findings", "history", "diff", "releases"}
+}
