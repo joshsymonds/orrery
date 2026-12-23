@@ -96,7 +96,7 @@ func (r *Runner) implementerStart(
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
-	writer := policy.Implementation(task.Writer)
+	writer := policy.Implementation(task.Writer, task.DirectAssignment())
 	var role roles.Role
 	if writer == "" {
 		role, err = profiles.Get(roleImplementer)

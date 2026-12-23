@@ -13,8 +13,9 @@ import (
 
 // Routing is the controller's launch policy, separate from historical task assignments.
 type Routing struct {
-	Models map[string]string `toml:"models"`
-	Writer string            `toml:"writer"`
+	Models     map[string]string `toml:"models"`
+	Writer     string            `toml:"writer"`
+	LeadWriter string            `toml:"lead_writer"`
 }
 
 // ReadRouting loads the optional policy beside the role definitions.
@@ -34,7 +35,12 @@ func ReadRouting(path string) (Routing, error) {
 }
 
 // Implementation applies the current writer selection to pending attempts too.
-func (p Routing) Implementation(name string) string { return cmp.Or(p.Writer, name) }
+func (p Routing) Implementation(name string, direct bool) string {
+	if direct && p.LeadWriter != "" {
+		return p.LeadWriter
+	}
+	return cmp.Or(p.Writer, name)
+}
 
 // Route selects native Codex for the controller's ChatGPT registry and explicit GPT IDs.
 func (p Routing) Route(harness, model string) (string, string, error) {
