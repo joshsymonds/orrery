@@ -101,6 +101,25 @@ func Checkout(ctx context.Context, repo, dir, revision string) error {
 //
 // A commit that pins a submodule is retained without the submodule's own commits, which Remove then protects.
 func Retain(ctx context.Context, repo, dir, base string, owned []string) (Revision, error) {
+	return retain(ctx, repo, dir, base, owned, place.cleanHead)
+}
+
+// RetainCommitted is Retain for work that ended unfinished: it keeps the commit HEAD names even when the worktree also
+// holds uncommitted work or an unfinished Git operation. Every other refusal of Retain applies. The uncommitted work
+// is neither kept nor reported, whatever paths it changes, and stays in the worktree, which Remove goes on refusing as
+// ErrDirty. So the revision is what was committed, never a statement that the worktree holds nothing more.
+func RetainCommitted(ctx context.Context, repo, dir, base string, owned []string) (Revision, error) {
+	return retain(ctx, repo, dir, base, owned, place.committedHead)
+}
+
+// retain does what Retain says with the commit that head reads from the worktree. It uses that one reading throughout,
+// so a commit made meanwhile is neither checked nor kept.
+func retain(
+	ctx context.Context,
+	repo, dir, base string,
+	owned []string,
+	head func(place, context.Context, finding) (string, error),
+) (Revision, error) {
 	p, err := open(ctx, repo, dir)
 	if err != nil {
 		return Revision{}, err
@@ -120,34 +139,30 @@ func Retain(ctx context.Context, repo, dir, base string, owned []string) (Revisi
 	if found.state != present {
 		return Revision{}, fmt.Errorf("%w: %s", ErrNotWorkspace, dir)
 	}
-	tree, err := p.inspect(ctx, found)
-	if err != nil {
-		return Revision{}, err
-	}
-	err = tree.requireClean(p.dir)
+	commit, err := head(p, ctx, found)
 	if err != nil {
 		return Revision{}, err
 	}
 	descends := false
-	if tree.head != "" {
-		if descends, err = isAncestor(ctx, repo, from, tree.head); err != nil {
+	if commit != "" {
+		if descends, err = isAncestor(ctx, repo, from, commit); err != nil {
 			return Revision{}, err
 		}
 	}
 	if !descends {
-		return Revision{}, fmt.Errorf("%w: HEAD of %s is %q, base is %s", ErrNotDescendant, dir, tree.head, from)
+		return Revision{}, fmt.Errorf("%w: HEAD of %s is %q, base is %s", ErrNotDescendant, dir, commit, from)
 	}
-	paths, err := touchedPaths(ctx, repo, from, tree.head)
+	paths, err := touchedPaths(ctx, repo, from, commit)
 	if err != nil {
 		return Revision{}, err
 	}
 	if outside := unowned(paths, owned); len(outside) > 0 {
 		return Revision{}, fmt.Errorf("%w: commits after %s change %s", ErrScope, from, listPaths(outside))
 	}
-	if _, err = git(ctx, repo, nil, "update-ref", retainedRefs+tree.head, tree.head); err != nil {
-		return Revision{}, fmt.Errorf("retain %s: %w", tree.head, err)
+	if _, err = git(ctx, repo, nil, "update-ref", retainedRefs+commit, commit); err != nil {
+		return Revision{}, fmt.Errorf("retain %s: %w", commit, err)
 	}
-	return Revision{Commit: tree.head, Paths: paths}, nil
+	return Revision{Commit: commit, Paths: paths}, nil
 }
 
 // Remove removes the worktree dir of repo and Git's record of it. A worktree that is already gone is not an error.

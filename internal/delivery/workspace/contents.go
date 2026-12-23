@@ -2,7 +2,9 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +26,70 @@ func (t contents) requireClean(dir string) error {
 		return fmt.Errorf("%w: %s has %s", ErrDirty, dir, listPaths(t.changes))
 	}
 	return nil
+}
+
+// Head returns the full id of the commit the worktree dir is at, and whether dir holds anything that commit does not: a
+// staged, unstaged or untracked change, one the index is told to hide, or an unfinished Git operation. Ignored files do
+// not count. It only reads, and takes no lock, so it can run beside work in progress; the answer is then of that
+// moment. dir is the root of a repository's main worktree or of a linked one, and must be absolute. Git would answer
+// for an enclosing repository, or for the worktree a copied link names, so any other directory is ErrNotWorkspace. A
+// branch with no commit yet is ErrRevision.
+func Head(ctx context.Context, dir string) (string, bool, error) {
+	err := checkAbsolute(dir)
+	if err != nil {
+		return "", false, err
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", false, fmt.Errorf("inspect worktree %s: %w", dir, err)
+	}
+	// The git directory comes last, since its path can hold a newline. The path up to the root is empty at the root.
+	out, err := git(ctx, root, nil, "rev-parse", "--is-inside-work-tree", "--show-cdup", "--absolute-git-dir")
+	if err != nil {
+		return "", false, fmt.Errorf("inspect worktree %s: %w", dir, err)
+	}
+	admin, atRoot := strings.CutPrefix(strings.TrimSuffix(out, "\n"), "true\n\n")
+	if !atRoot || !namesBack(admin, root) {
+		return "", false, fmt.Errorf("%w: %s is not the root of one", ErrNotWorkspace, dir)
+	}
+	tree, err := place{dir: root}.inspect(ctx, finding{state: present, admin: admin})
+	if err != nil {
+		return "", false, err
+	}
+	if tree.head == "" {
+		return "", false, fmt.Errorf("%w: %s is on a branch with no commit yet", ErrRevision, dir)
+	}
+	return tree.head, len(tree.changes) > 0, nil
+}
+
+// namesBack reports whether the git directory admin is that of the worktree at root. A linked worktree's names its
+// worktree in a file that no other git directory has.
+func namesBack(admin, root string) bool {
+	name := filepath.Join(admin, "gitdir")
+	if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	back, ok := readPath(name, "")
+	return ok && back == filepath.Join(root, ".git")
+}
+
+// cleanHead returns the commit HEAD names at p, or nothing on a branch with none yet. It returns ErrDirty when the
+// worktree holds anything else.
+func (p place) cleanHead(ctx context.Context, found finding) (string, error) {
+	tree, err := p.inspect(ctx, found)
+	if err != nil {
+		return "", err
+	}
+	return tree.head, tree.requireClean(p.dir)
+}
+
+// committedHead returns the commit HEAD names at p, or nothing on a branch with none yet, whatever else is there.
+func (p place) committedHead(ctx context.Context, _ finding) (string, error) {
+	head, err := resolveCommit(ctx, p.dir, "HEAD")
+	if errors.Is(err, ErrRevision) {
+		return "", nil
+	}
+	return head, err
 }
 
 // inspect reads the worktree at p. Status reports HEAD and the changes against it in one reading.

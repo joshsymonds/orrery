@@ -45,7 +45,8 @@ func (f fixture) checkout(t *testing.T) {
 	}
 }
 
-// retainErr retains the fixture's worktree and requires the refusal want, with nothing retained.
+// retainErr retains the fixture's worktree and requires the refusal want, with nothing retained. RetainCommitted must
+// refuse it alike, except for uncommitted work, which is all it allows beyond Retain.
 func (f fixture) retainErr(t *testing.T, owned []string, want error) {
 	t.Helper()
 	got, err := workspace.Retain(t.Context(), f.repo, f.dir, f.base, owned)
@@ -54,6 +55,9 @@ func (f fixture) retainErr(t *testing.T, owned []string, want error) {
 	}
 	if got.Commit != "" || got.Paths != nil {
 		t.Errorf("refused Retain returned %+v, want no revision", got)
+	}
+	if !errors.Is(want, workspace.ErrDirty) {
+		f.retainCommittedErr(t, owned, want)
 	}
 }
 
@@ -571,9 +575,9 @@ func TestRetainRefusesAMalformedScope(t *testing.T) {
 	}
 }
 
-func TestRetainRefusesUncommittedWork(t *testing.T) {
-	t.Parallel()
-	for name, change := range map[string]func(*testing.T, fixture){
+// uncommitted returns ways a worktree can hold work that is in no commit. Each leaves HEAD where it was.
+func uncommitted() map[string]func(*testing.T, fixture) {
+	return map[string]func(*testing.T, fixture){
 		"unstaged": func(t *testing.T, f fixture) {
 			t.Helper()
 			write(t, f.dir, "app/list.txt", "changed\n")
@@ -600,12 +604,50 @@ func TestRetainRefusesUncommittedWork(t *testing.T) {
 		},
 		"unfinished merge with a clean tree": func(t *testing.T, f fixture) {
 			t.Helper()
+			head := git(t, f.dir, "rev-parse", "HEAD")
 			git(t, f.dir, "commit", "-q", "--allow-empty", "-m", "Side")
 			side := git(t, f.dir, "rev-parse", "HEAD")
-			git(t, f.dir, "checkout", "-q", "--detach", f.base)
+			git(t, f.dir, "checkout", "-q", "--detach", head)
 			git(t, f.dir, "merge", "-q", "--no-ff", "--no-commit", side)
 		},
-	} {
+		"staged with the file restored": func(t *testing.T, f fixture) {
+			t.Helper()
+			before := read(t, f.dir, "app/list.txt")
+			write(t, f.dir, "app/list.txt", "changed\n")
+			git(t, f.dir, "add", "-A")
+			write(t, f.dir, "app/list.txt", before)
+		},
+		"deleted": func(t *testing.T, f fixture) {
+			t.Helper()
+			if err := os.Remove(filepath.Join(f.dir, "app/list.txt")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"unresolved conflict": func(t *testing.T, f fixture) {
+			t.Helper()
+			head := git(t, f.dir, "rev-parse", "HEAD")
+			for _, content := range []string{"before\n", "after\n"} {
+				write(t, f.dir, "app/list.txt", content)
+				commit(t, f.dir, "Side")
+			}
+			side := git(t, f.dir, "rev-parse", "HEAD")
+			git(t, f.dir, "checkout", "-q", "--detach", head)
+			out, err := exec.CommandContext(t.Context(), "git", "-C", f.dir, "cherry-pick", side).CombinedOutput()
+			if err == nil || git(t, f.dir, "ls-files", "--unmerged") == "" {
+				t.Fatalf("cherry-pick = %v, want a conflict: %s", err, out)
+			}
+		},
+		"outside the owned paths": func(t *testing.T, f fixture) {
+			t.Helper()
+			write(t, f.dir, "docs/guide.txt", "changed\n")
+			write(t, f.dir, "docs/new/secret.txt", "secret\n")
+		},
+	}
+}
+
+func TestRetainRefusesUncommittedWork(t *testing.T) {
+	t.Parallel()
+	for name, change := range uncommitted() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
