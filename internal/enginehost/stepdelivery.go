@@ -115,3 +115,15 @@ func (s *Steps) checkDeliveryFree(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+func (s *Steps) afterStore(id, done string) func() {
+	if _, delivery := deliveryDone(done); !delivery || s.deliveryStored == nil {
+		return s.stored
+	}
+	return func() {
+		if s.stored != nil {
+			s.stored()
+		}
+		s.deliveryStored(id)
+	}
+}

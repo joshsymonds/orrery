@@ -31,15 +31,21 @@ func (h *sessionHost) newSteps(
 	logger *slog.Logger,
 ) *enginehost.Steps {
 	return enginehost.NewSteps(enginehost.StepsConfig{
-		Sessions:  h.manager,
-		Store:     st,
-		Writer:    h.writer,
-		Worktrees: filepath.Join(stateDir, "step-worktrees"),
-		Environ:   environ,
-		Logger:    logger,
-		Haiku:     haiku,
-		Now:       time.Now,
-		Stored:    h.stepStored,
+		Sessions:        h.manager,
+		Store:           st,
+		Writer:          h.writer,
+		Worktrees:       filepath.Join(stateDir, "step-worktrees"),
+		Environ:         environ,
+		Logger:          logger,
+		Haiku:           haiku,
+		Now:             time.Now,
+		Stored:          h.stepStored,
+		DeliveryAllowed: func(ctx context.Context, id string) bool { return h.delivery != nil && h.delivery.Allowed(ctx, id) },
+		DeliveryStored: func(id string) {
+			if h.delivery != nil {
+				h.delivery.StepStored(id)
+			}
+		},
 		Metrics:   opts.metrics,
 		Host:      hostName,
 		Hosts:     hosts,
@@ -50,9 +56,6 @@ func (h *sessionHost) newSteps(
 // stepStored is the steps' Stored. It wakes the caller-event delivery, and then the due pass, since a step limit publishes
 // its due row once the write that stores it has committed. It does not block.
 func (h *sessionHost) stepStored() {
-	if h.delivery != nil {
-		h.delivery.Wake()
-	}
 	h.callerEvents.Wake()
 	h.dueWake.Wake()
 }

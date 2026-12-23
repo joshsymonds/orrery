@@ -124,6 +124,8 @@ type StepsConfig struct {
 	// stepRun.refuseContinuation). It runs on the step loop, so it must not block or call Steps. Nil allows every one, and
 	// no other step is asked about.
 	DeliveryAllowed func(ctx context.Context, id string) bool
+	// DeliveryStored adds the execution ID to the Stored wake for delivery steps.
+	DeliveryStored func(string)
 }
 
 // StepAdopter is what Readopt registers each open step with, and what Reconcile asks whether the step is live. Manager
@@ -155,6 +157,7 @@ type Steps struct {
 	placement HostPlacer
 	// deliveryAllowed is StepsConfig.DeliveryAllowed.
 	deliveryAllowed func(ctx context.Context, id string) bool
+	deliveryStored  func(string)
 
 	// closing closes when Close starts, once, under closeOnce. Each run of a step loop reads it (see
 	// stepRunConfig.closing), and so does each purpose call (see askStepPurpose).
@@ -203,6 +206,7 @@ func NewSteps(cfg StepsConfig) *Steps {
 		placement: cfg.Placement,
 
 		deliveryAllowed: cfg.DeliveryAllowed,
+		deliveryStored:  cfg.DeliveryStored,
 
 		loops:       map[string]context.CancelFunc{},
 		runs:        map[string]*stepRun{},
@@ -277,7 +281,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		writer:         s.writer,
 		logger:         s.logger,
 		now:            s.now,
-		wake:           s.stored,
+		wake:           s.afterStore(id, add.DoneValue),
 		closing:        s.closing,
 		host:           host,
 		writing:        !start.ReadOnly,

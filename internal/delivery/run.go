@@ -17,8 +17,25 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// Wake coalesces committed updates. The records, rather than this signal, name the work.
-func (c *Controller) Wake() {
+// StepStored wakes only the Design that owns the execution. During startup
+// the step can end before we have loaded its Design for the first time.
+func (c *Controller) StepStored(execution string) {
+	if value, ok := c.executions.Load(execution); ok {
+		if id, valid := value.(string); valid {
+			c.wakeDesign(id)
+			return
+		}
+	}
+	c.wakeDesign("")
+}
+
+func (c *Controller) wakeDesign(id string) {
+	c.mu.Lock()
+	if c.dirty == nil {
+		c.dirty = make(map[string]bool)
+	}
+	c.dirty[id] = true
+	c.mu.Unlock()
 	select {
 	case c.wake <- struct{}{}:
 	default:
@@ -30,7 +47,7 @@ func (c *Controller) Start(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	c.cancel = cancel
 	c.wg.Go(func() {
-		c.Wake()
+		c.wakeDesign("")
 		var retry <-chan time.Time
 		for {
 			select {
@@ -42,7 +59,7 @@ func (c *Controller) Start(parent context.Context) {
 				}
 			case <-retry:
 				retry = nil
-				c.Wake()
+				c.wakeDesign("")
 			case <-c.wake:
 				if err := c.drain(ctx); err != nil && ctx.Err() == nil {
 					c.recoverLater(ctx, "", err)
@@ -86,6 +103,7 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		if i.State != running && i.State != queued {
 			continue
 		}
+		c.executions.Store(i.Id, id)
 		if failure := c.recoverInvocation(ctx, s, i); failure != nil {
 			return failure
 		}
@@ -506,4 +524,16 @@ func (c *Controller) cleanup(ctx context.Context, repo, dir string) {
 	}
 }
 
-func (c *Controller) drain(ctx context.Context) error { return c.scan(ctx) }
+func (c *Controller) drain(ctx context.Context) error {
+	c.mu.Lock()
+	ids := c.dirty
+	c.dirty = nil
+	c.mu.Unlock()
+	if ids[""] {
+		return c.scan(ctx)
+	}
+	for id := range ids {
+		c.schedule(ctx, id)
+	}
+	return nil
+}

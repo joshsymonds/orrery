@@ -56,8 +56,13 @@ func (s *Steps) rowRun(row store.StepRow) (*stepRun, error) {
 		return nil, err
 	}
 	cfg := stepRunConfig{
-		id: row.ID, sessions: s.sessions, writer: s.writer, logger: s.logger, now: s.now, wake: s.stored,
-		host: host,
+		id:       row.ID,
+		sessions: s.sessions,
+		writer:   s.writer,
+		logger:   s.logger,
+		now:      s.now,
+		wake:     s.afterStore(row.ID, row.DoneValue),
+		host:     host,
 	}
 	if row.Worktree != "" {
 		cfg.cleanup = func(ctx context.Context) error {
@@ -142,7 +147,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		writer:         s.writer,
 		logger:         s.logger,
 		now:            s.now,
-		wake:           s.stored,
+		wake:           s.afterStore(row.ID, row.DoneValue),
 		host:           host,
 		writing:        !row.ReadOnly,
 		start:          row.Revision,
@@ -234,8 +239,8 @@ func (s *Steps) endRestarted(ctx context.Context, rows []store.StepRow) error {
 			}
 			continue
 		}
-		if s.stored != nil {
-			s.stored()
+		if wake := s.afterStore(row.ID, row.DoneValue); wake != nil {
+			wake()
 		}
 		s.cleanRestartedStep(ctx, row, adopter)
 	}

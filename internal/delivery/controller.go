@@ -54,6 +54,7 @@ type Controller struct {
 	checking   sync.Map
 	executions sync.Map // live execution id to Design id, never an authority cache
 	wake       chan struct{}
+	dirty      map[string]bool // Design IDs under mu, empty ID requests full recovery
 	retryScan  chan struct{}
 	intervals  clock.Clock
 	cancel     context.CancelFunc
@@ -131,7 +132,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	}
 	close(s.gate.changed)
 	s.gate.changed = make(chan struct{})
-	c.Wake()
+	c.wakeDesign(s.id)
 	return nil
 }
 
