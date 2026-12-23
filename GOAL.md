@@ -331,3 +331,21 @@ results and subscription usage. They are not estimates of tokens or cost.
   an agreement change. Both grant variants and J11Unconfirmed passed in
   27.932 s. Confirmed effects remain visible after an owner changes destinations.
   Delivery package tests and focused lint passed. No changes to project checks.
+- Fable 7ea1f05a on 6f35a383a found lost verdicts after checkout experiments,
+  stranded failed Reviews, profile-only changes invalidating work, running
+  omitted work after closure and overly broad pause restrictions. 041e562b8
+  exposed all five. Preserve typed verdicts and checkout diagnostics, let
+  owners fix settings and retry on the same Candidate, stop outstanding
+  execution at closure and on recovery, and permit decisions during pause.
+  Focused resolution and adjacent regressions passed including three hard
+  restarts (20.961 s), plus delivery package tests and focused lint.
+- Gnomon 775fa2251 passed preflight, check-changed and Linux flake checks.
+  Full check failed in FollowedHolderReleasedExitAfterResumeKeepsStep and
+  DeliveryInteractionLateAccount. Neither repeated in 20 race runs each
+  on 041e562b8 (only test changes). Found a race consistent with the latter:
+  a holder could exit between Running and lineage, refusing owner feedback.
+  Check for a confirmed exit after failed lookup. Peer race tests and lint
+  passed. No isolated cause established for the resumed holder's early exit.
+  Reassess this integrated commit against dc7b904ef on gnomon and independently
+  with both reviewers. Remaining cost concern is rewriting growing Design
+  metadata, even with long evidence bodies stored separately.

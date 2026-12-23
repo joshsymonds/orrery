@@ -56,7 +56,7 @@ func TestDeliveryResolutionProfileOnlyAmendment(t *testing.T) {
 	e.commit(t, `sed -i 's/:-null/-/' list`)
 	amend := p.agreement()
 	amend["operationId"], amend["expectedGeneration"] = "profile", "1"
-	amend["profiles"].(map[string]string)["Reviewer"] = "example-other"
+	reviewProfile(t, amend, "example-other")
 	code, body := p.request(t, "Agree", amend)
 	if code != 200 {
 		t.Fatal(body)
@@ -79,7 +79,7 @@ func TestDeliveryResolutionReviewerFailure(t *testing.T) {
 			defer func() { wantExit(t, daemon.stop(t), 0) }()
 			a := p.agreement()
 			if mode == "launch" {
-				a["profiles"].(map[string]string)["Reviewer"] = "example-undefined"
+				reviewProfile(t, a, "example-undefined")
 			}
 			if code, body := p.request(t, "Agree", a); code != 200 {
 				t.Fatal(body)
@@ -142,4 +142,45 @@ func TestDeliveryResolutionPauseDecisions(t *testing.T) {
 	}
 	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
 	p.next(t, "Director", "question")
+}
+
+func reviewProfile(t *testing.T, agreement fields, profile string) {
+	t.Helper()
+	profiles, ok := agreement["profiles"].(map[string]string)
+	if !ok {
+		t.Fatal("missing agreement profiles")
+	}
+	profiles["Reviewer"] = profile
+}
+
+func TestDeliveryResolutionRestartBoundaries(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	restart := func() {
+		killOrreryd(t, daemon)
+		daemon = p.startOrreryd(t, true)
+	}
+	e := p.direct(t, "")
+	rev := e.commit(t, `sed -i 's/:-null/-/' list`)
+	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
+	restart()
+	e.act(t, "retained", "note", "Same execution after restart")
+	e.finish(t, "ready", "Repaired")
+	r := p.next(t, "Reviewer", "candidate")
+	r.finish(t, "accepted", "Both cases work")
+	restart()
+	sh := p.next(t, "Shipper", "accepted")
+	receipt := sh.act(t, "install", "publish", p.target)
+	restart()
+	replay := sh.act(t, "install", "publish", p.target)
+	if !receipt.GetEffect().GetConfirmed() || !replay.GetEffect().GetConfirmed() || receipt.Version != replay.Version {
+		t.Fatal("publication receipt changed", receipt, replay)
+	}
+	sh.finish(t, "released", "Installed")
+	s := p.fulfill(t, p.next(t, "Director", "released"))
+	if len(s.Invocations) != 5 || len(s.Releases[0].Attempts) != 1 || len(s.Candidates[0].Checks) != 1 ||
+		s.Candidates[0].Revision != rev {
+		t.Fatal("repeated work or changed subject", s.Invocations)
+	}
+	wantExit(t, daemon.stop(t), 0)
 }

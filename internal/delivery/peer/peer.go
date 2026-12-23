@@ -183,16 +183,18 @@ func unadopted(pids holder.Pids, line []process) error {
 		{pid: pids.Holder, start: pids.HolderStart},
 		{pid: pids.Child, start: pids.ChildStart}, // outlives a holder that was killed
 	} {
-		running, err := holder.Running(root.pid, root.start)
-		if err != nil {
-			return errRecords
-		}
-		if !running {
-			continue
-		}
 		session, err := lineage(root)
 		if err != nil {
-			return err
+			// A session can exit during the walk. Only ignore an unreadable
+			// line once its recorded process is confirmed gone.
+			running, checkErr := holder.Running(root.pid, root.start)
+			if checkErr != nil {
+				return errRecords
+			}
+			if running {
+				return err
+			}
+			continue
 		}
 		if detached(line, session) {
 			return errDetached

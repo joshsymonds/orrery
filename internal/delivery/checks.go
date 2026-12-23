@@ -49,7 +49,7 @@ func (c *Controller) checks(ctx context.Context, s *state) {
 			// A command still running is held as its cancel function, and one that ended as its run.
 			run, ended := held.(*checkRun)
 			if !ended {
-				if cancel, ok := held.(context.CancelFunc); ok && k.StopCheck {
+				if cancel, ok := held.(context.CancelFunc); ok && (k.StopCheck || s.closed()) {
 					cancel()
 				}
 				continue

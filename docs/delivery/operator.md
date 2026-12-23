@@ -88,7 +88,9 @@ For `diff` give the Candidate ID. A positive `afterVersion` waits for a later co
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
 to stop a running step, including after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
-While paused, running roles can still record observations, findings, notes and waits.
+Orrery stops running work after withdrawal. At Delivered it stops omitted work and
+lets the Director finish the closing turn. Running roles can record evidence, notes,
+waits, questions, answers, acknowledgments, assessments and dispositions during pause.
 An Engineer can submit a committed revision. Review and checks stay queued until resume.
 A wait for the event `resume` wakes on the owner's return to active execution. Read owner notices
 in `work` and use `acknowledge` with the notice ID to mark one read. Answering a question uses
@@ -172,8 +174,9 @@ echo '{"designId":"list","part":"history"}' | orrery delivery inspect
 When several questions share an event, select the ask operation with `questionId`.
 An Engineer can set `change` on a wait for another Change's retained contribution.
 A Director can revise a commission by using its Change ID again. An explicit owned
-path of `.` covers the repository. A timeout-only adjustment applies to future checks
-without advancing the agreement generation.
+path of `.` covers the repository. Changing only profiles or check timeouts
+applies to future starts without advancing the agreement generation. If the Reviewer
+cannot start, inspect the owner notice, correct the profile and retry that execution.
 
 After an amendment the Director can retain a Change on the same base using `retain`
 with a Change subject and explanation. Its running Engineer and Implementers receive

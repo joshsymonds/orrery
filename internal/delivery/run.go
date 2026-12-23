@@ -184,7 +184,9 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	i.State = ended
 	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
-	s.recordOutcome(i)
+	if i.Role != reviewer || i.Fault == "" || validReviewReturn(i, row) {
+		s.recordOutcome(i)
+	}
 	if s.closed() {
 		return
 	}
@@ -204,7 +206,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	if i.Role == engineer && i.Revision != "" {
 		s.change(i.Subject.Id).Revision = i.Revision
 	}
-	s.routeReturn(i, row.End)
+	s.routeReturn(i, row)
 }
 
 // The checkout checks describe the workspace at return. Review reads
@@ -217,8 +219,15 @@ func (s *state) verifiedSubmission(i *v1.Invocation, end string) bool {
 	return s.current(k) && k.Assembler == i.Subject.Id && k.Revision == i.Revision
 }
 
-func (s *state) routeReturn(i *v1.Invocation, end string) {
-	if i.Fault != "" && i.Role != implementer && !s.verifiedSubmission(i, end) {
+// A Reviewer's experimental checkout is separate from the immutable
+// Candidate. A typed verdict and a checkout fault can coexist.
+func validReviewReturn(i *v1.Invocation, row store.StepRow) bool {
+	return i.Role == reviewer && row.ReadOnly && row.End == "checks_failed" && row.Status != "" &&
+		row.Status == i.Status
+}
+
+func (s *state) routeReturn(i *v1.Invocation, row store.StepRow) {
+	if i.Fault != "" && i.Role != implementer && !s.verifiedSubmission(i, row.End) && !validReviewReturn(i, row) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
 			return
 		}
@@ -442,17 +451,15 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 }
 
 func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invocation) error {
-	row, e := c.db.Step(ctx, i.Id)
-	if errors.Is(e, store.ErrNoStep) {
+	row, err := c.executionRow(ctx, s, i)
+	if errors.Is(err, store.ErrNoStep) {
 		if i.State == queued && s.authorized(i) {
-			if err := c.launch(ctx, s, i); err != nil {
-				return err
-			}
+			return c.launch(ctx, s, i)
 		}
 		return nil
 	}
-	if e != nil {
-		return fmt.Errorf("recover execution: %w", e)
+	if err != nil {
+		return fmt.Errorf("recover execution: %w", err)
 	}
 	if i.State == queued {
 		i.Workspace = row.Workspace
@@ -538,7 +545,7 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 			a.Paths = i.Paths
 		}
 	}
-	if i.Role != reviewer || i.Fault != "" {
+	if i.Role != reviewer {
 		return
 	}
 	for _, r := range s.Reviews {
@@ -733,8 +740,31 @@ func (s *state) failedRole(i *v1.Invocation, cause string) {
 		s.change(i.Subject.Id).Phase = blocked
 		s.direct(i.Id, cause, s.agreement().Base)
 	case reviewer:
-		s.inform(s.change(s.invocation(i.Recipient).Subject.Id), i.Id, cause)
+		for _, id := range s.candidate(i.Subject.Id).Submission.Changes {
+			s.change(id).Phase = blocked
+		}
+		s.notify(owner, i.Id, "Review "+cause+"; check the profile and retry this execution")
 	default:
 		s.notify(owner, i.Id, cause)
 	}
+}
+
+// Closure is durable before Stop. Recover the same obligation after a restart.
+// The Director recording Delivered can finish its turn.
+func (c *Controller) executionRow(ctx context.Context, s *state, i *v1.Invocation) (store.StepRow, error) {
+	row, err := c.db.Step(ctx, i.Id)
+	if err != nil {
+		return row, fmt.Errorf("read step: %w", err)
+	}
+	if row.End != "" || !s.closed() || s.Delivered != nil && i.Role == director {
+		return row, nil
+	}
+	if err = c.steps.Stop(ctx, i.Id); err != nil {
+		return row, fmt.Errorf("stop closed execution: %w", err)
+	}
+	row, err = c.db.Step(ctx, i.Id)
+	if err != nil {
+		return row, fmt.Errorf("read stopped step: %w", err)
+	}
+	return row, nil
 }

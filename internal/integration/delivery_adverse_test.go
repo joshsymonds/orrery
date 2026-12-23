@@ -551,6 +551,12 @@ func TestDeliveryJ10Authority(t *testing.T) {
 		); code != 200 {
 			t.Fatal(body)
 		}
+		if intent == "WITHDRAWN" {
+			if ended := p.returned(t, e.Session); ended.Invocations[1].Fault == "" {
+				t.Fatal("withdrawn execution continued")
+			}
+			continue
+		}
 		e.run(
 			t,
 			fields{

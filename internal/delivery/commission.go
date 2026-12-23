@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -287,18 +288,19 @@ func (c *Controller) Agree(
 			if a.Repository != s.agreement().Repository {
 				return invalid("a different repository needs a new Design")
 			}
-			if timeoutOnly(s.agreement(), a) {
-				prior := s.agreement().CheckTimeoutSeconds
-				s.agreement().CheckTimeoutSeconds = a.CheckTimeoutSeconds
-				out.Generation = s.Generation
-				c.history(
-					s,
-					owner,
-					a.OperationId,
-					"check timeout",
-					fmt.Sprintf("%d to %d seconds", prior, a.CheckTimeoutSeconds),
-					subject(designKind, s.id),
+			if settingsOnly(s.agreement(), a) {
+				current := s.agreement()
+				detail := fmt.Sprintf(
+					"profiles %v to %v, check timeout %d to %d seconds",
+					current.Profiles,
+					a.Profiles,
+					current.CheckTimeoutSeconds,
+					a.CheckTimeoutSeconds,
 				)
+				current.CheckTimeoutSeconds = a.CheckTimeoutSeconds
+				current.Profiles = maps.Clone(a.Profiles)
+				out.Generation = s.Generation
+				c.history(s, owner, a.OperationId, "execution settings", detail, subject(designKind, s.id))
 				return nil
 			}
 			cause = "amendment"
@@ -324,12 +326,13 @@ func (c *Controller) Agree(
 	return connect.NewResponse(out), nil
 }
 
-// Adjusting the runtime of future checks leaves the agreement in force.
-func timeoutOnly(before, after *v1.AgreeRequest) bool {
-	if before.CheckTimeoutSeconds == after.CheckTimeoutSeconds {
+// Future role profiles and check timeouts leave the agreement in force.
+func settingsOnly(before, after *v1.AgreeRequest) bool {
+	if before.CheckTimeoutSeconds == after.CheckTimeoutSeconds && maps.Equal(before.Profiles, after.Profiles) {
 		return false
 	}
 	prior := proto.CloneOf(before)
+	prior.Profiles = after.Profiles
 	prior.OperationId, prior.ExpectedGeneration, prior.CheckTimeoutSeconds = after.OperationId, after.ExpectedGeneration, after.CheckTimeoutSeconds
 	return proto.Equal(prior, after)
 }
@@ -561,6 +564,9 @@ func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
 		return nil
 	}
 	i := s.invocation(id)
+	if s.closed() && i != nil && i.State == ended {
+		return nil
+	}
 	if i == nil || i.State != running {
 		return stale("select a running execution or check")
 	}

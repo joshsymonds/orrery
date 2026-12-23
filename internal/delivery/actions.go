@@ -72,8 +72,7 @@ func (c *Controller) Act(
 		if !s.permits(i, m) {
 			return stale("execution or generation is no longer current")
 		}
-		if s.Execution == paused && m.GetObserve() == nil && m.GetFinding() == nil && m.GetNote() == "" &&
-			m.GetWait() == nil && m.GetSubmit() == nil && (!i.Discussion || m.GetAsk() == nil) {
+		if s.Execution == paused && !recordsDuringPause(m) {
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
 		}
 		if err := c.act(ctx, s, i, m, out); err != nil {
@@ -87,6 +86,17 @@ func (c *Controller) Act(
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+func recordsDuringPause(m *v1.ActRequest) bool {
+	switch m.Action.(type) {
+	case *v1.ActRequest_Observe, *v1.ActRequest_Finding, *v1.ActRequest_Note, *v1.ActRequest_Wait,
+		*v1.ActRequest_Submit, *v1.ActRequest_Ask, *v1.ActRequest_Answer, *v1.ActRequest_Acknowledge,
+		*v1.ActRequest_Resolve, *v1.ActRequest_Assess:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.ActRequest, out *v1.ActResponse) error {
