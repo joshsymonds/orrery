@@ -111,3 +111,15 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   These are real engineering handoffs through existing Orrery, not live model trials of the
   new controller. Scripted journeys establish tool behavior. The step API reports no token,
   cache or subscription measurements here. No owner intervention, no production release.
+- At ae12386ef flake check passed for x86_64-linux. Android failed one of 1,743 tests on
+  a host-qualified ended tag before the independent host response. 5a3d2ae73 added that
+  rendezvous and the separate gnomon platform worktree passed just android-test.
+  e8fee5c69 J12 reproduced the null sentinel on the first installation and the correction
+  on the second, but Delivered accepted an unresolved correction. 996528930 corrected this.
+  J2 and J12 passed. Gnomon preflight and just check passed at 996528930 (85.1% coverage).
+- 76cd2f3e4 TestCaptureLeavesDesignAvailable failed at the rendezvous. fb077fe95
+  preserved a concurrent pause and refused duplicate start, controller -race passed.
+  28d6d76fa J6CheckIdentity red when a user-supplied capture ID doubled as a check.
+  763f0053a separated check IDs and verified exact origin. All J6 cases and lint passed.
+  Integrated candidate submitted for independent review next. Additional adoption race
+  investigation in progress. Recheck affected gates and independently reassess after corrections.

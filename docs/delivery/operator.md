@@ -42,6 +42,11 @@ Shipper a profile explicitly in `profiles`. Other keys and defaults are Director
 Engineer (`opus-high`), Implementer (`haiku-medium`) and Reviewer (`fable-high`). Choose names available
 in the controller's role definitions. A missing profile is a launch failure.
 
+Use a private destination directory that supports Linux unnamed temporary files and
+no-replace renames. The installer checks content under a directory lock and keeps staging files
+in that same directory. Reserve the `.orrery-publication-` prefix for it. Coordinate with any
+other writer to the directory. An unrelated writer can race replacement of an existing file.
+
 Only grant work in projects you trust. Commands, checks and provider processes run as the controller
 user. Git ownership checks constrain the retained contribution. They cannot confine a malicious process
 running as that user. Keep credentials out of commands, arguments, prompts and captured material.
@@ -64,11 +69,18 @@ The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the 
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
 to stop a running step. Withdrawal leaves confirmed external effects in place.
 
-A control can instead set `replaceEngineer` to a Change ID, `retry` to an interrupted execution ID,
+A control can instead set `replaceEngineer` to a Change ID, `retry` to a failed, blocked or inconclusive execution ID,
 or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same
 operation ID and request to recover a lost response. A different decision needs a new ID. Inspect
 uncertain publication attempts before requesting recovery. Installation compares the actual executable
-with the accepted Git blob before replacing anything.
+with the accepted Git blob before replacing anything. If a capture started and its outcome is
+unknown, inspect the command's effects before choosing a new operation. The controller will not
+rerun it with the same ID.
+
+An Engineer uses `assess` to record what to use from an Assignment. Its outcome and any
+mechanical failure remain visible separately. Use `resolve` to record the disposition of a
+Finding sent for correction. The Director must account for every routed correction and cite
+observations for each Release it relies on before it can record fulfillment.
 
 [Role tools](../engine-protocol.md#delivery-tools) operate on the same record. A return reports the
 author's conclusion. Check exit codes, Findings, verdicts and publication effects remain separately
