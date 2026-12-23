@@ -142,6 +142,11 @@ message Capture {
   string revision = 5;
 }
 
+message Assessment {
+  string assignment = 1;
+  string explanation = 2;
+}
+
 message ActRequest {
   string operation_id = 1;
   string design_id = 2;
@@ -162,6 +167,7 @@ message ActRequest {
     Capture capture = 16;
     Signal answer = 17;
     string acknowledge = 18;
+    Assessment assess = 19;
   }
 }
 
@@ -308,6 +314,7 @@ message Invocation {
   string fault = 13;
   string profile = 14;
   string recipient = 15;
+  int64 prior_signals = 16;
 }
 
 message Dependency {

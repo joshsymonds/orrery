@@ -296,6 +296,15 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		ReadOnly: start.ReadOnly, Observer: run, Ops: []store.EngineOp{add},
 	}
 	if err = s.sessions.StartStep(ctx, step); err != nil {
+		// A shutdown can detach while the initial prompt is waiting for
+		// acknowledgment. Reconcile the durable execution on restart.
+		if start.DeliveryID != "" && ctx.Err() != nil {
+			select {
+			case <-s.startsEnded:
+				return id, fmt.Errorf("delivery startup interrupted: %w", err)
+			default:
+			}
+		}
 		return s.startFailed(ctx, id, run, err)
 	}
 	s.askStepPurpose(ctx, id, start, haiku)
@@ -523,6 +532,14 @@ func (s *Steps) RunningListings(ctx context.Context) ([]store.StepListing, error
 func (s *Steps) runLoop(ctx context.Context, id string, run *stepRun) {
 	loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.mu.Lock()
+	// A detached prompt can finish after Close drained the other loops.
+	select {
+	case <-s.closing:
+		s.mu.Unlock()
+		cancel()
+		return
+	default:
+	}
 	s.loops[id] = cancel
 	s.runs[id] = run
 	s.mu.Unlock()

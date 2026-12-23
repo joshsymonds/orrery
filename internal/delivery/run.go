@@ -43,13 +43,16 @@ func (c *Controller) Start(parent context.Context) {
 	})
 }
 
-// Close drains recovery before the step manager and store shut down.
-func (c *Controller) Close() {
+// Stop cancels recovery. The session manager releases in-flight writes when
+// it detaches its holders, so the caller waits only after closing sessions.
+func (c *Controller) Stop() {
 	if c.cancel != nil {
 		c.cancel()
-		c.wg.Wait()
 	}
 }
+
+// Wait drains recovery before shutdown closes the writer.
+func (c *Controller) Wait() { c.wg.Wait() }
 
 func (c *Controller) scan(ctx context.Context) error {
 	rows, err := c.db.OpenDeliveries(ctx)

@@ -234,17 +234,30 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 			return stale("account for Change " + ch.Commission.Id)
 		}
 	}
+	return s.supported(m)
+}
+
+func (s *state) supported(m *v1.Fulfillment) error {
+	seen := map[string]bool{}
 	for _, id := range m.Observations {
-		if !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
-			sub := o.Evidence.Subject
-			return o.Id == id && sub.GetKind() == releaseKind && slices.Contains(m.Releases, sub.Id)
-		}) {
-			return invalid("cite observations of the named Releases")
+		n := slices.IndexFunc(s.Observations, func(o *v1.Observation) bool { return o.Id == id })
+		if n < 0 {
+			return invalid("cite recorded observations")
+		}
+		o := s.Observations[n]
+		sub := o.Evidence.Subject
+		if sub.GetKind() != releaseKind || !slices.Contains(m.Releases, sub.Id) || o.Generation != s.Generation {
+			return invalid("cite observations of the named Releases under the current agreement")
+		}
+		seen[sub.Id] = true
+	}
+	for _, id := range m.Releases {
+		if !seen[id] {
+			return stale("supply observations for Release " + id)
 		}
 	}
 	return nil
 }
-
 func selectDestinations(a *v1.AgreeRequest, m *v1.Submission) error {
 	if len(m.Destinations) == 0 {
 		m.Destinations = slices.Clone(a.Destinations)

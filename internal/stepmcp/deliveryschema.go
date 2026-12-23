@@ -29,6 +29,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Signal":         {"event"},
 		"Disposition":    {"finding", "explanation"},
 		"Fulfillment":    {"explanation"},
+		"Assessment":     {"assignment", "explanation"},
 		"Correction":     {"change", "finding"},
 		"Capture":        {"argv"},
 	}
@@ -48,6 +49,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 		act + "note":              "Leave context for a successor",
 		act + "wait":              "Name the event this work waits for",
 		act + "ask":               "Ask the responsible party for a decision",
+		act + "assess":            "Record the Engineer’s decision on returned work",
 		act + "resolve":           "Dispose of a Finding",
 		act + "fulfill":           "Record the Design as Delivered",
 		act + "correct":           "Return a Finding to a Change's Engineer",

@@ -1945,10 +1945,13 @@ func (h *sessionHost) shutdown() {
 			<-h.callerEventsDone
 		})
 		if h.delivery != nil {
-			h.delivery.Close()
+			h.delivery.Stop()
 		}
 		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
+		if h.delivery != nil {
+			h.phase("delivery", h.delivery.Wait)
+		}
 	}
 	if h.nativeUsage != nil {
 		if err := h.nativeUsage.Close(); err != nil {

@@ -87,14 +87,15 @@ func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocatio
 	var nonce [12]byte
 	rand.Read(nonce[:])
 	i := &v1.Invocation{
-		Id:         "d311beef" + hex.EncodeToString(nonce[:]),
-		Role:       role,
-		Subject:    sub,
-		Cause:      cause,
-		Generation: s.Generation,
-		Base:       base,
-		State:      queued,
-		Profile:    cmp.Or(s.agreement().Profiles[role], brief.DefaultProfile(role)),
+		Id:           "d311beef" + hex.EncodeToString(nonce[:]),
+		Role:         role,
+		Subject:      sub,
+		Cause:        cause,
+		Generation:   s.Generation,
+		Base:         base,
+		State:        queued,
+		PriorSignals: int64(len(s.Signals)),
+		Profile:      cmp.Or(s.agreement().Profiles[role], brief.DefaultProfile(role)),
 	}
 	s.Invocations = append(s.Invocations, i)
 	return i
@@ -374,9 +375,8 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
-	if i == nil || i.State != ended || i.Generation != s.Generation || s.Execution != active ||
-		i.Fault == "" && i.Status != "blocked" {
-		return stale("choose a failed or blocked execution")
+	if !s.authorized(i) || i.State != ended || i.Fault == "" && i.Status != "blocked" && i.Status != "inconclusive" {
+		return stale("choose a failed, blocked or inconclusive current execution")
 	}
 	s.resume(i, "retry")
 	return nil

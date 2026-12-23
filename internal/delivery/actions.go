@@ -76,6 +76,8 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 		return nil
 	case *v1.ActRequest_Capture:
 		return c.observe(ctx, s, i, m, out)
+	case *v1.ActRequest_Assess:
+		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
 		return s.wait(i, a.Wait)
 	case *v1.ActRequest_Ask:
@@ -181,11 +183,12 @@ func (s *state) signal(signal *v1.Signal) error {
 }
 
 func (s *state) match(w *v1.Dependency) {
-	if w.Satisfied || !slices.ContainsFunc(s.Signals, func(e *v1.Signal) bool { return e.Event == w.Reason.Event }) {
+	i := s.invocation(w.Recipient)
+	if w.Satisfied ||
+		!slices.ContainsFunc(s.Signals[i.PriorSignals:], func(e *v1.Signal) bool { return e.Event == w.Reason.Event }) {
 		return
 	}
 	w.Satisfied = true
-	i := s.invocation(w.Recipient)
 	if i.State == ended && i.Generation == s.Generation {
 		s.resume(i, w.Reason.Event)
 	}
@@ -201,6 +204,9 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 	}
 	next := s.enqueue(i.Role, cause, i.Base, i.Subject)
 	next.Recipient = i.Recipient
+	if i.Role == reviewer {
+		s.Reviews = append(s.Reviews, &v1.Review{Candidate: i.Subject.Id, Execution: next.Id, Generation: s.Generation})
+	}
 	if i.Role == implementer {
 		s.assignment(i.Subject.Id).Execution = next.Id
 	}
@@ -292,4 +298,16 @@ func (s *state) canObserveRelease(i *v1.Invocation, id, destination, program str
 	r := s.release(id)
 	return i.Role == director && r != nil && r.Released && slices.Contains(r.Destinations, destination) &&
 		program == destination
+}
+
+func (s *state) assess(i *v1.Invocation, m *v1.Assessment) error {
+	a := s.assignment(m.Assignment)
+	if i.Role != engineer || a == nil || a.Change != i.Subject.Id {
+		return denied("assess a contribution to your Change")
+	}
+	if s.invocation(a.Execution).State != ended || strings.TrimSpace(m.Explanation) == "" {
+		return invalid("explain how you will use the returned work")
+	}
+	a.Disposition = capture.Sanitize(m.Explanation).Text
+	return nil
 }
