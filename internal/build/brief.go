@@ -97,7 +97,7 @@ type PreviousAttempt struct {
 // A correction starts on the rejected candidate, while checks and receipts
 // still compare the whole change with the original agreement base.
 func workHead(epic store.ChangeRow, task store.ChangeTask) string {
-	if task.DirectAssignment() && epic.Phase == "correcting" && epic.StoredBase != "" {
+	if task.DirectAssignment() && (epic.Phase == "correcting" || task.Generation > 0) && epic.StoredBase != "" {
 		return epic.StoredBase
 	}
 	return task.Build.Base
@@ -124,11 +124,11 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask, failure string
 	if head := workHead(epic, task); head != task.Build.Base {
 		lines = append(
 			lines,
-			"Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If you dispute the finding, commit the evidence for reassessment or raise the issue with needs_context. Returning the same commit will pause for judgment. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
+			"Continue from the retained submission "+head+". Address the reason for reopening this work with a corrective commit. If you dispute the finding, commit the evidence for reassessment or raise the issue with needs_context. Returning the same commit will pause for judgment. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
 		)
 	}
 	if finding := task.SubmissionFinding(); finding != "" && !strings.Contains(failure, finding) {
-		lines = append(lines, "Outstanding independent review: "+finding)
+		lines = append(lines, "Earlier independent review (check which findings still apply): "+finding)
 	}
 	return lines
 }
@@ -381,7 +381,7 @@ func previousAttemptLines(previous PreviousAttempt) []string {
 func failureStep(task store.ChangeTask, failure string) string {
 	try := store.RungOf(task.Build)
 	for _, stored := range task.Rungs {
-		if stored.Rung == try && stored.Cause == failure {
+		if stored.Rung == try && stored.Cause == failure && stored.MovedBy != store.MovedBySendBack {
 			return stored.Step
 		}
 	}

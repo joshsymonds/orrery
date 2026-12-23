@@ -422,7 +422,8 @@ const reopenedHow = "it was reopened at implement on rung 1"
 
 // reopenTask reopens the done task a send_back or a batch that left it out names, in the caller's write. Its status is
 // open and its build is a fresh build on implement at attempt 1, built on base, with reason as its failure
-// (sentBackBuild). Its batch claim is cleared, its ladder restarts at rung 1 moved by send_back (restartLadder), and a
+// (sentBackBuild). A commission instead recaptures its original comparison before implementation.
+// Its batch claim is cleared, its ladder restarts at rung 1 moved by send_back (restartLadder), and a
 // version of source send_back records the reopen as decision and reason (insertSendBackVersion). An orchestrator's
 // question the old build held, still open, is overtaken as `T<seq> moved on without its answer: it was reopened at
 // implement on rung 1`, since the fresh build waits on no answer (overtakeAsk). The epic's candidate is left to the
@@ -442,23 +443,26 @@ func reopenTask(
 	}
 	next := sentBackBuild(from, base, cause)
 	opening := RungMove{MovedBy: MovedBySendBack, Cause: cause}
-	if task.Seq == 1 && task.Turn == 0 {
+	how := reopenedHow
+	work := ChangeTask{Seq: task.Seq, Turn: task.Turn}
+	if work.DirectAssignment() {
 		rows, readErr := queries.ListEpicTaskRungs(ctx, epic)
 		if readErr != nil {
 			return fmt.Errorf("read submission of %s: %w", epic, readErr)
 		}
-		work := ChangeTask{Seq: task.Seq, Rungs: taskRungsOf(rows)[task.Seq]}
+		work.Rungs = taskRungsOf(rows)[task.Seq]
 		opening.Step, opening.Assertion = work.submissionReview()
-		if opening.Step != "" {
+		if from.Base != "" {
 			// A fresh generation must earn its own receipts, still against
 			// the original agreement. The checkout retains the submission.
 			next.Base, next.Stage = from.Base, evidence.PhaseRed
+			how = "it was reopened for baseline capture on rung 1"
 		}
 	}
 	if err := moveTask(ctx, queries, epic, task.Seq, from, next); err != nil {
 		return err
 	}
-	if err := overtakeAsk(ctx, queries, epic, task.Seq, from, reopenedHow, at); err != nil {
+	if err := overtakeAsk(ctx, queries, epic, task.Seq, from, how, at); err != nil {
 		return err
 	}
 	if err := queries.ClearEpicTaskBatch(ctx, sqlcgen.ClearEpicTaskBatchParams{Epic: epic, Seq: task.Seq}); err != nil {

@@ -464,3 +464,26 @@ func TestSendBackDuringCandidateCorrection(t *testing.T) {
 		}
 	}
 }
+
+// The reviewer may stop publication without requesting an immediate return.
+// A later planner action still needs the original before measurement.
+func TestSendBackAfterStoppedCommission(t *testing.T) {
+	t.Parallel()
+	c := refusedCandidate(t)
+	ctx := t.Context()
+	returnOK(t, c.s.StopRelease(ctx, graphFirstID, c.release.Path, 1, returnReason, returnAt()))
+	action := PlannerAction{
+		Epic: graphFirstID, Turn: 1, Position: 1, Task: 1, Kind: ActionSendBack,
+		Reason: "Fix the greeting and check the original measurement.",
+	}
+	returnOK(t, c.s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		_, err := sendBack(ctx, sqlcgen.New(db), action, returnAt())
+		return err
+	}))
+	epic := c.flow(t).Epic
+	task := epic.Tasks[0]
+	if task.Build.Base != c.base || epic.StoredBase != c.candidate || task.Build.Stage != "red" ||
+		task.Build.Failure != action.Reason || task.Build.RedRun != "" || task.SubmissionFinding() != "" {
+		t.Errorf("phase %s, retained %s, want fresh comparison on %s, got %+v", epic.Phase, epic.StoredBase, c.base, task.Build)
+	}
+}

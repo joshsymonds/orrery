@@ -221,3 +221,34 @@ func TestCorrectionPreservesComparisonThroughRuling(t *testing.T) {
 		t.Errorf("retained work changed to %s", got)
 	}
 }
+
+func TestReopenedCommissionKeepsMeasurement(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "submission")
+	task := startTask(setup.base)
+	task.Seq, task.Generation, task.Build.Attempt, task.Build.RedRun = 1, 1, 1, "measurement-before"
+	task.Build.Failure = "Restore punctuation."
+	task.Rungs = []store.TaskRung{{Rung: 1, MovedBy: store.MovedBySendBack, Cause: task.Build.Failure}}
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	start, err := r.implementerStart(t.Context(), epic, task, "correction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := buildHead(t, start.Workspace); got != epic.StoredBase || start.Revision != setup.base {
+		t.Errorf("checkout %s, checks on %s, want %s and %s", got, start.Revision, epic.StoredBase, setup.base)
+	}
+	next := onBase(task, task.Build, epic.StoredBase)
+	if next.Base != setup.base || next.RedRun != task.Build.RedRun {
+		t.Errorf("rerun lost original comparison: %+v", next)
+	}
+	next, _, ok := r.carry(t.Context(), epic, View{Task: task}, store.ClimbedBuild(task.Build, 2, "retry"))
+	if !ok || next.Base != setup.base || next.RedRun != task.Build.RedRun {
+		t.Errorf("retry lost original comparison: %+v", next)
+	}
+	task.Rungs[0].Step, task.Rungs[0].Assertion = "review", "Untranslated greeting."
+	if step := failureStep(task, task.Build.Failure); step != "" {
+		t.Errorf("planner's reason attributed to %s", step)
+	}
+}

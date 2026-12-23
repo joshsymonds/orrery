@@ -1601,6 +1601,12 @@ func resumeWait(view View, next store.TaskBuild) Action {
 	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
 }
 
+// A commission can come back either directly from acceptance or through
+// send_back. In both cases the checkout and the comparison have distinct bases.
+func correctingAssignment(task store.ChangeTask) bool {
+	return task.DirectAssignment() && (task.Generation > 0 || task.SubmissionFinding() != "")
+}
+
 // onBase returns next, a build of task, moved onto base. Ordinary captures are
 // looked up at the new revision by checkingDue unless a refs snapshot is already
 // held. Collected proofs are linked directly on the build. Detach those links
@@ -1608,7 +1614,7 @@ func resumeWait(view View, next store.TaskBuild) Action {
 func onBase(task store.ChangeTask, next store.TaskBuild, base string) store.TaskBuild {
 	// The checkout can advance during a release correction. Its Git base
 	// is the refused submission. The evidence still spans the whole Change.
-	if task.SubmissionFinding() != "" {
+	if correctingAssignment(task) {
 		return next
 	}
 	collected := next.RedRun != "" || next.ProofRuns != ""
