@@ -55,7 +55,7 @@ func (r *Runner) commissionHead(ctx context.Context, epic store.ChangeRow, task 
 		}
 		merge, parseErr := kinds.ParseTakeMainResult(run.Result)
 		if parseErr != nil {
-			return "", parseErr
+			return "", fmt.Errorf("read upstream merge %s: %w", run.Path, parseErr)
 		}
 		if merge.PreviousOrigin == task.Build.Base && merge.Base != "" && merge.Merge != "" {
 			return merge.Base, nil
@@ -68,9 +68,9 @@ func (r *Runner) commissionHead(ctx context.Context, epic store.ChangeRow, task 
 // failure a done handoff retains at that HEAD.
 func (r *Runner) readHandoff(ctx context.Context, epic store.ChangeRow, view *View) error {
 	view.Head = r.head(ctx, epic, view.Step.Workspace)
-	retained, err := r.commissionHead(ctx, epic, view.Task)
-	if err != nil {
-		return err
+	retained, headErr := r.commissionHead(ctx, epic, view.Task)
+	if headErr != nil {
+		return headErr
 	}
 	if retained != view.Task.Build.Base {
 		view.returnedHead = retained

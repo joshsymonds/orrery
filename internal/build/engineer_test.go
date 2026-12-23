@@ -248,7 +248,11 @@ func TestReopenedCommissionKeepsMeasurement(t *testing.T) {
 	if next.Base != setup.base || next.RedRun != task.Build.RedRun {
 		t.Errorf("rerun lost original comparison: %+v", next)
 	}
+	epic.Candidate = looseCommit(t, epic.Repository, epic.StoredBase, "another candidate")
 	next, _, ok := r.carry(t.Context(), epic, View{Task: task}, store.ClimbedBuild(task.Build, 2, "retry"))
+	if got := buildHead(t, start.Workspace); got != epic.StoredBase {
+		t.Errorf("a retry switched to the unrelated candidate %s", got)
+	}
 	if !ok || next.Base != setup.base || next.RedRun != task.Build.RedRun {
 		t.Errorf("retry lost original comparison: %+v", next)
 	}
@@ -314,5 +318,24 @@ func TestReopenedCommissionAcrossTakeMain(t *testing.T) {
 	view := View{Task: task, Step: &store.StepRow{ID: start.ID, Workspace: start.Workspace, End: endDone}}
 	if err := restarted.readHandoff(t.Context(), epic, &view); err != nil || view.returnedHead != refused {
 		t.Errorf("unchanged-submission check used %s, want %s: %v", view.returnedHead, refused, err)
+	}
+}
+
+// after_tasks deliberately changes the checkout. Sibling work must not
+// appear in this writer's ownership diff or reuse the old baseline.
+func TestCommissionResumingOnSibling(t *testing.T) {
+	t.Parallel()
+	task := startTask("before")
+	task.Seq, task.Generation = 1, 1
+	task.Build.After, task.Build.Held = "2", HeldWaiting
+	task.Build.RedRun = "old-comparison"
+	act := resumeWait(View{Task: task, NewBase: "with-sibling"}, task.Build)
+	if act.Next.Base != act.Revision || act.Next.RedRun != "" || act.Next.Stage != StageRed {
+		t.Errorf("the comparison did not follow the explicit move: %+v", act.Next)
+	}
+	task.Build = act.Next
+	epic := store.ChangeRow{Base: "origin", StoredBase: "later-tip", Phase: "correcting"}
+	if got := workHead(epic, task); got != act.Revision {
+		t.Errorf("resumed on %s, want %s", got, act.Revision)
 	}
 }
