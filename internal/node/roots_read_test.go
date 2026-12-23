@@ -39,11 +39,11 @@ func startReadAboveRoots(t *testing.T) readAboveRootsFixture {
 		filepath.Join(f.home, ".claude", "settings.json"):                    "{}",
 		filepath.Join(f.mid, ".claude", "settings.local.json"):               "{}",
 		filepath.Join(f.managed, "managed-settings.json"):                    "{}",
-		filepath.Join(f.managed, ".claude", "agents", "reviewer.md"):          "agent",
+		filepath.Join(f.managed, ".claude", "agents", "reviewer.md"):         "agent",
 		filepath.Join(f.home, "private"):                                     "secret",
 		filepath.Join(f.mid, "private"):                                      "secret",
 		filepath.Join(filepath.Dir(f.managed), "elsewhere-managed-settings"): "secret",
-		filepath.Join(f.store, "reviewer.md"):                                 "agent",
+		filepath.Join(f.store, "reviewer.md"):                                "agent",
 		filepath.Join(filepath.Dir(f.store), "private"):                      "secret",
 		filepath.Join(base, "outside"):                                       "secret",
 	} {
