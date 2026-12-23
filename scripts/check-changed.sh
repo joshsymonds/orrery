@@ -34,7 +34,7 @@
 #   - android-test when android/ changed. A proto/ change that reaches the Android client regenerates its code under
 #     android/ (gen-diff keeps it committed), so it selects android-test too; one that does not reach it selects nothing.
 #   - lint-test when scripts/lint.sh or its test changed.
-#   - lint-cache-test when scripts/lint-cache-test.sh, devenv-base.nix or internal/store/sqlitestats.go changed.
+#   - lint-cache-test when scripts/lint-cache-test.sh or devenv-base.nix changed.
 #   - test-deadline-test when scripts/test-deadline.sh or its test changed.
 #   - test-budget-test when scripts/test-budget.sh or its test changed.
 #   - web-proof-test when a script that builds the web page or its stories changed.
@@ -269,7 +269,7 @@ if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
 if printf '%s\n' "$changed" | grep -E '^(scripts/(build-web|ensure-web-modules|gen-stories)\.sh$|web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi
 if has '^observability/'; then just alert-check; fi
 if has '^scripts/lint(-test)?\.sh$'; then just lint-test; fi
-if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix|internal/store/sqlitestats\.go)$'; then just lint-cache-test; fi
+if has '^(scripts/lint-cache-test\.sh|devenv-base\.nix)$'; then just lint-cache-test; fi
 if has '^scripts/(build-web|ensure-web-modules|gen-stories|web-proof-test)\.sh$'; then scripts/web-proof-test.sh; fi
 if has '^(scripts/test-deadline(-test)?|internal/store/pgtest/scratch)\.sh$'; then just test-deadline-test; fi
 if has '^scripts/test-budget(-test)?\.sh$'; then just test-budget-test; fi

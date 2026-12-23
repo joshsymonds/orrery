@@ -45,7 +45,7 @@ Reuse applicable results, explain remaining gaps and run the full check only whe
 - `just cover` runs the tests with the race detector and fails below 80% total coverage. See [Lint and coverage](#lint-and-coverage).
 - `just proto-lint` runs `buf lint` in `proto/`.
 - `just proto-breaking` runs `buf breaking` against the newest tag that does not point at `HEAD`. It fails when no such tag exists, so a clone without tags needs `git fetch --tags`. CI fetches tags.
-- `just sqlc-diff` runs `sqlc diff`. It fails when `internal/store/sqlcgen` does not match `internal/store/queries.sql` and `internal/store/postgres/baseline.sql`.
+- `just sqlc-diff` runs `sqlc diff`. It fails when `internal/store/sqlcgen` does not match `internal/store/queries.sql`, `internal/store/queries/` and `internal/store/postgres/baseline.sql`.
 - `just gen-diff` regenerates everything, then fails when the output differs from what is committed. See [Generated code](#generated-code).
 - `just pin-check` fails when `devenv.lock` and `flake.lock` resolve nixpkgs to different revisions.
 - `just doc-cites` fails when `docs/` cites code by `file:line`, and when a Go symbol a doc cites, such as `store.Store.Prune` or `cmd/orreryd.startSessions`, is no longer declared (`internal/doccites`). Cite the enclosing symbol instead, and cite what a renamed symbol became. A doc's history section, from its Freeze heading on, is not checked, since it names removed symbols on purpose. `check-changed` runs it when `docs/` or a Go file changed.
@@ -183,16 +183,18 @@ Each generated file starts with a header that names its generator. Do not edit g
 
 | Input | Output | Generator |
 | --- | --- | --- |
-| `proto/orrery/v1/*.proto` and `proto/orrery/engine/v1/*.proto` | `internal/gen/orrery/` | buf with protoc-gen-go and protoc-gen-connect-go (`proto/buf.gen.yaml`) |
+| every `.proto` file under `proto/orrery/` | `internal/gen/orrery/` | buf with protoc-gen-go and protoc-gen-connect-go (`proto/buf.gen.yaml`) |
 | `proto/orrery/v1/*.proto` | `android/app/src/main/java/io/github/joshsymonds/orrery/gen/` | buf with Java lite and connect-kotlin (`proto/buf.gen.android.yaml`) |
 | `proto/orrery/v1/*.proto` | `web/src/gen/` | buf with protoc-gen-es (`proto/buf.gen.web.yaml`) |
-| `internal/store/queries.sql` and `internal/store/postgres/baseline.sql` | `internal/store/sqlcgen/` | sqlc (`sqlc.yaml`) |
+| `internal/store/queries.sql`, `internal/store/queries/*.sql` and `internal/store/postgres/baseline.sql` | `internal/store/sqlcgen/` | sqlc (`sqlc.yaml`) |
 
 The proto files carry no `go_package` option. Managed mode in `proto/buf.gen.yaml` sets it from a prefix.
 
+`generate` removes the buf output before it writes it again, so the code of a deleted `.proto` file, service or message goes with it. Under `internal/gen` it removes the `*.pb.go` and `*.connect.go` files and keeps each package's hand-written `doc.go`.
+
 `just gen-diff` runs `generate`, then fails when:
 
-- a tracked file under `internal/gen` differs from the git index. Stage the regenerated files with `git add internal/gen` before you run it. Untracked files under `internal/gen` are not checked.
+- a tracked file under `internal/gen` differs from the git index, one that `generate` no longer writes included, or `internal/gen` has an untracked file. Stage the regenerated files with `git add internal/gen` before you run it.
 - the Android or web output differs from `HEAD`. Commit it. Staged changes are not enough, because these two trees are compared with `HEAD`.
 - the Android or web output has untracked files.
 
@@ -204,12 +206,12 @@ After changing `proto/`, run `just generate`, then `just proto-lint`, `just prot
 
 A read-only step must not run these, because each one writes files that git tracks:
 
-- `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists and `internal/store/schema.sql`.
+- `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists.
 - `just tokens`, which writes `web/visual/system/tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and `OrreryTokens.kt` from `web/visual/system/tokens.json`.
 - `just test-budget-update`, which rewrites `testdata/test-budget.json`.
 - `just bump-nix`, which rewrites `devenv.yaml`, `flake.nix`, `devenv.lock` and `flake.lock`.
 - `just android-font`, which rewrites the fonts under `android/app/src/main/res/font/`.
-- `just round6-names`, which rewrites `web/src/catalog/round6.json`, and `just tui-shots`, which rewrites `docs/img/tree.png`.
+- `just tui-shots`, which rewrites `docs/img/tree.png`.
 - `golangci-lint fmt`, which rewrites Go files with the configured formatters, and `golangci-lint run --fix`, which applies the linters' fixes. `just lint` runs neither.
 
 `just web-check`, `scripts/gen-stories.sh` and the catalog recipes write only ignored files: `web/build/` and `web/src/catalog/*.gen.ts`.
@@ -246,7 +248,7 @@ A component's stories go in `<file>.stories.tsx` beside its `.tsx`: the stories 
 
 A story's name is `component/state`. The component part is its export's name in kebab case, so the `working` state of `InboxRow` is `inbox-row/working`. `kebab` and `storyName` build the name, and `catalogStories` throws when an export is not a record of functions, when a state is not kebab case, or when two stories share a name.
 
-Round 6 is the reference the catalog's names follow, so a story's name takes a round-6 name. It is either the kebab form of a `Component` and `State` in `web/src/catalog/round6.json`, so `InboxRow/WaitingQuestion` is `inbox-row/waiting-question`, or `page/<round-6 scenario id>`. A story whose state round 6 has no name for is listed in `web/src/catalog/unnamed.ts`, with its round-6 replacement. A component whose stories export takes its round-6 name, so the composer's and the step box's stories export `Dock`; its coverage is kept through the table in `web/src/catalog/coverage.ts`. After editing round 6, run `just round6-names` to rewrite `round6.json`.
+A component whose stories another export or file holds is named in `storyRenames` in `web/src/catalog/coverage.ts`, and a component file that exports no component is listed there in `storyExemptions` with its reason.
 
 `app.stories.tsx` exports two records. `App` holds the routes, named `app/<route>`, and `Page` holds the scenarios, named `page/<scenario>`. Each of its stories is drawn by `PageStory` (`web/src/catalog/pagestory.tsx`) at the address the story gives, over the in-memory fixture transport. `PageStory` reads the rows and host the way `main.tsx` does.
 

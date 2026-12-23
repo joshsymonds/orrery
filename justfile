@@ -116,12 +116,12 @@ proto-breaking:
     git archive "$previous" proto | tar -x -C "$dir"
     cd proto && buf breaking --against "$dir/proto"
 
-# Regenerate the store's typed queries (internal/store/sqlcgen) and its fresh schema (internal/store/schema.sql, from the
-# migrations), the typed API (internal/gen), and the app's typed client (android/app/src/main/java, orrery.v1 only) from
-# proto/.
+# Regenerate the store's typed queries (internal/store/sqlcgen) from its SQL, and from proto/ the typed API (internal/gen)
+# and the typed clients of the app (android/app/src/main/java) and the web page (web/src/gen), both orrery.v1 only. Each buf
+# output is removed first, so the code of a deleted proto goes with it. internal/gen keeps its hand-written doc.go files.
 generate:
     sqlc generate
-    ORRERY_WRITE_FRESH_SCHEMA=1 go test -count=1 -run '^TestStoreFreshSchemaMatchesMigrations$' ./internal/store/
+    find internal/gen -type f \( -name '*.pb.go' -o -name '*.connect.go' \) -delete
     cd proto && buf generate
     rm -rf android/app/src/main/java/io/github/joshsymonds/orrery/gen
     cd proto && buf generate --template buf.gen.android.yaml --path orrery/v1
@@ -132,9 +132,11 @@ generate:
 sqlc-diff:
     sqlc diff
 
-# Fail when the generated API code drifts from proto/ (regenerates, then diffs).
+# Fail when the generated API code drifts from proto/, code left behind by a deleted proto included (regenerates, then
+# diffs). Every output fails on an untracked file too.
 gen-diff: generate
-    git diff --exit-code -- internal/gen internal/store/schema.sql
+    git diff --exit-code -- internal/gen
+    untracked=$(git ls-files --others --exclude-standard -- internal/gen); [ -z "$untracked" ] || { echo "generated API files not staged:" >&2; echo "$untracked" >&2; exit 1; }
     git diff --exit-code HEAD -- android/app/src/main/java
     untracked=$(git ls-files --others --exclude-standard -- android/app/src/main/java); [ -z "$untracked" ] || { echo "generated app files not committed:" >&2; echo "$untracked" >&2; exit 1; }
     git diff --exit-code HEAD -- web/src/gen

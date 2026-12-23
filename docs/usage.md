@@ -1,6 +1,6 @@
 # Usage ledger
 
-This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `orreryd` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The round 9 web and Android clients consume the account and directory reads of section 6.
+This document specifies orrery's LLM ledger: the record of each LLM request that orrery carries, with the directory and account it ran under, the usage limit claims each answer reported, and the keys' fingerprints. It also says how the reads that answer usage come from it. The gateway writes its requests. For native Codex sessions, `orreryd` writes provider usage and subscription windows directly, even with no gateway running. The limits probes write limit readings through the gateway. The accounts-pins resolver reads readings to judge headroom, and the inbox band reads them too. The session views and the Usage API read totals. The web and Android clients consume the account and directory reads of section 6.
 
 The schema is the embedded migrations [`00001_ledger.sql`](../internal/ledger/migrations/00001_ledger.sql), [`00002_kind_costs.sql`](../internal/ledger/migrations/00002_kind_costs.sql), [`00003_accounts_pins.sql`](../internal/ledger/migrations/00003_accounts_pins.sql), [`00004_reasoning_effort.sql`](../internal/ledger/migrations/00004_reasoning_effort.sql), [`00005_codex_usage.sql`](../internal/ledger/migrations/00005_codex_usage.sql), [`00006_reading_order.sql`](../internal/ledger/migrations/00006_reading_order.sql) and the independent observation storage described in §1.1. The Go types are in [`internal/ledger`](../internal/ledger/ledger.go): the writer's `Start` and `Finish` in [`write.go`](../internal/ledger/write.go), and the reader's `Readings`, `SessionTotals`, `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals` in [`reader.go`](../internal/ledger/reader.go) and the files beside it.
 
@@ -228,7 +228,7 @@ When a snapshot is supplied, the inbox band, collapsed desktop rail and open acc
 
 While visible, the page recomputes ages and expiration on Unix second boundaries without polling for labels. Returning to the foreground redraws before requesting a refresh. Failed reads show **Unavailable** alongside surviving values; an expired value stays expired until replaced. The gear and confirmed **Use** still operate on stored accounts, not quota sources. A routing default reread does not verify a provider login. Seven-day spend and conversation totals remain separate reads. Without an accepted snapshot, old-server readings still feed the legacy Claude meters.
 
-[`UsageAccounts`](../web/src/usageaccounts.test.tsx) in `just web-check` drives the shared ProtoJSON through the page reader with a fake clock and in-memory RPCs. It checks the projected rows and the actual band, rail and open detail, including offline reset equality, a held foreground read, recovery and withdrawals. Additional native-only observations exercise both providers with no stored accounts while a read is pending. These are consumer checks, not evidence of producer deployment.
+[`UsageAccounts`](../web/src/usageaccounts.test.tsx) in `just web-check` drives the shared ProtoJSON through the page reader with a fake clock and in-memory RPCs. It checks the projected rows and the actual band, rail and open detail, including offline reset equality, a held foreground read, recovery and withdrawals. Additional native-only observations exercise both providers with no stored accounts while a read is pending. These check the consumer only.
 
 #### Desktop account controls and pings
 
@@ -336,7 +336,7 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 
 | Part | Written by | Read by |
 |---|---|---|
-| The request row (section 2) | gateway through `Start` and `Finish`; `orreryd` through `RecordCodex` | session views, through `SessionTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the round 9 web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
+| The request row (section 2) | gateway through `Start` and `Finish`; `orreryd` through `RecordCodex` | session views, through `SessionTotals`; the Usage API, through `Spend`, `AccountSpend`, `AccountUse`, `DirectoryTotals` and `ModelSessionTotals`; the web and Android clients, through those reads; `orrery usage`, through `ModelSessionTotals` |
 | `codex_usage` (section 2.4) | `orreryd` through `RecordCodex` | the next native reading for the thread |
 | `request_claims` (section 2) | gateway, in `Finish`, only what the answer reported | `Readings`, with the source request, to verify a legacy marked observation |
 | `limit_readings` (section 3) | `orreryd` in `RecordCodexLimit`; gateway including pinned probes in `Finish`, never for an omitted claim | `Usage.Readings` for the inbox band; the accounts-pins resolver for limits, headroom and questions, through the same ledger reader |
@@ -344,7 +344,7 @@ So an in-flight request is in no sum and is not an unknown-cost request either: 
 | `request_sources`, `usage_sources`, `usage_windows`, `usage_withdrawals`, `usage_generation` (§1.1) | gateway and native ledger transactions | `Usage.Readings` field 2, not routing or spend |
 | `seat_keys` (section 2.3) | gateway, each time it reads an inject seat's key | serve, through the ledger's reader, for a billed account's fingerprint |
 
-The Usage API is the one the `Reader` comment names for spend. The accounts-pins reads are its account and directory views, and the round 9 web and Android clients consume them.
+The Usage API is the one the `Reader` comment names for spend. The accounts-pins reads are its account and directory views, and the web and Android clients consume them.
 
 ## 8. Out of scope
 
