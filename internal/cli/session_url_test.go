@@ -144,6 +144,20 @@ func (f *urlFake) BringBack(
 	return controlReply(f, req.Msg, &orreryv1.BringBackResponse{})
 }
 
+func (f *urlFake) Archive(
+	_ context.Context,
+	req *connect.Request[orreryv1.ArchiveRequest],
+) (*connect.Response[orreryv1.ArchiveResponse], error) {
+	return controlReply(f, req.Msg, &orreryv1.ArchiveResponse{})
+}
+
+func (f *urlFake) Unarchive(
+	_ context.Context,
+	req *connect.Request[orreryv1.UnarchiveRequest],
+) (*connect.Response[orreryv1.UnarchiveResponse], error) {
+	return controlReply(f, req.Msg, &orreryv1.UnarchiveResponse{})
+}
+
 func (f *urlFake) List(
 	context.Context,
 	*connect.Request[orreryv1.ListRequest],

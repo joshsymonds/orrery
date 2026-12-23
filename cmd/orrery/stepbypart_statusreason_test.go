@@ -11,7 +11,7 @@ import (
 )
 
 // TestStepByPartStatusCommandCutsReason checks that `orrery tool step_status` prints a reason's first line cut to 200
-// runes, with a limit reported beside it, and leaves out the rest of the reason, the result and the check's output.
+// runes, with a limit reported beside it, and leaves out the rest of the reason, the result and the check's detail.
 func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 	t.Parallel()
 	row := &v1.Step{
@@ -28,8 +28,8 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 		LimitKind:   "invented-limit-kind",
 		LimitResets: 1700003600,
 		Checks: []*v1.StepCheck{{
-			Round: 1, Name: "commit", Ok: false,
-			Detail: "invented-detail", Stdout: "invented-stdout", Stderr: "invented-stderr",
+			Round: 1, Name: "head", Ok: false,
+			Detail: "invented-detail",
 		}},
 		Reason:  strings.Repeat("é", 250) + "\ninvented-reason-tail",
 		Started: 1700000000,
@@ -68,9 +68,7 @@ func TestStepByPartStatusCommandCutsReason(t *testing.T) {
 		t.Logf("orrery tool step_status limited = true, limitKind = invented-limit-kind, limitResets = 1700003600")
 	}
 
-	for _, leaked := range []string{
-		"invented-reason-tail", "invented-result", "invented-detail", "invented-stdout", "invented-stderr",
-	} {
+	for _, leaked := range []string{"invented-reason-tail", "invented-result", "invented-detail"} {
 		if strings.Contains(res.stdout, leaked) {
 			t.Errorf("orrery tool step_status prints %q, want the reason cut and the state only: %s",
 				leaked, res.stdout)

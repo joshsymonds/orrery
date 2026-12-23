@@ -14,33 +14,28 @@ import (
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
-// ReadStepCheck implements enginev1connect.StepsHandler. It records the request as "Check ID CHECK round=R lines=L
-// before=B match=M" and answers one failed commit check of round 4 with the last three lines of a hundred, or refuse when
-// that is set.
+// ReadStepCheck implements enginev1connect.StepsHandler. It records the request as "Check ID CHECK round=R" and
+// answers one failed check of round 4 with its detail, or refuse when that is set.
 func (f *stepsFake) ReadStepCheck(
 	_ context.Context,
 	req *connect.Request[v1.ReadStepCheckRequest],
 ) (*connect.Response[v1.ReadStepCheckResponse], error) {
 	msg := req.Msg
-	f.record(fmt.Sprintf("Check %s %s round=%d lines=%d before=%d match=%s",
-		msg.GetId(), msg.GetCheck(), msg.GetRound(), msg.GetLines(), msg.GetBefore(), msg.GetMatch()))
+	f.record(fmt.Sprintf("Check %s %s round=%d", msg.GetId(), msg.GetCheck(), msg.GetRound()))
 	if f.refuse != nil {
 		return nil, f.refuse
 	}
 	return connect.NewResponse(&v1.ReadStepCheckResponse{
-		Name: msg.GetCheck(), Round: 4, Detail: "tests exited 1", FirstLine: 98, Total: 100, NextBefore: 98,
-		Output: "--- FAIL: TestThing (0.00s)\n    thing_test.go:9: got 2, want 3\nFAIL\texample.test/thing",
+		Name: msg.GetCheck(), Round: 4, Detail: "HEAD is elsewhere\nwant the step's commit",
 	}), nil
 }
 
 // TestStepCheckPrintsTheCheckAsStepCheckDoes runs step_check through `orrery tool` with every argument and with only
 // the id and the check. Each sends one ReadStepCheck carrying what its JSON names, prints step_check's text, and exits
-// 0. Without the optional arguments, step_check's defaults apply.
+// 0. Without a round, the request asks for round 0, the check's last.
 func TestStepCheckPrintsTheCheckAsStepCheckDoes(t *testing.T) {
 	t.Parallel()
-	want := "commit round 4: failed\ntests exited 1\n[output lines 98-100 of 100]\n" +
-		"--- FAIL: TestThing (0.00s)\n    thing_test.go:9: got 2, want 3\nFAIL\texample.test/thing\n" +
-		"[earlier lines: continue with before 98]\n"
+	want := "head round 4: failed\nHEAD is elsewhere\nwant the step's commit\n"
 	for _, tc := range []struct {
 		name  string
 		stdin string
@@ -48,13 +43,13 @@ func TestStepCheckPrintsTheCheckAsStepCheckDoes(t *testing.T) {
 	}{
 		{
 			name:  "every argument",
-			stdin: `{"id":"s1","check":"commit","round":4,"lines":3,"before":101,"match":"FAIL"}`,
-			call:  "Check s1 commit round=4 lines=3 before=101 match=FAIL",
+			stdin: `{"id":"s1","check":"head","round":4}`,
+			call:  "Check s1 head round=4",
 		},
 		{
 			name:  "no optional argument",
-			stdin: `{"id":"s1","check":"commit"}`,
-			call:  "Check s1 commit round=0 lines=0 before=0 match=",
+			stdin: `{"id":"s1","check":"head"}`,
+			call:  "Check s1 head round=0",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,7 +75,7 @@ func TestStepCheckPrintsTheCheckAsStepCheckDoes(t *testing.T) {
 // refusal names the step's checks. The tool exits 1 with that refusal on stderr and writes nothing to stdout.
 func TestStepCheckRefusedExitsOne(t *testing.T) {
 	t.Parallel()
-	refusal := "step s1 has no check lint; its checks are commit"
+	refusal := "step s1 has no check lint; its checks are head"
 	fake := &stepsFake{refuse: connect.NewError(connect.CodeInvalidArgument, errors.New(refusal))}
 	daemon := filepath.Join(t.TempDir(), "orreryd.sock")
 	serveStepsFake(t, daemon, fake)

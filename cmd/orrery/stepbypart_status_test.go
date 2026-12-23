@@ -9,8 +9,7 @@ import (
 )
 
 // TestStepByPartStatusCommandIsStateOnly checks that `orrery tool step_status` prints a step's state only: one line
-// holding the state-only step object, with the step's result, its check detail, stdout and stderr, and the rest of its
-// reason left out.
+// holding the state-only step object, with the step's result, its check's detail and the rest of its reason left out.
 func TestStepByPartStatusCommandIsStateOnly(t *testing.T) {
 	t.Parallel()
 	row := &v1.Step{
@@ -24,10 +23,10 @@ func TestStepByPartStatusCommandIsStateOnly(t *testing.T) {
 		Result:    `{"summary":"invented-result"}`,
 		Stage:     "checks",
 		Checks: []*v1.StepCheck{{
-			Round: 1, Name: "commit", Ok: false,
-			Detail: "invented-detail", Stdout: "invented-stdout", Stderr: "invented-stderr",
+			Round: 1, Name: "head", Ok: false,
+			Detail: "invented-detail",
 		}},
-		Reason:  "commit red\ninvented-reason-tail",
+		Reason:  "head red\ninvented-reason-tail",
 		Started: 1700000000,
 		Ended:   1700000600,
 	}
@@ -39,16 +38,13 @@ func TestStepByPartStatusCommandIsStateOnly(t *testing.T) {
 	}
 	want := `{"id":"s1","agent":"claude","end":"checks_failed","status":"fail","stage":"checks",` +
 		`"started":1700000000,"ended":1700000600,"limited":false,"limitKind":"","limitResets":0,` +
-		`"reason":"commit red","checks":[{"round":1,"name":"commit","ok":false}]}` + "\n"
+		`"reason":"head red","checks":[{"round":1,"name":"head","ok":false}]}` + "\n"
 	if res.stdout != want {
 		t.Errorf("stdout = %q, want %q", res.stdout, want)
 	} else {
 		t.Logf("orrery tool step_status printed: %s", strings.TrimSuffix(res.stdout, "\n"))
 	}
-	for _, leaked := range []string{
-		"invented-result", "invented-detail", "invented-stdout", "invented-stderr",
-		"invented-reason-tail",
-	} {
+	for _, leaked := range []string{"invented-result", "invented-detail", "invented-reason-tail"} {
 		if strings.Contains(res.stdout, leaked) {
 			t.Errorf("orrery tool step_status prints %q, want the state only: %s", leaked, res.stdout)
 		} else {
