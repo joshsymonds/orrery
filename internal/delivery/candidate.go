@@ -134,7 +134,11 @@ func (s *state) accepted(k *v1.Candidate) bool {
 func (s *state) offer(k *v1.Candidate) {
 	if s.accepted(k) {
 		for _, id := range k.Submission.Changes {
-			s.change(id).Phase = accepted
+			ch := s.change(id)
+			ch.Phase = accepted
+			if ch.Commission.Target == targetAccepted && !s.contribution(ch, k.Revision) {
+				s.notify(owner, k.Submission.Id, "accepted")
+			}
 		}
 	}
 	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
@@ -233,7 +237,7 @@ func confirmed(r *v1.Release) bool {
 }
 
 func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
-	if m.Explanation == "" || len(m.Releases) == 0 || len(m.Observations) == 0 {
+	if m.Explanation == "" || len(m.Observations) == 0 {
 		return invalid("identify Releases, supporting observations and judgment")
 	}
 	if err := s.accountedFor(m); err != nil {
@@ -248,7 +252,7 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 		return err
 	}
 	for _, other := range s.Invocations {
-		if other != i && (other.State == running || other.State == queued) {
+		if other != i && (other.State == running || other.State == queued) && !s.accountedExecution(m, other) {
 			return stale("resolve outstanding execution " + other.Id)
 		}
 	}
@@ -268,16 +272,21 @@ func (s *state) accountedFor(m *v1.Fulfillment) error {
 	if err := s.reconciled(m); err != nil {
 		return err
 	}
+	hasResult := len(m.Releases) > 0
 	for _, ch := range s.Changes {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			continue
 		}
 		if ch.Commission.Target == targetAccepted && s.accepted(s.candidate(ch.Candidate)) {
+			hasResult = true
 			continue
 		}
 		if !slices.Contains(m.Releases, ch.Candidate) || !s.current(s.candidate(ch.Candidate)) {
 			return stale("account for Change " + ch.Commission.Id)
 		}
+	}
+	if !hasResult {
+		return stale("identify delivered software or accepted work")
 	}
 	return s.supported(m)
 }
@@ -410,6 +419,9 @@ func (s *state) assembler(k *v1.Candidate) *v1.Change {
 // retain records an explicit judgment about unchanged work. The Candidate,
 // Review and check observations keep the generations they actually examined.
 func (s *state) retain(a *v1.Accounting) error {
+	if a.Subject.GetKind() == changeKind {
+		return s.retainChange(a)
+	}
 	k := s.candidate(a.Subject.GetId())
 	if a.Subject.GetKind() != candidateKind || k == nil || k.Generation >= s.Generation || a.Explanation == "" {
 		return invalid("select an earlier Candidate and explain why its assessment still applies")
@@ -471,4 +483,15 @@ func (s *state) retryRetained(i *v1.Invocation) bool {
 	}
 	s.resume(i, "retry")
 	return r.Execution != i.Id
+}
+
+func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
+	switch i.Role {
+	case engineer:
+		return omitted(m, i.Subject.Id)
+	case implementer:
+		return omitted(m, s.assignment(i.Subject.Id).Change)
+	default:
+		return false
+	}
 }

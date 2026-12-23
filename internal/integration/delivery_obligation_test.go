@@ -26,6 +26,9 @@ func (p *deliveryProject) independentWork(t *testing.T) (*deliveryPeer, *deliver
 func TestDeliveryObligationAmendmentScope(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
+	stepReadoptWrite(t, filepath.Join(p.repo, "list"), "#!"+p.shell+"\necho \"[${1-}]\"\n")
+	p.git(t, "commit", "-qam", "Start with passing list behavior")
+	p.base = p.git(t, "rev-parse", "HEAD")
 	_, wire := p.independentWork(t)
 	rev := wire.commit(t, `echo marker >wire`)
 	amend := p.agreement()
@@ -57,7 +60,7 @@ func TestDeliveryObligationAmendmentScope(t *testing.T) {
 	p.next(t, "Reviewer", "candidate")
 	state := p.returned(t, wire.Session)
 	if state.Candidates[0].Revision != rev || state.Changes[1].Engineer != wire.Session {
-		t.Fatal("lost existing work")
+		t.Fatal("lost existing work", rev, state.Candidates, state.Changes, state.Invocations)
 	}
 
 	wantExit(t, daemon.stop(t), 0)

@@ -305,9 +305,16 @@ func (p *page) attention(v view) {
 	p.list("Waiting for", waits)
 	subject := v.i.GetSubject()
 	p.line("Previous attempt", returned(v.last(v.i.GetRole(), subject.GetKind(), subject.GetId())))
+	p.notices(v)
+}
+
+func (p *page) notices(v view) {
 	var notices []string
 	for _, n := range v.d.GetNotices() {
 		if !n.GetAcknowledged() && v.responsible(n.GetRecipient()) {
+			if n.Cause == "answer "+n.Source && n.Recipient == v.i.Id {
+				p.line("Answer", answerText(v.d, n))
+			}
 			notices = append(notices, facts(n.GetId(), n.GetCause(), at("from ", v.source(n.GetSource())),
 				`once handled, delivery_act {"acknowledge":`+quote(n.GetId())+`}`))
 		}
@@ -515,12 +522,7 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 		}
 	}
 	if n.Cause == "answer "+n.Source {
-		for _, answer := range slices.Backward(d.Signals) {
-			if answer.Event == n.Source && answer.QuestionId == n.QuestionId {
-				p.line("Answer", clip(answer.Detail, maxExtract))
-				break
-			}
-		}
+		p.line("Answer", answerText(d, n))
 	}
 	return p.out.String()
 }
@@ -533,4 +535,13 @@ func (v view) receives(signal *v1.Signal) bool {
 		return w.Reason.GetQuestionId() == signal.QuestionId && w.Reason.GetChange() == signal.Change &&
 			v.responsible(w.Recipient)
 	})
+}
+
+func answerText(d *v1.Design, n *v1.Notice) string {
+	for _, answer := range slices.Backward(d.Signals) {
+		if answer.Event == n.Source && answer.QuestionId == n.QuestionId {
+			return clip(answer.Detail, maxExtract)
+		}
+	}
+	return ""
 }

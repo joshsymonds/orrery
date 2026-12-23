@@ -206,7 +206,7 @@ func (s *state) routeReturn(i *v1.Invocation) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
 			return
 		}
-		s.notify(owner, i.Id, "execution failed")
+		s.failedRole(i, "execution failed")
 		return
 	}
 	switch i.Role {
@@ -601,17 +601,22 @@ func (s *state) available(ch *v1.Change, i *v1.Invocation) {
 			used = true
 		}
 	}
+	if !s.contribution(ch, i.Revision) && !used {
+		s.direct(i.Id, "ready without Candidate", i.Base)
+	}
+}
+
+func (s *state) contribution(ch *v1.Change, revision string) bool {
+	used := false
 	for _, w := range s.Waits {
-		if !w.Satisfied && w.Reason.Change == ch.Commission.Id {
-			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: i.Revision}
+		if !w.Satisfied && w.Reason.Change == ch.Commission.Id && s.invocation(w.Recipient).Generation == s.Generation {
+			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}
 			s.Signals = append(s.Signals, reply)
 			s.match(w, reply)
 			used = true
 		}
 	}
-	if !used {
-		s.direct(i.Id, "ready without Candidate", i.Base)
-	}
+	return used
 }
 
 // A contributor can correct its own paths on the combined base. The Engineer
@@ -638,6 +643,18 @@ func (s *state) launchFailed(i *v1.Invocation) {
 	case i.Consultation != "":
 		s.notify(i.Recipient, i.Id, "specialist launch failed")
 	default:
-		s.notify(owner, i.Id, "launch failed")
+		s.failedRole(i, "launch failed")
+	}
+}
+
+func (s *state) failedRole(i *v1.Invocation, cause string) {
+	switch i.Role {
+	case engineer:
+		s.change(i.Subject.Id).Phase = blocked
+		s.direct(i.Id, cause, s.agreement().Base)
+	case reviewer:
+		s.inform(s.change(s.invocation(i.Recipient).Subject.Id), i.Id, cause)
+	default:
+		s.notify(owner, i.Id, cause)
 	}
 }

@@ -2602,6 +2602,9 @@ type Candidate struct {
 	Previous           string                 `protobuf:"bytes,6,opt,name=previous,proto3" json:"previous,omitempty"`
 	Assembler          string                 `protobuf:"bytes,7,opt,name=assembler,proto3" json:"assembler,omitempty"`
 	RetainedGeneration int64                  `protobuf:"varint,8,opt,name=retained_generation,json=retainedGeneration,proto3" json:"retained_generation,omitempty"`
+	RunningCheck       string                 `protobuf:"bytes,9,opt,name=running_check,json=runningCheck,proto3" json:"running_check,omitempty"`
+	RetryCheck         string                 `protobuf:"bytes,10,opt,name=retry_check,json=retryCheck,proto3" json:"retry_check,omitempty"`
+	StopCheck          bool                   `protobuf:"varint,11,opt,name=stop_check,json=stopCheck,proto3" json:"stop_check,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2690,6 +2693,27 @@ func (x *Candidate) GetRetainedGeneration() int64 {
 		return x.RetainedGeneration
 	}
 	return 0
+}
+
+func (x *Candidate) GetRunningCheck() string {
+	if x != nil {
+		return x.RunningCheck
+	}
+	return ""
+}
+
+func (x *Candidate) GetRetryCheck() string {
+	if x != nil {
+		return x.RetryCheck
+	}
+	return ""
+}
+
+func (x *Candidate) GetStopCheck() bool {
+	if x != nil {
+		return x.StopCheck
+	}
+	return false
 }
 
 type Review struct {
@@ -4030,7 +4054,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x14\n" +
 	"\x05paths\x18\x05 \x03(\tR\x05paths\x12 \n" +
 	"\vdisposition\x18\x06 \x01(\tR\vdisposition\x12=\n" +
-	"\aoutcome\x18\a \x01(\x0e2#.orrery.engine.v1.AssignmentOutcomeR\aoutcome\"\x9c\x03\n" +
+	"\aoutcome\x18\a \x01(\x0e2#.orrery.engine.v1.AssignmentOutcomeR\aoutcome\"\x81\x04\n" +
 	"\tCandidate\x12<\n" +
 	"\n" +
 	"submission\x18\x01 \x01(\v2\x1c.orrery.engine.v1.SubmissionR\n" +
@@ -4043,7 +4067,13 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x06checks\x18\x05 \x03(\tR\x06checks\x12\x1a\n" +
 	"\bprevious\x18\x06 \x01(\tR\bprevious\x12\x1c\n" +
 	"\tassembler\x18\a \x01(\tR\tassembler\x12/\n" +
-	"\x13retained_generation\x18\b \x01(\x03R\x12retainedGeneration\x1a?\n" +
+	"\x13retained_generation\x18\b \x01(\x03R\x12retainedGeneration\x12#\n" +
+	"\rrunning_check\x18\t \x01(\tR\frunningCheck\x12\x1f\n" +
+	"\vretry_check\x18\n" +
+	" \x01(\tR\n" +
+	"retryCheck\x12\x1d\n" +
+	"\n" +
+	"stop_check\x18\v \x01(\bR\tstopCheck\x1a?\n" +
 	"\x11ConstituentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbe\x01\n" +

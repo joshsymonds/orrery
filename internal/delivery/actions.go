@@ -198,7 +198,7 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 		if ch == nil || signal.QuestionId != "" {
 			return invalid("wait for an existing Change")
 		}
-		if ch.Generation == s.Generation && ch.Phase == "available" {
+		if ch.Generation == s.Generation && (ch.Phase == "available" || s.accepted(s.candidate(ch.Candidate))) {
 			out.Answer = &v1.Signal{Event: signal.Event, Change: signal.Change, Detail: ch.Revision}
 			s.Signals = append(s.Signals, out.Answer)
 			w.Inline, w.Satisfied = true, true
@@ -253,7 +253,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 		if awaits(i) {
 			s.resume(i, w.Reason.Event)
 		}
-	case running:
+	case running, queued:
 		s.notify(i.Id, w.Reason.Event, "answer "+w.Reason.Event)
 		s.Notices[len(s.Notices)-1].QuestionId = w.Reason.QuestionId
 	}

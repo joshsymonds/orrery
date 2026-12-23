@@ -273,6 +273,9 @@ message Candidate {
   string previous = 6;
   string assembler = 7;
   int64 retained_generation = 8;
+  string running_check = 9;
+  string retry_check = 10;
+  bool stop_check = 11;
 }
 
 enum Conclusion {

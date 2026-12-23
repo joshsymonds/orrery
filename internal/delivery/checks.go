@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -44,13 +46,16 @@ func (c *Controller) checks(ctx context.Context, s *state) {
 		key := s.id + "/" + k.Submission.Id
 		var err error
 		if held, busy := c.checking.Load(key); busy {
-			// A command still running is held as true, and one that ended as its run.
+			// A command still running is held as its cancel function, and one that ended as its run.
 			run, ended := held.(*checkRun)
 			if !ended {
+				if cancel, ok := held.(context.CancelFunc); ok && k.StopCheck {
+					cancel()
+				}
 				continue
 			}
 			err = c.recordCheck(ctx, s, run)
-		} else if s.Execution == active && !s.closed() && s.owesCheck(k) {
+		} else if k.StopCheck || s.Execution == active && !s.closed() && s.owesCheck(k) {
 			err = c.startCheck(ctx, s, k, key)
 		}
 		if err != nil {
@@ -64,7 +69,7 @@ func (c *Controller) checks(ctx context.Context, s *state) {
 }
 
 func (s *state) owesCheck(k *v1.Candidate) bool {
-	return s.current(k) && len(k.Checks) < len(s.agreement().Checks) &&
+	return s.current(k) && (k.RetryCheck != "" || len(k.Checks) < len(s.agreement().Checks)) &&
 		slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id })
 }
 
@@ -74,6 +79,13 @@ func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, 
 	// The slash cannot occur in an operation id. Separate the namespaces
 	// even when the author chooses a name that resembles a check.
 	id := fmt.Sprintf("check/%s/%d", k.Submission.Id, index)
+	if k.RetryCheck != "" {
+		index = slices.Index(k.Checks, k.RetryCheck)
+		id = fmt.Sprintf("check/%s/%d/%d", k.Submission.Id, index, len(s.Observations))
+	}
+	if k.RunningCheck != "" {
+		id = k.RunningCheck
+	}
 	starts := 0
 	for _, h := range s.History {
 		if h.Cause == checkStarted && h.Detail == id {
@@ -97,17 +109,25 @@ func (c *Controller) startCheck(ctx context.Context, s *state, k *v1.Candidate, 
 	if starts > 0 {
 		run.interrupted = dir(starts - 1)
 	}
+	if k.StopCheck {
+		run.result.ExitCode = capture.NoExit
+		run.limitation = "Owner stopped check before recovery"
+		run.ended = c.now()
+		return c.recordCheck(ctx, s, run)
+	}
+	k.RunningCheck = id
 	c.history(s, "controller", "", checkStarted, id, subject(candidateKind, k.Submission.Id))
 	if err := c.save(ctx, s); err != nil {
 		return err
 	}
-	c.checking.Store(key, true)
-	c.wg.Go(func() { c.runCheck(ctx, s.id, run) })
+	command, cancel := context.WithCancel(ctx)
+	c.checking.Store(key, cancel)
+	c.wg.Go(func() { defer cancel(); c.runCheck(ctx, command, s.id, run) })
 	return nil
 }
 
-func (c *Controller) runCheck(ctx context.Context, design string, run *checkRun) {
-	c.execute(ctx, run)
+func (c *Controller) runCheck(ctx, command context.Context, design string, run *checkRun) {
+	c.execute(command, run)
 	gate := c.gate(design)
 	gate.Lock()
 	defer gate.Unlock()
@@ -163,7 +183,7 @@ func (c *Controller) execute(parent context.Context, run *checkRun) {
 // The caller holds the gate and discards s after an error.
 func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) error {
 	k := s.candidate(run.candidate)
-	if len(k.Checks) != run.index {
+	if k.RunningCheck != run.id {
 		c.checking.Delete(run.key)
 		c.cleanup(ctx, run.repo, run.dir)
 		return nil
@@ -173,10 +193,19 @@ func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) e
 	obs.Generation = k.Generation
 	obs.UnixMillis = run.ended.UnixMilli()
 	obs.Evidence.Limitations = run.limitation
-	k.Checks = append(k.Checks, obs.Id)
+	if k.StopCheck {
+		obs.ExitCode = proto.Int32(capture.NoExit)
+		obs.Evidence.Limitations = "Owner stopped check. " + run.limitation
+	}
+	if k.RetryCheck != "" {
+		k.Checks[run.index] = obs.Id
+	} else {
+		k.Checks = append(k.Checks, obs.Id)
+	}
+	k.RunningCheck, k.RetryCheck, k.StopCheck = "", "", false
 	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
 	if !s.closed() && s.current(k) {
-		if run.result.ExitCode != 0 {
+		if obs.GetExitCode() != 0 {
 			if ch := s.assembler(k); ch != nil {
 				s.inform(ch, obs.Id, "mandatory check failed")
 			} else {
@@ -204,4 +233,35 @@ func (c *Controller) pendingChecks(s *state) bool {
 		}
 	}
 	return false
+}
+
+func (s *state) stopCheck(id string) bool {
+	for _, k := range s.Candidates {
+		if id != "" && k.RunningCheck == id {
+			k.StopCheck = true
+			return true
+		}
+	}
+	return false
+}
+
+// Replace only the failed check's slot. The earlier Observation and the
+// independent Review remain attached to the same Candidate.
+func (s *state) retryWork(id string) error {
+	for _, k := range s.Candidates {
+		if !slices.Contains(k.Checks, id) {
+			continue
+		}
+		if s.Execution != active || !s.current(k) || k.RunningCheck != "" || k.RetryCheck != "" {
+			return stale("select an idle current Candidate")
+		}
+		for _, o := range s.Observations {
+			if o.Id == id && !passedCheck(k, id, o) {
+				k.RetryCheck = id
+				return nil
+			}
+		}
+		return stale("select a failed or interrupted check")
+	}
+	return s.retry(id)
 }

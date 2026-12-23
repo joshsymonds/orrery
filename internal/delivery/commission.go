@@ -161,7 +161,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 	}
 	ch := s.change(m.Id)
 	if ch != nil {
-		if ch.Generation == s.Generation {
+		if ch.Generation == s.Generation || s.Agreements[ch.Generation-1].Base == s.agreement().Base {
 			m.Revision = cmp.Or(m.Revision, ch.Revision)
 		}
 		ch.Commission = m
@@ -390,15 +390,9 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
 	case *v1.ControlRequest_Retry:
-		return s.retry(a.Retry)
+		return s.retryWork(a.Retry)
 	case *v1.ControlRequest_Stop:
-		i := s.invocation(a.Stop)
-		if i == nil || i.State != running {
-			return stale("select a running execution")
-		}
-		if err := c.steps.Stop(ctx, i.Id); err != nil {
-			return errors.Join(err)
-		}
+		return c.stopWork(ctx, s, a.Stop)
 	default:
 		return invalid("select an owner action")
 	}
@@ -486,4 +480,48 @@ func (s *state) message(id, text string) error {
 	}
 	s.direct(id, "owner message", s.agreement().Base)
 	return nil
+}
+
+// Retention is a Director decision on the existing commission. A live worker
+// receives the amendment before it can act under the new generation. Historical
+// returns and observations keep their original generation.
+func (s *state) retainChange(a *v1.Accounting) error {
+	ch := s.change(a.Subject.Id)
+	if ch == nil || ch.Generation == s.Generation || a.Explanation == "" {
+		return invalid("select an earlier Change and explain why it remains applicable")
+	}
+	prior := ch.Generation
+	if s.Agreements[prior-1].Base != s.agreement().Base {
+		return stale("commission against the new base")
+	}
+	ch.Generation = s.Generation
+	for _, i := range s.Invocations {
+		if i.Generation != prior || i.State != running || i.CommissionVersion != ch.CommissionVersion {
+			continue
+		}
+		if i.Id != ch.Engineer && (i.Role != implementer || s.assignment(i.Subject.Id).Change != ch.Commission.Id) {
+			continue
+		}
+		i.Generation = s.Generation
+		s.notify(
+			i.Id,
+			ch.Commission.Id,
+			fmt.Sprintf("retained for generation %d. Read the amended agreement before acting.", s.Generation),
+		)
+	}
+	if s.invocation(ch.Engineer).State != running {
+		s.assign(ch, "retained")
+	}
+	return nil
+}
+
+func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
+	if s.stopCheck(id) {
+		return nil
+	}
+	i := s.invocation(id)
+	if i == nil || i.State != running {
+		return stale("select a running execution or check")
+	}
+	return errors.Join(c.steps.Stop(ctx, id))
 }
