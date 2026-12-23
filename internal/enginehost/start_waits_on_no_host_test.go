@@ -30,10 +30,6 @@ func (h unansweringHost) Git(ctx context.Context, _ hostexec.GitCall) ([]byte, e
 	return nil, h.wait(ctx, "git")
 }
 
-func (h unansweringHost) Command(ctx context.Context, _ hostexec.CommandCall) ([]byte, error) {
-	return nil, h.wait(ctx, "command")
-}
-
 func (h unansweringHost) ReadFile(ctx context.Context, _ string) ([]byte, error) {
 	return nil, h.wait(ctx, "read_file")
 }

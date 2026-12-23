@@ -163,7 +163,7 @@ func TestEventsArriveParentStepStaysOpen(t *testing.T) {
 	t.Parallel()
 	rig := newParentRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "TRICKLEHELD one", nil)
+	parent := rig.startParent(t, repo, "TRICKLEHELD one")
 	child := rig.startChild(t, repo, parent)
 	rig.releaseStep(t, parent)
 	settleAwaited(t, engineOf(rig.manager, rig.steps), rig.spy, stepsRunOf(t, rig.steps, parent), parent)

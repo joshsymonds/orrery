@@ -2,7 +2,6 @@ package enginehost
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -33,10 +32,6 @@ func (p *passRounds) Pass(ctx context.Context) error {
 func neverTimer(time.Duration) (<-chan time.Time, func() bool) {
 	return make(chan time.Time), func() bool { return true }
 }
-
-// passingReturn is the return check of a parent whose done return has no failure, so the return ends the step without a
-// judge call.
-func passingReturn(context.Context, json.RawMessage) []string { return nil }
 
 // deliverRig is a parent rig wired as orreryd wires a step's end: a CallerSender over the rig's store whose
 // DeliverStep is the rig's Steps.DeliverChildEnd, a PendingWorkEvents over the store that sends through it, and a
@@ -222,7 +217,7 @@ func TestParentStepDeliverPastIdleLimit(t *testing.T) {
 	t.Parallel()
 	rig := newDeliverRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "TRICKLEHELD one", passingReturn)
+	parent := rig.startParent(t, repo, "TRICKLEHELD one")
 	child := rig.startChild(t, repo, parent)
 	rig.releaseStep(t, parent)
 	settleAwaited(t, engineOf(rig.manager, rig.steps), rig.spy, stepsRunOf(t, rig.steps, parent), parent)
@@ -251,7 +246,7 @@ func TestParentStepDeliverSecondChildWhileTurnRuns(t *testing.T) {
 	t.Parallel()
 	rig := newDeliverRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "TRICKLEHELD one", passingReturn)
+	parent := rig.startParent(t, repo, "TRICKLEHELD one")
 	first := rig.startChild(t, repo, parent)
 	rig.releaseStep(t, parent)
 	settleAwaited(t, engineOf(rig.manager, rig.steps), rig.spy, stepsRunOf(t, rig.steps, parent), parent)
@@ -288,7 +283,7 @@ func TestParentStepDeliverDoneReturnEndsFirst(t *testing.T) {
 	t.Parallel()
 	rig := newDeliverRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "READDONE one", passingReturn)
+	parent := rig.startParent(t, repo, "READDONE one")
 	child := rig.startChild(t, repo, parent)
 	rig.releaseStep(t, parent)
 	row := rig.waitEnded(t, parent)
@@ -310,10 +305,10 @@ func TestParentStepDeliverHeldUntilNudge(t *testing.T) {
 	t.Parallel()
 	rig := newDeliverRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "HANG one", passingReturn)
+	parent := rig.startParent(t, repo, "HANG one")
 	child := rig.startChild(t, repo, parent)
 	run := stepsRunOf(t, rig.steps, parent)
-	waittest.Until(t, nil, "the turn of step "+parent+" to run", run.watch.turnRunning)
+	waittest.Until(t, nil, "the turn of step "+parent+" to run", run.turning.Load)
 	if err := rig.steps.Hold(t.Context(), parent); err != nil {
 		t.Fatalf("Hold of step %s: %v", parent, err)
 	}
@@ -337,7 +332,7 @@ func TestParentStepDeliverHeldUntilNudge(t *testing.T) {
 	if err := rig.steps.Nudge(t.Context(), parent, "READDONE owner"); err != nil {
 		t.Fatalf("Nudge of held step %s: %v", parent, err)
 	}
-	waittest.Until(t, nil, "the owner's turn of step "+parent+" to run", run.watch.turnRunning)
+	waittest.Until(t, nil, "the owner's turn of step "+parent+" to run", run.turning.Load)
 	rig.setNext(t, parent, "READDONE")
 	rig.waitMarked(t, child, parent)
 	rig.releaseStep(t, parent)

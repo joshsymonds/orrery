@@ -25,14 +25,13 @@ func promptSizeSections() []store.PromptSection {
 	}
 }
 
-// TestPromptSizeStartStoresRoleBytesAndLargestSections starts a step with a role and promptSizePrompt, and checks that
-// its row holds that role, the prompt's bytes and its largest sections by name and bytes.
-func TestPromptSizeStartStoresRoleBytesAndLargestSections(t *testing.T) {
+// TestPromptSizeStartStoresBytesAndLargestSections starts a step with promptSizePrompt, and checks that its row holds
+// the prompt's bytes and its largest sections by name and bytes.
+func TestPromptSizeStartStoresBytesAndLargestSections(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)
 	start := stepStartReadOnly(stepGitTestRepo(t), "")
 	start.Prompt = promptSizePrompt
-	start.Role = "example-builder"
 
 	id, err := f.steps.Start(t.Context(), start)
 	if err != nil {
@@ -42,10 +41,10 @@ func TestPromptSizeStartStoresRoleBytesAndLargestSections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Step: %v", err)
 	}
-	if row.Role != "example-builder" || row.PromptBytes != int64(len(promptSizePrompt)) ||
+	if row.PromptBytes != int64(len(promptSizePrompt)) ||
 		!reflect.DeepEqual(row.PromptSections, promptSizeSections()) {
-		t.Fatalf("prompt size: got role %q bytes %d sections %+v, want example-builder %d %+v",
-			row.Role, row.PromptBytes, row.PromptSections, len(promptSizePrompt), promptSizeSections())
+		t.Fatalf("prompt size: got bytes %d sections %+v, want %d %+v",
+			row.PromptBytes, row.PromptSections, len(promptSizePrompt), promptSizeSections())
 	}
 }
 

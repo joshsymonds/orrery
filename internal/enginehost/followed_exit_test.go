@@ -91,15 +91,13 @@ func (r reattachRig) followedStepManager(t *testing.T, environ []string) *Manage
 	return m
 }
 
-// followedSteps returns a Steps over rig's store that runs its steps through sessions, with the test's clock and deadline
-// timers, and whose host b reads this machine's files.
+// followedSteps returns a Steps over rig's store that runs its steps through sessions, with a fixed clock, and whose host
+// b reads this machine's files.
 func (r reattachRig) followedSteps(
 	t *testing.T,
 	sessions stepSessions,
 	worktrees string,
 	environ []string,
-	clock *watchLoopClock,
-	timers *stepDeadlineTimers,
 ) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{
@@ -109,8 +107,7 @@ func (r reattachRig) followedSteps(
 		Worktrees: worktrees,
 		Environ:   environ,
 		Logger:    slog.New(slog.DiscardHandler),
-		Now:       clock.now,
-		NewTimer:  timers.newTimer,
+		Now:       fixedClock,
 		Host:      "a",
 		Hosts:     hostexec.Map{"a": hostexec.NewLocal(), "b": hostexec.NewLocal()},
 	})
@@ -130,11 +127,9 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 	worktrees, home := t.TempDir(), t.TempDir()
 	writeStepAgents(t, home)
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
-	clock := &watchLoopClock{at: watchEpoch()}
-	timers := &stepDeadlineTimers{}
 
 	first := rig.followedStepManager(t, environ)
-	firstSteps := rig.followedSteps(t, first, worktrees, environ, clock, timers)
+	firstSteps := rig.followedSteps(t, first, worktrees, environ)
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = "LIMIT"
 	start.Host = "b"
@@ -157,7 +152,7 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 	first.Close()
 
 	second := rig.followedStepManager(t, environ)
-	secondSteps := rig.followedSteps(t, second, worktrees, environ, clock, timers)
+	secondSteps := rig.followedSteps(t, second, worktrees, environ)
 	if err := secondSteps.Readopt(t.Context(), second); err != nil {
 		t.Fatalf("Readopt: %v", err)
 	}
@@ -198,11 +193,9 @@ func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
 	worktrees, home := t.TempDir(), t.TempDir()
 	writeStepAgents(t, home)
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
-	clock := &watchLoopClock{at: watchEpoch()}
-	timers := &stepDeadlineTimers{}
 
 	first := rig.followedStepManager(t, environ)
-	firstSteps := rig.followedSteps(t, first, worktrees, environ, clock, timers)
+	firstSteps := rig.followedSteps(t, first, worktrees, environ)
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = "LIMIT"
 	start.Host = "b"
@@ -227,7 +220,7 @@ func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
 	rig.fleet.StopAgent(t, "b")
 	rig.fleet.WaitReach(t, "b", false)
 	second := rig.followedStepManager(t, environ)
-	secondSteps := rig.followedSteps(t, second, worktrees, environ, clock, timers)
+	secondSteps := rig.followedSteps(t, second, worktrees, environ)
 	if err := secondSteps.Readopt(t.Context(), second); err != nil {
 		t.Fatalf("Readopt while b is down: %v", err)
 	}

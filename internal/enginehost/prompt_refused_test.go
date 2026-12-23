@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/promptsize"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -19,9 +20,6 @@ const (
 	refusalPTLReason = "Claude refused the step's prompt as too long (prompt_too_long): 3,152 bytes; " +
 		"largest sections: Watch 2,909, Worktree 232"
 )
-
-// refusedRole is the role the refusal tests' steps are built for.
-const refusedRole = "reviewer"
 
 // refusedPrompt returns a prompt that begins with token, the line the fake claude plays a refusal for, then holds the two
 // sections of the refusal tests: Watch, the larger, and Worktree.
@@ -60,7 +58,6 @@ func startRefusedStep(t *testing.T, steps *Steps, prompt string) string {
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	start := stepStartReadOnly(repo, revision)
 	start.Prompt = prompt
-	start.Role = refusedRole
 	id, err := steps.Start(t.Context(), start)
 	if err != nil {
 		t.Fatalf("Start of a refused step: %v", err)
@@ -163,10 +160,12 @@ func refusedRestoreRun(t *testing.T, prompt string, ops ...store.EngineOp) (*ste
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
 	// The step's workspace is a repository, since a failed round reads the tree its HEAD holds.
-	add := withPromptRow(store.StepAdd{
+	size := promptsize.Measure(prompt)
+	add := store.StepAdd{
 		ID: stepLoopID, Agent: "implementer", Prompt: prompt, Schema: stepLoopSchema, Workspace: stepGitTestRepo(t),
 		Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone,
-	}, StepStart{Prompt: prompt, Role: refusedRole})
+		PromptBytes: size.Bytes, PromptSections: promptSectionsOf(size),
+	}
 	if err := s.ApplyEngine(ctx, []store.EngineOp{
 		store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep},
 		add,

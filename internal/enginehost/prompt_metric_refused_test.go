@@ -46,7 +46,7 @@ func promptRefusedCount(t *testing.T, p *telemetry.Provider, want map[string]str
 }
 
 // TestPromptMetricRefusedStepCountsItsRefusal covers a step refused as too long: its refusal increments
-// orrery_prompt_refused_total once, with the step's role, the folded name of its largest top-level heading as the section,
+// orrery_prompt_refused_total once, with an empty role, the folded name of its largest top-level heading as the section,
 // and the terminal reason.
 func TestPromptMetricRefusedStepCountsItsRefusal(t *testing.T) {
 	t.Parallel()
@@ -67,7 +67,7 @@ func TestPromptMetricRefusedStepCountsItsRefusal(t *testing.T) {
 	}
 
 	got := promptRefusedCount(t, p, map[string]string{
-		"role": refusedRole, "section": "Watch", "reason": "blocking_limit",
+		"role": "", "section": "Watch", "reason": "blocking_limit",
 	})
 	if got != 1 {
 		t.Fatalf("orrery_prompt_refused_total = %v, want 1", got)

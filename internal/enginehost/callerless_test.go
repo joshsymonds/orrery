@@ -8,7 +8,6 @@ func TestCallerlessStartInProcess(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)
 	start := StepStart{
-		ID:        "f4b187b037542e3e7e3e723a78064575",
 		Agent:     "reviewer",
 		Prompt:    "look",
 		Schema:    stepLoopSchema,
@@ -19,8 +18,8 @@ func TestCallerlessStartInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if id != start.ID {
-		t.Fatalf("Start id = %q, want %q", id, start.ID)
+	if id == "" {
+		t.Fatal("Start returned an empty id for a started step")
 	}
 	if n := f.sessions.startCalls(); n != 1 {
 		t.Fatalf("step sessions started = %d, want 1", n)

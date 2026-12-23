@@ -145,13 +145,13 @@ func TestErrorTurnCheckHeldErrorTurnIsNotChecked(t *testing.T) {
 	}
 }
 
-// TestErrorTurnCheckNudgedErrorTurnContinuesWithTheNudge covers R2 for a watchdog nudge: an error turn that answers the
-// nudge's interrupt continues the step with the nudge's text, as it does today, and stores no check.
+// TestErrorTurnCheckNudgedErrorTurnContinuesWithTheNudge covers an owner's nudge: an error turn that answers the nudge's
+// interrupt continues the step with the nudge's text and stores no check.
 func TestErrorTurnCheckNudgedErrorTurnContinuesWithTheNudge(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
-	const nudge = "The watchdog interrupted your turn. Continue the step where it stopped."
-	f.run.nudge = nudge
+	const nudge = "Continue the step where it stopped."
+	f.run.ownerNudge = nudge
 	f.start(t)
 
 	f.run.Return(session.TurnEnded{IsError: true, TerminalReason: "api_error", Result: "API Error: fake overloaded"})

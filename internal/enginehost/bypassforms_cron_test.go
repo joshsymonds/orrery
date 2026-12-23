@@ -1,19 +1,18 @@
 package enginehost
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// requireBypassFormsGone fails the test when text names a form the step-repeat and cron texts named before the tool
-// table: the step check command or a cron command. It also fails the test when text does not name each of tools both
-// by its name and as `orrery tool` with that name.
+// requireBypassFormsGone fails the test when text names a cron command, the form the cron texts named before the tool
+// table. It also fails the test when text does not name each of tools both by its name and as `orrery tool` with that
+// name.
 func requireBypassFormsGone(t *testing.T, text string, tools ...string) {
 	t.Helper()
-	removed := []string{"orrery step check", "orrery cron list", "orrery cron delete"}
+	removed := []string{"orrery cron list", "orrery cron delete"}
 	for _, form := range removed {
 		if strings.Contains(text, form) {
 			t.Errorf("text %q names the removed form %q", text, form)
@@ -26,25 +25,6 @@ func requireBypassFormsGone(t *testing.T, text string, tools ...string) {
 		if want := "`orrery tool " + tool + "`"; !strings.Contains(text, want) {
 			t.Errorf("text %q does not name %q", text, want)
 		}
-	}
-}
-
-// TestBypassFormsGoneStepRepeatSendBackNamesStepCheck renders the send-back of a failed round whose check kept its
-// output in a log, with invented data, and checks that it names step_check with its JSON arguments and no removed form.
-func TestBypassFormsGoneStepRepeatSendBackNamesStepCheck(t *testing.T) {
-	t.Parallel()
-	const stepID, check, logPath = "synthetic-step", "synthetic-check", "/synthetic/logs/round-1.log"
-	r := &stepRun{stepRunConfig: stepRunConfig{id: stepID}}
-	logged := []store.StepCheck{{Round: 1, Name: check, Log: logPath}}
-	text := r.sendBackText([]string{"synthetic failure line"}, false, "", logged)
-
-	requireBypassFormsGone(t, text, "step_check")
-	wantArgs := fmt.Sprintf(`{"id":%q,"check":%q,"round":1}`, stepID, check)
-	if !strings.Contains(text, wantArgs) {
-		t.Errorf("text %q does not name the arguments %s", text, wantArgs)
-	}
-	if !strings.Contains(text, `"before":N`) {
-		t.Errorf("text %q does not name the before argument", text)
 	}
 }
 

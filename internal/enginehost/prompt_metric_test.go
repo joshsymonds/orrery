@@ -136,50 +136,23 @@ func (r promptMetricRig) steps(t *testing.T) *Steps {
 	return steps
 }
 
-// promptMetricStepStart returns a read-only start of a repository whose prompt is prompt, under role. A role of ""
-// is a step a session started.
-func promptMetricStepStart(t *testing.T, role, prompt string) StepStart {
+// promptMetricStepStart returns a read-only start of a repository whose prompt is prompt.
+func promptMetricStepStart(t *testing.T, prompt string) StepStart {
 	t.Helper()
 	start := stepStartReadOnly(stepGitTestRepo(t), "")
-	start.Role = role
 	start.Prompt = prompt
 	return start
 }
 
-// TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList starts a step under role reviewer whose
-// prompt opens with a labeled list, Inputs:, that takes more bytes than any heading, then has a short heading, Brief,
-// and a largest heading, Attempt 12: review 3. It covers three things: the prompt is observed under the role and the
-// largest heading's label with its digit runs folded, the labeled list adds no section label, and the prompt is
-// observed once with its full bytes.
-func TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList(t *testing.T) {
-	t.Parallel()
-	provider, daemon := newMetrics(t, fixedClock())
-	steps := newPromptMetricRig(t, daemon).steps(t)
-	prompt := "Inputs:\n" + strings.Repeat("- an input line\n", 100) +
-		"## Brief\nshort\n" +
-		"## Attempt 12: review 3\n" + strings.Repeat("review line\n", 80)
-
-	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "reviewer", prompt)); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	checkPromptBytes(t, provider, "reviewer", "Attempt #: review #", len(prompt))
-	for _, series := range promptBytesOf(t, provider) {
-		if strings.Contains(series.section, "Inputs") {
-			t.Fatalf("%s has a section label %q from a line ending in a colon, want none",
-				promptBytesFamily, series.section)
-		}
-	}
-}
-
-// TestPromptMetricSessionStartedStepHasNoRoleOrSection starts a step a session started, which has no role, with a
-// prompt that has a top-level heading. The prompt is observed under an empty role and an empty section.
-func TestPromptMetricSessionStartedStepHasNoRoleOrSection(t *testing.T) {
+// TestPromptMetricStepStartObservesNoRoleOrSection starts a step with a prompt that has a top-level heading. The prompt
+// is observed once with its full bytes, under an empty role and an empty section.
+func TestPromptMetricStepStartObservesNoRoleOrSection(t *testing.T) {
 	t.Parallel()
 	provider, daemon := newMetrics(t, fixedClock())
 	steps := newPromptMetricRig(t, daemon).steps(t)
 	prompt := "## Plan\n" + strings.Repeat("do the work\n", 50)
 
-	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "", prompt)); err != nil {
+	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, prompt)); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	checkPromptBytes(t, provider, "", "", len(prompt))

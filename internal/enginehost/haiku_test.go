@@ -561,13 +561,17 @@ func TestHaikuCallViaEmptyModelRunsDefaultModel(t *testing.T) {
 
 var _ haikuCaller = (*Haiku)(nil)
 
+// TestHaikuValidatesStructuredOutput checks that a call refuses structured output its schema does not allow, naming the
+// field: a missing or null required field, a value outside an enum, a repeated key and a number given as a string.
 func TestHaikuValidatesStructuredOutput(t *testing.T) {
 	t.Parallel()
+	const reasoned = `{"type":"object","additionalProperties":false,"required":["verdict","reason"],"properties":{` +
+		`"verdict":{"type":"string","enum":["met","unmet"]},"reason":{"type":"string"}}}`
 	for _, tc := range []struct{ schema, output, field string }{
-		{stepJudgeSchema, `{"verdict":"met"}`, "$.reason"},
-		{stepJudgeSchema, `{"verdict":"met","reason":null}`, "$.reason"},
-		{stepMonitorSchema, `{"verdict":"escalate","doing":"working"}`, "$.verdict"},
-		{stepJudgeSchema, `{"verdict":"unmet","verdict":"met","reason":"checked"}`, "verdict"},
+		{reasoned, `{"verdict":"met"}`, "$.reason"},
+		{reasoned, `{"verdict":"met","reason":null}`, "$.reason"},
+		{reasoned, `{"verdict":"escalate","reason":"checked"}`, "$.verdict"},
+		{reasoned, `{"verdict":"unmet","verdict":"met","reason":"checked"}`, "verdict"},
 		{lossSchema, `{"choice":"resume_now","reason":"ready","maxLoadPercent":"5"}`, "$.maxLoadPercent"},
 	} {
 		fake := haikuFake{stdout: `{"type":"result","subtype":"success","structured_output":` + tc.output + "}"}

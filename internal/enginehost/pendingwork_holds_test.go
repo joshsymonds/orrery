@@ -14,9 +14,8 @@ import (
 // newPendingRig is a parent rig wired as orreryd wires a step's pending work: a CallerSender over the rig's store whose
 // DeliverStep is the rig's Steps.DeliverChildEnd, and a PendingWorkEvents over the store that covers the step kind
 // and sends through it. The store's caller-event hook and the Steps' Stored hook both wake the CallerEvents that
-// runs that pass, so an end written to the store is sent once the pass runs. pass counts the rounds of that pass. The pass
-// also covers the kinds extra, after the step kind.
-func newPendingRig(t *testing.T, extra ...WorkKind) deliverRig {
+// runs that pass, so an end written to the store is sent once the pass runs. pass counts the rounds of that pass.
+func newPendingRig(t *testing.T) deliverRig {
 	t.Helper()
 	rig := newParentRig(t)
 	db, ok := rig.spy.StepStore.(*store.Store)
@@ -33,9 +32,8 @@ func newPendingRig(t *testing.T, extra ...WorkKind) deliverRig {
 		Store: db,
 		Now:   fixedClock,
 	})
-	kinds := append([]WorkKind{StepWorkKind(db)}, extra...)
 	pass := &passRounds{pass: NewPendingWorkEvents(PendingWorkEventsConfig{
-		Store: db, Sender: sender, Kinds: kinds,
+		Store: db, Sender: sender, Kinds: []WorkKind{StepWorkKind(db)},
 	})}
 	events := NewCallerEvents(CallerEventsConfig{Passes: []CallerPass{pass}, NewTimer: neverTimer})
 	rig.steps.stored = events.Wake
@@ -82,7 +80,7 @@ func TestPendingWorkHoldsOpenChildNotDoneReturnWaitsForEnd(t *testing.T) {
 	t.Parallel()
 	rig := newPendingRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "TRICKLEHELD one", passingReturn)
+	parent := rig.startParent(t, repo, "TRICKLEHELD one")
 	child := rig.startChild(t, repo, parent)
 	run := stepsRunOf(t, rig.steps, parent)
 	run.Return(session.TurnEnded{
