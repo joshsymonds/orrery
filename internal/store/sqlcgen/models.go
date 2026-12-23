@@ -408,12 +408,7 @@ type Step struct {
 	LoopStage       string
 	LoopStageFrom   int64
 	Agents          string
-	Unowned         int64
 	Caller          string
-	LinesCounted    int64
-	LinesFiles      int64
-	LinesAdded      int64
-	LinesRemoved    int64
 	Host            string
 	Purpose         string
 	LoopFailures    string
@@ -421,7 +416,6 @@ type Step struct {
 	Role            string
 	PromptBytes     int64
 	PromptSections  string
-	Scratch         bool
 }
 
 type StepDetail struct {
@@ -454,12 +448,7 @@ type StepDetail struct {
 	LoopStage       string
 	LoopStageFrom   int64
 	Agents          string
-	Unowned         int64
 	Caller          string
-	LinesCounted    int64
-	LinesFiles      int64
-	LinesAdded      int64
-	LinesRemoved    int64
 	Host            string
 	Purpose         string
 	LoopFailures    string
@@ -467,7 +456,6 @@ type StepDetail struct {
 	Role            string
 	PromptBytes     int64
 	PromptSections  string
-	Scratch         bool
 	Harness         string
 	Model           string
 }

@@ -199,7 +199,7 @@ func (q *Queries) GetSessionClaude(ctx context.Context, id string) (string, erro
 }
 
 const getStep = `-- name: GetStep :one
-SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, unowned, caller, lines_counted, lines_files, lines_added, lines_removed, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, scratch, harness, model FROM step_details WHERE id = $1
+SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details WHERE id = $1
 `
 
 func (q *Queries) GetStep(ctx context.Context, id string) (StepDetail, error) {
@@ -235,12 +235,7 @@ func (q *Queries) GetStep(ctx context.Context, id string) (StepDetail, error) {
 		&i.LoopStage,
 		&i.LoopStageFrom,
 		&i.Agents,
-		&i.Unowned,
 		&i.Caller,
-		&i.LinesCounted,
-		&i.LinesFiles,
-		&i.LinesAdded,
-		&i.LinesRemoved,
 		&i.Host,
 		&i.Purpose,
 		&i.LoopFailures,
@@ -248,7 +243,6 @@ func (q *Queries) GetStep(ctx context.Context, id string) (StepDetail, error) {
 		&i.Role,
 		&i.PromptBytes,
 		&i.PromptSections,
-		&i.Scratch,
 		&i.Harness,
 		&i.Model,
 	)
@@ -444,11 +438,10 @@ func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueRe
 
 const insertStep = `-- name: InsertStep :exec
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
-                   done_value, read_only, scratch, owned, unowned, started, checks, result, status, end_value, reason,
-                   ended, loop_stage, loop_stage_from, agents, caller, host, purpose, role, prompt_bytes,
-                   prompt_sections)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, '[]', '', '', '', '', 0, $16, $17, $18, $19,
-        $20, $21, $22, $23, $24)
+                   done_value, read_only, owned, started, checks, result, status, end_value, reason, ended,
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, role, prompt_bytes, prompt_sections)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, '[]', '', '', '', '', 0, $14, $15, $16, $17, $18, $19,
+        $20, $21, $22)
 `
 
 type InsertStepParams struct {
@@ -463,9 +456,7 @@ type InsertStepParams struct {
 	CheckoutHash   string
 	DoneValue      string
 	ReadOnly       bool
-	Scratch        bool
 	Owned          string
-	Unowned        int64
 	Started        int64
 	LoopStage      string
 	LoopStageFrom  int64
@@ -491,9 +482,7 @@ func (q *Queries) InsertStep(ctx context.Context, arg InsertStepParams) error {
 		arg.CheckoutHash,
 		arg.DoneValue,
 		arg.ReadOnly,
-		arg.Scratch,
 		arg.Owned,
-		arg.Unowned,
 		arg.Started,
 		arg.LoopStage,
 		arg.LoopStageFrom,
@@ -748,7 +737,7 @@ func (q *Queries) ListOpenPendingWork(ctx context.Context, session string) ([]Pe
 }
 
 const listOpenSteps = `-- name: ListOpenSteps :many
-SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, unowned, caller, lines_counted, lines_files, lines_added, lines_removed, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, scratch, harness, model FROM step_details WHERE end_value = '' ORDER BY id
+SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details WHERE end_value = '' ORDER BY id
 `
 
 func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
@@ -790,12 +779,7 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 			&i.LoopStage,
 			&i.LoopStageFrom,
 			&i.Agents,
-			&i.Unowned,
 			&i.Caller,
-			&i.LinesCounted,
-			&i.LinesFiles,
-			&i.LinesAdded,
-			&i.LinesRemoved,
 			&i.Host,
 			&i.Purpose,
 			&i.LoopFailures,
@@ -803,7 +787,6 @@ func (q *Queries) ListOpenSteps(ctx context.Context) ([]StepDetail, error) {
 			&i.Role,
 			&i.PromptBytes,
 			&i.PromptSections,
-			&i.Scratch,
 			&i.Harness,
 			&i.Model,
 		); err != nil {
@@ -877,7 +860,7 @@ func (q *Queries) ListOwedPendingWork(ctx context.Context) ([]ListOwedPendingWor
 }
 
 const listPendingCallerSteps = `-- name: ListPendingCallerSteps :many
-SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, unowned, caller, lines_counted, lines_files, lines_added, lines_removed, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, scratch, harness, model FROM step_details AS steps
+SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details AS steps
 WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = $1
   AND NOT EXISTS (
       SELECT 1 FROM caller_events
@@ -925,12 +908,7 @@ func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]
 			&i.LoopStage,
 			&i.LoopStageFrom,
 			&i.Agents,
-			&i.Unowned,
 			&i.Caller,
-			&i.LinesCounted,
-			&i.LinesFiles,
-			&i.LinesAdded,
-			&i.LinesRemoved,
 			&i.Host,
 			&i.Purpose,
 			&i.LoopFailures,
@@ -938,7 +916,6 @@ func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]
 			&i.Role,
 			&i.PromptBytes,
 			&i.PromptSections,
-			&i.Scratch,
 			&i.Harness,
 			&i.Model,
 		); err != nil {
@@ -978,54 +955,6 @@ func (q *Queries) ListSessionUsesOfClaudeSessions(ctx context.Context, usageKeys
 	for rows.Next() {
 		var i ListSessionUsesOfClaudeSessionsRow
 		if err := rows.Scan(&i.UsageKey, &i.Kind, &i.Agent); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listStepFacts = `-- name: ListStepFacts :many
-SELECT id, loop_round, started, ended, lines_counted, lines_files, lines_added, lines_removed
-FROM steps WHERE id = ANY($1::text[]) ORDER BY id
-`
-
-type ListStepFactsRow struct {
-	ID           string
-	LoopRound    int64
-	Started      int64
-	Ended        int64
-	LinesCounted int64
-	LinesFiles   int64
-	LinesAdded   int64
-	LinesRemoved int64
-}
-
-func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStepFacts, pq.Array(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListStepFactsRow
-	for rows.Next() {
-		var i ListStepFactsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.LoopRound,
-			&i.Started,
-			&i.Ended,
-			&i.LinesCounted,
-			&i.LinesFiles,
-			&i.LinesAdded,
-			&i.LinesRemoved,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1237,29 +1166,6 @@ func (q *Queries) UpdateStepEnd(ctx context.Context, arg UpdateStepEndParams) er
 		arg.Reason,
 		arg.Fault,
 		arg.Ended,
-		arg.ID,
-	)
-	return err
-}
-
-const updateStepLines = `-- name: UpdateStepLines :exec
-UPDATE steps SET lines_counted = $1, lines_files = $2, lines_added = $3, lines_removed = $4 WHERE id = $5
-`
-
-type UpdateStepLinesParams struct {
-	LinesCounted int64
-	LinesFiles   int64
-	LinesAdded   int64
-	LinesRemoved int64
-	ID           string
-}
-
-func (q *Queries) UpdateStepLines(ctx context.Context, arg UpdateStepLinesParams) error {
-	_, err := q.db.ExecContext(ctx, updateStepLines,
-		arg.LinesCounted,
-		arg.LinesFiles,
-		arg.LinesAdded,
-		arg.LinesRemoved,
 		arg.ID,
 	)
 	return err

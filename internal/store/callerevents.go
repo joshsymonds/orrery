@@ -55,8 +55,8 @@ func (s *Store) CallerEventMarked(ctx context.Context, event, session string) (b
 
 // PendingEvent is a caller event still owed to a session, as PendingCallerEvents lists it. ID is the id the event is
 // marked under once it is delivered, and Kind is the kind its block names. Step is the id of the step that ended, Agent
-// its agent, End and Status how it ended, Brief the lines of its step_end block's body joined by newlines, as
-// StepEndParts gives them, its last line the More line, and Facts the step's facts, as StepFactsOf gives them.
+// its agent, End and Status how it ended, and Brief the lines of its step_end block's body joined by newlines, as
+// StepEndParts gives them, its last line the More line.
 type PendingEvent struct {
 	ID     string
 	Kind   string
@@ -65,7 +65,6 @@ type PendingEvent struct {
 	End    string
 	Status string
 	Brief  string
-	Facts  StepFacts
 }
 
 // PendingCallerEvents returns the caller events still owed to session, read in one read transaction. A step end is
@@ -124,7 +123,7 @@ func pendingInTx(ctx context.Context, tx *sql.Tx, session string) ([]PendingEven
 		_, lines := StepEndParts(step)
 		events = append(events, PendingEvent{
 			ID: stepEventPrefix + step.ID, Kind: CallerKindStepEnd, Step: step.ID, Agent: step.Agent,
-			End: step.End, Status: step.Status, Brief: strings.Join(lines, "\n"), Facts: StepFactsOf(step),
+			End: step.End, Status: step.Status, Brief: strings.Join(lines, "\n"),
 		})
 	}
 	return events, nil

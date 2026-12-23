@@ -28,10 +28,6 @@ type StepCheck struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail"`
-	// Revision is the full Git HEAD at a successful head check. Detail is for display only.
-	Revision string `json:"revision,omitempty"`
-	Stdout   string `json:"stdout,omitempty"`
-	Stderr   string `json:"stderr,omitempty"`
 }
 
 // StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which
@@ -67,9 +63,7 @@ type StepAdd struct {
 	CheckoutHash string
 	DoneValue    string
 	ReadOnly     bool
-	Scratch      bool
 	Owned        []string
-	Unowned      bool
 	Purpose      string
 	Caller       Caller
 	// Host is the host the step's work lives on.
@@ -79,23 +73,12 @@ type StepAdd struct {
 	PromptSections []PromptSection
 }
 
-// StepLines is a step's line counts: whether a done return of an owned writing step was counted, and that count's
-// files, added and removed lines. An uncounted step holds zeros.
-type StepLines struct {
-	Counted bool
-	Files   int64
-	Added   int64
-	Removed int64
-}
-
 // StepReturn sets a step's latest result and appends its checks to the ones already recorded. It also sets its loop
-// seq to the newest event seq of its session, in the same write. A non-nil Lines sets the step's line counts in that
-// write too, and a nil Lines leaves them as they are. An uncounted Lines stores zeros.
+// seq to the newest event seq of its session, in the same write.
 type StepReturn struct {
 	ID     string
 	Result string
 	Checks []StepCheck
-	Lines  *StepLines
 }
 
 // StepEnd sets a step's end, status, reason and fault, and its ended time now. Fault is one of the StepFault values for
@@ -159,9 +142,8 @@ type StepTurnEnd struct {
 
 // StepRow is a step row. Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown,
 // and LoopStageFrom is zero when the stage was stored with no start. Caller is the id of the sessions row that started
-// the step, "" when none resolved. Lines is the step's line counts, zero when no count was taken. Fault is the StepFault
-// value its failed end names, "" for none. Role, PromptBytes and PromptSections are as StepAdd stored them. Harness and
-// Model come from the step's session, empty when it has none.
+// the step, "" when none resolved. Fault is the StepFault value its failed end names, "" for none. Role, PromptBytes and
+// PromptSections are as StepAdd stored them. Harness and Model come from the step's session, empty when it has none.
 type StepRow struct {
 	Harness         string
 	Model           string
@@ -177,9 +159,7 @@ type StepRow struct {
 	CheckoutHash    string
 	DoneValue       string
 	ReadOnly        bool
-	Scratch         bool
 	Owned           []string
-	Unowned         bool
 	Started         time.Time
 	Checks          []StepCheck
 	Result          string
@@ -200,41 +180,15 @@ type StepRow struct {
 	LoopStage       string
 	LoopStageFrom   time.Time
 	Caller          string
-	Lines           StepLines
 	Host            string
 	Role            string
 	PromptBytes     int64
 	PromptSections  []PromptSection
 }
 
-// CheckedHead returns the revision the head check of the latest round verified, or "" when that round has no single
-// successful head check or any failed one. A read-only step has none.
-func (row StepRow) CheckedHead() string {
-	if row.ReadOnly || row.LoopRound < 1 {
-		return ""
-	}
-	var revision string
-	for _, check := range row.Checks {
-		if check.Round != row.LoopRound {
-			continue
-		}
-		if !check.OK {
-			return ""
-		}
-		if check.Name == "head" {
-			if revision != "" || check.Revision == "" {
-				return ""
-			}
-			revision = check.Revision
-		}
-	}
-	return revision
-}
-
-// ReadOnlyFilesystem reports whether the harness must prevent writes. Scratch
-// steps publish no changes but run commands that write in a disposable checkout.
+// ReadOnlyFilesystem reports whether the harness must prevent writes.
 func (row StepRow) ReadOnlyFilesystem() bool {
-	return row.ReadOnly && !row.Scratch
+	return row.ReadOnly
 }
 
 func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
@@ -253,8 +207,8 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 	if err = queries.InsertStep(ctx, sqlcgen.InsertStepParams{
 		ID: op.ID, Agent: op.Agent, Prompt: op.Prompt, OutputSchema: op.Schema, Workspace: op.Workspace,
 		Revision: op.Revision, Worktree: op.Worktree, CheckoutHead: op.CheckoutHead, CheckoutHash: op.CheckoutHash,
-		DoneValue: op.DoneValue, ReadOnly: op.ReadOnly, Scratch: op.Scratch,
-		Owned: string(owned), Unowned: boolInt(op.Unowned), Started: now.Unix(),
+		DoneValue: op.DoneValue, ReadOnly: op.ReadOnly,
+		Owned: string(owned), Started: now.Unix(),
 		LoopStage: StepStageTurn, LoopStageFrom: now.Unix(), Agents: op.Agents, Caller: caller, Host: op.Host,
 		Purpose: op.Purpose, Role: op.Role, PromptBytes: op.PromptBytes, PromptSections: promptSections,
 	}); err != nil {
@@ -291,19 +245,6 @@ func (op StepReturn) applyEngine(ctx context.Context, queries *sqlcgen.Queries, 
 		Result: op.Result, Checks: string(encoded), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update return of step %s: %w", op.ID, err)
-	}
-	if op.Lines == nil {
-		return nil
-	}
-	lines := *op.Lines
-	if !lines.Counted {
-		lines = StepLines{}
-	}
-	if err = queries.UpdateStepLines(ctx, sqlcgen.UpdateStepLinesParams{
-		LinesCounted: boolInt(lines.Counted), LinesFiles: lines.Files, LinesAdded: lines.Added,
-		LinesRemoved: lines.Removed, ID: op.ID,
-	}); err != nil {
-		return fmt.Errorf("update lines of step %s: %w", op.ID, err)
 	}
 	return nil
 }
@@ -480,9 +421,7 @@ func toStepRow(row sqlcgen.StepDetail) (StepRow, error) {
 		CheckoutHash:    row.CheckoutHash,
 		DoneValue:       row.DoneValue,
 		ReadOnly:        row.ReadOnly,
-		Scratch:         row.Scratch,
 		Owned:           owned,
-		Unowned:         row.Unowned != 0,
 		Started:         time.Unix(row.Started, 0),
 		Checks:          checks,
 		Result:          row.Result,
@@ -504,10 +443,9 @@ func toStepRow(row sqlcgen.StepDetail) (StepRow, error) {
 		LoopStageFrom:   unixTime(row.LoopStageFrom),
 		Caller:          row.Caller,
 		Host:            row.Host,
-		Lines: StepLines{
-			Counted: row.LinesCounted != 0, Files: row.LinesFiles, Added: row.LinesAdded, Removed: row.LinesRemoved,
-		},
-		Role: row.Role, PromptBytes: row.PromptBytes, PromptSections: promptSections,
+		Role:            row.Role,
+		PromptBytes:     row.PromptBytes,
+		PromptSections:  promptSections,
 	}, nil
 }
 

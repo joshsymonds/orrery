@@ -50,11 +50,10 @@ SELECT workspace FROM steps WHERE host = $1 AND workspace <> '' ORDER BY id;
 
 -- name: InsertStep :exec
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
-                   done_value, read_only, scratch, owned, unowned, started, checks, result, status, end_value, reason,
-                   ended, loop_stage, loop_stage_from, agents, caller, host, purpose, role, prompt_bytes,
-                   prompt_sections)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, '[]', '', '', '', '', 0, $16, $17, $18, $19,
-        $20, $21, $22, $23, $24);
+                   done_value, read_only, owned, started, checks, result, status, end_value, reason, ended,
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, role, prompt_bytes, prompt_sections)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, '[]', '', '', '', '', 0, $14, $15, $16, $17, $18, $19,
+        $20, $21, $22);
 
 -- name: GetStep :one
 SELECT * FROM step_details WHERE id = $1;
@@ -70,10 +69,6 @@ WHERE steps.end_value <> '' AND steps.caller <> '' AND steps.caller = $1
       WHERE caller_events.event = 'step:' || steps.id AND caller_events.session = steps.caller
   )
 ORDER BY steps.ended, steps.id;
-
--- name: ListStepFacts :many
-SELECT id, loop_round, started, ended, lines_counted, lines_files, lines_added, lines_removed
-FROM steps WHERE id = ANY(sqlc.arg(ids)::text[]) ORDER BY id;
 
 -- name: ListCallerStepListings :many
 SELECT * FROM step_session_listings AS step_listings
@@ -118,9 +113,6 @@ UPDATE steps SET end_value = $1, status = $2, reason = $3, fault = $4, ended = $
 
 -- name: SetStepPurpose :exec
 UPDATE steps SET purpose = $1 WHERE id = $2 AND purpose = '';
-
--- name: UpdateStepLines :exec
-UPDATE steps SET lines_counted = $1, lines_files = $2, lines_added = $3, lines_removed = $4 WHERE id = $5;
 
 -- name: GetStepRateLimit :one
 SELECT * FROM engine_rate_limits

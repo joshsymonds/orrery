@@ -421,20 +421,14 @@ CREATE TABLE steps (
     loop_stage TEXT NOT NULL DEFAULT '',
     loop_stage_from BIGINT NOT NULL DEFAULT 0,
     agents TEXT NOT NULL DEFAULT '',
-    unowned BIGINT NOT NULL DEFAULT 0,
     caller TEXT NOT NULL DEFAULT '',
-    lines_counted BIGINT NOT NULL DEFAULT 0,
-    lines_files BIGINT NOT NULL DEFAULT 0,
-    lines_added BIGINT NOT NULL DEFAULT 0,
-    lines_removed BIGINT NOT NULL DEFAULT 0,
     host TEXT NOT NULL DEFAULT '',
     purpose TEXT NOT NULL DEFAULT '',
     loop_failures TEXT NOT NULL DEFAULT '[]',
     fault TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT '',
     prompt_bytes BIGINT NOT NULL DEFAULT 0,
-    prompt_sections TEXT NOT NULL DEFAULT '[]',
-    scratch BOOLEAN NOT NULL DEFAULT FALSE CHECK (NOT scratch OR read_only)
+    prompt_sections TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX steps_open ON steps (id) WHERE end_value = '';
 CREATE INDEX steps_unread ON steps (caller, ended, id) WHERE end_value <> '' AND caller <> '';
