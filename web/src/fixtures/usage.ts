@@ -78,7 +78,7 @@ export const sessionTotals: UsageSessionTotal[] = [
   }),
   create(UsageSessionTotalSchema, {
     model: "opus-5-5",
-    agentType: "steelman",
+    agentType: "summarizer",
     requests: 60n,
     inputTokens: 200_000n,
     outputTokens: 40_000n,

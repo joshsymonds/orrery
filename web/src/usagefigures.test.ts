@@ -152,7 +152,7 @@ test("UsageFigures", async (t) => {
   await t.test("modelRows reads model and agent, main for an empty agent type, largest list first, ties by model then agent", () => {
     const rows = modelRows([
       total({ model: "sonnet-5-5", agentType: "", listCostNanoUsd: 100n, billedCostNanoUsd: 90n }),
-      total({ model: "opus-5-5", agentType: "steelman", listCostNanoUsd: 100n, billedCostNanoUsd: 0n }),
+      total({ model: "opus-5-5", agentType: "summarizer", listCostNanoUsd: 100n, billedCostNanoUsd: 0n }),
       total({ model: "opus-5-5", agentType: "", listCostNanoUsd: 100n, billedCostNanoUsd: 50n }),
       total({ model: "haiku-5-5", agentType: "Explore", listCostNanoUsd: 300n, billedCostNanoUsd: 10n }),
     ]);
@@ -161,7 +161,7 @@ test("UsageFigures", async (t) => {
       [
         ["haiku-5-5", "Explore", 10n, 300n],
         ["opus-5-5", "main", 50n, 100n],
-        ["opus-5-5", "steelman", 0n, 100n],
+        ["opus-5-5", "summarizer", 0n, 100n],
         ["sonnet-5-5", "main", 90n, 100n],
       ],
     );
