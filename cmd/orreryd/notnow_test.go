@@ -36,15 +36,14 @@ func notNowRelay(f *inboxFixture) *relay {
 }
 
 // startNotNowHost starts a --sessions host over st, whose panes are on server and whose notices go to router. Its state
-// is in getenv's directories, and its attention loop is given a tick channel no test sends to.
+// is in getenv's directories.
 func startNotNowHost(
 	t *testing.T, getenv func(string) string, server tmuxctl.Server, st *store.Store, router enginehost.Router,
 ) *sessionHost {
 	t.Helper()
-	opts := evidenceWiringOptions(t)
+	opts := wiringOptions(t)
 	opts.server = server
 	opts.orrery = paneHost
-	opts.attentionTicks = make(chan time.Time)
 	opts.fleet = controllerNodeFleet(t, st, paneHost, opts, getenv)
 	host, err := startSessions(t.Context(), opts, paneHost, st, router, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
@@ -118,7 +117,7 @@ func TestNotNowPaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	home := t.TempDir()
 	server, client, pane := startWaitingPane(t, home)
 	setPaneChanged(t, client, pane, notNowChanged)
-	getenv, path := evidenceWiringEnv(t)
+	getenv, path := wiringEnv(t)
 	st := openPaneStore(t, path)
 	f := newInboxFixtureAt(t, st, notNowClock)
 	f.subscribe()
@@ -187,7 +186,7 @@ func TestNotNowPaneRefusesQuestionNoLongerOpen(t *testing.T) {
 	home := t.TempDir()
 	server, client, pane := startWaitingPane(t, home)
 	setPaneChanged(t, client, pane, notNowChanged)
-	getenv, path := evidenceWiringEnv(t)
+	getenv, path := wiringEnv(t)
 	st := openPaneStore(t, path)
 	f := newInboxFixtureAt(t, st, notNowClock)
 	hub := notNowRelay(f)

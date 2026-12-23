@@ -80,7 +80,7 @@ func newAwaitFixture(t *testing.T) *awaitFixture {
 		t.Setenv(key, value)
 	}
 	getenv := func(key string) string { return env[key] }
-	shell, claude := eventWakeShell(t), eventWakeClaude(t)
+	shell, claude := testShell(t), testClaude(t)
 	fleet := fleettest.StartWith(t, fleettest.Options{
 		Shell: shell, Claude: claude, Environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home},
 	}, awaitController, routingHostB)
@@ -337,7 +337,7 @@ func countContaining(lines []string, text string) int {
 }
 
 // TestReadoptAwaitsLateHolder checks that orreryd's start returns while the holders of its sessions on b hold their locks and withhold
-// their answers. Each waiting session lists its wait, takes an owner's message, a caller event and a cron fire without starting another
+// their answers. Each waiting session lists its wait, takes an owner's message and a cron fire without starting another
 // holder, and takes Stop. Another session on b is re-adopted meanwhile. Once its holder answers, the waiting session is live and its
 // messages are written once, in order. It runs serially: fleettest.StartWith runs its git in the process's own
 // environment (fleettest's runGit gives hostexec.NewLocal no Environ), so the test keeps its t.Setenv.
@@ -377,14 +377,10 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 		return
 	}
 
-	// An owner's message, a caller event and a cron fire to the waiting session start no holder, and record no failure.
+	// An owner's message and a cron fire to the waiting session start no holder, and record no failure.
 	launches := f.fleet.Deliveries(t, routingHostB, "launch")
 	if err := m.Say(ctx, enginehost.SayRequest{ID: waiting, Text: "SAY-WAITING", PromptID: "say-waiting"}); err != nil {
 		t.Fatalf("Say to waiting session %s: %v", waiting, err)
-	}
-	event := enginehost.DeliverRequest{ID: waiting, Text: "EVENT-WAITING", PromptID: "event-waiting"}
-	if err := m.Deliver(ctx, event); err != nil {
-		t.Fatalf("Deliver to waiting session %s: %v", waiting, err)
 	}
 	cron := enginehost.DeliverRequest{ID: waiting, Text: "CRON-WAITING", PromptID: "cron-waiting"}
 	if err := m.DeliverCron(ctx, cron); err != nil {
@@ -431,5 +427,5 @@ func TestReadoptAwaitsLateHolder(t *testing.T) {
 	waittest.Until(t, nil, "the wait of the released session cleared", func() bool {
 		return headlessRows(t, f.path)[waiting].Reason == ""
 	})
-	requireStdinOrder(t, waitingDir, "SAY-WAITING", "EVENT-WAITING", "CRON-WAITING")
+	requireStdinOrder(t, waitingDir, "SAY-WAITING", "CRON-WAITING")
 }

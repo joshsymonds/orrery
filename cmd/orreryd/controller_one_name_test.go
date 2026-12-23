@@ -1,15 +1,12 @@
 package main
 
 import (
-	"errors"
-	"log/slog"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -71,7 +68,7 @@ func deskHelloHost(t *testing.T, socket string) string {
 
 // TestControllerOneNameEverywhere runs orreryd with a hosts file whose top-level name differs from the machine's host
 // name, and checks that each place orreryd names the controller's host names the one name: controllerHost, the
-// Placement, the desk stream's hello, the step row and the engine row the start names, and the grants broker's host.
+// desk stream's hello and the engine row the start names.
 func TestControllerOneNameEverywhere(t *testing.T) {
 	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "name = \""+hostMigrationFileName+"\"\n")
@@ -82,26 +79,10 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	if name != hostMigrationFileName {
 		t.Fatalf("controllerHost = %q, want the hosts file's name %q", name, hostMigrationFileName)
 	}
-	placement, err := hostPlacement(name, getenv, nil)
-	if err != nil {
-		t.Fatalf("hostPlacement: %v", err)
-	}
-	if got, err := placement.Place(name); err != nil || got != name {
-		t.Errorf("Place of the controller's one name = %q, %v; want %q", got, err, name)
-	}
-	if _, err := placement.Place(hostMigrationName); !errors.Is(err, enginehost.ErrUnknownHost) {
-		t.Errorf("Place of the machine's host name = %v, want ErrUnknownHost", err)
-	}
-
 	path, err := store.Path(getenv)
 	if err != nil {
 		t.Fatalf("store path: %v", err)
 	}
-	insertRowsAt(t, path, rowInsert{
-		stmt: `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only,
-			owned, gate, gate_limit, started, checks, result, status, end_value, reason, ended)
-			VALUES ('step-unhosted', '', '', '', '', '', '', '', false, '', '', 0, 0, '', '', '', '', '', 0)`,
-	})
 	socket := filepath.Join(root, "orreryd.sock")
 	opts, err := parseFlags(hostMigrationSessionArgs(t, socket), getenv)
 	if err != nil {
@@ -117,50 +98,13 @@ func TestControllerOneNameEverywhere(t *testing.T) {
 	if err := stop(); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
-	if got := hostOfRow(t, path, `SELECT host FROM steps WHERE id = $1`, "step-unhosted"); got != name {
-		t.Errorf("host of the step row = %q, want %q", got, name)
-	}
 	if got := hostOfRow(t, path, `SELECT host FROM sessions WHERE id = $1`, id); got != name {
 		t.Errorf("host of the engine row = %q, want %q", got, name)
-	}
-
-	st, err := store.Open(t.Context(), path, storetest.NoSync())
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := st.Close(); err != nil {
-			t.Errorf("close store: %v", err)
-		}
-	})
-	sessions := evidenceWiringOptions(t)
-	sessions.orrery = name
-	sessions.fleet = controllerNodeFleet(t, st, name, sessions, getenv)
-	host, err := startSessions(t.Context(), sessions, name, st, &recordingRouter{},
-		slog.New(slog.DiscardHandler), getenv)
-	if err != nil {
-		t.Fatalf("startSessions: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := host.stop(); err != nil {
-			t.Errorf("stop sessions: %v", err)
-		}
-	})
-	// A hold on no host is held on the broker's own host, which is the controller's one name.
-	if err := host.broker.Hold(t.Context(), "", "gate-one"); err != nil {
-		t.Fatalf("Hold on the broker's own host: %v", err)
-	}
-	holds, err := st.Holds(t.Context())
-	if err != nil {
-		t.Fatalf("Holds: %v", err)
-	}
-	if len(holds) != 1 || holds[0].Host != name {
-		t.Errorf("holds after the broker's hold = %+v, want one held on %q", holds, name)
 	}
 }
 
 // TestControllerOneNameDefault shows that with no name in the hosts file, or no hosts file, the controller's one name is
-// the machine's host name, and the Placement places the controller by it.
+// the machine's host name.
 func TestControllerOneNameDefault(t *testing.T) {
 	t.Parallel()
 	t.Run("no hosts file", func(t *testing.T) {
@@ -177,8 +121,7 @@ func TestControllerOneNameDefault(t *testing.T) {
 	})
 }
 
-// assertOneNameIsHost checks that controllerHost gives the machine's host name for opts, and that the Placement of that
-// name places it as the controller.
+// assertOneNameIsHost checks that controllerHost gives the machine's host name for opts.
 func assertOneNameIsHost(t *testing.T, opts options, getenv func(string) string) {
 	t.Helper()
 	name, err := controllerHost(opts, getenv)
@@ -187,13 +130,6 @@ func assertOneNameIsHost(t *testing.T, opts options, getenv func(string) string)
 	}
 	if name != hostMigrationName {
 		t.Fatalf("controllerHost = %q, want the machine's host name %q", name, hostMigrationName)
-	}
-	placement, err := hostPlacement(name, getenv, nil)
-	if err != nil {
-		t.Fatalf("hostPlacement: %v", err)
-	}
-	if got, err := placement.Place(name); err != nil || got != name {
-		t.Errorf("Place of the controller's one name = %q, %v; want %q", got, err, name)
 	}
 }
 
@@ -209,10 +145,14 @@ func TestControllerOneNameOldRows(t *testing.T) {
 	}
 	seedHostMigrationRows(t, path)
 	insertRowsAt(t, path,
-		rowInsert{`INSERT INTO sessions (id, server, pane, host) VALUES ('machine-row', '', '%7', $1)`,
-			[]any{hostMigrationName}},
-		rowInsert{`INSERT INTO sessions (id, server, pane, host) VALUES ('other-row', '', '%8', $1)`,
-			[]any{oneNameOtherHost}},
+		rowInsert{
+			`INSERT INTO sessions (id, server, pane, host) VALUES ('machine-row', '', '%7', $1)`,
+			[]any{hostMigrationName},
+		},
+		rowInsert{
+			`INSERT INTO sessions (id, server, pane, host) VALUES ('other-row', '', '%8', $1)`,
+			[]any{oneNameOtherHost},
+		},
 	)
 	opts, err := parseFlags([]string{"--host", hostMigrationName, "--socket", filepath.Join(root, "orreryd.sock")},
 		getenv)

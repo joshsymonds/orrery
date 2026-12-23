@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -25,8 +24,7 @@ import (
 // newHostKeeper returns the fleetctl.Keeper that records the reports of the hosts in st, the open store, and sets it as
 // hub's remote pane snapshots (see remotePanes). Each host's pane transitions go through hub.observeRemote, which routes
 // them as that host's pane notices, and each queued send whose landing fails through hub.observeUndelivered, which
-// routes it as a notice of its own. A Result that settles a Work its drive did not survive to take goes to hub.owned,
-// which the flow's SettleOwned takes once startFlow sets it. A Result that settles a pane message's Work goes through
+// routes it as a notice of its own. A Result that settles a pane message's Work goes through
 // hub.clientSettled to the client sender, which startSessions sets once it builds the sender. The Keeper stamps each
 // heard time with now, the controller's clock, and logs to logger. It answers the controller's own name, hub.orrery, as
 // one of its hosts, since
@@ -69,12 +67,6 @@ func newHostKeeperOn(
 		},
 		Undelivered: func(host string, work *fleetv1.Work, result *fleetv1.Result) {
 			hub.observeUndelivered(ctx, host, work, result)
-		},
-		Owned: func(_ string, owner fleetctl.Owner, _ *fleetv1.Work, result *fleetv1.Result) {
-			if !hub.owned.settle(ctx, owner, result) {
-				logger.ErrorContext(ctx, "result for a host call with no flow to settle it",
-					"epic", owner.Epic, "seq", owner.Seq)
-			}
 		},
 		PaneResult: func(_ string, work int64, result *fleetv1.Result) {
 			if err := hub.clientSettled.settle(ctx, work, result); err != nil {
@@ -165,34 +157,6 @@ func (s fleetReports) Input(_ context.Context, host string, input int64, view pr
 	s.viewing.noteFrom(host, input, view)
 }
 
-// ownedRelay hands the Results that settle a Work owned by a drive to the flow's SettleOwned, which startFlow sets. The
-// Fleet service is served only once startFlow has set it, so every such Result reaches the flow, the previous
-// controller's drives' included. Until then, and when no flow starts, settle reports false and hands nothing.
-type ownedRelay struct {
-	mu   sync.Mutex
-	flow func(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result)
-}
-
-// set makes flow the function that settle hands Results to.
-func (r *ownedRelay) set(flow func(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.flow = flow
-}
-
-// settle hands the Result of owner's Work to the flow and reports true, or reports false when no flow is set. The flow
-// is called outside the lock.
-func (r *ownedRelay) settle(ctx context.Context, owner fleetctl.Owner, result *fleetv1.Result) bool {
-	r.mu.Lock()
-	flow := r.flow
-	r.mu.Unlock()
-	if flow == nil {
-		return false
-	}
-	flow(ctx, owner, result)
-	return true
-}
-
 // fleetSecretOf returns the fleet secret that the file at path holds, which each client of a hosts file's agent sends.
 // A file that lists no host needs none, so it returns "" and no error. A file that lists a host needs one: an unset
 // path, or a file that node.ReadSecret refuses, is an error that names --fleet-secret.
@@ -225,37 +189,6 @@ func loadHostsFile(getenv func(string) string) (hosts.File, error) {
 	return file, nil
 }
 
-// loadClassesOf returns the classes that the classes file beside the hosts file getenv locates names, checked against
-// file, the hosts file, and the reason that file did not load, empty when it loaded or when it is missing. A file that
-// does not load names no class, and orreryd serves on without one. When no path can be located there is no classes
-// file, so it names no class and gives no reason.
-func loadClassesOf(getenv func(string) string, file hosts.File) ([]hosts.Class, string) {
-	if _, pathErr := hosts.ClassesPath(getenv); pathErr != nil {
-		return nil, ""
-	}
-	classes, err := hosts.LoadClasses(getenv, file)
-	if err != nil {
-		return nil, err.Error()
-	}
-	return classes, ""
-}
-
-// setClasses gives the grants broker the classes that loadClassesOf reads against the hosts file that getenv locates,
-// and the reason they did not load, so the broker's status shows both. A hosts file that does not load gives the broker
-// no class and that reason. It sets nothing when the host has no broker, which is when there is no store.
-func (h *sessionHost) setClasses(getenv func(string) string) {
-	if h.broker == nil {
-		return
-	}
-	file, err := loadHostsFile(getenv)
-	if err != nil {
-		h.broker.SetClasses(nil, err.Error())
-		return
-	}
-	classes, reason := loadClassesOf(getenv, file)
-	h.broker.SetClasses(classes, reason)
-}
-
 // remoteHosts returns one fleethost.Host for each name of own and of each host of the hosts file that getenv locates,
 // by the name. own is the controller's one name, whose node runs on the controller's machine and is reached through
 // sessions.sock like any host's node. Each Host works through keeper, the Keeper that attachHostKeeper set, which is the
@@ -286,14 +219,13 @@ func remoteHosts(
 	return remotes
 }
 
-// routedHosts returns the hostexec.Map that startSessions resolves each host's work through, and the fleethost.Host of
-// each host by its name (see remoteHosts). The controller's own host is under hostName, the same as each hosts.toml
-// host, so no work runs on this machine's Local: each host's Exec is under its host's name, each passed through
-// opts.wrapHost. The map is also set on opts.hostFiles, so the relay reads a remote pane's files through the same
-// routing. Without a keeper there is no host, and the map is empty.
+// routedHosts returns the fleethost.Host of each host by its name (see remoteHosts), the controller's own under hostName,
+// the same as each hosts.toml host, so no session runs on this machine but through its node. When opts.hostFiles is set,
+// it is given the hosts' Execs under the same names, so the relay reads a pane's files through its host. Without a keeper
+// there is no host.
 func routedHosts(
 	ctx context.Context, opts options, hostName string, getenv func(string) string, logger *slog.Logger,
-) (hostexec.Map, map[string]*fleethost.Host) {
+) map[string]*fleethost.Host {
 	// The hosts work through the Keeper of opts.fleet, which attachHostKeeper set. It is nil when opts.fleet has none,
 	// which is when no store is open.
 	var keeper fleethost.Keeper
@@ -301,14 +233,14 @@ func routedHosts(
 		keeper, _ = opts.fleet.Keeper.(fleethost.Keeper)
 	}
 	remotes := remoteHosts(ctx, hostName, getenv, logger, keeper, opts.nodeClock)
-	routed := hostexec.Map{}
-	for name, host := range remotes {
-		routed[name] = opts.wrapHost(name, host.Exec())
-	}
 	if opts.hostFiles != nil {
+		routed := make(hostexec.Map, len(remotes))
+		for name, host := range remotes {
+			routed[name] = host.Exec()
+		}
 		opts.hostFiles.set(routed)
 	}
-	return routed, remotes
+	return remotes
 }
 
 // listsHost reports whether file lists a remote host named name.
@@ -321,25 +253,6 @@ func listsHost(file hosts.File, name string) bool {
 	return false
 }
 
-// hostPlacement returns the enginehost.Placement that places work by the hosts file that getenv locates: the controller
-// is hostName, the controller's one name, the default is the file's default, and the remote hosts are the given hosts, by
-// their names. A hosts file that does not load is an error, which controllerHost has already refused.
-func hostPlacement(
-	hostName string, getenv func(string) string, remotes map[string]*fleethost.Host,
-) (*enginehost.Placement, error) {
-	file, err := loadHostsFile(getenv)
-	if err != nil {
-		return nil, err
-	}
-	reachers := make(map[string]enginehost.Reacher, len(remotes))
-	for name, host := range remotes {
-		reachers[name] = host
-	}
-	return enginehost.NewPlacement(enginehost.PlacementConfig{
-		Controller: hostName, Default: file.Default, Hosts: reachers,
-	}), nil
-}
-
 // holderHosts returns the holderhost.Host of each remote host, by the host's name. The session manager starts a session on
 // a remote host through the holder host of that name.
 func holderHosts(remotes map[string]*fleethost.Host) map[string]holderhost.Host {
@@ -348,32 +261,4 @@ func holderHosts(remotes map[string]*fleethost.Host) map[string]holderhost.Host 
 		hosts[name] = host
 	}
 	return hosts
-}
-
-// paneWaiters returns the enginehost.PaneWaker of each host, by the host's name, the controller's included. HostPaneWake
-// wakes a pane on that host through it.
-func paneWaiters(remotes map[string]*fleethost.Host) map[string]enginehost.PaneWaker {
-	agents := make(map[string]enginehost.PaneWaker, len(remotes))
-	for name, host := range remotes {
-		agents[name] = host
-	}
-	return agents
-}
-
-// controllerWakePane returns the function that types into a pane of the controller's own machine, which the node of the
-// controller's name runs and wakes through its agent in opts.paneAgents. Without that agent the function fails, and no
-// pane is typed from this process.
-func controllerWakePane(opts options) func(ctx context.Context, server, pane, text string) (bool, error) {
-	agent, ok := opts.paneAgents[opts.orrery]
-	if !ok {
-		return func(_ context.Context, server, pane, _ string) (bool, error) {
-			return false, fmt.Errorf(
-				"wake pane %s of server %q: no node for the controller %q",
-				pane,
-				server,
-				opts.orrery,
-			)
-		}
-	}
-	return agent.WakePane
 }

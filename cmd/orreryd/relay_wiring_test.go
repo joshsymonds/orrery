@@ -14,8 +14,6 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
@@ -116,10 +114,8 @@ func TestRelayAuthOrrerydServesListedAgent(t *testing.T) {
 	opts.relayWhoIs = relayWhoIs{own: relayAddr, peer: &tailcfg.Node{Name: relayAgentFQDN + "."}}
 	startHostMigrationServe(t, getenv, opts)
 
-	client := enginev1connect.NewEpicsClient(relayHTTP(t, relayAddr), "http://epics.invalid",
-		secretOption())
-	if _, err := client.ListEpics(t.Context(), connect.NewRequest(&v1.ListEpicsRequest{})); err != nil {
-		t.Fatalf("ListEpics through the relay at %s: %v", relayAddr, err)
+	if err := callCronList(t, relayHTTP(t, relayAddr), "http://crons.invalid", secretOption()); err != nil {
+		t.Fatalf("CronList through the relay at %s: %v", relayAddr, err)
 	}
 }
 
@@ -136,9 +132,9 @@ func TestRelayAuthOrrerydNoHostsFileOpensNothing(t *testing.T) {
 	}
 	startHostMigrationServe(t, getenv, opts)
 
-	epics := storeRetryEpics(t, protocol.SessionSocketPath(socket))
-	if _, err := epics.ListEpics(t.Context(), connect.NewRequest(&v1.ListEpicsRequest{})); err != nil {
-		t.Fatalf("ListEpics on the sessions socket: %v", err)
+	sessions := cronWiringHTTP(t, protocol.SessionSocketPath(socket))
+	if err := callCronList(t, sessions, "http://crons.invalid"); err != nil {
+		t.Fatalf("CronList on the sessions socket: %v", err)
 	}
 	conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", relayAddr)
 	if dialErr == nil {

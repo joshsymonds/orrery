@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // inappPackage is the in-app hub's package, which orreryd no longer builds.
@@ -103,4 +104,14 @@ func TestOldNoticeCallsGoneInbox(t *testing.T) {
 		t.Errorf("go list -deps ./cmd/orreryd names %s, want no in-app hub in the build", inappPackage)
 	}
 	t.Logf("go list -deps ./cmd/orreryd names %d packages, and %s is not one of them", len(deps), inappPackage)
+}
+
+// openAlertsOf returns the open alerts of st.
+func openAlertsOf(t *testing.T, st *store.Store) []store.AlertRow {
+	t.Helper()
+	open, err := st.OpenAlerts(t.Context())
+	if err != nil {
+		t.Fatalf("list open alerts: %v", err)
+	}
+	return open
 }

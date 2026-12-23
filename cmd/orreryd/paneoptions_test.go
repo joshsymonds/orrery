@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
@@ -57,22 +56,5 @@ func TestPushOptionsDoneCarriesNoOptions(t *testing.T) {
 	note := paneNotification(transition, paneText{question: optionsAsk, summary: "invented summary"})
 	if note.Options != nil {
 		t.Errorf("options = %q, want none for a done pane", note.Options)
-	}
-}
-
-// TestPushOptionsEpicQuestionHasNoOptions checks that the push of an epic's notice, rebuilt by planner.RestoreNotice
-// from its stored JSON, carries no options.
-func TestPushOptionsEpicQuestionHasNoOptions(t *testing.T) {
-	data := []byte(`{"id":"notice-1","epic":"orrery-invented","title":"Invented epic","body":"Which route?"}`)
-	incoming, err := planner.RestoreNotice(t.Context(), data, 0)
-	if err != nil {
-		t.Fatalf("RestoreNotice: %v", err)
-	}
-	note, err := incoming.Push(t.Context())
-	if err != nil {
-		t.Fatalf("Push: %v", err)
-	}
-	if note.Options != nil {
-		t.Errorf("options = %q, want none for an epic", note.Options)
 	}
 }

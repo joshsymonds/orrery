@@ -18,13 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 	"go.yaml.in/yaml/v3"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -181,26 +179,29 @@ func TestMetricsReadySetOnceReady(t *testing.T) {
 	}
 }
 
+// metricsWiringNoSession names a session that no row of the test's store holds.
+const metricsWiringNoSession = "metrics-wiring-no-session"
+
 // TestSessionsHandoffsMetricsToWriter checks that startSessions gives the telemetry Daemon to the writer: a Commit waits
 // for its flush, and that wait lands on the Daemon's writer wait series.
 func TestSessionsHandoffsMetricsToWriter(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	getenv, path := evidenceWiringEnv(t)
+	getenv, path := wiringEnv(t)
 	st := openPaneStore(t, path)
 	provider, daemon := metricsWiringDaemon(t)
-	opts := evidenceWiringOptions(t)
+	opts := wiringOptions(t)
 	opts.metrics = daemon
-	opts.fleet = controllerNodeFleet(t, st, evidenceWiringHost, opts, getenv)
+	opts.fleet = controllerNodeFleet(t, st, wiringHost, opts, getenv)
 	host, err := startSessions(
-		ctx, opts, evidenceWiringHost, st, &recordingRouter{},
+		ctx, opts, wiringHost, st, &recordingRouter{},
 		slog.New(slog.DiscardHandler), getenv)
 	if err != nil {
 		t.Fatalf("startSessions: %v", err)
 	}
-	// The op names a step no row holds, so the writer drops it. The wait for its flush is recorded either way.
-	if err := host.writer.Commit(ctx, evidenceWiringStep, store.StepEnd{
-		ID: evidenceWiringStep, End: evidenceWiringJudgeEnd, Status: "passed",
+	// The op names a session no row holds, so the writer drops it. The wait for its flush is recorded either way.
+	if err := host.writer.Commit(ctx, metricsWiringNoSession, store.EnginePrompt{
+		ID: metricsWiringNoSession, Text: "synthetic prompt",
 	}); err != nil {
 		t.Logf("commit of a dropped op: %v", err)
 	}
@@ -248,11 +249,9 @@ func TestSessionsHandlerOptionsRecordRPCs(t *testing.T) {
 		t.Fatalf("read READY=1: %v", err)
 	}
 
-	client := evidenceWiringClient(t, protocol.SessionSocketPath(socket))
-	if _, err := client.ListEvidence(
-		t.Context(), connect.NewRequest(&v1.ListEvidenceRequest{Epic: evidenceWiringAbsent}),
-	); err != nil {
-		t.Fatalf("ListEvidence: %v", err)
+	sessions := cronWiringHTTP(t, protocol.SessionSocketPath(socket))
+	if err := callCronList(t, sessions, "http://crons.invalid"); err != nil {
+		t.Fatalf("CronList: %v", err)
 	}
 
 	families := metricsWiringFamilies(t, addr)
@@ -423,8 +422,8 @@ func (h *boundAddrHandler) slowCallRecords() int {
 	return h.slow
 }
 
-// metricsWiringEnv returns a getenv over fresh state, config and tmux directories, so the store, the push store, the
-// roles and the tmux socket stay inside the test's temporary directories.
+// metricsWiringEnv returns a getenv over fresh state, config and tmux directories, so the store, the push store
+// and the tmux socket stay inside the test's temporary directories.
 func metricsWiringEnv(t *testing.T) func(string) string {
 	t.Helper()
 	env := map[string]string{

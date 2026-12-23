@@ -137,7 +137,7 @@ func TestFlightReconcileTraceOnlyWhenSlow(t *testing.T) {
 			getenv, path, traces := flightWiringEnv(t)
 			flight := flightWiringRecorder(t, getenv)
 			st := openPaneStore(t, path)
-			opts := evidenceWiringOptions(t)
+			opts := wiringOptions(t)
 			opts.flight = flight
 			clock := newFlightClock()
 			opts.clock = clock.Now

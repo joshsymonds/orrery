@@ -17,7 +17,6 @@ import (
 const (
 	viewStart   = int64(1_700_000_000)
 	viewSession = "synthetic-view-session"
-	viewEpic    = "synthetic-view-epic"
 	viewPane    = "%synthetic-view"
 	viewOther   = "synthetic-view-other"
 )
@@ -34,7 +33,6 @@ func viewNotice(key notice.Key) route.Notice {
 			return push.Notification{
 				Pane:    key.Pane,
 				Session: key.Session,
-				Epic:    key.Epic,
 				Summary: "synthetic summary",
 				State:   protocol.State("waiting"),
 			}, nil
@@ -55,7 +53,6 @@ func viewLine(key notice.Key, at int64, routed, reason string) route.Line {
 		Host:    inboxHost,
 		Pane:    key.Pane,
 		Session: key.Session,
-		Epic:    key.Epic,
 		State:   "waiting",
 		Route:   routed,
 		Reason:  reason,
@@ -87,11 +84,11 @@ func wantHeld(t *testing.T, f *inboxFixture, key notice.Key) {
 	f.wantPublishes()
 }
 
-// TestViewingHoldsSessionAndEpicNoticesOnEverySurface wires the viewing tracker into the router orreryd builds, on one
+// TestViewingHoldsSessionNoticeOnEverySurface wires the viewing tracker into the router orreryd builds, on one
 // synthetic clock. While the reports name the notice's key and are under 30 s old, the notice shows on no surface: no
 // desk post, no alert and no push. Once the reports stop, the notice is raised at the first recheck that finds its
 // newest report 30 s old.
-func TestViewingHoldsSessionAndEpicNoticesOnEverySurface(t *testing.T) {
+func TestViewingHoldsSessionNoticeOnEverySurface(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
@@ -99,7 +96,6 @@ func TestViewingHoldsSessionAndEpicNoticesOnEverySurface(t *testing.T) {
 		view protocol.ViewKey
 	}{
 		{"session", notice.Key{Session: viewSession}, protocol.ViewKey{Session: viewSession}},
-		{"epic", notice.Key{Epic: viewEpic}, protocol.ViewKey{Epic: viewEpic}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,9 +154,16 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 		key  notice.Key
 		view protocol.ViewKey
 	}{
-		{"session notice, report names another session", notice.Key{Session: viewSession},
-			protocol.ViewKey{Session: viewOther}},
-		{"epic notice, report names a pane", notice.Key{Epic: viewEpic}, protocol.ViewKey{Pane: viewPane}},
+		{
+			"session notice, report names another session",
+			notice.Key{Session: viewSession},
+			protocol.ViewKey{Session: viewOther},
+		},
+		{
+			"session notice, report names a pane",
+			notice.Key{Session: viewSession},
+			protocol.ViewKey{Pane: viewPane},
+		},
 		{"session notice, report names no key", notice.Key{Session: viewSession}, protocol.ViewKey{}},
 	}
 	for _, tc := range cases {
@@ -190,7 +193,7 @@ func TestViewingReportForAnotherKeyDoesNotHold(t *testing.T) {
 }
 
 // TestViewingReportNamingAnotherKeyRoutesAtNextRecheck holds a session notice on its viewing report, then has the page
-// name an epic instead. The notice is raised at the next recheck, as it is once the page stops viewing it.
+// name a pane instead. The notice is raised at the next recheck, as it is once the page stops viewing it.
 func TestViewingReportNamingAnotherKeyRoutesAtNextRecheck(t *testing.T) {
 	t.Parallel()
 	f := newInboxFixtureAt(t, openPaneStore(t, filepath.Join(t.TempDir(), "orrery.db")), viewStart)
@@ -204,7 +207,7 @@ func TestViewingReportNamingAnotherKeyRoutesAtNextRecheck(t *testing.T) {
 	f.clock.check(t, []route.Line{viewLine(key, viewStart, route.None, reasonWatching)}, nil)
 	wantHeld(t, f, key)
 
-	f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), protocol.ViewKey{Epic: viewEpic})
+	f.viewing.noteFrom(inboxHost, f.clock.Now().Unix(), protocol.ViewKey{Pane: viewPane})
 	f.clock.fire(t, route.WatchRecheck)
 	r.Wait()
 	f.clock.check(t,

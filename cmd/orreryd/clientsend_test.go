@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -27,18 +26,14 @@ import (
 )
 
 // The synthetic values of the send tests: the device and its login, the controller's name, a second host that no node
-// serves, the pane of that host, the epic the answer goes to, the ids of the three messages and the stamp of the epic.
+// serves, the pane of that host and the ids of the two messages.
 const (
 	sendLogin       = "send-owner"
 	sendDevice      = "send-device"
 	sendHost        = "send-host"
 	sendPaneHost    = "send-pane-host"
 	sendPane        = "%7"
-	sendRepo        = "/work/send-repo"
-	sendEpic        = "send-repo-0a1b2c3/answer-test"
-	sendStamp       = 1700000300
 	sayMessageID    = "send-say"
-	epicMessageID   = "send-epic-answer"
 	paneMessageID   = "send-pane"
 	sendStateSent   = "sent"
 	sendDelivered   = "delivered"
@@ -97,13 +92,12 @@ func (k sendKeeper) SendMessage(
 func startSendHost(t *testing.T, st *store.Store, fx sendFixture) (*sessionHost, func()) {
 	t.Helper()
 	opts := options{
-		socket:           filepath.Join(filepath.Dir(fx.path), "orreryd.sock"),
-		claude:           eventWakeClaude(t),
-		sessionShell:     eventWakeShell(t),
-		callerEventTimer: neverFiringTimer,
-		clients:          fx.registry,
-		clientQueue:      fx.queue,
-		clientSettled:    fx.settled,
+		socket:        filepath.Join(filepath.Dir(fx.path), "orreryd.sock"),
+		claude:        testClaude(t),
+		sessionShell:  testShell(t),
+		clients:       fx.registry,
+		clientQueue:   fx.queue,
+		clientSettled: fx.settled,
 	}
 	keeper := newTestKeeper(st, []string{sendHost, sendPaneHost}, routingNow, idleClock{}.After)
 	reportHeartbeat(t, keeper, sendHost)
@@ -137,18 +131,6 @@ func startSendSession(t *testing.T, host *sessionHost) string {
 	return id
 }
 
-// createSendEpic stores the epic the epic answer goes to. Its phase is stopped, so the flow does not drive it.
-func createSendEpic(t *testing.T, st *store.Store) {
-	t.Helper()
-	created := time.Unix(sendStamp, 0)
-	if err := st.CreateEpic(t.Context(), store.ChangeRow{
-		ID: sendEpic, Repository: sendRepo, Title: "Synthetic send title", Phase: store.PhaseStopped,
-		Created: created, Changed: created,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
-}
-
 // sayClientMessage returns a say to session, the first message of the test, with device sequence number 1.
 func sayClientMessage(session string) *orreryv1.ClientMessage {
 	return &orreryv1.ClientMessage{Id: sayMessageID, DeviceSeq: 1, Body: &orreryv1.ClientMessage_Say{
@@ -156,16 +138,9 @@ func sayClientMessage(session string) *orreryv1.ClientMessage {
 	}}
 }
 
-// epicClientMessage returns a note answering sendEpic, with device sequence number 2.
-func epicClientMessage() *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: epicMessageID, DeviceSeq: 2, Body: &orreryv1.ClientMessage_EpicAnswer{
-		EpicAnswer: &orreryv1.EpicsAnswerRequest{EpicId: sendEpic, Text: "send note"},
-	}}
-}
-
-// paneClientMessage returns a send text to sendPane of sendPaneHost, with device sequence number 3.
+// paneClientMessage returns a send text to sendPane of sendPaneHost, with device sequence number 2.
 func paneClientMessage() *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: paneMessageID, DeviceSeq: 3, Body: &orreryv1.ClientMessage_SendText{
+	return &orreryv1.ClientMessage{Id: paneMessageID, DeviceSeq: 2, Body: &orreryv1.ClientMessage_SendText{
 		SendText: &orreryv1.SendTextRequest{Host: sendPaneHost, Pane: sendPane, Text: "send text"},
 	}}
 }
@@ -273,7 +248,7 @@ func requireOneWork(t *testing.T, st *store.Store) int64 {
 }
 
 // TestSendDedupesByIDThroughOrreryd checks that Inbox.Send carries each client message out once, by its id, through
-// the wiring of a --sessions orreryd. Through the handlers of the host, it sends a session message, an epic answer and
+// the wiring of a --sessions orreryd. Through the handlers of the host, it sends a session message and
 // a pane message from a registered device. Each is sent again right after it is sent, again once it is delivered, and
 // again after orreryd restarts over the same state directory, and each repeat answers the stored receipt. The session
 // holds exactly one engine_prompt event carrying the say's id, and the pane message makes one host Work however often
@@ -281,11 +256,10 @@ func requireOneWork(t *testing.T, st *store.Store) int64 {
 // hook would call.
 func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 	t.Parallel()
-	st, getenv, path := openEventWakeStore(t)
+	st, getenv, path := openSessionStorePath(t)
 	fx := newSendFixture(path, getenv)
 	host, stop := startSendHost(t, st, fx)
 	session := startSendSession(t, host)
-	createSendEpic(t, st)
 	handlers := host.clientHandlers.Sessions()
 
 	say := sayClientMessage(session)
@@ -296,21 +270,13 @@ func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 	}
 	sendAgain(t, host, say)
 
-	epic := epicClientMessage()
-	sendMessage(t, handlers, epic)
-	sendAgain(t, host, epic)
-	if state := awaitSettled(t, st, epic.GetId()); state != sendDelivered {
-		t.Fatalf("epic answer is %s, want delivered", state)
-	}
-	sendAgain(t, host, epic)
-
 	pane := paneClientMessage()
 	sendMessage(t, handlers, pane)
 	// The pane message's Work is queued once SendMessage has answered, which the Keeper signals.
 	<-fx.sent
 	sendAgain(t, host, pane)
 	requireOneWork(t, st)
-	t.Logf("before the restart: say and epic answer delivered, pane message queued and sent")
+	t.Logf("before the restart: say delivered, pane message queued and sent")
 
 	stop()
 	st = reopenPaneStore(t, st, path)
@@ -321,7 +287,6 @@ func TestSendDedupesByIDThroughOrreryd(t *testing.T) {
 	t.Logf("after the restart: the pane message is carried again and answers its existing Work")
 
 	sendAgain(t, host, say)
-	sendAgain(t, host, epic)
 	sendAgain(t, host, pane)
 	workID := requireOneWork(t, st)
 
@@ -352,8 +317,8 @@ func TestClientSendWired(t *testing.T) {
 	getenv := func(key string) string { return env[key] }
 	opts := options{
 		socket:       filepath.Join(t.TempDir(), "orreryd.sock"),
-		claude:       eventWakeClaude(t),
-		sessionShell: eventWakeShell(t),
+		claude:       testClaude(t),
+		sessionShell: testShell(t),
 	}
 	host, err := startSessions(t.Context(), opts, sendHost, nil, nil, slog.New(slog.DiscardHandler), getenv)
 	if err != nil {

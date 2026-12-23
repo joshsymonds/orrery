@@ -57,7 +57,7 @@ func startPendingDecline(t *testing.T) pendingDecline {
 	server, client, pane := startWaitingPane(t, home)
 	showQuestion(t, client, pane)
 	setPaneChanged(t, client, pane, notNowChanged)
-	getenv, path := evidenceWiringEnv(t)
+	getenv, path := wiringEnv(t)
 	st := openPaneStore(t, path)
 	f := newInboxFixtureAt(t, st, notNowClock)
 	f.subscribe()

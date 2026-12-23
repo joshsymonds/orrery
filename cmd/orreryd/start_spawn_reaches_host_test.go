@@ -30,9 +30,6 @@ const (
 	spawnController = "spawn-controller"
 	spawnRemote     = "spawn-remote"
 	spawnRemoteIP   = "127.0.0.2"
-	spawnPool       = "spawn-pool"
-	spawnMember     = "spawn-member"
-	spawnClientPID  = 4321
 	spawnPane       = "%spawn"
 	spawnCwd        = "/spawn/synthetic-cwd"
 	spawnStamp      = int64(1_800_000_000)
@@ -40,7 +37,7 @@ const (
 
 // spawnFixture is orreryd's start over a store the test seeds, with the hosts file that names spawnRemote and a relay
 // that spawnRemote's agent dials. Each Work the start refuses is sent to refused, and each Work the fake host answers
-// is recorded in record. The grants broker's timers are armed on clock, which fires none of them itself.
+// is recorded in record.
 type spawnFixture struct {
 	getenv  func(string) string
 	shell   string
@@ -50,7 +47,6 @@ type spawnFixture struct {
 	store   *store.Store
 	refused chan string
 	record  *spawnRecord
-	clock   *spawnClock
 	ready   chan struct{}
 	notify  string
 }
@@ -92,9 +88,9 @@ func newSpawnFixture(t *testing.T, seed func(*testing.T, *store.Store)) *spawnFi
 	ready := make(chan struct{})
 	notify := listenReady(t, root, ready)
 	return &spawnFixture{
-		getenv: getenv, shell: eventWakeShell(t), claude: eventWakeClaude(t),
+		getenv: getenv, shell: testShell(t), claude: testClaude(t),
 		socket: filepath.Join(root, "orreryd.sock"), relay: relayFreeAddr(t), store: st,
-		refused: make(chan string, 16), record: newSpawnRecord(), clock: newSpawnClock(), ready: ready, notify: notify,
+		refused: make(chan string, 16), record: newSpawnRecord(), ready: ready, notify: notify,
 	}
 }
 
@@ -143,7 +139,6 @@ func (f *spawnFixture) start(t *testing.T) (func(), <-chan error) {
 	opts.nodeClock = idleClock{}
 	opts.notifySocket = f.notify
 	opts.relayWhoIs = routingWhoIs{}
-	opts.grantAfter = f.clock.After
 	opts.startAwait = func(host, kind string) { f.refused <- host + " " + kind }
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
@@ -213,26 +208,6 @@ func (r *spawnRecord) awaitAll(items []store.InboxItem) {
 		}
 		<-r.changed
 	}
-}
-
-// spawnClock is the timer of the grants broker. Each timer it is asked to arm is handed to armed, and none fires on its
-// own, so a test fires the timer it waits on, once the start has answered READY.
-type spawnClock struct {
-	armed chan func()
-}
-
-// newSpawnClock returns a clock that has armed no timer.
-func newSpawnClock() *spawnClock {
-	return &spawnClock{armed: make(chan func(), 16)}
-}
-
-// After hands fire to armed, and returns the stop of the timer, which never fires.
-func (c *spawnClock) After(_ time.Duration, fire func()) func() bool {
-	select {
-	case c.armed <- fire:
-	default:
-	}
-	return func() bool { return true }
 }
 
 // spawnAnswer is the HostWork of the fake host: it answers each Work not ok, and records the id of each Work it
@@ -306,15 +281,14 @@ func startSpawnAgent(t *testing.T, f *spawnFixture) func() {
 	}
 }
 
-// runSpawnStart runs the start over f and checks the Work it queues for spawnRemote. After READY, afterReady runs, and
+// runSpawnStart runs the start over f and checks the Work it queues for spawnRemote. After READY, and
 // before any Take the Work is queued, its host has taken none of it, and the start refused none. Once the fake host's
 // agent takes and answers each of it, the fake host has recorded the id of each, its Result settles it, and the start
 // ends cleanly.
-func runSpawnStart(t *testing.T, f *spawnFixture, afterReady func()) {
+func runSpawnStart(t *testing.T, f *spawnFixture) {
 	t.Helper()
 	cancel, served := f.start(t)
 	f.awaitReady(t, served)
-	afterReady()
 
 	var queued []store.InboxItem
 	waittest.Until(t, nil, "the work of the start queued for "+spawnRemote, func() bool {
@@ -343,26 +317,6 @@ func runSpawnStart(t *testing.T, f *spawnFixture, afterReady func()) {
 	cancel()
 	if err := <-served; err != nil {
 		t.Fatalf("serve: %v", err)
-	}
-}
-
-// spawnSeedGrant stores a grant of spawnRemote whose client is a process of spawnRemote, so the grant's watch asks that
-// host whether the client lives.
-func spawnSeedGrant(t *testing.T, st *store.Store) {
-	t.Helper()
-	pools := fmt.Sprintf(
-		`[{"name":%q,"host":%q,"cap":1,"members":[%q],"wake":["/bin/true"],"wakeLimit":60000000000,`+
-			`"status":["/bin/true"],"statusLimit":60000000000,"admit":["/bin/true"],"admitLimit":60000000000}]`,
-		spawnPool, spawnRemote, spawnMember,
-	)
-	row := store.GrantRow{
-		ID: "spawn-grant", Project: "spawn-project", Host: spawnRemote, ClientHost: spawnRemote, ClientPlaced: true,
-		ClientPID: spawnClientPID, ClientStart: 1, Pools: pools,
-		Members: []store.GrantMember{{Host: spawnRemote, Pool: spawnPool, Member: spawnMember}},
-		Granted: time.Unix(spawnStamp, 0),
-	}
-	if err := st.AddGrant(t.Context(), row); err != nil {
-		t.Fatalf("add the grant: %v", err)
 	}
 }
 
@@ -398,21 +352,10 @@ func spawnSeedDone(t *testing.T, st *store.Store) {
 	}
 }
 
-// TestStartSpawnReachesHostGrantWatch checks that a remote grant the start restores keeps its watch, and that the
-// watch's ask of the grant's host is queued for that host after READY and before any Take. It is not refused, and it
-// completes once the host's agent takes and answers it.
-func TestStartSpawnReachesHostGrantWatch(t *testing.T) {
-	f := newSpawnFixture(t, spawnSeedGrant)
-	runSpawnStart(t, f, func() {
-		fire := <-f.clock.armed
-		fire()
-	})
-}
-
 // TestStartSpawnReachesHostRouterNotice checks that a done notice of a remote pane, which the router restores in the
 // start, asks its judge's file read of the pane's host. That read is queued for the host after READY and before any
 // Take. It is not refused, and it completes once the host's agent takes and answers it.
 func TestStartSpawnReachesHostRouterNotice(t *testing.T) {
 	f := newSpawnFixture(t, spawnSeedDone)
-	runSpawnStart(t, f, func() {})
+	runSpawnStart(t, f)
 }

@@ -3,12 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -54,33 +53,22 @@ func controllerNodeFleet(
 // start the claude and the shell opts names, and keep their sessions under the state directory getenv names.
 func runNodeOn(t *testing.T, keeper *fleetctl.Keeper, name string, opts options, getenv func(string) string) {
 	t.Helper()
-	agent := newNodeAgentIn(t, opts.sessionShell, opts.claude, opts.holderScope, getenv, opts.environ, nil)
+	agent := newNodeAgentIn(t, opts.sessionShell, opts.claude, opts.holderScope, getenv, opts.environ)
 	runAgentOn(t, keeper, name, agent)
 }
 
 // newNodeAgent returns the node agent of a test node. Its holders start the claude and the shell named, under the holder
 // scope named, and keep their sessions under the state directory getenv names. The node admits every folder, since the
-// tests' repositories lie in their own directories. Its agent answers no pane call.
+// tests' directories lie outside any one root.
 func newNodeAgent(t *testing.T, shell, claude, scope string, getenv func(string) string) *node.Agent {
 	t.Helper()
-	return newNodeAgentWakes(t, shell, claude, scope, getenv, nil)
+	return newNodeAgentIn(t, shell, claude, scope, getenv, nil)
 }
 
-// newNodeAgentWakes is newNodeAgent with the agent's pane wake: wake types into a pane of the node's machine, and a nil wake
-// answers no pane call.
-func newNodeAgentWakes(
-	t *testing.T, shell, claude, scope string, getenv func(string) string,
-	wake func(ctx context.Context, server, pane, text string) (bool, error),
-) *node.Agent {
-	t.Helper()
-	return newNodeAgentIn(t, shell, claude, scope, getenv, nil, wake)
-}
-
-// newNodeAgentIn is newNodeAgentWakes over the base environment environ, which the node's holders start their sessions
-// from and its git runs in (see baseEnviron): nil is the process's own environment, as newNodeAgentWakes has it.
+// newNodeAgentIn is newNodeAgent over the base environment environ, which the node's holders start their sessions from
+// (see baseEnviron): nil is the process's own environment, as newNodeAgent has it.
 func newNodeAgentIn(
 	t *testing.T, shell, claude, scope string, getenv func(string) string, environ []string,
-	wake func(ctx context.Context, server, pane, text string) (bool, error),
 ) *node.Agent {
 	t.Helper()
 	stateDir, err := stateDirOf(getenv)
@@ -108,7 +96,6 @@ func newNodeAgentIn(
 		StateDir: stateDir,
 		Roots:    []string{string(filepath.Separator)},
 		Local:    &hostexec.Local{Environ: environ},
-		WakePane: wake,
 	})
 	if err != nil {
 		t.Fatalf("new node agent: %v", err)
@@ -239,7 +226,7 @@ func closeNodeFd(t *testing.T, fd int, what string, pid int, id string) {
 func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.Agent) (stop func()) {
 	t.Helper()
 	reportHealth(t, keeper, name)
-	// The Take runs until stop, not until t.Context ends: t.Context ends before the cleanups run, and the steps and sessions
+	// The Take runs until stop, not until t.Context ends: t.Context ends before the cleanups run, and the sessions
 	// that a test's cleanups stop still need the node to answer them.
 	ctx, cancel := context.WithCancel(context.Background())
 	var replies sync.WaitGroup
@@ -252,7 +239,7 @@ func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.
 				defer replies.Done()
 				// A Result of a follow or a run that ends with the test is still reported, to the Keeper the store keeps.
 				result := answerWork(ctx, keeper, name, agent, work)
-				if err := reportPassResult(context.WithoutCancel(ctx), keeper, name, result); err != nil {
+				if err := reportResult(context.WithoutCancel(ctx), keeper, name, result); err != nil {
 					t.Errorf("report the result of %s: %v", name, err)
 				}
 				if write := work.GetWrite(); write != nil {
@@ -274,15 +261,12 @@ func runAgentOn(t *testing.T, keeper *fleetctl.Keeper, name string, agent *node.
 	return stop
 }
 
-// quietHostMemory is the memory quietHostReadings report as both total and available: more than any test's gate asks of
-// the grants broker.
+// quietHostMemory is the memory quietHostReadings report as both total and available.
 const quietHostMemory = 64 << 30
 
 // quietHostReadings are the readings reportHealth reports: a machine with no load, no memory stall and all of
-// quietHostMemory available. They are fixed, not sampled from the machine the test runs on. The test node reports its
-// health once and its clock never fires a later report, and the grants broker holds every request while a host's memory
-// pressure is above zero or its readings are unread, so a sample taken on a busy machine would hold each gate's grant
-// until the package timed out (failure ledger item 352).
+// quietHostMemory available. They are fixed, not sampled from the machine the test runs on, so no test reads the
+// load of that machine.
 func quietHostReadings() *fleetv1.HostReadings {
 	return &fleetv1.HostReadings{
 		PressureRead: true,
@@ -293,8 +277,7 @@ func quietHostReadings() *fleetv1.HostReadings {
 }
 
 // reportHealth stores the health of host through keeper, with quietHostReadings as its readings, so the controller reads
-// host's load and state as it reads any host's, and a gate's grant never waits on the load of the machine running the
-// test.
+// host's load and state as it reads any host's.
 func reportHealth(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	t.Helper()
 	health := &fleetv1.Health{
@@ -306,6 +289,15 @@ func reportHealth(t *testing.T, keeper *fleetctl.Keeper, host string) {
 	if _, err := keeper.Report(t.Context(), host, req); err != nil {
 		t.Fatalf("report the health of %s: %v", host, err)
 	}
+}
+
+// reportResult reports result from host to keeper.
+func reportResult(ctx context.Context, keeper *fleetctl.Keeper, host string, result *fleetv1.Result) error {
+	req := &fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{Result: result}}
+	if _, err := keeper.Report(ctx, host, req); err != nil {
+		return fmt.Errorf("report result of %s: %w", host, err)
+	}
+	return nil
 }
 
 // answerWork returns the Result of work on the node agent: a follow runs through agent.Follow, with each push of the
@@ -436,31 +428,18 @@ func TestControllerRunsNodeAdmittedByName(t *testing.T) {
 	}
 }
 
-// TestControllerRunsNodeWorkThroughInbox places a session, a gate, a git run, a file read, a command run and a pane call on the
-// controller's host. Each queues a Work in the host's inbox, and its node settles the Work with a Result, which the test
-// reads from the store. A git run and a file read clear their rows when their Results settle them, so the test checks that
-// each was queued while its call ran and that no row of either is left. The pane call reaches the node's pane wake.
+// TestControllerRunsNodeWorkThroughInbox starts a session and reads a file on the controller's host. Each queues a Work in
+// the host's inbox, and its node settles the Work with a Result, which the test reads from the store. A file read clears
+// its row when its Result settles it, so the test checks that it was queued while its call ran and that no row of it is
+// left.
 func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
 	option, counter := storetest.Counting()
 	st := countedControllerStore(t, option)
-	shell, claude := eventWakeShell(t), eventWakeClaude(t)
-	stateDir, err := stateDirOf(getenv)
-	if err != nil {
-		t.Fatalf("state directory: %v", err)
-	}
-	var mu sync.Mutex
-	var woken []string
-	wake := func(_ context.Context, server, pane, text string) (bool, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		woken = append(woken, server+" "+pane+" "+text)
-		return true, nil
-	}
 	keeper := newTestKeeper(st, []string{controllerNodeName}, routingNow, idleClock{}.After)
 	reportHeartbeat(t, keeper, controllerNodeName)
-	runAgentOn(t, keeper, controllerNodeName, newNodeAgentWakes(t, shell, claude, "", getenv, wake))
+	runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, testShell(t), testClaude(t), "", getenv))
 	host := controllerNodeHost(keeper, controllerNodeName)
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -474,101 +453,42 @@ func TestControllerRunsNodeWorkThroughInbox(t *testing.T) {
 			t.Errorf("stop session on %s: %v", controllerNodeName, err)
 		}
 	})
-	const gateSession = "controller-gate"
-	if _, err := host.Exec().Launch(ctx, hostexec.Launch{
-		StateDir: stateDir, Session: gateSession, Path: shell, Args: []string{"-c", "sleep 60"}, Dir: dir,
-		Limit: time.Minute,
-	}); err != nil {
-		t.Fatalf("launch gate on %s: %v", controllerNodeName, err)
-	}
-	holders, err := holder.HoldersDir(getenv)
-	if err != nil {
-		t.Fatalf("holders directory: %v", err)
-	}
-	gateDir, err := holder.SessionDir(holders, gateSession)
-	if err != nil {
-		t.Fatalf("gate directory: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := host.Exec().Stop(context.Background(), gateDir); err != nil {
-			t.Errorf("stop gate on %s: %v", controllerNodeName, err)
-		}
-	})
-	// Each host call queues its item with one insert, which the store writes while the call runs.
-	inserts := counter.WritesRunning("InsertInboxItem")
-	git, err := host.Exec().Git(ctx, hostexec.GitCall{Dir: dir, Args: []string{"--version"}})
-	if err != nil || !strings.HasPrefix(string(git), "git version") {
-		t.Fatalf("git on %s = %q, %v; want git's version", controllerNodeName, git, err)
-	}
-	gitQueued := counter.WritesRunning("InsertInboxItem") > inserts
 	file := filepath.Join(dir, "note.txt")
 	if err := os.WriteFile(file, []byte("controller file\n"), 0o600); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
-	inserts = counter.WritesRunning("InsertInboxItem")
+	// The host call queues its item with one insert, which the store writes while the call runs.
+	inserts := counter.WritesRunning("InsertInboxItem")
 	data, err := host.Exec().ReadFile(ctx, file)
 	if err != nil || string(data) != "controller file\n" {
 		t.Fatalf("read file on %s = %q, %v; want the file's text", controllerNodeName, data, err)
 	}
-	fileQueued := counter.WritesRunning("InsertInboxItem") > inserts
-	out, err := host.Exec().Command(ctx, hostexec.CommandCall{Argv: []string{shell, "-c", "echo controller"}, Dir: dir})
-	if err != nil || string(out) != "controller\n" {
-		t.Fatalf("command on %s = %q, %v; want its output", controllerNodeName, out, err)
-	}
-	woke, err := host.WakePane(ctx, "controller-server", "%3", "wake")
-	if err != nil || !woke {
-		t.Fatalf("wake pane on %s = %v, %v; want it woken", controllerNodeName, woke, err)
-	}
-	mu.Lock()
-	gotWoken := slices.Clone(woken)
-	mu.Unlock()
-	if want := []string{"controller-server %3 wake"}; !slices.Equal(gotWoken, want) {
-		t.Fatalf("pane wakes on the node = %q, want %q", gotWoken, want)
-	}
-
-	kinds := []fleetv1.WorkKind{
-		fleetv1.WorkKind_WORK_KIND_LAUNCH, fleetv1.WorkKind_WORK_KIND_GATE_LAUNCH,
-		fleetv1.WorkKind_WORK_KIND_COMMAND, fleetv1.WorkKind_WORK_KIND_WAKE_PANE,
-	}
-	for _, kind := range kinds {
-		items, err := st.InboxItemsOfKind(ctx, controllerNodeName, kind)
-		if err != nil {
-			t.Fatalf("read %s work of %s: %v", kind, controllerNodeName, err)
-		}
-		if len(items) == 0 {
-			t.Errorf("no %s work queued in the inbox of %s", kind, controllerNodeName)
-		}
-		for _, item := range items {
-			if item.Taken.IsZero() || item.Settled.IsZero() || item.Result == nil {
-				t.Errorf("%s work %d of %s was not taken and settled by its node", kind, item.ID, controllerNodeName)
-			}
-		}
-	}
-	// A git and a file Work are queued while their calls run, and their Results settle them by clearing their rows, so no
-	// row of either kind is left in the inbox.
-	if !gitQueued {
-		t.Errorf("no git work queued in the inbox of %s while its call ran", controllerNodeName)
-	}
-	if !fileQueued {
+	if counter.WritesRunning("InsertInboxItem") <= inserts {
 		t.Errorf("no file work queued in the inbox of %s while its call ran", controllerNodeName)
 	}
-	for _, kind := range []fleetv1.WorkKind{fleetv1.WorkKind_WORK_KIND_GIT, fleetv1.WorkKind_WORK_KIND_FILE} {
-		items, err := st.InboxItemsOfKind(ctx, controllerNodeName, kind)
-		if err != nil {
-			t.Fatalf("read %s work of %s: %v", kind, controllerNodeName, err)
+
+	launches, err := st.InboxItemsOfKind(ctx, controllerNodeName, fleetv1.WorkKind_WORK_KIND_LAUNCH)
+	if err != nil {
+		t.Fatalf("read launches of %s: %v", controllerNodeName, err)
+	}
+	if len(launches) == 0 {
+		t.Errorf("no launch queued in the inbox of %s", controllerNodeName)
+	}
+	for _, item := range launches {
+		if item.Taken.IsZero() || item.Settled.IsZero() || item.Result == nil {
+			t.Errorf("launch %d of %s was not taken and settled by its node", item.ID, controllerNodeName)
 		}
-		if len(items) != 0 {
-			t.Errorf(
-				"%d %s work of %s left in the inbox after its Result, want none",
-				len(items),
-				kind,
-				controllerNodeName,
-			)
-		}
+	}
+	reads, err := st.InboxItemsOfKind(ctx, controllerNodeName, fleetv1.WorkKind_WORK_KIND_FILE)
+	if err != nil {
+		t.Fatalf("read file work of %s: %v", controllerNodeName, err)
+	}
+	if len(reads) != 0 {
+		t.Errorf("%d file work of %s left in the inbox after its Result, want none", len(reads), controllerNodeName)
 	}
 }
 
-// countedControllerStore opens a migrated store that counts its calls with option, as remoteGrantStore opens one. It
+// countedControllerStore opens a migrated store that counts its calls with option, as openTempStore opens one. It
 // closes when the test ends.
 func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 	t.Helper()
@@ -591,7 +511,7 @@ func countedControllerStore(t *testing.T, option store.Option) *store.Store {
 func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 	t.Parallel()
 	getenv, root := hostMigrationEnv(t, "")
-	keeper := newTestKeeper(remoteGrantStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
+	keeper := newTestKeeper(openTempStore(t), []string{controllerNodeName}, routingNow, idleClock{}.After)
 	opts, err := parseFlags(
 		[]string{"--host", controllerNodeName, "--socket", filepath.Join(root, "orreryd.sock")},
 		getenv,
@@ -600,14 +520,15 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 		t.Fatalf("parseFlags: %v", err)
 	}
 	opts.fleet = &enginehost.Fleet{Keeper: keeper, Work: keeper}
-	routed, remotes := routedHosts(t.Context(), opts, controllerNodeName, getenv, slog.New(slog.DiscardHandler))
-	if _, ok := routed[controllerNodeName].(*fleethost.Exec); !ok {
-		t.Errorf("routing of %s is %T, want its fleet host's Exec", controllerNodeName, routed[controllerNodeName])
+	var files remoteFiles
+	opts.hostFiles = &files
+	remotes := routedHosts(t.Context(), opts, controllerNodeName, getenv, slog.New(slog.DiscardHandler))
+	routed, err := files.host(controllerNodeName)
+	if err != nil {
+		t.Fatalf("file routing of %s: %v", controllerNodeName, err)
 	}
-	for name, host := range routed {
-		if _, local := host.(*hostexec.Local); local {
-			t.Errorf("routing of %s holds a hostexec.Local", name)
-		}
+	if _, ok := routed.(*fleethost.Exec); !ok {
+		t.Errorf("routing of %s is %T, want its fleet host's Exec", controllerNodeName, routed)
 	}
 	managed := holderHosts(remotes)
 	if _, ok := managed[controllerNodeName].(*fleethost.Host); !ok {
@@ -626,8 +547,8 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 func TestControllerRunsNodeStoppedKeepsSessions(t *testing.T) {
 	t.Parallel()
 	getenv, _ := hostMigrationEnv(t, "")
-	st := remoteGrantStore(t)
-	shell, claude := eventWakeShell(t), eventWakeClaude(t)
+	st := openTempStore(t)
+	shell, claude := testShell(t), testClaude(t)
 	keeper := newTestKeeper(st, []string{controllerNodeName}, routingNow, idleClock{}.After)
 	reportHeartbeat(t, keeper, controllerNodeName)
 	stopNode := runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))
@@ -681,8 +602,8 @@ func TestControllerTestNodeStopsItsHoldersAtCleanup(t *testing.T) {
 		// The TempDir is made before the node, so its removal runs after the node's cleanup has stopped the holder.
 		dir = t.TempDir()
 		getenv, _ := hostMigrationEnv(t, "")
-		st := remoteGrantStore(t)
-		shell, claude := eventWakeShell(t), eventWakeClaude(t)
+		st := openTempStore(t)
+		shell, claude := testShell(t), testClaude(t)
 		keeper := newTestKeeper(st, []string{controllerNodeName}, routingNow, idleClock{}.After)
 		reportHeartbeat(t, keeper, controllerNodeName)
 		runAgentOn(t, keeper, controllerNodeName, newNodeAgent(t, shell, claude, "", getenv))

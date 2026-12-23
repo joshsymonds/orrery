@@ -112,7 +112,7 @@ func inboxPaneKey() notice.Key {
 	return notice.Key{Host: inboxHost, Pane: inboxPane}
 }
 
-// Synthetic values only. The user, devices, host, sessions, directory and epic of the inbox tests are invented.
+// Synthetic values only. The user, devices, host, sessions and directory of the inbox tests are invented.
 const (
 	inboxUser     = "synthetic-owner"
 	inboxHost     = "synthetic-controller"
@@ -120,7 +120,6 @@ const (
 	inboxDeviceB  = "synthetic-device-b"
 	inboxSessionA = "synthetic-session-a"
 	inboxSessionB = "synthetic-session-b"
-	inboxEpic     = "synthetic-epic"
 	inboxPane     = "%7"
 	inboxDir      = "/synthetic/project"
 	inboxQuestion = "synthetic question"
@@ -350,7 +349,7 @@ func postAlertmanager(t *testing.T, webhook *alerts.Webhook) {
 	}
 }
 
-// TestAlertEntersInbox routes a pane, a session, an epic and an Alertmanager notice through the router serve builds
+// TestAlertEntersInbox routes a pane, a session and an Alertmanager notice through the router serve builds
 // with an inbox. Each makes one open alert, queued once to each of the owner's two devices. A session's notice held on
 // a viewed key then survives a restart of the router on the store: the restart keeps its alert id, and the router
 // raises the notice under that id once the key is no longer viewed.
@@ -364,12 +363,11 @@ func TestAlertEntersInbox(t *testing.T) {
 
 	router.Notify(ctx, viewNotice(inboxPaneKey()))
 	router.Notify(ctx, inboxSessionNotice(t, inboxSessionA))
-	router.Notify(ctx, viewNotice(notice.Key{Epic: inboxEpic}))
 	postAlertmanager(t, webhook)
 	router.Wait()
 
 	wantKeys := []store.NoticeHistoryKey{
-		{Host: inboxHost, Pane: inboxPane}, {Session: inboxSessionA}, {Epic: inboxEpic}, {Alert: alertsWiringName},
+		{Host: inboxHost, Pane: inboxPane}, {Session: inboxSessionA}, {Alert: alertsWiringName},
 	}
 	if open := f.openAlerts(); len(open) != len(wantKeys) {
 		t.Errorf("open alerts = %d, want %d: one for each routed notice", len(open), len(wantKeys))

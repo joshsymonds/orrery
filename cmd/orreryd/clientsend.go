@@ -19,7 +19,7 @@ import (
 var errNoClientSender = errors.New("no client sender is set")
 
 // clientSettledRelay hands the Results that settle a pane message's Work to the client sender's Settled.
-// startClientSender sets it once the sender exists, as ownedRelay is set for the flow. Until then, and with no store,
+// startClientSender sets it once the sender exists. Until then, and with no store,
 // settle returns errNoClientSender and hands nothing.
 type clientSettledRelay struct {
 	mu      sync.Mutex

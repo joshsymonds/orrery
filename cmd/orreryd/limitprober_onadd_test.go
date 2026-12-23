@@ -83,11 +83,11 @@ func awaitLimitProbeOnAddArms(t *testing.T, tm *limitProbeOnAddTimer, n int) []t
 func TestLimitsProbeOnAddThroughOrreryd(t *testing.T) {
 	rec := newLimitProbeWiringRecorder()
 	timer := newLimitProbeOnAddTimer()
-	st, getenv := openLimitStore(t)
+	st, getenv := openSessionStore(t)
 	opts := options{
 		socket:       filepath.Join(t.TempDir(), "orreryd.sock"),
-		claude:       eventWakeClaude(t),
-		sessionShell: eventWakeShell(t),
+		claude:       testClaude(t),
+		sessionShell: testShell(t),
 		gateway:      limitProbeWiringGateway,
 		probeNow:     rec.clock.now,
 		probeExec:    rec.exec,

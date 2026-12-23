@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,10 +14,6 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/store/pgtest"
 
-	"connectrpc.com/connect"
-
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/waittest"
@@ -56,22 +51,9 @@ func holdStoreWriteLock(t *testing.T, path string) func() {
 	return release
 }
 
-// storeRetryEpics returns an Epics client that dials the session socket at path.
-func storeRetryEpics(t *testing.T, path string) enginev1connect.EpicsClient {
-	t.Helper()
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var dialer net.Dialer
-			return dialer.DialContext(ctx, "unix", path)
-		},
-	}
-	t.Cleanup(transport.CloseIdleConnections)
-	return enginev1connect.NewEpicsClient(&http.Client{Transport: transport}, "http://epics.invalid")
-}
-
 // TestStoreOpenRetryServesWithStoreAfterBusyOpen checks that a --sessions orreryd whose store is busy when it opens tries
-// the open again only when its retry timer fires, and then serves with the store: the store opens, the Epics service
-// answers ListEpics, and orreryd never logs that it serves without the store. An exclusive lock on the
+// the open again only when its retry timer fires, and then serves with the store: the store opens, the Crons service
+// answers CronList, and orreryd never logs that it serves without the store. An exclusive lock on the
 // manifest prevents PostgreSQL from validating the first connection until the test releases it.
 func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -155,10 +137,9 @@ func TestStoreOpenRetryServesWithStoreAfterBusyOpen(t *testing.T) {
 		t.Fatalf("read READY=1: %v", err)
 	}
 
-	if _, err = storeRetryEpics(t, protocol.SessionSocketPath(socket)).ListEpics(
-		ctx, connect.NewRequest(&v1.ListEpicsRequest{}),
-	); err != nil {
-		t.Fatalf("ListEpics after the retried open: %v", err)
+	sessions := cronWiringHTTP(t, protocol.SessionSocketPath(socket))
+	if err = callCronList(t, sessions, "http://crons.invalid"); err != nil {
+		t.Fatalf("CronList after the retried open: %v", err)
 	}
 	if n := strings.Count(logs.String(), storeRetryOpenLine); n != 1 {
 		t.Errorf("store opens logged = %d, want 1; logs %q", n, logs.String())

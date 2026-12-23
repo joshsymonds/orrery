@@ -31,7 +31,7 @@ func newViewTracker(now func() time.Time) *viewTracker {
 func (t *viewTracker) noteFrom(host string, at int64, view protocol.ViewKey) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.key = notice.Key{Pane: view.Pane, Session: view.Session, Epic: view.Epic}
+	t.key = notice.Key{Pane: view.Pane, Session: view.Session}
 	if view.Pane != "" {
 		t.key.Host = host
 	}

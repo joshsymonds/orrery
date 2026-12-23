@@ -19,21 +19,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
+	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// restartStepID is the id of the no-epic step the test starts on host b, in the form a step id takes.
-const restartStepID = "3c6f9a2e8b1d4f705e4a9c2b7d1f8e06"
-
-// restartLostStepID is the id of a second step the test starts on host b beside the first. Its holder is cleared while
-// b does not answer, so it is gone when b answers, and the step ends failed.
-const restartLostStepID = "e5d2c8b1a7f04c3e9b6d1a8f2c7e4b90"
-
-// restartPrompt is the prompt of each step. The fake claude answers it as a read-only step whose turn waits until the
-// release file exists in its worktree, so the test holds each step open through each restart and outage, and releases
-// it last.
-const restartPrompt = "READDONE the step that survives restarts"
+// restartPrompt is the prompt of the session on host b. The fake claude streams its reply but waits until the release file
+// exists in the session's directory before the last part, so the test holds the turn open through each restart and
+// outage, and releases it last.
+const restartPrompt = "TRICKLEHELD the session that survives restarts"
 
 // restartFires bounds the waits that one fireWaits fires before it fails, so a signal that never arrives fails the
 // test.
@@ -167,11 +162,37 @@ func (c *agentClock) takeBeat() chan time.Time {
 	return beat
 }
 
+// launchLog records the sessions that agent b's holders launched, in order.
+type launchLog struct {
+	mu       sync.Mutex
+	sessions []string
+}
+
+// add records a launch of the session id.
+func (l *launchLog) add(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sessions = append(l.sessions, id)
+}
+
+// count returns how many launches of the session id are recorded.
+func (l *launchLog) count(id string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, launched := range l.sessions {
+		if launched == id {
+			n++
+		}
+	}
+	return n
+}
+
 // restartHolders is agent b's holder host: its Local, which launches each session under a holder of its own, and which
 // records each launch in log. A launch is not released here, so the fake claude waits for the test.
 type restartHolders struct {
 	*holderhost.Local
-	log *routingLog
+	log *launchLog
 }
 
 // Launch starts the session as the Local does, and records the launch.
@@ -180,7 +201,7 @@ func (h restartHolders) Launch(ctx context.Context, spec holderhost.Spec) (*sess
 	if err != nil {
 		return nil, err
 	}
-	h.log.add(routingEvent{kind: "launch", host: routingHostB, session: spec.Session, agent: spec.Agent})
+	h.log.add(spec.Session)
 	return sess, nil
 }
 
@@ -200,12 +221,12 @@ type restartFixture struct {
 	agentDir   string
 	relay      string
 	holders    *holderhost.Local
-	log        *routingLog
-	repo       string
-	base       string
-	store      *store.Store
-	host       *sessionHost
-	keeper     *fleetctl.Keeper
+	log        *launchLog
+	// dir is the directory the session on b runs in.
+	dir    string
+	store  *store.Store
+	host   *sessionHost
+	keeper *fleetctl.Keeper
 	// wake is the signal the clocks of the fixture share.
 	wake       chan struct{}
 	clock      *restartClock
@@ -218,19 +239,19 @@ type restartFixture struct {
 }
 
 // newRestartFixture starts agent b and the controller, which lists b in its hosts file, over a store and state directory of
-// their own. The repository the steps run in is made before the controller starts.
+// their own. The directory the session runs in is made before the controller starts.
 func newRestartFixture(t *testing.T) *restartFixture {
 	t.Helper()
 	root, err := shortStateRoot()
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
-	f := &restartFixture{root: root, log: newRoutingLog(), wake: make(chan struct{}, 1)}
+	f := &restartFixture{root: root, log: &launchLog{}, wake: make(chan struct{}, 1)}
 	f.clock = newRestartClock(f.wake)
 	t.Cleanup(func() { f.cleanup(t) })
 	env := routingEnv{
 		root: root, home: filepath.Join(root, "home"), config: filepath.Join(root, "config"),
-		shell: eventWakeShell(t), claude: eventWakeClaude(t),
+		shell: testShell(t), claude: testClaude(t),
 	}
 	env.claudeDir = filepath.Join(env.home, ".claude")
 	env.secret = relaySecret
@@ -257,9 +278,10 @@ func newRestartFixture(t *testing.T) *restartFixture {
 		"name = %q\n\n[[hosts]]\nname = %q\naddress = %q\n", routingController, routingHostB,
 		net.JoinHostPort(routingAddrB, "1"),
 	))
-	writeRoutingFile(t, filepath.Join(env.config, "orrery", "role-definitions.toml"),
-		roleDefinitionsText(routingImplementer))
-	f.repo, f.base = restartRepoIn(t, env.environ, filepath.Join(env.home, "repo"))
+	f.dir = filepath.Join(env.home, "work")
+	if err = os.MkdirAll(f.dir, 0o700); err != nil {
+		t.Fatalf("make the session's directory: %v", err)
+	}
 	f.storePath = mustStorePath(t, f.getenv)
 	storetest.Seed(t, f.storePath)
 	f.relay = reserveAddr(t)
@@ -272,31 +294,6 @@ func newRestartFixture(t *testing.T) *restartFixture {
 		t.Fatalf("the controller never read %s reachable", routingHostB)
 	}
 	return f
-}
-
-// restartRepo makes a repository at dir with one commit, as restartRepoIn does in the process's own environment, and
-// returns its path and that commit.
-func restartRepo(t *testing.T, dir string) (string, string) {
-	t.Helper()
-	return restartRepoIn(t, nil, dir)
-}
-
-// restartRepoIn makes a repository at dir with one commit, whose git runs in environ, and returns its path and that
-// commit. The fake claude writes its release file into the worktree, so the repository excludes it.
-func restartRepoIn(t *testing.T, environ []string, dir string) (string, string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatalf("make repository: %v", err)
-	}
-	fixtureGit(t, environ, dir, "init", "-q", "-b", "main")
-	fixtureGit(t, environ, dir, "config", "user.name", "Test")
-	fixtureGit(t, environ, dir, "config", "user.email", "test@example.invalid")
-	fixtureGit(t, environ, dir, "config", "commit.gpgsign", "false")
-	writeRoutingFile(t, filepath.Join(dir, ".git", "info", "exclude"), "fakeclaude.*\n")
-	writeRoutingFile(t, filepath.Join(dir, "README"), "base\n")
-	fixtureGit(t, environ, dir, "add", "-A")
-	fixtureGit(t, environ, dir, "commit", "-q", "-m", "base")
-	return dir, fixtureGit(t, environ, dir, "rev-parse", "HEAD")
 }
 
 // startAgent starts agent b, whose Take and Report dial the relay from b's loopback address. Its holders are under the
@@ -485,212 +482,109 @@ func (f *restartFixture) cleanup(t *testing.T) {
 
 // launches returns how many times b launched the session id.
 func (f *restartFixture) launches(id string) int {
-	n := 0
-	for _, e := range f.log.snapshot() {
-		if e.kind == "launch" && e.host == routingHostB && e.session == id {
-			n++
-		}
-	}
-	return n
+	return f.log.count(id)
 }
 
-// restartState is what the test reads of the step on b: its engine row and its step row.
-type restartState struct {
-	engine store.EngineRow
-	step   store.StepRow
-}
-
-// state reads the engine row and the step row of the step id on b.
-func (f *restartFixture) state(t *testing.T, id string) restartState {
+// requireWorking fails the test unless the session id is stored on b as working, was launched once, and has its holder on
+// b. what names what the session has just come through.
+func (f *restartFixture) requireWorking(t *testing.T, id, what string) {
 	t.Helper()
-	engine, err := f.store.EngineSession(t.Context(), id)
+	row, err := f.store.EngineSession(t.Context(), id)
 	if err != nil {
-		t.Fatalf("read engine row of step %s: %v", id, err)
+		t.Fatalf("read engine row of session %s: %v", id, err)
 	}
-	step, err := f.host.steps.Status(t.Context(), id)
+	if row.Host != routingHostB || row.State != string(protocol.StateWorking) {
+		t.Errorf("after %s, session %s is stored on host %q in state %q, want host %q working",
+			what, id, row.Host, row.State, routingHostB)
+	}
+	if n := f.launches(id); n != 1 {
+		t.Errorf("after %s, b has launched session %s %d times, want 1", what, id, n)
+	}
+	holders, err := f.holders.Sessions(t.Context())
 	if err != nil {
-		t.Fatalf("read step row of step %s: %v", id, err)
+		t.Fatalf("list holders on %s: %v", routingHostB, err)
 	}
-	return restartState{engine: engine, step: step}
+	if !slices.Contains(holders, id) {
+		t.Errorf("after %s, b has no holder of session %s: holders %v", what, id, holders)
+	}
 }
 
-// same reports whether s and o hold the same host, state, reason, end and return of the step, which a restart or an
-// outage leaves as it is.
-func (s restartState) same(o restartState) bool {
-	return s.engine.Host == o.engine.Host && s.engine.State == o.engine.State && s.engine.Reason == o.engine.Reason &&
-		s.step.End == o.step.End && s.step.Status == o.step.Status && s.step.Result == o.step.Result &&
-		s.step.Reason == o.step.Reason
-}
-
-// awaitStepEnds returns the rows of the steps that the subscription sub reports ended, by id, once n of them have
-// ended, and fails the test when the test's context ends first. The subscription reports each end once. While it waits,
-// it fires the fixture's clocks, so a follow that is handed to the agent again retries until the agent answers.
-func (f *restartFixture) awaitStepEnds(t *testing.T, sub *enginehost.StepSubscription, n int) map[string]store.StepRow {
+// awaitLive waits until the running controller holds a live session for id. While it waits, the fixture's due waits fire,
+// so a follow that is handed to the agent again retries until the agent answers.
+func (f *restartFixture) awaitLive(t *testing.T, id string) {
 	t.Helper()
-	ended := map[string]store.StepRow{}
-	fireWaits(t.Context(), t, f.clocks(), f.agentDown(), func() (bool, <-chan struct{}) {
-		for _, row := range sub.Take() {
-			if row.End != "" {
-				ended[row.ID] = row
-			}
-		}
-		return len(ended) >= n, sub.Ready()
+	waittest.Until(t, nil, "session "+id+" live on "+routingHostB, func() bool {
+		f.fireNow()
+		return slices.Contains(f.host.manager.Live(), id)
 	})
-	if len(ended) < n {
-		t.Fatalf("%d of %d steps ended before the test did", len(ended), n)
-	}
-	return ended
 }
 
-// TestRemoteRestart runs the controller and agent b in this process, and checks that step sessions on b outlive a
-// restart of the controller, a restart of b's agent and an outage of b. Both steps run on b throughout, and nothing
-// relaunches them: each restart re-attaches them through b. While b does not answer, neither step ends or fails. Once b
-// answers, the step whose holder is still there resumes and ends once with its return stored, and the step whose holder
-// is gone ends failed.
+// awaitDone waits until the stored state of session id is done, which is once its turn has ended. While it waits, the
+// fixture's due waits fire, as awaitLive has them.
+func (f *restartFixture) awaitDone(t *testing.T, id string) {
+	t.Helper()
+	awaitHistory(t, f.storePath, id, "session "+id+" is done", func(h store.EngineHistory) bool {
+		f.fireNow()
+		return h.State == string(protocol.StateDone)
+	})
+}
+
+// TestRemoteRestart runs the controller and agent b in this process, and checks that a session on b outlives a restart of
+// the controller, a restart of b's agent and an outage of b. The session runs on b throughout, and nothing relaunches it:
+// each restart re-attaches it through b. While b does not answer, the session keeps its state. Once b answers, its turn
+// goes on and ends.
 func TestRemoteRestart(t *testing.T) {
 	t.Parallel()
 	f := newRestartFixture(t)
-	steps := []string{restartStepID, restartLostStepID}
-	t.Run("a controller restart re-attaches the steps on b, which keep running", func(t *testing.T) {
-		for _, id := range steps {
-			if _, err := f.host.steps.Start(t.Context(), enginehost.StepStart{
-				ID: id, Agent: routingImplementer, Prompt: restartPrompt,
-				Workspace: f.repo, Revision: f.base, ReadOnly: true, Host: routingHostB, Schema: routingStatusSchema,
-			}); err != nil {
-				t.Fatalf("start step %s on b: %v", id, err)
-			}
-			if n := f.launches(id); n != 1 {
-				t.Fatalf("b launched step %s %d times before the restart, want 1", id, n)
-			}
-		}
-		f.restartController(t)
-		holders, err := f.holders.Sessions(t.Context())
-		if err != nil {
-			t.Fatalf("list holders on %s: %v", routingHostB, err)
-		}
-		for _, id := range steps {
-			state := f.state(t, id)
-			if state.engine.Host != routingHostB || state.engine.State != "working" {
-				t.Errorf("the restarted controller stores step %s as host %q in state %q, want host %q working",
-					id, state.engine.Host, state.engine.State, routingHostB)
-			}
-			if state.step.End != "" {
-				t.Errorf("the controller restart ended step %s: %q", id, state.step.End)
-			}
-			if !f.host.manager.StepLive(id) {
-				t.Errorf("the restarted controller holds no live session for step %s", id)
-			}
-			if n := f.launches(id); n != 1 {
-				t.Errorf("the controller restart launched step %s again: %d launches, want 1", id, n)
-			}
-			if !slices.Contains(holders, id) {
-				t.Errorf("b has no holder of step %s after the controller restart: holders %v", id, holders)
-			}
-		}
+	id, err := f.host.manager.Start(t.Context(), enginehost.StartRequest{
+		Dir: f.dir, Prompt: restartPrompt, Host: routingHostB,
 	})
-	t.Run("a restart of b's agent keeps the steps running on b", func(t *testing.T) {
-		// The controller's follow of each holder is handed to the new agent again. That the follow came through is shown
-		// by the first step's return reaching the controller at the end of the test, since that return comes through the
-		// follow, delivered again to the new agent.
-		f.stopAgent(t)
-		f.startAgent(t)
-		f.awaitTake(t)
-		for _, id := range steps {
-			state := f.state(t, id)
-			if state.engine.State != "working" || state.step.End != "" {
-				t.Errorf("the restart of b's agent left step %s %q, ended %q, want working and not ended",
-					id, state.engine.State, state.step.End)
-			}
-			if n := f.launches(id); n != 1 {
-				t.Errorf("the restart of b's agent launched step %s again: %d launches, want 1", id, n)
-			}
-		}
-	})
-	t.Run("an outage of b neither ends nor fails the steps, through a controller restart", func(t *testing.T) {
-		before := map[string]restartState{}
-		for _, id := range steps {
-			before[id] = f.state(t, id)
-		}
-		f.stopAgent(t)
-		// The controller's time passes OfflineAfter with no report from b, so b reads unreachable. Online counts a host
-		// heard exactly OfflineAfter ago as online, so the time moves one step past it.
-		f.advance(fleetctl.OfflineAfter + time.Second)
-		if !f.awaitReach(t, false) {
-			t.Fatalf("the controller never read %s unreachable", routingHostB)
-		}
-		// The holder of the second step is cleared while b does not answer. The holder is under b's state directory,
-		// which the clear reaches without the agent, and the clear stops the holder's process. So the step's holder is
-		// gone when b answers.
-		if err := f.holders.Clear(t.Context(), restartLostStepID); err != nil {
-			t.Fatalf("clear the holder of step %s: %v", restartLostStepID, err)
-		}
-		f.restartController(t)
-		// The restarted controller reads b unreachable too, which the test waits for before it reads the steps.
-		if !f.awaitReach(t, false) {
-			t.Fatalf("the restarted controller never read %s unreachable", routingHostB)
-		}
-		for _, id := range steps {
-			after := f.state(t, id)
-			if !before[id].same(after) {
-				t.Errorf("the outage of %s and the controller restart changed step %s: before %+v, after %+v",
-					routingHostB, id, before[id], after)
-			}
-			if after.step.End != "" {
-				t.Errorf("step %s ended during the outage of %s: %q", id, routingHostB, after.step.End)
-			}
-		}
-	})
-	t.Run("b answering resumes the step with its holder, and fails the step whose holder is gone", func(t *testing.T) {
-		// The last subtest: the ones above share f and run in order, so this one runs after they have all ended.
-		// tparallel reads t.Parallel only in a body's first block, so it comes before the branches below.
-		t.Parallel()
-		f.startAgent(t)
-		f.awaitTake(t)
-		f.beat(t)
-		if !f.awaitReach(t, true) {
-			t.Fatalf("the controller never read %s reachable again", routingHostB)
-		}
-		sub, err := f.host.steps.Subscribe(t.Context(), steps)
-		if err != nil {
-			t.Fatalf("subscribe to the steps: %v", err)
-		}
-		defer sub.Close()
-		state := f.state(t, restartStepID)
-		if state.step.End != "" {
-			t.Fatalf("step %s ended before it was released: %q", restartStepID, state.step.End)
-		}
-		if err = os.WriteFile(filepath.Join(state.step.Worktree, fakeClaudeRelease), nil, 0o600); err != nil {
-			t.Fatalf("release the fake claude of step %s: %v", restartStepID, err)
-		}
-		ended := f.awaitStepEnds(t, sub, len(steps))
-		// A step stores its end before its finish removes its worktree and stops its session on b. Stop returns once a
-		// step's finish has ended, so the controller is stopped only after the finish's calls to b are answered.
-		for _, id := range steps {
-			if err := f.host.steps.Stop(t.Context(), id); err != nil {
-				t.Fatalf("wait for the finish of step %s: %v", id, err)
-			}
-		}
-		end := ended[restartStepID]
-		if end.End != "done" || end.Result == "" {
-			t.Errorf("step %s ended %q with %q, want done with its return stored", restartStepID, end.End, end.Result)
-		}
-		lost := ended[restartLostStepID]
-		if lost.End != "failed" || lost.Reason == "" {
-			t.Errorf("step %s ended %q for %q, want failed with its reason", restartLostStepID, lost.End, lost.Reason)
-		}
-		for _, id := range steps {
-			if n := f.launches(id); n != 1 {
-				t.Errorf("step %s was launched %d times, want 1", id, n)
-			}
-		}
-		// Each end is stored once: a restart after the ends leaves each ended step as it is.
-		f.restartController(t)
-		for _, id := range steps {
-			want, after := ended[id], f.state(t, id)
-			if after.step.End != want.End || after.step.Result != want.Result || !after.step.Ended.Equal(want.Ended) {
-				t.Errorf("step %s changed after its end and a restart: ended %q with %q, now %q with %q",
-					id, want.End, want.Result, after.step.End, after.step.Result)
-			}
-		}
-	})
+	if err != nil {
+		t.Fatalf("start a session on %s: %v", routingHostB, err)
+	}
+	f.requireWorking(t, id, "its start")
+
+	// A controller restart re-attaches the session, which keeps running.
+	f.restartController(t)
+	f.awaitLive(t, id)
+	f.requireWorking(t, id, "the controller's restart")
+
+	// A restart of b's agent keeps the session running. The controller's follow of its holder is handed to the new agent
+	// again, which the end of the turn at the end of the test shows, since it comes through that follow.
+	f.stopAgent(t)
+	f.startAgent(t)
+	f.awaitTake(t)
+	f.requireWorking(t, id, "the restart of b's agent")
+
+	// An outage of b leaves the session as it is, through a controller restart. The controller's time passes OfflineAfter
+	// with no report from b, so b reads unreachable. Online counts a host heard exactly OfflineAfter ago as online, so the
+	// time moves one step past it.
+	f.stopAgent(t)
+	f.advance(fleetctl.OfflineAfter + time.Second)
+	if !f.awaitReach(t, false) {
+		t.Fatalf("the controller never read %s unreachable", routingHostB)
+	}
+	f.requireWorking(t, id, "the outage of b")
+	f.restartController(t)
+	if !f.awaitReach(t, false) {
+		t.Fatalf("the restarted controller never read %s unreachable", routingHostB)
+	}
+	f.requireWorking(t, id, "the controller's restart during the outage of b")
+
+	// b answers again, so the session is live, and its turn ends once the test releases it.
+	f.startAgent(t)
+	f.awaitTake(t)
+	f.beat(t)
+	if !f.awaitReach(t, true) {
+		t.Fatalf("the controller never read %s reachable again", routingHostB)
+	}
+	f.awaitLive(t, id)
+	f.requireWorking(t, id, "the end of the outage of b")
+	if err = os.WriteFile(filepath.Join(f.dir, fakeClaudeRelease), nil, 0o600); err != nil {
+		t.Fatalf("release the fake claude of session %s: %v", id, err)
+	}
+	f.awaitDone(t, id)
+	if n := f.launches(id); n != 1 {
+		t.Errorf("session %s was launched %d times, want 1", id, n)
+	}
 }

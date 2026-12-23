@@ -14,10 +14,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/daemon"
-	"github.com/joshsymonds/orrery/internal/evidence"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -29,42 +27,14 @@ const (
 	nohostController = "nohost-controller"
 	nohostRemote     = "nohost-remote"
 	nohostRemoteIP   = "127.0.0.3"
-	nohostRepo       = "/await/synthetic-repo"
-	nohostRev        = "nohost-revision"
-	nohostEpic       = "nohost-epic"
+	nohostDir        = "/await/synthetic-dir"
 	nohostStamp      = int64(1_800_000_000)
-	// nohostDueStamp is a past reset, so the due row the start restores is due at once.
-	nohostDueStamp = int64(1_700_000_000)
-	nohostPane     = "%await"
-	nohostDevice   = "nohost-device"
-	nohostLogin    = "nohost-login"
+	nohostPane       = "%await"
+	nohostDevice     = "nohost-device"
+	nohostLogin      = "nohost-login"
 	// nohostHangGuard ends a start that never signals READY. A passing run never reaches it.
 	nohostHangGuard = 3 * time.Minute
 )
-
-// nohostCleanup keeps the real remote calls pending through READY. Gate cleanup
-// deliberately detaches from daemon shutdown and uses wall-clock deadlines.
-// End only these fixture waits when the test cancels the server after READY.
-type nohostCleanup struct {
-	hostexec.Host
-	done context.Context
-}
-
-func (h nohostCleanup) call(ctx context.Context, dir string, op func(context.Context, string) error) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(h.done, cancel)
-	defer stop()
-	return op(ctx, dir)
-}
-
-func (h nohostCleanup) Stop(ctx context.Context, dir string) error {
-	return h.call(ctx, dir, h.Host.Stop)
-}
-
-func (h nohostCleanup) Clear(ctx context.Context, dir string) error {
-	return h.call(ctx, dir, h.Host.Clear)
-}
 
 // nohostFixture is orreryd's start over a store the test seeds, with the hosts file that names nohostRemote. Each await the
 // Keeper refuses under the start context is counted in refused.
@@ -117,7 +87,7 @@ func newNohostFixture(t *testing.T, seed func(*testing.T, *store.Store)) *nohost
 	ready := make(chan struct{})
 	notify := listenReady(t, root, ready)
 	return &nohostFixture{
-		getenv: getenv, shell: eventWakeShell(t), claude: eventWakeClaude(t),
+		getenv: getenv, shell: testShell(t), claude: testClaude(t),
 		socket: filepath.Join(root, "orreryd.sock"), relay: relayFreeAddr(t), notify: notify, ready: ready,
 		clock: &nohostClock{},
 	}
@@ -156,15 +126,6 @@ func (c *nohostClock) release() {
 	c.timers = nil
 }
 
-// nohostNoTimer is the clock of the grants broker. It arms no timer, so nothing the broker asks of a host after the start
-// is asked by a timer the test has not fired.
-type nohostNoTimer struct{}
-
-// After returns the stop of a timer that never fires.
-func (nohostNoTimer) After(_ time.Duration, _ func()) func() bool {
-	return func() bool { return true }
-}
-
 // refuse records one await the Keeper refused under the start context, as host and kind.
 func (f *nohostFixture) refuse(host, kind string) {
 	f.mu.Lock()
@@ -194,13 +155,9 @@ func (f *nohostFixture) start(t *testing.T) (func(), <-chan error) {
 	opts.nodeClock = f.clock
 	opts.notifySocket = f.notify
 	opts.relayWhoIs = routingWhoIs{}
-	opts.grantAfter = nohostNoTimer{}.After
 	opts.startAwait = f.refuse
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	opts.hostWrap = func(_ string, host hostexec.Host) hostexec.Host {
-		return nohostCleanup{Host: host, done: ctx}
-	}
 	served := make(chan error, 1)
 	go func() { served <- serve(ctx, opts, slog.New(slog.DiscardHandler), f.getenv) }()
 	return cancel, served
@@ -219,236 +176,35 @@ func (f *nohostFixture) nohostReady(t *testing.T, served <-chan error) {
 	}
 }
 
-// nohostGrant stores a grant of nohostRemote's or the controller's pool, named pool, whose one member is member. The grant
-// is held by client pid on clientHost, placed there or not, and is held by holder when holder is not empty.
-func nohostGrant(
-	t *testing.T, st *store.Store, id, host, clientHost string, placed bool, pid int, holder string,
-) {
-	t.Helper()
-	pool := "pool-" + id
-	member := "member-" + id
-	pools := fmt.Sprintf(
-		`[{"name":%q,"host":%q,"cap":1,"members":[%q],"wake":["/bin/true"],"wakeLimit":60000000000,`+
-			`"status":["/bin/true"],"statusLimit":60000000000,"admit":["/bin/true"],"admitLimit":60000000000}]`,
-		pool, host, member,
-	)
-	row := store.GrantRow{
-		ID: id, Project: "nohost-project", Holder: holder, Host: host, ClientHost: clientHost, ClientPlaced: placed,
-		ClientPID: pid, ClientStart: 1, Pools: pools,
-		Members: []store.GrantMember{{Host: host, Pool: pool, Member: member}},
-		Granted: time.Unix(nohostStamp, 0),
-	}
-	if err := st.AddGrant(t.Context(), row); err != nil {
-		t.Fatalf("add grant %s: %v", id, err)
-	}
-}
-
 // Invented ids of the rows nohostSeedEveryKind stores.
 const (
-	nohostGrantGate        = "nohost-grant-gate"
-	nohostGrantCapture     = "nohost-grant-capture"
-	nohostGrantNodeCheck   = "nohost-grant-nodecheck"
-	nohostGrantRemoteCall  = "nohost-grant-remote-caller"
-	nohostGrantOldForm     = "nohost-grant-old-form"
-	nohostGateHolder       = "nohost-gate-holder"
-	nohostCaptureHolder    = "nohost-capture-holder"
-	nohostNodeCheckHolder  = "nohost-nodecheck-holder"
-	nohostRemoteGateHolder = "nohost-remote-gate-holder"
-	nohostStepLocal        = "nohost-step-local"
-	nohostStepRemote       = "nohost-step-remote"
-	nohostStepGated        = "nohost-step-gated"
-	nohostStepGatedRemote  = "nohost-step-gated-remote"
 	nohostEngineRemote     = "nohost-engine-remote"
-	nohostCaptureGranted   = "nohost-capture-granted"
-	nohostCaptureBare      = "nohost-capture-bare"
-	nohostCaptureStep      = "nohost-capture-step"
-	nohostNodeCheck        = "nohost-nodecheck"
-	nohostNodeStep         = "nohost-nodecheck-step"
-	nohostGatherStep       = "nohost-gather-step"
-	nohostBrief            = "nohost-brief"
-	nohostWardenStep       = "nohost-warden-step"
+	nohostEngineSecond     = "nohost-engine-second"
 	nohostMessageSay       = "nohost-message-say"
-	nohostMessageSayRemote = "nohost-message-say-remote"
+	nohostMessageSaySecond = "nohost-message-say-second"
 )
 
-// nohostSeedEveryKind stores one row of each kind the start restores: grants of each client kind, open steps local and
-// remote, including gated ones, working engine rows on the remote host, a capture with a grant and one without, a node
-// check, a gatherer with a waiting brief, a warden step, pending client messages, a due row, and a done notice of a
-// remote pane.
+// nohostSeedEveryKind stores one row of each kind the start restores: working engine rows on the remote host, pending
+// client messages, and a done notice of a remote pane.
 func nohostSeedEveryKind(t *testing.T, st *store.Store) {
 	t.Helper()
-	nohostSeedGrants(t, st)
-	nohostSeedSteps(t, st)
-	nohostSeedCaptures(t, st)
-	nohostSeedNodeCheck(t, st)
-	nohostSeedGatherer(t, st)
-	nohostSeedWarden(t, st)
+	nohostSeedSessions(t, st)
 	nohostSeedMessages(t, st)
 	nohostSeedDone(t, st)
 }
 
-// nohostSeedGrants stores a grant of each client kind: a gate's, a capture's, a node check's, a remote caller's, and an
-// old-form row that names no client host.
-func nohostSeedGrants(t *testing.T, st *store.Store) {
+// nohostSeedSessions stores two working sessions of the remote host.
+func nohostSeedSessions(t *testing.T, st *store.Store) {
 	t.Helper()
-	nohostGrant(t, st, nohostGrantGate, nohostController, nohostController, true, 4401, nohostGateHolder)
-	nohostGrant(t, st, nohostGrantCapture, nohostRemote, nohostRemote, true, 4402, nohostCaptureHolder)
-	nohostGrant(t, st, nohostGrantNodeCheck, nohostController, nohostController, true, 4403, nohostNodeCheckHolder)
-	nohostGrant(t, st, nohostGrantRemoteCall, nohostRemote, nohostRemote, true, 4404, "")
-	nohostGrant(t, st, nohostGrantOldForm, nohostRemote, "", false, 4405, "")
-}
-
-// nohostSeedSteps stores an open step on each host, and a gated step on each host with its gate grant and holder. The
-// local step's usage limit is first stored with a past reset, which stores the step's due row. The limit is then moved to
-// a later reset, so the due row is stale: its resume is refused by the step's loop, which holds no host call, rather than
-// resumed through the controller's host, which nothing answers in this test.
-func nohostSeedSteps(t *testing.T, st *store.Store) {
-	t.Helper()
-	ctx := t.Context()
-	stamp := time.Unix(nohostStamp, 0)
-	open := func(id, host string) store.EngineOp {
-		return store.StepAdd{
-			ID: id, Agent: "implementer", Prompt: "synthetic step " + id, Workspace: nohostRepo, Revision: nohostRev,
-			ReadOnly: true, Host: host,
-		}
-	}
-	gated := func(id, host string) store.EngineOp {
-		return store.StepAdd{
-			ID: id, Agent: "implementer", Prompt: "synthetic gated step " + id,
-			Workspace: nohostRepo, Revision: nohostRev,
-			ReadOnly: true, Host: host, GateName: "check", Gate: []string{"just", "check"},
-		}
-	}
-	if err := st.ApplyEngine(ctx, []store.EngineOp{
-		open(nohostStepLocal, nohostController),
-		open(nohostStepRemote, nohostRemote),
-		gated(nohostStepGated, nohostController),
-		gated(nohostStepGatedRemote, nohostRemote),
-		store.StepGate{ID: nohostStepGated, Grant: nohostGrantGate, Holder: nohostGateHolder, Round: 1},
-		store.StepGate{
-			ID:     nohostStepGatedRemote,
-			Grant:  nohostGrantRemoteCall,
-			Holder: nohostRemoteGateHolder,
-			Round:  1,
-		},
-		store.StepLoop{
-			ID: nohostStepLocal, Round: 1, Limited: true, LimitKind: "usage",
-			LimitResets: time.Unix(nohostDueStamp, 0),
-		},
-		store.StepLoop{
-			ID: nohostStepLocal, Round: 1, Limited: true, LimitKind: "usage",
-			LimitResets: time.Unix(nohostStamp+3600, 0),
-		},
-	}, stamp); err != nil {
-		t.Fatalf("add the open steps: %v", err)
-	}
-	if err := st.ApplyEngine(ctx, []store.EngineOp{
-		store.EngineAdd{ID: nohostEngineRemote, Dir: nohostRepo, State: "working", Host: nohostRemote},
-	}, stamp); err != nil {
-		t.Fatalf("add the working engine row on %s: %v", nohostRemote, err)
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.EngineAdd{ID: nohostEngineRemote, Dir: nohostDir, State: "working", Host: nohostRemote},
+		store.EngineAdd{ID: nohostEngineSecond, Dir: nohostDir, State: "working", Host: nohostRemote},
+	}, time.Unix(nohostStamp, 0)); err != nil {
+		t.Fatalf("add the working engine rows on %s: %v", nohostRemote, err)
 	}
 }
 
-// nohostSeedCaptures stores a running capture of the remote host with a grant, and one without.
-func nohostSeedCaptures(t *testing.T, st *store.Store) {
-	t.Helper()
-	ctx := t.Context()
-	stamp := time.Unix(nohostStamp, 0)
-	for _, id := range []string{nohostCaptureGranted, nohostCaptureBare} {
-		if err := st.AddCapture(ctx, store.Capture{
-			ID: id, Epic: nohostEpic, Repository: nohostRepo, Step: nohostCaptureStep, Role: "check", Runner: "test",
-			Host: nohostRemote, Commit: nohostRev, Argv: []string{"just", "check"}, Limit: int64(time.Minute),
-			Created: stamp,
-		}); err != nil {
-			t.Fatalf("add capture %s: %v", id, err)
-		}
-	}
-	if err := st.SetCaptureGrant(
-		ctx,
-		nohostCaptureGranted,
-		nohostGrantCapture,
-		nohostCaptureHolder,
-		stamp,
-	); err != nil {
-		t.Fatalf("grant capture %s: %v", nohostCaptureGranted, err)
-	}
-}
-
-// nohostSeedNodeCheck stores a running node check with its grant and holder.
-func nohostSeedNodeCheck(t *testing.T, st *store.Store) {
-	t.Helper()
-	ctx := t.Context()
-	stamp := time.Unix(nohostStamp, 0)
-	if err := st.AddNodeCheck(ctx, store.NodeCheck{
-		ID: nohostNodeCheck, Epic: nohostEpic, Step: nohostNodeStep, Path: "plan/S1/check", Revision: nohostRev,
-		Argv: []string{"just", "check"}, Limit: int64(time.Minute), Created: stamp,
-	}, stamp); err != nil {
-		t.Fatalf("add node check: %v", err)
-	}
-	if err := st.SetNodeCheckGrant(ctx, nohostNodeCheck, nohostGrantNodeCheck, nohostNodeCheckHolder); err != nil {
-		t.Fatalf("grant node check: %v", err)
-	}
-}
-
-// nohostSeedGatherer stores the epic, a running gatherer on its step, and a brief of the epic that waits for the gatherer.
-func nohostSeedGatherer(t *testing.T, st *store.Store) {
-	t.Helper()
-	ctx := t.Context()
-	stamp := time.Unix(nohostStamp, 0)
-	if err := st.CreateEpic(ctx, store.ChangeRow{
-		ID:          nohostEpic,
-		Repository:  nohostRepo,
-		Title:       "Synthetic epic",
-		Approved:    "approved text",
-		Intent:      "synthetic intent",
-		Care:        "serious",
-		Approach:    "synthetic approach",
-		ReleaseThen: "release it",
-		Checks:      "just check",
-		Phase:       "accepted",
-		Created:     stamp,
-		Changed:     stamp,
-		Requirements: []store.ChangeRequirement{
-			{ID: "R1", Text: "the synthetic run", Evidence: "await test", Kind: "test"},
-		},
-	}); err != nil {
-		t.Fatalf("create epic: %v", err)
-	}
-	if err := st.ApplyEngine(ctx, []store.EngineOp{store.StepAdd{
-		ID: nohostGatherStep, Agent: "evidence-gatherer", Workspace: nohostRepo, Revision: nohostRev, ReadOnly: true,
-		Epic: nohostEpic, Task: "evidence-gatherer",
-	}}, stamp); err != nil {
-		t.Fatalf("add the gatherer step: %v", err)
-	}
-	if _, err := st.StartEvidenceGatherer(ctx, nohostEpic, nohostGatherStep, stamp); err != nil {
-		t.Fatalf("start the gatherer: %v", err)
-	}
-	if err := st.AddEvidenceRun(ctx, store.EvidenceRun{
-		ID: nohostBrief, Epic: nohostEpic, Item: "R1", Revision: nohostRev, Phase: evidence.PhaseGreen,
-		Source: evidence.SourceCaptured,
-		Spec: evidence.Item{
-			Conclusion: "the synthetic run is taken up",
-			Judge:      "judge the synthetic result",
-		},
-		Created: stamp,
-	}); err != nil {
-		t.Fatalf("add the brief: %v", err)
-	}
-}
-
-// nohostSeedWarden stores a warden step on the controller, for the remote host.
-func nohostSeedWarden(t *testing.T, st *store.Store) {
-	t.Helper()
-	if err := st.ApplyEngine(t.Context(), []store.EngineOp{store.StepAdd{
-		ID: nohostWardenStep, Agent: "warden", Workspace: nohostRepo, ReadOnly: true, Task: "warden:" + nohostRemote,
-		Host: nohostController, Unjudged: true,
-	}}, time.Unix(nohostStamp, 0)); err != nil {
-		t.Fatalf("add the warden step: %v", err)
-	}
-}
-
-// nohostSeedMessages stores two pending client messages of the device: one to a session of the remote host, and one to
-// a session of the controller. Neither is told to the device.
+// nohostSeedMessages stores two pending client messages of the device, one to each session of the remote host. Neither is told to the device.
 func nohostSeedMessages(t *testing.T, st *store.Store) {
 	t.Helper()
 	if _, err := st.RegisterDevice(
@@ -463,7 +219,7 @@ func nohostSeedMessages(t *testing.T, st *store.Store) {
 	}
 	messages := []store.ClientMessage{
 		{ID: nohostMessageSay, DeviceSeq: 1, Target: "session:" + nohostEngineRemote},
-		{ID: nohostMessageSayRemote, DeviceSeq: 2, Target: "session:" + nohostStepRemote},
+		{ID: nohostMessageSaySecond, DeviceSeq: 2, Target: "session:" + nohostEngineSecond},
 	}
 	for _, message := range messages {
 		message.Device = nohostDevice
@@ -486,7 +242,7 @@ func nohostSeedDone(t *testing.T, st *store.Store) {
 	ctx := t.Context()
 	heartbeat := &fleetv1.Heartbeat{Panes: []*fleetv1.HostPane{{
 		Pane: &orreryv1.Pane{
-			Id: nohostPane, OrreryId: "nohost-pane-id", Session: "nohost-session", Cwd: nohostRepo,
+			Id: nohostPane, OrreryId: "nohost-pane-id", Session: "nohost-session", Cwd: nohostDir,
 			State: string(protocol.StateDone), Changed: nohostStamp - 10,
 		},
 	}}}
@@ -500,7 +256,7 @@ func nohostSeedDone(t *testing.T, st *store.Store) {
 		t.Fatalf("save the heartbeat of %s: %v", nohostRemote, err)
 	}
 	transition := daemon.Transition{
-		PaneID: nohostPane, Host: nohostRemote, From: protocol.StateWorking, To: protocol.StateDone, Cwd: nohostRepo,
+		PaneID: nohostPane, Host: nohostRemote, From: protocol.StateWorking, To: protocol.StateDone, Cwd: nohostDir,
 	}
 	row := store.NoticeRow{
 		ID: 1, Host: nohostRemote, Pane: nohostPane, State: string(protocol.StateDone), Time: nohostStamp,

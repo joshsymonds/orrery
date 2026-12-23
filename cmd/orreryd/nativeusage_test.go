@@ -9,7 +9,7 @@ import (
 )
 
 func TestNativeUsageWithoutGateway(t *testing.T) {
-	st, getenv := openLimitStore(t)
+	st, getenv := openSessionStore(t)
 	storePath, err := store.Path(getenv)
 	if err != nil {
 		t.Fatal(err)

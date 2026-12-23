@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 )
 
@@ -21,13 +22,13 @@ func TestDrainingRelayServesOnlyHostsOwnCallsOnceDraining(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}), &draining)
 	fleet := "/" + fleetv1connect.FleetName + "/Take"
-	steps := "/orrery.engine.v1.Steps/Start"
+	start := "/" + enginev1connect.EngineName + "/Start"
 	call := func(path string) int {
 		rec := httptest.NewRecorder()
 		relay.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
 		return rec.Code
 	}
-	for _, path := range []string{fleet, steps} {
+	for _, path := range []string{fleet, start} {
 		if code := call(path); code != http.StatusOK {
 			t.Errorf("before draining, %s answered %d, want 200", path, code)
 		}
@@ -36,8 +37,8 @@ func TestDrainingRelayServesOnlyHostsOwnCallsOnceDraining(t *testing.T) {
 	if code := call(fleet); code != http.StatusOK {
 		t.Errorf("while draining, the host's own call %s answered %d, want 200", fleet, code)
 	}
-	if code := call(steps); code != http.StatusServiceUnavailable {
-		t.Errorf("while draining, %s answered %d, want 503", steps, code)
+	if code := call(start); code != http.StatusServiceUnavailable {
+		t.Errorf("while draining, %s answered %d, want 503", start, code)
 	}
 	if reached != 3 {
 		t.Errorf("the services were reached %d times, want 3: the refused call must not reach them", reached)

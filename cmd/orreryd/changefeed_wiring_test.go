@@ -42,7 +42,7 @@ func TestOrrerydStreamFeedRelaysAppendedSessions(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	st, getenv := openLimitStore(t)
+	st, getenv := openSessionStore(t)
 	path, err := store.Path(getenv)
 	if err != nil {
 		t.Fatalf("store path: %v", err)

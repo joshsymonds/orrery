@@ -83,9 +83,11 @@ func seedHostMigrationRows(t *testing.T, path string) {
 		{`INSERT INTO sessions (id, server, pane) VALUES ('pane-row', '', '%1')`, nil},
 		{`INSERT INTO sessions (id, server, pane, kind, dir, state, changed)
 			VALUES ('engine-row', '', '', 'engine', $1, 'waiting', $2)`, []any{dir, hostMigrationActivity().Format(time.RFC3339)}},
-		{`INSERT INTO events (session_id, kind, at, payload)
+		{
+			`INSERT INTO events (session_id, kind, at, payload)
 			SELECT id, $1, $2, json_build_object('dir', dir, 'state', state)::text FROM sessions WHERE id = 'engine-row'`,
-			[]any{store.EventEngineAdded, hostMigrationActivity().Unix()}},
+			[]any{store.EventEngineAdded, hostMigrationActivity().Unix()},
+		},
 	}
 	for _, seed := range seeds {
 		pgtest.Populate(t, path, seed.stmt, seed.args...)
@@ -208,8 +210,8 @@ func hostMigrationSessionArgs(t *testing.T, socket string) []string {
 	t.Helper()
 	return []string{
 		"--sessions",
-		"--session-shell", eventWakeShell(t),
-		"--claude", eventWakeClaude(t),
+		"--session-shell", testShell(t),
+		"--claude", testClaude(t),
 		"--socket", socket,
 		"--host", hostMigrationName,
 	}
