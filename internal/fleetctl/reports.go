@@ -8,7 +8,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/joshsymonds/orrery/internal/fleet"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -100,28 +99,11 @@ func (k *Keeper) heartbeat(ctx context.Context, host string, hb *fleetv1.Heartbe
 	if err = k.cfg.Store.SaveHeartbeat(ctx, host, now, data, servers, now); err != nil {
 		return fmt.Errorf("store the heartbeat of %s: %w", host, err)
 	}
-	k.featureReceipts[host] = now
 	k.noteHeard(host, now)
 	if k.noteProtocol(host, hb.GetProtocol()) {
 		k.callReady(host)
 	}
 	return nil
-}
-
-// FleetPeer pairs the relay-identified host's stored advertisement with its
-// full heartbeat receipt. Stored Heard alone also advances on pane reports.
-func (k *Keeper) FleetPeer(ctx context.Context, host string) (fleet.Peer, error) {
-	k.reports.Lock()
-	defer k.reports.Unlock()
-	hb, heard, err := k.storedHeartbeat(ctx, host)
-	if err != nil {
-		return fleet.Peer{}, err
-	}
-	at := k.featureReceipts[host]
-	return fleet.Peer{
-		Transport: hb.GetProtocol(), Features: hb.GetFleetFeatures(), AsOf: k.cfg.Now(),
-		Freshness: fleet.Freshness{ObservedAt: at, ValidUntil: at.Add(OfflineAfter), Authenticated: !heard.IsZero()},
-	}, nil
 }
 
 // paneReport records one pane of host after a change. The pane is stored in the host's heartbeat and as its pane row.

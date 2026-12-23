@@ -101,8 +101,6 @@ type Keeper struct {
 	// reports serializes the reports a host sends, so a pane report that reads a host's stored heartbeat is not
 	// overwritten by a heartbeat stored meanwhile.
 	reports sync.Mutex
-	// Only full heartbeats refresh feature claims. Guarded by reports.
-	featureReceipts map[string]time.Time
 	// reachMu guards watches, the reach of each host: when it was last heard, the channel of its next change, and its
 	// offline timer.
 	reachMu sync.Mutex
@@ -169,14 +167,13 @@ func New(cfg Config) *Keeper {
 		cfg.After = time.After
 	}
 	keeper := &Keeper{
-		cfg:             cfg,
-		takes:           make(map[string]*take),
-		waiters:         make(map[int64]*waiter),
-		readies:         make(map[string]chan struct{}),
-		feeds:           make(map[feedKey]*followFeed),
-		waits:           make(map[feedKey]*followWait),
-		watches:         make(map[string]*reachWatch),
-		featureReceipts: make(map[string]time.Time),
+		cfg:     cfg,
+		takes:   make(map[string]*take),
+		waiters: make(map[int64]*waiter),
+		readies: make(map[string]chan struct{}),
+		feeds:   make(map[feedKey]*followFeed),
+		waits:   make(map[feedKey]*followWait),
+		watches: make(map[string]*reachWatch),
 	}
 	keeper.seedHeard()
 	return keeper
