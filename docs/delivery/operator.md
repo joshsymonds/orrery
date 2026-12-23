@@ -29,7 +29,8 @@ orrery delivery agree <<'JSON'
 JSON
 ```
 
-Read the returned generation. To authorize work, send the complete revised agreement under a new
+Read the returned generation. An explicit `tell` can start a Director conversation
+before work is authorized. Implementation remains paused. To authorize work, send the complete revised agreement under a new
 operation ID with `expectedGeneration` set to that generation and `authorizeWork` true. The Director
 can then commission Changes. For existing work the Director supplies its full commit as the Change's
 `revision`. The agreement's base remains the comparison point. The Director can name other Change IDs in
@@ -79,7 +80,7 @@ Use `part` to read the index, agreement, work, observations, findings, history o
 For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
 The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
 `EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
-to stop a running step, including after withdrawal. Withdrawal leaves confirmed external effects in place.
+to stop a running step, including after withdrawal or Delivered. Withdrawal leaves confirmed external effects in place.
 While paused, running roles can still record observations, findings, notes and waits.
 An Engineer can submit a committed revision. Review and checks stay queued until resume.
 A wait for the event `resume` wakes on the owner's return to active execution. Read owner notices
@@ -174,7 +175,8 @@ base, check list or artifact requires renewed assessment. Publication needs curr
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
 Releases. Each entry names a subject and gives an explanation. A Director can also account
 for its own obsolete wait with kind `SUBJECT_KIND_WAIT` and the event ID. This leaves
-the wait unanswered in history.
+the wait unanswered in history. Accounting for an omitted Change also covers
+a Director wait for that contribution.
 
 A failed capture start records an Observation with the failure in its limitations.
 Retrying that operation returns its original refusal. Inspect the provenance and

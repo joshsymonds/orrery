@@ -277,3 +277,31 @@ results and subscription usage. They are not estimates of tokens or cost.
   65,536 and labelled redacted. Separate masking from command output bounds.
   Focused knowledge and capture tests and delivery lint passed. Repeat broad
   checks and independent reviews on the new integrated revision.
+
+### Recovery and handoff assessment
+
+- Gnomon passed preflight and check-changed (207 s from dc7b904ef), full check
+  (84.9%, all 97 package budgets) and seven x86_64-linux Nix checks at 0bff9da97.
+  Fable 4ef91338170079f054d53744ed2e8005 on 05ab59fff requested changes.
+  e2ad37c28 and 65234a7c1 exposed six more failures. 97adfb9d8 passed the six
+  with J8, transient retry and J2IndependentReleases (27.123 s). A replacement
+  gets verified commits, a paused submission queues Review, and the Director
+  can account for an obsolete wait. Preserve unanswered waits in history.
+- 9f83888b1 showed six incorrect tool menus and duplicated 1 KiB text in the Design.
+  5a271f79e passed those checks. A session hint only selects displayed fields.
+  Full Observation text over 160 characters now lives separately from previews.
+  Metadata still grows. The operator guide notes that ambiguous credential-shaped
+  prose may be masked. Kept conservative masking for ambiguous values.
+- Astra 57a456b6896d736086bd44daa65d550e rejected conformance and engineering
+  of 0bff9da97. 6c9111e0d reproduced twelve live crossing failures and a panic
+  at checks.go:105 after an amendment removed an interrupted check. dd2c2f840
+  uses the originating agreement for the command and transfers outstanding waits.
+  Owner stop works after closure, messages before work authorization can start a
+  discussion, and an unrelated Engineer cannot settle a routed correction.
+- The first race run on dd2c2f840 exposed J9 mistaking a notice for a new
+  session and a stalled Reviewer answer. Captured stacks by terminating only
+  that private test daemon. 28bbb8515 reproduced a redundant Engineer while
+  the Director already had the Reviewer's question. Wait for that answer.
+  J9 and InteractionReviewerAnswer passed in 7.308 s with explicit role and
+  cause headings, separate event identities and a distinct successor session.
+  Recovery twice now proves one original check outcome and no reruns.

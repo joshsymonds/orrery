@@ -356,6 +356,13 @@ func (s *state) reviewed(i *v1.Invocation) {
 		s.offer(k)
 		return
 	}
+	// A Reviewer who asked for information has already routed the
+	// uncertainty. The answer resumes that Review.
+	if i.Status == inconclusive && slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+		return w.Recipient == i.Id && !w.Inline && !s.consumed(w)
+	}) {
+		return
+	}
 	ch := s.change(s.invocation(i.Recipient).Subject.Id)
 	cause := i.Status
 	if i.Status == "changes_requested" {

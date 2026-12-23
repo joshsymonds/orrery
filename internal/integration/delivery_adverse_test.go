@@ -291,9 +291,15 @@ func TestDeliveryJ9(t *testing.T) {
 	// The inline answer already enabled progress. Wait for another
 	// attachment and race that event against the end of this turn.
 	e.act(t, "reconnect", "wait", signal)
+	p.control(t, "hold", "execution", "EXECUTION_INTENT_PAUSED")
 	p.control(t, "reconnected", "signal", signal)
 	e.finish(t, "blocked", "Await phone")
+	p.returned(t, e.Session)
+	p.control(t, "unpause", "execution", "EXECUTION_INTENT_ACTIVE")
 	next := p.next(t, "Engineer", "device-ready")
+	if next.Session == e.Session {
+		t.Fatal("expected a new Engineer after the old one ended")
+	}
 	p.control(t, "early", "signal", signal)
 	s := p.inspect(t, 0).Design
 	next.act(t, "another-device", "wait", signal)
