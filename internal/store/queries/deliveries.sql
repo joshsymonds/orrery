@@ -18,3 +18,9 @@ ON CONFLICT (id) DO NOTHING;
 UPDATE deliveries
 SET version = sqlc.arg(version), data = sqlc.arg(data), closed = sqlc.arg(closed)
 WHERE id = sqlc.arg(id) AND version = sqlc.arg(version) - 1 AND (NOT closed OR sqlc.arg(closed));
+
+-- name: InsertDeliveryOutput :exec
+INSERT INTO delivery_outputs (design_id, observation_id, body) VALUES ($1, $2, $3);
+
+-- name: GetDeliveryOutput :one
+SELECT body FROM delivery_outputs WHERE design_id = $1 AND observation_id = $2;

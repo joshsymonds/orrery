@@ -53,7 +53,7 @@ const stepDefaultDone = "done"
 // DeliveryID, when set, starts a delivery execution under that id, 32 lowercase hex digits the controller chose and keeps
 // across retries. Only the controller sets it; the Steps service never does. A taken id is refused with
 // ErrDeliveryStarted and starts nothing, so a retried start launches once. A delivery execution needs a Purpose, no
-// Caller, and a Schema of exactly status and summary (see checkDelivery). Every valid return ends it, whatever its status
+// Caller, and a Schema of status and summary unless it is a read-only Conversation. Every valid return ends it
 // (see stepRun.settleDelivery).
 type StepStart struct {
 	DeliveryID   string

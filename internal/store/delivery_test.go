@@ -341,3 +341,29 @@ FROM generate_series($2::int, 1, -1) AS i`, dataBytes, open)
 		t.Errorf("%s sends %d kB for %d ids, want no more than 4 kB", name, got, open)
 	}
 }
+
+func TestDeliveryOutputConflictRollsBackDecision(t *testing.T) {
+	t.Parallel()
+	s := openWriterAt(t, filepath.Join(t.TempDir(), "orrery.db"))
+	initial := DeliveryRecord{ID: "design", Version: 1, Data: []byte("original")}
+	if err := s.SaveDeliveryWithOutputs(
+		t.Context(),
+		initial,
+		map[string][]byte{"example": []byte("result")},
+	); err != nil {
+		t.Fatal(err)
+	}
+	next := DeliveryRecord{ID: "design", Version: 2, Data: []byte("overwrite")}
+	if err := s.SaveDeliveryWithOutputs(
+		t.Context(),
+		next,
+		map[string][]byte{"example": []byte("different")},
+	); err == nil {
+		t.Fatal("overwrote an observation")
+	}
+	checkDelivery(t, s, initial)
+	body, err := s.DeliveryOutput(t.Context(), "design", "example")
+	if err != nil || string(body) != "result" {
+		t.Fatalf("body %q, %v", body, err)
+	}
+}

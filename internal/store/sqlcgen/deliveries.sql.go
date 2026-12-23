@@ -25,6 +25,22 @@ func (q *Queries) GetDelivery(ctx context.Context, id string) (Delivery, error) 
 	return i, err
 }
 
+const getDeliveryOutput = `-- name: GetDeliveryOutput :one
+SELECT body FROM delivery_outputs WHERE design_id = $1 AND observation_id = $2
+`
+
+type GetDeliveryOutputParams struct {
+	DesignID      string
+	ObservationID string
+}
+
+func (q *Queries) GetDeliveryOutput(ctx context.Context, arg GetDeliveryOutputParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getDeliveryOutput, arg.DesignID, arg.ObservationID)
+	var body []byte
+	err := row.Scan(&body)
+	return body, err
+}
+
 const insertDelivery = `-- name: InsertDelivery :execrows
 INSERT INTO deliveries (id, version, data, closed)
 VALUES ($1, 1, $2, $3)
@@ -43,6 +59,21 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const insertDeliveryOutput = `-- name: InsertDeliveryOutput :exec
+INSERT INTO delivery_outputs (design_id, observation_id, body) VALUES ($1, $2, $3)
+`
+
+type InsertDeliveryOutputParams struct {
+	DesignID      string
+	ObservationID string
+	Body          []byte
+}
+
+func (q *Queries) InsertDeliveryOutput(ctx context.Context, arg InsertDeliveryOutputParams) error {
+	_, err := q.db.ExecContext(ctx, insertDeliveryOutput, arg.DesignID, arg.ObservationID, arg.Body)
+	return err
 }
 
 const listOpenDeliveries = `-- name: ListOpenDeliveries :many

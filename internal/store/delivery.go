@@ -66,6 +66,12 @@ func (s *Store) OpenDeliveryIDs(ctx context.Context) ([]string, error) {
 //
 // An error that matches ErrCommitUnknown leaves open whether the save committed. Read the record to find out.
 func (s *Store) SaveDelivery(ctx context.Context, record DeliveryRecord) error {
+	return s.SaveDeliveryWithOutputs(ctx, record, nil)
+}
+
+// SaveDeliveryWithOutputs commits the Design and any new immutable bodies in
+// the same transaction. A conflict or failed insert leaves neither visible.
+func (s *Store) SaveDeliveryWithOutputs(ctx context.Context, record DeliveryRecord, outputs map[string][]byte) error {
 	if record.ID == "" {
 		return fmt.Errorf("delivery: %w", ErrEmptyRowID)
 	}
@@ -94,6 +100,24 @@ func (s *Store) SaveDelivery(ctx context.Context, record DeliveryRecord) error {
 		if err != nil {
 			return fmt.Errorf("save delivery %s version %d: %w", record.ID, record.Version, err)
 		}
+		for id, body := range outputs {
+			if err = queries.InsertDeliveryOutput(
+				ctx,
+				sqlcgen.InsertDeliveryOutputParams{DesignID: record.ID, ObservationID: id, Body: body},
+			); err != nil {
+				return fmt.Errorf("store delivery output %s/%s: %w", record.ID, id, err)
+			}
+		}
 		return nil
 	})
+}
+
+// DeliveryOutput retrieves an immutable, separately stored Observation body.
+func (s *Store) DeliveryOutput(ctx context.Context, design, observation string) ([]byte, error) {
+	body, err := sqlcgen.New(s.read).
+		GetDeliveryOutput(ctx, sqlcgen.GetDeliveryOutputParams{DesignID: design, ObservationID: observation})
+	if err != nil {
+		return nil, fmt.Errorf("read delivery output %s/%s: %w", design, observation, err)
+	}
+	return body, nil
 }

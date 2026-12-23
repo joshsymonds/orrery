@@ -241,3 +241,19 @@ results and subscription usage. They are not estimates of tokens or cost.
   read and write costs. External evidence can be reported by reference. The manual
   owner message path and private local executable installation are documented in
   docs/delivery/operator.md. No hosted publication or deployment exercised.
+
+### Further assessment
+
+- 909e849bd passed gnomon preflight and check-changed against dc7b904ef (171 s),
+  full check (85.1% coverage, all 97 package budgets), and seven Nix checks on
+  x86_64-linux. Astra cc8cca548e67608aacf91cc037493a7b still rejected conformance
+  and engineering. 298ddaa1b reproduced 12 integration failures and the missing
+  exit status appearing as False. c7b6cb975 passed these, plus J1 and J9, and
+  the race-enabled delivery suite on gnomon (68.412 s integration). Director turns
+  now take prose. A Change commission has its own version, independent of a change
+  of Engineer. Paused notices and explicit retries retain their subjects.
+- 79f7b35ef measured a 50,909-byte Design record after 50,000 bytes of output.
+  Store large Observation bodies separately under Design and Observation IDs,
+  in the same transaction. Scoped reads and receipt replay retrieve them. Focused
+  PostgreSQL tests passed, including output conflict rollback, private cutover
+  and restart. Historical metadata and short results still grow with the Design.

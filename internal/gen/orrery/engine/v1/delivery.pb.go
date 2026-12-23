@@ -3682,9 +3682,11 @@ func (x *Design) GetOwner() string {
 
 // Controller-only persistence envelope. Never served as an Inspect response.
 type DeliveryRecord struct {
-	state         protoimpl.MessageState       `protogen:"open.v1"`
-	Design        *Design                      `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
-	Operations    map[string]*OperationReceipt `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state      protoimpl.MessageState       `protogen:"open.v1"`
+	Design     *Design                      `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	Operations map[string]*OperationReceipt `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Observation IDs whose sanitized bodies are stored separately, keyed by Design and ID.
+	Outputs       map[string]bool `protobuf:"bytes,3,rep,name=outputs,proto3" json:"outputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3729,6 +3731,13 @@ func (x *DeliveryRecord) GetDesign() *Design {
 func (x *DeliveryRecord) GetOperations() map[string]*OperationReceipt {
 	if x != nil {
 		return x.Operations
+	}
+	return nil
+}
+
+func (x *DeliveryRecord) GetOutputs() map[string]bool {
+	if x != nil {
+		return x.Outputs
 	}
 	return nil
 }
@@ -4156,15 +4165,19 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\asignals\x18\x0e \x03(\v2\x18.orrery.engine.v1.SignalR\asignals\x122\n" +
 	"\anotices\x18\x0f \x03(\v2\x18.orrery.engine.v1.NoticeR\anotices\x12;\n" +
 	"\tdelivered\x18\x10 \x01(\v2\x1d.orrery.engine.v1.FulfillmentR\tdelivered\x12\x14\n" +
-	"\x05owner\x18\x11 \x01(\tR\x05owner\"\xf7\x01\n" +
+	"\x05owner\x18\x11 \x01(\tR\x05owner\"\xfc\x02\n" +
 	"\x0eDeliveryRecord\x120\n" +
 	"\x06design\x18\x01 \x01(\v2\x18.orrery.engine.v1.DesignR\x06design\x12P\n" +
 	"\n" +
 	"operations\x18\x02 \x03(\v20.orrery.engine.v1.DeliveryRecord.OperationsEntryR\n" +
-	"operations\x1aa\n" +
+	"operations\x12G\n" +
+	"\aoutputs\x18\x03 \x03(\v2-.orrery.engine.v1.DeliveryRecord.OutputsEntryR\aoutputs\x1aa\n" +
 	"\x0fOperationsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x128\n" +
-	"\x05value\x18\x02 \x01(\v2\".orrery.engine.v1.OperationReceiptR\x05value:\x028\x01\"P\n" +
+	"\x05value\x18\x02 \x01(\v2\".orrery.engine.v1.OperationReceiptR\x05value:\x028\x01\x1a:\n" +
+	"\fOutputsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"P\n" +
 	"\x10OperationReceipt\x12 \n" +
 	"\vfingerprint\x18\x01 \x01(\fR\vfingerprint\x12\x1a\n" +
 	"\bresponse\x18\x02 \x01(\fR\bresponse*\x8d\x01\n" +
@@ -4211,7 +4224,7 @@ func file_orrery_engine_v1_delivery_proto_rawDescGZIP() []byte {
 }
 
 var file_orrery_engine_v1_delivery_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_orrery_engine_v1_delivery_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	(ExecutionIntent)(0),     // 0: orrery.engine.v1.ExecutionIntent
 	(SubjectKind)(0),         // 1: orrery.engine.v1.SubjectKind
@@ -4258,6 +4271,7 @@ var file_orrery_engine_v1_delivery_proto_goTypes = []any{
 	nil,                      // 42: orrery.engine.v1.AgreeRequest.ProfilesEntry
 	nil,                      // 43: orrery.engine.v1.Candidate.ConstituentsEntry
 	nil,                      // 44: orrery.engine.v1.DeliveryRecord.OperationsEntry
+	nil,                      // 45: orrery.engine.v1.DeliveryRecord.OutputsEntry
 }
 var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	4,  // 0: orrery.engine.v1.AgreeRequest.blueprints:type_name -> orrery.engine.v1.Blueprint
@@ -4321,20 +4335,21 @@ var file_orrery_engine_v1_delivery_proto_depIdxs = []int32{
 	18, // 58: orrery.engine.v1.Design.delivered:type_name -> orrery.engine.v1.Fulfillment
 	39, // 59: orrery.engine.v1.DeliveryRecord.design:type_name -> orrery.engine.v1.Design
 	44, // 60: orrery.engine.v1.DeliveryRecord.operations:type_name -> orrery.engine.v1.DeliveryRecord.OperationsEntry
-	41, // 61: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
-	5,  // 62: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
-	9,  // 63: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
-	22, // 64: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
-	24, // 65: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
-	6,  // 66: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
-	10, // 67: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
-	23, // 68: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
-	25, // 69: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
-	66, // [66:70] is the sub-list for method output_type
-	62, // [62:66] is the sub-list for method input_type
-	62, // [62:62] is the sub-list for extension type_name
-	62, // [62:62] is the sub-list for extension extendee
-	0,  // [0:62] is the sub-list for field type_name
+	45, // 61: orrery.engine.v1.DeliveryRecord.outputs:type_name -> orrery.engine.v1.DeliveryRecord.OutputsEntry
+	41, // 62: orrery.engine.v1.DeliveryRecord.OperationsEntry.value:type_name -> orrery.engine.v1.OperationReceipt
+	5,  // 63: orrery.engine.v1.Delivery.Agree:input_type -> orrery.engine.v1.AgreeRequest
+	9,  // 64: orrery.engine.v1.Delivery.Control:input_type -> orrery.engine.v1.ControlRequest
+	22, // 65: orrery.engine.v1.Delivery.Act:input_type -> orrery.engine.v1.ActRequest
+	24, // 66: orrery.engine.v1.Delivery.Inspect:input_type -> orrery.engine.v1.InspectRequest
+	6,  // 67: orrery.engine.v1.Delivery.Agree:output_type -> orrery.engine.v1.AgreeResponse
+	10, // 68: orrery.engine.v1.Delivery.Control:output_type -> orrery.engine.v1.ControlResponse
+	23, // 69: orrery.engine.v1.Delivery.Act:output_type -> orrery.engine.v1.ActResponse
+	25, // 70: orrery.engine.v1.Delivery.Inspect:output_type -> orrery.engine.v1.InspectResponse
+	67, // [67:71] is the sub-list for method output_type
+	63, // [63:67] is the sub-list for method input_type
+	63, // [63:63] is the sub-list for extension type_name
+	63, // [63:63] is the sub-list for extension extendee
+	0,  // [0:63] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_delivery_proto_init() }
@@ -4380,7 +4395,7 @@ func file_orrery_engine_v1_delivery_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_delivery_proto_rawDesc), len(file_orrery_engine_v1_delivery_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   41,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

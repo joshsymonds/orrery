@@ -505,6 +505,12 @@ CREATE TABLE deliveries (
     data BYTEA NOT NULL,
     closed BOOLEAN NOT NULL DEFAULT FALSE
 );
+CREATE TABLE delivery_outputs (
+    design_id TEXT NOT NULL REFERENCES deliveries (id),
+    observation_id TEXT NOT NULL,
+    body BYTEA NOT NULL,
+    PRIMARY KEY (design_id, observation_id)
+);
 CREATE INDEX deliveries_open ON deliveries (id) WHERE NOT closed;
 -- Fresh database seeds
 INSERT INTO "pending_notice_ids" ("id", "high") VALUES (1,0);

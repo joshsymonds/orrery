@@ -396,6 +396,8 @@ message Design {
 message DeliveryRecord {
   Design design = 1;
   map<string, OperationReceipt> operations = 2;
+  // Observation IDs whose sanitized bodies are stored separately, keyed by Design and ID.
+  map<string, bool> outputs = 3;
 }
 
 message OperationReceipt {

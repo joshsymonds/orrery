@@ -116,6 +116,12 @@ type Delivery struct {
 	Closed  bool
 }
 
+type DeliveryOutput struct {
+	DesignID      string
+	ObservationID string
+	Body          []byte
+}
+
 type Device struct {
 	ID       string
 	User     string

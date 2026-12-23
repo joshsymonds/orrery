@@ -122,7 +122,8 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 			i.State = retired
 		}
 	}
-	data, err := proto.Marshal(s.record)
+	record, outputs := s.separateOutputs()
+	data, err := proto.Marshal(record)
 	if err != nil {
 		return fmt.Errorf("encode Design: %w", err)
 	}
@@ -132,9 +133,10 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 		Data:    data,
 		Closed:  s.closed() && s.quiet() && !c.pendingChecks(s),
 	}
-	if err = c.db.SaveDelivery(ctx, row); err != nil {
+	if err = c.db.SaveDeliveryWithOutputs(ctx, row, outputs); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
 	}
+	s.record.Outputs = record.Outputs
 	s.version++
 	s.rowClosed = row.Closed
 	for _, i := range s.Invocations {
@@ -241,7 +243,7 @@ func (c *Controller) write(
 	// Every completed response carries at least a version or identity.
 	// A publication intent with no response can be inspected under current authority.
 	if len(receipt.GetResponse()) > 0 {
-		return s.replay(receipt, m, out)
+		return c.replay(ctx, s, receipt, m, out)
 	}
 	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
 		return stale("capture pending or interrupted; inspect history before choosing a new operation")
@@ -351,6 +353,9 @@ func (c *Controller) view(
 	if err != nil {
 		return nil, invalid(err.Error())
 	}
+	if failure := c.restoreView(ctx, s, out.Design, r.Part, actor); failure != nil {
+		return nil, failure
+	}
 	return connect.NewResponse(out), nil
 }
 
@@ -401,7 +406,13 @@ func encodeReceipt(out proto.Message) ([]byte, error) {
 	return data, errors.Join(err)
 }
 
-func (s *state) replay(receipt *v1.OperationReceipt, m mutation, out proto.Message) error {
+func (c *Controller) replay(
+	ctx context.Context,
+	s *state,
+	receipt *v1.OperationReceipt,
+	m mutation,
+	out proto.Message,
+) error {
 	if err := proto.Unmarshal(receipt.Response, out); err != nil {
 		return fmt.Errorf("recover operation: %w", err)
 	}
@@ -412,6 +423,9 @@ func (s *state) replay(receipt *v1.OperationReceipt, m mutation, out proto.Messa
 		}
 		for _, o := range s.Observations {
 			if o.Id == act.OperationId {
+				if err := c.restoreOutput(ctx, s, o); err != nil {
+					return err
+				}
 				response.Observation = o
 				return captureRefusal(response)
 			}
