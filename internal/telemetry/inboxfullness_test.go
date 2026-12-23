@@ -54,7 +54,6 @@ func TestInboxFullnessGaugePerHeardHost(t *testing.T) {
 			t.Context(),
 			item.host,
 			fleetv1.WorkKind_WORK_KIND_SCREEN,
-			store.WorkOwner{},
 			work,
 			item.queued,
 		); err != nil {

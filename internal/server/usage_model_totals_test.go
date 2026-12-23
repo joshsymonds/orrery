@@ -147,8 +147,14 @@ func seedModelStore(t *testing.T, storePath string) {
 		{"model-pane", "", modelClaudePane, ""},
 	}
 	for _, row := range sessions {
-		execStoreRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
-			row.id, row.kind, row.claude)
+		execStoreRow(
+			t,
+			raw,
+			`INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
+			row.id,
+			row.kind,
+			row.claude,
+		)
 		if row.kind == store.KindStep {
 			applyEngineOps(t, s, store.StepAdd{
 				ID: row.id, Agent: row.agent, Prompt: "Do the task", Schema: "{}", Workspace: "/work/ws",

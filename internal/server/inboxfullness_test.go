@@ -47,7 +47,6 @@ func seedInbox(t *testing.T, reports []storedReport, items []queuedItem) string 
 				ctx,
 				item.host,
 				inboxKind,
-				store.WorkOwner{},
 				[]byte("synthetic-work"),
 				item.queued,
 			); err != nil {

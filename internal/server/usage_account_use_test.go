@@ -164,8 +164,14 @@ func seedAccountUseStore(t *testing.T, storePath string) {
 		{"account-pane-seven", "", accountUseClaudePaneSeven},
 	}
 	for _, s := range sessions {
-		execStoreRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
-			s.id, s.kind, s.claude)
+		execStoreRow(
+			t,
+			raw,
+			`INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
+			s.id,
+			s.kind,
+			s.claude,
+		)
 	}
 }
 
