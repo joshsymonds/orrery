@@ -1,10 +1,10 @@
 package integration_test
 
 import (
-	"fmt"
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"strings"
 	"testing"
+
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
 func routingSetup(t *testing.T) (*deliveryProject, *deliveryPeer) {
@@ -13,8 +13,10 @@ func routingSetup(t *testing.T) (*deliveryProject, *deliveryPeer) {
 	daemon := p.startOrreryd(t, true)
 	t.Cleanup(func() { wantExit(t, daemon.stop(t), 0) })
 	p.agree(t)
-	return p, p.next(t, "Director", "agreement")
+	d := p.next(t, "Director", "agreement")
+	return p, d
 }
+
 func TestDeliveryRoutingCrossFinding(t *testing.T) {
 	p, d := routingSetup(t)
 	d.act(t, "c1", "commission", orderedChange("render", "list"))
@@ -24,13 +26,31 @@ func TestDeliveryRoutingCrossFinding(t *testing.T) {
 	old.act(t, "await", "wait", fields{"event": "device", "detail": "need device"})
 	old.finish(t, "blocked", "device")
 	p.returned(t, old.Session)
-	d.act(t, "broken", "finding", fields{"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"}, "text": "Rendering duplicates the second item because data returns it twice"})
+	d.act(
+		t,
+		"broken",
+		"finding",
+		fields{
+			"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"},
+			"text":    "Rendering duplicates the second item because data returns it twice",
+		},
+	)
 	d.act(t, "route", "correct", fields{"change": "data", "finding": "broken"})
 	e := p.next(t, "Engineer", "correction")
-	t.Log("explained in brief:", strings.Contains(e.Prompt, "duplicates the second"))
-	t.Log(e.run(t, fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "findings", "id": "broken"}}, false))
+	if !strings.Contains(e.Prompt, "duplicates the second") {
+		t.Fatal("routed Finding absent from brief")
+	}
+	result := e.run(
+		t,
+		fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "findings", "id": "broken"}},
+		true,
+	)
+	if !strings.Contains(result, "data returns it twice") {
+		t.Fatal(result)
+	}
 	e.act(t, "fix", "resolve", fields{"finding": "broken", "explanation": "fixed"})
 }
+
 func TestDeliveryRoutingGrants(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
@@ -41,7 +61,12 @@ func TestDeliveryRoutingGrants(t *testing.T) {
 		t.Fatal(b)
 	}
 	d := p.next(t, "Director", "agreement")
-	d.act(t, "c1", "commission", fields{"id": "render", "objective": "render", "owned": []string{"list"}, "blueprints": []string{"empty"}})
+	d.act(
+		t,
+		"c1",
+		"commission",
+		fields{"id": "render", "objective": "render", "owned": []string{"list"}, "blueprints": []string{"empty"}},
+	)
 	d.finish(t, "done", "commissioned")
 	e := p.next(t, "Engineer", "commission")
 	e.commit(t, "sed -i 's/:-null/-/' list")
@@ -57,15 +82,31 @@ func TestDeliveryRoutingGrants(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 	daemon = p.startOrreryd(t, true)
 	s := p.inspect(t, 0).Design
-	t.Log("grants", s.History[len(s.History)-4:], s.Releases)
-	if !strings.Contains(s.String(), "-first") {
+	if !strings.Contains(s.String(), p.target+"-first") || !strings.Contains(s.String(), p.target+"-second") {
 		t.Error("no trace of first grant destination")
 	}
 }
+
 func routingMerge(t *testing.T, e *deliveryPeer, rev string) {
 	t.Helper()
-	e.run(t, fields{"argv": []string{"git", "-c", "user.name=Example", "-c", "user.email=merge@example.test", "merge", "--no-edit", rev}}, true)
+	e.run(
+		t,
+		fields{
+			"argv": []string{
+				"git",
+				"-c",
+				"user.name=Example",
+				"-c",
+				"user.email=merge@example.test",
+				"merge",
+				"--no-edit",
+				rev,
+			},
+		},
+		true,
+	)
 }
+
 func TestDeliveryRoutingParallelRepair(t *testing.T) {
 	p, d := routingSetup(t)
 	a := orderedChange("render", "list")
@@ -96,42 +137,56 @@ func TestDeliveryRoutingParallelRepair(t *testing.T) {
 		f.commit(t, "echo correct >"+id)
 		f.act(t, "ok"+id, "resolve", fields{"finding": "bad" + id, "explanation": "corrected " + id})
 		f.finish(t, "ready", "fixed")
-		s := p.returned(t, f.Session)
-		t.Log(id, s.Changes[n+1].Revision)
+		p.returned(t, f.Session)
 	}
 	lead = p.next(t, "Engineer", "reassemble")
 	s := p.inspect(t, 0).Design
 	for n := 1; n <= 2; n++ {
 		routingMerge(t, lead, s.Changes[n].Revision)
 	}
-	t.Log(lead.run(t, fields{"argv": []string{"cat", "alpha", "beta"}}, true))
+	if got := lead.run(
+		t,
+		fields{"argv": []string{"cat", "alpha", "beta"}},
+		true,
+	); strings.TrimSpace(
+		got,
+	) != "correct\ncorrect" {
+		t.Fatal(got)
+	}
 	lead.act(t, "resub", "submit", fields{"id": "repaired", "changes": []string{"render", "alpha", "beta"}})
 }
+
 func TestDeliveryRoutingDirectorProse(t *testing.T) {
 	p, d := routingSetup(t)
 	msg := `{"status":"blocked","summary":"Example answer I propose for the worker"}`
 	d.send(t, fields{"prose": msg})
 	s := p.returned(t, d.Session)
 	if i := s.Invocations[0]; i.Summary != msg {
-		t.Error(fmt.Sprintf("Director prose reinterpreted as %s %q", i.Status, i.Summary))
+		t.Errorf("Director prose reinterpreted as %s %q", i.Status, i.Summary)
 	}
 }
+
 func TestDeliveryRoutingInvalidReturn(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
 	e := p.direct(t, "")
-	e.act(t, "a", "delegate", fields{"id": "doc", "brief": "Write example", "title": "Ex", "owned": []string{"example"}})
+	e.act(
+		t,
+		"a",
+		"delegate",
+		fields{"id": "doc", "brief": "Write example", "title": "Ex", "owned": []string{"example"}},
+	)
 	i := p.next(t, "Implementer", "assignment")
 	i.send(t, fields{"prose": "Here is a draft"})
 	again := p.next(t, "", "summary")
 	again.send(t, fields{"prose": `{"status":"done","summary":"draft"}`})
 	s := p.returned(t, i.Session)
-	t.Log(s.Invocations[2], s.Assignments[0])
-	if s.Assignments[0].Outcome != 0 {
+	if s.Invocations[2].Fault == "" || s.Assignments[0].Outcome != 0 {
 		t.Fatal("faulted unstructured result recorded as typed claim")
 	}
 }
+
 func TestDeliveryRoutingRedirect(t *testing.T) {
 	p, d := routingSetup(t)
 	d.act(t, "c1", "commission", orderedChange("render", "list"))
@@ -149,12 +204,12 @@ func TestDeliveryRoutingRedirect(t *testing.T) {
 	}
 	s := p.inspect(t, 0).Design
 	if s.Changes[0].Engineer != e.Session {
-		other := p.next(t, "Engineer", "correction")
-		head := other.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true)
-		t.Log("still running:", s.Invocations[2].State, "successor back at original base:", head == p.base)
-		e.act(t, "closeFirst", "resolve", fields{"finding": "first", "explanation": "fixed"})
+		t.Fatal("second correction replaced active Engineer")
 	}
+	e.act(t, "closeFirst", "resolve", fields{"finding": "first", "explanation": "fixed"})
+	e.act(t, "closeSecond", "resolve", fields{"finding": "second", "explanation": "also fixed"})
 }
+
 func TestDeliveryRoutingDirectorAck(t *testing.T) {
 	p, d := routingSetup(t)
 	p.control(t, "msg", "message", "First request")
@@ -164,11 +219,15 @@ func TestDeliveryRoutingDirectorAck(t *testing.T) {
 	p.control(t, "more", "message", "Also check x")
 	second := p.next(t, "Director", "owner message")
 	n := s.Notices[0]
-	t.Log("advertised", strings.Contains(second.Prompt, "once handled"), n)
-	if strings.Contains(second.Prompt, n.Id) {
-		second.act(t, "ackold", "acknowledge", n.Id)
+	if !strings.Contains(second.Prompt, n.Id) {
+		t.Fatal("unacknowledged notice lost")
+	}
+	second.act(t, "ackold", "acknowledge", n.Id)
+	if !p.inspect(t, 0).Design.Notices[0].Acknowledged {
+		t.Fatal("notice remains pending")
 	}
 }
+
 func TestDeliveryRoutingRetainBlocked(t *testing.T) {
 	p, d := routingSetup(t)
 	d.act(t, "c1", "commission", orderedChange("render", "list"))
@@ -186,22 +245,41 @@ func TestDeliveryRoutingRetainBlocked(t *testing.T) {
 	}
 	d = p.next(t, "Director", "amendment")
 	d.generation = 2
-	d.act(t, "keep", "retain", fields{"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"}, "explanation": "Unaffected, still needs phone"})
+	d.act(
+		t,
+		"keep",
+		"retain",
+		fields{
+			"subject":     fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"},
+			"explanation": "Unaffected, still needs phone",
+		},
+	)
 	s := p.inspect(t, 0).Design
 	if s.Changes[0].Engineer != e.Session {
-		x := p.next(t, "Engineer", "retained")
-		t.Log("wake before phone", x.Session, "waiting", s.Waits)
-		t.Log("successor brief still lists dependency", strings.Contains(x.Prompt, "need device"))
+		t.Fatal("Engineer restarted before phone signal")
 	}
-	if c, b := p.request(t, "Control", fields{"operationId": "connected", "designId": "list", "generation": 2, "signal": fields{"event": "phone", "detail": "connected"}}); c != 200 {
+	if c, b := p.request(
+		t,
+		"Control",
+		fields{
+			"operationId": "connected",
+			"designId":    "list",
+			"generation":  2,
+			"signal":      fields{"event": "phone", "detail": "connected"},
+		},
+	); c != 200 {
 		t.Fatal(b)
 	}
 	s = p.inspect(t, 0).Design
-	t.Log("wait", s.Waits, "notices", s.Notices)
-	if s.Waits[0].Satisfied && len(s.Notices) == 0 {
-		t.Fatal("signal satisfied but not delivered to active Engineer")
+	if !s.Waits[0].Satisfied || len(s.Invocations) != 4 || s.Changes[0].Engineer == e.Session {
+		t.Fatal("phone signal did not resume exactly one Engineer", s.Waits, s.Changes)
+	}
+	next := p.next(t, "Engineer", "phone")
+	if next.Session != s.Changes[0].Engineer || !strings.Contains(next.Prompt, "connected") {
+		t.Fatal("successor missing phone answer", next.Prompt)
 	}
 }
+
 func TestDeliveryRoutingMissingReady(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
@@ -213,9 +291,7 @@ func TestDeliveryRoutingMissingReady(t *testing.T) {
 	again := p.next(t, "", "summary")
 	again.send(t, fields{"prose": `{"status":"ready","summary":"unstructured"}`})
 	s := p.returned(t, e.Session)
-	t.Log(s.Invocations[1].Fault, s.Invocations[1].Status, s.Reviews)
-	if len(s.Reviews) > 0 {
-		p.next(t, "Reviewer", "candidate")
+	if s.Invocations[1].Fault == "" || s.Invocations[1].Status != "" || len(s.Reviews) > 0 {
 		t.Fatal("review started after engine rejected the return")
 	}
 }

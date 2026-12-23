@@ -349,3 +349,18 @@ results and subscription usage. They are not estimates of tokens or cost.
   Reassess this integrated commit against dc7b904ef on gnomon and independently
   with both reviewers. Remaining cost concern is rewriting growing Design
   metadata, even with long evidence bodies stored separately.
+- 80736064f on gnomon passed preflight, check-changed (310 s), full check
+  (84.8%, 97 package budgets within threshold), seven x86_64 Linux Nix
+  checks. The followed holder resume passed 100 race repetitions on each
+  of dc7b904ef and 80736064f. Earlier isolated exit remains unexplained.
+- Astra ad917b02 on 80736064f rejected conformance and engineering. All
+  ten Routing reproductions failed before fixes (12cffaa4c). Preserve
+  contributions by their own scope during parallel correction. A status
+  has to come from the actual execution, Director prose stays prose.
+  Carry blocked responsibility across retention, let the responsible
+  Engineer see and resolve routed Findings, notify the current Engineer
+  on another defect, preserve grant destinations in history, honor prior
+  Director notices and quote non-text Git paths in the record. All ten
+  passed including retained wake and cross-Change resolution. 35 adjacent
+  integration tests including these nine journeys passed in 111.225 s,
+  plus delivery packages and focused lint. Fable assessment pending.

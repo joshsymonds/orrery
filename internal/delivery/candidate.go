@@ -115,7 +115,7 @@ func (s *state) correct(i *v1.Invocation, m *v1.Correction) error {
 	}
 	ch.Revision = cmp.Or(s.candidate(ch.Candidate).GetRevision(), ch.Revision)
 	ch.Candidate = ""
-	s.assign(ch, "correction "+m.Finding)
+	s.inform(ch, f.Id, "correction")
 	return nil
 }
 
@@ -339,13 +339,13 @@ func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candid
 	if len(k.Constituents) == 1 {
 		return nil
 	}
-	inputs := make([]string, 0, len(k.Constituents)-1)
+	inputs := make([]workspace.Input, 0, len(k.Constituents)-1)
 	for id, rev := range k.Constituents {
 		if id != i.Subject.Id {
 			if rev == "" {
 				return stale("wait for retained work from " + id)
 			}
-			inputs = append(inputs, rev)
+			inputs = append(inputs, workspace.Input{Commit: rev, Owned: s.change(id).Commission.Owned})
 		}
 	}
 	if err := workspace.VerifyAssembly(

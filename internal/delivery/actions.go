@@ -287,6 +287,19 @@ func (s *state) signal(signal *v1.Signal) error {
 	return nil
 }
 
+// Retaining a blocked Change keeps its dependency live without rewriting
+// the generation in which the Engineer returned.
+func (s *state) currentRecipient(i *v1.Invocation) bool {
+	if i.Generation == s.Generation {
+		return true
+	}
+	if i.Role != engineer {
+		return false
+	}
+	ch := s.change(i.Subject.Id)
+	return ch.Generation == s.Generation && ch.Engineer == i.Id && ch.CommissionVersion == i.CommissionVersion
+}
+
 func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 	i := s.invocation(w.Recipient)
 	if w.Satisfied || signal.Event != w.Reason.Event {
@@ -294,7 +307,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 	}
 	w.Satisfied = true
 	w.SignalPosition = int64(len(s.Signals))
-	if i.Generation != s.Generation || !s.responsible(i) {
+	if !s.currentRecipient(i) || !s.responsible(i) {
 		return
 	}
 	switch i.State {
@@ -357,7 +370,12 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 
 func (s *state) acknowledge(recipient, id string) error {
 	for _, n := range s.Notices {
-		if n.Recipient == recipient && n.Id == id {
+		if n.Id != id {
+			continue
+		}
+		// A successor Director receives unresolved notices in its brief.
+		if n.Recipient == recipient || s.invocation(recipient).GetRole() == director &&
+			s.invocation(n.Recipient).GetRole() == director {
 			n.Acknowledged = true
 			return nil
 		}

@@ -268,7 +268,9 @@ func (p *page) findings(v view, changes []string) {
 	var entries []string
 	for _, f := range v.d.GetFindings() {
 		settled := len(f.GetDispositions()) > 0
-		if changes != nil && !v.concerns(f.GetEvidence().GetSubject(), changes) || settled && !reviewing {
+		if changes != nil && !slices.Contains(changes, f.GetCorrectionChange()) &&
+			!v.concerns(f.GetEvidence().GetSubject(), changes) ||
+			settled && !reviewing {
 			continue
 		}
 		text := clip(f.GetEvidence().GetText(), maxExtract)

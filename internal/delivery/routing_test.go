@@ -1,12 +1,13 @@
 package delivery
 
 import (
-	"github.com/joshsymonds/orrery/internal/delivery/workspace"
-	"github.com/joshsymonds/orrery/internal/store"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/delivery/workspace"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func TestDeliveryRoutingGitPath(t *testing.T) {
@@ -31,8 +32,14 @@ func TestDeliveryRoutingGitPath(t *testing.T) {
 			t.Fatal(err, string(b))
 		}
 	}
-	s.recordReturn(ctx, i, store.StepRow{End: "returned", Status: "blocked", Result: `{"status":"blocked","summary":"partial"}`})
-	t.Logf("retained %s paths %q fault %q", i.Revision, i.Paths, i.Fault)
+	s.recordReturn(
+		ctx,
+		i,
+		store.StepRow{End: "returned", Status: "blocked", Result: `{"status":"blocked","summary":"partial"}`},
+	)
+	if i.Revision == "" || len(i.Paths) != 1 || i.Paths[0] != `"report-\xff"` || i.Fault != "" {
+		t.Fatalf("retained %s paths %q fault %q", i.Revision, i.Paths, i.Fault)
+	}
 	if err := f.save(ctx, s); err != nil {
 		t.Fatal(err)
 	}

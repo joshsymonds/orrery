@@ -168,7 +168,10 @@ func (s *scope) read(d *v1.Design) *v1.Design {
 	})
 	out.Reviews = keep(d.Reviews, func(r *v1.Review) bool { return s.subjects[candidateKind][r.Candidate] })
 	out.Releases = keep(d.Releases, func(r *v1.Release) bool { return s.subjects[releaseKind][r.Candidate] })
-	out.Findings = keep(d.Findings, func(f *v1.Finding) bool { return s.sees(f.Evidence.GetSubject()) })
+	out.Findings = keep(d.Findings, func(f *v1.Finding) bool {
+		return s.sees(f.Evidence.GetSubject()) ||
+			s.actor.GetRole() == engineer && f.CorrectionChange == s.actor.GetSubject().GetId()
+	})
 	out.Observations = s.observations(d, out.Findings)
 
 	executions := make(map[string]bool)

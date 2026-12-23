@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
@@ -502,11 +504,22 @@ func (c *Controller) started(ctx context.Context, s *state, i *v1.Invocation, st
 	return nil
 }
 
-func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
-	status, summary, err := brief.Parse(i.Role, row.Result)
-	if i.Role == director && err != nil && (row.End == done || row.End == "returned") {
-		status, summary, err = done, row.Result, nil
+func executionReturn(role string, row store.StepRow) (string, string, error) {
+	if role == director {
+		return row.Status, row.Result, nil
 	}
+	status, summary, err := brief.Parse(role, row.Result)
+	if err != nil {
+		return "", "", fmt.Errorf("read delivery return: %w", err)
+	}
+	if row.Status == "" || status != row.Status {
+		return "", "", errors.New("execution has no matching structured return")
+	}
+	return status, summary, nil
+}
+
+func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
+	status, summary, err := executionReturn(i.Role, row)
 	if err != nil {
 		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
 	} else {
@@ -527,6 +540,17 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		} else {
 			i.Revision = rev.Commit
 			i.Paths = rev.Paths
+			quotePaths(i.Paths)
+		}
+	}
+}
+
+func quotePaths(paths []string) {
+	// Git paths are bytes. Quote non-text names only for the record,
+	// after the ownership check on the original paths.
+	for n, path := range paths {
+		if !utf8.ValidString(path) {
+			paths[n] = strconv.Quote(path)
 		}
 	}
 }
@@ -696,7 +720,7 @@ func (s *state) contribution(ch *v1.Change, revision string) bool {
 		if w.Satisfied || w.Reason.Change != ch.Commission.Id {
 			continue
 		}
-		if i := s.invocation(w.Recipient); i.Generation == s.Generation && s.contributionReady(ch, i) {
+		if i := s.invocation(w.Recipient); s.currentRecipient(i) && s.contributionReady(ch, i) {
 			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}
 			s.Signals = append(s.Signals, reply)
 			s.match(w, reply)

@@ -124,7 +124,7 @@ func (s *state) assign(ch *v1.Change, cause string) {
 	i.CommissionVersion = ch.CommissionVersion
 	prior := s.invocation(ch.Engineer)
 	if prior != nil && prior.CommissionVersion == ch.CommissionVersion &&
-		prior.Generation == s.Generation {
+		s.currentRecipient(prior) {
 		s.transferResponsibility(ch.Engineer, i.Id)
 	}
 	ch.Engineer = i.Id
@@ -507,7 +507,7 @@ func controlDetail(m *v1.ControlRequest) string {
 	case *v1.ControlRequest_Message:
 		return capture.Sanitize(a.Message).Text
 	case *v1.ControlRequest_Grant:
-		return a.Grant.Candidate
+		return fmt.Sprintf("%s %q", a.Grant.Candidate, a.Grant.Destinations)
 	case *v1.ControlRequest_Signal:
 		return a.Signal.Event + " " + a.Signal.Detail
 	default:
@@ -553,10 +553,23 @@ func (s *state) retainChange(a *v1.Accounting) error {
 			fmt.Sprintf("retained for generation %d. Read the amended agreement before acting.", s.Generation),
 		)
 	}
-	if s.invocation(ch.Engineer).State != running {
+	s.retainEngineer(ch)
+	return nil
+}
+
+func (s *state) retainEngineer(ch *v1.Change) {
+	priorEngineer := s.invocation(ch.Engineer)
+	if priorEngineer.State == ended && awaits(priorEngineer) {
+		s.resumeAnswered(priorEngineer)
+		if ch.Engineer != priorEngineer.Id || slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+			return w.Recipient == priorEngineer.Id && !w.Satisfied
+		}) {
+			return
+		}
+	}
+	if priorEngineer.State != running {
 		s.assign(ch, "retained")
 	}
-	return nil
 }
 
 func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
