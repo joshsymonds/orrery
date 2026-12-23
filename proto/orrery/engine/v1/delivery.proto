@@ -1,0 +1,343 @@
+syntax = "proto3";
+package orrery.engine.v1;
+
+// Private controller socket only. Role calls carry the active session header.
+// Mutations are keyed within a Design. Reuse requires identical actor and input.
+service Delivery {
+  rpc Agree(AgreeRequest) returns (AgreeResponse);
+  rpc Control(ControlRequest) returns (ControlResponse);
+  rpc Act(ActRequest) returns (ActResponse);
+  rpc Inspect(InspectRequest) returns (InspectResponse);
+}
+
+message Blueprint {
+  string id = 1;
+  string expected = 2;
+  repeated string references = 3;
+}
+
+message AgreeRequest {
+  string operation_id = 1;
+  string design_id = 2;
+  string intent = 3;
+  string repository = 4;
+  string base = 5;
+  repeated string checks = 6;
+  repeated Blueprint blueprints = 7;
+  bool authorize_work = 8;
+  repeated string destinations = 9;
+  string artifact = 10;
+  int64 expected_generation = 11;
+  string constraints = 12;
+  map<string, string> profiles = 13;
+}
+
+message AgreeResponse {
+  string design_id = 1;
+  int64 generation = 2;
+}
+
+enum ExecutionIntent {
+  EXECUTION_INTENT_UNSPECIFIED = 0;
+  EXECUTION_INTENT_ACTIVE = 1;
+  EXECUTION_INTENT_PAUSED = 2;
+  EXECUTION_INTENT_WITHDRAWN = 3;
+}
+
+message Signal {
+  string event = 1;
+  string detail = 2;
+}
+
+message ControlRequest {
+  string operation_id = 1;
+  string design_id = 2;
+  int64 generation = 3;
+  oneof action {
+    ExecutionIntent execution = 4;
+    Signal signal = 5;
+    string replace_engineer = 6;
+    string retry = 7;
+    string stop = 8;
+  }
+}
+
+message ControlResponse {
+  int64 version = 1;
+}
+
+message Commission {
+  string id = 1;
+  string objective = 2;
+  repeated string blueprints = 3;
+  repeated string owned = 4;
+  string revision = 5;
+  string target = 6;
+}
+
+message Delegate {
+  string id = 1;
+  string title = 2;
+  string brief = 3;
+  repeated string owned = 4;
+  string base = 5;
+}
+
+message Submission {
+  string id = 1;
+  repeated string changes = 2;
+  repeated string inputs = 3;
+  string base = 4;
+}
+
+enum SubjectKind {
+  SUBJECT_KIND_UNSPECIFIED = 0;
+  SUBJECT_KIND_DESIGN = 1;
+  SUBJECT_KIND_CHANGE = 2;
+  SUBJECT_KIND_ASSIGNMENT = 3;
+  SUBJECT_KIND_CANDIDATE = 4;
+  SUBJECT_KIND_RELEASE = 5;
+  SUBJECT_KIND_BLUEPRINT = 6;
+}
+
+message Subject {
+  SubjectKind kind = 1;
+  string id = 2;
+}
+
+message Evidence {
+  string text = 1;
+  repeated string blueprints = 2;
+  repeated string observations = 3;
+  string limitations = 4;
+  Subject subject = 5;
+}
+
+message Disposition {
+  string finding = 1;
+  string explanation = 2;
+  repeated string observations = 3;
+}
+
+message Fulfillment {
+  repeated string releases = 1;
+  repeated string observations = 2;
+  string explanation = 3;
+  string limitations = 4;
+}
+
+message Correction {
+  string change = 1;
+  string finding = 2;
+}
+
+message Capture {
+  repeated string argv = 1;
+  repeated string blueprints = 2;
+  string release = 3;
+  string destination = 4;
+  string revision = 5;
+}
+
+message ActRequest {
+  string operation_id = 1;
+  string design_id = 2;
+  int64 generation = 3;
+  oneof action {
+    Commission commission = 4;
+    Delegate delegate = 5;
+    Submission submit = 6;
+    Evidence observe = 7;
+    Evidence finding = 8;
+    string note = 9;
+    Signal wait = 10;
+    Signal ask = 11;
+    Disposition resolve = 12;
+    Fulfillment fulfill = 13;
+    Correction correct = 14;
+    string publish = 15;
+    Capture capture = 16;
+    Signal answer = 17;
+    string acknowledge = 18;
+  }
+}
+
+message ActResponse {
+  string id = 1;
+  int64 version = 2;
+  Observation observation = 3;
+  Effect effect = 4;
+}
+
+message InspectRequest {
+  string design_id = 1;
+  string part = 2;
+  string id = 3;
+  int64 after_version = 4;
+}
+
+message InspectResponse {
+  Design design = 1;
+  int64 version = 2;
+  string diff = 3;
+  repeated string designs = 4;
+}
+
+message HistoryEntry {
+  string operation_id = 1;
+  string actor = 2;
+  int64 generation = 3;
+  int64 unix_millis = 4;
+  string cause = 5;
+  Subject subject = 6;
+  string detail = 7;
+  int64 version = 8;
+}
+
+message Change {
+  Commission commission = 1;
+  int64 generation = 2;
+  string engineer = 3;
+  string revision = 4;
+  string candidate = 5;
+  string phase = 6;
+  int64 assessed_generation = 7;
+  repeated Condition conditions = 8;
+}
+
+message Condition {
+  string name = 1;
+  optional bool value = 2;
+  Subject subject = 3;
+  int64 generation = 4;
+  string source = 5;
+  int64 unix_millis = 6;
+  string reason = 7;
+}
+
+message Assignment {
+  Delegate brief = 1;
+  string change = 2;
+  string execution = 3;
+  string revision = 4;
+  repeated string paths = 5;
+  string disposition = 6;
+}
+
+message Candidate {
+  Submission submission = 1;
+  string revision = 2;
+  int64 generation = 3;
+  map<string, string> constituents = 4;
+  repeated string checks = 5;
+  string previous = 6;
+}
+
+enum Conclusion {
+  CONCLUSION_UNSPECIFIED = 0;
+  CONCLUSION_ACCEPTED = 1;
+  CONCLUSION_CHANGES_REQUESTED = 2;
+  CONCLUSION_INCONCLUSIVE = 3;
+}
+
+message Review {
+  string candidate = 1;
+  string execution = 2;
+  int64 generation = 3;
+  Conclusion conclusion = 4;
+  repeated string findings = 5;
+}
+
+message Effect {
+  string destination = 1;
+  string digest = 2;
+  bool confirmed = 3;
+  string uncertainty = 4;
+  int64 unix_millis = 5;
+  string operation_id = 6;
+}
+
+message Release {
+  string candidate = 1;
+  repeated string destinations = 2;
+  repeated Effect attempts = 3;
+  bool released = 4;
+  string execution = 5;
+}
+
+message Observation {
+  string id = 1;
+  string actor = 2;
+  int64 generation = 3;
+  int64 unix_millis = 4;
+  string revision = 5;
+  Evidence evidence = 6;
+  string origin = 7;
+  string host = 8;
+  repeated string argv = 9;
+  optional int32 exit_code = 10;
+  bool truncated = 11;
+  bool redacted = 12;
+  repeated string artifacts = 13;
+}
+
+message Finding {
+  string id = 1;
+  string actor = 2;
+  int64 generation = 3;
+  Evidence evidence = 4;
+  repeated Disposition dispositions = 5;
+}
+
+message Invocation {
+  string id = 1;
+  string role = 2;
+  Subject subject = 3;
+  string cause = 4;
+  int64 generation = 5;
+  string base = 6;
+  string workspace = 7;
+  string state = 8;
+  string status = 9;
+  string summary = 10;
+  string revision = 11;
+  repeated string paths = 12;
+  string fault = 13;
+  string profile = 14;
+  string recipient = 15;
+}
+
+message Dependency {
+  Signal reason = 1;
+  string recipient = 2;
+  bool satisfied = 3;
+}
+
+message Notice {
+  string id = 1;
+  string recipient = 2;
+  string source = 3;
+  string cause = 4;
+  string delivered_to = 5;
+  bool acknowledged = 6;
+}
+
+message Design {
+  repeated AgreeRequest agreements = 1;
+  int64 generation = 2;
+  ExecutionIntent execution = 3;
+  repeated Change changes = 4;
+  repeated Assignment assignments = 5;
+  repeated Candidate candidates = 6;
+  repeated Review reviews = 7;
+  repeated Release releases = 8;
+  repeated Observation observations = 9;
+  repeated Finding findings = 10;
+  repeated Invocation invocations = 11;
+  repeated HistoryEntry history = 12;
+  repeated Dependency waits = 13;
+  repeated Signal signals = 14;
+  repeated Notice notices = 15;
+  Fulfillment delivered = 16;
+  string owner = 17;
+}
