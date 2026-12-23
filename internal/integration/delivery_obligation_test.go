@@ -98,7 +98,14 @@ func TestDeliveryObligationFulfillWithRunningOmitted(t *testing.T) {
 		}},
 	}
 	d.act(t, "delivered", "fulfill", decision)
-	wire.finish(t, "blocked", "Stopped")
+	d.finish(t, "done", "Delivered")
+	if s := p.returned(
+		t,
+		d.Session,
+	); s.Invocations[2].State == "running" && s.Invocations[1].State == "ended" &&
+		s.Invocations[2].Id == wire.Session {
+		t.Fatal("omitted work still running after Director ended")
+	}
 	if s := p.returned(t, wire.Session); s.Delivered == nil || len(s.Invocations) != 6 {
 		t.Fatal(s.Invocations)
 	}
