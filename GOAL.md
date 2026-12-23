@@ -123,3 +123,26 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   763f0053a separated check IDs and verified exact origin. All J6 cases and lint passed.
   Integrated candidate submitted for independent review next. Additional adoption race
   investigation in progress. Recheck affected gates and independently reassess after corrections.
+- c79c3c795 gnomon preflight, check-changed including Android and nix flake check on
+  x86_64-linux passed. just check failed in TestReadoptAwaitsLateHolder
+  (the session whose holder answered was not live after reconciliation).
+- Independent reviews on that same commit, Astra 356ca0bac23b7d3f4b8c543d817746d0
+  and Fable c153365b44932a0bfc7ec5b6627bd951, both required changes to conformance and
+  engineering. Astra could read only. Fable also ran local probes. Neither verdict
+  is approval. Reassess after corrections. Apply the owner's reminder to both
+  implementation and review. Reject invented restrictions. Follow the delivery docs.
+- Reds 528f05f3f and 4e864b6f1 covered ended recipients, extra prompts after Delivered,
+  replaced installation, target, routing, retry, generation and dirty evidence.
+  380a761e9 and ef4ad2a06 corrected notices, authority, target and handoff.
+  J6 and J9Decision passed. 998192c72 exposed full reads and duplicate receipts.
+  b33e881da isolated scans, retained committed partial work and linked receipts.
+  a6a783de3 exposed missing decision history and leaked clean worktrees. 6682b79e9
+  preserved past objectives and assessments and removed clean registered worktrees.
+  Focused J1, J4, J7NewBase and delivery unit tests passed. OpenDeliveryIDs selects
+  only IDs. Review evidence on the real PostgreSQL fixture was 1 kB for 40 records.
+- ce9b0b898 integrated index reads and executable verification. J1 and J11 variants
+  passed, including replacement. Rejected the Opus sealing design after 009ad9b8b
+  showed the observed script saw /proc/self/fd/3 and loss of the installation went
+  unreported. e31aad45e observes the actual path and checks both ends of the run.
+  Publication tests passed. A transient swap invisible at both endpoints cannot be
+  ruled out. No change to the owner's installation or production.
