@@ -507,6 +507,7 @@ func roleCalls(t *testing.T) []roleCall {
 		"answer":      `{"event":"q1","detail":"that"}`,
 		"acknowledge": `"n1"`,
 		"assess":      `{"assignment":"a1","explanation":"reuse"}`,
+		"consult":     `"Review signed numbers"`,
 	} {
 		args := `{"operationId":"op-1","designId":"list","generation":2,"` + action + `":` + value + `}`
 		request := &v1.ActRequest{}
