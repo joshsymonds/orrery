@@ -23,7 +23,7 @@ func OrdinaryBrief(
 	previous PreviousAttempt,
 ) string {
 	lines := slices.Concat(
-		assignmentLines(epic, task),
+		assignmentLines(epic, task, failure),
 		taskspec.Lines(task),
 		[]string{"Deliverable: " + task.Deliverable, ownedFilesHeading},
 		bullets(task.Files),

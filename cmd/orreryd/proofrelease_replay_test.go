@@ -154,7 +154,9 @@ func (r *returnedRelease) ask(t *testing.T, during func()) error {
 	t.Helper()
 	review := &releaseReview{stages: &productionStages{}, facts: r.facts}
 	brief, _ := briefOf(t, review, r.spec)
-	brief.Commissioned = true
+	if !brief.Commissioned {
+		t.Fatal("an intervention took correction away from the responsible Engineer")
+	}
 	if r.steps.answer == "" {
 		r.steps.answer = returnAnswer(t, brief.Duties)
 	}
@@ -181,6 +183,7 @@ func newReturnedRelease(t *testing.T) *returnedRelease {
 	t.Helper()
 	facts := newReleaseFacts()
 	facts.attempt.Epic.ID = "c"
+	facts.attempt.Epic.Turns = []store.EpicTurn{{Seq: 1, State: "succeeded"}}
 	withIntegration(t, facts, gateOutputRoster(t, orreryParsimony), candidateGateTail, candidateGateStderr)
 	r := &returnedRelease{
 		facts: facts,

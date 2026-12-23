@@ -402,7 +402,7 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 	}
 	brief = enginehost.ReleaseBrief{
 		Commissioned: solo && attempt.Epic.DirectAssignment() && len(attempt.Epic.Tasks) == 1 &&
-			len(attempt.Epic.Turns) == 0 &&
+			attempt.Epic.Tasks[0].Build.Base == attempt.Epic.Base &&
 			(spec.Candidate == attempt.Epic.StoredBase || now.merge != nil) &&
 			now.selected.Next == 1,
 		Design:        spec.Design,

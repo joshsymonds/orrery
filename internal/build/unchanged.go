@@ -39,6 +39,9 @@ func (u *retainedFailure) failure(task store.ChangeTask) string {
 // failure a done handoff retains at that HEAD.
 func (r *Runner) readHandoff(ctx context.Context, epic store.ChangeRow, view *View) error {
 	view.Head = r.head(ctx, epic, view.Step.Workspace)
+	if retained := workHead(epic, view.Task); retained != view.Task.Build.Base {
+		view.returnedHead = retained
+	}
 	view.Tree = r.tree(ctx, epic, view.Step.Workspace, view.Step.ID)
 	if build := view.Task.Build; build.Refs != "" {
 		moves, err := r.refMoves(ctx, epic, build.Refs, build.Base, view.Head)

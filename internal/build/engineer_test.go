@@ -77,3 +77,147 @@ func (s *correctionStore) CorrectTry(_ context.Context, _ string, _ int64, from,
 	s.ends = append(s.ends, excEnd{from: from, to: to, move: move})
 	return nil
 }
+
+// An intervention between the review and the first corrective checkout can
+// add a turn without changing the assignment or its comparison base.
+func TestCorrectionAfterIntervention(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	task := startTask(setup.base)
+	task.Seq, task.Build.Attempt = 1, 2
+	epic.Turns = []store.EpicTurn{{Seq: 1, State: "succeeded"}}
+	epic.Phase = "correcting"
+	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "retained submission")
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	start, err := r.implementerStart(t.Context(), epic, task, "correction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := buildHead(t, start.Workspace); got != epic.StoredBase || start.Revision != setup.base ||
+		!strings.Contains(start.Prompt, "retained submission "+epic.StoredBase) {
+		t.Errorf("checkout %s, checks against %s, want retained %s against %s",
+			got, start.Revision, epic.StoredBase, setup.base)
+	}
+}
+
+// A successful HEAD check against the agreement alone cannot distinguish
+// a correction from handing back exactly the submission the reviewer refused.
+func TestCorrectionRequiresWork(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	task := startTask(setup.base)
+	task.Seq, task.Build.Attempt = 1, 2
+	epic.Phase = "correcting"
+	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "refused")
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	start, err := r.implementerStart(t.Context(), epic, task, "correction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, changed := range []bool{false, true} {
+		if changed {
+			guardCommitFiles(t, start.Workspace, map[string]string{"thing.go": "package thing\n"})
+		}
+		head := buildHead(t, start.Workspace)
+		step := &store.StepRow{ID: start.ID, Workspace: start.Workspace, End: endDone,
+			Schema: ImplementerSchema, Revision: start.Revision, LoopRound: 1,
+			Checks: []store.StepCheck{{Name: "head", Round: 1, Revision: head, OK: true}}}
+		view := View{Task: task, Step: step}
+		if err := r.readHandoff(t.Context(), epic, &view); err != nil {
+			t.Fatal(err)
+		}
+		action, refused := completionRefusal(view, step)
+		if refused == changed ||
+			refused && (action.Kind != ActFail || action.Park == "" || !strings.Contains(action.Reason, head)) {
+			t.Errorf(
+				"head %s changed=%t refusal=%t action=%s reason=%s",
+				head,
+				changed,
+				refused,
+				action.Kind,
+				action.Reason,
+			)
+		}
+	}
+}
+
+type rerunRecorder struct {
+	startStore
+	next store.TaskBuild
+}
+
+func (s *rerunRecorder) RerunTask(_ context.Context, _ string, _ int64, _, next store.TaskBuild,
+	_ store.TaskVersionInput, _ store.TaskDecision, _ time.Time) error {
+	s.next = next
+	return nil
+}
+
+func (s *rerunRecorder) StartTry(_ context.Context, _ string, _ int64, _, next store.TaskBuild,
+	_ string, _ *store.TaskVersionInput, _ *store.TaskDecision, _ time.Time) error {
+	s.next = next
+	return nil
+}
+
+func TestCorrectionPreservesComparisonThroughRuling(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	epic.Phase = "correcting"
+	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "submission")
+	task := startTask(setup.base)
+	const finding = "Reviewer rejected the extra space before hello."
+	task.Seq, task.Build.Attempt, task.Build.RedRun = 1, 2, "redrun"
+	task.Build.Failure = finding
+	task.Rungs = []store.TaskRung{{
+		Rung: 2, MovedBy: store.MovedByFinding, Step: "review", Cause: finding,
+	}}
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	r.steps = &passSteps{
+		rows: map[string]store.StepRow{"review": {ID: "review", Role: "release-reviewer", End: endDone}},
+	}
+	start, err := r.implementerStart(t.Context(), epic, task, "correction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(start.Prompt, finding) != 1 {
+		t.Errorf("missing or repeated initial finding: %s", start.Prompt)
+	}
+	record := &rerunRecorder{}
+	r.store = record
+	task.Build.Stage = StageOrchestrate
+	view := View{Task: task}
+	act := Action{Next: task.Build, Decision: &store.TaskDecision{}}
+	act.Next.Stage, act.Next.Failure = StageImplement, "Please clarify punctuation."
+	check := func(label string, next store.TaskBuild) {
+		t.Helper()
+		if next.Base != setup.base || next.RedRun != "redrun" || next.Stage != StageImplement {
+			t.Errorf("%s lost original comparison: base=%s red=%s stage=%s", label, next.Base, next.RedRun, next.Stage)
+		}
+		again := task
+		again.Build = next
+		brief := OrdinaryBrief(epic, again, gates.Gate{}, nil, next.Failure, PreviousAttempt{})
+		if strings.Count(brief, finding) != 1 || !strings.Contains(brief, next.Failure) {
+			t.Errorf("%s needs the retained reviewer finding alongside %q", label, next.Failure)
+		}
+	}
+	if !r.decide(t.Context(), epic, view, act) {
+		t.Fatal("could not resume after needs_context")
+	}
+	check("rerun", record.next)
+	task.Rungs[0].Outcome = store.RungFailed
+	act.Next = store.ClimbedBuild(task.Build, 3, "timeout on previous try")
+	if !r.nextTry(t.Context(), epic, view, act) {
+		t.Fatal("could not retry after park")
+	}
+	check("retry", record.next)
+	task.Rungs = append(
+		task.Rungs,
+		store.TaskRung{Rung: 3, MovedBy: store.MovedByFinding, Gate: "quality", Cause: "gate finding"},
+	)
+	check("capture", store.ClimbedBuild(task.Build, 4, "failed a new capture"))
+	if got := buildHead(t, start.Workspace); got != epic.StoredBase {
+		t.Errorf("retained work changed to %s", got)
+	}
+}

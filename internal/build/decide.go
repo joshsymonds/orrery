@@ -608,6 +608,11 @@ func completionRefusal(view View, step *store.StepRow) (Action, bool) {
 			head, view.Task.Build.Base, view.Head)
 		return spend(view, why), true
 	}
+	if head == view.returnedHead {
+		why := "The Engineer returned the refused submission " + head +
+			" unchanged. Resolve the outstanding finding or revise the work before another review."
+		return Action{Kind: ActFail, Reason: why, Park: why}, true
+	}
 	if view.unchanged != nil {
 		return Action{Kind: ActFail, Reason: view.unchanged.failure(view.Task), retained: view.unchanged}, true
 	}

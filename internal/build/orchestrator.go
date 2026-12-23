@@ -1606,6 +1606,11 @@ func resumeWait(view View, next store.TaskBuild) Action {
 // held. Collected proofs are linked directly on the build. Detach those links
 // on a base change, keeping the original runs in the evidence store.
 func onBase(task store.ChangeTask, next store.TaskBuild, base string) store.TaskBuild {
+	// The checkout can advance during a release correction. Its Git base
+	// is the refused submission. The evidence still spans the whole Change.
+	if submissionFinding(task) != "" {
+		return next
+	}
 	collected := next.RedRun != "" || next.ProofRuns != ""
 	snapshot := next.Refs != "" && task.OrdinaryCaptures()
 	if next.Base != base && (collected || snapshot) {
