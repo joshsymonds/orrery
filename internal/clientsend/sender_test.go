@@ -330,14 +330,14 @@ func TestSendSurvivesRestart(t *testing.T) {
 	}
 }
 
-// kindCase names one of the eight kinds, and set sets the body of a message of that kind.
+// kindCase names one of the four kinds, and set sets the body of a message of that kind.
 type kindCase struct {
 	name string
 	set  func(*orreryv1.ClientMessage)
 }
 
-// eightKinds sets the body of a message of each of the eight kinds.
-func eightKinds() []kindCase {
+// fourKinds sets the body of a message of each of the four kinds.
+func fourKinds() []kindCase {
 	return []kindCase{
 		{"say", func(m *orreryv1.ClientMessage) {
 			m.Body = &orreryv1.ClientMessage_Say{Say: &orreryv1.SayRequest{Id: session1, Text: "hello"}}
@@ -357,26 +357,6 @@ func eightKinds() []kindCase {
 				Pane: "%1", Keys: []string{"Enter"}, Host: host1,
 			}}
 		}},
-		{"epic_answer", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_EpicAnswer{EpicAnswer: &orreryv1.EpicsAnswerRequest{
-				EpicId: "e1", Id: "q1", Text: "ok",
-			}}
-		}},
-		{"design_answer", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_DesignAnswer{DesignAnswer: &orreryv1.DesignsAnswerRequest{
-				Design: "d1", Question: 1, Answer: "yes",
-			}}
-		}},
-		{"design_say", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_DesignSay{DesignSay: &orreryv1.DesignsSayRequest{
-				Design: "d1", Question: 1, Words: "hi",
-			}}
-		}},
-		{"contract_answer", func(m *orreryv1.ClientMessage) {
-			m.Body = &orreryv1.ClientMessage_ContractAnswer{ContractAnswer: &orreryv1.ContractsAnswerRequest{
-				Id: "c1", Decision: "d", Answer: "yes",
-			}}
-		}},
 	}
 }
 
@@ -390,7 +370,7 @@ func kindMessage(c kindCase, id string, seq int64) *orreryv1.ClientMessage {
 func TestSendDedupesByID(t *testing.T) {
 	e := newEnv()
 	s := e.sender(t)
-	for i, c := range eightKinds() {
+	for i, c := range fourKinds() {
 		id := fmt.Sprintf("m-%d", i)
 		e.carrier.SetOutcome(id, clientsend.Outcome{State: orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED})
 		msg := kindMessage(c, id, int64(i+1))
@@ -412,7 +392,7 @@ func TestSendDedupesByID(t *testing.T) {
 	if err := restarted.Start(t.Context()); err != nil {
 		t.Fatalf("Start after the restart = %v", err)
 	}
-	for i, c := range eightKinds() {
+	for i, c := range fourKinds() {
 		id := fmt.Sprintf("m-%d", i)
 		again := send(t, restarted, aliceOn(devA), kindMessage(c, id, int64(i+1)))
 		if again.GetState() != orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED {

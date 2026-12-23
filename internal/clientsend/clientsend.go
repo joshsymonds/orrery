@@ -28,14 +28,6 @@ const (
 	KindSendText Kind = "send_text"
 	// KindSendKeys is keys sent to a pane, as the Panes service's SendKeys takes it.
 	KindSendKeys Kind = "send_keys"
-	// KindEpicAnswer is an epic answer, as the Epics service's Answer takes it.
-	KindEpicAnswer Kind = "epic_answer"
-	// KindDesignAnswer is a design answer, as the Designs service's Answer takes it.
-	KindDesignAnswer Kind = "design_answer"
-	// KindDesignSay is a design say, as the Designs service's Say takes it.
-	KindDesignSay Kind = "design_say"
-	// KindContractAnswer is a contract answer, as the Contracts service's Answer takes it.
-	KindContractAnswer Kind = "contract_answer"
 )
 
 // errNoBody is the error for a message whose body oneof sets no field.
@@ -58,14 +50,6 @@ func bodyOf(msg *orreryv1.ClientMessage) (Kind, string, error) {
 		return KindSendText, "pane:" + body.SendText.GetHost() + "/" + body.SendText.GetPane(), nil
 	case *orreryv1.ClientMessage_SendKeys:
 		return KindSendKeys, "pane:" + body.SendKeys.GetHost() + "/" + body.SendKeys.GetPane(), nil
-	case *orreryv1.ClientMessage_EpicAnswer:
-		return KindEpicAnswer, "epic:" + body.EpicAnswer.GetEpicId(), nil
-	case *orreryv1.ClientMessage_DesignAnswer:
-		return KindDesignAnswer, "design:" + body.DesignAnswer.GetDesign(), nil
-	case *orreryv1.ClientMessage_DesignSay:
-		return KindDesignSay, "design:" + body.DesignSay.GetDesign(), nil
-	case *orreryv1.ClientMessage_ContractAnswer:
-		return KindContractAnswer, "contract:" + body.ContractAnswer.GetId(), nil
 	default:
 		return "", "", errNoBody
 	}
@@ -78,19 +62,18 @@ func KindOf(msg *orreryv1.ClientMessage) (Kind, error) {
 	return kind, err
 }
 
-// TargetOf returns the target message is about: session:<id> for a say and an answer, pane:<host>/<pane> for a send
-// text and send keys, epic:<epic_id> for an epic answer, design:<design> for a design answer and a design say, and
-// contract:<id> for a contract answer. It is an error for a message with no body.
+// TargetOf returns the target message is about: session:<id> for a say and an answer, and pane:<host>/<pane> for a
+// send text and send keys. It is an error for a message with no body.
 func TargetOf(msg *orreryv1.ClientMessage) (string, error) {
 	_, target, err := bodyOf(msg)
 	return target, err
 }
 
-// Repeatable reports whether a message of kind may be carried out again: true for a say, a send text, a send keys and
-// an epic answer, whose paths dedupe by the message's id.
+// Repeatable reports whether a message of kind may be carried out again: true for a say, a send text and send
+// keys, whose paths dedupe by the message's id.
 func Repeatable(kind Kind) bool {
 	switch kind {
-	case KindSay, KindSendText, KindSendKeys, KindEpicAnswer:
+	case KindSay, KindSendText, KindSendKeys:
 		return true
 	default:
 		return false

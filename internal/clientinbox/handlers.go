@@ -69,8 +69,8 @@ type parts struct {
 	ackConversations AckConversations
 }
 
-// Handlers holds the parts of the client inbox's Devices and Inbox services. Each contract fills the parts it builds. A
-// call whose part is not set answers connect.CodeUnimplemented. Handlers is safe for concurrent use.
+// Handlers holds the parts of the client inbox's Devices and Inbox services. A call whose part is not set
+// answers connect.CodeUnimplemented. Handlers is safe for concurrent use.
 type Handlers struct {
 	mu sync.Mutex
 	p  parts
