@@ -324,6 +324,7 @@ func TestHeldRole(t *testing.T) {
 		{"omitted session", itself, "", http.StatusForbidden},
 		{"omitted session from a tool", subprocess, "", http.StatusForbidden},
 		{"omitted session from an orphan", orphan, "", http.StatusForbidden},
+		{"omitted session from a daemon", daemon, "", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := role.ask(t, tc.from, tc.claim)
@@ -342,6 +343,30 @@ func TestOwner(t *testing.T) {
 	startProvider(t, dir, "role", sock)
 	want(t, askOwner(t, sock, ""), http.StatusOK)
 	want(t, askOwner(t, sock, "role"), http.StatusForbidden)
+}
+
+// An orrery session's processes inherit the marker that names it. It is evidence against an owner wherever the process
+// has gone since, unless the controller itself runs in that session, as one under test can.
+func TestInheritedMarker(t *testing.T) {
+	t.Setenv(protocol.EnvSession, "outer")
+	sock := startController(t, t.TempDir())
+	for _, tc := range []struct {
+		name, session string
+		status        int
+	}{
+		{"unmarked", "", http.StatusOK},
+		{"session of the controller itself", "outer", http.StatusOK},
+		{"another session", "ended", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(protocol.EnvSession, tc.session)
+			got, err := askFromSubprocess(sock, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want(t, got, tc.status)
+		})
+	}
 }
 
 func TestControllerCommand(t *testing.T) {

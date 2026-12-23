@@ -1,8 +1,15 @@
 // Package peer authenticates the local process behind a delivery call on the controller's private socket. The kernel
 // names the process, and the records of the session holders say whose it is. A session header is only a claim.
 //
-// It separates roles from the owner and from each other. It is no boundary against a process of the controller's user
-// that sets out to deceive it: such a process can write the holders' records, or have another service start a command.
+// It separates roles from the owner and from each other. A process that has outlived its parent has lost the line that
+// says who started it. Its scope names its session where holders run in scopes. Elsewhere it is refused as the owner
+// when it carries a session's marker, or when it could be an orphan of the controller or of a running session.
+//
+// It is no boundary against a process of the controller's user that sets out to deceive it. Such a process can write the
+// holders' records, or have another service start a command. Without scopes, a daemon that drops the marker also passes
+// once it has left its control group. So does one whose session has ended, if a node or an earlier controller started
+// it, and one that an ancestor of the controller in its own control group adopted, if it kept the controller's kernel
+// session.
 package peer
 
 import (
@@ -18,12 +25,14 @@ import (
 
 // Refusals name no path, process or session, since the caller reads them.
 var (
-	errNoPeer     = errors.New("delivery needs a connection from a local process to the controller's private socket")
-	errUser       = errors.New("delivery serves only the controller's own user")
-	errEnded      = errors.New("the calling process or a parent of it ended or changed; call again from a running one")
-	errStateDir   = errors.New("delivery has no absolute state directory to find sessions in")
-	errClaim      = errors.New("the claimed session does not run this process; call from the session itself")
-	errHeld       = errors.New("this process runs in a session; name that session, or call from the owner's own shell")
+	errNoPeer   = errors.New("delivery needs a connection from a local process to the controller's private socket")
+	errUser     = errors.New("delivery serves only the controller's own user")
+	errEnded    = errors.New("the calling process or a parent of it ended or changed; call again from a running one")
+	errStateDir = errors.New("delivery has no absolute state directory to find sessions in")
+	errClaim    = errors.New("the claimed session does not run this process; call from the session itself")
+	errHeld     = errors.New("this process runs in a session; name that session, or call from the owner's own shell")
+	errDetached = errors.New("this process could be one that a session left running, so it cannot act as the owner; " +
+		"call from a login shell, or a terminal opened outside the controller's service and login")
 	errController = errors.New("the controller started this process, so it cannot act as the owner")
 	errRecords    = errors.New("cannot read the running sessions, so this process cannot be told from one of them")
 )
@@ -57,7 +66,7 @@ func ConnContext(ctx context.Context, conn net.Conn) context.Context {
 // Authorize reports whether the process that ConnContext recorded may act as claimedSession, or as the owner when that
 // is empty. stateDir is the controller's absolute state directory, whose holders subdirectory its sessions run from. A
 // role must descend from the child that the holder of its session recorded. The owner must descend from neither this
-// controller nor a session.
+// controller nor a session, and must not be a process that could have done so before its parent ended.
 func Authorize(ctx context.Context, stateDir, claimedSession string) error {
 	from, ok := ctx.Value(callerKey{}).(caller)
 	switch {
@@ -68,12 +77,11 @@ func Authorize(ctx context.Context, stateDir, claimedSession string) error {
 	case !filepath.IsAbs(stateDir):
 		return errStateDir
 	}
-	// The lineage is read after the scope: it checks that the pid was still the caller's when the scope was read.
-	scope, err := foreignScope(from.pid)
+	line, err := lineage(from)
 	if err != nil {
 		return err
 	}
-	line, err := lineage(from)
+	scope, err := foreignScope(line[0])
 	if err != nil {
 		return err
 	}
@@ -103,10 +111,24 @@ func authorizeOwner(ctx context.Context, holders, scope string, line []process) 
 	if scope != "" {
 		return errHeld
 	}
-	for _, p := range line {
-		if p.pid == os.Getpid() {
-			return errController
-		}
+	self, err := inspect(os.Getpid())
+	if err != nil {
+		return err
+	}
+	if descends(line, self.pid, self.start) {
+		return errController
+	}
+	own, err := lineage(caller{pid: self.pid, start: self.start})
+	if err != nil {
+		return err
+	}
+	if held, markErr := marked(line, own); markErr != nil {
+		return markErr
+	} else if held {
+		return errHeld
+	}
+	if detached(line, own) {
+		return errDetached
 	}
 	entries, err := os.ReadDir(holders)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -149,6 +171,31 @@ func independent(dir string, line []process) error {
 		}
 		if running, runErr := holder.Running(pids.Child, pids.ChildStart); runErr != nil || running {
 			return errHeld
+		}
+	}
+	return unadopted(pids, line)
+}
+
+// unadopted refuses a line that could be an orphan's of the session pids records. A node starts sessions too, so their
+// lines and control groups need not be the controller's.
+func unadopted(pids holder.Pids, line []process) error {
+	for _, root := range []caller{
+		{pid: pids.Holder, start: pids.HolderStart},
+		{pid: pids.Child, start: pids.ChildStart}, // outlives a holder that was killed
+	} {
+		running, err := holder.Running(root.pid, root.start)
+		if err != nil {
+			return errRecords
+		}
+		if !running {
+			continue
+		}
+		session, err := lineage(root)
+		if err != nil {
+			return err
+		}
+		if detached(line, session) {
+			return errDetached
 		}
 	}
 	return nil

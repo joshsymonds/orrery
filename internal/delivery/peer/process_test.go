@@ -90,3 +90,32 @@ func TestScopeDecides(t *testing.T) {
 		t.Errorf("owner in no scope: %v", err)
 	}
 }
+
+// A node starts sessions outside the controller's line and control group, so an orphan is also held against each
+// running session. A process older than the session, or one beside a session that has ended, is not its orphan.
+func TestOrphanOfAnotherLauncher(t *testing.T) {
+	_, line := self(t)
+	session, first := line[0], line[len(line)-1]
+	orphan := process{pid: -1, session: -1, parent: first.pid, cgroup: session.cgroup, ticks: session.ticks}
+	older := orphan
+	older.ticks--
+	for _, tc := range []struct {
+		name string
+		pids holder.Pids
+		from process
+		want error
+	}{
+		{"running holder", holder.Pids{Holder: session.pid, HolderStart: session.start}, orphan, errDetached},
+		{"child of a killed holder", holder.Pids{Child: session.pid, ChildStart: session.start}, orphan, errDetached},
+		{"older than the session", holder.Pids{Holder: session.pid, HolderStart: session.start}, older, nil},
+		{"ended session", holder.Pids{Holder: session.pid, HolderStart: "1"}, orphan, nil},
+	} {
+		dir := t.TempDir()
+		if err := holder.WritePids(filepath.Join(dir, holder.PidsName), tc.pids); err != nil {
+			t.Fatal(err)
+		}
+		if err := independent(dir, []process{tc.from, first}); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}
