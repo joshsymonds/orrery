@@ -185,7 +185,46 @@ print("observed")
 		t.Fatalf("capture %v: %v", result, failure)
 	}
 	current, loadErr := c.load(t.Context(), id)
+	if loadErr == nil && strings.Contains(string(current.record.Operations["sample"].Response), "observed") {
+		t.Error("capture body duplicated in receipt")
+	}
 	if loadErr != nil || current.Execution != paused || len(current.Observations) != 1 {
 		t.Fatalf("capture lost concurrent decision: %v, %v", current, loadErr)
+	}
+}
+
+// A record this binary cannot decode must not prevent unrelated recovery.
+// Use two corrupt records so both attempts are observable without a model.
+func TestRecoveryIsolatesDesignFailures(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private")
+	storetest.Seed(t, file)
+	option, counter := storetest.Counting()
+	db, err := store.Open(t.Context(), file, option)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	c := New(db, nil, dir, "local", slog.Default())
+	ids := []string{"a", "b"}
+	for _, id := range ids {
+		if failure := db.SaveDelivery(
+			t.Context(),
+			store.DeliveryRecord{ID: id, Version: 1, Data: []byte{0xff}},
+		); failure != nil {
+			t.Fatal(failure)
+		}
+	}
+	failure := c.scan(t.Context())
+	c.Wait()
+	if reads := counter.Reads("GetDelivery"); reads != len(ids) {
+		t.Errorf("visited %d of %d after error %v", reads, len(ids), failure)
+	}
+	if reads := counter.Reads("ListOpenDeliveries"); reads != 0 {
+		t.Errorf("fetched all Design bodies %d times", reads)
 	}
 }
