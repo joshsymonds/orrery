@@ -26,24 +26,18 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// waitCall is one Wait the daemon received, with the timeout it converted from seconds.
-type waitCall struct {
-	ids     []string
-	timeout time.Duration
-}
-
-// fakeSteps answers the step commands with the configured values and records each call.
+// fakeSteps answers the step commands with the configured values and records each call. Every other command is the
+// embedded StepCommands', which the tools never reach.
 type fakeSteps struct {
+	enginehost.StepCommands
+
 	mu       sync.Mutex
 	starts   []enginehost.StepStart
 	stops    []string
 	statuses []string
-	waits    []waitCall
 	resumes  []string
 	startID  string
 	row      store.StepRow
-	ended    *store.StepRow
-	rows     []store.StepRow
 	err      error
 }
 
@@ -68,40 +62,9 @@ func (f *fakeSteps) Status(_ context.Context, id string) (store.StepRow, error) 
 	return f.row, f.err
 }
 
-func (f *fakeSteps) Wait(
-	_ context.Context,
-	ids []string,
-	timeout time.Duration,
-) (*store.StepRow, []store.StepRow, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.waits = append(f.waits, waitCall{ids: slices.Clone(ids), timeout: timeout})
-	return f.ended, f.rows, f.err
-}
-
-func (f *fakeSteps) List(context.Context, string, string) ([]store.StepRow, error) {
-	return nil, errors.New("stepmcp test: List is not expected")
-}
-
-func (f *fakeSteps) Listings(context.Context, string, string) ([]store.StepListing, error) {
-	return nil, errors.New("stepmcp test: Listings is not expected")
-}
-
-func (f *fakeSteps) RunningListings(context.Context, string, string) ([]store.StepListing, map[string]int, error) {
-	return nil, nil, errors.New("stepmcp test: RunningListings is not expected")
-}
-
-func (f *fakeSteps) Hold(context.Context, string) error {
-	return errors.New("stepmcp test: Hold is not expected")
-}
-
 // Held is called by Status to report the row, and the row is not held.
 func (f *fakeSteps) Held(string) bool {
 	return false
-}
-
-func (f *fakeSteps) Nudge(context.Context, string, string) error {
-	return errors.New("stepmcp test: Nudge is not expected")
 }
 
 func (f *fakeSteps) Resume(_ context.Context, id string) error {
@@ -116,7 +79,6 @@ type fakeCalls struct {
 	starts   []enginehost.StepStart
 	stops    []string
 	statuses []string
-	waits    []waitCall
 	resumes  []string
 }
 
@@ -127,7 +89,6 @@ func (f *fakeSteps) calls() fakeCalls {
 		starts:   slices.Clone(f.starts),
 		stops:    slices.Clone(f.stops),
 		statuses: slices.Clone(f.statuses),
-		waits:    slices.Clone(f.waits),
 		resumes:  slices.Clone(f.resumes),
 	}
 }
@@ -147,10 +108,9 @@ func fullRow() store.StepRow {
 		Started:   time.Unix(1700000000, 0),
 		Checks: []store.StepCheck{
 			{
-				Round: 1, Name: "gate", OK: false, Detail: "exit 1", Stdout: "red\n", Stderr: "err-tail\n",
-				Log: "/state/gates/logs/s1/round-1.log",
+				Round: 1, Name: "schema", OK: false, Detail: "missing status", Stdout: "red\n", Stderr: "err-tail\n",
 			},
-			{Round: 2, Name: "gate", OK: true, Detail: "", Stdout: "green\n"},
+			{Round: 2, Name: "schema", OK: true, Detail: "", Stdout: "green\n"},
 		},
 		Result: "all good",
 		Status: "pass",
@@ -207,7 +167,7 @@ func startDaemonWithEnv(
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- enginehost.Serve(ctx, ln, nil, steps, nil, nil, nil, nil, nil, nil, nil) }()
+	go func() { done <- enginehost.ServeWith(ctx, ln, enginehost.ServeConfig{Steps: steps}) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -236,22 +196,10 @@ type peer struct {
 	nextRequest int
 }
 
-// newPeer serves an MCP server built over steps and epics and completes the handshake.
-func newPeer(t *testing.T, steps enginev1connect.StepsClient, epics enginev1connect.EpicsClient) *peer {
+// newPeer serves an MCP server built over steps and completes the handshake.
+func newPeer(t *testing.T, steps enginev1connect.StepsClient, opts ...Option) *peer {
 	t.Helper()
-	return newPeerWithEvidence(t, steps, epics, nil)
-}
-
-// newPeerWithEvidence serves an MCP server built over steps, epics and evidence and completes the handshake.
-func newPeerWithEvidence(
-	t *testing.T,
-	steps enginev1connect.StepsClient,
-	epics enginev1connect.EpicsClient,
-	evidence enginev1connect.EvidenceClient,
-	opts ...Option,
-) *peer {
-	t.Helper()
-	server, err := NewServer(steps, epics, nil, evidence, opts...)
+	server, err := NewServer(steps, opts...)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
@@ -343,8 +291,8 @@ func decodeObject(t *testing.T, text string) map[string]any {
 	return object
 }
 
-func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
-	p := newPeerWithEvidence(t, startDaemon(t, &fakeSteps{}), &fakeEpics{}, &fakeEvidence{})
+func TestToolsListNamesEveryStepAndCronTool(t *testing.T) {
+	p := newPeer(t, startDaemon(t, &fakeSteps{}))
 
 	reply := p.call("tools/list", map[string]any{})
 	var listed struct {
@@ -368,75 +316,9 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		}
 	}
 	want := []string{
-		"change_amend",
-		"change_answer",
-		"change_close",
-		"change_create",
-		"change_escalate",
-		"change_follow",
-		"change_get",
-		"change_kick",
-		"change_list",
-		"change_pause",
-		"change_release",
-		"change_resume",
-		"change_retry",
-		"change_shipping",
-		"change_steer",
-		"change_stop",
-		"change_take_main",
-		"change_upgrade_proof",
-		"command_metrics",
-		"command_result", "command_start", "command_wait",
-		"contract_accept",
-		"contract_draft",
-		"contract_get",
-		"contract_keep",
-		"contract_list",
-		"contract_propose",
-		"contract_propose_working",
-		"contract_reopen",
-		"contract_revise",
-		"contract_row",
-		"contract_set_aside",
-		"contract_strike",
 		"cron_delete",
 		"cron_list",
-		"design_answer",
-		"design_approach",
-		"design_ask",
-		"design_choose",
-		"design_create",
-		"design_delegate",
-		"design_dispose",
-		"design_get",
-		"design_guide",
-		"design_idea",
-		"design_list",
-		"design_order",
-		"design_reply",
-		"design_reproduce",
-		"design_research",
-		"design_stage",
-		"design_steelman",
-		"evidence_attach",
-		"evidence_capture",
-		"evidence_captures",
-		"evidence_get",
-		"evidence_leave",
-		"evidence_list",
-		"evidence_run",
-		"failure_get",
-		"failure_list",
-		"failure_set",
-		"fleet_receipt_get",
-		"machine_history",
-		"machine_now",
 		"model_list",
-		"plan_decide",
-		"plan_get",
-		"proof_get",
-		"run_estimates",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -444,7 +326,6 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 		"step_start",
 		"step_status",
 		"step_stop",
-		"warden_board",
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, want) {
@@ -454,7 +335,7 @@ func TestToolsListNamesEveryStepEpicEvidenceAndContractTool(t *testing.T) {
 
 func TestStepStartSubscriptionWorkers(t *testing.T) {
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 	t.Setenv("ORRERY_MODEL_CATALOG", `{"antigravity":[{"id":"gemini-4-neon-low"}],"muse":[{"id":"muse-ember-1.1"}]}`)
 	catalog := p.tool("model_list", `{}`)
 	if catalog.isError || !strings.Contains(catalog.text, "gemini-4-neon-low") ||
@@ -492,7 +373,7 @@ func TestStepStartSubscriptionWorkers(t *testing.T) {
 
 func TestStepStartDeliversEveryFieldAndReturnsID(t *testing.T) {
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	outcome := p.tool("step_start", `{
 		"agent": "reviewer",
@@ -503,10 +384,8 @@ func TestStepStartDeliversEveryFieldAndReturnsID(t *testing.T) {
 		"doneValue": "pass",
 		"readOnly": true,
 		"ownedPaths": ["a.go", "b/c.go"],
-		"gateName": "lint",
-		"gatesFile": "/repo/gates.toml",
-		"epic": "repo-1/epic-one",
-		"task": "task-two"
+		"purpose": "Check the change.",
+		"host": "synthetic-host-a"
 	}`)
 
 	if outcome.isError {
@@ -524,82 +403,18 @@ func TestStepStartDeliversEveryFieldAndReturnsID(t *testing.T) {
 		Revision:  "abc123",
 		ReadOnly:  true,
 		Owned:     []string{"a.go", "b/c.go"},
-		GateName:  "lint",
-		GatesFile: "/repo/gates.toml",
 		DoneValue: "pass",
-		Epic:      "repo-1/epic-one",
-		Task:      "task-two",
-		Caller:    store.EpicCaller{Session: daemonSession},
+		Purpose:   "Check the change.",
+		Host:      "synthetic-host-a",
+		Caller:    store.Caller{Session: daemonSession},
 	}}
 	if got := fake.calls().starts; !reflect.DeepEqual(got, want) {
 		t.Fatalf("step_start reached the daemon as %+v, want %+v", got, want)
 	}
 }
 
-func TestStepStartWithoutLabelsReachesTheDaemonUnlabelled(t *testing.T) {
-	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemon(t, fake), nil)
-
-	outcome := p.tool("step_start", `{
-		"agent": "reviewer",
-		"prompt": "check the change",
-		"workspace": "/work",
-		"schema": {"type":"object"}
-	}`)
-
-	if outcome.isError {
-		t.Fatalf("step_start reported an error: %s", outcome.text)
-	}
-	starts := fake.calls().starts
-	if len(starts) != 1 {
-		t.Fatalf("step_start reached the daemon %d times, want once", len(starts))
-	}
-	if starts[0].Epic != "" || starts[0].Task != "" {
-		t.Fatalf("unlabelled step_start reached the daemon with epic %q and task %q, want both empty",
-			starts[0].Epic, starts[0].Task)
-	}
-}
-
-func TestStepStartSchemaListsLabelsAsOptionalStrings(t *testing.T) {
-	p := newPeer(t, startDaemon(t, &fakeSteps{}), nil)
-
-	reply := p.call("tools/list", map[string]any{})
-	var listed struct {
-		Tools []struct {
-			Name        string `json:"name"`
-			InputSchema struct {
-				Properties map[string]struct {
-					Type string `json:"type"`
-				} `json:"properties"`
-				Required []string `json:"required"`
-			} `json:"inputSchema"`
-		} `json:"tools"`
-	}
-	if err := json.Unmarshal(reply.Result, &listed); err != nil {
-		t.Fatalf("decode tools/list: %v", err)
-	}
-	found := false
-	for _, tool := range listed.Tools {
-		if tool.Name != "step_start" {
-			continue
-		}
-		found = true
-		for _, field := range []string{"epic", "task"} {
-			if got := tool.InputSchema.Properties[field].Type; got != "string" {
-				t.Errorf("step_start %s type = %q, want string", field, got)
-			}
-			if slices.Contains(tool.InputSchema.Required, field) {
-				t.Errorf("step_start schema requires %s, want it optional", field)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("tools/list has no step_start tool")
-	}
-}
-
 func TestStepStartRequiresOnlyPromptAndWorkspace(t *testing.T) {
-	p := newPeer(t, startDaemon(t, &fakeSteps{}), nil)
+	p := newPeer(t, startDaemon(t, &fakeSteps{}))
 
 	reply := p.call("tools/list", map[string]any{})
 	var listed struct {
@@ -636,13 +451,11 @@ func TestStepStartRequiresOnlyPromptAndWorkspace(t *testing.T) {
 
 func TestStepStartWithoutAgentAndSchemaReachesTheDaemon(t *testing.T) {
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	outcome := p.tool("step_start", `{
 		"prompt": "check the change",
-		"workspace": "/work",
-		"gateName": "lint",
-		"gatesFile": "/repo/gates.toml"
+		"workspace": "/work"
 	}`)
 
 	if outcome.isError {
@@ -655,9 +468,7 @@ func TestStepStartWithoutAgentAndSchemaReachesTheDaemon(t *testing.T) {
 	want := []enginehost.StepStart{{
 		Prompt:    "check the change",
 		Workspace: "/work",
-		GateName:  "lint",
-		GatesFile: "/repo/gates.toml",
-		Caller:    store.EpicCaller{Session: daemonSession},
+		Caller:    store.Caller{Session: daemonSession},
 	}}
 	if got := fake.calls().starts; !reflect.DeepEqual(got, want) {
 		t.Fatalf("step_start reached the daemon as %+v, want %+v", got, want)
@@ -665,15 +476,15 @@ func TestStepStartWithoutAgentAndSchemaReachesTheDaemon(t *testing.T) {
 }
 
 func TestStepStartRefusedByDaemonReadsAsCodeAndMessage(t *testing.T) {
-	fake := &fakeSteps{err: fmt.Errorf("%w: gate lint is not declared", enginehost.ErrBadGate)}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	fake := &fakeSteps{err: fmt.Errorf("%w: /work is not a directory", enginehost.ErrBadDir)}
+	p := newPeer(t, startDaemon(t, fake))
 
-	outcome := p.tool("step_start", `{"prompt":"check the change","workspace":"/work","gateName":"lint"}`)
+	outcome := p.tool("step_start", `{"prompt":"check the change","workspace":"/work"}`)
 
 	if !outcome.isError {
 		t.Fatalf("step_start returned %q without isError", outcome.text)
 	}
-	want := "invalid_argument: step gate is refused: gate lint is not declared"
+	want := "invalid_argument: " + fake.err.Error()
 	if outcome.text != want {
 		t.Fatalf("step_start error text = %q, want %q", outcome.text, want)
 	}
@@ -681,7 +492,7 @@ func TestStepStartRefusedByDaemonReadsAsCodeAndMessage(t *testing.T) {
 
 func TestStepStatusAndStopReachTheDaemonByID(t *testing.T) {
 	fake := &fakeSteps{row: fullRow()}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	status := p.tool("step_status", `{"id":"s1"}`)
 	if status.isError {
@@ -693,9 +504,6 @@ func TestStepStatusAndStopReachTheDaemonByID(t *testing.T) {
 		"end":         "done",
 		"status":      "pass",
 		"stage":       "",
-		"doing":       "",
-		"epic":        "",
-		"task":        "",
 		"started":     float64(1700000000),
 		"ended":       float64(1700000600),
 		"limited":     false,
@@ -703,8 +511,8 @@ func TestStepStatusAndStopReachTheDaemonByID(t *testing.T) {
 		"limitResets": float64(0),
 		"reason":      "returned",
 		"checks": []any{
-			map[string]any{"round": float64(1), "name": "gate", "ok": false},
-			map[string]any{"round": float64(2), "name": "gate", "ok": true},
+			map[string]any{"round": float64(1), "name": "schema", "ok": false},
+			map[string]any{"round": float64(2), "name": "schema", "ok": true},
 		},
 	}
 	if got := decodeObject(t, status.text); !reflect.DeepEqual(got, wantStep) {
@@ -747,7 +555,7 @@ func TestStepStatusShowsWhetherAStepIsLimitedWithItsKindAndReset(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newPeer(t, startDaemon(t, &fakeSteps{row: tc.row}), nil)
+			p := newPeer(t, startDaemon(t, &fakeSteps{row: tc.row}))
 
 			outcome := p.tool("step_status", `{"id":"s1"}`)
 			if outcome.isError {
@@ -765,7 +573,7 @@ func TestStepStatusShowsWhetherAStepIsLimitedWithItsKindAndReset(t *testing.T) {
 
 func TestStepResumeResumesALimitedStepOnce(t *testing.T) {
 	fake := &fakeSteps{}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	outcome := p.tool("step_resume", `{"id":"s1"}`)
 
@@ -807,7 +615,7 @@ func TestDaemonErrorsReadAsCodeAndMessageToolErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newPeer(t, startDaemon(t, &fakeSteps{err: tc.err}), nil)
+			p := newPeer(t, startDaemon(t, &fakeSteps{err: tc.err}))
 
 			outcome := p.tool(tc.tool, tc.args)
 			if !outcome.isError {
@@ -822,7 +630,7 @@ func TestDaemonErrorsReadAsCodeAndMessageToolErrors(t *testing.T) {
 
 func TestBadArgumentsAreToolErrorsAndServerKeepsServing(t *testing.T) {
 	fake := &fakeSteps{row: fullRow()}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	bad := []struct {
 		name string
@@ -861,30 +669,6 @@ func TestBadArgumentsAreToolErrorsAndServerKeepsServing(t *testing.T) {
 			want: `unknown field "bogus"`,
 		},
 		{
-			name: "start gate argv refused by key",
-			tool: "step_start",
-			args: `{"agent":"a","prompt":"p","workspace":"/w","schema":{},"gate":["go","test"]}`,
-			want: `unknown field "gate"`,
-		},
-		{
-			name: "start gate limit refused by key",
-			tool: "step_start",
-			args: `{"agent":"a","prompt":"p","workspace":"/w","schema":{},"gateLimitSeconds":90}`,
-			want: `unknown field "gateLimitSeconds"`,
-		},
-		{
-			name: "start gateName as number",
-			tool: "step_start",
-			args: `{"agent":"a","prompt":"p","workspace":"/w","schema":{},"gateName":7}`,
-			want: "gateName",
-		},
-		{
-			name: "start gatesFile as number",
-			tool: "step_start",
-			args: `{"agent":"a","prompt":"p","workspace":"/w","schema":{},"gatesFile":7}`,
-			want: "gatesFile",
-		},
-		{
 			name: "start readOnly as text",
 			tool: "step_start",
 			args: `{"agent":"a","prompt":"p","workspace":"/w","schema":{},"readOnly":"yes"}`,
@@ -908,7 +692,7 @@ func TestBadArgumentsAreToolErrorsAndServerKeepsServing(t *testing.T) {
 			}
 		})
 	}
-	if got := fake.calls(); len(got.starts)+len(got.stops)+len(got.statuses)+len(got.waits) != 0 {
+	if got := fake.calls(); len(got.starts)+len(got.stops)+len(got.statuses) != 0 {
 		t.Fatalf("bad arguments reached the daemon: %+v", got)
 	}
 
@@ -963,5 +747,3 @@ func TestStepResumeRetriesOnceAfterUnavailable(t *testing.T) {
 		t.Errorf("retry waits = %d, want 1", got)
 	}
 }
-
-func (f *fakeSteps) StopForPause(ctx context.Context, id string) error { return f.Stop(ctx, id) }

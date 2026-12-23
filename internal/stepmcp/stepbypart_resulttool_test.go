@@ -41,7 +41,7 @@ const inventedResult = `{
 // continue from. An unknown field, an unknown item and a call without id are tool errors.
 func TestStepByPartResultTool(t *testing.T) {
 	row := store.StepRow{ID: "s1", Agent: "reviewer", Result: inventedResult}
-	p := newPeer(t, startDaemon(t, resultSteps{row: row}), nil)
+	p := newPeer(t, startDaemon(t, resultSteps{row: row}))
 
 	t.Run("outline lists type and size with no values", func(t *testing.T) {
 		outcome := p.tool("step_result", `{"id":"s1"}`)

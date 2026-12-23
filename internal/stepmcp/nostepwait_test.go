@@ -10,7 +10,7 @@ import (
 // names none either.
 func TestNoStepWaitToolsList(t *testing.T) {
 	t.Parallel()
-	p := newPeerWithEvidence(t, nil, nil, nil)
+	p := newPeer(t, nil)
 	reply := p.call("tools/list", map[string]any{})
 	var listed struct {
 		Tools []listedTool `json:"tools"`

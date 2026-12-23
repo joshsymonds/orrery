@@ -9,32 +9,14 @@ import (
 	"testing"
 )
 
-// stepToolsListFixture is the tools array of the step server's tools/list reply: the twenty-five step tools, each with the
-// Director's description and input schema.
+// stepToolsListFixture is the tools array of the step server's tools/list reply: the step tools, each with the
+// full server's description and input schema.
 const stepToolsListFixture = "testdata/step_tools_list.json"
 
-// stepToolNames returns the twenty-five tools a step session is served, in name order.
+// stepToolNames returns the tools a step session is served, in name order.
 func stepToolNames() []string {
 	return []string{
-		"change_get",
-		"command_metrics",
-		"command_result", "command_start", "command_wait",
-		"evidence_attach",
-		"evidence_capture",
-		"evidence_captures",
-		"evidence_get",
-		"evidence_leave",
-		"evidence_list",
-		"failure_get",
-		"failure_list",
-		"fleet_receipt_get",
-		"machine_history",
-		"machine_now",
 		"model_list",
-		"plan_decide",
-		"plan_get",
-		"proof_get",
-		"run_estimates",
 		"step_check",
 		"step_list",
 		"step_result",
@@ -42,7 +24,6 @@ func stepToolNames() []string {
 		"step_start",
 		"step_status",
 		"step_stop",
-		"warden_board",
 	}
 }
 
@@ -50,7 +31,7 @@ func stepToolNames() []string {
 // schemas and no calls are made.
 func stepServerTable(t *testing.T) *Table {
 	t.Helper()
-	table, err := NewTable(nil, nil, nil, nil)
+	table, err := NewTable(nil)
 	if err != nil {
 		t.Fatalf("NewTable: %v", err)
 	}
@@ -85,8 +66,8 @@ func sortedToolNames(tools []listedTool) []string {
 	return names
 }
 
-// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the twenty-five step
-// tools, that the committed fixture names the same twenty-five, and that each served tool has the fixture's description
+// TestStepMCPServerToolsListEqualsTheFixture checks that the step server's tools/list names exactly the step tools,
+// that the committed fixture names the same ones, and that each served tool has the fixture's description
 // and input schema.
 func TestStepMCPServerToolsListEqualsTheFixture(t *testing.T) {
 	t.Parallel()
@@ -121,29 +102,29 @@ func TestStepMCPServerToolsListEqualsTheFixture(t *testing.T) {
 	}
 }
 
-// TestStepMCPServerToolsMatchTheDirectorsDescriptionsAndSchemas checks that each tool the step server lists has the
-// description and input schema that the Director's server lists for it, both read from live tools/list replies.
-func TestStepMCPServerToolsMatchTheDirectorsDescriptionsAndSchemas(t *testing.T) {
+// TestStepMCPServerToolsMatchTheFullServer checks that each tool the step server lists has the
+// description and input schema that the full server lists for it, both read from live tools/list replies.
+func TestStepMCPServerToolsMatchTheFullServer(t *testing.T) {
 	t.Parallel()
 	table := stepServerTable(t)
-	director := listTools(t, table.Server())
+	full := listTools(t, table.Server())
 	step := listTools(t, table.StepServer())
 
-	byName := make(map[string]listedTool, len(director))
-	for _, tool := range director {
+	byName := make(map[string]listedTool, len(full))
+	for _, tool := range full {
 		byName[tool.Name] = tool
 	}
 	for _, tool := range step {
 		want, ok := byName[tool.Name]
 		if !ok {
-			t.Errorf("the Director's tools/list lacks step tool %s", tool.Name)
+			t.Errorf("the full server's tools/list lacks step tool %s", tool.Name)
 			continue
 		}
 		if tool.Description != want.Description {
-			t.Errorf("tool %s description differs from the Director's", tool.Name)
+			t.Errorf("tool %s description differs from the full server's", tool.Name)
 		}
 		if !reflect.DeepEqual(canonicalSchema(tool.InputSchema), canonicalSchema(want.InputSchema)) {
-			t.Errorf("tool %s input schema differs from the Director's", tool.Name)
+			t.Errorf("tool %s input schema differs from the full server's", tool.Name)
 		}
 	}
 }
@@ -170,17 +151,17 @@ func initializeInstructions(t *testing.T, server *Server) string {
 }
 
 // TestStepMCPServerInstructionsAreItsOwnAndFitTheBound checks that the step server's initialize reply carries
-// instructions that differ from the Director's and are within maxInstructionsBytes, that they name the `orrery tool NAME`
-// form with JSON on stdin, that they say the work a step or capture starts does not poll, and that they name each part a
+// instructions that differ from the full server's and are within maxInstructionsBytes, that they name the `orrery tool NAME`
+// form with JSON on stdin, that they say not to poll, and that they name each part a
 // step reads.
 func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 	t.Parallel()
 	table := stepServerTable(t)
 	step := initializeInstructions(t, table.StepServer())
-	director := initializeInstructions(t, table.Server())
+	full := initializeInstructions(t, table.Server())
 
-	if step == director {
-		t.Error("step instructions equal the Director's instructions")
+	if step == full {
+		t.Error("step instructions equal the full server's instructions")
 	}
 	if n := len(step); n == 0 || n > maxInstructionsBytes {
 		t.Errorf("step instructions are %d bytes, want 1 to %d", n, maxInstructionsBytes)
@@ -198,8 +179,7 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"step_start", "evidence_capture", "step_status", "step_result", "step_check", "step_list", "change_get",
-		"evidence_get", "evidence_list", "plan_get", "plan_decide", "proof_get",
+		"step_start", "step_status", "step_result", "step_check", "step_list",
 	} {
 		if !strings.Contains(step, name) {
 			t.Errorf("step instructions do not name %s", name)
@@ -207,7 +187,7 @@ func TestStepMCPServerInstructionsAreItsOwnAndFitTheBound(t *testing.T) {
 	}
 }
 
-// TestStepMCPServerOversizedFrameEndsSessionWithBoundedMemory checks, for the step server, what the Director's oversized
+// TestStepMCPServerOversizedFrameEndsSessionWithBoundedMemory checks, for the step server, what the full server's oversized
 // line test checks: one inbound line over 1 MiB ends the session with an error, the server answers nothing for it, the
 // server reads no more than 1 MiB of it, and the heap grows by far less than the 8 MiB line would take if it were held
 // whole. It reads process-wide heap statistics, so it does not run in parallel.

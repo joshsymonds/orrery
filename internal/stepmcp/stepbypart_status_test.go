@@ -14,7 +14,7 @@ import (
 
 // TestStepByPartStatusToolIsStateOnly checks that step_status answers a step's state only: the object has exactly the
 // state keys, its reason is the first line cut to 200 runes, each check is its round, name and ok, and no result,
-// workspace, revision, worktree, check detail, check output or log reaches the caller.
+// workspace, revision, worktree, check detail or check output reaches the caller.
 func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 	t.Parallel()
 	row := store.StepRow{
@@ -25,13 +25,9 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 		ReadOnly:  true,
 		Worktree:  "/invented/worktree",
 		LoopStage: "checks",
-		Doing:     "invented-doing",
-		Epic:      "invented-epic",
-		Task:      "invented-task",
 		Checks: []store.StepCheck{{
-			Round: 1, Name: "gate", OK: false,
+			Round: 1, Name: "schema", OK: false,
 			Detail: "invented-detail", Stdout: "invented-stdout", Stderr: "invented-stderr",
-			Log: "/invented/gate.log",
 		}},
 		Result: `{"summary":"invented-result"}`,
 		Status: "fail",
@@ -42,7 +38,7 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 		Ended:   time.Unix(1700000600, 0),
 	}
 	fake := &fakeSteps{row: row}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	outcome := p.tool("step_status", `{"id":"s1"}`)
 	if outcome.isError {
@@ -54,9 +50,6 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 		"end":         "checks_failed",
 		"status":      "fail",
 		"stage":       "checks",
-		"doing":       "invented-doing",
-		"epic":        "invented-epic",
-		"task":        "invented-task",
 		"started":     float64(1700000000),
 		"ended":       float64(1700000600),
 		"limited":     false,
@@ -64,7 +57,7 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 		"limitResets": float64(0),
 		"reason":      strings.Repeat("é", 199) + "…",
 		"checks": []any{
-			map[string]any{"round": float64(1), "name": "gate", "ok": false},
+			map[string]any{"round": float64(1), "name": "schema", "ok": false},
 		},
 	}
 	got := decodeObject(t, outcome.text)
@@ -78,12 +71,12 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 	checks, _ := got["checks"].([]any)
 	for _, item := range checks {
 		check, _ := item.(map[string]any)
-		t.Logf("step_status check = {round:%v name:%v ok:%v}, no detail, stdout, stderr or log",
+		t.Logf("step_status check = {round:%v name:%v ok:%v}, no detail, stdout or stderr",
 			check["round"], check["name"], check["ok"])
 	}
 	for _, leaked := range []string{
 		"invented-result", "invented-workspace", "invented-revision", "invented-worktree",
-		"invented-detail", "invented-stdout", "invented-stderr", "/invented/gate.log", "invented-reason-tail",
+		"invented-detail", "invented-stdout", "invented-stderr", "invented-reason-tail",
 	} {
 		if strings.Contains(outcome.text, leaked) {
 			t.Errorf("step_status carries %q, want the state only: %s", leaked, outcome.text)
@@ -98,7 +91,7 @@ func TestStepByPartStatusToolIsStateOnly(t *testing.T) {
 func TestStepByPartStartResultNamesNext(t *testing.T) {
 	t.Parallel()
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	outcome := p.tool("step_start", `{"prompt":"check the change","workspace":"/work"}`)
 	if outcome.isError {

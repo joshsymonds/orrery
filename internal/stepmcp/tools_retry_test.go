@@ -218,9 +218,9 @@ func startRetryPeer(t *testing.T, handler http.Handler, clock *testClock) *peer 
 // newRetryPeer serves an MCP server built over steps with clock as its retry clock, and completes the handshake.
 func newRetryPeer(t *testing.T, steps enginev1connect.StepsClient, clock *testClock) *peer {
 	t.Helper()
-	server, err := newServer(steps, nil, nil, nil, nil, nil, nil, clock)
+	server, err := NewServer(steps, WithClock(clock))
 	if err != nil {
-		t.Fatalf("newServer: %v", err)
+		t.Fatalf("NewServer: %v", err)
 	}
 	serverInput, clientInput := io.Pipe()
 	outputRead, serverOutput := io.Pipe()

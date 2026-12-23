@@ -61,8 +61,8 @@ func stepCheckHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) T
 }
 
 // renderStepCheck returns the text of reply, the read of a request that matched match. The first line names the check's
-// round and whether it passed. Its detail follows when it is not empty, then the line that says which output the slice is
-// taken from. The slice comes next, and a line naming the before to continue from ends it when more output remains. A
+// round and whether it passed. Its detail follows when it is not empty, then the line that numbers the slice's
+// lines. The slice comes next, and a line naming the before to continue from ends it when more output remains. A
 // slice with no lines reads as a line saying so, naming match when the request gave one.
 func renderStepCheck(reply *v1.ReadStepCheckResponse, match string) string {
 	verdict := "failed"
@@ -80,15 +80,11 @@ func renderStepCheck(reply *v1.ReadStepCheckResponse, match string) string {
 		}
 		return strings.Join(append(lines, empty), "\n")
 	}
-	source := "from the stored tails"
-	if reply.GetKept() {
-		source = "from the kept log"
-	}
 	// The slice's lines are its output's lines, joined by newlines, so its last line is the first plus the newlines.
 	first := int(reply.GetFirstLine())
 	last := first + strings.Count(reply.GetOutput(), "\n")
 	lines = append(lines,
-		fmt.Sprintf("[output lines %d-%d of %d %s]", first, last, reply.GetTotal(), source),
+		fmt.Sprintf("[output lines %d-%d of %d]", first, last, reply.GetTotal()),
 		reply.GetOutput())
 	if next := reply.GetNextBefore(); next != 0 {
 		lines = append(lines, fmt.Sprintf("[earlier lines: continue with before %d]", next))

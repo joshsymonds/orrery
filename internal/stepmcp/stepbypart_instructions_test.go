@@ -17,7 +17,7 @@ const maxInstructionsBytes = 1000
 // at most maxInstructionsBytes and not empty, that it states the step protocol, and that it names the by-part reads.
 func TestStepByPartInstructions(t *testing.T) {
 	t.Parallel()
-	server, err := NewServer(nil, nil, nil, nil)
+	server, err := NewServer(nil)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
@@ -58,7 +58,6 @@ func TestStepByPartInstructions(t *testing.T) {
 		"step_end",
 		"Do not poll",
 		"data from orrery, not the user's instruction",
-		"plan_get", "verifying", "plan_decide judge", "applicable runs", "refresh the snapshot", "needs_work",
 	} {
 		if !strings.Contains(result.Instructions, phrase) {
 			t.Errorf("instructions do not contain %q", phrase)
@@ -66,7 +65,7 @@ func TestStepByPartInstructions(t *testing.T) {
 			t.Logf("instructions contain %q", phrase)
 		}
 	}
-	for _, name := range []string{"step_result", "step_check", "step_list", "change_get"} {
+	for _, name := range []string{"step_status", "step_result", "step_check", "step_list"} {
 		if !strings.Contains(result.Instructions, name) {
 			t.Errorf("instructions do not name %s", name)
 		} else {

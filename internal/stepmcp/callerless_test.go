@@ -10,7 +10,7 @@ import (
 // nothing.
 func TestCallerlessStartMCPRefused(t *testing.T) {
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemonWithEnv(t, fake, func(string) string { return "" }), nil)
+	p := newPeer(t, startDaemonWithEnv(t, fake, func(string) string { return "" }))
 
 	outcome := p.tool("step_start", `{"prompt":"check the change","workspace":"/work"}`)
 

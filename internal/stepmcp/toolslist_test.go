@@ -31,7 +31,7 @@ func TestToolsListMatchesTheBaseFixture(t *testing.T) {
 		t.Fatalf("decode fixture: %v", err)
 	}
 
-	p := newPeerWithEvidence(t, nil, nil, nil)
+	p := newPeer(t, nil)
 	reply := p.call("tools/list", map[string]any{})
 	var listed struct {
 		Tools []listedTool `json:"tools"`

@@ -7,7 +7,7 @@ import "testing"
 func TestStepPurposeStepStartPassesThePurposeItIsGiven(t *testing.T) {
 	t.Parallel()
 	fake := &fakeSteps{startID: "0123456789abcdef0123456789abcdef"}
-	p := newPeer(t, startDaemon(t, fake), nil)
+	p := newPeer(t, startDaemon(t, fake))
 
 	outcome := p.tool("step_start", `{
 		"prompt": "check the change",

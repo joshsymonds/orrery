@@ -116,7 +116,7 @@ func liveHeap() uint64 {
 
 // TestOversizedInboundLineEndsTheSessionWithBoundedMemory runs the oversized-line check on a server with no tools.
 func TestOversizedInboundLineEndsTheSessionWithBoundedMemory(t *testing.T) {
-	server, err := NewServer(nil, nil, nil, nil)
+	server, err := NewServer(nil)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}

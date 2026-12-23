@@ -14,7 +14,7 @@ import (
 )
 
 // callToolSteps is the Steps service of the Table.Call test of step_check. It records each ReadStepCheck request and
-// answers one failed gate check with a slice of three lines.
+// answers one failed schema check with a slice of three lines.
 type callToolSteps struct {
 	enginev1connect.StepsClient
 
@@ -30,7 +30,7 @@ func (s *callToolSteps) ReadStepCheck(
 	defer s.mu.Unlock()
 	s.reads = append(s.reads, req.Msg)
 	return connect.NewResponse(&v1.ReadStepCheckResponse{
-		Name: "gate", Round: 4, Ok: false, Detail: "gate exited 1", FirstLine: 98, Total: 100, Kept: true,
+		Name: "schema", Round: 4, Ok: false, Detail: "missing status", FirstLine: 98, Total: 100,
 		Output: "--- FAIL: TestThing (0.00s)\n    thing_test.go:9: got 2, want 3\nFAIL\texample.test/thing",
 	}), nil
 }
@@ -41,21 +41,21 @@ func TestCallStepToolRunsStepCheck(t *testing.T) {
 	t.Parallel()
 	steps := &callToolSteps{}
 	result, err := newTableForTest(t, steps).Call(t.Context(), "step_check",
-		json.RawMessage(`{"id":"s1","check":"gate","match":"FAIL","lines":3}`))
+		json.RawMessage(`{"id":"s1","check":"schema","match":"FAIL","lines":3}`))
 	if err != nil {
 		t.Fatalf("Table.Call step_check: %v", err)
 	}
 	if result.IsError || len(result.Content) != 1 {
 		t.Fatalf("step_check result = %+v, want one text block and no error", result)
 	}
-	want := "gate round 4: failed\ngate exited 1\n[output lines 98-100 of 100 from the kept log]\n" +
+	want := "schema round 4: failed\nmissing status\n[output lines 98-100 of 100]\n" +
 		"--- FAIL: TestThing (0.00s)\n    thing_test.go:9: got 2, want 3\nFAIL\texample.test/thing"
 	if got := result.Content[0].Text; got != want {
 		t.Errorf("step_check text =\n%s\nwant\n%s", got, want)
 	}
-	if len(steps.reads) != 1 || steps.reads[0].GetId() != "s1" || steps.reads[0].GetCheck() != "gate" ||
+	if len(steps.reads) != 1 || steps.reads[0].GetId() != "s1" || steps.reads[0].GetCheck() != "schema" ||
 		steps.reads[0].GetMatch() != "FAIL" || steps.reads[0].GetLines() != 3 {
-		t.Errorf("ReadStepCheck requests = %v, want one for check gate of s1 matching FAIL, 3 lines", steps.reads)
+		t.Errorf("ReadStepCheck requests = %v, want one for check schema of s1 matching FAIL, 3 lines", steps.reads)
 	}
 
 	_, err = newTableForTest(t, steps).Call(t.Context(), "no_such_tool", json.RawMessage(`{}`))

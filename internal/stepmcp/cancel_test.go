@@ -15,12 +15,10 @@ import (
 
 // heldDaemon is the fake daemon for the cancel tests. Each call it serves reports its key on entered, then holds until
 // release is closed. A call that is released reports its key on finished and returns nil. A call whose context ends
-// first reports its key on ended and returns the context's error. It embeds the three clients, and implements only the
-// calls the tests hold; no test calls the rest.
+// first reports its key on ended and returns the context's error. It embeds the client, and implements only the calls
+// the tests hold; no test calls the rest.
 type heldDaemon struct {
 	enginev1connect.StepsClient
-	enginev1connect.EpicsClient
-	enginev1connect.EvidenceClient
 	entered  chan string
 	finished chan string
 	ended    chan string
@@ -78,158 +76,6 @@ func (d *heldDaemon) ResumeStep(
 		return nil, err
 	}
 	return connect.NewResponse(&v1.ResumeStepResponse{}), nil
-}
-
-func (d *heldDaemon) CreateEpic(
-	ctx context.Context, _ *connect.Request[v1.CreateEpicRequest],
-) (*connect.Response[v1.CreateEpicResponse], error) {
-	if err := d.hold(ctx, "CreateEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.CreateEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) AnswerEpic(
-	ctx context.Context, _ *connect.Request[v1.AnswerEpicRequest],
-) (*connect.Response[v1.AnswerEpicResponse], error) {
-	if err := d.hold(ctx, "AnswerEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.AnswerEpicResponse{}), nil
-}
-
-// GetEpic answers at once: change_answer reads the epic's phase with it after AnswerEpic returns, and no test holds
-// a read.
-func (d *heldDaemon) GetEpic(
-	_ context.Context, _ *connect.Request[v1.GetEpicRequest],
-) (*connect.Response[v1.GetEpicResponse], error) {
-	return connect.NewResponse(&v1.GetEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) PauseEpic(
-	ctx context.Context, _ *connect.Request[v1.PauseEpicRequest],
-) (*connect.Response[v1.PauseEpicResponse], error) {
-	if err := d.hold(ctx, "PauseEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.PauseEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) ResumeEpic(
-	ctx context.Context, _ *connect.Request[v1.ResumeEpicRequest],
-) (*connect.Response[v1.ResumeEpicResponse], error) {
-	if err := d.hold(ctx, "ResumeEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.ResumeEpicResponse{}), nil
-}
-
-func (d *heldDaemon) StopEpic(
-	ctx context.Context, _ *connect.Request[v1.StopEpicRequest],
-) (*connect.Response[v1.StopEpicResponse], error) {
-	if err := d.hold(ctx, "StopEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.StopEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) MoveEpic(
-	ctx context.Context, _ *connect.Request[v1.MoveEpicRequest],
-) (*connect.Response[v1.MoveEpicResponse], error) {
-	if err := d.hold(ctx, "MoveEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.MoveEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) CloseEpic(
-	ctx context.Context, _ *connect.Request[v1.CloseEpicRequest],
-) (*connect.Response[v1.CloseEpicResponse], error) {
-	if err := d.hold(ctx, "CloseEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.CloseEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) AmendEvidence(
-	ctx context.Context, _ *connect.Request[v1.AmendEvidenceRequest],
-) (*connect.Response[v1.AmendEvidenceResponse], error) {
-	if err := d.hold(ctx, "AmendEvidence"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.AmendEvidenceResponse{Amendment: &v1.EpicAmendment{}, Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) RetryEpic(
-	ctx context.Context, _ *connect.Request[v1.RetryEpicRequest],
-) (*connect.Response[v1.RetryEpicResponse], error) {
-	if err := d.hold(ctx, "RetryEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.RetryEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) KickEpic(
-	ctx context.Context, _ *connect.Request[v1.KickEpicRequest],
-) (*connect.Response[v1.KickEpicResponse], error) {
-	if err := d.hold(ctx, "KickEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.KickEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) UpgradeProofEpic(
-	ctx context.Context, _ *connect.Request[v1.UpgradeProofEpicRequest],
-) (*connect.Response[v1.UpgradeProofEpicResponse], error) {
-	if err := d.hold(ctx, "UpgradeProofEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.UpgradeProofEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) TakeMainEpic(
-	ctx context.Context, _ *connect.Request[v1.TakeMainEpicRequest],
-) (*connect.Response[v1.TakeMainEpicResponse], error) {
-	if err := d.hold(ctx, "TakeMainEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.TakeMainEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) EscalateEpic(
-	ctx context.Context, _ *connect.Request[v1.EscalateEpicRequest],
-) (*connect.Response[v1.EscalateEpicResponse], error) {
-	if err := d.hold(ctx, "EscalateEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.EscalateEpicResponse{Question: &v1.EpicQuestion{}}), nil
-}
-
-func (d *heldDaemon) FollowEpics(
-	ctx context.Context, _ *connect.Request[v1.FollowEpicsRequest],
-) (*connect.Response[v1.FollowEpicsResponse], error) {
-	if err := d.hold(ctx, "FollowEpics"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.FollowEpicsResponse{}), nil
-}
-
-func (d *heldDaemon) ReleaseEpic(
-	ctx context.Context, _ *connect.Request[v1.ReleaseEpicRequest],
-) (*connect.Response[v1.ReleaseEpicResponse], error) {
-	if err := d.hold(ctx, "ReleaseEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.ReleaseEpicResponse{Epic: &v1.StoredEpic{}}), nil
-}
-
-func (d *heldDaemon) RunEvidence(
-	ctx context.Context, _ *connect.Request[v1.RunEvidenceRequest],
-) (*connect.Response[v1.RunEvidenceResponse], error) {
-	if err := d.hold(ctx, "RunEvidence"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.RunEvidenceResponse{Run: &v1.EvidenceRun{}}), nil
 }
 
 // clientConn is a go-sdk client connected over pipes to a Serve. Calling cancel ends the serving's context, and closing
@@ -292,7 +138,6 @@ func receive[T any](t *testing.T, ch <-chan T, _ string) T {
 // context: the daemon sees no cancellation, and the call's daemon call finishes once it is released.
 func TestCancelLeavesAMutatingCallRunning(t *testing.T) {
 	t.Parallel()
-	const epicID = "demo-0a1b2c3/epic-login"
 	cases := []struct {
 		tool      string
 		arguments string
@@ -300,33 +145,12 @@ func TestCancelLeavesAMutatingCallRunning(t *testing.T) {
 		{tool: "step_start", arguments: `{"prompt":"p","workspace":"/work/demo"}`},
 		{tool: "step_stop", arguments: `{"id":"step-1"}`},
 		{tool: "step_resume", arguments: `{"id":"step-1"}`},
-		{tool: "change_create", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "change_answer", arguments: `{"changeId":"` + epicID + `","id":"D3","text":"Yes."}`},
-		{tool: "change_pause", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "change_resume", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "change_stop", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "change_retry", arguments: `{"id":"` + epicID + `"}`},
-		{tool: "change_kick", arguments: `{"id":"` + epicID + `","text":"Try again."}`},
-		{tool: "change_upgrade_proof", arguments: `{"id":"` + epicID + `","base":"abc","reason":"adopt"}`},
-		{tool: "change_take_main", arguments: `{"id":"` + epicID + `","reason":"Main moved."}`},
-		{
-			tool: "change_amend",
-			arguments: `{"id":"` + epicID + `","requirement":"R1","item":{"capture":["/bin/true"],"limit":1,` +
-				`"conclusion":"it holds","judge":"j","kind":"capture"}}`,
-		},
-		{tool: "change_escalate", arguments: `{"id":"` + epicID + `","question":"Q2","reason":"Needs the owner."}`},
-		{tool: "change_steer", arguments: `{"id":"` + epicID + `"}`},
-		{
-			tool: "evidence_run",
-			arguments: `{"epic":"` + epicID + `","item":"R1",` +
-				`"revision":"0123456789abcdef0123456789abcdef01234567","phase":"green"}`,
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
 			t.Parallel()
 			daemon := newHeldDaemon()
-			server, err := NewServer(daemon, daemon, nil, daemon)
+			server, err := NewServer(daemon)
 			if err != nil {
 				t.Fatalf("NewServer: %v", err)
 			}
@@ -369,7 +193,7 @@ func TestConnectionEndEndsADetachedCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			daemon := newHeldDaemon()
-			server, err := NewServer(daemon, daemon, nil, daemon)
+			server, err := NewServer(daemon)
 			if err != nil {
 				t.Fatalf("NewServer: %v", err)
 			}
@@ -385,14 +209,4 @@ func TestConnectionEndEndsADetachedCall(t *testing.T) {
 			}
 		})
 	}
-}
-
-func (d *heldDaemon) ShippingEpic(
-	ctx context.Context,
-	_ *connect.Request[v1.ShippingEpicRequest],
-) (*connect.Response[v1.ShippingEpicResponse], error) {
-	if err := d.hold(ctx, "ShippingEpic"); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.ShippingEpicResponse{}), nil
 }

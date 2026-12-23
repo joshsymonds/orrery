@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,7 +21,7 @@ const textContentType = "text"
 var serverInstructions string
 
 // stepInstructions is the text the step server sends as Instructions in its initialize reply. It tells a step session
-// how to read its steps and evidence.
+// how to read its steps.
 //
 //go:embed step_instructions.txt
 var stepInstructions string
@@ -70,10 +69,7 @@ type Tool struct {
 	InputSchema json.RawMessage
 	// Handler runs when the connected client calls the tool.
 	Handler ToolHandler
-	// Step reports whether the step server serves the tool: the step tools, change_get, the evidence tools a step reads,
-	// the machine reads machine_now, machine_history, command_metrics, warden_board and run_estimates, and
-	// the failure reads failure_list and failure_get, fleet_receipt_get, plus proof_get, plan_get and the
-	// session-authorized plan_decide.
+	// Step reports whether the step server serves the tool: the step tools and model_list.
 	Step bool
 }
 
@@ -164,15 +160,7 @@ func toolHandler(connCtx context.Context, handler ToolHandler, detached bool) mc
 // connection does.
 func mutatingTool(name string) bool {
 	switch name {
-	case "command_start", "step_start", "step_stop", "step_resume",
-		changeCreateTool, "change_answer", "change_pause", "change_resume", "change_stop", "change_retry", "change_kick", "change_release", "change_shipping",
-		"change_close", "change_amend", "change_escalate", "change_steer", "change_take_main",
-		"change_upgrade_proof",
-		"contract_propose", "contract_draft", "contract_revise", contractAcceptTool, "contract_set_aside",
-		"contract_reopen", "failure_set", "plan_decide",
-		"design_create", "design_idea", "design_order", "design_research", "design_reproduce",
-		"design_ask", "design_answer", "design_reply",
-		"design_dispose", "design_steelman", "evidence_run", "evidence_leave":
+	case "step_start", "step_stop", "step_resume":
 		return true
 	}
 	return false
@@ -201,17 +189,6 @@ func callContext(connCtx, requestCtx context.Context, detached bool) (context.Co
 func isJSONObject(raw json.RawMessage) bool {
 	var object map[string]json.RawMessage
 	return json.Unmarshal(raw, &object) == nil && object != nil
-}
-
-// imageResult presents verified bytes as native image content. Choose the
-// media type from the payload, independent of the name supplied by the caller.
-func imageResult(data []byte) (ToolResult, bool) {
-	switch media := http.DetectContentType(data); media {
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return ToolResult{Content: []Content{{Type: "image", MIMEType: media, Data: data}}}, true
-	default:
-		return ToolResult{}, false
-	}
 }
 
 // toCallToolResult converts each block to the corresponding SDK content type.

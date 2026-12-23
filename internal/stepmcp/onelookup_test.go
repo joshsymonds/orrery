@@ -6,19 +6,17 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
 // TestToolEntryOneLookup checks that a tool is run through one lookup: the Go sources of internal/stepmcp and
-// cmd/orrery declare no function named CallStepTool, CallEpicTool or CallContractTool, so each caller calls the tool
+// cmd/orrery declare no function named CallStepTool, so each caller calls the tool
 // through Table.Call.
 func TestToolEntryOneLookup(t *testing.T) {
 	t.Parallel()
-	// callByName are the functions that each ran one family's tool by name. Table.Call replaced them, so no Go source of
-	// orrery's may declare one again.
-	callByName := []string{"CallStepTool", "CallEpicTool", "CallContractTool"}
+	// callByName ran a step tool by name. Table.Call replaced it, so no Go source of orrery's may declare it again.
+	const callByName = "CallStepTool"
 	fset := token.NewFileSet()
 	for _, dir := range []string{".", filepath.Join("..", "..", "cmd", "orrery")} {
 		entries, err := os.ReadDir(dir)
@@ -37,7 +35,7 @@ func TestToolEntryOneLookup(t *testing.T) {
 			parsed++
 			for _, decl := range file.Decls {
 				fn, ok := decl.(*ast.FuncDecl)
-				if ok && slices.Contains(callByName, fn.Name.Name) {
+				if ok && fn.Name.Name == callByName {
 					t.Errorf("%s declares %s, want each tool run through Table.Call",
 						fset.Position(fn.Pos()), fn.Name.Name)
 				}

@@ -1,4 +1,4 @@
-// Package stepmcp exposes the orrery step, epic and evidence commands as MCP tools.
+// Package stepmcp exposes the orrery step and cron commands as MCP tools.
 package stepmcp
 
 import (
@@ -15,7 +15,6 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
@@ -23,24 +22,13 @@ import (
 type Option func(*serverOptions)
 
 // serverOptions is what the options of NewServer set. A nil crons leaves the cron tools to answer each call with a tool
-// error, a nil designs leaves the design tools to answer each call with a tool error, a nil stage leaves the stage
-// tools to answer each call with a tool error, a nil failures leaves the failure tools to answer each call that the
-// ledger is unavailable, a nil machines leaves the machine tools to answer each call that the machine reads are
-// unavailable, and clock is the clock the retries of the step and evidence tools wait on.
+// error, and clock is the clock the retries of the step tools wait on.
 type serverOptions struct {
-	commands enginev1connect.CommandsClient
-	crons    enginev1connect.CronsClient
-	designs  enginev1connect.DesignsClient
-	stage    enginev1connect.StageClient
-	failures enginev1connect.FailuresClient
-	machines enginev1connect.MachinesClient
-	receipts enginev1connect.FleetReceiptsClient
-	delivery orreryv1connect.DeliveryClient
-	proofs   orreryv1connect.ProofsClient
-	clock    rpcretry.Clock
+	crons enginev1connect.CronsClient
+	clock rpcretry.Clock
 }
 
-// WithClock returns the option that makes the retries of the step and evidence tools wait on clock. A nil clock leaves
+// WithClock returns the option that makes the retries of the step tools wait on clock. A nil clock leaves
 // them on the wall clock, as NewTable does without the option.
 func WithClock(clock rpcretry.Clock) Option {
 	return func(opts *serverOptions) {
@@ -57,69 +45,10 @@ func WithCrons(crons enginev1connect.CronsClient) Option {
 	}
 }
 
-// WithDesigns returns the option that makes the design tools call designs.
-func WithDesigns(designs enginev1connect.DesignsClient) Option {
-	return func(opts *serverOptions) {
-		opts.designs = designs
-	}
-}
-
-// WithStage returns the option that makes the stage tools call stage.
-func WithStage(stage enginev1connect.StageClient) Option {
-	return func(opts *serverOptions) {
-		opts.stage = stage
-	}
-}
-
-// WithFailures returns the option that makes the failure tools call failures.
-func WithFailures(failures enginev1connect.FailuresClient) Option {
-	return func(opts *serverOptions) {
-		opts.failures = failures
-	}
-}
-
-// WithMachines returns the option that makes the machine tools call machines.
-func WithMachines(machines enginev1connect.MachinesClient) Option {
-	return func(opts *serverOptions) {
-		opts.machines = machines
-	}
-}
-
-// NewServer returns the MCP server "orrery" whose step tools call steps, whose epic tools call epics, whose contract
-// tools call contracts, whose evidence tools call evidence, whose cron tools call the crons that opts set, whose
-// design tools call the designs that opts set, whose stage tools call the stage that opts set, whose failure tools
-// call the failures that opts set and whose machine tools call the machines that opts set. It serves the tools of the
-// table NewTable builds with the same arguments.
-func NewServer(
-	steps enginev1connect.StepsClient,
-	epics enginev1connect.EpicsClient,
-	contracts enginev1connect.ContractsClient,
-	evidence enginev1connect.EvidenceClient,
-	opts ...Option,
-) (*Server, error) {
-	table, err := NewTable(steps, epics, contracts, evidence, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return table.Server(), nil
-}
-
-// newServer returns the MCP server "orrery" whose step tools call steps and time their retries on clock, whose epic
-// tools call epics, whose contract tools call contracts, whose evidence tools call evidence, whose cron tools call
-// crons, whose design tools call designs, whose stage tools call stage, and whose record tools call stage and
-// contracts. Its failure tools answer that the ledger is unavailable, since it has no failures client, and its machine
-// tools answer that the machine reads are unavailable, since it has no machines client.
-func newServer(
-	steps enginev1connect.StepsClient,
-	epics enginev1connect.EpicsClient,
-	contracts enginev1connect.ContractsClient,
-	evidence enginev1connect.EvidenceClient,
-	crons enginev1connect.CronsClient,
-	designs enginev1connect.DesignsClient,
-	stage enginev1connect.StageClient,
-	clock rpcretry.Clock,
-) (*Server, error) {
-	table, err := newTable(steps, epics, contracts, evidence, crons, designs, stage, clock)
+// NewServer returns the MCP server "orrery" whose step tools call steps and whose cron tools call the crons that opts
+// set. It serves the tools of the table NewTable builds with the same arguments.
+func NewServer(steps enginev1connect.StepsClient, opts ...Option) (*Server, error) {
+	table, err := NewTable(steps, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -163,9 +92,7 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Step: true,
 			Description: "Start a step: an agent working in a workspace. Returns the step id and next. host names " +
 				"the host the step runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
-				"unreachable host is refused. Naming a change pins its host. An Engineer's contributors inherit " +
-				"the assignment and default to its host. Omit epic and task to name another eligible host " +
-				"with its own workspace. The end arrives as a step_end event.",
+				"unreachable host is refused. The end arrives as a step_end event.",
 			InputSchema: startInput,
 			Handler:     startHandler(steps, clock),
 		},
@@ -192,21 +119,20 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 			Name: "step_check",
 			Step: true,
 			Description: "Read one check of a step by id and check name: its round, whether it passed, its detail " +
-				"(at most 4000 runes), and a slice of its gate output from the log orrery kept, or from the stored " +
-				"tails when none was kept. The slice is the last lines lines (default 40, at most 80, each cut at " +
-				"150 runes) before line before, keeping only lines containing match when given; the result names " +
-				"the before to continue from. round defaults to the check's last round. An unknown check is an " +
-				"error naming the step's checks.",
+				"(at most 4000 runes), and a slice of its stored output. The slice is the last lines lines " +
+				"(default 40, at most 80, each cut at 150 runes) before line before, keeping only lines containing " +
+				"match when given; the result names the before to continue from. round defaults to the check's last " +
+				"round. An unknown check is an error naming the step's checks.",
 			InputSchema: checkInput,
 			Handler:     stepCheckHandler(steps, clock),
 		},
 		{
 			Name: "step_list",
 			Step: true,
-			Description: "List the steps this session started, one line each: id, agent, change, task, end (running " +
-				"while the step runs) and status. It lists each running step and the 20 most recently ended, oldest " +
-				"first, only one change's when the epic key is given. The text is at most 4000 bytes; when steps are cut, the " +
-				"earliest go and a first line counts them. Read one step with step_status, step_result or step_check.",
+			Description: "List the steps this session started, one line each: id, agent, end (running while the step " +
+				"runs) and status. It lists each running step and the 20 most recently ended, oldest first. The text " +
+				"is at most 4000 bytes; when steps are cut, the earliest go and a first line counts them. Read one " +
+				"step with step_status, step_result or step_check.",
 			InputSchema: listInput,
 			Handler:     stepListHandler(steps, clock),
 		},
@@ -245,15 +171,11 @@ type startArgs struct {
 	DoneValue  string          `json:"doneValue,omitempty"`
 	ReadOnly   bool            `json:"readOnly,omitempty"`
 	OwnedPaths []string        `json:"ownedPaths,omitempty"`
-	GateName   string          `json:"gateName,omitempty"`
-	GatesFile  string          `json:"gatesFile,omitempty"`
-	Epic       string          `json:"epic,omitempty"`
-	Task       string          `json:"task,omitempty"`
 	Purpose    string          `json:"purpose,omitempty"`
-	Host       string          `json:"host,omitempty"       jsonschema:"the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; a step of a change keeps the change's host"`
+	Host       string          `json:"host,omitempty"       jsonschema:"the host the step runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller"`
 }
 
-// idArgs is the arguments of a tool that takes one id, the step tools and the epic tools alike.
+// idArgs is the arguments of a tool that takes one id.
 type idArgs struct {
 	ID string `json:"id"`
 }
@@ -381,11 +303,7 @@ func startHandler(steps enginev1connect.StepsClient, clock rpcretry.Clock) ToolH
 				Revision:   args.Revision,
 				ReadOnly:   args.ReadOnly,
 				OwnedPaths: args.OwnedPaths,
-				GateName:   args.GateName,
-				GatesFile:  args.GatesFile,
 				DoneValue:  args.DoneValue,
-				Epic:       args.Epic,
-				Task:       args.Task,
 				Purpose:    args.Purpose,
 				Host:       args.Host,
 			}))
@@ -503,9 +421,6 @@ type stepJSON struct {
 	End            string              `json:"end"`
 	Status         string              `json:"status"`
 	Stage          string              `json:"stage"`
-	Doing          string              `json:"doing"`
-	Epic           string              `json:"epic"`
-	Task           string              `json:"task"`
 	Started        int64               `json:"started"`
 	Ended          int64               `json:"ended"`
 	Limited        bool                `json:"limited"`
@@ -561,9 +476,6 @@ func stepFromProto(step *v1.Step) stepJSON {
 		End:            step.GetEnd(),
 		Status:         step.GetStatus(),
 		Stage:          step.GetStage(),
-		Doing:          step.GetDoing(),
-		Epic:           step.GetEpic(),
-		Task:           step.GetTask(),
 		Started:        step.GetStarted(),
 		Ended:          step.GetEnded(),
 		Limited:        step.GetLimited(),

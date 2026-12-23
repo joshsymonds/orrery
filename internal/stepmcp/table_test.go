@@ -46,9 +46,9 @@ func (s *tableSteps) callCount() int {
 // newTableForTest returns the table that calls steps, with its step tools timing their retries on a fake clock.
 func newTableForTest(t *testing.T, steps enginev1connect.StepsClient) *Table {
 	t.Helper()
-	table, err := newTable(steps, nil, nil, nil, nil, nil, nil, newTestClock())
+	table, err := NewTable(steps, WithClock(newTestClock()))
 	if err != nil {
-		t.Fatalf("newTable: %v", err)
+		t.Fatalf("NewTable: %v", err)
 	}
 	return table
 }
@@ -221,19 +221,14 @@ func TestToolTableToolsNameWhatToolsListServes(t *testing.T) {
 	}
 }
 
-// TestToolTableStepMarkedToolsAreTheTwelveStepTools checks that the Step mark is on exactly the step tools, change_get,
-// the evidence tools a step reads, the machine reads and the failure reads failure_list and failure_get.
-func TestToolTableStepMarkedToolsAreTheTwelveStepTools(t *testing.T) {
+// TestToolTableStepMarkedToolsAreTheStepTools checks that the Step mark is on exactly the step tools and model_list.
+func TestToolTableStepMarkedToolsAreTheStepTools(t *testing.T) {
 	t.Parallel()
 	table := newTableForTest(t, nil)
 
 	marked := stepMarkedNames(table)
 	want := []string{
 		"model_list", "step_start", "step_status", "step_result", "step_check", "step_list", "step_stop", "step_resume",
-		"change_get", "evidence_capture", "evidence_attach", "evidence_captures", "evidence_leave", "evidence_get",
-		"evidence_list", "machine_now", "machine_history", "command_metrics", "failure_list", "failure_get",
-		"command_start", "command_wait", "command_result",
-		"plan_get", "plan_decide", "proof_get", "warden_board", "run_estimates", "fleet_receipt_get",
 	}
 	slices.Sort(marked)
 	slices.Sort(want)

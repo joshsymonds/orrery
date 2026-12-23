@@ -22,24 +22,22 @@ service Steps {
   // runes: it is cut to the request's limit from its offset, and next_offset names where the rest starts.
   rpc ReadStepResult(ReadStepResultRequest) returns (ReadStepResultResponse);
 
-  // ReadStepCheck returns one check's detail and a slice of its kept output, bounded. The check is the one the request
-  // names, in the round it names or in its last round. The output is a slice of the check's kept gate log, or of its
-  // stored stdout and stderr when no log was kept: at most 80 lines, each cut to 150 runes, and the detail is cut to
-  // 4000 runes.
+  // ReadStepCheck returns one check's detail and a slice of its output, bounded. The check is the one the request names,
+  // in the round it names or in its last round. The output is a slice of the check's stored stdout and stderr: at most
+  // 80 lines, each cut to 150 runes, and the detail is cut to 4000 runes.
   rpc ReadStepCheck(ReadStepCheckRequest) returns (ReadStepCheckResponse);
 
-  // ListSteps lists the labelled steps, oldest first. An unlabelled step is listed only by a caller listing. A listed
-  // step carries no result: its summary carries what a list reads of it. A list of the
-  // running steps also counts, by epic, the matching steps that have ended, without reading them.
+  // ListSteps lists the steps, oldest first. A listed step carries no result: its summary carries what a list reads of
+  // it.
   rpc ListSteps(ListStepsRequest) returns (ListStepsResponse);
 
   // HoldStep interrupts the step's running turn and holds the step until a nudge or a stop. The interrupted turn is no
-  // round. A step with no turn running, one already held, or one running its gate refuses with failed_precondition.
+  // round. A step with no turn running or one already held refuses with failed_precondition.
   rpc HoldStep(HoldStepRequest) returns (HoldStepResponse);
 
   // NudgeStep sends the owner's text to the step. A held step resumes with it. A running turn is interrupted and the
-  // step continued with the text instead of a round. A step with no turn running, or one running its gate, refuses with
-  // failed_precondition. OK means the nudge landed; it neither spends nor replaces the watchdog's nudge.
+  // step continued with the text instead of a round. A step with no turn running refuses with failed_precondition. OK
+  // means the nudge landed.
   rpc NudgeStep(NudgeStepRequest) returns (NudgeStepResponse);
 
   // ResumeStep resumes a step a usage limit holds: the owner's prompt that the limit has reset respawns the step's
@@ -50,6 +48,8 @@ service Steps {
 
 // StartStepRequest asks for a new step.
 message StartStepRequest {
+  reserved 8, 9, 12, 13, 14, 15;
+
   // The agent the step runs as.
   string agent = 1;
 
@@ -71,36 +71,17 @@ message StartStepRequest {
   // The paths, relative to the repository, a writing step may change.
   repeated string owned_paths = 7;
 
-  // Refused: StartStep returns invalid_argument when this is set. A step names its gate with gate_name.
-  repeated string gate = 8;
-
-  // Refused: StartStep returns invalid_argument when this is set. A step names its gate with gate_name.
-  uint32 gate_limit_seconds = 9;
-
   // The status the step's done return carries. Empty means "done".
   string done_value = 10;
 
   // How many seconds of model time the step may use. Zero means 60 minutes.
   uint32 model_limit_seconds = 11;
 
-  // The epic the step belongs to, as `<repo-id>/<epic-slug>`. Empty leaves the step unlabelled, and an unlabelled step is
-  // never listed.
-  string epic = 12;
-
-  // The slug of the epic's task the step works on. Empty when it works on no one task.
-  string task = 13;
-
-  // The name of the gate the step's return is checked against, resolved once when the step starts. Empty runs no gate.
-  string gate_name = 14;
-
-  // The absolute path of the epic's gates file. Empty reads only the project file.
-  string gates_file = 15;
-
   // What the step is for. Optional: a start without one gets a model-written purpose.
   string purpose = 16;
 
-  // The orrery name of the host the step runs on. Empty takes the stored epic's host when the step names an epic, else
-  // hosts.toml's default host, else the host the call arrived as, else the controller.
+  // The orrery name of the host the step runs on. Empty takes hosts.toml's default host, else the host the call arrived
+  // as, else the controller.
   string host = 17;
 
   // An ad hoc native assignment instead of a named agent.
@@ -138,6 +119,8 @@ message StepStatusResponse {
 
 // Step is a step's row.
 message Step {
+  reserved 14 to 16, 23 to 25, 28, 29;
+
   // The step's id.
   string id = 1;
 
@@ -177,15 +160,6 @@ message Step {
   // When the step ended, in unix seconds. Zero while it runs.
   int64 ended = 13;
 
-  // The step's latest doing line from its monitor. Empty until the first check.
-  string doing = 14;
-
-  // The epic the step belongs to, as started. Empty when the step is unlabelled.
-  string epic = 15;
-
-  // The slug of the epic's task the step works on, as started. Empty when it works on no one task.
-  string task = 16;
-
   // Whether an owner hold interrupted the step's turn and it waits for a nudge or a stop.
   bool held = 17;
 
@@ -199,20 +173,11 @@ message Step {
   // unknown.
   int64 limit_resets = 20;
 
-  // The stage the step is in, such as turn, checks, gate, judge, held or limited. Empty when the row stores no stage.
+  // The stage the step is in, such as turn, checks, held or limited. Empty when the row stores no stage.
   string stage = 21;
 
   // When the step's stage started, in unix seconds. Zero when the row stores no start.
   int64 stage_started = 22;
-
-  // The name of the gate the step runs. Empty when the step runs no named gate.
-  string gate_name = 23;
-
-  // The most seconds the step's gate may run, in whole seconds.
-  int64 gate_limit_seconds = 24;
-
-  // The verdicts the step's monitor and judge gave, in the order they were recorded.
-  repeated StepVerdict verdicts = 25;
 
   // The id of the sessions row of the session that started the step. Empty when the start named no caller, or when the
   // caller had no row.
@@ -221,10 +186,6 @@ message Step {
   // The string summary of the step's latest result. Empty when the result is not a JSON object, has no summary, or has
   // one that is not a string. A key the result holds more than once is read at its last value.
   string summary = 27;
-
-  // Fields 28 and 29 were red_evidence and green_evidence, which only the epic chart's slices read.
-  reserved 28, 29;
-  reserved "red_evidence", "green_evidence";
 
   // The orrery name of the host the step lives on.
   string host = 30;
@@ -313,7 +274,7 @@ message StepResultField {
   uint32 size = 3;
 }
 
-// ReadStepCheckRequest asks for one check of a step and a slice of its kept output.
+// ReadStepCheckRequest asks for one check of a step and a slice of its output.
 message ReadStepCheckRequest {
   // The step's id.
   string id = 1;
@@ -338,6 +299,8 @@ message ReadStepCheckRequest {
 
 // ReadStepCheckResponse carries one check's detail and the slice of its output the request asked for.
 message ReadStepCheckResponse {
+  reserved 5;
+
   // The round the check ran in.
   uint32 round = 1;
 
@@ -349,9 +312,6 @@ message ReadStepCheckResponse {
 
   // The check's detail, cut to 4000 runes: 3999 runes and an ellipsis when it is longer.
   string detail = 4;
-
-  // Whether output is the check's kept gate log. False means output is built from the check's stored stdout and stderr.
-  bool kept = 5;
 
   // The slice's lines joined with newlines, each line cut to 150 runes: 149 runes and an ellipsis when it is longer.
   string output = 6;
@@ -366,32 +326,24 @@ message ReadStepCheckResponse {
   uint32 next_before = 9;
 }
 
-// ListStepsRequest asks for the labelled steps.
+// ListStepsRequest asks for the steps.
 message ListStepsRequest {
-  // Only steps with this epic. Empty means every labelled step.
-  string epic = 1;
+  reserved 1, 2;
 
-  // Only steps with this task. Empty means any task.
-  string task = 2;
-
-  // Only steps that have not ended, held ones among them. The answer then counts the matching steps that have ended in
-  // ended.
+  // Only steps that have not ended, held ones among them.
   bool running = 3;
 
-  // When set, the answer lists only the steps whose caller is the session the call's caller headers name, labelled or
-  // not. That is each step still running plus the 20 most recently ended, oldest first, narrowed to epic when epic is
-  // set. It cannot be combined with running or task.
+  // When set, the answer lists only the steps whose caller is the session the call's caller headers name. That is each
+  // step still running plus the 20 most recently ended, oldest first. It cannot be combined with running.
   bool caller = 4;
 }
 
 // ListStepsResponse carries the matching steps, oldest first.
 message ListStepsResponse {
+  reserved 2;
+
   // The matching steps.
   repeated Step steps = 1;
-
-  // By epic, how many of the labelled steps that match the request's epic and task have ended. Filled only when the
-  // request asks for running steps; an epic none of whose matching steps has ended is left out.
-  map<string, int32> ended = 2;
 }
 
 // HoldStepRequest asks for a step to be held.
@@ -426,6 +378,8 @@ message ResumeStepResponse {}
 
 // StepCheck is one check a step's return ran.
 message StepCheck {
+  reserved 7;
+
   // The round the check ran in.
   uint32 round = 1;
 
@@ -443,23 +397,4 @@ message StepCheck {
 
   // The tail of the check's stderr, redacted.
   string stderr = 6;
-
-  // The file a failed gate check's output was kept in, stdout then stderr, each redacted, under the gate state
-  // directory. Empty for any other check.
-  string log = 7;
-}
-
-// StepVerdict is one verdict the step's monitor or judge gave.
-message StepVerdict {
-  // The round the verdict was given in.
-  uint32 round = 1;
-
-  // The kind of verdict: monitor or judge.
-  string kind = 2;
-
-  // The verdict the call gave. Empty when the call failed.
-  string verdict = 3;
-
-  // The verdict's detail, such as the reason it gave.
-  string detail = 4;
 }
