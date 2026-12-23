@@ -17,6 +17,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
+	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -185,18 +186,15 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 }
 
 // fakeKeeper is a Keeper that keeps the calls it receives. The Fleet and Hosts handlers call it on the server's
-// goroutine, so the calls are kept under a lock. hosts is what Hosts returns, and queuedID what QueueUpdate returns.
+// goroutine, so the calls are kept under a lock. hosts is what Hosts returns, and queuedID
+// is the id of the Work that Take sends.
 type fakeKeeper struct {
-	mu              sync.Mutex
-	takeHost        string
-	reportHost      string
-	report          *fleetv1.ReportRequest
-	queueHost       string
-	queueTarget     string
-	queueArgv       []string
-	queueSupersedes []string
-	hosts           []*fleetv1.HostRecord
-	queuedID        string
+	mu         sync.Mutex
+	takeHost   string
+	reportHost string
+	report     *fleetv1.ReportRequest
+	hosts      []*fleetv1.HostRecord
+	queuedID   string
 }
 
 func (k *fakeKeeper) Report(
@@ -213,17 +211,6 @@ func (k *fakeKeeper) Take(_ context.Context, host string, send func(*fleetv1.Tak
 	k.takeHost = host
 	k.mu.Unlock()
 	return send(&fleetv1.TakeResponse{Work: &fleetv1.Work{Id: k.queuedID}})
-}
-
-func (k *fakeKeeper) QueueUpdate(
-	_ context.Context,
-	host, target string,
-	argv, supersedes []string,
-) (string, bool, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.queueHost, k.queueTarget, k.queueArgv, k.queueSupersedes = host, target, argv, supersedes
-	return k.queuedID, true, nil
 }
 
 func (k *fakeKeeper) Hosts(_ context.Context) ([]*fleetv1.HostRecord, error) {
@@ -257,12 +244,6 @@ func TestFleetServiceTakeReportAndHostsWithoutKeeper(t *testing.T) {
 	t.Run("Hosts List", func(t *testing.T) {
 		t.Parallel()
 		_, err := hosts.List(t.Context(), connect.NewRequest(&fleetv1.HostsListRequest{}))
-		wantConnectError(t, err, connect.CodeUnavailable, "fleet keeper unavailable")
-	})
-	t.Run("Hosts QueueUpdate", func(t *testing.T) {
-		t.Parallel()
-		req := connect.NewRequest(&fleetv1.HostsQueueUpdateRequest{Host: "b", TargetBuild: "abc123"})
-		_, err := hosts.QueueUpdate(t.Context(), req)
 		wantConnectError(t, err, connect.CodeUnavailable, "fleet keeper unavailable")
 	})
 }
@@ -311,17 +292,6 @@ func TestFleetServiceTakeReportAndHostsCallKeeper(t *testing.T) {
 		t.Errorf("List = %v, want %v", list.Msg, wantList)
 	}
 
-	queue := connect.NewRequest(&fleetv1.HostsQueueUpdateRequest{
-		Host: "b", TargetBuild: "abc123", Argv: []string{"install", "{host}"},
-	})
-	queued, err := hosts.QueueUpdate(t.Context(), queue)
-	if err != nil {
-		t.Fatalf("QueueUpdate: %v", err)
-	}
-	if want := (&fleetv1.HostsQueueUpdateResponse{Id: "7", Queued: true}); !proto.Equal(queued.Msg, want) {
-		t.Errorf("QueueUpdate = %v, want %v", queued.Msg, want)
-	}
-
 	keeper.mu.Lock()
 	defer keeper.mu.Unlock()
 	if keeper.takeHost != "b" {
@@ -330,44 +300,10 @@ func TestFleetServiceTakeReportAndHostsCallKeeper(t *testing.T) {
 	if keeper.reportHost != "b" || !proto.Equal(keeper.report, report.Msg) {
 		t.Errorf("Report = host %q, %v, want host b, %v", keeper.reportHost, keeper.report, report.Msg)
 	}
-	wantArgv := []string{"install", "{host}"}
-	if keeper.queueHost != "b" || keeper.queueTarget != "abc123" || !reflect.DeepEqual(keeper.queueArgv, wantArgv) {
-		t.Errorf("QueueUpdate = host %q target %q argv %q, want b abc123 %q",
-			keeper.queueHost, keeper.queueTarget, keeper.queueArgv, wantArgv)
-	}
-}
-
-// TestUpdateSupersedesServiceForwardsIds checks that Hosts.QueueUpdate passes the request's supersedes to the keeper,
-// with the host, target and argv it passes too.
-func TestUpdateSupersedesServiceForwardsIds(t *testing.T) {
-	t.Parallel()
-	keeper := &fakeKeeper{queuedID: "8"}
-	srv := httptest.NewServer(NewHandler(ServeConfig{Fleet: &Fleet{Keeper: keeper}}))
-	t.Cleanup(srv.Close)
-	hosts := fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
-
-	supersedes := []string{"3", "5"}
-	queue := connect.NewRequest(&fleetv1.HostsQueueUpdateRequest{
-		Host: "b", TargetBuild: "abc123", Argv: []string{"install", "{host}"}, Supersedes: supersedes,
-	})
-	if _, err := hosts.QueueUpdate(t.Context(), queue); err != nil {
-		t.Fatalf("QueueUpdate: %v", err)
-	}
-
-	keeper.mu.Lock()
-	defer keeper.mu.Unlock()
-	if !reflect.DeepEqual(keeper.queueSupersedes, supersedes) {
-		t.Errorf("QueueUpdate passed supersedes %q to the keeper, want %q", keeper.queueSupersedes, supersedes)
-	}
-	wantArgv := []string{"install", "{host}"}
-	if keeper.queueHost != "b" || keeper.queueTarget != "abc123" || !reflect.DeepEqual(keeper.queueArgv, wantArgv) {
-		t.Errorf("QueueUpdate = host %q target %q argv %q, want b abc123 %q",
-			keeper.queueHost, keeper.queueTarget, keeper.queueArgv, wantArgv)
-	}
 }
 
 // TestHostTakesThroughFleetService checks the Fleet service over Connect with a real Keeper: the caller's host takes the
-// update queued for it, and the Result it reports settles that item.
+// send queued for it, and the Result it reports settles that item.
 func TestHostTakesThroughFleetService(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -387,11 +323,10 @@ func TestHostTakesThroughFleetService(t *testing.T) {
 		Now:    func() time.Time { return time.Unix(1700006000, 0) },
 		Logger: slog.New(slog.DiscardHandler),
 	})
-	const target = "abc123"
-	argv := []string{"install", "{host}"}
-	id, queued, err := keeper.QueueUpdate(ctx, "b", target, argv, nil)
+	text := &orreryv1.SendTextRequest{Pane: "%1", Text: "hi"}
+	id, queued, _, err := keeper.Send(ctx, "b", &fleetv1.Work{Kind: &fleetv1.Work_SendText{SendText: text}})
 	if err != nil || !queued {
-		t.Fatalf("QueueUpdate = %q, %v, %v, want queued", id, queued, err)
+		t.Fatalf("Send = %q, %v, %v, want queued", id, queued, err)
 	}
 
 	srv := httptest.NewServer(NewHandler(ServeConfig{Fleet: &Fleet{Keeper: keeper}}))
@@ -410,15 +345,13 @@ func TestHostTakesThroughFleetService(t *testing.T) {
 	if !stream.Receive() {
 		t.Fatalf("Take streamed no work: %v", stream.Err())
 	}
-	wantWork := &fleetv1.TakeResponse{Work: &fleetv1.Work{Id: id, Kind: &fleetv1.Work_UpdateOrrery{
-		UpdateOrrery: &fleetv1.UpdateOrrery{TargetBuild: target, Argv: argv},
-	}}}
+	wantWork := &fleetv1.TakeResponse{Work: &fleetv1.Work{Id: id, Kind: &fleetv1.Work_SendText{SendText: text}}}
 	if !proto.Equal(stream.Msg(), wantWork) {
 		t.Fatalf("Take streamed %v, want %v", stream.Msg(), wantWork)
 	}
 
 	report := connect.NewRequest(&fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{
-		Result: &fleetv1.Result{Id: id, Ok: true, Build: target},
+		Result: &fleetv1.Result{Id: id, Ok: true},
 	}})
 	report.Header().Set(protocol.HeaderHost, "b")
 	if _, err := client.Report(ctx, report); err != nil {
