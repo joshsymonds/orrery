@@ -171,3 +171,58 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   advances at attach barriers, preserved the existing assertions and added checks for
   a second responsive holder. Reported 100 of 100 repeated passes. No production
   readoption changes. Integrated gnomon verification remains due.
+
+### Journey evidence
+
+Each row names the suffix of an executable `TestDelivery` integration test. At 7ddebfb60
+the original journeys reached the real service boundary and failed with HTTP 404.
+All twelve then passed on gnomon at 48d1b2af0. Later probes below tested the decisions
+that the missing service had prevented. All rows use scripted judgments, a private
+PostgreSQL database, and disposable local source and destinations.
+
+| Test suffix | Further observed failure or first red | Scope of the green result |
+| --- | --- | --- |
+| J1 | Missing Engineer launch, then extra prompt after Delivered | One direct repair, five launches and turns, one check, no work after replay and restart |
+| J2 | Commissioned merge rejected and foreign edit allowed | Two Changes, independent returns, assembled correction and separate Releases on one host |
+| J3 | No Agree endpoint, then reported artifact references refused | Real retained revision, retrospective comparison only |
+| J4 | Partial dirty commit absent, assessment overwritten | Done with doubt, blocked, malformed and lost provider cases |
+| J5 | No Agree endpoint | Zero exit with no selected tests remains a gap by model judgment |
+| J6 | Failed check notice addressed to ended execution | Real command, verdict, retry and routing. No inference about judgment quality |
+| J7 | Historical conclusion lost and new base ignored | Changed agreement and software are distinct cases |
+| J8 | Return while paused stranded after recipient ended | Transfer, restart, in-flight facts and explicit stop |
+| J9 | Old signal reused and ready Engineer restarted | Device and decision signals, reset and connection handling also exercised at step / holder boundaries |
+| J10 | No 403 for uncommissioned actor, invalid Blueprint accepted | Replay and refusal on the local controller. Same-user trust limits apply |
+| J11 | Failed recovery and wrong revision after installation replaced | Atomic local install and actual observation, no claim about remote rollouts |
+| J12 | Closure over unresolved correction | Scripted owner input and private installed executable, no physical device trial |
+
+Additional real engineering handoffs measured from completed step metadata included
+seven Opus corrections with 8,887 prompt bytes. The longest was readoption at 2,675 s.
+The first two independent reviews used 1,240 prompt bytes each and took 224 s and
+765 s in parallel. Those figures exclude controller context, provider cache, tool
+results and subscription usage. They are not estimates of tokens or cost.
+
+### Review and correction log
+
+- Independent assessments of b5cce3d239d1ab97415363ee1a786c47e9a7408b against
+  dc7b904ef by Astra bf8017153c159f91bd35abfc92e1d569 and Fable
+  bc53531dca79fdd3eb5f2ba49d165368 both rejected conformance and engineering.
+  The role tool CLI matrix was stale. Corrected it and the withdrawal race.
+  Gnomon passed preflight and check-changed against the original base, full check
+  and nix flake check at d23f8409c on x86_64-linux. These precede the next changes.
+- 87c8034f5 reproduced all eleven new responsibility and accounting failures.
+  4b16edc25 fixed the interrupted correction, reassembly, check recipient, revised
+  scope, partial publication, comparative evidence, intervention history and
+  overlapping Director work. A twice-reproduced shutdown stall in J9QuestionIdentity
+  showed Steps.Close waiting for an in-flight holder write on the loop that only
+  session detach could unblock. 0a9c268d2 cancels loops before detach and joins
+  afterward. All eleven passed in one focused run, 20.868 s.
+- Reviewed the remaining two Opus contributions. Integrated retry and role guidance
+  at 58cfa9272 and capture provenance, refusal replay and partial output at 331844e5e.
+  The checks of workspace dirt and HEAD bracket the command. They cannot detect a
+  temporary edit reverted before it exits. A crash before persistence can still
+  leave a pending operation. No automatic command replay.
+- 2c726637f reproduced Fable's extra commit, no submission, unaddressed block,
+  recommission, timeout-only amendment, integration wait, accepted concern and
+  late Observation. d72d7c413 passed all eight (14.419 s), delivery package tests
+  and focused lint. A recorded Observation on the still-running final turn remains
+  historical. It does not reopen the mandate.
