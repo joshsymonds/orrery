@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -219,13 +220,14 @@ func remoteHosts(
 	return remotes
 }
 
-// routedHosts returns the fleethost.Host of each host by its name (see remoteHosts), the controller's own under hostName,
-// the same as each hosts.toml host, so no session runs on this machine but through its node. When opts.hostFiles is set,
-// it is given the hosts' Execs under the same names, so the relay reads a pane's files through its host. Without a keeper
-// there is no host.
+// routedHosts returns the hostexec.Map that startSessions resolves each step's host through, and the fleethost.Host of
+// each host by its name (see remoteHosts). The controller's own host is under hostName, the same as each hosts.toml
+// host, so no work runs on this machine but through its node: each host's Exec is under its host's name. The map is also
+// set on opts.hostFiles, so the relay reads a pane's files through the same routing. Without a keeper there is no host,
+// and the map is empty.
 func routedHosts(
 	ctx context.Context, opts options, hostName string, getenv func(string) string, logger *slog.Logger,
-) map[string]*fleethost.Host {
+) (hostexec.Map, map[string]*fleethost.Host) {
 	// The hosts work through the Keeper of opts.fleet, which attachHostKeeper set. It is nil when opts.fleet has none,
 	// which is when no store is open.
 	var keeper fleethost.Keeper
@@ -233,14 +235,14 @@ func routedHosts(
 		keeper, _ = opts.fleet.Keeper.(fleethost.Keeper)
 	}
 	remotes := remoteHosts(ctx, hostName, getenv, logger, keeper, opts.nodeClock)
+	routed := make(hostexec.Map, len(remotes))
+	for name, host := range remotes {
+		routed[name] = host.Exec()
+	}
 	if opts.hostFiles != nil {
-		routed := make(hostexec.Map, len(remotes))
-		for name, host := range remotes {
-			routed[name] = host.Exec()
-		}
 		opts.hostFiles.set(routed)
 	}
-	return remotes
+	return routed, remotes
 }
 
 // listsHost reports whether file lists a remote host named name.
@@ -253,6 +255,25 @@ func listsHost(file hosts.File, name string) bool {
 	return false
 }
 
+// hostPlacement returns the enginehost.Placement that places steps by the hosts file that getenv locates: the controller
+// is hostName, the controller's one name, the default is the file's default, and the remote hosts are the given hosts, by
+// their names. A hosts file that does not load is an error; controllerHost has already refused such a file.
+func hostPlacement(
+	hostName string, getenv func(string) string, remotes map[string]*fleethost.Host,
+) (*enginehost.Placement, error) {
+	file, err := loadHostsFile(getenv)
+	if err != nil {
+		return nil, err
+	}
+	reachers := make(map[string]enginehost.Reacher, len(remotes))
+	for name, host := range remotes {
+		reachers[name] = host
+	}
+	return enginehost.NewPlacement(enginehost.PlacementConfig{
+		Controller: hostName, Default: file.Default, Hosts: reachers,
+	}), nil
+}
+
 // holderHosts returns the holderhost.Host of each remote host, by the host's name. The session manager starts a session on
 // a remote host through the holder host of that name.
 func holderHosts(remotes map[string]*fleethost.Host) map[string]holderhost.Host {
@@ -261,4 +282,28 @@ func holderHosts(remotes map[string]*fleethost.Host) map[string]holderhost.Host 
 		hosts[name] = host
 	}
 	return hosts
+}
+
+// paneWaiters returns the enginehost.PaneWaker of each host, by the host's name, the controller's included. HostPaneWake
+// wakes a pane on that host through it.
+func paneWaiters(remotes map[string]*fleethost.Host) map[string]enginehost.PaneWaker {
+	agents := make(map[string]enginehost.PaneWaker, len(remotes))
+	for name, host := range remotes {
+		agents[name] = host
+	}
+	return agents
+}
+
+// controllerWakePane returns the function that types into a pane of the controller's own machine, which the node of the
+// controller's name runs and wakes through its agent in opts.paneAgents. Without that agent the function fails, and no
+// pane is typed from this process.
+func controllerWakePane(opts options) func(ctx context.Context, server, pane, text string) (bool, error) {
+	agent, ok := opts.paneAgents[opts.orrery]
+	if !ok {
+		return func(_ context.Context, server, pane, _ string) (bool, error) {
+			return false, fmt.Errorf(
+				"wake pane %s of server %q: no node for the controller %q", pane, server, opts.orrery)
+		}
+	}
+	return agent.WakePane
 }

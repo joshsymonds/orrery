@@ -522,7 +522,7 @@ func TestControllerRunsNodeNoLocalRouting(t *testing.T) {
 	opts.fleet = &enginehost.Fleet{Keeper: keeper, Work: keeper}
 	var files remoteFiles
 	opts.hostFiles = &files
-	remotes := routedHosts(t.Context(), opts, controllerNodeName, getenv, slog.New(slog.DiscardHandler))
+	_, remotes := routedHosts(t.Context(), opts, controllerNodeName, getenv, slog.New(slog.DiscardHandler))
 	routed, err := files.host(controllerNodeName)
 	if err != nil {
 		t.Fatalf("file routing of %s: %v", controllerNodeName, err)

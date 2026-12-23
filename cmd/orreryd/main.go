@@ -1,8 +1,8 @@
 // Command orreryd is the orrery daemon. It routes each host's waiting and done pane notifications to the desk stream and
 // Web Push, from the pane reports each host's node sends its Keeper. With --sessions it also serves the engine session
-// socket: the enginehost Manager and Writer, the cron scheduler, the accounts and the client inbox. The controller's
-// own machine reaches it through its node, which binds the daemon socket and the notices socket. With --metrics-listen
-// it serves /metrics and POST /alerts on that address.
+// socket: the enginehost Manager, Steps and Writer, the cron scheduler, the accounts and the client inbox. The
+// controller's own machine reaches it through its node, which binds the daemon socket and the notices socket. With
+// --metrics-listen it serves /metrics and POST /alerts on that address.
 package main
 
 import (
@@ -201,6 +201,9 @@ type options struct {
 	// tidyTicks is a test seam: the tidy runs its store prune at each value it delivers, in place of every tidyInterval.
 	// Production leaves it nil.
 	tidyTicks <-chan time.Time
+	// dueNow is a test seam: the clock the due pass reads to decide which limited steps are due. Production leaves it
+	// nil, which is time.Now. A test whose steps carry fixed reset dates sets it, so the real date never makes them due.
+	dueNow func() time.Time
 	// relayNow is a test seam: the clock the notice relay's watching and viewing checks read as now (relay.now).
 	// Production leaves it nil, which is time.Now. A test that reports a read sets it to the read's second, so a loaded
 	// machine never ages the read out of readWindow before the test ends.
@@ -226,6 +229,19 @@ type options struct {
 	fleet   *enginehost.Fleet
 	flight  *telemetry.Flight // the flight recorder run starts, nil when it could not start
 	started time.Time         // when run began, the start of the start phase
+	// callerEventPassed is a test seam: the function the caller-event delivery calls after each of its passes returns, so
+	// a test counts the passes. Production leaves it nil.
+	callerEventPassed func()
+	// callerEventTimer is a test seam: the timer the caller-event delivery arms for its retry in place of time.NewTimer.
+	// Production leaves it nil.
+	callerEventTimer func(time.Duration) (<-chan time.Time, func() bool)
+	// callerWakePane is a test seam: the function the caller-event delivery calls in place of the controller's node's pane
+	// wake to send text to a pane caller on the controller's machine. Production leaves it nil.
+	callerWakePane func(ctx context.Context, server, pane, text string) (bool, error)
+	// paneAgents are the agents of the hosts, by host name, through which the caller-event delivery wakes a pane caller
+	// (see newCallerEvents). startSessions sets them from the hosts it routes to; a test that calls newCallerEvents
+	// directly leaves them nil.
+	paneAgents map[string]enginehost.PaneWaker
 	// relayWhoIs is a test seam: the WhoIs the relay of --relay-listen admits its connections by, in place of
 	// node.Tailnet(). Production leaves it nil.
 	relayWhoIs node.WhoIs
@@ -804,8 +820,7 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 		Desk:   desk,
 		Logger: logger,
 	}
-	opts.hostFiles, opts.clientSettled = &hub.hostFiles, &hub.clientSettled
-	opts.clientParts = clients
+	opts.hostFiles, opts.clientSettled, opts.clientParts = &hub.hostFiles, &hub.clientSettled, clients
 	// A row stored under the machine's host name reads the controller's one name, and a row from before the host column
 	// has no host until this names it, so every row reads the host it runs on before the manager reconciles it.
 	startErr := errors.Join(nameControllerRows(ctx, st, opts.host, host), nameUnhosted(ctx, st, host))
@@ -833,9 +848,9 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	// not name, and that set is empty until startSessions has reconciled, so an earlier prune would delete live sessions.
 	// The devices it forgets are the client inbox's, which is none without a store.
 	tidied := startTidy(ctx, st, clients.devices, opts.tidyTicks, logger, startErr == nil)
-	// Ready ends the start's mark for every context that carries it, a failed start's included, so its shutdown runs as it
-	// does without a start.
-	start.Ready()
+	// The mark ends for every context that carries it, a failed start's included, so its shutdown runs as it does without
+	// a start.
+	endStart(start, hub, sessions)
 	if startErr != nil {
 		stop()
 	} else {
@@ -1062,11 +1077,13 @@ func shutdownServe(
 	return sessionErr
 }
 
-// sessionHost is the engine session service of a --sessions orreryd. The manager runs the sessions, the writer stores
-// their events, and the listener answers the Engine, Crons, Changes, Accounts, PaneSends, Fleet, Hosts, Devices and Inbox
-// services on sessions.sock. Without a store the manager and the writer are nil and every engine RPC is refused.
+// sessionHost is the engine session service of a --sessions orreryd. The manager runs the sessions, the steps run each
+// step in a session of the manager, the writer stores their events, and the listener answers the Engine, Steps, Crons,
+// Changes, Accounts, PaneSends, Fleet, Hosts, Devices and Inbox services on sessions.sock. Without a store the manager,
+// the steps and the writer are nil and every engine and step RPC is refused.
 type sessionHost struct {
 	manager  *enginehost.Manager
+	steps    *enginehost.Steps
 	accounts *enginehost.Accounts
 	writer   *enginehost.Writer
 
@@ -1084,6 +1101,16 @@ type sessionHost struct {
 	writerDone chan struct{}
 	stopIdle   context.CancelFunc
 	idleDone   chan struct{}
+	stopDue    context.CancelFunc
+	dueDone    chan struct{}
+
+	// callerEvents is the caller-event delivery. Its Wake asks for a round. stopCallerEvents cancels its Run, which closes
+	// callerEventsDone when it returns.
+	callerEvents     *enginehost.CallerEvents
+	stopCallerEvents context.CancelFunc
+	callerEventsDone chan struct{}
+	// dueWake is the relay the steps' Stored wakes the due pass through. startDue sets it to the due pass's Wake.
+	dueWake dueWakeRelay
 
 	// stopProbes cancels the limit prober's Run, which closes probesDone when it returns. Both are nil when no prober
 	// runs (see startProbes).
@@ -1128,7 +1155,8 @@ type sessionHost struct {
 }
 
 // stateDirOf returns the absolute directory the store file lies in, which the store path getenv resolves names. The
-// session holders and the Gradle home lie under it, so it must be absolute whatever XDG_STATE_HOME holds.
+// session holders, the step worktrees and the Gradle home lie under it, so it must be absolute whatever XDG_STATE_HOME
+// holds.
 func stateDirOf(getenv func(string) string) (string, error) {
 	storePath, err := store.Path(getenv)
 	if err != nil {
@@ -1145,13 +1173,15 @@ func stateDirOf(getenv func(string) string) (string, error) {
 // already made, and logger logging each shutdown phase.
 func newSessionHost(logger *slog.Logger) *sessionHost {
 	return &sessionHost{
-		logger:        logger,
-		writerDone:    make(chan struct{}),
-		idleDone:      make(chan struct{}),
-		probesDone:    make(chan struct{}),
-		questionsDone: make(chan struct{}),
-		cronDone:      make(chan struct{}),
-		serveDone:     make(chan error, 1),
+		logger:           logger,
+		writerDone:       make(chan struct{}),
+		idleDone:         make(chan struct{}),
+		dueDone:          make(chan struct{}),
+		callerEventsDone: make(chan struct{}),
+		probesDone:       make(chan struct{}),
+		questionsDone:    make(chan struct{}),
+		cronDone:         make(chan struct{}),
+		serveDone:        make(chan error, 1),
 
 		// Without a store the client inbox has the empty registry and queue, and no handler parts (see wireStore).
 		clients:     clientinbox.EmptyRegistry{},
@@ -1159,9 +1189,14 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 	}
 }
 
-// startSessions listens on sessions.sock beside the daemon socket and serves the Engine, Crons, Changes, Accounts and
-// PaneSends services on it until stop. With an open store it also starts the writer and a manager that notifies through
-// router. The manager reconciles the session rows before the service serves. The cron scheduler fires each cron job of a
+// startSessions listens on sessions.sock beside the daemon socket and serves the Engine, Steps, Crons, Changes, Accounts
+// and PaneSends services on it until stop. With an open store it also starts the writer, a manager that notifies through
+// router, and the steps, whose worktrees go under step-worktrees beside the store file. The steps re-adopt the open step
+// rows a previous run left, the manager reconciles the session rows and the steps reconcile the rest before the service
+// serves. The caller-event delivery tells each step's caller when the step ends, on its start, on each wake, and once
+// more after a failed round, until stop (startCallerEvents). The due pass resumes each limited step whose reset has
+// passed, at its start, on each wake and at each row's moment, until stop (startDue). Each time a host becomes ready to
+// take work, its orphan step worktrees are swept (sweepOnReady). The cron scheduler fires each cron job of a
 // headless session when it is due, through the manager's DeliverCron, from one timer for the next due fire until stop
 // (startCron). The session titles write each headless session's missing title through haiku, at start and on each turn
 // end the store stores, until stop; the session headlines refresh each headless session's headline once its turns have
@@ -1189,11 +1224,17 @@ func startSessions(
 	opts.orrery = hostName
 	var (
 		commands enginehost.Commands
+		steps    enginehost.StepCommands
 		crons    enginehost.CronCommands
 	)
 	// The controller's host is the one this machine runs as hostName. The manager starts each session on the remote host of
-	// its host's name, the controller's own included.
-	remotes := routedHosts(ctx, opts, hostName, getenv, logger)
+	// its host's name, the controller's own included. Each step's git and worktree run on the Exec that hosts gives the
+	// same name.
+	hosts, remotes := routedHosts(ctx, opts, hostName, getenv, logger)
+	placement, err := hostPlacement(hostName, getenv, remotes)
+	if err != nil {
+		return nil, err
+	}
 	if st != nil {
 		stateDir, childEnviron, err := sessionState(ctx, getenv, baseEnviron(opts.environ), logger)
 		if err != nil {
@@ -1201,6 +1242,8 @@ func startSessions(
 		}
 		host.newWriters(ctx, opts, st, getenv)
 		host.newCron(opts, st, logger)
+		opts.paneAgents = paneWaiters(remotes)
+		host.newCallerEvents(st, opts, logger)
 		haiku := newSessionHaiku(opts)
 		host.manager = enginehost.NewManager(enginehost.Config{
 			Shell:       opts.sessionShell,
@@ -1216,29 +1259,34 @@ func startSessions(
 			Logger:      logger,
 			Metrics:     opts.metrics,
 			CronWake:    host.cron.Wake,
+			EventWake:   host.callerEvents.Wake,
 			PutOffs:     st,
 			Panes:       controllerPaneQuestions(opts, router, remotes),
 			Hosts:       holderHosts(remotes),
 			LossJudge:   enginehost.NewLossJudge(haiku),
 			HostLoad:    hostLoadOf(remotes),
 		})
+		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
 		host.wireStore(st, opts.clientParts)
-		commands = host.manager
+		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}
 		crons = enginehost.NewCronAnswers(enginehost.CronAnswersConfig{
 			Store: st, Now: opts.cronNow, Changed: host.cron.Changed,
 		})
 		host.startWriter(ctx)
 		host.reconcile(ctx, logger, opts.holdReconcile, opts.flight, opts.flightNow)
+		host.startCallerEvents(ctx)
 		host.startCron(ctx)
+		sweepOnReady(ctx, opts, host.steps, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
+		host.startDue(ctx, st, opts.dueNow, getenv, logger)
 		host.startIdle(ctx)
 		// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
 		if err := host.startLimitWatchers(ctx, st, opts, router, hostName, getenv, logger); err != nil {
 			return nil, host.abortStart(err)
 		}
 	}
-	cfg := host.serveConfig(commands, crons, hostName, opts.metricsHandlers)
+	cfg := host.serveConfig(commands, steps, crons, hostName, opts.metricsHandlers)
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 
@@ -1377,16 +1425,19 @@ func (h *sessionHost) startRelay(
 	return nil
 }
 
-// serveConfig returns what the session socket serves: the services the host holds, and the given commands and crons, with
-// handlerOpts on each handler, and hostName as the controller's host, whose panes the socket's calls come from.
+// serveConfig returns what the session socket serves: the services the host holds, and the given commands, steps and
+// crons, with handlerOpts on each handler, and hostName as the controller's host, whose panes the socket's calls come
+// from.
 func (h *sessionHost) serveConfig(
 	commands enginehost.Commands,
+	steps enginehost.StepCommands,
 	crons enginehost.CronCommands,
 	hostName string,
 	handlerOpts []connect.HandlerOption,
 ) enginehost.ServeConfig {
 	return enginehost.ServeConfig{
 		Commands:    commands,
+		Steps:       steps,
 		Crons:       crons,
 		Changes:     h.changes,
 		Accounts:    h.accounts,
@@ -1397,10 +1448,10 @@ func (h *sessionHost) serveConfig(
 	}
 }
 
-// reconcile re-attaches the live sessions a previous run left and settles the session rows of the rest. A failure is
-// logged and serving goes on. hold, when not nil, is called first and returns when the
-// reconcile may start. The flight recorder flight, when not nil, writes a reconcile trace when the whole call, hold
-// included, takes longer than its threshold on the clock now.
+// reconcile re-adopts the open step rows a previous run left, then reconciles the session rows, which re-attaches the
+// live sessions, and the step rows that no re-adoption holds. A failure is logged and serving goes on. hold, when not
+// nil, is called first and returns when the reconcile may start. The flight recorder flight, when not nil, writes a
+// reconcile trace when the whole call, hold included, takes longer than its threshold on the clock now.
 func (h *sessionHost) reconcile(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -1413,17 +1464,23 @@ func (h *sessionHost) reconcile(
 	if hold != nil {
 		hold(ctx)
 	}
+	if err := h.steps.Readopt(ctx, h.manager); err != nil {
+		logger.ErrorContext(ctx, "readopt steps, serving anyway", "error", err)
+	}
 	if err := h.manager.Reconcile(ctx); err != nil {
 		logger.ErrorContext(ctx, "reconcile sessions, serving anyway", "error", err)
+	}
+	if err := h.steps.Reconcile(ctx); err != nil {
+		logger.ErrorContext(ctx, "reconcile steps, serving anyway", "error", err)
 	}
 }
 
 // stop sets draining, shuts the sessions down, then stops the session socket and the relay when one listens. The relay's
 // calls reach the same services as the session socket, and both drain before the sessions shut down: from then on they
 // refuse every call but the Fleet service's, so no host starts new work, and a desk's stream stays open to receive the
-// notices the shutdown posts. The Fleet calls stay served through the shutdown, since the sessions that end in it do their
-// last work on their hosts, as stopping a holder, and a host reaches orreryd only through the relay. It returns the errors
-// the relay and the session service ended with, if any.
+// notices the shutdown posts. The Fleet calls stay served through the shutdown, since the steps and sessions that
+// end in it do their last work on their hosts, removing a worktree or stopping a holder, and a host reaches orreryd only
+// through the relay. It returns the errors the relay and the session service ended with, if any.
 func (h *sessionHost) stop() error {
 	h.draining.Store(true)
 	h.shutdown()
@@ -1506,9 +1563,9 @@ func (d drainingSessions) WrapStreamingHandler(next connect.StreamingHandlerFunc
 }
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs, built from
-// base: each session builds with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope is stopped when the
-// holder ends, which would end a daemon another session's build runs in, and with the machine's own Gradle settings from
-// the orrery config directory (enginehost.MachineGradleDir).
+// base: each session and step builds with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope is stopped
+// when the holder ends, which would end a daemon another session's build runs in, and with the machine's own Gradle
+// settings from the orrery config directory (enginehost.MachineGradleDir).
 func sessionState(
 	ctx context.Context, getenv func(string) string, base []string, logger *slog.Logger,
 ) (string, []string, error) {
@@ -1557,7 +1614,7 @@ func baseEnviron(environ []string) []string {
 	return environ
 }
 
-// newWriters builds the session event writer and opens the usage ledger beside the store.
+// newWriters builds the session and step event writer and opens the usage ledger beside the store.
 // Native processes report usage through their session pumps even when no gateway is running.
 func (h *sessionHost) newWriters(ctx context.Context, opts options, st *store.Store, getenv func(string) string) {
 	h.writer = enginehost.NewWriter(enginehost.WriterConfig{
@@ -1834,10 +1891,11 @@ func (h *sessionHost) abortStart(err error) error {
 	return err
 }
 
-// shutdown closes the client sender and waits for its carries, stops the idle check, and waits for the limit prober when
-// one runs, the limit questions, the cron fires, the session titles, the session headlines and the session closures to
-// return. It then stops every live session, and ends the writer after its last flush. The notices the sessions started
-// are waited on in serve. Without a manager and writer it does nothing.
+// shutdown closes the client sender and waits for its carries, stops the idle check, ends the cleanup of the step
+// starts that failed, and waits for the due pass, the limit prober when one runs, the limit questions, the cron fires,
+// the session titles, the session headlines, the session closures and the caller-event delivery to return. It then ends
+// every step loop, which leaves each open step row for the next orreryd, stops every live session, and ends the writer
+// after its last flush. The notices the sessions started are waited on in serve. Without a manager and writer it does nothing.
 func (h *sessionHost) shutdown() {
 	if h.clientSender != nil {
 		h.phase("client sender", h.clientSender.Close)
@@ -1846,6 +1904,13 @@ func (h *sessionHost) shutdown() {
 		h.phase("idle check", func() {
 			h.stopIdle()
 			<-h.idleDone
+		})
+		// A failed start may still be cleaning up on a host that can no longer answer. That work ends before the phases
+		// below are waited for.
+		h.phase("step starts", h.steps.EndStarts)
+		h.phase("due pass", func() {
+			h.stopDue()
+			<-h.dueDone
 		})
 		if h.stopProbes != nil {
 			h.phase("limit probes", func() {
@@ -1864,6 +1929,11 @@ func (h *sessionHost) shutdown() {
 			<-h.cronDone
 		})
 		h.stopTurnEnded()
+		h.phase("caller events", func() {
+			h.stopCallerEvents()
+			<-h.callerEventsDone
+		})
+		h.phase("steps", h.steps.Close)
 		h.phase("sessions", h.manager.Close)
 	}
 	if h.nativeUsage != nil {
@@ -2003,6 +2073,9 @@ type relay struct {
 	closures *closurejudge.Judge          // decides whether a done pane's conversation is closed
 	verdicts atomic.Pointer[verdictStore] // stores the closure verdicts, once the store opens
 	closing  sync.WaitGroup               // the closure checks, which wait returns after
+	// callerWake holds the caller-event wake once startSessions has returned the host, so a done pane does nothing until
+	// then (see publishCallerWake and wakeCallerOnDone).
+	callerWake atomic.Pointer[func()]
 	// hostFiles resolves each remote host's name to its file ops, which a remote pane's transcript, context stamp and
 	// closure check read through (see remoteFiles).
 	hostFiles remoteFiles
