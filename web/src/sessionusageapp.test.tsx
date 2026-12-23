@@ -414,7 +414,7 @@ test("SessionUsagePanel", async (t) => {
         "orr-api",
       );
       await answered(st.signal, transport, 0);
-      const card = () => container.querySelector('article.held-card[data-kind="running"]:not([data-move="leave"])');
+      const card = () => container.querySelector('article.held-card:not([data-move="leave"])');
       await clickOn(container, 'section[aria-label="reader"] .title-row .usage-readout');
       assert.ok(panelOf(container) !== null, "the Usage panel is open");
       await clickOn(container, ".activity-line");

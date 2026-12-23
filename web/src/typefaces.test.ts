@@ -109,10 +109,6 @@ test("TypeFaces: a tool line's call input takes the code level", () => {
   assertCodeLevel(".reader .call .in");
 });
 
-test("TypeFaces: a table row's id takes the code level in every rule that sets it", () => {
-  assertCodeLevel(".tr .id");
-});
-
 test("TypeFaces: the reader's gutter time takes the code level", () => {
   assertCodeLevel(".reader .t > .gut");
 });

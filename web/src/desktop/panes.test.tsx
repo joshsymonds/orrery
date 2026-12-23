@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { render } from "preact";
-import { installTestDom, removeTestDom } from "../testdom";
+import { assertNone, installTestDom, removeTestDom } from "../testdom";
 import type { Pane, Tab } from "./contracts";
 import { renderSurface } from "./panes";
 
@@ -38,7 +38,7 @@ test("DesktopPanes without alpha draws solid and offers no source", t => {
   const { root, tab, draw } = mount(t, false);
   draw({ ...tab(), panes: [{ ...pane("a"), source: "desktop" }] });
   assert.equal(root.querySelector("strong")?.textContent, "a");
-  assert.equal(root.querySelector("select"), null);
+  assertNone(root.querySelector("select"), "a surface without alpha offers a source");
   assert.equal(root.querySelector("section")?.dataset.source, "solid");
 });
 

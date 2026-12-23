@@ -177,7 +177,7 @@ async function askNew(root: HTMLElement, words: string): Promise<void> {
 }
 
 // fixtureWith is a fixture transport that answers Picker.Ask with the answer each words names, and serves everything
-// else as the shipped slices do.
+// else as the sample slices do.
 function fixtureWith(asks: [string, AskAnswer][]): FixtureTransport {
   return createFixtureTransport({ ...sampleSlices, asks: new Map(asks) });
 }

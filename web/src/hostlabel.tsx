@@ -1,4 +1,4 @@
-// HostLabel: the host a pane, a session, an epic or a step runs on, drawn with the host's icon. Inline it sits on its own
+// HostLabel: the host a pane, a session or a step runs on, drawn with the host's icon. Inline it sits on its own
 // row; on a card's heading it is drawn once, for the rows under it. Given the host's entry and the page's clock, it says
 // when an offline host was last heard. Only inline labels show the queue backlog.
 

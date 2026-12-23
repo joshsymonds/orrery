@@ -9,7 +9,7 @@ import type { ActivityLine } from "./work";
 const shownLines = 3;
 
 export interface ActivityLinesProps {
-  // lines are the conversation's running things, its designs' steps first, as activityOf gives them.
+  // lines are the conversation's running things, its sub-agents first, as activityOf gives them.
   lines: readonly ActivityLine[];
   // now is the clock the lines' times are read from, in unix seconds.
   now: number;
