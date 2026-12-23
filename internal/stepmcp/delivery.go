@@ -45,10 +45,9 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 	}
 	return sortedTable([]Tool{
 		{
-			Name: deliveryActName,
-			Step: true,
-			Description: "Record one decision, request or observation on a Design, as your role permits. " +
-				"Give exactly one action.",
+			Name:        deliveryActName,
+			Step:        true,
+			Description: "Take one Design action in your role.",
 			InputSchema: actInput,
 			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Act, call.Arguments, checkAct))
@@ -57,7 +56,7 @@ func NewDeliveryTable(delivery enginev1connect.DeliveryClient, opts ...Option) (
 		{
 			Name:        "delivery_inspect",
 			Step:        true,
-			Description: "Read one part of a Design's record. id narrows it to one subject.",
+			Description: "Read a Design part. Filter by id.",
 			InputSchema: inspectInput,
 			Handler: func(ctx context.Context, call Call) (ToolResult, error) {
 				return deliveryResult(CallDelivery(ctx, set.clock, delivery.Inspect, call.Arguments, checkInspect))

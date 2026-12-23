@@ -83,6 +83,15 @@ func TestDeliveryCurrentArtifact(t *testing.T) {
 }
 
 func TestDeliveryCurrentWaitAfterRetain(t *testing.T) {
+	retainedWait(t, false)
+}
+
+func TestDeliveryMilestoneRetainedSignal(t *testing.T) {
+	retainedWait(t, true)
+}
+
+func retainedWait(t *testing.T, beforeRetention bool) {
+	t.Helper()
 	p, d := routingSetup(t)
 	d.act(t, "one", "commission", orderedChange("render", "list"))
 	e := p.next(t, "Engineer", "commission")
@@ -99,6 +108,24 @@ func TestDeliveryCurrentWaitAfterRetain(t *testing.T) {
 	}
 	d2 := p.next(t, "Director", "amendment")
 	d2.generation = 2
+	signal := func() {
+		t.Helper()
+		if c, b := p.request(
+			t,
+			"Control",
+			fields{
+				"designId":    "list",
+				"operationId": "found",
+				"generation":  2,
+				"signal":      fields{"event": "phone", "detail": "Available"},
+			},
+		); c != 200 {
+			t.Fatal(b)
+		}
+	}
+	if beforeRetention {
+		signal()
+	}
 	d2.act(
 		t,
 		"keep",
@@ -109,17 +136,8 @@ func TestDeliveryCurrentWaitAfterRetain(t *testing.T) {
 		},
 	)
 	e.notice(t, "retained")
-	if c, b := p.request(
-		t,
-		"Control",
-		fields{
-			"designId":    "list",
-			"operationId": "found",
-			"generation":  2,
-			"signal":      fields{"event": "phone", "detail": "Available"},
-		},
-	); c != 200 {
-		t.Fatal(b)
+	if !beforeRetention {
+		signal()
 	}
 	s := p.inspect(t, 0).Design
 	t.Log(s.Waits[0], s.Assignments[0].Execution, len(s.Invocations), s.Notices)

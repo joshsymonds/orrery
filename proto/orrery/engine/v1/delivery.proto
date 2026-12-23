@@ -52,6 +52,13 @@ message Signal {
   string change = 4;
 }
 
+message WaitRequest {
+  string event = 1;
+  string detail = 2;
+  string change = 4;
+  bool require_acceptance = 5;
+}
+
 message PublicationGrant {
   string candidate = 1;
   repeated string destinations = 2;
@@ -178,7 +185,7 @@ message ActRequest {
     Evidence observe = 7;
     Evidence finding = 8;
     string note = 9;
-    Signal wait = 10;
+    WaitRequest wait = 10;
     Signal ask = 11;
     Disposition resolve = 12;
     Fulfillment fulfill = 13;
@@ -373,6 +380,7 @@ message Dependency {
   bool inline = 4;
   int64 signal_position = 5;
   string operation_id = 6;
+  bool require_acceptance = 7;
 }
 
 message Notice {

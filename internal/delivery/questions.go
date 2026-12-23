@@ -9,7 +9,8 @@ import (
 
 // A wait can outlive a turn. An event cannot undo an outcome already returned.
 func awaits(i *v1.Invocation) bool {
-	return i.Status == blocked || i.Role == director || i.Role == reviewer && i.Status == inconclusive
+	return i.Status == blocked || i.Role == engineer && i.Status == ready || i.Role == director ||
+		i.Role == reviewer && i.Status == inconclusive
 }
 
 func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {

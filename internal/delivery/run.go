@@ -356,7 +356,7 @@ func (s *state) engineered(i *v1.Invocation) {
 	// Submit identifies the exact Candidate. Keep later commits on the
 	// execution without silently substituting them for the submission.
 	ch.Revision = k.Revision
-	s.contribution(ch, k.Revision)
+	s.contribution(ch)
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
 		ch.Phase = "reviewing"
 		if s.assessmentBlocked(k) {
@@ -734,18 +734,19 @@ func (s *state) available(ch *v1.Change, i *v1.Invocation) {
 			used = true
 		}
 	}
-	if !s.contribution(ch, i.Revision) && !used {
+	if !s.contribution(ch) && !used {
 		s.direct(i.Id, "ready without Candidate", i.Base)
 	}
 }
 
-func (s *state) contribution(ch *v1.Change, revision string) bool {
+func (s *state) contribution(ch *v1.Change) bool {
 	used := false
 	for _, w := range s.Waits {
 		if w.Satisfied || w.Reason.Change != ch.Commission.Id {
 			continue
 		}
-		if i := s.invocation(w.Recipient); s.currentRecipient(i) && s.contributionReady(ch, i) {
+		revision := s.contributionRevision(ch, w)
+		if revision != "" && s.currentRecipient(s.invocation(w.Recipient)) {
 			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: revision}
 			s.Signals = append(s.Signals, reply)
 			s.match(w, reply)

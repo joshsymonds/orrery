@@ -437,3 +437,30 @@ results and subscription usage. They are not estimates of tokens or cost.
   writers and rollback of history and state on output conflict. Lint clean.
   Reassess the integrated source against the starting base on gnomon and
   independently in fresh Astra and Fable steps.
+
+### Common path and recovery
+
+- On gnomon 909a44078 against dc7b904ef passed preflight, check-changed,
+  check (84.7% coverage and all 97 package budgets) and seven native
+  x86_64-linux flake checks. Foreign platforms remain untested.
+- Astra 69c97a57 rejected conformance and engineering. b5dc291fa reproduced
+  seven failures through the real controller before fixes. A phone event
+  disappeared during pause or before Change retention. The accepted revision
+  could drift to a blocked commit. The Director could not request the
+  contribution before Review. A repository trailing slash blocked installation.
+  Recommissioning refused a historical Reviewer Finding. A Shipper scratch
+  file permitted retry after Released and a second publication attempt.
+- Use the same wait eligibility on return and signal, restore the responsible
+  worker on retention and look up the immutable revision for immediate and
+  delayed replies. Optional requireAcceptance on wait replaces a role guess.
+  The schema regression caught this option leaking to ask and answer. The
+  tool budget caught 6,139 bytes. Scoped it to wait and shortened descriptions
+  to 5,913 bytes plus 283 instruction bytes with the same checks. Normalize
+  the repository once, retain Findings on their subject and guard Released.
+- Focused lint, delivery and stepmcp tests passed. 29 focused integration
+  cases passed including J1 (five scripted launches and turns, one check,
+  silence after replay and restart), J9, amendments and all seven regressions.
+  Six more cases passed after sharing setup for before/after retention,
+  including J2 rejection through renewed Review and parallel correction.
+  No extra common-path fields or starts are required. Apply that criterion
+  to every correction and independent review. Fable on 909a44078 outstanding.

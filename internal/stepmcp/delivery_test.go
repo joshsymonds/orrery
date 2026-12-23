@@ -124,6 +124,12 @@ func TestDeliverySchemasConstrainTheirChoices(t *testing.T) {
 		schemas[tool.Name] = schema
 	}
 	act := schemas["delivery_act"]
+	for _, action := range []string{"wait", "ask", "answer"} {
+		_, ok := act.Properties[action].Properties["requireAcceptance"]
+		if ok != (action == "wait") {
+			t.Errorf("unexpected acceptance choice on %s: %t", action, ok)
+		}
+	}
 	if len(act.Required) != 3 || act.MinProperties != 4 || act.MaxProperties != 4 {
 		t.Errorf("delivery_act requires %v and admits %d to %d properties, want three and one action", act.Required,
 			act.MinProperties, act.MaxProperties)

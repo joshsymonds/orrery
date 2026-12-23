@@ -310,6 +310,7 @@ func (c *Controller) Agree(
 		return nil, denied("only the owner can agree")
 	}
 	a := proto.CloneOf(r.Msg)
+	a.Repository = filepath.Clean(a.Repository)
 	if filepath.IsLocal(a.Artifact) {
 		a.Artifact = filepath.Clean(a.Artifact)
 	}
@@ -514,6 +515,9 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
+	if i != nil && i.Role == shipper && s.release(i.Subject.Id).GetReleased() {
+		return stale("already released")
+	}
 	if i != nil && i.Role == shipper && i.Generation != s.Generation && s.retryRetained(i) {
 		return nil
 	}
@@ -584,13 +588,24 @@ func (s *state) retainChange(a *v1.Accounting) error {
 		return stale("commission against the new base")
 	}
 	ch.Generation = s.Generation
-	for _, i := range s.Invocations {
-		if i.Generation != prior || i.State != running || i.CommissionVersion != ch.CommissionVersion {
+	for _, a := range s.Assignments {
+		if a.Change != ch.Commission.Id {
 			continue
 		}
-		if i.Id != ch.Engineer && (i.Role != implementer || s.assignment(i.Subject.Id).Change != ch.Commission.Id) {
-			continue
+		i := s.invocation(a.Execution)
+		if i != nil && s.currentAssignment(i, a) {
+			s.retainWorker(ch, i, prior)
 		}
+	}
+	s.retainEngineer(ch, prior)
+	return nil
+}
+
+func (s *state) retainWorker(ch *v1.Change, i *v1.Invocation, prior int64) {
+	if i.State == ended && !i.Stopped {
+		s.resumeAnswered(i)
+	}
+	if i.State == running && i.Generation == prior {
 		i.Generation = s.Generation
 		s.notify(
 			i.Id,
@@ -598,14 +613,12 @@ func (s *state) retainChange(a *v1.Accounting) error {
 			fmt.Sprintf("retained for generation %d. Read the amended agreement before acting.", s.Generation),
 		)
 	}
-	s.retainEngineer(ch)
-	return nil
 }
 
-func (s *state) retainEngineer(ch *v1.Change) {
+func (s *state) retainEngineer(ch *v1.Change, prior int64) {
 	priorEngineer := s.invocation(ch.Engineer)
+	s.retainWorker(ch, priorEngineer, prior)
 	if priorEngineer.State == ended && awaits(priorEngineer) {
-		s.resumeAnswered(priorEngineer)
 		if ch.Engineer != priorEngineer.Id || slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
 			return w.Recipient == priorEngineer.Id && !w.Satisfied
 		}) {

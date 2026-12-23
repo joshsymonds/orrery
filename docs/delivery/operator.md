@@ -179,7 +179,8 @@ echo '{"designId":"list","part":"history"}' | orrery delivery inspect
 ```
 
 When several questions share an event, select the ask operation with `questionId`.
-An Engineer can set `change` on a wait for another Change's retained contribution.
+Set `change` on a wait for a Change's retained contribution. Add `requireAcceptance: true`
+to wait for the accepted Candidate revision.
 A Director can revise a commission by using its Change ID again. An explicit owned
 path of `.` covers the repository. Reaffirming an identical agreement keeps the current
 generation and execution. Changing only profiles or check timeouts

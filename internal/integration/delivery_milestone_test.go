@@ -43,21 +43,12 @@ func TestDeliveryMilestoneReleaseRetry(t *testing.T) {
 		"Control",
 		fields{"designId": "list", "generation": 1, "operationId": "try", "retry": sh.Session},
 	)
-	if c == 200 {
-		next := p.next(t, "Shipper", "retry")
-		next.act(t, "confirm", "publish", p.target)
-		s = p.inspect(t, 0).Design
-		t.Errorf(
-			"already Released retried, new execution %s vs %s attempts %d released %v",
-			s.Releases[0].Execution,
-			sh.Session,
-			len(s.Releases[0].Attempts),
-			s.Releases[0].Released,
-		)
-	} else {
-		if !strings.Contains(b, "released") {
-			t.Fatal(c, b)
-		}
+	if c == 200 || !strings.Contains(b, "released") {
+		t.Fatal(c, b)
+	}
+	s = p.inspect(t, 0).Design
+	if s.Releases[0].Execution != sh.Session || len(s.Releases[0].Attempts) != 1 {
+		t.Fatal(s.Releases[0])
 	}
 }
 
@@ -71,30 +62,11 @@ func TestDeliveryMilestoneStaleSubject(t *testing.T) {
 	r := p.next(t, "Reviewer", "candidate")
 	d.act(t, "revise", "commission", orderedChange("render", "example"))
 	p.next(t, "Engineer", "commission")
-	r.send(
-		t,
-		fields{
-			"tool": "delivery_act",
-			"input": fields{
-				"designId":    "list",
-				"operationId": "historical",
-				"generation":  1,
-				"finding":     fields{"text": "Reproduced an issue with signed input on fixed"},
-			},
-		},
-	)
-	var rep struct {
-		Code   int
-		Output string
-	}
-	if err := r.in.Decode(&rep); err != nil {
-		t.Fatal(err)
-	}
-	t.Log(rep)
+	r.act(t, "historical", "finding", fields{"text": "Reproduced an issue with signed input on fixed"})
 	r.finish(t, "changes_requested", "Signed input")
 	s := p.returned(t, r.Session)
-	if rep.Code != 0 && len(s.Findings) == 0 {
-		t.Errorf("previous Candidate finding rejected (historical verdict %v)", s.Reviews[0].Conclusion)
+	if len(s.Findings) != 1 || s.Findings[0].Revision != s.Candidates[0].Revision || s.Findings[0].Actor != r.Session {
+		t.Fatal(s.Findings)
 	}
 }
 
@@ -127,69 +99,13 @@ func TestDeliveryMilestonePath(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	defer func() { wantExit(t, daemon.stop(t), 0) }()
-	repo := p.repo
 	p.repo += "/"
 	p.repair(t)
 	p.accept(t)
 	sh := p.next(t, "Shipper", "accepted")
 	effect := sh.act(t, "install", "publish", p.target).Effect
-	t.Log(effect)
 	if !effect.Confirmed {
-		a := p.agreement()
-		a["repository"], a["expectedGeneration"], a["operationId"] = repo, 1, "clean"
-		code, msg := p.request(t, "Agree", a)
-		t.Errorf("unpublishable after successful acceptance, amend %d %s", code, msg)
-	}
-}
-
-func TestDeliveryMilestoneRetainedSignal(t *testing.T) {
-	p, d := routingSetup(t)
-	d.act(t, "one", "commission", orderedChange("render", "list"))
-	e := p.next(t, "Engineer", "commission")
-	e.act(t, "b", "delegate", fields{"id": "patch", "title": "Output", "brief": "Fix it", "owned": []string{"list"}})
-	i := p.next(t, "Implementer", "assignment")
-	i.act(t, "wait", "wait", fields{"event": "phone", "detail": "Need phone"})
-	i.finish(t, "blocked", "Phone unavailable")
-	p.returned(t, i.Session)
-	e.notice(t, "patch")
-	a := p.agreement()
-	a["constraints"], a["expectedGeneration"], a["operationId"] = "Leave docs alone", 1, "amend"
-	if c, b := p.request(t, "Agree", a); c != 200 {
-		t.Fatal(b)
-	}
-	d2 := p.next(t, "Director", "amendment")
-	d2.generation = 2
-	if c, b := p.request(
-		t,
-		"Control",
-		fields{
-			"designId":    "list",
-			"operationId": "found",
-			"generation":  2,
-			"signal":      fields{"event": "phone", "detail": "Available"},
-		},
-	); c != 200 {
-		t.Fatal(b)
-	}
-	d2.act(
-		t,
-		"keep",
-		"retain",
-		fields{
-			"subject":     fields{"kind": "SUBJECT_KIND_CHANGE", "id": "render"},
-			"explanation": "Same work and device needed",
-		},
-	)
-	e.notice(t, "retained")
-	s := p.inspect(t, 0).Design
-	t.Log(s.Waits[0], s.Assignments[0].Execution, len(s.Invocations), s.Notices)
-	if !s.Waits[0].Satisfied || s.Assignments[0].Execution == i.Session {
-		c, b := p.request(
-			t,
-			"Control",
-			fields{"designId": "list", "operationId": "retry", "generation": 2, "retry": i.Session},
-		)
-		t.Errorf("retained assignment lost event. retry %d %s", c, b)
+		t.Fatal(effect)
 	}
 }
 
@@ -207,7 +123,7 @@ func TestDeliveryMilestoneAcceptanceRevision(t *testing.T) {
 	second := follow.commit(t, "echo 'echo wrong' >>list")
 	follow.finish(t, "blocked", "Partial experiment only. This version is broken.")
 	s := p.returned(t, follow.Session)
-	answer := d.act(t, "wait-accept", "wait", fields{"change": "render", "event": "render-accepted", "detail": "judge once accepted"}).
+	answer := d.act(t, "wait-accept", "wait", fields{"change": "render", "event": "render-accepted", "detail": "judge once accepted", "requireAcceptance": true}).
 		GetAnswer()
 	t.Log("first", first, "second", second, "returned", answer, "phase", s.Changes[0].Phase)
 	if answer.GetDetail() != first {

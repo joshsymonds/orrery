@@ -27,6 +27,7 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Submission":     {"id"},
 		"Subject":        {"kind", "id"},
 		"Evidence":       {"text"},
+		"WaitRequest":    {"event"},
 		"Signal":         {"event"},
 		"Disposition":    {"finding", explanation},
 		"Fulfillment":    {explanation},
@@ -43,7 +44,7 @@ func deliveryNotes() map[protoreflect.FullName]string {
 	return map[protoreflect.FullName]string{
 		act + "operation_id": "Unique in Design. Reuse only for identical retries.",
 		act + "retain":       "Retain a Change or accepted Candidate after amendment",
-		act + "wait":         "Set change to await retained work",
+		act + "wait":         "Set change for retained work, requireAcceptance for approval",
 		act + "consult":      "Ask a specialist Reviewer",
 	}
 }
@@ -112,6 +113,8 @@ func valueSchema(field protoreflect.FieldDescriptor) (map[string]any, error) {
 			return map[string]any{typeKey: stringType, "enum": deliveryParts()}, nil
 		}
 		return map[string]any{typeKey: stringType}, nil
+	case protoreflect.BoolKind:
+		return map[string]any{typeKey: "boolean"}, nil
 	case protoreflect.Int64Kind:
 		return map[string]any{typeKey: "integer"}, nil
 	case protoreflect.EnumKind:

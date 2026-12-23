@@ -48,8 +48,8 @@ func (s *state) permits(i *v1.Invocation, m *v1.ActRequest) bool {
 	if i.State != running || i.Generation != m.Generation {
 		return false
 	}
-	historicalFinding := i.Role == reviewer && i.Generation < s.Generation && m.GetFinding() != nil
-	return m.GetObserve() != nil || historicalFinding || i.Generation == s.Generation && s.responsible(i)
+	reviewFinding := i.Role == reviewer && m.GetFinding() != nil
+	return m.GetObserve() != nil || reviewFinding || i.Generation == s.Generation && s.responsible(i)
 }
 
 // Act records one decision of an authorized execution.
@@ -117,11 +117,12 @@ func (c *Controller) act(ctx context.Context, s *state, i *v1.Invocation, m *v1.
 	case *v1.ActRequest_Assess:
 		return s.assess(i, a.Assess)
 	case *v1.ActRequest_Wait:
-		a.Wait.QuestionId = ""
-		return s.wait(i, a.Wait, out)
+		w := a.Wait
+		reason := &v1.Signal{Event: w.Event, Detail: w.Detail, Change: w.Change}
+		return s.wait(i, reason, w.RequireAcceptance, out)
 	case *v1.ActRequest_Ask:
 		a.Ask.QuestionId = m.OperationId
-		if err := s.wait(i, a.Ask, out); err != nil {
+		if err := s.wait(i, a.Ask, false, out); err != nil {
 			return err
 		}
 		s.ask(i, a.Ask)
@@ -206,20 +207,20 @@ func (s *state) notify(recipient, source, cause string) {
 	s.Notices = append(s.Notices, n)
 }
 
-func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) error {
+func (s *state) wait(i *v1.Invocation, signal *v1.Signal, requireAcceptance bool, out *v1.ActResponse) error {
 	if signal.Event == "" || signal.Detail == "" {
 		return invalid("name an event and the reason to wait")
 	}
 	signal.Detail, _ = capture.Mask(signal.Detail)
-	w := &v1.Dependency{Reason: signal, Recipient: i.Id, OperationId: out.Id}
+	w := &v1.Dependency{Reason: signal, Recipient: i.Id, OperationId: out.Id, RequireAcceptance: requireAcceptance}
 	s.Waits = append(s.Waits, w)
 	if signal.Change != "" {
 		ch := s.change(signal.Change)
 		if ch == nil || signal.QuestionId != "" {
 			return invalid("wait for an existing Change")
 		}
-		if s.contributionReady(ch, i) {
-			out.Answer = &v1.Signal{Event: signal.Event, Change: signal.Change, Detail: ch.Revision}
+		if revision := s.contributionRevision(ch, w); revision != "" {
+			out.Answer = &v1.Signal{Event: signal.Event, Change: signal.Change, Detail: revision}
 			s.Signals = append(s.Signals, out.Answer)
 			w.Inline, w.Satisfied = true, true
 		}
@@ -232,19 +233,27 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 	return nil
 }
 
-func (s *state) contributionReady(ch *v1.Change, recipient *v1.Invocation) bool {
+func (s *state) contributionRevision(ch *v1.Change, w *v1.Dependency) string {
 	if ch.Generation != s.Generation {
-		return false
+		return ""
 	}
-	if s.accepted(s.candidate(ch.Candidate)) {
-		return true
+	k := s.candidate(ch.Candidate)
+	if s.accepted(k) {
+		return k.Revision
 	}
-	if recipient.Role == director && ch.Commission.Target == targetAccepted {
-		return false
+	if w.RequireAcceptance {
+		return ""
 	}
 	e := s.invocation(ch.Engineer)
-	return e != nil && e.State == ended && e.Status == ready && e.Fault == "" &&
-		e.Revision != "" && e.Revision == ch.Revision
+	if e != nil && e.State == ended && e.Status == ready {
+		if s.current(k) && k.Assembler == ch.Commission.Id {
+			return k.Revision
+		}
+		if e.Fault == "" && e.Revision == ch.Revision {
+			return e.Revision
+		}
+	}
+	return ""
 }
 
 // A second wait on the same event needs a new signal. Other events still
@@ -327,7 +336,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 			s.answerNotice(i.Recipient, w)
 			return
 		}
-		if awaits(i) || i.Role == engineer && i.Status == ready {
+		if awaits(i) {
 			s.resume(i, w.Reason.Event)
 		} else {
 			s.direct(i.Id, w.Reason.Event, s.agreement().Base)

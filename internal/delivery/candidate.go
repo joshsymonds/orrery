@@ -145,7 +145,7 @@ func (s *state) offer(k *v1.Candidate) {
 		for _, id := range k.Submission.Changes {
 			ch := s.change(id)
 			ch.Phase = accepted
-			if !s.contribution(ch, k.Revision) && ch.Commission.Target == targetAccepted {
+			if !s.contribution(ch) && ch.Commission.Target == targetAccepted {
 				s.notify(owner, k.Submission.Id, "accepted")
 			}
 		}
@@ -207,7 +207,7 @@ func (c *Controller) publish(
 	r := s.release(i.Subject.Id)
 	k := s.candidate(i.Subject.Id)
 	dest := m.GetPublish()
-	if r == nil || r.Execution != i.Id || !s.publishable(k) || !slices.Contains(r.Destinations, dest) {
+	if r == nil || r.Released || r.Execution != i.Id || !s.publishable(k) || !slices.Contains(r.Destinations, dest) {
 		return denied("publish only the current accepted Candidate to an authorized destination")
 	}
 	a := s.agreement()

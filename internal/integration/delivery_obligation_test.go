@@ -174,7 +174,17 @@ func TestDeliveryObligationAcceptedOnlyDesign(t *testing.T) {
 		"id": "render", "objective": "Fix list", "blueprints": []string{"empty", "populated"},
 		"target": "Accepted", "owned": []string{"list"},
 	})
-	d.act(t, "await", "wait", fields{"change": "render", "event": "render-accepted", "detail": "judge once accepted"})
+	d.act(
+		t,
+		"await",
+		"wait",
+		fields{
+			"change":            "render",
+			"event":             "render-accepted",
+			"detail":            "judge once accepted",
+			"requireAcceptance": true,
+		},
+	)
 	d.finish(t, "done", "Acceptance only")
 	e := p.next(t, "Engineer", "commission")
 	e.commit(t, `sed -i 's/:-null/-/' list`)

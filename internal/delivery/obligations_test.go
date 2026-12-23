@@ -38,7 +38,7 @@ func TestAnsweredWaitCannotReplaceTheRetry(t *testing.T) {
 		t.Fatal("unattached Assignment has authority")
 	}
 	s.Changes = []*v1.Change{{Commission: &v1.Commission{Id: "render"}, Generation: 1}}
-	if err := s.wait(i, &v1.Signal{Event: "device", Detail: "needed"}, new(v1.ActResponse)); err != nil {
+	if err := s.wait(i, &v1.Signal{Event: "device", Detail: "needed"}, false, new(v1.ActResponse)); err != nil {
 		t.Fatal(err)
 	}
 	i.State = ended
