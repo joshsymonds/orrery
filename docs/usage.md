@@ -12,7 +12,7 @@ Conventions used throughout:
 
 ## 1. The file
 
-The ledger is `ledger.db`, its own SQLite file in the directory of `orrery.db`. [`ledger.Path`](../internal/ledger/ledger.go) returns it from the store's path. The two files share no tables, and no statement reads or writes both. Where a read needs what `orrery.db` holds, such as which billed account names a seat, the Usage API reads it from `orrery.db` and passes it to the ledger's reader. The ledger never reads `orrery.db`.
+The ledger is `ledger.db`, its own SQLite file in the directory of the store's path. [`ledger.Path`](../internal/ledger/ledger.go) returns it from the store's path. The two databases share no tables, and no statement reads or writes both. Where a read needs what the store holds, such as which billed account names a seat, the Usage API reads it from the store and passes it to the ledger's reader. The ledger never reads the store.
 
 - **Writer.** [`ledger.Open`](../internal/ledger/ledger.go) creates the file when it is absent and applies the embedded migrations in [`MigrationFS`](../internal/ledger/ledger.go). The ledger numbers its migrations from `00001` on its own sequence, apart from the store's.
 - **Version refusal.** When the file records a migration newer than the binary embeds, `Open` returns [`ledger.ErrTooNew`](../internal/ledger/ledger.go) and migrates nothing. An older binary therefore refuses a newer ledger; it never migrates one.
@@ -124,7 +124,7 @@ Before rule 4, a sigv4 request’s billed cost was unknown. Its list cost is set
 
 Migration `00003_accounts_pins.sql` also creates `seat_keys`, one row for each inject seat the gateway has read a key for. Its columns are `seat`, the seat's id, which is the key; and `fingerprint`, which is `''` until the gateway reads the seat's key.
 
-A seat's key fingerprint is the first 12 lowercase hex characters of the SHA-256 of the key the gateway last read for an inject seat, empty until read. The gateway reads the key the seat's environment file names, as it does for each request, and writes the fingerprint to `seat_keys` each time it reads it. The key itself is never stored in the ledger or in `orrery.db`, and no process other than the gateway reads it.
+A seat's key fingerprint is the first 12 lowercase hex characters of the SHA-256 of the key the gateway last read for an inject seat, empty until read. The gateway reads the key the seat's environment file names, as it does for each request, and writes the fingerprint to `seat_keys` each time it reads it. The key itself is never stored in the ledger or in the store, and no process other than the gateway reads it.
 
 Accounts show a billed account's seat fingerprint, which is the fingerprint of the seat it names. Serve reads it from `seat_keys` through the ledger's reader. A sigv4 seat has no key read, so its fingerprint stays empty.
 
@@ -250,7 +250,7 @@ A shared Codex translator seat identifies a reporting source, not its upstream l
 
 **Native accounts.** For native Codex, both `seat` and `account` are `codex-native:<host>`, keyed by the host running the process. Reads retain this pair without looking up a gateway account. The name identifies the source of the usage and quota reports; it makes no claim about which login is active, or whether two hosts share one login.
 
-**Gateway accounts, for reads.** The reads of section 6 name a gateway request's account by this rule, which is applied to each row in turn: the billed account naming the row's `seat`; else the stored account the row's `account` names; else none. A stored account is a row of `llm_accounts` in `orrery.db`, named by its id. A billed account names its seat in `llm_accounts.seat`. The Usage API reads those rows and passes the mapping to the ledger's reader, as section 1 says. Under the rule, a row whose `account` is a caller's uuid, or whose `seat` names no billed account and whose `account` names no stored account, belongs to none.
+**Gateway accounts, for reads.** The reads of section 6 name a gateway request's account by this rule, which is applied to each row in turn: the billed account naming the row's `seat`; else the stored account the row's `account` names; else none. A stored account is a row of `llm_accounts` in the store, named by its id. A billed account names its seat in `llm_accounts.seat`. The Usage API reads those rows and passes the mapping to the ledger's reader, as section 1 says. Under the rule, a row whose `account` is a caller's uuid, or whose `seat` names no billed account and whose `account` names no stored account, belongs to none.
 
 ### 4.1 Directory, pin and reason
 
@@ -272,7 +272,7 @@ A request whose `reason` is not `''` ran on an account other than its `resolved_
 A ledger request joins to an Orrery session by the provider's id. The store's `usage_key` is `sessions.native_thread` when nonempty, otherwise `sessions.claude_session`. Codex stores its thread separately so it never becomes a Claude routing id. The ledger's `requests.claude_session` column holds the matching key for either harness.
 
 - **Orrery sessions only.** A request with no matching session has no session view. Empty keys join nothing.
-- **No SQL across files.** A session view reads the key from `orrery.db`, then calls [`SessionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that key.
+- **No SQL across files.** A session view reads the key from the store, then calls [`SessionTotals`](../internal/ledger/read_session.go) on `ledger.db` with that key.
 - **The serving controller only.** The controller records native usage from sessions it manages, including holders on remote hosts. It reads its own ledger, not another controller's file.
 
 `SessionTotals` returns one [`SessionTotal`](../internal/ledger/read_session.go) for each `(account, resolved_model, agent_type)` of the session's finalized requests. A total holds the number of requests, the four token sums, and the billed and list cost sums. The cost sums skip rows whose cost is NULL. It also holds the four per-kind list costs of section 2.1, each NULL when the total is unknown for that kind. An in-flight request is not counted, as section 6.4 states for every read here.
@@ -302,7 +302,7 @@ Two reads group the window's finalized requests by the account each ran on, by t
 - **`AccountSpend(from, to)`** returns, for each account a request ran on in the window, the same three sums as `SeatSpend`: `BilledCostNanoUSD`, `ListCostNanoUSD` and `UnknownCostRequests`, with the same rules. Requests that ran on none are one entry with the account `''`. Billed spend is the figure for a paid account, and the list-price sum stays in the read for the protos and the ledger, though no screen shows it.
 - **`AccountUse(from, to)`** returns, for each account in the window, the number of requests and the four token sums: input, output, cache read and cache write. It carries no cost, and it is the figure for a subscription account's traffic. Requests that ran on none are one entry with the account `''`.
 
-Both reads take the window as `Spend` does. The reader groups the rows by `seat` and `account` in the ledger, and maps each group to its account with the rule of section 4. The Usage API passes that mapping in, read from `orrery.db`.
+Both reads take the window as `Spend` does. The reader groups the rows by `seat` and `account` in the ledger, and maps each group to its account with the rule of section 4. The Usage API passes that mapping in, read from the store.
 
 ### 6.2 Usage by directory
 
@@ -319,7 +319,7 @@ Both reads take the window as `Spend` does. The reader groups the rows by `seat`
 
 Unlike the per-kind totals of section 2.1, these sums skip NULL rather than going unknown, and the two counts say how many rows they skipped. A span over many sessions is a sum over many models' requests, and one unpriced model would otherwise leave the whole total unknown.
 
-The Usage API's `ModelTotals(from, to)` groups these totals by use. For each provider key it reads from `orrery.db` the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/sessionusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
+The Usage API's `ModelTotals(from, to)` groups these totals by use. For each provider key it reads from the store the orrery session that carries it, through [`store.Reader.SessionUses`](../internal/store/sessionusage.go): the session's kind and, for a step session, the agent the step ran as. When several sessions carry one provider key, the one with the least id answers. The read binds at most 500 session keys in one `IN` list and runs as many queries as it needs in one read transaction. It then sums the totals by model, session kind and role (`server.mergeModelTotals`):
 
 - **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no orrery session carries the provider key, or when the requests carry none.
 - **Role** is the step's agent for a step session, and `''` for every other kind.

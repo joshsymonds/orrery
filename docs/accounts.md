@@ -35,7 +35,7 @@ It does not define how the screens look, how the limits probe samples a limit, o
 | Public routes | `proto/orrery/v1/accounts.proto: Routes`, with `Get` and `Replace` | clients of `orrery serve`, through the routes screen |
 | Writer | `proto/orrery/engine/v1/accounts.proto: Accounts`, with `AddAccount` (which takes a seat as well as a token), `RenameAccount`, `RemoveAccount`, `AddGroup`, `RenameGroup`, `RecolourGroup`, `OrderGroups`, `RemoveGroup`, `SetAccountGroup`, `SetDefault`, `PutPin`, `RemovePin`, `AnswerLimit` and `ReplaceRoutes` | `orrery serve` only, on orreryd's session socket; never on the public orrery serve API |
 | Notice key | `proto/orrery/v1/notice.proto: NoticeKey.account` | the in-app notices, for a limit question |
-| Tables | `internal/store/migrations/00096_llm_accounts.sql`, then `internal/store/migrations/00171_account_pins.sql` (section "Tables and the carry-over") | orreryd writes them; `store.Reader` reads them |
+| Tables | `internal/store/postgres/baseline.sql` (section "Tables") | orreryd writes them; `store.Reader` reads them |
 | Routing read | `store.Reader.RoutesSnapshot` | the gateway |
 | Resolver | `internal/accountroute` | the gateway, orreryd and `orrery serve`. It holds the rules for directories, pins, the default, failover, headroom and the limit question. It opens no store. |
 
@@ -50,7 +50,7 @@ An account has these fields.
 - **kind**: `subscription` or `billed`. Stored as `llm_accounts.kind`. Section "Kinds" says what each kind takes.
 - **provider**: a subscription account's provider is `anthropic`, and Add refuses any other. A billed account's provider is the name of the service its seat bills, as the owner gives it. It is free text and required.
 - **plan**: free text. It may be empty, and is stored as `''` when none is given.
-- **token**: the bearer a `claude setup-token` run prints, pasted by the owner. It is for a subscription account only. It must start `sk-ant-oat`, which is what `claude setup-token` prints. An `sk-ant-api` API key is refused as one, and any other token that does not start `sk-ant-oat` is refused as not a setup-token. Required on a subscription account, and kept as given. It is stored in plain text in the `token` column of `llm_accounts` in orrery.db. A billed account stores `''`. Encryption is deferred. When it lands, this section changes with it.
+- **token**: the bearer a `claude setup-token` run prints, pasted by the owner. It is for a subscription account only. It must start `sk-ant-oat`, which is what `claude setup-token` prints. An `sk-ant-api` API key is refused as one, and any other token that does not start `sk-ant-oat` is refused as not a setup-token. Required on a subscription account, and kept as given. It is stored in plain text in the `token` column of `llm_accounts` in the store. A billed account stores `''`. Encryption is deferred. When it lands, this section changes with it.
 - **seat**: a billed account only. The id of the one metered inject or sigv4 seat the account names. Stored as `llm_accounts.seat`, and `''` on a subscription account.
 - **group**: the group the account is in, or none. Stored as `llm_accounts.group_id`, NULL when the account is in none.
 - **fingerprint**: a subscription account's is the first 12 lowercase hex characters of the SHA-256 of its token, computed by orreryd when the account is added. A billed account's is its seat's key fingerprint, which the ledger holds and usage.md section 2.3 defines. It is empty until the gateway has read the seat's key. It is the only thing any list or answer shows of a token or key.
@@ -135,7 +135,7 @@ The client's pin flow offers the directories orrery knows, from the store's dire
 The gateway resolves each request to one directory, or to none. It takes the first of these that applies.
 
 1. **An orrery call's directory.** Orrery's own calls about a conversation, the summaries and the done-judge calls, name its directory in the base URL they send requests to. The directory is a leading `/dir/<path-escaped directory>` segment of the path, before any `/ctx/<name>` segment. The escaped directory is one segment, so a slash inside the directory never ends the segment. The gateway reads the segment in its escaped form. A directory's own `/ctx/` names no context, because the segment is read whole. The segment is honoured only from a loopback peer. From any other peer the gateway removes the segment from the path, never sends it upstream, and takes no directory from it. The segment applies to every path the gateway serves, the model listing included. Only orrery's own calls gain the segment. No session's base URL or settings change.
-2. **A conversation's directory.** The request's Claude session is looked up in the store. An orrery session that carries it gives the directory: a pane's cwd (`internal/paneregistry/entry.go: Entry.Cwd`), a headless session's directory (`internal/store/migrations/00002_engine_sessions.sql: sessions.dir`), or a step's workspace (`internal/store/migrations/00004_steps.sql: steps.workspace`). For a step, the directory is its workspace, not its worktree. The lookup reads the store and returns no token.
+2. **A conversation's directory.** The request's Claude session is looked up in the store. An orrery session that carries it gives the directory: a pane's cwd (`internal/paneregistry/entry.go: Entry.Cwd`), a headless session's directory (`internal/store/postgres/baseline.sql: CREATE TABLE sessions`), or a step's workspace. For a step, the directory is its workspace, not its worktree. The lookup reads the store and returns no token.
 3. **On a miss, the working directory the system prompt names.** When no orrery session carries the request's Claude session, the gateway reads the working directory the request's system prompt names, the value of its `Primary working directory:` line. When that directory is a step's worktree, the directory is that step's workspace.
 4. **None.** When none of these gives a directory, the request has no directory. The default account holds it.
 
@@ -271,7 +271,7 @@ A context has these fields.
 - **models**: the model bindings, a map from a model selector to a seat id. Each selector is non-empty and each seat exists.
 - **subagents**: optional. Unset means the context keeps no subagent routing. Set, it has its own `default_seat` (required, naming a seat), an `agent_types` map from an agent type to a seat id, and a `models` map from a model selector to a seat id. The gateway applies these to the requests it marks as subagent traffic, after the context's `models`: a request whose model a `models` selector binds goes through that selector's seat whether or not it is marked, as patchbay's selection does, and a marked request the selectors do not bind takes the subagents' `agent_types` binding for its agent type, then their `models` binding for its model, then their `default_seat`.
 
-A context has no account. Which account a request uses is decided by its directory, its pin and the default, as section "How a request picks its account" says. The context's account and Routes.SetContextAccount are retired (section "Tables and the carry-over").
+A context has no account. Which account a request uses is decided by its directory, its pin and the default, as section "How a request picks its account" says.
 
 ## Binding
 
@@ -334,19 +334,15 @@ The gateway sends each token it reads only to `https://api.anthropic.com`, as th
 
 The limits probe reads no token. It pins each request it sends with the `X-Orrery-Account` header (`internal/enginehost/limitprobe.go: limitProbePinHeader`), and the gateway takes the account's token from the snapshot. A probe pins subscription accounts only, since a billed account has no token to pin. The probe therefore needs no read of its own, and this spec adds none for it.
 
-## Tables and the carry-over
+## Tables
 
-Migration `internal/store/migrations/00171_account_pins.sql` adds these, and changes the tables it names.
+`internal/store/postgres/baseline.sql` creates these tables.
 
 - **`account_groups`**: one row for each group, with `id`, `name`, `colour` and `position`. `name` is unique without regard to case, and `colour` is one of the six colours above.
 - **`account_pins`**: one row for each pin, keyed by `directory`, with the `account` it sends to.
 - **`account_default`**: one row, with an `id` that is 1, and `account`, which is `''` for the caller's own login. With no row, the default is unset.
 - **`account_limit_answers`**: one row for each standing answer, keyed by `account` and `reset_at`, with the `claim` it answers and the `choice`, which is the account the requests run on, or `''` for waiting. `reset_at` is `0` when the limited claim names no reset.
-- **`llm_accounts`**: gains `kind`, which is `subscription` for every existing account; `seat`, which is `''` for a subscription account; and `group_id`, which is NULL for an account in no group and otherwise names an `account_groups` row. A billed account stores `''` in `token` and `fingerprint`. No seat is named by more than one billed account.
-
-The migration also carries the routes over. The default context's account becomes the default, when that context names one, and the other contexts' accounts are dropped. Then `route_contexts.account` is dropped. Cutover leaves every context's account unset, so the default starts unset, and each forward seat sends the caller's own login until an account is made the default or pinned.
-
-Routes.SetContextAccount is retired, and so is the `account` field of a route context in the public and engine protos, which the change reserves. Route contexts keep their seats, bindings and subagents as before.
+- **`llm_accounts`**: has `kind`, which is `subscription` or `billed`; `seat`, which is `''` for a subscription account; and `group_id`, which is NULL for an account in no group and otherwise names an `account_groups` row. A billed account stores `''` in `token` and `fingerprint`. No seat is named by more than one billed account.
 
 ## Who produces and consumes each part
 
@@ -361,11 +357,11 @@ Routes.SetContextAccount is retired, and so is the `account` field of a route co
 | Limit reading | gateway in `Finish` and the limits probes (usage.md section 3) | the resolver, for headroom and limited claims; `Accounts.LimitQuestions`; the inbox band |
 | Limit question and its notice (`NoticeKey.account`) | orreryd, through the resolver, from the readings | round 9 web and Android notices; `Accounts.LimitQuestions` |
 | Limit answer | `Accounts.AnswerLimit`, from the question's notice or list | gateway, through `RoutesSnapshot`; `Accounts.LimitQuestions`, which lists no answered question |
-| Seat (route registry) | accounts and routes screens, through Routes.Replace; cutover, which imports routes.json once through the same rules | gateway, through `RoutesSnapshot`; the Accounts.Add seat choice, which lists the metered and sigv4 seats |
-| Context and binding | accounts and routes screens, through Routes.Replace; cutover | gateway, through `RoutesSnapshot` |
-| Default context | accounts and routes screens, through Routes.Replace; cutover | gateway, through `RoutesSnapshot` |
+| Seat (route registry) | accounts and routes screens, through Routes.Replace | gateway, through `RoutesSnapshot`; the Accounts.Add seat choice, which lists the metered and sigv4 seats |
+| Context and binding | accounts and routes screens, through Routes.Replace | gateway, through `RoutesSnapshot` |
+| Default context | accounts and routes screens, through Routes.Replace | gateway, through `RoutesSnapshot` |
 
-Cutover leaves every context's account unset when it imports routes, so each forward seat sends the caller's own login until a default or a pin names an account. Cutover then moves traffic to the gateway.
+Each forward seat sends the caller's own login until a default or a pin names an account.
 
 ## Out of scope
 
