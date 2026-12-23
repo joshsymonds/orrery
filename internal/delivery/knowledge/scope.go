@@ -43,6 +43,7 @@ func commission(d *v1.Design, actor *v1.Invocation) (scope, error) {
 		known = s.subjects[designKind][id]
 	case actor.Role == engineer && kind == changeKind:
 		known = s.addChanges(d, id)
+		s.addChanges(d, change(d, id).GetCommission().GetIntegrates()...)
 		s.addCandidates(d)
 	case actor.Role == implementer && kind == assignmentKind:
 		known = s.addAssignment(d, id)

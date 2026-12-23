@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 )
 
@@ -24,7 +26,11 @@ func (p *deliveryProject) parallel(t *testing.T) (*deliveryPeer, *deliveryPeer, 
 	t.Helper()
 	p.agree(t)
 	d := p.next(t, "Director", "agreement")
-	for _, id := range []string{"render", "transport"} {
+	for _, id := range []string{"transport", "render"} {
+		var integrates []string
+		if id == "render" {
+			integrates = []string{"transport"}
+		}
 		d.act(
 			t,
 			id,
@@ -32,6 +38,7 @@ func (p *deliveryProject) parallel(t *testing.T) (*deliveryPeer, *deliveryPeer, 
 			fields{
 				"id":         id,
 				"objective":  id + " reconnect receipt once",
+				"integrates": integrates,
 				"owned":      []string{"list", "left", "right", "wire"},
 				"blueprints": []string{"empty", "populated"},
 			},
@@ -84,8 +91,15 @@ func TestDeliveryJ2(t *testing.T) {
 		return len(s.Assignments) == 2 && s.Assignments[0].Revision != "" && s.Assignments[1].Revision != ""
 	})
 	a.notice(t, "left")
-	for _, i := range s.Invocations {
+	work := a.run(t, fields{"tool": "delivery_inspect", "input": fields{"designId": "list", "part": "work"}}, true)
+	visible := new(v1.InspectResponse)
+	if err := protojson.Unmarshal([]byte(work), visible); err != nil {
+		t.Fatal(err)
+	}
+	merged := 0
+	for _, i := range visible.Design.Invocations {
 		if i.Id == b.Session || i.Id == left.Session || i.Id == right.Session {
+			merged++
 			a.run(
 				t,
 				fields{
@@ -103,6 +117,9 @@ func TestDeliveryJ2(t *testing.T) {
 				true,
 			)
 		}
+	}
+	if merged != 3 {
+		t.Fatalf("missing integration inputs %s", work)
 	}
 	a.commit(t, `sed -i 's/:-null/-/' list
  sed -i '2i if [ "$1" = reconnect ]; then cat left wire; exit; fi' list`)

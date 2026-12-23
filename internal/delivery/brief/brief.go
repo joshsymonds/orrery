@@ -121,6 +121,7 @@ func (p *page) director(v view) {
 func (p *page) engineer(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.change(id)
+	p.line("Integrate Changes", strings.Join(c.GetCommission().GetIntegrates(), ", "))
 	p.line("Objective", clip(c.GetCommission().GetObjective(), maxPrimary))
 	p.line("Constraints", clip(v.agreement.GetConstraints(), maxExtract))
 	p.blueprints(v.expected([]string{id}))

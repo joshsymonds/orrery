@@ -365,3 +365,19 @@ func TestViewRefuses(t *testing.T) {
 		t.Fatalf("unknown role got %v", err)
 	}
 }
+
+func TestCommissionedIntegrationCanRetrieveTheOtherRevision(t *testing.T) {
+	d := example(t)
+	d.Candidates = nil
+	c := change(d, "render")
+	if err := protojson.Unmarshal([]byte(`{"id":"render","integrates":["transport"]}`), c.Commission); err != nil {
+		t.Fatalf("Director could not name the work to integrate: %v", err)
+	}
+	got := view(t, d, "e-render", "work", "transport")
+	if len(got.Changes) != 1 || got.Changes[0].Revision != "rev-transport" {
+		t.Fatal(got)
+	}
+	if _, err := View(d, invocation(t, d, "e-render"), "work", "audit"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unrelated change: %v", err)
+	}
+}

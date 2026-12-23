@@ -689,13 +689,15 @@ func (x *ControlResponse) GetVersion() int64 {
 }
 
 type Commission struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Objective     string                 `protobuf:"bytes,2,opt,name=objective,proto3" json:"objective,omitempty"`
-	Blueprints    []string               `protobuf:"bytes,3,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
-	Owned         []string               `protobuf:"bytes,4,rep,name=owned,proto3" json:"owned,omitempty"`
-	Revision      string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
-	Target        string                 `protobuf:"bytes,6,opt,name=target,proto3" json:"target,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Objective  string                 `protobuf:"bytes,2,opt,name=objective,proto3" json:"objective,omitempty"`
+	Blueprints []string               `protobuf:"bytes,3,rep,name=blueprints,proto3" json:"blueprints,omitempty"`
+	Owned      []string               `protobuf:"bytes,4,rep,name=owned,proto3" json:"owned,omitempty"`
+	Revision   string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	Target     string                 `protobuf:"bytes,6,opt,name=target,proto3" json:"target,omitempty"`
+	// Other Changes the Director commissions this Engineer to assemble.
+	Integrates    []string `protobuf:"bytes,7,rep,name=integrates,proto3" json:"integrates,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -770,6 +772,13 @@ func (x *Commission) GetTarget() string {
 		return x.Target
 	}
 	return ""
+}
+
+func (x *Commission) GetIntegrates() []string {
+	if x != nil {
+		return x.Integrates
+	}
+	return nil
 }
 
 type Delegate struct {
@@ -3361,7 +3370,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x04stop\x18\b \x01(\tH\x00R\x04stopB\b\n" +
 	"\x06action\"+\n" +
 	"\x0fControlResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\x03R\aversion\"\xa4\x01\n" +
+	"\aversion\x18\x01 \x01(\x03R\aversion\"\xc4\x01\n" +
 	"\n" +
 	"Commission\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
@@ -3371,7 +3380,10 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"blueprints\x12\x14\n" +
 	"\x05owned\x18\x04 \x03(\tR\x05owned\x12\x1a\n" +
 	"\brevision\x18\x05 \x01(\tR\brevision\x12\x16\n" +
-	"\x06target\x18\x06 \x01(\tR\x06target\"p\n" +
+	"\x06target\x18\x06 \x01(\tR\x06target\x12\x1e\n" +
+	"\n" +
+	"integrates\x18\a \x03(\tR\n" +
+	"integrates\"p\n" +
 	"\bDelegate\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +

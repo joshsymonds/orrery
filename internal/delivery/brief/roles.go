@@ -100,7 +100,7 @@ func actions(role string) []string {
 	case Director:
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts a ` +
-				`Change. Add "revision" to start from an existing commit.`,
+				`Change. Add "revision" for existing work or "integrates" for other Change IDs to assemble.`,
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,

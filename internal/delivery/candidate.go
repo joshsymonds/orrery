@@ -34,6 +34,9 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 	k := &v1.Candidate{Submission: m, Generation: s.Generation, Constituents: map[string]string{}}
 	var paths []string
 	for _, id := range m.Changes {
+		if id != i.Subject.Id && !slices.Contains(s.change(i.Subject.Id).Commission.Integrates, id) {
+			return denied("ask the Director to include this Change for integration")
+		}
 		ch := s.change(id)
 		if ch == nil || ch.Generation != s.Generation {
 			return stale("select current Changes")

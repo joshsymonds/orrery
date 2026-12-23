@@ -73,6 +73,8 @@ message Commission {
   repeated string owned = 4;
   string revision = 5;
   string target = 6;
+  // Other Changes the Director commissions this Engineer to assemble.
+  repeated string integrates = 7;
 }
 
 message Delegate {

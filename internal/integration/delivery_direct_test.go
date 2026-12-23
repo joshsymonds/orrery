@@ -156,7 +156,8 @@ func (p *deliveryProject) journey(t *testing.T) {
 	commit := p.repair(t)
 	p.accept(t)
 	state := p.fulfill(t, p.ship(t))
-	if len(state.Invocations) != 5 || len(state.Changes) != 1 || len(state.Changes[0].Commission.Blueprints) != 2 || len(state.Assignments) != 0 ||
+	if len(state.Invocations) != 5 || len(state.Changes) != 1 || len(state.Changes[0].Commission.Blueprints) != 2 ||
+		len(state.Assignments) != 0 ||
 		len(state.Candidates) != 1 ||
 		state.Candidates[0].Revision != commit ||
 		len(state.Candidates[0].Checks) != 1 ||
