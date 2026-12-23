@@ -493,3 +493,38 @@ func TestSendBackAfterStoppedCommission(t *testing.T) {
 		)
 	}
 }
+
+// An explicit take_main changes which edits belong to this Change.
+// A new generation needs a measurement at that origin, not at either
+// the previous baseline or the tip containing the Engineer's changes.
+func TestCommissionReopensAfterTakingMain(t *testing.T) {
+	t.Parallel()
+	c := refusedCandidate(t)
+	if returned, err := c.call(t); err != nil || !returned {
+		t.Fatalf("return: %t %v", returned, err)
+	}
+	ctx := t.Context()
+	returnOK(t, c.s.TakeMain(ctx, graphFirstID, "Take the updated CLI.", Maker{By: MakerOwner}, returnAt()))
+	path := TakeMainPath(1)
+	run := NodeRun{Path: path, ID: "take-main", Node: TakeMainKind, Kind: TakeMainKind}
+	returnOK(t, c.s.StartNodes(ctx, graphFirstID, []NodeRun{run}, nil, returnAt()))
+	end := TakeMainEnd{
+		Path: path, Outcome: nodePassedOutcome, From: c.candidate,
+		Origin: strings.Repeat("e", 40), Merge: strings.Repeat("f", 40),
+	}
+	returnOK(t, c.s.EndTakeMain(ctx, graphFirstID, end, returnAt()))
+	action := PlannerAction{
+		Epic: graphFirstID, Turn: 1, Position: 1, Task: 1, Kind: ActionSendBack,
+		Reason: "Fix the greeting on the updated CLI.",
+	}
+	returnOK(t, c.s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+		_, err := sendBack(ctx, sqlcgen.New(db), action, returnAt())
+		return err
+	}))
+	epic := c.flow(t).Epic
+	task := epic.Tasks[0]
+	if epic.Base != end.Origin || epic.StoredBase != end.Merge || task.Build.Base != epic.Base ||
+		task.Build.Stage != "red" || task.Build.RedRun != "" || task.SubmissionFinding() != returnReason {
+		t.Errorf("origin %s, merge %s, comparison %+v", epic.Base, epic.StoredBase, task.Build)
+	}
+}

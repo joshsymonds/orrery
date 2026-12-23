@@ -252,3 +252,14 @@ func TestReopenedCommissionKeepsMeasurement(t *testing.T) {
 		t.Errorf("planner's reason attributed to %s", step)
 	}
 }
+
+func TestLeftOutCommissionDescribesTheIntegratedTip(t *testing.T) {
+	t.Parallel()
+	task := startTask("upstream")
+	task.Seq, task.Generation = 1, 1
+	epic := store.ChangeRow{Base: "upstream", StoredBase: "merged-tip"}
+	brief := strings.Join(assignmentLines(epic, task, "Merge conflict"), "\n")
+	if !strings.Contains(brief, epic.StoredBase) || strings.Contains(brief, "retained submission") {
+		t.Errorf("a left-out contribution was never integrated: %s", brief)
+	}
+}

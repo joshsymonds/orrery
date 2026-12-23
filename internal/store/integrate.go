@@ -213,7 +213,7 @@ func sendLeftOut(
 		if send.OnStoredBase {
 			on = head.StoredBase
 		}
-		if reopenErr := reopenTask(ctx, queries, epic, task, on, send.Reason, "", at); reopenErr != nil {
+		if reopenErr := reopenTask(ctx, queries, head, task, on, send.Reason, "", at); reopenErr != nil {
 			return nil, reopenErr
 		}
 		if send.Trigger != nil {
@@ -274,7 +274,7 @@ func reopenRevisedDependents(
 		if !claimedPassed(runs, dependent.task) {
 			clearCandidate = true
 		}
-		reopenErr := reopenTask(ctx, queries, epic, dependent.task, head.StoredBase, dependent.reason, "", at)
+		reopenErr := reopenTask(ctx, queries, head, dependent.task, head.StoredBase, dependent.reason, "", at)
 		if reopenErr != nil {
 			return reopenErr
 		}

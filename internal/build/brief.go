@@ -122,9 +122,13 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask, failure string
 			"demonstration and correction of the whole candidate.",
 	}
 	if head := workHead(epic, task); head != task.Build.Base {
+		checkout := "the retained submission "
+		if task.Generation > 0 {
+			checkout = "the Change's integrated tip (check which contributions landed) "
+		}
 		lines = append(
 			lines,
-			"Continue from the retained submission "+head+". Address the reason for reopening this work with a corrective commit. If you dispute the finding, commit the evidence for reassessment or raise the issue with needs_context. Returning the same commit will pause for judgment. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
+			"Continue from "+checkout+head+". Address the reason for reopening this work with a corrective commit. If you dispute the finding, commit the evidence for reassessment or raise the issue with needs_context. Returning the same commit will pause for judgment. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
 		)
 	}
 	if finding := task.SubmissionFinding(); finding != "" && !strings.Contains(failure, finding) {

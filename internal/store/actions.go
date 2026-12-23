@@ -383,7 +383,7 @@ func sendBack(ctx context.Context, queries *sqlcgen.Queries, action PlannerActio
 			"task %d of epic %s is in integrate run %s, which has not ended", action.Task, action.Epic, path))
 	}
 	inBase := claimedPassed(runs, task)
-	err = reopenTask(ctx, queries, action.Epic, task, head.StoredBase, action.Reason, actionDecisionID(action), at)
+	err = reopenTask(ctx, queries, head, task, head.StoredBase, action.Reason, actionDecisionID(action), at)
 	if err != nil {
 		return nil, err
 	}
@@ -422,20 +422,20 @@ const reopenedHow = "it was reopened at implement on rung 1"
 
 // reopenTask reopens the done task a send_back or a batch that left it out names, in the caller's write. Its status is
 // open and its build is a fresh build on implement at attempt 1, built on base, with reason as its failure
-// (sentBackBuild). A commission instead recaptures its original comparison before implementation.
+// (sentBackBuild). A commission captures the comparison at the Change's current base.
 // Its batch claim is cleared, its ladder restarts at rung 1 moved by send_back (restartLadder), and a
 // version of source send_back records the reopen as decision and reason (insertSendBackVersion). An orchestrator's
-// question the old build held, still open, is overtaken as `T<seq> moved on without its answer: it was reopened at
-// implement on rung 1`, since the fresh build waits on no answer (overtakeAsk). The epic's candidate is left to the
-// caller.
+// question the old build held is overtaken with the new starting stage (overtakeAsk). The caller handles the
+// epic's candidate.
 func reopenTask(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
-	epic string,
+	head sqlcgen.Epic,
 	task sqlcgen.EpicTask,
 	base, reason, decision string,
 	at time.Time,
 ) error {
+	epic := head.ID
 	from := buildOf(task)
 	cause := CapTurnText(reason)
 	if err := setTaskStatus(ctx, queries, epic, task.Seq, taskOpen); err != nil {
@@ -452,10 +452,10 @@ func reopenTask(
 		}
 		work.Rungs = taskRungsOf(rows)[task.Seq]
 		opening.Step, opening.Assertion = work.submissionReview()
-		if from.Base != "" {
+		if head.Base != "" {
 			// A fresh generation must earn its own receipts, still against
-			// the original agreement. The checkout retains the submission.
-			next.Base, next.Stage = from.Base, evidence.PhaseRed
+			// the Change's base. Only an explicit take_main advances it.
+			next.Base, next.Stage = head.Base, evidence.PhaseRed
 			how = "it was reopened for baseline capture on rung 1"
 		}
 	}
