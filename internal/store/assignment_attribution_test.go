@@ -122,7 +122,10 @@ func TestAssignedRunsKeepTheirRequirement(t *testing.T) {
 			}
 			for run, notes := range tc.want {
 				for i, id := range []string{"R3", "R7"} {
-					at := slices.IndexFunc(record.Requirements, func(r *v1.DeliveryRequirement) bool { return r.Id == id })
+					at := slices.IndexFunc(
+						record.Requirements,
+						func(r *v1.DeliveryRequirement) bool { return r.Id == id },
+					)
 					got, note := findDeliveryProof(t, record.Requirements[at], run), notes[i]
 					sibling := strings.HasPrefix(note, "accepted")
 					if got.Applicable == sibling || sibling && got.InapplicableReason != note ||

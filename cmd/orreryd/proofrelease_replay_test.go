@@ -118,9 +118,15 @@ func returnClaim(t *testing.T, spec proof.ActivationSpec) enginehost.ReleaseClai
 		Payload: &v1.ProofRecord_Request_{Request: &v1.ProofRecord_Request{
 			Receiver: receiver,
 			Operation: &v1.ProofRecord_Request_Applicability{Applicability: &v1.ProofRecord_Applicability{
-				Source: receiver, ObservationId: observation.Id, SourceManifestId: "manifest",
+				Source:             receiver,
+				ObservationId:      observation.Id,
+				SourceManifestId:   "manifest",
 				ReceiverManifestId: "manifest",
-				Required:           &v1.ProofRecord_Coverage{Kind: "member", Basis: "greeting", Members: []string{"greeting"}},
+				Required: &v1.ProofRecord_Coverage{
+					Kind:    "member",
+					Basis:   "greeting",
+					Members: []string{"greeting"},
+				},
 			}},
 		}},
 	}
@@ -211,7 +217,10 @@ func TestReleaseRestartRechecksAReusedReturn(t *testing.T) {
 	t.Parallel()
 	r := newReturnedRelease(t)
 	err := r.ask(t, func() { r.facts.delivery.Version++ })
-	if _, returned := errors.AsType[*enginehost.CandidateCorrectionError](err); returned || !errors.Is(err, proof.ErrStale) {
+	if _, returned := errors.AsType[*enginehost.CandidateCorrectionError](
+		err,
+	); returned ||
+		!errors.Is(err, proof.ErrStale) {
 		t.Fatalf("acted on a return for a moved agreement: %v", err)
 	}
 	if len(r.steps.starts) != 1 {
