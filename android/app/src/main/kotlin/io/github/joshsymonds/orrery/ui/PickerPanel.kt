@@ -1,13 +1,10 @@
 package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -20,8 +17,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +46,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.api.HostStatus
 import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.OrreryTokens as T
+import io.github.joshsymonds.orrery.ui.theme.UsageColors
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -56,29 +60,56 @@ import kotlinx.coroutines.withContext
 private fun newSessionId(): String = UUID.randomUUID().toString().replace("-", "")
 
 @Composable
+internal fun MobileSheetTitle(
+    title: String, tag: String, action: @Composable () -> Unit = {}, onClose: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(start = T.Space.sixteen, end = T.Space.four), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).testTag(tag), style = T.Type.title, color = T.Ink.one)
+        action()
+        IconButton(Glyph.CLOSE, "Close", onClose)
+    }
+}
+
+private val fieldShape = RoundedCornerShape(T.Radius.three)
+
+@Composable
+private fun FieldLabel(label: String, hint: String = "") {
+    Row(Modifier.fillMaxWidth().padding(bottom = T.Space.four), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = T.Type.small, fontWeight = FontWeight.Bold, color = T.Ink.one)
+        if (hint.isNotEmpty()) Text(hint, style = T.Type.small, color = T.Ink.two)
+    }
+}
+
+@Composable
+private fun fieldColors(container: Color = T.Surface.well, line: Color = T.Line.firm) =
+    OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = container, unfocusedContainerColor = container,
+        focusedBorderColor = if (line == Color.Transparent) line else T.Role.focus, unfocusedBorderColor = line,
+        focusedTextColor = T.Ink.one, unfocusedTextColor = T.Ink.one,
+    )
+
+@Composable
 private fun HarnessField(choice: HarnessChoice, enabled: Boolean, onSelect: (HarnessChoice) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Harness", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-        Box {
-            TextButton(
-                onClick = { expanded = true },
-                enabled = enabled,
-                modifier = Modifier.testTag("start-harness").semantics { contentDescription = "Harness: ${choice.label}" },
-            ) {
-                Text(choice.label)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                HarnessChoice.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.label) },
-                        onClick = {
-                            onSelect(option)
-                            expanded = false
-                        },
-                        modifier = Modifier.testTag("start-harness:${option.id}"),
-                    )
-                }
+    FieldLabel("Harness")
+    Box {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = T.Size.controlTouch + T.Space.eight).clip(fieldShape).background(T.Surface.well)
+                .border(T.Size.hairline, T.Line.firm, fieldShape).testTag("start-harness")
+                .semantics { contentDescription = "Harness: ${choice.label}" }
+                .clickable(enabled = enabled) { expanded = true }.padding(horizontal = T.Space.eight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(choice.label, Modifier.weight(1f), style = T.Type.small, color = T.Ink.one)
+            GlyphIcon(Glyph.CHEVRON_DOWN, T.Ink.two)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            HarnessChoice.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = { onSelect(option); expanded = false },
+                    modifier = Modifier.testTag("start-harness:${option.id}"),
+                )
             }
         }
     }
@@ -106,29 +137,59 @@ private fun DirectoryField(
         change(path)
         prompt.requestFocus()
     }
-    OutlinedTextField(
-        value = folder, onValueChange = change, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().testTag("start-dir").onFocusChanged { focused = it.isFocused },
-        label = { Text("Directory") },
-        placeholder = { Text("Search folders or enter an absolute path") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = {
-            if (matches.size == 1 && folder.isNotBlank() && !folder.startsWith('/')) choose(matches.single()) else prompt.requestFocus()
-        }),
-    )
-    if (focused && enabled && matches.isNotEmpty()) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 172.dp).testTag("folder-options")) {
-            items(matches, key = { it }) { path ->
-                Column(Modifier.fillMaxWidth().testTag("folder-option:$path")
-                    .clickable { choose(path) }.padding(vertical = OrreryTokens.Space.eight)) {
-                    Text(path.substringAfterLast('/'), style = OrreryTokens.Type.label)
-                    Text(path, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+    val search = remember { FocusRequester() }
+    val show = focused && enabled
+    val choices = if (folder.startsWith('/') && folder !in matches) listOf(folder) + matches else matches
+    val folderHeight = T.Size.controlTouch + T.Space.sixteen
+    val height = if (LocalConfiguration.current.screenHeightDp < 780) folderHeight * 2 else folderHeight * 3
+    Column {
+        FieldLabel("Directory", if (show) "${choices.size} " + if (choices.size == 1) "folder" else "folders" else "")
+        Column(
+            Modifier.fillMaxWidth().clip(fieldShape).background(T.Surface.well)
+                .border(T.Size.hairline, if (show) T.Role.focus else T.Line.firm, fieldShape),
+        ) {
+            OutlinedTextField(
+                value = folder, onValueChange = change, enabled = enabled,
+                modifier = Modifier.fillMaxWidth().testTag("start-dir").focusRequester(search)
+                    .semantics { contentDescription = "Directory" }.onFocusChanged { focused = it.isFocused },
+                placeholder = { Text("Search folders or enter a path", style = T.Type.small, color = T.Ink.three) },
+                leadingIcon = { GlyphIcon(Glyph.SEARCH, if (show) T.Role.focus else T.Ink.two) },
+                trailingIcon = if (enabled && folder.isNotEmpty()) ({
+                    IconButton(Glyph.CLOSE, "Clear directory", { change(""); search.requestFocus() })
+                }) else null,
+                textStyle = T.Type.body, colors = fieldColors(line = Color.Transparent), singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = {
+                    if (matches.size == 1 && folder.isNotBlank() && !folder.startsWith('/')) choose(matches.single()) else prompt.requestFocus()
+                }),
+            )
+            if (show && choices.isNotEmpty()) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = height).testTag("folder-options")) {
+                    items(choices, key = { it }) { path ->
+                        Column {
+                            HorizontalDivider(color = T.Line.soft)
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = folderHeight - T.Size.hairline).testTag("folder-option:$path")
+                                    .clickable { choose(path) }.padding(horizontal = T.Space.twelve, vertical = T.Space.eight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(T.Space.twelve),
+                            ) {
+                                GlyphIcon(Glyph.FOLDER, T.Role.focus, Modifier.size(T.Size.glyph))
+                                Column(Modifier.weight(1f)) {
+                                    val clean = path.trimEnd('/')
+                                    Text(clean.substringAfterLast('/').ifEmpty { "/" }, style = T.Type.body,
+                                        fontWeight = FontWeight.Bold, color = T.Ink.one)
+                                    Text(clean.substringBeforeLast('/').ifEmpty { "/" }, style = T.Type.code, color = T.Ink.two)
+                                }
+                                GlyphIcon(Glyph.CHEVRON_RIGHT, T.Ink.three)
+                            }
+                        }
+                    }
                 }
+            } else if (folder.isNotEmpty() && !folder.startsWith('/')) {
+                Text("Select a folder or enter an absolute path.", Modifier.padding(T.Space.twelve), style = T.Type.small, color = T.Ink.two)
             }
         }
-    } else if (focused && folder.isNotEmpty() && !folder.startsWith('/')) {
-        Text("Enter an absolute path on this machine.", style = OrreryTokens.Type.small)
     }
 }
 
@@ -195,23 +256,33 @@ fun PickerPanel(
     ModalBottomSheet(
         onDismissRequest = { if (!starting) onClose() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = T.Surface.page, shape = RoundedCornerShape(topStart = T.Space.twentyFour, topEnd = T.Space.twentyFour),
+        dragHandle = { Box(Modifier.padding(top = T.Space.eight).size(T.Size.controlDesk, T.Space.four).background(T.Line.firm, fieldShape)) },
     ) {
+        val tight = LocalConfiguration.current.screenHeightDp < 680 || LocalConfiguration.current.screenWidthDp < 346
+        var options by remember { mutableStateOf(!tight) }
+        val stacked = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 346
+        MobileSheetTitle("Start a session", "picker-title") { if (!starting) onClose() }
         Column(
-            modifier = Modifier.fillMaxWidth().testTag("start-form").verticalScroll(rememberScrollState())
-                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).testTag("start-form")
+                .verticalScroll(rememberScrollState()).padding(horizontal = T.Space.sixteen, vertical = T.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(if (tight) T.Space.eight else T.Space.twelve),
         ) {
-            Text("Start a session", style = OrreryTokens.Type.title, modifier = Modifier.testTag("picker-title"))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Machine", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
-                Box {
-                    TextButton(
-                        onClick = { hostMenu = true },
-                        enabled = !starting && reachable.isNotEmpty(),
-                        modifier = Modifier.testTag("picker-host"),
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.eight)) {
+                BlockGlyph(BlockIcon.Host, T.Ink.two)
+                Text("Machine", style = T.Type.small, color = T.Ink.two)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Row(
+                        Modifier.heightIn(min = T.Size.controlTouch).testTag("picker-host")
+                            .clickable(enabled = !starting && reachable.isNotEmpty()) { hostMenu = true },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(T.Space.eight),
                     ) {
-                        if (host.isNotEmpty()) HostLabel(host) else Text(if (loading) "Loading…" else "Controller")
-                        GlyphIcon(Glyph.CHEVRON_DOWN, OrreryTokens.Ink.two)
+                        if (reachable.any { it.name == host }) Box(Modifier.size(T.Space.eight).background(UsageColors.active, fieldShape))
+                        Text(host.ifEmpty { if (loading) "Loading…" else "Controller" }, Modifier.weight(1f, fill = false),
+                            style = T.Type.small, fontWeight = FontWeight.Bold, color = T.Ink.one,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        GlyphIcon(Glyph.CHEVRON_DOWN, T.Ink.two)
                     }
                     DropdownMenu(expanded = hostMenu, onDismissRequest = { hostMenu = false }) {
                         reachable.forEach { entry ->
@@ -229,31 +300,68 @@ fun PickerPanel(
                     }
                 }
             }
-            if (!loading && !available) Text("Machine offline", color = OrreryTokens.Role.bad)
-            if (!loading && status == null) Text("Machine list unavailable. Enter a full path.", style = OrreryTokens.Type.small)
+            HorizontalDivider(color = T.Line.soft)
+            if (!loading && !available) Text("Machine offline", color = T.Role.bad)
+            if (!loading && status == null) Text("Machine list unavailable. Enter a full path.", style = T.Type.small)
             DirectoryField(folder, folders, !starting, prompt) { folder = it }
-            OutlinedTextField(
-                value = text, onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth().testTag("picker-text").focusRequester(prompt),
-                label = { Text("First prompt") }, minLines = 3, maxLines = 6, enabled = !starting,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { start() }),
-            )
-            HarnessField(harness, enabled = !starting) { harness = it }
-            OutlinedTextField(
-                value = model, onValueChange = { model = it },
-                modifier = Modifier.fillMaxWidth().testTag("start-model"),
-                label = { Text("Model (optional)") },
-                placeholder = { Text("Native model ID") },
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                singleLine = true, enabled = !starting,
-            )
+            Column {
+                FieldLabel("First prompt")
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().testTag("picker-text").focusRequester(prompt)
+                        .semantics { contentDescription = "First prompt" },
+                    placeholder = { Text("What would you like to work on?", style = T.Type.body, color = T.Ink.three) },
+                    shape = fieldShape, colors = fieldColors(), textStyle = T.Type.body,
+                    minLines = if (tight) 2 else 3, maxLines = 6, enabled = !starting,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { start() }),
+                )
+            }
+            if (tight || !options) {
+                Row(Modifier.fillMaxWidth().heightIn(min = T.Size.controlTouch).clickable { options = !options },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.Space.eight)) {
+                    GlyphIcon(Glyph.GEAR, T.Ink.two)
+                    Text(harness.label, Modifier.weight(1f), style = T.Type.small, color = T.Ink.two)
+                    GlyphIcon(Glyph.CHEVRON_DOWN, T.Ink.two)
+                }
+            }
+            if (options) {
+                val modelField: @Composable () -> Unit = {
+                    FieldLabel("Model", "Optional")
+                    OutlinedTextField(
+                        value = model, onValueChange = { model = it },
+                        modifier = Modifier.fillMaxWidth().testTag("start-model").semantics { contentDescription = "Model (optional)" },
+                        placeholder = { Text("Native model ID", style = T.Type.small, color = T.Ink.three) },
+                        textStyle = T.Type.small, shape = fieldShape, colors = fieldColors(),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                        singleLine = true, enabled = !starting,
+                    )
+                }
+                if (stacked) {
+                    Column { HarnessField(harness, !starting) { harness = it } }
+                    Column { modelField() }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(T.Space.twelve)) {
+                        Column(Modifier.weight(1.12f)) { HarnessField(harness, !starting) { harness = it } }
+                        Column(Modifier.weight(1f)) { modelField() }
+                    }
+                }
+            }
             failure?.let { reason ->
                 Text(reason, modifier = Modifier.testTag("picker-error").semantics { liveRegion = LiveRegionMode.Polite },
-                    color = OrreryTokens.Role.bad)
+                    color = T.Role.bad)
             }
-            Button(onClick = { start() }, enabled = canStart, modifier = Modifier.fillMaxWidth().testTag("start-submit")) {
-                if (starting) Text("starting…", Modifier.testTag("start-starting")) else Text("Start session")
+        }
+        HorizontalDivider(color = T.Line.soft)
+        Button(
+            onClick = { start() }, enabled = canStart, shape = RoundedCornerShape(T.Radius.three),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = T.Space.sixteen, vertical = T.Space.eight)
+                .heightIn(min = T.Size.controlTouch).testTag("start-submit"),
+        ) {
+            if (starting) Text("starting…", Modifier.testTag("start-starting")) else {
+                Text("Start session", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(T.Space.eight))
+                GlyphIcon(Glyph.FORWARD, androidx.compose.material3.LocalContentColor.current)
             }
         }
     }

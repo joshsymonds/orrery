@@ -26,7 +26,7 @@ class OrreryClientAccountsTest {
             server.respond(
                 ACCOUNTS_LIST,
                 AccountsListResponse.newBuilder()
-                    .addAccounts(WORK_ACCOUNT)
+                    .addAccounts(WORK_ACCOUNT.toBuilder().setKind("subscription").setLastPingAt(123).setAccessStatus("expired"))
                     .addAccounts(HOME_ACCOUNT)
                     .setDefaultAccount("acct-example-1")
                     .build(),
@@ -37,7 +37,7 @@ class OrreryClientAccountsTest {
 
             assertEquals(
                 LlmAccounts(
-                    accounts = listOf(WORK_LLM_ACCOUNT, HOME_LLM_ACCOUNT),
+                    accounts = listOf(WORK_LLM_ACCOUNT.copy(kind = "subscription", lastPingAt = 123, accessStatus = "expired"), HOME_LLM_ACCOUNT),
                     defaultAccount = "acct-example-1",
                     routes = MAIN_LLM_ROUTES,
                 ),

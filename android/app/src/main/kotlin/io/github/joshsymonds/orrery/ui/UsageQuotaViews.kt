@@ -228,7 +228,7 @@ private fun AccountBand(quota: QuotaPresentation) {
     }
 }
 
-private fun QuotaRow.heading(duplicate: Boolean): String {
+internal fun QuotaRow.heading(duplicate: Boolean): String {
     if (identity.nodeSubscription) return "${identity.provider.replaceFirstChar { it.titlecase() }} · $label · used"
     val name = if (identity.kind == QuotaKeyKind.Source) "Account unknown" else label
     val origins = sources.flatMap { source ->
@@ -314,7 +314,7 @@ private fun QuotaNote(text: String) {
 private fun interval(seconds: Long): String = if (seconds < 60) "${seconds}s" else untilWords(seconds)
 
 @Composable
-private fun WindowReading(window: QuotaWindow, tag: String) {
+internal fun WindowReading(window: QuotaWindow, tag: String) {
     val series = USAGE_COLUMNS.find { it.claim == window.key.claim }?.hue
         ?: if (window.key.claim == "secondary") OrreryTokens.Series.two else OrreryTokens.Series.one
     val level = if (window.limited == true) UsageLevel.CRIT else window.percent?.let(::levelOf)

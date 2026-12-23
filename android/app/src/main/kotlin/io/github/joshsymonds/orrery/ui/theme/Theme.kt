@@ -15,6 +15,18 @@ internal val tabPalette = with(OrreryTokens.Palette) {
 }
 internal val tabAccents = tabPalette.map { "#" + it.toArgb().toUInt().toString(16).takeLast(6) }
 
+// The workspace shares provider and quota-window colours with the desktop usage bar.
+internal object UsageColors {
+    val gemini = OrreryTokens.Palette.blue
+    val claude = OrreryTokens.Palette.peach
+    val codex = OrreryTokens.Palette.teal
+    val muse = OrreryTokens.Palette.mauve
+    val current = OrreryTokens.Palette.blue
+    val weekly = OrreryTokens.Palette.mauve
+    val additional = OrreryTokens.Palette.teal
+    val active = OrreryTokens.Palette.teal
+}
+
 val OrreryColorScheme = darkColorScheme(
     background = OrreryTokens.Surface.page,
     onBackground = OrreryTokens.Ink.one,

@@ -1,6 +1,10 @@
 package io.github.joshsymonds.orrery.ui
 
 import android.content.Context
+import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.api.FakeOrreryServer
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostEntry
+import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -9,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import io.github.joshsymonds.orrery.api.LlmAccount
+import io.github.joshsymonds.orrery.api.LlmAccounts
+import io.github.joshsymonds.orrery.api.LlmRoutes
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -47,6 +54,74 @@ class WorkspaceCaptureTest {
         output.parentFile.mkdirs()
         output.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
+    @Test fun picker() {
+        FakeOrreryServer().use { server ->
+            val folders = listOf("/home/josh/Personal/orrery", "/home/josh/Work/orrery", "/home/josh/Personal/orrery-android")
+            server.respond("/orrery.v1.Host/Status", HostStatusResponse.newBuilder().setHost("vermissian")
+                .addHosts(HostEntry.newBuilder().setName("vermissian").setReachable(true).addAllFolders(folders)).build())
+            val client = OrreryClient(server.baseUrl)
+            rule.setContent { OrreryTheme { PickerPanel(client, {}, {}) } }
+            rule.onNodeWithTag("start-dir").performTextInput("orr")
+            rule.awaitUntil { rule.onAllNodesWithTag("folder-option:${folders[0]}").fetchSemanticsNodes().isNotEmpty() }
+            folders.take(2).forEach { path ->
+                rule.onNodeWithTag("folder-option:$path").assertTextEquals("orrery", path.substringBeforeLast('/'))
+            }
+            capture("picker", true)
+        }
+    }
+
+    @Test fun phoneUsage() {
+        val (claude, codex) = workspaceQuota().rows
+        fun account(id: String, name: String, state: String) =
+            LlmAccount(id, name, "anthropic", "max", "", 0, 880, state, "subscription")
+        val accounts = LlmAccounts(listOf(
+            account("one", "Personal", "active"), account("two", "Studio", "active"),
+            account("three", "Research", "expired"), account("four", "Projects", "rejected"),
+        ), "one", LlmRoutes("", emptyList(), emptyList()))
+        val primary = claude.copy(storedAccountId = "one", current = false, isDefault = true,
+            windows = listOf(codex.windows.last()) + claude.windows)
+        val other = primary.copy(identity = primary.identity.copy(key = "studio"), storedAccountId = "two", isDefault = false)
+        fun pool(provider: String, name: String) = codex.copy(
+            identity = QuotaIdentity(provider, QuotaKeyKind.Source, provider), label = name,
+            sources = listOf(QuotaSource(provider, "native", "vermissian", name)), storedAccountId = "one",
+            current = null, isDefault = null,
+        )
+        val quota = workspaceQuota().copy(rows = listOf(
+            primary, other, codex, pool("antigravity", "Gemini Models"), pool("muse", "Muse Code"),
+        ))
+        val members = usageMembers(quota, accounts, emptyList())
+        assertEquals(4, members.count { it.stored != null })
+        check(members.filter { it.row?.identity?.kind == QuotaKeyKind.Source }.none { it.stored != null })
+        var action = ""
+        rule.setContent {
+            var active by remember { mutableStateOf("") }
+            OrreryTheme {
+                Box(Modifier.fillMaxSize().background(T.Surface.page)) {
+                    LimitStrip(quota, emptyList(), 1000, accounts) { active = it }
+                    if (active.isNotEmpty()) UsageDrawer(
+                        members, active, { active = it }, accounts.defaultAccount, accounts.accounts.map { it.id }.toSet(),
+                        SpendTotals(47_430_000_000, 128_600_000_000, emptyList(), 0), 1000, null,
+                        { active = "" }, {}, { action = "add" }, { action = "use ${it.id}" }, { action = "remove ${it.id}" },
+                    )
+                }
+            }
+        }
+        capture("providers")
+        rule.onNodeWithTag("usage-provider:codex").performClick()
+        rule.onNodeWithTag("usage-tab:codex").assertIsSelected()
+        rule.onNodeWithTag("usage-tab:claude").performClick()
+        rule.onNodeWithText("Expired").assertIsDisplayed()
+        rule.onNodeWithTag("stored/three/use").assertDoesNotExist()
+        rule.onNodeWithTag("stored/four/use").assertDoesNotExist()
+        capture("phone-accounts")
+        rule.onNodeWithTag(quotaRowTag("sheet", other.identity) + "/use").performClick()
+        rule.runOnIdle { assertEquals("use two", action) }
+        rule.onNodeWithTag("stored/three/remove").performClick()
+        rule.runOnIdle { assertEquals("remove three", action) }
+        rule.onNodeWithTag("usage-add").performClick()
+        rule.runOnIdle { assertEquals("add", action) }
+    }
+
     @Test
     fun activity() {
         val check = ToolCall("a", "Bash", "just check", "Passed", false, 100, ended = 125)

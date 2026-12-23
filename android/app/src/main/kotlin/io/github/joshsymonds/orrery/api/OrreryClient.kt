@@ -648,6 +648,9 @@ data class LlmAccount(
     val plan: String,
     val fingerprint: String,
     val created: Long,
+    val lastPingAt: Long? = null,
+    val accessStatus: String = "",
+    val kind: String = "",
 )
 
 /** One seat a request may go through: how it authenticates upstream ([authMode]) and the options that shape its requests. */
@@ -3212,7 +3215,10 @@ class OrreryClient(
     private fun PoolHoldProto.toHold(): Hold = Hold(member = member, host = host, since = since)
 
     private fun AccountProto.toLlmAccount(): LlmAccount =
-        LlmAccount(id = id, name = name, provider = provider, plan = plan, fingerprint = fingerprint, created = created)
+        LlmAccount(
+            id = id, name = name, provider = provider, plan = plan, fingerprint = fingerprint, created = created,
+            lastPingAt = if (hasLastPingAt()) lastPingAt else null, accessStatus = accessStatus, kind = kind,
+        )
 
     private fun UsageSessionTotalProto.toUsageTotal(): UsageTotal =
         UsageTotal(

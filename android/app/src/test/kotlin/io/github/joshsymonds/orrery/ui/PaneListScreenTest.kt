@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -343,6 +344,8 @@ class PaneListScreenTest {
             composeRule.onNodeWithTag("picker-new").performClick()
             composeRule.onNodeWithTag("picker-text").performTextInput("beta")
             composeRule.onNodeWithTag("start-dir").performTextInput(BETA)
+            // The directory inventory can still be in flight when the test finishes typing.
+            awaitNode(hasTestTag("start-submit") and isEnabled())
             composeRule.onNodeWithTag("start-submit").performSemanticsAction(SemanticsActions.OnClick)
             composeRule.awaitUntil { startedSession.get() != null }
 

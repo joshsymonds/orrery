@@ -61,7 +61,8 @@ class UsageReads internal constructor(
     var spend: List<SeatSpendRow>? by mutableStateOf(null)
         private set
 
-    private var accountsFailed by mutableStateOf(false)
+    internal var accountsFailed by mutableStateOf(false)
+        private set
     private var spendFailed by mutableStateOf(false)
     val failed: Boolean get() = accountsFailed || quota.presentation.value.readFailed || spendFailed
 

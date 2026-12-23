@@ -38,6 +38,12 @@ private const val GLYPH_STROKE = 1.5f
  * wireframe's icons.js hold them. A [filled] path is filled, the rest are stroked.
  */
 enum class Glyph(val path: String, val filled: Boolean = false) {
+    FOLDER("M1.5 4V3h5l1.5 2h6.5v8h-13zM2 6.5h12"),
+    TRASH("M2 4h12M6 4V2h4v2M4 5l.5 9h7L12 5M7 7v5M9 7v5"),
+    FORWARD("M2 8h12M9 3l5 5-5 5"),
+    CLAUDE("M8 1v14M1 8h14M3 3l10 10M3 13L13 3M1.5 5.3l13 5.4M5.3 1.5l5.4 13M1.5 10.7l13-5.4M5.3 14.5l5.4-13"),
+    ANTIGRAVITY("M1 13C5 12 5 3 8 3s3 9 7 10M5 12q3-5 6 0"),
+    MUSE("M2 7v2M5 4v8M8 1v14M11 4v8M14 7v2"),
     CLIPBOARD("M5.5 3.5H3v11h10v-11h-2.5M5.5 1.5h5v3h-5z"),
     SEARCH("M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM10 10l3.5 3.5"),
     BELL("M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 13.5a1.5 1.5 0 0 0 3 0"),

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +50,8 @@ internal fun UsageConfirmSheet(
     onCancel: () -> Unit,
     onMakeDefault: () -> Unit,
     modifier: Modifier = Modifier,
+    clear: Boolean = false,
+    saving: Boolean = false,
 ) {
     val name = target.name
     BackHandler(onBack = onCancel)
@@ -77,9 +80,10 @@ internal fun UsageConfirmSheet(
                     .clip(CircleShape)
                     .background(OrreryTokens.Line.firm),
             )
-            Text("Make $name the default?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
+            Text(if (clear) "Clear the default account?" else "Make $name the default?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
             Text(
-                "Directories without a pin send their requests from $name.",
+                if (clear) "$name will stay in Orrery. Unpinned directories will use your own login. You can then remove $name."
+                else "Directories without a pin send their requests from $name.",
                 style = OrreryTokens.Type.body,
                 color = OrreryTokens.Ink.two,
             )
@@ -96,11 +100,11 @@ internal fun UsageConfirmSheet(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onCancel, modifier = Modifier.testTag(USAGE_CONFIRM_CANCEL_TAG)) {
+                TextButton(onClick = onCancel, enabled = !saving, modifier = Modifier.testTag(USAGE_CONFIRM_CANCEL_TAG)) {
                     Text("Cancel")
                 }
-                TextButton(onClick = onMakeDefault, modifier = Modifier.testTag(USAGE_CONFIRM_DEFAULT_TAG)) {
-                    Text("Make default")
+                Button(onClick = onMakeDefault, enabled = !saving, modifier = Modifier.testTag(USAGE_CONFIRM_DEFAULT_TAG)) {
+                    Text(if (clear) "Clear default" else "Make default")
                 }
             }
         }
