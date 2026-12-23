@@ -596,13 +596,22 @@ func TestDeliveryStepReturnStoredBeforeCrashEndsAfterRestart(t *testing.T) {
 	for _, tc := range []struct{ name, status, work, end string }{
 		{"blocked", "blocked", commitScript(deliveryOwned) + "echo more >> " + deliveryOwned + "\n", stepLoopEndReturned},
 		{"ready", "ready", commitScript(deliveryOwned), stepLoopEndDone},
+		{"conversation", "done", "", stepLoopEndDone},
 		{"ready outside scope", "ready", commitScript("other/stray.txt"), stepLoopEndChecksFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rig := newDeliveryRig(t)
 			result := `{"status":"` + tc.status + `","summary":"Kept."}`
-			rig.file(t, "work.1", tc.work)
+			var start StepStart
+			if tc.name == "conversation" {
+				start = rig.reading()
+				start.Conversation, start.Schema, start.DoneValue = true, "", "done"
+				result = `{"status":"blocked","summary":"Example for the worker"}`
+			} else {
+				start = rig.writing(t)
+				rig.file(t, "work.1", tc.work)
+			}
 			rig.file(t, "return.1", result)
 			// The write that follows the stored return is lost, as a crash there loses it.
 			returned := false
@@ -621,7 +630,7 @@ func TestDeliveryStepReturnStoredBeforeCrashEndsAfterRestart(t *testing.T) {
 				}
 				return false
 			})
-			id, err := rig.steps.Start(t.Context(), rig.writing(t))
+			id, err := rig.steps.Start(t.Context(), start)
 			if err != nil {
 				t.Fatalf("Start: %v", err)
 			}
