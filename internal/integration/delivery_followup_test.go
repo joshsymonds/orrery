@@ -122,3 +122,21 @@ func TestDeliveryFollowupReconsiderWait(t *testing.T) {
 		t.Fatal("invented a phone observation")
 	}
 }
+
+func TestDeliveryFollowupPausedSubmission(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	defer func() { wantExit(t, daemon.stop(t), 0) }()
+	e := p.direct(t, "")
+	rev := e.commit(t, `sed -i 's/:-null/-/' list`)
+	p.control(t, "pause", "execution", "EXECUTION_INTENT_PAUSED")
+	e.act(t, "submit", "submit", fields{"id": "fixed", "changes": []string{"render"}})
+	e.finish(t, "ready", "Committed")
+	s := p.returned(t, e.Session)
+	if len(s.Invocations) != 3 || s.Invocations[2].State != "queued" || s.Candidates[0].Revision != rev ||
+		s.Candidates[0].RunningCheck != "" {
+		t.Fatal("submission should queue work until resume", s.Invocations)
+	}
+	p.control(t, "resume", "execution", "EXECUTION_INTENT_ACTIVE")
+	p.next(t, "Reviewer", "candidate")
+}
