@@ -462,6 +462,11 @@ func (c mixedCase) budget() (work, tests map[string]int) {
 		"collector":             2,
 	}
 	tests = map[string]int{"direct": 2, "control": min(proofs, 2), "recipe": 4 + min(reached, 4)}
+	if strings.HasSuffix(c.stop, "/cancel") {
+		// Cancellation has no assessment to close. The pending planner decision
+		// prevents the Engineer from inventorying that cancelled claim again.
+		work["gate/recipe-discovery"]--
+	}
 	if proofs == 3 {
 		work["collector"] += reached - 3
 	}
