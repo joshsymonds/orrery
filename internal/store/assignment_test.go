@@ -47,6 +47,9 @@ func TestAssignmentRefusedAtProposal(t *testing.T) {
 	assigned := func(edit func(*assignment)) func(*enginev1.EpicContract) {
 		return func(spec *enginev1.EpicContract) { edit(spec.GetAssignment()) }
 	}
+	discover := func(tests ...string) func(*enginev1.EpicContract) {
+		return assigned(func(a *assignment) { a.Files, a.TestChanges = nil, tests })
+	}
 	// Offering a candidate skips the first writer and none of these checks.
 	extra := func(edit func(*enginev1.EvidenceItem)) func(*enginev1.EpicContract) {
 		return assigned(func(a *assignment) {
@@ -109,6 +112,19 @@ func TestAssignmentRefusedAtProposal(t *testing.T) {
 		},
 		"missing evidence": {
 			func(spec *enginev1.EpicContract) { spec.Requirements[1].Item = nil }, "requirements[1].item",
+		},
+		"discovery":         {discover("api_test.go", "cli/cli_test.go"), ""},
+		"discovery blank":   {discover("api_test.go", " "), "assignment.test_changes[1]"},
+		"discovery escape":  {discover("../api_test.go"), "assignment.test_changes[0]"},
+		"discovery git dir": {discover(".git/hooks/x"), "assignment.test_changes[0]"},
+		// Ownership reads a trailing slash as everything below the directory.
+		"discovery directory": {discover("cli/"), "assignment.test_changes[0]"},
+		"discovery repeat":    {discover("api_test.go", "api_test.go"), "assignment.test_changes[1]"},
+		"offered without files": {
+			func(spec *enginev1.EpicContract) {
+				discover("api_test.go")(spec)
+				spec.Assignment.Candidate = strings.Repeat("c", 40)
+			}, "assignment.files",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -197,6 +213,30 @@ func TestAssignmentCreatesTaskAtAcceptance(t *testing.T) {
 	}
 	if row := executionHead(t, s, graphFirstID, phaseAccepted); len(row.Tasks) != 1 || row.Tasks[0].Turn != 0 {
 		t.Fatalf("intervention changed the assignment: %+v", row.Tasks)
+	}
+}
+
+func TestAssignmentDiscoveryOwnsGrantedTests(t *testing.T) {
+	t.Parallel()
+	s := graphStore(t)
+	request := graphProposal()
+	grants := []string{"api_test.go", "cli/cli_test.go"}
+	assignChange(t, request.Proposed.Changes[0], func(spec *enginev1.EpicContract) {
+		spec.Assignment.Files, spec.Assignment.TestChanges = nil, grants
+	})
+	beginAssigned(t, s, decideGraph(t, s, request).GetPlan())
+	task := directTask(t, s, graphFirstID, phaseAccepted)
+	if !slices.Equal(task.Files, grants) || !slices.Equal(task.TestChanges, grants) {
+		t.Fatalf("files %q, test changes %q, want %q for both", task.Files, task.TestChanges, grants)
+	}
+	if task.Writer != "implementer" || task.Gate != "check" ||
+		!slices.Equal(task.Evidence.Tests, []string{"api_test.go"}) {
+		t.Fatalf("discovery changed the rest of the assignment: %+v", task)
+	}
+	// The accepted Plan still shows that the files were left to the Engineer.
+	accepted, err := s.Assignment(t.Context(), graphFirstID)
+	if err != nil || len(accepted.GetFiles()) != 0 || !slices.Equal(accepted.GetTestChanges(), grants) {
+		t.Fatalf("accepted assignment = %v, %v", accepted, err)
 	}
 }
 
