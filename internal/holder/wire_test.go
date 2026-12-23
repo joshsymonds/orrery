@@ -6,14 +6,11 @@ import (
 	"errors"
 	"io"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
-
-	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
 // endlessLine yields 'x' bytes with no line end until limit bytes have been read; read counts them.
@@ -43,9 +40,6 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 	w.payloads = append(w.payloads, bytes.Clone(p))
 	return len(p), nil
 }
-
-// keyLinesField is the number of the exit record's key_lines field.
-const keyLinesField protowire.Number = 7
 
 // lengthPrefixed returns body with its uvarint length in front, as a frame on the wire carries it.
 func lengthPrefixed(body []byte) []byte {
@@ -98,26 +92,6 @@ func messageFrame(t *testing.T, size int) Frame {
 	return Frame{}
 }
 
-// fieldNumbers returns the numbers of the fields that the marshaled message raw holds, in order.
-func fieldNumbers(t *testing.T, raw []byte) []protowire.Number {
-	t.Helper()
-	var nums []protowire.Number
-	for len(raw) > 0 {
-		num, typ, n := protowire.ConsumeTag(raw)
-		if n < 0 {
-			t.Fatalf("read a tag: %v", protowire.ParseError(n))
-		}
-		raw = raw[n:]
-		m := protowire.ConsumeFieldValue(num, typ, raw)
-		if m < 0 {
-			t.Fatalf("read field %d: %v", num, protowire.ParseError(m))
-		}
-		nums = append(nums, num)
-		raw = raw[m:]
-	}
-	return nums
-}
-
 func TestFrameRoundTripKeepsEveryField(t *testing.T) {
 	t.Parallel()
 
@@ -146,11 +120,8 @@ func TestFrameRoundTripKeepsEveryField(t *testing.T) {
 				Code:        -1,
 				Signal:      "SIGKILL",
 				StdoutEnd:   11,
-				Stdout:      "out",
 				Stderr:      "tail \"quoted\"\n",
-				KeyLines:    []string{"--- FAIL: TestX (0.10s)", "FAIL\tgithub.com/x/y"},
 				MemoryKills: 2,
-				Cost:        &GateCost{CPUUsec: 5, PeakBytes: 6},
 			},
 		},
 		{Type: TypeError, ID: "write-3", Message: "message"},
@@ -171,36 +142,6 @@ func TestFrameRoundTripKeepsEveryField(t *testing.T) {
 				t.Fatalf("Read() = %+v, want %+v", got, want)
 			}
 		})
-	}
-}
-
-// TestExitKeyLinesAreOmittedWhenNone: an exit record with no key lines carries no key_lines field, and a record with no
-// such field, as an older holder writes it, reads as one with no key lines.
-func TestExitKeyLinesAreOmittedWhenNone(t *testing.T) {
-	t.Parallel()
-
-	line, err := proto.Marshal(exitMessage(&Exit{Reason: ReasonExited, Code: 1, Stdout: "out", Stderr: "err"}))
-	if err != nil {
-		t.Fatalf("proto.Marshal() error = %v", err)
-	}
-	if slices.Contains(fieldNumbers(t, line), keyLinesField) {
-		t.Errorf("record with no key lines = %x, want no key_lines field", line)
-	}
-	var older holderv1.Exit
-	if err = proto.Unmarshal(line, &older); err != nil {
-		t.Fatalf("proto.Unmarshal() error = %v", err)
-	}
-	read := exitFromMessage(&older)
-	if read.KeyLines != nil || read.Code != 1 || read.Stderr != "err" {
-		t.Errorf("older holder's record = %+v, want it read with no key lines", read)
-	}
-
-	withLines, err := proto.Marshal(exitMessage(&Exit{Reason: ReasonExited, KeyLines: []string{"FAIL"}}))
-	if err != nil {
-		t.Fatalf("proto.Marshal() error = %v", err)
-	}
-	if !slices.Contains(fieldNumbers(t, withLines), keyLinesField) {
-		t.Errorf("record with key lines = %x, want a key_lines field", withLines)
 	}
 }
 

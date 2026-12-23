@@ -414,7 +414,7 @@ func TestCodexRefusesUnsupportedLaunchBeforeRunning(t *testing.T) {
 		{"empty allow", Spec{Harness: roles.HarnessCodex, Tools: []string{}}, "tools"},
 		{"explicit Claude tools", Spec{Harness: roles.HarnessCodex, ReadOnly: true, Tools: []string{"Read", "Bash"}}, "tools"},
 		{"deny specific shell commands", Spec{Harness: roles.HarnessCodex, DisallowedTools: []string{"Bash(git *)"}}, "tools"},
-		{"inline agents", Spec{Harness: roles.HarnessCodex, Agents: `{"reviewer":{}}`}, "agents"},
+		{"inline agents", Spec{Harness: roles.HarnessCodex, Agents: `{"helper":{}}`}, "agents"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			local := testLocal(t, fakeClaude(t), false)

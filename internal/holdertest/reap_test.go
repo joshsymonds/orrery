@@ -88,7 +88,7 @@ func TestDefaultReaperLooksInTmpWhateverItsOwnTMPDIR(t *testing.T) {
 	}
 }
 
-func TestDefaultReaperIncludesGateAndStandaloneBuilds(t *testing.T) {
+func TestDefaultReaperIncludesSharedAndStandaloneBuilds(t *testing.T) {
 	standalone := t.TempDir()
 	t.Setenv("TMPDIR", standalone)
 	if dirs := DefaultReaper().TempDirs; !reflect.DeepEqual(dirs, []string{"/tmp", "/var/tmp", standalone}) {
@@ -96,7 +96,7 @@ func TestDefaultReaperIncludesGateAndStandaloneBuilds(t *testing.T) {
 	}
 	t.Setenv("TMPDIR", "/var/tmp")
 	if dirs := DefaultReaper().TempDirs; !reflect.DeepEqual(dirs, []string{"/tmp", "/var/tmp"}) {
-		t.Errorf("unexpected gate directories %q", dirs)
+		t.Errorf("unexpected shared build directories %q", dirs)
 	}
 }
 

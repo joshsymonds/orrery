@@ -118,7 +118,7 @@ func runMetadataChild(t *testing.T, hello string, filter holder.CodexMetadata, s
 		}
 	}
 	exit := child.Exit(holder.ReasonExited)
-	if exit.Code != 0 || exit.Stderr != "" || exit.Stdout != "" || exit.StdoutEnd != spool.End() {
+	if exit.Code != 0 || exit.Stderr != "" || exit.StdoutEnd != spool.End() {
 		t.Fatalf("unexpected exit, diagnostics or offset: code %d", exit.Code)
 	}
 	buf := make([]byte, spool.End())

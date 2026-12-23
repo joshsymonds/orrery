@@ -79,14 +79,14 @@ func selectsAny(names []string) bool {
 	return false
 }
 
-// The gate supplies a fresh directory for one checkout and test run. Serialize
+// installHolder shares one build across a test run whose runner supplies a fresh directory. Serialize
 // only the build and link, leaving every package its own executable path for
 // leak detection. Publish only successful builds, even if a package is killed.
 func installHolder(dir, shared string) error {
 	if shared == "" {
 		return buildHolder(dir)
 	}
-	//nolint:gosec // G703: the gate supplies its own private mktemp directory, just as it supplies TMPDIR.
+	//nolint:gosec // G703: the test runner supplies its own private mktemp directory, just as it supplies TMPDIR.
 	lock, err := os.Open(filepath.Clean(shared))
 	if err != nil {
 		return fmt.Errorf("open holder directory: %w", err)

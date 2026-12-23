@@ -24,8 +24,8 @@ func NewReader(path string) *Reader {
 }
 
 // WithAccounts returns a Reader of the same ledger that names each request's account by accounts, which holds the
-// billed account that names each seat and the stored accounts, as usage.md section 4 gives them. The reads that group
-// by account use it: SessionTotals and EpicTotals.
+// billed account that names each seat and the stored accounts, as usage.md section 4 gives them. SessionTotals groups by
+// account with it.
 func (r *Reader) WithAccounts(accounts AccountMap) *Reader {
 	return &Reader{path: r.path, accounts: accounts}
 }

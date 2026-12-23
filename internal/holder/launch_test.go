@@ -14,7 +14,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/proc"
 	"github.com/joshsymonds/orrery/internal/exectest"
@@ -88,9 +87,6 @@ func fakeSystemdRunPath(t *testing.T) string {
 	t.Helper()
 	return holdertest.FakeScope(t)
 }
-
-// testScopeNonce is the nonce the launch tests give a scope when they name one themselves.
-const testScopeNonce = "0123456789abcdef"
 
 // scopeGlobStopLine is the line the fake systemctl records for the stop a launch makes of every loaded scope of
 // testSession, whatever its nonce.
@@ -298,45 +294,6 @@ func TestLaunchScopeRunsTheHolderBehindTheScopeArgs(t *testing.T) {
 	}
 }
 
-// TestHolderCommandPassesGateLimitSignalAfterGateLimit checks the argv of a gate's holder: the limit signal follows
-// --gate-limit, and is passed only with a positive gate limit.
-func TestHolderCommandPassesGateLimitSignalAfterGateLimit(t *testing.T) {
-	child := proc.Config{Path: "/bin/child", Args: []string{"arg"}}
-	const signal = "/tmp/limit"
-	cases := []struct {
-		name string
-		cfg  LaunchConfig
-		want []string
-	}{
-		{
-			"signal with a limit",
-			LaunchConfig{GateLimit: 30 * time.Second, GateLimitSignal: signal, GateTail: 64, Child: child},
-			[]string{"holder", "--session", testSession, "--state-dir", "/state", "--gate-limit", "30",
-				"--gate-limit-signal", signal, "--gate-tail", "64", "--", "/bin/child", "arg"},
-		},
-		{
-			"signal without a limit",
-			LaunchConfig{GateLimitSignal: signal, Child: child},
-			[]string{"holder", "--session", testSession, "--state-dir", "/state", "--", "/bin/child", "arg"},
-		},
-		{
-			"limit without a signal",
-			LaunchConfig{GateLimit: 30 * time.Second, Child: child},
-			[]string{"holder", "--session", testSession, "--state-dir", "/state", "--gate-limit", "30",
-				"--", "/bin/child", "arg"},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			tc.cfg.Session = testSession
-			_, got := holderCommand(tc.cfg, "/orrery", "/state", "")
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("holder argv %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestLaunchScopeFailureFailsWithItsReasonAndStartsNoChild(t *testing.T) {
 	root := launchRoot(t)
 	t.Setenv("FAKE_SYSTEMD_RUN_FAIL", launchReason)
@@ -447,4 +404,22 @@ func TestLaunchPrivateStateDirIsGoneOnceWaitReturns(t *testing.T) {
 		t.Fatalf("Wait = %v, want nil after the child exits 0", err)
 	}
 	requireEmptyDir(t, root)
+}
+
+func TestLaunchRemovesItsSessionDirectoryOnceWaitReturns(t *testing.T) {
+	root := launchRoot(t)
+	child := launchChild(t, "read line; exit 0")
+	p := mustLaunch(t, LaunchConfig{StateDir: root, Session: testSession, Child: child})
+	release(t, p)
+
+	if err := awaitResult(t, "Wait", startAsync(p.Wait)); err != nil {
+		t.Fatalf("Wait = %v, want nil after the child exits 0", err)
+	}
+	dir, err := SessionDir(filepath.Join(root, holdersName), testSession)
+	if err != nil {
+		t.Fatalf("SessionDir: %v", err)
+	}
+	if _, statErr := os.Stat(dir); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("session directory after Wait: stat = %v, want it removed", statErr)
+	}
 }

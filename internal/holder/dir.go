@@ -41,8 +41,8 @@ var (
 var sessionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // HoldersDir returns the holders directory: holders inside the directory that holds the store file. It repeats the
-// directory rule of store.Path, since holder cannot import store: store imports reviewers, which reaches holder through
-// hostexec, so the import would be a cycle. It returns an error when neither XDG_STATE_HOME nor HOME is set.
+// directory rule of store.Path, so holder does not import store. It returns an error when neither XDG_STATE_HOME nor
+// HOME is set.
 func HoldersDir(getenv func(string) string) (string, error) {
 	if stateHome := getenv("XDG_STATE_HOME"); stateHome != "" {
 		return filepath.Join(stateHome, "orrery", holdersName), nil

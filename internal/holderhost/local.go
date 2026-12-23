@@ -45,7 +45,7 @@ type LocalConfig struct {
 	// plainly.
 	Scope string
 	// CronHook makes a session that is not a step take the settings that carry its cron tools to the orrery hook. A step
-	// never takes them. Another epic removes the hook, and with it this field.
+	// never takes them.
 	CronHook bool
 	// AttachTimeout bounds the hello and the attach of each Reattach. Zero takes holder.AttachTimeout.
 	AttachTimeout time.Duration

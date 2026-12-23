@@ -10,8 +10,7 @@ func TestNativeRouting(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "routing.toml")
-	if err := os.WriteFile(file, []byte(`writer="only"
-[models]
+	if err := os.WriteFile(file, []byte(`[models]
 "chatgpt/a"="gpt-a"`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +33,5 @@ func TestNativeRouting(t *testing.T) {
 	}
 	if _, _, err = policy.Route("claude", "chatgpt/unknown"); err == nil {
 		t.Error("unknown aliases must fail closed")
-	}
-	if policy.Implementation("prior", false) != "only" {
-		t.Error("prior assignment bypassed current writer policy")
 	}
 }

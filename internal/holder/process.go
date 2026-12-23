@@ -85,14 +85,14 @@ type pendingWrite struct {
 
 // newProcess returns the Process for held, the holder's own process. conn is attached at offset 0 to the holder that
 // socket names, on a holder that has not yet spooled or consumed anything. remove is the directory removed once the
-// holder has ended, or empty to keep it.
+// holder has ended.
 func newProcess(held heldProcess, conn *Conn, socket, remove string) *Process {
 	return newAttachedProcess(context.Background(), held, conn, socket, remove, 0, Frame{}, scopeStopper{})
 }
 
 // newAttachedProcess returns the Process for held, the holder's own process, whose conn is attached at replayFrom. The
 // stream's out frames start at replayFrom. attached is the attached frame the holder answered: acks carry no consumed or
-// replay-from below its offsets. remove is the directory removed once the holder has ended, or empty to keep it. scope
+// replay-from below its offsets. remove is the directory removed once the holder has ended. scope
 // stops the holder's user scope once the holder has ended, under ctx, which must outlast the holder.
 func newAttachedProcess(
 	ctx context.Context,
@@ -276,7 +276,7 @@ func (p *Process) run(conn *Conn) {
 
 // awaitHolder waits for the holder's process to end and the stream to finish, so the exit record is read first. Unless
 // the process is detached, it then stops the holder's scope, so nothing the child left running, such as a daemon it
-// forked, outlives the holder, and removes the holder's directory unless the process keeps it. It closes ended last.
+// forked, outlives the holder, and removes the holder's directory. It closes ended last.
 // endErr carries the connection's close error, the scope stop's and the removal's.
 func (p *Process) awaitHolder(ctx context.Context) {
 	<-p.held.Done()
@@ -284,8 +284,6 @@ func (p *Process) awaitHolder(ctx context.Context) {
 	p.endErr = p.closeErr
 	if !p.isDetached() {
 		p.endErr = errors.Join(p.endErr, p.scope.stop(ctx))
-	}
-	if !p.isDetached() && p.remove != "" {
 		if err := os.RemoveAll(p.remove); err != nil {
 			p.endErr = errors.Join(p.endErr, fmt.Errorf("holder: remove %s: %w", p.remove, err))
 		}

@@ -37,6 +37,8 @@ const (
 	// reattachTestBound is the attach timeout, and the stop bound, that a test of a holder that never answers waits out
 	// in place of the default.
 	reattachTestBound = 300 * time.Millisecond
+	// launchReleaseFile is the file a test's child waits for in its working directory before it ends.
+	launchReleaseFile = "release"
 )
 
 // launchHolder launches a real holder for testSession under root that runs child, and returns the launch's Process and

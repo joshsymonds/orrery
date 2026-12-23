@@ -119,13 +119,6 @@ func TestWriteExitRoundTrip(t *testing.T) {
 			name: "stopped by signal",
 			exit: Exit{Reason: ReasonStopped, Code: -1, Signal: "SIGTERM", StdoutEnd: 0, Stderr: ""},
 		},
-		{
-			name: "gate with key lines",
-			exit: Exit{
-				Reason: ReasonExited, Code: 1, Stdout: "FAIL\n", Stderr: "",
-				KeyLines: []string{"gate-remote: running x here (load 1.00 1.00 1.00, nproc 2)", "FAIL"},
-			},
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

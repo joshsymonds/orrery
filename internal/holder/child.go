@@ -4,9 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,18 +12,11 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/proc"
-	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // DefaultGrace is how long a stopped child may run after each signal of its stop before the next: after SIGQUIT before
 // SIGTERM, and after SIGTERM before SIGKILL.
 const DefaultGrace = 5 * time.Second
-
-// gateTailBytes is the newest stdout and stderr a gate child keeps in its exit record by default.
-const gateTailBytes = 8 << 10
-
-// MaxGateTail is the largest GateTail a gate may keep: its tail is held in the holder's memory.
-const MaxGateTail = 16 << 20
 
 // ChildConfig describes the child a holder runs.
 type ChildConfig struct {
@@ -40,24 +31,7 @@ type ChildConfig struct {
 	// Grace is how long Stop waits after each signal before the next: SIGTERM follows SIGQUIT once Grace has passed, and
 	// SIGKILL follows SIGTERM once Grace has passed again. Zero takes DefaultGrace.
 	Grace time.Duration
-	// GateLimit makes the child a gate when positive: its stdin is closed at start, its stdout and stderr each keep a
-	// newest-tail carried in the exit record's Stdout and Stderr, the key lines of both, read from the whole of each
-	// stream, are carried in its KeyLines, and nothing is spooled. Once GateLimit has passed on Clock from the child's
-	// start, the child is stopped as Stop stops it and ends with ReasonLimit. Zero takes no limit.
-	GateLimit time.Duration
-	// GateTail is the number of newest bytes a gate keeps of each of its stdout and stderr in its exit record, from 1 to
-	// MaxGateTail. Zero takes 8 KiB. It is read only when GateLimit is positive.
-	GateTail int
-	// StallPoint is the stall point of the gate's command: the stall past which its run is exceptional. Zero for none. It
-	// is read only when GateLimit is positive.
-	StallPoint time.Duration
-	// StallPointRuns is the number of passing runs StallPoint is read from. It is read only when GateLimit is positive.
-	StallPointRuns int
-	// GateLimitSignal is a test seam that replaces the timer of GateLimit: with it set and GateLimit positive, the limit
-	// is reached when a process opens the FIFO at this path for writing, and Clock never times it. Clock still times the
-	// grace. A path that cannot be opened stops the child, and the failure is reported in Exit. Empty takes the timer.
-	GateLimitSignal string
-	// Clock times the grace and the gate limit. Nil takes SystemClock{}.
+	// Clock times the grace. Nil takes SystemClock{}.
 	Clock Clock
 	// kill sends a signal to a process group, and nil takes syscall.Kill. It is a test seam: a test records each signal
 	// a stop sends through it.
@@ -70,42 +44,34 @@ type Child struct {
 	spool *Spool
 	clock Clock
 	grace time.Duration
-	gate  bool
 	done  chan struct{}
 	// kill sends each signal of the stop to the child's group, and is syscall.Kill in production.
 	kill func(pgid int, sig syscall.Signal) error
 	// escalated closes when the stop's escalation returns, so a test can wait for the escalation to end.
 	escalated chan struct{}
-	// stallPoint and stallPointRuns are the stall point the child was started with and its run count, as its live pulse
-	// publishes them.
-	stallPoint     time.Duration
-	stallPointRuns int
-	// pulse tracks the run from its samples. It is nil when the holder has no scope of its own, which publishes no pulse.
-	pulse *pulseTracker
 
 	stopOnce   sync.Once
 	initialize sync.Once
 	codex      *codexOutput
 
-	mu      sync.Mutex
-	fault   error // a failure of the holder's own pump or signals, reported in Exit
-	limited bool  // the gate limit passed while the child ran, so Exit reports ReasonLimit
+	mu    sync.Mutex
+	fault error // a failure of the holder's own pump or signals, reported in Exit
 }
 
+// childEnv returns the environment of a native Codex child: the holder's own without the marker only the holder reads.
+// Every other child inherits the holder's, which nil means.
 func childEnv(dir string, nativeCodex bool) []string {
-	if _, set := os.LookupEnv(runinfo.SourceEnv); !set && !nativeCodex {
+	if !nativeCodex {
 		return nil
 	}
-	// Consume holder-only markers, keeping the runner's report paths and exec's PWD adjustment.
+	// Environ keeps exec's own PWD adjustment for dir.
 	env := (&exec.Cmd{Dir: dir}).Environ()
 	return slices.DeleteFunc(env, func(entry string) bool {
-		return strings.HasPrefix(entry, runinfo.SourceEnv+"=") ||
-			(nativeCodex && strings.HasPrefix(entry, CodexMetadataEnv+"="))
+		return strings.HasPrefix(entry, CodexMetadataEnv+"=")
 	})
 }
 
-// StartChild starts the child in its own process group with its stdout spooled into spool. A positive GateLimit makes
-// the child a gate, which spools nothing and keeps its output in the exit record's tails and key lines.
+// StartChild starts the child in its own process group with its stdout spooled into spool.
 func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	if cfg.Grace == 0 {
 		cfg.Grace = DefaultGrace
@@ -116,47 +82,21 @@ func StartChild(cfg ChildConfig, spool *Spool) (*Child, error) {
 	if cfg.kill == nil {
 		cfg.kill = syscall.Kill
 	}
-	gate := cfg.GateLimit > 0
-	procCfg := proc.Config{Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir}
-	nativeCodex := !gate && cfg.CodexMetadata != nil
-	procCfg.Env = childEnv(cfg.Dir, nativeCodex)
-	if gate {
-		tail := gateTailBytes
-		if cfg.GateTail > 0 {
-			tail = cfg.GateTail
-		}
-		procCfg.StdoutCapacity = tail
-		procCfg.StderrCapacity = tail
-		procCfg.KeyLines = true
-	}
-	started, err := proc.Start(procCfg)
+	nativeCodex := cfg.CodexMetadata != nil
+	started, err := proc.Start(proc.Config{
+		Path: cfg.Path, Args: cfg.Args, Dir: cfg.Dir, Env: childEnv(cfg.Dir, nativeCodex),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("holder: start child: %w", err)
 	}
-	if gate {
-		if closeErr := started.Stdin().Close(); closeErr != nil {
-			return nil, errors.Join(fmt.Errorf("holder: close gate stdin: %w", closeErr), started.Stop())
-		}
-	}
 	child := &Child{
-		proc:           started,
-		spool:          spool,
-		clock:          cfg.Clock,
-		grace:          cfg.Grace,
-		gate:           gate,
-		done:           make(chan struct{}),
-		kill:           cfg.kill,
-		escalated:      make(chan struct{}),
-		stallPoint:     cfg.StallPoint,
-		stallPointRuns: cfg.StallPointRuns,
-	}
-	if gate {
-		// The limit is armed here, before the child is observed to run, so it counts from the child's start.
-		if cfg.GateLimitSignal != "" {
-			go child.limitOnOpen(cfg.GateLimitSignal)
-		} else {
-			go child.limitAfter(cfg.Clock.After(cfg.GateLimit))
-		}
+		proc:      started,
+		spool:     spool,
+		clock:     cfg.Clock,
+		grace:     cfg.Grace,
+		done:      make(chan struct{}),
+		kill:      cfg.kill,
+		escalated: make(chan struct{}),
 	}
 	if nativeCodex {
 		child.codex = newCodexOutput(cfg.CodexMetadata, started.Stdout(), started.Stdin())
@@ -210,9 +150,8 @@ func (c *Child) Done() <-chan struct{} {
 }
 
 // Exit returns the child's exit record. It waits for Done. Code is the exit status, or -1 when a signal ended the
-// child, with Signal the signal's name. A child that passed its gate limit while it ran has ReasonLimit whatever
-// reason is given. A wait error with no exit status, or a fault of the holder, is the last line of Stderr. A gate's
-// KeyLines are the key lines of its stdout and stderr, and a child that is no gate has none.
+// child, with Signal the signal's name. A wait error with no exit status, or a fault of the holder, is the last
+// line of Stderr.
 func (c *Child) Exit(reason string) Exit {
 	<-c.done
 	exit := Exit{Reason: reason, StdoutEnd: c.spool.End()}
@@ -227,88 +166,14 @@ func (c *Child) Exit(reason string) Exit {
 	}
 	c.mu.Lock()
 	faults := errors.Join(waitErr, c.fault)
-	if c.limited {
-		exit.Reason = ReasonLimit
-	}
 	c.mu.Unlock()
-	stdout, stdoutBytes := c.proc.StdoutTailCounted()
 	stderr, stderrBytes := c.proc.StderrCounted()
 	if c.codex != nil {
 		// Diagnostics are unframed and may echo a failed private response.
 		stderr = ""
 	}
-	exit.Stdout, exit.StdoutBytes = stdout, stdoutBytes
 	exit.Stderr, exit.StderrBytes = stderrWith(stderr, faults), stderrBytes
-	exit.KeyLines = c.proc.KeyLines()
 	return exit
-}
-
-// live returns the output a gate child has written so far, stamped at, as LiveFileName holds it: the newest liveTailBytes
-// of its stdout and of its stderr, the total bytes each stream has carried, and the key lines of both so far. A child
-// whose holder has a scope carries the pulse its samples give, which holds the stall point and its run count as the child
-// was started with them. A child with no scope carries no pulse.
-func (c *Child) live(at time.Time) LiveOutput {
-	stdout, stdoutBytes := c.proc.StdoutTailCounted()
-	stderr, stderrBytes := c.proc.StderrCounted()
-	if c.codex != nil {
-		stderr = ""
-	}
-	live := LiveOutput{
-		Stdout:      newestBytes(stdout, liveTailBytes),
-		StdoutBytes: stdoutBytes,
-		Stderr:      newestBytes(stderr, liveTailBytes),
-		StderrBytes: stderrBytes,
-		KeyLines:    c.proc.KeyLines(),
-		At:          at,
-	}
-	if c.pulse != nil {
-		pulse := c.pulse.snapshot()
-		pulse.StallPointUsec = c.stallPoint.Microseconds()
-		pulse.StallPointRuns = c.stallPointRuns
-		live.Pulse = &pulse
-	}
-	return live
-}
-
-// limitAfter stops the child once limit fires, unless the child is reaped first. A child that is stopped this way
-// is marked limited before the stop, so Exit reports ReasonLimit.
-func (c *Child) limitAfter(limit <-chan time.Time) {
-	select {
-	case <-limit:
-	case <-c.proc.Done():
-		return
-	}
-	c.reachLimit()
-}
-
-// limitOnOpen stops the child once the open of the FIFO at path for reading returns, which happens when a process opens
-// the FIFO for writing. The open cannot be cancelled, so it may outlast the child; the holder's exit ends it. A path
-// that cannot be opened is a fault: the child is stopped and Exit reports the fault.
-func (c *Child) limitOnOpen(path string) {
-	signal, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		c.fail(fmt.Errorf("holder: open gate limit signal %s: %w", path, err))
-		c.Stop()
-		return
-	}
-	if closeErr := signal.Close(); closeErr != nil {
-		c.fail(fmt.Errorf("holder: close gate limit signal %s: %w", path, closeErr))
-	}
-	c.reachLimit()
-}
-
-// reachLimit marks the child limited and stops it, unless the child is reaped first.
-func (c *Child) reachLimit() {
-	c.mu.Lock()
-	select {
-	case <-c.proc.Done():
-		c.mu.Unlock()
-		return
-	default:
-	}
-	c.limited = true
-	c.mu.Unlock()
-	c.Stop()
 }
 
 // escalate sends SIGTERM to the child's group once Grace has passed on the clock, then SIGKILL once Grace has passed
@@ -329,8 +194,7 @@ func (c *Child) escalate() {
 }
 
 // pump copies the child's stdout into the spool, then closes the child's pipes once it is reaped and closes Done. A
-// gate's stdin was closed at start, so only its stdout is closed here. A failure stops the child and is reported in
-// Exit.
+// failure stops the child and is reported in Exit.
 func (c *Child) pump() {
 	reaped := c.proc.Done()
 	if err := c.copyStdout(reaped); err != nil {
@@ -338,11 +202,7 @@ func (c *Child) pump() {
 		c.Stop()
 	}
 	<-reaped
-	closeErr := c.proc.Stdout().Close()
-	if !c.gate {
-		closeErr = errors.Join(closeErr, c.proc.Stdin().Close())
-	}
-	if closeErr != nil {
+	if closeErr := errors.Join(c.proc.Stdout().Close(), c.proc.Stdin().Close()); closeErr != nil {
 		c.fail(fmt.Errorf("holder: close child pipes: %w", closeErr))
 	}
 	if c.codex != nil {
@@ -425,12 +285,4 @@ func stderrWith(tail string, err error) string {
 		tail += "\n"
 	}
 	return tail + err.Error()
-}
-
-// newestBytes returns the last n bytes of s, or all of s when it is shorter.
-func newestBytes(s string, n int) string {
-	if len(s) > n {
-		return s[len(s)-n:]
-	}
-	return s
 }

@@ -17,7 +17,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	holderv1 "github.com/joshsymonds/orrery/internal/gen/orrery/holder/v1"
 )
 
@@ -71,8 +70,6 @@ const (
 	ReasonExited = "exited"
 	// ReasonStopped means a controller's stop, or a signal to the holder, stopped the child.
 	ReasonStopped = "stopped"
-	// ReasonLimit means a gate child ran past its gate limit, so the holder stopped it.
-	ReasonLimit = "limit"
 )
 
 var (
@@ -123,34 +120,6 @@ type Frame struct {
 	Message string
 }
 
-// GateCost is what a gate cost its holder's scope while it ran: the CPU time the scope used, the most memory it
-// reached, what its processes used of the GPUs, the longest stall of its run and the time its CPU pressure counted as
-// full.
-type GateCost struct {
-	Execution *fleetv1.FleetReadings
-	// CPUUsec is the scope's CPU time in microseconds, from the usage_usec of its cpu.stat.
-	CPUUsec int64
-	// PeakBytes is the most memory the scope reached in bytes, from its memory.peak.
-	PeakBytes int64
-	// GPU is what the scope's processes used of the GPUs while the gate ran, as the holder sampled it. It is nil when no
-	// GPU was sampled: no nvidia-smi ran, or no sample of one succeeded.
-	GPU *GPUUse
-	// LongestStallUsec is the longest stall of the gate's run in microseconds. It is nil when the holder sampled no stall.
-	LongestStallUsec *int64
-	// HeldUsec is the time the scope's cpu.pressure counts as full, in microseconds. It is nil when it was not read.
-	HeldUsec *int64
-}
-
-// GPUUse is what a gate's scope's processes used of the GPUs while the gate ran, as the holder sampled it.
-type GPUUse struct {
-	// GPUUsec is the GPU time in microseconds: each sample's SM percent of the scope's processes times the sample's
-	// interval, summed over the samples.
-	GPUUsec int64
-	// PeakVRAMBytes is the most video memory the scope's processes held at once, in bytes: the largest sum, over the
-	// samples, of the video memory of the processes in each.
-	PeakVRAMBytes int64
-}
-
 // Exit records how the child ended. The holder writes it to the exit file and sends it in the exit frame.
 type Exit struct {
 	// Reason is one of the Reason constants.
@@ -161,31 +130,15 @@ type Exit struct {
 	Signal string
 	// StdoutEnd is the stdout offset just past the last byte the spool holds.
 	StdoutEnd int64
-	// Stdout is the tail of the child's stdout, kept apart from Stderr. Only a gate keeps one.
-	Stdout string
-	// StdoutBytes is the total number of bytes the child wrote to its stdout, of which Stdout holds the newest. Only a gate
-	// keeps a stdout tail, so a child that is no gate reads zero, and so does a record that holds none, as an older
-	// holder's does.
-	StdoutBytes int64
 	// Stderr is the tail of the child's stderr. When the scope's memory cap killed a process while the child ran, its
 	// last line names the cap and MemoryKills.
 	Stderr string
 	// StderrBytes is the total number of bytes the child wrote to its stderr, of which Stderr holds the newest. It counts
 	// the child's own output only, not a fault the holder appends to Stderr, and a record that holds none reads zero.
 	StderrBytes int64
-	// KeyLines are the key lines of the child's stdout and stderr, read from the whole of each stream before its tail
-	// is cut, in the order the child wrote them, as a keylines.Collector keeps them. Only a gate keeps them, and a
-	// record that holds none, as an older holder's does, has none.
-	KeyLines []string
 	// MemoryKills is the number of processes of the holder's scope the kernel killed at the scope's memory cap while the
 	// child ran, from the scope's memory.events. It is zero for a holder that runs in no scope.
 	MemoryKills int
-	// Cost is what the gate cost its holder's scope, read as the child ends. It is set for a gate whose scope's files could
-	// be read. A record with neither Cost nor CostUnread, as an older holder wrote, reads as not measured.
-	Cost *GateCost
-	// CostUnread says why Cost could not be read for a gate: the holder runs in no holder scope, or a file of its scope is
-	// missing or malformed. It is empty when Cost is set, and a holder with no gate limit records neither.
-	CostUnread string
 }
 
 // The frame on a holder's socket is a uvarint, the length of the marshaled frame in bytes, written least significant
@@ -377,46 +330,15 @@ func exitMessage(exit *Exit) *holderv1.Exit {
 	if exit == nil {
 		return nil
 	}
-	msg := &holderv1.Exit{
+	return &holderv1.Exit{
 		Reason:      exit.Reason,
 		Code:        int64(exit.Code),
 		Signal:      exit.Signal,
 		StdoutEnd:   exit.StdoutEnd,
-		Stdout:      exit.Stdout,
-		StdoutBytes: exit.StdoutBytes,
 		Stderr:      exit.Stderr,
 		StderrBytes: exit.StderrBytes,
-		KeyLines:    exit.KeyLines,
 		MemoryKills: int64(exit.MemoryKills),
-		CostUnread:  exit.CostUnread,
 	}
-	if exit.Cost != nil {
-		msg.Cost = &holderv1.GateCost{
-			Execution:        exit.Cost.Execution,
-			CpuUsec:          exit.Cost.CPUUsec,
-			PeakBytes:        exit.Cost.PeakBytes,
-			Gpu:              gpuUseMessage(exit.Cost.GPU),
-			LongestStallUsec: exit.Cost.LongestStallUsec,
-			HeldUsec:         exit.Cost.HeldUsec,
-		}
-	}
-	return msg
-}
-
-// gpuUseMessage returns the holder/v1 GPUUse that use is, or nil for no GPU use.
-func gpuUseMessage(use *GPUUse) *holderv1.GPUUse {
-	if use == nil {
-		return nil
-	}
-	return &holderv1.GPUUse{GpuUsec: use.GPUUsec, PeakVramBytes: use.PeakVRAMBytes}
-}
-
-// gpuUseFromMessage returns the GPUUse that msg holds, or nil for no message.
-func gpuUseFromMessage(msg *holderv1.GPUUse) *GPUUse {
-	if msg == nil {
-		return nil
-	}
-	return &GPUUse{GPUUsec: msg.GetGpuUsec(), PeakVRAMBytes: msg.GetPeakVramBytes()}
 }
 
 // exitFromMessage returns the Exit that msg holds, or nil for no message.
@@ -424,30 +346,15 @@ func exitFromMessage(msg *holderv1.Exit) *Exit {
 	if msg == nil {
 		return nil
 	}
-	exit := &Exit{
+	return &Exit{
 		Reason:      msg.GetReason(),
 		Code:        int(msg.GetCode()),
 		Signal:      msg.GetSignal(),
 		StdoutEnd:   msg.GetStdoutEnd(),
-		Stdout:      msg.GetStdout(),
-		StdoutBytes: msg.GetStdoutBytes(),
 		Stderr:      msg.GetStderr(),
 		StderrBytes: msg.GetStderrBytes(),
-		KeyLines:    msg.GetKeyLines(),
 		MemoryKills: int(msg.GetMemoryKills()),
-		CostUnread:  msg.GetCostUnread(),
 	}
-	if cost := msg.GetCost(); cost != nil {
-		exit.Cost = &GateCost{
-			Execution:        cost.GetExecution(),
-			CPUUsec:          cost.GetCpuUsec(),
-			PeakBytes:        cost.GetPeakBytes(),
-			GPU:              gpuUseFromMessage(cost.GetGpu()),
-			LongestStallUsec: cost.LongestStallUsec,
-			HeldUsec:         cost.HeldUsec,
-		}
-	}
-	return exit
 }
 
 // writeWire records version as the wire version of the holder whose directory is dir. The holder writes it under its

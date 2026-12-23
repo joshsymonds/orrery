@@ -10,14 +10,14 @@ import (
 // testRole is a full claude role: a model, an effort, a prompt, an allow list and a deny list.
 func testRole() roles.Role {
 	return roles.Role{
-		Name:        "reviewer",
+		Name:        "helper",
 		Harness:     roles.HarnessClaude,
 		Model:       "opus",
 		Effort:      "high",
-		Prompt:      "Review the change.",
+		Prompt:      "Summarize the file.",
 		Allow:       []string{"Read", "Grep"},
 		Deny:        []string{"Bash"},
-		Description: "Reviews a change.",
+		Description: "Summarizes a file.",
 	}
 }
 
@@ -26,7 +26,7 @@ func wantDirectorArgs(model string) []string {
 	return append(wantSessionArgs(testClaude, testMode),
 		"--model", model,
 		"--effort", "high",
-		"--append-system-prompt", "Review the change.",
+		"--append-system-prompt", "Summarize the file.",
 		"--tools", "Read,Grep",
 		"--disallowedTools", "Bash",
 	)
@@ -38,11 +38,11 @@ func TestStepRoleFullDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	if agent != "reviewer" {
-		t.Fatalf("agent = %q, want %q", agent, "reviewer")
+	if agent != "helper" {
+		t.Fatalf("agent = %q, want %q", agent, "helper")
 	}
-	want := `{"reviewer":{"description":"Reviews a change.","disallowedTools":["Bash"],"effort":"high",` +
-		`"model":"opus","prompt":"Review the change.","tools":["Read","Grep"]}}`
+	want := `{"helper":{"description":"Summarizes a file.","disallowedTools":["Bash"],"effort":"high",` +
+		`"model":"opus","prompt":"Summarize the file.","tools":["Read","Grep"]}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}
@@ -50,11 +50,11 @@ func TestStepRoleFullDefinition(t *testing.T) {
 
 func TestStepRoleMinimalDefinitionDefaultsDescriptionAndKeepsPrompt(t *testing.T) {
 	t.Parallel()
-	_, agents, err := StepAgents(roles.Role{Name: "planner", Harness: roles.HarnessClaude}, false)
+	_, agents, err := StepAgents(roles.Role{Name: "reader", Harness: roles.HarnessClaude}, false)
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	want := `{"planner":{"description":"orrery role planner","prompt":""}}`
+	want := `{"reader":{"description":"orrery role reader","prompt":""}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}
@@ -81,37 +81,37 @@ func TestStepRoleSchemaAddsStructuredOutputOnce(t *testing.T) {
 			name:   "schema adds it to an allow list",
 			allow:  []string{"Read"},
 			schema: true,
-			want:   `{"reviewer":{"description":"orrery role reviewer","prompt":"","tools":["Read","StructuredOutput"]}}`,
+			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["Read","StructuredOutput"]}}`,
 		},
 		{
 			name:   "schema keeps an allow list that names it",
 			allow:  []string{"StructuredOutput", "Read"},
 			schema: true,
-			want:   `{"reviewer":{"description":"orrery role reviewer","prompt":"","tools":["StructuredOutput","Read"]}}`,
+			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["StructuredOutput","Read"]}}`,
 		},
 		{
 			name:   "schema adds it to an empty allow list",
 			allow:  []string{},
 			schema: true,
-			want:   `{"reviewer":{"description":"orrery role reviewer","prompt":"","tools":["StructuredOutput"]}}`,
+			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["StructuredOutput"]}}`,
 		},
 		{
 			name:   "no schema leaves the allow list alone",
 			allow:  []string{"Read"},
 			schema: false,
-			want:   `{"reviewer":{"description":"orrery role reviewer","prompt":"","tools":["Read"]}}`,
+			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":["Read"]}}`,
 		},
 		{
 			name:   "no schema keeps an empty allow list empty",
 			allow:  []string{},
 			schema: false,
-			want:   `{"reviewer":{"description":"orrery role reviewer","prompt":"","tools":[]}}`,
+			want:   `{"helper":{"description":"orrery role helper","prompt":"","tools":[]}}`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			role := roles.Role{Name: "reviewer", Harness: roles.HarnessClaude, Allow: tt.allow}
+			role := roles.Role{Name: "helper", Harness: roles.HarnessClaude, Allow: tt.allow}
 			_, agents, err := StepAgents(role, tt.schema)
 			if err != nil {
 				t.Fatalf("StepAgents: %v", err)
@@ -125,12 +125,12 @@ func TestStepRoleSchemaAddsStructuredOutputOnce(t *testing.T) {
 
 func TestStepRoleNoAllowListGivesNoToolsKey(t *testing.T) {
 	t.Parallel()
-	role := roles.Role{Name: "reviewer", Harness: roles.HarnessClaude}
+	role := roles.Role{Name: "helper", Harness: roles.HarnessClaude}
 	_, agents, err := StepAgents(role, true)
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	want := `{"reviewer":{"description":"orrery role reviewer","prompt":""}}`
+	want := `{"helper":{"description":"orrery role helper","prompt":""}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}
@@ -138,12 +138,12 @@ func TestStepRoleNoAllowListGivesNoToolsKey(t *testing.T) {
 
 func TestStepRoleDenyListGivesDisallowedTools(t *testing.T) {
 	t.Parallel()
-	role := roles.Role{Name: "reviewer", Harness: roles.HarnessClaude, Deny: []string{"Bash", "Edit"}}
+	role := roles.Role{Name: "helper", Harness: roles.HarnessClaude, Deny: []string{"Bash", "Edit"}}
 	_, agents, err := StepAgents(role, false)
 	if err != nil {
 		t.Fatalf("StepAgents: %v", err)
 	}
-	want := `{"reviewer":{"description":"orrery role reviewer","disallowedTools":["Bash","Edit"],"prompt":""}}`
+	want := `{"helper":{"description":"orrery role helper","disallowedTools":["Bash","Edit"],"prompt":""}}`
 	if agents != want {
 		t.Fatalf("agents = %s, want %s", agents, want)
 	}
@@ -164,7 +164,7 @@ func TestStepRoleCommandRunsAgentWithoutModel(t *testing.T) {
 	}
 	want := append(wantSessionArgs(testClaude, testMode),
 		"--agents", agents,
-		"--agent", "reviewer", "--strict-mcp-config",
+		"--agent", "helper", "--strict-mcp-config",
 	)
 	if !slices.Equal(command.Args, want) {
 		t.Fatalf("args = %q, want %q", command.Args, want)

@@ -14,9 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
-	"github.com/joshsymonds/orrery/internal/runinfo"
 )
 
 // ErrUndrained means the session dir holds an exit file from an earlier holder, so no new holder may start on the
@@ -43,7 +40,7 @@ type Config struct {
 	// Spool sizes the child's stdout spool.
 	Spool SpoolConfig
 	// Clock supplies the holder's timers: the check of its directory every dirCheckEvery, and the child's, its stop's
-	// grace and a gate's limit, when ChildConfig.Clock is nil. Nil takes SystemClock{}. No timer stops the child for want
+	// grace, when ChildConfig.Clock is nil. Nil takes SystemClock{}. No timer stops the child for want
 	// of a controller: a controller that is gone may be an orreryd that an upgrade or an OOM is restarting, whose next
 	// start re-adopts the holder or clears it. The check stops the child once the holder's directory is gone for good.
 	Clock Clock
@@ -56,20 +53,10 @@ type Config struct {
 	peerUID func(*net.UnixConn) (int, error)
 	// memory reads the memory accounting of the scope the holder runs in. The zero value takes systemMemoryCap().
 	memory memoryCap
-	// gpu runs nvidia-smi for a gate's GPU samples. Nil takes execGPUCommand.
-	gpu gpuCommand
-	// procfs is the root of the procfs a gate's pulse reads its processes from. Empty takes procRoot.
-	procfs string
-	source string
 }
 
 // withDefaults returns cfg with each zero field set to its default.
 func (cfg Config) withDefaults() Config {
-	// The selection belongs only to the gate whose report path the controller
-	// supplied. A nested holder may inherit an outer gate's environment.
-	if cfg.Child.GateLimit > 0 && os.Getenv(runinfo.Env) == filepath.Join(cfg.Dir, runinfo.FileName) {
-		cfg.source = os.Getenv(runinfo.SourceEnv)
-	}
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
@@ -87,12 +74,6 @@ func (cfg Config) withDefaults() Config {
 	}
 	if cfg.memory == (memoryCap{}) {
 		cfg.memory = systemMemoryCap()
-	}
-	if cfg.gpu == nil {
-		cfg.gpu = execGPUCommand
-	}
-	if cfg.procfs == "" {
-		cfg.procfs = procRoot
 	}
 	return cfg
 }
@@ -162,10 +143,6 @@ func openHolder(cfg Config, lock *os.File) (*holder, error) {
 	}
 	// The scope's kills are counted from here, so only the kills of this child's run are reported.
 	killsBefore, _ := cfg.memory.kills()
-	var blocks scopeSnapshot
-	if cfg.Child.GateLimit > 0 && cfg.source != runinfo.Forwarded {
-		blocks = cfg.memory.blockSnapshot()
-	}
 	child, err := StartChild(cfg.Child, spool)
 	if err == nil {
 		err = recordChild(cfg.Dir, child)
@@ -182,7 +159,6 @@ func openHolder(cfg Config, lock *os.File) (*holder, error) {
 		spool:        spool,
 		child:        child,
 		killsBefore:  killsBefore,
-		blocks:       blocks,
 		ended:        make(chan struct{}),
 		conns:        make(map[*conn]struct{}),
 		stoppers:     make(map[*conn]struct{}),
@@ -202,11 +178,8 @@ type holder struct {
 	listener *net.UnixListener
 	spool    *Spool
 	child    *Child
-	// selfReported belongs to the live publisher until it joins at exit.
-	selfReported bool
 	// killsBefore is the scope's oom_kill count before the child started.
 	killsBefore int
-	blocks      scopeSnapshot
 
 	// serving counts the accept loop and every connection goroutine.
 	serving sync.WaitGroup
@@ -280,37 +253,14 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 		defer close(watching)
 		h.watchDir()
 	}()
-	publishing := make(chan struct{})
-	pulse := h.startPulse()
-	// Bind asynchronous device samples to the original tree tracker before
-	// the publisher can replace it with a runner's tracker.
-	sampling, stopSampling := context.WithCancel(ctx)
-	gpu := h.startGPU(sampling)
-	go func() {
-		defer close(publishing)
-		h.publishLive(pulse, stopSampling)
-	}()
-
 	select {
 	case <-h.child.Done():
 	case <-ctx.Done():
 		h.requestStop()
 	}
 	<-h.child.Done()
-	stopSampling()
 	<-watching
-	// The last live write ends before the exit record is written, so no live write follows the record.
-	<-publishing
-
-	if pulse != nil && h.ownsDir() && h.useReports(pulse) {
-		// Pick up a last or sub-second sample, including stop evidence.
-		_, end, _ := h.child.proc.Execution()
-		if err := pulse.take(h.child, end); err != nil {
-			h.cfg.Logger.DebugContext(ctx, "holder: final pulse", "err", err)
-		}
-	}
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
-	exit = h.withGateCost(exit, gpu)
 	var writeErr error
 	if h.ownsDir() {
 		writeErr = WriteExit(h.exitPath, exit)
@@ -350,67 +300,6 @@ func (h *holder) withMemoryKills(exit Exit) Exit {
 	return exit
 }
 
-// withGateCost returns exit with what the holder's scope cost the gate: Cost when the scope's files can be read, and
-// otherwise CostUnread, saying why. Cost carries the GPU use that gpu, the channel startGPU returned, delivers once its
-// sampler has ended; a nil gpu samples nothing. Cost also carries the longest stall of the gate's run when its pulse
-// sampled one: the larger of the current stall and the longest earlier one. A holder with no gate limit records no cost.
-func (h *holder) withGateCost(exit Exit, gpu <-chan *GPUUse) Exit {
-	if !h.child.gate {
-		return exit
-	}
-	if h.samplesTree() || h.cfg.source == runinfo.Forwarded {
-		if gpu != nil {
-			<-gpu
-		}
-		return h.executionExit(exit)
-	}
-	cost, unread := h.cfg.memory.cost()
-	if unread != "" {
-		exit.CostUnread = unread
-		return exit
-	}
-	if h.child.pulse != nil {
-		if stall, ok := h.child.pulse.longestStall(); ok {
-			cost.LongestStallUsec = &stall
-		}
-	}
-	if gpu != nil {
-		cost.GPU = <-gpu
-	}
-	exit.Cost = &cost
-	return exit
-}
-
-// startGPU starts the GPU sampler of a gate child whose holder runs in a scope. The sampler takes a sample each
-// gpuSampleEvery on the holder's clock, until ctx ends, and sends the GPU use it measured on the channel it returns,
-// once it has ended. It returns nil for a child that is no gate, and for a holder that runs in no scope, since nothing
-// is sampled then.
-func (h *holder) startGPU(ctx context.Context) <-chan *GPUUse {
-	if h.cfg.source == runinfo.Forwarded {
-		return nil
-	}
-	if h.samplesTree() && h.child.gate {
-		done := make(chan *GPUUse)
-		tracker := h.child.pulse
-		go func() { defer close(done); h.watchDevices(ctx, tracker) }()
-		return done
-	}
-	if !h.child.gate {
-		return nil
-	}
-	scope, ok := h.cfg.memory.dir()
-	if !ok {
-		return nil
-	}
-	clock := h.cfg.Clock
-	sampler := gpuSampler{run: h.cfg.gpu, scope: scope, interval: gpuSampleEvery, logger: h.cfg.Logger}
-	measured := make(chan *GPUUse, 1)
-	go func() {
-		measured <- sampler.watch(ctx, func() <-chan time.Time { return clock.After(gpuSampleEvery) })
-	}()
-	return measured
-}
-
 // withLine returns stderr with line added as its last line, after a newline when stderr does not end in one.
 func withLine(stderr, line string) string {
 	if stderr != "" && !strings.HasSuffix(stderr, "\n") {
@@ -433,100 +322,6 @@ func (h *holder) watchDir() {
 			h.cfg.Logger.Warn("holder: directory removed or replaced; stopping the child", "dir", h.cfg.Dir)
 			h.requestStop()
 			return
-		}
-	}
-}
-
-// startPulse readies the pulse of a gate child: the sampling publishLive takes each tick. It reads the samples the
-// child's runner reports and, for a holder with a scope of its own, samples that scope until a sample is read. A
-// holder with a scope starts the child's pulse tracker here. A holder with no scope starts it once a sample is read,
-// so it publishes no pulse before then. It returns nil for a child that is no gate.
-func (h *holder) startPulse() *pulseSampling {
-	if !h.child.gate {
-		return nil
-	}
-	pulse := &pulseSampling{
-		report: pulseReport{path: filepath.Join(h.cfg.Dir, PulseFileName)},
-		logger: h.cfg.Logger,
-	}
-	if h.cfg.source == runinfo.Forwarded {
-		return pulse
-	}
-	if h.samplesTree() {
-		scope, _ := h.cfg.memory.dir()
-		h.child.pulse = &pulseTracker{}
-		pulse.scope = &pulseSampler{
-			tree:   true,
-			procfs: h.cfg.procfs,
-			scope:  scope,
-			self:   os.Getpid(),
-			child:  h.child.Pid(),
-		}
-		return pulse
-	}
-	if scope, ok := h.cfg.memory.dir(); ok {
-		h.child.pulse = &pulseTracker{}
-		pulse.scope = &pulseSampler{procfs: h.cfg.procfs, scope: scope, self: os.Getpid(), child: h.child.Pid()}
-	}
-	return pulse
-}
-
-func (h *holder) samplesTree() bool {
-	return h.cfg.source == runinfo.Direct || h.cfg.source == runinfo.Unplaced
-}
-
-// Only unplaced gates can declare a runner themselves. Discard the entire
-// provisional tree at the first report file, not the first successful parse:
-// a waiting, malformed or interrupted report must not price the transport.
-func (h *holder) useReports(pulse *pulseSampling) bool {
-	if h.cfg.source != runinfo.Unplaced || h.selfReported {
-		return h.cfg.source == runinfo.Forwarded || h.selfReported
-	}
-	for _, path := range []string{pulse.report.path, filepath.Join(h.cfg.Dir, runinfo.FileName)} {
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			continue
-		} else if err != nil {
-			h.cfg.Logger.Warn("holder: check runner report", "err", err)
-		}
-		h.selfReported = true
-		pulse.scope = nil
-		h.child.pulse = nil
-		return true
-	}
-	return false
-}
-
-// publishLive writes a running gate child's output to LiveFileName in the holder's directory once each liveEvery on
-// the holder's clock, until the child ends. Each tick first takes the child's pulse sample, which pulse gives, so the
-// write carries the sample of its own tick. A write is made, and a pulse sample taken, only while the directory is the
-// holder's own: a directory that is gone or replaced never gets this holder's file, nor a pulse read from another
-// holder's. A failed sample or write is logged, and the child runs on. A child that is no gate publishes nothing.
-func (h *holder) publishLive(pulse *pulseSampling, stopDevices context.CancelFunc) {
-	if !h.child.gate {
-		return
-	}
-	for {
-		select {
-		case <-h.child.Done():
-			return
-		case at := <-h.cfg.Clock.After(liveEvery):
-			select {
-			case <-h.child.Done():
-				return
-			default:
-			}
-			if !h.ownsDir() {
-				continue
-			}
-			if pulse.scope != nil && h.useReports(pulse) {
-				stopDevices()
-			}
-			if err := pulse.take(h.child, at); err != nil {
-				h.cfg.Logger.Debug("holder: sample pulse", "err", err)
-			}
-			if err := writeLive(h.cfg.Dir, h.child.live(at)); err != nil {
-				h.cfg.Logger.Warn("holder: write live output", "dir", h.cfg.Dir, "err", err)
-			}
 		}
 	}
 }
@@ -982,124 +777,4 @@ func (c *conn) close() error {
 		}
 	})
 	return err
-}
-
-// executionExit runs only after the publishers have joined. Never fill a
-// forwarded sample's holes with local time, scope totals or helper output.
-func (h *holder) executionExit(exit Exit) Exit {
-	if h.cfg.source == runinfo.Forwarded || h.selfReported {
-		exit.Cost = h.forwardedCost()
-	} else if tracker := h.child.pulse; tracker != nil {
-		start, end, state := h.child.proc.Execution()
-		tracker.flushDevices()
-		readings := tracker.window.finish(start, end, state)
-		readings.Scope.Source = runinfo.Direct
-		h.blocks.finish(h.cfg.memory, readings)
-		if scope, ok := h.cfg.memory.dir(); ok {
-			if held, known := readHeldUsec(filepath.Join(scope, "cpu.pressure")); known {
-				readings.Progress.HeldUsec = &held
-			}
-		}
-		output := exit.StdoutBytes + exit.StderrBytes
-		readings.Progress.OutputBytes = &output
-		exit.Cost = executionCost(readings)
-	}
-	if exit.Cost == nil {
-		exit.CostUnread = "no destination execution report"
-	}
-	return exit
-}
-
-func (h *holder) forwardedCost() *GateCost {
-	tracker := h.child.pulse
-	if tracker == nil {
-		tracker = &pulseTracker{}
-	}
-	var info runinfo.Info
-	if h.ownsDir() {
-		// The controller may clear a stopped holder before reading its run-info.
-		info = h.reportedInfo()
-		if info.Execution != nil {
-			tracker.window.complete(info.Execution)
-		}
-	}
-	stall, measured := tracker.longestStall()
-	if tracker.window.readings == nil {
-		// An unplaced grant cannot tell the controller that an exit's
-		// scalar pair is absent. Send a real pair or optional progress,
-		// never a stall beside two invented zero counters.
-		if h.selfReported && info.HasCost {
-			return reportedScalarCost(info, stall, measured)
-		}
-		if !measured {
-			return nil
-		}
-		if !h.selfReported {
-			return &GateCost{LongestStallUsec: &stall}
-		}
-	}
-	readings := tracker.window.finish(time.Time{}, time.Time{}, nil)
-	readings.Scope.Source = runinfo.Forwarded
-	if readings.Progress.LongestStallUsec == nil && measured {
-		readings.Progress.LongestStallUsec = &stall
-	}
-	return executionCost(readings)
-}
-
-func executionCost(readings *fleetv1.FleetReadings) *GateCost {
-	return &GateCost{
-		Execution:        readings,
-		CPUUsec:          readings.GetCpuUsec(),
-		PeakBytes:        readings.Actual.GetRamBytes(),
-		HeldUsec:         readings.Progress.HeldUsec,
-		LongestStallUsec: readings.Progress.LongestStallUsec,
-		GPU:              executionGPU(readings),
-	}
-}
-
-func executionGPU(readings *fleetv1.FleetReadings) *GPUUse {
-	var gpuTime *int64
-	for _, device := range readings.Devices {
-		if device.GpuUsec != nil {
-			if gpuTime == nil {
-				gpuTime = new(int64)
-			}
-			*gpuTime += *device.GpuUsec
-		}
-	}
-	if gpuTime != nil && readings.Actual.VramBytes != nil {
-		return &GPUUse{GPUUsec: *gpuTime, PeakVRAMBytes: *readings.Actual.VramBytes}
-	}
-	return nil
-}
-
-func reportedScalarCost(info runinfo.Info, stall int64, measured bool) *GateCost {
-	cost := &GateCost{CPUUsec: info.CPUUsec, PeakBytes: info.PeakBytes, HeldUsec: info.HeldUsec}
-	if measured {
-		cost.LongestStallUsec = &stall
-	}
-	if info.HasGPU {
-		cost.GPU = &GPUUse{GPUUsec: info.GPUUsec, PeakVRAMBytes: info.PeakVRAMBytes}
-	}
-	return cost
-}
-
-func (h *holder) reportedInfo() runinfo.Info {
-	path := filepath.Join(h.cfg.Dir, runinfo.FileName)
-	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		return runinfo.Info{}
-	}
-	data, err := os.ReadFile(filepath.Clean(path))
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			h.cfg.Logger.Debug("holder: destination report", "err", err)
-		}
-		return runinfo.Info{}
-	}
-	info, err := runinfo.Parse(data)
-	if err != nil {
-		h.cfg.Logger.Debug("holder: destination report", "err", err)
-		return runinfo.Info{}
-	}
-	return info
 }

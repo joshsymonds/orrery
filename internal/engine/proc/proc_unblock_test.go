@@ -9,16 +9,14 @@ import (
 	"time"
 )
 
-// leaverStart starts a sleep in its own session, with stdout redirected by redirect, so the sleep
-// inherits whatever the child's stderr is. It records the sleep's pid in the file named by $1 and waits
-// for that file before the child exits. The child must not exit before the leaver has called setsid, or
-// run's group kill takes the leaver down with the child.
-func leaverStart(redirect string) string {
-	return `setsid sh -c 'echo $$ > "$1"; exec sleep 60' sh "$1"` + redirect + " &\n" +
-		"while [ ! -s \"$1\" ]; do sleep 0.01; done\n"
-}
+// leaverStart starts a sleep in its own session, with its stdout discarded, so the sleep holds only the child's
+// stderr. It records the sleep's pid in the file named by $1 and waits for that file before the child exits. The
+// child must not exit before the leaver has called setsid, or run's group kill takes the leaver down with the child.
+const leaverStart = `setsid sh -c 'echo $$ > "$1"; exec sleep 60' sh "$1" >/dev/null &
+while [ ! -s "$1" ]; do sleep 0.01; done
+`
 
-// A group leaver that holds the output pipe makes run close the read end after StopTimeout. The
+// A group leaver that holds the stderr pipe makes run close the read end after StopTimeout. The
 // copy then fails on that close, and Wait must still report the child's own exit.
 func TestWaitReportsChildExitWhenGroupLeaverHoldsOutput(t *testing.T) {
 	const stopTimeout = 300 * time.Millisecond
@@ -30,27 +28,15 @@ func TestWaitReportsChildExitWhenGroupLeaverHoldsOutput(t *testing.T) {
 		wantSuccess bool
 	}{
 		{
-			name:        "stdout held exit 0",
-			cfg:         Config{StdoutCapacity: 1 << 10, StopTimeout: stopTimeout},
-			body:        leaverStart("") + "echo ready\nexit 0\n",
-			wantSuccess: true,
-		},
-		{
-			name:       "stdout held exit 5",
-			cfg:        Config{StdoutCapacity: 1 << 10, StopTimeout: stopTimeout},
-			body:       leaverStart("") + "echo ready\nexit 5\n",
-			wantStatus: 5,
-		},
-		{
 			name:        "stderr held exit 0",
 			cfg:         Config{StopTimeout: stopTimeout},
-			body:        leaverStart(" >/dev/null") + "echo ready >&2\nexit 0\n",
+			body:        leaverStart + "echo ready >&2\nexit 0\n",
 			wantSuccess: true,
 		},
 		{
 			name:       "stderr held exit 5",
 			cfg:        Config{StopTimeout: stopTimeout},
-			body:       leaverStart(" >/dev/null") + "echo ready >&2\nexit 5\n",
+			body:       leaverStart + "echo ready >&2\nexit 5\n",
 			wantStatus: 5,
 		},
 	}

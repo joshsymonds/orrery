@@ -51,7 +51,6 @@ func roleTable(role roles.Role) map[string]any {
 	setIfSet(table, "model", role.Model)
 	setIfSet(table, "effort", role.Effort)
 	setIfSet(table, "prompt", role.Prompt)
-	setIfSet(table, "writer_guide", role.WriterGuide)
 	tools := make(map[string]any, 2)
 	if role.Allow != nil {
 		tools["allow"] = role.Allow

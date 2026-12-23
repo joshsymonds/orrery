@@ -59,7 +59,6 @@ type Role struct {
 	Allow       []string
 	Deny        []string
 	Description string
-	WriterGuide string
 }
 
 // Inline is the controller's stored definition of a native step role. An omitted tool list means unrestricted;
@@ -91,12 +90,11 @@ type File struct {
 // is not named is undecoded and refused.
 type roleTable struct {
 	// Keep the TOML type until validation so a non-string selection also reports ErrBadHarness.
-	Harness     any        `toml:"harness"`
-	Model       string     `toml:"model"`
-	Effort      string     `toml:"effort"`
-	Prompt      string     `toml:"prompt"`
-	WriterGuide string     `toml:"writer_guide"`
-	Tools       toolsTable `toml:"tools"`
+	Harness any        `toml:"harness"`
+	Model   string     `toml:"model"`
+	Effort  string     `toml:"effort"`
+	Prompt  string     `toml:"prompt"`
+	Tools   toolsTable `toml:"tools"`
 }
 
 // toolsTable is a role's tools table. An absent list decodes to nil, and a present empty list to a non-nil empty slice.
@@ -136,50 +134,6 @@ func Get(getenv func(string) string, name string) (Role, error) {
 		return Role{}, err
 	}
 	return file.Get(name)
-}
-
-// GetOr returns the first defined role in order. A malformed role never falls through.
-func GetOr(getenv func(string) string, name string, fallbacks ...string) (Role, error) {
-	file, err := Read(getenv)
-	if err != nil {
-		return Role{}, err
-	}
-	return file.GetOr(name, fallbacks...)
-}
-
-// GetOr resolves a role and its ordered alternatives from the same registry snapshot.
-func (f File) GetOr(name string, fallbacks ...string) (Role, error) {
-	for _, next := range fallbacks {
-		if role, ok := f.Roles[name]; ok {
-			return role, nil
-		}
-		name = next
-	}
-	return f.Get(name)
-}
-
-// Writer resolves a profile offered to the planner. Merely being a valid role does not authorize a writer.
-func (f File) Writer(name string) (Role, error) {
-	role, err := f.Get(name)
-	if err != nil {
-		return Role{}, err
-	}
-	if role.WriterGuide == "" {
-		return Role{}, fmt.Errorf("role %q is not a writer profile", name)
-	}
-	return role, nil
-}
-
-// WriterLines describes eligible writers without copying system prompts or tool policy into a plan.
-func (f File) WriterLines() []string {
-	var lines []string
-	for _, name := range f.Names() {
-		role := f.Roles[name]
-		if role.WriterGuide != "" {
-			lines = append(lines, fmt.Sprintf("- %s (%s, %s): %s", name, role.Model, role.Effort, role.WriterGuide))
-		}
-	}
-	return lines
 }
 
 // Get returns the role name the file defines. An error for a role the file does not define wraps ErrNoRole and lists
@@ -252,13 +206,12 @@ func roleFrom(path, name string, table roleTable) (Role, error) {
 		return Role{}, fmt.Errorf("role file %s: role %s has harness %q: %w", path, name, harness, err)
 	}
 	return Role{
-		Name:        name,
-		Harness:     harness,
-		Model:       table.Model,
-		Effort:      table.Effort,
-		Prompt:      table.Prompt,
-		WriterGuide: strings.TrimSpace(table.WriterGuide),
-		Allow:       table.Tools.Allow,
-		Deny:        table.Tools.Deny,
+		Name:    name,
+		Harness: harness,
+		Model:   table.Model,
+		Effort:  table.Effort,
+		Prompt:  table.Prompt,
+		Allow:   table.Tools.Allow,
+		Deny:    table.Tools.Deny,
 	}, nil
 }

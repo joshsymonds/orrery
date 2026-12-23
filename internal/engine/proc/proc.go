@@ -7,12 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/joshsymonds/orrery/internal/keylines"
 )
 
 const (
@@ -34,29 +31,20 @@ type Config struct {
 	Dir string
 	// Env replaces the environment when non-nil, and is inherited when nil.
 	Env []string
-	// StdoutCapacity is the number of stdout bytes kept in a tail of their own, which StdoutTail returns. Zero leaves
-	// stdout to the caller, who reads it from Stdout.
-	StdoutCapacity int
 	// StderrCapacity is the number of stderr bytes kept. Zero takes 64 KiB.
 	StderrCapacity int
-	// KeyLines collects the key lines of each stream kept in a tail, the stderr and, with StdoutCapacity, the stdout,
-	// from the whole stream and not only its tail, as a keylines.Collector keeps them. KeyLines returns them.
-	KeyLines bool
 	// StopTimeout is how long Stop waits after the interrupt before the kill. Zero takes 2 s.
 	StopTimeout time.Duration
 }
 
 // Process is a started command in its own process group.
 type Process struct {
-	started, reaped time.Time
-	cmd             *exec.Cmd
-	stdin           *os.File
-	stdout          io.ReadCloser
-	stdoutTail      *tail // nil unless the stdout is kept in a tail
-	stderr          *tail
-	keyLines        *keylines.Collector // nil unless Config.KeyLines is set
-	captures        []*capture
-	stopTimeout     time.Duration
+	cmd         *exec.Cmd
+	stdin       *os.File
+	stdout      io.ReadCloser
+	stderr      *tail
+	capture     *capture
+	stopTimeout time.Duration
 	// stopTimer returns the channel that delivers once Stop has waited d after the interrupt. It is time.After; a test
 	// in this package replaces it.
 	stopTimer func(d time.Duration) <-chan time.Time
@@ -66,19 +54,16 @@ type Process struct {
 	stopErr   error
 }
 
-// capture is one of the child's output pipes, copied into a tail until every writer closes the pipe. With lines set,
-// the pipe's bytes are written to lines too, so its key lines are collected.
+// capture is the child's stderr pipe, copied into a tail until every writer closes the pipe.
 type capture struct {
-	read  *os.File
-	tail  *tail
-	lines *keylines.Writer
-	done  chan struct{}
-	err   error // read by run only after done closes
+	read *os.File
+	tail *tail
+	done chan struct{}
+	err  error // read by run only after done closes
 }
 
 // Start runs the configured binary in a new process group with piped stdin, and captures its stderr into a bounded
-// tail. With StdoutCapacity its stdout is captured into a tail of its own too, and otherwise the caller reads it. With
-// KeyLines the key lines of each captured stream are collected as well. The process is stopped with Stop.
+// tail. The caller reads its stdout from Stdout. The process is stopped with Stop.
 func Start(cfg Config) (*Process, error) {
 	if !filepath.IsAbs(cfg.Path) {
 		return nil, ErrPathNotAbsolute
@@ -119,7 +104,6 @@ func Start(cfg Config) (*Process, error) {
 		Stderr:      childStderr,
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
-	started := time.Now()
 	if err = cmd.Start(); err != nil {
 		return nil, errors.Join(
 			fmt.Errorf("proc: start %s: %w", cfg.Path, err),
@@ -137,7 +121,6 @@ func Start(cfg Config) (*Process, error) {
 	}
 
 	process := &Process{
-		started:     started,
 		cmd:         cmd,
 		stdin:       parentStdin,
 		stdout:      parentStdout,
@@ -146,23 +129,8 @@ func Start(cfg Config) (*Process, error) {
 		stopTimer:   time.After,
 		done:        make(chan struct{}),
 	}
-	process.captures = []*capture{{read: parentStderr, tail: process.stderr, done: make(chan struct{})}}
-	if cfg.StdoutCapacity > 0 {
-		// The stdout is kept in its own tail, so the caller's stdout is an empty reader.
-		process.stdoutTail = newTail(cfg.StdoutCapacity)
-		process.stdout = io.NopCloser(strings.NewReader(""))
-		process.captures = append(process.captures,
-			&capture{read: parentStdout, tail: process.stdoutTail, done: make(chan struct{})})
-	}
-	if cfg.KeyLines {
-		process.keyLines = &keylines.Collector{}
-		for _, c := range process.captures {
-			c.lines = process.keyLines.Writer()
-		}
-	}
-	for _, c := range process.captures {
-		go c.copy()
-	}
+	process.capture = &capture{read: parentStderr, tail: process.stderr, done: make(chan struct{})}
+	go process.capture.copy()
 	go process.run()
 	return process, nil
 }
@@ -177,28 +145,9 @@ func (p *Process) Stdin() io.WriteCloser {
 	return p.stdin
 }
 
-// Stdout returns the read end of the child's stdout. The caller closes it. With StdoutCapacity it is already at EOF,
-// as the output is kept in StdoutTail.
+// Stdout returns the read end of the child's stdout. The caller closes it.
 func (p *Process) Stdout() io.ReadCloser {
 	return p.stdout
-}
-
-// StdoutTail returns the last bytes the child wrote to stdout, up to StdoutCapacity. It is empty without
-// StdoutCapacity.
-func (p *Process) StdoutTail() string {
-	if p.stdoutTail == nil {
-		return ""
-	}
-	return p.stdoutTail.String()
-}
-
-// StdoutTailCounted returns StdoutTail and the total number of bytes the child wrote to stdout, read together, so the count
-// belongs to the kept bytes. Without StdoutCapacity both are zero.
-func (p *Process) StdoutTailCounted() (string, int64) {
-	if p.stdoutTail == nil {
-		return "", 0
-	}
-	return p.stdoutTail.Counted()
 }
 
 // Stderr returns the last bytes the child wrote to stderr, up to the configured capacity.
@@ -210,17 +159,6 @@ func (p *Process) Stderr() string {
 // to the kept bytes.
 func (p *Process) StderrCounted() (string, int64) {
 	return p.stderr.Counted()
-}
-
-// KeyLines returns the key lines of the streams kept in tails, from the whole of each stream, in the order the child
-// wrote them, as a keylines.Collector keeps them. Once Done has closed they hold every line the child wrote, its last
-// line included when it ended without a newline. It is nil without Config.KeyLines, and when the child wrote no key
-// line.
-func (p *Process) KeyLines() []string {
-	if p.keyLines == nil {
-		return nil
-	}
-	return p.keyLines.Lines()
 }
 
 // Done returns a channel that closes once the process is reaped.
@@ -259,42 +197,30 @@ func (p *Process) stop() error {
 	return errors.Join(interruptErr, killErr)
 }
 
-// run reaps the child, kills whatever remains of its group, and closes Done once the output has drained.
+// run reaps the child, kills whatever remains of its group, and closes Done once its stderr has drained.
 func (p *Process) run() {
 	waitErr := p.cmd.Wait()
-	p.reaped = time.Now()
 	killErr := signalGroup(p.Pid(), syscall.SIGKILL)
 	expired := make(chan struct{})
 	timer := time.AfterFunc(p.stopTimeout, func() { close(expired) })
 	defer timer.Stop()
-	var unblockErr, copyErr error
-	for _, pipe := range p.captures {
-		select {
-		case <-pipe.done:
-		case <-expired:
-			// A process that left the group still holds the pipe open. Closing the read end unblocks the copy.
-			unblockErr = errors.Join(unblockErr, ignoreClosed(pipe.read.Close()))
-			<-pipe.done
-		}
-		copyErr = errors.Join(copyErr, pipe.err)
+	var unblockErr error
+	select {
+	case <-p.capture.done:
+	case <-expired:
+		// A process that left the group still holds the pipe open. Closing the read end unblocks the copy.
+		unblockErr = ignoreClosed(p.capture.read.Close())
+		<-p.capture.done
 	}
-	p.waitErr = errors.Join(waitErr, killErr, unblockErr, copyErr)
+	p.waitErr = errors.Join(waitErr, killErr, unblockErr, p.capture.err)
 	close(p.done)
 }
 
-// copy keeps the pipe's bytes in the tail, and writes them to lines when it is set, until every writer closes the pipe,
-// then adds the line the pipe ended on without a newline to lines and closes the read end. Its error is read by run
-// only after done closes.
+// copy keeps the pipe's bytes in the tail until every writer closes the pipe, then closes the read end. Its error is
+// read by run only after done closes.
 func (c *capture) copy() {
 	defer close(c.done)
-	var into io.Writer = c.tail
-	if c.lines != nil {
-		into = io.MultiWriter(c.tail, c.lines)
-	}
-	_, copyErr := io.Copy(into, c.read)
-	if c.lines != nil {
-		c.lines.Flush()
-	}
+	_, copyErr := io.Copy(c.tail, c.read)
 	c.err = errors.Join(ignoreClosed(copyErr), ignoreClosed(c.read.Close()))
 }
 
@@ -326,10 +252,4 @@ func closeFiles(files ...*os.File) error {
 		}
 	}
 	return closeErr
-}
-
-// Execution returns the child start-to-wait interval and kernel accounting, excluding pipe drainage and helpers.
-func (p *Process) Execution() (time.Time, time.Time, *os.ProcessState) {
-	<-p.done
-	return p.started, p.reaped, p.cmd.ProcessState
 }

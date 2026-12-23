@@ -34,7 +34,7 @@ type Orphan struct {
 type Reaper struct {
 	// ProcRoot is the process table, /proc in production.
 	ProcRoot string
-	// TempDirs includes the current gate scratch parent, the former one for interrupted runs,
+	// TempDirs includes the test runner's scratch parents, past and present,
 	// and the caller's temporary directory for standalone tests.
 	TempDirs []string
 	// Kill kills the holder at pid with its process group when still reports that pid is still that holder,

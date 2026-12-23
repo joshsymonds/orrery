@@ -34,7 +34,6 @@ const (
 	childDyingOne    = "fake dying 1"
 	childDiedStderr  = "fake died\n"
 	childDiedCode    = 3
-	childSignalQuit  = "quit"
 	childSignalTerm  = "terminated"
 	childSignalKill  = "killed"
 )
@@ -746,49 +745,8 @@ func TestStopQuitSkipsKillOnceTermReaps(t *testing.T) {
 	}
 }
 
-// TestStopQuitLimitStopsInSameOrder: a gate that reaches its limit is stopped as Stop stops it, with QUIT first and TERM
-// only once one grace has passed on the clock. The limit is reached when the child opens its limit FIFO for writing, and
-// the child opens it only after it has set its traps.
-func TestStopQuitLimitStopsInSameOrder(t *testing.T) {
-	t.Parallel()
-
-	sh := shPath(t)
-	dir := t.TempDir()
-	limit := mkFifo(t, filepath.Join(dir, "limit"))
-	quitSeen := mkFifo(t, filepath.Join(dir, "quit"))
-	spool, _ := newTestSpool(t, SpoolConfig{})
-	clock := newFakeClock()
-	// The QUIT trap opens the quit FIFO after its print, so the test sends TERM only once the child has run that trap.
-	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo "quit seen"; : >"$2"' QUIT; trap 'echo term seen; kill $s; exit 0' TERM; : >"$1"; while :; do wait $s; done`
-	child := startChildUnderCleanup(t, spool, ChildConfig{
-		Path:            sh,
-		Args:            []string{"-c", script, "sh", limit, quitSeen},
-		Dir:             dir,
-		GateLimit:       gateTestLimit,
-		GateLimitSignal: limit,
-		Grace:           childTestGrace,
-		Clock:           clock,
-	})
-	clock.waitArmed(t, 1)
-	awaitFifo(t, quitSeen)
-	assertOpen(t, child.Done(), "gate child that reached its limit before its grace passes")
-	clock.Advance(childTestGrace - time.Nanosecond)
-	assertOpen(t, child.Done(), "gate child before its grace passes")
-	clock.Advance(time.Nanosecond)
-	awaitChildDone(t, child)
-	exit := child.Exit(ReasonStopped)
-	if exit.Reason != ReasonLimit || exit.Code != 0 || exit.Signal != "" {
-		t.Errorf("Reason, Code, Signal = %q, %d, %q; want %q, 0, empty: the TERM trap exits 0",
-			exit.Reason, exit.Code, exit.Signal, ReasonLimit)
-	}
-	quit, term := strings.Index(exit.Stdout, "quit seen\n"), strings.Index(exit.Stdout, "term seen\n")
-	if quit < 0 || term < quit {
-		t.Errorf("Stdout = %q, want quit seen before term seen", exit.Stdout)
-	}
-}
-
-// TestQuitThenTermKeepsWhatTheChildWritesAfterQuit: a gate child that prints on QUIT and ends by itself keeps what it
-// printed in its exit record's tail and key lines.
+// TestQuitThenTermKeepsWhatTheChildWritesAfterQuit: a child that prints on QUIT and ends by itself has what it
+// printed spooled.
 func TestQuitThenTermKeepsWhatTheChildWritesAfterQuit(t *testing.T) {
 	t.Parallel()
 
@@ -796,10 +754,10 @@ func TestQuitThenTermKeepsWhatTheChildWritesAfterQuit(t *testing.T) {
 	dir := t.TempDir()
 	ready := mkFifo(t, filepath.Join(dir, "ready"))
 	spool, _ := newTestSpool(t, SpoolConfig{})
-	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo "--- FAIL: TestDumped (0.01s)"; echo dumped; kill $s; exit 3' QUIT; : >"$1"; while :; do wait $s; done`
+	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo dumped; kill $s; exit 3' QUIT; : >"$1"; while :; do wait $s; done`
 	child := startChildUnderCleanup(t, spool, ChildConfig{
 		Path: sh, Args: []string{"-c", script, "sh", ready}, Dir: dir,
-		GateLimit: gateTestLimit, Grace: childTestGrace, Clock: newFakeClock(),
+		Grace: childTestGrace, Clock: newFakeClock(),
 	})
 	awaitFifo(t, ready)
 	child.Stop()
@@ -808,16 +766,13 @@ func TestQuitThenTermKeepsWhatTheChildWritesAfterQuit(t *testing.T) {
 	if exit.Code != 3 || exit.Signal != "" {
 		t.Errorf("Code, Signal = %d, %q; want 3, empty: the QUIT trap exits 3", exit.Code, exit.Signal)
 	}
-	if want := "--- FAIL: TestDumped (0.01s)\ndumped\n"; !strings.HasSuffix(exit.Stdout, want) {
-		t.Errorf("Stdout = %q, want it to end with %q", exit.Stdout, want)
-	}
-	if want := "--- FAIL: TestDumped (0.01s)"; !slices.Contains(exit.KeyLines, want) {
-		t.Errorf("KeyLines = %q, want it to hold %q", exit.KeyLines, want)
+	if got := childSpooled(t, spool); string(got) != "dumped\n" {
+		t.Errorf("spool = %q, want the dump written on QUIT", got)
 	}
 }
 
-// TestQuitThenTermKeepsWhatTheChildWritesBeforeTerm: a gate child that prints on QUIT and runs on keeps what it printed
-// in its exit record's tail when TERM ends it once one grace has passed. The test sends TERM only after the child has
+// TestQuitThenTermKeepsWhatTheChildWritesBeforeTerm: a child that prints on QUIT and runs on has what it printed
+// spooled when TERM ends it once one grace has passed. The test sends TERM only after the child has
 // opened its second FIFO, which it does after its print.
 func TestQuitThenTermKeepsWhatTheChildWritesBeforeTerm(t *testing.T) {
 	t.Parallel()
@@ -832,20 +787,19 @@ func TestQuitThenTermKeepsWhatTheChildWritesBeforeTerm(t *testing.T) {
 	script := `sleep 1000 >/dev/null 2>&1 & s=$!; trap 'echo dumped; : >"$2"' QUIT; : >"$1"; while :; do wait $s; done`
 	child := startChildUnderCleanup(t, spool, ChildConfig{
 		Path: sh, Args: []string{"-c", script, "sh", ready, dumped}, Dir: dir,
-		GateLimit: gateTestLimit, Grace: childTestGrace, Clock: clock,
+		Grace: childTestGrace, Clock: clock,
 	})
 	awaitFifo(t, ready)
 	child.Stop()
 	awaitFifo(t, dumped)
-	// The gate limit's timer and the stop's grace are armed.
-	clock.waitArmed(t, 2)
+	clock.waitArmed(t, 1)
 	clock.Advance(childTestGrace)
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonStopped)
 	if exit.Signal != childSignalTerm || exit.Code != -1 {
 		t.Errorf("Code, Signal = %d, %q; want -1, %q", exit.Code, exit.Signal, childSignalTerm)
 	}
-	if !strings.Contains(exit.Stdout, "dumped\n") {
-		t.Errorf("Stdout = %q, want the dump written on QUIT", exit.Stdout)
+	if got := childSpooled(t, spool); string(got) != "dumped\n" {
+		t.Errorf("spool = %q, want the dump written on QUIT", got)
 	}
 }

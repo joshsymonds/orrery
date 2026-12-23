@@ -19,7 +19,7 @@ const (
 	testModel  = "haiku"
 	testAgent  = "haiku-medium"
 	// testAgents is a synthetic inline agent definition, the JSON object claude takes as its --agents argument.
-	testAgents = `{"reviewer":{"description":"Synthetic reviewer","prompt":"Review the synthetic change."}}`
+	testAgents = `{"helper":{"description":"Synthetic helper","prompt":"Summarize the synthetic file."}}`
 	testSchema = `{"type":"object"}`
 	// testSettings is a synthetic settings document routing the session's API traffic to loopback.
 	testSettings = `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9/ctx/example"}}`

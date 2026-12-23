@@ -15,14 +15,14 @@ import (
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 
-	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
-// unimplementedPools serves the Pools service with every RPC unimplemented, so each call answers UNIMPLEMENTED.
-type unimplementedPools struct {
-	enginev1connect.UnimplementedPoolsHandler
+// unimplementedSessions serves the Sessions service with every RPC unimplemented, so each call answers UNIMPLEMENTED.
+type unimplementedSessions struct {
+	orreryv1connect.UnimplementedSessionsHandler
 }
 
 func TestHandlerOptionsRecordProcedureAndCodeOnly(t *testing.T) {
@@ -32,14 +32,14 @@ func TestHandlerOptionsRecordProcedureAndCodeOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	_, handler := enginev1connect.NewPoolsHandler(unimplementedPools{}, p.HandlerOptions()...)
+	_, handler := orreryv1connect.NewSessionsHandler(unimplementedSessions{}, p.HandlerOptions()...)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	client := enginev1connect.NewPoolsClient(srv.Client(), srv.URL)
+	client := orreryv1connect.NewSessionsClient(srv.Client(), srv.URL)
 
-	_, err = client.Status(t.Context(), connect.NewRequest(&v1.PoolsStatusRequest{}))
+	_, err = client.List(t.Context(), connect.NewRequest(&v1.ListRequest{}))
 	if got := connect.CodeOf(err); got != connect.CodeUnimplemented {
-		t.Fatalf("Status code = %v, want %v", got, connect.CodeUnimplemented)
+		t.Fatalf("List code = %v, want %v", got, connect.CodeUnimplemented)
 	}
 
 	families := scrape(t, p)
@@ -52,7 +52,7 @@ func TestHandlerOptionsRecordProcedureAndCodeOnly(t *testing.T) {
 	}
 	series := family.GetMetric()[0]
 	want := map[string]string{
-		"rpc_method":               "orrery.engine.v1.Pools/Status",
+		"rpc_method":               "orrery.v1.Sessions/List",
 		"rpc_response_status_code": "UNIMPLEMENTED",
 	}
 	if got := labelsOf(series.GetLabel()); !sameLabels(got, want) {

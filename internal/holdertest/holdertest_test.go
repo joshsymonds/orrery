@@ -271,14 +271,14 @@ func TestAHolderWhoseLockIsFreeIsAwaitedNotCountedALeak(t *testing.T) {
 		t.Fatalf("write the free lock: %v", err)
 	}
 	exiting, stdin := startStandIn(t, "free", bin, "s1", dir)
-	type verdict struct {
+	type outcome struct {
 		leaked bool
 		err    error
 	}
-	done := make(chan verdict, 1)
+	done := make(chan outcome, 1)
 	go func() {
 		leaked, err := leaking(Leak{PID: exiting.Process.Pid, Lock: lock})
-		done <- verdict{leaked, err}
+		done <- outcome{leaked, err}
 	}()
 	// The stand-in exits once its stdin closes, whether the wait above has begun or not: a pidfd of a process that has
 	// exited but is not yet reaped reads as exited.
@@ -294,9 +294,9 @@ func TestAHolderWhoseLockIsFreeIsAwaitedNotCountedALeak(t *testing.T) {
 	}
 }
 
-// A failed build must leave the gate free to retry. Concurrent packages then
+// A failed build must leave the shared directory free to retry. Concurrent packages then
 // need only one successful install, with separate paths for the leak checker.
-func TestGateHolderBuild(t *testing.T) {
+func TestSharedHolderBuild(t *testing.T) {
 	root := t.TempDir()
 	shared := t.TempDir()
 	tool := filepath.Join(root, "go")

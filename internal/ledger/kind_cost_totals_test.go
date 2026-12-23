@@ -110,8 +110,8 @@ func sessionKindTotals(t *testing.T, r *Reader) []SessionTotal {
 	return totals
 }
 
-// TestLedgerKindCostTotals checks that SessionTotals and EpicTotals sum each per-kind list cost over a total's finalized
-// requests, and that a total with a request lacking a kind's cost reads that kind NULL. The requests are written
+// TestLedgerKindCostTotals checks that SessionTotals sums each per-kind list cost over a total's finalized requests,
+// and that a total with a request lacking a kind's cost reads that kind NULL. The requests are written
 // through Start and Finish, and their kind columns by SQL UPDATE.
 func TestLedgerKindCostTotals(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
@@ -168,14 +168,5 @@ func TestLedgerKindCostTotals(t *testing.T) {
 				t.Errorf("total %d = %s/%s, want %s/%s", i, totals[i].Model, totals[i].AgentType, pair[0], pair[1])
 			}
 		}
-	})
-	t.Run("EpicTotals sums each Claude session's kinds apart", func(t *testing.T) {
-		epic, err := reader.EpicTotals(t.Context(), []string{kindClaude, kindOther})
-		if err != nil {
-			t.Fatalf("EpicTotals: %v", err)
-		}
-		requireKindTotal(t, epic[kindClaude], kindTotal{kindModelA, kindAgentX, 2, 110, "11 22 33 44"})
-		requireKindTotal(t, epic[kindClaude], kindTotal{kindModelB, kindAgentY, 2, 550, "NULL NULL NULL NULL"})
-		requireKindTotal(t, epic[kindOther], kindTotal{kindModelA, kindAgentX, 1, 9999, "9999 9999 9999 9999"})
 	})
 }

@@ -33,7 +33,7 @@ func TestPromptMetricAbsentBeforeObservation(t *testing.T) {
 	}
 }
 
-// TestPromptMetricPromptSentRecordsBytesHistogram sends one 200000-byte prompt from role planner and section system.
+// TestPromptMetricPromptSentRecordsBytesHistogram sends one 200000-byte prompt from role step and section system.
 // The histogram has one sample of that size with the role and section labels, and its le="262144" bucket counts it.
 func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 	t.Parallel()
@@ -47,7 +47,7 @@ func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 		t.Fatalf("NewDaemon: %v", err)
 	}
 	const size = 200_000
-	d.PromptSent(t.Context(), "planner", "system", size)
+	d.PromptSent(t.Context(), "step", "system", size)
 
 	families := scrape(t, p)
 	family, ok := families["orrery_prompt_bytes"]
@@ -57,7 +57,7 @@ func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 	if got := family.GetType(); got != dto.MetricType_HISTOGRAM {
 		t.Fatalf("orrery_prompt_bytes type = %v, want %v", got, dto.MetricType_HISTOGRAM)
 	}
-	series := promptSeries(t, family, map[string]string{"role": "planner", "section": "system"})
+	series := promptSeries(t, family, map[string]string{"role": "step", "section": "system"})
 	histogram := series.GetHistogram()
 	if got := histogram.GetSampleCount(); got != 1 {
 		t.Fatalf("orrery_prompt_bytes_count = %d, want 1", got)
@@ -79,7 +79,7 @@ func TestPromptMetricPromptSentRecordsBytesHistogram(t *testing.T) {
 	}
 }
 
-// TestPromptMetricPromptRefusedCountsByLabels refuses one prompt from role planner and section system for reason
+// TestPromptMetricPromptRefusedCountsByLabels refuses one prompt from role step and section system for reason
 // too_long. The counter is 1 with exactly those three labels.
 func TestPromptMetricPromptRefusedCountsByLabels(t *testing.T) {
 	t.Parallel()
@@ -92,11 +92,11 @@ func TestPromptMetricPromptRefusedCountsByLabels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}
-	d.PromptRefused(t.Context(), "planner", "system", "too_long")
+	d.PromptRefused(t.Context(), "step", "system", "too_long")
 
 	families := scrape(t, p)
 	got := sample(t, families, "orrery_prompt_refused_total", map[string]string{
-		"role":    "planner",
+		"role":    "step",
 		"section": "system",
 		"reason":  "too_long",
 	})
@@ -110,8 +110,8 @@ func TestPromptMetricNilDaemonDoesNothing(t *testing.T) {
 	t.Parallel()
 
 	var d *telemetry.Daemon
-	d.PromptSent(t.Context(), "planner", "system", 200_000)
-	d.PromptRefused(t.Context(), "planner", "system", "too_long")
+	d.PromptSent(t.Context(), "step", "system", 200_000)
+	d.PromptRefused(t.Context(), "step", "system", "too_long")
 }
 
 // TestPromptMetricScrapeServesACutMultibyteSection measures a prompt whose heading's é straddles byte 80 of its name,

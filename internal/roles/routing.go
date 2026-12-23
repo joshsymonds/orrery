@@ -1,7 +1,6 @@
 package roles
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -11,11 +10,9 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Routing is the controller's launch policy, separate from historical task assignments.
+// Routing is the controller's launch policy: the native model each registry name selects.
 type Routing struct {
-	Models     map[string]string `toml:"models"`
-	Writer     string            `toml:"writer"`
-	LeadWriter string            `toml:"lead_writer"`
+	Models map[string]string `toml:"models"`
 }
 
 // ReadRouting loads the optional policy beside the role definitions.
@@ -32,14 +29,6 @@ func ReadRouting(path string) (Routing, error) {
 		return Routing{}, fmt.Errorf("read routing.toml: %w", err)
 	}
 	return policy, nil
-}
-
-// Implementation applies the current writer selection to pending attempts too.
-func (p Routing) Implementation(name string, direct bool) string {
-	if direct && p.LeadWriter != "" {
-		return p.LeadWriter
-	}
-	return cmp.Or(p.Writer, name)
 }
 
 // Route selects native Codex for the controller's ChatGPT registry and explicit GPT IDs.
@@ -67,7 +56,7 @@ func (p Routing) Route(harness, model string) (string, string, error) {
 	return harness, model, nil
 }
 
-// RouteLaunch resolves a new step or Director launch using the current registry.
+// RouteLaunch resolves a new step or session launch using the current registry.
 func RouteLaunch(getenv func(string) string, harness, model string) (string, string, error) {
 	if getenv("XDG_CONFIG_HOME") == "" && getenv("HOME") == "" {
 		return harness, model, nil

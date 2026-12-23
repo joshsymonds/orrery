@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,8 +35,7 @@ type LaunchConfig struct {
 	// plainly.
 	Scope string
 	// StateDir is the state directory whose holders subdirectory holds the session. Empty takes a fresh directory that
-	// is removed once the holder ends or the launch fails. A gate needs a StateDir, since its caller clears the session's
-	// directory and no caller can reach a fresh one.
+	// is removed once the holder ends or the launch fails.
 	StateDir string
 	// Session names the session.
 	Session string
@@ -45,22 +43,6 @@ type LaunchConfig struct {
 	Child proc.Config
 	// Clock times the wait for the holder. Nil takes SystemClock{}.
 	Clock Clock
-	// GateLimit makes the child a gate when positive: the holder runs it with that limit, and the Process keeps the
-	// session's directory, exit record included, once the holder ends, for the caller to clear. Zero launches the child
-	// with no limit, and the directory is removed once the holder ends.
-	GateLimit time.Duration
-	// GateTail is the number of newest output bytes the gate keeps in its exit record, as ChildConfig.GateTail takes it.
-	// Zero keeps the holder's default, and it is passed only with a positive GateLimit.
-	GateTail int
-	// GateLimitSignal is the FIFO whose opening for writing reaches the gate's limit, as ChildConfig.GateLimitSignal takes
-	// it. It is a test seam, and the holder is passed it only with a positive GateLimit.
-	GateLimitSignal string
-	// StallPoint is the stall point of the gate's command, as ChildConfig.StallPoint takes it. It is passed only with a
-	// positive GateLimit.
-	StallPoint time.Duration
-	// StallPointRuns is the number of passing runs StallPoint is read from, as ChildConfig.StallPointRuns takes it. It is
-	// passed only with a positive GateLimit.
-	StallPointRuns int
 }
 
 // Launch starts the session's child under orrery holder and returns the child as a Process. When cfg.Scope is set, the
@@ -70,9 +52,6 @@ type LaunchConfig struct {
 // outlives its holder. Launch returns once the holder serves its socket and the attach at offset 0 succeeds. A holder
 // that ends before it serves fails the launch with its status and stderr.
 func Launch(ctx context.Context, cfg LaunchConfig) (*Process, error) {
-	if cfg.GateLimit > 0 && cfg.StateDir == "" {
-		return nil, errors.New("holder: a gate launch needs a state directory")
-	}
 	if cfg.Clock == nil {
 		cfg.Clock = SystemClock{}
 	}
@@ -151,95 +130,37 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 	if _, err = conn.Attach(0); err != nil {
 		return nil, abandon(held, err)
 	}
-	// A gate's directory stays for its caller to clear, so its Process removes nothing.
-	remove := ""
-	if cfg.GateLimit <= 0 {
-		remove = dir
-		if private {
-			remove = stateDir
-		}
+	remove := dir
+	if private {
+		remove = stateDir
 	}
 	// The scope is stopped once the holder ends, long after the launch, so its stop does not end with ctx.
 	return newAttachedProcess(context.WithoutCancel(ctx), held, conn, sock, remove, 0, Frame{}, scope), nil
 }
 
-// holderCommand returns the program and argument vector that start the holder: orrery holder, with the session, the
-// state directory, a positive gate limit as --gate-limit with a non-empty gate limit signal as --gate-limit-signal, a
-// positive gate tail as --gate-tail, and a positive stall point with its run count as --stall-point and
-// --stall-point-runs, and the child's path and arguments after the separator. When cfg.Scope is set,
-// the program is the scope, named unit, and orrery's argv follows the scope's arguments. The scope's memory cap is the
-// host's: a systemd drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue
-// keeps the scope, and with it the holder, running past a kill at that cap, so the holder records it in the exit
-// record. A gate's scope runs in GateSlice, beside the conversations' scopes, and takes no CPUWeight or IOWeight of its
-// own: the slice's weights are GateCPUWeight and GateIOWeight, set as the host starts, so a check or evidence run yields
-// the CPU and the disk to conversations while both want them. The scope's arguments are scopeFlags's.
+// holderCommand returns the program and argument vector that start the holder: orrery holder, with the session and the
+// state directory, and the child's path and arguments after the separator. When cfg.Scope is set, the program is the
+// scope, named unit, and orrery's argv follows the scope's arguments. The scope's memory cap is the host's: a systemd
+// drop-in for orrery-hold-*.scope units sets it, as it does for terminal scopes. OOMPolicy=continue keeps the scope, and
+// with it the holder, running past a kill at that cap, so the holder records it in the exit record. The scope's
+// arguments are scopeFlags's.
 func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []string) {
-	argv := []string{"holder", "--session", cfg.Session, "--state-dir", stateDir}
-	if cfg.GateLimit > 0 {
-		argv = append(argv, "--gate-limit", strconv.FormatInt(gateSeconds(cfg.GateLimit), 10))
-		if cfg.GateLimitSignal != "" {
-			argv = append(argv, "--gate-limit-signal", cfg.GateLimitSignal)
-		}
-		if cfg.GateTail > 0 {
-			argv = append(argv, "--gate-tail", strconv.Itoa(cfg.GateTail))
-		}
-		if cfg.StallPoint > 0 {
-			argv = append(argv,
-				"--stall-point", strconv.FormatInt(stallPointMicros(cfg.StallPoint), 10),
-				"--stall-point-runs", strconv.Itoa(cfg.StallPointRuns))
-		}
-	}
-	argv = append(argv, "--", cfg.Child.Path)
+	argv := []string{"holder", "--session", cfg.Session, "--state-dir", stateDir, "--", cfg.Child.Path}
 	argv = append(argv, cfg.Child.Args...)
 	if cfg.Scope == "" {
 		return orrery, argv
 	}
-	scoped := append(scopeFlags(cfg.GateLimit > 0, unit), orrery)
+	scoped := append(scopeFlags(unit), orrery)
 	return cfg.Scope, append(scoped, argv...)
 }
 
-// scopeFlags returns the systemd-run arguments that run a command in a user scope named unit, in GateSlice for a gate.
-// They expand no variable in the command: systemd-run expands $NAME and ${NAME} in a scope's command line itself, and
-// turns $$ into $, unless told not to, and the holder's argv carries the child's shell scripts verbatim. A test run's
-// sandbox guard is one, which checks "$$" and reads ${link##*/}.
-func scopeFlags(gate bool, unit string) []string {
-	flags := []string{"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue"}
-	if gate {
-		flags = append(flags, "--slice", GateSlice)
+// scopeFlags returns the systemd-run arguments that run a command in a user scope named unit. They expand no variable in
+// the command: systemd-run expands $NAME and ${NAME} in a scope's command line itself, and turns $$ into $, unless told
+// not to, and the holder's argv carries the child's arguments verbatim.
+func scopeFlags(unit string) []string {
+	return []string{
+		"--user", "--scope", "--collect", "--expand-environment=no", "-p", "OOMPolicy=continue", "--unit", unit,
 	}
-	return append(flags, "--unit", unit)
-}
-
-// GateCPUWeight is the CPUWeight of GateSlice: a fifth of the default 100 every other scope keeps, so gates take the
-// cores conversations leave idle and give them back when a conversation works.
-const GateCPUWeight = 20
-
-// GateIOWeight is the IOWeight of GateSlice and of a gate's test run service: a fifth of the default 100, the same
-// share as GateCPUWeight. The weight is honored where the BFQ I/O scheduler serves the device, and only when devices
-// contend for it, so an idle disk gives a gate its full bandwidth and a conversation's writes take precedence when both
-// want the disk.
-const GateIOWeight = 20
-
-// GateSlice is the name of the user slice that a gate's scope runs in and whose share of the host is read, beneath the
-// user's service manager's app.slice, beside the conversations' scopes.
-const GateSlice = "app-orrerygates.slice"
-
-// gateSeconds returns limit in whole seconds, rounded up, as --gate-limit takes it.
-func gateSeconds(limit time.Duration) int64 {
-	seconds := int64(limit / time.Second)
-	if limit%time.Second != 0 {
-		seconds++
-	}
-	return seconds
-}
-
-// stallPointMicros returns point in whole microseconds, rounded up, as --stall-point takes it.
-func stallPointMicros(point time.Duration) int64 {
-	micros := int64(point / time.Microsecond)
-	if point%time.Microsecond != 0 {
-		micros++
-	}
-	return micros
 }
 
 // Binary returns the absolute path of the orrery binary that runs a holder. An empty orrery takes the default.

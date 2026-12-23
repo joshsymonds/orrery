@@ -15,7 +15,7 @@ import (
 // AttachTimeout is how long Reattach waits for a holder to answer its hello and its attach.
 const AttachTimeout = 5 * time.Second
 
-// ReattachOption changes how Reattach and ReattachGate attach a holder.
+// ReattachOption changes how Reattach attaches a holder.
 type ReattachOption func(*reattachOptions)
 
 // reattachOptions are the settings a ReattachOption changes.
@@ -79,28 +79,7 @@ func Reattach(
 	version int,
 	opts ...ReattachOption,
 ) (*Process, []string, error) {
-	return reattach(ctx, dir, replayFrom, version, dir, newReattachOptions(opts))
-}
-
-// ReattachGate takes over the gate holder that serves dir, as Reattach does, at offset 0. A gate's child starts with
-// its stdin closed, so the holder applies no writes and ReattachGate reports none. The Process keeps dir once the
-// holder has ended, exit record included, for the caller to clear, as a gate Launch's Process does. Its options and its
-// errors are Reattach's.
-func ReattachGate(ctx context.Context, dir string, opts ...ReattachOption) (*Process, error) {
-	p, _, err := reattach(ctx, dir, 0, WireVersion, "", newReattachOptions(opts))
-	return p, err
-}
-
-// reattach does the work of Reattach and ReattachGate, attaching at version under settings. The Process removes
-// remove once the holder has ended, or keeps its directory when remove is empty.
-func reattach(
-	ctx context.Context,
-	dir string,
-	replayFrom int64,
-	version int,
-	remove string,
-	settings reattachOptions,
-) (*Process, []string, error) {
+	settings := newReattachOptions(opts)
 	lockPath := filepath.Join(dir, LockName)
 	lock, err := os.OpenFile(filepath.Clean(lockPath), os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -144,7 +123,7 @@ func reattach(
 	}
 	held := watchHolder(dir, lock)
 	// The scope is stopped once the holder ends, long after the attach, so its stop does not end with ctx.
-	process := newAttachedProcess(context.WithoutCancel(ctx), held, conn, sock, remove, replayFrom, attached, scope)
+	process := newAttachedProcess(context.WithoutCancel(ctx), held, conn, sock, dir, replayFrom, attached, scope)
 	return process, attached.Written, nil
 }
 
