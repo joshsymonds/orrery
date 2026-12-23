@@ -82,32 +82,9 @@ func PlainAssignment(requirements []store.ChangeRequirement, task store.ChangeTa
 }
 
 // AssignmentSubjects names the accepted Requirement each evidence position of
-// task proves. A single link is the subject of every position. Acceptance
-// issues several Requirements in order, each with its own item, before the
-// supporting evidence, which proves none of them alone and has the subject "".
-// It reports false when a link or its item no longer matches the agreement,
-// because a receipt could then answer for another claim.
+// task proves, by the one rule the store's reads also use (ChangeTask.Subjects).
 func AssignmentSubjects(requirements []store.ChangeRequirement, task store.ChangeTask) ([]string, bool) {
-	subjects := make([]string, 1+len(task.AdditionalEvidence))
-	links := slices.Concat(task.Requirements, task.Contributes)
-	if len(links) == 1 {
-		for pos := range subjects {
-			subjects[pos] = links[0]
-		}
-		return subjects, true
-	}
-	if len(links) == 0 || len(task.Contributes) != 0 || len(links) > len(subjects) {
-		return nil, false
-	}
-	for pos, id := range links {
-		accepted, found := firstMatch(requirements, func(r store.ChangeRequirement) bool { return r.ID == id })
-		item, _ := evidenceAt(task, pos)
-		if !found || slices.Contains(links[:pos], id) || !evidence.Current(accepted.Item, item) {
-			return nil, false
-		}
-		subjects[pos] = id
-	}
-	return subjects, true
+	return task.Subjects(requirements)
 }
 
 // Subjects names what each evidence position of task proves under the

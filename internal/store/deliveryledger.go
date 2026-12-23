@@ -30,9 +30,12 @@ type LedgerLink struct {
 }
 
 // LedgerTask holds a task's observations in proof order. Note replaces them where the task has none to show.
+// Subjects names the Requirement each proof of a direct assignment was accepted for, "" for support. It is nil when
+// that is not known, and the task's proofs then stay together.
 type LedgerTask struct {
 	Status, Note string
 	Proofs       []LedgerProof
+	Subjects     []string
 }
 
 // LedgerProof is one proof before the work and at the task's candidate. Nil means no current receipt was found.

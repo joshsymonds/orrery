@@ -155,8 +155,16 @@ func (p *DeliveryProgress) read(ctx context.Context, tx *sql.Tx, change ChangeRo
 		return nil
 	}
 	p.Ledger = DeliveryLedger{Candidate: change.Candidate, Tasks: make(map[int64]LedgerTask, len(change.Tasks))}
+	assigned, err := readAssignedProofs(ctx, tx, change.ID)
+	if err != nil {
+		return err
+	}
 	for _, task := range change.Tasks {
-		p.Ledger.Tasks[task.Seq] = ledgerTaskOf(task, receipts)
+		entry := ledgerTaskOf(task, receipts)
+		if task.DirectAssignment() && len(entry.Proofs) != 0 {
+			entry.Subjects = assigned[change.ID].subjects
+		}
+		p.Ledger.Tasks[task.Seq] = entry
 	}
 	return p.Ledger.readLinks(ctx, tx, change.ID)
 }
