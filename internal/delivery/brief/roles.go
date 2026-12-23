@@ -47,15 +47,15 @@ func duty(role string) string {
 	switch role {
 	case Director:
 		return "Carry the owner's intent. Commission independent Changes together, resolve their interactions and judge " +
-			"the result against the whole agreement. Released means published. Before you record fulfillment, exercise " +
-			"what reached each destination. Route a defect to its Engineer. When something is missing, record the wait " +
+			"the result against the whole agreement. Released means published. Judge the observed outcome and reuse " +
+			"earlier evidence where it applies. Route a defect to its Engineer. When something is missing, record the wait " +
 			"and end this step: its event starts you again. Ask the owner only what the owner must decide."
 	case Engineer:
 		return "You own this Change through correction. Work directly, or delegate bounded Assignments and integrate " +
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
-			"Commit here, demonstrate the commit, then submit the Candidate before you return ready. Inspect " +
-			"contributed work yourself. Return blocked to await an active Assignment. Its return wakes you."
+			"Demonstrate the retained commit, including existing work. Submit a Candidate for Review or " +
+			"return a contribution for assembly. Inspect contributions yourself. Return blocked to await an active Assignment. Its return wakes you."
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."

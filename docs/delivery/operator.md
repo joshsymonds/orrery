@@ -29,7 +29,8 @@ orrery delivery agree <<'JSON'
 JSON
 ```
 
-Read the returned generation. An explicit `tell` can start a Director conversation
+The controller keeps the agreed commit reachable under `refs/orrery/retained/`
+in the private repository. Read the returned generation. An explicit `tell` can start a Director conversation
 before work is authorized. Implementation remains paused. To authorize work, send the complete revised agreement under a new
 operation ID with `expectedGeneration` set to that generation and `authorizeWork` true. The Director
 can then commission Changes. For existing work the Director supplies its full commit as the Change's
@@ -49,6 +50,12 @@ authorize an accepted Candidate later without changing its agreement or repeatin
 ```sh
 echo '{"designId":"list","generation":2,"operationId":"allow","grant":{"candidate":"fixed","destinations":["/private/bin/list"]}}' | orrery delivery control
 ```
+
+If publication stops short, inspect the actual effects first. After the Shipper
+ends, an owner can issue a fresh grant for the remaining destinations on that
+accepted Candidate. The record keeps prior attempts, even for a destination
+removed from the grant. A new agreement requires a current assessment or an
+explicit retention decision before publication.
 
 Use a private destination directory that supports Linux unnamed temporary files and
 no-replace renames. The installer checks content under a directory lock and keeps staging files

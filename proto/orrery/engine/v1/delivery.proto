@@ -358,6 +358,7 @@ message Invocation {
   int64 prior_signals = 16;
   string consultation = 17;
   uint64 commission_version = 18;
+  bool discussion = 19;
 }
 
 message Dependency {

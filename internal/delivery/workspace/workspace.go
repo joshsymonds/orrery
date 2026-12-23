@@ -165,6 +165,16 @@ func retain(
 	return Revision{Commit: commit, Paths: paths}, nil
 }
 
+// Pin keeps an agreement's full Git commit reachable without moving a branch.
+func Pin(ctx context.Context, repo, revision string) error {
+	commit, err := exactCommit(ctx, repo, revision)
+	if err != nil {
+		return err
+	}
+	_, err = git(ctx, repo, nil, "update-ref", retainedRefs+commit, commit)
+	return err
+}
+
 // Remove removes the worktree dir of repo and Git's record of it. A worktree that is already gone is not an error.
 // Ignored files go with it. It refuses to lose work: ErrDirty when the worktree is not clean, and ErrUnretained when no
 // ref of the repository reaches its commit, or when a submodule in it holds a commit its remotes do not. Retain the

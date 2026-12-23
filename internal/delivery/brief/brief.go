@@ -229,7 +229,10 @@ func (p *page) shipper(v view) {
 func (p *page) blueprints(all []*v1.Blueprint) {
 	entries := make([]string, 0, len(all))
 	for _, b := range all {
-		entries = append(entries, facts(b.GetId(), clip(b.GetExpected(), maxExtract)))
+		entries = append(
+			entries,
+			facts(b.GetId(), clip(b.GetExpected(), maxExtract), clip(strings.Join(b.References, ", "), maxExtract)),
+		)
 	}
 	p.list("Blueprint", entries)
 }
@@ -396,6 +399,8 @@ func (v view) amended() string {
 	}{
 		{"intent", now.GetIntent() == before.GetIntent()},
 		{"constraints", now.GetConstraints() == before.GetConstraints()},
+		{"artifact", now.GetArtifact() == before.GetArtifact()},
+		{"profiles", maps.Equal(now.GetProfiles(), before.GetProfiles())},
 		{"base", now.GetBase() == before.GetBase()},
 		{"checks", slices.Equal(now.GetChecks(), before.GetChecks())},
 		{"work authority", now.GetAuthorizeWork() == before.GetAuthorizeWork()},
@@ -405,12 +410,13 @@ func (v view) amended() string {
 			changed = append(changed, field.name)
 		}
 	}
-	old := make(map[string]string)
+	old := make(map[string]*v1.Blueprint)
 	for _, b := range before.GetBlueprints() {
-		old[b.GetId()] = b.GetExpected()
+		old[b.GetId()] = b
 	}
 	for _, b := range now.GetBlueprints() {
-		if expected, kept := old[b.GetId()]; !kept || expected != b.GetExpected() {
+		if expected, kept := old[b.GetId()]; !kept || expected.Expected != b.GetExpected() ||
+			!slices.Equal(expected.References, b.References) {
 			changed = append(changed, "blueprint "+b.GetId())
 		}
 		delete(old, b.GetId())
@@ -419,7 +425,7 @@ func (v view) amended() string {
 		changed = append(changed, "blueprint "+id+" removed")
 	}
 	if len(changed) == 0 {
-		return "no agreed behavior"
+		return "no listed differences"
 	}
 	return clip(strings.Join(changed, ", "), maxPrimary)
 }

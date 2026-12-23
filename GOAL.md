@@ -316,3 +316,18 @@ results and subscription usage. They are not estimates of tokens or cost.
   Historical Reviewer findings keep their original generation. Notify the
   Director about a late Review of a still submitted Candidate. Expanded the
   primary message excerpt, with full text available in history.
+
+### Commission and event ordering
+
+- Gnomon passed preflight and check-changed (233 s), full check (84.8%, all
+  97 budgets), and x86_64-linux Nix on 6f35a383a. Race-enabled integration
+  passed in 192.551 s at 655fcd802. Astra d2df4fec11cbc9c172766d6468225a1b
+  rejected conformance and engineering of 6f35a383a. Three cases were already
+  fixed on 655fcd802. 476421d19 exposed seven more, including historical
+  scope, early resume, discussion before work authority, specialist answers,
+  changed Blueprint references, detached agreement base and narrowed grants.
+  db700ee7f caught an old resume satisfying a subsequent pause. Ten ordering
+  tests passed in 31.399 s. b01f84b68 showed a revised grant wrongly required
+  an agreement change. Both grant variants and J11Unconfirmed passed in
+  27.932 s. Confirmed effects remain visible after an owner changes destinations.
+  Delivery package tests and focused lint passed. No changes to project checks.

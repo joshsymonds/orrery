@@ -3231,6 +3231,7 @@ type Invocation struct {
 	PriorSignals      int64                  `protobuf:"varint,16,opt,name=prior_signals,json=priorSignals,proto3" json:"prior_signals,omitempty"`
 	Consultation      string                 `protobuf:"bytes,17,opt,name=consultation,proto3" json:"consultation,omitempty"`
 	CommissionVersion uint64                 `protobuf:"varint,18,opt,name=commission_version,json=commissionVersion,proto3" json:"commission_version,omitempty"`
+	Discussion        bool                   `protobuf:"varint,19,opt,name=discussion,proto3" json:"discussion,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -3389,6 +3390,13 @@ func (x *Invocation) GetCommissionVersion() uint64 {
 		return x.CommissionVersion
 	}
 	return 0
+}
+
+func (x *Invocation) GetDiscussion() bool {
+	if x != nil {
+		return x.Discussion
+	}
+	return false
 }
 
 type Dependency struct {
@@ -4177,7 +4185,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
-	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\x8d\x04\n" +
+	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xad\x04\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4200,7 +4208,10 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\trecipient\x18\x0f \x01(\tR\trecipient\x12#\n" +
 	"\rprior_signals\x18\x10 \x01(\x03R\fpriorSignals\x12\"\n" +
 	"\fconsultation\x18\x11 \x01(\tR\fconsultation\x12-\n" +
-	"\x12commission_version\x18\x12 \x01(\x04R\x11commissionVersion\"\xbb\x01\n" +
+	"\x12commission_version\x18\x12 \x01(\x04R\x11commissionVersion\x12\x1e\n" +
+	"\n" +
+	"discussion\x18\x13 \x01(\bR\n" +
+	"discussion\"\xbb\x01\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +

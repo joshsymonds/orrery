@@ -20,7 +20,7 @@ func (s *state) authorized(i *v1.Invocation) bool {
 	}
 	// An explicit owner message can commission discussion before work
 	// is authorized. It confers no permission to launch implementation.
-	discuss := i.Role == director && i.Cause == "owner message" && !s.agreement().AuthorizeWork
+	discuss := i.Role == director && i.Discussion && !s.agreement().AuthorizeWork
 	return (s.Execution == active || discuss) && s.responsible(i)
 }
 
@@ -73,7 +73,7 @@ func (c *Controller) Act(
 			return stale("execution or generation is no longer current")
 		}
 		if s.Execution == paused && m.GetObserve() == nil && m.GetFinding() == nil && m.GetNote() == "" &&
-			m.GetWait() == nil && m.GetSubmit() == nil {
+			m.GetWait() == nil && m.GetSubmit() == nil && (!i.Discussion || m.GetAsk() == nil) {
 			return stale("execution paused; record evidence, submit retained work or wait for resume")
 		}
 		if err := c.act(ctx, s, i, m, out); err != nil {
@@ -211,6 +211,9 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 		}
 		return nil
 	}
+	if signal.Event == resumeEvent && signal.QuestionId == "" && s.Execution == paused {
+		return nil
+	}
 	s.matchEarlier(i, w, out)
 	return nil
 }
@@ -286,20 +289,29 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 	}
 	switch i.State {
 	case ended:
+		if i.Consultation != "" {
+			s.answerNotice(i.Recipient, w)
+			return
+		}
 		if awaits(i) {
 			s.resume(i, w.Reason.Event)
 		}
 	case running, queued:
-		s.notify(i.Id, w.Reason.Event, "answer "+w.Reason.Event)
-		n := s.Notices[len(s.Notices)-1]
-		n.QuestionId = w.Reason.QuestionId
-		n.SignalPosition = w.SignalPosition
+		s.answerNotice(i.Id, w)
 	}
+}
+
+func (s *state) answerNotice(recipient string, w *v1.Dependency) {
+	s.notify(recipient, w.Reason.Event, "answer "+w.Reason.Event)
+	n := s.Notices[len(s.Notices)-1]
+	n.QuestionId = w.Reason.QuestionId
+	n.SignalPosition = w.SignalPosition
 }
 
 func (s *state) resume(i *v1.Invocation, cause string) {
 	if i.Role == director {
-		s.direct(i.Id, cause, i.Base)
+		next := s.direct(i.Id, cause, i.Base)
+		next.Discussion = i.Discussion
 		return
 	}
 	if !s.latest(i) || !s.responsible(i) {

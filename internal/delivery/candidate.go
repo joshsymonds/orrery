@@ -160,7 +160,7 @@ func (s *state) offer(k *v1.Candidate) {
 
 func (s *state) grant(g *v1.PublicationGrant) error {
 	k := s.candidate(g.Candidate)
-	if !s.publishable(k) || s.release(g.Candidate) != nil {
+	if !s.publishable(k) {
 		return stale("select an accepted Candidate awaiting publication")
 	}
 	if len(g.Destinations) == 0 {
@@ -171,6 +171,17 @@ func (s *state) grant(g *v1.PublicationGrant) error {
 		&v1.AgreeRequest{Artifact: a.Artifact, Profiles: a.Profiles, Destinations: g.Destinations},
 	); err != nil {
 		return err
+	}
+	if r := s.release(g.Candidate); r != nil {
+		prior := s.invocation(r.Execution)
+		if r.Released || (prior.State != ended && prior.State != retired) {
+			return stale("select an unpublished Candidate with no active publication, or retry the existing execution")
+		}
+		// Keep every attempt, including effects at removed destinations.
+		// Only the new grant can authorize further installations.
+		r.Destinations = slices.Clone(g.Destinations)
+		r.Execution = s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, g.Candidate)).Id
+		return nil
 	}
 	s.requestRelease(k, g.Destinations)
 	return nil

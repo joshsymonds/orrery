@@ -266,6 +266,7 @@ func (s *state) forwardDirector(i *v1.Invocation) {
 		}
 		if next == nil {
 			next = s.enqueue(director, n.Cause, i.Base, i.Subject)
+			next.Discussion = i.Discussion
 		}
 		n.Recipient = next.Id
 	}
@@ -509,7 +510,11 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
 	if !row.ReadOnly {
-		rev, e := workspace.RetainCommitted(ctx, s.agreement().Repository, i.Workspace, i.Base, s.returnPaths(i))
+		paths := row.Owned
+		if s.responsible(i) && i.Generation == s.Generation {
+			paths = s.returnPaths(i)
+		}
+		rev, e := workspace.RetainCommitted(ctx, s.agreement().Repository, i.Workspace, i.Base, paths)
 		if e != nil {
 			i.Fault = e.Error()
 		} else {

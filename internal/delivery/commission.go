@@ -24,6 +24,7 @@ import (
 const (
 	inconclusive   = "inconclusive"
 	ready          = "ready"
+	resumeEvent    = "resume"
 	done           = "done"
 	accepted       = "accepted"
 	released       = "released"
@@ -303,6 +304,9 @@ func (c *Controller) Agree(
 			cause = "amendment"
 			s.retireQueued()
 		}
+		if err := workspace.Pin(ctx, a.Repository, a.Base); err != nil {
+			return fmt.Errorf("retain agreement base: %w", err)
+		}
 		s.Generation++
 		s.Agreements = append(s.Agreements, a)
 		s.Execution = paused
@@ -513,7 +517,8 @@ func (s *state) message(id, text string) error {
 		return invalid("supply a message for the Director")
 	}
 	if !s.closed() {
-		s.direct(id, "owner message", s.agreement().Base)
+		turn := s.direct(id, "owner message", s.agreement().Base)
+		turn.Discussion = !s.agreement().AuthorizeWork
 	}
 	return nil
 }
@@ -563,14 +568,11 @@ func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
 }
 
 func (s *state) resumeWaiters() {
-	var answer *v1.Signal
+	answer := &v1.Signal{Event: resumeEvent, Detail: "Owner resumed execution"}
+	s.Signals = append(s.Signals, answer)
 	for _, w := range s.Waits {
-		if w.Satisfied || w.Reason.Event != "resume" || w.Reason.Change != "" || w.Reason.QuestionId != "" {
+		if w.Satisfied || w.Reason.Event != resumeEvent || w.Reason.Change != "" || w.Reason.QuestionId != "" {
 			continue
-		}
-		if answer == nil {
-			answer = &v1.Signal{Event: "resume", Detail: "Owner resumed execution"}
-			s.Signals = append(s.Signals, answer)
 		}
 		s.match(w, answer)
 	}
