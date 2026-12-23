@@ -297,7 +297,11 @@ func TestDeliveryJ9OwnerMessage(t *testing.T) {
 	wantExit(t, daemon.stop(t), 0)
 }
 
-func TestDeliveryJ7Retain(t *testing.T) {
+func TestDeliveryJ7Retain(t *testing.T)   { retainAccepted(t, true) }
+func TestDeliveryJ7Unneeded(t *testing.T) { retainAccepted(t, false) }
+
+func retainAccepted(t *testing.T, amended bool) {
+	t.Helper()
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	first := p.agreement()
@@ -347,31 +351,35 @@ func TestDeliveryJ7Retain(t *testing.T) {
 	b.act(t, "wait", "wait", fields{"event": "wire", "detail": "waiting for approval"})
 	b.finish(t, "blocked", "Pending approval")
 	p.returned(t, b.Session)
-	amend := p.agreement()
-	delete(amend, "destinations")
-	amend["operationId"] = "narrow"
-	amend["expectedGeneration"] = "1"
-	amend["intent"] = "Keep list rendering as agreed. Drop wire."
-	if code, body := p.request(t, "Agree", amend); code != 200 {
-		t.Fatal(body)
+	generation := 1
+	if amended {
+		generation = 2
+		amend := p.agreement()
+		delete(amend, "destinations")
+		amend["operationId"] = "narrow"
+		amend["expectedGeneration"] = "1"
+		amend["intent"] = "Keep list rendering as agreed. Drop wire."
+		if code, body := p.request(t, "Agree", amend); code != 200 {
+			t.Fatal(body)
+		}
+		d = p.next(t, "Director", "amendment")
+		d.generation = 2
+		d.act(
+			t,
+			"retain",
+			"retain",
+			fields{
+				"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
+				"explanation": "Only the independent wire feature changed",
+			},
+		)
 	}
-	d = p.next(t, "Director", "amendment")
-	d.generation = 2
-	d.act(
-		t,
-		"retain",
-		"retain",
-		fields{
-			"subject":     fields{"kind": "SUBJECT_KIND_CANDIDATE", "id": "fixed"},
-			"explanation": "Only the independent wire feature changed",
-		},
-	)
 	if code, body := p.request(
 		t,
 		"Control",
 		fields{
 			"designId":    "list",
-			"generation":  2,
+			"generation":  generation,
 			"operationId": "grant",
 			"grant":       fields{"candidate": "fixed", "destinations": []string{p.target}},
 		},
@@ -379,10 +387,14 @@ func TestDeliveryJ7Retain(t *testing.T) {
 		t.Fatal(body)
 	}
 	sh := p.next(t, "Shipper", "accepted")
-	sh.generation = 2
+	sh.generation = generation
 	sh.act(t, "install", "publish", p.target)
 	sh.finish(t, "released", "Installed")
-	d.notice(t, "released")
+	if amended {
+		d.notice(t, "released")
+	} else {
+		d = p.next(t, "Director", "released")
+	}
 	o := d.act(t, "live", "capture", fields{"release": "fixed", "destination": p.target, "argv": []string{p.target}})
 	d.act(
 		t,
@@ -393,7 +405,10 @@ func TestDeliveryJ7Retain(t *testing.T) {
 			"observations": []string{o.Id},
 			"explanation":  "Confirmed",
 			"accounted": []fields{
-				{"subject": fields{"kind": "SUBJECT_KIND_CHANGE", "id": "wire"}, "explanation": "Removed in amendment"},
+				{
+					"subject":     fields{"kind": "SUBJECT_KIND_CHANGE", "id": "wire"},
+					"explanation": "Existing implementation already covers wire",
+				},
 			},
 		},
 	)
