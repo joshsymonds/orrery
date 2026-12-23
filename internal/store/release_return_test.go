@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 const (
@@ -420,6 +422,45 @@ func TestCanReturnSubmission(t *testing.T) {
 		runs := []ReleaseRun{{Part: ReleasePartShipping, Evidence: tc.shipping, Attempt: 1}}
 		if got, err := CanReturnSubmission("own", runs); err != nil || got != tc.want {
 			t.Errorf("selection %s: got %t, %v", tc.shipping, got, err)
+		}
+	}
+}
+
+// A new generation owes fresh checks against the original base, with the
+// planner's reason alongside the outstanding review, even on a second reopen.
+func TestSendBackDuringCandidateCorrection(t *testing.T) {
+	t.Parallel()
+	c := refusedCandidate(t)
+	if returned, err := c.call(t); err != nil || !returned {
+		t.Fatalf("return: %t %v", returned, err)
+	}
+	for generation := int64(1); generation <= 2; generation++ {
+		action := PlannerAction{
+			Epic:     graphFirstID,
+			Turn:     generation,
+			Position: 1,
+			Task:     1,
+			Kind:     ActionSendBack,
+			Reason:   "Correct the untranslated greeting.",
+		}
+		ctx := t.Context()
+		err := c.s.writeDB(ctx, func(db sqlcgen.DBTX) error {
+			_, sendErr := sendBack(ctx, sqlcgen.New(db), action, returnAt())
+			return sendErr
+		})
+		returnOK(t, err)
+		flow := c.flow(t)
+		task := flow.Epic.Tasks[0]
+		if task.Generation != generation || task.Build.Base != c.base || flow.Epic.StoredBase != c.candidate ||
+			task.Build.Failure != action.Reason || task.Build.Stage != "red" ||
+			len(task.Rungs) != 1 || task.Rungs[0].MovedBy != MovedBySendBack ||
+			task.Rungs[0].Step != returnReviewer || task.Rungs[0].Assertion != returnReason {
+			t.Errorf(
+				"reopen %d lost comparison, decision or finding: build %+v rungs %+v",
+				generation,
+				task.Build,
+				task.Rungs,
+			)
 		}
 	}
 }

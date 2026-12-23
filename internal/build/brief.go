@@ -103,20 +103,6 @@ func workHead(epic store.ChangeRow, task store.ChangeTask) string {
 	return task.Build.Base
 }
 
-// A release return starts a rung with the reviewer step and no task gate.
-// Its cause outlives later requests, checks and retries in this generation.
-func submissionFinding(task store.ChangeTask) string {
-	if task.DirectAssignment() {
-		for i := len(task.Rungs) - 1; i >= 0; i-- {
-			rung := task.Rungs[i]
-			if rung.MovedBy == store.MovedByFinding && rung.Step != "" && rung.Gate == "" {
-				return rung.Cause
-			}
-		}
-	}
-	return ""
-}
-
 func assignmentLines(epic store.ChangeRow, task store.ChangeTask, failure string) []string {
 	if !task.DirectAssignment() {
 		return []string{fmt.Sprintf("You implement task T%d of epic %s (%s) in this worktree, whose task base is %s.",
@@ -141,7 +127,7 @@ func assignmentLines(epic store.ChangeRow, task store.ChangeTask, failure string
 			"Continue from the retained submission "+head+". Address the review findings below with a corrective commit. If you dispute the finding, commit the evidence for reassessment or raise the issue with needs_context. Returning the same commit will pause for judgment. If the refused candidate includes upstream changes, inspect that merge too. Keep upstream edits out of this submission.",
 		)
 	}
-	if finding := submissionFinding(task); finding != "" && !strings.Contains(failure, finding) {
+	if finding := task.SubmissionFinding(); finding != "" && !strings.Contains(failure, finding) {
 		lines = append(lines, "Outstanding independent review: "+finding)
 	}
 	return lines
