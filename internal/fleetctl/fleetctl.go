@@ -87,9 +87,6 @@ type Keeper struct {
 	// their Cursor calls took it, as they did when mu served them. It is not held with mu, so a cursor write waits for no Take
 	// pass, claim or settle, and no push waits for it.
 	cursorMu sync.Mutex
-	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
-	// cannot both queue it.
-	queueMu sync.Mutex
 	// settleMu guards settleQueue, the Results waiting to be settled in arrival order, and settling, which is set while a
 	// write of them runs or is handed on to the next. See settleQueued.
 	settleMu    sync.Mutex
@@ -177,8 +174,8 @@ func New(cfg Config) *Keeper {
 }
 
 // Hosts returns a record for each of Config.Hosts, heard or not, and for each other host with a stored report or an
-// unsettled inbox item, in host order. Each record carries the state the host last reported and its unsettled
-// UpdateOrrery items. A host that has never reported has heard 0 and no build or protocol.
+// unsettled inbox item, in host order. Each record carries the state the host last reported. A host that
+// has never reported has heard 0 and no build or protocol.
 func (k *Keeper) Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error) {
 	states, err := k.cfg.Store.HostStates(ctx)
 	if err != nil {

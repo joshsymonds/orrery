@@ -88,10 +88,6 @@ type nodeSeams struct {
 	clock holder.Clock
 	// build is the full commit the agent reports as the build it runs. Empty takes nodeBuild.
 	build string
-	// runUnit runs an UpdateOrrery's install as a transient unit. Nil takes fleetagent.SystemdRunUnit at the holder scope.
-	runUnit func(ctx context.Context, unit string, argv []string) error
-	// unitState reads the state of a transient unit. Nil takes fleetagent.SystemdUnitState at the holder scope.
-	unitState func(ctx context.Context, unit string) (string, error)
 	// now is the host's clock, which stamps each health message, each pane's state change and each seen mark. Nil takes
 	// time.Now.
 	now func() time.Time
@@ -263,8 +259,7 @@ func nodeName(cfg nodeConfig) (string, error) {
 // nodeReports returns the Config that the host's reports and its Take run with. Its panes are the host's own panes, its
 // folders are those under cfg's roots, with the roots themselves, and its build is nodeBuild's, unless a test sets one.
 // Its Fleet is fleet, the controller's Fleet service through sessions.sock, so each report and each take reaches the
-// relay. Its state directory is stateDir, which keeps the work the host has done. Its RunUnit and UnitState run and
-// read the transient units of its installs through the holder scope, unless a test sets them. Its host is the node's
+// relay. Its state directory is stateDir, which keeps the work the host has done. Its host is the node's
 // name, which nodeName returns and panehost names each pane it serves with. Its clock is holder.SystemClock{}, unless
 // a test sets one. Its health is stamped by now, which is time.Now unless a test sets one. Its HostStatus runs the
 // command of cfg's --host-status-cmd, when the flag is given, and sends no stats otherwise. Its Readings are the load
@@ -284,14 +279,6 @@ func nodeReports(
 	if build == "" {
 		build = nodeBuild(logger)
 	}
-	runUnit := fleetagent.SystemdRunUnit(cfg.holderScope)
-	if cfg.seams.runUnit != nil {
-		runUnit = cfg.seams.runUnit
-	}
-	unitState := fleetagent.SystemdUnitState(cfg.holderScope)
-	if cfg.seams.unitState != nil {
-		unitState = cfg.seams.unitState
-	}
 	now := time.Now
 	if cfg.seams.now != nil {
 		now = cfg.seams.now
@@ -307,8 +294,6 @@ func nodeReports(
 		Roots:      cfg.roots,
 		Build:      build,
 		StateDir:   stateDir,
-		RunUnit:    runUnit,
-		UnitState:  unitState,
 		Clock:      clock,
 		Logger:     logger,
 		Now:        now,

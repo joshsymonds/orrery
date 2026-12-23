@@ -62,11 +62,8 @@ type Keeper interface {
 	Report(ctx context.Context, host string, req *fleetv1.ReportRequest) (*fleetv1.ReportResponse, error)
 	// Take streams the work queued for host to send, one Work to each call, until ctx ends or send fails.
 	Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error
-	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id. It also
-	// settles each of supersedes that names an unsettled UpdateOrrery of host.
-	QueueUpdate(ctx context.Context, host, target string, argv, supersedes []string) (id string, queued bool, err error)
 	// Hosts returns the record of each host the hosts file lists, heard or not, and of each other host with a stored
-	// report or an unsettled item, with the state it last reported and its unsettled items.
+	// report or an unsettled item, with the state it last reported.
 	Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error)
 }
 
@@ -111,8 +108,8 @@ type fleetService struct {
 	fleet *Fleet
 }
 
-// hostsService implements the Hosts RPCs over fleet. A nil fleet or fleet.Keeper refuses List and QueueUpdate as
-// unavailable, and a nil fleet or fleet.Work refuses Call, Send and Watch as unavailable.
+// hostsService implements the Hosts RPCs over fleet. A nil fleet or fleet.Keeper refuses List as unavailable,
+// and a nil fleet or fleet.Work refuses Call, Send and Watch as unavailable.
 type hostsService struct {
 	fleet *Fleet
 }
@@ -331,7 +328,7 @@ func noticeStateOf(state string) fleetv1.NoticeState {
 }
 
 // List returns each host the hosts file lists, heard or not, and each other host with a stored report or an unsettled
-// item, with the state it last reported and its unsettled UpdateOrrery items, as the keeper holds them.
+// item, with the state it last reported, as the keeper holds it.
 func (s *hostsService) List(
 	ctx context.Context,
 	_ *connect.Request[fleetv1.HostsListRequest],
@@ -344,24 +341,6 @@ func (s *hostsService) List(
 		return nil, fmt.Errorf("list hosts: %w", err)
 	}
 	return connect.NewResponse(&fleetv1.HostsListResponse{Hosts: hosts}), nil
-}
-
-// QueueUpdate queues an UpdateOrrery in the inbox of the host the request names, and answers with the item's id.
-func (s *hostsService) QueueUpdate(
-	ctx context.Context,
-	req *connect.Request[fleetv1.HostsQueueUpdateRequest],
-) (*connect.Response[fleetv1.HostsQueueUpdateResponse], error) {
-	if s.fleet == nil || s.fleet.Keeper == nil {
-		return nil, refuse(connect.CodeUnavailable, keeperUnavailableMessage)
-	}
-	host := req.Msg.GetHost()
-	id, queued, err := s.fleet.Keeper.QueueUpdate(
-		ctx, host, req.Msg.GetTargetBuild(), req.Msg.GetArgv(), req.Msg.GetSupersedes(),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("queue update on %s: %w", host, err)
-	}
-	return connect.NewResponse(&fleetv1.HostsQueueUpdateResponse{Id: id, Queued: queued}), nil
 }
 
 // Call runs the request's Work on the host the request names, and answers with the Result the host gives it.

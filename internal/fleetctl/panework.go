@@ -44,7 +44,7 @@ func (e *UnavailableError) Is(target error) bool {
 }
 
 // BehindError is the error of a host that is behind: its stored heartbeat reports Protocol, a fleet protocol other than
-// ProtocolVersion, the one this controller speaks. A behind host takes only its UpdateOrrery until it updates. The error
+// ProtocolVersion, the one this controller speaks. A behind host takes no work until it reports that protocol. The error
 // matches holderhost.ErrUnreachable, which a host op asks again after each retry wait.
 type BehindError struct {
 	Host     string
@@ -54,7 +54,7 @@ type BehindError struct {
 // Error names the host, the protocol it speaks and the one the controller speaks.
 func (e *BehindError) Error() string {
 	return fmt.Sprintf("host %s is behind: it speaks fleet protocol %d and the controller speaks %d, "+
-		"so it takes only its UpdateOrrery until it updates", e.Host, e.Protocol, ProtocolVersion)
+		"so its work waits until they match", e.Host, e.Protocol, ProtocolVersion)
 }
 
 // Is reports whether target is holderhost.ErrUnreachable.
