@@ -4,7 +4,9 @@ This document gives the wire formats, option values, file modes, commands and AP
 
 Module path: `github.com/joshsymonds/orrery`.
 
-The [software delivery specification](delivery.md) describes future work. Its roles, subjects and model returns are not commands or wire formats in this reference. In particular, [step completion](#step-lifecycle) describes a harness execution, not acceptance or publication of a software change.
+The [delivery operations](delivery/operator.md) implement manual commissioning on the private controller socket.
+A [step completion](#step-lifecycle) records a harness result. Independent Review, publication and fulfillment have
+separate records in the [delivery model](delivery.md).
 
 Two packages used throughout the pane reference are:
 
@@ -363,10 +365,10 @@ Subcommands:
   - `session --url URL watch ID` lists `serve`'s newest seq with `Sessions.List`, then reads the `orrery.v1.Events` stream from seq 0. It writes each message whose `session_id` is `ID` as one line, in the format of `orrery events`, including the `engineText` messages of that session. If the stream answers `out_of_range` before any message, it reads again from the newest seq. The watch exits 0 once a message whose seq is at or past that newest seq leaves the session `stopped` or `failed`. A stream that ends before then exits 1 with `session watch: stream ended before session ID stopped`. A stream that ends with `Unavailable` is reopened as [Connect API](#connect-api) gives.
 - `orrery mcp [--step]` serves the tools of the one table over MCP on stdin and stdout until stdin closes, with the server's instructions. With `--step` it serves only the step tools, with the step instructions, which is the server a step session launches (see [Step lifecycle](#step-lifecycle), Launch). It exits 0 when stdin closes, 1 when the session ends on an error, and 2 for any argument other than `--step` (`cmd/orrery.runMCP`, `stepmcp.Table.Server`, `stepmcp.Table.StepServer`). A session whose `ORRERY_SESSION` is a delivery session id, exactly 32 lowercase hexadecimal digits that start with `d311beef`, is served `delivery_act` and `delivery_inspect` alone, with `--step` or without (`protocol.DeliverySession`, `stepmcp.NewDeliveryTable`; see [Delivery tools](engine-protocol.md#delivery-tools)).
 - `orrery delivery agree|control|inspect` makes one call of the `orrery.engine.v1.Delivery` service on the session socket, for the owner. It reads the request as one JSON object on stdin in protobuf's JSON form, where empty stdin is `{}`, and prints the response in the same form on one line (`cmd/orrery.runDelivery`, `stepmcp.CallDelivery`).
-  - It refuses to run while `ORRERY_SESSION` is set, before anything is sent, and exits 1. Unsetting the variable avoids this check, so the service must decide authority from the caller itself.
+  - It refuses to run while `ORRERY_SESSION` is set, before anything is sent, and exits 1. The controller also checks the socket peer and session ancestry.
   - An unknown operation, an extra argument, an unknown or repeated field, a second `action`, or an `agree` or `control` without an `operationId` exits 2, and nothing is sent. A refusal from `orreryd` exits 1 with its message.
   - An `Unavailable` answer is retried with the same request for up to `rpcretry.Window`, 60 seconds. The service recognises a repeated mutation by its `operationId`.
-  - `orreryd` does not serve `Delivery` yet, so each operation fails until it does.
+  - `orreryd --sessions` serves Delivery locally. The [operator guide](delivery/operator.md) describes authorization, subject selection and recovery.
 
 Exit codes:
 

@@ -4,8 +4,25 @@ This document explains how orrery works in this tree: which processes run, what 
 
 Wire formats, option values, file modes and exit codes live in [the reference](reference.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
 
-The [software delivery specification](delivery.md) describes the intended next layer. Its [durable responsibilities](delivery/state.md)
-can span sessions. Today's [steps](#steps) provide execution and caller notifications; they do not implement a Design ledger or a delivery scheduler.
+## Manual software delivery
+
+The [delivery responsibilities](delivery/state.md) can span sessions. The controller serves the
+[private operations](delivery/operator.md) alongside the [steps](#steps) it uses for execution. Only the
+local session listener mounts Delivery. The Unix peer and holder records identify the caller. The controller
+checks the current generation, execution intent and responsible invocation before accepting a decision.
+
+Each Design has a PostgreSQL version and a protobuf record. The controller serializes decisions on one Design.
+A write commits the decision, the roles or notices it makes due, and the operation receipt together. The
+controller wakes on startup, on those commits and on step updates. It reads open Designs, looks up the
+reserved step ID before starting work and delivers a notice with the same prompt ID on recovery.
+The step record holds the provider execution. The Design retains its references, work and interpretation.
+A session transcript can disappear without taking the agreement or the next responsibility with it.
+
+An Engineer and each Implementer work in linked Git worktrees. The controller checks ancestry and ownership
+and retains exact revisions under Git refs. Review and required checks use separate checkouts of the assembled
+commit. Publication records intent before installation, then records destination observations. A restart
+cannot infer success from an attempt. The Director records fulfillment against actual Releases. Closed records
+remain readable by ID and leave the recovery scan once outstanding executions are accounted for.
 
 ## What orrery is
 

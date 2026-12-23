@@ -1,9 +1,8 @@
 # Software delivery in Orrery
 
-**Agreed design · 23 December 2026 · Target for the first version.** This specifies what to build. The
-[architecture](architecture.md), [reference](reference.md) and [engine protocol](engine-protocol.md) describe the
-harness that runs today. Standalone steps work today. The commissions, records, screens and operations below are design
-requirements, not shipped APIs.
+**Agreed design · 23 December 2026 · Target for the first version.** This specifies what to build. See the
+[operator guide](delivery/operator.md) for the private backend and its limits, the [architecture](architecture.md)
+for the controller and the [reference](reference.md) for commands. The screens described here remain design targets.
 
 An owner should be able to open a Design and answer: **What did I ask for? What changed? How do we know? What reached
 me? What does Orrery still owe me?** The answers must survive losing every model context.

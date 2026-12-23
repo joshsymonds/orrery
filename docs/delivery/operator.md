@@ -1,0 +1,76 @@
+# Manual delivery on a private controller
+
+Run the owner commands on the Linux controller host in a shell outside a held session. They use
+`orreryd --sessions` and its private Unix socket. You can select a private daemon with
+`orrery --socket PATH delivery …`. The [protobuf definitions](../../proto/orrery/engine/v1/delivery.proto)
+give the complete request and response fields. The service accepts protobuf JSON through the CLI.
+
+## Agree and authorize
+
+Prepare a trusted Git checkout, a full base commit and named model profiles on the controller host.
+This example records an agreement with execution paused and no publication grant. Substitute the actual
+absolute repository path and commit before calling it.
+
+```sh
+orrery delivery agree <<'JSON'
+{
+  "operationId": "agree-list",
+  "designId": "list",
+  "repository": "/home/user/project",
+  "base": "0123456789abcdef0123456789abcdef01234567",
+  "intent": "Render lists as JSON",
+  "blueprints": [
+    {"id":"empty","expected":"list prints []"},
+    {"id":"populated","expected":"list 3 prints [3]"}
+  ],
+  "checks": ["./check"],
+  "authorizeWork": false
+}
+JSON
+```
+
+Read the returned generation. To authorize work, send the complete revised agreement under a new
+operation ID with `expectedGeneration` set to that generation and `authorizeWork` true. The Director
+can then commission Changes. For existing work the Director supplies its full commit as the Change's
+`revision`. The agreement's base remains the comparison point. The Director can name other Change IDs in
+`integrates` so an Engineer can read their contributions and submit a combination.
+
+A publication grant adds `artifact`, a repository-relative executable tracked in Git, and `destinations`,
+absolute local filenames in existing private directories. Each installation can replace the regular file
+at that path. Omit destinations to withhold publication. A submission can select a subset. Give the
+Shipper a profile explicitly in `profiles`. Other keys and defaults are Director (`astra-high`),
+Engineer (`opus-high`), Implementer (`haiku-medium`) and Reviewer (`fable-high`). Choose names available
+in the controller's role definitions. A missing profile is a launch failure.
+
+Only grant work in projects you trust. Commands, checks and provider processes run as the controller
+user. Git ownership checks constrain the retained contribution. They cannot confine a malicious process
+running as that user. Keep credentials out of commands, arguments, prompts and captured material.
+The controller bounds and redacts command output. Redaction cannot recognize every private value.
+
+## Read, pause and recover
+
+```sh
+echo '{}' | orrery delivery inspect
+echo '{"designId":"list"}' | orrery delivery inspect
+echo '{"designId":"list","part":"history"}' | orrery delivery inspect
+echo '{"designId":"list","part":"observations","id":"before"}' | orrery delivery inspect
+echo '{"designId":"list","generation":2,"operationId":"pause","execution":"EXECUTION_INTENT_PAUSED"}' | orrery delivery control
+```
+
+The first read lists open Designs. Naming a Design retrieves its record even after closure.
+Use `part` to read the index, agreement, work, observations, findings, history or releases.
+For `diff` give the Candidate ID. A positive `afterVersion` waits for a later committed version.
+The owner can resume authorized work with `EXECUTION_INTENT_ACTIVE`, or end the mandate with
+`EXECUTION_INTENT_WITHDRAWN`. A pause prevents new discretionary work. Use `stop` with an execution ID
+to stop a running step. Withdrawal leaves confirmed external effects in place.
+
+A control can instead set `replaceEngineer` to a Change ID, `retry` to an interrupted execution ID,
+or `signal` to an object with the requested `event` and an explanatory `detail`. Repeat the same
+operation ID and request to recover a lost response. A different decision needs a new ID. Inspect
+uncertain publication attempts before requesting recovery. Installation compares the actual executable
+with the accepted Git blob before replacing anything.
+
+[Role tools](../engine-protocol.md#delivery-tools) operate on the same record. A return reports the
+author's conclusion. Check exit codes, Findings, verdicts and publication effects remain separately
+inspectable. Released records publication. Delivered records the Director's judgment and closes the
+mandate. Later regressions require a new commission.
