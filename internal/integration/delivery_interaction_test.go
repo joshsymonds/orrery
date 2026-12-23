@@ -91,14 +91,13 @@ func TestDeliveryInteractionReviewerAnswer(t *testing.T) {
 	r.act(t, "ask", "ask", fields{"event": "quoted", "detail": "Should quoted numbers be preserved?"})
 	d := p.next(t, "Director", "question")
 	r.finish(t, "inconclusive", "Need Director answer about quotes")
-	p.returned(t, r.Session)
-	e := p.next(t, "Engineer", "inconclusive")
-	e.finish(t, "ready", "Unchanged pending clarification")
-	p.returned(t, e.Session)
+	if waiting := p.returned(t, r.Session); len(waiting.Invocations) != 4 {
+		t.Fatalf("unexpected launch while waiting for the Director: %s", waiting.Invocations[4].Cause)
+	}
 	d.act(t, "reply", "answer", fields{"event": "quoted", "detail": "No"})
 	d.finish(t, "done", "Clarified")
 	s := p.returned(t, d.Session)
-	if s.Waits[0].Satisfied && len(s.Reviews) == 1 {
+	if !s.Waits[0].Satisfied || len(s.Reviews) != 2 || len(s.Invocations) != 5 || s.Invocations[4].Role != "Reviewer" {
 		t.Errorf(
 			"answered, reviews=%d, phase=%s; outstanding invocations=%d",
 			len(s.Reviews),

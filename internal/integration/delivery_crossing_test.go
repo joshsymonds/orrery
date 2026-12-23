@@ -284,10 +284,15 @@ func TestDeliveryCrossingAmendedCommand(t *testing.T) {
 	}
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Candidates[0].Checks) > 0 })
 	for _, o := range s.Observations {
-		if o.Id == "check/fixed/0" && o.Argv[2] != "./check" {
+		if o.Id != "check/fixed/0" {
+			continue
+		}
+		if len(o.Argv) != 3 || o.Argv[2] != "./check" || o.Generation != 1 {
 			t.Errorf("wrong command on interrupted check: %s", o)
 		}
+		return
 	}
+	t.Fatal("no outcome for original check")
 }
 
 func TestDeliveryCrossingContributor(t *testing.T) {
