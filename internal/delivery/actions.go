@@ -285,8 +285,11 @@ func (c *Controller) observation(
 		Truncated: r.Truncated,
 		Redacted:  r.Redacted,
 	}
+	var previous string
 	for _, arg := range argv {
-		clean := capture.Sanitize(arg)
+		clean := capture.Argument(previous, arg)
+		previous = arg
+		o.Truncated = o.Truncated || clean.Truncated
 		o.Argv = append(o.Argv, clean.Text)
 		o.Redacted = o.Redacted || clean.Redacted
 	}

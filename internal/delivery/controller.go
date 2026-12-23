@@ -195,14 +195,20 @@ func (c *Controller) write(
 				"operation identity reused with different input; choose another operation ID",
 			)
 		}
-		if err = proto.Unmarshal(receipt.Response, out); err != nil {
-			return fmt.Errorf("recover operation: %w", err)
+		// Every completed response carries at least a version or identity.
+		// An intent saved before an effect has only its fingerprint. Recheck
+		// authority and inspect the destination on an identical retry.
+		if len(receipt.Response) > 0 {
+			if err = proto.Unmarshal(receipt.Response, out); err != nil {
+				return fmt.Errorf("recover operation: %w", err)
+			}
+			return nil
 		}
-		return nil
 	}
 	if s.closed() {
 		return stale("mandate ended; start a new Design")
 	}
+	s.record.Operations[op] = &v1.OperationReceipt{Fingerprint: key}
 	if failure := apply(s); failure != nil {
 		return failure
 	}

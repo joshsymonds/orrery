@@ -83,3 +83,13 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   Candidate link, reset commissioned revision. Both J7 tests and focused controller lint passed.
   Investigations of holder adoption timing and staging file conflicts in separate worktrees.
   Broad gates, additional adverse coverage and independent reviews still outstanding.
+- 31179beb9 just preflight dc7b904ef and just check-changed dc7b904ef passed on gnomon
+  (96 packages checked, none above twice baseline). 6626d2629 red on missing second Release
+  evidence, assess unknown, retry refused for inconclusive Review and a repeated event handled
+  from a stale signal. add0c5004 addressed these. The new J6/J9 both stopped during daemon drain.
+  SIGQUIT of private test processes showed delivery.Close waiting for fleet callWrite of a
+  prompt whose session had not detached yet. Split cancellation and drain. Focused J6 and J9
+  passed, as did the new J4 and J2IndependentReleases. just check at add0c5004 stopped on goconst
+  explanation. Fixed. ce8f9727f red on changed operation after rolled-back receipt and separate
+  token flag. Reserved the request fingerprint with intent. Focused delivery, capture and
+  stepmcp tests and lint pass.

@@ -82,3 +82,16 @@ func ends(head, tail string) string {
 	}
 	return head + omitted + tail
 }
+
+// Argument applies the same credential rules to a flag and its separate
+// value as to a single command line. Mask the whole value even if it
+// contains spaces. Other arguments retain their original boundaries.
+func Argument(previous, value string) Result {
+	if strings.HasPrefix(previous, "-") {
+		pair := previous + " " + value
+		if flagSecret.MatchString(pair) || userSecret.MatchString(pair) {
+			return Result{Text: masked, Redacted: true}
+		}
+	}
+	return Sanitize(value)
+}

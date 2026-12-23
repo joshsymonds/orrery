@@ -18,6 +18,7 @@ const (
 // deliveryRequired returns the fields each Delivery message must carry to mean anything, by message and JSON name. The
 // controller judges the rest.
 func deliveryRequired() map[protoreflect.Name][]string {
+	const explanation = "explanation"
 	return map[protoreflect.Name][]string{
 		"ActRequest":     {"operationId", "designId", "generation"},
 		"InspectRequest": {"designId", "part"},
@@ -27,9 +28,9 @@ func deliveryRequired() map[protoreflect.Name][]string {
 		"Subject":        {"kind", "id"},
 		"Evidence":       {"text"},
 		"Signal":         {"event"},
-		"Disposition":    {"finding", "explanation"},
-		"Fulfillment":    {"explanation"},
-		"Assessment":     {"assignment", "explanation"},
+		"Disposition":    {"finding", explanation},
+		"Fulfillment":    {explanation},
+		"Assessment":     {"assignment", explanation},
 		"Correction":     {"change", "finding"},
 		"Capture":        {"argv"},
 	}
