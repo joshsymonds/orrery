@@ -288,3 +288,57 @@ func TestContinuationUsesDurableAuthority(t *testing.T) {
 		t.Fatal("Delivered did not prevent continuation")
 	}
 }
+
+func TestDecisionWakesOnlyItsDesign(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private")
+	storetest.Seed(t, file)
+	option, counter := storetest.Counting()
+	db, err := store.Open(t.Context(), file, option)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	}()
+	c := New(db, nil, dir, "local", slog.Default(), nil)
+	for _, id := range []string{"a", "b"} {
+		s, e := c.load(t.Context(), id)
+		if e != nil {
+			t.Fatal(e)
+		}
+		s.Agreements = []*v1.AgreeRequest{{DesignId: id}}
+		s.Execution = paused
+		if e = c.save(t.Context(), s); e != nil {
+			t.Fatal(e)
+		}
+	}
+	drain := func() {
+		select {
+		case <-c.wake:
+		default:
+			t.Fatal("no wake")
+		}
+		if e := c.drain(t.Context()); e != nil {
+			t.Fatal(e)
+		}
+		c.Wait()
+	}
+	drain()
+	s, err := c.load(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := counter.Reads("GetDelivery")
+	for range 3 {
+		if err = c.save(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drain()
+	if got := counter.Reads("GetDelivery") - n; got != 1 {
+		t.Fatalf("one Design changed, read %d", got)
+	}
+}

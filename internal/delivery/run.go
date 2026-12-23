@@ -44,7 +44,7 @@ func (c *Controller) Start(parent context.Context) {
 				retry = nil
 				c.Wake()
 			case <-c.wake:
-				if err := c.scan(ctx); err != nil && ctx.Err() == nil {
+				if err := c.drain(ctx); err != nil && ctx.Err() == nil {
 					c.recoverLater(ctx, "", err)
 				}
 			}
@@ -505,3 +505,5 @@ func (c *Controller) cleanup(ctx context.Context, repo, dir string) {
 		c.log.InfoContext(ctx, "kept delivery worktree", "directory", dir, "reason", err)
 	}
 }
+
+func (c *Controller) drain(ctx context.Context) error { return c.scan(ctx) }
