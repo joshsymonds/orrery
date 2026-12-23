@@ -51,6 +51,7 @@ export function Starter({
   const prefix = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLowerCase().startsWith(query);
   const options = editing && available ? folders(chosen).filter(path => path.toLowerCase().includes(query))
     .sort((a, b) => Number(prefix(b)) - Number(prefix(a))) : [];
+  const highlight = active < 0 && !directory.startsWith("/") ? 0 : active;
   const choose = (path: string) => {
     setDirectory(path);
     setEditing(false);
@@ -93,42 +94,57 @@ export function Starter({
               {!available && <option disabled value={chosen}>{chosen ? chosen + " (offline)" : "No live machines"}</option>}
               {machines.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
+            <Icon name="chevronDown" />
           </span>
         </label>
         <div class="form-row">
           <span class="t-label">Directory</span>
           <div class="field">
+            <Icon name="search" />
             <input ref={input} role="combobox" aria-label="Folder" aria-autocomplete="list"
               aria-expanded={options.length > 0} aria-controls={list}
-              aria-activedescendant={options[active] ? list + "-" + active : undefined}
+              aria-activedescendant={options[highlight] ? list + "-" + highlight : undefined}
               value={directory} disabled={starting} autoComplete="off" spellcheck={false}
               placeholder="Search folders or enter an absolute path"
               onFocus={() => { setEditing(true); setActive(-1); }}
-              onBlur={() => setEditing(false)}
+              onClick={() => setEditing(true)} onBlur={() => setEditing(false)}
               onInput={event => { setEditing(true); setDirectory(event.currentTarget.value); setActive(-1); }}
               onKeyDown={event => {
                 if (event.isComposing) return;
                 if (options.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                   event.preventDefault();
-                  const next = event.key === "ArrowDown" ? (active + 1) % options.length :
-                    active <= 0 ? options.length - 1 : active - 1;
+                  const next = event.key === "ArrowDown" ? (highlight + 1) % options.length :
+                    highlight <= 0 ? options.length - 1 : highlight - 1;
                   setActive(next);
                   document.getElementById(list + "-" + next)?.scrollIntoView?.({ block: "nearest" });
+                } else if (event.key === "Escape" && options.length) {
+                  event.stopPropagation();
+                  setEditing(false);
                 } else if (event.key === "Enter") {
                   event.preventDefault();
                   const path = options[active] ?? (directory.startsWith("/") ? directory : options[0]);
                   if (path) choose(path);
                 }
               }} />
+            {directory && <button class="starter-clear" type="button" disabled={starting} aria-label="Clear directory"
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => { setDirectory(""); setEditing(true); setActive(-1); input.current?.focus(); }}>
+              <Icon name="close" />
+            </button>}
           </div>
           {options.length > 0 && (
             <div id={list} class="starter-list" role="listbox" aria-label="Directories">
               {options.map((path, i) => (
-                <button key={path} type="button" role="option" id={list + "-" + i} aria-selected={i === active}
-                  class={i === active ? "pick-row cur" : "pick-row"} tabIndex={-1}
+                <button key={path} type="button" role="option" id={list + "-" + i} aria-selected={i === highlight} title={path} aria-label={path}
+                  class={i === highlight ? "pick-row cur" : "pick-row"} tabIndex={-1}
+                  onPointerMove={event => { if (event.pointerType === "mouse") setActive(i); }}
                   onMouseDown={event => event.preventDefault()} onClick={() => choose(path)}>
-                  <span class="t">{path.slice(path.lastIndexOf("/") + 1)}</span>
-                  <span class="n">{path}</span>
+                  <Icon name="folder" />
+                  <span class="folder-copy">
+                    <strong>{path.slice(path.lastIndexOf("/") + 1) || "/"}</strong>
+                    <span>{path.slice(0, path.lastIndexOf("/") + 1)}</span>
+                  </span>
+                  <svg class="return" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v10H4m5-5-5 5 5 5" /></svg>
                 </button>
               ))}
             </div>
@@ -139,7 +155,7 @@ export function Starter({
         </div>
         <label class="form-row">
           <span class="t-label">First prompt</span>
-          <textarea class="field area" aria-label="Prompt" rows={3} ref={message} value={prompt}
+          <textarea class="field area" aria-label="Prompt" placeholder="What would you like to work on?" rows={3} ref={message} value={prompt}
             disabled={starting} onInput={event => setPrompt(event.currentTarget.value)}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
@@ -161,6 +177,7 @@ export function Starter({
                 <option value="">Director default</option>
                 {harnesses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </select>
+              <Icon name="chevronDown" />
             </span>
           </label>
           <label class="form-row">
@@ -201,8 +218,8 @@ export function Starter({
       </section>
     </div>
   ) : (
-    <div class="scrim">
-      <section class="panel" role="dialog" aria-label="Start a session" onKeyDown={onKey}>
+    <div class="scrim starter-scrim">
+      <section class="panel starter-panel" role="dialog" aria-label="Start a session" onKeyDown={onKey}>
         <div class="head">
           <h2 class="t-title">Start a session</h2>
           <button type="button" aria-label="Close" title="Close  esc" onClick={onClose} disabled={starting}>

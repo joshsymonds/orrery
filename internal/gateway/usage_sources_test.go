@@ -176,3 +176,27 @@ func testSourceReset(t *testing.T) {
 	checkWindows(t, done.finish, "codex primary - codex-primary utilization=none reset=1800000072 status=",
 		"codex secondary - codex-secondary utilization=0 reset=none status=")
 }
+
+func TestPinnedAccountPing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status     int
+		body, want string
+	}{
+		{http.StatusOK, ledgerUsageAnswer, "active"},
+		{http.StatusUnauthorized, `{"error":{"type":"authentication_error","message":"OAuth token has expired. Please sign in again."}}`, "expired"},
+		{http.StatusUnauthorized, `{"error":{"type":"authentication_error","message":"Invalid bearer token"}}`, "rejected"},
+		{http.StatusTooManyRequests, `{"error":{"type":"rate_limit_error"}}`, "unknown"},
+		{http.StatusBadGateway, "", "unknown"},
+	} {
+		fake := newFakeAnthropic(t, ledgerAnswer(t, tc.status, nil, tc.body))
+		routes := &dirAcctStore{snapshot: dirAcctSnapshot(fake.url(), dirAcctDefaultID)}
+		recorder := &recordingLedger{}
+		gw := newDirLedgerGateway(t, routes, fake.url(), recorder)
+		gw.ServeHTTP(httptest.NewRecorder(), dirLedgerRequest(t, plainBody, "", dirAcctAcmeID))
+		_, done := requireOneStartAndFinish(t, recorder)
+		if got := done.finish.PingAccess; got != tc.want {
+			t.Errorf("HTTP %d ping = %q, want %q", tc.status, got, tc.want)
+		}
+	}
+}

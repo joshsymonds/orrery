@@ -17,7 +17,7 @@ import { type Account, AccountSchema } from "./gen/orrery/v1/accounts_pb";
 import { UsageReadingSchema } from "./gen/orrery/v1/usage_pb";
 import { noUsage, type UsageData } from "./usagedata";
 import { bandRows, spendTotals } from "./usagemodel";
-import { type UseCalls, type UseState, UsagePopover as Popover } from "./usagepopover";
+import { SpendFoot as Billing, type UseCalls, type UseState, UsagePopover as Popover } from "./usagepopover";
 
 const noop = () => undefined;
 
@@ -169,4 +169,8 @@ export const UsagePopover: Stories = {
       onClose={noop}
     />
   ),
+};
+
+export const SpendFoot: Stories = {
+  "seven-days": () => <Billing spend={spendTotals(usageSpend, registry)}/>,
 };

@@ -18,6 +18,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/storetest"
@@ -30,10 +31,11 @@ const accountsEngineTime int64 = 1_700_000_600
 // one store: Accounts and Routes are serve's clients, Engine is the engine's own client, and Store is the store behind
 // both.
 type accountsHarness struct {
-	Accounts orreryv1connect.AccountsClient
-	Routes   orreryv1connect.RoutesClient
-	Engine   enginev1connect.AccountsClient
-	Store    *store.Store
+	LedgerPath string
+	Accounts   orreryv1connect.AccountsClient
+	Routes     orreryv1connect.RoutesClient
+	Engine     enginev1connect.AccountsClient
+	Store      *store.Store
 }
 
 // newAccountsHarness opens a seeded store at a temporary path, closed when the test ends, with storetest.NoSync() and
@@ -74,7 +76,9 @@ func newAccountsHarness(t *testing.T, opts ...store.Option) accountsHarness {
 	})
 	engine := enginev1connect.NewAccountsClient(http.DefaultClient, "http://"+ln.Addr().String())
 
+	ledgerPath := filepath.Join(t.TempDir(), "ledger.db")
 	handler, err := server.New(server.Config{
+		Ledger:          ledger.NewReader(ledgerPath),
 		Logins:          []string{allowedLogin},
 		Tmux:            newTmuxClient(t),
 		Push:            newPushStore(t),
@@ -88,10 +92,11 @@ func newAccountsHarness(t *testing.T, opts ...store.Option) accountsHarness {
 	t.Cleanup(srv.Close)
 	httpClient := &http.Client{Transport: headerTransport{base: http.DefaultTransport, login: allowedLogin}}
 	return accountsHarness{
-		Accounts: orreryv1connect.NewAccountsClient(httpClient, srv.URL),
-		Routes:   orreryv1connect.NewRoutesClient(httpClient, srv.URL),
-		Engine:   engine,
-		Store:    st,
+		LedgerPath: ledgerPath,
+		Accounts:   orreryv1connect.NewAccountsClient(httpClient, srv.URL),
+		Routes:     orreryv1connect.NewRoutesClient(httpClient, srv.URL),
+		Engine:     engine,
+		Store:      st,
 	}
 }
 
@@ -162,5 +167,57 @@ func TestAccountsRoundTripThroughServe(t *testing.T) {
 	}
 	if listed = listAccountsOf(t, h); len(listed.GetAccounts()) != 0 {
 		t.Fatalf("List after remove answered %v, want no accounts", listed.GetAccounts())
+	}
+}
+
+func TestAccountsPingWithoutQuota(t *testing.T) {
+	t.Parallel()
+	h := newAccountsHarness(t)
+	ctx := t.Context()
+	added, err := h.Accounts.Add(ctx, connect.NewRequest(&orreryv1.AccountsAddRequest{
+		Name: "Ping", Provider: "anthropic", Plan: "Max", Token: "sk-ant-oat01-synthetic-ping",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.Msg.Account.GetId()
+	read := func() *orreryv1.Account {
+		for _, a := range listAccountsOf(t, h).GetAccounts() {
+			if a.GetId() == id {
+				return a
+			}
+		}
+		t.Fatal("account missing")
+		return nil
+	}
+	if read().LastPingAt != nil {
+		t.Fatal("invented a ping before any check")
+	}
+	l, err := ledger.Open(ctx, h.LedgerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	check := func(at int64, access string) {
+		source := ledger.Attribution{
+			Kind: ledger.SourceGateway, Seat: "test", StoredKind: ledger.StoredSubscription, StoredAccountID: id,
+		}
+		request, startErr := l.Start(ctx, ledger.Start{Account: id, Seat: "test", StartedAt: at, Source: source})
+		if startErr != nil {
+			t.Fatal(startErr)
+		}
+		if finishErr := l.Finish(ctx, request, ledger.Finish{CompletedAt: at, PingAccess: access}); finishErr != nil {
+			t.Fatal(finishErr)
+		}
+	}
+	check(200, "expired")
+	check(100, "active")
+	check(300, "")
+	if row := read(); row.GetLastPingAt() != 200 || row.GetAccessStatus() != "expired" {
+		t.Fatalf("last ping: %v", row)
+	}
+	check(400, "active")
+	if row := read(); row.GetLastPingAt() != 400 || row.GetAccessStatus() != "active" {
+		t.Fatalf("recovery: %v", row)
 	}
 }

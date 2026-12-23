@@ -35,6 +35,7 @@ type Start struct {
 // Finish is a request as it completes. A nil BilledCostNanoUSD or ListCostNanoUSD is an unknown cost. The four
 // ListXCostNanoUSD fields are the list cost by token kind, which sum to ListCostNanoUSD; a nil one is an unknown kind.
 type Finish struct {
+	PingAccess                string // Empty except for a check pinned to a stored subscription.
 	CompletedAt               int64
 	ResolvedModel             string
 	InputTokens               int64
@@ -130,6 +131,11 @@ func (l *Ledger) Finish(ctx context.Context, id int64, finish Finish) error {
 	}
 	if err = finishIn(ctx, tx, id, finish); err != nil {
 		return errors.Join(err, tx.Rollback())
+	}
+	if finish.PingAccess != "" {
+		if err = writePing(ctx, tx, id, finish); err != nil {
+			return errors.Join(err, tx.Rollback())
+		}
 	}
 	if err = requestUsageIn(ctx, tx, id, finish); err != nil {
 		return errors.Join(err, tx.Rollback())

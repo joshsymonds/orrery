@@ -71,6 +71,18 @@ func (a accountsServer) List(
 	if fillErr := a.fillFingerprints(ctx, accounts); fillErr != nil {
 		return nil, fillErr
 	}
+	if a.ledger != nil && len(accounts) > 0 {
+		// A missing or unreadable ping must not disable account management.
+		pings, pingErr := a.ledger.AccountPings(ctx)
+		if pingErr == nil {
+			for _, account := range accounts {
+				if ping, ok := pings[account.Id]; ok && !isBilled(account) {
+					account.LastPingAt = new(ping.At)
+					account.AccessStatus = ping.Access
+				}
+			}
+		}
+	}
 	groups := make([]*orreryv1.AccountGroup, 0, len(listing.Groups))
 	for _, group := range listing.Groups {
 		groups = append(groups, accountGroupMessage(group))

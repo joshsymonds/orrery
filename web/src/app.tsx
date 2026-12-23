@@ -122,7 +122,7 @@ import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
 import { buildTree, conversationTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree } from "./treefilter";
-import { UsageStrip, UsageDetail, usageGroups } from "./desktop/usage";
+import { UsageDetail, UsageStrip, usageGroups } from "./desktop/usage";
 import { snapshotView, UsageBand } from "./usageband";
 import type { UsageData } from "./usagedata";
 import { useUsage } from "./usageload";
@@ -1944,6 +1944,7 @@ function LiveApp({
   // usageOpen is whether the usage popover is open: the band's press opens it beside the band, and the collapsed rail's tile
   // opens it beside the rail. It shuts on Escape, on a press outside it, and when the accounts and routes page opens.
   const [usageOpen, setUsageOpen] = useState(false);
+  const [usageProvider, setUsageProvider] = useState<string>();
 
   // openAccounts opens the accounts and routes page, from the inbox foot's gear. The page takes the conversation's place, so an
   // open project page, contract or design card shuts, and so does the usage popover. It is a navigation.
@@ -1970,17 +1971,15 @@ function LiveApp({
   // usageSpend is the seven days' spend the band's line and the usage popover's foot total, or null until a Spend read
   // lands.
   const usageSpend = usage.spend === null ? null : spendTotals(usage.spend, usage.registry);
-  // defaultRead is the default account an Accounts.List read answered after a Use, with the usage that read was made against.
-  // The usage the page draws takes that default while it is still that usage, so the rows show the default a Use set, until
-  // the next read of the usage lands.
-  const [defaultRead, setDefaultRead] = useState<{ base: UsageData; defaultAccount: string } | null>(null);
-  // rereadDefault reads the accounts again once a Use has ended, and holds the default account it answers against the usage
-  // data the page shows, data. A read that fails holds nothing new: the page's next read reads the accounts again.
-  const rereadDefault = (data: UsageData) => {
-    void clients.accounts.list({}).then(
-      ({ defaultAccount }) => setDefaultRead({ base: data, defaultAccount }),
-      () => undefined,
-    );
+  // Show the confirmed listing after a write until the regular account reader catches up.
+  const [accountRead, setAccountRead] = useState<{base: UsageData["accounts"]; accounts: UsageData["accounts"]; defaultAccount:string}>();
+  const rereadAccounts = async () => {
+    try {
+      const {accounts, defaultAccount} = await clients.accounts.list({});
+      setAccountRead({base:usage.accounts,accounts,defaultAccount});
+    } catch {
+      setToast({kind:"usage",text:"Could not refresh accounts. Waiting for the next reading."});
+    }
   };
   // usageMade is a Use that set the default account: the toast says so, and the popover shuts.
   const usageMade = (account: string) => {
@@ -1988,7 +1987,7 @@ function LiveApp({
     setUsageOpen(false);
   };
   // A routing default changes the stored controls, never the provider's verified markers.
-  const stored = defaultRead?.base === usage ? { ...usage, defaultAccount: defaultRead.defaultAccount } : usage;
+  const stored = accountRead?.base === usage.accounts ? { ...usage, accounts:accountRead.accounts, defaultAccount:accountRead.defaultAccount } : usage;
   const usageRows = bandRows(stored, now);
   const legacyBand = usage.answered && usageRows.length > 0;
   // A failed refresh of an old server still has field-one meters. Before any
@@ -2005,15 +2004,16 @@ function LiveApp({
   const status = legacyUnavailable || quota?.mode === "Unavailable" ? "Usage unavailable"
     : groups.length ? "" : usage.failed ? "Usage unavailable" : usage.answered ? "No usage readings" : "Loading usage…";
   const readout = { groups, status, now, spend: usageSpend };
-  const usageDetail = usageOpen ? (
+  const selectedProvider = groups.find(group => group.provider === usageProvider)?.provider ??
+    groups.find(group => group.provider === "Claude")?.provider ?? groups[0]?.provider;
+  const usageDetail = usageOpen && !desktop ? (
     <UsagePopover
-      summary={desktop ? <UsageDetail {...readout} close={() => setUsageOpen(false)} /> : undefined}
       rows={usageRows}
       quota={quota}
       legacyUnavailable={legacyUnavailable}
       now={now}
       spend={usageSpend}
-      use={{ accounts: clients.accounts, onDone: usageMade, onRead: () => rereadDefault(usage) }}
+      use={{ accounts: clients.accounts, onDone: usageMade, onRead: () => void rereadAccounts() }}
       narrow={!desktop && !wide}
       onAccounts={openAccounts}
       onClose={() => setUsageOpen(false)}
@@ -3914,8 +3914,12 @@ function LiveApp({
   return (
     <main class="app">
       {desktop?.usageSlot && showStrip && createPortal(<>
-        <UsageStrip {...readout} open={usageOpen} toggle={() => setUsageOpen(value => !value)} />
-        {usageDetail}
+        <UsageStrip {...readout} open={usageOpen} selected={selectedProvider} toggle={provider => {
+          if (provider) setUsageProvider(provider);
+          setUsageOpen(!usageOpen || !!provider && provider !== selectedProvider);
+        }}/>
+        {usageOpen && <UsageDetail {...readout} selected={selectedProvider} select={setUsageProvider}
+          clients={clients} quota={quota} refresh={rereadAccounts} onAccounts={openAccounts} close={() => setUsageOpen(false)}/>}
       </>, desktop.usageSlot)}
       <div
         ref={panesRef}

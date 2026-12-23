@@ -13,7 +13,7 @@ function Opened({ project = false, sheet = false, empty = false, failed = false,
         if (failed) throw new Error("Inventory unavailable");
         if (loading) return new Promise<never>(() => {});
         return { hosts: [
-          {name: "halyard", reachable: true, folders: empty ? [] : ["/work/api", "/work/tools", "/work/site"]},
+          {name: "halyard", reachable: true, folders: empty ? [] : ["/work/api", "/home/user/api", "/work/tools", "/work/site", "/work/archive/previous-releases/experiments/desktop/alternative-session-picker-prototype", "/work/a-very-long-directory-name-that-should-wrap-onto-a-second-line-in-the-picker"]},
           {name: "dock", reachable: true, folders: ["/home/user/client", "/home/user/server"]},
         ] };
       },

@@ -42,7 +42,12 @@ type Account struct {
 	// The seat a billed account names; empty on a subscription account.
 	Seat string `protobuf:"bytes,8,opt,name=seat,proto3" json:"seat,omitempty"`
 	// The id of the group the account is in; empty when it is in none.
-	Group         string `protobuf:"bytes,9,opt,name=group,proto3" json:"group,omitempty"`
+	Group string `protobuf:"bytes,9,opt,name=group,proto3" json:"group,omitempty"`
+	// Last pinned subscription check seen by the gateway, in Unix seconds.
+	// Absent on older servers and accounts without a recorded check.
+	LastPingAt *int64 `protobuf:"varint,10,opt,name=last_ping_at,json=lastPingAt,proto3,oneof" json:"last_ping_at,omitempty"`
+	// Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+	AccessStatus  string `protobuf:"bytes,11,opt,name=access_status,json=accessStatus,proto3" json:"access_status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -136,6 +141,20 @@ func (x *Account) GetSeat() string {
 func (x *Account) GetGroup() string {
 	if x != nil {
 		return x.Group
+	}
+	return ""
+}
+
+func (x *Account) GetLastPingAt() int64 {
+	if x != nil && x.LastPingAt != nil {
+		return *x.LastPingAt
+	}
+	return 0
+}
+
+func (x *Account) GetAccessStatus() string {
+	if x != nil {
+		return x.AccessStatus
 	}
 	return ""
 }
@@ -2755,7 +2774,7 @@ var File_orrery_v1_accounts_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\n" +
-	"\x18orrery/v1/accounts.proto\x12\torrery.v1\"\xd7\x01\n" +
+	"\x18orrery/v1/accounts.proto\x12\torrery.v1\"\xb4\x02\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -2765,7 +2784,12 @@ const file_orrery_v1_accounts_proto_rawDesc = "" +
 	"\acreated\x18\x06 \x01(\x03R\acreated\x12\x12\n" +
 	"\x04kind\x18\a \x01(\tR\x04kind\x12\x12\n" +
 	"\x04seat\x18\b \x01(\tR\x04seat\x12\x14\n" +
-	"\x05group\x18\t \x01(\tR\x05group\"J\n" +
+	"\x05group\x18\t \x01(\tR\x05group\x12%\n" +
+	"\flast_ping_at\x18\n" +
+	" \x01(\x03H\x00R\n" +
+	"lastPingAt\x88\x01\x01\x12#\n" +
+	"\raccess_status\x18\v \x01(\tR\faccessStatusB\x0f\n" +
+	"\r_last_ping_at\"J\n" +
 	"\fAccountGroup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -3089,6 +3113,7 @@ func file_orrery_v1_accounts_proto_init() {
 	if File_orrery_v1_accounts_proto != nil {
 		return
 	}
+	file_orrery_v1_accounts_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

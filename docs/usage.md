@@ -230,6 +230,14 @@ While visible, the page recomputes ages and expiration on Unix second boundaries
 
 [`UsageAccounts`](../web/src/usageaccounts.test.tsx) in `just web-check` drives the shared ProtoJSON through the page reader with a fake clock and in-memory RPCs. It checks the projected rows and the actual band, rail and open detail, including offline reset equality, a held foreground read, recovery and withdrawals. Additional native-only observations exercise both providers with no stored accounts while a read is pending. These are consumer checks, not evidence of producer deployment.
 
+#### Desktop account controls and pings
+
+Each provider opens its own accounts in the desktop usage bar. A row can show both a provider's current login and Orrery's routing default. **Use** sets the default for unpinned directories after confirmation. Stored accounts without a reading remain manageable. **Add account** opens the Claude subscription form. Removing a default requires switching or explicitly clearing the default first. Directory pins still protect the accounts they name.
+
+The gateway records each completed, honored subscription pin in the same transaction as the request. Migration `00009_account_pings.sql` retains the latest check per stored account, ordered by completion second and request ID. The ledger stores only the classification alongside those identifiers and time. A successful response means active. A 401 authentication error explicitly reporting an expired token means expired. Other 401s mean rejected. Other results leave access unknown. Checks without quota headers count, including failures. Normal unpinned traffic, elapsed quota windows and failed attempts that never reach the gateway do not advance the ping.
+
+`Accounts.List` supplies `last_ping_at` and `access_status` on the corresponding stored subscription. An absent or older ledger, a failed lookup or no completed check leaves the time absent and access unknown. The panel shows the age and offers the local time on hover. These fields do not alter routing, quota observations or the probe schedule.
+
 ## 4. The account
 
 `requests.account` is the account the request ran on. The gateway decides that account as accounts.md, "How a request picks its account," does: the subscription account whose token the request sent, or the billed account whose seat it went through, or none. When the request ran on none, `Start.Account` is empty, and the row takes `Start.CallerAccount`, the caller's account uuid. The caller's uuid names no stored account. Readings and `limit_claim_models` key on the same value, so a request that ran on none belongs to its caller's account.

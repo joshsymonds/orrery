@@ -209,11 +209,15 @@ test("Starter completes on the selected machine and Enter sends one prompt witho
     assert.deepEqual([...hostSelect(container).options].map(option => option.value), reachable);
     await typeInto(folderBox(container), "API");
     await untilTurn(t.signal, () => optionsOf(container).length === 1, "controller folders");
-    assert.ok(optionsOf(container)[0].textContent?.includes(api.dir));
+    assert.equal(optionsOf(container)[0].getAttribute("aria-label"), api.dir);
+    assert.equal(optionsOf(container)[0].querySelector(".folder-copy strong")?.textContent, api.dir.split("/").pop());
+    assert.equal(optionsOf(container)[0].querySelector(".folder-copy span")?.textContent, "/work/");
     await chooseValue(hostSelect(container), web.host);
     await typeInto(folderBox(container), "we");
     assert.equal(optionsOf(container).length, 1);
-    assert.ok(optionsOf(container)[0].textContent?.includes(web.dir));
+    assert.equal(optionsOf(container)[0].getAttribute("aria-label"), web.dir);
+    assert.equal(optionsOf(container)[0].querySelector(".folder-copy strong")?.textContent, web.dir.split("/").pop());
+    assert.equal(optionsOf(container)[0].querySelector(".folder-copy span")?.textContent, "/work/");
     await pressKey(folderBox(container), "ArrowDown");
     await pressKey(folderBox(container), "Enter");
     assert.equal(folderBox(container).value, web.dir);

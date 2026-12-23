@@ -196,7 +196,6 @@ export function UsagePopover({
   use,
   initialUse,
   narrow = false,
-  summary,
   onAccounts,
   onClose,
 }: UsageTableInput & {
@@ -205,7 +204,6 @@ export function UsagePopover({
   use?: UseCalls;
   initialUse?: UseState;
   narrow?: boolean;
-  summary?: JSX.Element;
   onAccounts: () => void;
   onClose: () => void;
 }): JSX.Element {
@@ -233,7 +231,7 @@ export function UsagePopover({
   }, [onClose]);
 
   const view = snapshotView(quota);
-  const title = view || summary ? "Account usage" : "Claude accounts";
+  const title = view ? "Account usage" : "Claude accounts";
   const accounts = rows.map((row) => row.account);
 
   // Use belongs to the stored list, never a sample. Drop an open confirmation if its stored target
@@ -399,15 +397,14 @@ export function UsagePopover({
   }
   return (
     <div class={view ? "upop quota-pop" : "upop"} role="dialog" aria-label={title} ref={root} onClick={(event) => event.stopPropagation()}>
-      {summary}
-      {summary ? <details><summary>All accounts and billing</summary>{table}</details> : table}
+      {table}
     </div>
   );
 }
 
 // SpendFoot draws the popover's foot: the billed total over the seven days, a line for each seat that billed with its
 // amount, and the subscription traffic at list price.
-function SpendFoot({ spend }: { spend: SpendTotals }): JSX.Element {
+export function SpendFoot({ spend }: { spend: SpendTotals }): JSX.Element {
   return (
     <div class="up-foot">
       <FootLine label="billed, last 7 days" amount={spend.billed} />

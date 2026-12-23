@@ -181,4 +181,45 @@ public interface AccountOrBuilder extends
    */
   com.google.protobuf.ByteString
       getGroupBytes();
+
+  /**
+   * <pre>
+   * Last pinned subscription check seen by the gateway, in Unix seconds.
+   * Absent on older servers and accounts without a recorded check.
+   * </pre>
+   *
+   * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+   * @return Whether the lastPingAt field is set.
+   */
+  boolean hasLastPingAt();
+  /**
+   * <pre>
+   * Last pinned subscription check seen by the gateway, in Unix seconds.
+   * Absent on older servers and accounts without a recorded check.
+   * </pre>
+   *
+   * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+   * @return The lastPingAt.
+   */
+  long getLastPingAt();
+
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   * @return The accessStatus.
+   */
+  java.lang.String getAccessStatus();
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   * @return The bytes for accessStatus.
+   */
+  com.google.protobuf.ByteString
+      getAccessStatusBytes();
 }

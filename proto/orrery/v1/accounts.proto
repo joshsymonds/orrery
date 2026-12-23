@@ -106,6 +106,13 @@ message Account {
 
   // The id of the group the account is in; empty when it is in none.
   string group = 9;
+
+  // Last pinned subscription check seen by the gateway, in Unix seconds.
+  // Absent on older servers and accounts without a recorded check.
+  optional int64 last_ping_at = 10;
+
+  // Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+  string access_status = 11;
 }
 
 // AccountGroup is one group accounts sit in: a set its owner named, with a colour. The groups are listed in their order.

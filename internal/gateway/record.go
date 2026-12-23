@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/ledger"
@@ -23,8 +25,9 @@ const answerCaptureBytes = 16 << 20
 // ledgerRecord is one request's ledger row while the request is served: the id its Start returned, and the resolution
 // its Finish is priced from. The record is nil when its Start failed, and then nothing is finished.
 type ledgerRecord struct {
-	id  int64
-	res Resolution
+	ping bool
+	id   int64
+	res  Resolution
 }
 
 // placement is where one request is placed: the directory it resolves to, and the account that directory uses with the
@@ -90,7 +93,33 @@ func (g *Gateway) startRecord(
 		return nil
 	}
 
-	return &ledgerRecord{id: id, res: res}
+	return &ledgerRecord{id: id, res: res, ping: pin != "" && source.StoredKind == ledger.StoredSubscription}
+}
+
+// A quota reset, limit or transient failure says nothing about credential expiry.
+// Only keep the classification, even when an authentication error echoes sensitive text.
+func pingAccess(status int, body []byte) string {
+	if status >= http.StatusOK && status < http.StatusMultipleChoices {
+		return "active"
+	}
+	if status != http.StatusUnauthorized {
+		return "unknown"
+	}
+	var reply struct {
+		Error struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &reply) == nil && reply.Error.Type == errorTypeAuthentication {
+		message := strings.ToLower(reply.Error.Message)
+		if reply.Error.Code == "token_expired" || strings.Contains(message, "token has expired") ||
+			strings.Contains(message, "token expired") || strings.Contains(message, "expired token") {
+			return "expired"
+		}
+	}
+	return "rejected"
 }
 
 // sentAccount is the subscription account whose token a request is sent with, or the empty string when the request is
@@ -155,6 +184,9 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 		CacheWriteTokens:  summary.CacheWriteTokens,
 		BilledCostNanoUSD: BilledCost(rec.res.Seat, rec.res.Seat.AuthMode == llmroutes.AuthForward, summary),
 		Claims:            observedClaims(capture.Header(), capture.receivedAt),
+	}
+	if rec.ping {
+		finish.PingAccess = pingAccess(capture.status, capture.kept)
 	}
 	// A successful Codex call can end before the translator delivers its usage. Keep its list cost unknown,
 	// including when even the message_start carrying the resolved model is missing.

@@ -42,6 +42,7 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   "usage-rail-tile": { replacement: "Tile", epic: "F2" },
   // UsagePopover draws an account's windows beside the collapsed rail, where its usage tile opens it. Round 6 draws no usage
   // popover, and the inbox page stands nearest.
+  "spend-foot": { replacement: "inbox-home", epic: "F2" },
   "usage-popover": { replacement: "inbox-home", epic: "F2" },
   // AccountsPage draws the accounts and routes page at #/accounts, as App draws the pages at its addresses. The inbox page
   // stands for it.

@@ -27,7 +27,9 @@ public  final class Account extends
     kind_ = "";
     seat_ = "";
     group_ = "";
+    accessStatus_ = "";
   }
+  private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
   /**
@@ -604,6 +606,127 @@ public  final class Account extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     group_ = value.toStringUtf8();
+
+  }
+
+  public static final int LAST_PING_AT_FIELD_NUMBER = 10;
+  private long lastPingAt_;
+  /**
+   * <pre>
+   * Last pinned subscription check seen by the gateway, in Unix seconds.
+   * Absent on older servers and accounts without a recorded check.
+   * </pre>
+   *
+   * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+   * @return Whether the lastPingAt field is set.
+   */
+  @java.lang.Override
+  public boolean hasLastPingAt() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * Last pinned subscription check seen by the gateway, in Unix seconds.
+   * Absent on older servers and accounts without a recorded check.
+   * </pre>
+   *
+   * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+   * @return The lastPingAt.
+   */
+  @java.lang.Override
+  public long getLastPingAt() {
+    return lastPingAt_;
+  }
+  /**
+   * <pre>
+   * Last pinned subscription check seen by the gateway, in Unix seconds.
+   * Absent on older servers and accounts without a recorded check.
+   * </pre>
+   *
+   * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+   * @param value The lastPingAt to set.
+   */
+  private void setLastPingAt(long value) {
+    bitField0_ |= 0x00000001;
+    lastPingAt_ = value;
+  }
+  /**
+   * <pre>
+   * Last pinned subscription check seen by the gateway, in Unix seconds.
+   * Absent on older servers and accounts without a recorded check.
+   * </pre>
+   *
+   * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+   */
+  private void clearLastPingAt() {
+    bitField0_ = (bitField0_ & ~0x00000001);
+    lastPingAt_ = 0L;
+  }
+
+  public static final int ACCESS_STATUS_FIELD_NUMBER = 11;
+  private java.lang.String accessStatus_;
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   * @return The accessStatus.
+   */
+  @java.lang.Override
+  public java.lang.String getAccessStatus() {
+    return accessStatus_;
+  }
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   * @return The bytes for accessStatus.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getAccessStatusBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(accessStatus_);
+  }
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   * @param value The accessStatus to set.
+   */
+  private void setAccessStatus(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    accessStatus_ = value;
+  }
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   */
+  private void clearAccessStatus() {
+
+    accessStatus_ = getDefaultInstance().getAccessStatus();
+  }
+  /**
+   * <pre>
+   * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+   * </pre>
+   *
+   * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+   * @param value The bytes for accessStatus to set.
+   */
+  private void setAccessStatusBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    accessStatus_ = value.toStringUtf8();
 
   }
 
@@ -1305,6 +1428,131 @@ public  final class Account extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Last pinned subscription check seen by the gateway, in Unix seconds.
+     * Absent on older servers and accounts without a recorded check.
+     * </pre>
+     *
+     * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+     * @return Whether the lastPingAt field is set.
+     */
+    @java.lang.Override
+    public boolean hasLastPingAt() {
+      return instance.hasLastPingAt();
+    }
+    /**
+     * <pre>
+     * Last pinned subscription check seen by the gateway, in Unix seconds.
+     * Absent on older servers and accounts without a recorded check.
+     * </pre>
+     *
+     * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+     * @return The lastPingAt.
+     */
+    @java.lang.Override
+    public long getLastPingAt() {
+      return instance.getLastPingAt();
+    }
+    /**
+     * <pre>
+     * Last pinned subscription check seen by the gateway, in Unix seconds.
+     * Absent on older servers and accounts without a recorded check.
+     * </pre>
+     *
+     * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+     * @param value The lastPingAt to set.
+     * @return This builder for chaining.
+     */
+    public Builder setLastPingAt(long value) {
+      copyOnWrite();
+      instance.setLastPingAt(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Last pinned subscription check seen by the gateway, in Unix seconds.
+     * Absent on older servers and accounts without a recorded check.
+     * </pre>
+     *
+     * <code>optional int64 last_ping_at = 10 [json_name = "lastPingAt"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearLastPingAt() {
+      copyOnWrite();
+      instance.clearLastPingAt();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+     * </pre>
+     *
+     * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+     * @return The accessStatus.
+     */
+    @java.lang.Override
+    public java.lang.String getAccessStatus() {
+      return instance.getAccessStatus();
+    }
+    /**
+     * <pre>
+     * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+     * </pre>
+     *
+     * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+     * @return The bytes for accessStatus.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getAccessStatusBytes() {
+      return instance.getAccessStatusBytes();
+    }
+    /**
+     * <pre>
+     * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+     * </pre>
+     *
+     * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+     * @param value The accessStatus to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccessStatus(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setAccessStatus(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+     * </pre>
+     *
+     * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAccessStatus() {
+      copyOnWrite();
+      instance.clearAccessStatus();
+      return this;
+    }
+    /**
+     * <pre>
+     * Access at that check: active, expired, rejected, or unknown. Independent of quota resets.
+     * </pre>
+     *
+     * <code>string access_status = 11 [json_name = "accessStatus"];</code>
+     * @param value The bytes for accessStatus to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAccessStatusBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAccessStatusBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Account)
   }
   @java.lang.Override
@@ -1321,6 +1569,7 @@ public  final class Account extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "id_",
             "name_",
             "provider_",
@@ -1330,10 +1579,13 @@ public  final class Account extends
             "kind_",
             "seat_",
             "group_",
+            "lastPingAt_",
+            "accessStatus_",
           };
           java.lang.String info =
-              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0002\u0007\u0208\b\u0208\t\u0208";
+              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0002\u0007\u0208\b\u0208\t\u0208\n\u1002" +
+              "\u0000\u000b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

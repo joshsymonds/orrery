@@ -153,9 +153,13 @@ const scenario: Scenario = {
     if (metrics.join(" ") !== "7d32% Fable18% 5h31% 7d48%" ||
         await page.locator(".u-strip .u-clock").count() !== 2 ||
         !(await page.locator(".u-strip .u-clock").first().innerText()).includes("4d") ||
-        await page.locator(".u-detail .u-row").count() !== 4 ||
+        await page.locator(".u-detail .u-tabs button").count() !== 2 ||
+        await page.locator(".u-detail .u-record .u-metric[data-empty=false]").count() !== 2 ||
         (await button("Account usage").innerText()).includes("unavailable")) throw Error("Desktop usage meters");
     await shot("usage");
+    await page.locator('.u-tabs button[data-provider="Codex"]').click();
+    const codex = await page.locator(".u-detail .u-record .u-metric").allTextContents();
+    if (codex.join(" ") !== "5h31% 7d48%") throw Error("Codex account windows");
     await page.keyboard.press("Escape");
     await button("Window menu").click();
     await button("Show Inbox sidebar").click();
@@ -184,9 +188,29 @@ const scenario: Scenario = {
     await page.screenshot({ path:join(process.env.ARTIFACTS!, "retained-inbox.png") });
     await page.getByRole("tab", {name:/Inbox/}).click();
     // Start through the real form. The service publishes the new session after Control.Start answers.
-    await page.route("**/orrery.v1.Picker/Propose", route => route.fulfill({json:{proposals:[]}}));
+    const foldersRPC = "**/orrery.v1.Host/Status";
+    const projects = ["/work/orrery", "/archive/orrery", "/work/"+ "long-name-".repeat(12),
+      ...Array.from({length:12},(_,i) => "/work/project-"+i)];
+    await page.route(foldersRPC, route => route.fulfill({json:{
+      host:"capture", hosts:[{name:"capture",reachable:true,folders:projects}],
+    }}));
     await page.route("**/orrery.v1.Control/Start", route => route.fulfill({json:{id:"fresh"}}));
     await page.locator('.inbox-head:visible button[title="Start a session, or find one"]').click();
+    const results = page.locator(".starter-list");
+    await results.locator(".pick-row").last().waitFor({state:"attached"});
+    await page.evaluate(() => document.fonts.ready);
+    const separated = await results.evaluate(list => {
+      const options = [...list.querySelectorAll(".pick-row")];
+      return list.scrollHeight > list.clientHeight && options.every(option => {
+        const name = option.querySelector(".folder-copy strong")!.getBoundingClientRect();
+        const parent = option.querySelector(".folder-copy span")!.getBoundingClientRect();
+        const bounds = option.getBoundingClientRect();
+        return bounds.top <= name.top && name.bottom < parent.top && parent.bottom <= bounds.bottom;
+      });
+    });
+    if (!separated) throw Error("Directory names and paths must fit in their own scrolling rows");
+    await page.screenshot({path:join(process.env.ARTIFACTS!, "session-directories.png"), animations:"disabled"});
+    await page.unroute(foldersRPC);
     const prompt = page.getByLabel("Prompt", {exact:true});
     await prompt.fill("Check the new session layout");
     await prompt.press("Enter");
