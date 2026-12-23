@@ -601,12 +601,26 @@ type serveHold struct {
 	header http.Header
 }
 
-// serveSteps is an in-process orreryd Steps for the serve test. HoldStep records the id it is sent and the headers it
-// is sent with. The other methods are not reached by the test.
+// serveSteps is an in-process orreryd Steps for the serve test. StepStatus finds only the step known, and answers
+// not_found for any other id, as orreryd does. HoldStep records the id it is sent and the headers it is sent with. The
+// other methods are not reached by the test.
 type serveSteps struct {
 	enginev1connect.UnimplementedStepsHandler
 
-	held chan serveHold
+	known string
+	held  chan serveHold
+}
+
+// StepStatus implements enginev1connect.StepsHandler.
+func (f *serveSteps) StepStatus(
+	_ context.Context,
+	req *connect.Request[enginev1.StepStatusRequest],
+) (*connect.Response[enginev1.StepStatusResponse], error) {
+	id := req.Msg.GetId()
+	if id != f.known {
+		return nil, noStepError(id)
+	}
+	return connect.NewResponse(&enginev1.StepStatusResponse{Step: &enginev1.Step{Id: id}}), nil
 }
 
 // HoldStep implements enginev1connect.StepsHandler.
@@ -790,7 +804,7 @@ func serveStartLines(ctx context.Context, t *testing.T, opts globals, getenv fun
 // header, so orreryd takes it as the owner's.
 func TestServeForwardsStepHold(t *testing.T) {
 	t.Parallel()
-	fake := &serveSteps{held: make(chan serveHold, 1)}
+	fake := &serveSteps{known: "step-7", held: make(chan serveHold, 1)}
 	state := t.TempDir()
 	getenv := func(key string) string { return map[string]string{"XDG_STATE_HOME": state}[key] }
 	dbPath := serveStoreSeeded(t, getenv)
@@ -828,8 +842,8 @@ func TestServeForwardsStepHold(t *testing.T) {
 }
 
 // TestServeForwardsSessionControl runs serve through runServe with --socket naming a daemon socket whose session socket
-// serves a fake orreryd Engine. A phone's Control.Interrupt through the guard reaches that Engine with the session's id,
-// and answers with the texts the Engine returns.
+// serves a fake orreryd Engine and a Steps that holds no step of the session's id. A phone's Control.Interrupt through
+// the guard reaches that Engine with the session's id, and answers with the texts the Engine returns.
 func TestServeForwardsSessionControl(t *testing.T) {
 	t.Parallel()
 	fake := &serveEngine{interrupted: make(chan string, 1)}
@@ -839,6 +853,8 @@ func TestServeForwardsSessionControl(t *testing.T) {
 	daemon := serveSessionSocket(t, func(mux *http.ServeMux) {
 		path, handler := enginev1connect.NewEngineHandler(fake)
 		mux.Handle(path, handler)
+		stepsPath, steps := enginev1connect.NewStepsHandler(&serveSteps{known: "step-7"})
+		mux.Handle(stepsPath, steps)
 		mountServeDevices(mux, dbPath)
 	})
 	opts := globals{server: tmuxctl.Server{Name: "orrery-serve-test-unstarted"}, daemonSocket: daemon}
