@@ -193,8 +193,12 @@ func (m *Manager) stepSpawn(step StepSession) (spawnSpec, error) {
 			return spawnSpec{}, err
 		}
 	}
+	routing, err := roles.LoadRouting(m.getenv)
+	if err != nil {
+		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
+	}
 	current := role.Harness
-	role.Harness, role.Model, err = roles.RouteLaunch(m.getenv, current, role.Model)
+	role.Harness, role.Model, err = routing.Route(current, role.Model)
 	if err != nil {
 		return spawnSpec{}, fmt.Errorf("step routing: %w", err)
 	}

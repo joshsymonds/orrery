@@ -10,9 +10,14 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Routing is the controller's launch policy: the native model each registry name selects.
+// Routing is the controller's model registry and optional default for new conversations.
 type Routing struct {
-	Models map[string]string `toml:"models"`
+	Models       map[string]string `toml:"models"`
+	Conversation *struct {
+		Harness string `toml:"harness"`
+		Model   string `toml:"model"`
+		Effort  string `toml:"effort"`
+	} `toml:"conversation"`
 }
 
 // ReadRouting loads the optional policy beside the role definitions.
@@ -56,18 +61,14 @@ func (p Routing) Route(harness, model string) (string, string, error) {
 	return harness, model, nil
 }
 
-// RouteLaunch resolves a new step or session launch using the current registry.
-func RouteLaunch(getenv func(string) string, harness, model string) (string, string, error) {
+// LoadRouting reads the controller's current policy for one launch.
+func LoadRouting(getenv func(string) string) (Routing, error) {
 	if getenv("XDG_CONFIG_HOME") == "" && getenv("HOME") == "" {
-		return harness, model, nil
+		return Routing{}, nil
 	}
 	path, err := Path(getenv)
 	if err != nil {
-		return "", "", err
+		return Routing{}, err
 	}
-	policy, err := ReadRouting(path)
-	if err != nil {
-		return "", "", err
-	}
-	return policy.Route(harness, model)
+	return ReadRouting(path)
 }

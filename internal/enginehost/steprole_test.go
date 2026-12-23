@@ -528,7 +528,12 @@ func TestControllerChatGPTRouting(t *testing.T) {
 	rig := newStepRoleRig(t, nil)
 	rig.writeRoles(t, reviewerRole("File check."))
 	route := filepath.Join(rig.home, ".config", "orrery", "routing.toml")
-	if err := os.WriteFile(route, []byte("[models]\n\"chatgpt/test\"=\"gpt-native\""), 0600); err != nil {
+	if err := os.WriteFile(route, []byte(`[conversation]
+harness = "codex"
+model = "gpt-6.3-astra"
+effort = "high"
+[models]
+"chatgpt/test" = "gpt-native"`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	step := StepSession{

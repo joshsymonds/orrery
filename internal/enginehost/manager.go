@@ -569,7 +569,7 @@ func (m *Manager) Reach(ctx context.Context, id string) (SessionReach, error) {
 }
 
 // StartRequest is what Start needs: the directory the session runs in, its first prompt, and the model alias it runs.
-// An empty Model takes the harness default. An empty ID mints a session id; a non-empty ID is the id the session takes.
+// An empty Harness and Model select the controller's conversation default. An empty ID mints a session id.
 // Client is the X-Orrery-Client of the request, stored with the first prompt; empty when none was sent. Host is the orrery
 // name of the host the session runs on: empty or the controller's own name runs it on the controller, and a name in
 // Config.Hosts runs it there (see resolveHost).
@@ -3122,18 +3122,33 @@ const activityHint = "When you already give a progress update before a group of 
 // sessionSpawn selects the harness and model of a new session through the user's provider routing. A bridged harness, or
 // a named harness with no model, keeps its own default.
 func (m *Manager) sessionSpawn(harness, model string) (spawnSpec, error) {
+	var routing roles.Routing
 	if !roles.Bridged(harness) && (harness == "" || model != "") {
 		var err error
-		harness, model, err = roles.RouteLaunch(m.getenv, harness, model)
+		routing, err = roles.LoadRouting(m.getenv)
 		if err != nil {
 			return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 		}
+	}
+	var effort string
+	if c := routing.Conversation; harness == "" && model == "" && c != nil {
+		if err := roles.CheckHarness(c.Harness); err != nil {
+			return spawnSpec{}, fmt.Errorf("routing.toml conversation: %w", err)
+		}
+		harness, model, effort = c.Harness, c.Model, c.Effort
+	}
+	harness, model, routeErr := routing.Route(harness, model)
+	if routeErr != nil {
+		return spawnSpec{}, fmt.Errorf("session routing: %w", routeErr)
+	}
+	if err := checkModel(model); err != nil {
+		return spawnSpec{}, fmt.Errorf("session routing: %w", err)
 	}
 	harness = cmp.Or(harness, roles.HarnessClaude)
 	if err := roles.CheckHarness(harness); err != nil {
 		return spawnSpec{}, fmt.Errorf("session: %w", err)
 	}
-	return spawnSpec{harness: harness, model: model, appendSystemPrompt: activityHint}, nil
+	return spawnSpec{harness: harness, model: model, effort: effort, appendSystemPrompt: activityHint}, nil
 }
 
 // getenv returns the value of name in the environment sessions start with (see Config.Environ), or "" when it has none.

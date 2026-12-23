@@ -3,6 +3,8 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
@@ -67,6 +69,71 @@ func TestSessionHarnessSelection(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestConversationDefault(t *testing.T) {
+	t.Parallel()
+	config := t.TempDir()
+	dir := filepath.Join(config, "orrery")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(policy string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "routing.toml"), []byte(policy), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`[conversation]
+harness = "codex"
+model = "gpt-6.3-astra"
+effort = "high"
+[models]
+"chatgpt/astra" = "gpt-6.3-astra"`)
+	host := &selectionHost{}
+	m := newLaunchManager(t, launchEnviron(t, config), newReplySink(), "a", map[string]holderhost.Host{"b": host})
+	// The web starter's Default and empty model must reach the host as a native launch.
+	start := StartRequest{Dir: t.TempDir(), Prompt: "start", Host: "b"}
+	id, err := m.Start(t.Context(), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := host.spec; got.Harness != "codex" || got.Model != "gpt-6.3-astra" || got.Effort != "high" ||
+		got.AppendSystemPrompt != activityHint {
+		t.Fatalf("default launch = %+v", got)
+	}
+	row, err := m.engineRow(t.Context(), id)
+	if err != nil || row.Harness != "codex" || row.Model != "gpt-6.3-astra" || row.Effort != "high" {
+		t.Fatalf("stored default = %q %q %q, %v", row.Harness, row.Model, row.Effort, err)
+	}
+	for _, tc := range []struct{ harness, model, wantHarness, wantModel string }{
+		{"claude", "", "claude", ""},
+		{"codex", "", "codex", ""},
+		{"muse", "", "muse", ""},
+		{"antigravity", "gpt-other", "antigravity", "gpt-other"},
+		{"", "sonnet", "claude", "sonnet"},
+		{"", "gpt-other", "codex", "gpt-other"},
+	} {
+		sp, routeErr := m.sessionSpawn(tc.harness, tc.model)
+		if routeErr != nil || sp.harness != tc.wantHarness || sp.model != tc.wantModel || sp.effort != "" {
+			t.Errorf("override %q/%q = %+v, %v", tc.harness, tc.model, sp, routeErr)
+		}
+	}
+	write("[conversation]\nharness = 'claude'\nmodel = 'sonnet'\neffort = 'medium'")
+	sp, err := m.sessionSpawn("", "")
+	if err != nil || sp.harness != "claude" || sp.model != "sonnet" || sp.effort != "medium" {
+		t.Fatalf("reloaded default = %+v, %v", sp, err)
+	}
+	sp, err = m.readoptSpec(t.Context(), row)
+	if err != nil || sp.harness != row.Harness || sp.model != row.Model || sp.effort != row.Effort {
+		t.Fatalf("readoption changed saved selection: %+v, %v", sp, err)
+	}
+	for _, bad := range []string{"harness='typo'", "model='sonnet'", "harness='codex'\nmodel='--oops'", "harness='codex'\neffrot='high'"} {
+		write("[conversation]\n" + bad)
+		if _, startErr := m.Start(t.Context(), start); startErr == nil {
+			t.Errorf("accepted invalid conversation default: %s", bad)
+		}
 	}
 }
 
