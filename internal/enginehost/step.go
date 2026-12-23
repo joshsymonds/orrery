@@ -456,19 +456,16 @@ func (s *Steps) refuseStart(
 
 // bindHaiku returns the caller a step whose folder is folder makes its purpose call with. The stamp in effect for
 // folder, found from the HOME entry of the Steps' environ, which must be an absolute path, sets the env of each call's
-// --settings. folder is on host, the step's host, so the stamp is read through host's files. With no stamp, the caller
-// is the Steps' Haiku as it is.
-func (s *Steps) bindHaiku(ctx context.Context, host hostexec.Files, folder string) (haikuCaller, error) {
+// --settings. folder is on host, the step's host, so the stamp is read through host's files. With no stamp, the
+// caller's calls run as the Steps' Haiku's do.
+func (s *Steps) bindHaiku(ctx context.Context, host hostexec.Files, folder string) (haikuBound, error) {
 	home, err := holderhost.StampHome(s.environ)
 	if err != nil {
-		return nil, fmt.Errorf("find step stamp: %w", err)
+		return haikuBound{}, fmt.Errorf("find step stamp: %w", err)
 	}
 	found, err := stamp.Find(ctx, host, home, folder)
 	if err != nil {
-		return nil, fmt.Errorf("find step stamp: %w", err)
-	}
-	if found.Folder == "" {
-		return s.haiku, nil
+		return haikuBound{}, fmt.Errorf("find step stamp: %w", err)
 	}
 	return s.haiku.withEnv(found.Env), nil
 }

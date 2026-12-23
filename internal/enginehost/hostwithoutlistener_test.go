@@ -415,14 +415,3 @@ func hwlGitAndFiles(t *testing.T) {
 	rig.hwlRoundTrips(t, before, "the git and file reads")
 	rig.hwlDialed(t)
 }
-
-// hwlStartHolder starts a session on hwlHost that stays alive, and returns its id.
-func (r hwlRig) hwlStartHolder(t *testing.T) string {
-	t.Helper()
-	id, dir := r.hwlStep(t, "hi")
-	waitHistory(t, engineOf(r.m), r.path, id, "the first reply block", func(h store.EngineHistory) bool {
-		return hasBlock(t, h, "fake reply 1")
-	})
-	fakePID(t, dir)
-	return id
-}

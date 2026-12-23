@@ -90,7 +90,7 @@ func resumePromptsLogged(t *testing.T, dir string) int {
 // same write as the cleared limit closes the step's due row.
 func TestStepsAutoResumeSendsDerivedPromptAndClosesDueRow(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -142,7 +142,7 @@ func TestStepsAutoResumeSendsDerivedPromptAndClosesDueRow(t *testing.T) {
 // nothing and respawns nothing. It clears the limit and closes the due row.
 func TestStepsAutoResumeWithStoredPromptSendsNothingAndClearsLimit(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -194,7 +194,7 @@ func TestStepsAutoResumeWithStoredPromptSendsNothingAndClearsLimit(t *testing.T)
 // step's limit returns ErrStepNotLimited, sends nothing, and leaves the step limited with its due row still due.
 func TestStepsAutoResumeOfOtherResetRefusesNothingSent(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -230,7 +230,7 @@ func TestStepsAutoResumeOfOtherResetRefusesNothingSent(t *testing.T) {
 // limit holds returns ErrStepNotLimited.
 func TestStepsAutoResumeOfStepNotLimitedRefuses(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "STEPDONE")
@@ -250,7 +250,7 @@ func TestStepsAutoResumeOfStepNotLimitedRefuses(t *testing.T) {
 // without a PromptID, and its clear-limit write closes the step's due row.
 func TestStepsResumeClosesDueRowAndSendsUnkeyedPrompt(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")

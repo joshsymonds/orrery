@@ -180,7 +180,7 @@ func TestDuePassWaitsForTheResetAFreshRejectedReadingNames(t *testing.T) {
 // account usable, under a resume prompt sent once. The resume closes the row.
 func TestDuePassResumesAStepLimitedWithNoResetThroughItsProbeRow(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMITNORESET")

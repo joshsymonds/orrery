@@ -89,13 +89,9 @@ func TestStepStampIsReadOnTheStepsHost(t *testing.T) {
 	host := stepStampHostFiles{root: root}
 	s := &Steps{haiku: NewHaiku(HaikuConfig{}), environ: []string{"HOME=" + stepStampRemoteHome}}
 
-	caller, err := s.bindHaiku(t.Context(), host, stepStampRemoteHome+"/stamped/repo")
+	bound, err := s.bindHaiku(t.Context(), host, stepStampRemoteHome+"/stamped/repo")
 	if err != nil {
 		t.Fatalf("bindHaiku on the step's host: %v", err)
-	}
-	bound, ok := caller.(haikuBound)
-	if !ok {
-		t.Fatalf("haiku = %T, want the caller bound to the host folder's stamp", caller)
 	}
 	if bound.env["ORRERY_STAMP_MARK"] != "kept" {
 		t.Errorf("bound env = %v, want the stamp's env read from the step's host", bound.env)

@@ -92,7 +92,7 @@ func addDueStep(t *testing.T, st *store.Store, id string, resets time.Time) {
 // one pass, and a pass 59 s past the reset resumes nothing.
 func TestDuePassResumesPastDueStepOnceAtResetPlusGrace(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -152,7 +152,7 @@ func TestDuePassResumesPastDueStepOnceAtResetPlusGrace(t *testing.T) {
 // while orreryd was down, and logs no error.
 func TestDuePassResumesPastDueStepAfterRestart(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")

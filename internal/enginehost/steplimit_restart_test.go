@@ -56,7 +56,7 @@ func requireNoLoggedError(t *testing.T, logs *bytes.Buffer) {
 // the kind and reset its limit was stored with, and no fake claude runs after the restart.
 func TestStepLimitHoldsStepAcrossRestart(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -96,7 +96,7 @@ func TestStepLimitHoldsStepAcrossRestart(t *testing.T) {
 // with Resume, which respawns its process with --resume in its claude session, and the resumed turn ends the step done.
 func TestStepLimitResumedAfterRestartRespawnsWithResume(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -134,7 +134,7 @@ func TestStepLimitResumedAfterRestartRespawnsWithResume(t *testing.T) {
 // stopped and logs no error, since the step's process was released and there is no session to stop.
 func TestStepsStopOfLimitedStepEndsStoppedWithoutSessionStop(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	var logs bytes.Buffer
 	steps := loggedRigSteps(t, rig, &logs)
 	repo := stepGitTestRepo(t)
@@ -165,7 +165,7 @@ func TestStepsStopOfLimitedStepEndsStoppedWithoutSessionStop(t *testing.T) {
 // stopped and logs no error.
 func TestStepsStopOfLimitedStepAfterRestartEndsStopped(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -194,7 +194,7 @@ func TestStepsStopOfLimitedStepAfterRestartEndsStopped(t *testing.T) {
 // and logs no error, since its process was released and no session is left to stop.
 func TestStepsStopOfLimitedRowWithoutLoopEndsStopped(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")

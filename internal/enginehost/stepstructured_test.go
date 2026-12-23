@@ -124,7 +124,7 @@ func TestStructuredOutputMissingFromInitEndsStepFailed(t *testing.T) {
 // StructuredOutput: the step runs as before, its return is the value the fake claude returns, and it ends done.
 func TestStructuredOutputInInitReturnsValueAndEndsDone(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	start := stepStartReadOnly(repo, revision)

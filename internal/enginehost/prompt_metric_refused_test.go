@@ -58,7 +58,7 @@ func TestPromptMetricRefusedStepCountsItsRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDaemon: %v", err)
 	}
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	rig.steps.metrics = daemon
 	row := awaitRefusedEnd(t, rig, rig.steps, startRefusedStep(t, rig.steps, refusedPrompt("REFUSED")))
 	if row.End != stepLoopEndFailed || row.Fault != store.StepFaultPrompt {

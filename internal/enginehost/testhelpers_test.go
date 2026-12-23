@@ -3,8 +3,6 @@ package enginehost
 import (
 	"errors"
 	"fmt"
-	"os"
-	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -26,31 +24,6 @@ func (r fleetReacher) Reach() (bool, <-chan struct{}) {
 // Heard returns when the host was last heard from, as the fleet's Keeper reads it.
 func (r fleetReacher) Heard() time.Time {
 	return r.keeper.Heard(r.host)
-}
-
-// gateShortStateDir returns a gateShortRoot directory that is removed when the test ends.
-func gateShortStateDir(t *testing.T) string {
-	t.Helper()
-	root, err := gateShortRoot()
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	t.Cleanup(func() {
-		if rmErr := os.RemoveAll(root); rmErr != nil {
-			t.Errorf("remove %s: %v", root, rmErr)
-		}
-	})
-	return root
-}
-
-// gateShortRoot returns a fresh state directory short enough that a holder's socket path fits in sun_path, which
-// t.TempDir's long test-named paths can overflow. The caller removes it.
-func gateShortRoot() (string, error) {
-	root, err := os.MkdirTemp("", "step")
-	if err != nil {
-		return "", fmt.Errorf("create short root: %w", err)
-	}
-	return root, nil
 }
 
 // gateWaitPidExit blocks until the process pid has exited. Its pidfd turns readable when the process exits, and a

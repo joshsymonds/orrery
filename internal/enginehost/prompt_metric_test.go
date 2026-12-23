@@ -65,23 +65,23 @@ func promptBytesOf(t *testing.T, p *telemetry.Provider) []promptBytesSeries {
 	return out
 }
 
-// checkPromptBytes fails t unless the scrape of p holds exactly one series of promptBytesFamily labeled role and
-// section, and that series holds one prompt of bytes bytes.
-func checkPromptBytes(t *testing.T, p *telemetry.Provider, role, section string, bytes int) {
+// checkPromptBytes fails t unless the scrape of p holds exactly one series of promptBytesFamily labeled role with
+// an empty section, and that series holds one prompt of bytes bytes.
+func checkPromptBytes(t *testing.T, p *telemetry.Provider, role string, bytes int) {
 	t.Helper()
 	var found []promptBytesSeries
 	for _, series := range promptBytesOf(t, p) {
-		if series.role == role && series.section == section {
+		if series.role == role && series.section == "" {
 			found = append(found, series)
 		}
 	}
 	if len(found) != 1 {
-		t.Fatalf("%s{role=%q,section=%q} has %d series, want 1 (all series: %+v)",
-			promptBytesFamily, role, section, len(found), promptBytesOf(t, p))
+		t.Fatalf("%s{role=%q,section=\"\"} has %d series, want 1 (all series: %+v)",
+			promptBytesFamily, role, len(found), promptBytesOf(t, p))
 	}
 	if found[0].count != 1 || found[0].sum != float64(bytes) {
-		t.Fatalf("%s{role=%q,section=%q} count = %d sum = %v, want count 1 sum %d",
-			promptBytesFamily, role, section, found[0].count, found[0].sum, bytes)
+		t.Fatalf("%s{role=%q,section=\"\"} count = %d sum = %v, want count 1 sum %d",
+			promptBytesFamily, role, found[0].count, found[0].sum, bytes)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestPromptMetricStepStartObservesNoRoleOrSection(t *testing.T) {
 	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, prompt)); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	checkPromptBytes(t, provider, "", "", len(prompt))
+	checkPromptBytes(t, provider, "", len(prompt))
 }
 
 // TestPromptMetricContinueObservesRoleContinue hands a step its turn end and continues it. The continuation is
@@ -175,7 +175,7 @@ func TestPromptMetricContinueObservesRoleContinue(t *testing.T) {
 	if err := m.Continue(t.Context(), stepA, StepPrompt{Text: "again"}); err != nil {
 		t.Fatalf("Continue: %v", err)
 	}
-	checkPromptBytes(t, provider, promptRoleContinue, "", len("again"))
+	checkPromptBytes(t, provider, promptRoleContinue, len("again"))
 }
 
 // TestPromptMetricConversationPromptObservesRoleConversation starts a conversation whose first prompt is observed
@@ -188,7 +188,7 @@ func TestPromptMetricConversationPromptObservesRoleConversation(t *testing.T) {
 	if _, err := m.Start(t.Context(), StartRequest{Dir: t.TempDir(), Prompt: "hi there"}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	checkPromptBytes(t, provider, promptRoleConversation, "", len("hi there"))
+	checkPromptBytes(t, provider, promptRoleConversation, len("hi there"))
 }
 
 // TestPromptMetricOneShotCallObservesRoleOneshot makes one Haiku call whose input is observed under role oneshot with
@@ -204,5 +204,5 @@ func TestPromptMetricOneShotCallObservesRoleOneshot(t *testing.T) {
 	if _, err := h.Call(t.Context(), haikuSchema, input); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
-	checkPromptBytes(t, provider, promptRoleOneshot, "", len(input))
+	checkPromptBytes(t, provider, promptRoleOneshot, len(input))
 }

@@ -166,7 +166,7 @@ func TestStepTurnWithOnlyAShellTaskListedIsHanded(t *testing.T) {
 // of its own, so only the stop of the holder's scope reaches it.
 func TestStepReturnUnderALeftoverWatchEndsReturnedAndStopsIt(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	task := newLeftoverTask(t)
@@ -194,7 +194,7 @@ func TestStepReturnUnderALeftoverWatchEndsReturnedAndStopsIt(t *testing.T) {
 // until the step is stopped.
 func TestStepMidTurnUnderALeftoverWatchIsNotHanded(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	task := newLeftoverTask(t)
 	obs := newSignalObserver()
 	if err := rig.manager.StartStep(t.Context(), StepSession{Files: hostexec.NewLocal(),

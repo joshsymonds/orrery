@@ -90,7 +90,7 @@ func TestPromptRefusedRefusalEndsFailedWithPromptFault(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rig := newStepsRig(t, nil)
+			rig := newStepsRig(t)
 			steps, counted := refusalSteps(t, rig)
 			row := awaitRefusedEnd(t, rig, steps, startRefusedStep(t, steps, refusedPrompt(tc.token)))
 
@@ -116,7 +116,7 @@ func TestPromptRefusedRefusalEndsFailedWithPromptFault(t *testing.T) {
 // ended as refused.
 func TestPromptRefusedToolCallBeforeRefusalFailsTurnCheck(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	steps, _ := refusalSteps(t, rig)
 	id := startRefusedStep(t, steps, refusedPrompt("TOOLREFUSED"))
 	waitUntil(t, engineOf(rig.manager, steps), "the turn check of round 1", func() bool {

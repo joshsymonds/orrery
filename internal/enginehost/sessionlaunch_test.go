@@ -63,11 +63,9 @@ func launchEnviron(t *testing.T, configHome string) []string {
 	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "XDG_CONFIG_HOME=" + configHome}
 }
 
-// replySink is the NoticeSink of the launch tests. It keeps every notice it is given, and it sends the body of each
-// done notice to replies, so a test waits for a session's reply by receiving from replies, not by polling.
+// replySink is the NoticeSink of the launch tests. It sends the body of each done notice to replies, so a test
+// waits for a session's reply by receiving from replies, not by polling.
 type replySink struct {
-	mu      sync.Mutex
-	notices []Notice
 	replies chan string
 }
 
@@ -76,11 +74,8 @@ func newReplySink() *replySink {
 	return &replySink{replies: make(chan string, 16)}
 }
 
-// Notify records n, and sends the body of a done notice to replies.
+// Notify sends the body of a done notice to replies.
 func (s *replySink) Notify(_ context.Context, n Notice) {
-	s.mu.Lock()
-	s.notices = append(s.notices, n)
-	s.mu.Unlock()
 	if n.State == string(protocol.StateDone) {
 		s.replies <- n.Body
 	}
@@ -91,13 +86,6 @@ func (s *replySink) Changed(context.Context, string) {}
 
 // Seen is a no-op: the launch tests read no seen report.
 func (s *replySink) Seen(context.Context, string, time.Time) {}
-
-// got returns a copy of the notices received so far.
-func (s *replySink) got() []Notice {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]Notice(nil), s.notices...)
-}
 
 // awaitReply waits until a session's turn ends with a reply whose text is text.
 func (s *replySink) awaitReply(text string) {
@@ -214,7 +202,8 @@ func TestSessionLaunchAddsOnlyActivityHint(t *testing.T) {
 			respawn := respawnLaunchSession(t, m, sink, id, dir)
 			if !hasFlagValue(respawn, "--resume", "session_1") || !strings.Contains(respawn, hint) ||
 				!hasFlagValue(respawn, "--model", "claude-haiku-5-5") {
-				t.Fatalf("respawn argv = %q, want session_1 resumed on claude-haiku-5-5 with the activity instruction", respawn)
+				t.Fatalf("respawn argv = %q, want session_1 resumed on claude-haiku-5-5 with the activity instruction",
+					respawn)
 			}
 		})
 	}

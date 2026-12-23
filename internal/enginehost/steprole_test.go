@@ -268,7 +268,8 @@ func TestStepRoleCodexReviewerLaunch(t *testing.T) {
 			host := &selectionHost{}
 			r := newStepRoleRig(t, map[string]holderhost.Host{"b": host})
 			role := roles.Role{
-				Name: "quality", Harness: roles.HarnessCodex, Model: "example-review", Effort: "high", Prompt: "Review.",
+				Name: "quality", Harness: roles.HarnessCodex, Model: "example-review", Effort: "high",
+				Prompt: "Review.",
 			}
 			var agents string
 			if mode == "named" {

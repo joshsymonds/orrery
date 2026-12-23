@@ -60,7 +60,7 @@ func requireResumedStart(t *testing.T, dir string) {
 // session with --resume, stores the step as not limited, and the resumed turn ends the step done.
 func TestStepsResumeRespawnsLimitedStepInItsSession(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -97,7 +97,7 @@ func TestStepsResumeRespawnsLimitedStepInItsSession(t *testing.T) {
 // the prompt of the respawned turn.
 func TestStepsResumeSendsOwnerResumePrompt(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -139,7 +139,7 @@ func TestStepsResumeSendsOwnerResumePrompt(t *testing.T) {
 // returns ErrStepNotLimited, and the step is left running.
 func TestStepsResumeOfStepNotLimitedRefuses(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "READDONE")
@@ -159,7 +159,7 @@ func TestStepsResumeOfStepNotLimitedRefuses(t *testing.T) {
 // store.ErrNoStep.
 func TestStepsResumeOfUnknownIDIsNoStep(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 
 	if err := rig.steps.Resume(t.Context(), "no-such-step"); !errors.Is(err, store.ErrNoStep) {
 		t.Fatalf("Resume of an unknown id = %v, want an error matching store.ErrNoStep", err)
@@ -169,7 +169,7 @@ func TestStepsResumeOfUnknownIDIsNoStep(t *testing.T) {
 // TestStepsResumeOfEndedStepIsNotRunning covers R2: Resume of a step that has ended returns ErrStepNotRunning.
 func TestStepsResumeOfEndedStepIsNotRunning(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "DIE")

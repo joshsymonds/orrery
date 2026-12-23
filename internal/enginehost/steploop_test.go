@@ -32,7 +32,6 @@ type stepLoopSessions struct {
 	writer       *Writer
 	mu           sync.Mutex
 	continued    []StepPrompt
-	interrupted  []string
 	stopped      []string
 	continueErr  error
 	interruptErr error
@@ -54,7 +53,6 @@ func (f *stepLoopSessions) Interrupt(_ context.Context, id string) error {
 	if id != stepLoopID {
 		return errors.New("stepLoopSessions: Interrupt for unexpected step " + id)
 	}
-	f.interrupted = append(f.interrupted, id)
 	return f.interruptErr
 }
 
@@ -109,13 +107,6 @@ func (f *stepLoopSessions) continuedPrompts() []StepPrompt {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]StepPrompt(nil), f.continued...)
-}
-
-// interruptedIDs returns a copy of the ids Interrupt was called with.
-func (f *stepLoopSessions) interruptedIDs() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.interrupted...)
 }
 
 // stoppedIDs returns a copy of the ids Stop was called with.

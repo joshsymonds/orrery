@@ -40,7 +40,7 @@ func awaitStepEnded(t *testing.T, rig stepsRig, id string) store.StepRow {
 // the turn check, whose detail is its terminal reason and result text, and the round's schema check is not written for it.
 func TestErrorTurnCheckFailsTurnWithItsReasonAndResult(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	row := awaitStepEnded(t, rig, startErrorTurnStep(t, rig, "APIERROR"))
 
 	round := stepLoopRoundChecks(row.Checks, 1)
@@ -60,7 +60,7 @@ func TestErrorTurnCheckFailsTurnWithItsReasonAndResult(t *testing.T) {
 // check.
 func TestErrorTurnCheckRepeatEndsChecksFailedNamingTurn(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	row := awaitStepEnded(t, rig, startErrorTurnStep(t, rig, "APIERROR"))
 
 	if row.End != stepLoopEndChecksFailed {
@@ -80,7 +80,7 @@ func TestErrorTurnCheckRepeatEndsChecksFailedNamingTurn(t *testing.T) {
 // judged on that return, so the step ends done with its schema check passing and no turn check.
 func TestErrorTurnCheckJudgesErrorTurnWithAValidReturn(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	row := awaitStepEnded(t, rig, startErrorTurnStep(t, rig, "ERRORRETURN"))
 
 	if row.End != stepLoopEndDone {

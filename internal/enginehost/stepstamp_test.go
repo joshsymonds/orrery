@@ -111,7 +111,8 @@ func TestStepsStartGivesEachStepItsFolderStamp(t *testing.T) {
 			stepPurposeWaitIdle(t, f)
 
 			if row := stepPurposeRow(t, f, id); row.Purpose != stepPurposeAnswer || row.End != "" {
-				t.Fatalf("purpose %q and end %q, want the purpose call's answer and the step running", row.Purpose, row.End)
+				t.Fatalf("purpose %q and end %q, want the purpose call's answer and the step running",
+					row.Purpose, row.End)
 			}
 			if runs := haikuRuns(t, dir); runs != 1 {
 				t.Fatalf("haiku claude ran %d times, want one purpose call", runs)

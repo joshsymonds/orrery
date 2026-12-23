@@ -134,7 +134,9 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	mux := http.NewServeMux()
-	mux.Handle(enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, rows: cfg.Rows, steps: cfg.Steps}, opts...))
+	mux.Handle(enginev1connect.NewEngineHandler(
+		&service{commands: cfg.Commands, rows: cfg.Rows, steps: cfg.Steps}, opts...,
+	))
 	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps}, opts...))
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
 	mux.Handle(NewChangesHandler(cfg.Changes, opts...))

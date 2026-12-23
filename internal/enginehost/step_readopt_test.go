@@ -28,13 +28,11 @@ type stepsRig struct {
 	root      string
 	worktrees string
 	environ   []string
-	haiku     *Haiku
 	applier   *crashApplier
 }
 
-// newStepsRig returns a rig whose manager runs steps and whose Steps starts them with haiku as its Haiku, nil for none.
-// Its holders are cleared when the test ends.
-func newStepsRig(t *testing.T, haiku *Haiku) stepsRig {
+// newStepsRig returns a rig whose manager runs steps and whose Steps starts them with no Haiku. Its holders are cleared when the test ends.
+func newStepsRig(t *testing.T) stepsRig {
 	t.Helper()
 	s, path := openStore(t)
 	root := holderRoot(t)
@@ -45,7 +43,7 @@ func newStepsRig(t *testing.T, haiku *Haiku) stepsRig {
 	home := t.TempDir()
 	writeStepAgents(t, home)
 	rig := stepsRig{
-		store: s, path: path, root: root, worktrees: t.TempDir(), haiku: haiku,
+		store: s, path: path, root: root, worktrees: t.TempDir(),
 		environ: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)},
 		applier: applier,
 	}
@@ -90,7 +88,6 @@ func newRigSteps(
 		Worktrees: rig.worktrees,
 		Environ:   environ,
 		Logger:    logger,
-		Haiku:     rig.haiku,
 	})
 	t.Cleanup(steps.Close)
 	return steps
@@ -150,7 +147,7 @@ func stepsRunOf(t *testing.T, steps *Steps, id string) *stepRun {
 
 func TestReadoptStepReattachedRunsLoopAndEndsOnItsNextReturn(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	id, wt := rig.startStalledStep(t)
 	pid := fakePID(t, wt)
 
@@ -197,7 +194,7 @@ func TestReadoptStepReattachedRunsLoopAndEndsOnItsNextReturn(t *testing.T) {
 // it was, ends the step checks_failed.
 func TestReadoptStepCheckoutMovedEndsChecksFailed(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	id, wt := rig.startStalledStep(t)
 
 	rig.crash()
@@ -238,7 +235,7 @@ func TestReadoptStepCheckoutMovedEndsChecksFailed(t *testing.T) {
 
 func TestReadoptStepWhoseHolderIsGoneEndsEngineRestarted(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	id, wt := rig.startStalledStep(t)
 	pid := fakePID(t, wt)
 
@@ -295,7 +292,7 @@ func (turnReadFails) StepTurn(context.Context, string) (store.StepTurnEnd, bool,
 
 func TestReadoptStepThatCannotBeRebuiltEndsEngineRestarted(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	id, wt := rig.startStalledStep(t)
 	pid := fakePID(t, wt)
 

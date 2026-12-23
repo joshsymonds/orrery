@@ -12,10 +12,10 @@ import (
 )
 
 // openTestStore opens a second handle on the store at path, closed when the test ends.
-func openTestStore(t *testing.T, path string, opts ...store.Option) *store.Store {
+func openTestStore(t *testing.T, path string) *store.Store {
 	t.Helper()
 	storetest.Seed(t, path)
-	s, err := store.Open(t.Context(), path, append([]store.Option{storetest.NoSync()}, opts...)...)
+	s, err := store.Open(t.Context(), path, storetest.NoSync())
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

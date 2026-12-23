@@ -15,7 +15,7 @@ import (
 // stays open. When the command ends, claude starts a turn by itself, and that turn's done return ends the step done.
 func TestStepBackgroundBashWaitsForItsCommand(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "BGBASH")
@@ -59,7 +59,7 @@ func TestStepBackgroundBashWaitsForItsCommand(t *testing.T) {
 // call, a watch that may never end. The step does not wait on it: the turn's not-done return ends the step returned.
 func TestStepBackgroundMonitorReturnIsHandedAtOnce(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "BGMONITOR")

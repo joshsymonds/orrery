@@ -16,7 +16,7 @@ import (
 // step ends done with it, and its process stops.
 func TestStepBackgroundDoneReturnIsHandedWhenClaudeStartsTheTurn(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "BGSELF")

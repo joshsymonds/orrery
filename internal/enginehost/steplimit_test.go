@@ -94,7 +94,7 @@ func startLimitProbe(t *testing.T, rig stepsRig, repo, revision, prompt string) 
 // the kind and reset the rejected rate limit gave, it spends no round or continue, and its fake claude is gone.
 func TestStepLimitSevenDayHoldsStepAndEndsItsProcess(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMIT")
@@ -125,7 +125,7 @@ func TestStepLimitSevenDayHoldsStepAndEndsItsProcess(t *testing.T) {
 // limit: the step is limited with an empty kind and a zero reset.
 func TestStepLimitWithoutResetHoldsStepWithNoKind(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "LIMITNORESET")
@@ -150,7 +150,7 @@ func TestStepLimitWithoutResetHoldsStepWithNoKind(t *testing.T) {
 // and ends failed as it does for any exit.
 func TestStepErrorWithoutLimitIsNotLimited(t *testing.T) {
 	t.Parallel()
-	rig := newStepsRig(t, nil)
+	rig := newStepsRig(t)
 	repo := stepGitTestRepo(t)
 	revision := stepGitTestRun(t, repo, "rev-parse", "HEAD")
 	id := startLimitProbe(t, rig, repo, revision, "DIE")

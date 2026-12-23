@@ -158,7 +158,8 @@ func TestStepWorktreeSweepKeepsAnInFlightStartsEntry(t *testing.T) {
 		t.Errorf("the in-flight start's worktree %s was removed", wt)
 	}
 	if got.err != nil || wt != filepath.Join(f.worktrees, got.id) {
-		t.Errorf("Start = (%q, %v) with worktree %s, want nil and its worktree under %s", got.id, got.err, wt, f.worktrees)
+		t.Errorf("Start = (%q, %v) with worktree %s, want nil and its worktree under %s",
+			got.id, got.err, wt, f.worktrees)
 	}
 }
 
