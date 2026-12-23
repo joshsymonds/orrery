@@ -66,8 +66,8 @@ type AgentConfig struct {
 	// WakePane types text into pane of the tmux server column server when the pane is idle, and reports whether it did.
 	// Nil wakes no pane.
 	WakePane func(ctx context.Context, server, pane, text string) (bool, error)
-	// Clock is the clock the agent's waits are timed on. Nil takes the wall clock.
-	Clock Clock
+	// AttachClock selects a session's clock for attach attempts and retries. Nil uses the wall clock.
+	AttachClock func(session string) Clock
 	// Logger receives the agent's diagnostics. Nil discards them.
 	Logger *slog.Logger
 }
@@ -94,8 +94,8 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 	if cfg.Local == nil {
 		cfg.Local = hostexec.NewLocal()
 	}
-	if cfg.Clock == nil {
-		cfg.Clock = wallClock{}
+	if cfg.AttachClock == nil {
+		cfg.AttachClock = func(string) Clock { return wallClock{} }
 	}
 	return &Agent{
 		cfg:     cfg,

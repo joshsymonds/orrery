@@ -118,6 +118,7 @@ func (a *Agent) newTender(id string, spec *fleetv1.Follow, push pushFunc) (*tend
 		a:             a,
 		id:            id,
 		key:           spec.GetSession(),
+		clock:         a.cfg.AttachClock(spec.GetSession()),
 		dir:           dir,
 		from:          spec.GetReplayFrom(),
 		push:          push,
@@ -196,6 +197,8 @@ type tender struct {
 	id string
 	// key names the holder the tender follows in its messages: the session.
 	key string
+	// clock bounds this holder's attach attempts and retry waits.
+	clock Clock
 	// dir is the holder directory the tender follows.
 	dir string
 	// cancel ends the tender's run. A later follow of the holder calls it with errSuperseded to take the holder over.
@@ -358,9 +361,9 @@ func (t *tender) follow(ctx context.Context, from int64) (streamEnd, error) {
 func (t *tender) attachAwaiting(ctx context.Context, from int64) (*holder.Conn, holder.Frame, error) {
 	for {
 		first := t.attempts == 0
-		start := t.a.cfg.Clock.Now()
+		start := t.clock.Now()
 		t.attempts++
-		conn, att, err := holder.AttachLiveWithin(ctx, t.dir, from, t.a.cfg.Clock, holder.AttachTimeout)
+		conn, att, err := holder.AttachLiveWithin(ctx, t.dir, from, t.clock, holder.AttachTimeout)
 		if err == nil {
 			return conn, att, nil
 		}
@@ -433,7 +436,7 @@ func (t *tender) awaitRetry(ctx context.Context) error {
 			return fmt.Errorf("node: watch the lock of follow %s's holder: %w", t.id, err)
 		}
 		return fmt.Errorf("node: the holder of follow %s has ended: %w", t.id, holder.ErrGone)
-	case <-t.a.cfg.Clock.After(holder.AttachTimeout):
+	case <-t.clock.After(holder.AttachTimeout):
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("node: follow %s ended while it waited for its holder: %w", t.id, ctx.Err())

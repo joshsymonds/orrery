@@ -42,7 +42,9 @@ const (
 func awaitAgent(t *testing.T, local holderhost.Host, stateDir string) (*Agent, *followClock) {
 	t.Helper()
 	clock := newFollowClock()
-	agent, err := NewAgent(AgentConfig{Holders: local, StateDir: stateDir, Clock: clock})
+	agent, err := NewAgent(AgentConfig{
+		Holders: local, StateDir: stateDir, AttachClock: func(string) Clock { return clock },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

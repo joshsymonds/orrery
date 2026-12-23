@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -567,7 +568,7 @@ func (r *refuser) count() int {
 // address, which is the address of the refuser that startAgent made for name. The relay and the loops run until
 // StopAgent. They do not end with tb's context, which ends before the cleanups run, so a cleanup can still reach the
 // agent. serve makes the rig of the agent the one that f holds for name.
-func (f *Fleet) serve(tb testing.TB, name string) {
+func (f *Fleet) serve(tb testing.TB, name string, driven ...string) {
 	tb.Helper()
 	ctx := context.WithoutCancel(tb.Context())
 	relay, err := hostrelay.Listen(ctx, hostrelay.Config{
@@ -608,7 +609,12 @@ func (f *Fleet) serve(tb testing.TB, name string) {
 		Roots:    []string{root},
 		Local:    hostexec.NewLocal(),
 		WakePane: f.opts.WakePane,
-		Clock:    rig.attach,
+		AttachClock: func(session string) node.Clock {
+			if len(driven) == 0 || slices.Contains(driven, session) {
+				return rig.attach
+			}
+			return newFakeClock(fleetEpoch())
+		},
 	})
 	if err != nil {
 		tb.Fatalf("new agent %s: %v", name, err)
@@ -698,12 +704,14 @@ func (f *Fleet) StopAgent(tb testing.TB, name string) {
 // RestartAgent starts the stopped agent named name again, over the root and state directory it kept, as a restarted
 // host runs its agent again. It returns once the agent has sent its first heartbeat and its Take is open, so the agent
 // is reachable and can take work. It fails the test for an agent that runs.
-func (f *Fleet) RestartAgent(tb testing.TB, name string) {
+// When driven names sessions, AdvanceAttachClock advances only those sessions' timers. Other holders can
+// complete a real socket handshake without their deadlines firing while the test times out a stalled holder.
+func (f *Fleet) RestartAgent(tb testing.TB, name string, driven ...string) {
 	tb.Helper()
 	if !f.rig(tb, name).stopped.Load() {
 		tb.Fatalf("RestartAgent(%q): the agent runs, and only a stopped agent restarts", name)
 	}
-	f.serve(tb, name)
+	f.serve(tb, name, slices.Clone(driven)...)
 	f.beat(tb, name)
 	f.awaitReady(name)
 }

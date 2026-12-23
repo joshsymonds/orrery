@@ -97,7 +97,7 @@ func withholdAllOnRestart(t *testing.T, rig unreachableRig, ids ...string) map[s
 	for _, id := range ids {
 		pids[id] = withholdHolder(t, rig, id)
 	}
-	rig.fleet.RestartAgent(t, "b")
+	rig.fleet.RestartAgent(t, "b", ids...)
 	return pids
 }
 
@@ -208,7 +208,9 @@ func checkAwaitingHolders(t *testing.T) {
 		t.Fatalf("the step's observer was told its process ended while its holder withholds: %q", got)
 	}
 	if !slices.Contains(second.Live(), free) {
-		t.Fatalf("session %s, whose holder does not withhold, is not live after Reconcile", free)
+		wait, _ := second.HolderWait(free)
+		t.Fatalf("session %s, whose holder does not withhold, is not live after Reconcile: wait %+v, reason %q",
+			free, wait, engineRowsOf(t, rig.s, free)[free].Reason)
 	}
 
 	// A caller event and a cron fire, and an owner's Say, to each waiting session: each stores its text, starts no holder, and records no
