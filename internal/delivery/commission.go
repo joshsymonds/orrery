@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,14 +93,14 @@ func (s *state) enqueue(role, cause, base string, sub *v1.Subject) *v1.Invocatio
 		Cause:      cause,
 		Generation: s.Generation,
 		Base:       base,
-		State:      "queued",
+		State:      queued,
 		Profile:    cmp.Or(s.agreement().Profiles[role], brief.DefaultProfile(role)),
 	}
 	s.Invocations = append(s.Invocations, i)
 	return i
 }
 
-func (s *state) assign(ch *v1.Change, cause string) *v1.Invocation {
+func (s *state) assign(ch *v1.Change, cause string) {
 	base := cmp.Or(ch.Revision, ch.Commission.Revision, s.agreement().Base)
 	i := s.enqueue(engineer, cause, base, subject(changeKind, ch.Commission.Id))
 	for _, n := range s.Notices {
@@ -117,7 +116,6 @@ func (s *state) assign(ch *v1.Change, cause string) *v1.Invocation {
 	}
 	ch.Engineer = i.Id
 	ch.Phase = "engineering"
-	return i
 }
 
 func (s *state) commission(ctx context.Context, m *v1.Commission) error {
@@ -141,6 +139,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 			return stale("Change already commissioned")
 		}
 		ch.Commission = m
+		ch.Revision = m.Revision
 		ch.Generation = s.Generation
 		ch.Candidate = ""
 	} else {
@@ -206,6 +205,10 @@ func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
 		}
 		ids[b.Id] = true
 	}
+	return validateGrant(a)
+}
+
+func validateGrant(a *v1.AgreeRequest) error {
 	if len(a.Destinations) > 0 && (!filepath.IsLocal(a.Artifact) || a.Profiles[shipper] == "") {
 		return invalid("publication requires a relative artifact and Shipper profile")
 	}
@@ -224,6 +227,7 @@ func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
 	return nil
 }
 
+// Agree records a versioned agreement and its grants.
 func (c *Controller) Agree(
 	ctx context.Context,
 	r *connect.Request[v1.AgreeRequest],
@@ -270,12 +274,13 @@ func (c *Controller) Agree(
 
 func (s *state) retireQueued() {
 	for _, i := range s.Invocations {
-		if i.State == "queued" {
+		if i.State == queued {
 			i.State = "retired"
 		}
 	}
 }
 
+// Control applies an owner intervention to the current agreement.
 func (c *Controller) Control(
 	ctx context.Context,
 	r *connect.Request[v1.ControlRequest],
@@ -300,7 +305,7 @@ func (c *Controller) Control(
 			s,
 			owner,
 			m.OperationId,
-			fmt.Sprintf("%T", m.Action),
+			actionName(m),
 			m.GetSignal().GetDetail(),
 			subject(designKind, s.id),
 		)
@@ -315,18 +320,7 @@ func (c *Controller) Control(
 func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest) error {
 	switch a := m.Action.(type) {
 	case *v1.ControlRequest_Execution:
-		switch a.Execution {
-		case active:
-			if !s.agreement().AuthorizeWork {
-				return denied("agree a revision authorizing work first")
-			}
-		case paused:
-		case withdrawn:
-			s.retireQueued()
-		default:
-			return invalid("select active, paused or withdrawn")
-		}
-		s.Execution = a.Execution
+		return s.execution(a.Execution)
 	case *v1.ControlRequest_ReplaceEngineer:
 		ch := s.change(a.ReplaceEngineer)
 		if ch == nil || ch.Generation != s.Generation || s.Execution != active {
@@ -336,15 +330,10 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
 	case *v1.ControlRequest_Retry:
-		i := s.invocation(a.Retry)
-		if i == nil || i.State != "ended" || i.Generation != s.Generation || s.Execution != active ||
-			i.Fault == "" && i.Status != "blocked" {
-			return stale("choose a failed or blocked execution")
-		}
-		s.resume(i, "retry")
+		return s.retry(a.Retry)
 	case *v1.ControlRequest_Stop:
 		i := s.invocation(a.Stop)
-		if i == nil || i.State != "running" {
+		if i == nil || i.State != running {
 			return stale("select a running execution")
 		}
 		if err := c.steps.Stop(ctx, i.Id); err != nil {
@@ -365,4 +354,30 @@ func exactAncestor(ctx context.Context, repo, head, base string) (bool, error) {
 	}
 	ok, err := workspace.Contains(ctx, repo, head, base)
 	return ok, errors.Join(err)
+}
+
+func (s *state) execution(intent v1.ExecutionIntent) error {
+	switch intent {
+	case active:
+		if !s.agreement().AuthorizeWork {
+			return denied("agree a revision authorizing work first")
+		}
+	case paused:
+	case withdrawn:
+		s.retireQueued()
+	default:
+		return invalid("select active, paused or withdrawn")
+	}
+	s.Execution = intent
+	return nil
+}
+
+func (s *state) retry(id string) error {
+	i := s.invocation(id)
+	if i == nil || i.State != ended || i.Generation != s.Generation || s.Execution != active ||
+		i.Fault == "" && i.Status != "blocked" {
+		return stale("choose a failed or blocked execution")
+	}
+	s.resume(i, "retry")
+	return nil
 }

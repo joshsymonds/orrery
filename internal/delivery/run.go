@@ -57,8 +57,8 @@ func (c *Controller) scan(ctx context.Context) error {
 		return fmt.Errorf("recover Designs: %w", err)
 	}
 	for _, row := range rows {
-		if err = c.reconcile(ctx, row.ID); err != nil {
-			return err
+		if failure := c.reconcile(ctx, row.ID); failure != nil {
+			return failure
 		}
 	}
 	return nil
@@ -73,40 +73,16 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		return err
 	}
 	for _, i := range s.Invocations {
-		if i.State != "running" && i.State != "queued" {
+		if i.State != running && i.State != queued {
 			continue
 		}
-		row, e := c.db.Step(ctx, i.Id)
-		if errors.Is(e, store.ErrNoStep) {
-			if i.State == "queued" && s.authorized(i) {
-				if err = c.launch(ctx, s, i); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		if e != nil {
-			return fmt.Errorf("recover execution: %w", e)
-		}
-		if row.End != "" {
-			c.end(ctx, s, i, row)
-			if err = c.save(ctx, s); err != nil {
-				return err
-			}
-		} else if i.State == "queued" {
-			i.State = "running"
-			i.Workspace = row.Workspace
-			if row.ReadOnly {
-				i.Workspace = row.Worktree
-			}
-			if err = c.save(ctx, s); err != nil {
-				return err
-			}
+		if failure := c.recoverInvocation(ctx, s, i); failure != nil {
+			return failure
 		}
 	}
 	if s.Execution == active && !s.closed() {
-		if err = c.deliver(ctx, s); err != nil {
-			return err
+		if failure := c.deliver(ctx, s); failure != nil {
+			return failure
 		}
 		c.checks(ctx, s)
 	}
@@ -135,7 +111,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		Agent:      i.Profile,
 		Prompt:     brief.Prompt(s.Design, i),
 		Schema:     brief.Schema(i.Role),
-		DoneValue: brief.DoneValue(i.Role),
+		DoneValue:  brief.DoneValue(i.Role),
 		Workspace:  repo,
 		Revision:   i.Base,
 		ReadOnly:   len(owned) == 0,
@@ -155,24 +131,13 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		return fmt.Errorf("launch interrupted: %w", ctx.Err())
 	}
 	if err != nil {
-		i.State = "ended"
+		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
 		s.notify(owner, i.Id, "launch failed")
 		c.history(s, i.Id, "", "launch failed", i.Fault, i.Subject)
 	} else {
-		i.State = "running"
-		i.Workspace = start.Workspace
-		for _, n := range s.Notices {
-			if n.Recipient == i.Id && !n.Acknowledged {
-				n.DeliveredTo = i.Id
-			}
-		}
-		if start.ReadOnly {
-			row, e := c.db.Step(ctx, i.Id)
-			if e != nil {
-				return fmt.Errorf("read started worktree: %w", e)
-			}
-			i.Workspace = row.Worktree
+		if failure := c.started(ctx, s, i, start); failure != nil {
+			return failure
 		}
 		c.history(s, i.Id, "", i.Cause, i.Profile, i.Subject)
 	}
@@ -180,34 +145,10 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 }
 
 func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row store.StepRow) {
-	i.State = "ended"
-	status, summary, err := brief.Parse(i.Role, row.Result)
-	if err != nil {
-		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
-	} else {
-		i.Status = status
-		i.Summary = capture.Sanitize(summary).Text
-	}
-	if row.End != "returned" && row.End != "done" {
-		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
-	}
-	if !row.ReadOnly {
-		rev, e := workspace.Retain(ctx, s.agreement().Repository, i.Workspace, i.Base, s.owned(i))
-		if e != nil {
-			i.Fault = e.Error()
-		} else {
-			i.Revision = rev.Commit
-			i.Paths = rev.Paths
-		}
-	}
+	i.State = ended
+	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
-	if i.Role == implementer {
-		a := s.assignment(i.Subject.Id)
-		if a.Execution == i.Id {
-			a.Revision = i.Revision
-			a.Paths = i.Paths
-		}
-	}
+	s.recordOutcome(i)
 	if s.closed() || s.Generation != i.Generation {
 		return
 	}
@@ -225,7 +166,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		ch := s.change(s.assignment(i.Subject.Id).Change)
 		s.notify(ch.Engineer, i.Id, "assignment returned")
 		parent := s.invocation(ch.Engineer)
-		if parent.State == "ended" {
+		if parent.State == ended {
 			s.resume(parent, "assignment returned")
 		}
 	case reviewer:
@@ -269,19 +210,6 @@ func (s *state) engineered(i *v1.Invocation) {
 
 func (s *state) reviewed(i *v1.Invocation) {
 	k := s.candidate(i.Subject.Id)
-	for _, r := range s.Reviews {
-		if r.Execution != i.Id {
-			continue
-		}
-		switch i.Status {
-		case "accepted":
-			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
-		case "changes_requested":
-			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
-		case "inconclusive":
-			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
-		}
-	}
 	if !s.current(k) {
 		return
 	}
@@ -379,7 +307,7 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 			continue
 		}
 		i := s.invocation(n.Recipient)
-		if !s.authorized(i) || i.State != "running" {
+		if !s.authorized(i) || i.State != running {
 			continue
 		}
 		source := s.invocation(n.Source)
@@ -405,9 +333,106 @@ func (c *Controller) deliver(ctx context.Context, s *state) error {
 		}
 		n.DeliveredTo = i.Id
 		c.history(s, "controller", "", "notice", n.Id, i.Subject)
-		if err = c.save(ctx, s); err != nil {
-			return err
+		if failure := c.save(ctx, s); failure != nil {
+			return failure
 		}
 	}
 	return nil
+}
+
+func (c *Controller) recoverInvocation(ctx context.Context, s *state, i *v1.Invocation) error {
+	row, e := c.db.Step(ctx, i.Id)
+	if errors.Is(e, store.ErrNoStep) {
+		if i.State == queued && s.authorized(i) {
+			if err := c.launch(ctx, s, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if e != nil {
+		return fmt.Errorf("recover execution: %w", e)
+	}
+	if row.End != "" {
+		c.end(ctx, s, i, row)
+		if failure := c.save(ctx, s); failure != nil {
+			return failure
+		}
+	} else if i.State == queued {
+		i.State = running
+		i.Workspace = row.Workspace
+		if row.ReadOnly {
+			i.Workspace = row.Worktree
+		}
+		if failure := c.save(ctx, s); failure != nil {
+			return failure
+		}
+	}
+	return nil
+}
+
+func (c *Controller) started(ctx context.Context, s *state, i *v1.Invocation, start enginehost.StepStart) error {
+	i.State = running
+	i.Workspace = start.Workspace
+	for _, n := range s.Notices {
+		if n.Recipient == i.Id && !n.Acknowledged {
+			n.DeliveredTo = i.Id
+		}
+	}
+	if start.ReadOnly {
+		row, e := c.db.Step(ctx, i.Id)
+		if e != nil {
+			return fmt.Errorf("read started worktree: %w", e)
+		}
+		i.Workspace = row.Worktree
+	}
+	return nil
+}
+
+func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
+	status, summary, err := brief.Parse(i.Role, row.Result)
+	if err != nil {
+		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
+	} else {
+		i.Status = status
+		i.Summary = capture.Sanitize(summary).Text
+	}
+	if row.End != "returned" && row.End != "done" {
+		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
+	}
+	if !row.ReadOnly {
+		rev, e := workspace.Retain(ctx, s.agreement().Repository, i.Workspace, i.Base, s.owned(i))
+		if e != nil {
+			i.Fault = e.Error()
+		} else {
+			i.Revision = rev.Commit
+			i.Paths = rev.Paths
+		}
+	}
+}
+
+func (s *state) recordOutcome(i *v1.Invocation) {
+	if i.Role == implementer {
+		a := s.assignment(i.Subject.Id)
+		if a.Execution == i.Id {
+			a.Revision = i.Revision
+			a.Paths = i.Paths
+		}
+	}
+	if i.Role != reviewer || i.Fault != "" {
+		return
+	}
+	for _, r := range s.Reviews {
+		if r.Execution != i.Id {
+			continue
+		}
+		switch i.Status {
+		case "accepted":
+			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
+		case "changes_requested":
+			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
+		case "inconclusive":
+			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
+		}
+	}
 }

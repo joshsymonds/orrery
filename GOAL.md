@@ -70,3 +70,16 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   its destinations before TestShipperSeesOnlyItsDestinations. Both initial grant and narrowed Release
   assertions now pass. Peer step passed owned, earlier package steps had the directory slash issue.
   Store and step support still pending. No end-to-end green or independent reviews yet.
+- b9e545a24 gnomon proto-lint, proto-breaking, generation and focused race tests (brief,
+  capture, knowledge, peer, publication, workspace) passed. Operator guide 74e96e4c8.
+  Step and store Opus work returned with the same owned directory issue, reviewed and integrated
+  as e33477e63 and d174f8e41 including private cutover. J1 commissioned render then failed to
+  launch the Engineer because step default done was outside its schema. 48d1b2af0 fixed this.
+  All 15 TestDelivery integration cases at that revision passed on gnomon, including J1–J12,
+  J2IndependentReleases, J10Replay, J10NoSelfCommission and J10Authority. Initial preflight
+  at d174f8e41 reported 36 lint issues. Refactored controller and tests. History uses wire names.
+- 74f1efada exposed two J7 gaps. Late acceptance lost its historical verdict, and the new base
+  variation started from the prior Candidate. Preserved historical conclusion and previous
+  Candidate link, reset commissioned revision. Both J7 tests and focused controller lint passed.
+  Investigations of holder adoption timing and staging file conflicts in separate worktrees.
+  Broad gates, additional adverse coverage and independent reviews still outstanding.

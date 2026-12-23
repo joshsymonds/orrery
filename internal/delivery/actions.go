@@ -30,6 +30,7 @@ func (s *state) authorized(i *v1.Invocation) bool {
 	}
 }
 
+// Act records one decision of an authorized execution.
 func (c *Controller) Act(
 	ctx context.Context,
 	r *connect.Request[v1.ActRequest],
@@ -48,14 +49,14 @@ func (c *Controller) Act(
 		if i == nil {
 			return denied("use the assigned session")
 		}
-		if !s.authorized(i) || i.State != "running" || m.Generation != s.Generation {
+		if !s.authorized(i) || i.State != running || m.Generation != s.Generation {
 			return stale("execution or generation is no longer current")
 		}
 		if err := c.act(ctx, s, i, m, out); err != nil {
 			return err
 		}
 		out.Version = s.version + 1
-		c.history(s, actor, m.OperationId, fmt.Sprintf("%T", m.Action), capture.Sanitize(m.GetNote()).Text, i.Subject)
+		c.history(s, actor, m.OperationId, actionName(m), capture.Sanitize(m.GetNote()).Text, i.Subject)
 		return nil
 	})
 	if err != nil {
@@ -127,6 +128,14 @@ func (c *Controller) decision(
 		if i.Role == shipper {
 			return c.publish(ctx, s, i, m, out)
 		}
+	default:
+		return s.judge(i, m)
+	}
+	return denied("outside this role; ask the responsible party")
+}
+
+func (s *state) judge(i *v1.Invocation, m *v1.ActRequest) error {
+	switch a := m.Action.(type) {
 	case *v1.ActRequest_Correct:
 		if i.Role == director || i.Role == reviewer {
 			return s.correct(i, a.Correct)
@@ -177,7 +186,7 @@ func (s *state) match(w *v1.Dependency) {
 	}
 	w.Satisfied = true
 	i := s.invocation(w.Recipient)
-	if i.State == "ended" && i.Generation == s.Generation {
+	if i.State == ended && i.Generation == s.Generation {
 		s.resume(i, w.Reason.Event)
 	}
 }
@@ -213,15 +222,14 @@ func (c *Controller) observe(
 	}
 	dir, rev, origin := i.Workspace, i.Base, "capture"
 	sub := i.Subject
-	if a.Release != "" {
-		r := s.release(a.Release)
-		if i.Role != director || r == nil || !r.Released || !slices.Contains(r.Destinations, a.Destination) ||
-			a.Argv[0] != a.Destination {
+	switch {
+	case a.Release != "":
+		if !s.canObserveRelease(i, a.Release, a.Destination, a.Argv[0]) {
 			return denied("observe a confirmed executable at its destination")
 		}
 		sub = subject(releaseKind, a.Release)
 		rev = s.candidate(a.Release).Revision
-	} else if a.Revision != "" {
+	case a.Revision != "":
 		if i.Role != engineer || a.Revision != s.agreement().Base {
 			return denied("select the agreed base for comparison")
 		}
@@ -230,7 +238,7 @@ func (c *Controller) observe(
 		if err := workspace.Checkout(ctx, s.agreement().Repository, dir, rev); err != nil {
 			return invalid(err.Error())
 		}
-	} else if i.Role == engineer || i.Role == implementer {
+	case i.Role == engineer || i.Role == implementer:
 		head, err := capture.Run(ctx, dir, []string{"git", "rev-parse", "HEAD"})
 		if err != nil || head.ExitCode != 0 {
 			return stale("cannot identify workspace")
@@ -278,4 +286,10 @@ func (c *Controller) observation(
 	}
 	s.Observations = append(s.Observations, o)
 	return o
+}
+
+func (s *state) canObserveRelease(i *v1.Invocation, id, destination, program string) bool {
+	r := s.release(id)
+	return i.Role == director && r != nil && r.Released && slices.Contains(r.Destinations, destination) &&
+		program == destination
 }

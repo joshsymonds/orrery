@@ -25,6 +25,9 @@ import (
 )
 
 const (
+	running     = "running"
+	queued      = "queued"
+	ended       = "ended"
 	active      = v1.ExecutionIntent_EXECUTION_INTENT_ACTIVE
 	paused      = v1.ExecutionIntent_EXECUTION_INTENT_PAUSED
 	withdrawn   = v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN
@@ -43,7 +46,8 @@ type Controller struct {
 	steps      *enginehost.Steps
 	root, host string
 	log        *slog.Logger
-	locks      sync.Map
+	mu         sync.Mutex
+	locks      map[string]*lock
 	checking   sync.Map
 	wake       chan struct{}
 	cancel     context.CancelFunc
@@ -57,9 +61,12 @@ type lock struct {
 }
 
 func (c *Controller) gate(id string) *lock {
-	x, _ := c.locks.LoadOrStore(id, &lock{changed: make(chan struct{})})
-	l, _ := x.(*lock)
-	return l
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.locks[id] == nil {
+		c.locks[id] = &lock{changed: make(chan struct{})}
+	}
+	return c.locks[id]
 }
 
 type state struct {
@@ -111,7 +118,7 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 func (s *state) closed() bool { return s.Delivered != nil || s.Execution == withdrawn }
 func (s *state) quiet() bool {
 	for _, i := range s.Invocations {
-		if i.State == "running" || i.State == "queued" {
+		if i.State == running || i.State == queued {
 			return false
 		}
 	}
@@ -196,8 +203,8 @@ func (c *Controller) write(
 	if s.closed() {
 		return stale("mandate ended; start a new Design")
 	}
-	if err = apply(s); err != nil {
-		return err
+	if failure := apply(s); failure != nil {
+		return failure
 	}
 	response, err := proto.Marshal(out)
 	if err != nil {
@@ -207,6 +214,7 @@ func (c *Controller) write(
 	return c.save(ctx, s)
 }
 
+// Inspect reads a role projection, optionally waiting for a later version.
 func (c *Controller) Inspect(
 	ctx context.Context,
 	r *connect.Request[v1.InspectRequest],
@@ -264,7 +272,7 @@ func (c *Controller) view(
 	r *v1.InspectRequest,
 ) (*connect.Response[v1.InspectResponse], error) {
 	i := s.invocation(actor)
-	if actor != "" && (i == nil || i.State != "running") {
+	if actor != "" && (i == nil || i.State != running) {
 		return nil, denied("inspect from an active role on this Design")
 	}
 	out := &v1.InspectResponse{Version: s.version}
@@ -288,6 +296,7 @@ func (c *Controller) view(
 func New(db *store.Store, steps *enginehost.Steps, dir, host string, logger *slog.Logger) *Controller {
 	return &Controller{
 		db:    db,
+		locks: make(map[string]*lock),
 		steps: steps,
 		root:  filepath.Join(dir, "delivery"),
 		host:  host,
@@ -302,4 +311,10 @@ func (c *Controller) authorize(ctx context.Context, actor string) error {
 		return denied(err.Error())
 	}
 	return nil
+}
+
+// actionName uses the stable wire name of the validated decision.
+func actionName(m proto.Message) string {
+	r := m.ProtoReflect()
+	return string(r.WhichOneof(r.Descriptor().Oneofs().ByName("action")).Name())
 }

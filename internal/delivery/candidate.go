@@ -27,13 +27,8 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 		return invalid("name a new Candidate including your Change")
 	}
 	a := s.agreement()
-	if len(m.Destinations) == 0 {
-		m.Destinations = slices.Clone(a.Destinations)
-	}
-	for n, dest := range m.Destinations {
-		if !slices.Contains(a.Destinations, dest) || slices.Contains(m.Destinations[:n], dest) {
-			return denied("select distinct authorized destinations")
-		}
+	if err := selectDestinations(a, m); err != nil {
+		return err
 	}
 	m.Base = cmp.Or(m.Base, a.Base)
 	if m.Base != a.Base {
@@ -61,15 +56,24 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 	}
 	k.Revision = rev.Commit
 	k.Constituents[i.Subject.Id] = rev.Commit
+	return s.attach(ctx, i, k)
+}
+
+func (s *state) attach(ctx context.Context, i *v1.Invocation, k *v1.Candidate) error {
+	m := k.Submission
 	for id, commit := range k.Constituents {
-		ok, e := workspace.Contains(ctx, a.Repository, rev.Commit, commit)
+		ok, e := workspace.Contains(ctx, s.agreement().Repository, k.Revision, commit)
 		if e != nil || !ok {
 			return stale("assemble retained work from " + id)
 		}
 		ch := s.change(id)
 		if id == i.Subject.Id {
-			k.Previous = ch.Candidate
-			ch.Revision = rev.Commit
+			for _, previous := range s.Candidates {
+				if slices.Contains(previous.Submission.Changes, id) {
+					k.Previous = previous.Submission.Id
+				}
+			}
+			ch.Revision = k.Revision
 		}
 		ch.Candidate = m.Id
 		ch.Phase = "submitted"
@@ -156,8 +160,8 @@ func (c *Controller) publish(
 	}
 	r.Attempts = append(r.Attempts, effect)
 	c.history(s, i.Id, m.OperationId, "publication requested", dest, i.Subject)
-	if err := c.save(ctx, s); err != nil {
-		return err
+	if failure := c.save(ctx, s); failure != nil {
+		return failure
 	}
 	receipt, err := target.Inspect(ctx)
 	if err == nil && !receipt.Confirmed {
@@ -192,6 +196,25 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 	if m.Explanation == "" || len(m.Releases) == 0 || len(m.Observations) == 0 {
 		return invalid("identify Releases, supporting observations and judgment")
 	}
+	if err := s.accountedFor(m); err != nil {
+		return err
+	}
+	for _, w := range s.Waits {
+		if !w.Satisfied {
+			return stale("resolve outstanding wait " + w.Reason.Event)
+		}
+	}
+	for _, other := range s.Invocations {
+		if other != i && (other.State == running || other.State == queued) {
+			return stale("resolve outstanding execution " + other.Id)
+		}
+	}
+	s.Delivered = m
+	s.retireQueued()
+	return nil
+}
+
+func (s *state) accountedFor(m *v1.Fulfillment) error {
 	for _, id := range m.Releases {
 		r := s.release(id)
 		if r == nil || !r.Released {
@@ -219,17 +242,17 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 			return invalid("cite observations of the named Releases")
 		}
 	}
-	for _, w := range s.Waits {
-		if !w.Satisfied {
-			return stale("resolve outstanding wait " + w.Reason.Event)
+	return nil
+}
+
+func selectDestinations(a *v1.AgreeRequest, m *v1.Submission) error {
+	if len(m.Destinations) == 0 {
+		m.Destinations = slices.Clone(a.Destinations)
+	}
+	for n, dest := range m.Destinations {
+		if !slices.Contains(a.Destinations, dest) || slices.Contains(m.Destinations[:n], dest) {
+			return denied("select distinct authorized destinations")
 		}
 	}
-	for _, other := range s.Invocations {
-		if other != i && (other.State == "running" || other.State == "queued") {
-			return stale("resolve outstanding execution " + other.Id)
-		}
-	}
-	s.Delivered = m
-	s.retireQueued()
 	return nil
 }
