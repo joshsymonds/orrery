@@ -146,3 +146,28 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   unreported. e31aad45e observes the actual path and checks both ends of the run.
   Publication tests passed. A transient swap invisible at both endpoints cannot be
   ruled out. No change to the owner's installation or production.
+- 1a5e425dc six additional black-box reds. J8 stopped withdrawal, paused facts and crossed
+  returns failed. J9 relaunched a ready Engineer and skipped the Implementer's Engineer.
+  J6 lacked late grants. f21e4f238 corrected all six. During the fix J9 also caught an
+  extra prompt on an early answer, and the unconsumed prompt stalled the early-answer
+  peer. Early signals now return inline and later answers reach active askers as notices.
+  J8, J9 variants and J6LaterGrant passed. A grant selects an exact accepted Candidate
+  and destinations without repeating Review. Owner notices can be acknowledged.
+- c11741e85 preflight passed on gnomon. All J tests except J1MalformedAfterFulfillment
+  passed under race. Opus 7f74c70ce covered continued prompts, restarts, owner words and
+  usage holds. 2321994a1 wired committed authority checks and targeted Design wakes.
+  dc0456865 had exposed two reads for one modified Design. At 2321994a1 gnomon
+  race-enabled delivery, enginehost and all delivery integration tests passed (38.541s
+  integration). cmd/orreryd had no tests matching the focused regex.
+- 7a64ea8ff J6Specialist and J3ArtifactReference both red at the model tool boundary.
+  f3b4aa4ec supported both and c8fe98b6f fixed a role-list refactor compile error.
+  b8204bf59 stronger checks found notices with neither question, answer nor summary.
+  4d972e7e7 fixed the live account. J4 including all adverse variants, J9AskEngineer
+  and J6Specialist passed. The specialist accepted and the commissioning Reviewer
+  requested changes. No publication. Specialized help uses a separate read-only
+  Reviewer on the same Candidate and has no independent publication authority.
+- ff8f06380 integrated 5a412957b. Readoption fault reproduced with the shared fake
+  clock advancing past even the responsive holder's deadline. Opus used two clock
+  advances at attach barriers, preserved the existing assertions and added checks for
+  a second responsive holder. Reported 100 of 100 repeated passes. No production
+  readoption changes. Integrated gnomon verification remains due.

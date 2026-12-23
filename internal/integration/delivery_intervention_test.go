@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -150,6 +151,48 @@ func TestDeliveryJ6LaterGrant(t *testing.T) {
 	s = p.inspect(t, 0).Design
 	if len(s.Invocations) != 4 || len(s.Reviews) != 1 || !s.Releases[0].Attempts[0].Confirmed {
 		t.Fatal(s)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+// Permission to install at a second destination does not require using it.
+func TestDeliveryJ1UnusedPermission(t *testing.T) {
+	p := newDeliveryProject(t)
+	p.extra = p.target + "-spare"
+	daemon := p.startOrreryd(t, true)
+	e := p.direct(t, "")
+	e.commit(t, `sed -i 's/:-null/-/' list`)
+	e.act(
+		t,
+		"submit",
+		"submit",
+		fields{"id": "fixed", "changes": []string{"render"}, "destinations": []string{p.target}},
+	)
+	e.finish(t, "ready", "One installation")
+	p.accept(t)
+	director := p.ship(t)
+	live := director.act(
+		t,
+		"installed",
+		"capture",
+		fields{"release": "fixed", "destination": p.target, "argv": []string{p.target}},
+	)
+	director.act(
+		t,
+		"delivered",
+		"fulfill",
+		fields{
+			"releases":     []string{"fixed"},
+			"observations": []string{live.Id},
+			"explanation":  "The agreed installation renders the list.",
+		},
+	)
+	director.finish(t, "done", "Delivered")
+	if s := p.returned(t, director.Session); s.Delivered == nil || len(s.Releases[0].Attempts) != 1 {
+		t.Fatal(s)
+	}
+	if _, err := os.Stat(p.extra); !os.IsNotExist(err) {
+		t.Fatal("unexpected second installation", err)
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
