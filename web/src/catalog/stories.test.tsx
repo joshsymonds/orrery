@@ -295,15 +295,11 @@ const shapeExports = [
   "ToolRun",
   "ThinkingLine",
   "NoticeLine",
-  "EngineFold",
   "Rule",
   "TaskLine",
   "Reply",
   "YouBlock",
   "EventBlock",
-  "CheckBlock",
-  "StepEndBlock",
-  "EpicEventBlock",
 ];
 const shapeStates = new Set(shapeExports.map(kebab));
 
@@ -323,25 +319,6 @@ for (const { name, story } of entries) {
     mockTimers(t, ["setTimeout"]);
     return mountStory(t, story, (root, errors) => {
       assert.equal(storyProblem(root, errors), null, `${name} draws a problem`);
-    });
-  });
-}
-
-// The delivery stories must settle on the records they name, not merely draw a loading or error element.
-for (const [name, selector, expected] of [
-  ["change-agreement/authorized", '[aria-label="Delivery agreement"]', "Authorized by v1 · Plan 1"],
-  ["design-delivery/awaiting-owner", '[aria-label="Agreement progress"]', "Keep notifying after the office closes?"],
-  ["delivery-work/proposed", '[aria-label="Accept open items"]', "Accept Q3 open"],
-  ["delivery-work/awaiting-owner", '[aria-label="Changes since your acceptance"]', "Owner baseline · Within one minute"],
-  ["delivery-work/fulfilled", '[aria-label="Delivery Plan"]', "Judged on dispatch-42"],
-  ["read-error/unavailable", '[role="alert"]', "Read again"],
-  ["run-log/stdout", ".log", "no such table: shifts"],
-  ["run-log/unavailable", ".log", "The log is not available."],
-]) {
-  test(`StoryRenders: ${name} shows its delivery record`, (t) => {
-    mockTimers(t, ["setTimeout"]);
-    return mountStory(t, storyNamed(name), (root) => {
-      assert.ok(root.querySelector(selector)?.textContent?.includes(expected), `${name} did not show ${expected}`);
     });
   });
 }

@@ -5,40 +5,9 @@ import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 
 import { Page } from "../app.stories";
-import { epicEventOf, stepEventOf } from "../eventring";
-import type { WatchConversationResponse } from "../gen/orrery/v1/orrery_pb";
 import { mockTimers } from "../testclock";
 import { installTestDom, removeTestDom, teardownOnce } from "../testdom";
 import { turn, until } from "../testwait";
-import { convoSlices } from "./convo";
-import { createFixtureTransport } from "./transport";
-
-// paneFrame reads the first frame Panes.WatchConversation sends for a pane, then ends the call.
-async function paneFrame(
-  slices: typeof convoSlices,
-  pane: string,
-): Promise<WatchConversationResponse> {
-  assert.ok(slices.paneStreams.has(pane), `pane ${pane} has a conversation stream`);
-  const fixture = createFixtureTransport(slices);
-  const call = new AbortController();
-  const frames = fixture.clients.panes.watchConversation({ pane, host: "halyard" }, { signal: call.signal })[Symbol.asyncIterator]();
-  const frame = await frames.next();
-  call.abort();
-  assert.ok(!frame.done, `pane ${pane} sends its frame`);
-  return frame.value;
-}
-
-
-test("ConvoWorld: blocks' engine events parse as the epic and step events round 6 draws", async () => {
-  const items = (await paneFrame(convoSlices, "%25")).items;
-  const steps = items.filter((item) => stepEventOf(item.text) !== null).map((item) => stepEventOf(item.text)?.end);
-  assert.deepEqual(steps, ["done", "checks_failed", "stopped"]);
-  const epicKinds = items
-    .filter((item) => item.sender === "event")
-    .map((item) => epicEventOf(item.text)?.kind)
-    .filter((kind) => kind !== undefined);
-  assert.deepEqual(epicKinds, ["park", "release", "end", "question"]);
-});
 
 // The words convo-blocks types into its reply box and sends while the say call is held.
 const sentWords = "Keep the pin and skip the Lisbon case.";
@@ -134,8 +103,8 @@ test("ConvoWorld: blocks ends with a sending YouBlock of the words typed into th
   );
 });
 
-// openedLines names each thing round 6 opens in convo-lines that is not open: the thought, the failed call, the tool run,
-// the compaction summary and the brief. It is empty once all five are open.
+// unopenedLines names each thing convo-lines opens that is not open: the thought, the failed call, the tool run and the
+// compaction summary. It is empty once all four are open.
 function unopenedLines(root: HTMLElement): string[] {
   const reader = readerOf(root);
   if (reader === null) {
@@ -147,19 +116,18 @@ function unopenedLines(root: HTMLElement): string[] {
     ["the failed call", opened.some((text) => text.includes("--- FAIL: TestSlowWeek"))],
     ["the tool run", reader.querySelector(".opened.calls") !== null],
     ["the compaction summary", opened.some((text) => text.includes("The roster page was slow because"))],
-    ["the brief", opened.some((text) => text.includes("Implement the week query"))],
   ];
   return checks.filter(([, drawn]) => !drawn).map(([name]) => name);
 }
 
-test("ConvoWorld: lines opens the thought, the failed call, the tool run, the compaction summary and the brief, as round 6 does", (t) => {
+test("ConvoWorld: lines opens the thought, the failed call, the tool run and the compaction summary", (t) => {
   mockTimers(t, ["setTimeout"]);
   return mountPage(
     t,
     Page["convo-lines"],
     (root) => unopenedLines(root).length === 0,
     (root) => {
-      assert.deepEqual(unopenedLines(root), [], "every item round 6 opens is open");
+      assert.deepEqual(unopenedLines(root), [], "every item the story opens is open");
     },
   );
 });

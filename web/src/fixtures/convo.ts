@@ -1,6 +1,6 @@
-// The fixture slices of the conversation page stories: round 6's conversation scenarios, each drawn as the conversation the
-// server sends for it, with the item kinds and senders the server sends. convoSlices is the shipped slices with the panes
-// and streams these scenarios add, and the shipped panes and streams are never written to.
+// The fixture slices of the conversation page stories: each scenario drawn as the conversation the
+// server sends for it, with the item kinds and senders the server sends. convoSlices is the sample slices with the panes
+// and streams these scenarios add, and the sample panes and streams are never written to.
 
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 
@@ -15,12 +15,12 @@ import {
 } from "../gen/orrery/v1/orrery_pb";
 import { at } from "./clock";
 import { call, type ItemInit, prompt, reply } from "./panes";
-import { type Slices, shippedSlices } from "./slices";
+import { type Slices, sampleSlices } from "./slices";
 
 // conversationCall is the procedure a conversation is streamed by, which the loading story holds.
 const conversationCall = "orrery.v1.Panes/WatchConversation";
 
-// blocksItems is round 6's Every Block transcript: the owner's prompt, a call, a prompt another sender wrote, and the reply.
+// blocksItems is the Every Block transcript: the owner's prompt, a call, a prompt another sender wrote, and the reply.
 const blocksItems: ItemInit[] = [
   prompt(at("@-2d 13:48"), "owner", "Export the rota as CSV. Fixtures must cover every port zone."),
   ...call(1, at("@-2d 13:50"), "Write", "internal/rota/csv.go"),
@@ -28,7 +28,7 @@ const blocksItems: ItemInit[] = [
   reply(at("@-2d 14:12"), "The pinned database lacks the 2026 Lisbon rule, so one fixture fails. Keep the pin, or bump the embedded tz database?"),
 ];
 
-// linesItems is round 6's Every Line and Rule transcript: a thought, tool calls with a failed one, a run of five, three notices,
+// linesItems is the Every Line and Rule transcript: a thought, tool calls with a failed one, a run of five, three notices,
 // three agent finishes, an interrupt, a compaction and the reply.
 const linesItems: ItemInit[] = [
   prompt(at("@09:12"), "owner", "Find out why the roster page is slow for weeks with more than forty shifts."),
@@ -77,12 +77,12 @@ const linesPane = convoPane("%26", "tidepool", "/home/owner/code/tidepool", "Why
 const emptyPane = convoPane("%27", "tidepool", "/home/owner/code/tidepool", "New session", "", at("@14:41"));
 const loadingPane = convoPane("%28", "tidepool", "/home/owner/code/tidepool", "Tide table cache warm-up", "done", at("@14:37"));
 
-// convoSlices is the shipped slices with the four panes of these scenarios listed and their streams served.
+// convoSlices is the sample slices with the four panes of these scenarios listed and their streams served.
 export const convoSlices: Slices = {
-  ...shippedSlices,
-  panes: create(PanesListResponseSchema, { panes: [...shippedSlices.panes.panes, blocksPane, linesPane, emptyPane, loadingPane] }),
+  ...sampleSlices,
+  panes: create(PanesListResponseSchema, { panes: [...sampleSlices.panes.panes, blocksPane, linesPane, emptyPane, loadingPane] }),
   paneStreams: new Map([
-    ...shippedSlices.paneStreams,
+    ...sampleSlices.paneStreams,
     ["%25", stream(blocksPane, blocksItems)],
     ["%26", stream(linesPane, linesItems, [{
       messageId: "msg_roster_think", index: 0, parentToolUseId: "", kind: "thinking",
@@ -96,7 +96,7 @@ export const convoSlices: Slices = {
 // convoLoading is convoSlices with the conversation call held, so a page that opens pane %28 waits for its first answer.
 export const convoLoading: Slices = { ...convoSlices, hold: new Set([conversationCall]) };
 
-// convoWorkingSlices is convoSlices' shipped slices with pane %11 last seen at 14:31:30, so the reader draws the since-you-looked
+// convoWorkingSlices is convoSlices' sample slices with pane %11 last seen at 14:31:30, so the reader draws the since-you-looked
 // rule after the 14:31 prompt and before the tool calls that follow it. The pane's list row and its stream's state both hold it.
 const workingSeen = at("@14:31:30");
 
@@ -107,9 +107,9 @@ function withSeen(pane: Pane, seen: bigint): Pane {
   return copy;
 }
 
-// workingStream is pane %11's shipped stream with its state's pane last seen at workingSeen.
+// workingStream is pane %11's sample stream with its state's pane last seen at workingSeen.
 function workingStream(): WatchConversationResponse {
-  const stream = shippedSlices.paneStreams.get("%11");
+  const stream = sampleSlices.paneStreams.get("%11");
   const state = stream?.state;
   if (stream === undefined || state?.pane === undefined) {
     throw new Error("fixtures: pane %11's stream holds no pane");
@@ -121,11 +121,11 @@ function workingStream(): WatchConversationResponse {
 }
 
 export const convoWorkingSlices: Slices = {
-  ...shippedSlices,
+  ...sampleSlices,
   panes: create(PanesListResponseSchema, {
-    panes: shippedSlices.panes.panes.map((pane) => (pane.id === "%11" ? withSeen(pane, workingSeen) : pane)),
+    panes: sampleSlices.panes.panes.map((pane) => (pane.id === "%11" ? withSeen(pane, workingSeen) : pane)),
   }),
-  paneStreams: new Map(shippedSlices.paneStreams).set("%11", workingStream()),
+  paneStreams: new Map(sampleSlices.paneStreams).set("%11", workingStream()),
 };
 
 // convoSentWords are the words convo-blocks types into its reply box and sends. The say call is held, so they stay sending.

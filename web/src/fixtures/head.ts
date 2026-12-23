@@ -1,5 +1,5 @@
 // The fixture slice variants the head's page stories draw: a host under load, and a warm-up session with its background tasks
-// running. Each is a copy of shippedSlices with the answers it changes replaced, so the shipped slices are never changed.
+// running. Each is a copy of sampleSlices with the answers it changes replaced, so the sample slices are never changed.
 
 import { clone, create } from "@bufbuild/protobuf";
 
@@ -14,12 +14,12 @@ import {
 } from "../gen/orrery/v1/orrery_pb";
 import { at } from "./clock";
 import { call, type ItemInit } from "./panes";
-import { shippedSlices, type Slices } from "./slices";
+import { sampleSlices, type Slices } from "./slices";
 
-// must returns value, and throws when it is missing: the shipped fixtures hold every answer a variant changes.
+// must returns value, and throws when it is missing: the sample fixtures hold every answer a variant changes.
 function must<T>(value: T | undefined, what: string): T {
   if (value === undefined) {
-    throw new Error(`fixtures: the shipped fixtures hold no ${what}`);
+    throw new Error(`fixtures: the sample fixtures hold no ${what}`);
   }
   return value;
 }
@@ -31,15 +31,15 @@ function replaced<Answer>(answers: ReadonlyMap<string, Answer>, key: string, ans
 
 // warmupSession is the id of the warm-up headless session: the one the headless list holds under the warm-up's label.
 export const warmupSession = must(
-  shippedSlices.headless.sessions.find((session) => session.label === "Tide table cache warm-up"),
+  sampleSlices.headless.sessions.find((session) => session.label === "Tide table cache warm-up"),
   "headless session Tide table cache warm-up",
 ).id;
 
-// warmupCopy is a copy of the shipped warm-up stream, to change.
+// warmupCopy is a copy of the sample warm-up stream, to change.
 function warmupCopy(): SessionsWatchConversationResponse {
   return clone(
     SessionsWatchConversationResponseSchema,
-    must(shippedSlices.sessionStreams.get(warmupSession), "stream of the warm-up session"),
+    must(sampleSlices.sessionStreams.get(warmupSession), "stream of the warm-up session"),
   );
 }
 
@@ -71,8 +71,8 @@ const runningTasks = [
   }),
 ];
 
-// The warm-up's later calls, one per port, after the reply the shipped transcript ends on. Their ids continue the
-// shipped transcript's, which uses toolu_1 to toolu_4.
+// The warm-up's later calls, one per port, after the reply the sample transcript ends on. Their ids continue the
+// sample transcript's, which uses toolu_1 to toolu_4.
 const ports = ["faro", "porto", "cadiz", "vigo", "brest", "cork", "bergen", "aberdeen", "hull", "dover", "bilbao", "lerwick"];
 const scrollingItems: ItemInit[] = ports.flatMap((port, index) =>
   call(5 + index, at("@-2d 14:10") + BigInt(index) * 20n, "Bash", `just warm --port ${port}`, `${port} is warm through December 17`),
@@ -90,9 +90,9 @@ function runningWarmup(): SessionsWatchConversationResponse {
 
 // hotSlices: the host under load, cpu at warn and ram at crit, and the warm-up session near its context window.
 export const hotSlices: Slices = {
-  ...shippedSlices,
+  ...sampleSlices,
   host: create(HostStatusResponseSchema, {
-    host: shippedSlices.host.host,
+    host: sampleSlices.host.host,
     stats: [
       { label: "cpu", value: "71%", percent: 71, level: "warn" },
       { label: "ram", value: "30G", percent: 94, level: "crit" },
@@ -100,11 +100,11 @@ export const hotSlices: Slices = {
       { label: "net", value: "↓1M ↑298K", level: "ok" },
     ],
   }),
-  sessionStreams: replaced(shippedSlices.sessionStreams, warmupSession, hotWarmup()),
+  sessionStreams: replaced(sampleSlices.sessionStreams, warmupSession, hotWarmup()),
 };
 
 // fullSlices: the warm-up session running.
 export const fullSlices: Slices = {
-  ...shippedSlices,
-  sessionStreams: replaced(shippedSlices.sessionStreams, warmupSession, runningWarmup()),
+  ...sampleSlices,
+  sessionStreams: replaced(sampleSlices.sessionStreams, warmupSession, runningWarmup()),
 };

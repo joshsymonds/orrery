@@ -1,5 +1,5 @@
 import { liveEpoch } from "../fixtures/clock";
-import { shippedSlices } from "../fixtures/slices";
+import { sampleSlices } from "../fixtures/slices";
 import { createFixtureTransport } from "../fixtures/transport";
 import { rowsFrom } from "../rows";
 import { appId, rowTarget, version, type Command, type DesktopBridge, type HostEvent, type Workspace } from "./contracts";
@@ -8,7 +8,7 @@ import { newTab } from "./tabs";
 // A local, deterministic host for catalog interactions and renderer tests.
 // Transfer offers stay outstanding until the test publishes the host decision.
 export function fixture() {
-  const {panes,sessions,headless} = shippedSlices;
+  const {panes,sessions,headless} = sampleSlices;
   const rows = rowsFrom(panes.panes,sessions.sessions,headless.sessions);
   const app = {rows, clients:createFixtureTransport().clients, now:Date.parse(liveEpoch)/1000};
   const scope = {window:"left", profile:"fixture", service:"https://fixture.test"};

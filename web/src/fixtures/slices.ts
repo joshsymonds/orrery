@@ -1,4 +1,4 @@
-// The fixture slices: the data the in-memory fixture transport answers with, one field per answer. shippedSlices is the
+// The fixture slices: the data the in-memory fixture transport answers with, one field per answer. sampleSlices is the
 // set the transport serves when it is given none.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
@@ -71,8 +71,8 @@ export interface Slices {
   readonly spend: readonly UsageSeatSpend[];
 }
 
-// shippedSlices is the data the fixture transport serves when it is given no slices.
-export const shippedSlices: Slices = {
+// sampleSlices is the data the fixture transport serves when it is given no slices.
+export const sampleSlices: Slices = {
   panes,
   sessions,
   headless,
@@ -87,15 +87,15 @@ export const shippedSlices: Slices = {
   spend: usageSpend,
 };
 
-// noticeStackSlices are the shipped slices with the inbox serving the five open alerts the stack draws.
-export const noticeStackSlices: Slices = { ...shippedSlices, alerts: stackAlerts };
+// noticeStackSlices are the sample slices with the inbox serving the five open alerts the stack draws.
+export const noticeStackSlices: Slices = { ...sampleSlices, alerts: stackAlerts };
 
-// noNoticeSlices are the shipped slices with no alert, so the inbox serves none.
-export const noNoticeSlices: Slices = { ...shippedSlices, alerts: [] };
+// noNoticeSlices are the sample slices with no alert, so the inbox serves none.
+export const noNoticeSlices: Slices = { ...sampleSlices, alerts: [] };
 
-// emptySlices is the world with nothing running: no panes and no headless sessions. Every other answer is the shipped one.
+// emptySlices is the world with nothing running: no panes and no headless sessions. Every other answer is the sample one.
 export const emptySlices: Slices = {
-  ...shippedSlices,
+  ...sampleSlices,
   panes: create(PanesListResponseSchema, { panes: [] }),
   headless: create(ListHeadlessResponseSchema, { sessions: [] }),
 };

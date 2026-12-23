@@ -3,7 +3,7 @@
 // Costs are in nano US dollars: 1000000000 is one dollar. Later tests, Android's included, restate these values, so a
 // change here moves those tests too.
 //
-// The invented usage the fixture serves: the limit readings and seat spend of round 8's usage popover, for the fixture
+// The invented usage the fixture serves: the limit readings and seat spend of the usage popover, for the fixture
 // accounts, and usageServe, a stateful in-memory Usage service that answers from them. Every account, seat and figure here
 // is invented, and the fake holds no token.
 
@@ -170,7 +170,7 @@ const minute = 60n;
 const hour = 3600n;
 const day = 86400n;
 
-// usageReadings are the invented limit readings the fixture starts from, in the shape of round 8's usage popover. Each
+// usageReadings are the invented limit readings the fixture starts from, in the shape of the usage popover. Each
 // utilization is a share of its limit, so 0.24 is 24 percent. max-3 is limited: its status is rejected in every window.
 // pro-1 was observed two hours before the fixture clock, and the rest a few minutes or less before it.
 export const usageReadings: readonly UsageReading[] = [

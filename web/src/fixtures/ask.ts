@@ -1,6 +1,6 @@
-// The fixture slices of round 6's ask-* pages: each Ask scenario as the fixture transport answers it. Each is the shipped
+// The fixture slices of the ask-* pages: each Ask scenario as the fixture transport answers it. Each is the sample
 // slices with the one pane the scenario is about set to the facts the scenario gives, or with the procedure it is about
-// held or failed, and nothing else changed. The shipped slices are never written to.
+// held or failed, and nothing else changed. The sample slices are never written to.
 
 import { create } from "@bufbuild/protobuf";
 
@@ -19,11 +19,11 @@ import {
 import { at } from "./clock";
 import { mergeSession } from "./dock";
 import { call, reply } from "./panes";
-import { type Slices, shippedSlices } from "./slices";
+import { type Slices, sampleSlices } from "./slices";
 
-const shipped = shippedSlices;
+const sample = sampleSlices;
 
-// must returns value, or throws naming what the shipped slices do not hold.
+// must returns value, or throws naming what the sample slices do not hold.
 function must<T>(value: T | undefined, what: string): T {
   if (value === undefined) {
     throw new Error(`fixtures: no ${what}`);
@@ -31,20 +31,20 @@ function must<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-// withPane is the shipped slices with pane id's list entry and the pane its stream holds set to change of it.
+// withPane is the sample slices with pane id's list entry and the pane its stream holds set to change of it.
 function withPane(id: string, change: (pane: Pane) => Pane): Slices {
   const listed = must(
-    shipped.panes.panes.find((pane) => pane.id === id),
+    sample.panes.panes.find((pane) => pane.id === id),
     `pane ${id}`,
   );
   const pane = change(listed);
-  const stream = must(shipped.paneStreams.get(id), `pane ${id} stream`);
+  const stream = must(sample.paneStreams.get(id), `pane ${id} stream`);
   const state = must(stream.state, `pane ${id} state`);
   return {
-    ...shipped,
-    panes: { ...shipped.panes, panes: shipped.panes.panes.map((entry) => (entry.id === id ? pane : entry)) },
+    ...sample,
+    panes: { ...sample.panes, panes: sample.panes.panes.map((entry) => (entry.id === id ? pane : entry)) },
     paneStreams: new Map<string, WatchConversationResponse>([
-      ...shipped.paneStreams,
+      ...sample.paneStreams,
       [id, { ...stream, state: { ...state, pane } }],
     ]),
   };
@@ -55,36 +55,35 @@ function askUser(...questions: { question: string; options: { label: string; des
   return JSON.stringify({ questions });
 }
 
-// The options of tidepool's question on pane %12, which round 6 gives in scenarios-convo.js and world.js.
+// The options of tidepool's question on pane %12.
 const beaconOptions = [
   { label: "One query per week", description: "Join keepers in the week query. Smallest change; touches `query.go` only." },
   { label: "Cache keepers for the request", description: "Keeps the row code as it is. Adds a per-request map." },
   { label: "Paginate the page", description: "Twenty shifts a page. Changes what the harbour office sees." },
 ];
 
-// The two further options of ask-many, which round 6 gives in the same scenario.
+// The two further options of ask-many.
 const manyOptions = [
   ...beaconOptions,
   { label: "Precompute the week nightly", description: "Fast reads; the page can be a day stale." },
   { label: "Leave it", description: "Forty shifts is rare. Close this out." },
 ];
 
-// The question commonframe's session asks, which round 6 gives in scenarios-convo.js for ask-stale and ask-later.
+// The question commonframe's session asks in ask-stale and ask-later.
 const fleetQuestion =
   "The AWS fleet won’t launch: the budget pace check puts November spend ahead of today’s line. How should the tests run?";
 
-// The stale question's options, asked by commonframe, which round 6 gives in scenarios-convo.js.
+// The stale question's options, asked by commonframe.
 const staleOptions = [
   { label: "Raise the budget line by $100", description: "Covers the remaining three runs." },
   { label: "Raise it by $50", description: "Covers this run and some of the next." },
   { label: "Wait for the 14th", description: "No spend. Nothing runs until the line catches up." },
 ];
 
-// askMany's second question. Round 6 gives its title as only "question 1 of 2", so its words are a placeholder: only its
-// presence matters, since the Ask draws the first question.
-const secondQuestion = { question: "Ship the fix behind a flag?", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] };
+// ask-many's second question. Only its presence matters, since the Ask draws the first question.
+const secondQuestion = { question: "Put the fix behind a flag?", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] };
 
-// The Bash permission ask-permission asks: git push with a lease, as round 6 gives it.
+// The Bash permission ask-permission asks: git push with a lease.
 const pushPermission = JSON.stringify({
   tool: "Bash",
   input: { command: "git push origin rota-export --force-with-lease" },
@@ -95,7 +94,7 @@ const pushPermission = JSON.stringify({
 const inboxSend = "orrery.v1.Inbox/Send";
 
 // answeredFrame is tidepool's next frame once its answer is sent: the question is gone, and the session works on an Edit.
-const beaconPane = must(shipped.panes.panes.find((pane) => pane.id === "%12"), "pane %12");
+const beaconPane = must(sample.panes.panes.find((pane) => pane.id === "%12"), "pane %12");
 const answeredFrame = create(WatchConversationResponseSchema, {
   transcript: "%12.jsonl",
   seq: 2n,
@@ -114,7 +113,7 @@ const answeredFrame = create(WatchConversationResponseSchema, {
 });
 
 // askLater is ask-later's session: Merging main into the story-out client branch, whose question was asked five days ago and
-// is put off. 
+// is put off.
 function askLater(): Slices {
   const session = create(HeadlessSessionSchema, {
     id: mergeSession,
@@ -130,8 +129,8 @@ function askLater(): Slices {
     putOff: true,
   });
   const headless: ListHeadlessResponse = {
-    ...shipped.headless,
-    sessions: [...shipped.headless.sessions, session],
+    ...sample.headless,
+    sessions: [...sample.headless.sessions, session],
   };
   const stream = create(SessionsWatchConversationResponseSchema, {
     transcript: `${mergeSession}.jsonl`,
@@ -155,23 +154,23 @@ function askLater(): Slices {
     }),
   });
   return {
-    ...shipped,
+    ...sample,
     headless,
-    sessionStreams: new Map<string, SessionsWatchConversationResponse>([...shipped.sessionStreams, [mergeSession, stream]]),
+    sessionStreams: new Map<string, SessionsWatchConversationResponse>([...sample.sessionStreams, [mergeSession, stream]]),
   };
 }
 
-// askSlices holds each Ask page's slices, by its scenario id. ask-session is the shipped beacon, and ask-decline draws the
+// askSlices holds each Ask page's slices, by its scenario id. ask-session is the sample beacon, and ask-decline draws the
 // same question, so neither has slices of its own.
 export const askSlices = {
-  "ask-answered": { ...shipped, keysThen: new Map([["%12", answeredFrame]]) },
+  "ask-answered": { ...sample, keysThen: new Map([["%12", answeredFrame]]) },
   "ask-permission": withPane("%12", (pane) => ({ ...pane, question: pushPermission })),
   "ask-many": withPane("%12", (pane) => ({
     ...pane,
     question: askUser({ question: "Which fix should I make?", options: manyOptions }, secondQuestion),
   })),
-  "ask-sending": { ...shipped, hold: new Set([inboxSend]) },
-  "ask-error": { ...shipped, fail: new Set([inboxSend]) },
+  "ask-sending": { ...sample, hold: new Set([inboxSend]) },
+  "ask-error": { ...sample, fail: new Set([inboxSend]) },
   "ask-later": askLater(),
   "ask-stale": withPane("%21", (pane) => ({
     ...pane,

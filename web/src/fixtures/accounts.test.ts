@@ -167,7 +167,7 @@ test("AccountsFixture: the fake copies its seed, so a change it makes does not r
   assert.ok(seedAccounts.some((account) => account.id === "max-3"), "the seed lost max-3");
 });
 
-test("AccountsFixture: the fixture transport serves Accounts.List and Routes.Get from the shipped slices, unrefused", async () => {
+test("AccountsFixture: the fixture transport serves Accounts.List and Routes.Get from the sample slices, unrefused", async () => {
   const fixture = createFixtureTransport();
   assert.deepEqual((await fixture.clients.accounts.list({})).accounts, seedAccounts);
   assert.deepEqual((await fixture.clients.routes.get({})).registry, seedRegistry);

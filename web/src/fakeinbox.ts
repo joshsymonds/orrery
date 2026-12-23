@@ -9,9 +9,6 @@ import {
 } from "@connectrpc/connect";
 
 import { createClients } from "./client";
-import type { ContractsAnswerRequest } from "./gen/orrery/v1/contracts_pb";
-import type { DesignsAnswerRequest, DesignsSayRequest } from "./gen/orrery/v1/designs_pb";
-import type { EpicsAnswerRequest } from "./gen/orrery/v1/epics_pb";
 import {
   type ClientMessage,
   ClientMessageSchema,
@@ -40,9 +37,6 @@ type Handler<Request> = (request: Request) => unknown;
 export interface FakeHandlers {
   control?: { say?: Handler<SayRequest>; answer?: Handler<AnswerRequest> };
   panes?: { sendText?: Handler<SendTextRequest>; sendKeys?: Handler<SendKeysRequest> };
-  epics?: { answer?: Handler<EpicsAnswerRequest> };
-  designs?: { answer?: Handler<DesignsAnswerRequest>; say?: Handler<DesignsSayRequest> };
-  contracts?: { answer?: Handler<ContractsAnswerRequest> };
 }
 
 // Outcome is what a handler's call came to: whether it said queued, or the error it failed with.
@@ -260,14 +254,6 @@ export class FakeInbox {
         return call(handlers.panes?.sendText, "Panes.SendText", body.value);
       case "sendKeys":
         return call(handlers.panes?.sendKeys, "Panes.SendKeys", body.value);
-      case "epicAnswer":
-        return call(handlers.epics?.answer, "Epics.Answer", body.value);
-      case "designAnswer":
-        return call(handlers.designs?.answer, "Designs.Answer", body.value);
-      case "designSay":
-        return call(handlers.designs?.say, "Designs.Say", body.value);
-      case "contractAnswer":
-        return call(handlers.contracts?.answer, "Contracts.Answer", body.value);
     }
   }
 

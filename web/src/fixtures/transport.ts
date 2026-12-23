@@ -38,7 +38,7 @@ import {
   type WatchConversationResponse,
 } from "../gen/orrery/v1/orrery_pb";
 import { accountsServe } from "./accounts";
-import { type Slices, shippedSlices } from "./slices";
+import { type Slices, sampleSlices } from "./slices";
 import { usageServe } from "./usage";
 
 // FixtureTransport is the fixture a page is given: the transport, the clients made from it, the procedures it refused,
@@ -59,9 +59,9 @@ export type FixtureTransport = {
 
 type Listener = (procedure: string) => void;
 
-// createFixtureTransport returns a fixture transport that answers from slices, or from the shipped slices when it is given
+// createFixtureTransport returns a fixture transport that answers from slices, or from the sample slices when it is given
 // none.
-export function createFixtureTransport(slices: Slices = shippedSlices): FixtureTransport {
+export function createFixtureTransport(slices: Slices = sampleSlices): FixtureTransport {
   const unserved: string[] = [];
   const listeners = new Set<Listener>();
   const rowsListeners = new Set<() => void>();

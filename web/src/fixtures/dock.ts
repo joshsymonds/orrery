@@ -1,6 +1,5 @@
-// The fixture slices of the dock pages: each scenario of round 6's dock pages, as the fixture transport
-// answers it. Each is the shipped slices with the one session or pane the scenario is about set to the facts the scenario
-// gives, and nothing else changed. The shipped slices are never written to.
+// The fixture slices of the dock pages: each scenario as the fixture transport answers it. Each is the sample slices with the one session or pane the scenario is about set to the facts the scenario
+// gives, and nothing else changed. The sample slices are never written to.
 
 import { create } from "@bufbuild/protobuf";
 
@@ -17,7 +16,7 @@ import {
 } from "../gen/orrery/v1/orrery_pb";
 import { at } from "./clock";
 import { call, type ItemInit, prompt, reply } from "./panes";
-import { type Slices, shippedSlices } from "./slices";
+import { type Slices, sampleSlices } from "./slices";
 
 // warmupSession is the headless session of Tide table cache warm-up, which the dock pages mostly draw.
 export const warmupSession = "9b5e1a47-2c0d-4e8f-8a31-6d7c0f5b2e90";
@@ -36,7 +35,7 @@ const warmTool = JSON.stringify({
   start: Number(at("@14:36:50")),
 });
 
-// must returns value, or throws naming what the shipped slices do not hold.
+// must returns value, or throws naming what the sample slices do not hold.
 function must<T>(value: T | undefined, what: string): T {
   if (value === undefined) {
     throw new Error(`fixtures: no ${what}`);
@@ -44,7 +43,7 @@ function must<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-const shipped = shippedSlices;
+const sample = sampleSlices;
 
 // messages turns the item inits of a scenario into the conversation items a stream holds.
 const messages = (inits: ItemInit[]) => inits.map((init) => create(ConversationItemSchema, init));
@@ -58,7 +57,7 @@ const waitingMessage = (text: string, time: bigint, canceled: boolean): WaitingM
   create(WaitingMessageSchema, { text, time, canceled });
 
 // warmupFacts are the facts of the warmup session that a dock page sets: its session's state and when it changed, the
-// reason its row gives, and what its stream holds beyond the shipped items.
+// reason its row gives, and what its stream holds beyond the sample items.
 interface WarmupFacts {
   state: string;
   changed: bigint;
@@ -69,9 +68,9 @@ interface WarmupFacts {
   queued?: QueuedMessage[];
 }
 
-// warmupStream is the warmup session's conversation stream with the facts set, over the shipped stream's items.
+// warmupStream is the warmup session's conversation stream with the facts set, over the sample stream's items.
 function warmupStream(facts: WarmupFacts): SessionsWatchConversationResponse {
-  const stream = must(shipped.sessionStreams.get(warmupSession), "warmup stream");
+  const stream = must(sample.sessionStreams.get(warmupSession), "warmup stream");
   const state = must(stream.state, "warmup state");
   const session = must(state.session, "warmup session");
   return {
@@ -88,17 +87,17 @@ function warmupStream(facts: WarmupFacts): SessionsWatchConversationResponse {
   };
 }
 
-// warmupSlices is the shipped slices with the warmup session's stream and its headless row set to the facts. The row
+// warmupSlices is the sample slices with the warmup session's stream and its headless row set to the facts. The row
 // takes the stream's state, changed and reason.
 function warmupSlices(facts: WarmupFacts): Slices {
-  const sessions = shipped.headless.sessions.map((row) =>
+  const sessions = sample.headless.sessions.map((row) =>
     row.id === warmupSession ? { ...row, state: facts.state, changed: facts.changed, summary: facts.summary } : row,
   );
   return {
-    ...shipped,
-    headless: { ...shipped.headless, sessions },
+    ...sample,
+    headless: { ...sample.headless, sessions },
     sessionStreams: new Map<string, SessionsWatchConversationResponse>([
-      ...shipped.sessionStreams,
+      ...sample.sessionStreams,
       [warmupSession, warmupStream(facts)],
     ]),
   };
@@ -117,7 +116,7 @@ const interruptingWorking: WarmupFacts = {
   queued: [queuedMessage("q1", q1), queuedMessage("q2", q2)],
 };
 
-// pane17Slices is the shipped slices with pane %17's list entry and its stream set to the facts: its state, when it
+// pane17Slices is the sample slices with pane %17's list entry and its stream set to the facts: its state, when it
 // changed, its tool JSON and the messages its queue holds.
 interface PaneFacts {
   state: string;
@@ -128,23 +127,23 @@ interface PaneFacts {
 
 function pane17Slices(facts: PaneFacts): Slices {
   const paneOffline = must(
-    shipped.panes.panes.find((pane) => pane.id === "%17"),
+    sample.panes.panes.find((pane) => pane.id === "%17"),
     "pane %17",
   );
   const pane: Pane = { ...paneOffline, state: facts.state, changed: facts.changed, tool: facts.tool };
-  const stream = must(shipped.paneStreams.get("%17"), "pane %17 stream");
+  const stream = must(sample.paneStreams.get("%17"), "pane %17 stream");
   const state = must(stream.state, "pane %17 state");
   return {
-    ...shipped,
-    panes: { ...shipped.panes, panes: shipped.panes.panes.map((listed) => (listed.id === "%17" ? pane : listed)) },
+    ...sample,
+    panes: { ...sample.panes, panes: sample.panes.panes.map((listed) => (listed.id === "%17" ? pane : listed)) },
     paneStreams: new Map<string, WatchConversationResponse>([
-      ...shipped.paneStreams,
+      ...sample.paneStreams,
       ["%17", { ...stream, state: { ...state, pane, waiting: facts.waiting } }],
     ]),
   };
 }
 
-// almanacSlices is the shipped slices with the cut-off session: its own stream and its headless row, interrupted by the
+// almanacSlices is the sample slices with the cut-off session: its own stream and its headless row, interrupted by the
 // server.
 function almanacSlices(): Slices {
   const items: ItemInit[] = [
@@ -169,15 +168,15 @@ function almanacSlices(): Slices {
     },
   });
   return {
-    ...shipped,
+    ...sample,
     headless: {
-      ...shipped.headless,
-      sessions: shipped.headless.sessions.map((row) =>
+      ...sample.headless,
+      sessions: sample.headless.sessions.map((row) =>
         row.id === almanacSession ? { ...row, changed: at("@12:41"), summary: "the server restarted mid-turn" } : row,
       ),
     },
     sessionStreams: new Map<string, SessionsWatchConversationResponse>([
-      ...shipped.sessionStreams,
+      ...sample.sessionStreams,
       [almanacSession, stream],
     ]),
   };

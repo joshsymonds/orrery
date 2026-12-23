@@ -28,7 +28,7 @@ import {
   RoutesReplaceResponseSchema,
 } from "../gen/orrery/v1/accounts_pb";
 
-// accounts are the invented accounts the fixture starts from, in the shape of round 8's accounts page: three Claude Max
+// accounts are the invented accounts the fixture starts from, three Claude Max
 // accounts and one Claude Pro account. created is fixed, in unix seconds, one day apart from 12 November 2026.
 export const accounts: readonly Account[] = [
   create(AccountSchema, {

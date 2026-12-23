@@ -177,8 +177,8 @@ export function PageStory({ address, after, fixture }: PageStoryProps): VNode {
   }, [drawn]);
 
   const refused = transport.unserved;
-  // data-loaded is set once the first load has answered, so a test can wait for the page's data. Its Try now is drawn as
-  // round 6 draws it and reads nothing again.
+  // data-loaded is set once the first load has answered, so a test can wait for the page's data. Its Try now
+  // reads nothing again.
   return (
     <div ref={root} data-page-story="" data-loaded={drawn ? "" : undefined}>
       <App
