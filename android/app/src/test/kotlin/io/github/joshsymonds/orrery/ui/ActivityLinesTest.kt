@@ -275,7 +275,7 @@ class ActivityLinesTest {
 
         val thing = runningThingOf(line, listOf(call))
 
-        assertEquals("running:a1", thing?.key)
-        assertEquals("Map every caller of the rail.", thing?.brief)
+        assertEquals("a1", thing.key)
+        assertEquals("Map every caller of the rail.", thing.brief)
     }
 }

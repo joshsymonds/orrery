@@ -29,6 +29,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.MarkSeenResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
@@ -184,8 +185,8 @@ class HostsDroidUnreachableTest {
     }
 
     /**
-     * One working headless session on [host], whose first delta holds its state and a queued message, and whose stream
-     * stays open.
+     * One working headless session on [host], whose first delta holds its state, a queued message and an event that waits
+     * until the owner speaks, and whose stream stays open.
      */
     private fun serveSession(server: FakeOrreryServer, host: String) {
         val state = ConversationState.newBuilder()
@@ -200,6 +201,7 @@ class HostsDroidUnreachableTest {
                     .setSeen(NOW - 60)
                     .setHost(host),
             )
+            .addPending(PendingEvent.newBuilder().setId("synthetic-event").setKind("step_end").setWaits("speak"))
             .build()
         val delta = SessionsWatchConversationResponse.newBuilder()
             .setTranscript(SESSION_ID)
