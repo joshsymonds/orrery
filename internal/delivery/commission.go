@@ -6,9 +6,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 
@@ -19,6 +22,8 @@ import (
 )
 
 const (
+	accepted       = "accepted"
+	released       = "released"
 	targetAccepted = "Accepted"
 	designKind     = v1.SubjectKind_SUBJECT_KIND_DESIGN
 	changeKind     = v1.SubjectKind_SUBJECT_KIND_CHANGE
@@ -146,7 +151,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 	ch := s.change(m.Id)
 	if ch != nil {
 		if ch.Generation == s.Generation {
-			return stale("Change already commissioned")
+			m.Revision = cmp.Or(m.Revision, ch.Revision)
 		}
 		ch.Commission = m
 		ch.Revision = m.Revision
@@ -262,6 +267,20 @@ func (c *Controller) Agree(
 			if a.Repository != s.agreement().Repository {
 				return invalid("a different repository needs a new Design")
 			}
+			if timeoutOnly(s.agreement(), a) {
+				prior := s.agreement().CheckTimeoutSeconds
+				s.agreement().CheckTimeoutSeconds = a.CheckTimeoutSeconds
+				out.Generation = s.Generation
+				c.history(
+					s,
+					owner,
+					a.OperationId,
+					"check timeout",
+					fmt.Sprintf("%d to %d seconds", prior, a.CheckTimeoutSeconds),
+					subject(designKind, s.id),
+				)
+				return nil
+			}
 			cause = "amendment"
 			s.retireQueued()
 		}
@@ -280,6 +299,16 @@ func (c *Controller) Agree(
 		return nil, err
 	}
 	return connect.NewResponse(out), nil
+}
+
+// Adjusting the runtime of future checks leaves the agreement in force.
+func timeoutOnly(before, after *v1.AgreeRequest) bool {
+	if before.CheckTimeoutSeconds == after.CheckTimeoutSeconds {
+		return false
+	}
+	prior := proto.CloneOf(before)
+	prior.OperationId, prior.ExpectedGeneration, prior.CheckTimeoutSeconds = after.OperationId, after.ExpectedGeneration, after.CheckTimeoutSeconds
+	return proto.Equal(prior, after)
 }
 
 func (s *state) retireQueued() {

@@ -198,6 +198,8 @@ func (p *page) shipper(v view) {
 	id := v.i.GetSubject().GetId()
 	c := v.candidate(id)
 	p.line("Candidate", facts(id, c.GetRevision(), "Review "+v.conclusion(id)))
+	p.line("Review", returned(v.last(Reviewer, v1.SubjectKind_SUBJECT_KIND_CANDIDATE, id)))
+	p.findings(v, c.GetSubmission().GetChanges())
 	p.constituents(c)
 	p.checks(v, c)
 	for _, r := range v.d.GetReleases() {
@@ -280,7 +282,7 @@ func (p *page) attention(v view) {
 	default:
 	}
 	for _, s := range slices.Backward(v.d.GetSignals()) {
-		if s.GetEvent() != "" && strings.Contains(v.i.GetCause(), s.GetEvent()) {
+		if s.GetEvent() != "" && v.i.GetCause() == s.GetEvent() {
 			p.line("Event", facts(s.GetEvent(), clip(s.GetDetail(), maxExtract)))
 			break
 		}
@@ -494,7 +496,7 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	}
 	if n.Cause == "answer "+n.Source {
 		for _, answer := range slices.Backward(d.Signals) {
-			if answer.Event == n.Source {
+			if answer.Event == n.Source && answer.QuestionId == n.QuestionId {
 				p.line("Answer", clip(answer.Detail, maxExtract))
 				break
 			}

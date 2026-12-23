@@ -19,7 +19,11 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 		}
 	}
 	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool { return w.Recipient == i.Id }) {
-		s.notify(owner, i.Id, "Engineer blocked")
+		if s.Execution == paused {
+			s.notify(owner, i.Id, "Engineer blocked")
+			return
+		}
+		s.direct(i.Id, "Engineer blocked", s.agreement().Base)
 	}
 }
 

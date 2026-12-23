@@ -132,6 +132,11 @@ func (s *state) accepted(k *v1.Candidate) bool {
 }
 
 func (s *state) offer(k *v1.Candidate) {
+	if s.accepted(k) {
+		for _, id := range k.Submission.Changes {
+			s.change(id).Phase = accepted
+		}
+	}
 	if !s.publishable(k) || s.release(k.Submission.Id) != nil {
 		return
 	}
@@ -161,7 +166,7 @@ func (s *state) grant(g *v1.PublicationGrant) error {
 }
 
 func (s *state) requestRelease(k *v1.Candidate, destinations []string) {
-	i := s.enqueue(shipper, "accepted", k.Revision, subject(releaseKind, k.Submission.Id))
+	i := s.enqueue(shipper, accepted, k.Revision, subject(releaseKind, k.Submission.Id))
 	s.Releases = append(
 		s.Releases,
 		&v1.Release{Candidate: k.Submission.Id, Destinations: destinations, Execution: i.Id},

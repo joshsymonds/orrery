@@ -38,6 +38,13 @@ func (s *state) responsible(i *v1.Invocation) bool {
 	}
 }
 
+func (s *state) permits(i *v1.Invocation, m *v1.ActRequest) bool {
+	if i.State != running || i.Generation != m.Generation {
+		return false
+	}
+	return m.GetObserve() != nil || i.Generation == s.Generation && s.responsible(i)
+}
+
 // Act records one decision of an authorized execution.
 func (c *Controller) Act(
 	ctx context.Context,
@@ -57,7 +64,7 @@ func (c *Controller) Act(
 		if i == nil {
 			return denied("use the assigned session")
 		}
-		if i.State != running || m.Generation != s.Generation || i.Generation != s.Generation || !s.responsible(i) {
+		if !s.permits(i, m) {
 			return stale("execution or generation is no longer current")
 		}
 		if s.Execution == paused && m.GetObserve() == nil && m.GetFinding() == nil && m.GetNote() == "" {
@@ -181,8 +188,21 @@ func (s *state) wait(i *v1.Invocation, signal *v1.Signal, out *v1.ActResponse) e
 	}
 	w := &v1.Dependency{Reason: signal, Recipient: i.Id}
 	s.Waits = append(s.Waits, w)
+	if signal.Change != "" {
+		ch := s.change(signal.Change)
+		if ch == nil || signal.QuestionId != "" {
+			return invalid("wait for an existing Change")
+		}
+		if ch.Generation == s.Generation && ch.Phase == "available" {
+			out.Answer = &v1.Signal{Event: signal.Event, Change: signal.Change, Detail: ch.Revision}
+			s.Signals = append(s.Signals, out.Answer)
+			w.Inline, w.Satisfied = true, true
+		}
+		return nil
+	}
 	for _, prior := range slices.Backward(s.Signals[i.PriorSignals:]) {
-		if prior.Event == signal.Event && prior.QuestionId == "" && (signal.QuestionId == "" || i.Role == director) {
+		if prior.Change == "" && prior.Event == signal.Event && prior.QuestionId == "" &&
+			(signal.QuestionId == "" || i.Role == director) {
 			w.Inline = true
 			out.Answer = prior
 			w.Satisfied = true
@@ -207,7 +227,7 @@ func (s *state) signal(signal *v1.Signal) error {
 	}
 	s.Signals = append(s.Signals, signal)
 	for _, w := range s.Waits {
-		if w.Reason.QuestionId == "" {
+		if w.Reason.QuestionId == "" && w.Reason.Change == "" {
 			s.match(w, signal)
 		}
 	}
@@ -230,6 +250,7 @@ func (s *state) match(w *v1.Dependency, signal *v1.Signal) {
 		}
 	case running:
 		s.notify(i.Id, w.Reason.Event, "answer "+w.Reason.Event)
+		s.Notices[len(s.Notices)-1].QuestionId = w.Reason.QuestionId
 	}
 }
 

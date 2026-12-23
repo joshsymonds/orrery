@@ -244,11 +244,14 @@ func (s *state) engineered(i *v1.Invocation) {
 	k := s.candidate(ch.Candidate)
 	if !s.current(k) {
 		ch.Phase = "available"
-		s.reassemble(ch, i)
+		s.available(ch, i)
 		return
 	}
 	if k.Revision != i.Revision {
 		i.Fault = "submitted Candidate differs from final checkout"
+		ch.Candidate = ""
+		ch.Phase = blocked
+		s.direct(i.Id, "Candidate mismatch", i.Base)
 		return
 	}
 	for _, id := range k.Submission.Changes {
@@ -267,7 +270,7 @@ func (s *state) reviewed(i *v1.Invocation) {
 	if s.routeCorrections(i, k) {
 		return
 	}
-	if i.Status == "accepted" {
+	if i.Status == accepted {
 		s.offer(k)
 		return
 	}
@@ -286,14 +289,17 @@ func (s *state) shipped(i *v1.Invocation) {
 	if r.Execution != i.Id || r.Released {
 		return
 	}
-	if i.Status != "released" || !confirmed(r) {
-		if i.Status == "released" {
+	if i.Status != released || !confirmed(r) {
+		if i.Status == released {
 			i.Fault = "reported released without confirmation at every destination"
 		}
 		s.notify(owner, i.Id, "publication unresolved")
 		return
 	}
 	r.Released = true
+	for _, id := range s.candidate(r.Candidate).Submission.Changes {
+		s.change(id).Phase = released
+	}
 	s.direct(i.Id, "released "+i.Subject.Id, i.Base)
 }
 
@@ -426,7 +432,7 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 			continue
 		}
 		switch i.Status {
-		case "accepted":
+		case accepted:
 			r.Conclusion = v1.Conclusion_CONCLUSION_ACCEPTED
 		case "changes_requested":
 			r.Conclusion = v1.Conclusion_CONCLUSION_CHANGES_REQUESTED
@@ -548,9 +554,32 @@ func (c *Controller) drain(ctx context.Context) error {
 	return nil
 }
 
+func (s *state) available(ch *v1.Change, i *v1.Invocation) {
+	if s.reassemble(ch, i) {
+		return
+	}
+	used := false
+	for _, a := range s.Changes {
+		if a.Generation == s.Generation && slices.Contains(a.Commission.Integrates, ch.Commission.Id) {
+			used = true
+		}
+	}
+	for _, w := range s.Waits {
+		if !w.Satisfied && w.Reason.Change == ch.Commission.Id {
+			reply := &v1.Signal{Event: w.Reason.Event, Change: ch.Commission.Id, Detail: i.Revision}
+			s.Signals = append(s.Signals, reply)
+			s.match(w, reply)
+			used = true
+		}
+	}
+	if !used {
+		s.direct(i.Id, "ready without Candidate", i.Base)
+	}
+}
+
 // A contributor can correct its own paths on the combined base. The Engineer
 // commissioned to assemble those inputs receives the retained commit.
-func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) {
+func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 	for _, k := range slices.Backward(s.Candidates) {
 		if k.Generation != s.Generation || !slices.Contains(k.Submission.Changes, ch.Commission.Id) {
 			continue
@@ -558,7 +587,9 @@ func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) {
 		a := s.assembler(k)
 		if a != nil && a != ch && a.Candidate == k.Submission.Id {
 			s.inform(a, i.Id, "reassemble")
+			return true
 		}
-		return
+		break
 	}
+	return false
 }
