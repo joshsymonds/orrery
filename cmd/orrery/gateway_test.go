@@ -269,7 +269,6 @@ func TestGatewaySignsSigV4SeatsWithTheAWSCLI(t *testing.T) {
 	logPath := filepath.Join(dir, "aws.log")
 	script := "#!/bin/sh\necho \"$AWS_PROFILE $*\" >> '" + logPath + "'\nexit 1\n"
 	exectest.WriteFile(t, filepath.Join(dir, "aws"), []byte(script), 0o700)
-	t.Setenv("PATH", dir)
 	mapFile := filepath.Join(dir, "models.json")
 	if err := os.WriteFile(mapFile, []byte(`{"synthetic-model":"example.model-v1:0"}`), 0o600); err != nil {
 		t.Fatalf("write model map: %v", err)
@@ -292,6 +291,8 @@ func TestGatewaySignsSigV4SeatsWithTheAWSCLI(t *testing.T) {
 	if err = st.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
+	// PATH narrows only now: the test database, which opening the store starts, needs the real one.
+	t.Setenv("PATH", dir)
 	run := startGatewayRun(t, func(name string) string {
 		switch name {
 		case "SYNTHETIC_MODEL_MAP":
