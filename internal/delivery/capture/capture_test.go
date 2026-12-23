@@ -161,30 +161,6 @@ func TestRunUsesTheSuppliedWorktree(t *testing.T) {
 	}
 }
 
-// TestRunProgramRunsTheOpenFile: the file is what runs, though nothing or something else is at the path argv names.
-func TestRunProgramRunsTheOpenFile(t *testing.T) {
-	t.Parallel()
-	dir := project(t)
-	program, err := os.Open(filepath.Join(dir, "list"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer program.Close()
-	if err = os.Remove(program.Name()); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{program.Name(), "/bin/sh", "list"} {
-		got, runErr := RunProgram(t.Context(), dir, program, []string{name, "3"})
-		if runErr != nil || got.Text != "[3]\n" || got.ExitCode != 0 {
-			t.Errorf("RunProgram named %q = %+v, %v; want the open program's output", name, got, runErr)
-		}
-	}
-	got, err := RunProgram(t.Context(), dir, nil, []string{"/bin/sh", "-c", "echo ran"})
-	if err == nil || got != (Result{ExitCode: NoExit}) {
-		t.Errorf("RunProgram without a program = %+v, %v; want a refusal", got, err)
-	}
-}
-
 // TestRunRefusesWithoutAnExit: a command that never ran has no exit code to mistake for success.
 func TestRunRefusesWithoutAnExit(t *testing.T) {
 	t.Parallel()
@@ -341,7 +317,7 @@ func TestRunWaitsForTheLastOutput(t *testing.T) {
 			t.Error(err)
 		}
 	}}
-	got, err := run(t.Context(), c, dir, nil, []string{"sh", "-c", "(read -r x < gate; echo late) & echo early"})
+	got, err := run(t.Context(), c, dir, []string{"sh", "-c", "(read -r x < gate; echo late) & echo early"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +358,7 @@ func TestRunStopsWhatTheCommandLeftBehind(t *testing.T) {
 			fifo(t, dir, "gate")
 			fifo(t, dir, "never")
 			argv := []string{"sh", "-c", tc.script + "\nread -r x < gate; test ! -e pid || cat pid; exit 6"}
-			got, err := run(t.Context(), settleClock{expire: tc.truncated}, dir, nil, argv)
+			got, err := run(t.Context(), settleClock{expire: tc.truncated}, dir, argv)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -423,7 +399,7 @@ wait`
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := run(ctx, settleClock{}, dir, nil, []string{"sh", "-c", script})
+		result, err := run(ctx, settleClock{}, dir, []string{"sh", "-c", script})
 		done <- outcome{result, err}
 	}()
 	started := make(chan error, 1)
@@ -462,7 +438,7 @@ func TestRunCanceledAfterTheCommandExited(t *testing.T) {
 	fifo(t, dir, "gate")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	got, err := run(ctx, settleClock{armed: cancel}, dir, nil,
+	got, err := run(ctx, settleClock{armed: cancel}, dir,
 		[]string{"sh", "-c", `sh -c 'echo $$; echo > gate; exec sleep 1000' & read -r x < gate; exit 3`})
 	if err != nil || got.ExitCode != 3 || !got.Truncated {
 		t.Fatalf("run = %+v, %v; want exit 3 with its output marked incomplete", got, err)

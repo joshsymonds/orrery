@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -273,7 +274,10 @@ func (c *Controller) observe(
 		}
 	}
 	result, err := c.runCapture(ctx, s, i, m, dir)
-	if err != nil {
+	uncertain := errors.Is(err, publication.ErrUncertain)
+	if uncertain {
+		rev = ""
+	} else if err != nil {
 		return err
 	}
 	obs := c.observation(s, i.Id, m.OperationId, rev, sub, a.Argv, result)
@@ -281,7 +285,10 @@ func (c *Controller) observe(
 	obs.Evidence.Blueprints = a.Blueprints
 	obs.Origin = origin
 	if a.Release != "" {
-		obs.Evidence.Limitations = "Ran a sealed copy verified against the destination. Executable path and script name may differ."
+		obs.Evidence.Limitations = "Verified installed content before and after execution only."
+	}
+	if uncertain {
+		obs.Evidence.Limitations = "Installed identity changed or could not be confirmed after execution. Revision unknown."
 	}
 	if dirty {
 		obs.Evidence.Limitations = "Workspace had uncommitted changes. Revision identifies HEAD only."
@@ -393,7 +400,7 @@ func (c *Controller) runCapture(
 		result, runErr = target.Capture(ctx, a.Argv)
 	}
 	gate.Lock()
-	if runErr != nil {
+	if runErr != nil && !errors.Is(runErr, publication.ErrUncertain) {
 		return capture.Result{}, invalid(runErr.Error())
 	}
 	current, err := c.load(ctx, s.id)
@@ -401,7 +408,7 @@ func (c *Controller) runCapture(
 		return capture.Result{}, err
 	}
 	*s = *current
-	return result, nil
+	return result, runErr
 }
 
 func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActRequest) {
