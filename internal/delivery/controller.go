@@ -285,7 +285,8 @@ func (c *Controller) view(
 	var err error
 	if r.Part == "diff" {
 		k := s.candidate(r.Id)
-		if k == nil || i != nil && i.Role == implementer {
+		work, accessErr := knowledge.View(s.Design, i, "work", r.Id)
+		if k == nil || accessErr != nil || len(work.GetCandidates()) != 1 {
 			return nil, denied("select an accessible Candidate")
 		}
 		out.Diff, err = workspace.Diff(ctx, s.agreement().Repository, k.Submission.Base, k.Revision)

@@ -107,7 +107,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if err := os.MkdirAll(c.root, 0o700); err != nil {
 		return fmt.Errorf("prepare delivery worktrees: %w", err)
 	}
-	owned := s.owned(i)
+	owned := s.checkoutPaths(i)
 	repo := s.agreement().Repository
 	start := enginehost.StepStart{
 		DeliveryID: i.Id,
@@ -404,7 +404,7 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
 	if !row.ReadOnly {
-		rev, e := workspace.Retain(ctx, s.agreement().Repository, i.Workspace, i.Base, s.owned(i))
+		rev, e := workspace.Retain(ctx, s.agreement().Repository, i.Workspace, i.Base, s.returnPaths(i))
 		if e != nil {
 			i.Fault = e.Error()
 		} else {
@@ -438,4 +438,28 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 			r.Conclusion = v1.Conclusion_CONCLUSION_INCONCLUSIVE
 		}
 	}
+}
+
+// checkoutPaths admits the paths a commissioned merge can bring in. The
+// submission verifies which commits and contents were actually imported.
+func (s *state) checkoutPaths(i *v1.Invocation) []string {
+	paths := slices.Clone(s.owned(i))
+	if i.Role == engineer {
+		for _, id := range s.change(i.Subject.Id).Commission.Integrates {
+			if ch := s.change(id); ch != nil && ch.Generation == i.Generation {
+				paths = append(paths, ch.Commission.Owned...)
+			}
+		}
+	}
+	return paths
+}
+
+func (s *state) returnPaths(i *v1.Invocation) []string {
+	if i.Role == engineer {
+		ch := s.change(i.Subject.Id)
+		if ch.Engineer == i.Id && s.current(s.candidate(ch.Candidate)) {
+			return s.checkoutPaths(i)
+		}
+	}
+	return s.owned(i)
 }

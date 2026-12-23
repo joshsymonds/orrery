@@ -61,6 +61,9 @@ func (s *state) submit(ctx context.Context, i *v1.Invocation, m *v1.Submission) 
 
 func (s *state) attach(ctx context.Context, i *v1.Invocation, k *v1.Candidate) error {
 	m := k.Submission
+	if err := s.verifyInputs(ctx, i, k); err != nil {
+		return err
+	}
 	for id, commit := range k.Constituents {
 		ok, e := workspace.Contains(ctx, s.agreement().Repository, k.Revision, commit)
 		if e != nil || !ok {
@@ -266,6 +269,32 @@ func selectDestinations(a *v1.AgreeRequest, m *v1.Submission) error {
 		if !slices.Contains(a.Destinations, dest) || slices.Contains(m.Destinations[:n], dest) {
 			return denied("select distinct authorized destinations")
 		}
+	}
+	return nil
+}
+
+func (s *state) verifyInputs(ctx context.Context, i *v1.Invocation, k *v1.Candidate) error {
+	if len(k.Constituents) == 1 {
+		return nil
+	}
+	inputs := make([]string, 0, len(k.Constituents)-1)
+	for id, rev := range k.Constituents {
+		if id != i.Subject.Id {
+			if rev == "" {
+				return stale("wait for retained work from " + id)
+			}
+			inputs = append(inputs, rev)
+		}
+	}
+	if err := workspace.VerifyAssembly(
+		ctx,
+		s.agreement().Repository,
+		k.Submission.Base,
+		k.Revision,
+		s.owned(i),
+		inputs,
+	); err != nil {
+		return invalid(err.Error())
 	}
 	return nil
 }
