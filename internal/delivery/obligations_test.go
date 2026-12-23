@@ -32,8 +32,12 @@ func TestReplacementRetiresQueuedResponsibility(t *testing.T) {
 func TestAnsweredWaitCannotReplaceTheRetry(t *testing.T) {
 	s := sampleState()
 	i := s.enqueue(implementer, "assignment", "base", subject(assignmentKind, "test"))
-	a := &v1.Assignment{Brief: &v1.Delegate{Id: "test"}, Execution: i.Id}
+	a := &v1.Assignment{Brief: &v1.Delegate{Id: "test"}, Change: "render", Execution: i.Id}
 	s.Assignments = []*v1.Assignment{a}
+	if s.authorized(i) {
+		t.Fatal("unattached Assignment has authority")
+	}
+	s.Changes = []*v1.Change{{Commission: &v1.Commission{Id: "render"}, Generation: 1}}
 	if err := s.wait(i, &v1.Signal{Event: "device", Detail: "needed"}, new(v1.ActResponse)); err != nil {
 		t.Fatal(err)
 	}

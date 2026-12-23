@@ -33,7 +33,7 @@ func (s *state) responsible(i *v1.Invocation) bool {
 		return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
 	case implementer:
 		a := s.assignment(i.Subject.Id)
-		return a.Execution == i.Id && s.change(a.Change).CommissionVersion == i.CommissionVersion
+		return s.currentAssignment(i, a)
 	default:
 		return true
 	}
@@ -349,4 +349,10 @@ func (c *Controller) decisionHistory(s *state, i *v1.Invocation, m *v1.ActReques
 		h.Subject = subject(assignmentKind, id)
 		h.Assessment = &v1.Assessment{Assignment: id, Explanation: s.assignment(id).Disposition}
 	}
+}
+
+func (s *state) currentAssignment(i *v1.Invocation, a *v1.Assignment) bool {
+	ch := s.change(a.GetChange())
+	return ch != nil && ch.Generation == i.Generation && a.GetExecution() == i.Id &&
+		ch.CommissionVersion == i.CommissionVersion
 }

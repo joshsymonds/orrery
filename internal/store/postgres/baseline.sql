@@ -506,7 +506,7 @@ CREATE TABLE deliveries (
     closed BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE delivery_outputs (
-    design_id TEXT NOT NULL REFERENCES deliveries (id),
+    design_id TEXT NOT NULL,
     observation_id TEXT NOT NULL,
     body BYTEA NOT NULL,
     PRIMARY KEY (design_id, observation_id)
