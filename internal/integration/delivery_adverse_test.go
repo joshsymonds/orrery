@@ -62,6 +62,9 @@ func TestDeliveryJ4(t *testing.T) {
 			)
 			i := p.next(t, "Implementer", "assignment")
 			rev := i.commit(t, "echo sample >example")
+			if status == "blocked" {
+				i.run(t, fields{"argv": []string{"sh", "-c", "echo partial >>example"}}, true)
+			}
 			i.act(t, "discovery", "observe", fields{"text": "Uncertain selector"})
 			switch status {
 			case "death":

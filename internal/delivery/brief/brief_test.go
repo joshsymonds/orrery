@@ -214,7 +214,7 @@ func TestPromptIdentifiesTheCommission(t *testing.T) {
 			d := record()
 			before := proto.Clone(d)
 			text := brief.Prompt(d, i)
-			contains(t, text, i.Role, i.Cause, i.Subject.Id, `"designId":"list"`, `"generation":"1"`)
+			contains(t, text, i.Role, i.Cause, i.Subject.Id, `"designId":"list"`, `"generation":1`)
 			omits(t, text, "session-", "workspace-secret", "/home/user/project\n", "private reasoning", "example-peer")
 			if len(text) >= 4000 {
 				t.Errorf("brief takes %d bytes:\n%s", len(text), text)
@@ -355,14 +355,14 @@ func TestDirectorBrief(t *testing.T) {
 		d.Agreements, d.Generation = append(d.Agreements, next), 2
 		i.Generation, i.Cause = 2, "amend"
 		amended := brief.Prompt(d, i)
-		contains(t, amended, "Render arrays and preserve Unicode", `"generation":"2"`,
+		contains(t, amended, "Render arrays and preserve Unicode", `"generation":2`,
 			"Changed since generation 1: intent, blueprint populated, blueprint unicode, blueprint empty removed")
 		omits(t, amended, "Render lists as JSON", "list prints []")
 
 		// A caller still working on the first agreement reads that agreement and learns it has moved.
 		i.Generation = 1
 		late := brief.Prompt(d, i)
-		contains(t, late, "Render lists as JSON", "generation 2", `"generation":"1"`)
+		contains(t, late, "Render lists as JSON", "generation 2", `"generation":1`)
 		omits(t, late, "Render arrays and preserve Unicode")
 	})
 

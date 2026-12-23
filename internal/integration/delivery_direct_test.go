@@ -64,6 +64,10 @@ func (p *deliveryProject) repair(t *testing.T) string {
 	e.example(t, "control", []string{"./list", "3"}, 0, "[3]")
 	e.run(t, fields{"argv": []string{"sh", "-ec", `echo 'test "$(./list)" = "[]"' > example`}}, true)
 	e.example(t, "red", []string{"sh", "example"}, 1, "")
+	_, before := p.request(t, "Inspect", fields{"designId": "list", "part": "observations", "id": "red"})
+	if !strings.Contains(before, "uncommitted") {
+		t.Error("missing uncommitted input qualification")
+	}
 	commit := e.commit(t, `sed -i 's/:-null/-/' list`)
 	e.example(t, "green", []string{"sh", "example"}, 0, "")
 	e.example(t, "empty", []string{"./list"}, 0, "[]")

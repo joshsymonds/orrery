@@ -15,12 +15,15 @@ def count(file):
     with open(os.path.join(os.path.dirname(sys.argv[1]), file), "a", encoding="utf-8") as log:
         print(os.environ.get("ORRERY_SESSION", "unattributed"), file=log)
 
+reject_further = False
 count("launches")
 for line in sys.stdin:
     request = json.loads(line)
     if request["type"] != "user":
         continue
     count("turns")
+    if reject_further:
+        sys.exit(5)
     uid = request.get("uuid", "")
     answered = [uid]
     config = json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
@@ -43,6 +46,7 @@ for line in sys.stdin:
                         break
                 continue
             if "return" in call:
+                reject_further = call.get("rejectFurther", False)
                 send(type="result", subtype="success", is_error=False, num_turns=1,
                      terminal_reason="completed", result="reported", structured_output=call["return"])
                 break
