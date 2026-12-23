@@ -80,10 +80,11 @@ func (c *Controller) gate(id string) *lock {
 
 type state struct {
 	*v1.Design
-	record  *v1.DeliveryRecord
-	version int64
-	id      string
-	gate    *lock
+	record    *v1.DeliveryRecord
+	version   int64
+	id        string
+	gate      *lock
+	rowClosed bool // PostgreSQL has closed this row
 }
 
 func (s *state) agreement() *v1.AgreeRequest { return s.Agreements[len(s.Agreements)-1] }
@@ -105,7 +106,14 @@ func (c *Controller) load(ctx context.Context, id string) (*state, error) {
 	if record.Operations == nil {
 		record.Operations = make(map[string]*v1.OperationReceipt)
 	}
-	return &state{Design: record.Design, record: record, version: row.Version, id: id, gate: c.gate(id)}, nil
+	return &state{
+		Design:    record.Design,
+		record:    record,
+		version:   row.Version,
+		rowClosed: row.Closed,
+		id:        id,
+		gate:      c.gate(id),
+	}, nil
 }
 
 func (c *Controller) save(ctx context.Context, s *state) error {
@@ -118,11 +126,17 @@ func (c *Controller) save(ctx context.Context, s *state) error {
 	if err != nil {
 		return fmt.Errorf("encode Design: %w", err)
 	}
-	row := store.DeliveryRecord{ID: s.id, Version: s.version + 1, Data: data, Closed: s.closed() && s.quiet()}
+	row := store.DeliveryRecord{
+		ID:      s.id,
+		Version: s.version + 1,
+		Data:    data,
+		Closed:  s.closed() && s.quiet() && !c.pendingChecks(s),
+	}
 	if err = c.db.SaveDelivery(ctx, row); err != nil {
 		return fmt.Errorf("commit Design: %w", err)
 	}
 	s.version++
+	s.rowClosed = row.Closed
 	for _, i := range s.Invocations {
 		if i.State == running || i.State == queued {
 			c.executions.Store(i.Id, s.id)

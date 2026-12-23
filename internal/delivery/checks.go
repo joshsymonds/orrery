@@ -50,7 +50,7 @@ func (c *Controller) checks(ctx context.Context, s *state) {
 				continue
 			}
 			err = c.recordCheck(ctx, s, run)
-		} else if s.owesCheck(k) {
+		} else if s.Execution == active && !s.closed() && s.owesCheck(k) {
 			err = c.startCheck(ctx, s, k, key)
 		}
 		if err != nil {
@@ -163,25 +163,41 @@ func (c *Controller) execute(parent context.Context, run *checkRun) {
 // The caller holds the gate and discards s after an error.
 func (c *Controller) recordCheck(ctx context.Context, s *state, run *checkRun) error {
 	k := s.candidate(run.candidate)
-	if len(k.Checks) == run.index {
-		sub := subject(candidateKind, run.candidate)
-		obs := c.observation(s, "controller", run.id, run.revision, sub, run.argv, run.result)
-		obs.Generation = k.Generation
-		obs.UnixMillis = run.ended.UnixMilli()
-		obs.Evidence.Limitations = run.limitation
-		k.Checks = append(k.Checks, obs.Id)
-		c.history(s, "controller", "", "mandatory check", obs.Id, sub)
-		if s.current(k) {
-			if run.result.ExitCode != 0 {
-				s.inform(s.change(k.Submission.Changes[0]), obs.Id, "mandatory check failed")
-			}
-			s.offer(k)
-		}
-		if err := c.save(ctx, s); err != nil {
-			return err
-		}
+	if len(k.Checks) != run.index {
+		c.checking.Delete(run.key)
+		c.cleanup(ctx, run.repo, run.dir)
+		return nil
 	}
+	sub := subject(candidateKind, run.candidate)
+	obs := c.observation(s, "controller", run.id, run.revision, sub, run.argv, run.result)
+	obs.Generation = k.Generation
+	obs.UnixMillis = run.ended.UnixMilli()
+	obs.Evidence.Limitations = run.limitation
+	k.Checks = append(k.Checks, obs.Id)
+	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
+	if !s.closed() && s.current(k) {
+		if run.result.ExitCode != 0 {
+			s.inform(s.change(k.Submission.Changes[0]), obs.Id, "mandatory check failed")
+		}
+		s.offer(k)
+	}
+	// Under the Design lock, close the record with its last outcome.
 	c.checking.Delete(run.key)
+	if err := c.save(ctx, s); err != nil {
+		c.checking.Store(run.key, run)
+		return err
+	}
 	c.cleanup(ctx, run.repo, run.dir)
 	return nil
+}
+
+// A closed mandate cannot start work, but the controller must still be able
+// to persist an outcome for a command it started before closure.
+func (c *Controller) pendingChecks(s *state) bool {
+	for _, k := range s.Candidates {
+		if _, ok := c.checking.Load(s.id + "/" + k.Submission.Id); ok {
+			return true
+		}
+	}
+	return false
 }

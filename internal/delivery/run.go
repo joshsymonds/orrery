@@ -112,8 +112,12 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		if failure := c.deliver(ctx, s); failure != nil {
 			return failure
 		}
-		c.checks(ctx, s)
 	}
+	if s.closed() && !s.rowClosed && s.quiet() && !c.pendingChecks(s) {
+		// A restart left no running command. Its interrupted start remains visible.
+		return c.save(ctx, s)
+	}
+	c.checks(ctx, s)
 	return nil
 }
 
