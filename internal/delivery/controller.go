@@ -189,22 +189,23 @@ func (c *Controller) write(
 	if err != nil {
 		return err
 	}
-	if receipt := s.record.Operations[op]; receipt != nil {
-		if !bytes.Equal(key, receipt.Fingerprint) {
-			return refuse(
-				connect.CodeAlreadyExists,
-				"operation identity reused with different input; choose another operation ID",
-			)
+	receipt := s.record.Operations[op]
+	if receipt != nil && !bytes.Equal(key, receipt.Fingerprint) {
+		return refuse(
+			connect.CodeAlreadyExists,
+			"operation identity reused with different input; choose another operation ID",
+		)
+	}
+	// Every completed response carries at least a version or identity.
+	// A publication intent with no response can be inspected under current authority.
+	if len(receipt.GetResponse()) > 0 {
+		if err = proto.Unmarshal(receipt.Response, out); err != nil {
+			return fmt.Errorf("recover operation: %w", err)
 		}
-		// Every completed response carries at least a version or identity.
-		// An intent saved before an effect has only its fingerprint. Recheck
-		// authority and inspect the destination on an identical retry.
-		if len(receipt.Response) > 0 {
-			if err = proto.Unmarshal(receipt.Response, out); err != nil {
-				return fmt.Errorf("recover operation: %w", err)
-			}
-			return nil
-		}
+		return nil
+	}
+	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
+		return stale("capture pending or interrupted; inspect history before choosing a new operation")
 	}
 	if s.closed() {
 		return stale("mandate ended; start a new Design")

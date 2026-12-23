@@ -155,6 +155,27 @@ print("observed")
 		gate := c.gate(id)
 		if gate.TryLock() {
 			gate.Unlock()
+			pause := &v1.ControlRequest{DesignId: id, OperationId: "pause"}
+			if failure := c.write(
+				t.Context(),
+				owner,
+				pause,
+				&v1.ControlResponse{Version: 2},
+				func(s *state) error { return s.execution(paused) },
+			); failure != nil {
+				t.Error(failure)
+			}
+			if failure := c.write(
+				t.Context(),
+				"reader",
+				request,
+				new(v1.ActResponse),
+				func(*state) error { t.Error("duplicate capture ran"); return nil },
+			); connect.CodeOf(
+				failure,
+			) != connect.CodeFailedPrecondition {
+				t.Errorf("repeat got %v", failure)
+			}
 		} else {
 			t.Error("Design unavailable while a capture runs")
 		}
@@ -162,5 +183,9 @@ print("observed")
 	}
 	if failure := <-done; failure != nil || result.Observation.GetEvidence().GetText() != "observed\n" {
 		t.Fatalf("capture %v: %v", result, failure)
+	}
+	current, loadErr := c.load(t.Context(), id)
+	if loadErr != nil || current.Execution != paused || len(current.Observations) != 1 {
+		t.Fatalf("capture lost concurrent decision: %v, %v", current, loadErr)
 	}
 }

@@ -257,11 +257,12 @@ func (c *Controller) observe(
 		}
 		rev = strings.TrimSpace(head.Text)
 	}
-	result, err := capture.Run(ctx, dir, a.Argv)
+	result, err := c.runCapture(ctx, s, i, m, dir)
 	if err != nil {
-		return invalid(err.Error())
+		return err
 	}
 	obs := c.observation(s, i.Id, m.OperationId, rev, sub, a.Argv, result)
+	obs.Generation = i.Generation
 	obs.Evidence.Blueprints = a.Blueprints
 	obs.Origin = origin
 	out.Observation = obs
@@ -338,4 +339,33 @@ func decisionDetail(m *v1.ActRequest) string {
 	default:
 		return capture.Sanitize(m.GetNote()).Text
 	}
+}
+
+// runCapture reserves the operation before releasing the Design lock. The
+// command might have side effects, so a lost reply is never permission to
+// run it again. Merge the fact into the latest state even after a pause.
+func (c *Controller) runCapture(
+	ctx context.Context,
+	s *state,
+	i *v1.Invocation,
+	m *v1.ActRequest,
+	dir string,
+) (capture.Result, error) {
+	c.history(s, i.Id, m.OperationId, "capture started", "", i.Subject)
+	if err := c.save(ctx, s); err != nil {
+		return capture.Result{}, err
+	}
+	gate := s.gate
+	gate.Unlock()
+	result, runErr := capture.Run(ctx, dir, m.GetCapture().Argv)
+	gate.Lock()
+	if runErr != nil {
+		return capture.Result{}, invalid(runErr.Error())
+	}
+	current, err := c.load(ctx, s.id)
+	if err != nil {
+		return capture.Result{}, err
+	}
+	*s = *current
+	return result, nil
 }
