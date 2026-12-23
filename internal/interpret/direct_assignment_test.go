@@ -183,3 +183,39 @@ func TestEngineerResubmissionAfterFailedIntegration(t *testing.T) {
 		t.Fatalf("reused an ended integration: %+v", acts)
 	}
 }
+
+// A planner can reopen the accepted commission while publication is
+// stopped. Resuming that decision must not schedule a child for T1.
+func TestReplanResumesReopenedEngineer(t *testing.T) {
+	t.Parallel()
+	work := kindNode("work", kindPlan, kindNode("build", kindBuild), kindNode("check", kindIntegrate))
+	release := kindNode("release", kindRelease)
+	flow := workflow.Workflow{Nodes: []workflow.Node{work, release}}
+	rows := kinds.Rows{Epic: store.ChangeRow{ID: runEpic, Base: "base",
+		Tasks: []store.ChangeTask{{Seq: 1, Status: taskOpen}}}}
+	if mark := kinds.PlanMark(rows); mark != 0 {
+		t.Errorf("commission created a synthetic turn boundary %d", mark)
+	}
+	rows.Epic.Tasks[0].Generation = 1
+	rows.Epic.StoredBase = "refused"
+	rows.Epic.Phase = "stopped"
+	run := store.NodeRun{Path: "release", Kind: kindRelease, State: store.NodeRunning, Attempt: 1}
+	rows.Runs = []store.NodeRun{{Path: "work", Kind: store.EngineerRun, State: store.NodeEnded}, run}
+	act := (pass{rows: rows, flow: flow}).replan(release, run, kinds.Action{Kind: kinds.ActReplan})
+	if len(act.Runs) != 1 || act.Runs[0].Kind != store.EngineerRun || act.Trigger == nil {
+		t.Fatalf("replan lost the commission or the release trigger: %+v", act)
+	}
+	rows.Epic.Phase = ledgerPhase
+	act.Runs[0].State = store.NodeRunning
+	rows.Runs = append(rows.Runs, act.Runs...)
+	reg := integrateKinds(kinds.Integrate{})
+	reg[kindRelease] = kinds.Release{}
+	rows.Pending = 1
+	if got := Decide(flow, rows, reg); len(got) != 1 || got[0].NodeKind != kindPlan {
+		t.Fatalf("pending judgment: %+v", got)
+	}
+	rows.Pending = 0
+	if got := Decide(flow, rows, reg); len(got) != 1 || got[0].Kind != ActRun || got[0].NodeKind != store.EngineerRun {
+		t.Fatalf("after judgment: %+v", got)
+	}
+}

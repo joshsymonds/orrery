@@ -35,8 +35,8 @@ func PlanTask(task store.ChangeTask, plan store.NodeRun, runs []store.NodeRun) b
 // release is stopped, so its turn stored no build child with it. A mark below its turn makes the task the new plan's
 // (PlanTask), and the plan starts its build (interpret.pass.startTasks). The lowered mark takes no task an earlier plan
 // run built: a plan run that ran when that task's turn ended would have stored its build child, and one that started
-// after that turn would have started below it and built the task, so no plan run built a task of a later turn. An epic
-// with no turn gives 0, and an unbuilt direct assignment, which no turn planned (turn 0), gives -1.
+// after that turn would have started below it and built the task, so no plan run built a task of a later turn. A commission
+// belongs to its Engineer and has no planning turn to include in the mark.
 func PlanMark(rows Rows) int64 {
 	var mark int64
 	for _, turn := range rows.Epic.Turns {
@@ -53,10 +53,10 @@ func PlanMark(rows Rows) int64 {
 // neverBuilt reports whether task is open at generation 0 and no build node run of the epic, among runs, is the
 // task's, running or ended, under any plan run.
 func neverBuilt(task store.ChangeTask, runs []store.NodeRun) bool {
-	if task.Status != taskOpen || task.Generation != 0 {
+	if task.DirectAssignment() || task.Status != taskOpen || task.Generation != 0 {
 		return false
 	}
 	return !slices.ContainsFunc(runs, func(run store.NodeRun) bool {
-		return run.Kind == kindBuild && run.Task == task.Seq || run.Kind == store.EngineerRun && task.DirectAssignment()
+		return run.Kind == kindBuild && run.Task == task.Seq
 	})
 }
