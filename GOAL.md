@@ -305,3 +305,14 @@ results and subscription usage. They are not estimates of tokens or cost.
   J9 and InteractionReviewerAnswer passed in 7.308 s with explicit role and
   cause headings, separate event identities and a distinct successor session.
   Recovery twice now proves one original check outcome and no reruns.
+
+- Fable 51061591b6be81d617f90004e176aa5f judged engineering adequate for
+  a private v1 with reservations, conformance incomplete at 0bff9da97.
+  ec221b11d reproduced five further failures. 17 focused journeys passed
+  in 32.961 s after the changes. An already delivered answer cannot absorb
+  a subsequent blocker. Record failures on the final checkout and allow
+  Review of an unchanged verified submission. Preserve the Director decision
+  on an actual commit mismatch. Account for obsolete waits across roles.
+  Historical Reviewer findings keep their original generation. Notify the
+  Director about a late Review of a still submitted Candidate. Expanded the
+  primary message excerpt, with full text available in history.

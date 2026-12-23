@@ -185,7 +185,13 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	s.recordReturn(ctx, i, row)
 	c.history(s, i.Id, "", "return", i.Status, i.Subject)
 	s.recordOutcome(i)
-	if s.closed() || s.Generation != i.Generation {
+	if s.closed() {
+		return
+	}
+	if s.Generation != i.Generation {
+		if i.Role == reviewer && i.Consultation == "" && s.stillSubmitted(s.candidate(i.Subject.Id)) {
+			s.direct(i.Id, "prior Review", s.agreement().Base)
+		}
 		return
 	}
 	if !s.responsible(i) {
@@ -198,11 +204,21 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	if i.Role == engineer && i.Revision != "" {
 		s.change(i.Subject.Id).Revision = i.Revision
 	}
-	s.routeReturn(i)
+	s.routeReturn(i, row.End)
 }
 
-func (s *state) routeReturn(i *v1.Invocation) {
-	if i.Fault != "" && i.Role != implementer {
+// The checkout checks describe the workspace at return. Review reads
+// the immutable revision whose ancestry and ownership passed at submit.
+func (s *state) verifiedSubmission(i *v1.Invocation, end string) bool {
+	if end != "checks_failed" || i.Role != engineer || i.Status != ready || i.Revision == "" {
+		return false
+	}
+	k := s.candidate(s.change(i.Subject.Id).Candidate)
+	return s.current(k) && k.Assembler == i.Subject.Id && k.Revision == i.Revision
+}
+
+func (s *state) routeReturn(i *v1.Invocation, end string) {
+	if i.Fault != "" && i.Role != implementer && !s.verifiedSubmission(i, end) {
 		if i.Role == reviewer && s.routeCorrections(i, s.candidate(i.Subject.Id)) {
 			return
 		}
@@ -257,7 +273,8 @@ func (s *state) forwardDirector(i *v1.Invocation) {
 
 func (s *state) consumed(w *v1.Dependency) bool {
 	return slices.ContainsFunc(s.Notices, func(n *v1.Notice) bool {
-		return n.Recipient == w.Recipient && n.Acknowledged && n.SignalPosition == w.SignalPosition &&
+		return n.Recipient == w.Recipient && (n.Acknowledged || n.DeliveredTo == w.Recipient) &&
+			n.SignalPosition == w.SignalPosition &&
 			n.QuestionId == w.Reason.QuestionId &&
 			n.Cause == "answer "+w.Reason.Event
 	})

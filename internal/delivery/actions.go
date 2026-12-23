@@ -46,7 +46,8 @@ func (s *state) permits(i *v1.Invocation, m *v1.ActRequest) bool {
 	if i.State != running || i.Generation != m.Generation {
 		return false
 	}
-	return m.GetObserve() != nil || i.Generation == s.Generation && s.responsible(i)
+	historicalFinding := i.Role == reviewer && i.Generation < s.Generation && m.GetFinding() != nil
+	return m.GetObserve() != nil || historicalFinding || i.Generation == s.Generation && s.responsible(i)
 }
 
 // Act records one decision of an authorized execution.

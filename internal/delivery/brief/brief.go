@@ -89,7 +89,7 @@ func (p *page) director(v view) {
 	p.line("Intent", clip(a.GetIntent(), maxPrimary))
 	for _, h := range slices.Backward(v.d.History) {
 		if h.Cause == "message" {
-			p.line("Owner message", clip(h.Detail, maxExtract))
+			p.line("Owner message", clip(h.Detail, maxPrimary))
 			break
 		}
 	}
@@ -506,7 +506,7 @@ func Notice(d *v1.Design, n *v1.Notice) string {
 	if n.Cause == "owner message" {
 		for _, h := range d.History {
 			if h.OperationId == n.Source {
-				p.line("Owner message", clip(h.Detail, maxExtract))
+				p.line("Owner message", clip(h.Detail, maxPrimary))
 				break
 			}
 		}

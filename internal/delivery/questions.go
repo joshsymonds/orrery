@@ -25,7 +25,9 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 			}
 		}
 	}
-	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool { return w.Recipient == i.Id && !w.Inline }) {
+	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool {
+		return w.Recipient == i.Id && !w.Inline && (!w.Satisfied || !s.consumed(w))
+	}) {
 		if s.Execution == paused {
 			s.notify(owner, i.Id, "Engineer blocked")
 			return

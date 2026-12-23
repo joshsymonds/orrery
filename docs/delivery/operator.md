@@ -128,6 +128,9 @@ interruption leaves the start without an outcome. Recovery runs the check in a n
 checkout, so use repeatable checks and keep publication in the Shipper's operations.
 After a hard kill a child can outlive the controller. Dirty checkouts are retained.
 Clean completed checkouts can be removed while the retained Git revisions remain reachable.
+The checkout checks still record scratch files left after submission. If the verified
+commit is unchanged, Review proceeds on that exact revision in its own workspace.
+A different commit at return requires the Director to resolve the mismatch.
 
 A Reviewer can use `consult` with a focused question. The specialist works read-only on
 that Candidate. The commissioning Reviewer gets its answer and decides the Review.
@@ -174,7 +177,7 @@ when its prior acceptance still applies. The original assessment stays historica
 base, check list or artifact requires renewed assessment. Publication needs current authority.
 Use `accounted` on fulfillment to explain the treatment of omitted Changes and incomplete
 Releases. Each entry names a subject and gives an explanation. A Director can also account
-for its own obsolete wait with kind `SUBJECT_KIND_WAIT` and the event ID. This leaves
+for an obsolete wait with kind `SUBJECT_KIND_WAIT` and the event ID. This leaves
 the wait unanswered in history. Accounting for an omitted Change also covers
 a Director wait for that contribution.
 

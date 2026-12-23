@@ -14,6 +14,13 @@ func (s *state) current(k *v1.Candidate) bool {
 	if k == nil || k.Generation != s.Generation && k.RetainedGeneration != s.Generation {
 		return false
 	}
+	return s.stillSubmitted(k)
+}
+
+func (s *state) stillSubmitted(k *v1.Candidate) bool {
+	if k == nil {
+		return false
+	}
 	for _, id := range k.Submission.Changes {
 		if s.change(id).Candidate != k.Submission.Id {
 			return false
@@ -248,9 +255,6 @@ func (s *state) fulfill(i *v1.Invocation, m *v1.Fulfillment) error {
 			return stale("record a disposition for correction " + f.Id)
 		}
 	}
-	if err := s.unresolved(m); err != nil {
-		return err
-	}
 	for _, other := range s.Invocations {
 		if other != i && (other.State == running || other.State == queued) && !s.accountedExecution(m, other) {
 			return stale("resolve outstanding execution " + other.Id)
@@ -375,7 +379,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding := make(map[v1.SubjectKind]map[string]bool)
 	outstanding[changeKind] = map[string]bool{}
 	outstanding[releaseKind] = map[string]bool{}
-	outstanding[waitKind] = s.directorWaits(m)
+	outstanding[waitKind] = s.outstandingWaits(m)
 	for _, ch := range s.Changes {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			outstanding[changeKind][ch.Commission.Id] = true
@@ -396,7 +400,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	}
 	for kind, ids := range outstanding {
 		for id := range ids {
-			return stale("account for " + kind.String() + " " + id + " in fulfillment")
+			return stale("account for " + kind.String() + " " + id + " in fulfillment with a subject and explanation")
 		}
 	}
 	return nil
@@ -451,23 +455,6 @@ func omitted(m *v1.Fulfillment, id string) bool {
 	})
 }
 
-func (s *state) unresolved(m *v1.Fulfillment) error {
-	for _, w := range s.Waits {
-		i := s.invocation(w.Recipient)
-		if w.Satisfied || i.Generation != s.Generation || !s.responsible(i) {
-			continue
-		}
-		if i.Role == director { // validated by reconciled
-			continue
-		}
-		if i.Role == engineer && omitted(m, i.Subject.Id) {
-			continue
-		}
-		return stale("resolve outstanding wait " + w.Reason.Event)
-	}
-	return nil
-}
-
 // A retry reconciles the original Release. Retaining the software cannot
 // revive publication authority removed by an amendment.
 func (s *state) retryRetained(i *v1.Invocation) bool {
@@ -497,13 +484,17 @@ func (s *state) accountedExecution(m *v1.Fulfillment, i *v1.Invocation) bool {
 	}
 }
 
-func (s *state) directorWaits(m *v1.Fulfillment) map[string]bool {
+func (s *state) outstandingWaits(m *v1.Fulfillment) map[string]bool {
 	waits := map[string]bool{}
 	for _, w := range s.Waits {
 		i := s.invocation(w.Recipient)
-		if !w.Satisfied && i.Role == director && i.Generation == s.Generation && !omitted(m, w.Reason.Change) {
-			waits[w.Reason.Event] = true
+		if w.Satisfied || i.Generation != s.Generation || !s.responsible(i) {
+			continue
 		}
+		if i.Role == engineer && omitted(m, i.Subject.Id) || i.Role == director && omitted(m, w.Reason.Change) {
+			continue
+		}
+		waits[w.Reason.Event] = true
 	}
 	return waits
 }
