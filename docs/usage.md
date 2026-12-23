@@ -324,7 +324,7 @@ The Usage API's `ModelTotals(from, to)` groups these totals by use. For each pro
 - **Session kind** is `step`, `engine` or `pane`, the last for a session whose `sessions.kind` is `''`. It is `''` when no orrery session carries the provider key, or when the requests carry none.
 - **Role** is the step's agent for a step session, and `''` for every other kind.
 
-Each answer is one `UsageModelTotal`, in model, session kind then role order. A window that ends before it starts is invalid argument, and a missing ledger or store reader is unavailable. `orrery usage` prints this read (contract.md, the CLI).
+Each answer is one `UsageModelTotal`, in model, session kind then role order. A window that ends before it starts is invalid argument, and a missing ledger or store reader is unavailable. `orrery usage` prints this read (reference.md, the CLI).
 
 ### 6.4 In-flight requests
 

@@ -937,7 +937,7 @@ func internalError(cause error) routeError {
 }
 
 // connectError returns the Connect error of err, carrying err's message. The code follows the routeError's status
-// by the Phone API table of docs/contract.md: 400 and 422 are invalid_argument, 404 is not_found, 409 is aborted,
+// by the Phone API table of docs/reference.md: 400 and 422 are invalid_argument, 404 is not_found, 409 is aborted,
 // 410 is failed_precondition, 500 is internal, and 502 is unavailable. The status alone decides the code, so every
 // 409 is aborted. An error that is not a routeError is internal, with err as its cause. The Connect error carries the
 // routeError itself, so its message is the routeError's and its cause stays behind it for serve's log.

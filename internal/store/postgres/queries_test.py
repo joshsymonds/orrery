@@ -73,8 +73,8 @@ class QueriesTest(Cluster):
             started = {
                 "id": "s", "agent": "builder", "prompt": "Build it", "output_schema": '{"type":"object"}',
                 "workspace": "/repo", "revision": "rev", "worktree": "/tree", "checkout_head": "head",
-                "checkout_hash": "hash", "done_value": "done", "read_only": False, "scratch": False,
-                "owned": '["a.go"]', "unowned": 0, "started": 1, "loop_stage": "working", "loop_stage_from": 1,
+                "checkout_hash": "hash", "done_value": "done", "read_only": False,
+                "owned": '["a.go"]', "started": 1, "loop_stage": "working", "loop_stage_from": 1,
                 "agents": "{}", "caller": "caller", "host": "h", "purpose": "Build", "role": "writer",
                 "prompt_bytes": 8, "prompt_sections": "[]",
             }

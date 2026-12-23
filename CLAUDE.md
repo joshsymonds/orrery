@@ -5,7 +5,7 @@ terminal, web, Android and desktop frontends, and a standalone MCP server. Conve
 through the step tools. It ships two binaries, `orrery` and `orreryd`.
 
 How to build and test is in [CONTRIBUTING.md](CONTRIBUTING.md). The behaviour is specified in
-[docs/contract.md](docs/contract.md), and [docs/architecture.md](docs/architecture.md) explains the processes and what
+[docs/reference.md](docs/reference.md), and [docs/architecture.md](docs/architecture.md) explains the processes and what
 they share. Use `just preflight [BASE]` to catch formatting, lint and architecture issues together before submitting
 edits. Pass the commit you started from as BASE. Keep mandatory checks intact.
 

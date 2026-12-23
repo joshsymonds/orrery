@@ -30,24 +30,6 @@ class BaselineTest(Cluster):
             SELECT count(*) FROM client_messages;""")
         self.assertEqual(result, ["00ff", "0"])
 
-    def test_scratch_step_is_read_only(self):
-        insert = """
-            INSERT INTO steps (id,agent,prompt,output_schema,workspace,revision,worktree,done_value,
-                read_only,scratch,owned,started,checks,result,status,end_value,reason,ended)
-            VALUES ('s','','','','','','','',{},{},'',1,'[]','','','','',0)"""
-        self.assertEqual(self.sql(f"""
-            BEGIN;
-            {insert.format("true", "true")};
-            SELECT read_only,scratch FROM steps;
-            ROLLBACK;
-            DO $$
-            BEGIN
-                {insert.format("false", "true")};
-                RAISE EXCEPTION 'stored a writable scratch step';
-            EXCEPTION WHEN check_violation THEN NULL;
-            END $$;
-            SELECT count(*) FROM steps;"""), ["t|t", "0"])
-
     def test_inbox_indexes(self):
         # Check PostgreSQL's choice with selective host and kind predicates
         # over a wide range. A narrow contiguous range can be cheaper via

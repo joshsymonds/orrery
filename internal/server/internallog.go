@@ -10,7 +10,7 @@ import (
 )
 
 // internalLogger is the Connect interceptor that logs the cause of each internal error a handler answers with. The
-// caller sees only the internal server error message the contract fixes (docs/contract.md), so the cause is kept
+// caller sees only the internal server error message the contract fixes (docs/reference.md), so the cause is kept
 // for serve's own log, where a failure such as a tmux listing that fails can be found. withInternalLog mounts it.
 type internalLogger struct {
 	logger *slog.Logger

@@ -2,7 +2,7 @@
 
 This document explains how orrery works in this tree: which processes run, what they share, and how a Claude Code session's state, a headless session's turn and a step move between them. It is written for an engineer who reads the code next. Links name the Go, Kotlin or TypeScript symbol or package that carries each behaviour, and point at the file that defines it.
 
-Wire formats, option values, file modes and exit codes live in [the reference](contract.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
+Wire formats, option values, file modes and exit codes live in [the reference](reference.md). This document points there instead of repeating it. [The engine protocol findings](engine-protocol.md) record what the Claude Code stream-json protocol does, as a recording showed it.
 
 ## What orrery is
 
@@ -10,7 +10,7 @@ orrery is built as two binaries from this tree:
 
 - `orrery` ([`cmd/orrery`](../cmd/orrery/main.go)) is the client. Claude Code runs its `hook` subcommand for each hook event. People run its other subcommands, among them `tree`, `list`, `open`, `send`, `seen`, `session`, `tool`, `mcp`, `serve`, `events`, `notices`, `desk` and `node`.
 - `orrery node` is the host agent, and every machine that runs work runs one, the controller's own included. It binds the machine's daemon socket and `notices.sock`, applies hook frames to the tmux server of its machine, runs the machine's holders, sessions, steps and work, and takes that work from the controller. On the controller's machine it runs in the controller form (`--session-socket`), which dials the controller's `sessions.sock` directly, with no relay and no secret file. Every other machine runs the remote form, which reaches the controller through its relay: the node's own `sessions.sock` forwards each call there ([`hostrelay.Forward`](../internal/hostrelay/forward.go)). A call made while the controller cannot be dialed, as while `orreryd` restarts, waits in the forwarder until the controller is back or its caller goes.
-- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the controller. It binds only `sessions.sock`, keeps a PostgreSQL store, routes notices to the desk and the phone, and sends each host its work through that host's inbox. With `--sessions` it also runs headless Claude Code sessions and steps, each on the host it names. It drives no holder and no host work on its own machine, and no tmux there except to read and decline the questions of the controller's own panes. The reference's [orreryd](contract.md#orreryd) section names that exception.
+- `orreryd` ([`cmd/orreryd`](../cmd/orreryd/main.go)) is the controller. It binds only `sessions.sock`, keeps a PostgreSQL store, routes notices to the desk and the phone, and sends each host its work through that host's inbox. With `--sessions` it also runs headless Claude Code sessions and steps, each on the host it names. It drives no holder and no host work on its own machine, and no tmux there except to read and decline the questions of the controller's own panes. The reference's [orreryd](reference.md#orreryd) section names that exception.
 
 ## Components
 
@@ -62,7 +62,7 @@ Arrows point the way data moves. The store has one writer, `orreryd`. The serve 
 
 ## CLI and hook
 
-A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which orrery watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@orrery_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `orrery hook cron`, which answers the cron tools (see [Claude Code hook settings](contract.md#claude-code-hook-settings)). Plain `orrery hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
+A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which orrery watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@orrery_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `orrery hook cron`, which answers the cron tools (see [Claude Code hook settings](reference.md#claude-code-hook-settings)). Plain `orrery hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
 
 [`state.ApplyPane`](../internal/state/pane.go) maps each session registry update to a pane state:
 
@@ -73,7 +73,7 @@ A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session
 | `idle` or `shell` | `done` for a pane that was `working` or `waiting`; any other pane is left as it is |
 | no entry for the pane | unsets the pane's state options |
 
-The full rules, including what a pane stores as its question, are in [Pane state](contract.md#1-pane-state) and [Per-pane tmux options](contract.md#2-per-pane-tmux-options).
+The full rules, including what a pane stores as its question, are in [Pane state](reference.md#1-pane-state) and [Per-pane tmux options](reference.md#2-per-pane-tmux-options).
 
 Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmuxctl/tmuxctl.go). It runs the `tmux` binary with an argument vector and never through a shell, and `-L` or `-S` selects the server. `orrery mcp` serves the step, cron and model tools to a Claude session over MCP on stdin and stdout ([`stepmcp`](../internal/stepmcp/tools.go)).
 
@@ -81,7 +81,7 @@ Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmux
 
 The [`orreryd` serve path](../cmd/orreryd/main.go) opens the push store and the notice log, and serves `sessions.sock`, which is the only unix socket it binds. It binds no daemon socket and no `notices.sock`: each machine's `orrery node` binds those, and the controller's node binds them on the controller's machine, beside `sessions.sock`, and dials it directly. Once the store is open, `orreryd` renames each row stored under the machine's host name to the controller's one name, and names each row that reads no host, before anything reads them. It then attaches the store to the notices and the router. With `--sessions` it then starts the session services on `sessions.sock`, which listens only after the store is open. Shutdown runs the same steps in reverse, and the desk hub closes last, after the notices that post to it.
 
-The store is a dedicated PostgreSQL 18 database on a private local Unix socket ([`store.Open`](../internal/store/store.go)). The reference's [Store](contract.md#store) section gives its location file and roles. [`store.ErrTooNew`](../internal/store/store.go) refuses a database whose schema the binary does not accept. The store has three kinds of reader and writer:
+The store is a dedicated PostgreSQL 18 database on a private local Unix socket ([`store.Open`](../internal/store/store.go)). The reference's [Store](reference.md#store) section gives its location file and roles. [`store.ErrTooNew`](../internal/store/store.go) refuses a database whose schema the binary does not accept. The store has three kinds of reader and writer:
 
 - The hosts' reports. Each host's pane rows come from its reports, the controller's own node's included: [`store.Store.SyncServer`](../internal/store/sync.go) syncs one host's panes on one tmux server in one transaction and deletes the rows of panes that are gone. It does not prune. No pane row is read from tmux by `orreryd`. Once its start has succeeded, `orreryd`'s tidy runs [`store.Store.Prune`](../internal/store/sync.go) every ten seconds, which prunes events older than 14 days, always keeping the newest, and the settled inbox rows and stale engine sessions past the same cutoff, in batches.
 - The engine writer. [`enginehost.Writer`](../internal/enginehost/writer.go) is the one goroutine that stores headless session ops. It stores every queued op each tick, in one call, so sessions never hold the store's locks.
@@ -89,9 +89,9 @@ The store is a dedicated PostgreSQL 18 database on a private local Unix socket (
 
 ## tmux panes
 
-A pane's state is stored in `@orrery_*` options on the pane, set with `set-option -p`. The one session-scoped option is `@orrery_dir`, which records a project session's directory. [Per-pane tmux options](contract.md#2-per-pane-tmux-options) lists each option, and the [data model](#data-model) below repeats the list with the store columns that mirror them. tmux owns the panes, so these options survive a restart of the node that writes them. Every reader on a machine, such as the tree and `orrery list`, reads the same values from that machine's tmux server. `serve` reads each host's panes from the reports that host's node stored, and never from tmux.
+A pane's state is stored in `@orrery_*` options on the pane, set with `set-option -p`. The one session-scoped option is `@orrery_dir`, which records a project session's directory. [Per-pane tmux options](reference.md#2-per-pane-tmux-options) lists each option, and the [data model](#data-model) below repeats the list with the store columns that mirror them. tmux owns the panes, so these options survive a restart of the node that writes them. Every reader on a machine, such as the tree and `orrery list`, reads the same values from that machine's tmux server. `serve` reads each host's panes from the reports that host's node stored, and never from tmux.
 
-The pane tree, which `orrery tree` runs ([`tui.Run`](../internal/tui/tui.go)), groups panes by project and marks each with its state. Its keys are in [Tree keys](contract.md#tree-keys). `orrery open` finds a project's session through `@orrery_dir` and creates the session when none exists. Several other pieces act on panes on the machine the pane runs on:
+The pane tree, which `orrery tree` runs ([`tui.Run`](../internal/tui/tui.go)), groups panes by project and marks each with its state. Its keys are in [Tree keys](reference.md#tree-keys). `orrery open` finds a project's session through `@orrery_dir` and creates the session when none exists. Several other pieces act on panes on the machine the pane runs on:
 
 - [`closer.Close`](../internal/closer/closer.go) archives each Claude pane before the pane closes, so the conversation can be resumed later. [`archive`](../internal/archive/archive.go) keeps those records.
 - [`autoseen.Viewing`](../internal/autoseen/autoseen.go) marks a pane seen when it finishes while a client shows its window with input in the last 30 seconds.
@@ -104,7 +104,7 @@ With `--sessions`, `orreryd` runs Claude Code itself, each session on the host i
 
 Each child runs under its own holder on its host, the process that `orrery holder` runs ([`holder.Launch`](../internal/holder/launch.go)), which the host's `orrery node` starts. The holder spools the child's stdout to disk and keeps the child's stdin open for writes from its node. The node attaches at an offset, acknowledges what it has consumed, and attaches again after a restart ([`holder.Reattach`](../internal/holder/reattach.go), [`holder.Spool`](../internal/holder/spool.go)). The controller never opens a holder's spool itself. [`enginehost.Manager`](../internal/enginehost/manager.go) owns the live sessions on the controller. It starts and resumes each session through its host's inbox, sends prompts, pumps each stdout line that the host's follow delivers into the store, and stops sessions that stay idle.
 
-A session is in one of six states. `working`, `waiting` and `done` are also pane states. `stopped`, `failed` and `interrupted` belong to sessions only ([States](contract.md#states)).
+A session is in one of six states. `working`, `waiting` and `done` are also pane states. `stopped`, `failed` and `interrupted` belong to sessions only ([States](reference.md#states)).
 
 ### One turn
 
@@ -189,7 +189,7 @@ sequenceDiagram
 Each client handles its own reconnect:
 
 - The web page, in [`start`](../web/src/main.tsx), reopens the stream one second after an `Unavailable` end, from the last `seq` it delivered. Any other end leaves the stream to the five-second poll, which reloads the rows and reopens the stream from the newest `seq` it reads.
-- `orrery events` reopens after an `Unavailable` end from the last `seq` it wrote, for as long as 60 seconds pass with no message. `orrery session --url ... watch` also reopens from the last `seq` it wrote ([Connect API](contract.md#connect-api)).
+- `orrery events` reopens after an `Unavailable` end from the last `seq` it wrote, for as long as 60 seconds pass with no message. `orrery session --url ... watch` also reopens from the last `seq` it wrote ([Connect API](reference.md#connect-api)).
 - The Android session screen, in [`SessionScreen`](../android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/SessionScreen.kt), reopens its conversation stream one second after any end, from the last delta it holds.
 
 A stream keeps no state that a reconnect would lose. The store holds every event that a cursor can name, and a new stream sends the text of each unfinished block on its first caught-up read.
@@ -198,11 +198,11 @@ A stream keeps no state that a reconnect would lose. The store holds every event
 
 A step is an agent loop that ends with a checked status. [`Steps.Start`](../internal/enginehost/step.go) checks the request, resolves the agent the way Claude Code resolves `--agent`, and starts one headless process of kind `step`. A read-only step runs in a detached worktree at its start commit, added by [`addReadOnlyStep`](../internal/enginehost/step.go). A writing step runs in a linked worktree, and the main working tree is never a step's workspace.
 
-When a step returns, the mechanical checks run on the return and its commit, and a failed check is sent back to the step ([Step lifecycle](contract.md#step-lifecycle)). A step that a usage limit holds keeps its row. The owner's resume prompt, or the due pass once the limit's reset has passed, sends the step its resume prompt. A step's end goes back to the conversation that started it.
+When a step returns, the mechanical checks run on the return and its commit, and a failed check is sent back to the step ([Step lifecycle](reference.md#step-lifecycle)). A step that a usage limit holds keeps its row. The owner's resume prompt, or the due pass once the limit's reset has passed, sends the step its resume prompt. A step's end goes back to the conversation that started it.
 
 ## Notices and push
 
-A notice is a pane that turns `waiting` or `done`, a headless session that needs the owner, a usage limit, or an alert. [`route.Router`](../internal/route/route.go) decides where each notice goes, by rules in a fixed order ([Notice routing](contract.md#notice-routing)):
+A notice is a pane that turns `waiting` or `done`, a headless session that needs the owner, a usage limit, or an alert. [`route.Router`](../internal/route/route.go) decides where each notice goes, by rules in a fixed order ([Notice routing](reference.md#notice-routing)):
 
 - A turn that ends while a background agent or workflow runs makes no `done`: the pane or headless session stays `working`, held, until the turn that task's end starts ends.
 - A notice is held while its pane is watched, that is, while a client shows its window with input in the last 30 seconds, or while `serve` has read the pane in the last 30 seconds. The router checks again every five seconds.
@@ -219,7 +219,7 @@ Every routing event is written to `notices.jsonl`, one JSON line per ping, silen
 
 ## Web page
 
-The web page is a Preact application in [`web/src`](../web/src/main.tsx). [`start`](../web/src/main.tsx) loads the panes with `Panes.List`, the sessions and their seq with `Sessions.List`, the headless sessions with `Sessions.ListHeadless` and the host status with `Host.Status`. It opens `Events.Watch` from the newest `seq` and reloads only what an event can change ([`affectsOf`](../web/src/refresh.ts)): a session event reloads the rows, and an agent's streaming text reloads nothing. While the tab is hidden it fetches nothing and closes `Events.Watch`, and showing it reloads once and reopens it. It reports the age of the newest input through `Presence.Report`. That report is how the router knows the owner is at the desk. It reads the alert inbox with `Inbox.List` once at load, and again only after a failed read, and takes it through one `Inbox.Take` stream, which feed the notice stack, the notice centre and the bell, and it sends its seen acks as `Inbox.Ack` alerts ([In-app notices](contract.md#in-app-notices)). [`client.ts`](../web/src/client.ts) builds the Connect transport and sends the `X-Orrery-Client` header on each call.
+The web page is a Preact application in [`web/src`](../web/src/main.tsx). [`start`](../web/src/main.tsx) loads the panes with `Panes.List`, the sessions and their seq with `Sessions.List`, the headless sessions with `Sessions.ListHeadless` and the host status with `Host.Status`. It opens `Events.Watch` from the newest `seq` and reloads only what an event can change ([`affectsOf`](../web/src/refresh.ts)): a session event reloads the rows, and an agent's streaming text reloads nothing. While the tab is hidden it fetches nothing and closes `Events.Watch`, and showing it reloads once and reopens it. It reports the age of the newest input through `Presence.Report`. That report is how the router knows the owner is at the desk. It reads the alert inbox with `Inbox.List` once at load, and again only after a failed read, and takes it through one `Inbox.Take` stream, which feed the notice stack, the notice centre and the bell, and it sends its seen acks as `Inbox.Ack` alerts ([In-app notices](reference.md#in-app-notices)). [`client.ts`](../web/src/client.ts) builds the Connect transport and sends the `X-Orrery-Client` header on each call.
 
 `scripts/build-web.sh` bundles the page with esbuild into `web/build/page`. The flake copies that directory into `internal/webui/dist`, and [`webui.FS`](../internal/webui/webui.go) embeds it, so the `orrery` binary serves the page itself. `serve` returns `index.html` for `/` after the login check and sets a content security policy on each page response. The page's tests run in `just web-check`.
 
@@ -249,7 +249,7 @@ Every table lives in the PostgreSQL store, and [`internal/store/queries.sql`](..
 
 ### tmux options
 
-Each pane carries these options. Values are single-line, and an unset option reads as `""` ([Per-pane tmux options](contract.md#2-per-pane-tmux-options)).
+Each pane carries these options. Values are single-line, and an unset option reads as `""` ([Per-pane tmux options](reference.md#2-per-pane-tmux-options)).
 
 | Option | Holds |
 |---|---|

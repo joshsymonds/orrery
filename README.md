@@ -143,7 +143,7 @@ orrery -L orrery-quickstart list --json
 
 `orrery list --json` prints one object per pane. For the demo pane, `state` is
 `working` and `session` is `demo`. The field list is in
-[section 3 of docs/contract.md](docs/contract.md#3-orrery-list---json).
+[section 3 of docs/reference.md](docs/reference.md#3-orrery-list---json).
 
 ## Install
 
@@ -173,19 +173,19 @@ The module installs `orrery` and the `p` launcher, and it sources the tmux plugi
 through `programs.tmux.extraConfig`, which is why tmux must be enabled. It does not
 start `orreryd` and does not register hooks. Register `orrery hook cron` for the cron
 tools yourself; the settings are in
-[Claude Code hook settings](docs/contract.md#claude-code-hook-settings).
+[Claude Code hook settings](docs/reference.md#claude-code-hook-settings).
 
 The module's options are `enable`, `package`, `remoteHost`, `roots` and `roles`.
 `roots` lists directories relative to your home directory for the `p` picker, and
 `roles` defines each named role's harness, model, effort, prompt and tools.
-[section 11 of docs/contract.md](docs/contract.md#11-commands-and-configuration)
+[section 11 of docs/reference.md](docs/reference.md#11-commands-and-configuration)
 documents the files they write.
 
 The host node is `programs.orrery.node`. On the controller's own machine, set
 `programs.orrery.node.sessionSocket` to the absolute path of the controller's
 `sessions.sock`: the node then runs in its controller form, with no relay and no
 secret. Every other machine runs the remote form, which needs `addresses`,
-`relayPort`, `agentPort` and `secretFile`. [The module's options](docs/contract.md#home-manager-module)
+`relayPort`, `agentPort` and `secretFile`. [The module's options](docs/reference.md#home-manager-module)
 are listed in section 11.
 
 ## Daily use
@@ -226,7 +226,7 @@ tree
   esc, q        close the tree
 ```
 
-The picker offers the directories orrery knows (live sessions', closed panes' in the archive, orreryd's engine sessions' and step workspaces', and the children of `$HOME/Personal`) and the directories under the roots declared in `programs.orrery.roots`. The roots file is documented in [section 11 of `docs/contract.md`](docs/contract.md#11-commands-and-configuration).
+The picker offers the directories orrery knows (live sessions', closed panes' in the archive, orreryd's engine sessions' and step workspaces', and the children of `$HOME/Personal`) and the directories under the roots declared in `programs.orrery.roots`. The roots file is documented in [section 11 of `docs/reference.md`](docs/reference.md#11-commands-and-configuration).
 
 ## Phone service and Android app
 
@@ -235,7 +235,7 @@ headless sessions and notices, so a phone can read and drive them. It
 listens on a loopback address and sits behind a proxy such as `tailscale serve`,
 which sets the login header that `--allow-login` checks. Each request also carries
 the `X-Orrery-Client` header that the server requires. Notices reach the phone as
-encrypted Web Push messages. [section 12 of docs/contract.md](docs/contract.md#12-http-api)
+encrypted Web Push messages. [section 12 of docs/reference.md](docs/reference.md#12-http-api)
 documents the routes, the guard headers, push registration and the Web Push payload.
 
 The Android app lives under `android/`. It is a Kotlin and Jetpack Compose app that
@@ -273,7 +273,7 @@ lists the recipes.
 
 - [docs/architecture.md](docs/architecture.md) explains the processes, what they share, and how a session's state, a headless turn and a step move between them.
 - [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev shell, the `just` targets, lint and coverage, generated code, and test conventions.
-- [docs/contract.md](docs/contract.md) is the reference: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/contract.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/contract.md#12-http-api).
+- [docs/reference.md](docs/reference.md) is the reference: wire formats, option values, file modes and exit codes. Its command lines are in [section 11](docs/reference.md#11-commands-and-configuration) and its HTTP API is in [section 12](docs/reference.md#12-http-api).
 - [docs/engine-protocol.md](docs/engine-protocol.md) records what the Claude Code stream-json protocol does, as a live recording showed it, and specifies the step tools.
 - [docs/provider-sessions.md](docs/provider-sessions.md) covers Google Antigravity and Meta Muse Code sessions, [docs/accounts.md](docs/accounts.md) the LLM accounts and [docs/usage.md](docs/usage.md) the usage ledger.
 

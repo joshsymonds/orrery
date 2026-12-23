@@ -178,7 +178,7 @@ func (s pickerServer) choices(ctx context.Context) ([]open.HostChoice, error) {
 }
 
 // pickerRunError returns the Connect error of a Picker.Run failure. Its 409, no tmux server, is failed_precondition
-// as the table of docs/contract.md gives it; connectError answers every 409 as aborted, which is SendKeys' code.
+// as the table of docs/reference.md gives it; connectError answers every 409 as aborted, which is SendKeys' code.
 func pickerRunError(err error) *connect.Error {
 	var route routeError
 	if errors.As(err, &route) && route.status == http.StatusConflict {

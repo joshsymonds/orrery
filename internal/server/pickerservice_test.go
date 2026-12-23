@@ -53,7 +53,7 @@ func TestPickerAskParity(t *testing.T) {
 	}
 }
 
-// TestPickerAskErrorParity answers each error of Picker.Ask with its code of the docs/contract.md table and its
+// TestPickerAskErrorParity answers each error of Picker.Ask with its code of the docs/reference.md table and its
 // reason as the message.
 func TestPickerAskErrorParity(t *testing.T) {
 	t.Parallel()
@@ -168,7 +168,7 @@ func TestPickerRunParity(t *testing.T) {
 	}
 }
 
-// TestPickerRunErrorParity answers each error of Picker.Run with its code of the docs/contract.md table and its reason
+// TestPickerRunErrorParity answers each error of Picker.Run with its code of the docs/reference.md table and its reason
 // as the message. Each build returns the handler, the token to run, and the message its run must answer.
 func TestPickerRunErrorParity(t *testing.T) {
 	t.Parallel()
