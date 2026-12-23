@@ -142,6 +142,9 @@ func TestDeliveryJ1(t *testing.T) {
 	p := newDeliveryProject(t)
 	daemon := p.startOrreryd(t, true)
 	p.journey(t)
+	if trees := p.git(t, "worktree", "list", "--porcelain"); strings.Contains(trees, "/delivery/") {
+		t.Error("clean private delivery worktrees left behind", trees)
+	}
 	before := p.inspect(t, 0)
 	installed, err := os.Stat(p.target)
 	if err != nil {

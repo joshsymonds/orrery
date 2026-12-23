@@ -93,6 +93,19 @@ func TestDeliveryJ4(t *testing.T) {
 			if got := p.inspect(t, 0).Design.Assignments[0].Disposition; got != "Keep the example for investigation" {
 				t.Fatal(got)
 			}
+			if status == "blocked" {
+				e.act(t, "reassess", "assess", fields{"assignment": "patch", "explanation": "Use the retained commit"})
+				_, history := p.request(t, "Inspect", fields{"designId": "list", "part": "history", "id": "use"})
+				if !strings.Contains(history, "Keep the example for investigation") {
+					t.Error("prior assessment lost", history)
+				}
+				if data, err := os.ReadFile(
+					filepath.Join(i.Cwd, "example"),
+				); err != nil ||
+					!strings.Contains(string(data), "partial") {
+					t.Error("uncommitted work lost")
+				}
+			}
 			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev ||
 				s.Notices[0].Recipient != e.Session {
 				t.Fatal(s)
@@ -584,6 +597,10 @@ func TestDeliveryJ7NewBase(t *testing.T) {
 		},
 	)
 	d.finish(t, "done", "Reassess render")
+	_, history := p.request(t, "Inspect", fields{"designId": "list", "part": "history", "id": "commission"})
+	if !strings.Contains(history, "Repair empty list") {
+		t.Error("earlier objective lost", history)
+	}
 	e := p.next(t, "Engineer", "commission")
 	e.generation = 2
 	if head := e.run(t, fields{"argv": []string{"git", "rev-parse", "HEAD"}}, true); head != p.base {
