@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,7 @@ func TestCorrectionAfterIntervention(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t, readoptCommandGate("check"))
 	epic := setup.epic
+	epic.Base = setup.base
 	task := startTask(setup.base)
 	task.Seq, task.Build.Attempt = 1, 2
 	epic.Turns = []store.EpicTurn{{Seq: 1, State: "succeeded"}}
@@ -107,6 +109,7 @@ func TestCorrectionRequiresWork(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t, readoptCommandGate("check"))
 	epic := setup.epic
+	epic.Base = setup.base
 	task := startTask(setup.base)
 	task.Seq, task.Build.Attempt = 1, 2
 	epic.Phase = "correcting"
@@ -164,6 +167,7 @@ func TestCorrectionPreservesComparisonThroughRuling(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t, readoptCommandGate("check"))
 	epic := setup.epic
+	epic.Base = setup.base
 	epic.Phase = "correcting"
 	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "submission")
 	task := startTask(setup.base)
@@ -226,6 +230,7 @@ func TestReopenedCommissionKeepsMeasurement(t *testing.T) {
 	t.Parallel()
 	setup := newStartSetup(t, readoptCommandGate("check"))
 	epic := setup.epic
+	epic.Base = setup.base
 	epic.StoredBase = looseCommit(t, epic.Repository, setup.base, "submission")
 	task := startTask(setup.base)
 	task.Seq, task.Generation, task.Build.Attempt, task.Build.RedRun = 1, 1, 1, "measurement-before"
@@ -243,7 +248,11 @@ func TestReopenedCommissionKeepsMeasurement(t *testing.T) {
 	if next.Base != setup.base || next.RedRun != task.Build.RedRun {
 		t.Errorf("rerun lost original comparison: %+v", next)
 	}
+	epic.Candidate = looseCommit(t, epic.Repository, epic.StoredBase, "another candidate")
 	next, _, ok := r.carry(t.Context(), epic, View{Task: task}, store.ClimbedBuild(task.Build, 2, "retry"))
+	if got := buildHead(t, start.Workspace); got != epic.StoredBase {
+		t.Errorf("a retry switched to the unrelated candidate %s", got)
+	}
 	if !ok || next.Base != setup.base || next.RedRun != task.Build.RedRun {
 		t.Errorf("retry lost original comparison: %+v", next)
 	}
@@ -261,5 +270,72 @@ func TestLeftOutCommissionDescribesTheIntegratedTip(t *testing.T) {
 	brief := strings.Join(assignmentLines(epic, task, "Merge conflict"), "\n")
 	if !strings.Contains(brief, epic.StoredBase) || strings.Contains(brief, "retained submission") {
 		t.Errorf("a left-out contribution was never integrated: %s", brief)
+	}
+}
+
+type movedCommissionStore struct {
+	startStore
+	runs []store.NodeRun
+}
+
+func (s movedCommissionStore) NodeRuns(context.Context, string) ([]store.NodeRun, error) {
+	return s.runs, nil
+}
+
+// A take_main that passes after reopening must not add upstream edits
+// to a correction checked against the older comparison base.
+func TestReopenedCommissionAcrossTakeMain(t *testing.T) {
+	t.Parallel()
+	setup := newStartSetup(t, readoptCommandGate("check"))
+	epic := setup.epic
+	refused := looseCommit(t, epic.Repository, setup.base, "submission")
+	epic.Base = looseCommit(t, epic.Repository, setup.base, "new upstream")
+	epic.StoredBase = looseCommit(t, epic.Repository, refused, "merged upstream")
+	task := startTask(setup.base)
+	task.Seq, task.Generation = 1, 1
+	result := fmt.Sprintf(`{"previousOrigin":%q,"base":%q,"origin":%q,"merge":%q}`,
+		setup.base, refused, epic.Base, epic.StoredBase)
+	take := store.NodeRun{Kind: store.TakeMainKind, State: store.NodeEnded, Outcome: "passed", Result: result}
+	r := startRunner(setup, &startSteps{}, &startEvidence{})
+	failed := take
+	failed.Outcome = "failed"
+	failed.Result = strings.Replace(result, refused, epic.StoredBase, 1)
+	r.store = movedCommissionStore{runs: []store.NodeRun{failed}}
+	if head, missing := r.commissionHead(t.Context(), epic, task); missing == nil || head != "" {
+		t.Errorf("trusted an unconfirmed comparison pair: %s, %v", head, missing)
+	}
+	r.store = movedCommissionStore{runs: []store.NodeRun{failed, take}}
+	start, err := r.implementerStart(t.Context(), epic, task, "first-start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := buildHead(t, start.Workspace); got != refused || start.Revision != setup.base ||
+		!strings.Contains(start.Prompt, refused) {
+		t.Errorf("checkout %s for %s, want %s for %s", got, start.Revision, refused, setup.base)
+	}
+	restarted := startRunner(setup, &startSteps{}, &startEvidence{})
+	restarted.store = r.store
+	view := View{Task: task, Step: &store.StepRow{ID: start.ID, Workspace: start.Workspace, End: endDone}}
+	if err := restarted.readHandoff(t.Context(), epic, &view); err != nil || view.returnedHead != refused {
+		t.Errorf("unchanged-submission check used %s, want %s: %v", view.returnedHead, refused, err)
+	}
+}
+
+// after_tasks deliberately changes the checkout. Sibling work must not
+// appear in this writer's ownership diff or reuse the old baseline.
+func TestCommissionResumingOnSibling(t *testing.T) {
+	t.Parallel()
+	task := startTask("before")
+	task.Seq, task.Generation = 1, 1
+	task.Build.After, task.Build.Held = "2", HeldWaiting
+	task.Build.RedRun = "old-comparison"
+	act := resumeWait(View{Task: task, NewBase: "with-sibling"}, task.Build)
+	if act.Next.Base != act.Revision || act.Next.RedRun != "" || act.Next.Stage != StageRed {
+		t.Errorf("the comparison did not follow the explicit move: %+v", act.Next)
+	}
+	task.Build = act.Next
+	epic := store.ChangeRow{Base: "origin", StoredBase: "later-tip", Phase: "correcting"}
+	if got := workHead(epic, task); got != act.Revision {
+		t.Errorf("resumed on %s, want %s", got, act.Revision)
 	}
 }

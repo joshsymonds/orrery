@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -35,11 +36,43 @@ func (u *retainedFailure) failure(task store.ChangeTask) string {
 	return "unchanged handoff, not measured again: " + greenFailure(task, ordinaryGreenFailure(u.check))
 }
 
+// commissionHead keeps the checkout paired with the generation's comparison.
+// A take_main can pass while that generation is collecting receipts or working.
+// Earlier Git work stays on its branch until integration. Never start it on a
+// newer upstream tree under older ownership checks.
+func (r *Runner) commissionHead(ctx context.Context, epic store.ChangeRow, task store.ChangeTask) (string, error) {
+	head := workHead(epic, task)
+	if !task.DirectAssignment() || epic.Base == task.Build.Base || head == task.Build.Base {
+		return head, nil
+	}
+	runs, err := r.store.NodeRuns(ctx, epic.ID)
+	if err != nil {
+		return "", fmt.Errorf("read upstream merges for %s: %w", epic.ID, err)
+	}
+	for _, run := range runs {
+		if run.Kind != store.TakeMainKind || run.State != store.NodeEnded || run.Outcome != "passed" {
+			continue
+		}
+		merge, parseErr := kinds.ParseTakeMainResult(run.Result)
+		if parseErr != nil {
+			return "", fmt.Errorf("read upstream merge %s: %w", run.Path, parseErr)
+		}
+		if merge.PreviousOrigin == task.Build.Base && merge.Base != "" && merge.Merge != "" {
+			return merge.Base, nil
+		}
+	}
+	return "", fmt.Errorf("no integrated tip recorded for %s at comparison %s", epic.ID, task.Build.Base)
+}
+
 // readHandoff sets what an ended implementer step left: the HEAD and tree of its worktree, the refs it moved, and the
 // failure a done handoff retains at that HEAD.
 func (r *Runner) readHandoff(ctx context.Context, epic store.ChangeRow, view *View) error {
 	view.Head = r.head(ctx, epic, view.Step.Workspace)
-	if retained := workHead(epic, view.Task); retained != view.Task.Build.Base {
+	retained, headErr := r.commissionHead(ctx, epic, view.Task)
+	if headErr != nil {
+		return headErr
+	}
+	if retained != view.Task.Build.Base {
 		view.returnedHead = retained
 	}
 	view.Tree = r.tree(ctx, epic, view.Step.Workspace, view.Step.ID)

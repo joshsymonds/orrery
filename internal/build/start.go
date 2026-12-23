@@ -117,8 +117,12 @@ func (r *Runner) implementerStart(
 	if gate.Agent != "" {
 		return enginehost.StepStart{}, fmt.Errorf("gate %s is an agent gate, not a command gate", task.Gate)
 	}
+	head, err := r.commissionHead(ctx, epic, task)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
 	path := ImplementWorktree(r.stateDir, epic.ID, task)
-	err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, workHead(epic, task))
+	err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, head)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("prepare worktree: %w", err)
 	}
@@ -127,7 +131,7 @@ func (r *Runner) implementerStart(
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
-	brief, err := r.implementerBrief(ctx, epic, task, gate, previous)
+	brief, err := r.implementerBrief(ctx, epic, task, gate, previous, head)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
@@ -171,8 +175,13 @@ func integrationOwnsGate(epic store.ChangeRow, task store.ChangeTask, gate gates
 // a task whose every proof is a capture, the ordinary brief with the engine's baseline receipts (OrdinaryBrief), and
 // otherwise the brief with the task's red evidence run (BriefAfter).
 func (r *Runner) implementerBrief(
-	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, gate gates.Gate, previous PreviousAttempt,
+	ctx context.Context, epic store.ChangeRow, task store.ChangeTask, gate gates.Gate,
+	previous PreviousAttempt, head string,
 ) (string, error) {
+	// The brief describes the checkout selected for this comparison.
+	if task.DirectAssignment() {
+		epic.StoredBase = head
+	}
 	if task.OrdinaryCaptures() {
 		reds, err := r.ordinaryBaseline(ctx, epic.ID, task)
 		if err != nil {

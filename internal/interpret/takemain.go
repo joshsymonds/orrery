@@ -184,7 +184,7 @@ func (r *Runner) prepareTakeMain(ctx context.Context, epic store.ChangeRow, act 
 	if err != nil {
 		return err
 	}
-	result := kinds.TakeMainResult{Base: epic.StoredBase}
+	result := kinds.TakeMainResult{PreviousOrigin: epic.Base, Base: epic.StoredBase}
 	why, err := r.mergeMain(ctx, host, epic, &result)
 	if err != nil {
 		return fmt.Errorf("merge origin's default branch into the stored base of epic %s: %w", epic.ID, err)

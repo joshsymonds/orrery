@@ -167,6 +167,11 @@ func TestTakeMainMergesOriginAndMovesBaseAndStoredBaseTogether(t *testing.T) {
 	}
 
 	run := w.took()
+	var prior struct{ PreviousOrigin, Base string }
+	if err := json.Unmarshal([]byte(run.Result), &prior); err != nil ||
+		prior.PreviousOrigin != w.base || prior.Base != stored {
+		t.Errorf("lost comparison pair at take_main: %+v, %v", prior, err)
+	}
 	line := "merged origin's main at " + origin + " into the stored base " + stored + " as " + merge
 	if run.State != store.NodeEnded || run.Outcome != outcomePassed || !strings.HasPrefix(run.Output, line) {
 		t.Errorf("take main run = %+v, want ended passed with an output that starts %q", run, line)

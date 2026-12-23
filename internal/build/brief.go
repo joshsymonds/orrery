@@ -97,7 +97,8 @@ type PreviousAttempt struct {
 // A correction starts on the rejected candidate, while checks and receipts
 // still compare the whole change with the original agreement base.
 func workHead(epic store.ChangeRow, task store.ChangeTask) string {
-	if task.DirectAssignment() && (epic.Phase == "correcting" || task.Generation > 0) && epic.StoredBase != "" {
+	if task.DirectAssignment() && task.Build.After == "" && epic.StoredBase != "" &&
+		(epic.Phase == "correcting" || task.Generation > 0) {
 		return epic.StoredBase
 	}
 	return task.Build.Base

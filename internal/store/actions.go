@@ -339,14 +339,14 @@ func refuseOwnerStop(ctx context.Context, queries *sqlcgen.Queries, action Plann
 	return RefusalError(fmt.Sprintf("epic %s: its owner stopped the release; only the owner retries it", action.Epic))
 }
 
-// sendBack sends the task action names back to implement in the caller's write, as CarryOutAction describes. The task may
+// sendBack reopens the task action names in the caller's write, as CarryOutAction describes. The task may
 // be open, done or ended as a gap, from any rung. A split task is a RefusalError. It is refused while an integrate run
 // that claims it or composes it has
 // not ended, running or parked, and on an epic in an ended phase other than stopped with a parked release run, and writes
 // nothing then. An epic in phase stopped with a parked release run is not refused as ended: its release is replanned in the
 // same write, as retryStoppedRelease does (replanStoppedRelease). Otherwise the task is reopened: its status is open
-// and its build is a fresh build on implement at attempt 1, built on the stored base, with the action's reason as its
-// failure (sentBackBuild). Its batch claim is cleared, so the next batch claims it once it is done again. The epic's
+// at attempt 1 with the action's reason. Planned work resumes at implement on the stored base. A commission
+// recaptures its comparison on the Change base (reopenTask). Its batch claim is cleared for the next batch. The epic's
 // candidate is cleared too, unless the task's claiming batch passed with the task in it: then the stored base holds the
 // task's commit, and the candidate holds no commit of the task that the base lacks. Otherwise the candidate may hold the
 // task's commit, and a batch composes the work that remains from the stored base. The task moves to its next reopen

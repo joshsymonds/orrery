@@ -463,7 +463,7 @@ func (r *Runner) carry(
 	ctx context.Context, epic store.ChangeRow, view View, next store.TaskBuild,
 ) (store.TaskBuild, string, bool) {
 	seq, from := view.Task.Seq, view.Task.Build
-	if correctingAssignment(view.Task) && epic.Candidate == "" {
+	if correctingAssignment(view.Task) {
 		// The correction is already on the integrated tip. Keep its checkout
 		// and original receipts across a ruling as on a direct retry.
 		return next, "", true

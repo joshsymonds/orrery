@@ -38,17 +38,19 @@ type TakeMain struct{}
 // the run could not go on: origin was not read within its limit, the epic has no origin or no branch, or the resolver
 // could not finish the merge. Verification pins the planner selection when the merge is claimed.
 type TakeMainResult struct {
-	Base         string        `json:"base"`
-	Branch       string        `json:"branch,omitempty"`
-	Origin       string        `json:"origin,omitempty"`
-	Contained    bool          `json:"contained,omitempty"`
-	Conflicts    []string      `json:"conflicts,omitempty"`
-	Migrations   string        `json:"migrations,omitempty"`
-	Collisions   []string      `json:"collisions,omitempty"`
-	Merge        string        `json:"merge,omitempty"`
-	Account      string        `json:"account,omitempty"`
-	Error        string        `json:"error,omitempty"`
-	Verification *Verification `json:"verification,omitempty"`
+	// PreviousOrigin and Base are the comparison and branch tip before the merge.
+	PreviousOrigin string        `json:"previousOrigin,omitempty"`
+	Base           string        `json:"base"`
+	Branch         string        `json:"branch,omitempty"`
+	Origin         string        `json:"origin,omitempty"`
+	Contained      bool          `json:"contained,omitempty"`
+	Conflicts      []string      `json:"conflicts,omitempty"`
+	Migrations     string        `json:"migrations,omitempty"`
+	Collisions     []string      `json:"collisions,omitempty"`
+	Merge          string        `json:"merge,omitempty"`
+	Account        string        `json:"account,omitempty"`
+	Error          string        `json:"error,omitempty"`
+	Verification   *Verification `json:"verification,omitempty"`
 }
 
 // ParseTakeMainResult decodes result, the Result of a take main run. A result that is not one is an error.

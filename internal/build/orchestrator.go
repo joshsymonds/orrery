@@ -1604,7 +1604,10 @@ func resumeWait(view View, next store.TaskBuild) Action {
 // A commission can come back either directly from acceptance or through
 // send_back. In both cases the checkout and the comparison have distinct bases.
 func correctingAssignment(task store.ChangeTask) bool {
-	return task.DirectAssignment() && (task.Generation > 0 || task.SubmissionFinding() != "")
+	// after_tasks requests a real move onto a dependency. Measure
+	// that new checkout as for other independently planned work.
+	return task.DirectAssignment() && task.Build.After == "" &&
+		(task.Generation > 0 || task.SubmissionFinding() != "")
 }
 
 // onBase returns next, a build of task, moved onto base. Ordinary captures are
