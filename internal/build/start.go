@@ -117,8 +117,12 @@ func (r *Runner) implementerStart(
 	if gate.Agent != "" {
 		return enginehost.StepStart{}, fmt.Errorf("gate %s is an agent gate, not a command gate", task.Gate)
 	}
+	head, err := r.commissionHead(ctx, epic, task)
+	if err != nil {
+		return enginehost.StepStart{}, err
+	}
 	path := ImplementWorktree(r.stateDir, epic.ID, task)
-	err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, workHead(epic, task))
+	err = r.git.AddTaskWorktree(ctx, host, epic.Repository, epic.ID, task.Seq, path, head)
 	if err != nil {
 		return enginehost.StepStart{}, fmt.Errorf("prepare worktree: %w", err)
 	}
@@ -126,6 +130,10 @@ func (r *Runner) implementerStart(
 	previous, err := r.previousAttempt(ctx, epic, task)
 	if err != nil {
 		return enginehost.StepStart{}, err
+	}
+	// The brief describes the same checkout as the ownership check.
+	if task.DirectAssignment() {
+		epic.StoredBase = head
 	}
 	brief, err := r.implementerBrief(ctx, epic, task, gate, previous)
 	if err != nil {
