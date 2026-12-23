@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/delivery/brief"
 	"github.com/joshsymonds/orrery/internal/delivery/capture"
@@ -31,13 +32,21 @@ func (c *Controller) Start(parent context.Context) {
 	c.cancel = cancel
 	c.wg.Go(func() {
 		c.Wake()
+		var retry <-chan time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-c.retryScan:
+				if retry == nil {
+					retry = c.intervals.After(time.Second)
+				}
+			case <-retry:
+				retry = nil
+				c.Wake()
 			case <-c.wake:
 				if err := c.scan(ctx); err != nil && ctx.Err() == nil {
-					c.log.ErrorContext(ctx, "delivery recovery", "error", err)
+					c.recoverLater(ctx, "", err)
 				}
 			}
 		}
@@ -61,9 +70,7 @@ func (c *Controller) scan(ctx context.Context) error {
 		return fmt.Errorf("recover Designs: %w", err)
 	}
 	for _, row := range rows {
-		if failure := c.reconcile(ctx, row.ID); failure != nil {
-			return failure
-		}
+		c.schedule(ctx, row.ID)
 	}
 	return nil
 }
@@ -156,8 +163,11 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 	if s.closed() || s.Generation != i.Generation {
 		return
 	}
-	if i.Role == engineer && s.change(i.Subject.Id).Engineer != i.Id {
+	if !s.responsible(i) {
 		return
+	}
+	if i.Role == engineer && i.Revision != "" {
+		s.change(i.Subject.Id).Revision = i.Revision
 	}
 	if i.Fault != "" && i.Role != implementer {
 		s.notify(owner, i.Id, "execution failed")
@@ -184,9 +194,6 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 
 func (s *state) engineered(i *v1.Invocation) {
 	ch := s.change(i.Subject.Id)
-	if i.Revision != "" {
-		ch.Revision = i.Revision
-	}
 	if i.Status != "ready" {
 		ch.Phase = blocked
 		return
@@ -411,7 +418,7 @@ func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.St
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
 	if !row.ReadOnly {
-		rev, e := workspace.Retain(ctx, s.agreement().Repository, i.Workspace, i.Base, s.returnPaths(i))
+		rev, e := workspace.RetainCommitted(ctx, s.agreement().Repository, i.Workspace, i.Base, s.returnPaths(i))
 		if e != nil {
 			i.Fault = e.Error()
 		} else {
@@ -502,4 +509,40 @@ func (s *state) routeCorrections(i *v1.Invocation, k *v1.Candidate) bool {
 		routed = true
 	}
 	return routed
+}
+
+// schedule coalesces repeated wakes without losing a write that raced the
+// last read. Each Design has at most one active recovery worker.
+func (c *Controller) schedule(ctx context.Context, id string) {
+	l := c.gate(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l.scanning {
+		l.pending = true
+		return
+	}
+	l.scanning = true
+	c.wg.Go(func() {
+		for {
+			if err := c.reconcile(ctx, id); err != nil && ctx.Err() == nil {
+				c.recoverLater(ctx, id, err)
+			}
+			c.mu.Lock()
+			again := l.pending && ctx.Err() == nil
+			l.pending = false
+			l.scanning = again
+			c.mu.Unlock()
+			if !again {
+				return
+			}
+		}
+	})
+}
+
+func (c *Controller) recoverLater(ctx context.Context, id string, err error) {
+	c.log.ErrorContext(ctx, "delivery recovery", "design", id, "error", err)
+	select {
+	case c.retryScan <- struct{}{}:
+	default:
+	}
 }

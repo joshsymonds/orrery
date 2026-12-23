@@ -213,6 +213,9 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 	}
 	next := s.enqueue(i.Role, cause, i.Base, i.Subject)
 	next.Recipient = i.Recipient
+	if i.Role == implementer && i.Revision != "" {
+		next.Base = i.Revision
+	}
 	if i.Role == reviewer {
 		s.Reviews = append(s.Reviews, &v1.Review{Candidate: i.Subject.Id, Execution: next.Id, Generation: s.Generation})
 	}
@@ -243,6 +246,7 @@ func (c *Controller) observe(
 	}
 	dir, rev, origin := i.Workspace, i.Base, "capture"
 	sub := i.Subject
+	var dirty bool
 	switch {
 	case a.Release != "":
 		if !s.canObserveRelease(i, a.Release, a.Destination, a.Argv[0]) {
@@ -260,11 +264,11 @@ func (c *Controller) observe(
 			return invalid(err.Error())
 		}
 	case i.Role == engineer || i.Role == implementer:
-		head, err := capture.Run(ctx, dir, []string{"git", "rev-parse", "HEAD"})
-		if err != nil || head.ExitCode != 0 {
+		var err error
+		rev, dirty, err = workspace.Head(ctx, dir)
+		if err != nil {
 			return stale("cannot identify workspace")
 		}
-		rev = strings.TrimSpace(head.Text)
 	}
 	result, err := c.runCapture(ctx, s, i, m, dir)
 	if err != nil {
@@ -274,6 +278,9 @@ func (c *Controller) observe(
 	obs.Generation = i.Generation
 	obs.Evidence.Blueprints = a.Blueprints
 	obs.Origin = origin
+	if dirty {
+		obs.Evidence.Limitations = "Workspace had uncommitted changes. Revision identifies HEAD only."
+	}
 	out.Observation = obs
 	return nil
 }

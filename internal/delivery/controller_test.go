@@ -34,7 +34,7 @@ func TestIntentSurvivesLostReceipt(t *testing.T) {
 			t.Error(closeErr)
 		}
 	}()
-	c := New(db, nil, dir, "local", slog.Default())
+	c := New(db, nil, dir, "local", slog.Default(), nil)
 	lost := errors.New("receipt rolled back")
 	effect := false
 	counter.Fail(func(store.Call) bool { return effect }, lost)
@@ -54,7 +54,7 @@ func TestIntentSurvivesLostReceipt(t *testing.T) {
 	if !errors.Is(err, lost) || !effect {
 		t.Fatalf("expected lost receipt, got %v", err)
 	}
-	restart := New(db, nil, dir, "local", slog.Default())
+	restart := New(db, nil, dir, "local", slog.Default(), nil)
 	changed := &v1.ActRequest{
 		OperationId: "effect",
 		DesignId:    "example",
@@ -113,7 +113,7 @@ func TestCaptureLeavesDesignAvailable(t *testing.T) {
 			t.Error(closeErr)
 		}
 	}()
-	c := New(db, nil, dir, "local", slog.Default())
+	c := New(db, nil, dir, "local", slog.Default(), nil)
 	id := "example"
 	socket := filepath.Join(dir, "held")
 	listener, err := net.Listen("unix", socket)
@@ -134,7 +134,7 @@ print("observed")
 		DesignId:    id,
 		Action:      &v1.ActRequest_Capture{Capture: &v1.Capture{Argv: []string{"python3", "-c", cmd, socket}}},
 	}
-	result := new(v1.ActResponse)
+	result := &v1.ActResponse{Id: request.OperationId}
 	done := make(chan error, 1)
 	go func() {
 		done <- c.write(t.Context(), "reader", request, result, func(s *state) error {
@@ -184,6 +184,17 @@ print("observed")
 	if failure := <-done; failure != nil || result.Observation.GetEvidence().GetText() != "observed\n" {
 		t.Fatalf("capture %v: %v", result, failure)
 	}
+	replay := new(v1.ActResponse)
+	if failure := c.write(
+		t.Context(),
+		"reader",
+		request,
+		replay,
+		func(*state) error { t.Error("replayed the command"); return nil },
+	); failure != nil ||
+		replay.Observation.GetEvidence().GetText() != "observed\n" {
+		t.Errorf("replay %v: %v", replay, failure)
+	}
 	current, loadErr := c.load(t.Context(), id)
 	if loadErr == nil && strings.Contains(string(current.record.Operations["sample"].Response), "observed") {
 		t.Error("capture body duplicated in receipt")
@@ -209,7 +220,7 @@ func TestRecoveryIsolatesDesignFailures(t *testing.T) {
 			t.Error(closeErr)
 		}
 	}()
-	c := New(db, nil, dir, "local", slog.Default())
+	c := New(db, nil, dir, "local", slog.Default(), nil)
 	ids := []string{"a", "b"}
 	for _, id := range ids {
 		if failure := db.SaveDelivery(

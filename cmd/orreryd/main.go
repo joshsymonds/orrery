@@ -1270,7 +1270,7 @@ func startSessions(
 			HostLoad:    hostLoadOf(remotes),
 		})
 		host.steps = host.newSteps(st, opts, stateDir, childEnviron, haiku, hostName, hosts, placement, logger)
-		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger)
+		host.delivery = delivery.New(st, host.steps, stateDir, hostName, logger, opts.intervals)
 		host.wireStore(st, opts.clientParts)
 		commands, steps = host.manager, host.steps
 		host.accounts = &enginehost.Accounts{Store: st, Now: time.Now}

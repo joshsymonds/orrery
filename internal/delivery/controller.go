@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/clock"
 	"github.com/joshsymonds/orrery/internal/delivery/knowledge"
 	"github.com/joshsymonds/orrery/internal/delivery/peer"
 	"github.com/joshsymonds/orrery/internal/delivery/workspace"
@@ -52,6 +53,8 @@ type Controller struct {
 	locks      map[string]*lock
 	checking   sync.Map
 	wake       chan struct{}
+	retryScan  chan struct{}
+	intervals  clock.Clock
 	cancel     context.CancelFunc
 	wg         sync.WaitGroup
 	now        func() time.Time
@@ -60,6 +63,8 @@ type Controller struct {
 type lock struct {
 	sync.Mutex
 	changed chan struct{}
+	// Protected by Controller.mu so a slow reconciliation cannot hold up dispatch.
+	scanning, pending bool
 }
 
 func (c *Controller) gate(id string) *lock {
@@ -205,10 +210,7 @@ func (c *Controller) write(
 	// Every completed response carries at least a version or identity.
 	// A publication intent with no response can be inspected under current authority.
 	if len(receipt.GetResponse()) > 0 {
-		if err = proto.Unmarshal(receipt.Response, out); err != nil {
-			return fmt.Errorf("recover operation: %w", err)
-		}
-		return nil
+		return s.replay(receipt, m, out)
 	}
 	if act, ok := m.(*v1.ActRequest); receipt != nil && ok && act.GetCapture() != nil {
 		return stale("capture pending or interrupted; inspect history before choosing a new operation")
@@ -220,7 +222,7 @@ func (c *Controller) write(
 	if failure := apply(s); failure != nil {
 		return failure
 	}
-	response, err := proto.Marshal(out)
+	response, err := encodeReceipt(out)
 	if err != nil {
 		return fmt.Errorf("encode receipt: %w", err)
 	}
@@ -308,16 +310,27 @@ func (c *Controller) view(
 }
 
 // New prepares recovery. Start it after the private socket and step manager are ready.
-func New(db *store.Store, steps *enginehost.Steps, dir, host string, logger *slog.Logger) *Controller {
+func New(
+	db *store.Store,
+	steps *enginehost.Steps,
+	dir, host string,
+	logger *slog.Logger,
+	intervals clock.Clock,
+) *Controller {
+	if intervals == nil {
+		intervals = clock.System{}
+	}
 	return &Controller{
-		db:    db,
-		locks: make(map[string]*lock),
-		steps: steps,
-		root:  filepath.Join(dir, "delivery"),
-		host:  host,
-		log:   logger,
-		wake:  make(chan struct{}, 1),
-		now:   time.Now,
+		db:        db,
+		locks:     make(map[string]*lock),
+		steps:     steps,
+		root:      filepath.Join(dir, "delivery"),
+		host:      host,
+		log:       logger,
+		wake:      make(chan struct{}, 1),
+		now:       intervals.Now,
+		intervals: intervals,
+		retryScan: make(chan struct{}, 1),
 	}
 }
 
@@ -332,4 +345,33 @@ func (c *Controller) authorize(ctx context.Context, actor string) error {
 func actionName(m proto.Message) string {
 	r := m.ProtoReflect()
 	return string(r.WhichOneof(r.Descriptor().Oneofs().ByName("action")).Name())
+}
+
+// The receipt refers to immutable captured output by id.
+func encodeReceipt(out proto.Message) ([]byte, error) {
+	if response, ok := out.(*v1.ActResponse); ok && response.Observation != nil {
+		out = &v1.ActResponse{Id: response.Id, Version: response.Version}
+	}
+	data, err := proto.Marshal(out)
+	return data, errors.Join(err)
+}
+
+func (s *state) replay(receipt *v1.OperationReceipt, m mutation, out proto.Message) error {
+	if err := proto.Unmarshal(receipt.Response, out); err != nil {
+		return fmt.Errorf("recover operation: %w", err)
+	}
+	if act, ok := m.(*v1.ActRequest); ok && act.GetCapture() != nil {
+		response, valid := out.(*v1.ActResponse)
+		if !valid {
+			return errors.New("expected a capture response")
+		}
+		for _, o := range s.Observations {
+			if o.Id == act.OperationId {
+				response.Observation = o
+				return nil
+			}
+		}
+		return errors.New("missing observation for capture receipt")
+	}
+	return nil
 }
