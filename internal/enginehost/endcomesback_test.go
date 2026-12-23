@@ -23,7 +23,7 @@ func TestEndComesBackStepStatusReadStillSendsStepEnd(t *testing.T) {
 	if err := f.store.ApplyEngine(t.Context(), []store.EngineOp{add}, fixedClock()); err != nil {
 		t.Fatalf("ApplyEngine add session %s: %v", caller, err)
 	}
-	addEndedCallerStep(t, f.store, store.EpicCaller{Session: caller}, "all green")
+	addEndedCallerStep(t, f.store, store.Caller{Session: caller}, "all green")
 
 	status := connect.NewRequest(&v1.StepStatusRequest{Id: callerStepID})
 	status.Header().Set(protocol.HeaderSession, caller)

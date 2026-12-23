@@ -29,7 +29,7 @@ func liveFlags(t *testing.T, m *Manager, id string) (background, turning bool) {
 // which the owner's marker shows once the fake has read it.
 func deliverStepEndOnce(t *testing.T, m *Manager, s *store.Store, path, dir, id string, before []deliveredPrompt) {
 	t.Helper()
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, deliverNowSummary)
+	addEndedCallerStep(t, s, store.Caller{Session: id}, deliverNowSummary)
 	pass := stepEndPass(newStepEndSender(t, m, s), s)
 	want := slices.Concat(before, []deliveredPrompt{stepEndPrompt()})
 

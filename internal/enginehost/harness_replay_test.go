@@ -45,10 +45,10 @@ func (*nativeSpoolHost) Clear(context.Context, string) error      { return nil }
 func TestNativeDrainRecordsIdentityWithoutWriting(t *testing.T) {
 	t.Parallel()
 	host := &nativeSpoolHost{}
-	m := newDirectorManager(
+	m := newLaunchManager(
 		t,
-		directorEnviron(t, t.TempDir()),
-		newDirectorSink(),
+		launchEnviron(t, t.TempDir()),
+		newReplySink(),
 		"a",
 		map[string]holderhost.Host{"b": host},
 	)
@@ -129,7 +129,7 @@ func (p *resumedSpool) Stdout() io.ReadCloser { return io.NopCloser(strings.NewR
 func TestNativeResumeReconcilesBeforeNextTrimmedReplay(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	m := newDirectorManager(t, directorEnviron(t, t.TempDir()), newDirectorSink(), "", nil)
+	m := newLaunchManager(t, launchEnviron(t, t.TempDir()), newReplySink(), "", nil)
 	const key = "p1"
 	err := m.writer.Commit(ctx, stepA,
 		store.EngineAdd{ID: stepA, Dir: t.TempDir(), State: stateInterrupted, Harness: roles.HarnessCodex},

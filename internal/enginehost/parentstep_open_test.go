@@ -84,11 +84,8 @@ type parentRig struct {
 func newParentRig(t *testing.T) parentRig {
 	t.Helper()
 	s, _ := openStore(t)
-	root, gateRoot := holderRoot(t), holderRoot(t)
-	t.Cleanup(func() {
-		clearHolderDirs(t, root)
-		clearHolderDirs(t, gateRoot)
-	})
+	root := holderRoot(t)
+	t.Cleanup(func() { clearHolderDirs(t, root) })
 	writer := NewWriter(WriterConfig{Applier: s})
 	startRun(t, writer)
 	home := t.TempDir()
@@ -109,21 +106,17 @@ func newParentRig(t *testing.T) parentRig {
 	worktrees := t.TempDir()
 	steps := NewSteps(StepsConfig{
 		Sessions: manager, Store: spy, Writer: writer, Worktrees: worktrees, Environ: environ,
-		Logger: slog.New(slog.DiscardHandler), Now: fixedClock, GateStateDir: gateRoot, GateScope: scope,
+		Logger: slog.New(slog.DiscardHandler), Now: fixedClock,
 	})
 	t.Cleanup(steps.Close)
 	return parentRig{manager: manager, steps: steps, spy: spy, clock: clock, worktrees: worktrees}
 }
 
-// startParent starts a read-only step of repo under prompt, whose return returnCheck checks when it is set. It returns
-// the step's id.
-func (r parentRig) startParent(
-	t *testing.T, repo, prompt string, returnCheck func(context.Context, json.RawMessage) []string,
-) string {
+// startParent starts a read-only step of repo under prompt. It returns the step's id.
+func (r parentRig) startParent(t *testing.T, repo, prompt string) string {
 	t.Helper()
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = prompt
-	start.ReturnCheck = returnCheck
 	id, err := r.steps.Start(t.Context(), start)
 	if err != nil {
 		t.Fatalf("Start of a %s step: %v", prompt, err)
@@ -137,7 +130,7 @@ func (r parentRig) startChild(t *testing.T, repo, parent string) string {
 	t.Helper()
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = "STALL"
-	start.Caller = store.EpicCaller{Session: parent}
+	start.Caller = store.Caller{Session: parent}
 	id, err := r.steps.Start(t.Context(), start)
 	if err != nil {
 		t.Fatalf("Start of a child of step %s: %v", parent, err)
@@ -175,13 +168,13 @@ func requireUnreturned(t *testing.T, steps *Steps, id string) {
 }
 
 // TestParentStepOpenNotDoneTurnWithChildStaysOpen covers a not-done return handed to the run while a step it started
-// runs. The return is neither checked nor judged, nothing is stored for it, and the step stays open. The test hands the
+// runs. The return is not checked, nothing is stored for it, and the step stays open. The test hands the
 // run the return itself, since the fake claude ends no turn with a not-done return and no background task.
 func TestParentStepOpenNotDoneTurnWithChildStaysOpen(t *testing.T) {
 	t.Parallel()
 	rig := newParentRig(t)
 	repo := stepGitTestRepo(t)
-	parent := rig.startParent(t, repo, "STALL", nil)
+	parent := rig.startParent(t, repo, "STALL")
 	child := rig.startChild(t, repo, parent)
 	run := stepsRunOf(t, rig.steps, parent)
 	run.Return(session.TurnEnded{
@@ -199,7 +192,7 @@ func TestParentStepOpenNotDoneTurnWithChildStaysOpen(t *testing.T) {
 func TestParentStepOpenNotDoneWithoutChildEnds(t *testing.T) {
 	t.Parallel()
 	rig := newParentRig(t)
-	parent := rig.startParent(t, stepGitTestRepo(t), "STALL", nil)
+	parent := rig.startParent(t, stepGitTestRepo(t), "STALL")
 	stepsRunOf(t, rig.steps, parent).Return(session.TurnEnded{
 		StructuredOutput: json.RawMessage(`{"status":"needs_context","summary":"no child"}`),
 	})
@@ -219,8 +212,7 @@ func TestParentStepOpenDoneReturnEndsWhileChildRuns(t *testing.T) {
 	t.Parallel()
 	rig := newParentRig(t)
 	repo := stepGitTestRepo(t)
-	passes := func(context.Context, json.RawMessage) []string { return nil }
-	parent := rig.startParent(t, repo, "READDONE one", passes)
+	parent := rig.startParent(t, repo, "READDONE one")
 	child := rig.startChild(t, repo, parent)
 	rig.releaseStep(t, parent)
 	var row store.StepRow
@@ -237,14 +229,14 @@ func TestParentStepOpenDoneReturnEndsWhileChildRuns(t *testing.T) {
 }
 
 // TestParentStepOpenReadoptedNotDoneWaitsForChild covers a re-adopted step whose stored latest return is not done while a
-// step it started runs. Its resume neither judges nor ends it, and the step waits with no turn running.
+// step it started runs. Its resume neither checks nor ends it, and the step waits with no turn running.
 func TestParentStepOpenReadoptedNotDoneWaitsForChild(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	const child = "parent-open-child"
 	if err := f.store.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: child, Dir: "/work", State: "working", Kind: store.KindStep},
-		store.StepAdd{ID: child, Agent: "reviewer", Prompt: "look", Caller: store.EpicCaller{Session: stepLoopID}},
+		store.StepAdd{ID: child, Agent: "reviewer", Prompt: "look", Caller: store.Caller{Session: stepLoopID}},
 	}, time.Unix(2, 0)); err != nil {
 		t.Fatalf("add child step: %v", err)
 	}
@@ -265,12 +257,12 @@ func TestParentStepOpenReadoptedNotDoneWaitsForChild(t *testing.T) {
 			got.End, got.LoopRound, len(got.Checks), got.Result)
 	}
 	if texts := f.sessions.continuedTexts(); texts != nil {
-		t.Fatalf("Continue texts = %q, want none: the re-adopted return was not judged", texts)
+		t.Fatalf("Continue texts = %q, want none: the re-adopted return was not checked", texts)
 	}
 }
 
 // TestParentStepOpenReadFailureKeepsItOpen covers a read of the running steps that fails on a not-done return. The step
-// stays open and the return is not judged.
+// stays open and the return is not checked.
 func TestParentStepOpenReadFailureKeepsItOpen(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)

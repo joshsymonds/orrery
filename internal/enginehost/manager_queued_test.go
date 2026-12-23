@@ -66,7 +66,7 @@ func doneBetweenTurnEnds(t *testing.T, history store.EngineHistory) bool {
 	return false
 }
 
-// TestQueuedPromptKeepsTheSessionWorkingUntilItsTurnEnds sends a prompt while a JUDGEHOLDS turn runs. The prompt is written
+// TestQueuedPromptKeepsTheSessionWorkingUntilItsTurnEnds sends a prompt while a READDONE turn runs. The prompt is written
 // at once, and the turn reads none of it, so the turn's end leaves it unanswered and claude runs it as the turn after. That
 // prompt plays WAITOPEN, which holds before it opens its turn, so the first turn's end is stored while the queued turn is
 // still unanswered: the session reads working. Once the queued turn opens and ends, the session is done, with no done
@@ -78,7 +78,7 @@ func TestQueuedPromptKeepsTheSessionWorkingUntilItsTurnEnds(t *testing.T) {
 	_, path := openStore(t)
 	m := newManagerOn(t, path, fakeClaudePath(t), sink)
 	dir := t.TempDir()
-	id, err := m.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := m.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

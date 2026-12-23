@@ -10,14 +10,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/waittest"
 )
 
-// engine is the work a test's wait can see end: the Managers, Steps, Evidence runners, node checks and bare step runs
-// in scope at the wait. A wait that names them fails at once when all their work has finished and what it waits for
+// engine is the work a test's wait can see end: the Managers, Steps, due passes and bare step runs in scope at the
+// wait. A wait that names them fails at once when all their work has finished and what it waits for
 // has not happened, since nothing in them is left to make it happen. An engine with no parts never finishes.
 type engine struct {
 	managers []*Manager
 	steps    []*Steps
-	evidence []*Evidence
-	checks   []*NodeChecks
 	passes   []*DuePass
 	runs     []*stepRun
 }
@@ -36,14 +34,6 @@ func engineOf(parts ...any) engine {
 			if p != nil {
 				e.steps = append(e.steps, p)
 			}
-		case *Evidence:
-			if p != nil {
-				e.evidence = append(e.evidence, p)
-			}
-		case *NodeChecks:
-			if p != nil {
-				e.checks = append(e.checks, p)
-			}
 		case *DuePass:
 			if p != nil {
 				e.passes = append(e.passes, p)
@@ -61,7 +51,7 @@ func engineOf(parts ...any) engine {
 
 // finished reports whether the engine has parts and none of them has work left.
 func (e engine) finished() bool {
-	if len(e.managers)+len(e.steps)+len(e.evidence)+len(e.checks)+len(e.passes)+len(e.runs) == 0 {
+	if len(e.managers)+len(e.steps)+len(e.passes)+len(e.runs) == 0 {
 		return false
 	}
 	for _, m := range e.managers {
@@ -71,16 +61,6 @@ func (e engine) finished() bool {
 	}
 	for _, s := range e.steps {
 		if !s.workFinished() {
-			return false
-		}
-	}
-	for _, ev := range e.evidence {
-		if !ev.workFinished() {
-			return false
-		}
-	}
-	for _, n := range e.checks {
-		if !n.workFinished() {
 			return false
 		}
 	}
@@ -146,26 +126,6 @@ func (s *Steps) workFinished() bool {
 	busy := len(s.loops) > 0 || len(s.starting) > 0 || len(s.adopted) > 0
 	s.mu.Unlock()
 	return !busy && s.writer.workFinished()
-}
-
-// workFinished reports whether e has no call and no drive under way.
-func (e *Evidence) workFinished() bool {
-	if e.calls.underWay() {
-		return false
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return len(e.cancels) == 0
-}
-
-// workFinished reports whether n has no call and no drive under way.
-func (n *NodeChecks) workFinished() bool {
-	if n.calls.underWay() {
-		return false
-	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return len(n.cancels) == 0
 }
 
 // workFinished reports whether d has no pass under way. A pass counts from its start to its return, so one that has read

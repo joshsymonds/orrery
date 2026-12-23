@@ -24,7 +24,7 @@ func TestDrainFollowsSayWhileOldHolderRuns(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -98,14 +98,14 @@ func TestDrainFollowsSayWhileOldHolderRuns(t *testing.T) {
 	}
 }
 
-// TestDrainFoldsSayIntoRunningTurn re-adopts a holder one version older while its JUDGEHOLDS turn runs, and sends it a Say
+// TestDrainFoldsSayIntoRunningTurn re-adopts a holder one version older while its READDONE turn runs, and sends it a Say
 // meanwhile. The turn reads nothing of the Say, so the Say is not folded into it: the Say is written at once, and claude runs
 // it as the turn after the running one. The holder stops only once that turn ends.
 func TestDrainFoldsSayIntoRunningTurn(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

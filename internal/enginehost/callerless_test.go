@@ -1,26 +1,19 @@
 package enginehost
 
-import (
-	"context"
-	"encoding/json"
-	"testing"
-)
+import "testing"
 
-// TestCallerlessStartInProcess starts a step in process over the real Steps the way orreryd's planner starts its turns:
-// it names an id, an epic and a return check, is read-only, and carries no caller. The zero caller is an in-process
-// start, so the step starts, and its stored row names no caller.
+// TestCallerlessStartInProcess starts a step in process over the real Steps with no caller. The zero caller is
+// an in-process start, so the step starts, and its stored row names no caller.
 func TestCallerlessStartInProcess(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)
 	start := StepStart{
-		ID:          "f4b187b037542e3e7e3e723a78064575",
-		Agent:       "planner-agent",
-		Prompt:      "plan the epic",
-		Schema:      stepLoopSchema,
-		Workspace:   stepGitTestRepo(t),
-		ReadOnly:    true,
-		Epic:        "orrery-1a2b3c4/planner-runner",
-		ReturnCheck: func(context.Context, json.RawMessage) []string { return nil },
+		ID:        "f4b187b037542e3e7e3e723a78064575",
+		Agent:     "reviewer",
+		Prompt:    "look",
+		Schema:    stepLoopSchema,
+		Workspace: stepGitTestRepo(t),
+		ReadOnly:  true,
 	}
 	id, err := f.steps.Start(t.Context(), start)
 	if err != nil {

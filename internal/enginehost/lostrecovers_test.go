@@ -732,7 +732,7 @@ func TestLostRecoversStepNoJudge(t *testing.T) {
 	// Close waits for each judgement and resume the manager started, so the checks below see every one of them.
 	rig.manager.Close()
 
-	// The step's observer gets the loss as a stopped step does, and the planner judges it.
+	// The step's observer gets the loss as a stopped step does.
 	observer.mu.Lock()
 	exits := slices.Clone(observer.exits)
 	observer.mu.Unlock()

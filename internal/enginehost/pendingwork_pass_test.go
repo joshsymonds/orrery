@@ -17,7 +17,7 @@ const (
 	passWorkOther  = "work-beta"
 	passEvent      = "event-alpha"
 	passEventOther = "event-beta"
-	passDirector   = "director-1"
+	passSession    = "session-1"
 	passStepCaller = "step-caller-1"
 	passStepWork   = "step-invented"
 )
@@ -120,9 +120,9 @@ func passInventedKind() WorkKind {
 }
 
 // TestPendingWorkRecordPassSendsEndOnceAndMarksIt checks that the end of an ended row of a registered kind is rendered
-// with its kind, sent once to its Director caller as a prompt whose id is its event, and marked under the caller.
+// with its kind, sent once to its conversation caller as a prompt whose id is its event, and marked under the caller.
 func TestPendingWorkRecordPassSendsEndOnceAndMarksIt(t *testing.T) {
-	rows := newFakeOwedStore(passEndedRow(passDirector, store.KindEngine, passKind, passWork, passEvent))
+	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passKind, passWork, passEvent))
 	var sent passDeliveries
 	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
 		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{passInventedKind()},
@@ -131,22 +131,22 @@ func TestPendingWorkRecordPassSendsEndOnceAndMarksIt(t *testing.T) {
 	if err := pass.Pass(t.Context()); err != nil {
 		t.Fatalf("Pass: %v", err)
 	}
-	want := DeliverRequest{ID: passDirector, Text: "invented end of " + passWork, PromptID: passEvent}
+	want := DeliverRequest{ID: passSession, Text: "invented end of " + passWork, PromptID: passEvent}
 	if len(sent.deliver) != 1 || sent.deliver[0] != want {
 		t.Fatalf("deliveries = %+v, want %+v once", sent.deliver, want)
 	}
 	if len(sent.steps) != 0 {
-		t.Errorf("step deliveries = %+v, want none for a Director caller", sent.steps)
+		t.Errorf("step deliveries = %+v, want none for a conversation caller", sent.steps)
 	}
-	if !rows.marks[passOwedKey{session: passDirector, event: passEvent}] {
-		t.Errorf("event %s is not marked under %s after its send", passEvent, passDirector)
+	if !rows.marks[passOwedKey{session: passSession, event: passEvent}] {
+		t.Errorf("event %s is not marked under %s after its send", passEvent, passSession)
 	}
 }
 
 // TestPendingWorkRecordPassSecondPassSendsNothing checks that a second pass, after the first sent and marked the end,
 // sends nothing and leaves nothing owed.
 func TestPendingWorkRecordPassSecondPassSendsNothing(t *testing.T) {
-	rows := newFakeOwedStore(passEndedRow(passDirector, store.KindEngine, passKind, passWork, passEvent))
+	rows := newFakeOwedStore(passEndedRow(passSession, store.KindEngine, passKind, passWork, passEvent))
 	var sent passDeliveries
 	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
 		Store: rows, Sender: newPassSender(t, &sent, rows), Kinds: []WorkKind{passInventedKind()},
@@ -173,8 +173,8 @@ func TestPendingWorkRecordPassSecondPassSendsNothing(t *testing.T) {
 // TestPendingWorkRecordPassUnregisteredKindStaysOwed checks that an ended row of a kind no WorkKind is registered under
 // stays owed and sends nothing, that the pass's error names the kind, and that the pass still sends the registered row.
 func TestPendingWorkRecordPassUnregisteredKindStaysOwed(t *testing.T) {
-	unknown := passEndedRow(passDirector, store.KindEngine, passUnknown, passWork, passEvent)
-	registered := passEndedRow(passDirector, store.KindEngine, passKind, passWorkOther, passEventOther)
+	unknown := passEndedRow(passSession, store.KindEngine, passUnknown, passWork, passEvent)
+	registered := passEndedRow(passSession, store.KindEngine, passKind, passWorkOther, passEventOther)
 	rows := newFakeOwedStore(unknown, registered)
 	var sent passDeliveries
 	pass := NewPendingWorkEvents(PendingWorkEventsConfig{
@@ -207,7 +207,7 @@ func TestPendingWorkRecordPassStepKindRendersStepEnd(t *testing.T) {
 		Result: "all green",
 		End:    "done",
 		Status: "passed",
-		Reason: "gate green",
+		Reason: "checks passed",
 	}}}
 	stepKind := StepWorkKind(steps)
 	row := passEndedRow(passStepCaller, store.KindStep, stepKind.Name, passStepWork, stepEventPrefix+passStepWork)
@@ -224,7 +224,7 @@ func TestPendingWorkRecordPassStepKindRendersStepEnd(t *testing.T) {
 		"end=\"done\" status=\"passed\">\n" +
 		"Return: all green\n" +
 		"Not shown: none\n" +
-		"Reason: gate green\n" +
+		"Reason: checks passed\n" +
 		"More: step_result id step-invented\n" +
 		"</orrery-event>"
 	if len(sent.steps) != 1 || sent.steps[0].Text != want || sent.steps[0].ID != passStepCaller {

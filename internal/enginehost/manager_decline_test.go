@@ -88,7 +88,7 @@ func TestDeclineHeadlessQuietUntilSay(t *testing.T) {
 	waitHistory(t, engineOf(m), path, id, "the declined turn's end", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake answered 1") && h.State == string(protocol.StateDone)
 	})
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "the work is in")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "the work is in")
 
 	block := wantStepEndBlock("the work is in")
 	if err = m.Deliver(t.Context(), DeliverRequest{ID: id, Text: block, PromptID: callerStepEvent}); !errors.Is(

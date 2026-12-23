@@ -2,12 +2,9 @@ package enginehost
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"testing"
-	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
 	"github.com/joshsymonds/orrery/internal/fleethost"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -206,42 +203,6 @@ func TestStartSpawnReachesHostAdoption(t *testing.T) {
 	rig.requireReturned(t, sessions.GetId())
 }
 
-// TestStartSpawnReachesHostStepLoop runs a Steps' Readopt and Reconcile under the start context over a remote host that has
-// not yet taken, with an open step row whose gate the host grants. Reconcile starts the step's loop, which rebuilds the
-// gate's grant from the host before it first checks a return. The test ends a turn with a return, so the loop asks for the
-// grant: the grant is queued for the host, not refused, and it completes when the host answers.
-func TestStartSpawnReachesHostStepLoop(t *testing.T) {
-	t.Parallel()
-	rig := newSpawnRig(t)
-	writer := NewWriter(WriterConfig{Applier: rig.store})
-	startRun(t, writer)
-	row := store.StepAdd{
-		ID: spawnLoopStep, Agent: "implementer", Prompt: "build it", Schema: spawnStepSchema, Workspace: "/work/repo",
-		Owned: []string{"x"}, Gate: []string{"/bin/true"}, GateName: "unit", GateSource: "/work/repo/gates.toml",
-		GateLimit: time.Minute, Host: spawnRemote,
-	}
-	if err := rig.store.ApplyEngine(t.Context(), []store.EngineOp{row}, fixedClock()); err != nil {
-		t.Fatalf("store step %s: %v", row.ID, err)
-	}
-	steps := newSpawnSteps(t, rig, writer)
-	adopter := &liveAdopter{live: map[string]bool{spawnLoopStep: true}, expected: map[string]StepObserver{}}
-	if err := steps.Readopt(t.Context(), adopter); err != nil {
-		t.Fatalf("Readopt: %v", err)
-	}
-
-	ctx, _ := startctx.Begin(t.Context())
-	if err := steps.Reconcile(ctx); err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	// The turn ends with its return, which the loop checks: the first check rebuilds the grant from the host.
-	turn := session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"done"}`)}
-	adopter.observer(spawnLoopStep).Return(turn)
-	works := rig.openTake(t)
-	grant := rig.waitWork(t, works, anyWork)
-	rig.answer(t, grant)
-	rig.requireReturned(t, grant.GetId())
-}
-
 // TestStartSpawnReachesHostRestartedStepCleanup runs a Steps' Readopt and Reconcile under the start context over a remote
 // host that has not yet taken, with an open read-only step row whose holder is gone. Reconcile ends the row as restarted,
 // and its worktree is removed on the host after Reconcile returns. That removal is queued for the host, not refused, and
@@ -279,14 +240,13 @@ func TestStartSpawnReachesHostRestartedStepCleanup(t *testing.T) {
 func newSpawnSteps(t *testing.T, rig *spawnRig, writer *Writer) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{
-		Sessions:     &stepCtlSessions{stepStartSessions: &stepStartSessions{writer: writer}},
-		Store:        rig.store,
-		Writer:       writer,
-		Worktrees:    t.TempDir(),
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: gateShortStateDir(t),
-		Host:         spawnController,
-		Hosts:        hostexec.Map{spawnRemote: rig.host.Exec()},
+		Sessions:  &stepCtlSessions{stepStartSessions: &stepStartSessions{writer: writer}},
+		Store:     rig.store,
+		Writer:    writer,
+		Worktrees: t.TempDir(),
+		Logger:    slog.New(slog.DiscardHandler),
+		Host:      spawnController,
+		Hosts:     hostexec.Map{spawnRemote: rig.host.Exec()},
 	})
 	t.Cleanup(steps.Close)
 	return steps

@@ -30,16 +30,16 @@ const (
 	callerStepEvent = stepEventPrefix + callerStepID
 )
 
-// addEndedCallerStep starts the step callerStepID under caller with result, and ends it done, passed for gate green.
-func addEndedCallerStep(t *testing.T, s *store.Store, caller store.EpicCaller, result string) {
+// addEndedCallerStep starts the step callerStepID under caller with result, and ends it done, passed for checks passed.
+func addEndedCallerStep(t *testing.T, s *store.Store, caller store.Caller, result string) {
 	t.Helper()
 	endCallerStep(t, s, store.StepAdd{ID: callerStepID, Agent: "implementer", Prompt: "do it", Caller: caller}, result)
 }
 
-// endCallerStep starts the step add, sets its result to result, and ends it done, passed for gate green.
+// endCallerStep starts the step add, sets its result to result, and ends it done, passed for checks passed.
 func endCallerStep(t *testing.T, s *store.Store, add store.StepAdd, result string) {
 	t.Helper()
-	endCallerStepWith(t, s, add, result, "gate green")
+	endCallerStepWith(t, s, add, result, "checks passed")
 }
 
 // endCallerStepWith starts the step add, sets its result to result, and ends it done, passed for reason.
@@ -58,22 +58,22 @@ func endCallerStepWith(t *testing.T, s *store.Store, add store.StepAdd, result, 
 }
 
 // wantStepEndBlock returns the block the end of step-1 sends a caller whose return is result, for a step of the
-// implementer agent that no epic holds, ended done and passed for the reason gate green.
+// implementer agent, ended done and passed for the reason checks passed.
 func wantStepEndBlock(result string) string {
 	return "<orrery-event kind=\"step_end\" id=\"step:step-1\" agent=\"implementer\" end=\"done\" status=\"passed\">\n" +
 		"Return: " + result + "\n" +
 		"Not shown: none\n" +
-		"Reason: gate green\n" +
+		"Reason: checks passed\n" +
 		"More: step_result id step-1\n" +
 		"</orrery-event>"
 }
 
-// stepEndTextToPane starts the step add under a pane, ends it with the result all green and the reason gate green, and
+// stepEndTextToPane starts the step add under a pane, ends it with the result all green and the reason checks passed, and
 // returns the text a pass sends that pane, which is idle to take it. The pane takes the text as keys, so the test runs
 // no headless session.
 func stepEndTextToPane(t *testing.T, s *store.Store, add store.StepAdd) string {
 	t.Helper()
-	return stepEndTextOfEndToPane(t, s, add, "all green", "gate green")
+	return stepEndTextOfEndToPane(t, s, add, "all green", "checks passed")
 }
 
 // stepEndTextOfEndToPane is stepEndTextToPane for a step that ends with result and reason.
@@ -83,7 +83,7 @@ func stepEndTextOfEndToPane(t *testing.T, s *store.Store, add store.StepAdd, res
 	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "orrery-1", Pane: pane}, fixedClock()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
-	add.Caller = store.EpicCaller{Server: server, Pane: pane}
+	add.Caller = store.Caller{Server: server, Pane: pane}
 	endCallerStepWith(t, s, add, result, reason)
 	var woken []string
 	sender := NewCallerSender(CallerSenderConfig{
@@ -172,7 +172,7 @@ func TestCallerEventStepDeliveredOnceWhileTurnRuns(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	// The result carries ASK, so the caller's reply to the event asks a question, which it leaves open.
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "ASK which color is the banner?")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "ASK which color is the banner?")
 
 	block := wantStepEndBlock("ASK which color is the banner?")
 	caller := store.CallerSession{ID: id, Kind: store.KindEngine}
@@ -230,7 +230,7 @@ func TestCallerEventStepLostMarkNotDeliveredAgain(t *testing.T) {
 	waitHistory(t, engineOf(m), path, id, "the first reply done", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake reply 1") && h.State == string(protocol.StateDone)
 	})
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "all green")
 
 	if err = stepEndPass(newStepEndSender(t, m, &lostMark{Store: s}), s).Pass(t.Context()); err == nil {
 		t.Fatalf("pass whose mark was refused returned no error")
@@ -267,7 +267,7 @@ func TestCallerEventStepReadStepSendsNothing(t *testing.T) {
 	waitHistory(t, engineOf(m), path, id, "the first reply done", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake reply 1") && h.State == string(protocol.StateDone)
 	})
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "all green")
 
 	passStep(t, stepEndPass(newStepEndSender(t, m, s), s))
 	want := []deliveredPrompt{
@@ -287,7 +287,7 @@ func TestCallerEventStepStepCallerReceivesNothing(t *testing.T) {
 	if err := s.ApplyEngine(t.Context(), []store.EngineOp{stepCaller}, fixedClock()); err != nil {
 		t.Fatalf("ApplyEngine add step caller: %v", err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: "step-caller"}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Session: "step-caller"}, "all green")
 
 	passStep(t, stepEndPass(newStepEndSender(t, m, s), s))
 	// A step caller is marked without a delivery, as a delivery to it would fail with no resumable session.
@@ -312,7 +312,7 @@ func TestCallerEventStepIdleStoppedCallerResumed(t *testing.T) {
 	if _, err := m.live(id); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("live after idle stop: err = %v, want ErrNoSession", err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "all green")
 
 	passStep(t, stepEndPass(newStepEndSender(t, m, s), s))
 	history := waitHistory(t, engineOf(m), path, id, "the reply to the step end", func(h store.EngineHistory) bool {
@@ -342,7 +342,7 @@ func TestCallerEventStepOwnerStoppedCallerNotRestarted(t *testing.T) {
 	if err := m.Stop(t.Context(), id); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "all green")
 
 	caller := store.CallerSession{ID: id, Kind: store.KindEngine}
 	block := wantStepEndBlock("all green")
@@ -368,7 +368,7 @@ func TestPaneWakeStepHeldUntilKeysSentThenMarked(t *testing.T) {
 	if err := s.SyncPane(t.Context(), server, store.Pane{ID: "orrery-1", Pane: pane}, fixedClock()); err != nil {
 		t.Fatalf("SyncPane: %v", err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Server: server, Pane: pane}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Server: server, Pane: pane}, "all green")
 
 	idle := false
 	var woken []string
@@ -415,36 +415,16 @@ func TestPaneWakeStepHeldUntilKeysSentThenMarked(t *testing.T) {
 	}
 }
 
-// TestStepEventBriefSentToPaneUnlabeled: the end of a step that no epic or task holds, by a reviewer, is sent to its pane
-// as its block, with agent, end and status in the tag and no epic or task.
-func TestStepEventBriefSentToPaneUnlabeled(t *testing.T) {
+// TestStepEventBriefSentToPane: the end of a step by a reviewer is sent to its pane
+// as its block, with agent, end and status in the tag.
+func TestStepEventBriefSentToPane(t *testing.T) {
 	t.Parallel()
 	s, _ := openStore(t)
 	got := stepEndTextToPane(t, s, store.StepAdd{ID: callerStepID, Agent: "reviewer", Prompt: "check it"})
 	want := "<orrery-event kind=\"step_end\" id=\"step:step-1\" agent=\"reviewer\" end=\"done\" status=\"passed\">\n" +
 		"Return: all green\n" +
 		"Not shown: none\n" +
-		"Reason: gate green\n" +
-		"More: step_result id step-1\n" +
-		"</orrery-event>"
-	if got != want {
-		t.Fatalf("step end text = %q, want %q", got, want)
-	}
-}
-
-// TestStepEventBriefSentToPaneLabeled: the end of a step that an epic and a task hold is sent to its pane with the epic
-// and the task in the tag, after status.
-func TestStepEventBriefSentToPaneLabeled(t *testing.T) {
-	t.Parallel()
-	s, _ := openStore(t)
-	got := stepEndTextToPane(t, s, store.StepAdd{
-		ID: callerStepID, Agent: "implementer", Prompt: "do it", Epic: "epic-1", Task: "task-1",
-	})
-	want := "<orrery-event kind=\"step_end\" id=\"step:step-1\" agent=\"implementer\" end=\"done\" status=\"passed\" " +
-		"epic=\"epic-1\" task=\"task-1\">\n" +
-		"Return: all green\n" +
-		"Not shown: none\n" +
-		"Reason: gate green\n" +
+		"Reason: checks passed\n" +
 		"More: step_result id step-1\n" +
 		"</orrery-event>"
 	if got != want {

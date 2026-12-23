@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -92,4 +93,22 @@ func TestAccountsSetupToken(t *testing.T) {
 			t.Fatalf("stored accounts = %v, want the one setup-token account", listed)
 		}
 	})
+}
+
+// wantConnectError asserts that err is a Connect error with code and exactly message.
+func wantConnectError(t *testing.T, err error, code connect.Code, message string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("error = nil, want %v %q", code, message)
+	}
+	var connectErr *connect.Error
+	if !errors.As(err, &connectErr) {
+		t.Fatalf("error is %T, want *connect.Error", err)
+	}
+	if got := connect.CodeOf(err); got != code {
+		t.Fatalf("code = %v, want %v (%v)", got, code, err)
+	}
+	if got := connectErr.Message(); got != message {
+		t.Fatalf("message = %q, want %q", got, message)
+	}
 }

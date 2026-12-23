@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -151,4 +152,37 @@ func TestAwaitStoppingWaitsForRetiredHolderRemoval(t *testing.T) {
 	if starts := fakeStarts(t, dir); len(starts) != 2 || !strings.Contains(starts[1], "--resume session_1") {
 		t.Fatalf("fake claude starts = %q, want a second with --resume session_1", starts)
 	}
+}
+
+// turnsRelease releases the process that reads fifo. Opening the fifo for writing returns once it is open to read.
+func turnsRelease(t *testing.T, fifo string) {
+	t.Helper()
+	f, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open fifo %s: %v", fifo, err)
+	}
+	if _, err = f.WriteString("release\n"); err != nil {
+		t.Fatalf("write fifo %s: %v", fifo, err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatalf("close fifo %s: %v", fifo, err)
+	}
+}
+
+// turnsFIFO makes the fifo at path, which a process reads to wait for its release.
+func turnsFIFO(t *testing.T, path string) {
+	t.Helper()
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatalf("make fifo %s: %v", path, err)
+	}
+}
+
+// gateProcessGone reports whether pid has exited: no /proc entry, or a zombie waiting to be reaped.
+func gateProcessGone(pid int) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true
+	}
+	_, after, found := strings.Cut(string(stat), ") ")
+	return found && (strings.HasPrefix(after, "Z") || strings.HasPrefix(after, "X"))
 }

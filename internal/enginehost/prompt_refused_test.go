@@ -21,7 +21,7 @@ const (
 )
 
 // refusedRole is the role the refusal tests' steps are built for.
-const refusedRole = "orchestrator"
+const refusedRole = "reviewer"
 
 // refusedPrompt returns a prompt that begins with token, the line the fake claude plays a refusal for, then holds the two
 // sections of the refusal tests: Watch, the larger, and Worktree.

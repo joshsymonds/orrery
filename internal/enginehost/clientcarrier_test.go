@@ -3,23 +3,17 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
-	"sync"
 	"testing"
-	"time"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/clientinbox"
 	"github.com/joshsymonds/orrery/internal/clientinbox/clientinboxtest"
 	"github.com/joshsymonds/orrery/internal/clientsend"
 	"github.com/joshsymonds/orrery/internal/fleetctl"
-	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -44,134 +38,6 @@ type carrierUndelivery struct {
 	result *fleetv1.Result
 }
 
-// epicAnswerCall is one answer a fakeEpics takes.
-type epicAnswerCall struct {
-	epic, id, text, choice string
-	question               int64
-}
-
-// fakeEpics is the Epics commands a carrier test answers epics with. Each AnswerQuestionWaiting it takes is recorded, and
-// returns err, which the test sets. The other commands are not called by the carrier, and the nil embedded interface
-// panics if one is.
-type fakeEpics struct {
-	EpicCommands
-	mu    sync.Mutex
-	err   error
-	calls []epicAnswerCall
-}
-
-var _ EpicCommands = (*fakeEpics)(nil)
-
-// CallerMaker makes every caller the owner, since the carrier's calls carry no caller headers.
-func (f *fakeEpics) CallerMaker(context.Context, store.EpicCaller) (store.Maker, error) {
-	return store.Maker{By: store.MakerOwner}, nil
-}
-
-// AnswerQuestionWaiting records the answer and returns the error the test set.
-func (f *fakeEpics) AnswerQuestionWaiting(
-	_ context.Context, epic, id, text string, question int64, choice string, _ store.WaitTimes, _ store.Maker,
-	_ time.Time,
-) (store.EpicDecision, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, epicAnswerCall{epic: epic, id: id, text: text, choice: choice, question: question})
-	return store.EpicDecision{}, f.err
-}
-
-// setErr sets the error AnswerQuestionWaiting returns.
-func (f *fakeEpics) setErr(err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.err = err
-}
-
-// lastCall returns the last answer the fake took.
-func (f *fakeEpics) lastCall() epicAnswerCall {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.calls[len(f.calls)-1]
-}
-
-// fakeStage is the Stage handler a carrier test answers designs and contracts with. Each Answer, AnswerDecision and Say it
-// takes is recorded, and returns the error the test set. The other RPCs are not called by the carrier.
-type fakeStage struct {
-	enginev1connect.UnimplementedStageHandler
-	mu        sync.Mutex
-	err       error
-	answers   []*enginev1.StageAnswerRequest
-	decisions []*enginev1.AnswerDecisionRequest
-	says      []*enginev1.StageSayRequest
-}
-
-var _ enginev1connect.StageHandler = (*fakeStage)(nil)
-
-// Answer records req and returns the error the test set.
-func (f *fakeStage) Answer(
-	_ context.Context, req *connect.Request[enginev1.StageAnswerRequest],
-) (*connect.Response[enginev1.StageAnswerResponse], error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.answers = append(f.answers, req.Msg)
-	if f.err != nil {
-		return nil, f.err
-	}
-	return connect.NewResponse(&enginev1.StageAnswerResponse{}), nil
-}
-
-// AnswerDecision records req and returns the error the test set.
-func (f *fakeStage) AnswerDecision(
-	_ context.Context, req *connect.Request[enginev1.AnswerDecisionRequest],
-) (*connect.Response[enginev1.AnswerDecisionResponse], error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.decisions = append(f.decisions, req.Msg)
-	if f.err != nil {
-		return nil, f.err
-	}
-	return connect.NewResponse(&enginev1.AnswerDecisionResponse{}), nil
-}
-
-// Say records req and returns the error the test set.
-func (f *fakeStage) Say(
-	_ context.Context, req *connect.Request[enginev1.StageSayRequest],
-) (*connect.Response[enginev1.StageSayResponse], error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.says = append(f.says, req.Msg)
-	if f.err != nil {
-		return nil, f.err
-	}
-	return connect.NewResponse(&enginev1.StageSayResponse{}), nil
-}
-
-// answered returns the Answer requests the fake took, in call order.
-func (f *fakeStage) answered() []*enginev1.StageAnswerRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]*enginev1.StageAnswerRequest(nil), f.answers...)
-}
-
-// decided returns the AnswerDecision requests the fake took, in call order.
-func (f *fakeStage) decided() []*enginev1.AnswerDecisionRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]*enginev1.AnswerDecisionRequest(nil), f.decisions...)
-}
-
-// said returns the Say requests the fake took, in call order.
-func (f *fakeStage) said() []*enginev1.StageSayRequest {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]*enginev1.StageSayRequest(nil), f.says...)
-}
-
-// setErr sets the error every Stage call returns.
-func (f *fakeStage) setErr(err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.err = err
-}
-
 // carrierRig is the path a client message takes in a carrier test: a real clientsend.Sender over the rig's store, the
 // ClientCarrier over the services of a ServeConfig, a Manager on the fake claude, and a fleetctl Keeper over the same
 // store. The Keeper's PaneResult settles the message of each Result it reports, and its Undelivered is recorded.
@@ -182,8 +48,6 @@ type carrierRig struct {
 	keeper      *fleetctl.Keeper
 	sender      *clientsend.Sender
 	queue       *clientinboxtest.Queue
-	stage       *fakeStage
-	epics       *fakeEpics
 	undelivered chan carrierUndelivery
 	seq         int64
 }
@@ -214,8 +78,6 @@ func newCarrierRig(t *testing.T, withKeeper bool) *carrierRig {
 		path:        path,
 		manager:     m,
 		queue:       clientinboxtest.NewQueue(),
-		stage:       &fakeStage{},
-		epics:       &fakeEpics{},
 		undelivered: make(chan carrierUndelivery, 16),
 	}
 	rig.keeper = fleetctl.New(fleetctl.Config{
@@ -244,9 +106,7 @@ func newCarrierRig(t *testing.T, withKeeper bool) *carrierRig {
 	if withKeeper {
 		keeper = rig.keeper
 	}
-	carrier := NewClientCarrier(
-		ServeConfig{Commands: m, Epics: rig.epics, Stage: rig.stage}, keeper, st, registry,
-	)
+	carrier := NewClientCarrier(ServeConfig{Commands: m}, keeper, st, registry)
 	rig.sender = clientsend.New(clientsend.Config{
 		Store: st, Registry: registry, Queue: rig.queue, Carrier: carrier, Now: fixedClock,
 	})
@@ -437,47 +297,6 @@ func sendKeysMessage(id string, seq int64, host string, keys []string, question 
 	}}
 }
 
-func epicAnswerMessage(id string, seq int64, epic, decision, question, choice, text string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_EpicAnswer{
-		EpicAnswer: &orreryv1.EpicsAnswerRequest{
-			EpicId: epic, Id: decision, Question: question, Choice: choice, Text: text,
-		},
-	}}
-}
-
-func designAnswerMessage(id string, seq int64, design string, question int64, answer string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_DesignAnswer{
-		DesignAnswer: &orreryv1.DesignsAnswerRequest{
-			Design:   design,
-			Question: question,
-			Answer:   answer,
-			Place:    "phone",
-		},
-	}}
-}
-
-func designSayMessage(id string, seq int64, design string, question int64, words string) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_DesignSay{
-		DesignSay: &orreryv1.DesignsSayRequest{Design: design, Question: question, Words: words, Place: "phone"},
-	}}
-}
-
-func contractAnswerMessage(
-	id string,
-	seq int64,
-	contract, decision, answer string,
-	accept bool,
-) *orreryv1.ClientMessage {
-	return &orreryv1.ClientMessage{Id: id, DeviceSeq: seq, Body: &orreryv1.ClientMessage_ContractAnswer{
-		ContractAnswer: &orreryv1.ContractsAnswerRequest{
-			Id:       contract,
-			Decision: decision,
-			Answer:   answer,
-			Accept:   accept,
-		},
-	}}
-}
-
 // wantReceipt fails the test unless receipt is in state with the code and reason, and is queued as queued says.
 func wantReceipt(
 	t *testing.T, what string, receipt *orreryv1.MessageReceipt,
@@ -492,14 +311,9 @@ func wantReceipt(
 	}
 }
 
-// refusal returns the Connect error a fake returns for a refused call: code with message.
-func refusal(code connect.Code, message string) error {
-	return connect.NewError(code, errors.New(message))
-}
-
-// TestReceiptMeaningPerKind checks that each of the eight kinds of client message answers its receipt at the point its
-// call applies it: a session's say at the holder's write, an answer, an epic, a design or a contract at the call's
-// return, and a pane message or its keys at the host's Result. A refusal is failed with the code and the reason the call
+// TestReceiptMeaningPerKind checks that each kind of client message answers its receipt at the point its call applies
+// it: a session's say at the holder's write, an answer at the call's return, and a pane message or its keys at the
+// host's Result. A refusal is failed with the code and the reason the call
 // gives, and a pane message's refusal is also the Keeper's undelivered notice.
 func TestReceiptMeaningPerKind(t *testing.T) {
 	t.Parallel()
@@ -556,87 +370,6 @@ func TestReceiptMeaningPerKind(t *testing.T) {
 		wantReceipt(t, "answer to a closed question", rig.settled(t, "answer-refused"),
 			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "not_found",
 			"answer session "+session+": session: no open request with that id", false)
-	})
-
-	t.Run("change_answer", func(t *testing.T) {
-		t.Parallel()
-		rig := newCarrierRig(t, true)
-		rig.openTake(t, testHostName)
-
-		// An empty decision id is the message's id.
-		rig.send(t, carrierPhone, epicAnswerMessage("epic-ok", rig.nextSeq(), "epic-1", "", "Q1", "yes", "go"))
-		wantReceipt(t, "answer to an epic question", rig.settled(t, "epic-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
-		if got := rig.epics.lastCall(); got.id != "epic-ok" || got.question != 1 || got.choice != "yes" {
-			t.Fatalf("AnswerQuestionWaiting got %+v, want decision epic-ok on question 1 with choice yes", got)
-		}
-
-		rig.epics.setErr(store.ErrQuestionClosed)
-		rig.send(t, carrierPhone, epicAnswerMessage("epic-refused", rig.nextSeq(), "epic-1", "", "Q1", "yes", "go"))
-		wantReceipt(t, "answer to a closed epic question", rig.settled(t, "epic-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "failed_precondition", "question: Q1 is closed", false)
-	})
-
-	t.Run("design_answer", func(t *testing.T) {
-		t.Parallel()
-		rig := newCarrierRig(t, true)
-		rig.openTake(t, testHostName)
-
-		rig.send(t, carrierPhone, designAnswerMessage("design-ok", rig.nextSeq(), "d1", 3, "use the cache"))
-		wantReceipt(t, "answer to a design question", rig.settled(t, "design-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
-		if got := rig.stage.answered(); len(got) != 1 || got[0].GetDesign() != "d1" || got[0].GetQuestion() != 3 ||
-			got[0].GetMaker().GetKind() != store.StageMakerOwnerServe {
-			t.Fatalf("Stage Answer got %v, want design d1 question 3 made by the owner through serve", got)
-		}
-
-		rig.stage.setErr(refusal(connect.CodeFailedPrecondition, "question 3 of design d1 is not open"))
-		rig.send(t, carrierPhone, designAnswerMessage("design-refused", rig.nextSeq(), "d1", 3, "again"))
-		wantReceipt(t, "answer to a closed design question", rig.settled(t, "design-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "failed_precondition",
-			"question 3 of design d1 is not open", false)
-	})
-
-	t.Run("contract_answer", func(t *testing.T) {
-		t.Parallel()
-		rig := newCarrierRig(t, true)
-		rig.openTake(t, testHostName)
-
-		rig.send(t, carrierPhone, contractAnswerMessage("contract-ok", rig.nextSeq(), "c1", "dec-1", "", true))
-		wantReceipt(t, "answer to a contract decision", rig.settled(t, "contract-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
-		if got := rig.stage.decided(); len(got) != 1 || got[0].GetContract() != "c1" || !got[0].GetAccept() ||
-			got[0].GetMaker().GetKind() != store.StageMakerOwnerServe {
-			t.Fatalf("Stage AnswerDecision got %v, want the accepted decision of contract c1 by the owner", got)
-		}
-
-		rig.stage.setErr(refusal(connect.CodeFailedPrecondition, "state: not proposed"))
-		rig.send(
-			t,
-			carrierPhone,
-			contractAnswerMessage("contract-refused", rig.nextSeq(), "c1", "dec-1", "words", false),
-		)
-		wantReceipt(t, "answer to a contract not proposed", rig.settled(t, "contract-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "failed_precondition", "state: not proposed", false)
-	})
-
-	t.Run("design_say", func(t *testing.T) {
-		t.Parallel()
-		rig := newCarrierRig(t, true)
-		rig.openTake(t, testHostName)
-
-		rig.send(t, carrierPhone, designSayMessage("design-say-ok", rig.nextSeq(), "d1", 3, "think about it"))
-		wantReceipt(t, "words said in a design question", rig.settled(t, "design-say-ok"),
-			orreryv1.ReceiptState_RECEIPT_STATE_DELIVERED, "", "", false)
-		if got := rig.stage.said(); len(got) != 1 || got[0].GetWords() != "think about it" ||
-			got[0].GetPlace() != "phone" {
-			t.Fatalf("Stage Say got %v, want the words of design d1 question 3", got)
-		}
-
-		rig.stage.setErr(refusal(connect.CodeNotFound, "design d1 not found"))
-		rig.send(t, carrierPhone, designSayMessage("design-say-refused", rig.nextSeq(), "d1", 3, "again"))
-		wantReceipt(t, "words said in a design that is gone", rig.settled(t, "design-say-refused"),
-			orreryv1.ReceiptState_RECEIPT_STATE_FAILED, "not_found", "design d1 not found", false)
 	})
 
 	t.Run("send_text", func(t *testing.T) {

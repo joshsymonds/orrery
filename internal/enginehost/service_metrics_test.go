@@ -15,8 +15,6 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
-	public "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
-	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/telemetry"
 )
 
@@ -37,7 +35,7 @@ func TestServeRecordsCallMetricsForEveryService(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, ln, nil, nil, nil, nil, nil, nil, nil, nil, nil, provider.HandlerOptions()...)
+		done <- Serve(ctx, ln, nil, nil, nil, nil, provider.HandlerOptions()...)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -62,24 +60,14 @@ func TestServeRecordsCallMetricsForEveryService(t *testing.T) {
 				t.Context(), connect.NewRequest(&v1.StepStatusRequest{}))
 			return err
 		}},
-		{enginev1connect.EpicsGetEpicProcedure, func() error {
-			_, err := enginev1connect.NewEpicsClient(httpClient, base).GetEpic(
-				t.Context(), connect.NewRequest(&v1.GetEpicRequest{}))
+		{enginev1connect.PaneSendsRecordProcedure, func() error {
+			_, err := enginev1connect.NewPaneSendsClient(httpClient, base).Record(
+				t.Context(), connect.NewRequest(&v1.PaneSendsRecordRequest{}))
 			return err
 		}},
-		{enginev1connect.PoolsStatusProcedure, func() error {
-			_, err := enginev1connect.NewPoolsClient(httpClient, base).Status(
-				t.Context(), connect.NewRequest(&v1.PoolsStatusRequest{}))
-			return err
-		}},
-		{orreryv1connect.ProofsGetProcedure, func() error {
-			_, err := orreryv1connect.NewProofsClient(httpClient, base).Get(
-				t.Context(), connect.NewRequest(&public.ProofsGetRequest{}))
-			return err
-		}},
-		{enginev1connect.EvidenceListEvidenceProcedure, func() error {
-			_, err := enginev1connect.NewEvidenceClient(httpClient, base).ListEvidence(
-				t.Context(), connect.NewRequest(&v1.ListEvidenceRequest{}))
+		{enginev1connect.AccountsAddGroupProcedure, func() error {
+			_, err := enginev1connect.NewAccountsClient(httpClient, base).AddGroup(
+				t.Context(), connect.NewRequest(&v1.AddGroupRequest{}))
 			return err
 		}},
 	}

@@ -6,28 +6,27 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/roles"
-	"github.com/joshsymonds/orrery/internal/roles/rolestest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestDirectorResumeAfterHarnessChange(t *testing.T) {
+// TestSessionResumeKeepsItsSelection resumes an interrupted session of each harness on its own thread, with the model its
+// row holds.
+func TestSessionResumeKeepsItsSelection(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ saved, current, want, thread string }{
-		{"codex", "claude", "codex", "native-thread"},
-		{"antigravity", "claude", "antigravity", "native-thread"},
-		{"muse", "codex", "muse", "native-thread"},
-		{"claude", "codex", "claude", "claude-session"},
-		{"", "codex", "claude", "claude-session"},
+	for _, tc := range []struct{ saved, want, thread string }{
+		{"codex", "codex", "native-thread"},
+		{"antigravity", "antigravity", "native-thread"},
+		{"muse", "muse", "native-thread"},
+		{"claude", "claude", "claude-session"},
+		{"", "claude", "claude-session"},
 	} {
-		t.Run(tc.saved+"-to-"+tc.current, func(t *testing.T) {
+		t.Run("saved "+tc.saved, func(t *testing.T) {
 			t.Parallel()
-			home := t.TempDir()
-			rolestest.Write(t, home, roles.Role{Name: directorRole, Harness: tc.current, Model: "incompatible"})
 			host := &selectionHost{}
-			m := newDirectorManager(
+			m := newLaunchManager(
 				t,
-				directorEnviron(t, home),
-				newDirectorSink(),
+				launchEnviron(t, t.TempDir()),
+				newReplySink(),
 				"a",
 				map[string]holderhost.Host{"b": host},
 			)

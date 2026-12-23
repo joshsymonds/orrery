@@ -3,13 +3,9 @@ package enginehost
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -95,46 +91,5 @@ func TestDeclaredFilesCommitCheckRefusesAnUndeclaredPath(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestDeclaredFilesStepGoesOnWithNoStop: a writing step whose done return changes an unowned file it declares passes
-// its checks, runs its gate, and ends done, with no send-back to the session.
-func TestDeclaredFilesStepGoesOnWithNoStop(t *testing.T) {
-	t.Parallel()
-	dir, start := stepDoneRepo(t)
-	const extra = "docs/extra.md"
-	commit := stepGitTestCommit(t, dir, map[string]string{
-		stepDoneOwned: "owned\n",
-		extra:         "declared\n",
-	})
-	gate := stepDoneScript(t, "echo green")
-	f := newStepDoneFixture(t, stepDoneWriting(dir, start, []string{gate}, time.Minute, &fakeGatePools{}))
-	_, done := f.start(t)
-
-	raw := fmt.Sprintf(
-		`{"status":%q,"commit":%q,"declared_files":[{"path":%q,"reason":"the change documents the flag"}]}`,
-		stepLoopDone, commit, extra,
-	)
-	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(raw)})
-	waitRunEnd(t, done)
-
-	row := f.row(t)
-	if row.End != stepLoopEndDone || row.Status != stepLoopDone {
-		t.Fatalf("end = %q status %q, want done DONE", row.End, row.Status)
-	}
-	wantNames := []string{
-		stepLoopSchemaName, stepGitHeadName, stepGitAncestryName, stepGitCleanName, stepGitOwnedName, stepLoopGateName,
-	}
-	if got := stepDoneNames(row.Checks); !reflect.DeepEqual(got, wantNames) {
-		t.Fatalf("checks = %v, want %v", got, wantNames)
-	}
-	for _, c := range row.Checks {
-		if c.Round != 1 || !c.OK {
-			t.Errorf("check %+v, want round 1 passing", c)
-		}
-	}
-	if got := f.sessions.continuedTexts(); len(got) != 0 {
-		t.Errorf("Continue called %d times for a declared done return, want 0", len(got))
 	}
 }

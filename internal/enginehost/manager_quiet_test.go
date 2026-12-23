@@ -30,7 +30,7 @@ func TestOwnerInterruptQuietsCallerEventsUntilHisSay(t *testing.T) {
 	waitHistory(t, engineOf(m), path, id, "the interrupted turn's end", func(h store.EngineHistory) bool {
 		return turnEndsWithError(t, h) && h.State == string(protocol.StateDone)
 	})
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "the work is in")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "the work is in")
 
 	block := wantStepEndBlock("the work is in")
 	if err = m.Deliver(t.Context(), DeliverRequest{ID: id, Text: block, PromptID: callerStepEvent}); !errors.Is(
@@ -98,7 +98,7 @@ func TestOwnerInterruptQuietOutlivesIdleStop(t *testing.T) {
 	if _, err = m.live(id); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("live after the idle stop: err = %v, want ErrNoSession", err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "the work is in")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "the work is in")
 
 	block := wantStepEndBlock("the work is in")
 	if err = m.Deliver(t.Context(), DeliverRequest{ID: id, Text: block, PromptID: callerStepEvent}); !errors.Is(
@@ -168,7 +168,7 @@ func TestOwnerPreemptLeavesCallerEventsOpen(t *testing.T) {
 	if n := interruptsWritten(t, dir); n != 0 {
 		t.Fatalf("interrupts written for the owner's Say = %d, want none", n)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, "the work is in")
+	addEndedCallerStep(t, s, store.Caller{Session: id}, "the work is in")
 
 	stepEndPass(newStepEndSender(t, m, s), s).Pass(t.Context())
 	history := waitHistory(t, engineOf(m), path, id, "the pending event's turn end", func(h store.EngineHistory) bool {

@@ -109,7 +109,7 @@ func storeWithEndedStep(t *testing.T) *store.Store {
 	t.Helper()
 	s, _ := openStore(t)
 	addCallerEngineRow(t, s, "caller")
-	addEndedCallerStep(t, s, store.EpicCaller{Session: "caller"}, "all green")
+	addEndedCallerStep(t, s, store.Caller{Session: "caller"}, "all green")
 	return s
 }
 
@@ -184,7 +184,7 @@ func TestStepEndPushDeliveryWakeRunsPassForLaterEnd(t *testing.T) {
 	run.await()
 
 	endCallerStep(t, s, store.StepAdd{
-		ID: "step-2", Agent: "implementer", Prompt: "do it", Caller: store.EpicCaller{Session: "caller"},
+		ID: "step-2", Agent: "implementer", Prompt: "do it", Caller: store.Caller{Session: "caller"},
 	}, "stored after the start")
 	if len(log.requests) != 1 {
 		t.Fatalf("requests before the wake = %d, want the start's one", len(log.requests))

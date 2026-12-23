@@ -62,9 +62,9 @@ func seedNoticeHistory(t *testing.T, st *store.Store) {
 			Time: now - 15*secondsPerDay,
 		},
 		{
-			ID: "n-synthetic-epic", Key: store.NoticeHistoryKey{Epic: "synthetic-epic"},
-			State: "waiting", Title: "synthetic epic title", Body: "synthetic epic body",
-			Block: "release_step", BlockRef: "2", Time: now - secondsPerDay,
+			ID: "n-synthetic-other", Key: store.NoticeHistoryKey{Pane: "%4"},
+			State: "waiting", Title: "synthetic other title", Body: "synthetic other body",
+			Block: "question", BlockRef: "Q2", Time: now - secondsPerDay,
 		},
 		{
 			ID: "n-synthetic-pane", Key: store.NoticeHistoryKey{Pane: "%3"},
@@ -119,9 +119,9 @@ func wantHistoryWindow(read func(store.NoticeHistoryKey) bool) []store.NoticeHis
 			Time: now - 7200,
 		},
 		{
-			Key:   store.NoticeHistoryKey{Epic: "synthetic-epic"},
-			State: "waiting", Title: "synthetic epic title", Body: "synthetic epic body",
-			Block: "release_step", BlockRef: "2", Time: now - secondsPerDay,
+			Key:   store.NoticeHistoryKey{Pane: "%4"},
+			State: "waiting", Title: "synthetic other title", Body: "synthetic other body",
+			Block: "question", BlockRef: "Q2", Time: now - secondsPerDay,
 		},
 		{
 			Key:   store.NoticeHistoryKey{Alert: "synthetic-alert"},

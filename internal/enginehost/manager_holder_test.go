@@ -15,6 +15,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/holdertest"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -189,8 +190,8 @@ func TestStartWithHolderScopeRunsSessionUnderScopedHolder(t *testing.T) {
 		t.Fatalf("find sh: %v", err)
 	}
 	child, err := session.Command(session.Config{
-		Shell: sh, Claude: fakeClaudePath(t), Dir: dir, PermissionMode: permissionMode, Name: id,
-		Settings: cronSettingsWant("", orrery), AppendSystemPrompt: activityHint + " " + commandHint,
+		Shell: sh, Claude: fakeClaudePath(t), Dir: dir, PermissionMode: holderhost.PermissionMode, Name: id,
+		Settings: cronSettingsWant("", orrery), AppendSystemPrompt: activityHint,
 	})
 	if err != nil {
 		t.Fatalf("session command: %v", err)

@@ -55,7 +55,7 @@ func startCronsServer(t *testing.T, crons CronCommands) string {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, ln, nil, nil, nil, nil, nil, nil, crons, nil, nil) }()
+	go func() { done <- Serve(ctx, ln, nil, nil, crons, nil) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
@@ -136,7 +136,7 @@ func TestCronTakeoverNextFire(t *testing.T) {
 // TestCronTakeoverServiceRefusals checks that each call the answers refuse gets a refusal, and that no job is stored.
 func TestCronTakeoverServiceRefusals(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	answers := NewCronAnswers(CronAnswersConfig{Store: st, Now: cronTestNow})
 	// February has no 30th day, so the cron never fires, and the job is refused even though it is recurring by default.
 	tests := []struct {
@@ -170,7 +170,7 @@ func TestCronTakeoverServiceRefusals(t *testing.T) {
 // not for a repeated tool_use_id or a delete of an unknown id.
 func TestCronTakeoverServiceChanged(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	changes := 0
 	answers := NewCronAnswers(CronAnswersConfig{Store: st, Now: cronTestNow, Changed: func() { changes++ }})
 	wantChanges := func(step string, want int) {
@@ -198,7 +198,8 @@ func TestCronTakeoverServiceChanged(t *testing.T) {
 // is refused as InvalidArgument, and that a call to a Crons service with no cron answers is refused as Unavailable.
 func TestCronTakeoverServiceNeedsSession(t *testing.T) {
 	t.Parallel()
-	answers := NewCronAnswers(CronAnswersConfig{Store: epicTestStore(t), Now: cronTestNow})
+	st, _ := openStore(t)
+	answers := NewCronAnswers(CronAnswersConfig{Store: st, Now: cronTestNow})
 	tests := []struct {
 		name  string
 		crons CronCommands

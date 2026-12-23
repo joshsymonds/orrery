@@ -99,26 +99,17 @@ func TestCallRetriesForgetStopsTheDeadlineAndStartsTheScheduleOver(t *testing.T)
 	}
 }
 
-// TestCallRetriesForgetPrefixAndStop checks that forgetPrefix forgets only the keys under its prefix, and that stop
-// stops every deadline still armed.
-func TestCallRetriesForgetPrefixAndStop(t *testing.T) {
+// TestCallRetriesStop checks that stop stops every deadline still armed.
+func TestCallRetriesStop(t *testing.T) {
 	t.Parallel()
 	after := &deadlineClock{armed: make(chan armedDeadline, 16)}
 	retries := newCallRetries(after.afterFunc)
-	retries.failed("epic-a"+endingSeparator+"done", func() {})
-	retries.failed("epic-b"+endingSeparator+"done", func() {})
+	retries.failed("a", func() {})
+	retries.failed("b", func() {})
 	a, b := after.take(t), after.take(t)
-	retries.forgetPrefix("epic-a" + endingSeparator)
-	if !a.stopped.Load() || b.stopped.Load() {
-		t.Fatalf("after forgetPrefix of epic-a: a stopped %t, b stopped %t; want only a",
-			a.stopped.Load(), b.stopped.Load())
-	}
-	if !retries.ready("epic-a"+endingSeparator+"done") || retries.ready("epic-b"+endingSeparator+"done") {
-		t.Fatal("after forgetPrefix of epic-a, want epic-a ready and epic-b still held")
-	}
 	retries.stop()
-	if !b.stopped.Load() {
-		t.Fatal("stop left epic-b's deadline armed")
+	if !a.stopped.Load() || !b.stopped.Load() {
+		t.Fatalf("after stop: a stopped %t, b stopped %t; want both", a.stopped.Load(), b.stopped.Load())
 	}
 }
 
@@ -161,64 +152,17 @@ func TestSessionTitleFailedCallIsMadeAgainOnItsSchedule(t *testing.T) {
 	after.noneArmed(t)
 }
 
-// TestEpicSummaryFailedCallIsMadeAgainWhenItsDeadlineFires checks that an epic whose summary call failed is called for
-// again when its 5-second deadline fires, and that the call that succeeds stores the summary and arms no deadline.
-func TestEpicSummaryFailedCallIsMadeAgainWhenItsDeadlineFires(t *testing.T) {
-	t.Parallel()
-	st := epicTestStore(t)
-	createSummaryEpic(t, st, summaryEpicA, summaryStamp)
-	haiku := &scriptedHaiku{failures: 1, reply: json.RawMessage(`{"summary":"Retried summary."}`)}
-	after := &deadlineClock{armed: make(chan armedDeadline, 16)}
-	passes := make(chan struct{}, 16)
-	summaries := NewEpicSummaries(EpicSummariesConfig{
-		Store: st, Haiku: haiku, NewTimer: (&retryClock{armed: make(chan armedRetry, 8)}).newTimer,
-		AfterFunc: after.afterFunc, Passed: func() { passes <- struct{}{} },
+// runHousekeep runs run on its own goroutine and waits for it to return at cleanup.
+func runHousekeep(t *testing.T, run func(ctx context.Context)) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
 	})
-	runHousekeep(t, summaries.Run)
-	<-passes
-
-	armed := after.take(t)
-	if armed.d != 5*time.Second || storedSummaryOf(t, st, summaryEpicA) != "" {
-		t.Fatalf("after the failed call: wait %v, want 5s with the summary still empty", armed.d)
-	}
-	armed.fire()
-	<-passes
-	if got := haiku.count(); got != 2 {
-		t.Fatalf("calls after the deadline = %d, want 2", got)
-	}
-	if got := storedSummaryOf(t, st, summaryEpicA); got != "Retried summary." {
-		t.Fatalf("summary after the retried call = %q, want Retried summary.", got)
-	}
-	after.noneArmed(t)
-}
-
-// TestEpicReportFailedCallIsMadeAgainWhenItsDeadlineFires checks that an ended epic whose report call failed is called
-// for again when its 5-second deadline fires, and that the call that succeeds stores the report and arms no deadline.
-func TestEpicReportFailedCallIsMadeAgainWhenItsDeadlineFires(t *testing.T) {
-	t.Parallel()
-	st := epicTestStore(t)
-	createReportEpic(t, st, reportEpicA, "released")
-	haiku := &scriptedHaiku{failures: 1, reply: json.RawMessage(`{"why":"Retried why."}`)}
-	after := &deadlineClock{armed: make(chan armedDeadline, 16)}
-	passes := make(chan struct{}, 16)
-	reports := NewEpicReports(EpicReportsConfig{
-		Store: st, Haiku: haiku, NewTimer: (&retryClock{armed: make(chan armedRetry, 8)}).newTimer,
-		AfterFunc: after.afterFunc, Passed: func() { passes <- struct{}{} },
-	})
-	runHousekeep(t, reports.Run)
-	<-passes
-
-	armed := after.take(t)
-	if armed.d != 5*time.Second || storedReportOf(t, st, reportEpicA).Why != "" {
-		t.Fatalf("after the failed call: wait %v, want 5s with no report stored", armed.d)
-	}
-	armed.fire()
-	<-passes
-	if got := haiku.count(); got != 2 {
-		t.Fatalf("calls after the deadline = %d, want 2", got)
-	}
-	if got := storedReportOf(t, st, reportEpicA).Why; got != "Retried why." {
-		t.Fatalf("report why after the retried call = %q, want Retried why.", got)
-	}
-	after.noneArmed(t)
 }

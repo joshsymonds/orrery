@@ -1,7 +1,6 @@
 package enginehost
 
 import (
-	"strings"
 	"sync"
 	"time"
 )
@@ -79,23 +78,6 @@ func (r *callRetries) forget(key string) {
 		delete(r.waiting, key)
 	}
 	delete(r.failures, key)
-}
-
-// forgetPrefix forgets each key that starts with prefix, as forget does.
-func (r *callRetries) forgetPrefix(prefix string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for key, stop := range r.waiting {
-		if strings.HasPrefix(key, prefix) {
-			stop()
-			delete(r.waiting, key)
-		}
-	}
-	for key := range r.failures {
-		if strings.HasPrefix(key, prefix) {
-			delete(r.failures, key)
-		}
-	}
 }
 
 // stop stops every armed deadline, so none wakes a loop that has returned.

@@ -41,7 +41,7 @@ func TestNativeUsageConversationStartedModel(t *testing.T) {
 
 func TestNativeUsageFromSessionLine(t *testing.T) {
 	ctx := t.Context()
-	st, storePath := openPlannerStore(t)
+	st, storePath := openStore(t)
 	path := ledger.Path(storePath)
 	writer, err := ledger.Open(ctx, path)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestNativeUsageFromSessionLine(t *testing.T) {
 	}
 	setup := []store.EngineOp{
 		store.EngineAdd{ID: live.id, Dir: live.dir, Kind: store.KindStep, State: "working", Harness: live.sess.Harness},
-		store.StepAdd{ID: live.id, Agent: live.agent, Workspace: live.dir, Epic: "example-epic"},
+		store.StepAdd{ID: live.id, Agent: live.agent, Workspace: live.dir},
 	}
 	started := session.Line{Events: []session.Event{session.Started{SessionID: usage.ThreadID}}}
 	initOps, _, _ := manager.lineOps(ctx, live, live.rec, started, "")
@@ -122,9 +122,5 @@ func TestNativeUsageFromSessionLine(t *testing.T) {
 	uses, err := store.NewReader(storePath).SessionUses(ctx, []string{thread})
 	if err != nil || uses[thread] != (store.SessionUse{Kind: store.KindStep, Agent: live.agent}) {
 		t.Fatalf("model totals did not join to the step role: %+v, %v", uses, err)
-	}
-	epics, err := store.NewReader(storePath).StepEpics(ctx, []string{thread})
-	if err != nil || len(epics[thread]) != 1 || epics[thread][0] != "example-epic" {
-		t.Fatalf("thread did not join to the step epic: %+v, %v", epics, err)
 	}
 }

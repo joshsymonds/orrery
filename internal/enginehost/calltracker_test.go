@@ -260,3 +260,6 @@ func TestCallTrackerEndTurnResetsForTheNextTurn(t *testing.T) {
 		t.Errorf("longest call = %q, want the second turn's call", turn.longest.id)
 	}
 }
+
+// implementerBashTool names Claude's command tool in events recorded before tool actions.
+const implementerBashTool = "Bash"

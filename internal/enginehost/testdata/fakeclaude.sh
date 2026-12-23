@@ -28,8 +28,7 @@
 # and ends the agent with a completed notification, then ends the turn while the shell task still runs, STEPDONE waits
 # until fakeclaude.release exists in its directory, makes an empty commit there and ends with a success result whose
 # structured output is that commit as done, READDONE waits as STEPDONE does and ends with a success result whose
-# structured output is done with no commit, as a read-only step's return is, JUDGEHOLDS waits until fakeclaude.release exists in its directory and ends
-# with a success result whose structured output holds the one assertion JUDGEHOLDS, FOLD waits until fakeclaude.release
+# structured output is done with no commit, as a read-only step's return is, FOLD waits until fakeclaude.release
 # exists in its directory, then folds the next line it reads from stdin into its turn at a Bash tool result (see
 # tool_fold): the turn streams one text block and ends with a success result that lists the uuids of both prompts as
 # answered, WAITOPEN waits until fakeclaude.open
@@ -46,11 +45,6 @@
 # it answers: the uuid of the prompt that opened it, and for FOLD, MIDTURN and BGSELFMID the uuid of the folded message
 # too, a turn claude starts by itself listing only the messages it folds. Every line it reads from stdin, prompts
 # and answers alike, is appended to fakeclaude.stdin as it is read. It exits at stdin EOF.
-# RELEASEDONE waits until fakeclaude.release exists in its directory, makes an empty commit there and ends with a success
-# result whose structured output returns that commit as a release step's one commit, with its evidence. That evidence
-# holds JUDGERELEASED, so a release judge's prompt, which carries the step's evidence, is answered as a judge.
-# JUDGERELEASED waits as JUDGEHOLDS does and ends with a success result that releases the epic, with no uncovered
-# postcondition.
 # When fakeclaude.next exists in its directory as a prompt arrives, the contents of that file are matched in place of
 # the prompt's text for that prompt, and the file is removed, so a test can choose what a later prompt, such as a
 # resume, plays.
@@ -672,7 +666,7 @@ pair() {
 }
 
 # stepdone starts a turn, waits until fakeclaude.release exists in its directory, makes an empty commit there, and ends
-# the turn with a success result whose structured output returns that commit as done, unless the Engineer only returns its status.
+# the turn with a success result whose structured output returns that commit as done.
 stepdone() {
 	turn_open
 	while [ ! -e fakeclaude.release ]; do
@@ -680,11 +674,7 @@ stepdone() {
 	done
 	git -c user.name=fake -c user.email=fake@example.invalid -c commit.gpgsign=false commit -q --allow-empty \
 		-m "fake done $n"
-	if [ "$mode" = engineerdone ]; then
-		structured='{"status":"done"}'
-	else
-		structured='{"status":"done","summary":"fake done","commit":"'"$(git rev-parse HEAD)"'"}'
-	fi
+	structured='{"status":"done","summary":"fake done","commit":"'"$(git rev-parse HEAD)"'"}'
 	turn_close
 }
 
@@ -713,67 +703,6 @@ wait_for_quit_release() {
 	printf '%s\n' '{"type":"system","subtype":"status","status":null,"session_id":"session_1"}'
 	IFS= read -r _ <&3
 	exit 0
-}
-
-# Answer the actual admission step for synthetic remote routing fixtures.
-# Only approve the numbered rows in this prompt. The broker checks each place.
-memberadmission() {
-	turn_open
-	rows=$(printf '%s\n' "$prompt" | grep -o 'row [0-9][0-9]* request=' | cut -d ' ' -f 2 | paste -sd, -)
-	structured='{"status":"done","decisions":[{"rows":['"$rows"'],"choice":"approve","place":1,"reason":"fixture"}]}'
-	turn_close
-}
-
-# judgeholds waits until fakeclaude.release exists in its directory, then ends the turn with a success result whose
-# structured output holds the one assertion JUDGEHOLDS, as a judge's return does.
-judgeholds() {
-	turn_open
-	while [ ! -e fakeclaude.release ]; do
-		sleep 0.05
-	done
-	structured='{"status":"done","results":[{"result":"holds","evidence":"fake"}],'
-	structured="$structured"'"findings":[],"observations":[],"missing_evidence":[],"test_runner_requests":[]}'
-	turn_close
-}
-
-# The greeting fixture's integrated review includes the writing step's
-# RELEASEDONE instruction. Answer the two proof claims before that step runs.
-greetingreview() {
-	turn_open
-	claim='"action":"SUCCEEDED","basis":"TestGreeting on the candidate","reason":"The greeting is hello","execution":"SUCCEEDED","executionReason":"go test passed","assertion":"SUCCEEDED","assertionReason":"TestGreeting checks the returned string","reviewUncertainties":[]'
-	structured='{"status":"done","reason":"Reviewed the greeting change","challenges":['
-	structured=$structured'{"source":"agreement","duty":"conformance","challenge":"Expected greeting","finding":"Returns hello","blocking":false,"claims":[1,2]},'
-	structured=$structured'{"source":"risk","duty":"performance","challenge":"Extra work","finding":"Constant return","blocking":false,"claims":[]},'
-	structured=$structured'{"source":"risk","duty":"security","challenge":"External inputs","finding":"No inputs","blocking":false,"claims":[]},'
-	structured=$structured'{"source":"before-after","duty":"assurance","challenge":"Regression coverage","finding":"TestGreeting went from red to green","blocking":false,"claims":[1,2]},'
-	structured=$structured'{"source":"destination","duty":"release","challenge":"Release target","finding":"Local main","blocking":false,"claims":[]}],'
-	structured=$structured'"claims":[{"index":1,'"$claim"'},{"index":2,'"$claim"'}]}'
-	turn_close
-}
-
-# releasedone starts a turn, waits until fakeclaude.release exists in its directory, makes an empty commit there, and ends
-# the turn with a success result that returns evidence. The controller derives the commit from the repository.
-# The evidence holds JUDGERELEASED, so a release judge's prompt, which carries that evidence, is answered as a judge.
-releasedone() {
-	turn_open
-	while [ ! -e fakeclaude.release ]; do
-		sleep 0.05
-	done
-	git -c user.name=fake -c user.email=fake@example.invalid -c commit.gpgsign=false commit -q --allow-empty \
-		-m "fake release $n"
-	structured='{"status":"done","evidence":"fake release evidence JUDGERELEASED"}'
-	turn_close
-}
-
-# judgereleased waits until fakeclaude.release exists in its directory, then ends the turn with a success result whose
-# structured output releases the epic with no uncovered postcondition, as a release judge's return does.
-judgereleased() {
-	turn_open
-	while [ ! -e fakeclaude.release ]; do
-		sleep 0.05
-	done
-	structured='{"status":"done","released":true}'
-	turn_close
 }
 
 # fold waits until fakeclaude.release exists in its directory, then folds the next line it reads from stdin into its
@@ -962,8 +891,6 @@ while next; do
 			result_text=redacted
 			terminal_reason=completed
 			case $prompt in
-				*"Integrated release review."*"TestGreeting"*) mode=greetingreview ;;
-				*"Row numbers apply only to this step."*) mode=memberadmission ;;
 				*LEFTOVERHOLD:*) mode=leftoverhold ;;
 				*LEFTOVER:*) mode=leftover ;;
 				*TASKS*) mode=tasks ;;
@@ -995,11 +922,7 @@ while next; do
 				*SUBAGENT*) mode=subagent ;;
 				*PAIR*) mode=pair ;;
 				*READDONE*) mode=readdone ;;
-				*ENGINEERDONE*) mode=engineerdone ;;
 				*STEPDONE*) mode=stepdone ;;
-				*JUDGEHOLDS*) mode=judgeholds ;;
-				*JUDGERELEASED*) mode=judgereleased ;;
-				*RELEASEDONE*) mode=releasedone ;;
 				*FOLD*) mode=fold ;;
 				*MIDTURN*) mode=midturn ;;
 				*WAITOPEN*) mode=waitopen ;;
@@ -1050,12 +973,7 @@ while next; do
 				subagent) subagent ;;
 				pair) pair ;;
 				readdone) readdone ;;
-				engineerdone|stepdone) stepdone ;;
-				greetingreview) greetingreview ;;
-				memberadmission) memberadmission ;;
-				judgeholds) judgeholds ;;
-				judgereleased) judgereleased ;;
-				releasedone) releasedone ;;
+				stepdone) stepdone ;;
 				fold) fold ;;
 				midturn) midturn ;;
 				waitopen) waitopen ;;

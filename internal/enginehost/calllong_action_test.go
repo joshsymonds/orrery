@@ -35,7 +35,7 @@ func TestBackgroundCommandUsesToolAction(t *testing.T) {
 	}
 }
 
-func TestDirectorLongCallNativeCommandOnReplay(t *testing.T) {
+func TestSessionLongCallNativeCommandOnReplay(t *testing.T) {
 	t.Parallel()
 	start := turnEpoch()
 	rig := newBlockingRig(t, store.TurnBlocking{Calls: []store.TurnCall{{ToolUseID: "exec", At: start}}})

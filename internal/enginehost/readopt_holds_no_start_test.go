@@ -517,3 +517,6 @@ func TestReadoptHoldsNoStartWhileHolderWithholds(t *testing.T) {
 		checkWithheldSettleResumes(t, false)
 	})
 }
+
+// errClearRefused is the error clearFailingHost's Clear returns.
+var errClearRefused = errors.New("clear refused")

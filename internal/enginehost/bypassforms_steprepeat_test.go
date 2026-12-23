@@ -29,17 +29,17 @@ func requireBypassFormsGone(t *testing.T, text string, tools ...string) {
 	}
 }
 
-// TestBypassFormsGoneStepRepeatSendBackNamesStepCheck renders the send-back of a failed round whose gate kept its
+// TestBypassFormsGoneStepRepeatSendBackNamesStepCheck renders the send-back of a failed round whose check kept its
 // output in a log, with invented data, and checks that it names step_check with its JSON arguments and no removed form.
 func TestBypassFormsGoneStepRepeatSendBackNamesStepCheck(t *testing.T) {
 	t.Parallel()
-	const stepID, gate, logPath = "synthetic-step", "synthetic-gate", "/synthetic/logs/round-1.log"
+	const stepID, check, logPath = "synthetic-step", "synthetic-check", "/synthetic/logs/round-1.log"
 	r := &stepRun{stepRunConfig: stepRunConfig{id: stepID}}
-	logged := []store.StepCheck{{Round: 1, Name: gate, Log: logPath}}
+	logged := []store.StepCheck{{Round: 1, Name: check, Log: logPath}}
 	text := r.sendBackText([]string{"synthetic failure line"}, false, "", logged)
 
 	requireBypassFormsGone(t, text, "step_check")
-	wantArgs := fmt.Sprintf(`{"id":%q,"check":%q,"round":1}`, stepID, gate)
+	wantArgs := fmt.Sprintf(`{"id":%q,"check":%q,"round":1}`, stepID, check)
 	if !strings.Contains(text, wantArgs) {
 		t.Errorf("text %q does not name the arguments %s", text, wantArgs)
 	}
@@ -68,7 +68,8 @@ func TestBypassFormsGoneCronCreateAnswerNamesTools(t *testing.T) {
 // cron_list and no removed form.
 func TestBypassFormsGoneCronRefusalNamesTools(t *testing.T) {
 	t.Parallel()
-	answers := NewCronAnswers(CronAnswersConfig{Store: epicTestStore(t), Now: cronTestNow})
+	st, _ := openStore(t)
+	answers := NewCronAnswers(CronAnswersConfig{Store: st, Now: cronTestNow})
 	text := cronCall(t, answers, "CronDelete", "toolu_synthetic", `{"id":"cron-synthetic"}`)
 	if !strings.HasPrefix(text, cronRefusalPrefix) {
 		t.Fatalf("answer %q, want a refusal", text)

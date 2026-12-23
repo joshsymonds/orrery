@@ -2,6 +2,7 @@ package enginehost
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -170,7 +171,7 @@ func TestDuePassDueDeadlineResumesAtItsMoment(t *testing.T) {
 	addDueStep(t, st, duePassStep, resets)
 	moment := resets.Add(dueGrace)
 	start := resets.Add(-time.Second)
-	rig := dueDeadlineStart(t, dueDeadlineNoWaits{Store: st}, newDueDeadlineSteps(nil), start)
+	rig := dueDeadlineStart(t, st, newDueDeadlineSteps(nil), start)
 
 	first := rig.awaitArmed(t)
 	if want := moment.Sub(start); first.d != want {
@@ -211,22 +212,6 @@ func (r dueDeadlineReads) DueResumes(ctx context.Context) ([]store.DueResume, er
 	return rows, err
 }
 
-// StandingWaits returns no standing wait, so a pass of the idle test makes no read of the store that a stop could cancel.
-func (dueDeadlineReads) StandingWaits(context.Context) ([]store.Wait, error) {
-	return nil, nil
-}
-
-// dueDeadlineNoWaits is the DueStore of the deadline tests that hold no wait: the store, whose StandingWaits returns none.
-// A pass then makes no read of the store that a test's stop could cancel while the pass runs.
-type dueDeadlineNoWaits struct {
-	*store.Store
-}
-
-// StandingWaits returns no standing wait.
-func (dueDeadlineNoWaits) StandingWaits(context.Context) ([]store.Wait, error) {
-	return nil, nil
-}
-
 // TestDuePassDueDeadlineIdleArmsNothing covers R1: with no due row, the start pass arms no timer, and a wake gives
 // exactly one more pass.
 func TestDuePassDueDeadlineIdleArmsNothing(t *testing.T) {
@@ -247,14 +232,14 @@ func TestDuePassDueDeadlineIdleArmsNothing(t *testing.T) {
 	}
 }
 
-// TestDuePassDueDeadlineGateRefusalRetriesOnce covers R1: a row the step's gate refuses arms one timer for dueRetry, and
-// firing it resumes the step once more, which arms the next retry.
-func TestDuePassDueDeadlineGateRefusalRetriesOnce(t *testing.T) {
+// TestDuePassDueDeadlineFailedResumeRetriesOnce covers R1: a failed resume arms one timer for dueRetry, and firing it
+// resumes the step once more, which arms the next retry.
+func TestDuePassDueDeadlineFailedResumeRetriesOnce(t *testing.T) {
 	t.Parallel()
 	st, _ := openStore(t)
 	resets := time.Unix(probeResetUnix, 0)
 	addDueStep(t, st, duePassStep, resets)
-	rig := dueDeadlineStart(t, st, newDueDeadlineSteps(ErrStepGating), resets.Add(dueGrace))
+	rig := dueDeadlineStart(t, st, newDueDeadlineSteps(errors.New("synthetic continue failure")), resets.Add(dueGrace))
 	want := dueStepCall{id: duePassStep, resets: resets.Unix()}
 
 	if call := rig.awaitCall(t); call != want {
@@ -262,7 +247,7 @@ func TestDuePassDueDeadlineGateRefusalRetriesOnce(t *testing.T) {
 	}
 	retry := rig.awaitArmed(t)
 	if retry.d != dueRetry {
-		t.Fatalf("timer armed for %v after the gate's refusal, want %v", retry.d, dueRetry)
+		t.Fatalf("timer armed for %v after the failed resume, want %v", retry.d, dueRetry)
 	}
 	rig.requireNoCall(t)
 	rig.requireNoTimer(t)
@@ -273,7 +258,7 @@ func TestDuePassDueDeadlineGateRefusalRetriesOnce(t *testing.T) {
 	}
 	next := rig.awaitArmed(t)
 	if next.d != dueRetry {
-		t.Fatalf("timer armed for %v after the retry's refusal, want %v", next.d, dueRetry)
+		t.Fatalf("timer armed for %v after the retry fails, want %v", next.d, dueRetry)
 	}
 	rig.requireNoCall(t)
 }

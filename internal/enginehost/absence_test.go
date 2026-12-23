@@ -74,3 +74,14 @@ func TestAbsenceStopStaysStoredAcrossRestart(t *testing.T) {
 	rig.fleet.AwaitResult(t, "b", strconv.FormatInt(stops[0].ID, 10))
 	gateWaitGone(t, pid)
 }
+
+// gateWaitGone blocks until every pid in pids has exited. Each wait is the kernel's signal of the exit (see
+// gateWaitPidExit), not a poll.
+func gateWaitGone(t *testing.T, pids ...int) {
+	t.Helper()
+	for _, pid := range pids {
+		if err := gateWaitPidExit(pid); err != nil {
+			t.Fatalf("wait for process %d to exit: %v", pid, err)
+		}
+	}
+}

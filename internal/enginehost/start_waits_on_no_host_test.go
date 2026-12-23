@@ -2,12 +2,10 @@ package enginehost
 
 import (
 	"context"
-	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -99,16 +97,14 @@ func (a *liveAdopter) observer(id string) StepObserver {
 
 // Step ids of the rows the restart finds open on the host that never answers.
 const (
-	noHostGatedStep   = "gated-step"
-	noHostCheckedStep = "checked-step"
-	noHostDeadStep    = "dead-step"
+	noHostLiveStep = "live-step"
+	noHostDeadStep = "dead-step"
 )
 
 // TestStartWaitsOnNoHost checks that re-adopting and reconciling the open steps of a host that never answers returns,
-// as orreryd's start must while the host cannot yet reach it: a step whose named gate's grant is read from the host's
-// pool files, and a step whose return check the Steps' ReadoptCheck reads from the host, are both re-adopted, live and
-// with their observers registered, having asked the host nothing; and a step whose holder is gone is ended
-// engine_restarted at once, while the cleanup of its worktree on the host runs after Reconcile has returned.
+// as orreryd's start must while the host cannot yet reach it: a step whose holder runs is re-adopted, live and with its
+// observer registered, having asked the host nothing; and a step whose holder is gone is ended engine_restarted at once,
+// while the cleanup of its worktree on the host runs after Reconcile has returned.
 func TestStartWaitsOnNoHost(t *testing.T) {
 	t.Parallel()
 	st := openTestStore(t, t.TempDir()+"/orrery.db")
@@ -118,13 +114,8 @@ func TestStartWaitsOnNoHost(t *testing.T) {
 	schema := `{"type":"object","properties":{"status":{"type":"string"}}}`
 	rows := []store.StepAdd{
 		{
-			ID: noHostGatedStep, Agent: "implementer", Prompt: "build it", Schema: schema, Workspace: "/work/repo",
-			Owned: []string{"x"}, Gate: []string{"/bin/true"}, GateName: "unit", GateSource: "/work/repo/gates.toml",
-			GateLimit: time.Minute, Host: "b",
-		},
-		{
-			ID: noHostCheckedStep, Agent: "orchestrator", Prompt: "plan it", Schema: schema, Workspace: "/work/repo",
-			ReadOnly: true, Worktree: "/work/checked", Host: "b",
+			ID: noHostLiveStep, Agent: "implementer", Prompt: "build it", Schema: schema, Workspace: "/work/repo",
+			Owned: []string{"x"}, Host: "b",
 		},
 		{
 			ID: noHostDeadStep, Agent: "reviewer", Prompt: "review it", Schema: schema, Workspace: "/work/repo",
@@ -137,27 +128,17 @@ func TestStartWaitsOnNoHost(t *testing.T) {
 		}
 	}
 	steps := NewSteps(StepsConfig{
-		Sessions:     &stepCtlSessions{stepStartSessions: &stepStartSessions{writer: writer}},
-		Store:        st,
-		Writer:       writer,
-		Worktrees:    t.TempDir(),
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: gateShortStateDir(t),
-		Host:         "controller",
-		Hosts:        hostexec.Map{"b": host},
-		// The orchestrator's return check is read from its epic's host, as build.ReadoptCheck reads it.
-		ReadoptCheck: func(ctx context.Context, row store.StepRow) (func(context.Context, json.RawMessage) []string, error) {
-			if row.ID == noHostCheckedStep {
-				if _, err := host.Stat(ctx, row.Workspace); err != nil {
-					return nil, err
-				}
-			}
-			return func(context.Context, json.RawMessage) []string { return nil }, nil
-		},
+		Sessions:  &stepCtlSessions{stepStartSessions: &stepStartSessions{writer: writer}},
+		Store:     st,
+		Writer:    writer,
+		Worktrees: t.TempDir(),
+		Logger:    slog.New(slog.DiscardHandler),
+		Host:      "controller",
+		Hosts:     hostexec.Map{"b": host},
 	})
 	t.Cleanup(steps.Close)
 	adopter := &liveAdopter{
-		live:     map[string]bool{noHostGatedStep: true, noHostCheckedStep: true},
+		live:     map[string]bool{noHostLiveStep: true},
 		expected: map[string]StepObserver{},
 	}
 
@@ -165,22 +146,18 @@ func TestStartWaitsOnNoHost(t *testing.T) {
 	if err := steps.Readopt(t.Context(), adopter); err != nil {
 		t.Fatalf("Readopt: %v", err)
 	}
-	for _, id := range []string{noHostGatedStep, noHostCheckedStep} {
-		if adopter.observer(id) == nil {
-			t.Errorf("step %s has no observer registered: its re-adopt must not need the host", id)
-		}
+	if adopter.observer(noHostLiveStep) == nil {
+		t.Errorf("step %s has no observer registered: its re-adopt must not need the host", noHostLiveStep)
 	}
 	if err := steps.Reconcile(t.Context()); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
 
-	for _, id := range []string{noHostGatedStep, noHostCheckedStep} {
-		steps.mu.Lock()
-		_, looping := steps.loops[id]
-		steps.mu.Unlock()
-		if !looping {
-			t.Errorf("step %s has no loop after Reconcile, want it re-adopted", id)
-		}
+	steps.mu.Lock()
+	_, looping := steps.loops[noHostLiveStep]
+	steps.mu.Unlock()
+	if !looping {
+		t.Errorf("step %s has no loop after Reconcile, want it re-adopted", noHostLiveStep)
 	}
 	row, err := steps.Status(t.Context(), noHostDeadStep)
 	if err != nil {
@@ -202,38 +179,4 @@ func TestStartWaitsOnNoHost(t *testing.T) {
 		)
 	default:
 	}
-}
-
-// TestCaptureResumeWaitsOnNoHost checks that taking up a running capture whose runner is not the local one returns while
-// its epic's host never answers, as orreryd's start must: the runner's argv is read from the epic's project on that host
-// by the capture's drive, after Resume has returned, not by Resume.
-func TestCaptureResumeWaitsOnNoHost(t *testing.T) {
-	t.Parallel()
-	st := captureTestStore{Store: openTestStore(t, t.TempDir()+"/orrery.db")}
-	created := time.Unix(1700000000, 0)
-	if err := st.CreateEpic(t.Context(), store.ChangeRow{
-		ID: captureTestEpic, Repository: "/work/repo", Base: "base", Host: "b", Created: created, Changed: created,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
-	if err := st.AddCapture(t.Context(), store.Capture{
-		ID: "remote-capture", Epic: captureTestEpic, Repository: "/work/repo", Step: captureTestStep,
-		Role: captureRoleStep, Runner: "box", Commit: "base", Argv: []string{"/bin/true"}, Limit: 60, Created: created,
-	}); err != nil {
-		t.Fatalf("AddCapture: %v", err)
-	}
-	host := unansweringHost{entered: make(chan string, 16)}
-	rig := captureTestNewRig(t, st, "")
-	c := NewCaptures(CapturesConfig{
-		Store: rig.st, Steps: rig.steps, Pools: rig.pools, Environ: rig.environ,
-		StateDir: rig.stateDir, GateStateDir: rig.gateRoot, Hosts: hostexec.Map{"b": host},
-	})
-	t.Cleanup(c.Close)
-
-	// Resume returns only when nothing it does waits on the host; a Resume that read the runner would hang here.
-	if err := c.Resume(t.Context()); err != nil {
-		t.Fatalf("Resume: %v", err)
-	}
-	// The capture's drive then reads the runner from the host, which never answers, so the drive waits until Close.
-	<-host.entered
 }

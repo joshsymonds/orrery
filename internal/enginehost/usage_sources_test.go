@@ -99,7 +99,7 @@ func TestUsageSourcesNativeIngest(t *testing.T) {
 	write(session.RateLimit{Kind: "codex-secondary", Slot: "secondary"})
 	if len(writer.claims) != 2 || writer.claims[1].Source != source || writer.starts[2].Source != source ||
 		writer.claims[1].DurationSeconds != nil || writer.claims[1].Reset != nil || writer.claims[1].Limited != nil {
-		t.Fatal("missing evidence inherited a previous scope or manufactured clearance")
+		t.Fatal("a missing reading inherited a previous scope or manufactured clearance")
 	}
 	live.sess.Harness = roles.HarnessClaude
 	write(limit)

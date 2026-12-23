@@ -11,7 +11,7 @@ import (
 // never reaches orrery with.
 func TestCronOutsideMCPCreateAnswerNamesOutsideTools(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	answers := NewCronAnswers(CronAnswersConfig{Store: st, Now: cronTestNow})
 	got := cronCall(t, answers, "CronCreate", "toolu_01", `{"cron":"*/5 * * * *","prompt":"check the build"}`)
 	jobs, err := st.CronJobs(t.Context(), cronTestSession)
@@ -35,7 +35,8 @@ func TestCronOutsideMCPCreateAnswerNamesOutsideTools(t *testing.T) {
 // with the refusal prefix, names the orrery MCP tool cron_list and `orrery tool cron_list`, and does not name CronList.
 func TestCronOutsideMCPDeleteRefusalNamesOutsideTools(t *testing.T) {
 	t.Parallel()
-	answers := NewCronAnswers(CronAnswersConfig{Store: epicTestStore(t), Now: cronTestNow})
+	st, _ := openStore(t)
+	answers := NewCronAnswers(CronAnswersConfig{Store: st, Now: cronTestNow})
 	got := cronCall(t, answers, "CronDelete", "toolu_01", `{"id":"cron-00000000"}`)
 	if !strings.HasPrefix(got, cronRefusalPrefix) {
 		t.Fatalf("answer %q, want a refusal", got)

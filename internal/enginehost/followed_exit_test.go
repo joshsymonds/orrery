@@ -103,18 +103,16 @@ func (r reattachRig) followedSteps(
 ) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{
-		Sessions:     sessions,
-		Store:        r.s,
-		Writer:       r.writer,
-		Worktrees:    worktrees,
-		Environ:      environ,
-		Logger:       slog.New(slog.DiscardHandler),
-		Now:          clock.now,
-		NewTimer:     timers.newTimer,
-		GateStateDir: holderRoot(t),
-		GateScope:    fakeSystemdRunPath(t),
-		Host:         "a",
-		Hosts:        hostexec.Map{"a": hostexec.NewLocal(), "b": hostexec.NewLocal()},
+		Sessions:  sessions,
+		Store:     r.s,
+		Writer:    r.writer,
+		Worktrees: worktrees,
+		Environ:   environ,
+		Logger:    slog.New(slog.DiscardHandler),
+		Now:       clock.now,
+		NewTimer:  timers.newTimer,
+		Host:      "a",
+		Hosts:     hostexec.Map{"a": hostexec.NewLocal(), "b": hostexec.NewLocal()},
 	})
 	t.Cleanup(steps.Close)
 	return steps
@@ -129,13 +127,6 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 	t.Parallel()
 	rig := newReattachRig(t)
 	repo := stepGitTestRepo(t)
-	epic := "synthetic-repo-0a1b2c3/epic-released-exit"
-	created := time.Unix(turnStarted, 0)
-	if err := rig.s.CreateEpic(t.Context(), store.ChangeRow{
-		ID: epic, Repository: repo, Host: "b", Created: created, Changed: created,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
 	worktrees, home := t.TempDir(), t.TempDir()
 	writeStepAgents(t, home)
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
@@ -146,7 +137,7 @@ func TestFollowedHolderReleasedExitAfterResumeKeepsStep(t *testing.T) {
 	firstSteps := rig.followedSteps(t, first, worktrees, environ, clock, timers)
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = "LIMIT"
-	start.Epic = epic
+	start.Host = "b"
 	id, err := firstSteps.Start(t.Context(), start)
 	if err != nil {
 		t.Fatalf("Start of a limited step on b: %v", err)
@@ -204,13 +195,6 @@ func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
 	t.Parallel()
 	rig := newReattachRig(t)
 	repo := stepGitTestRepo(t)
-	epic := "synthetic-repo-0a1b2c3/epic-released-reconciled"
-	created := time.Unix(turnStarted, 0)
-	if err := rig.s.CreateEpic(t.Context(), store.ChangeRow{
-		ID: epic, Repository: repo, Host: "b", Created: created, Changed: created,
-	}); err != nil {
-		t.Fatalf("CreateEpic: %v", err)
-	}
 	worktrees, home := t.TempDir(), t.TempDir()
 	writeStepAgents(t, home)
 	environ := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + stepConfigHome(home)}
@@ -221,7 +205,7 @@ func TestFollowedHolderReleasedReconciledBeforeResumeKeepsStep(t *testing.T) {
 	firstSteps := rig.followedSteps(t, first, worktrees, environ, clock, timers)
 	start := stepStartReadOnly(repo, "")
 	start.Prompt = "LIMIT"
-	start.Epic = epic
+	start.Host = "b"
 	id, err := firstSteps.Start(t.Context(), start)
 	if err != nil {
 		t.Fatalf("Start of a limited step on b: %v", err)

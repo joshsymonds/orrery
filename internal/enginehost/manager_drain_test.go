@@ -88,7 +88,7 @@ func (h *turnEndHold) ApplyEngine(ctx context.Context, ops []store.EngineOp, now
 	return h.inner.ApplyEngine(ctx, ops, now)
 }
 
-// releaseHeldTurn ends the JUDGEHOLDS turn that the fake claude in dir holds, by making its release file.
+// releaseHeldTurn ends the READDONE turn that the fake claude in dir holds, by making its release file.
 func releaseHeldTurn(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "fakeclaude.release"), nil, 0o600); err != nil {
@@ -248,7 +248,7 @@ func TestSayWhileOldHolderStopsStartsResumedHolder(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestReconcileKeepsOwnVersionHolderLiveAfterItsTurn(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

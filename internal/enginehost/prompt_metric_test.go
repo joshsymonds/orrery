@@ -125,13 +125,12 @@ func newPromptMetricRig(t *testing.T, d *telemetry.Daemon) promptMetricRig {
 func (r promptMetricRig) steps(t *testing.T) *Steps {
 	t.Helper()
 	steps := NewSteps(StepsConfig{
-		Sessions:     r.manager,
-		Store:        r.store,
-		Writer:       r.writer,
-		Worktrees:    t.TempDir(),
-		Environ:      r.environ,
-		Logger:       slog.New(slog.DiscardHandler),
-		GateStateDir: gateShortStateDir(t),
+		Sessions:  r.manager,
+		Store:     r.store,
+		Writer:    r.writer,
+		Worktrees: t.TempDir(),
+		Environ:   r.environ,
+		Logger:    slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(steps.Close)
 	return steps
@@ -147,7 +146,7 @@ func promptMetricStepStart(t *testing.T, role, prompt string) StepStart {
 	return start
 }
 
-// TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList starts a step under role planner whose
+// TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList starts a step under role reviewer whose
 // prompt opens with a labeled list, Inputs:, that takes more bytes than any heading, then has a short heading, Brief,
 // and a largest heading, Attempt 12: review 3. It covers three things: the prompt is observed under the role and the
 // largest heading's label with its digit runs folded, the labeled list adds no section label, and the prompt is
@@ -160,10 +159,10 @@ func TestPromptMetricStepStartObservesRoleAndFoldedLargestHeadingNotAColonList(t
 		"## Brief\nshort\n" +
 		"## Attempt 12: review 3\n" + strings.Repeat("review line\n", 80)
 
-	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "planner", prompt)); err != nil {
+	if _, err := steps.Start(t.Context(), promptMetricStepStart(t, "reviewer", prompt)); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	checkPromptBytes(t, provider, "planner", "Attempt #: review #", len(prompt))
+	checkPromptBytes(t, provider, "reviewer", "Attempt #: review #", len(prompt))
 	for _, series := range promptBytesOf(t, provider) {
 		if strings.Contains(series.section, "Inputs") {
 			t.Fatalf("%s has a section label %q from a line ending in a colon, want none",

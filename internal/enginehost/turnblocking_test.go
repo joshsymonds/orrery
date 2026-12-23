@@ -82,7 +82,7 @@ func newBlockingRig(t *testing.T, state store.TurnBlocking) blockingRig {
 	return blockingRig{m: m, clock: clock, ops: applier}
 }
 
-// blockingSession is a session of a rig: a step when its live session is a step, else a Director's. Its process has no output,
+// blockingSession is a session of a rig: a step when its live session is a step, else a conversation. Its process has no output,
 // so the test records its lines itself (see feed).
 type blockingSession struct {
 	live *liveSession
@@ -259,7 +259,7 @@ func blockingSessionKinds() []struct {
 	return []struct {
 		name string
 		step bool
-	}{{"director", false}, {"step", true}}
+	}{{"conversation", false}, {"step", true}}
 }
 
 func TestTurnBlockingLongestCallBlocksTheTurn(t *testing.T) {

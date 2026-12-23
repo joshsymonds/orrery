@@ -96,7 +96,7 @@ func applySessionEvents(t *testing.T, st *store.Store, at time.Time) {
 // so a period or a ticker in Run fires as the clock advances three hours.
 func TestHousekeepWakeSessionTitlesReadNothingWithoutAWrite(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: sessionTestID, Dir: sessionTestDir, State: "idle"},
 		store.EnginePrompt{ID: sessionTestID, Text: "Synthetic first prompt."},
@@ -145,7 +145,7 @@ func TestHousekeepWakeSessionTitlesReadNothingWithoutAWrite(t *testing.T) {
 // its turn end, so no session is due.
 func TestHousekeepWakeSessionHeadlinesReadNothingWithoutAWrite(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	applySessionEvents(t, st, time.Unix(sessionTestStamp, 0))
 	if err := st.SetSessionHeadline(
 		t.Context(), sessionTestID, "Synthetic headline.", "", time.Unix(sessionTestStamp+60, 0),
@@ -190,7 +190,7 @@ func TestHousekeepWakeSessionHeadlinesReadNothingWithoutAWrite(t *testing.T) {
 // the start pass made the only full read.
 func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	counted := &housekeepTitleStore{Store: st}
 	haiku := &housekeepHaiku{reply: json.RawMessage(`{"title":"Housekeep title."}`)}
 	passes := make(chan struct{}, 16)
@@ -223,7 +223,7 @@ func TestHousekeepWakeSessionTitlesTitleTheFirstPrompt(t *testing.T) {
 // window.
 func TestHousekeepWakeSessionHeadlinesHeadlineTheEndedTurn(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	counted := &housekeepHeadlineStore{Store: st}
 	haiku := &housekeepHaiku{reply: json.RawMessage(`{"headline":"Housekeep headline."}`)}
 	passes := make(chan struct{}, 16)
@@ -330,7 +330,7 @@ func TestHousekeepDeadlineFailedHeadlineCalledAgainWhenItsHoldEnds(t *testing.T)
 // once, with no second call, and that write arms no further retry.
 func TestHousekeepDeadlineRefusedTitleStoredWhenRetryFires(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	applySessionEvents(t, st, time.Unix(sessionTestStamp, 0))
 	counted := &housekeepTitleStore{Store: st, housekeepCounts: housekeepCounts{refuseFirst: true}}
 	haiku := &housekeepHaiku{reply: json.RawMessage(`{"title":"Housekeep title."}`)}
@@ -379,7 +379,7 @@ func TestHousekeepDeadlineRefusedTitleStoredWhenRetryFires(t *testing.T) {
 // is kept, and that the retry reads it again: the failed read makes no call, and the retry titles the session once.
 func TestHousekeepDeadlineFailedSessionReadIsReadAgainWhenRetryFires(t *testing.T) {
 	t.Parallel()
-	st := epicTestStore(t)
+	st, _ := openStore(t)
 	counted := &housekeepTitleStore{Store: st, failFirstIDRead: true}
 	haiku := &housekeepHaiku{reply: json.RawMessage(`{"title":"Housekeep title."}`)}
 	clock := &retryClock{armed: make(chan armedRetry, 8)}
@@ -414,3 +414,31 @@ func TestHousekeepDeadlineFailedSessionReadIsReadAgainWhenRetryFires(t *testing.
 		t.Fatalf("UntitledSession after the retry fires = %t, %v; want the title stored", untitled, err)
 	}
 }
+
+// housekeepCounts counts the reads and writes a counting store is asked for. Its first write refuses when refuseFirst
+// is set.
+type housekeepCounts struct {
+	fullReads   atomic.Int32
+	writes      atomic.Int32
+	refuseFirst bool
+}
+
+// refuses counts a write and reports whether the store refuses it: the first one does when refuseFirst is set.
+func (c *housekeepCounts) refuses() bool {
+	return c.writes.Add(1) == 1 && c.refuseFirst
+}
+
+// housekeepHaiku is the haikuCaller of the housekeeping tests. It counts its calls and answers each with reply.
+type housekeepHaiku struct {
+	reply json.RawMessage
+	calls atomic.Int32
+}
+
+// Call counts the call and answers with the reply.
+func (h *housekeepHaiku) Call(context.Context, string, string) (json.RawMessage, error) {
+	h.calls.Add(1)
+	return h.reply, nil
+}
+
+// errHousekeepRefusal is the error a refused write returns, as a busy store's write does.
+var errHousekeepRefusal = errors.New("begin store write: database is locked (5) (SQLITE_BUSY)")

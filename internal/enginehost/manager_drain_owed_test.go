@@ -11,7 +11,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestDrainOwesSaySentBeforeStoredTurnEndWhileOldHolderHolds sends a Say while a JUDGEHOLDS turn runs, then releases that
+// TestDrainOwesSaySentBeforeStoredTurnEndWhileOldHolderHolds sends a Say while a READDONE turn runs, then releases that
 // turn. The Say is written at once, so it is sent and stored before the turn ends, and the turn reads none of it, so the
 // turn's end leaves it unanswered and claude runs it as the turn after. Its trigger holds before it opens its turn, so the
 // Say is still owed when the holder is re-adopted one version older. The session stays live, the reply and its turn end are
@@ -20,7 +20,7 @@ func TestDrainOwesSaySentBeforeStoredTurnEndWhileOldHolderHolds(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestDrainOwesSaySentBeforeStoredTurnEndWhileOldHolderHolds(t *testing.T) {
 	}
 }
 
-// TestDrainFollowsSaySentBeforeRestartWhileOldHolderRuns sends a Say while a JUDGEHOLDS turn runs, before the restart, and
+// TestDrainFollowsSaySentBeforeRestartWhileOldHolderRuns sends a Say while a READDONE turn runs, before the restart, and
 // re-adopts the holder one version older. The Say is written at once, and the turn reads none of it, so its end leaves the
 // Say unanswered: the old holder runs the Say's turn as the turn after, and only then has no live process after it, so the
 // holder stops. The next Say starts the session with --resume, and writes the earlier Say first.
@@ -95,7 +95,7 @@ func TestDrainFollowsSaySentBeforeRestartWhileOldHolderRuns(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -166,14 +166,14 @@ func TestDrainFollowsSaySentBeforeRestartWhileOldHolderRuns(t *testing.T) {
 	}
 }
 
-// TestDrainFoldsSaySentBeforeRestartIntoRunningTurn sends a Say while a JUDGEHOLDS turn runs, before the restart, and
+// TestDrainFoldsSaySentBeforeRestartIntoRunningTurn sends a Say while a READDONE turn runs, before the restart, and
 // re-adopts the holder one version older. The turn reads none of the Say, so it is not folded into the running turn: the
 // Say is written at once and claude runs it as the turn after. The holder stops only once that turn ends.
 func TestDrainFoldsSaySentBeforeRestartIntoRunningTurn(t *testing.T) {
 	t.Parallel()
 	rig := newCrashRig(t, nil, false)
 	dir := t.TempDir()
-	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "JUDGEHOLDS"})
+	id, err := rig.manager.Start(t.Context(), StartRequest{Dir: dir, Prompt: "READDONE"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

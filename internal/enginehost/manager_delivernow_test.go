@@ -106,7 +106,7 @@ func TestDeliverNowQuietCallerWaitsForOwnersSay(t *testing.T) {
 	if texts, err := m.OwnerInterrupt(t.Context(), id); err != nil || len(texts) != 0 {
 		t.Fatalf("OwnerInterrupt of an idle session = %q, %v, want no texts and no error", texts, err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, deliverNowSummary)
+	addEndedCallerStep(t, s, store.Caller{Session: id}, deliverNowSummary)
 	pass := stepEndPass(newStepEndSender(t, m, s), s)
 
 	pass.Pass(t.Context())
@@ -153,7 +153,7 @@ func TestDeliverNowStoppedCallerWaitsForOwnersSayToResume(t *testing.T) {
 	if err = m.Stop(t.Context(), id); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, deliverNowSummary)
+	addEndedCallerStep(t, s, store.Caller{Session: id}, deliverNowSummary)
 	pass := stepEndPass(newStepEndSender(t, m, s), s)
 
 	pass.Pass(t.Context())
@@ -208,7 +208,7 @@ func TestDeliverNowOpenQuestionWaitsForAnswer(t *testing.T) {
 		return h.State == string(protocol.StateWaiting)
 	})
 	requestID := requestIDOf(t, history)
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, deliverNowSummary)
+	addEndedCallerStep(t, s, store.Caller{Session: id}, deliverNowSummary)
 	pass := stepEndPass(newStepEndSender(t, m, s), s)
 
 	pass.Pass(t.Context())
@@ -257,7 +257,7 @@ func TestDeliverNowEscapeCancelledStepEndPendingWaitsSpeakThenWrittenOnceAfterSa
 	waitHistory(t, engineOf(m), path, id, "the hanging turn running", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake hanging 1") && h.State == string(protocol.StateWorking)
 	})
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, deliverNowSummary)
+	addEndedCallerStep(t, s, store.Caller{Session: id}, deliverNowSummary)
 	pass := stepEndPass(newStepEndSender(t, m, s), s)
 
 	pass.Pass(t.Context())
@@ -343,7 +343,7 @@ func TestDeliverNowUnstartedStepEndAtProcessEndUnmarkedThenWrittenOnceOnResume(t
 	waitHistory(t, engineOf(m), path, id, "the first block", func(h store.EngineHistory) bool {
 		return hasBlock(t, h, "fake diequeued 1")
 	})
-	addEndedCallerStep(t, s, store.EpicCaller{Session: id}, deliverNowSummary)
+	addEndedCallerStep(t, s, store.Caller{Session: id}, deliverNowSummary)
 	pass := stepEndPass(newStepEndSender(t, m, s), s)
 
 	pass.Pass(t.Context())
