@@ -48,6 +48,16 @@ func (s *Store) OpenDeliveries(ctx context.Context) ([]DeliveryRecord, error) {
 	return records, nil
 }
 
+// OpenDeliveryIDs returns the id of every record that is not closed, in order. It never reads Data, so its cost does
+// not grow with the Designs' histories.
+func (s *Store) OpenDeliveryIDs(ctx context.Context) ([]string, error) {
+	ids, err := sqlcgen.New(s.read).ListOpenDeliveryIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list open delivery ids: %w", err)
+	}
+	return ids, nil
+}
+
 // SaveDelivery stores record as version record.Version of its Design, in one transaction. Version 1 inserts the
 // record, and version n replaces version n-1. Any other stored version, an insert over an existing record, and a save
 // that reopens a closed record are refused with an error that matches ErrDeliveryConflict, and store nothing. A closed

@@ -77,6 +77,33 @@ func (q *Queries) ListOpenDeliveries(ctx context.Context) ([]Delivery, error) {
 	return items, nil
 }
 
+const listOpenDeliveryIDs = `-- name: ListOpenDeliveryIDs :many
+SELECT id FROM deliveries WHERE NOT closed ORDER BY id
+`
+
+func (q *Queries) ListOpenDeliveryIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenDeliveryIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const replaceDelivery = `-- name: ReplaceDelivery :execrows
 
 UPDATE deliveries

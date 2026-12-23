@@ -4,6 +4,9 @@ SELECT id, version, data, closed FROM deliveries WHERE id = $1;
 -- name: ListOpenDeliveries :many
 SELECT id, version, data, closed FROM deliveries WHERE NOT closed ORDER BY id;
 
+-- name: ListOpenDeliveryIDs :many
+SELECT id FROM deliveries WHERE NOT closed ORDER BY id;
+
 -- name: InsertDelivery :execrows
 INSERT INTO deliveries (id, version, data, closed)
 VALUES (sqlc.arg(id), 1, sqlc.arg(data), sqlc.arg(closed))
