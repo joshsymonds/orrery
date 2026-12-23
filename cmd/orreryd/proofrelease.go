@@ -124,6 +124,11 @@ func (r *releaseReview) judge(
 			return nil, fmt.Errorf("observations changed during release review: %w", proof.ErrStale)
 		}
 	}
+	for _, verdict := range verdicts {
+		if verdict.Correction != nil {
+			return nil, verdict.Correction
+		}
+	}
 	return verdicts, nil
 }
 
@@ -377,6 +382,8 @@ func (r *releaseReview) brief(ctx context.Context, spec proof.ActivationSpec) (e
 		return fmt.Sprintf("%s v%d plan %d", a.Contract, a.Version, a.Plan)
 	}
 	brief = enginehost.ReleaseBrief{
+		Commissioned: attempt.Epic.DirectAssignment() && len(attempt.Epic.Tasks) == 1 && len(attempt.Epic.Turns) == 0 &&
+			spec.Candidate == attempt.Epic.StoredBase && now.selected.Next == 1,
 		Design:        spec.Design,
 		Contract:      now.delivery.GetContract(),
 		Original:      revision(spec.Original),

@@ -28,10 +28,23 @@ type ReleaseClaim struct {
 // ReleaseVerdict is the host-bound answer for one ReleaseClaim. Decision is the applicability decision. Verdicts is
 // set only when the observation applies. Err refuses this claim alone and grants it nothing.
 type ReleaseVerdict struct {
-	Decision *proof.Record
-	Verdicts *v1.ProofRecord_Verdicts
-	Err      error
+	Correction *CandidateCorrection
+	Decision   *proof.Record
+	Verdicts   *v1.ProofRecord_Verdicts
+	Err        error
 }
+
+// CandidateCorrection carries a blocking reviewer's decision to return the
+// integrated candidate. It is actionable only after rechecking live authority.
+type CandidateCorrection struct {
+	Change, Candidate, Step, Findings string
+}
+
+func (c *CandidateCorrection) Error() string {
+	return fmt.Sprintf("review %s returned candidate %s for correction: %s", c.Step, c.Candidate, c.Findings)
+}
+
+func (c *CandidateCorrection) Unwrap() error { return proof.ErrInvalid }
 
 // ReleaseJudge reviews the integrated release candidate and judges every claim it is given in one read-only
 // verifier step. The production controller installs one on the ProofCoordinator. When installed it is the only
@@ -108,6 +121,7 @@ func PriorReleaseReview(step store.StepRow, checks ...store.NodeCheck) (ReleaseP
 // earlier reviews found, the Change's own approach and skips, and the retained evidence follow. The reviewer reads
 // anything else through its tools. An absent optional part is omitted, along with its instruction.
 type ReleaseBrief struct {
+	Commissioned  bool                 `json:"commissioned,omitempty"`
 	Design        string               `json:"design"`
 	Contract      string               `json:"contract"`
 	Original      string               `json:"original"`
@@ -207,7 +221,7 @@ func (m ProofModel) ReviewRelease(
 	if start.Prompt, err = releasePrompt(role, brief, claims); err != nil {
 		return nil, err
 	}
-	if start.Schema, err = releaseSchema(brief.Duties, len(brief.Comparisons) > 0, len(prior) > 0); err != nil {
+	if start.Schema, err = releaseSchema(brief.Duties, len(brief.Comparisons) > 0, len(prior) > 0, brief.Commissioned); err != nil {
 		return nil, err
 	}
 	id, err := m.Steps.Start(ctx, start)
@@ -221,6 +235,9 @@ func (m ProofModel) ReviewRelease(
 	var answer releaseAnswer
 	if err = json.Unmarshal([]byte(result), &answer); err != nil {
 		return nil, fmt.Errorf("release review step %s returned no review: %w: %w", id, err, proof.ErrInvalid)
+	}
+	if answer.ReturnToEngineer && (!brief.Commissioned || !slices.ContainsFunc(answer.Challenges, func(c releaseChallenge) bool { return c.Blocking })) {
+		return nil, fmt.Errorf("release review step %s needs an Engineer and a blocking finding to request correction: %w", id, proof.ErrInvalid)
 	}
 	if defect := answer.incomplete(len(claims), brief.Duties); defect != "" {
 		return nil, fmt.Errorf("release review step %s is incomplete: %s: %w", id, defect, proof.ErrInvalid)
@@ -240,6 +257,23 @@ func (m ProofModel) ReviewRelease(
 	out := make([]ReleaseVerdict, len(claims))
 	for i, c := range claims {
 		out[i] = answer.verdict(id, summary, doubts, i+1, c)
+	}
+	if answer.ReturnToEngineer {
+		var findings []string
+		for _, ch := range answer.Challenges {
+			if ch.Blocking {
+				findings = append(findings, fmt.Sprintf("%s: %s — %s", ch.Duty, ch.Challenge, ch.Finding))
+			}
+		}
+		request := &CandidateCorrection{Change: brief.Change, Candidate: brief.Candidate, Step: id, Findings: strings.Join(findings, "\n")}
+		for i := range out {
+			if out[i].Err != nil {
+				return nil, out[i].Err
+			}
+			if answer.blocks(i + 1) {
+				out[i].Correction = request
+			}
+		}
 	}
 	return out, nil
 }
@@ -313,6 +347,11 @@ func releasePrompt(role *proof.RoleContext, brief ReleaseBrief, claims []Release
 		releaseInstruction,
 		assessInstruction,
 	)
+	if brief.Commissioned {
+		b.WriteString("Owner decision 0015 (2026-12-22): one responsible Engineer owns corrections. " +
+			"For a concrete defect in this candidate set returnToEngineer to true and name the blocking challenge, " +
+			"evidence and affected claims. Send unresolved authority or missing review evidence through the ordinary refusal.\n")
+	}
 	if len(brief.PriorReviews) > 0 {
 		b.WriteString(releasePriorInstruction + "\n")
 	}
@@ -377,7 +416,7 @@ func schemaObjectFields(properties map[string]any) map[string]any {
 	}
 }
 
-func releaseSchema(duties []ReleaseDuty, compared, corrected bool) (string, error) {
+func releaseSchema(duties []ReleaseDuty, compared, corrected, commissioned bool) (string, error) {
 	const itemsKey = "items"
 	text := map[string]string{nodeType: schemaString}
 	names := make([]string, 0, len(duties))
@@ -406,7 +445,12 @@ func releaseSchema(duties []ReleaseDuty, compared, corrected bool) (string, erro
 			"resolved": map[string]string{nodeType: schemaBoolean},
 		})
 	}
-	data, err := json.Marshal(schemaObjectFields(fields))
+	schema := schemaObjectFields(fields)
+	if commissioned {
+		// Omission leaves a refusal with the normal recovery process.
+		fields["returnToEngineer"] = map[string]string{nodeType: schemaBoolean}
+	}
+	data, err := json.Marshal(schema)
 	if err != nil {
 		return "", fmt.Errorf("release review schema: %w", err)
 	}
@@ -459,12 +503,13 @@ func (got releaseClaimAnswer) unresolved() string {
 }
 
 type releaseAnswer struct {
-	Status        string                    `json:"status"`
-	Reason        string                    `json:"reason"`
-	Challenges    []releaseChallenge        `json:"challenges"`
-	Claims        []releaseClaimAnswer      `json:"claims"`
-	Comparisons   []releaseComparisonAnswer `json:"comparisons"`
-	PriorFindings []releasePriorAnswer      `json:"priorFindings"`
+	ReturnToEngineer bool                      `json:"returnToEngineer"`
+	Status           string                    `json:"status"`
+	Reason           string                    `json:"reason"`
+	Challenges       []releaseChallenge        `json:"challenges"`
+	Claims           []releaseClaimAnswer      `json:"claims"`
+	Comparisons      []releaseComparisonAnswer `json:"comparisons"`
+	PriorFindings    []releasePriorAnswer      `json:"priorFindings"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }

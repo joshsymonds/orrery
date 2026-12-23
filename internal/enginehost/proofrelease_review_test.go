@@ -631,3 +631,34 @@ func TestReleaseReviewCitesSpecialistOnEveryClaim(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseReviewEngineerHandoff(t *testing.T) {
+	t.Parallel()
+	for _, blocked := range []bool{false, true} {
+		answer := editRelease(t, func(a map[string]any) {
+			a["returnToEngineer"] = true
+			if blocked {
+				ch := challengeAnswer(a, 2)
+				ch["blocking"], ch["claims"], ch["finding"] = true, []int{2}, "Wrong greeting."
+				claimAnswer(a, 1)["reviewUncertainties"] = []string{"Wrong greeting."}
+			}
+		})
+		f := newReleaseFixture(answer)
+		f.brief.Commissioned = true
+		verdicts, err := f.review(t)
+		if err == nil && !blocked {
+			t.Fatal("a clean approval requested engineering work")
+		}
+		if blocked {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verdicts[0].Correction != nil || verdicts[1].Correction == nil || verdicts[1].Correction.Candidate != "tip" || verdicts[1].Correction.Step == "" || !strings.Contains(verdicts[1].Correction.Findings, "Wrong greeting.") {
+				t.Fatal("handoff missing or attached to wrong claim")
+			}
+			if err = validateReturn(f.probe.starts[0].Schema, json.RawMessage(answer)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
