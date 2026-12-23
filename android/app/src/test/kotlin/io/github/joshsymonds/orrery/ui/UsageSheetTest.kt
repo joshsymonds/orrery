@@ -70,7 +70,7 @@ private const val SESSION_LIST_NANO = 3_770_000_000L
 /** sessionTotals: four totals over 420 requests, billed $2.79, with every kind's cost known. */
 private val SESSION_TOTALS = listOf(
     totalOf(
-        model = "sonnet-5-5", agent = "task-reviewer", requests = 30L,
+        model = "sonnet-5-5", agent = "code-reviewer", requests = 30L,
         inputTokens = 100_000L, outputTokens = 10_000L, cacheReadTokens = 4_000_000L, cacheWriteTokens = 100_000L,
         billed = 200_000_000L, list = 220_000_000L,
         listInput = 30_000_000L, listOutput = 30_000_000L, listCacheRead = 100_000_000L, listCacheWrite = 60_000_000L,
@@ -88,7 +88,7 @@ private val SESSION_TOTALS = listOf(
         listInput = 90_000_000L, listOutput = 60_000_000L, listCacheRead = 100_000_000L, listCacheWrite = 60_000_000L,
     ),
     totalOf(
-        model = "opus-5-5", agent = "steelman", requests = 60L,
+        model = "opus-5-5", agent = "explorer", requests = 60L,
         inputTokens = 200_000L, outputTokens = 40_000L, cacheReadTokens = 6_000_000L, cacheWriteTokens = 400_000L,
         billed = 410_000_000L, list = 570_000_000L,
         listInput = 60_000_000L, listOutput = 120_000_000L, listCacheRead = 150_000_000L, listCacheWrite = 240_000_000L,
@@ -344,10 +344,10 @@ class UsageSheetTest {
             composeRule.onNodeWithTag("usage-kind:cache read").assertTextEquals("cache read", "44M", "\$1.10")
             composeRule.onNodeWithTag("usage-kind:output").assertTextEquals("output", "220k", "\$0.66")
             composeRule.onNodeWithTag("usage-row:0").assertTextEquals("opus-5-5 main", "billed \$1.90", "\$2.67")
-            composeRule.onNodeWithTag("usage-row:1").assertTextEquals("opus-5-5 steelman", "billed \$0.41", "\$0.57")
+            composeRule.onNodeWithTag("usage-row:1").assertTextEquals("opus-5-5 explorer", "billed \$0.41", "\$0.57")
             composeRule.onNodeWithTag("usage-row:2").assertTextEquals("haiku-5-5 Explore", "billed \$0.28", "\$0.31")
             composeRule.onNodeWithTag("usage-row:3")
-                .assertTextEquals("sonnet-5-5 task-reviewer", "billed \$0.20", "\$0.22")
+                .assertTextEquals("sonnet-5-5 code-reviewer", "billed \$0.20", "\$0.22")
             assertShare(0, 70.82)
             assertShare(1, 15.12)
             assertShare(2, 8.22)

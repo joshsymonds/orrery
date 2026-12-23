@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -46,6 +47,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationRespo
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
+import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -353,6 +355,18 @@ class DockStateTest {
             composeRule.onAllNodesWithText("interrupted by you").assertCountEquals(1)
             dockState(hasAnyDescendant(hasText("interrupted by you"))).assertIsDisplayed()
             composeRule.onAllNodesWithText("Interrupted").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun dockControlsDrawTwentyFourHigh() {
+        FakeOrreryServer().use { server ->
+            serveStream(server, streamOf(delta(seq = 1L, state = stateOf("working"))))
+            setSession(server)
+
+            composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))
+            composeRule.onNodeWithTag(DOCK_INTERRUPT).assertHeightIsEqualTo(OrreryTokens.Space.twentyFour)
+            composeRule.onNodeWithTag(DOCK_MORE).assertHeightIsEqualTo(OrreryTokens.Space.twentyFour)
         }
     }
 

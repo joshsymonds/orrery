@@ -41,7 +41,7 @@ internal data class QuotaWindow(
     val limited: Boolean?,
 )
 
-/** Actions come only from the accounts context, keyed by stored id, never from quota evidence. */
+/** Actions come only from the accounts context, keyed by stored id, never from quota readings. */
 internal typealias QuotaCapabilities = Map<String, List<String>>
 
 internal data class QuotaRow(

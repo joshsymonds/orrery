@@ -89,7 +89,7 @@ internal object SnapshotQuotaViews : UsageQuotaViews {
                     StoredControl(id, quotaRowTag("sheet", row.identity), eligibleUse, stored?.defaultAccount, onUse)
                 }
             }
-            // A withdrawal removes quota evidence, not the stored account or its controls.
+            // A withdrawal removes quota readings, not the stored account or its controls.
             val others = stored?.accounts.orEmpty().filterNot { it.id in links.values }
             if (others.isNotEmpty()) {
                 Column(Modifier.padding(horizontal = OrreryTokens.Space.sixteen)) {
