@@ -30,7 +30,7 @@ function countOf(root: ParentNode, selector: string): number {
 test("‹ is a button labelled back that calls onBack once, and calls no crumb", async () => {
   let backs = 0;
   let goes = 0;
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => (goes += 1) }, { label: "rota-export" }];
+  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => (goes += 1) }, { label: "Rota export" }];
   await withRow(
     <TitleRow
       crumbs={crumbs}
@@ -55,8 +55,8 @@ test("each crumb but the last calls its own onGo, and the last crumb calls nothi
   let backs = 0;
   const crumbs: Crumb[] = [
     { label: "orrery", onGo: () => went.push("orrery") },
-    { label: "rota-export", onGo: () => went.push("rota-export") },
-    { label: "contract", onGo: () => went.push("contract") },
+    { label: "Rota export", onGo: () => went.push("Rota export") },
+    { label: "Usage", onGo: () => went.push("Usage") },
   ];
   await withRow(
     <TitleRow
@@ -71,16 +71,16 @@ test("each crumb but the last calls its own onGo, and the last crumb calls nothi
       buttons[0]?.click();
       assert.deepEqual(went, ["orrery"]);
       buttons[1]?.click();
-      assert.deepEqual(went, ["orrery", "rota-export"]);
+      assert.deepEqual(went, ["orrery", "Rota export"]);
       assert.equal(backs, 0);
     },
   );
 });
 
 test("the last crumb is the page: a span marked aria-current page, not a button", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
+  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
-    assert.equal(textOf(container, ".crumbs .here"), "contract");
+    assert.equal(textOf(container, ".crumbs .here"), "Usage");
     assert.equal(container.querySelector(".crumbs .here")?.tagName ?? null, "SPAN");
     assert.equal(container.querySelector(".crumbs .here")?.getAttribute("aria-current") ?? null, "page");
     assert.equal(countOf(container, ".crumbs button.crumb"), 1);
@@ -88,28 +88,28 @@ test("the last crumb is the page: a span marked aria-current page, not a button"
 });
 
 test("a crumb with no handler is a plain label, and a crumb with one is a button", async () => {
-  const crumbs: Crumb[] = [{ label: "first › builder" }, { label: "rota-export", onGo: () => {} }, { label: "s1" }];
+  const crumbs: Crumb[] = [{ label: "first › builder" }, { label: "Rota export", onGo: () => {} }, { label: "s1" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
     assert.equal(textOf(container, ".crumbs span.crumb:not(.here)"), "first › builder");
     assert.equal(countOf(container, ".crumbs button.crumb"), 1);
-    assert.equal(textOf(container, ".crumbs button.crumb"), "rota-export");
+    assert.equal(textOf(container, ".crumbs button.crumb"), "Rota export");
   });
 });
 
 test("the crumbs read as one line, a › between each", async () => {
   const crumbs: Crumb[] = [
     { label: "orrery", onGo: () => {} },
-    { label: "rota-export", onGo: () => {} },
-    { label: "contract" },
+    { label: "Rota export", onGo: () => {} },
+    { label: "Usage" },
   ];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
-    assert.equal(textOf(container, ".crumbs")?.replace(/\s+/g, " ").trim(), "orrery › rota-export › contract");
+    assert.equal(textOf(container, ".crumbs")?.replace(/\s+/g, " ").trim(), "orrery › Rota export › Usage");
     assert.equal(countOf(container, ".crumbs .sep"), 2);
     assert.equal(textOf(container, ".crumbs .sep"), "›");
   });
 });
 
-test("the row draws no Orrery mark and no count: the crumbs open on the first crumb, as round 6's title row does", async () => {
+test("the row draws no Orrery mark and no count: the crumbs open on the first crumb", async () => {
   const crumbs: Crumb[] = [{ label: "tidepool", place: true }, { label: "Tide table cache warm-up" }];
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
     assert.equal(countOf(container, ".mark-crumb, .mark, .needs, svg"), 0);
@@ -124,31 +124,26 @@ test("the page crumb carries its whole text as its title, so a title cut short r
   });
 });
 
-test("state and blocker show when they are given", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
-  await withRow(
-    <TitleRow crumbs={crumbs} onBack={() => {}} state="running" blocker="waiting on rota-export · 4m" />,
-    (container) => {
-      assert.equal(textOf(container, ".state"), "running");
-      assert.equal(textOf(container, ".blocker"), "waiting on rota-export · 4m");
-    },
-  );
+test("the state shows when it is given, with its glyph before it when one is", async () => {
+  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="running" glyph="working" />, (container) => {
+    assert.equal(textOf(container, ".state"), "running");
+    assert.equal(container.querySelector(".state")?.previousElementSibling?.getAttribute("data-state") ?? null, "working");
+  });
 });
 
-test("state and blocker show nothing when they are empty or not given", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
-  await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="" blocker="" />, (container) => {
+test("the state shows nothing when it is empty or not given", async () => {
+  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
+  await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="" />, (container) => {
     assert.equal(container.querySelector(".state") !== null, false);
-    assert.equal(container.querySelector(".blocker") !== null, false);
   });
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} />, (container) => {
     assert.equal(container.querySelector(".state") !== null, false);
-    assert.equal(container.querySelector(".blocker") !== null, false);
   });
 });
 
 test("children show inside .acts", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
+  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
   await withRow(
     <TitleRow crumbs={crumbs} onBack={() => {}}>
       <button type="button" class="pause">
@@ -168,9 +163,9 @@ test("children show inside .acts", async () => {
 });
 
 test("the row holds its parts in order on its first line, under a header, and the strip on a line of its own", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
+  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "Usage" }];
   await withRow(
-    <TitleRow crumbs={crumbs} onBack={() => {}} state="running" blocker="waiting" strip={<div class="pane-strip" />}>
+    <TitleRow crumbs={crumbs} onBack={() => {}} state="running" strip={<div class="pane-strip" />}>
       <button type="button">Pause</button>
     </TitleRow>,
     (container) => {
@@ -182,24 +177,20 @@ test("the row holds its parts in order on its first line, under a header, and th
       );
       assert.deepEqual(
         [...(header?.querySelector(".line1")?.children ?? [])].map((child) => child.className),
-        ["back", "crumbs", "state", "blocker", "acts"],
+        ["back", "crumbs", "state", "acts"],
       );
     },
   );
 });
 
-test("markup in a label, state, or blocker shows as text, not as elements", async () => {
-  const crumbs: Crumb[] = [{ label: "<b>orrery</b>", onGo: () => {} }, { label: "<i>contract</i>" }];
-  await withRow(
-    <TitleRow crumbs={crumbs} onBack={() => {}} state="<u>running</u>" blocker="<em>waiting</em>" />,
-    (container) => {
-      assert.equal(textOf(container, ".crumb"), "<b>orrery</b>");
-      assert.equal(textOf(container, ".here"), "<i>contract</i>");
-      assert.equal(textOf(container, ".state"), "<u>running</u>");
-      assert.equal(textOf(container, ".blocker"), "<em>waiting</em>");
-      assert.equal(countOf(container, "b, i, u, em"), 0);
-    },
-  );
+test("markup in a label or a state shows as text, not as elements", async () => {
+  const crumbs: Crumb[] = [{ label: "<b>orrery</b>", onGo: () => {} }, { label: "<i>usage</i>" }];
+  await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="<u>running</u>" />, (container) => {
+    assert.equal(textOf(container, ".crumb"), "<b>orrery</b>");
+    assert.equal(textOf(container, ".here"), "<i>usage</i>");
+    assert.equal(textOf(container, ".state"), "<u>running</u>");
+    assert.equal(countOf(container, "b, i, u"), 0);
+  });
 });
 
 test("HeadTitle: a place crumb draws with class crumb place and the inbox's project-name class, and the page crumb does not", async () => {
@@ -233,32 +224,5 @@ test("HeadTitle: no note, or an empty one, draws no page-note", async () => {
   });
   await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} note="" />, (container) => {
     assert.equal(countOf(container, "p.page-note"), 0);
-  });
-});
-
-test("EpicWords: a state pill with stateTone quiet carries t-quiet and its word", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
-  await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="building" stateTone="quiet" />, (container) => {
-    assert.equal(container.querySelector(".state")?.className ?? null, "state t-quiet");
-    assert.equal(textOf(container, ".state"), "building");
-  });
-});
-
-test("EpicWords: a blocker pill with blockerTone attention carries t-attention and its words", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
-  await withRow(
-    <TitleRow crumbs={crumbs} onBack={() => {}} blocker="asks you what to do" blockerTone="attention" />,
-    (container) => {
-      assert.equal(container.querySelector(".blocker")?.className ?? null, "blocker t-attention");
-      assert.equal(textOf(container, ".blocker"), "asks you what to do");
-    },
-  );
-});
-
-test("EpicWords: with no tone the state and blocker pills carry only their own class", async () => {
-  const crumbs: Crumb[] = [{ label: "orrery", onGo: () => {} }, { label: "contract" }];
-  await withRow(<TitleRow crumbs={crumbs} onBack={() => {}} state="running" blocker="waiting" />, (container) => {
-    assert.equal(container.querySelector(".state")?.className ?? null, "state");
-    assert.equal(container.querySelector(".blocker")?.className ?? null, "blocker");
   });
 });

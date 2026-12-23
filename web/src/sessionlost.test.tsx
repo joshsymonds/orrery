@@ -30,7 +30,6 @@ function lostFacts(over: Partial<DockFacts> = {}): DockFacts {
     interruptedAt: 0,
     putOff: false,
     archived: false,
-    step: null,
     ...over,
   };
 }
@@ -99,7 +98,7 @@ test("SessionLost: a session notice whose state is lost leads with a lost glyph 
     state: "lost",
     title: "orrery · widgets",
   };
-  assert.deepEqual(noticeHead(fields, [], []), {
+  assert.deepEqual(noticeHead(fields, []), {
     lead: { kind: "glyph", state: "lost" },
     dir: "orrery",
     what: "lost its process",
@@ -111,12 +110,12 @@ test("SessionLost: a lost session's notice keeps its own title as its words when
   const fields: NoticeFields = {
     key: create(NoticeKeySchema, { session: "sess-7" }),
     state: "lost",
-    title: "The Director lost its process",
+    title: "The night watch lost its process",
   };
-  assert.deepEqual(noticeHead(fields, [], []), {
+  assert.deepEqual(noticeHead(fields, []), {
     lead: { kind: "glyph", state: "lost" },
     dir: "",
-    what: "The Director lost its process",
+    what: "The night watch lost its process",
     tone: "",
   });
 });

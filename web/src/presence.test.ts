@@ -252,20 +252,11 @@ test("viewingOf maps a pane row to viewingPane with its pane id", () => {
   assert.deepEqual(viewingOf({ kind: "pane", id: "%3" }), { case: "viewingPane", value: "%3" });
 });
 
-test("viewingOf maps a session row and a step to viewingSession with the session id", () => {
+test("viewingOf maps a session row to viewingSession with the session id", () => {
   assert.deepEqual(viewingOf({ kind: "session", id: "sess-1" }), { case: "viewingSession", value: "sess-1" });
-  assert.deepEqual(
-    viewingOf({ kind: "step", id: "sess-2" }),
-    { case: "viewingSession", value: "sess-2" },
-    "a step's id is its session's",
-  );
 });
-
-test("viewingOf maps an epic entry to viewingEpic with the epic id", () => {
-  assert.deepEqual(viewingOf({ kind: "epic", id: "widgets/quiet" }), { case: "viewingEpic", value: "widgets/quiet" });
-});
-
-test("viewingOf maps no entry to no viewing key", () => {
+~
+test("viewingOf maps no row to no viewing key", () => {
   assert.equal(viewingOf(undefined).case, undefined);
   assert.equal(viewingOf(null).case, undefined);
 });
@@ -308,7 +299,7 @@ test("viewing: the window-end send carries no viewing key when the page is unfoc
   const page = fakeWindow();
   const requests: PresenceReportRequest[] = [];
   const view = viewState();
-  view.set({ case: "viewingEpic", value: "widgets/quiet" });
+  view.set({ case: "viewingSession", value: "sess-1" });
   watchPresence(page.seenWindow, (request) => requests.push(request), timers.clock, view.get);
 
   page.doc.emit("keydown");
@@ -326,7 +317,7 @@ test("viewing: the window-end send carries the key when the page is focused at i
   const page = fakeWindow();
   const requests: PresenceReportRequest[] = [];
   const view = viewState();
-  view.set({ case: "viewingEpic", value: "widgets/quiet" });
+  view.set({ case: "viewingSession", value: "sess-1" });
   watchPresence(page.seenWindow, (request) => requests.push(request), timers.clock, view.get);
 
   page.doc.emit("keydown");
@@ -334,7 +325,7 @@ test("viewing: the window-end send carries the key when the page is focused at i
   page.doc.emit("keydown");
   timers.advance(20_000);
   assert.equal(requests.length, 2);
-  assert.deepEqual(requests[1].viewing, { case: "viewingEpic", value: "widgets/quiet" });
+  assert.deepEqual(requests[1].viewing, { case: "viewingSession", value: "sess-1" });
 });
 
 test("viewing: nothing is sent while hidden, whatever the view", () => {

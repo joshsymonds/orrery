@@ -6,11 +6,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import type { Clients } from "./actions";
-import type { EpicCalls } from "./card";
 import { createClients, createTransport } from "./client";
 import type { Conversation } from "./conversation";
-import { noEpics, type StepItem } from "./epics";
-import { EpicStepSchema } from "./gen/orrery/v1/epics_pb";
 import {
   ConversationItemSchema,
   ConversationStateSchema,
@@ -27,17 +24,6 @@ function neverFetch(): Promise<Response> {
 }
 
 const clients: Clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch: neverFetch }));
-
-// The epic calls are fakes that do nothing: a column draws without calling them.
-const epicCalls: EpicCalls = {
-  get: () => new Promise(() => {}),
-  answer: () => new Promise(() => {}),
-  openEpic: () => {},
-  openStep: () => {},
-  stepResult: () => new Promise(() => {}),
-  now: 0,
-  epics: noEpics,
-};
 
 // bareHead is a column's head with no strip and no note, and a More menu that does nothing.
 const bareHead: ColumnHead = {
@@ -89,26 +75,6 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// step is a running step of the cursor's epic, as the list holds it, with the epic's own step record.
-function step(): StepItem {
-  return {
-    kind: "step",
-    key: "step:s1",
-    id: "s1",
-    epic: "e1",
-    epicSlug: "orrery-web",
-    label: "builder · T4",
-    doing: "",
-    held: false,
-    agent: "builder",
-    started: 0,
-    round: 2,
-    pips: [],
-    reason: "",
-    step: create(EpicStepSchema, { id: "s1", task: "T4", agent: "builder", doing: "", held: false }),
-  };
-}
-
 // columnProps are the props of a column, with every callback a fake that does nothing.
 function columnProps(init: Pick<ReaderColumnProps, "column"> & Partial<ReaderColumnProps>): ReaderColumnProps {
   return {
@@ -118,7 +84,6 @@ function columnProps(init: Pick<ReaderColumnProps, "column"> & Partial<ReaderCol
     conversation: null,
     rows: [],
     interrupts: new Set(),
-    pageStrip: () => undefined,
     head: () => bareHead,
     narrow: false,
     hidden: false,
@@ -134,7 +99,6 @@ function columnProps(init: Pick<ReaderColumnProps, "column"> & Partial<ReaderCol
     reader: { current: null },
     older: { current: () => {} },
     sending: [],
-    epicCalls,
     addSending: () => {},
     retractSending: () => {},
     open: false,
@@ -228,7 +192,7 @@ test("AppSplit: the cursor column draws its row's reader, head, item and reply b
 });
 
 test("AppSplit: the pinned column draws the pinned reader section, with its reply box under pin-reply", async () => {
-  const pinnedRow = row({ key: "%7", label: "watching the epic", project: "/work/orrery", seen: 100 });
+  const pinnedRow = row({ key: "%7", label: "watching the build", project: "/work/orrery", seen: 100 });
   const transcript = conversation({ items: [item({ kind: "reply", time: 100n, text: "pinned transcript" })] });
   const props = columnProps({ column: "pinned", row: pinnedRow, conversation: transcript, rows: [pinnedRow] });
   await withColumn(props, (section) => {
@@ -244,31 +208,6 @@ test("AppSplit: the pinned column draws the pinned reader section, with its repl
     assert.ok(reply, "the reply box is drawn under the pin-reply class");
     assert.equal(reply.hasAttribute("hidden"), false, "the pinned row's reply box is visible");
     assertNone(section.querySelector(".send > .reply"), "the pinned column draws no cursor reply box");
-  });
-});
-
-test("AppSplit: a step in the cursor column draws its title-row crumbs and its step dock", async () => {
-  const cursorStep = step();
-  const props = columnProps({
-    column: "cursor",
-    step: cursorStep,
-    steps: [cursorStep],
-    stepInputs: { current: new Map() },
-  });
-  await withColumn(props, (section) => {
-    assert.equal(section.getAttribute("class"), "read");
-    assert.equal(section.getAttribute("aria-label"), "reader");
-    assert.equal(section.hasAttribute("hidden"), false, "a step shows the column");
-
-    const crumbs = [...section.querySelectorAll(".crumb")].map((crumb) => crumb.textContent);
-    assert.deepEqual(crumbs, ["orrery-web › builder · step · round 2", "builder · T4"]);
-
-    const box = section.querySelector(".send > .reply textarea");
-    assert.ok(box, "the step dock is drawn under the reply class");
-    assert.equal(
-      box.getAttribute("placeholder"),
-      "Nudge builder · T4. It interrupts the turn, then gives it your words",
-    );
   });
 });
 

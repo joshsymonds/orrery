@@ -145,7 +145,7 @@ test("RunningLinesWeb: a running agent's card lists its own tool lines, oldest f
     call("Grep", "top", "x2"),
   ];
   const [line] = activityOf(headless([task("t1", "agent", "Map the rota", 125, { subagentType: "Explore", toolUseId: "toolu-agent" })]));
-  const thing = runningThingOf(line, null, items);
+  const thing = runningThingOf(line, items);
   await withDom(<RunningCard thing={thing ?? assert.fail("no thing")} now={now} />, (container) => {
     const lines = all(container, '[aria-label="what it is doing"] .line');
     assert.deepEqual(
@@ -169,7 +169,7 @@ test("RunningLinesWeb: a running agent's card lists its own tool lines, oldest f
 test("RunningLinesWeb: a running agent with no tool calls yet says it is running for its clock", async (t: TestContext) => {
   mockTimers(t, ["setTimeout"]);
   const [line] = activityOf(headless([task("t1", "agent", "Map the rota", 125, { subagentType: "Explore", toolUseId: "toolu-agent" })]));
-  const thing = runningThingOf(line, null, [call("Agent", "Map every hold.", "toolu-agent")]);
+  const thing = runningThingOf(line, [call("Agent", "Map every hold.", "toolu-agent")]);
   await withDom(<RunningCard thing={thing ?? assert.fail("no thing")} now={now} />, (container) => {
     assert.deepEqual(toolLinesOf(container), []);
     const running = one(container, '[aria-label="what it is doing"] .line.running');
@@ -182,7 +182,7 @@ test("RunningLinesWeb: a running agent with no calls held shows its last report 
   const [line] = activityOf(
     headless([task("t1", "agent", "Map the rota", 125, { subagentType: "Explore", toolUseId: "toolu-agent", activity: "Grep keeperFor\\(" })]),
   );
-  const thing = runningThingOf(line, null, []);
+  const thing = runningThingOf(line, []);
   await withDom(<RunningCard thing={thing ?? assert.fail("no thing")} now={now} />, (container) => {
     const doing = one(container, '[aria-label="what it is doing"] .line');
     assert.equal(one(doing, "b").textContent, "Grep");

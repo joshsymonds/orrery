@@ -1,4 +1,4 @@
-// The stories of TitleRow: a breadcrumb with a state, a blocker, the commands a page holds, and a conversation's title
+// The stories of TitleRow: a breadcrumb with a state, the commands a page holds, and a conversation's title
 // row, drawn in its head: its project's name as the inbox draws it, then its title one step down the type scale, with no
 // Orrery icon or count (the inbox shows the icon, in its head or on its rail), a title too long for its line, and an error
 // note.
@@ -33,17 +33,9 @@ function ConvoCommands() {
 export const TitleRow: Stories = {
   "crumbs-and-state": () => (
     <titlerow.TitleRow
-      crumbs={[{ label: "Attention", onGo: ignore }, { label: "rota-export" }]}
-      onBack={ignore}
-      state="building"
-    />
-  ),
-  "blocker": () => (
-    <titlerow.TitleRow
-      crumbs={[{ label: "Attention", onGo: ignore }, { label: "rota-export", onGo: ignore }, { label: "T2 · implementing" }]}
+      crumbs={[{ label: "tidepool", onGo: ignore }, { label: "Tide table cache warm-up" }]}
       onBack={ignore}
       state="working"
-      blocker="waiting 4 min on halyard"
     />
   ),
   "inbox-hidden": () => (
@@ -60,12 +52,9 @@ export const TitleRow: Stories = {
     </div>
   ),
   "with-commands": () => (
-    <titlerow.TitleRow crumbs={[{ label: "rota-export" }]} onBack={ignore} state="building">
+    <titlerow.TitleRow crumbs={[{ label: "tidepool" }]} onBack={ignore}>
       <button type="button" class="act">
-        Talk
-      </button>
-      <button type="button" class="act">
-        Pause
+        New session here
       </button>
     </titlerow.TitleRow>
   ),

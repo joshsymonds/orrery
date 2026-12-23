@@ -12,8 +12,6 @@ import { createClients } from "./client";
 import { accountsServe, registry, type AccountsServe } from "./fixtures/accounts";
 import { sessionTotals, usageSpend } from "./fixtures/usage";
 import { AccountSchema } from "./gen/orrery/v1/accounts_pb";
-import { Contracts } from "./gen/orrery/v1/contracts_pb";
-import { Epics } from "./gen/orrery/v1/epics_pb";
 import { Inbox } from "./gen/orrery/v1/inbox_pb";
 import { Control, Host, Panes, Presence, Sessions } from "./gen/orrery/v1/orrery_pb";
 import { Usage, type UsageReadingsResponse, UsageReadingsResponseSchema } from "./gen/orrery/v1/usage_pb";
@@ -270,8 +268,6 @@ async function replay(t: TestContext, scenario: Scenario, layout: Layout) {
       listHeadless: () => ({ sessions: legacy ? [{ id: session, dir: "/work", label: "api", state: "working" }] : [] }),
       watchConversation: async function* (_, ctx) { await held(ctx.signal); },
     });
-    router.service(Epics, { list: () => ({}) });
-    router.service(Contracts, { list: () => ({}) });
     router.service(Host, { status: () => ({ host: "den" }) });
     router.service(Presence, { report: () => ({}) });
     router.service(Control, { seen: () => ({}) });

@@ -17,13 +17,10 @@ const panesPath = "/orrery.v1.Panes/List";
 const sessionsPath = "/orrery.v1.Sessions/List";
 const headlessPath = "/orrery.v1.Sessions/ListHeadless";
 const watchPath = "/orrery.v1.Events/Watch";
-const epicsListPath = "/orrery.v1.Epics/List";
-const epicsGetPath = "/orrery.v1.Epics/Get";
 const presencePath = "/orrery.v1.Presence/Report";
 const inboxListPath = "/orrery.v1.Inbox/List";
 const inboxTakePath = "/orrery.v1.Inbox/Take";
 const hostStatusPath = "/orrery.v1.Host/Status";
-const contractsListPath = "/orrery.v1.Contracts/List";
 const clientHeader = "X-Orrery-Client";
 const clientValue = "orrery web";
 const intervalMs = 5;
@@ -86,44 +83,12 @@ function headlessSession(id: string, base: string) {
   };
 }
 
-// proposedContract is a contract Contracts.List lists as proposed, written by the conversation whose id it names.
-function proposedContract(id: string, conversation: string) {
-  return { id, repository: "/work/api", title: `Contract ${id}`, care: "serious", state: "proposed", conversation };
-}
-
 // The host Host.Status answers with: the controller's entry, which holds one stat, as the server answers it. The strip names the
 // host, and a conversation's band draws the stat its entry holds.
 const hostBody = {
   host: "den",
   hosts: [{ name: "den", reachable: true, stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }] }],
 };
-
-// One live epic with one running step, as Epics.List answers it. The step's task is the label a test can change.
-function liveEpic(task: string) {
-  return {
-    id: "repo-a/alpha",
-    steering: "",
-    repository: "repo-a",
-    slug: "alpha",
-    outcome: "",
-    changed: "100",
-    live: true,
-    runningSteps: [{ id: "step-1", task, agent: "agent-a" }],
-    endedSteps: 0,
-  };
-}
-
-// Epics.Get's answer for an epic: one done build task and one pending, so the count reads 1 of 2.
-function epicDetail(epic: ReturnType<typeof liveEpic>) {
-  return {
-    epic,
-    buildTasks: [
-      { id: "a", title: "first", status: "done" },
-      { id: "b", title: "second", status: "pending" },
-    ],
-    steps: [],
-  };
-}
 
 // One Events.Watch call the fake server received. The test decides what its stream sends and when it ends.
 interface Watch {
@@ -158,22 +123,6 @@ interface FakeServer {
   presenceFails: boolean;
   // The panes Panes.List answers after the pane paneBody gives, for a test that needs more rows.
   extraPanes: ReturnType<typeof paneOf>[];
-  // The epics Epics.List answers with. Epics.Get answers the one whose id it is asked for, and 404s any other.
-  epics: ReturnType<typeof liveEpic>[];
-  // The contract each Epics.Get answers with, for a test whose epic page must show one.
-  contract: { title: string; approved: string; intent: string } | undefined;
-  // The contracts Contracts.List answers with, and how many times it was asked.
-  contracts: ReturnType<typeof proposedContract>[];
-  contractsListCalls: number;
-  // While set, Epics.List waits for it before answering.
-  epicsGate: Promise<void> | null;
-  epicsListCalls: number;
-  // The Epics.Get calls the page has made, counted as each arrives.
-  epicsGetCalls: number;
-  // The id each Epics.Get call asked for, in the order the calls arrived.
-  epicsGetIds: string[];
-  epicsInFlight: number;
-  maxEpicsInFlight: number;
   // While set, Host.Status answers with a server error.
   hostFails: boolean;
   // While set, Host.Status waits for it before answering.
@@ -183,8 +132,7 @@ interface FakeServer {
   paths: Set<string>;
 }
 
-// fakeServer answers the lists from its fields, so a test can change what the next reload shows. It starts with no
-// epics, so a test that does not ask for one sees the same page as before epics existed. Without streaming,
+// fakeServer answers the lists from its fields, so a test can change what the next reload shows. Without streaming,
 // Events.Watch answers 404, so the stream is down and the poll alone reloads.
 function fakeServer(paneDir: string, streaming = false): FakeServer {
   const server: FakeServer = {
@@ -231,33 +179,6 @@ function fakeServer(paneDir: string, streaming = false): FakeServer {
         }
         return json({});
       }
-      if (path === contractsListPath) {
-        server.contractsListCalls++;
-        return json({ contracts: server.contracts });
-      }
-      if (path === epicsListPath) {
-        server.epicsListCalls++;
-        server.epicsInFlight++;
-        server.maxEpicsInFlight = Math.max(server.maxEpicsInFlight, server.epicsInFlight);
-        try {
-          if (server.epicsGate) {
-            await server.epicsGate;
-          }
-          return json({ epics: server.epics });
-        } finally {
-          server.epicsInFlight--;
-        }
-      }
-      if (path === epicsGetPath) {
-        server.epicsGetCalls++;
-        const body = (await request.json()) as { id?: string };
-        server.epicsGetIds.push(body.id ?? "");
-        const epic = server.epics.find((candidate) => candidate.id === body.id);
-        if (epic === undefined) {
-          return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
-        }
-        return json({ ...epicDetail(epic), contract: server.contract });
-      }
       if (path === hostStatusPath) {
         server.hostCalls++;
         if (server.hostGate) {
@@ -300,16 +221,6 @@ function fakeServer(paneDir: string, streaming = false): FakeServer {
     reports: [],
     presenceFails: false,
     extraPanes: [],
-    epics: [],
-    contract: undefined,
-    contracts: [],
-    contractsListCalls: 0,
-    epicsGate: null,
-    epicsListCalls: 0,
-    epicsGetCalls: 0,
-    epicsGetIds: [],
-    epicsInFlight: 0,
-    maxEpicsInFlight: 0,
     hostFails: false,
     hostGate: null,
     hostCalls: 0,
@@ -344,15 +255,14 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// nameOf names a session or pane row by its title, which is its label. An epic or step row, which draws no title, is
-// named by its label.
+// nameOf names a session or pane row by its title, which is its label.
 function nameOf(row: Element): string {
-  return row.querySelector(".title")?.textContent ?? row.querySelector(".label")?.textContent ?? "";
+  return row.querySelector(".title")?.textContent ?? "";
 }
 
 // labels names each row that is drawn, in the order drawn.
 function labels(root: HTMLElement): string[] {
-  return [...root.querySelectorAll(".row[data-key]:not(.standin)")].map(nameOf).filter((name) => name !== "");
+  return [...root.querySelectorAll(".row[data-key]")].map(nameOf).filter((name) => name !== "");
 }
 
 // blankText is the text of the inbox's body state, loading or the server's silence or nothing listed, or "" when the
@@ -370,7 +280,7 @@ function tryNow(root: HTMLElement): HTMLButtonElement | null {
 
 // ageOf returns the age text of the row named name, or "" when no such row is rendered.
 function ageOf(root: HTMLElement, name: string): string {
-  const rows = [...root.querySelectorAll(".row[data-key]:not(.standin)")];
+  const rows = [...root.querySelectorAll(".row[data-key]")];
   const row = rows.find((element) => nameOf(element) === name);
   return row?.querySelector(".age")?.textContent ?? "";
 }
@@ -837,68 +747,9 @@ test("stop aborts the open stream", (t) =>
     }
   }));
 
-test("Inbox navigation skips a conversation's work and orphaned contracts", (t) =>
-  withPage(t.signal, async (root, start) => {
-    const server = fakeServer("widget");
-    server.headless = [headlessSession("steward", "api")];
-    server.epics = [{ ...liveEpic("draft"), steering: "steward" }];
-    server.contracts = [proposedContract("architecture-payoff", "")];
-    start(root, clientsFor(server), longPollMs);
-    await until(t.signal, () => rowDrawn(root, "session:steward"), "the conversation");
-    assert.deepEqual(labels(root), ["api", "widget", "notes"]);
-    await clickRow(root, "session:steward");
-    await clickRow(root, "pane:box:%1");
-    assert.equal(cursorKey(root), "pane:box:%1");
-    await clickRow(root, "session:steward");
-    assert.equal(cursorKey(root), "session:steward");
-    assertNone(root.querySelector(".inbox .contract, .inbox .epic, .inbox .step"));
-  }));
-
-test("The inbox leaves work on the project page and opens it from there", (t) =>
-  withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api");
-    server.headless = [headlessSession("steward", "widget")];
-    server.epics = [{ ...liveEpic("draft"), steering: "steward" }];
-    start(root, clientsFor(server), longPollMs);
-    await until(t.signal, () => labels(root).includes("api"), "the pane row");
-    assertNone(root.querySelector(".inbox .epic, .inbox .step"));
-    await act(() => root.querySelector<HTMLButtonElement>('section.dir[aria-label="widget"] button.proj')?.click());
-    const card = root.querySelector<HTMLElement>('.project [data-key="epic:repo-a/alpha"]');
-    assert.ok(card);
-    await act(() => card.click());
-    await until(t.signal, () => epicPageDrawn(root), "the Change page");
-    assertNone(root.querySelector(".inbox .epic, .inbox .step"));
-  }));
-
-test("InboxTree: a proposed contract stays out of the inbox across list failures", (t) =>
-  withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api");
-    server.headless = [headlessSession("s-1", "draft")];
-    server.contracts = [proposedContract("tide-alerts", "s-1")];
-    let contractsFail = false;
-    const fetch: typeof globalThis.fetch = (input, init) =>
-      contractsFail ? failing(server, [contractsListPath])(input, init) : server.fetch(input, init);
-    const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
-    const stop = start(root, clients, intervalMs);
-    try {
-      const drawn = () => root.querySelector('[data-key="contract:tide-alerts"]') !== null;
-      const listed = () => root.querySelector('[data-key="session:s-1"]') !== null;
-      await until(t.signal, listed, "the conversation");
-      assert.ok(!drawn());
-      contractsFail = true;
-      const asked = server.epicsListCalls;
-      await until(t.signal, () => server.epicsListCalls >= asked + 2, "two epics loads with Contracts.List failing");
-      assert.ok(listed() && !drawn());
-      assertNone(root.querySelector(".error"), "a failed Contracts.List drew an error line");
-    } finally {
-      stop();
-    }
-  }));
-
 test("the page calls only the list, get and watch paths it reads", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("api", true);
-    server.epics = [liveEpic("draft")];
     const stop = start(root, clientsFor(server), intervalMs);
     try {
       await until(t.signal, () => server.paths.has("/orrery.v1.Panes/WatchConversation") && server.watches.length === 1,
@@ -907,9 +758,6 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
         [...server.paths].sort(),
         [
           "/orrery.v1.Accounts/List",
-          "/orrery.v1.Contracts/List",
-          epicsGetPath,
-          epicsListPath,
           hostStatusPath,
           inboxListPath,
           inboxTakePath,
@@ -928,118 +776,69 @@ test("the page calls only the list, get and watch paths it reads", (t) =>
     }
   }));
 
-test("with the event stream open, a poll tick fetches the changed step without disturbing conversations", (t) =>
-  withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api", true);
-    server.epics = [liveEpic("draft")];
-    const stop = start(root, clientsFor(server), intervalMs);
-    try {
-      await until(t.signal, () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0, "the first step and the stream");
-      const panesBefore = server.panesCalls;
-      server.epics = [liveEpic("review")];
-      await until(t.signal, () => server.epicsGetCalls === 2, "the changed step");
-      assert.equal(server.panesCalls, panesBefore, "the tick reloaded the rows while the stream was open");
-      assert.equal(server.watches.length, 1, "the stream was reopened while it was open");
-    } finally {
-      stop();
-    }
-  }));
-
-test("InboxTree: a failed Epics.List draws the server did not answer and no epics or rows", (t) =>
+test("InboxTree: a failed Panes.List keeps the error until a load answers", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("api");
-    server.epics = [liveEpic("draft")];
-    const clients = createClients(
-      createTransport({ baseUrl: "https://orrery.test", fetch: failing(server, [epicsListPath]) }),
-    );
-    const stop = start(root, clients, intervalMs);
-    try {
-      await until(t.signal, () => blankText(root).includes("The server did not answer."), "the server did not answer");
-      assert.ok(tryNow(root) !== null, "the error offers no Try now");
-      assert.ok(!(root.textContent ?? "").includes("server detail"), "the page showed server text");
-      assert.deepEqual(labels(root), [], `the tree was drawn; labels were ${JSON.stringify(labels(root))}`);
-    } finally {
-      stop();
-    }
-  }));
-
-test("InboxTree: a failed Panes.List and a failed Epics.List each keep the error until its own load answers", (t) =>
-  withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api");
-    server.epics = [liveEpic("draft")];
-    const failedPaths = [panesPath, epicsListPath];
+    const failedPaths = [panesPath];
     const fetch: typeof globalThis.fetch = (input, init) => failing(server, failedPaths)(input, init);
     const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
     const stop = start(root, clients, intervalMs);
     try {
       await until(t.signal, () => blankText(root).includes("The server did not answer."), "the server did not answer");
-      failedPaths.splice(0, 1);
-      // A rows load starts only once the one before it has drawn, so a second answered Panes.List means the first
-      // answer's draw has run.
-      await until(t.signal, () => server.panesCalls >= 2, "a Panes.List that answered and drew, and the next one");
-      assert.ok(blankText(root).includes("The server did not answer."), "the error cleared while Epics.List still failed");
-      assert.deepEqual(labels(root), [], "the tree was drawn while Epics.List still failed");
-      failedPaths.splice(0, 1);
-      await until(t.signal, () => labels(root).includes("api") && server.epicsGetCalls > 0, "the tree after both answer");
-      assert.equal(blankText(root), "", "the error stayed drawn once both answered");
+      assert.ok(!(root.textContent ?? "").includes("server detail"), "the page showed server text");
+      assert.deepEqual(labels(root), [], "the tree was drawn while Panes.List failed");
+      failedPaths.length = 0;
+      await until(t.signal, () => labels(root).includes("api"), "the tree after Panes.List answers");
+      assert.equal(blankText(root), "", "the error stayed drawn once the list answered");
     } finally {
       stop();
     }
   }));
 
-test("InboxTree: before the epics answer the first time the inbox says loading and draws no tree, though the rows have answered", (t) =>
+test("InboxTree: before the rows answer the first time the inbox says loading and draws no tree", (t) =>
   withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api", true);
-    server.epics = [liveEpic("draft")];
-    let releaseEpics: () => void = () => {};
-    server.epicsGate = new Promise<void>((resolve) => {
-      releaseEpics = resolve;
+    const server = fakeServer("api");
+    let release: () => void = () => {};
+    server.gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
     const stop = start(root, clientsFor(server), longPollMs);
     try {
+      await until(t.signal, () => server.panesCalls === 1, "the held first load");
       assert.equal(blankText(root), "loading…", "the inbox did not say loading before any answer");
-      // A rows load that answers opens the event stream after it draws, so the stream is the sync on the rows' answer.
-      await until(t.signal, () => server.watches.length === 1, "the stream the rows' answer opens");
-      assert.equal(blankText(root), "loading…", "the inbox drew the tree before the epics answered");
-      assert.deepEqual(labels(root), [], "the tree was drawn before the epics answered");
-      releaseEpics();
-      await until(t.signal, () => labels(root).includes("api"), "the epic once the epics answer");
-      assert.equal(blankText(root), "", "the inbox still says loading once both answered");
+      assert.deepEqual(labels(root), [], "the tree was drawn before the rows answered");
+      release();
+      await until(t.signal, () => labels(root).includes("api"), "the rows once they answer");
+      assert.equal(blankText(root), "", "the inbox still says loading once the rows answered");
     } finally {
+      release();
       stop();
     }
   }));
 
-test("InboxTree: Try now calls the rows and epics loads at once, and the tree returns once they answer", (t) =>
+test("InboxTree: Try now loads the rows at once, and the tree returns once they answer", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("api");
-    server.epics = [liveEpic("draft")];
-    const failedPaths = [panesPath, epicsListPath];
+    const failedPaths = [panesPath];
     const asked: string[] = [];
     const fetch: typeof globalThis.fetch = (input, init) => {
       asked.push(new URL(new Request(input, init).url).pathname);
       return failing(server, failedPaths)(input, init);
     };
-    const callsOf = (path: string) => asked.filter((asker) => asker === path).length;
+    const panesAsked = () => asked.filter((path) => path === panesPath).length;
     const clients = createClients(createTransport({ baseUrl: "https://orrery.test", fetch }));
     const stop = start(root, clients, longPollMs);
     try {
       await until(t.signal, () => tryNow(root) !== null, "the error with Try now");
-      const panesBefore = callsOf(panesPath);
-      const epicsBefore = callsOf(epicsListPath);
+      const before = panesAsked();
       tryNow(root)?.click();
-      await until(
-        t.signal,
-        () => callsOf(panesPath) > panesBefore && callsOf(epicsListPath) > epicsBefore,
-        "Try now asking both lists",
-      );
-      assert.equal(callsOf(panesPath), panesBefore + 1, "Try now asked Panes.List more than once");
-      assert.equal(callsOf(epicsListPath), epicsBefore + 1, "Try now asked Epics.List more than once");
-      assert.ok(blankText(root).includes("The server did not answer."), "the error cleared while the lists still failed");
+      await until(t.signal, () => panesAsked() > before, "Try now asking for the rows");
+      assert.equal(panesAsked(), before + 1, "Try now asked Panes.List more than once");
+      assert.ok(blankText(root).includes("The server did not answer."), "the error cleared while the list still failed");
       failedPaths.length = 0;
       tryNow(root)?.click();
-      await until(t.signal, () => labels(root).includes("api") && server.epicsGetCalls > 0, "the tree after Try now");
-      assert.equal(blankText(root), "", "the error stayed drawn after both lists answered");
+      await until(t.signal, () => labels(root).includes("api"), "the tree after Try now");
+      assert.equal(blankText(root), "", "the error stayed drawn after the list answered");
     } finally {
       stop();
     }
@@ -1068,50 +867,12 @@ test("InboxTree: nothing listed draws Nothing is running.", (t) =>
     }
   }));
 
-test("a second tick during a slow epics load starts no second load", (t) =>
-  withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api", true);
-    server.epics = [liveEpic("draft")];
-    let release: () => void = () => {};
-    server.epicsGate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const stop = start(root, clientsFor(server), intervalMs);
-    try {
-      await until(t.signal, () => server.epicsListCalls === 1, "the first epics load");
-      await until(t.signal, () => server.watches.length === 1, "the stream while epics are loading");
-      await sleep(intervalMs * 40);
-      assert.equal(server.epicsListCalls, 1, "a tick started a second epics load while the first was in flight");
-      assert.equal(server.maxEpicsInFlight, 1);
-      release();
-      await until(t.signal, () => labels(root).includes("api"), "the epic after release");
-    } finally {
-      release();
-      stop();
-    }
-  }));
-
-// The ChangedEpicsOnly tests mock the page's timers, so each fires only when its test advances the clock. Advancing
-// pollMs fires the poll once. Advancing eventWaitMs runs the page's event reload wait, which is shorter, and stays short
-// of the poll's next firing. mockedRetryMs is out of reach of every advance these tests make.
+// The engine_text test mocks the page's timers, so each fires only when the test advances the clock. Advancing eventWaitMs
+// runs the page's event reload wait, which is shorter, and stays short of the poll's next firing at pollMs. mockedRetryMs is
+// out of reach of every advance it makes.
 const pollMs = 60_000;
 const eventWaitMs = 1_000;
 const mockedRetryMs = 600_000;
-
-// A released epic needs no detail load.
-const endedBeta = {
-  steering: "",
-  id: "repo-a/beta",
-  repository: "repo-a",
-  slug: "beta",
-  outcome: "released",
-  changed: "50",
-  live: false,
-  runningSteps: [],
-  endedSteps: 0,
-  phaseAt: "5",
-  seen: "0",
-};
 
 // fireEvent sends an event on the watch, lets the page read it, which starts its event reload wait, and fires that wait.
 async function fireEvent(t: TestContext, watch: Watch, seq: number): Promise<void> {
@@ -1120,239 +881,36 @@ async function fireEvent(t: TestContext, watch: Watch, seq: number): Promise<voi
   t.mock.timers.tick(eventWaitMs);
 }
 
-test("ChangedEpicsOnly: with the event stream open, an event reload over an unchanged Epics.List makes no Epics.Get call", (t) =>
-  withPage(t.signal, async (root, start) => {
-    mockTimers(t, ["setInterval", "setTimeout"]);
-    const server = fakeServer("api", true);
-    server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft")];
-    const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
-    try {
-      await until(
-        t.signal,
-        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
-        "the first load and stream",
-        { step: turn },
-      );
-      const gets = server.epicsGetCalls;
-      // The event's list also holds a folded epic, which no load asks for. Its label draws only once the event's epics
-      // load has drawn, and a load draws only after its Gets have answered, so the count below is final by then.
-      server.epics = [liveEpic("draft"), endedBeta];
-      await fireEvent(t, server.watches[0], 8);
-      await until(t.signal, () => server.epicsListCalls === 2 && server.epicsInFlight === 0, "the event's epics load", { step: turn });
-      assert.equal(server.epicsGetCalls, gets, "an event reload over an unchanged list asked for an epic");
-    } finally {
-      stop();
-    }
-  }));
-
-// liveGamma is a second live epic with the same running step as alpha's, under its own id.
-function liveGamma(task: string) {
-  return { ...liveEpic(task), id: "repo-a/gamma", slug: "gamma" };
-}
-
-// tickAsksChangedOnly fires one poll tick on a page with two live epics whose listed messages the tick's list leaves
-// unchanged, and checks that the tick lists the epics once and asks for no epic. The tick's list also holds a folded
-// epic, which no load asks for; its label draws only once the tick's epics load has drawn, after its Gets answered.
-async function tickAsksChangedOnly(t: TestContext, streaming: boolean): Promise<void> {
-  await withPage(t.signal, async (root, start) => {
-    mockTimers(t, ["setInterval", "setTimeout"]);
-    const server = fakeServer("api", streaming);
-    server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft"), liveGamma("draft")];
-    const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
-    try {
-      await until(
-        t.signal,
-        () => labels(root).includes("api") && server.epicsGetIds.length === 2,
-        "both epics",
-        { step: turn },
-      );
-      const lists = server.epicsListCalls;
-      const gets = server.epicsGetCalls;
-      server.epics = [liveEpic("draft"), liveGamma("draft"), endedBeta];
-      t.mock.timers.tick(pollMs);
-      await until(t.signal, () => server.epicsListCalls === 2 && server.epicsInFlight === 0, "the tick's epics load", { step: turn });
-      assert.equal(server.epicsListCalls, lists + 1, "the tick did not list the epics once");
-      assert.equal(server.epicsGetCalls, gets, "a tick over unchanged listed messages asked for an epic");
-    } finally {
-      stop();
-    }
-  });
-}
-
-test("ChangedEpicsOnly: a poll tick with the event stream open lists the epics and asks for no unchanged one", (t) =>
-  tickAsksChangedOnly(t, true));
-
-test("ChangedEpicsOnly: a poll tick with the event stream down lists the epics and asks for no unchanged one", (t) =>
-  tickAsksChangedOnly(t, false));
-
-test("ChangedEpicsOnly: a poll tick asks for the live epic whose listed message changed, and for no other", (t) =>
-  withPage(t.signal, async (root, start) => {
-    mockTimers(t, ["setInterval", "setTimeout"]);
-    const server = fakeServer("api", true);
-    server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft"), liveGamma("draft")];
-    const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
-    try {
-      await until(
-        t.signal,
-        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetIds.length === 2,
-        "both epics and the stream",
-        { step: turn },
-      );
-      const asked = server.epicsGetIds.length;
-      server.epics = [liveEpic("review"), liveGamma("draft")];
-      t.mock.timers.tick(pollMs);
-      await until(t.signal, () => server.epicsGetIds.length > asked, "the tick's changed step", { step: turn });
-      assert.deepEqual(server.epicsGetIds.slice(asked), ["repo-a/alpha"]);
-    } finally {
-      stop();
-    }
-  }));
-
-test("ChangedEpicsOnly: a poll tick asks for the epic the page shows even when its listed message is unchanged", (t) =>
-  withPage(t.signal, async (root, start) => {
-    mockTimers(t, ["setInterval", "setTimeout"]);
-    const server = fakeServer("api", true);
-    server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft"), liveGamma("draft")];
-    window.history.replaceState(null, "", "#/inbox/epic/repo-a%2Falpha");
-    const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
-    try {
-      await until(t.signal, () => epicPageDrawn(root) && server.watches.length === 1, "the epic page", {
-        step: settle,
-      });
-      // Moving the view onto the epic asks for it at once, beside the first load's ask.
-      await until(
-        t.signal,
-        () => server.epicsGetIds.filter((id) => id === "repo-a/alpha").length === 2,
-        "the ask for the epic the view moved onto",
-        { step: settle },
-      );
-      assert.deepEqual(server.epicsGetIds.filter((id) => id === "repo-a/gamma"), ["repo-a/gamma"]);
-      const asked = server.epicsGetIds.length;
-      server.epics = [liveEpic("draft"), liveGamma("draft"), endedBeta];
-      t.mock.timers.tick(pollMs);
-      // The folded epic's label draws only once the tick's epics load has drawn, after its Gets answered.
-      await until(t.signal, () => server.epicsGetIds.length > asked, "the tick's epics load", { step: settle });
-      assert.deepEqual(server.epicsGetIds.slice(asked), ["repo-a/alpha"]);
-    } finally {
-      stop();
-    }
-  }));
-
-test("ChangedEpicsOnly: a tick that lands while an epics load is in flight runs one more epics load once it ends", (t) =>
-  withPage(t.signal, async (root, start) => {
-    mockTimers(t, ["setInterval", "setTimeout"]);
-    const server = fakeServer("api", true);
-    server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft")];
-    const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
-    let release: () => void = () => {};
-    try {
-      await until(
-        t.signal,
-        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
-        "the first load and stream",
-        { step: turn },
-      );
-      // The event's epics load is held in flight, and the list it answers with has a changed step, so it will fetch.
-      server.epicsGate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      server.epics = [liveEpic("review")];
-      await fireEvent(t, server.watches[0], 8);
-      await until(
-        t.signal,
-        () => server.epicsListCalls === 2 && server.epicsInFlight === 1,
-        "the held epics load",
-        { step: turn },
-      );
-      // A tick lands while that load is in flight, and starts no load of its own.
-      t.mock.timers.tick(pollMs);
-      await turn();
-      assert.equal(server.epicsListCalls, 2, "a tick started a second epics load while one was in flight");
-      // With the gate released, the held load fetches its changed step, and the tick's load follows it with no event and
-      // no further tick.
-      server.epics = [liveEpic("review"), endedBeta];
-      release();
-      await until(t.signal, () => server.epicsGetCalls === 2, "the held load's changed step", { step: turn });
-      await until(t.signal, () => server.epicsListCalls === 3, "the tick's load after the held one", { step: turn });
-      assert.equal(server.epicsListCalls, 3, "the tick's load did not run once after the held one");
-      assert.equal(server.maxEpicsInFlight, 1, "two epics loads overlapped");
-    } finally {
-      release();
-      stop();
-    }
-  }));
-
 // sendTyped writes one event of a typed kind onto a watch's stream, as Events.Watch sends it in JSON.
 function sendTyped(watch: Watch, seq: number, sessionId: string, payload: Record<string, object>): void {
   enqueue(watch, 0, { seq: String(seq), sessionId, ...payload });
 }
 
-test("ChangedEpicsOnly: an engine_text event reloads nothing, while an event of a kind the page does not know reloads both", (t) =>
+test("an engine_text event reloads nothing, while an event of a kind the page does not know reloads the rows", (t) =>
   withPage(t.signal, async (root, start) => {
     mockTimers(t, ["setInterval", "setTimeout"]);
     const server = fakeServer("api", true);
     server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft")];
     const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
     try {
       await until(
         t.signal,
-        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
+        () => server.watches.length === 1 && labels(root).includes("api"),
         "the first load and stream",
         { step: turn },
       );
       const panes = server.panesCalls;
-      const lists = server.epicsListCalls;
       sendTyped(server.watches[0], 7, "s1", {
         engineText: { messageId: "m1", index: 0, kind: "text", text: "so far" },
       });
       await turn();
       t.mock.timers.tick(eventWaitMs);
-      // The next event, of no kind the page knows, reloads both. Had the text armed a reload, its wait would have run
+      // The next event, of no kind the page knows, reloads the rows. Had the text armed a reload, its wait would have run
       // one first.
       server.paneDir = "web";
-      server.epics = [liveEpic("review")];
       await fireEvent(t, server.watches[0], 8);
-      await until(
-        t.signal,
-        () => labels(root).includes("web") && server.epicsGetCalls === 2,
-        "the unknown event's reload",
-        { step: turn },
-      );
+      await until(t.signal, () => labels(root).includes("web"), "the unknown event's reload", { step: turn });
       assert.equal(server.panesCalls, panes + 1, "the engine_text reloaded the rows");
-      assert.equal(server.epicsListCalls, lists + 1, "the engine_text reloaded the epics");
-    } finally {
-      stop();
-    }
-  }));
-
-test("ChangedEpicsOnly: a running step's state change reloads the epics and not the rows", (t) =>
-  withPage(t.signal, async (root, start) => {
-    mockTimers(t, ["setInterval", "setTimeout"]);
-    const server = fakeServer("api", true);
-    server.gate = Promise.resolve();
-    server.epics = [liveEpic("draft")];
-    const stop = start(root, clientsFor(server), pollMs, mockedRetryMs);
-    try {
-      await until(
-        t.signal,
-        () => server.watches.length === 1 && labels(root).includes("api") && server.epicsGetCalls > 0,
-        "the first load and stream",
-        { step: turn },
-      );
-      const panes = server.panesCalls;
-      server.epics = [liveEpic("review")];
-      // step-1 is the running step liveEpic lists, whose id is its session's.
-      sendTyped(server.watches[0], 8, "step-1", { engineChanged: { state: "idle" } });
-      await turn();
-      t.mock.timers.tick(eventWaitMs);
-      await until(t.signal, () => server.epicsGetCalls === 2, "the step event's epics load", { step: turn });
-      assert.equal(server.panesCalls, panes, "a step's event reloaded the rows");
     } finally {
       stop();
     }
@@ -1428,16 +986,16 @@ test("the start read shows the host in the strip's host part, before any poll ti
     }
   }));
 
-test("a refused Host.Status shows no strip host part and no error, while the rows, epics and stream load", (t) =>
+test("a refused Host.Status shows no strip host part and no error, while the rows and stream load", (t) =>
   withPage(t.signal, async (root, start) => {
     const server = fakeServer("api", true);
     server.hostFails = true;
-    server.epics = [liveEpic("draft")];
     const stop = start(root, clientsFor(server), intervalMs);
     try {
-      await until(t.signal, 
-        () => labels(root).includes("api") && server.epicsGetCalls > 0 && server.watches.length === 1,
-        "the rows, the epics and the stream",
+      await until(
+        t.signal,
+        () => labels(root).includes("api") && server.watches.length === 1,
+        "the rows and the stream",
       );
       // G moves the cursor to the session, whose page would name this host if a status had come.
       await until(t.signal, () => labels(root).includes("notes"), "the notes row", { step: () => act(turn) });
@@ -1522,12 +1080,12 @@ function settle(): Promise<void> {
   return act(turn);
 }
 
-// cursorKey is the key of the row, line or step the cursor rests on, or null when none does.
+// cursorKey is the key of the row the cursor rests on, or null when none does.
 function cursorKey(root: HTMLElement): string | null {
   return root.querySelector(".row.cur")?.getAttribute("data-key") ?? null;
 }
 
-// rowDrawn reports whether the list draws the line under key.
+// rowDrawn reports whether the list draws the row under key.
 function rowDrawn(root: HTMLElement, key: string): boolean {
   return root.querySelector(`[data-key="${key}"]`) !== null;
 }
@@ -1535,11 +1093,6 @@ function rowDrawn(root: HTMLElement, key: string): boolean {
 // viewOn is the view the list shows, which its rows name in data-list.
 function viewOn(root: HTMLElement): string {
   return root.querySelector(".inbox-rows")?.getAttribute("data-list") ?? "";
-}
-
-// epicPageDrawn is whether the epic page section holds the epic page itself.
-function epicPageDrawn(root: HTMLElement): boolean {
-  return root.querySelector('section.page[aria-label="Change"] .epic-page') !== null;
 }
 
 // answeringServer is a fake server whose Panes.List answers at once. Without a gate, Panes.List waits on a timer, which a
@@ -1550,15 +1103,13 @@ function answeringServer(): FakeServer {
   return server;
 }
 
-// holdLists holds the answers of Panes.List and Epics.List until the test releases them, so the page's first render
-// shows no rows and no epics. It returns the release.
+// holdLists holds the answer of Panes.List until the test releases it, so the page's first render shows no rows. It returns
+// the release.
 function holdLists(server: FakeServer): () => void {
   let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
+  server.gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  server.gate = gate;
-  server.epicsGate = gate;
   return () => release();
 }
 
@@ -1584,8 +1135,8 @@ async function press(key: string): Promise<void> {
   });
 }
 
-// openAfterArrival loads the page at hash over server, with its lists held, so the first render shows neither. It then
-// lets the lists answer, and waits until the cursor rests on key.
+// openAfterArrival loads the page at hash over server, with its rows held, so the first render shows none. It then lets the
+// rows answer, and waits until the cursor rests on key.
 async function openAfterArrival(
   signal: AbortSignal,
   root: HTMLElement,
@@ -1597,14 +1148,9 @@ async function openAfterArrival(
   window.history.replaceState(null, "", hash);
   const release = holdLists(server);
   start(root, clientsFor(server), longPollMs);
-  assert.equal(cursorKey(root), null, "the page opened an entry before its lists answered");
+  assert.equal(cursorKey(root), null, "the page opened an entry before its rows answered");
   release();
-  const opened = () => {
-    if (key.startsWith("step:")) return root.querySelector('textarea[placeholder^="Nudge "]') !== null;
-    if (key.startsWith("epic:")) return root.querySelector('section.page[aria-label="Change"]') !== null;
-    return cursorKey(root) === key;
-  };
-  await until(signal, opened, `the page for ${key}`, { step: settle });
+  await until(signal, () => cursorKey(root) === key, `the page for ${key}`, { step: settle });
 }
 
 test("HashRoute: a loaded session address opens its row once the rows arrive after the first render", (t) => {
@@ -1620,48 +1166,6 @@ test("HashRoute: a loaded pane address whose id is %3 opens its row once the row
     const server = fakeServer("api");
     server.extraPanes = [paneOf("%3", "three")];
     return openAfterArrival(t.signal, root, start, server, "#/inbox/pane/box/%253", "pane:box:%3");
-  });
-});
-
-test("HashRoute: a loaded step address opens its step once the epics arrive after the first render", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval"]);
-  return withPage(t.signal, (root, start) => {
-    const server = fakeServer("api");
-    server.epics = [liveEpic("first step")];
-    return openAfterArrival(t.signal, root, start, server, "#/inbox/step/step-1", "step:step-1");
-  });
-});
-
-test("HashRoute: a loaded epic address whose id holds a slash opens its epic page once the epics arrive", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval"]);
-  return withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api");
-    server.epics = [liveEpic("first step")];
-    await openAfterArrival(t.signal, root, start, server, "#/inbox/epic/repo-a%2Falpha", "epic:repo-a/alpha");
-    assert.equal(epicPageDrawn(root), true, "the epic page is not drawn");
-  });
-});
-
-test("HashRoute: a loaded contract address opens its epic's contract page once the epics arrive", (t) => {
-  mockTimers(t, ["setTimeout", "setInterval"]);
-  return withPage(t.signal, async (root, start) => {
-    const server = fakeServer("api");
-    server.epics = [liveEpic("first step")];
-    server.contract = { title: "Ship the widget", approved: "approved line", intent: "the intent" };
-    await openAfterArrival(
-      t.signal,
-      root,
-      start,
-      server,
-      "#/inbox/epic/repo-a%2Falpha/contract",
-      "epic:repo-a/alpha",
-    );
-    await until(
-      t.signal,
-      () => root.querySelector('section.page[aria-label="Change"] article.contract') !== null,
-      "the contract page",
-      { step: settle },
-    );
   });
 });
 

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
-import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
-import { type Epic, EpicSchema } from "./gen/orrery/v1/epics_pb";
 import { ProjectPage } from "./projectpage";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -79,20 +76,8 @@ function makeRow(init: Partial<Row> & Pick<Row, "key" | "label">): Row {
   };
 }
 
-type EpicInit = MessageInitShape<typeof EpicSchema>;
-type ContractInit = MessageInitShape<typeof ContractSchema>;
-
-function makeEpic(init: EpicInit): Epic {
-  return create(EpicSchema, { repository: "repo-a", path: directory, live: true, ...init });
-}
-
-function makeContract(init: ContractInit): Contract {
-  return create(ContractSchema, { repository: directory, title: "Beta", care: "serious", state: "proposed", ...init });
-}
-
-// projectOfTree is the project of the directory the fixture tree draws. Its conversations are: a waiting pane with a
-// proposed contract, a working pane with a live epic, and the live epic of a conversation that is not listed, drawn as
-// its own row. Its ended line holds one done session that serve reports ended, with an ended epic.
+// projectOfTree is the project of the directory the fixture tree draws. Its conversations are a waiting pane and a working
+// pane, and its ended line holds one done session that serve reports ended.
 function projectOfTree(): Project {
   const rows = [
     makeRow({
@@ -110,7 +95,7 @@ function projectOfTree(): Project {
       archiveId: "conv-work",
       label: "Lamp",
       state: "working",
-      tool: JSON.stringify({ name: "mcp__orrery__step_start", input: "alpha", start: 900 }),
+      tool: JSON.stringify({ name: "mcp__orrery__step_start", input: "scout", start: 900 }),
       changed: 990,
     }),
     makeRow({
@@ -124,13 +109,7 @@ function projectOfTree(): Project {
       ended: true,
     }),
   ];
-  const epics = [
-    makeEpic({ id: "repo-a/alpha", slug: "alpha", steering: "conv-work", live: true, changed: 990n }),
-    makeEpic({ id: "repo-a/gamma", slug: "gamma", steering: "conv-gone", live: true, changed: 700n }),
-    makeEpic({ id: "repo-a/delta", slug: "delta", steering: "conv-done", live: false, changed: 320n }),
-  ];
-  const contracts = [makeContract({ id: "repo-a/beta", conversation: "conv-wait", changed: 920n })];
-  const projects = buildTree({ rows, epics, details: new Map(), contracts, host: serving, view: "inbox" });
+  const projects = buildTree({ rows, host: serving, view: "inbox" });
   const project = projects.find((candidate) => candidate.dir === directory);
   assert.ok(project !== undefined, "the fixture tree draws the directory");
   return project;
@@ -160,9 +139,9 @@ test("ProjectPage titles its row with the project's name, and New session here c
 
 test("ProjectPage draws no New session here for a project with no directory", async () => {
   await withDom((container) => {
-    const repository: Project = { key: "repo:tide", dir: "", name: "tide", path: "", host: "", convos: [], ended: [] };
-    draw(container, <ProjectPage project={repository} now={now} narrow={false} {...handlersOf([])} />);
-    assert.equal(one(container, "header .crumb.here").textContent, "tide");
+    const nowhere: Project = { key: "nodir", dir: "", name: "No directory", path: "", host: "", convos: [], ended: [] };
+    draw(container, <ProjectPage project={nowhere} now={now} narrow={false} {...handlersOf([])} />);
+    assert.equal(one(container, "header .crumb.here").textContent, "No directory");
     assert.deepEqual(
       all(container, "button").map((button) => button.textContent.trim()).filter((text) => text === "New session here"),
       [],
@@ -182,16 +161,16 @@ test("ProjectPage draws its path, and its host as a label on the serving host an
   });
 });
 
-test("ProjectPage counts its conversations, its epics, what waits on you and its last change", async () => {
+test("ProjectPage counts its conversations, what waits on you and its last change", async () => {
   await withDom((container) => {
     draw(container, <ProjectPage project={projectOfTree()} now={now} narrow={false} {...handlersOf([])} />);
     const counts = all(one(container, ".counts"), "span").map((span) => span.textContent.trim());
-    assert.deepEqual(counts, ["3 conversations", "2 Changes", "1 thing waits on you", "last change 10s ago"]);
+    assert.deepEqual(counts, ["2 conversations", "1 thing waits on you", "last change 10s ago"]);
     assert.ok(one(container, ".counts .is-attention").textContent.includes("1 thing waits on you"));
   });
 });
 
-test("ProjectPage draws every conversation of the project, an epic with no listed conversation as its own row, each opening on a click", async () => {
+test("ProjectPage draws every conversation of the project, each opening on a click", async () => {
   await withDom((container) => {
     const calls: string[] = [];
     const project = projectOfTree();
@@ -201,39 +180,20 @@ test("ProjectPage draws every conversation of the project, an epic with no liste
       rows.map((row) => row.getAttribute("data-key")),
       project.convos.map((convo) => convo.key),
     );
-    const [waiting, working, own] = rows;
+    const [waiting, working] = rows;
     assert.equal(one(waiting, ".t").textContent, "Tide table");
     assert.equal(one(waiting, "svg.glyph").getAttribute("data-state"), "waiting");
     assert.equal(one(waiting, ".said.asked").textContent, "Which branch should I merge?");
     assert.equal(one(waiting, ".end .id").textContent, "1m");
-    assert.equal(one(working, ".said").textContent, "step_start alpha · 1:40");
+    assert.equal(one(working, ".said").textContent, "step_start scout · 1:40");
     assertNone(working.querySelector(".said.asked"), "a working pane asks nothing");
-    assert.equal(one(own, ".t").textContent, "gamma", "the row names the epic it holds");
-    assert.equal(one(own, "svg.glyph").getAttribute("data-state"), "working", "the row reads the epic's state");
-    assertNone(own.querySelector(".said"), "the row says nothing it last said");
-    assert.equal(one(own, ".end .id").textContent, "5m");
     assertNone(container.querySelector(".pconv .ctx"), "no row draws a context meter (DL-G5)");
-    own.click();
-    assert.deepEqual(calls, [`open:${project.convos[2].key}`]);
+    working.click();
+    assert.deepEqual(calls, [`open:${project.convos[1].key}`]);
   });
 });
 
-test("ProjectPage draws a WorkCard for each hung thing, and a click on it opens its key", async () => {
-  await withDom((container) => {
-    const calls: string[] = [];
-    draw(container, <ProjectPage project={projectOfTree()} now={now} narrow={false} {...handlersOf(calls)} />);
-    const cards = all(container, ".cards > .wcard").map((card) => card.getAttribute("data-key"));
-    assert.deepEqual(cards, ["contract:repo-a/beta", "epic:repo-a/alpha", "epic:repo-a/gamma"]);
-    const contract = one(container, '.wcard[data-key="contract:repo-a/beta"]');
-    assert.equal(one(contract, ".slug").textContent, "beta");
-    assert.equal(one(contract, "p.now").textContent, "Beta");
-    assert.equal(one(contract, ".asks").textContent.includes("waits for you to accept"), true);
-    buttonNamed(contract, "Read and decide").click();
-    assert.deepEqual(calls, ["open:contract:repo-a/beta"]);
-  });
-});
-
-test("ProjectPage unfolds its ended line into the ended conversations and their cards", async () => {
+test("ProjectPage unfolds its ended line into the ended conversations", async () => {
   await withDom((container) => {
     const calls: string[] = [];
     draw(container, <ProjectPage project={projectOfTree()} now={now} narrow={false} {...handlersOf(calls)} />);
@@ -244,7 +204,6 @@ test("ProjectPage unfolds its ended line into the ended conversations and their 
       line.click();
     });
     assert.equal(one(container, 'button.pc-row[data-key="session:done"] .t').textContent, "Old thread");
-    assert.ok(container.querySelector('.wcard[data-key="epic:repo-a/delta"]') !== null, "the ended epic is a card");
   });
 });
 
@@ -278,7 +237,7 @@ function waitingProject(init: Partial<Row>, view: "inbox" | "archived"): Project
       ...init,
     }),
   ];
-  const projects = buildTree({ rows, epics: [], details: new Map(), contracts: [], host: serving, view });
+  const projects = buildTree({ rows, host: serving, view });
   const project = projects.find((candidate) => candidate.dir === directory);
   assert.ok(project !== undefined, "the tree draws the directory");
   return project;

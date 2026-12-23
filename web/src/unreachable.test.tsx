@@ -7,17 +7,7 @@ import { act } from "preact/test-utils";
 
 import { App, markOffline } from "./app";
 import { createClients, createTransport } from "./client";
-import { EpicRow } from "./epicrow";
-import { blockOf } from "./epics";
 import { liveEpoch } from "./fixtures/clock";
-import {
-  type Epic,
-  EpicSchema,
-  type EpicStep,
-  EpicStepSchema,
-  type EpicsGetResponse,
-  EpicsGetResponseSchema,
-} from "./gen/orrery/v1/epics_pb";
 import {
   HeadlessSessionSchema,
   HostEntrySchema,
@@ -28,11 +18,9 @@ import {
 } from "./gen/orrery/v1/orrery_pb";
 import { type HostSight, sightOf } from "./hostreach";
 import { InboxRow, type RowMore } from "./inboxrow";
-import { NowSection } from "./nowsection";
 import { type Row, rowsFrom } from "./rows";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { styleDeclaration } from "./teststyle";
-import type { EpicNode } from "./tree";
 
 // now is the clock the rows read their times against, in unix seconds: the fixtures' live instant, so no test reads the
 // wall clock or runs a timer of its own.
@@ -114,59 +102,6 @@ function rowOf(rows: Row[]): Row {
   return row;
 }
 
-// step is an invented running step of the epic, on host, labelled by its purpose.
-function step(id: string, host: string, purpose: string): EpicStep {
-  return create(EpicStepSchema, {
-    id,
-    purpose,
-    host,
-    agent: "builder",
-    end: "",
-    doing: `${purpose} is under way`,
-    started: BigInt(now - 120),
-    stageStarted: BigInt(now - 60),
-  });
-}
-
-// epicOn is an invented live epic on host whose running steps are steps.
-function epicOn(host: string, steps: EpicStep[]): Epic {
-  return create(EpicSchema, {
-    id: "harbour/beacon",
-    repository: "harbour",
-    slug: "beacon",
-    source: "orreryd",
-    live: true,
-    phaseAt: BigInt(now - 600),
-    host,
-    runningSteps: steps,
-  });
-}
-
-// detailOf is the epic's Get answer: the epic with its steps, each of which is also one of its running steps.
-function detailOf(listed: Epic): EpicsGetResponse {
-  return create(EpicsGetResponseSchema, { epic: listed, steps: listed.runningSteps });
-}
-
-// epicNode hangs the listed epic under its conversation as the tree does, with its block read from its detail and the
-// sight the tree gives it.
-function epicNode(listed: Epic, hostSight: HostSight): EpicNode {
-  return { kind: "epic", key: `epic:${listed.id}`, block: blockOf(listed, detailOf(listed)), listed, contract: null, sight: hostSight };
-}
-
-// sectionProps are the Now section's props for the detail, with no-op actions and the sight given.
-function sectionProps(detail: EpicsGetResponse, hostSight: HostSight): Parameters<typeof NowSection>[0] {
-  return {
-    detail,
-    now,
-    narrow: false,
-    sight: hostSight,
-    onAnswer: async () => "",
-    onRetry: noop,
-    onStop: noop,
-    onResume: noop,
-  };
-}
-
 // drawn draws element in a fresh DOM, runs check on the container, and removes the DOM again.
 async function drawn(element: JSX.Element, check: (container: HTMLElement) => void): Promise<void> {
   const window = installTestDom();
@@ -184,7 +119,7 @@ async function drawn(element: JSX.Element, check: (container: HTMLElement) => vo
   }
 }
 
-// assertOffline checks a row, an epic or a step says offline: it draws the unreachable glyph as a dashed ring, its words
+// assertOffline checks a row says offline: it draws the unreachable glyph as a dashed ring, its words
 // are words, and it never says stopped.
 function assertOffline(root: Element, what: string, words: string): void {
   assert.equal(root.querySelector(".glyph")?.getAttribute("data-state"), "unreachable", `${what} draws the unreachable glyph`);
@@ -247,8 +182,7 @@ async function withApp(rows: Row[], check: (container: HTMLElement) => Promise<v
   }
 }
 
-test("HostsWebUnreachable: a pane with Pane.unreachable, and a session, epic and step on the down host, draw offline with data-state unreachable and never stopped", async () => {
-  const epic = epicOn(den, [step("lamp", den, "lamp")]);
+test("HostsWebUnreachable: a pane with Pane.unreachable, and a session on the down host, draw offline with data-state unreachable and never stopped", async () => {
   await drawn(
     <>
       {/* The pane is drawn unmarked, so its Pane.unreachable alone says its host does not answer, and it reads offline with no
@@ -263,15 +197,10 @@ test("HostsWebUnreachable: a pane with Pane.unreachable, and a session, epic and
         onOpen={noop}
         onSeen={noop}
       />
-      <EpicRow hung={epicNode(epic, sight)} now={now} current={false} onSelect={noop} />
-      <NowSection {...sectionProps(detailOf(epic), sight)} />
     </>,
     (container) => {
       assertOffline(one(container, '[data-key="pane:den:%5"]'), "the pane", "offline");
       assertOffline(one(container, '[data-key="session:s-1"]'), "the session", neverHeard);
-      assertOffline(one(container, ".row.epic"), "the epic", neverHeard);
-      assertOffline(one(container, ".row.step"), "the epic's step", neverHeard);
-      assertOffline(one(container, ".tbl.steps .tr"), "the Now step", neverHeard);
     },
   );
 });
@@ -291,22 +220,13 @@ test("HostsWebUnreachable: a card whose host does not answer says it is offline 
   });
 });
 
-test("HostsWebUnreachable: rows on the reachable host keep their own state and words", async () => {
-  const epic = epicOn(serving, [step("horn", serving, "horn")]);
+test("HostsWebUnreachable: a row on the reachable host keeps its own state and words", async () => {
   await drawn(
-    <>
-      <InboxRow row={paneRow("%7", serving, false)} now={now} cursor={false} more={more} onOpen={noop} onSeen={noop} />
-      <EpicRow hung={epicNode(epic, sight)} now={now} current={false} onSelect={noop} />
-    </>,
+    <InboxRow row={paneRow("%7", serving, false)} now={now} cursor={false} more={more} onOpen={noop} onSeen={noop} />,
     (container) => {
       const pane = one(container, '[data-key="pane:halyard:%7"]');
       assert.equal(one(pane, ".glyph").getAttribute("data-state"), "stopped", "the pane keeps its own stopped glyph");
       assertNone(pane.querySelector(".unreach"), "the pane says nothing of unreachable");
-      const epicRow = one(container, ".row.epic");
-      assertNone(epicRow.querySelector(".unreach"), "the epic says nothing of unreachable");
-      const stepRow = one(container, ".row.step");
-      assert.equal(one(stepRow, ".glyph").getAttribute("data-state"), "working", "the step keeps its own working glyph");
-      assert.equal(one(stepRow, ".doing").textContent, "horn is under way", "the step keeps its own words");
     },
   );
 });

@@ -169,7 +169,7 @@ test("Shapes: no .line or .rule rule sets a 3 px border or shadow, only a Block'
   );
 });
 
-test("Shapes: a quote's bar in a reply or a Block is 3 px in the prose marker, as round 6 draws it", () => {
+test("Shapes: a quote's bar in a reply or a Block is 3 px in the prose marker", () => {
   assert.equal(declaredValue(rules, ".reader .reply blockquote", "border-left"), "var(--o-size-rail) solid var(--o-prose-marker)");
   assert.equal(declaredValue(rules, `${block} blockquote`, "border-left"), "var(--o-size-rail) solid var(--o-prose-marker)");
 });
@@ -180,7 +180,7 @@ test("Shapes: a Rule's label is upper case between two hairlines that span the r
   assert.equal(declaredValue(rules, ".reader .rule::after", "background"), "currentColor");
 });
 
-test("Shapes: a compaction or a day Rule draws its hairlines in the soft line, as round 6's plain rule does", () => {
+test("Shapes: a compaction or a day Rule draws its hairlines in the soft line", () => {
   for (const kind of ["compaction", "day"]) {
     assert.equal(declaredValue(rules, `.reader .rule.${kind}::before`, "background"), "var(--o-line-soft)", `${kind} before`);
     assert.equal(declaredValue(rules, `.reader .rule.${kind}::after`, "background"), "var(--o-line-soft)", `${kind} after`);
@@ -192,16 +192,6 @@ test("Shapes: a Rule's row spans the column with no gutter time, a compaction's 
     assert.equal(declaredValue(rules, row, "grid-template-columns"), "minmax(0, 1fr)", `${row} columns`);
     assert.equal(declaredValue(rules, `${row} > .gut`, "display"), "none", `${row} gutter`);
   }
-});
-
-test("Shapes: a step end's facts wrap in a row with gaps, +N in the ok tone and −N in the bad tone", () => {
-  const facts = ".reader .facts";
-  assert.equal(declaredValue(rules, facts, "display"), "flex");
-  assert.equal(declaredValue(rules, facts, "flex-wrap"), "wrap");
-  assert.equal(declaredValue(rules, facts, "color"), "var(--o-ink-3)");
-  assert.equal(declaredValue(rules, `${facts} > span`, "display"), "inline-flex");
-  assert.equal(declaredValue(rules, `${facts} .plus`, "color"), "var(--o-role-ok)");
-  assert.equal(declaredValue(rules, `${facts} .minus`, "color"), "var(--o-role-bad)");
 });
 
 test("Shapes: a chip is neutral unless its tone is ok, bad or quiet, and the quiet tone is ink", () => {
@@ -257,25 +247,8 @@ test("Shapes: no rule targets a class no markup draws, the transcript's retired 
     "thinking-text",
     "cron",
     "chips",
-    "card",
-    "card-head",
-    "card-controls",
-    "open-epic",
-    "unavailable",
-    "track",
-    "part",
-    "now-sentence",
-    "reqs",
-    "rid",
     "question",
     "agent-finished",
-    "step-agent",
-    "step-reason",
-    "settled",
-    "ring-icon.question",
-    "ring-icon.park",
-    "ring-icon.release",
-    "ring-icon.end",
     "gut.new",
     "gut.sending",
   ];
@@ -287,25 +260,11 @@ test("Shapes: no rule targets a class no markup draws, the transcript's retired 
   assert.deepEqual(named, []);
 });
 
-test("Shapes: the owner's, the event's and the cron's old blocks are gone, and a wrapper beside a Block draws no rail", () => {
+test("Shapes: the owner's, the event's and the cron's old blocks are gone", () => {
   const selectors = rules.flatMap((rule) => rule.selectors);
-  for (const selector of [".reader .you", ".reader .you small", ".reader .event", ".reader .cron", ".reader .card"]) {
+  for (const selector of [".reader .you", ".reader .you small", ".reader .event", ".reader .cron"]) {
     assert.ok(!selectors.includes(selector), `${selector} is retired`);
   }
-  for (const selector of [".reader .step-card", ".reader .epic-card"]) {
-    assert.ok(
-      !(declaredValue(rules, selector, "box-shadow") ?? "").includes("--o-size-rail"),
-      `${selector} draws no rail beside its Block`,
-    );
-  }
-});
-
-test("Shapes: ContractBlock keeps its own rail, tint and ground, which no Block rule reaches", () => {
-  assert.equal(declaredValue(rules, ".block", "border-left"), "var(--o-size-rail) solid var(--rail)");
-  assert.equal(declaredValue(rules, ".block", "background"), "linear-gradient(var(--tint), var(--tint)), var(--ground)");
-  assert.equal(declaredValue(rules, ".block.attention", "--rail"), "var(--o-role-attention)");
-  assert.equal(declaredValue(rules, ".block.ok", "--rail"), "var(--o-role-ok)");
-  assert.equal(declaredValue(rules, ".block.quiet", "--rail"), "var(--o-ink-3)");
 });
 
 test("Shapes: a Line's label is a flex item that never shrinks, so its word never wraps inside it", () => {

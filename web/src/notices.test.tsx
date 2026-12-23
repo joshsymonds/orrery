@@ -90,7 +90,7 @@ function moreLink(container: HTMLElement): HTMLButtonElement | null {
   return container.querySelector<HTMLButtonElement>(".notices > button.notices-more");
 }
 
-// clickRowAt clicks the row's control, its Answer or Open, or its quiet Dismiss. The row must be drawn.
+// clickRowAt clicks the row's control, its act, or its quiet Dismiss. The row must be drawn.
 function clickRowAt(container: HTMLElement, index: number, label: "primary" | "Dismiss"): void {
   const row = rowsOf(container)[index];
   assert.ok(row, `no row at index ${index}`);
@@ -578,22 +578,6 @@ function clickControl(root: HTMLElement, label: string): void {
   button.dispatchEvent(new Event("click", { bubbles: true }));
 }
 
-test("NoticeStack: an epic's notice is led by its mark", async () => {
-  await withContainer(async (container) => {
-    await act(() => {
-      drawNotice(container, {
-        head: {
-          lead: { kind: "mark", detail: { centre: "running", requirements: [] } },
-          dir: "",
-          what: "rota-export asks you a question",
-          tone: "attention",
-        },
-      });
-    });
-    assert.equal(noticeRoot(container).firstElementChild?.getAttribute("class"), "epicmark");
-  });
-});
-
 test("NoticeStack: a pane's or session's notice is led by its state glyph, which names the state", async () => {
   await withContainer(async (container) => {
     await act(() => {
@@ -630,7 +614,7 @@ test("Notices: an account question's notice draws as a limit notice with no cont
     });
     const clockPath = noticeRoot(container).querySelector("path")?.getAttribute("d");
     await act(() => {
-      drawNotice(container, { head: noticeHead(question, [], []), act: noticeAct(question, []) });
+      drawNotice(container, { head: noticeHead(question, []), act: noticeAct(question, []) });
     });
     const root = noticeRoot(container);
     assert.equal(root.firstElementChild?.getAttribute("class"), "icon", "the lead is not an icon");
@@ -691,23 +675,23 @@ test("NoticeStack: the second line is when, then the body's first line", async (
   });
 });
 
-test("NoticeStack: Answer is the primary control and a click calls onAct", async () => {
+test("NoticeStack: Open the conversation is the primary control and a click calls onAct", async () => {
   await withContainer(async (container) => {
     let acted = 0;
     await act(() => {
       drawNotice(container, {
         head: { lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you", tone: "attention" },
-        act: "Answer",
+        act: "Open the conversation",
         onAct: () => (acted += 1),
       });
     });
     const root = noticeRoot(container);
-    const answer = [...root.querySelectorAll("button")].find((button) => button.textContent === "Answer");
-    assert.ok(answer?.classList.contains("primary"), "Answer is not the primary control");
+    const open = [...root.querySelectorAll("button")].find((button) => button.textContent === "Open the conversation");
+    assert.ok(open?.classList.contains("primary"), "Open the conversation is not the primary control");
     await act(() => {
-      clickControl(root, "Answer");
+      clickControl(root, "Open the conversation");
     });
-    assert.equal(acted, 1, "Answer did not call onAct once");
+    assert.equal(acted, 1, "Open the conversation did not call onAct once");
   });
 });
 
@@ -740,7 +724,7 @@ test("NoticeStack: Dismiss is quiet, and a click calls onRead and not onAct", as
     await act(() => {
       drawNotice(container, {
         head: { lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you", tone: "attention" },
-        act: "Answer",
+        act: "Open the conversation",
         onAct: () => calls.push("act"),
         onRead: () => calls.push("read"),
       });
@@ -771,30 +755,30 @@ test("NoticeStack: a notice's act is primary while it is attention, and plain ot
   await withContainer(async (container) => {
     for (const [tone, primary] of [
       ["attention", true],
-      ["ok", false],
+      ["bad", false],
       ["", false],
     ] as const) {
       await act(() => {
         drawNotice(container, {
-          head: { lead: { kind: "icon", icon: "doc" }, dir: "tidepool", what: "a contract for you", tone },
-          act: "Read",
+          head: { lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you", tone },
+          act: "Open",
         });
       });
-      const read = [...noticeRoot(container).querySelectorAll("button")].find((button) => button.textContent === "Read");
-      assert.equal(read?.classList.contains("primary"), primary, `a ${tone || "plain"} notice's Read`);
+      const open = [...noticeRoot(container).querySelectorAll("button")].find((button) => button.textContent === "Open");
+      assert.equal(open?.classList.contains("primary"), primary, `a ${tone || "plain"} notice's Open`);
     }
   });
 });
 
-test("NoticeStack: the rail and the lead take the notice's tone, which data-tone names, attention peach and ok green", async () => {
+test("NoticeStack: the rail and the lead take the notice's tone, which data-tone names", async () => {
   await withContainer(async (container) => {
     await act(() => {
-      drawNotice(container, { head: { lead: { kind: "icon", icon: "check" }, dir: "", what: "tide-alerts finished", tone: "ok" } });
+      drawNotice(container, { head: { lead: { kind: "glyph", state: "failed" }, dir: "tidepool", what: "failed", tone: "bad" } });
     });
-    assert.equal(noticeRoot(container).getAttribute("data-tone"), "ok");
+    assert.equal(noticeRoot(container).getAttribute("data-tone"), "bad");
   });
   assert.equal(styleDeclaration('.notice[data-tone="attention"]', "--rail"), "var(--o-role-attention)");
-  assert.equal(styleDeclaration('.notice[data-tone="ok"]', "--rail"), "var(--o-role-ok)");
+  assert.equal(styleDeclaration('.notice[data-tone="bad"]', "--rail"), "var(--o-role-bad)");
   assert.equal(styleDeclaration(".notice[data-tone] > .icon, .notice[data-tone] > .glyph", "color"), "var(--rail)");
 });
 

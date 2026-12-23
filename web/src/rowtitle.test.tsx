@@ -144,7 +144,7 @@ function textOf(element: JSX.Element, selector?: string): string {
 async function namesOf(row: Row, other: string): Promise<Names> {
   return withDom(() => {
     const rows = [row];
-    const projects = buildTree({ rows, epics: [], details: new Map(), contracts: [], host, view: "inbox" });
+    const projects = buildTree({ rows, host, view: "inbox" });
     return {
       label: row.label,
       rowTitle: textOf(

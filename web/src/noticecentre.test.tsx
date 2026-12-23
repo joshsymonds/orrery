@@ -212,7 +212,7 @@ test("NoticeCentre: with no rows it says what collects there", async () => {
   await withCentre({ rows: [] }, (container) => {
     assert.deepEqual(texts(container, ".blank span"), [
       "No notices.",
-      "Questions, endings and failures from sessions and Changes you are not looking at collect here.",
+      "Questions, endings and failures from sessions you are not looking at collect here.",
     ]);
     assertNone(container.querySelector(".day"), "an empty centre draws a day head");
   });

@@ -1,17 +1,9 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
-import { create, type MessageInitShape, toJson } from "@bufbuild/protobuf";
 import { act } from "preact/test-utils";
 
 import { createClients, createTransport } from "./client";
-import {
-  type Epic,
-  EpicSchema,
-  type EpicsGetResponse,
-  EpicsGetResponseSchema,
-  EpicsListResponseSchema,
-} from "./gen/orrery/v1/epics_pb";
 import { start } from "./main";
 import { mockTimers } from "./testclock";
 import { until } from "./testwait";
@@ -19,8 +11,6 @@ import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 const panesListPath = "/orrery.v1.Panes/List";
 const sessionsListPath = "/orrery.v1.Sessions/List";
-const epicsListPath = "/orrery.v1.Epics/List";
-const epicsGetPath = "/orrery.v1.Epics/Get";
 const panesWatchPath = "/orrery.v1.Panes/WatchConversation";
 const inboxListPath = "/orrery.v1.Inbox/List";
 const inboxTakePath = "/orrery.v1.Inbox/Take";
@@ -67,15 +57,6 @@ const panesBody = {
   ],
 };
 
-// Fixtures are the epics the list answers with, the detail Epics.Get answers each epic's id with, and the alerts
-// Inbox.List answers with.
-interface Fixtures {
-  epics?: Epic[];
-  details?: EpicsGetResponse[];
-  // The alerts Inbox.List answers with, as the JSON rows the server sends.
-  alerts?: object[];
-}
-
 // FakeServer answers the page's lists from the fixtures above and holds the Inbox.Take stream open for a test to send
 // items into. It records the alert ids of each Inbox.Ack that reports alerts seen, one list per Ack, counts the
 // Inbox.List calls and the pane streams the page opened.
@@ -85,14 +66,13 @@ interface FakeServer {
   take: ReadableStreamDefaultController<Uint8Array> | null;
   // The alert ids of each Ack that reported alerts seen, in the order the page sent them.
   acks: string[][];
-  alerts: object[];
   lists: number;
   paneStreams: number;
   // While set, Inbox.Ack answers with a server error.
   seenFails: boolean;
 }
 
-function fakeServer({ epics = [], details = [], alerts = [] }: Fixtures = {}): FakeServer {
+function fakeServer(): FakeServer {
   const server: FakeServer = {
     fetch: async (input, init) => {
       const request = new Request(input, init);
@@ -102,17 +82,6 @@ function fakeServer({ epics = [], details = [], alerts = [] }: Fixtures = {}): F
       }
       if (path === sessionsListPath || path === "/orrery.v1.Sessions/ListHeadless") {
         return json({ sessions: [], seq: "0" });
-      }
-      if (path === epicsListPath) {
-        return json(toJson(EpicsListResponseSchema, create(EpicsListResponseSchema, { epics })));
-      }
-      if (path === epicsGetPath) {
-        const body = (await request.json()) as { id?: string };
-        const detail = details.find((candidate) => candidate.epic?.id === body.id);
-        if (detail === undefined) {
-          return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
-        }
-        return json(toJson(EpicsGetResponseSchema, detail));
       }
       if (path === inboxTakePath) {
         const stream = new ReadableStream<Uint8Array>({
@@ -135,7 +104,7 @@ function fakeServer({ epics = [], details = [], alerts = [] }: Fixtures = {}): F
       }
       if (path === inboxListPath) {
         server.lists++;
-        return json({ alerts: server.alerts });
+        return json({ alerts: [] });
       }
       if (path === inboxAckPath) {
         // An Ack that acknowledges items through a seq names no alerts, and is not a seen report.
@@ -158,7 +127,6 @@ function fakeServer({ epics = [], details = [], alerts = [] }: Fixtures = {}): F
     },
     take: null,
     acks: [],
-    alerts,
     lists: 0,
     paneStreams: 0,
     seenFails: false,
@@ -174,25 +142,14 @@ function clientsFor(server: FakeServer): ReturnType<typeof createClients> {
   return createClients(createTransport({ baseUrl: "https://orrery.test", fetch: server.fetch }));
 }
 
-// listedAlert is an alert Inbox.List answers with under id, keyed by key as the inbox writes a key, titled title and
-// raised at time in unix seconds.
-function listedAlert(id: string, key: string, title: string, time: number): object {
-  return { id, key, state: "done", title, body: `${title} body`, block: "", time: String(time) };
-}
-
 // itemSeq numbers the items the tests send on the inbox stream, in the order they are sent.
 let itemSeq = 0;
 
 // alertMessage is the Inbox.Take item that raises the alert id under key, as the inbox writes a key, titled title, in
-// state, opening the block given, at time in unix seconds.
-function alertMessage(
-  id: string,
-  key: string,
-  title: string,
-  { state = "done", block = "", time = clockSeconds } = {},
-): object {
+// state.
+function alertMessage(id: string, key: string, title: string, state = "done"): object {
   itemSeq++;
-  return { seq: String(itemSeq), alert: { id, key, state, title, body: `${title} body`, block, time: String(time) } };
+  return { seq: String(itemSeq), alert: { id, key, state, title, body: `${title} body`, time: String(clockSeconds) } };
 }
 
 // clearedMessage is the Inbox.Take item that clears the alert id, so the page takes it off the stack.
@@ -236,7 +193,6 @@ function clickRowControl(root: HTMLElement, title: string): boolean {
   return !!row;
 }
 
-
 // clickRow clicks the list row under key, which moves the cursor to it. It reports whether such a row was drawn.
 function clickRow(root: HTMLElement, key: string): boolean {
   const row = root.querySelector(`[data-key="${key}"]`);
@@ -278,49 +234,23 @@ function errorTexts(root: HTMLElement): string[] {
   return [...root.querySelectorAll(".error")].map((element) => element.textContent ?? "");
 }
 
-// lineDrawn reports whether the list draws the line under key.
+// lineDrawn reports whether the list draws the row under key.
 function lineDrawn(root: HTMLElement, key: string): boolean {
   return root.querySelector(`[data-key="${key}"]`) !== null;
-}
-
-// epicKeyOf is the list key of an epic's line.
-function epicKeyOf(epic: Epic): string {
-  return `epic:${epic.id}`;
-}
-
-// pageCrumb reads the current crumb of the epic page: the page it has moved to, or else its slug, which the held card's head
-// names where a card holds the epic (round 8, recordTitle). Empty when no page is drawn.
-function pageCrumb(root: HTMLElement): string {
-  return (
-    root.querySelector('[aria-label="Change"] .crumb.here')?.textContent ??
-    root.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
-    ""
-  );
-}
-
-// pageButtons reads the labels of the buttons the epic page draws.
-function pageButtons(root: HTMLElement): string[] {
-  return [...root.querySelectorAll('[aria-label="Change"] button')].map((element) => element.textContent ?? "");
 }
 
 // withPage starts a page over a fake server in a fresh DOM, waits until its list, its cursor's pane stream and its
 // inbox stream are up, runs check, and stops the page. The pane stream opens from an effect declared after the
 // cursor's own effect, so once it is open the cursor has settled and a click lands on the cursor the page holds.
-// scrolled holds the class of each element a scrollIntoView ran on, in the order the calls ran. step is the wait
-// between the checks; a test whose timers are mocked passes settle, since the default wait is a timer.
+// step is the wait between the checks; a test whose timers are mocked passes settle, since the default wait is a timer.
 async function withPage(
   signal: AbortSignal,
-  check: (root: HTMLElement, server: FakeServer, scrolled: string[]) => Promise<void>,
-  fixtures: Fixtures = {},
+  check: (root: HTMLElement, server: FakeServer) => Promise<void>,
   step?: () => Promise<void>,
 ): Promise<void> {
   const window = installTestDom();
-  const scrolled: string[] = [];
-  window.HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: { className: string }) {
-    scrolled.push(this.className);
-  };
   const root = document.createElement("div");
-  const server = fakeServer(fixtures);
+  const server = fakeServer();
   const stop = start(root, clientsFor(server), longPollMs, retryMs);
   // The page is stopped and the DOM removed when the test ends, or as soon as signal aborts if it times out first, so
   // the page never runs on into the next test (see teardownOnce).
@@ -338,7 +268,7 @@ async function withPage(
       await until(signal, () => lineDrawn(root, apiRow), "the api row in the list", { step });
     }
     await until(signal, () => server.take !== null, "the inbox stream", { step });
-    await check(root, server, scrolled);
+    await check(root, server);
   } finally {
     await teardown();
   }
@@ -359,7 +289,7 @@ test("NoticeCentre: Open on a pane notice reports its alert seen and moves the c
 test("NoticeCentre: Open the conversation on a waiting pane notice reports its alert seen and moves the cursor to that pane's row", (t) =>
   withPage(t.signal, async (root, server) => {
     openCentre(root);
-    sendItem(server, alertMessage("web", webRow, "web needs you", { state: "waiting" }));
+    sendItem(server, alertMessage("web", webRow, "web needs you", "waiting"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the centre");
     assert.equal(clickRowControl(root, "web needs you"), true, "no Open the conversation control for the notice");
     await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
@@ -400,7 +330,6 @@ test("NoticeCentre: a refused Ack is sent again, and the click still moves the c
       assert.ok(server.acks.every((ids) => ids.join() === "web"), "a refused Ack names another alert");
       assert.deepEqual(errorTexts(root), []);
     },
-    {},
     settle,
   );
 });
@@ -424,171 +353,17 @@ test("NoticeBell: an alert cleared on the inbox stream loses its unread mark wit
     assert.equal(server.lists, 1);
   }));
 
-const widgetsRepo = "widgets-5d0c1a7";
-// endedAt is when the ended epic released, in unix seconds. Only its order against the other epics matters to the page.
-const endedAt = 99280n;
-
-// makeEpic is a synthetic epic whose id is its repository and slug joined, as the record names it.
-function makeEpic(slug: string, init: MessageInitShape<typeof EpicSchema> = {}): Epic {
-  return create(EpicSchema, {
-    id: `${widgetsRepo}/${slug}`,
-    repository: widgetsRepo,
-    slug,
-    outcome: "",
-    live: true,
-    ...init,
-  });
-}
-
-// asking is live with an open question, so its now block draws the question's option cards.
-const asking = makeEpic("first");
-// stuck is live and parked on a failed release step, so its now block draws Retry and Stop….
-const stuck = makeEpic("second");
-// shipped is an orreryd epic released and seen, so the ended earlier line holds it. Its detail carries a report.
-const shipped = makeEpic("third", {
-  source: "orreryd",
-  live: false,
-  outcome: "released",
-  phaseAt: endedAt,
-  seen: endedAt,
-});
-// retired is an epic that went quiet with no outcome, so the ended earlier line holds it.
-const retired = makeEpic("fourth", { live: false });
-
-const landingFixtures: Fixtures = {
-  epics: [asking, stuck, shipped, retired],
-  details: [
-    create(EpicsGetResponseSchema, {
-      epic: asking,
-      questions: [{ id: "Q1", text: "Which way?", offersOther: true }],
-      contract: { title: "Ship the widget" },
-    }),
-    create(EpicsGetResponseSchema, {
-      epic: stuck,
-      parked: "release stopped",
-      releaseSteps: [{ position: 2n, step: "publish", state: "failed", reason: "registry 503" }],
-    }),
-    create(EpicsGetResponseSchema, {
-      epic: shipped,
-      report: { outcome: "released", shipped: ["R1"], notShipped: [], why: "every requirement is green" },
-    }),
-    create(EpicsGetResponseSchema, { epic: retired }),
-  ],
-};
-
-// noticeIdOf is the id of the alert a test raises for epic.
-function noticeIdOf(epic: Epic): string {
-  return `${epic.slug}-notice`;
-}
-
-// clickEpicNotice waits until the list draws asking, which proves the epics loaded, then raises an alert for epic that
-// opens block and clicks it. It waits until the Ack the click sent has landed, so the click has run.
-async function clickEpicNotice(
-  signal: AbortSignal,
-  root: HTMLElement,
-  server: FakeServer,
-  epic: Epic,
-  block = "",
-): Promise<void> {
-  await until(signal, () => lineDrawn(root, apiRow), "the loaded inbox");
-  const title = `${epic.slug} needs you`;
-  openCentre(root);
-  sendItem(server, alertMessage(noticeIdOf(epic), `epic:${epic.id}`, title, { block }));
-  await until(signal, () => rowOf(root, title) !== undefined, "the notice in the centre");
-  assert.equal(clickRowControl(root, title), true, "no control for the notice");
-  await until(signal, () => server.acks.length === 1, "the Ack the click sent");
-}
-
-test("NoticeCentre: a question notice opens its epic at its Now section, with the question's Ask in the page", (t) =>
-  withPage(
-    t.signal,
-    async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, asking, "question");
-      await until(t.signal, () => scrolled.length === 1, "the scroll into view");
-      assert.deepEqual(scrolled, ["now"]);
-      assert.equal(pageCrumb(root), asking.slug);
-      assert.ok(window.location.hash.includes(encodeURIComponent(asking.id)));
-      assert.equal(
-        root.querySelector('[aria-label="Change"] section.now .ask .opts > .opt') !== null,
-        true,
-        "no Ask in the epic page",
-      );
-      assert.deepEqual(server.acks, [[noticeIdOf(asking)]], "the Ack names the question's alert");
-    },
-    landingFixtures,
-  ));
-
-test("NoticeCentre: a release-step notice opens its epic at its Now section, where Retry and Stop… are", (t) =>
-  withPage(
-    t.signal,
-    async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, stuck, "release_step");
-      await until(t.signal, () => scrolled.length === 1, "the scroll into view");
-      assert.deepEqual(scrolled, ["now"]);
-      assert.equal(pageCrumb(root), stuck.slug);
-      assert.equal(
-        root.querySelector('[aria-label="Change"] section.now .ask .opts > .opt .nm')?.textContent,
-        "Retry",
-        "no Retry in the page",
-      );
-      assert.equal(pageButtons(root).includes("Stop…"), true, "no Stop… in the page");
-    },
-    landingFixtures,
-  ));
-
-test("EpicReport: NoticeCentre: a report notice for an epic under ended earlier opens the line and brings its Report into view", (t) =>
-  withPage(
-    t.signal,
-    async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, shipped, "report");
-      await until(t.signal, () => scrolled.length === 1, "the scroll into view");
-      assert.deepEqual(scrolled, ["report"]);
-      assert.equal(pageCrumb(root), shipped.slug);
-      assert.ok(window.location.hash.includes(encodeURIComponent(shipped.id)));
-    },
-    landingFixtures,
-  ));
-
-test("NoticeCentre: a contract notice opens the contract page of its epic, without a scroll into view", (t) =>
-  withPage(
-    t.signal,
-    async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, asking, "contract");
-      await until(t.signal, () => pageCrumb(root) === "contract", "the contract page");
-      assert.deepEqual(scrolled, []);
-    },
-    landingFixtures,
-  ));
-
-test("NoticeCentre: a notice with no block opens its ended earlier epic at the top of the epic view", (t) =>
-  withPage(
-    t.signal,
-    async (root, server, scrolled) => {
-      await clickEpicNotice(t.signal, root, server, retired);
-      await until(t.signal, () => scrolled.length === 1, "the scroll into view");
-      assert.deepEqual(scrolled, ["epic-page"]);
-      assert.equal(pageCrumb(root), retired.slug);
-      assert.ok(window.location.hash.includes(encodeURIComponent(retired.id)));
-    },
-    landingFixtures,
-  ));
-
-test("NoticeCentre: a notice for an epic the list does not hold moves the cursor and the page nowhere", (t) =>
-  withPage(
-    t.signal,
-    async (root, server, scrolled) => {
-      assert.ok(isCursored(root, apiRow));
-      const title = "gone needs you";
-      openCentre(root);
-      sendItem(server, alertMessage("gone", `epic:${widgetsRepo}/gone`, title, { block: "question" }));
-      await until(t.signal, () => rowOf(root, title) !== undefined, "the notice in the centre");
-      assert.equal(clickRowControl(root, title), true, "no control for the notice");
-      await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
-      openCentre(root);
-      sendItem(server, alertMessage("limit", `alert:${alertKey}`, "limit reached"));
-      await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "a later notice, drawn after the click");
-      assert.ok(isCursored(root, apiRow));
-      assert.deepEqual(scrolled, []);
-    },
-    landingFixtures,
-  ));
+test("NoticeCentre: a notice for a pane the list does not hold reports its alert seen and moves the cursor nowhere", (t) =>
+  withPage(t.signal, async (root, server) => {
+    assert.ok(isCursored(root, apiRow));
+    openCentre(root);
+    sendItem(server, alertMessage("gone", "pane:box:%9", "gone needs you"));
+    await until(t.signal, () => rowOf(root, "gone needs you") !== undefined, "the notice in the centre");
+    assert.equal(clickRowControl(root, "gone needs you"), true, "no control for the notice");
+    await until(t.signal, () => server.acks.length === 1, "the Ack the click sent");
+    assert.deepEqual(server.acks, [["gone"]]);
+    openCentre(root);
+    sendItem(server, alertMessage("limit", `alert:${alertKey}`, "limit reached"));
+    await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "a later notice, drawn after the click");
+    assert.ok(isCursored(root, apiRow));
+  }));

@@ -70,7 +70,7 @@ function figure(tokens: bigint, window: bigint) {
 // projectOf is the directory's project of the tree over the headless sessions given.
 function projectOf(sessions: HeadlessSession[]): Project {
   const rows = rowsFrom([], [], sessions);
-  const projects = buildTree({ rows, epics: [], details: new Map(), contracts: [], host: serving, view: "inbox" });
+  const projects = buildTree({ rows, host: serving, view: "inbox" });
   const project = projects.find((candidate) => candidate.dir === directory);
   assert.ok(project !== undefined, "the tree draws the directory");
   return project;

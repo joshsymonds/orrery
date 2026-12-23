@@ -174,7 +174,7 @@ test("Starter: harness and model are independent overrides, editable after refus
     assert.ok(harness, "the Starter offers a harness choice");
     assert.ok(model, "the Starter accepts a native model ID");
     assert.deepEqual([...harness.options].map((option) => [option.value, option.textContent]), [
-      ["", "Director default"], ["claude", "Claude Code"], ["codex", "Codex"],
+      ["", "Default"], ["claude", "Claude Code"], ["codex", "Codex"],
       ["antigravity", "Google Antigravity"], ["muse", "Meta Muse Code"],
     ]);
     assert.equal(harness.value, "");

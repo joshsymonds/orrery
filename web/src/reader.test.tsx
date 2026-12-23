@@ -5,22 +5,10 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type ComponentChildren, options, render } from "preact";
 import { act } from "preact/test-utils";
 
-import type { EpicCalls } from "./card";
-import { noEpics } from "./epics";
-import { tideAccepted, tideProposed } from "./fixtures/contractrecords";
-import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
-import {
-  EpicQuestionSchema,
-  EpicSchema,
-  EpicsGetResponseSchema,
-  EpicStepSchema,
-  type EpicStep,
-} from "./gen/orrery/v1/epics_pb";
 import {
   ConversationItemSchema,
   ConversationStateSchema,
   EngineTextSchema,
-  StepFactsSchema,
   WaitingMessageSchema,
   type ConversationItem,
   type EngineText,
@@ -29,7 +17,7 @@ import type { Conversation } from "./conversation";
 import { findMatches, type Match } from "./find";
 import { flashMillis } from "./flash";
 import { noTrouble, type Trouble } from "./follow";
-import { clock, type ContractCalls, newestItemKey, Reader, ReaderHead, type ReaderHandle } from "./reader";
+import { newestItemKey, Reader, ReaderHead, type ReaderHandle } from "./reader";
 import type { Sending } from "./sending";
 import { mockTimers } from "./testclock";
 import { TitleParts } from "./titleparts";
@@ -75,15 +63,12 @@ interface Props {
   now?: number;
   open: boolean;
   asking?: boolean;
-  step?: EpicStep;
   onToggleOpen?: () => void;
   onOlder?: () => void;
   onNewest?: (atNewest: boolean) => void;
   register?: (handle: ReaderHandle | null) => void;
   sending?: Sending[];
   find?: { query: string; matches: Match[]; current: number };
-  epicCalls?: EpicCalls;
-  contractCalls?: ContractCalls;
   answered?: { after: string | null; line: ComponentChildren };
   hint?: string;
   trouble?: Trouble;
@@ -493,212 +478,11 @@ test("a prompt draws its markdown as elements inside its YOU block", () =>
     },
   ));
 
-// stepWith is a step holding the checks given, in the order given.
-function stepWith(checks: { round: number; name: string; ok: boolean }[]): EpicStep {
-  return create(EpicStepSchema, { checks });
-}
-
-// chipTexts returns the text of each check chip of a card, in order, and badChipTexts only the failed ones.
-function chipTexts(card: HTMLElement): string[] {
-  return [...card.querySelectorAll(".chip")].map((chip) => chip.textContent ?? "");
-}
-
-function badChipTexts(card: HTMLElement): string[] {
-  return [...card.querySelectorAll(".chip.bad")].map((chip) => chip.textContent ?? "");
-}
-
-test("a step's brief is one fold line with no YOU, and it opens to its text", () =>
+test("an event prompt draws as an EVENT row with its text, and not as YOU", () =>
   withReader(
     {
       conversation: conversation({
-        items: [
-          item({
-            kind: "prompt",
-            time: 100n,
-            sender: "brief",
-            text: "Goal: export the rota\nOwned: cli/export.go",
-          }),
-        ],
-      }),
-      seenAt: 10_000,
-      open: false,
-      step: stepWith([]),
-    },
-    async (container) => {
-      const fold = container.querySelector<HTMLElement>("button.fold.brief");
-      assert.ok(fold !== null, "the brief is a fold button");
-      assert.equal(fold.querySelector("b")?.textContent, "Brief");
-      assert.equal(fold.querySelector(".names")?.textContent, "from the engine");
-      assert.equal(container.querySelector(".you") === null, true, "the brief is not YOU");
-      assert.equal(fold.getAttribute("data-shape"), "line", "the brief is a line");
-      assert.equal(container.querySelector(".opened") === null, true, "the brief is folded until clicked");
-
-      await clickControl(fold);
-      const text = fold.nextElementSibling;
-      assert.equal(text?.getAttribute("class"), "opened", "the text opens after the fold");
-      assert.equal(text?.textContent?.includes("Owned: cli/export.go"), true, "the whole brief is shown");
-    },
-  ));
-
-test("a window starting after the brief draws its watchdog prompt as one Engine line, with no Brief", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [
-          item({
-            kind: "prompt",
-            time: 200n,
-            sender: "engine",
-            text: "watchdog: no progress for 10 minutes\nsecond line",
-          }),
-        ],
-      }),
-      seenAt: 10_000,
-      open: false,
-      step: stepWith([]),
-    },
-    async (container) => {
-      assert.equal(container.querySelector("button.fold.brief") === null, true, "no Brief is drawn");
-      assert.equal(container.querySelector(".you") === null, true, "the watchdog is not YOU");
-      assert.equal(container.querySelectorAll("button.fold.engine").length, 1);
-      const fold = container.querySelector<HTMLElement>("button.fold.engine");
-      assert.ok(fold !== null, "the watchdog is an Engine fold");
-      assert.equal(fold.querySelector("b")?.textContent, "Engine");
-      assert.equal(fold.querySelector(".names")?.textContent, "watchdog: no progress for 10 minutes");
-
-      await clickControl(fold);
-      assert.equal(fold.nextElementSibling?.getAttribute("class"), "opened");
-      assert.equal(fold.nextElementSibling?.textContent?.includes("second line"), true, "the whole text is shown");
-    },
-  ));
-
-test("a prompt with no sender draws as YOU, and one with round 0 draws as an Engine fold line", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [
-          item({ kind: "prompt", time: 100n, sender: "", text: "unmarked prompt" }),
-          item({ kind: "prompt", time: 200n, sender: "engine", round: 0, text: "round zero prompt" }),
-        ],
-      }),
-      seenAt: 10_000,
-      open: false,
-      step: stepWith([]),
-    },
-    (container) => {
-      const folds = [...container.querySelectorAll("button.fold.engine .names")].map((names) => names.textContent);
-      assert.deepEqual(folds, ["round zero prompt"]);
-      assert.equal(container.querySelectorAll(".you").length, 1, "the unmarked prompt is one YOU block");
-      assert.equal(container.querySelector(".you")?.textContent?.includes("unmarked prompt"), true);
-      assert.equal(container.querySelector(".checks") === null, true, "no prompt is a CHECKS block");
-    },
-  ));
-
-test("each send-back draws a CHECKS block of its own round's checks, with its first line as the note and its rest folded", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [
-          item({
-            kind: "prompt",
-            time: 300n,
-            sender: "engine",
-            round: 1,
-            text: "gate failed: exit 1\nthe gate's output, line two\nline three",
-          }),
-          item({
-            kind: "prompt",
-            time: 400n,
-            sender: "engine",
-            round: 2,
-            text: "all checks passed on round two",
-          }),
-        ],
-      }),
-      seenAt: 10_000,
-      open: false,
-      step: stepWith([
-        { round: 1, name: "schema", ok: true },
-        { round: 1, name: "gate", ok: false },
-        { round: 2, name: "schema", ok: true },
-        { round: 2, name: "gate", ok: true },
-      ]),
-    },
-    async (container) => {
-      const blocks = [...container.querySelectorAll<HTMLElement>('[data-shape="block"].checks')];
-      assert.equal(blocks.length, 2, "one block per send-back");
-      const [first, second] = blocks;
-      assert.ok(first !== undefined && second !== undefined, "both rounds draw a block");
-
-      assert.equal(first.dataset.tone, "bad", "round 1 has a failed check: its tone is bad");
-      assert.equal(second.dataset.tone, "ok", "round 2 passed: its tone is ok");
-      assert.equal(first.querySelector(".label")?.textContent, "CHECKS");
-      assert.equal(first.querySelector(".words")?.textContent, "round 1 from the engine");
-      assert.equal(second.querySelector(".words")?.textContent, "round 2 from the engine");
-
-      assert.deepEqual(chipTexts(first), ["schema", "gate"], "round 1 shows only its own checks");
-      assert.deepEqual(badChipTexts(first), ["gate"]);
-      assert.deepEqual(chipTexts(second), ["schema", "gate"], "round 2 shows only its own checks");
-      assert.deepEqual(badChipTexts(second), []);
-
-      assert.equal(first.querySelector("p")?.textContent, "gate failed: exit 1", "the first line is the note");
-      assertNone(first.querySelector(".opened"), "the rest is folded until opened");
-      const toggle = first.querySelector<HTMLButtonElement>(".end button");
-      assert.ok(toggle !== null, "a multi-line send-back has a chevron that opens its rest");
-      await clickControl(toggle);
-      assert.equal(first.querySelector(".opened")?.textContent?.includes("line three"), true, "the rest is shown after a click");
-      assert.equal(first.querySelector(".opened")?.textContent?.includes("gate failed"), false, "the rest leaves out the first line");
-
-      assertNone(second.querySelector(".end button"), "a one-line send-back has no chevron");
-      assert.equal(second.querySelector("p")?.textContent, "all checks passed on round two");
-    },
-  ));
-
-test("an owner prompt is YOU in a step, so a nudge is not drawn as the engine's", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [item({ kind: "prompt", time: 100n, sender: "owner", text: "**nudge** text" })],
-      }),
-      seenAt: 10_000,
-      open: false,
-      step: stepWith([{ round: 1, name: "gate", ok: false }]),
-    },
-    (container) => {
-      assert.equal(container.querySelector(".you .label")?.textContent, "YOU");
-      assert.equal(container.querySelector(".you > p > strong")?.textContent, "nudge");
-      assert.equal(container.querySelector("button.fold") === null, true, "the nudge is not a fold");
-      assert.equal(container.querySelector(".checks") === null, true, "the nudge is not a CHECKS block");
-    },
-  ));
-
-test("without a step a send-back of round 1 draws a CHECKS block with no chips, and a brief the Brief fold", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [
-          item({ kind: "prompt", time: 100n, sender: "engine", round: 1, text: "engine text" }),
-          item({ kind: "prompt", time: 200n, sender: "brief", text: "brief text" }),
-        ],
-      }),
-      seenAt: 10_000,
-      open: false,
-    },
-    (container) => {
-      const checks = container.querySelectorAll<HTMLElement>('[data-shape="block"].checks');
-      assert.equal(checks.length, 1, "the round-1 engine prompt is a CHECKS block");
-      assert.equal(checks[0].dataset.tone, "engine", "with no step its tone is the engine's");
-      assert.equal(checks[0].querySelectorAll(".chip").length, 0, "with no step it has no chips");
-      assert.equal(container.querySelector(".you") === null, true, "no prompt is YOU");
-      assert.equal(container.querySelectorAll("button.fold.brief").length, 1, "the brief is the Brief fold");
-    },
-  ));
-
-test("a CallerEvent prompt in a session draws as an EVENT row with its text, and not as YOU", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [item({ kind: "prompt", time: 100n, sender: "event", text: "**orrery** step finished" })],
+        items: [item({ kind: "prompt", time: 100n, sender: "event", text: "**orrery** build finished" })],
       }),
       seenAt: 10_000,
       open: false,
@@ -708,29 +492,8 @@ test("a CallerEvent prompt in a session draws as an EVENT row with its text, and
       assert.ok(event !== null, "the event is an event block");
       assert.equal(event.querySelector(".label")?.textContent, "EVENT");
       assert.equal(event.querySelector("p > strong")?.textContent, "orrery", "the text draws as Markdown");
-      assert.equal(event.textContent?.includes("step finished"), true, "the whole text is shown");
+      assert.equal(event.textContent?.includes("build finished"), true, "the whole text is shown");
       assert.equal(container.querySelector(".you") === null, true, "the event is not YOU");
-    },
-  ));
-
-test("a CallerEvent prompt in a step draws as an EVENT row, not as a step prompt or YOU", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [item({ kind: "prompt", time: 100n, sender: "event", round: 1, text: "step finished: gate passed" })],
-      }),
-      seenAt: 10_000,
-      open: false,
-      step: stepWith([{ round: 1, name: "gate", ok: false }]),
-    },
-    (container) => {
-      const event = container.querySelector<HTMLElement>(".t > .body > .event");
-      assert.ok(event !== null, "the event is an event block");
-      assert.equal(event.querySelector(".label")?.textContent, "EVENT");
-      assert.equal(event.textContent?.includes("step finished: gate passed"), true, "the whole text is shown");
-      assert.equal(container.querySelector(".you") === null, true, "the event is not YOU");
-      assert.equal(container.querySelector("button.fold") === null, true, "the event is not an engine fold");
-      assert.equal(container.querySelector(".checks") === null, true, "the event is not a CHECKS block");
     },
   ));
 
@@ -754,126 +517,20 @@ test("CronDeliver: a sender cron prompt draws as a labelled CRON row", () =>
     },
   ));
 
-test("CronDeliver: a sender cron prompt is not drawn as the owner's turn", async () => {
+test("CronDeliver: a sender cron prompt is not drawn as the owner's turn", () => {
   const items = [
     item({ kind: "prompt", time: 100n, sender: "cron", text: "check the build" }),
     item({ kind: "prompt", time: 200n, sender: "owner", text: "fix it" }),
   ];
-  for (const step of [undefined, stepWith([{ round: 1, name: "gate", ok: false }])]) {
-    await withReader({ conversation: conversation({ items }), seenAt: 10_000, open: false, step }, (container) => {
-      const [cron, owner] = container.querySelectorAll<HTMLElement>(".reader > .t");
-      assert.ok(cron !== undefined && owner !== undefined, "both prompts are rows of the reader");
-      assert.equal(cron.className, "t", "the cron row carries no owner-turn class");
-      assertNone(cron.querySelector(".you"), "the cron row is not YOU");
-      assert.equal(owner.classList.contains("owner-turn"), true, "the owner's row carries owner-turn");
-      assert.equal(owner.querySelector(".you .label")?.textContent, "YOU", "the owner's prompt still draws as YOU");
-    });
-  }
-});
-
-// ringEpic is the epic the event blocks in the EventRing tests name.
-const ringEpic = "orrery-1a2b3c4/planner-runner";
-
-// eventText is the block an epic's event carries, as the server writes it.
-function eventText(kind: string, tail: string): string {
-  return `<orrery-event kind="${kind}" id="epic:${ringEpic}:${tail}">\nEpic ${ringEpic} (Plan the runner) is done.\n</orrery-event>`;
-}
-
-// ringNow is the instant the ring's epic calls hold, in unix seconds.
-const ringNow = 1_800_000_000;
-
-// ringCalls are the epic calls an event ring reads through, at ringNow. The epic reads with the questions given open;
-// with none it reads as one with no open question, so a question event draws its settled line.
-function ringCalls(questions: MessageInitShape<typeof EpicQuestionSchema>[] = []): EpicCalls {
-  const reading = create(EpicsGetResponseSchema, {
-    epic: create(EpicSchema, { id: ringEpic, slug: "planner-runner" }),
-    questions: questions.map((question) => create(EpicQuestionSchema, question)),
+  return withReader({ conversation: conversation({ items }), seenAt: 10_000, open: false }, (container) => {
+    const [cron, owner] = container.querySelectorAll<HTMLElement>(".reader > .t");
+    assert.ok(cron !== undefined && owner !== undefined, "both prompts are rows of the reader");
+    assert.equal(cron.className, "t", "the cron row carries no owner-turn class");
+    assertNone(cron.querySelector(".you"), "the cron row is not YOU");
+    assert.equal(owner.classList.contains("owner-turn"), true, "the owner's row carries owner-turn");
+    assert.equal(owner.querySelector(".you .label")?.textContent, "YOU", "the owner's prompt still draws as YOU");
   });
-  return {
-    get: async () => reading,
-    answer: async () => "",
-    openEpic: () => {},
-    openStep: () => {},
-    stepResult: () => Promise.resolve(""),
-    now: ringNow,
-    epics: noEpics,
-  };
-}
-
-// withEventReader draws the reader over items with the ring's epic calls, with the questions given open, lets the ring's
-// read settle inside act, runs check on the container, then removes the DOM.
-async function withEventReader(
-  items: ConversationItem[],
-  check: (container: HTMLElement) => void,
-  questions: MessageInitShape<typeof EpicQuestionSchema>[] = [],
-): Promise<void> {
-  const window = installTestDom();
-  const container = document.createElement("div");
-  try {
-    await act(() => {
-      render(
-        <Reader
-          conversation={conversation({ items })}
-          seenAt={10_000}
-          open={false}
-          epicCalls={ringCalls(questions)}
-        />,
-        container,
-      );
-    });
-    await act(turn);
-    check(container);
-  } finally {
-    await act(() => {
-      render(null, container);
-    });
-    await removeTestDom(window);
-  }
-}
-
-test("EventRing: an orrery-event prompt of each kind draws one EpicEventBlock and no EVENT block", async () => {
-  for (const [kind, tail] of [
-    ["question", "Q1"],
-    ["park", "Q1"],
-    ["release", "released"],
-    ["end", "done"],
-  ]) {
-    await withEventReader(
-      [item({ kind: "prompt", time: 100n, sender: "event", text: eventText(kind, tail) })],
-      (container) => {
-        assert.equal(container.querySelectorAll(".block.epicevent").length, 1, `a ${kind} event draws one EpicEventBlock`);
-        assertNone(container.querySelector(".event"), `a ${kind} event is not an EVENT row`);
-        const labels = [...container.querySelectorAll("small")].map((small) => small.textContent);
-        assert.equal(labels.includes("EVENT"), false, `a ${kind} event shows no EVENT label`);
-      },
-    );
-  }
 });
-
-test("EventRing: a pane prompt with the same text draws its EpicEventBlock too, and its row takes no owner's-turn gap", () =>
-  withEventReader(
-    [item({ kind: "prompt", time: 100n, text: eventText("release", "released") })],
-    (container) => {
-      assert.equal(container.querySelectorAll(".block.epicevent").length, 1, "the pane prompt draws its EpicEventBlock");
-      assertNone(container.querySelector(".you"), "the pane prompt is not YOU");
-      assertNone(container.querySelector(".t.owner-turn"), "the ring's row is not the owner's turn");
-    },
-  ));
-
-test("EventRing: an orrery-event prompt draws its EVENT row when the reader holds no epic calls", () =>
-  withReader(
-    {
-      conversation: conversation({
-        items: [item({ kind: "prompt", time: 100n, sender: "event", text: eventText("release", "released") })],
-      }),
-      seenAt: 10_000,
-      open: false,
-    },
-    (container) => {
-      assertNone(container.querySelector(".ring-line"), "without epic calls the event draws no ring");
-      assert.equal(container.querySelector(".t > .body > .event .label")?.textContent, "EVENT");
-    },
-  ));
 
 test("live text draws its markdown as elements inside .reply, with its caret after them", () =>
   withReader(
@@ -2134,13 +1791,6 @@ test("a session's head with an empty where draws its label and no where element"
     assert.equal(head.children.length, 1);
   }));
 
-test("a step's head names its epic, agent, step and round as its where line", () =>
-  withHead({ label: "Synthetic step", where: "synthetic-epic › synthetic-agent · step · round 3" }, (container) => {
-    const head = headOf(container);
-    assert.equal(head.querySelector("h1")?.textContent, "Synthetic step");
-    assert.equal(head.querySelector(".where")?.textContent, "synthetic-epic › synthetic-agent · step · round 3");
-  }));
-
 test("a child passed to the head draws after the where line as the head's last child", () =>
   withHead(
     {
@@ -2294,18 +1944,17 @@ test("TurnRhythm: a reply is drawn with no rail or surface class on its row, its
     },
   ));
 
-test("TurnRhythm: an owner prompt's row carries owner-turn, and an engine prompt's row in a step does not", () =>
+test("TurnRhythm: an owner prompt's row carries owner-turn, and an engine prompt's row does not", () =>
   withReader(
     {
       conversation: conversation({
         items: [
           item({ kind: "prompt", time: 100n, sender: "owner", text: "fix it" }),
-          item({ kind: "prompt", time: 200n, sender: "engine", round: 0, text: "engine text" }),
+          item({ kind: "prompt", time: 200n, sender: "engine", text: "engine text" }),
         ],
       }),
       seenAt: 10_000,
       open: false,
-      step: stepWith([]),
     },
     (container) => {
       const [owner, engine] = container.querySelectorAll<HTMLElement>(".reader > .t");
@@ -2435,39 +2084,6 @@ test("TranscriptSearch: the owner can close a fold a find opened, and the find o
   });
 });
 
-test("TranscriptSearch: a step's fold line is drawn as written and never marked, and the engine fold's text is marked once it opens", async () => {
-  const items = [
-    item({ kind: "prompt", time: 100n, sender: "brief", text: "Goal: export the rota" }),
-    item({ kind: "prompt", time: 200n, sender: "engine", text: "watchdog: the engine stalled\nsecond line" }),
-  ];
-  const props: Props = {
-    conversation: conversation({ items }),
-    seenAt: 10_000,
-    open: false,
-    step: stepWith([]),
-    find: findProps(items, "engine", -1),
-  };
-  await withScrollingReader(props, async (container, rerender) => {
-    assertNone(container.querySelector(".opened"), "both folds are closed");
-    assert.equal(
-      container.querySelector(".fold.engine .names")?.textContent,
-      "watchdog: the engine stalled",
-      "the engine line is drawn as written",
-    );
-    assertNone(container.querySelector("mark"), "a match in a closed fold is not marked, and no line is");
-
-    await rerender({ ...props, find: findProps(items, "engine", 0) });
-    assertNone(container.querySelector(".fold.engine .names mark"), "the engine line is not marked");
-    assert.equal(
-      container.querySelector(".opened mark.current")?.textContent,
-      "engine",
-      "the engine fold opens and marks its match",
-    );
-    assert.equal(container.querySelectorAll("mark").length, 1, "the match in the fold's text is the only mark");
-    assertNone(container.querySelector(".fold.brief mark"), "the brief's line is not marked");
-  });
-});
-
 test("TranscriptSearch: a current match in a call inside a folded tool run opens the run and marks the call's match", async () => {
   const items = [
     toolItem("Read", "r1", "a.txt"),
@@ -2561,33 +2177,8 @@ test("Find: a cron block's text is marked under a find query it contains", () =>
   );
 });
 
-test("Find: a check round's rest is marked, opens when its match is current, and stays closed while its match is not", async () => {
-  const items = [item({ kind: "prompt", time: 100n, sender: "engine", round: 1, text: "lint failed\nthe rest lint" })];
-  const props: Props = { conversation: conversation({ items }), seenAt: 1000, open: false };
-  await withScrollingReader({ ...props, find: findProps(items, "lint", 0) }, async (container, rerender) => {
-    assert.equal(container.querySelector(".checks mark.current")?.textContent, "lint", "the note's match is current");
-    assert.ok(container.querySelector(".opened") === null, "the rest stays closed while its match is not current");
-    assert.equal(container.querySelectorAll("mark").length, 1, "the rest's match has no mark while the rest is closed");
-
-    await rerender({ ...props, find: findProps(items, "lint", 1) });
-    assert.equal(container.querySelector(".opened mark.current")?.textContent, "lint", "the rest opens and marks its match");
-    assert.ok(container.querySelector(".checks > p mark.current") === null, "the note's match is no longer current");
-  });
-});
-
-test("Find: a step end's summary line is marked, and the lines the step's end does not draw are not", () => {
-  const items = [item({ kind: "prompt", time: 100n, sender: "event", text: stepEndText })];
-  return withReader(
-    { conversation: conversation({ items }), seenAt: 10_000, open: false, find: findProps(items, "ship", 0) },
-    (container) => {
-      assert.equal(container.querySelector(".step-summary mark.current")?.textContent, "Ship", "the summary's match is current");
-      assert.equal(container.querySelectorAll("mark").length, 1);
-    },
-  );
-});
-
 test("Find: an agent-finished line's name and description are marked, and its end word is not", () => {
-  const items = [item({ kind: "agent_finished", time: 100n, tool: "reviewer", text: "check the diff", notice: "done" })];
+  const items = [item({ kind: "agent_finished", time: 100n, tool: "Explore", text: "check the diff", notice: "done" })];
   return withReader(
     { conversation: conversation({ items }), seenAt: 1000, open: false, find: findProps(items, "diff", 0) },
     (container) => {
@@ -2596,33 +2187,6 @@ test("Find: an agent-finished line's name and description are marked, and its en
       assert.ok(container.querySelector(".line.task .end mark") === null, "the end word is not searched");
     },
   );
-});
-
-test("Find: an epic event's sentence is marked on its ring", async () => {
-  const items = [item({ kind: "prompt", time: 100n, sender: "event", text: eventText("park", "ph2") })];
-  const window = installTestDom();
-  const container = document.createElement("div");
-  try {
-    await act(() => {
-      render(
-        <Reader
-          conversation={conversation({ items })}
-          seenAt={10_000}
-          open={false}
-          epicCalls={ringCalls()}
-          find={findProps(items, "planner", 0)}
-        />,
-        container,
-      );
-    });
-    await act(turn);
-    assert.equal(container.querySelector(".ring-sentence mark.current")?.textContent, "planner", "the sentence's match is marked");
-  } finally {
-    await act(() => {
-      render(null, container);
-    });
-    await removeTestDom(window);
-  }
 });
 
 test("Find: a compaction's summary opens when the current match moves into it, and the page's open state is toggled to show it", async () => {
@@ -2718,21 +2282,13 @@ function itemsRendered(counter: RenderCounter): unknown[] {
   return counter.rendersOf("ItemRow").map((props) => props.item);
 }
 
-test("RenderOnce: ordinary history drops navigation callbacks and stays intact during streaming", () => {
+test("RenderOnce: ordinary history stays intact during streaming", () => {
   const items = [item({ kind: "reply", text: "hello" }), callItem("c", "pwd"), resultItem("c", "home")];
-  const props = { conversation: conversation({items, unfinished: [unfinished("first")] }), seenAt: 1000, open: false, now: 200,
-    contractCalls: contractCallsOf([], []), epicCalls: ringCalls() };
+  const props = { conversation: conversation({items, unfinished: [unfinished("first")] }), seenAt: 1000, open: false, now: 200 };
   return withRowRenders(props, async (container, rerender, counter) => {
-    const rows = counter.rendersOf("ItemRow");
-    assert.equal(rows.length, 2);
-    for (const row of rows) {
-      assert.equal(row.contractCalls, undefined);
-      assert.equal(row.epicCalls, undefined);
-    }
+    assert.equal(counter.rendersOf("ItemRow").length, 2);
     counter.clear();
-    await rerender({ ...props, now: 201, contractCalls: contractCallsOf([], []),
-      epicCalls: {...ringCalls(), epics: {...noEpics}},
-      conversation: conversation({items, unfinished: [unfinished("new live text")]}) });
+    await rerender({ ...props, now: 201, conversation: conversation({items, unfinished: [unfinished("new live text")]}) });
     assert.match(container.textContent!, /new live text/);
     assert.equal(counter.rendersOf("ItemRow").length, 0, "the live block leaves earlier messages alone");
   });
@@ -2756,7 +2312,7 @@ test("RenderOnce: appending a reply does not serialize earlier result payloads a
   });
 });
 
-test("RenderOnce: re-rendering the reader with the same conversation, including a run of three or more tool calls, and with fresh onToggleOpen and onOlder and a new but equal step, renders no ItemRow or ToolRun again", () => {
+test("RenderOnce: re-rendering the reader with the same conversation, including a run of three or more tool calls, and with fresh onToggleOpen and onOlder, renders no ItemRow or ToolRun again", () => {
   const conv = conversation({
     items: [
       item({ kind: "reply", time: 100n, text: "before the run" }),
@@ -2767,16 +2323,14 @@ test("RenderOnce: re-rendering the reader with the same conversation, including 
       toolItem("Bash", "b1", "make"),
       resultItem("b1", "built"),
       item({ kind: "compaction", time: 150n, text: "Synthetic summary.", trigger: "auto", tokens: 611000n }),
-      item({ kind: "prompt", time: 200n, sender: "engine", round: 1, text: "gate failed: exit 1" }),
+      item({ kind: "prompt", time: 200n, sender: "event", text: "build failed: exit 1" }),
     ],
   });
-  const checks = [{ round: 1, name: "gate", ok: false }];
   return withRowRenders(
     {
       conversation: conv,
       seenAt: 10_000,
       open: false,
-      step: stepWith(checks),
       onToggleOpen: () => {},
       onOlder: () => {},
     },
@@ -2787,7 +2341,6 @@ test("RenderOnce: re-rendering the reader with the same conversation, including 
         conversation: conv,
         seenAt: 10_000,
         open: false,
-        step: stepWith(checks),
         onToggleOpen: () => calls.push("toggle"),
         onOlder: () => calls.push("older"),
       });
@@ -2882,40 +2435,6 @@ test("RenderOnce: toggling open re-renders the compaction row alone, and that ro
     assert.equal(rendered[0], compaction, "the row is the compaction");
     assert.equal(container.querySelector(".compaction.open .summary")?.textContent, "Synthetic summary.");
   });
-});
-
-// readerCard returns the send-back block the reader draws.
-function readerCard(container: HTMLElement): HTMLElement {
-  const card = container.querySelector<HTMLElement>('[data-shape="block"].checks');
-  assert.ok(card !== null, "a send-back block is drawn");
-  return card;
-}
-
-test("RenderOnce: a step whose checks change re-renders its send-back card with the new chips", () => {
-  const sendBack = item({ kind: "prompt", time: 300n, sender: "engine", round: 1, text: "gate failed: exit 1" });
-  const conv = conversation({ items: [sendBack] });
-  return withRowRenders(
-    { conversation: conv, seenAt: 10_000, open: false, step: stepWith([{ round: 1, name: "gate", ok: true }]) },
-    async (container, rerender, counter) => {
-      assert.deepEqual(chipTexts(readerCard(container)), ["gate"]);
-      assert.deepEqual(badChipTexts(readerCard(container)), [], "the check passed");
-
-      counter.clear();
-      await rerender({
-        conversation: conv,
-        seenAt: 10_000,
-        open: false,
-        step: stepWith([{ round: 1, name: "gate", ok: false }]),
-      });
-      const rendered = itemsRendered(counter);
-      assert.equal(rendered.length, 1, "one row renders again");
-      assert.equal(rendered[0], sendBack, "the row is the send-back");
-      const card = readerCard(container);
-      assert.deepEqual(chipTexts(card), ["gate"], "the chip is the check");
-      assert.deepEqual(badChipTexts(card), ["gate"], "the chip shows the check as failed");
-      assert.equal(card.classList.contains("bad"), true, "the block's rail is bad");
-    },
-  );
 });
 
 // ReadCounts counts the reads a render makes of items: each read of an item's id, and each scan of the items array by
@@ -3016,186 +2535,6 @@ test("RenderOnce: rendering 100 rows calls no Date.prototype.toLocaleTimeString 
   }
   assert.equal(toLocale.mock.callCount(), 0, "no row formats its time with toLocaleTimeString");
   assert.equal(constructed, 0, "no row constructs an Intl.DateTimeFormat");
-});
-
-// contractId is the contract the ContractLines tests write, as the fixture records name it.
-const contractId = "tidepool/tide-alerts";
-
-// listOf is the contracts a list holds, one for each record that holds a contract.
-function listOf(...records: ContractsGetResponse[]): Contract[] {
-  return records.flatMap((record) => (record.contract === undefined ? [] : [record.contract]));
-}
-
-// contractItem is a tool call that writes the contract under id, under the call id callId.
-function contractItem(callId: string, id: string): ConversationItem {
-  return item({ kind: "tool", time: 100n, tool: "contract_propose", input: id, id: callId, contract: id });
-}
-
-// contractCallsOf are the contract calls a reader draws its lines through, over contracts, and records each press in
-// opened.
-function contractCallsOf(contracts: Contract[], opened: string[]): ContractCalls {
-  return { contracts, onOpen: (id) => opened.push(id) };
-}
-
-// withContractReader draws the reader over items with the contract calls, runs check on the container, then removes
-// the DOM.
-async function withContractReader(
-  items: ConversationItem[],
-  calls: ContractCalls | undefined,
-  check: (container: HTMLElement) => void | Promise<void>,
-): Promise<void> {
-  const window = installTestDom();
-  const container = document.createElement("div");
-  try {
-    await act(() => {
-      render(
-        <Reader conversation={conversation({ items })} seenAt={10_000} open={false} contractCalls={calls} />,
-        container,
-      );
-    });
-    await check(container);
-  } finally {
-    await act(() => {
-      render(null, container);
-    });
-    await removeTestDom(window);
-  }
-}
-
-// contractLineWith returns the contract line the reader draws, of the tone given, or null when there is none.
-function contractLineWith(container: HTMLElement, tone: string): HTMLButtonElement | null {
-  return container.querySelector<HTMLButtonElement>(`button.block.oneline.${tone}`);
-}
-
-test("ContractLines: a proposed contract's item draws the line with its waiting words, and opens it by id", () => {
-  const opened: string[] = [];
-  const contracts = listOf(tideProposed);
-  const title = contracts[0]?.title ?? "";
-  return withContractReader(
-    [contractItem("call-1", contractId), resultItem("call-1", "proposed")],
-    contractCallsOf(contracts, opened),
-    async (container) => {
-      const line = contractLineWith(container, "attention");
-      assert.ok(line !== null, "a proposed contract draws its attention line");
-      assert.equal(line.querySelector(".lbl")?.textContent, "Contract", "the line is labelled Contract");
-      assert.equal(
-        line.textContent,
-        `Contract${title} · severe care · waits for you`,
-        "the line says the waiting words",
-      );
-      assertNone(container.querySelector(".call"), "the contract's call row is not drawn");
-      await clickControl(line);
-      assert.deepEqual(opened, [contractId], "a press opens the contract by its id");
-    },
-  );
-});
-
-test("ContractLines: an accepted contract's item draws its accepted words", () => {
-  const contracts = listOf(tideAccepted);
-  const accepted = contracts[0];
-  assert.ok(accepted !== undefined, "the accepted fixture holds its contract");
-  return withContractReader(
-    [contractItem("call-1", contractId), resultItem("call-1", "accepted")],
-    contractCallsOf(contracts, []),
-    (container) => {
-      const line = contractLineWith(container, "ok");
-      assert.ok(line !== null, "an accepted contract draws its ok line");
-      assert.equal(
-        line.querySelector(".body")?.textContent,
-        `${accepted.title} · accepted ${clock(accepted.changed)} · severe care`,
-        "the line says the accepted words",
-      );
-    },
-  );
-});
-
-test("ContractLines: an item whose id the list does not hold draws the id alone", () =>
-  withContractReader(
-    [contractItem("call-1", contractId), resultItem("call-1", "proposed")],
-    contractCallsOf([], []),
-    (container) => {
-      const line = contractLineWith(container, "quiet");
-      assert.ok(line !== null, "a contract the list does not hold draws a quiet line");
-      assert.equal(line.querySelector(".body")?.textContent, contractId, "the line draws the id alone");
-    },
-  ));
-
-test("ContractLines: an error result, or a reader with no contract calls, draws the call row", async () => {
-  await withContractReader(
-    [contractItem("call-1", contractId), resultItem("call-1", "refused", true)],
-    contractCallsOf(listOf(tideProposed), []),
-    (container) => {
-      assertNone(contractLineWith(container, "attention"), "an error result draws no contract line");
-      assert.ok(container.querySelector(".call") !== null, "an error result draws its call row");
-    },
-  );
-  await withContractReader(
-    [contractItem("call-1", contractId), resultItem("call-1", "proposed")],
-    undefined,
-    (container) => {
-      assertNone(container.querySelector("button.block"), "without contract calls no contract line is drawn");
-      assert.ok(container.querySelector(".call") !== null, "without contract calls the item draws its call row");
-    },
-  );
-});
-
-test("ContractLines: a contract item is drawn as its line, not folded into a run of tool calls", async () => {
-  const items = [
-    callItem("a", "ls"),
-    contractItem("c", contractId),
-    resultItem("c", "proposed"),
-    callItem("b", "pwd"),
-  ];
-  await withContractReader(items, contractCallsOf(listOf(tideProposed), []), (container) => {
-    assertNone(container.querySelector("button.fold.calls"), "a contract item among two other calls folds no run");
-    assert.ok(contractLineWith(container, "attention") !== null, "the contract item draws its line");
-  });
-  await withContractReader(items, undefined, (container) => {
-    assert.ok(
-      container.querySelector("button.fold.calls") !== null,
-      "without contract calls the three calls fold as a run",
-    );
-  });
-});
-
-test("ContractLines: the line draws again when the list the reader holds changes", async () => {
-  const window = installTestDom();
-  const container = document.createElement("div");
-  const items = [contractItem("call-1", contractId), resultItem("call-1", "proposed")];
-  try {
-    await act(() => {
-      render(
-        <Reader
-          conversation={conversation({ items })}
-          seenAt={10_000}
-          open={false}
-          contractCalls={contractCallsOf([], [])}
-        />,
-        container,
-      );
-    });
-    assert.ok(contractLineWith(container, "quiet") !== null, "the list holds no contract, so the id alone is drawn");
-    await act(() => {
-      render(
-        <Reader
-          conversation={conversation({ items })}
-          seenAt={10_000}
-          open={false}
-          contractCalls={contractCallsOf(listOf(tideProposed), [])}
-        />,
-        container,
-      );
-    });
-    assert.ok(
-      contractLineWith(container, "attention") !== null,
-      "the list now holds the contract, so its line is drawn",
-    );
-  } finally {
-    await act(() => {
-      render(null, container);
-    });
-    await removeTestDom(window);
-  }
 });
 
 // localAt is the unix seconds of a wall-clock time on a local day of November 2026, so a test reads the same in any time
@@ -3365,53 +2704,6 @@ test("Shapes: a reader given no now draws no leading day Rule, and a day Rule on
     },
   ));
 
-// briefLine returns the Brief line of a reader drawn with one brief prompt.
-function briefLine(container: HTMLElement): HTMLButtonElement {
-  const line = container.querySelector<HTMLButtonElement>('button[data-shape="line"].line.fold.brief');
-  assert.ok(line !== null, "the brief is an EngineFold Brief line");
-  return line;
-}
-
-test("Shapes: a brief draws one EngineFold Brief line, with and without a step, and opens to its text", async () => {
-  const brief = item({ kind: "prompt", time: 100n, sender: "brief", text: "Goal: export\nOwned: export.go" });
-  await withReader(
-    { conversation: conversation({ items: [brief] }), seenAt: 10_000, open: false, step: stepWith([]) },
-    async (container) => {
-      assert.equal(container.querySelectorAll('[data-shape="line"]').length, 1, "one line is drawn");
-      await clickControl(briefLine(container));
-      assert.equal(briefLine(container).nextElementSibling?.textContent?.includes("Owned: export.go"), true);
-    },
-  );
-  await withReader({ conversation: conversation({ items: [brief] }), seenAt: 10_000, open: false }, async (container) => {
-    assertNone(container.querySelector(".owner-turn"), "a brief without a step is not the owner's turn");
-    assert.equal(container.querySelectorAll('[data-shape="line"]').length, 1, "one line is drawn");
-    await clickControl(briefLine(container));
-    assert.equal(briefLine(container).nextElementSibling?.textContent?.includes("Owned: export.go"), true);
-  });
-});
-
-test("Shapes: an engine round-0 prompt draws one EngineFold Engine line, with and without a step, and opens to its text", async () => {
-  const round0 = item({ kind: "prompt", time: 100n, sender: "engine", round: 0, text: "watchdog: stalled\nsecond line" });
-  const engineLine = (container: HTMLElement) => {
-    const line = container.querySelector<HTMLButtonElement>('button[data-shape="line"].line.fold.engine');
-    assert.ok(line !== null, "the round-0 prompt is an EngineFold Engine line");
-    assert.equal(line.querySelector(".names")?.textContent, "watchdog: stalled", "the line names the first line");
-    return line;
-  };
-  await withReader(
-    { conversation: conversation({ items: [round0] }), seenAt: 10_000, open: false, step: stepWith([]) },
-    async (container) => {
-      await clickControl(engineLine(container));
-      assert.equal(engineLine(container).nextElementSibling?.textContent?.includes("second line"), true);
-    },
-  );
-  await withReader({ conversation: conversation({ items: [round0] }), seenAt: 10_000, open: false }, async (container) => {
-    assertNone(container.querySelector(".you"), "a round-0 prompt without a step is not YOU");
-    await clickControl(engineLine(container));
-    assert.equal(engineLine(container).nextElementSibling?.textContent?.includes("second line"), true);
-  });
-});
-
 test("Shapes: an unfinished thinking block draws one ThinkingLine inside its live row", async () => {
   await withReader(
     { conversation: conversation({ unfinished: [unfinished("pondering the schedule", "thinking")] }), seenAt: 0, open: false },
@@ -3447,89 +2739,46 @@ test("Shapes: a notice draws one NoticeLine with its label and text, and an erro
   );
 });
 
-// stepEndText is the block a step's end carries, as the engine writes it: its agent, end and status, its brief, and the
-// line that points to the full return.
-const stepEndText =
-  '<orrery-event kind="step_end" id="step:s1" agent="builder" end="done" status="done">\nShip the export.\nMore: step_status gives the full result.\n</orrery-event>';
-
-// checksBlock returns the CHECKS block the reader draws, which the test expects to be one.
-function checksBlock(container: HTMLElement): HTMLElement {
-  const block = container.querySelector<HTMLElement>('[data-shape="block"].checks');
-  assert.ok(block !== null, "a CHECKS block is drawn");
-  return block;
-}
-
-test("Shapes: an owner's prompt and a prompt with no sender each draw one YouBlock with its time, with and without a step", async () => {
+test("Shapes: an owner's prompt and a prompt with no sender each draw one YouBlock with its time", async () => {
   const owner = item({ kind: "prompt", time: localAt(20, 9, 0), sender: "owner", text: "fix the build" });
   const unsent = item({ kind: "prompt", time: localAt(20, 9, 5), sender: "", text: "rerun it" });
-  for (const step of [undefined, stepWith([{ round: 1, name: "gate", ok: false }])]) {
-    await withReader(
-      { conversation: conversation({ items: [owner, unsent] }), seenAt: lookedAt, now: today, open: false, step },
-      (container) => {
-        const blocks = [...container.querySelectorAll<HTMLElement>('[data-shape="block"].you')];
-        assert.equal(blocks.length, 2, "each prompt is one YouBlock");
-        assert.deepEqual(
-          blocks.map((block) => block.querySelector(".label")?.textContent),
-          ["YOU", "YOU"],
-          "each block is labelled YOU",
-        );
-        assert.deepEqual(
-          blocks.map((block) => block.querySelector(".at")?.textContent),
-          ["09:00", "09:05"],
-          "each block carries its time",
-        );
-        assert.equal(blocks[0].dataset.tone, "you", "the block's tone is you");
-      },
-    );
-  }
-});
-
-test("Shapes: an event prompt draws one EventBlock from the engine, and a cron prompt one CRON EventBlock, with and without a step", async () => {
-  const event = item({ kind: "prompt", time: localAt(20, 9, 0), sender: "event", text: "build passed" });
-  const cron = item({ kind: "prompt", time: localAt(20, 9, 5), sender: "cron", text: "check the build" });
-  for (const step of [undefined, stepWith([{ round: 1, name: "gate", ok: false }])]) {
-    await withReader(
-      { conversation: conversation({ items: [event, cron] }), seenAt: lookedAt, now: today, open: false, step },
-      (container) => {
-        const blocks = [...container.querySelectorAll<HTMLElement>('[data-shape="block"].event')];
-        assert.equal(blocks.length, 2, "each prompt is one EventBlock");
-        assert.deepEqual(
-          blocks.map((block) => block.querySelector(".label")?.textContent),
-          ["EVENT", "CRON"],
-          "the event is labelled EVENT and the cron CRON",
-        );
-        assert.equal(blocks[0].querySelector(".words")?.textContent, "from the engine", "an event says from the engine");
-        assertNone(blocks[1].querySelector(".words"), "a cron says no words");
-        assert.equal(blocks[0].dataset.tone, "engine");
-        assertNone(container.querySelector(".you"), "neither prompt is YOU");
-      },
-    );
-  }
-});
-
-test("Shapes: an engine send-back draws one CheckBlock of its round's checks with its step, and with no checks without one", async () => {
-  const sendBack = item({ kind: "prompt", time: localAt(20, 9, 0), sender: "engine", round: 2, text: "gate failed: exit 1" });
-  const withStep = stepWith([
-    { round: 1, name: "tests", ok: true },
-    { round: 2, name: "tests", ok: true },
-    { round: 2, name: "gate", ok: false },
-  ]);
   await withReader(
-    { conversation: conversation({ items: [sendBack] }), seenAt: lookedAt, now: today, open: false, step: withStep },
+    { conversation: conversation({ items: [owner, unsent] }), seenAt: lookedAt, now: today, open: false },
     (container) => {
-      const block = checksBlock(container);
-      assert.equal(block.dataset.tone, "bad", "a failed check of its round makes the block bad");
-      assert.deepEqual(chipTexts(block), ["tests", "gate"], "its chips are its round's checks, in the step's order");
-      assert.deepEqual(badChipTexts(block), ["gate"]);
-      assert.equal(block.querySelector(".words")?.textContent, "round 2 from the engine");
+      const blocks = [...container.querySelectorAll<HTMLElement>('[data-shape="block"].you')];
+      assert.equal(blocks.length, 2, "each prompt is one YouBlock");
+      assert.deepEqual(
+        blocks.map((block) => block.querySelector(".label")?.textContent),
+        ["YOU", "YOU"],
+        "each block is labelled YOU",
+      );
+      assert.deepEqual(
+        blocks.map((block) => block.querySelector(".at")?.textContent),
+        ["09:00", "09:05"],
+        "each block carries its time",
+      );
+      assert.equal(blocks[0].dataset.tone, "you", "the block's tone is you");
     },
   );
+});
+
+test("Shapes: an event prompt draws one EventBlock from the engine, and a cron prompt one CRON EventBlock", async () => {
+  const event = item({ kind: "prompt", time: localAt(20, 9, 0), sender: "event", text: "build passed" });
+  const cron = item({ kind: "prompt", time: localAt(20, 9, 5), sender: "cron", text: "check the build" });
   await withReader(
-    { conversation: conversation({ items: [sendBack] }), seenAt: lookedAt, now: today, open: false },
+    { conversation: conversation({ items: [event, cron] }), seenAt: lookedAt, now: today, open: false },
     (container) => {
-      const block = checksBlock(container);
-      assert.equal(block.dataset.tone, "engine", "with no step the block draws the engine's tone");
-      assert.equal(block.querySelectorAll(".chip").length, 0, "with no step it has no chips");
+      const blocks = [...container.querySelectorAll<HTMLElement>('[data-shape="block"].event')];
+      assert.equal(blocks.length, 2, "each prompt is one EventBlock");
+      assert.deepEqual(
+        blocks.map((block) => block.querySelector(".label")?.textContent),
+        ["EVENT", "CRON"],
+        "the event is labelled EVENT and the cron CRON",
+      );
+      assert.equal(blocks[0].querySelector(".words")?.textContent, "from the engine", "an event says from the engine");
+      assertNone(blocks[1].querySelector(".words"), "a cron says no words");
+      assert.equal(blocks[0].dataset.tone, "engine");
+      assertNone(container.querySelector(".you"), "neither prompt is YOU");
     },
   );
 });
@@ -3596,7 +2845,7 @@ test("Shapes: an item of a kind the client does not know draws no row, and no ti
     },
   ));
 
-test("Shapes: a prompt of a sender the client does not know draws no row, and no time", () =>
+test("Shapes: a prompt of a sender the client does not know draws as an EVENT with its text, and not as YOU", () =>
   withReader(
     {
       conversation: conversation({
@@ -3606,9 +2855,9 @@ test("Shapes: a prompt of a sender the client does not know draws no row, and no
       open: false,
     },
     (container) => {
-      assertNone(container.querySelector(".t"), "no row is drawn for it");
-      assertNone(container.querySelector(".gut"), "no time is drawn in its gutter");
-      assert.equal(container.textContent?.includes("unknown"), false, "its text is not drawn");
+      assert.equal(container.querySelector(".event .label")?.textContent, "EVENT");
+      assert.equal(container.querySelector(".event p > strong")?.textContent, "unknown", "its text is drawn");
+      assertNone(container.querySelector(".you"), "it is not YOU");
     },
   ));
 
@@ -3744,50 +2993,6 @@ test("Shapes: a sending entry draws one YouBlock marked SENDING, with no time", 
       assert.equal(block.textContent?.includes("keep the pin"), true, "the block holds the text");
     },
   ));
-
-test("StepEndFacts: a step end draws the rounds, time, files and lines of its item's step facts, and the item's time", () => {
-  const facts = create(StepFactsSchema, { rounds: 1, seconds: 480n, counted: true, files: 2n, added: 96n, removed: 4n });
-  const step = item({
-    kind: "prompt",
-    time: localAt(20, 14, 2),
-    sender: "event",
-    text: stepEndText,
-    stepFacts: facts,
-  });
-  return withReader(
-    { conversation: conversation({ items: [step] }), seenAt: lookedAt, now: today, open: false },
-    (container) => {
-      const block = container.querySelector<HTMLElement>('[data-shape="block"].stepend');
-      assert.ok(block !== null, "the step end draws its card");
-      assert.equal(block.querySelector(".at")?.textContent, "14:02", "the card carries the item's time");
-      assert.deepEqual(
-        [...block.querySelectorAll(".facts span")].map((span) => span.textContent),
-        ["1 round", "8m", "2 files", "+96", "−4"],
-      );
-    },
-  );
-});
-
-test("StepEndFacts: a step end with no facts draws no facts line, and uncounted facts draw only rounds and time", async () => {
-  const bare = item({ kind: "prompt", time: 100n, sender: "event", text: stepEndText });
-  await withReader({ conversation: conversation({ items: [bare] }), seenAt: 10_000, open: false }, (container) => {
-    assertNone(container.querySelector(".facts"), "no facts were given, so no facts line is drawn");
-  });
-  const uncounted = item({
-    kind: "prompt",
-    time: 100n,
-    sender: "event",
-    text: stepEndText,
-    stepFacts: create(StepFactsSchema, { rounds: 3, seconds: 45n, counted: false }),
-  });
-  await withReader({ conversation: conversation({ items: [uncounted] }), seenAt: 10_000, open: false }, (container) => {
-    assert.deepEqual(
-      [...container.querySelectorAll(".facts span")].map((span) => span.textContent),
-      ["3 rounds", "45s"],
-      "no file or line count is drawn when they were not counted",
-    );
-  });
-});
 
 test("Shell combines both providers and expands a clipped Codex preview to the original invocation and output", () => {
   const command = "/run/current-system/sw/bin/zsh -lc 'git status\necho " + "x".repeat(220) + "'";

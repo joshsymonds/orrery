@@ -1,6 +1,6 @@
-// The stories of the running card (round 8, D11, section 4): a sub-agent held open with its brief from the call that started
-// it and its last report, a shell left running with its command as machine text, and a design's scout that has reported
-// nothing. The clock is set at the fixtures' instant.
+// The stories of the running card: a sub-agent held open with its brief from the call that started it and its last report, a
+// shell left running with its command as machine text, a blocking call, and a sub-agent that has reported nothing. The clock
+// is set at the fixtures' instant.
 
 import type { Stories } from "./catalog/story";
 import { liveEpoch } from "./fixtures/clock";
@@ -16,7 +16,6 @@ const agent: RunningThing = {
   brief: "Find every caller of `keeperFor` in `internal/` and say which of them pass a week and which a day.",
   started: now - 131,
   doing: "Read internal/rota/keeper.go",
-  starter: "this conversation's turn",
 };
 
 const shell: RunningThing = {
@@ -25,9 +24,9 @@ const shell: RunningThing = {
   who: "shell",
   what: "just dev",
   brief: "just dev",
+  mono: true,
   started: now - 2470,
   doing: "",
-  starter: "this conversation's turn",
 };
 
 const bash: RunningThing = {
@@ -38,24 +37,22 @@ const bash: RunningThing = {
   brief: "go test ./internal/rota -count=1",
   started: now - 125,
   doing: "",
-  starter: "this conversation's turn",
   mono: true,
 };
 
-const scout: RunningThing = {
-  key: "running:st1",
-  type: "step",
-  who: "scout",
+const quiet: RunningThing = {
+  key: "running:a2",
+  type: "agent",
+  who: "Explore",
   what: "How is a table published, and what identifies one?",
   brief: "How is a table published, and what identifies one? Read `tables/publish.go` and the store it writes to.",
   started: now - 100,
   doing: "",
-  starter: "the design tide-alerts",
 };
 
 export const RunningCard: Stories = {
   agent: () => <Card thing={agent} now={now} />,
   shell: () => <Card thing={shell} now={now} />,
-  step: () => <Card thing={scout} now={now} />,
+  "nothing-reported": () => <Card thing={quiet} now={now} />,
   call: () => <Card thing={bash} now={now} />,
 };
