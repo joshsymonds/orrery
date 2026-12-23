@@ -77,11 +77,13 @@ func TestDeliveryJ2(t *testing.T) {
 		}
 		return complete == 2
 	})
+	a.notice(t, "right")
 	left.commit(t, "echo receipt >left")
 	left.finish(t, "done", "Left marker ready")
 	s := p.until(t, func(s *v1.Design) bool {
 		return len(s.Assignments) == 2 && s.Assignments[0].Revision != "" && s.Assignments[1].Revision != ""
 	})
+	a.notice(t, "left")
 	for _, i := range s.Invocations {
 		if i.Id == b.Session || i.Id == left.Session || i.Id == right.Session {
 			a.run(

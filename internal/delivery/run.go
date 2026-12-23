@@ -105,6 +105,9 @@ func (c *Controller) reconcile(ctx context.Context, id string) error {
 		}
 	}
 	if s.Execution == active && !s.closed() {
+		if err = c.deliver(ctx, s); err != nil {
+			return err
+		}
 		c.checks(ctx, s)
 	}
 	return nil
@@ -158,6 +161,11 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	} else {
 		i.State = "running"
 		i.Workspace = start.Workspace
+		for _, n := range s.Notices {
+			if n.Recipient == i.Id && !n.Acknowledged {
+				n.DeliveredTo = i.Id
+			}
+		}
 		if start.ReadOnly {
 			row, e := c.db.Step(ctx, i.Id)
 			if e != nil {
@@ -360,4 +368,45 @@ func (c *Controller) runCheck(ctx context.Context, before *state, k *v1.Candidat
 		s.offer(actual)
 	}
 	return c.save(ctx, s)
+}
+
+// deliver uses the same prompt identity on recovery. Reading a notice and
+// resolving its Finding are separate decisions.
+func (c *Controller) deliver(ctx context.Context, s *state) error {
+	for _, n := range s.Notices {
+		if n.Acknowledged || n.DeliveredTo != "" || n.Recipient == owner {
+			continue
+		}
+		i := s.invocation(n.Recipient)
+		if !s.authorized(i) || i.State != "running" {
+			continue
+		}
+		source := s.invocation(n.Source)
+		text := fmt.Sprintf("Notice %s: %s. Source %s. Inspect work for detail.", n.Id, n.Cause, n.Source)
+		if source != nil {
+			text = fmt.Sprintf(
+				"Notice %s: %s for %s. Reported %s. Inspect work by ID for the summary, retained revision and checks.",
+				n.Id,
+				n.Cause,
+				source.Subject.Id,
+				source.Status,
+			)
+		}
+		err := c.steps.DeliverChildEnd(
+			ctx,
+			enginehost.DeliverRequest{ID: i.Id, Text: text, PromptID: "delivery-" + i.Id + "-" + n.Id},
+		)
+		if errors.Is(err, enginehost.ErrSessionBusy) || errors.Is(err, enginehost.ErrStepNotRunning) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("deliver notice: %w", err)
+		}
+		n.DeliveredTo = i.Id
+		c.history(s, "controller", "", "notice", n.Id, i.Subject)
+		if err = c.save(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
 }

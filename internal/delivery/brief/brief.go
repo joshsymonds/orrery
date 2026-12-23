@@ -295,11 +295,15 @@ func (p *page) attention(v view) {
 
 func (p *page) finish(v view) {
 	id := quote(v.agreement.GetDesignId())
-	p.out.WriteString("\n## Tools\nRead the record, whole or by its part and id fields:\n" +
-		`delivery_inspect {"designId":` + id + "}\n" +
-		"Record one action per call, with a new operationId. Repeat an operationId only to retry the same call:\n" +
-		`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":"` +
-		fmt.Sprint(v.i.GetGeneration()) + `","note":"context"}` + "\nActions, each in place of note above:\n")
+	p.out.WriteString(
+		"\n## Tools\nRead by part (index, agreement, work, observations, findings, history, diff, releases) and optional id:\n" +
+			`delivery_inspect {"designId":` + id + `,"part":"index"}` + "\n" +
+			"Record one action per call, with a new operationId. Repeat an operationId only to retry the same call:\n" +
+			`delivery_act {"designId":` + id + `,"operationId":"new-unique-id","generation":"` +
+			fmt.Sprint(
+				v.i.GetGeneration(),
+			) + `","note":"context"}` + "\nActions, each in place of note above:\n",
+	)
 	for _, action := range actions(v.i.GetRole()) {
 		p.out.WriteString("- " + action + "\n")
 	}

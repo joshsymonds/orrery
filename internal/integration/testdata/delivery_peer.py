@@ -9,13 +9,14 @@ def option(name):
     return sys.argv[sys.argv.index(name) + 1]
 
 def send(**fields):
-    print(json.dumps(dict(session_id="session_1", user_message_uuids=[uid], **fields)), flush=True)
+    print(json.dumps(dict(session_id="session_1", user_message_uuids=answered, **fields)), flush=True)
 
 for line in sys.stdin:
     request = json.loads(line)
     if request["type"] != "user":
         continue
     uid = request.get("uuid", "")
+    answered = [uid]
     config = json.loads(option("--mcp-config"))["mcpServers"]["orrery"]
     send(type="system", subtype="init", agents=[option("--agent")], tools=["StructuredOutput"])
     with socket.socket(socket.AF_UNIX) as sock:
@@ -27,6 +28,14 @@ for line in sys.stdin:
                    schema=json.loads(option("--json-schema"))))
         for packet in stream:
             call = json.loads(packet)
+            if "notice" in call:
+                for follow in sys.stdin:
+                    event = json.loads(follow)
+                    if event["type"] == "user":
+                        answered.append(event["uuid"])
+                        reply(dict(code=0, output=follow))
+                        break
+                continue
             if "return" in call:
                 send(type="result", subtype="success", is_error=False, num_turns=1,
                      terminal_reason="completed", result="reported", structured_output=call["return"])

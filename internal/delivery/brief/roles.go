@@ -101,7 +101,7 @@ func actions(role string) []string {
 		return []string{
 			`{"commission":{"id":"new-id","objective":"outcome","blueprints":["id"],"owned":["path"]}} starts a ` +
 				`Change. Add "revision" to start from an existing commit.`,
-			`{"capture":{"release":"id","destination":"authorized destination","argv":["command"],"blueprints":["id"]}} ` +
+			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
@@ -116,7 +116,7 @@ func actions(role string) []string {
 		}
 	case Engineer:
 		return []string{
-			capture + ` Add "revision" to run it at an earlier commit.`,
+			capture + ` Add "revision" to run it at the agreed base.`,
 			`{"delegate":{"id":"new-id","title":"short","brief":"goal","owned":["path"],"base":"commit"}} starts an ` +
 				`Implementer.`,
 			`{"submit":{"id":"new-id","changes":["id"]}} submits your commit as a Candidate for checks and Review.`,

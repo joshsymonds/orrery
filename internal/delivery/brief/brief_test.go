@@ -267,7 +267,11 @@ func TestPromptOffersOperationsTheControllerDecodes(t *testing.T) {
 				case !ok:
 				case name == "delivery_inspect":
 					inspect := new(v1.InspectRequest)
-					if err := protojson.Unmarshal(raw, inspect); err != nil || inspect.DesignId != "list" {
+					if err := protojson.Unmarshal(
+						raw,
+						inspect,
+					); err != nil || inspect.DesignId != "list" ||
+						inspect.Part != "index" {
 						t.Errorf("inspect %s: %v", raw, err)
 					}
 					got = append(got, name)

@@ -130,7 +130,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 		}
 	}
 	if m.Revision != "" {
-		ok, err := workspace.Contains(ctx, s.agreement().Repository, m.Revision, s.agreement().Base)
+		ok, err := exactAncestor(ctx, s.agreement().Repository, m.Revision, s.agreement().Base)
 		if err != nil || !ok {
 			return invalid("supply existing work descended from the agreement base")
 		}
@@ -156,13 +156,15 @@ func paths(owned, parent []string) bool {
 		return false
 	}
 	for _, p := range owned {
-		if !filepath.IsLocal(p) || filepath.Clean(p) != p || p == "." || p == ".git" || strings.HasPrefix(p, ".git/") {
+		plain := strings.TrimSuffix(p, "/")
+		if !filepath.IsLocal(plain) || filepath.Clean(plain) != plain || plain == "." || plain == ".git" ||
+			strings.HasPrefix(plain, ".git/") {
 			return false
 		}
 		if parent != nil &&
 			!slices.ContainsFunc(
 				parent,
-				func(root string) bool { return p == root || strings.HasPrefix(p, root+"/") },
+				func(root string) bool { return p == root || strings.HasSuffix(root, "/") && strings.HasPrefix(p, root) },
 			) {
 			return false
 		}
@@ -179,7 +181,7 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 		return denied("choose paths within this Change")
 	}
 	m.Base = cmp.Or(m.Base, i.Base)
-	ok, err := workspace.Contains(ctx, s.agreement().Repository, m.Base, i.Base)
+	ok, err := exactAncestor(ctx, s.agreement().Repository, m.Base, i.Base)
 	if err != nil || !ok {
 		return invalid("supply a retained base for this Assignment")
 	}
@@ -193,7 +195,7 @@ func validateAgreement(ctx context.Context, a *v1.AgreeRequest) error {
 	if !filepath.IsAbs(a.Repository) || a.Intent == "" || len(a.Blueprints) == 0 {
 		return invalid("supply an absolute repository, intent and Blueprints")
 	}
-	ok, err := workspace.Contains(ctx, a.Repository, a.Base, a.Base)
+	ok, err := exactAncestor(ctx, a.Repository, a.Base, a.Base)
 	if err != nil || !ok {
 		return invalid("supply the full base commit in the repository")
 	}
@@ -346,4 +348,15 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 		return invalid("select an owner action")
 	}
 	return nil
+}
+
+func exactAncestor(ctx context.Context, repo, head, base string) (bool, error) {
+	for _, id := range []string{head, base} {
+		const sha1Length, sha256Length = 40, 64
+		if len(id) != sha1Length && len(id) != sha256Length || strings.Trim(id, "0123456789abcdef") != "" {
+			return false, nil
+		}
+	}
+	ok, err := workspace.Contains(ctx, repo, head, base)
+	return ok, errors.Join(err)
 }

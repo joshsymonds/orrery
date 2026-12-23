@@ -50,3 +50,12 @@ revisions and remaining gaps as work progresses. Keep this brief out of the prod
   compiled the peer and ran TestDeliveryJ1 through J12 including J4 and J6 variations. All reached HTTP
   404 at Agree or Act. No later assertion has passed yet. Expand J2 independent Releases, J7 base drift,
   J8 restart, J10 controls, J11 loss before receipt, J12 correction, and silence counters.
+- 7ddebfb60 journey baseline. bf018a98f first controller wiring. Reviewed and integrated publication
+  (0f60d8e4e), operator and model tools (96844231b), briefs (6a552a565), workspace (a73ba273d).
+  These Opus handoffs reported blocked on owned because I omitted the directory slash. Inspected paths
+  manually including the tools' docs, protocol and generated-package comment. No check changed.
+  Added TestDeliveryJ10Authority. The incomplete controller lacked pending packages, so verified its
+  HTTP 404 separately at 7ddebfb60. Brief inspection example omitted required part; all five roles
+  failed TestPromptOffersOperationsTheControllerDecodes with the stronger assertion. Fixed, brief tests pass.
+- Private gate checkout on gnomon at ~/Personal/orrery.worktrees/delivery-v1-gate/source initialized
+  from a local bundle with tags and base, HEAD 96844231b. No broad gate run yet.

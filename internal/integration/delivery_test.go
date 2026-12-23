@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type deliveryProject struct {
@@ -143,8 +144,13 @@ func TestDeliveryJ1(t *testing.T) {
 	before := p.inspect(t, 0)
 	wantExit(t, daemon.stop(t), 0)
 	p.git(t, "commit", "--allow-empty", "-qm", "branch moved")
+	driver := newClockDriver(t)
+	p.env = clockEnv(p.env, driver)
 	daemon = p.startOrreryd(t, true)
 	p.agree(t)
+	if err := driver.Advance(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	after := p.inspect(t, 0)
 	if before.Version != after.Version || len(after.Design.Invocations) != 5 || len(p.requests) != 0 {
 		t.Fatalf("closed Design woke up: %v", after)

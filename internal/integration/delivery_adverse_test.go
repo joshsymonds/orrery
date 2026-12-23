@@ -73,6 +73,7 @@ func TestDeliveryJ4(t *testing.T) {
 				i.finish(t, status, "Done. Is it sufficient?")
 			}
 			s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
+			e.notice(t, "patch")
 			if len(s.Observations) != 1 || len(s.Assignments) != 1 || s.Assignments[0].Revision != rev ||
 				s.Notices[0].Recipient != e.Session {
 				t.Fatal(s)
@@ -176,6 +177,7 @@ func TestDeliveryJ8(t *testing.T) {
 	rev := i.commit(t, "echo sample >example")
 	i.finish(t, "done", "Example retained")
 	s := p.until(t, func(s *v1.Design) bool { return len(s.Notices) > 0 })
+	successor.notice(t, "patch")
 	if s.Changes[0].Engineer != successor.Session || s.Notices[0].Recipient != successor.Session ||
 		s.Assignments[0].Revision != rev {
 		t.Fatal(s)
@@ -253,6 +255,94 @@ func TestDeliveryJ12(t *testing.T) {
 	p.next(t, "Engineer", "correction")
 	if p.inspect(t, 0).Design.Delivered != nil {
 		t.Fatal("unresolved device gap closed")
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ10Authority(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	agreement := p.agreement()
+	agreement["authorizeWork"] = false
+	agreement["destinations"] = []string{}
+	if code, body := p.request(t, "Agree", agreement); code != 200 {
+		t.Fatal(body)
+	}
+	if s := p.inspect(t, 0).Design; len(s.Invocations) != 0 {
+		t.Fatal(s)
+	}
+	if code, body := p.request(
+		t,
+		"Control",
+		fields{"designId": "list", "operationId": "start", "generation": "1", "execution": "EXECUTION_INTENT_ACTIVE"},
+	); code != 403 {
+		t.Fatalf("execution without permission: %d %s", code, body)
+	}
+	grant := p.agreement()
+	grant["expectedGeneration"] = "1"
+	grant["operationId"] = "grant"
+	if code, body := p.request(t, "Agree", grant); code != 200 {
+		t.Fatal(body)
+	}
+	d := p.next(t, "Director", "amend")
+	d.generation = 2
+	change := fields{"id": "render", "objective": "Render", "blueprints": []string{"empty"}, "owned": []string{"list"}}
+	first := d.act(t, "start-render", "commission", change)
+	again := d.act(t, "start-render", "commission", change)
+	if first.Id != again.Id || first.Version != again.Version {
+		t.Fatalf("duplicate start %v %v", first, again)
+	}
+	e := p.next(t, "Engineer", "commission")
+	e.generation = 2
+	for name, action := range map[string]any{
+		"delegate":   fields{"id": "other", "title": "bad", "brief": "out of scope", "owned": []string{"check"}},
+		"commission": change,
+		"publish":    p.target,
+		"fulfill":    fields{"explanation": "Self-accept"},
+	} {
+		reason := e.run(
+			t,
+			fields{
+				"tool":  "delivery_act",
+				"input": fields{"designId": "list", "operationId": "bad-" + name, "generation": 2, name: action},
+			},
+			false,
+		)
+		if reason == "" {
+			t.Fatal("silent refusal")
+		}
+	}
+	for _, intent := range []string{"PAUSED", "WITHDRAWN"} {
+		if code, body := p.request(
+			t,
+			"Control",
+			fields{
+				"designId":    "list",
+				"operationId": intent,
+				"generation":  "2",
+				"execution":   "EXECUTION_INTENT_" + intent,
+			},
+		); code != 200 {
+			t.Fatal(body)
+		}
+		e.run(
+			t,
+			fields{
+				"tool": "delivery_act",
+				"input": fields{
+					"designId":    "list",
+					"operationId": "denied-" + intent,
+					"generation":  2,
+					"delegate":    fields{"id": "patch", "title": "List", "brief": "render", "owned": []string{"list"}},
+				},
+			},
+			false,
+		)
+	}
+	s := p.inspect(t, 0).Design
+	if len(s.Invocations) != 2 || len(s.Changes) != 1 || len(s.Assignments) != 0 ||
+		s.Execution != v1.ExecutionIntent_EXECUTION_INTENT_WITHDRAWN {
+		t.Fatal(s)
 	}
 	wantExit(t, daemon.stop(t), 0)
 }
