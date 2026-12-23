@@ -1,0 +1,133 @@
+package integration_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type deliveryProject struct {
+	*engineFixture
+	repo, target, base string
+}
+
+func (p *deliveryProject) git(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = p.repo
+	cmd.Env = append(p.env, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=author@example.test", "GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=author@example.test")
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, b)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func newDeliveryProject(t *testing.T) *deliveryProject {
+	t.Helper()
+	f := newEngineFixture(t)
+	p := &deliveryProject{engineFixture: f, repo: f.homeSessionDir(t), target: filepath.Join(f.root, "home", "installed")}
+	p.git(t, "init", "-q", "-b", "main")
+	for file, script := range map[string]string{
+		"list":  "echo \"[${1:-null}]\"",
+		"check": `test "$(./list)" = '[]' && test "$(./list 3)" = '[3]'`,
+	} {
+		if err := os.WriteFile(filepath.Join(p.repo, file), []byte("#!"+f.shell+"\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.git(t, "add", ".")
+	p.git(t, "commit", "-qm", "Initial CLI")
+	p.base = p.git(t, "rev-parse", "HEAD")
+	return p
+}
+
+func (p *deliveryProject) request(t *testing.T, method string, input any) (int, string) {
+	t.Helper()
+	b, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost/orrery.engine.v1.Delivery/"+method, bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	res, err := p.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+
+func (p *deliveryProject) agreement() map[string]any {
+	return map[string]any{
+		"operationId": "agree-list", "designId": "list", "intent": "Render lists as JSON",
+		"repository": p.repo, "base": p.base, "checks": []string{"./check"},
+		"blueprints":    []map[string]string{{"id": "empty", "expected": "list prints []"}, {"id": "populated", "expected": "list 3 prints [3]"}},
+		"authorizeWork": true, "destinations": []string{p.target}, "artifact": "list",
+	}
+}
+
+func (p *deliveryProject) agree(t *testing.T) {
+	t.Helper()
+	code, body := p.request(t, "Agree", p.agreement())
+	if code != http.StatusOK {
+		t.Fatalf("authorized agreement should commission Director, got HTTP %d %s", code, body)
+	}
+	var result struct {
+		DesignID   string `json:"designId"`
+		Generation string `json:"generation"`
+	}
+	if err := json.Unmarshal([]byte(body), &result); err != nil || result.DesignID != "list" || result.Generation != "1" {
+		t.Fatalf("agreement identity: %s (%v)", body, err)
+	}
+}
+
+func TestDeliveryJ1(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.agree(t)
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ10Replay(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	p.agree(t)
+	wantExit(t, daemon.stop(t), 0)
+	daemon = p.startOrreryd(t, true)
+	p.agree(t)
+	changed := p.agreement()
+	changed["intent"] = "Replace the agreement"
+	code, body := p.request(t, "Agree", changed)
+	if code != http.StatusConflict || !strings.Contains(body, "operation") {
+		t.Fatalf("conflict must explain reuse, got %d %s", code, body)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}
+
+func TestDeliveryJ10NoSelfCommission(t *testing.T) {
+	p := newDeliveryProject(t)
+	daemon := p.startOrreryd(t, true)
+	code, body := p.request(t, "Act", map[string]any{
+		"designId": "list", "generation": "1", "operationId": "spoof",
+		"commission": map[string]any{"id": "change", "objective": "Run without grant", "blueprints": []string{"empty"}},
+	})
+	if code != http.StatusForbidden {
+		t.Fatalf("unattributed commission should be refused, got %d %s", code, body)
+	}
+	wantExit(t, daemon.stop(t), 0)
+}

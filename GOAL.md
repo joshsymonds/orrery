@@ -1,0 +1,46 @@
+# Implement the complete v1 software delivery backend
+
+Starting revision: `dc7b904efbd33ef52c1c6c66351af1aeabbb7324`. Branch: `delivery/backend-v1`.
+This is a resumable engineering brief, not a native Codex goal, scheduler, or source of product state.
+
+Read [the agreed design](docs/delivery.md), its state, interfaces and evidence documents and the
+[acceptance journeys](docs/delivery/journeys.md). The goal is a working backend from manually authorized commission
+through observed Delivered and subsequent silence. Deliver the actual operator/model operations, typed protobuf APIs,
+owner reads and history, PostgreSQL persistence, scoped execution and notifications, independent Review, authorized
+publication and reconciliation, recovery and knowledge retrieval. Keep the existing harness working. Exclude UI work
+apart from generated clients, autonomous fleet scheduling and continuous maintenance. No deployment or production
+schema change is authorized by this brief.
+
+## Execution
+
+- Write executable black-box journeys first, with happy and adverse cases. Observe failures against absent behavior;
+  a build failure or a document alone is not a behavioral red. Establish the public operations and shared interfaces
+  before dividing implementation. Keep independent work moving in parallel.
+- Use Opus 5.6 engineers and implementers for the build, in isolated worktrees. The implementing team is distinct from
+  the role defaults in the product. The integrating assistant owns the journeys, inspects every contribution and test,
+  resolves interactions and corrects defects. Keep one integrated candidate. Do not import the removed controller.
+- Run project checks from the starting revision on a gate host. Keep checks intact. Exercise real PostgreSQL, process
+  and Git effects in private fixtures. Verify compatibility of surviving conversations and steps, and document the
+  schema boundary and rehearse the cutover on disposable data before any later release decision.
+- After integration, commission independent fresh Fable and Astra reviews of the same exact candidate. Give both the
+  specification and access to exercise the software, without the other verdict or the author's diagnosis. Require
+  both to judge fulfillment and engineering quality, including adverse cases. Resolve findings, rerun affected checks
+  and reassess the final candidate independently. Report evidence, limitations and outstanding owner decisions.
+
+## Resume point
+
+Journey catalog drafted. No executable red, implementation or independent verdict yet. Start with J1: establish the
+private controller fixture and first observable failure at the agreed commission boundary. Extend it with J2 and the
+adverse cases before writing the corresponding production behavior. Record test names, observed failures, integrated
+revisions and remaining gaps as work progresses. Keep this brief out of the product's runtime.
+
+## Implementation log
+
+- Verified native goal active and starting HEAD dc7b904ef. TestDeliveryJ1 reached private orreryd over
+  sessions.sock with storetest PostgreSQL and a real Git CLI project. Authorized Agree returned HTTP 404.
+  TestDeliveryJ10Replay also stopped on absent Agree. TestDeliveryJ10NoSelfCommission got 404 instead of
+  403 for an unattributed Act. These are entry failures only. Remaining journey assertions still need exercise.
+- Private Connect Delivery service on sessions.sock. Agree records an owner revision and separate work and
+  publication grants. Act takes a scoped role decision. Inspect reads the durable record. Control changes
+  authority or supplies an event. Controller persists typed Design state, notices and decisions atomically
+  with replay identity. Local steps have stable execution IDs. Preserve standalone step behavior.
