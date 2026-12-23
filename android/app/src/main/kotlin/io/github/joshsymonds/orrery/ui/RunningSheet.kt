@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -19,16 +18,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import io.github.joshsymonds.orrery.api.DesignRecordRow
+import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.animationsOn
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 import java.time.ZoneId
 
-// The held sheet of a thing running for a conversation or one of its designs (round 8, D11, section 4; activityPage on
-// touch, design.css .sheet-scrim.rec.act): opened from its line above the composer or its row in the tree, it is the phone
-// sheet on a running subject, whose head is the thing's state glyph, the kind word "running", who and what for, and the
-// live pill with its clock, over the dimmed conversation; its body says what the thing is for and what it is doing.
+// The sheet of a thing running for a conversation (round 8, D11, section 4; activityPage on touch, design.css
+// .sheet-scrim.rec.act): opened from its line above the composer, it is the phone sheet, whose head is the thing's state
+// glyph, the kind word "running", who and what for, and the live pill with its clock, over the dimmed conversation; its
+// body says what the thing is for and what it is doing.
 
 /** The kind word of a running thing's head. */
 private const val RUNNING_WORDS = "running"
@@ -52,96 +52,59 @@ internal const val RUNNING_DOING_TAG = "running-doing"
 internal const val RUNNING_CALLS_TAG = "running-calls"
 
 /**
- * The design records [record]'s design stages hold for the designs a running [subject] or the conversation's running
- * steps run for, by id. A record not read yet is left out.
+ * The sheet a press on the activity line [key] leaves open over the conversation: none when [open] is that thing's sheet,
+ * else that thing's.
  */
-internal fun runningRecordsOf(subject: SheetSubject.Running?, record: SheetRecord): Map<String, DesignRecordRow> =
-    (listOfNotNull(subject?.design) + record.background.map { it.design })
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .mapNotNull { design -> (record.stages.loadOf(design) as? DesignLoad.Loaded)?.let { design to it.record } }
-        .toMap()
-
-/**
- * The activity lines of a conversation whose phone sheet is open on [sheet]: one for each thing [record]'s background
- * tasks say runs, as [activityOf] gives them, and the line of [record]'s blocking call while one is open. The designs of
- * its running steps, and of a running step the sheet is open on, are read into [record]'s stages, so the lines and the
- * sheet name each step by its record. A headless session and a pane both read theirs this way.
- */
-@Composable
-internal fun conversationActivity(sheet: SheetSubject?, record: SheetRecord): List<ActivityLine> {
-    val running = sheet as? SheetSubject.Running
-    val stepDesigns = (record.background.map { it.design } + listOfNotNull(running?.design)).filter { it.isNotEmpty() }.toSet()
-    LaunchedEffect(stepDesigns) { stepDesigns.forEach(record.stages::start) }
-    return activityOf(record.background, runningRecordsOf(running, record), record.blocking)
-}
-
-/**
- * The sheet a press on the activity line [key] of [lines] leaves open over the conversation: none when [sheet] was open on
- * that thing, else that thing's running sheet.
- */
-internal fun runningSheetAfter(sheet: SheetSubject?, key: String, lines: List<ActivityLine>): SheetSubject? =
-    if ((sheet as? SheetSubject.Running)?.id == key) {
-        null
-    } else {
-        SheetSubject.Running(key, lines.firstOrNull { it.key == key }?.design.orEmpty())
-    }
-
-/** The running thing [subject] names in [record], or null when nothing of its id runs any more. */
-internal fun runningThingIn(subject: SheetSubject.Running, record: SheetRecord): RunningThing? {
-    val records = runningRecordsOf(subject, record)
-    val line = activityOf(record.background, records, record.blocking).firstOrNull { it.key == subject.id }
-    return runningThingOf(line, stepOfRecords(records, subject.id), record.items)
-}
-
-/** The pill of a running thing's head: that it runs, with its clock at [now], in the live tone (D11). */
-internal fun runningPill(thing: RunningThing, now: Long): HeldPill = HeldPill("running · ${clock(now - thing.started)}", WordTone.LIVE)
+internal fun runningSheetAfter(open: String?, key: String): String? = if (open == key) null else key
 
 /** The note under a running thing's brief: what started it, and when, at the clock of [zone]. */
 internal fun startedWords(thing: RunningThing, zone: ZoneId): String {
     val verb = if (thing.kind == RunKind.SHELL) "Left running by" else "Started by"
-    return "$verb ${thing.starter} at ${contractClock(thing.started, zone)}."
+    return "$verb this conversation’s turn at ${clockTime(thing.started, zone)}."
 }
 
 /**
  * The head of a running [thing] at [now]: its state glyph (idle for a shell), the kind word running, who it is and what it
- * is for, and its live pill; [up] names the design a step runs for when the conversation links it.
+ * is for, and its live pill with its clock.
  */
-internal fun runningHeadOf(thing: RunningThing, now: Long, key: String, up: String? = null): SheetHead = SheetHead(
-    face = null,
-    faceKey = key,
-    faceId = "",
-    up = up,
-    name = "${thing.who} · ${thing.what}",
-    pills = listOf(runningPill(thing, now)),
+internal fun runningHeadOf(thing: RunningThing, now: Long): SheetHead = SheetHead(
     glyph = if (thing.kind == RunKind.SHELL) "idle" else "working",
     kind = RUNNING_WORDS,
+    name = "${thing.who} · ${thing.what}",
+    pill = "running · ${clock(now - thing.started)}",
 )
 
 /**
- * The view of a running thing: its head (runningHeadOf); a design's step names its design as the head's up when the
- * conversation links that design. Null once the thing no longer runs, so the sheet folds back.
+ * The phone sheet over a conversation, open on the activity line of [lines] whose key is [open], with the conversation's
+ * [items] to read its brief and calls from. It is closed when [open] is null or nothing of that key runs any more.
  */
-internal fun runningViewOf(subject: SheetSubject.Running, record: SheetRecord): SheetView? {
-    val thing = runningThingIn(subject, record) ?: return null
-    val up = record.work.firstOrNull { it.kind == WorkKind.DESIGN && it.id == thing.design && thing.design.isNotEmpty() }
-    return SheetView(subject, runningHeadOf(thing, record.now, subject.key, up?.name), up)
+@Composable
+internal fun RunningSheet(
+    open: String?,
+    lines: List<ActivityLine>,
+    items: List<ConversationItem>,
+    now: Long,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDrawn: (Boolean) -> Unit = {},
+) {
+    fun thingOf(key: String?): RunningThing? = lines.firstOrNull { it.key == key }?.let { runningThingOf(it, items) }
+    PhoneSheet(
+        view = thingOf(open)?.let { SheetView(it.key, runningHeadOf(it, now)) },
+        animated = animationsOn(),
+        onClose = onClose,
+        modifier = modifier,
+        onDrawn = onDrawn,
+    ) { key -> thingOf(key)?.let { RunningThingBody(it, now) } }
 }
 
 /**
- * A running thing's body on the sheet. "What it is for" is its brief, as Markdown, a shell's command as machine text, then
- * a note that says what started it and when. "What it is doing" lists its sub-agent's own tool calls, oldest first, each
- * as a tool line; the last one is running, with the thing's clock. A thing with no calls held draws the last thing it
- * reported, as a running line with its tool and its argument and the thing's clock; a thing that has reported nothing
- * says it is running, with its clock. A note says its line goes when it ends.
+ * A running [thing]'s body on the sheet at [now]. "What it is for" is its brief, as Markdown, a shell's command as machine
+ * text, then a note that says what started it and when, its clock read in [zone]. "What it is doing" lists its sub-agent's
+ * own tool calls, oldest first, each as a tool line; the last one is running, with the thing's clock. A thing with no calls
+ * held draws the last thing it reported, as a running line with its tool and its argument and the thing's clock; a thing
+ * that has reported nothing says it is running, with its clock. A note says its line goes when it ends.
  */
-@Composable
-internal fun RunningBody(subject: SheetSubject.Running, record: SheetRecord) {
-    val thing = runningThingIn(subject, record) ?: return
-    RunningThingBody(thing, record.now)
-}
-
-/** The body of a running [thing] at [now], as [RunningBody] describes it; the note's clock reads in [zone]. */
 @Composable
 internal fun RunningThingBody(thing: RunningThing, now: Long, zone: ZoneId = ZoneId.systemDefault()) {
     val shell = thing.kind == RunKind.SHELL
@@ -152,7 +115,7 @@ internal fun RunningThingBody(thing: RunningThing, now: Long, zone: ZoneId = Zon
             .padding(OrreryTokens.Space.sixteen),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
-        RunningSection(Glyph.GOAL, "What it is for", OrreryTokens.Ink.three)
+        RunningSection(if (shell) Glyph.SHELL else Glyph.AGENT, "What it is for", OrreryTokens.Ink.three)
         if (shell) {
             Text(
                 thing.brief,

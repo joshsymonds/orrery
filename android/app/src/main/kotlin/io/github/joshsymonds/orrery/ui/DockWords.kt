@@ -3,15 +3,12 @@ package io.github.joshsymonds.orrery.ui
 import java.time.Instant
 import java.time.ZoneId
 
-enum class DockKind { SESSION, PANE, SHELL, STEP }
+enum class DockKind { SESSION, PANE, SHELL }
 
 /** The words of a waiting session or pane whose question its owner put off. */
 internal const val PUT_OFF_WORDS = "waiting on a question you put off"
 
 data class DockTool(val name: String, val arg: String, val start: Long)
-
-/** A step's dock facts: [doing] is what the step is doing, which a held step's state line says. */
-data class DockStep(val label: String, val held: Boolean, val doing: String = "")
 
 data class DockFacts(
     val kind: DockKind,
@@ -26,7 +23,6 @@ data class DockFacts(
     val interruptedAt: Long = 0L,
     val putOff: Boolean = false,
     val archived: Boolean = false,
-    val step: DockStep? = null,
 )
 
 enum class DockControl { INTERRUPT, INTERRUPTING, RESUME, NONE }
@@ -42,18 +38,8 @@ data class StateLine(
 
 /** The state line's words, first matching rule wins. Times are unix seconds; zone formats the time of day. */
 fun stateLine(facts: DockFacts, nowSeconds: Long, zone: ZoneId): StateLine {
-    val step = facts.step
     val tool = facts.tool
     return when {
-        step != null && step.held -> StateLine("held", "held", "", step.doing, "", DockControl.NONE)
-        step != null -> StateLine(
-            "working",
-            "running",
-            shortName(tool),
-            workingWhat(tool),
-            since(facts.turnSince, nowSeconds),
-            DockControl.INTERRUPT,
-        )
         facts.interrupting && facts.state == "working" -> StateLine(
             "interrupting",
             "interrupting…",
@@ -120,11 +106,8 @@ fun stateLine(facts: DockFacts, nowSeconds: Long, zone: ZoneId): StateLine {
 /** The input's placeholder in touch words, first matching state wins. */
 fun dockPlaceholder(facts: DockFacts): String {
     val name = facts.name
-    val step = facts.step
     return when {
         facts.kind == DockKind.SHELL -> "Type a command…"
-        step != null && step.held -> "Nudge ${step.label}. It resumes with your words"
-        step != null -> "Nudge ${step.label}. It interrupts the turn, then gives it your words"
         facts.interrupting && facts.state == "working" -> "Stopping $name…"
         facts.state == "working" -> "Queue for $name"
         facts.state == "waiting" && (facts.putOff || facts.archived) -> "Message $name"

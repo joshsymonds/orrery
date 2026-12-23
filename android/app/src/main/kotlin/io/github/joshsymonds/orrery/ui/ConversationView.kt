@@ -56,31 +56,20 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import io.github.joshsymonds.orrery.api.ContractRow
-import io.github.joshsymonds.orrery.api.DesignRecordRow
-import io.github.joshsymonds.orrery.api.EpicDetail
-import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.api.StepCallResult
-import io.github.joshsymonds.orrery.api.StepCheckRow
 import io.github.joshsymonds.orrery.api.WaitingItem
 import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -113,19 +102,11 @@ private const val READ_DWELL_MS = 1_000L
  * new rule sits before the first entry newer than [seen] (unix seconds, null for none), and every entry from there on
  * carries a faint tint; without a newer entry neither is drawn. [onRead] receives each new, larger time of the newest
  * entry read: one that stays on screen for a second, at least half of it (or of the window, for one taller than the
- * window) between the top and bottom content padding. A call that writes a contract, with a result that did not fail,
- * draws that contract's line (see [contractLineWords]) in place of its row, and a press on it calls [onOpenContract]
- * with the contract's id; [contracts] supplies the words. A press on an epic's slug calls [onOpenEpic] with the epic's id.
+ * window) between the top and bottom content padding.
  * With [find] set, every match of the find's query is marked in the text it draws, the current one solid. The entry
  * that holds the current match opens its fold or call, the list scrolls to that entry, and the text that holds the
  * match brings its run into view. Closing the find (a null
- * [find]) returns the list to the place it was at when the find opened. A check round the engine sent draws its round's
- * chips from the step's [checks]. A question the Director asked about a design draws its thread through [designQuestion].
- * Each new [revealEntry] scrolls the list to the entry its key names and stops following the end, so a thread the design's
- * page asked to show here is in view.
- * [work] holds what the conversation's design records, epic events and step ends read: each record is one line whose link
- * opens its design or contract as the phone sheet, an epic's event is led by its rim, and a design step's end is named by
- * what it looked into.
+ * [find]) returns the list to the place it was at when the find opened. [now] is the clock a live run reads, in unix seconds.
  */
 @Composable
 internal fun ConversationView(
@@ -139,15 +120,8 @@ internal fun ConversationView(
     seen: Long? = null,
     onRead: ((Long) -> Unit)? = null,
     onFollowing: ((Boolean) -> Unit)? = null,
-    contracts: List<ContractRow> = emptyList(),
-    onOpenContract: (String) -> Unit = {},
-    onOpenEpic: (String) -> Unit = {},
-    epicQuestion: @Composable (epic: String, question: String) -> Unit = { _, _ -> },
-    designQuestion: @Composable (design: String, question: String) -> Unit = { _, _ -> },
     find: TranscriptFind? = null,
-    checks: List<StepCheckRow> = emptyList(),
-    revealEntry: ConvoReveal? = null,
-    work: TranscriptWork = TranscriptWork(),
+    now: () -> Long = { 0L },
     history: ConversationHistory? = null,
     images: ConversationImages? = null,
 ) {
@@ -248,7 +222,7 @@ internal fun ConversationView(
         // The first entries land on the divider, when one is drawn; the view follows on only if the end
         // is then in view. Without a divider the view follows the end as before.
         if (!landed && entries.isNotEmpty()) {
-            if (start != null && revealEntry == null && find == null) {
+            if (start != null && find == null) {
                 val index = keys.indexOf(start.key)
                 if (index >= 0) {
                     ownScroll.around(listState) { listState.scrollToItem(index, start.offset) }
@@ -330,15 +304,6 @@ internal fun ConversationView(
         reveal?.scrolled = true
         followBottom = listState.layoutInfo.isAtEnd()
     }
-    // A reveal brings its entry into view once for each of its steps, and the list stays where it put it.
-    LaunchedEffect(revealEntry?.step) {
-        val asked = revealEntry ?: return@LaunchedEffect
-        val index = keys.indexOf(asked.key)
-        if (index < 0) return@LaunchedEffect
-        followBottom = false
-        landed = true
-        ownScroll.around(listState) { listState.scrollToItem(index) }
-    }
     // Each entry's dwell is kept by its key, so an equal list re-delivered mid-count leaves it standing.
     val latestKeys by rememberUpdatedState(keys)
     val latestEntries by rememberUpdatedState(entries)
@@ -398,14 +363,8 @@ internal fun ConversationView(
                                 expanded,
                                 toggle,
                                 markdownCache,
-                                contracts,
-                                onOpenContract,
-                                onOpenEpic,
-                                epicQuestion,
-                                designQuestion,
                                 marks[index],
-                                checks,
-                                work,
+                                now,
                             )
                         }
                     }
@@ -471,76 +430,26 @@ private fun EntryView(
     expanded: Set<String>,
     onToggle: (String) -> Unit,
     cache: MarkdownCache,
-    contracts: List<ContractRow>,
-    onOpenContract: (String) -> Unit,
-    onOpenEpic: (String) -> Unit,
-    epicQuestion: @Composable (epic: String, question: String) -> Unit,
-    designQuestion: @Composable (design: String, question: String) -> Unit,
     marks: EntryMarks?,
-    checks: List<StepCheckRow>,
-    work: TranscriptWork,
+    now: () -> Long,
 ) {
-    val openRecord: ((RecordLink) -> Unit)? = work.onOpen?.let { open -> { link -> open(recordSubjectOf(link)) } }
     when (entry) {
         is ConvoEntry.Prompt -> YouBlock(entry.text, timeOf(entry.time), marks = marks, phone = entry.phone)
         is ConvoEntry.Sending -> YouBlock(entry.text, sending = true)
         is ConvoEntry.Event -> EventBlock(entry.text, timeOf(entry.time), marks = marks)
         is ConvoEntry.Cron -> EventBlock(entry.text, timeOf(entry.time), cron = true, marks = marks)
-        is ConvoEntry.StepEnd -> StepEndBlock(
-            who = designStepNameOf(entry.step, work.records.values) ?: entry.who,
-            agent = entry.agent,
-            end = entry.end,
-            summary = entry.summary,
-            facts = entry.facts,
-            time = timeOf(entry.time),
-            marks = marks,
-        )
-        is ConvoEntry.EpicEvent -> EpicEventBlock(
-            kind = epicEventKindOf(entry.kind),
-            slug = entry.epic.substringAfter('/'),
-            sentence = entry.sentence,
-            time = timeOf(entry.time),
-            onOpen = { onOpenEpic(entry.epic) },
-            under = { if (entry.kind == "question") epicQuestion(entry.epic, entry.tail) },
-            marks = marks,
-            epic = entry.epic,
-            mark = work.markOf(entry.epic),
-        )
-        is ConvoEntry.Created -> EpicEventBlock(
-            kind = EpicEventKind.Created,
-            slug = entry.epic.substringAfter('/'),
-            sentence = "Created the Change from the accepted contract.",
-            time = timeOf(entry.time),
-            onOpen = { onOpenEpic(entry.epic) },
-            epic = entry.epic,
-            mark = work.markOf(entry.epic),
-        )
-        is ConvoEntry.DesignQuestion -> designQuestion(entry.design, entry.question)
-        is ConvoEntry.DesignRecord -> DesignRecordBlock(designRecordLook(entry, work.records[entry.design]), openRecord)
-        is ConvoEntry.DesignRefused -> DesignRecordBlock(refusedLook(entry.design), openRecord)
-        is ConvoEntry.Move -> MoveLine(entry.event)
-        is ConvoEntry.Brief ->
-            EngineFold(brief = true, text = entry.text, key = key, expanded = expanded, onToggle = onToggle, marks = marks)
         is ConvoEntry.Engine ->
-            EngineFold(brief = false, text = entry.text, key = key, expanded = expanded, onToggle = onToggle, marks = marks)
-        is ConvoEntry.Check -> CheckBlock(
-            entry.round,
-            entry.text,
-            checks = roundChecks(checks, entry.round),
-            time = timeOf(entry.time),
-            marks = marks,
-        )
+            EngineFold(text = entry.text, key = key, expanded = expanded, onToggle = onToggle, marks = marks)
         is ConvoEntry.Reply -> ReplyText(entry.text, cache, marks = marks)
         is ConvoEntry.LiveReply -> ReplyText(entry.text, cache, live = true, marks = marks)
         is ConvoEntry.Thinking -> ThinkingLine(entry.text, key, expanded, onToggle)
         is ConvoEntry.Tool ->
-            ToolLine(entry.call, expanded = expanded, onToggle = onToggle, marks = marks, tail = work.stepClockOf(entry.call))
+            ToolLine(entry.call, expanded = expanded, onToggle = onToggle, marks = marks)
         is ConvoEntry.Group ->
             ToolRun(
-                entry.calls, expanded, onToggle, marks = marks, tailOf = work::stepClockOf,
-                title = entry.title, live = entry.live, now = work.now,
+                entry.calls, expanded, onToggle, marks = marks,
+                title = entry.title, live = entry.live, now = now,
             )
-        is ConvoEntry.ContractLine -> ContractLineRow(entry.call.contract, contracts, onOpenContract)
         is ConvoEntry.Compaction -> CompactionRule(
             trigger = entry.trigger,
             tokens = entry.tokens,
@@ -702,233 +611,6 @@ private fun ReplyText(text: String, cache: MarkdownCache, live: Boolean = false,
     }
 }
 
-/**
- * The Ask of an epic's open question [question] in [detail]: it draws with no call of its own, and its confirm answers
- * the epic through [client]. A question the epic's steerer holds draws no Ask: one quiet line names it as the
- * steerer's, so the owner is not prompted until the steerer escalates it. Once the question is no longer open it draws
- * the settled line, with the epic's project and slug. Draws nothing while the epic is unread.
- */
-@Composable
-internal fun EpicQuestion(detail: EpicDetail?, question: String, now: Long, client: OrreryClient) {
-    if (detail == null) return
-    val open = detail.questions.firstOrNull { it.id == question }
-    if (open == null) {
-        AskSettledLine("${epicProject(detail.epic)} · ${detail.epic.slug}")
-        return
-    }
-    if (open.steererHeld) {
-        Text(
-            steererQuestionLineOf(open),
-            modifier = Modifier.testTag("epic-steerer-question"),
-            color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.small,
-        )
-        return
-    }
-    Ask(
-        model = epicAsk(detail.epic, open),
-        now = now,
-        phase = AskPhase.OPEN,
-        picked = null,
-        note = "",
-        onAnswer = null,
-        onNotNow = null,
-        onBringBack = null,
-        onDecline = null,
-        onArchive = null,
-        onConfirm = { choice, text -> answerQuestion(client, detail.epic.id, open.id, choice, text) },
-        offersOther = open.offersOther,
-    )
-}
-
-/**
- * The thread of a design's question [question] (its key, Q and its number) that the Director asked in the conversation. It
- * is the thread the design page draws for the same question, through the same [stages]: a design that is not loaded is read,
- * and an answer given here shows on the design page and the other way round. What is said or accepted here is given on the
- * phone. Its messages are the design's log lines that
- * name it. [inDesign] shows the same thread on the design's page, and is null when the conversation cannot open that page,
- * so the thread offers no way there. Draws nothing while the design holds no such question.
- */
-@Composable
-internal fun ConversationDesignQuestion(stages: DesignStages, design: String, question: String, inDesign: (() -> Unit)?) {
-    LaunchedEffect(stages, design) {
-        if (stages.loadOf(design) !is DesignLoad.Loaded) stages.start(design)
-    }
-    val record = (stages.loadOf(design) as? DesignLoad.Loaded)?.record ?: return
-    val row = record.stage?.questions?.firstOrNull { it.key == question } ?: return
-    QuestionThread(
-        question = row,
-        lines = linesOfQuestion(record.log, row),
-        place = ThreadPlace.CONVERSATION,
-        send = stages.sendOf(design, row),
-        onSay = { words -> stages.say(design, row, words, AnswerPlace.PHONE) },
-        onAccept = { stages.accept(design, row, AnswerPlace.PHONE) },
-        onOther = inDesign,
-        modifier = Modifier.padding(vertical = OrreryTokens.Space.eight),
-    )
-}
-
-/**
- * What a transcript's design records, epic events, step ends and design calls read, past their own items: the [records]
- * of the designs they name, by design id, the [epicDetails] of the epics they name, by epic id, what a record's link
- * opens ([onOpen], null where a link opens nothing), and the clock a running step's line reads, [now], in unix seconds.
- */
-internal class TranscriptWork(
-    val records: Map<String, DesignRecordRow> = emptyMap(),
-    val epicDetails: Map<String, EpicDetail> = emptyMap(),
-    val onOpen: ((SheetSubject) -> Unit)? = null,
-    val now: () -> Long = { 0L },
-) {
-    /** The rim of the epic [epic] when its detail is held, which leads its events' blocks; null when it is not. */
-    fun markOf(epic: String): EpicMarkModel? = epicDetails[epic]?.let { epicMarkOf(it.requirements, it.centre) }
-
-    /**
-     * The running clock that ends a design call's line: the time since the step its result names started, while a held
-     * record says that step runs. Null for any other call, a failed one, and a step that has ended or no record holds.
-     */
-    fun stepClockOf(call: ToolCall): String? {
-        val result = call.result ?: return null
-        if (call.error || compactToolOf(call.name, "") == null) return null
-        val id = startedStepOf(result).ifEmpty { return null }
-        val step = records.values.firstNotNullOfOrNull { record -> record.stage?.steps?.firstOrNull { it.step == id } }
-        if (step == null || step.status != STEP_RUNNING) return null
-        return clock(now() - step.created)
-    }
-}
-
-/** The status a design's step has until it ends. */
-private const val STEP_RUNNING = "running"
-
-/**
- * What a design record's link opens on the phone: its design, or its contract, as the phone sheet. The record names only
- * the id, so the link's face is the plain one; the sheet's head reads its face from the listing (thingViewOf).
- */
-internal fun recordSubjectOf(link: RecordLink): SheetSubject = when (link) {
-    is RecordLink.Design ->
-        SheetSubject.Thing(WorkLink("design:${link.design}", WorkKind.DESIGN, link.design, contractSlug(link.design), WorkFace.Design(emptyList())))
-    is RecordLink.Contract -> SheetSubject.Thing(
-        WorkLink("contract:${link.id}", WorkKind.CONTRACT, link.id, contractSlug(link.id), WorkFace.Contract(ContractTone.ATTENTION)),
-    )
-}
-
-/**
- * The records of the designs a transcript reads, by design id, read through [stages]: each design [owned] (the designs the
- * conversation works) and each design a record or a question of [entries] names. Each is read again when a record or a
- * step's end reaches the conversation, since each is a change to its design's record. A design not read yet is not held.
- */
-@Composable
-internal fun transcriptDesignRecords(
-    stages: DesignStages,
-    entries: List<ConvoEntry>,
-    owned: List<String>,
-): Map<String, DesignRecordRow> {
-    val named = remember(entries, owned) {
-        (
-            owned + entries.mapNotNull {
-                when (it) {
-                    is ConvoEntry.DesignRecord -> it.design
-                    is ConvoEntry.DesignQuestion -> it.design
-                    else -> null
-                }
-            }
-            ).filter { it.isNotEmpty() }.distinct()
-    }
-    val changes = remember(entries) { entries.count { it is ConvoEntry.DesignRecord || it is ConvoEntry.StepEnd } }
-    LaunchedEffect(stages, named, changes) {
-        for (design in named) stages.start(design)
-    }
-    return named.mapNotNull { design -> (stages.loadOf(design) as? DesignLoad.Loaded)?.let { design to it.record } }.toMap()
-}
-
-/**
- * The epic details a screen's questions draw from: [held], the head's, which hold only the epics the conversation steers,
- * and each epic a question names that [held] lacks. Each such epic is read once through [client] and kept for the screen,
- * so a settled question's epic is not read again.
- */
-@Composable
-internal fun questionEpicDetails(
-    entries: List<ConvoEntry>,
-    held: Map<String, EpicDetail>,
-    client: OrreryClient,
-): Map<String, EpicDetail> {
-    val asked = remember(entries) {
-        entries.filterIsInstance<ConvoEntry.EpicEvent>().filter { it.kind == "question" }.map { it.epic }.distinct()
-    }
-    val requested = remember { mutableSetOf<String>() }
-    var read by remember { mutableStateOf(emptyMap<String, EpicDetail>()) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(asked, held) {
-        for (epic in asked) {
-            if (epic in held || !requested.add(epic)) continue
-            // The read runs in the screen's scope, so a restart of this effect does not cancel it.
-            scope.launch {
-                val detail = withContext(Dispatchers.IO) {
-                    try {
-                        client.epic(epic)
-                    } catch (e: IOException) {
-                        null
-                    }
-                }
-                detail?.let { read = read + (epic to it) }
-            }
-        }
-    }
-    return held + read
-}
-
-// answerQuestion records the owner's answer on the epic, and returns the words a refusal shows, or "" once it landed.
-private suspend fun answerQuestion(
-    client: OrreryClient,
-    epicId: String,
-    questionId: String,
-    choice: String,
-    text: String,
-): String = when (val result = withContext(Dispatchers.IO) { client.answerEpic(epicId, questionId, text, choice) }) {
-    StepCallResult.Landed -> ""
-    is StepCallResult.Refused -> result.message
-}
-
-/** The one line a contract's call draws: its title and state words, pressed to open the contract. */
-@Composable
-private fun ContractLineRow(id: String, contracts: List<ContractRow>, onOpen: (String) -> Unit) {
-    val words = contractLineWords(id, contracts.firstOrNull { it.id == id })
-    val labelColour = when (words.tone) {
-        ContractLineTone.Attention -> OrreryTokens.Role.attention
-        ContractLineTone.Ok -> OrreryTokens.Role.ok
-        ContractLineTone.Quiet -> OrreryTokens.Ink.three
-    }
-    Row(
-        modifier = Modifier
-            .testTag("contract-line:$id")
-            .fillMaxWidth()
-            .padding(vertical = OrreryTokens.Space.four)
-            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.well)
-            .clickable { onOpen(id) }
-            .padding(horizontal = OrreryTokens.Space.eight + OrreryTokens.Space.two, vertical = OrreryTokens.Space.eight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-    ) {
-        Text(
-            text = "Contract",
-            color = labelColour,
-            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-            maxLines = 1,
-        )
-        Text(
-            text = buildAnnotatedString {
-                append(words.title)
-                withStyle(SpanStyle(color = OrreryTokens.Ink.three)) { append(words.rest) }
-            },
-            modifier = Modifier.weight(1f),
-            color = OrreryTokens.Ink.one,
-            style = OrreryTokens.Type.small,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
 /** The label a notice of [sort] shows before its text. */
 fun noticeLabel(sort: String): String = when (sort) {
     "compaction" -> "context compacted"
@@ -1039,9 +721,6 @@ private suspend fun LazyListState.scrollToEnd() {
  */
 data class FindSession(val query: String, val current: Int = 0, val step: Int = 0)
 
-/** An entry of the transcript to bring into view, by its [key] as [entryKeys] names it; each new [step] brings it again. */
-data class ConvoReveal(val key: String, val step: Int)
-
 /** An open find as a transcript draws it: every match in entry order, the index of the [current] one (-1 for none), and the [step]. */
 data class TranscriptFind(val matches: List<FindMatch>, val current: Int, val step: Int)
 
@@ -1065,25 +744,19 @@ fun transcriptMatches(entries: List<ConvoEntry>, query: String, cache: MarkdownC
 
 /**
  * The parts of [entry] that find searches, in the order they draw: the drawn text of a prompt, an event, a cron prompt, a
- * send-back's note and rest, a step's summary, an epic event's sentence, a reply, a live reply and a compaction's summary,
- * each as Markdown draws it; an engine or brief fold's text; a notice's label and text; a task's name and description;
- * a blocked turn's word, tool and label; and each call's input as its line shows it (a design's or a contract's call by
- * its compact words) and its result. The parts of an entry join with a line break, so a match never runs across two of
+ * reply, a live reply and a compaction's summary,
+ * each as Markdown draws it; an engine fold's text; a notice's label and text; a task's name and description;
+ * a blocked turn's word, tool and label; and each call's input as its line shows it and its result. The parts of an entry join with a line break, so a match never runs across two of
  * them.
  */
 internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = when (entry) {
     is ConvoEntry.Prompt -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Event -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Cron -> markdownLeaves(cache.blocks(entry.text))
-    is ConvoEntry.Check ->
-        markdownLeaves(cache.blocks(checkNote(entry.text))) + markdownLeaves(cache.blocks(checkRest(entry.text)))
-    is ConvoEntry.StepEnd -> markdownLeaves(cache.blocks(entry.summary))
-    is ConvoEntry.EpicEvent -> markdownLeaves(cache.blocks(entry.sentence))
     is ConvoEntry.Reply -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.LiveReply -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Compaction -> markdownLeaves(cache.blocks(entry.text))
     is ConvoEntry.Engine -> listOf(entry.text)
-    is ConvoEntry.Brief -> listOf(entry.text)
     is ConvoEntry.Notice -> listOf(noticeLabel(entry.sort).inLabelCase(), entry.text)
     is ConvoEntry.Task -> listOf(taskNameOf(entry.type, entry.subagentType), entry.description)
     is ConvoEntry.Blocked -> listOf("blocked", entry.tool, entry.label)
@@ -1091,9 +764,6 @@ internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = 
     is ConvoEntry.Group -> listOfNotNull(entry.title.takeIf { it.isNotEmpty() }) + entry.calls.flatMap { call -> listOfNotNull(shownInputOf(call), call.result) }
     else -> emptyList()
 }
-
-/** The characters the texts a Markdown reader draws take in a searched text, each followed by a line break. */
-internal fun searchedSpan(text: String): Int = markdownLeaves(parseMarkdown(text)).sumOf { it.length + 1 }
 
 /** The texts a Markdown reader draws, in draw order. */
 internal fun markdownLeaves(blocks: List<MdBlock>): List<String> {
@@ -1230,12 +900,11 @@ internal fun callBases(calls: List<ToolCall>, title: String = ""): List<Int> {
 }
 
 /**
- * The keys of the folds that open for the match at [at] in [entry]'s searched text: an engine, brief or compaction fold by
- * its [key], a call by its id, and a run by its first call's id with each call that holds the match. A send-back's rest
- * opens on its own, from its drawing, when the match is in it.
+ * The keys of the folds that open for the match at [at] in [entry]'s searched text: an engine or compaction fold by
+ * its [key], a call by its id, and a run by its first call's id with each call that holds the match.
  */
 private fun foldKeysHolding(entry: ConvoEntry, key: String, at: Int): Set<String> = when (entry) {
-    is ConvoEntry.Engine, is ConvoEntry.Brief, is ConvoEntry.Compaction -> setOf(key)
+    is ConvoEntry.Engine, is ConvoEntry.Compaction -> setOf(key)
     is ConvoEntry.Tool -> setOf(entry.call.id)
     is ConvoEntry.Group -> {
         val bases = callBases(entry.calls, entry.title)

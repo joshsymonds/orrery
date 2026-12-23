@@ -50,16 +50,16 @@ internal const val SEARCH_LABEL = "Search conversations"
 private class InboxAction(val name: String, val icon: @Composable () -> Unit, val tag: String, val onClick: () -> Unit)
 
 /**
- * How much of the head folds into More, least first. Each step says how many of Search, Hosts, Pools and Settings it
+ * How much of the head folds into More, least first. Each step says how many of Search, Hosts and Settings it
  * folds, counted from Settings back, how many icon buttons the bar then draws (the bell and More among them) and whether
- * New keeps its word. Folding Settings alone would trade it for More at the same width, so Hosts, Pools and Settings
+ * New keeps its word. Folding Settings alone would trade it for More at the same width, so Hosts and Settings
  * fold together.
  */
 private enum class InboxFold(val folds: Int, val icons: Int, val newWords: Boolean) {
-    NONE(folds = 0, icons = 5, newWords = true),
-    HOSTS_POOLS_SETTINGS(folds = 3, icons = 3, newWords = true),
-    SEARCH_TOO(folds = 4, icons = 2, newWords = true),
-    NEW_BARE(folds = 4, icons = 2, newWords = false),
+    NONE(folds = 0, icons = 4, newWords = true),
+    HOSTS_SETTINGS(folds = 2, icons = 3, newWords = true),
+    SEARCH_TOO(folds = 3, icons = 2, newWords = true),
+    NEW_BARE(folds = 3, icons = 2, newWords = false),
 }
 
 private enum class InboxSlot { LEAD, END }
@@ -72,8 +72,8 @@ private val NEW_GAP = OrreryTokens.Space.eight
 
 /**
  * The inbox head, after round 6's phone head: the Orrery mark and the name, then Search, the Notices bell with its
- * [unread] count, Hosts, Pools, Settings and New, the last a button with its word, the rest icon buttons named for the
- * reader. The bar is one line at any width: when the actions do not fit, Hosts, Pools and Settings fold into More, then
+ * [unread] count, Hosts, Settings and New, the last a button with its word, the rest icon buttons named for the
+ * reader. The bar is one line at any width: when the actions do not fit, Hosts and Settings fold into More, then
  * Search, and at the last New gives up its word. The bell always stays in the bar.
  */
 @Composable
@@ -82,16 +82,14 @@ internal fun InboxHead(
     onSearch: () -> Unit,
     onNotices: () -> Unit,
     onHosts: () -> Unit,
-    onPools: () -> Unit,
     onSettings: () -> Unit,
     onNew: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Least folded last: Search folds after Hosts, Pools and Settings, so it comes first in the list of what folds.
+    // Least folded last: Search folds after Hosts and Settings, so it comes first in the list of what folds.
     val foldable = listOf(
         InboxAction(SEARCH_LABEL, { GlyphIcon(Glyph.SEARCH, OrreryTokens.Ink.two) }, "open-search", onSearch),
         InboxAction("Hosts", { BlockGlyph(BlockIcon.Host, OrreryTokens.Ink.two) }, "open-hosts", onHosts),
-        InboxAction("Pools", { GlyphIcon(Glyph.POOLS, OrreryTokens.Ink.two) }, "open-pools", onPools),
         InboxAction("Settings", { GlyphIcon(Glyph.GEAR, OrreryTokens.Ink.two) }, "open-settings", onSettings),
     )
     val measurer = rememberTextMeasurer()
@@ -171,7 +169,7 @@ private fun InboxEnd(
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Round 6's order: Search, the bell, then Hosts, Pools, Settings.
+        // Round 6's order: Search, the bell, then Hosts, Settings.
         val search = shown.filter { it.name == SEARCH_LABEL }
         search.forEach { InboxButton(it) }
         IconButton(Glyph.BELL, "Notices", onNotices, Modifier.testTag("open-notices")) {

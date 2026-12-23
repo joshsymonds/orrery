@@ -27,29 +27,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BlockingCall as BlockingCallProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.Contract as ContractProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision as ContractDecisionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractFailureRated as ContractFailureRatedProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLeft as ContractLeftProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRefusal as ContractRefusalProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRequirementTask as ContractRequirementTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRequirementWork as ContractRequirementWorkProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractRowWrite as ContractRowWriteProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractShown as ContractShownProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractStateChange as ContractStateChangeProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion as ContractVersionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractWorking as ContractWorkingProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsKeepRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsReopenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsSetAsideRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsStrikeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ControlClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.ClientMessage as ClientMessageProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationAck as ConversationAckProto
@@ -61,73 +38,10 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DeclineRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DeviceKind
 import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.DevicesRegisterRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryDecideRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DeliveryRecord
-import io.github.joshsymonds.orrery.gen.orrery.v1.Design as DesignProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignApproach as DesignApproachProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoiceProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract as DesignContractProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDecision as DesignDecisionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDelegation as DesignDelegationProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition as DesignDispositionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft as DesignDraftProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem as DesignLedgerItemProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine as DesignLogLineProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion as DesignQuestionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage as DesignStageProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn as DesignSteelmanReturnProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep as DesignStepProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText as EngineTextProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.Epic as EpicProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicAddition as EpicAdditionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicAlternative as EpicAlternativeProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicBuildTask as EpicBuildTaskProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicContract as EpicContractProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicDecision as EpicDecisionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicFailure as EpicFailureProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicHistoryEntry as EpicHistoryEntryProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicPremise as EpicPremiseProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion as EpicQuestionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicReleaseStep as EpicReleaseStepProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicRequirement as EpicRequirementProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStep as EpicStepProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStepCheck as EpicStepCheckProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicStepVerdict as EpicStepVerdictProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTaskFinding as EpicTaskFindingProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTaskReview as EpicTaskReviewProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTell as EpicTellProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTrigger as EpicTriggerProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicTurn as EpicTurnProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsAnswerRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsArchiveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsCloseRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsContinueRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsHistoryRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsMoveRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsPauseRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsReleaseRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsResumeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsRetryRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsSeenRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsStopRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsUnarchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ArchiveRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.UnarchiveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EventsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifact as EvidenceArtifactProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceArtifactRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceRun as EvidenceRunProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession as HeadlessSessionProto
@@ -149,28 +63,14 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent as PendingEventProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PickerClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolHold as PoolHoldProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolHolder as PoolHolderProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolMemberStatus as PoolMemberStatusProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolStatus as PoolStatusProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolWaiter as PoolWaiterProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsFreeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsHoldRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.PoolsStatusRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ProposeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PresenceReportRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProofsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.ProofsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.PullQueuedRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ReceiptState as ReceiptStateProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker as RecordMakerProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
@@ -188,17 +88,10 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationReque
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendTextRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StartRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepFacts as StepFactsProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsHoldRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsNudgeRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.StepsStopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.StopRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UnregisterRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageAccountSnapshot
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageClient
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicSession as UsageEpicSessionProto
-import io.github.joshsymonds.orrery.gen.orrery.v1.UsageEpicTotalsRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReading as UsageReadingProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageReadingsRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.UsageSeatSpend as UsageSeatSpendProto
@@ -235,7 +128,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.MalformedURLException
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import kotlin.time.Duration
@@ -251,40 +143,8 @@ private const val DEVICE_HEADER = "X-Orrery-Device"
 /** The Connect code that refuses a call as unregistered: the device it names is not registered, so the client registers it once. */
 private val UNREGISTERED = Code.UNAUTHENTICATED
 
-/** The choice an answer to a question names when the owner types the answer rather than picking a declared option. */
-private const val CHOICE_OTHER = "other"
-
 /** The answers to a list call (ListHeadless, Sessions.List) that mean the server has no such rows to list. */
 private val ABSENT_LIST = setOf(Code.UNAVAILABLE, Code.UNIMPLEMENTED, Code.NOT_FOUND)
-
-/**
- * The answers to Contracts.List that mean the server has no contracts to list. Unavailable is not among them: a
- * failed call keeps what the caller showed, so it throws.
- */
-private val CONTRACTS_ABSENT = setOf(Code.UNIMPLEMENTED, Code.NOT_FOUND)
-
-/** The answers to a move or a continue that mean no answer came back, so the write may or may not have landed. */
-private val STEER_NO_ANSWER = setOf(Code.UNAVAILABLE, Code.DEADLINE_EXCEEDED, Code.UNKNOWN)
-
-/** The answers to an accept, set aside or reopen that mean the server refused it, with its reason. */
-private val CONTRACT_REFUSED = setOf(
-    Code.FAILED_PRECONDITION,
-    Code.INVALID_ARGUMENT,
-    Code.ABORTED,
-    Code.PERMISSION_DENIED,
-    Code.NOT_FOUND,
-)
-
-/** The answers to a design's answer that mean the server refused it, with its reason: the codes its stage refuses with. */
-private val DESIGN_REFUSED = setOf(
-    Code.FAILED_PRECONDITION,
-    Code.INVALID_ARGUMENT,
-    Code.PERMISSION_DENIED,
-    Code.NOT_FOUND,
-)
-
-/** The kind of a design question's thread line that the owner's words are logged as, as the stage logs them. */
-private const val SAID_LINE = "said"
 
 /** The provider every account added from the phone is with. */
 private const val LLM_PROVIDER = "anthropic"
@@ -394,28 +254,14 @@ data class ConversationItem(
     val tokens: Long = 0L,
     /** A `prompt` item's client-chosen prompt id, which a headless session's queue names; "" on other kinds or when the prompt has none. */
     val promptId: String = "",
-    /** The id of the contract a `tool` item's call writes; "" when the item names none, on other kinds, or from an older server. */
-    val contract: String = "",
-    /** Who sent a `prompt` item's prompt (`brief`, `engine`, `owner` or `event`); "" on other kinds or when the prompt was stored without a sender. */
+    /** Who sent a `prompt` item's prompt (`engine`, `owner` or `event`); "" on other kinds or when the prompt was stored without a sender. */
     val sender: String = "",
-    /** The check round a send-back returns on a `prompt` item; 0 on other kinds or when the item is not a send-back. */
-    val round: Int = 0,
-    /** The id of the epic a `tool` item's change_create call creates; "" when the item names none, on other kinds, or from an older server. */
-    val epic: String = "",
-    /** The facts of a step's end; null when the item carries none, on other kinds, or from an older server. */
-    val stepFacts: StepFacts? = null,
     /** The lines a `result` item's successful file edit added; 0 otherwise, or from an older server. */
     val added: Long = 0L,
     /** The lines a `result` item's successful file edit removed; 0 otherwise, or from an older server. */
     val removed: Long = 0L,
     /** The X-Orrery-Client of a `prompt` item's prompt, such as orrery-android; "" on other kinds, when none was recorded, or from an older server. */
     val client: String = "",
-    /** The id of the design a `design` item's stage record belongs to; "" on other kinds or when the item carries none. */
-    val design: String = "",
-    /** What a `design` item's stage record says was done; "" on other kinds or when the item carries none. */
-    val designWhat: String = "",
-    /** The ids a `design` item's stage record touched; empty on other kinds or when the item carries none. */
-    val designIds: List<String> = emptyList(),
     /**
      * The tool use id of the sub-agent call a `tool` or `result` item belongs to; "" for the conversation's own lines, or
      * from an older server.
@@ -434,36 +280,20 @@ data class ConversationItem(
     val command: String = "",
 )
 
-/**
- * The facts of a step's end: its loop [rounds] (0 when the step never returned), the [seconds] it ran, and whether its
- * changed lines were [counted]. [files], [added] and [removed] are set only when [counted].
- */
-data class StepFacts(
-    val rounds: Int,
-    val seconds: Long,
-    val counted: Boolean,
-    val files: Long,
-    val added: Long,
-    val removed: Long,
-)
-
 /** A message Claude Code's queue holds for the pane. [canceled] is true when Claude Code cleared it on cancel. */
 data class WaitingItem(val text: String, val time: Long, val canceled: Boolean)
 
 /** An owner message a headless session has not started to Claude: its [state] and what it [waits] on. */
 data class QueuedItem(val promptId: String, val text: String, val state: String, val waits: String)
 
-/** A caller event held for a headless session, with what it [waits] on: speak, request or free. */
-data class PendingItem(val id: String, val kind: String, val waits: String)
-
 /** A conversation's context usage: [tokens] in use out of a [window] of tokens. */
 data class ConversationContext(val tokens: Long, val window: Long)
 
 /**
  * A background task a conversation reported: a headless session from its events, a pane from its transcript. [type] is
- * "agent", "shell", or "step" for a step of one of its designs' stages; [status] is "running", "done", "failed" or
+ * "agent" or "shell"; [status] is "running", "done", "failed" or
  * "stopped". [activity] is its latest activity, [subagentType] the sub-agent an agent task runs, and [started] and [ended]
- * are unix seconds, [ended] 0 while it runs. [design] is the id of the design a step runs for, "" for any other task.
+ * are unix seconds, [ended] 0 while it runs.
  */
 data class BackgroundTask(
     val id: String,
@@ -475,19 +305,16 @@ data class BackgroundTask(
     val activity: String = "",
     val started: Long = 0L,
     val ended: Long = 0L,
-    val design: String = "",
 )
 
 /**
- * [goal] is the pane's active Claude Code goal, or "" when there is none. [waiting] is the
- * queued messages, oldest first, or empty when there are none. [context] is the pane's
+ * [waiting] is the queued messages, oldest first, or empty when there are none. [context] is the pane's
  * context usage, or null when the server predates it. [background] is the background tasks
  * the conversation reported, a headless session's or a pane's, or empty when there are none.
  */
 data class Conversation(
     val origin: String,
     val items: List<ConversationItem>,
-    val goal: String = "",
     val waiting: List<WaitingItem> = emptyList(),
     val context: ConversationContext? = null,
     val background: List<BackgroundTask> = emptyList(),
@@ -497,15 +324,13 @@ data class Conversation(
  * One conversation as a WatchConversation stream gives it. [state] is null when the message carried no state, and
  * [context] and [pane] are null when the state did not. [request] is the open request of a headless session, and
  * null when none is open or the stream is a pane's. [interrupting] is true while the owner's interrupt is recorded and
- * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [pending] are the
- * caller events held for the session, oldest first. [background] is the background tasks the conversation reported, a
+ * the session still works, and [interruptingSince] and [turnSince] are unix seconds, 0 when unknown. [background] is the background tasks the conversation reported, a
  * headless session's from its events and a pane's from its transcript, and empty when none are reported. [blocking] is the
  * main-conversation call the headless session noticed as long and that is still open, or null when none is; pane streams
  * never set it.
  */
 data class ConversationState(
     val origin: String,
-    val goal: String,
     val waiting: List<WaitingItem>,
     val context: ConversationContext?,
     val pane: Pane?,
@@ -513,7 +338,6 @@ data class ConversationState(
     val interrupting: Boolean = false,
     val interruptingSince: Long = 0L,
     val turnSince: Long = 0L,
-    val pending: List<PendingItem> = emptyList(),
     val background: List<BackgroundTask> = emptyList(),
     val blocking: BlockingCall? = null,
 )
@@ -613,33 +437,6 @@ data class HostStatus(val host: String, val stats: List<HostStat>, val hosts: Li
  */
 fun reachableOf(hosts: List<HostEntry>, host: String): Boolean = hosts.none { it.name == host && !it.reachable }
 
-/** The grant that holds a pool member: its [project], its [command] (empty when the client sent none), and when it was granted. */
-data class Holder(val project: String, val command: List<String>, val since: Long, val stopping: Boolean)
-
-/** One member of a pool. [holder] is null when no grant holds it, and [heldSince] is 0 when it is not held. */
-data class PoolMember(val name: String, val state: String, val holder: Holder?, val heldSince: Long)
-
-/** One request waiting for a pool, at [position] in line. */
-data class Waiter(val position: Int, val project: String, val command: List<String>, val count: Int, val since: Long)
-
-/**
- * A pool in use on [host]: its [cap], its [members], and the requests [waiters] for it in queue order. The pools of two
- * hosts are two pools, each with its own members, even when they share a name and member names.
- */
-data class Pool(
-    val name: String,
-    val host: String,
-    val cap: Int,
-    val members: List<PoolMember>,
-    val waiters: List<Waiter>,
-)
-
-/** An owner hold on [member] of [host]'s pools, placed at [since]. */
-data class Hold(val member: String, val host: String, val since: Long)
-
-/** The pools in use, and every owner hold, including holds on members of no pool in use. */
-data class PoolsView(val pools: List<Pool>, val holds: List<Hold>)
-
 /** One stored LLM account. [fingerprint] tells its token apart without showing it; [created] is unix seconds. */
 data class LlmAccount(
     val id: String,
@@ -716,558 +513,25 @@ sealed interface LlmWrite<out T> {
 data class StartProposal(val host: String, val dir: String)
 
 /**
- * One check of a step in [round]. [stdout] and [stderr] are the redacted tails of a failed gate check, empty otherwise.
- * [detail] is the check's redacted detail, and [tailStdout] and [tailStderr] are its redacted tails, set for any check.
- */
-data class StepCheckRow(
-    val round: Int,
-    val name: String,
-    val ok: Boolean,
-    val stdout: String,
-    val stderr: String,
-    val detail: String = "",
-    val tailStdout: String = "",
-    val tailStderr: String = "",
-)
-
-/** One done-judge verdict a step got in [round]: [verdict] is met, unmet or empty, and [reason] is why, redacted. */
-data class StepVerdictRow(val round: Int, val verdict: String, val reason: String)
-
-/**
- * One labelled step as the epics view shows it. [end] is "" while the step runs. [stage] is the stage the step is in,
- * empty when it has none, and [stageStarted] is when that stage started, 0 when unknown. [limited] is whether a usage
- * limit of [limitKind] holds the step, and [limitResets] is when that limit resets, in unix seconds, 0 when unknown.
- * [readOnly] is whether the step is read-only, [role] is the role it plays, and
- * [summary] is its redacted summary. [gateName] is the gate its return is checked against, empty when it runs none,
- * and [verdicts] are its done-judge verdicts, in round order. [purpose] is what the step is for, empty when none
- * is stored. [host] is the orrery name of the host the step lives on, empty when none.
- */
-data class StepRow(
-    val id: String,
-    val task: String,
-    val agent: String,
-    val end: String,
-    val status: String,
-    val held: Boolean,
-    val started: Long,
-    val ended: Long,
-    val doing: String,
-    val checks: List<StepCheckRow>,
-    val reason: String,
-    val stage: String = "",
-    val stageStarted: Long = 0L,
-    val limited: Boolean = false,
-    val limitKind: String = "",
-    val limitResets: Long = 0L,
-    val readOnly: Boolean = false,
-    val role: String = "",
-    val summary: String = "",
-    val gateName: String = "",
-    val verdicts: List<StepVerdictRow> = emptyList(),
-    val purpose: String = "",
-    val host: String = "",
-    val harness: String = "",
-    val model: String = "",
-)
-
-/**
- * One epic from orreryd. [runningSteps] are the epic's steps with no end yet, held ones included. [phaseAt] is when the
- * epic's phase was last set, in unix seconds; 0 when unknown. [seen] is when the owner last saw the epic, in unix
- * seconds, from its latest seen call; 0 when the owner has not seen it. [archived] is true while the owner has archived
- * the epic. [steering] is the id of the conversation that steers the epic, empty when none; [path] is the absolute
- * repository path. [paused] and [pauseSource] say whether, and why, the epic is paused. [parked] is why the epic is
- * parked, empty when it is not. [openQuestions] counts the questions still open. [host] is the orrery name of the host
- * the epic lives on, empty when none. [created] is when the epic was created, in unix seconds; 0 when unknown.
- * [releaseTag] is the tag the epic's release tag step names, as stored, whether it pushed it or found it already holding
- * the candidate; empty until such a step passed.
- */
-data class EpicRow(
-    val id: String,
-    val repository: String,
-    val slug: String,
-    val outcome: String,
-    val changed: Long,
-    val live: Boolean,
-    val runningSteps: List<StepRow>,
-    val endedSteps: Int,
-    val phaseAt: Long = 0L,
-    val seen: Long = 0L,
-    val archived: Boolean = false,
-    val steering: String = "",
-    val path: String = "",
-    val paused: Boolean = false,
-    val pauseSource: String = "",
-    val parked: String = "",
-    val openQuestions: Int = 0,
-    val host: String = "",
-    val created: Long = 0L,
-    val releaseTag: String = "",
-)
-
-/**
- * One notice in the notice history, from List. [pane], [session], [epic], [alert] and [account] are the notice's key:
- * exactly one is set, or else [design] with exactly one of its parts, [designEpic], [designContract], [designQuestion]
- * (Q<n>) and [designStep], which names what of the design the notice is about. [account] names the account of a limit
- * question, empty for any other notice. [blockKind] and [blockRef] name the block of the epic's page the notice opens
- * on, empty when it opens the epic view. [time] is when the router delivered the notice, in unix seconds; [read] is
- * whether the owner has read it. [host] is the host the key's pane or session is on, empty for the controller's own.
- * [message] is the seq of the event in the design's working conversation that asks, 0 when none. [designKey] is its design
- * and part as one key. [id] is the alert's id, empty for a notice that is not an alert of the client inbox.
+ * One notice in the notice history. [pane], [session], [alert] and [account] are the notice's key: exactly one is set.
+ * [account] names the account of a limit question, empty for any other notice. [time] is when the notice was raised, in
+ * unix seconds; [read] is whether the owner has read it. [host] is the host the key's pane or session is on, empty for the
+ * controller's own. [message] is the seq of the event in the conversation that asks, 0 when none. [id] is the alert's id,
+ * empty for a notice that is not an alert of the client inbox.
  */
 data class NoticeRow(
     val pane: String,
     val session: String,
-    val epic: String,
     val alert: String,
     val state: String,
     val title: String,
     val body: String,
-    val blockKind: String,
-    val blockRef: String,
     val time: Long,
     val read: Boolean,
     val host: String = "",
     val account: String = "",
-    val design: String = "",
-    val designEpic: String = "",
-    val designContract: String = "",
-    val designQuestion: String = "",
-    val designStep: String = "",
     val message: Long = 0L,
     val id: String = "",
-) {
-    val designKey: DesignKey get() = DesignKey(design, designEpic, designContract, designQuestion, designStep)
-}
-
-/**
- * The design a notice belongs to and the part of it the notice is about, as the server keys a design's notice and its push:
- * the [design], and its [epic], [contract], [question] (Q<n>) or [step], each empty when the notice names none.
- */
-data class DesignKey(
-    val design: String,
-    val epic: String = "",
-    val contract: String = "",
-    val question: String = "",
-    val step: String = "",
-)
-
-/**
- * One contract from Contracts.List: its current version's repository, title and care, and its state. [version] is the
- * newest version number; [openDecisions] counts the decisions of that version with no answer; [conversation] is the
- * conversation that proposed the contract. [created] and [changed] are unix seconds.
- */
-data class ContractRow(
-    val id: String,
-    val repository: String,
-    val title: String,
-    val care: String,
-    val state: String,
-    val version: Long,
-    val openDecisions: Long,
-    val conversation: String,
-    val created: Long,
-    val changed: Long,
-)
-
-/**
- * One contract or draft a design's contract or draft starts [after], with the [reason] it starts after it, "" when none
- * was given. The after chip of the contract's line draws the reason as its tip (O.afterChips in design.js).
- */
-data class DesignStartAfterRow(val after: String, val reason: String = "")
-
-/**
- * One contract of a design, as Designs.List serves it: its [position] in the design's start order, counted from 1,
- * the ids of the contracts and drafts it starts [after], and the [epic] made from it with that epic's [epicPhase], both
- * "" when none has been made. [startsAfter] holds the same contracts as [after], each with the reason it starts after it,
- * and is empty for a contract ordered with none.
- */
-data class DesignContractRow(
-    val id: String,
-    val title: String,
-    val repository: String,
-    val state: String,
-    val position: Long,
-    val after: List<String>,
-    val epic: String,
-    val epicPhase: String,
-    val startsAfter: List<DesignStartAfterRow> = emptyList(),
-)
-
-/**
- * One design as Designs.List serves it: its [conversation] that works it, its [created] time in unix seconds, its
- * [state] phrase, and its [contracts] in the order served. [ofOne] is true for a design of one: the contract that reads
- * as it was proposed with no design. [idea] is what was asked, as the Director wrote it, empty for a design created
- * before the idea was recorded and for a design of one; [ideaMessages] are the unix seconds of the owner's messages it
- * came from, [ideaWriter] the session that wrote it and [ideaTime] when it was written. [drafts] are the contracts its
- * stage is writing and has not yet proposed, apart from [contracts], by when each was first written.
- */
-data class DesignRow(
-    val id: String,
-    val title: String,
-    val conversation: String,
-    val created: Long,
-    val ofOne: Boolean,
-    val state: String,
-    val contracts: List<DesignContractRow>,
-    val idea: String = "",
-    val ideaMessages: List<Long> = emptyList(),
-    val ideaWriter: String = "",
-    val ideaTime: Long = 0L,
-    val drafts: List<DesignDraftRow> = emptyList(),
-)
-
-/**
- * A contract a design's stage is writing and has not yet proposed, as Designs.List serves it in the design's drafts: its
- * [id], [title], the [repository] it changes and its level of [care], empty until it is rated. [created] is when it was
- * first written and [updated] when it was last written, in unix seconds. [after] is the ids of the contracts and drafts
- * it starts after, and [startsAfter] the same with the reason of each, both empty for a draft ordered with none.
- */
-data class DesignDraftRow(
-    val id: String,
-    val title: String = "",
-    val repository: String = "",
-    val care: String = "",
-    val created: Long = 0L,
-    val updated: Long = 0L,
-    val after: List<String> = emptyList(),
-    val startsAfter: List<DesignStartAfterRow> = emptyList(),
-)
-
-/** One decision a contract's version asks the owner to answer. [answer] is "" while the decision is open. */
-data class ContractDecisionRow(
-    val id: String,
-    val question: String,
-    val options: List<String>,
-    val recommendation: String,
-    val reason: String,
-    val row: String,
-    val answer: String,
-)
-
-/**
- * One stored version of a contract: its [contract] body, [requirements] and [decisions], the [words] and [writer] it
- * came with, and when it was stored in unix seconds. [changedRows] are the ids whose text differs from the version
- * before, and [changedSections] the section names whose values do; both are empty for version 1. [readBy] are the ids of
- * the steelman steps that read the version before it was proposed, empty when none did.
- */
-data class ContractVersionRow(
-    val version: Long,
-    val contract: EpicContractRow,
-    val requirements: List<EpicRequirementRow>,
-    val decisions: List<ContractDecisionRow>,
-    val words: String,
-    val writer: String,
-    val time: Long,
-    val changedRows: List<String>,
-    val changedSections: List<String>,
-    val readBy: List<String> = emptyList(),
-)
-
-/**
- * One change of a contract's state: [by] is "owner" or "session", and [session] is the writer's id when by is "session".
- * [maker] is who made the change, null when none is recorded.
- */
-data class ContractStateRow(
-    val state: String,
-    val version: Long,
-    val by: String,
-    val session: String,
-    val words: String,
-    val time: Long,
-    val maker: RecordMakerRow? = null,
-)
-
-/**
- * One contract with its [versions], oldest first, its [states], oldest first, and its [stage] as Contracts.Get serves
- * it: the working copy and the records the stage made.
- */
-data class ContractRecordRow(
-    val contract: ContractRow,
-    val versions: List<ContractVersionRow>,
-    val states: List<ContractStateRow>,
-    val stage: ContractStageRow = ContractStageRow(),
-)
-
-/** The answer to an owner's accept, set aside or reopen: the contract as it stands, or the server's reason it was refused. */
-sealed interface ContractCallResult {
-    data class Done(val contract: ContractRow) : ContractCallResult
-    data class Refused(val reason: String) : ContractCallResult
-}
-
-/**
- * One requirement of an orreryd epic's contract: [kind] is "check" or "review". [conclusion] is what its evidence is
- * judged against, and [runs] are its evidence runs, oldest first. [state] is proven, failed, held, in_flight or
- * not_reached. [capture] is the command its evidence item runs, its program first, and [tests] the test files the item
- * names; both are empty when the item names none.
- */
-data class EpicRequirementRow(
-    val id: String,
-    val text: String,
-    val evidence: String,
-    val kind: String,
-    val conclusion: String = "",
-    val runs: List<EvidenceRunRow> = emptyList(),
-    val state: String = "",
-    val capture: List<String> = emptyList(),
-    val tests: List<String> = emptyList(),
-)
-
-/**
- * One evidence run of a requirement, for one [phase] (red or green), produced by [source] (captured or supplied).
- * [passed] is whether the run passes its phase, [logBytes] and [stderrBytes] are the sizes of its stdout and stderr logs,
- * and [artifacts] are the files it kept. [item] is the requirement or task whose evidence the run shows, set by an
- * epic's history and empty elsewhere. [judgeStep] is the id of the run's judge step, empty when none.
- */
-data class EvidenceRunRow(
-    val id: String,
-    val phase: String,
-    val source: String,
-    val state: String,
-    val exit: Int,
-    val timedOut: Boolean,
-    val notCaptured: String,
-    val verdict: String,
-    val judgeReason: String,
-    val passed: Boolean,
-    val revision: String,
-    val created: Long,
-    val ended: Long,
-    val logBytes: Long,
-    val stderrBytes: Long,
-    val artifacts: List<EvidenceArtifactRow>,
-    val item: String = "",
-    val judgeStep: String = "",
-)
-
-/**
- * One entry of an epic's history: [time] is its time in unix seconds and [cursor] names it for the next page. [kind] is
- * the row the entry carries, one of turn, trigger, step, evidence, decision and tell, and "" when it carries none. Only
- * the row [kind] names is set. [sentence] is the entry's line as a sentence built from its stored fields. [runs] are
- * every run an evidence line groups, the run in [evidence] included; empty for any other entry.
- */
-data class EpicHistoryRow(
-    val time: Long,
-    val cursor: String,
-    val kind: String,
-    val turn: EpicTurnRow? = null,
-    val trigger: EpicTriggerRow? = null,
-    val step: StepRow? = null,
-    val evidence: EvidenceRunRow? = null,
-    val decision: EpicDecisionRow? = null,
-    val tell: EpicTellRow? = null,
-    val sentence: String = "",
-    val runs: List<EvidenceRunRow> = emptyList(),
-)
-
-/**
- * A planner turn in an epic's history: [seq] is its position on the epic, [decisions] are the decisions its return
- * recorded, and [started] and [ended] are unix seconds, [ended] 0 while the turn runs.
- */
-data class EpicTurnRow(
-    val seq: Long,
-    val step: String,
-    val state: String,
-    val reason: String,
-    val outline: String,
-    val outcome: String,
-    val decisions: List<String>,
-    val started: Long,
-    val ended: Long,
-)
-
-/**
- * A cause that asked an epic's planner for a turn. [turn] is the position of the turn that claimed it, 0 while pending.
- */
-data class EpicTriggerRow(val id: String, val cause: String, val state: String, val turn: Long, val created: Long)
-
-/**
- * A decision recorded on an epic. [question] is the Q<n> it answers, empty for a note. [by] is who recorded it,
- * 'owner', 'conversation' or 'orreryd', and empty for a decision stored before makers were recorded. [session] is the
- * conversation's session id when [by] is 'conversation', empty otherwise.
- */
-data class EpicDecisionRow(
-    val seq: Long,
-    val id: String,
-    val text: String,
-    val time: Long,
-    val question: String,
-    val by: String = "",
-    val session: String = "",
-)
-
-/** Something an epic told its owner. [told] is whether the owner has been told it. */
-data class EpicTellRow(val seq: Long, val text: String, val at: Long, val told: Boolean)
-
-/**
- * One page of an epic's history, oldest first. [next] is the cursor to pass as after for the next page, empty when none
- * follows.
- */
-data class EpicHistoryPage(val entries: List<EpicHistoryRow>, val next: String)
-
-/** One file an evidence run kept, with the [state] it was kept in. */
-data class EvidenceArtifactRow(val path: String, val state: String, val size: Long, val mediaType: String)
-
-/** The bytes of one artifact or log an evidence run kept, with their [mediaType]. */
-data class EvidenceArtifactFile(val data: ByteArray, val mediaType: String)
-
-/**
- * One task of an orreryd epic's plan, with its build: [stage] is the stage the build is on, empty before its first
- * unit. [red] and [green] are the evidence runs the build names, null until it names one. [requirements] are the
- * requirement ids the task covers, in order. [reviews] are the build's reviews, in attempt then position order. [place]
- * and [tone] are where the task stands in its lifecycle and how it stands there, as serve computes them.
- */
-data class EpicBuildTaskRow(
-    val id: String,
-    val title: String,
-    val status: String,
-    val stage: String,
-    val red: EvidenceRunRow?,
-    val green: EvidenceRunRow?,
-    val requirements: List<String> = emptyList(),
-    val reviews: List<TaskReviewRow> = emptyList(),
-    val place: String = "",
-    val tone: String = "",
-)
-
-/**
- * One review of a task's build: its [attempt], the [gate] it ran, its [step], its [verdict] (holds or fails) and its
- * [findings], in position order.
- */
-data class TaskReviewRow(
-    val attempt: Long,
-    val gate: String,
-    val step: String,
-    val verdict: String,
-    val findings: List<TaskFindingRow>,
-    val reason: String = "",
-)
-
-/**
- * One finding a review raised: its [id], [claim] and [location], the [step] that verified it, its [result]
- * (confirmed, dropped or undecided) and why, in [reason]. [step], [result] and [reason] are empty until it is verified.
- */
-data class TaskFindingRow(
-    val id: String,
-    val claim: String,
-    val location: String,
-    val step: String,
-    val result: String,
-    val reason: String,
-)
-
-/** One choice an orreryd epic's planner question declares: its [id], the answer that chooses it, and what it [does]. */
-data class EpicQuestionChoiceRow(val id: String, val does: String)
-
-/**
- * One open question an orreryd epic's planner asked, in the order they were asked. [choices] are the choices the
- * question declares, in order. [recommendedChoice] is the choice the planner recommends, "" when it recommends none,
- * and [recommendedWhy] is why. [escalated] is when the question was escalated, in unix seconds, 0 while it is not.
- * [escalationReason] is why it was escalated, [escalationBy] who escalated it (owner, conversation or orreryd) and
- * [escalationSession] the session that did when a conversation did. Those three are "" while it is not escalated.
- * [steererHeld] is whether the epic's steerer answers the question, so the owner is not asked: a steering session
- * hears the epic and the question is not escalated. [offersOther] is whether the owner may answer with words of their own
- * rather than a declared choice.
- */
-data class EpicQuestionRow(
-    val id: String,
-    val text: String,
-    val turn: Long,
-    val asked: Long,
-    val choices: List<EpicQuestionChoiceRow> = emptyList(),
-    val recommendedChoice: String = "",
-    val recommendedWhy: String = "",
-    val escalated: Long = 0L,
-    val escalationReason: String = "",
-    val escalationBy: String = "",
-    val escalationSession: String = "",
-    val steererHeld: Boolean = false,
-    val offersOther: Boolean = false,
-)
-
-/**
- * One failure an orreryd epic's contract guards against, with its [rating] and what the epic does about it: its [verb]
- * (prevent, reduce, recover or accept, "" when the contract names none) and the rest of its [response].
- */
-data class EpicFailureRow(val id: String, val text: String, val rating: String, val response: String, val verb: String = "")
-
-/** One thing an orreryd epic's contract adds that the owner did not ask for. */
-data class EpicAdditionRow(val location: String, val what: String, val why: String, val cost: String)
-
-/**
- * One assumption an orreryd epic's contract makes, with what changes if it is wrong, and whether what the owner asked for
- * [survives] it being wrong: true when it does, false when it cannot, null when the contract does not say.
- */
-data class EpicPremiseRow(val id: String, val text: String, val ifWrong: String, val survives: Boolean? = null)
-
-/** One approach an orreryd epic's contract considered and did not choose. */
-data class EpicAlternativeRow(val alternative: String, val whyNot: String, val reconsider: String)
-
-/** One step of an orreryd epic's contract that leaves the machine on release, with how it is [undo]ne. */
-data class EpicReleaseStepRow(val step: String, val target: String, val undo: String)
-
-internal fun EpicReleaseStepProto.toEpicReleaseStepRow(): EpicReleaseStepRow =
-    EpicReleaseStepRow(step = step, target = target, undo = undo)
-
-/**
- * An orreryd epic's accepted contract, its sections in the contract's order, without its requirements. [accepted] is
- * when orreryd stored the epic, in unix seconds.
- */
-data class EpicContractRow(
-    val title: String,
-    val approved: String,
-    val intent: String,
-    val failures: List<EpicFailureRow>,
-    val care: String,
-    val additions: List<EpicAdditionRow>,
-    val premises: List<EpicPremiseRow>,
-    val exclusions: List<String>,
-    val approach: String,
-    val alternatives: List<EpicAlternativeRow>,
-    val releaseSteps: List<EpicReleaseStepRow>,
-    val releaseThen: String,
-    val checks: String,
-    val base: String,
-    val accepted: Long,
-)
-
-/**
- * One epic with its build tasks and every step labelled with it, oldest step first.
- * [requirements] are an orreryd epic's requirements in contract order, empty for a record epic. [buildTasks] are an
- * orreryd epic's planned tasks in the order they were planned, empty for a record epic. [summary] is the epic's summary
- * paragraph, empty until it is written. [contract] is the accepted contract, null for a record epic. [questions] are
- * the open questions in the order they were asked. [paused] is whether the epic's planner starts no turn, and [parked]
- * is why the epic is parked, empty when it is not. [plannerParked] is whether the planner holds that park, and
- * [steererParked] whether the epic's steerer holds it until it escalates it.
- * [repository] is the absolute path of the git repository the epic belongs to, empty when none is named.
- * [releaseProof] is the contract's release steps with the state their release runs gave them, in contract order,
- * empty for a record epic. [reviews] are the verdicts of the epic-stage reviewers by position, empty before its review.
- * [ledger] is the end-of-epic review ledger in ledger order, with each finding's closures, empty before its review
- * freezes. [releases] are the release runs in the order orreryd reads them, empty before its release. [report] is
- * what the epic shipped, null until the epic ends and writes it. [supersededBy] is the epic a close named as its
- * replacement, empty when its close named none or it is not closed. [centre] is the epic's centre state and [newest] is
- * the sentence of its newest history entry, empty when it has none.
- */
-data class EpicDetail(
-    val epic: EpicRow,
-    val steps: List<StepRow>,
-    val requirements: List<EpicRequirementRow> = emptyList(),
-    val buildTasks: List<EpicBuildTaskRow> = emptyList(),
-    val summary: String = "",
-    val contract: EpicContractRow? = null,
-    val questions: List<EpicQuestionRow> = emptyList(),
-    val paused: Boolean = false,
-    val parked: String = "",
-    val plannerParked: Boolean = false,
-    val steererParked: Boolean = false,
-    val repository: String = "",
-    val releaseProof: List<EpicReleaseProofRow> = emptyList(),
-    val reviews: List<EpicReviewVerdictRow> = emptyList(),
-    val ledger: List<EpicLedgerFindingRow> = emptyList(),
-    val releases: List<EpicReleaseRunRow> = emptyList(),
-    val report: EpicReportRow? = null,
-    val supersededBy: String = "",
-    val centre: String = "",
-    val newest: String = "",
 )
 
 /**
@@ -1291,19 +555,10 @@ data class UsageTotal(
     val listCacheWriteNanoUsd: Long?,
 )
 
-/** One session of an epic and its [totals]. [shared] is true for the epic's steerer, whose spend is not in the epic's total. */
-data class EpicUsageSession(val session: String, val shared: Boolean, val totals: List<UsageTotal>)
-
-/** What a hold, nudge, stop or epic call came to: it landed, or orreryd refused it with its reason. */
-sealed interface StepCallResult {
-    data object Landed : StepCallResult
-    data class Refused(val message: String) : StepCallResult
-}
-
-/** What a move or a continue came to: the session that steers the epic now, or orreryd's refusal with its reason. */
-sealed interface SteerResult {
-    data class Steered(val session: String) : SteerResult
-    data class Refused(val message: String) : SteerResult
+/** What a call the server may refuse came to: it landed, or the server refused it with its reason. */
+sealed interface CallResult {
+    data object Landed : CallResult
+    data class Refused(val message: String) : CallResult
 }
 
 sealed interface KeysResult {
@@ -1333,7 +588,6 @@ data class InboxAlert(
     val state: String,
     val title: String,
     val body: String,
-    val block: String,
     val message: Long,
     val time: Long,
     val quiet: Boolean,
@@ -1372,9 +626,6 @@ class NoAnswerException(cause: IOException) : IOException("no answer to the requ
 /** A transport failure after the connection opened: the request may have reached the server. */
 private class RequestSentException(val transport: IOException) : IOException(transport)
 
-/** An epic answer's identity for a repeat after no answer: its epic, question, choice as sent and text. */
-private data class EpicAnswerKey(val epicId: String, val questionId: String, val choice: String, val text: String)
-
 /**
  * The socket factory every [OrreryClient] opens its connections with. The app keeps the default; the unit tests swap
  * in one that tells them whether a request or an answer is still on its way, so a wait can tell "still coming" from
@@ -1407,9 +658,6 @@ class OrreryClient(
 
     /** The client-message receipts of this client: sends, the wait for a final receipt, and the receipts later on. */
     val receipts: Receipts = Receipts(this)
-
-    /** The decision id of each epic answer that got no answer, by the answer, so its repeat is the same decision. */
-    private val keptEpicAnswers = HashMap<EpicAnswerKey, String>()
 
     /** Each tier's read timeout, by tier, so the tests can check the defaults without waiting them out. */
     @VisibleForTesting
@@ -1460,15 +708,7 @@ class OrreryClient(
         val picker = PickerClient(protocol)
         val control = ControlClient(protocol)
         val sessions = SessionsClient(protocol)
-        val contracts = ContractsClient(protocol)
-        val delivery = DeliveryClient(protocol)
         val tabs = TabsClient(protocol)
-        val proofs = ProofsClient(protocol)
-        val epics = EpicsClient(protocol)
-        val designs = DesignsClient(protocol)
-        val evidence = EvidenceClient(protocol)
-        val steps = StepsClient(protocol)
-        val pools = PoolsClient(protocol)
         val accounts = AccountsClient(protocol)
         val routes = RoutesClient(protocol)
         val usage = UsageClient(protocol)
@@ -1613,144 +853,6 @@ class OrreryClient(
         )
     }
 
-    /**
-     * Every contract, created ascending, with its current version. A server with no contracts to list gives an empty
-     * list; an unavailable answer throws, as a failed call.
-     */
-    fun contracts(): List<ContractRow> =
-        absentAsEmpty(CONTRACTS_ABSENT) {
-            call(write = false) { standard.contracts.list(ContractsListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-                .contractsList.map { it.toContractRow() }
-        }
-
-    /**
-     * Every design, with its contracts in the order the server served them. A server that answers unavailable,
-     * unimplemented or not_found has no designs to list, so it gives an empty list; any other failure throws.
-     */
-    fun designs(): List<DesignRow> =
-        absentAsEmpty {
-            call(write = false) { standard.designs.list(DesignsListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-                .designsList.map { it.toDesignRow() }
-        }
-
-    /**
-     * One design with its approaches, choice, log, delegations and stage, or null when no design has [id]. A design
-     * whose response carries no stage has a null stage.
-     */
-    fun design(id: String): DesignRecordRow? {
-        val request = DesignsGetRequest.newBuilder().setId(id).build()
-        val response = notFoundAsNull { call(write = false) { standard.designs.get(request, CLIENT_HEADERS) } }
-            ?: return null
-        return DesignRecordRow(
-            design = response.design.toDesignRow(),
-            approaches = response.approachesList.map { it.toDesignApproachRow() },
-            choice = if (response.hasChoice()) response.choice.toDesignChoiceRow() else null,
-            log = response.logList.map { it.toDesignLogRow() },
-            delegations = response.delegationsList.map { it.toDesignDelegationRow() },
-            stage = if (response.hasStage()) response.stage.toDesignStageRow(response.design.id) else null,
-        )
-    }
-
-    /**
-     * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set,
-     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. The answer is sent as an inbox
-     * message and waits for its final receipt. A refused answer answers [DesignAnswerResult.Refused] with the receipt's
-     * reason. A landed one answers [DesignAnswerResult.Done] with the question as the design's stage holds it after the
-     * answer, read back with [design]. No answer throws [NoAnswerException].
-     */
-    fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean, place: String = ""): DesignAnswerResult {
-        val request = DesignsAnswerRequest.newBuilder()
-            .setDesign(design)
-            .setQuestion(question)
-            .setAnswer(answer)
-            .setAccept(accept)
-            .setPlace(place)
-            .build()
-        try {
-            sendAwaitingFinal(ClientMessageProto.newBuilder().setDesignAnswer(request).build())
-        } catch (e: OrreryCallException) {
-            if (e.code in DESIGN_REFUSED) return DesignAnswerResult.Refused(e.message.orEmpty())
-            throw e
-        }
-        val answered = this.design(design)?.stage?.questions?.firstOrNull { it.id == question }
-            ?: throw IOException("design $design holds no question $question after its answer")
-        return DesignAnswerResult.Done(answered)
-    }
-
-    /**
-     * Says [words] in the thread of the open question [question] of [design], at [place] ("design", "contract" or
-     * "phone"), as an inbox message that waits for its final receipt. The words are not an answer, so the question stays
-     * open, and the design's working conversation is told. A refused say, such as one on a settled question, answers
-     * [DesignSayResult.Refused] with the receipt's reason. A landed one answers [DesignSayResult.Done] with the thread's
-     * line as the server stored it, read back with [design]: the newest line of the design's log that is a said line
-     * naming the question, with the same words and place. No answer throws [NoAnswerException].
-     */
-    fun sayInDesignQuestion(design: String, question: Long, words: String, place: String): DesignSayResult {
-        val request = DesignsSayRequest.newBuilder()
-            .setDesign(design)
-            .setQuestion(question)
-            .setWords(words)
-            .setPlace(place)
-            .build()
-        try {
-            sendAwaitingFinal(ClientMessageProto.newBuilder().setDesignSay(request).build())
-        } catch (e: OrreryCallException) {
-            if (e.code in DESIGN_REFUSED) return DesignSayResult.Refused(e.message.orEmpty())
-            throw e
-        }
-        val line = this.design(design)?.log
-            ?.lastOrNull { it.what == SAID_LINE && "Q$question" in it.ids && it.words == words && it.place == place }
-            ?: throw IOException("design $design holds no said line of Q$question after its say")
-        return DesignSayResult.Done(line)
-    }
-
-    /**
-     * Sends [message] through Inbox.Send and waits for its final receipt, as [Receipts.awaitFinal] does: a failed message
-     * throws the failure its receipt names, and a message with no answer throws [NoAnswerException].
-     */
-    private fun sendAwaitingFinal(message: ClientMessageProto) {
-        val sent = receipts.send(message)
-        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
-    }
-
-    /**
-     * Gives the owner's [disposition] of the ledger item [item] of [design] from the page, as Designs.Dispose does: adopted,
-     * rejected with its [reason], or deferred to its [boundary] before the ledger freezes; revised_after_closure or
-     * accepted_as_risk with its [reason] after it. The server records it as the owner's through serve and tells the design's
-     * working conversation. A refused disposition, such as one a freeze rule does not take, answers
-     * [DesignDisposeResult.Refused] with the server's reason; a landed one answers [DesignDisposeResult.Done] with the item.
-     */
-    fun disposeDesignFinding(design: String, item: String, disposition: String, reason: String, boundary: String): DesignDisposeResult {
-        val request = DesignsDisposeRequest.newBuilder()
-            .setDesign(design)
-            .setItem(item)
-            .setDisposition(disposition)
-            .setReason(reason)
-            .setBoundary(boundary)
-            .build()
-        val response = try {
-            call(write = true) { standard.designs.dispose(request, CLIENT_HEADERS) }
-        } catch (e: OrreryCallException) {
-            if (e.code in DESIGN_REFUSED) return DesignDisposeResult.Refused(e.message.orEmpty())
-            throw e
-        }
-        return DesignDisposeResult.Done(response.item.toDesignLedgerItemRow())
-    }
-
-    /**
-     * Continues the design [id], whose conversation has ended, in a new conversation that starts with the design and its
-     * log (Designs.Continue). The answer names the session that continues it. A refused continue answers
-     * [SteerResult.Refused] with the server's reason.
-     */
-    fun continueDesign(id: String): SteerResult {
-        val request = DesignsContinueRequest.newBuilder().setId(id).build()
-        return try {
-            SteerResult.Steered(call(write = true) { standard.designs.`continue`(request, CLIENT_HEADERS) }.session)
-        } catch (e: OrreryCallException) {
-            if (e.code in DESIGN_REFUSED) SteerResult.Refused(e.message.orEmpty()) else throw e
-        }
-    }
-
     /** The conversation of the pane [paneId] on [host], the host every pane call names; null when it has none. */
     fun conversation(paneId: String, host: String): Conversation? {
         val request = ConversationRequest.newBuilder().setPane(paneId).setHost(host).setLimit(50).build()
@@ -1759,7 +861,6 @@ class OrreryClient(
         return Conversation(
             origin = response.origin,
             items = response.itemsList.map { it.toConversationItem() },
-            goal = response.goal,
             waiting = response.waitingList.map { it.toWaitingItem() },
             context = if (response.hasContext()) response.context.toConversationContext() else null,
         )
@@ -1934,201 +1035,8 @@ class OrreryClient(
         )
     }
 
-    /** Every epic under the record root, live or folded, sorted by id. */
-    fun epics(): List<EpicRow> {
-        val response = call(write = false) { standard.epics.list(EpicsListRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        return response.epicsList.map { it.toEpicRow() }
-    }
-
-    /** One epic with its tasks and steps, or null when no epic has [id]. */
-    fun epic(id: String): EpicDetail? {
-        val request = EpicsGetRequest.newBuilder().setId(id).build()
-        val response = notFoundAsNull { call(write = false) { standard.epics.get(request, CLIENT_HEADERS) } }
-            ?: return null
-        return EpicDetail(
-            epic = response.epic.toEpicRow(),
-            steps = response.stepsList.map { it.toStepRow() },
-            requirements = response.requirementsList.map { it.toEpicRequirementRow() },
-            buildTasks = response.buildTasksList.map { it.toEpicBuildTaskRow() },
-            summary = response.summary,
-            contract = if (response.hasContract()) response.contract.toEpicContractRow() else null,
-            questions = response.questionsList.map { it.toEpicQuestionRow() },
-            paused = response.paused,
-            parked = response.parked,
-            plannerParked = response.plannerParked,
-            steererParked = response.steererParked,
-            repository = response.repository,
-            releaseProof = response.releaseStepsList.map { it.toEpicReleaseProofRow() },
-            reviews = response.reviewsList.map { it.toEpicReviewVerdictRow() },
-            ledger = response.ledgerList.map { it.toEpicLedgerFindingRow() },
-            releases = response.releasesList.map { it.toEpicReleaseRunRow() },
-            report = if (response.hasReport()) response.report.toEpicReportRow() else null,
-            supersededBy = response.supersededBy,
-            centre = response.centre,
-            newest = response.newest,
-        )
-    }
-
-    /**
-     * One contract with its versions and state changes, and the records its stage made, or null when no contract has
-     * [id].
-     */
-    fun contract(id: String): ContractRecordRow? {
-        val request = ContractsGetRequest.newBuilder().setId(id).build()
-        val response = notFoundAsNull { call(write = false) { standard.contracts.get(request, CLIENT_HEADERS) } }
-            ?: return null
-        return ContractRecordRow(
-            contract = response.contract.toContractRow(),
-            versions = response.versionsList.map { it.toContractVersionRow() },
-            states = response.statesList.map { it.toContractStateRow() },
-            stage = response.toContractStageRow(),
-        )
-    }
-
-    /** Return one page, preserving the snapshot, continuation and any refusal code. */
-    fun proofs(request: ProofsGetRequest): ProofsGetResponse =
-        call(write = false) { standard.proofs.get(request, CLIENT_HEADERS) }
-
     internal fun syncTabs(request: TabsSyncRequest): TabsSyncResponse =
         call(write = true) { standard.tabs.sync(request, CLIENT_HEADERS) }
-
-    /** Read the same agreement from a Change or a contract, optionally at a recorded Plan. */
-    fun delivery(request: DeliveryGetRequest): DeliveryRecord? = notFoundAsNull {
-        val response = call(write = false) { standard.delivery.get(request, CLIENT_HEADERS) }
-        if (!response.hasRecord()) throw IOException("Delivery record missing")
-        response.record
-    }
-
-    /** Writes are never replayed. Bind the press to exactly the agreement, Plan and question displayed. */
-    fun decideDelivery(
-        record: DeliveryRecord,
-        action: String,
-        reason: String,
-        words: String = "",
-        accepting: List<String> = emptyList(),
-    ): DeliveryRecord {
-        val request = DeliveryDecideRequest.newBuilder()
-            .setContract(record.contract).setVersion(record.version).setPlan(record.plan.revision)
-            .setPendingSeq(record.pendingSeq).setAction(action).setReason(reason).setQuote(words).addAllAccepting(accepting).build()
-        val response = call(write = true) { standard.delivery.decide(request, CLIENT_HEADERS) }
-        if (!response.hasRecord()) throw IOException("Delivery decision returned no record")
-        return response.record
-    }
-
-    /** Accepts the contract [id] with no words. A refused accept answers [ContractCallResult.Refused] with the server's reason. */
-    fun acceptContract(id: String): ContractCallResult {
-        val request = ContractsAcceptRequest.newBuilder().setId(id).build()
-        return contractCall { call(write = true) { standard.contracts.accept(request, CLIENT_HEADERS) }.contract }
-    }
-
-    /** Sets the contract [id] aside with [words]. A refused set aside answers [ContractCallResult.Refused]. */
-    fun setAsideContract(id: String, words: String): ContractCallResult {
-        val request = ContractsSetAsideRequest.newBuilder().setId(id).setWords(words).build()
-        return contractCall { call(write = true) { standard.contracts.setAside(request, CLIENT_HEADERS) }.contract }
-    }
-
-    /** Reopens the contract [id] with no words. A refused reopen answers [ContractCallResult.Refused]. */
-    fun reopenContract(id: String): ContractCallResult {
-        val request = ContractsReopenRequest.newBuilder().setId(id).build()
-        return contractCall { call(write = true) { standard.contracts.reopen(request, CLIENT_HEADERS) }.contract }
-    }
-
-    /**
-     * Answers the open decision [decision] of the contract [id] with [answer], or with the decision's recommendation when
-     * [accept] is set, as the owner: a contract_answer message through Inbox.Send, which waits for its final receipt. A
-     * delivered answer reads the contract back, which is the contract as it stands after it. A refused answer, such as
-     * one to a decision already answered, answers [ContractCallResult.Refused] with the receipt's reason.
-     */
-    fun answerContractDecision(id: String, decision: String, answer: String, accept: Boolean): ContractCallResult {
-        val request = ContractsAnswerRequest.newBuilder()
-            .setId(id)
-            .setDecision(decision)
-            .setAnswer(if (accept) "" else answer)
-            .setAccept(accept)
-            .build()
-        val message = ClientMessageProto.newBuilder().setContractAnswer(request).build()
-        return contractAnswerCall {
-            answerThroughInbox(message)
-            // A contract with no record once its answer is delivered is refused as the server refuses a missing contract.
-            contract(id)?.contract ?: throw OrreryCallException(Code.NOT_FOUND, "no contract $id")
-        }
-    }
-
-    /**
-     * Keeps the addition [addition] of the contract [id] with [words]. [addition] is the addition's id, A and its 1-based
-     * position among the contract's additions. A refused keep answers [ContractCallResult.Refused].
-     */
-    fun keepAddition(id: String, addition: String, words: String = ""): ContractCallResult {
-        val request = ContractsKeepRequest.newBuilder().setId(id).setAddition(addition).setWords(words).build()
-        return contractCall { call(write = true) { standard.contracts.keep(request, CLIENT_HEADERS) }.contract }
-    }
-
-    /**
-     * Strikes the addition [addition] of the contract [id] with [words], as [keepAddition] names it. The answer is the
-     * contract as it stands after the striking. A refused strike answers [ContractCallResult.Refused].
-     */
-    fun strikeAddition(id: String, addition: String, words: String = ""): ContractCallResult {
-        val request = ContractsStrikeRequest.newBuilder().setId(id).setAddition(addition).setWords(words).build()
-        return contractCall { call(write = true) { standard.contracts.strike(request, CLIENT_HEADERS) }.contract }
-    }
-
-    /**
-     * Marks the rows [rows] of version [version] of the contract [id] as shown to the owner, and answers the rows the
-     * server marked. A refused mark answers no rows.
-     */
-    fun markShown(id: String, version: Long, rows: List<String>): List<String> {
-        val request = ContractsShownRequest.newBuilder().setId(id).setVersion(version).addAllRows(rows).build()
-        return try {
-            call(write = true) { standard.contracts.shown(request, CLIENT_HEADERS) }.rowsList.toList()
-        } catch (e: OrreryCallException) {
-            if (e.code in CONTRACT_REFUSED) emptyList() else throw e
-        }
-    }
-
-    /**
-     * One page of an epic's history, oldest first: the entries after the cursor [after] names, at most [limit] of them.
-     * A zero [limit] asks the server for its default. [EpicHistoryPage.next] is the cursor to pass for the next page.
-     */
-    fun history(id: String, after: String = "", limit: Int = 0): EpicHistoryPage {
-        val request = EpicsHistoryRequest.newBuilder().setId(id).setAfter(after).setLimit(limit).build()
-        val response = call(write = false) { standard.epics.history(request, CLIENT_HEADERS) }
-        return EpicHistoryPage(
-            entries = response.entriesList.map { it.toEpicHistoryRow() },
-            next = response.next,
-        )
-    }
-
-    /**
-     * One artifact of an evidence run, or one of its logs when [name] is empty: the stderr log when [stderr] is set,
-     * the stdout log otherwise. Null when the server answered not_found.
-     */
-    fun artifact(run: String, name: String, stderr: Boolean = false): EvidenceArtifactFile? {
-        val request = EvidenceArtifactRequest.newBuilder().setRun(run).setName(name).setStderr(stderr).build()
-        val response = notFoundAsNull { call(write = false) { standard.evidence.artifact(request, CLIENT_HEADERS) } }
-            ?: return null
-        return EvidenceArtifactFile(data = response.data.toByteArray(), mediaType = response.mediaType)
-    }
-
-    /** The pools in use and every owner hold. */
-    fun pools(): PoolsView {
-        val response = call(write = false) { standard.pools.status(PoolsStatusRequest.getDefaultInstance(), CLIENT_HEADERS) }
-        return PoolsView(
-            pools = response.poolsList.map { it.toPool() },
-            holds = response.holdsList.map { it.toHold() },
-        )
-    }
-
-    /** Holds [member] of [host]'s pools so no grant takes it. A write, so it is never retried. */
-    fun holdMember(host: String, member: String) {
-        val request = PoolsHoldRequest.newBuilder().setMember(member).setHost(host).build()
-        call(write = true) { standard.pools.hold(request, CLIENT_HEADERS) }
-    }
-
-    /** Frees the held [member] of [host]'s pools. A write, so it is never retried. */
-    fun freeMember(host: String, member: String) {
-        val request = PoolsFreeRequest.newBuilder().setMember(member).setHost(host).build()
-        call(write = true) { standard.pools.free(request, CLIENT_HEADERS) }
-    }
 
     /** The totals of each model and agent type [session] made, read on its own. A failed read throws, as [llmAccounts] does. */
     fun sessionUsage(session: String): List<UsageTotal> {
@@ -2138,18 +1046,8 @@ class OrreryClient(
     }
 
     /**
-     * The sessions of [epic], its steps and its steerer marked shared, each with its totals, in one ledger read. A failed
-     * read throws, as [llmAccounts] does.
-     */
-    fun epicUsage(epic: String): List<EpicUsageSession> {
-        val request = UsageEpicTotalsRequest.newBuilder().setEpic(epic).build()
-        val response = call(write = false) { standard.usage.epicTotals(request, CLIENT_HEADERS) }
-        return response.sessionsList.map { it.toEpicUsageSession() }
-    }
-
-    /**
      * The LLM accounts the server stores, their default account, then the route registry. A failed read throws, as
-     * [pools] does.
+     * [panes] does.
      */
     fun llmAccounts(): LlmAccounts {
         val response = call(write = false) { standard.accounts.list(AccountsListRequest.getDefaultInstance(), CLIENT_HEADERS) }
@@ -2310,7 +1208,7 @@ class OrreryClient(
     /**
      * Starts a headless session in [dir] on [host], with [prompt] as its first message, under the client-chosen [id],
      * and waits up to [composeReadTimeoutMillis] for the answer. [host] is an orrery host name, empty for the
-     * controller's own. Empty [harness] and [model] leave the choice to the Director role. Returns the id the server
+     * controller's own. Empty [harness] and [model] leave the choice to the server. Returns the id the server
      * answers. Failures are as for [say].
      */
     fun start(dir: String, prompt: String, id: String, host: String = "", harness: String = "", model: String = ""): String {
@@ -2340,7 +1238,7 @@ class OrreryClient(
      * Takes the open question named here off the owner's list until [bringBack]. [kind] is "pane" for a tmux pane, with
      * [host] the host it runs on, [questionHash] its question hash and [changed] when it started waiting; "headless" for
      * a headless session, with [requestId] its open request and an empty [host]. A refused not-now answers
-     * [StepCallResult.Refused].
+     * [CallResult.Refused].
      */
     fun notNow(
         kind: String,
@@ -2349,7 +1247,7 @@ class OrreryClient(
         requestId: String,
         questionHash: String,
         changed: Long,
-    ): StepCallResult {
+    ): CallResult {
         val request = NotNowRequest.newBuilder()
             .setKind(kind)
             .setId(id)
@@ -2358,12 +1256,12 @@ class OrreryClient(
             .setQuestionHash(questionHash)
             .setChanged(changed)
             .build()
-        return stepCall { call(write = true) { standard.control.notNow(request, CLIENT_HEADERS) } }
+        return refusableCall { call(write = true) { standard.control.notNow(request, CLIENT_HEADERS) } }
     }
 
     /**
      * Puts back the question [notNow] took off the owner's list, named the same way. A refused bring-back answers
-     * [StepCallResult.Refused].
+     * [CallResult.Refused].
      */
     fun bringBack(
         kind: String,
@@ -2372,7 +1270,7 @@ class OrreryClient(
         requestId: String,
         questionHash: String,
         changed: Long,
-    ): StepCallResult {
+    ): CallResult {
         val request = BringBackRequest.newBuilder()
             .setKind(kind)
             .setId(id)
@@ -2381,14 +1279,14 @@ class OrreryClient(
             .setQuestionHash(questionHash)
             .setChanged(changed)
             .build()
-        return stepCall { call(write = true) { standard.control.bringBack(request, CLIENT_HEADERS) } }
+        return refusableCall { call(write = true) { standard.control.bringBack(request, CLIENT_HEADERS) } }
     }
 
     /**
      * Denies the open question named here and ends its turn, named as [notNow] names it, but with no changed time. A
-     * refused decline answers [StepCallResult.Refused].
+     * refused decline answers [CallResult.Refused].
      */
-    fun decline(kind: String, id: String, host: String, requestId: String, questionHash: String): StepCallResult {
+    fun decline(kind: String, id: String, host: String, requestId: String, questionHash: String): CallResult {
         val request = DeclineRequest.newBuilder()
             .setKind(kind)
             .setId(id)
@@ -2396,7 +1294,7 @@ class OrreryClient(
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .build()
-        return stepCall { call(write = true) { standard.control.decline(request, CLIENT_HEADERS) } }
+        return refusableCall { call(write = true) { standard.control.decline(request, CLIENT_HEADERS) } }
     }
 
     /** Interrupts the turn a headless session is running. Returns the texts the server answers, in send order. */
@@ -2441,180 +1339,38 @@ class OrreryClient(
         call(write = true) { standard.control.seen(request, CLIENT_HEADERS) }
     }
 
-    /** Holds the labelled step [id]. A refused hold answers [StepCallResult.Refused] with the server's reason. */
-    fun holdStep(id: String): StepCallResult {
-        val request = StepsHoldRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.steps.hold(request, CLIENT_HEADERS) } }
-    }
-
-    /** Sends [text] to the labelled step [id] as a nudge. A refused nudge answers [StepCallResult.Refused]. */
-    fun nudgeStep(id: String, text: String): StepCallResult {
-        val request = StepsNudgeRequest.newBuilder().setId(id).setText(text).build()
-        return stepCall { call(write = true) { standard.steps.nudge(request, CLIENT_HEADERS) } }
-    }
-
-    /** Stops the labelled step [id]. A refused stop answers [StepCallResult.Refused] with the server's reason. */
-    fun stopStep(id: String): StepCallResult {
-        val request = StepsStopRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.steps.stop(request, CLIENT_HEADERS) } }
+    /**
+     * Archives the list row of [kind] (session or headless) named [id], and no other row. A refused archive answers
+     * [CallResult.Refused].
+     */
+    fun archive(kind: String, id: String): CallResult {
+        val request = ArchiveRequest.newBuilder().setKind(kind).setId(id).build()
+        return refusableCall { call(write = true) { standard.control.archive(request, CLIENT_HEADERS) } }
     }
 
     /**
-     * Pauses the orreryd epic [id], so its planner starts no turn. A refused pause answers [StepCallResult.Refused].
+     * Unarchives the list row of [kind] (session or headless) named [id], and no other row. A refused unarchive
+     * answers [CallResult.Refused].
      */
-    fun pauseEpic(id: String): StepCallResult {
-        val request = EpicsPauseRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.epics.pause(request, CLIENT_HEADERS) } }
-    }
-
-    /** Clears the pause of the orreryd epic [id]. A refused resume answers [StepCallResult.Refused]. */
-    fun resumeEpic(id: String): StepCallResult {
-        val request = EpicsResumeRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.epics.resume(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Stops the orreryd epic [id]: it is paused, and the step of its running turn stops. A refused stop answers
-     * [StepCallResult.Refused].
-     */
-    fun stopEpic(id: String): StepCallResult {
-        val request = EpicsStopRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.epics.stop(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Releases the orreryd epic [id], running its release steps. A refused release answers [StepCallResult.Refused], and
-     * any other failure throws.
-     */
-    fun releaseEpic(id: String): StepCallResult {
-        val request = EpicsReleaseRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.epics.release(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Closes the orreryd epic [id] as [kind], which is superseded, shipped or abandoned, and [by], the epic that
-     * replaces it, which a superseded close requires. A refused close answers [StepCallResult.Refused], and any other
-     * failure throws.
-     */
-    fun closeEpic(id: String, kind: String, by: String): StepCallResult {
-        val request = EpicsCloseRequest.newBuilder().setId(id).setKind(kind).setBy(by).build()
-        return stepCall { call(write = true) { standard.epics.close(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Ends the park of the orreryd epic [id], or with [node] set reruns the parked runs of that workflow node. A
-     * refused retry answers [StepCallResult.Refused].
-     */
-    fun retryEpic(id: String, node: String = ""): StepCallResult {
-        val request = EpicsRetryRequest.newBuilder().setId(id).setNode(node).build()
-        return stepCall { call(write = true) { standard.epics.retry(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Moves the steering of the orreryd epic [id] to [session], so that session's questions and events are the
-     * epic's from now on. A refused move answers [SteerResult.Refused] with the server's reason.
-     */
-    fun moveEpic(id: String, session: String): SteerResult {
-        val request = EpicsMoveRequest.newBuilder().setId(id).setSession(session).build()
-        return steerCall {
-            call(write = true) { standard.epics.move(request, CLIENT_HEADERS) }
-            SteerResult.Steered(session)
-        }
-    }
-
-    /**
-     * Starts a steering session for the orreryd epic [id] and moves the epic's steering to it. The answer names the
-     * started session, which is "" when the server started none. A refused continue answers [SteerResult.Refused].
-     */
-    fun continueEpic(id: String): SteerResult {
-        val request = EpicsContinueRequest.newBuilder().setId(id).build()
-        return steerCall {
-            SteerResult.Steered(call(write = true) { standard.epics.`continue`(request, CLIENT_HEADERS) }.session)
-        }
-    }
-
-    /**
-     * Records [text] as the owner's answer on the orreryd epic [epicId], tied to the question [questionId] names with
-     * the choice [choice] (a declared choice's id, or 'other' by default), or as a note with no choice when
-     * [questionId] is empty. The answer is a change_answer message through Inbox.Send, which waits for its final receipt.
-     * A refused answer answers [StepCallResult.Refused] with the receipt's reason.
-     *
-     * The answer's decision id is new for each answer, so orreryd takes each as a decision. An answer with no answer
-     * throws [NoAnswerException] and keeps its decision id: the next call with the same epic, question, choice as sent
-     * and text carries that id, so the repeat is the same decision and goes as the first send. Any other answer
-     * forgets it.
-     */
-    fun answerEpic(epicId: String, questionId: String, text: String, choice: String = CHOICE_OTHER): StepCallResult {
-        val sentChoice = if (questionId.isEmpty()) "" else choice
-        val key = EpicAnswerKey(epicId, questionId, sentChoice, text)
-        // orreryd refuses an empty decision id. A repeat of an answer that got no answer reuses its id; else it is new.
-        val decisionId = synchronized(keptEpicAnswers) { keptEpicAnswers[key] } ?: UUID.randomUUID().toString()
-        val request = EpicsAnswerRequest.newBuilder()
-            .setEpicId(epicId)
-            .setId(decisionId)
-            .setText(text)
-            .setQuestion(questionId)
-            .setChoice(sentChoice)
-            .build()
-        val message = ClientMessageProto.newBuilder().setEpicAnswer(request).build()
-        val result = try {
-            stepCall { answerThroughInbox(message) }
-        } catch (e: NoAnswerException) {
-            synchronized(keptEpicAnswers) { keptEpicAnswers[key] = decisionId }
-            throw e
-        } catch (e: OrreryCallException) {
-            forgetEpicAnswer(key)
-            throw e
-        }
-        forgetEpicAnswer(key)
-        return result
-    }
-
-    private fun forgetEpicAnswer(key: EpicAnswerKey) {
-        synchronized(keptEpicAnswers) { keptEpicAnswers.remove(key) }
-    }
-
-    /**
-     * Records that the owner saw the orreryd epic [id], so its seen mark is the time of this call. A refused seen
-     * answers [StepCallResult.Refused].
-     */
-    fun seeEpic(id: String): StepCallResult {
-        val request = EpicsSeenRequest.newBuilder().setId(id).build()
-        return stepCall { call(write = true) { standard.epics.seen(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Archives the list row of [kind] (epic, session or headless) named [id], and no other row. A refused archive answers
-     * [StepCallResult.Refused].
-     */
-    fun archive(kind: String, id: String): StepCallResult {
-        val request = EpicsArchiveRequest.newBuilder().setKind(kind).setId(id).build()
-        return stepCall { call(write = true) { standard.epics.archive(request, CLIENT_HEADERS) } }
-    }
-
-    /**
-     * Unarchives the list row of [kind] (epic, session or headless) named [id], and no other row. A refused unarchive
-     * answers [StepCallResult.Refused].
-     */
-    fun unarchive(kind: String, id: String): StepCallResult {
-        val request = EpicsUnarchiveRequest.newBuilder().setKind(kind).setId(id).build()
-        return stepCall { call(write = true) { standard.epics.unarchive(request, CLIENT_HEADERS) } }
+    fun unarchive(kind: String, id: String): CallResult {
+        val request = UnarchiveRequest.newBuilder().setKind(kind).setId(id).build()
+        return refusableCall { call(write = true) { standard.control.unarchive(request, CLIENT_HEADERS) } }
     }
 
     /**
      * Sets the title of the tmux pane [pane] on [host] to [title], in the owner's words. A refused rename answers
-     * [StepCallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
+     * [CallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
      */
-    fun renamePane(host: String, pane: String, title: String): StepCallResult {
+    fun renamePane(host: String, pane: String, title: String): CallResult {
         val request = PanesRenameRequest.newBuilder().setHost(host).setPane(pane).setTitle(title).build()
         return renameCall { call(write = true) { standard.panes.rename(request, CLIENT_HEADERS) } }
     }
 
     /**
      * Sets the title of the headless session [id] to [title], in the owner's words. A refused rename answers
-     * [StepCallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
+     * [CallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
      */
-    fun renameSession(id: String, title: String): StepCallResult {
+    fun renameSession(id: String, title: String): CallResult {
         val request = RenameRequest.newBuilder().setId(id).setTitle(title).build()
         return renameCall { call(write = true) { standard.control.rename(request, CLIENT_HEADERS) } }
     }
@@ -2631,588 +1387,6 @@ class OrreryClient(
 
     private fun textRequest(paneId: String, host: String, text: String): SendTextRequest =
         SendTextRequest.newBuilder().setPane(paneId).setHost(host).setText(text).build()
-
-    private fun EpicProto.toEpicRow(): EpicRow =
-        EpicRow(
-            id = id,
-            repository = repository,
-            slug = slug,
-            outcome = outcome,
-            changed = changed,
-            live = live,
-            runningSteps = runningStepsList.map { it.toStepRow() },
-            endedSteps = endedSteps,
-            phaseAt = phaseAt,
-            seen = seen,
-            archived = archived,
-            steering = steering,
-            path = path,
-            paused = paused,
-            pauseSource = pauseSource,
-            parked = parked,
-            openQuestions = openQuestions,
-            host = host,
-            created = created,
-            releaseTag = releaseTag,
-        )
-
-    private fun ContractProto.toContractRow(): ContractRow =
-        ContractRow(
-            id = id,
-            repository = repository,
-            title = title,
-            care = care,
-            state = state,
-            version = version,
-            openDecisions = openDecisions,
-            conversation = conversation,
-            created = created,
-            changed = changed,
-        )
-
-    private fun DesignProto.toDesignRow(): DesignRow =
-        DesignRow(
-            id = id,
-            title = title,
-            conversation = conversation,
-            created = created,
-            ofOne = ofOne,
-            state = state,
-            contracts = contractsList.map { it.toDesignContractRow() },
-            idea = idea,
-            ideaMessages = ideaMessagesList.toList(),
-            ideaWriter = ideaWriter,
-            ideaTime = ideaTime,
-            drafts = draftsList.map { it.toDesignDraftRow() },
-        )
-
-    private fun DesignDraftProto.toDesignDraftRow(): DesignDraftRow =
-        DesignDraftRow(
-            id = id,
-            title = title,
-            repository = repository,
-            care = care,
-            created = created,
-            updated = updated,
-            after = afterList.toList(),
-            startsAfter = startsAfterList.map { DesignStartAfterRow(after = it.after, reason = it.reason) },
-        )
-
-    private fun DesignContractProto.toDesignContractRow(): DesignContractRow =
-        DesignContractRow(
-            id = id,
-            title = title,
-            repository = repository,
-            state = state,
-            position = position,
-            after = afterList.toList(),
-            epic = epic,
-            epicPhase = epicPhase,
-            startsAfter = startsAfterList.map { DesignStartAfterRow(after = it.after, reason = it.reason) },
-        )
-
-    private fun ContractVersionProto.toContractVersionRow(): ContractVersionRow =
-        ContractVersionRow(
-            version = version,
-            contract = contract.toEpicContractRow(),
-            requirements = requirementsList.map { it.toEpicRequirementRow() },
-            decisions = decisionsList.map { it.toContractDecisionRow() },
-            words = words,
-            writer = writer,
-            time = time,
-            changedRows = changedRowsList.toList(),
-            changedSections = changedSectionsList.toList(),
-            readBy = readByList.toList(),
-        )
-
-    private fun ContractDecisionProto.toContractDecisionRow(): ContractDecisionRow =
-        ContractDecisionRow(
-            id = id,
-            question = question,
-            options = optionsList.toList(),
-            recommendation = recommendation,
-            reason = reason,
-            row = row,
-            answer = answer,
-        )
-
-    private fun ContractStateChangeProto.toContractStateRow(): ContractStateRow =
-        ContractStateRow(
-            state = state,
-            version = version,
-            by = by,
-            session = session,
-            words = words,
-            time = time,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-        )
-
-    private fun RecordMakerProto.toRecordMakerRow(): RecordMakerRow =
-        RecordMakerRow(kind = kind, quote = quote, reason = reason, delegation = delegation, session = session)
-
-    private fun DesignApproachProto.toDesignApproachRow(): DesignApproachRow =
-        DesignApproachRow(
-            seq = seq,
-            name = name,
-            shape = shape,
-            cost = cost,
-            wins = wins,
-            loses = loses,
-            reconsider = reconsider,
-            research = researchList.toList(),
-            recommended = recommended,
-            reason = reason,
-            time = time,
-        )
-
-    private fun DesignChoiceProto.toDesignChoiceRow(): DesignChoiceRow =
-        DesignChoiceRow(
-            approach = approach,
-            words = words,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            time = time,
-        )
-
-    private fun DesignLogLineProto.toDesignLogRow(): DesignLogRow =
-        DesignLogRow(
-            seq = seq,
-            time = time,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            session = session,
-            what = what,
-            ids = idsList.toList(),
-            words = words,
-            place = place,
-        )
-
-    private fun DesignDecisionProto.toDesignDecisionRow(): DesignDecisionRow =
-        DesignDecisionRow(kind = kind, ref = ref, text = text, reason = reason, time = time, contract = contract)
-
-    private fun DesignDelegationProto.toDesignDelegationRow(): DesignDelegationRow =
-        DesignDelegationRow(
-            seq = seq,
-            kinds = kindsList.toList(),
-            message = message,
-            session = session,
-            time = time,
-            decisions = decisionsList.map { it.toDesignDecisionRow() },
-        )
-
-    private fun DesignStageProto.toDesignStageRow(designId: String): DesignStageRow =
-        DesignStageRow(
-            steps = stepsList.map { it.toDesignStepRow() },
-            questions = questionsList.map { it.toDesignQuestionRow(designId) },
-            ledger = ledgerList.map { it.toDesignLedgerItemRow() },
-            frozen = frozen,
-            discoveryCounted = discoveryCounted,
-            closureCounted = closureCounted,
-        )
-
-    private fun DesignStepProto.toDesignStepRow(): DesignStepRow =
-        DesignStepRow(
-            step = step,
-            kind = kind,
-            subject = subject,
-            created = created,
-            status = status,
-            report = report,
-            verdict = verdict,
-            counted = counted,
-            ended = ended,
-            reason = reason,
-            reads = readsList.map { DesignStepReadRow(contract = it.contract, version = it.version) },
-            steelman = if (hasSteelman()) steelman.toDesignSteelmanReturnRow() else null,
-            became = becameList.map { DesignStepBecameRow(contract = it.contract, row = it.row, text = it.text) },
-            doing = doing,
-        )
-
-    private fun DesignSteelmanReturnProto.toDesignSteelmanReturnRow(): DesignSteelmanReturnRow =
-        DesignSteelmanReturnRow(
-            status = status,
-            pass = pass,
-            verdict = verdict,
-            strongestCase = strongestCase,
-            strongestAlternative = strongestAlternative,
-            evidenceAndCoverage = evidenceAndCoverage,
-            notInspected = notInspected,
-            asksFor = asksFor,
-            blockedOn = blockedOn,
-            findings = findingsList.map {
-                DesignSteelmanFindingRow(
-                    id = it.id,
-                    contract = it.contract,
-                    impact = it.impact,
-                    evidence = it.evidence,
-                    change = it.change,
-                    affects = it.affectsList.map { ref -> DesignRowRefRow(contract = ref.contract, row = ref.row) },
-                )
-            },
-            ledger = ledgerList.map { DesignSteelmanWordRow(id = it.id, word = it.word, note = it.note) },
-            concerns = concernsList.map {
-                DesignSteelmanConcernRow(
-                    id = it.id,
-                    contract = it.contract,
-                    text = it.text,
-                    evidence = it.evidence,
-                    change = it.change,
-                    affects = it.affectsList.map { ref -> DesignRowRefRow(contract = ref.contract, row = ref.row) },
-                )
-            },
-        )
-
-    private fun DesignQuestionProto.toDesignQuestionRow(designId: String): DesignQuestionRow =
-        DesignQuestionRow(
-            design = designId,
-            id = id,
-            contract = contract,
-            text = text,
-            options = optionsList.toList(),
-            recommendation = recommendation,
-            asked = asked,
-            answer = answer,
-            accepted = accepted,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            answered = answered,
-            choices = choicesList.map { DesignOptionRow(label = it.label, description = it.description) },
-            reason = reason,
-            concerns = concernsList.map { DesignRowRefRow(contract = it.contract, row = it.row) },
-            place = place,
-        )
-
-    private fun DesignLedgerItemProto.toDesignLedgerItemRow(): DesignLedgerItemRow =
-        DesignLedgerItemRow(
-            id = id,
-            contract = contract,
-            origin = origin,
-            impact = impact,
-            evidence = evidence,
-            change = change,
-            disposition = disposition,
-            reason = reason,
-            boundary = boundary,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            closureWord = closureWord,
-            closureNote = closureNote,
-            affects = affectsList.map { DesignRowRefRow(contract = it.contract, row = it.row) },
-            question = question,
-            dispositions = dispositionsList.map { it.toDesignDispositionRow() },
-            revised = revised,
-            disposed = disposed,
-        )
-
-    private fun DesignDispositionProto.toDesignDispositionRow(): DesignDispositionRow =
-        DesignDispositionRow(
-            disposition = disposition,
-            reason = reason,
-            boundary = boundary,
-            revised = revised,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            time = time,
-        )
-
-    private fun ContractsGetResponse.toContractStageRow(): ContractStageRow =
-        ContractStageRow(
-            working = if (hasWorking()) working.toContractWorkingRow() else null,
-            refusals = refusalsList.map { it.toContractRefusalRow() },
-            writes = rowsList.map { it.toContractRowWriteRow() },
-            left = leftList.map { it.toContractLeftRow() },
-            work = workList.map { it.toContractRequirementWorkRow() },
-            shown = shownList.map { it.toContractShownRow() },
-            rated = ratedList.map { it.toContractFailureRatedRow() },
-        )
-
-    private fun ContractFailureRatedProto.toContractFailureRatedRow(): ContractFailureRatedRow =
-        ContractFailureRatedRow(
-            row = row,
-            seq = seq,
-            version = version,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            writer = writer,
-            words = words,
-            time = time,
-        )
-
-    private fun ContractWorkingProto.toContractWorkingRow(): ContractWorkingRow =
-        ContractWorkingRow(
-            version = version,
-            contract = contract.toEpicContractRow(),
-            requirements = requirementsList.map { it.toEpicRequirementRow() },
-            decisions = decisionsList.map { it.toContractDecisionRow() },
-            writer = writer,
-            updated = updated,
-            changedRows = changedRowsList.toList(),
-        )
-
-    private fun ContractRefusalProto.toContractRefusalRow(): ContractRefusalRow =
-        ContractRefusalRow(seq = seq, version = version, field = field, text = text, session = session, time = time)
-
-    private fun ContractRowWriteProto.toContractRowWriteRow(): ContractRowWriteRow =
-        ContractRowWriteRow(
-            seq = seq,
-            version = version,
-            row = row,
-            action = action,
-            depends = depends,
-            words = words,
-            maker = if (hasMaker()) maker.toRecordMakerRow() else null,
-            time = time,
-        )
-
-    private fun ContractLeftProto.toContractLeftRow(): ContractLeftRow =
-        ContractLeftRow(kind = kind, ref = ref, text = text)
-
-    private fun ContractRequirementWorkProto.toContractRequirementWorkRow(): ContractRequirementWorkRow =
-        ContractRequirementWorkRow(
-            id = id,
-            text = text,
-            state = state,
-            tasks = tasksList.map { it.toContractRequirementTaskRow() },
-            proof = if (hasProof()) proof.toEvidenceRunRow() else null,
-        )
-
-    private fun ContractRequirementTaskProto.toContractRequirementTaskRow(): ContractRequirementTaskRow =
-        ContractRequirementTaskRow(id = id, title = title, status = status, place = place)
-
-    private fun ContractShownProto.toContractShownRow(): ContractShownRow =
-        ContractShownRow(version = version, row = row, time = time)
-
-    private fun EpicRequirementProto.toEpicRequirementRow(): EpicRequirementRow =
-        EpicRequirementRow(
-            id = id,
-            text = text,
-            evidence = evidence,
-            kind = kind,
-            conclusion = conclusion,
-            runs = runsList.map { it.toEvidenceRunRow() },
-            state = state,
-            capture = captureList.toList(),
-            tests = testsList.toList(),
-        )
-
-    private fun EvidenceRunProto.toEvidenceRunRow(): EvidenceRunRow =
-        EvidenceRunRow(
-            id = id,
-            phase = phase,
-            source = source,
-            state = state,
-            exit = exit,
-            timedOut = timedOut,
-            notCaptured = notCaptured,
-            verdict = verdict,
-            judgeReason = judgeReason,
-            passed = passed,
-            revision = revision,
-            created = created,
-            ended = ended,
-            logBytes = logBytes,
-            stderrBytes = stderrBytes,
-            artifacts = artifactsList.map { it.toEvidenceArtifactRow() },
-            item = item,
-            judgeStep = judgeStep,
-        )
-
-    private fun EvidenceArtifactProto.toEvidenceArtifactRow(): EvidenceArtifactRow =
-        EvidenceArtifactRow(path = path, state = state, size = size, mediaType = mediaType)
-
-    private fun EpicHistoryEntryProto.toEpicHistoryRow(): EpicHistoryRow {
-        val row = EpicHistoryRow(
-            time = time,
-            cursor = cursor,
-            kind = "",
-            sentence = sentence,
-            runs = runsList.map { it.toEvidenceRunRow() },
-        )
-        return when {
-            hasTurn() -> row.copy(kind = "turn", turn = turn.toEpicTurnRow())
-            hasTrigger() -> row.copy(kind = "trigger", trigger = trigger.toEpicTriggerRow())
-            hasStep() -> row.copy(kind = "step", step = step.toStepRow())
-            hasEvidence() -> row.copy(kind = "evidence", evidence = evidence.toEvidenceRunRow())
-            hasDecision() -> row.copy(kind = "decision", decision = decision.toEpicDecisionRow())
-            hasTell() -> row.copy(kind = "tell", tell = tell.toEpicTellRow())
-            else -> row
-        }
-    }
-
-    private fun EpicTurnProto.toEpicTurnRow(): EpicTurnRow =
-        EpicTurnRow(
-            seq = seq,
-            step = step,
-            state = state,
-            reason = reason,
-            outline = outline,
-            outcome = outcome,
-            decisions = decisionsList.toList(),
-            started = started,
-            ended = ended,
-        )
-
-    private fun EpicTriggerProto.toEpicTriggerRow(): EpicTriggerRow =
-        EpicTriggerRow(id = id, cause = cause, state = state, turn = turn, created = created)
-
-    private fun EpicDecisionProto.toEpicDecisionRow(): EpicDecisionRow =
-        EpicDecisionRow(
-            seq = seq,
-            id = id,
-            text = text,
-            time = time,
-            question = question,
-            by = by,
-            session = session,
-        )
-
-    private fun EpicTellProto.toEpicTellRow(): EpicTellRow =
-        EpicTellRow(seq = seq, text = text, at = at, told = told)
-
-    private fun EpicStepProto.toStepRow(): StepRow =
-        StepRow(
-            id = id,
-            task = task,
-            agent = agent,
-            end = end,
-            status = status,
-            held = held,
-            started = started,
-            ended = ended,
-            doing = doing,
-            checks = checksList.map { it.toStepCheckRow() },
-            reason = reason,
-            stage = stage,
-            stageStarted = stageStarted,
-            limited = limited,
-            limitKind = limitKind,
-            limitResets = limitResets,
-            readOnly = readOnly,
-            role = role,
-            summary = summary,
-            gateName = gateName,
-            verdicts = verdictsList.map { it.toStepVerdictRow() },
-            purpose = purpose,
-            host = host,
-            harness = harness,
-            model = model,
-        )
-
-    private fun EpicStepCheckProto.toStepCheckRow(): StepCheckRow =
-        StepCheckRow(
-            round = round,
-            name = name,
-            ok = ok,
-            stdout = stdout,
-            stderr = stderr,
-            detail = detail,
-            tailStdout = tailStdout,
-            tailStderr = tailStderr,
-        )
-
-    private fun EpicStepVerdictProto.toStepVerdictRow(): StepVerdictRow =
-        StepVerdictRow(round = round, verdict = verdict, reason = reason)
-
-    private fun EpicBuildTaskProto.toEpicBuildTaskRow(): EpicBuildTaskRow =
-        EpicBuildTaskRow(
-            id = id,
-            title = title,
-            status = status,
-            stage = stage,
-            red = if (hasRed()) red.toEvidenceRunRow() else null,
-            green = if (hasGreen()) green.toEvidenceRunRow() else null,
-            requirements = requirementsList.toList(),
-            reviews = reviewsList.map { it.toTaskReviewRow() },
-            place = place,
-            tone = tone,
-        )
-
-    private fun EpicTaskReviewProto.toTaskReviewRow(): TaskReviewRow =
-        TaskReviewRow(
-            attempt = attempt,
-            gate = gate,
-            step = step,
-            verdict = verdict,
-            findings = findingsList.map { it.toTaskFindingRow() },
-            reason = reason,
-        )
-
-    private fun EpicTaskFindingProto.toTaskFindingRow(): TaskFindingRow =
-        TaskFindingRow(
-            id = id,
-            claim = claim,
-            location = location,
-            step = step,
-            result = result,
-            reason = reason,
-        )
-
-    private fun EpicQuestionProto.toEpicQuestionRow(): EpicQuestionRow =
-        EpicQuestionRow(
-            id = id,
-            text = text,
-            turn = turn,
-            asked = asked,
-            choices = choicesList.map { EpicQuestionChoiceRow(id = it.id, does = it.does) },
-            recommendedChoice = recommendation.choice,
-            recommendedWhy = recommendation.why,
-            escalated = escalated,
-            escalationReason = escalationReason,
-            escalationBy = escalationBy,
-            escalationSession = escalationSession,
-            steererHeld = steererHeld,
-            offersOther = offersOther,
-        )
-
-    private fun EpicContractProto.toEpicContractRow(): EpicContractRow =
-        EpicContractRow(
-            title = title,
-            approved = approved,
-            intent = intent,
-            failures = failuresList.map { it.toEpicFailureRow() },
-            care = care,
-            additions = additionsList.map { it.toEpicAdditionRow() },
-            premises = premisesList.map { it.toEpicPremiseRow() },
-            exclusions = exclusionsList.toList(),
-            approach = approach,
-            alternatives = alternativesList.map { it.toEpicAlternativeRow() },
-            releaseSteps = releaseStepsList.map { it.toEpicReleaseStepRow() },
-            releaseThen = releaseThen,
-            checks = checks,
-            base = base,
-            accepted = accepted,
-        )
-
-    private fun EpicFailureProto.toEpicFailureRow(): EpicFailureRow =
-        EpicFailureRow(id = id, text = text, rating = rating, response = response, verb = verb)
-
-    private fun EpicAdditionProto.toEpicAdditionRow(): EpicAdditionRow =
-        EpicAdditionRow(location = location, what = what, why = why, cost = cost)
-
-    private fun EpicPremiseProto.toEpicPremiseRow(): EpicPremiseRow =
-        EpicPremiseRow(id = id, text = text, ifWrong = ifWrong, survives = if (hasSurvives()) survives else null)
-
-    private fun EpicAlternativeProto.toEpicAlternativeRow(): EpicAlternativeRow =
-        EpicAlternativeRow(alternative = alternative, whyNot = whyNot, reconsider = reconsider)
-
-    private fun PoolStatusProto.toPool(): Pool =
-        Pool(
-            name = name,
-            host = host,
-            cap = cap,
-            members = membersList.map { it.toPoolMember() },
-            waiters = waitersList.map { it.toWaiter() },
-        )
-
-    private fun PoolMemberStatusProto.toPoolMember(): PoolMember =
-        PoolMember(
-            name = name,
-            state = state,
-            holder = if (hasHolder()) holder.toHolder() else null,
-            heldSince = heldSince,
-        )
-
-    private fun PoolHolderProto.toHolder(): Holder =
-        Holder(project = project, command = commandList.toList(), since = since, stopping = stopping)
-
-    private fun PoolWaiterProto.toWaiter(): Waiter =
-        Waiter(position = position, project = project, command = commandList.toList(), count = count, since = since)
-
-    private fun PoolHoldProto.toHold(): Hold = Hold(member = member, host = host, since = since)
 
     private fun AccountProto.toLlmAccount(): LlmAccount =
         LlmAccount(
@@ -3236,9 +1410,6 @@ class OrreryClient(
             listCacheReadNanoUsd = if (hasListCacheReadNanoUsd()) listCacheReadNanoUsd else null,
             listCacheWriteNanoUsd = if (hasListCacheWriteNanoUsd()) listCacheWriteNanoUsd else null,
         )
-
-    private fun UsageEpicSessionProto.toEpicUsageSession(): EpicUsageSession =
-        EpicUsageSession(session = session, shared = shared, totals = totalsList.map { it.toUsageTotal() })
 
     /** An unset utilization or reset is null, not the proto's zero. */
     private fun UsageReadingProto.toUsageReadingRow(): UsageReadingRow =
@@ -3354,17 +1525,10 @@ class OrreryClient(
             trigger = trigger,
             tokens = tokens,
             promptId = promptId,
-            contract = contract,
             sender = sender,
-            round = round,
-            epic = epic,
-            stepFacts = if (hasStepFacts()) stepFacts.toStepFacts() else null,
             added = added,
             removed = removed,
             client = client,
-            design = design.design,
-            designWhat = design.what,
-            designIds = design.idsList.toList(),
             parent = parent,
             message = message,
             seconds = seconds,
@@ -3372,21 +1536,8 @@ class OrreryClient(
             command = command,
         )
 
-    private fun StepFactsProto.toStepFacts(): StepFacts =
-        StepFacts(
-            rounds = rounds,
-            seconds = seconds,
-            counted = counted,
-            files = files,
-            added = added,
-            removed = removed,
-        )
-
     private fun WaitingMessage.toWaitingItem(): WaitingItem =
         WaitingItem(text = text, time = time, canceled = canceled)
-
-    private fun PendingEventProto.toPendingItem(): PendingItem =
-        PendingItem(id = id, kind = kind, waits = waits)
 
     private fun QueuedMessageProto.toQueuedItem(): QueuedItem =
         QueuedItem(promptId = promptId, text = text, state = state, waits = waits)
@@ -3405,13 +1556,11 @@ class OrreryClient(
             activity = activity,
             started = started,
             ended = ended,
-            design = if (hasDesign()) design.design else "",
         )
 
     private fun ConversationStateProto.toConversationState(pane: Pane?, request: SessionRequest?): ConversationState =
         ConversationState(
             origin = origin,
-            goal = goal,
             waiting = waitingList.map { it.toWaitingItem() },
             context = if (hasContext()) context.toConversationContext() else null,
             pane = pane,
@@ -3419,7 +1568,6 @@ class OrreryClient(
             interrupting = interrupting,
             interruptingSince = interruptingSince,
             turnSince = turnSince,
-            pending = pendingList.map { it.toPendingItem() },
             background = backgroundList.map { it.toBackgroundTask() },
             blocking = if (hasBlocking()) blocking.toBlockingCall() else null,
         )
@@ -3616,7 +1764,6 @@ class OrreryClient(
             state = state,
             title = title,
             body = body,
-            block = block,
             message = message,
             time = time,
             quiet = quiet,
@@ -3723,61 +1870,28 @@ class OrreryClient(
     }
 
     /**
-     * The answer of a step or epic call: [Refused] when the server answered failed_precondition, which carries the
+     * The answer of a call the server may refuse: [CallResult.Refused] when the server answered failed_precondition, which carries the
      * reason the call was refused. Any other failure is thrown as [call] throws it.
      */
-    private fun stepCall(rpc: () -> Any): StepCallResult =
+    private fun refusableCall(rpc: () -> Any): CallResult =
         try {
             rpc()
-            StepCallResult.Landed
+            CallResult.Landed
         } catch (e: OrreryCallException) {
-            if (e.code == Code.FAILED_PRECONDITION) StepCallResult.Refused(e.message.orEmpty()) else throw e
+            if (e.code == Code.FAILED_PRECONDITION) CallResult.Refused(e.message.orEmpty()) else throw e
         }
 
     /**
-     * The answer of a rename: [StepCallResult.Refused] with the server's reason when it answered with an error. Any
+     * The answer of a rename: [CallResult.Refused] with the server's reason when it answered with an error. Any
      * failure that is not a server answer is thrown as [call] throws it.
      */
-    private inline fun renameCall(rpc: () -> Any): StepCallResult =
+    private inline fun renameCall(rpc: () -> Any): CallResult =
         try {
             rpc()
-            StepCallResult.Landed
+            CallResult.Landed
         } catch (e: OrreryCallException) {
-            StepCallResult.Refused(e.message.orEmpty())
+            CallResult.Refused(e.message.orEmpty())
         }
-
-    /**
-     * The answer of an accept, set aside or reopen: [ContractCallResult.Refused] when the server refused it with one of
-     * [CONTRACT_REFUSED], with its reason. Any other failure is thrown as [call] throws it.
-     */
-    private fun contractCall(rpc: () -> ContractProto): ContractCallResult =
-        try {
-            ContractCallResult.Done(rpc().toContractRow())
-        } catch (e: OrreryCallException) {
-            if (e.code in CONTRACT_REFUSED) ContractCallResult.Refused(e.message.orEmpty()) else throw e
-        }
-
-    /**
-     * The answer of a contract answer that went through Inbox.Send: [ContractCallResult.Done] with the contract [read]
-     * gives, and [ContractCallResult.Refused] when the call failed with one of [CONTRACT_REFUSED], with its reason. Any
-     * other failure is thrown as [call] throws it.
-     */
-    private inline fun contractAnswerCall(read: () -> ContractRow): ContractCallResult =
-        try {
-            ContractCallResult.Done(read())
-        } catch (e: OrreryCallException) {
-            if (e.code in CONTRACT_REFUSED) ContractCallResult.Refused(e.message.orEmpty()) else throw e
-        }
-
-    /**
-     * Sends [message] through Inbox.Send and waits for its final receipt, on the standard tier's read timeout. A delivered
-     * message returns; a failed one throws the [OrreryCallException] its receipt names, with the receipt's reason, and no
-     * answer throws [NoAnswerException].
-     */
-    private fun answerThroughInbox(message: ClientMessageProto) {
-        val sent = receipts.send(message)
-        runBlocking { receipts.awaitFinal(sent.id, standardReadTimeoutMillis.milliseconds) }
-    }
 
     /**
      * The answer of an account or route write: [LlmWrite.Done] with the answer, [LlmWrite.Refused] when the server
@@ -3793,18 +1907,6 @@ class OrreryClient(
             LlmWrite.NoAnswer
         }
 
-    /**
-     * The answer of a move or a continue: [SteerResult.Refused] when the server answered with any code but the ones
-     * that mean no answer came back. Those, and every failure that is not a server answer, are thrown as [call]
-     * throws them.
-     */
-    private inline fun steerCall(rpc: () -> SteerResult): SteerResult =
-        try {
-            rpc()
-        } catch (e: OrreryCallException) {
-            if (e.code in STEER_NO_ANSWER) throw e else SteerResult.Refused(e.message.orEmpty())
-        }
-
     /** The answer, or null when the server answered not_found. */
     private inline fun <T> notFoundAsNull(read: () -> T): T? =
         try {
@@ -3813,11 +1915,11 @@ class OrreryClient(
             if (e.code == Code.NOT_FOUND) null else throw e
         }
 
-    /** The rows of a list call, or none when the server answered one of [absent]: it has no such rows to list. */
-    private inline fun <T> absentAsEmpty(absent: Set<Code> = ABSENT_LIST, read: () -> List<T>): List<T> =
+    /** The rows of a list call, or none when the server answered one of [ABSENT_LIST]: it has no such rows to list. */
+    private inline fun <T> absentAsEmpty(read: () -> List<T>): List<T> =
         try {
             read()
         } catch (e: OrreryCallException) {
-            if (e.code in absent) emptyList() else throw e
+            if (e.code in ABSENT_LIST) emptyList() else throw e
         }
 }

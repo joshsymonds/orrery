@@ -31,16 +31,14 @@ internal data class Placed(val pane: Pane, val spot: Spot)
 internal data class Moved(val key: String, val pane: Pane, val from: Spot, val to: Spot)
 
 /**
- * Where each conversation with a pane is drawn, keyed by its Convo.key: a conversation in [inbox] is on the tree line
- * of its project, or on the ended line; one in [archived] is on the archived line. Stand-in rows and conversations with
- * no pane are left out.
+ * Where each conversation is drawn, keyed by its Convo.key: a conversation in [inbox] is on the tree line
+ * of its project, or on the ended line; one in [archived] is on the archived line.
  */
 internal fun spotsOf(inbox: List<Project>, archived: List<Project>): Map<String, Placed> {
     val spots = LinkedHashMap<String, Placed>()
     fun place(project: Project, convos: List<Convo>, line: RowLine) {
         for (convo in convos) {
-            val pane = convo.pane ?: continue
-            spots[convo.key] = Placed(pane, Spot(project.key, project.name, line))
+            spots[convo.key] = Placed(convo.pane, Spot(project.key, project.name, line))
         }
     }
     for (project in inbox) {

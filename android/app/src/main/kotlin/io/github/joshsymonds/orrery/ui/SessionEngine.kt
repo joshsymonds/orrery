@@ -5,21 +5,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.joshsymonds.orrery.api.Pane
-import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 internal enum class HarnessChoice(val id: String, val label: String) {
-    DEFAULT("", "Director default"),
+    DEFAULT("", "Default"),
     CLAUDE("claude", "Claude Code"),
     CODEX("codex", "Codex"),
     ANTIGRAVITY("antigravity", "Google Antigravity"),
     MUSE("muse", "Meta Muse Code"),
 }
 
-/** Only the starter offers a default. Show what the stream reports, falling back to the step's record. */
-internal fun engineLabel(pane: Pane?, step: StepRow? = null): String {
-    val harness = pane?.harness.orEmpty().ifEmpty { step?.harness.orEmpty() }
-    val model = pane?.model.orEmpty().ifEmpty { step?.model.orEmpty() }
+/** Only the starter offers a default. Show what the stream reports. */
+internal fun engineLabel(pane: Pane?): String {
+    val harness = pane?.harness.orEmpty()
+    val model = pane?.model.orEmpty()
     val name = HarnessChoice.entries.find { it.id == harness && it != HarnessChoice.DEFAULT }?.label ?: harness
     return listOf(name, model).filter { it.isNotEmpty() }.joinToString(" · ")
 }

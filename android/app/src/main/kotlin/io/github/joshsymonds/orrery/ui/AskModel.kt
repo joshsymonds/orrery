@@ -1,22 +1,18 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.EpicQuestionRow
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.SessionRequest
 import org.json.JSONException
 import org.json.JSONObject
 
-/** The kind of an Ask: a pane's question, a session's question or permission, an epic's question, or an epic's park. */
-internal enum class AskKind { SESSION, PERMISSION, PANE, EPIC, PARK }
+/** The kind of an Ask: a pane's question, or a session's question or permission. */
+internal enum class AskKind { SESSION, PERMISSION, PANE }
 
 /** One option of an Ask, numbered from 1. [answerable] is false past the ninth, which no key picks. */
 internal data class AskOption(
     val n: Int,
     val name: String,
     val does: String,
-    val recommended: Boolean,
-    val why: String,
     val answerable: Boolean,
 )
 
@@ -33,9 +29,8 @@ internal data class AskCommand(val tool: String, val text: String)
 
 /**
  * An Ask as the phone draws it and sends it. [markdown] is true when the question is the assistant's markdown, drawn with
- * its markup. [asked] is the unix time the question began waiting. [archive] is the Epics.Archive kind and id, null when
- * the conversation has no orrery id. [epicId] and [questionId] are "" outside an epic's Ask; a park has no [questionId].
- * [escalation] is the line naming who escalated an epic's question and why, "" while it is not escalated.
+ * its markup. [asked] is the unix time the question began waiting. [archive] is the Control.Archive kind and id, null when
+ * the conversation has no orrery id.
  */
 internal data class AskModel(
     val kind: AskKind,
@@ -47,10 +42,7 @@ internal data class AskModel(
     val options: List<AskOption>,
     val putOff: Boolean,
     val archive: Pair<String, String>?,
-    val target: AskTarget?,
-    val epicId: String,
-    val questionId: String,
-    val escalation: String = "",
+    val target: AskTarget,
 )
 
 private const val LAST_KEYED_OPTION = 9
@@ -135,50 +127,8 @@ internal fun sessionAsk(pane: Pane, request: SessionRequest): AskModel {
         putOff = request.putOff || pane.putOff,
         archive = archiveOf(pane),
         target = HeadlessTarget(pane.id, request.id, request.options),
-        epicId = "",
-        questionId = "",
     )
 }
-
-/** An epic's question with its choices in the order the planner declared them, and the recommended one's why. */
-internal fun epicAsk(epic: EpicRow, question: EpicQuestionRow): AskModel = AskModel(
-    kind = AskKind.EPIC,
-    who = joinWords(epicProject(epic), epic.slug),
-    asked = question.asked,
-    question = question.text,
-    markdown = false,
-    command = null,
-    options = question.choices.mapIndexed { index, choice ->
-        val recommended = question.recommendedChoice.isNotEmpty() && question.recommendedChoice == choice.id
-        optionOf(index + 1, choice.id, choice.does, recommended, if (recommended) question.recommendedWhy else "")
-    },
-    putOff = false,
-    archive = null,
-    target = null,
-    epicId = epic.id,
-    questionId = question.id,
-    escalation = if (question.escalated > 0L) {
-        "escalated by ${makerWord(question.escalationBy, question.escalationSession)}: ${question.escalationReason}"
-    } else {
-        ""
-    },
-)
-
-/** An epic's park as its Ask: the parked reason, with the one answer that runs the parked work again. */
-internal fun parkAsk(epic: EpicRow, parked: String): AskModel = AskModel(
-    kind = AskKind.PARK,
-    who = joinWords(epicProject(epic), epic.slug),
-    asked = epic.phaseAt,
-    question = parked,
-    markdown = false,
-    command = null,
-    options = listOf(optionOf(1, "Retry", "Run the parked work again")),
-    putOff = false,
-    archive = null,
-    target = null,
-    epicId = epic.id,
-    questionId = "",
-)
 
 /**
  * How long a question has waited, in whole days, once it has waited a day or more; null before that and when there is
@@ -216,8 +166,6 @@ private fun paneModel(
     putOff = pane.putOff,
     archive = archiveOf(pane),
     target = target,
-    epicId = "",
-    questionId = "",
 )
 
 private fun permissionOptions(): List<AskOption> =
@@ -235,16 +183,13 @@ private fun permissionDetail(input: JSONObject?): String =
         .orEmpty()
 
 /**
- * The Epics.Archive target of a conversation: a headless session by its id, a tmux pane by its orrery id, else none.
+ * The Control.Archive target of a conversation: a headless session by its id, a tmux pane by its orrery id, else none.
  */
 private fun archiveOf(pane: Pane): Pair<String, String>? = when {
     pane.headless -> "headless" to pane.id
     pane.orreryId.isNotEmpty() -> "session" to pane.orreryId
     else -> null
 }
-
-/** The project an epic's Ask names: its repository's directory, or its repository when it has no path. */
-internal fun epicProject(epic: EpicRow): String = directoryOf(epic.path).ifEmpty { epic.repository }
 
 /** The last element of a path, "" for no path. */
 private fun directoryOf(path: String): String = if (path.isEmpty()) "" else lastPathElement(path)
@@ -253,9 +198,7 @@ private fun optionOf(
     n: Int,
     name: String,
     does: String = "",
-    recommended: Boolean = false,
-    why: String = "",
-): AskOption = AskOption(n, name, does, recommended, why, answerable = n <= LAST_KEYED_OPTION)
+): AskOption = AskOption(n, name, does, answerable = n <= LAST_KEYED_OPTION)
 
 /** The parts that are not empty, joined with the middle dot the Ask's who uses. */
 private fun joinWords(vararg parts: String): String = parts.filter { it.isNotEmpty() }.joinToString(" · ")

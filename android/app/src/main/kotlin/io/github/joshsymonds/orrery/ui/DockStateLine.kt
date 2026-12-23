@@ -30,14 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /**
- * What the dock's More stops: [more] is the More's description ("Stop this step…", "Stop this session…"), [name] is
+ * What the dock's More stops: [more] is the More's description ("Stop this session…"), [name] is
  * what the confirm asks about, and [onStop] is the stop itself, called once the confirm is tapped.
  */
 data class DockStop(val more: String, val name: String, val onStop: () -> Unit)
 
 /**
  * The dock's state line: the word in its state's colour, the tool and what, the clock, then the controls at its end.
- * [stop] adds More at the end, which asks before it calls [DockStop.onStop]; a held step has More and no Interrupt.
+ * [stop] adds More at the end, which asks before it calls [DockStop.onStop].
  */
 @Composable
 fun DockStateLine(
@@ -138,7 +138,6 @@ fun DockStateLine(
 private fun stateColour(tone: String): Color = when (tone) {
     "working" -> OrreryTokens.State.working
     "waiting" -> OrreryTokens.State.waiting
-    "held" -> OrreryTokens.State.held
     "done" -> OrreryTokens.State.done
     "interrupted", "lost" -> OrreryTokens.State.interrupted
     "interrupting" -> OrreryTokens.State.interrupting

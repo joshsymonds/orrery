@@ -15,7 +15,7 @@ import io.github.joshsymonds.orrery.api.MessageReceipt
 import io.github.joshsymonds.orrery.api.OrreryCallException
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.ReceiptState
-import io.github.joshsymonds.orrery.api.StepCallResult
+import io.github.joshsymonds.orrery.api.CallResult
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 private const val ANSWER_REFUSED =
     "Not answered: the question changed before your answer arrived. This is what it asks now."
-private const val STEP_NOT_SENT = "Not sent."
+private const val CALL_NOT_SENT = "Not sent."
 
 /**
  * [words] with the refusal's [reason] after them, when it has one: the reason with its trailing periods and spaces
@@ -66,7 +66,7 @@ internal class AskLife(private val scope: CoroutineScope) {
 
     /** Sends option [n] of [current] unless an answer is in flight or already taken for its question. */
     fun press(current: AskModel, client: OrreryClient, n: Int, onRefresh: () -> Unit) {
-        val target = current.target ?: return
+        val target = current.target
         val questionKey = keyOf(target)
         val held = answer
         val inFlight = held?.phase == AnswerPhase.SENDING
@@ -116,7 +116,7 @@ internal class AskLife(private val scope: CoroutineScope) {
     }
 
     /** Runs a Not now, Bring it back, Decline or Archive call for the question [questionKey] names. */
-    fun step(questionKey: String, onRefresh: () -> Unit, call: () -> StepCallResult) {
+    fun act(questionKey: String, onRefresh: () -> Unit, call: () -> CallResult) {
         scope.launch {
             val result = try {
                 withContext(Dispatchers.IO) { call() }
@@ -124,9 +124,9 @@ internal class AskLife(private val scope: CoroutineScope) {
                 null
             }
             when (result) {
-                StepCallResult.Landed -> onRefresh()
-                is StepCallResult.Refused -> note = AskNote(questionKey, result.message)
-                null -> note = AskNote(questionKey, STEP_NOT_SENT)
+                CallResult.Landed -> onRefresh()
+                is CallResult.Refused -> note = AskNote(questionKey, result.message)
+                null -> note = AskNote(questionKey, CALL_NOT_SENT)
             }
         }
     }
@@ -154,9 +154,8 @@ internal fun rememberAskLife(key: Any): AskLife {
  * The Ask for [model], with the life of its answer: a tap sends its option once, taps send nothing while an answer is in
  * flight, a refusal leaves the Ask open with its words, and the answered line folds in once the model is gone. Not now,
  * Bring it back, Decline and Archive this session make their calls and show a refusal's reason. [onRefresh] runs after
- * each call the server took. An archive the server took also calls [onArchived] with the kind and id Epics.Unarchive
- * names the row by, before [onRefresh]. An epic's or park's Ask is drawn without a call: the epic screen sends those
- * answers. A pane answer the host queued reads as sending until a later failed receipt for it makes the refusal show.
+ * each call the server took. An archive the server took also calls [onArchived] with the kind and id Control.Unarchive
+ * names the row by, before [onRefresh]. A pane answer the host queued reads as sending until a later failed receipt for it makes the refusal show.
  */
 @Composable
 internal fun AskHost(
@@ -168,28 +167,20 @@ internal fun AskHost(
     onArchived: (kind: String, id: String) -> Unit = { _, _ -> },
     life: AskLife = rememberAskLife(Unit),
 ) {
-    val key = model?.target?.let { keyOf(it) }
+    val key = model?.let { keyOf(it.target) }
 
     LaunchedEffect(key, life.answer, life.note) { life.dropStale(key) }
 
     if (model != null) {
-        val epic = model.kind == AskKind.EPIC || model.kind == AskKind.PARK
         val target = model.target
         val archive = model.archive
         val ownAnswer = life.answer?.takeIf { it.key == key }
         val shownNote = life.note?.takeIf { it.key == key }?.text.orEmpty()
-        val onAnswer: ((Int) -> Unit)? = if (epic) null else ({ n: Int -> life.press(model, client, n, onRefresh) })
-        val onNotNow: (() -> Unit)? =
-            if (target == null || epic) null else ({ life.step(keyOf(target), onRefresh) { notNowCall(client, target) } })
-        val onBringBack: (() -> Unit)? =
-            if (target == null || epic) null else ({ life.step(keyOf(target), onRefresh) { bringBackCall(client, target) } })
-        val onDecline: (() -> Unit)? =
-            if (target == null || epic) null else ({ life.step(keyOf(target), onRefresh) { declineCall(client, target) } })
-        val onArchive: (() -> Unit)? = if (target == null || archive == null) {
+        val onArchive: (() -> Unit)? = if (archive == null) {
             null
         } else {
             ({
-                life.step(keyOf(target), {
+                life.act(keyOf(target), {
                     onArchived(archive.first, archive.second)
                     onRefresh()
                 }) { client.archive(archive.first, archive.second) }
@@ -205,12 +196,11 @@ internal fun AskHost(
             },
             picked = ownAnswer?.n,
             note = shownNote,
-            onAnswer = onAnswer,
-            onNotNow = onNotNow,
-            onBringBack = onBringBack,
-            onDecline = onDecline,
+            onAnswer = { n -> life.press(model, client, n, onRefresh) },
+            onNotNow = { life.act(keyOf(target), onRefresh) { notNowCall(client, target) } },
+            onBringBack = { life.act(keyOf(target), onRefresh) { bringBackCall(client, target) } },
+            onDecline = { life.act(keyOf(target), onRefresh) { declineCall(client, target) } },
             onArchive = onArchive,
-            onConfirm = null,
             modifier = modifier,
         )
     } else {
@@ -253,17 +243,17 @@ private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): AnswerC
     }
 }
 
-private fun notNowCall(client: OrreryClient, target: AskTarget): StepCallResult = when (target) {
+private fun notNowCall(client: OrreryClient, target: AskTarget): CallResult = when (target) {
     is PaneTarget -> client.notNow("pane", target.id, target.host, "", target.questionHash, target.changed)
     is HeadlessTarget -> client.notNow("headless", target.id, "", target.requestId, "", 0L)
 }
 
-private fun bringBackCall(client: OrreryClient, target: AskTarget): StepCallResult = when (target) {
+private fun bringBackCall(client: OrreryClient, target: AskTarget): CallResult = when (target) {
     is PaneTarget -> client.bringBack("pane", target.id, target.host, "", target.questionHash, target.changed)
     is HeadlessTarget -> client.bringBack("headless", target.id, "", target.requestId, "", 0L)
 }
 
-private fun declineCall(client: OrreryClient, target: AskTarget): StepCallResult = when (target) {
+private fun declineCall(client: OrreryClient, target: AskTarget): CallResult = when (target) {
     is PaneTarget -> client.decline("pane", target.id, target.host, "", target.questionHash)
     is HeadlessTarget -> client.decline("headless", target.id, "", target.requestId, "")
 }

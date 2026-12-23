@@ -1,31 +1,12 @@
 package io.github.joshsymonds.orrery.ui
 
 // The figures every usage view shares, as web/src/usagefigures.ts draws them: a session's totals summed, its four token
-// kinds, its model-and-agent rows, and the formats its dollars and tokens are written in. An epic's usage is its sessions
-// as rows, each named as the epic names it. Each figure is a pure function of the totals, which are the rows the usage
+// kinds, its model-and-agent rows, and the formats its dollars and tokens are written in. Each figure is a pure function of the totals, which are the rows the usage
 // reads answer.
 
-import io.github.joshsymonds.orrery.api.EpicRequirementRow
-import io.github.joshsymonds.orrery.api.EpicUsageSession
-import io.github.joshsymonds.orrery.api.StepRow
 import io.github.joshsymonds.orrery.api.UsageTotal
 import java.math.BigDecimal
 import java.math.RoundingMode
-
-/** The step role an evidence run's judge step plays, as the epic proto names it. */
-private const val EVIDENCE_ROLE = "evidence"
-
-/** The task label an evidence run's judge step carries: the run's id after this prefix. */
-private const val EVIDENCE_TASK_PREFIX = "evidence-"
-
-/** The name of the epic's steerer, the session that is shared rather than counted in the epic's total. */
-private const val STEERING = "steering"
-
-/** The note a shared session's row carries, to say its spend is not in the epic's total. */
-private const val SHARED_NOTE = "shared · not in total"
-
-/** The number of characters of a session id a row falls back to when nothing else names the session. */
-private const val ID_PREFIX_LENGTH = 8
 
 /**
  * dollars writes a cost in nano US dollars as dollars to two decimals: 3820000000 is $3.82. It rounds the exact value of
@@ -135,77 +116,4 @@ fun modelRows(totals: List<UsageTotal>): List<ModelRow> {
             )
         }
         .sortedWith(compareByDescending<ModelRow> { it.list }.thenBy { it.model }.thenBy { it.agent })
-}
-
-/**
- * One session of an epic as a row: its [name], its [note] (empty for a step), the [model] of its largest total, and its
- * [requests], [cacheWriteTokens] and [list] cost in nano US dollars summed over its totals.
- */
-data class EpicUsageRow(
-    val session: String,
-    val name: String,
-    val note: String,
-    val model: String,
-    val requests: Long,
-    val cacheWriteTokens: Long,
-    val list: Long,
-)
-
-/**
- * An epic's usage: its header's [list] and [billed] costs in nano US dollars, summed over the sessions that are not
- * shared, and its [rows], largest list cost first.
- */
-data class EpicUsageFigures(val list: Long, val billed: Long, val rows: List<EpicUsageRow>)
-
-/**
- * An epic's usage: its sessions as rows, each named, and its header's sums. [steps] and [requirements] are the epic's
- * steps and requirements as the epic's detail holds them, and name the sessions that are steps.
- */
-fun epicUsageFigures(
-    sessions: List<EpicUsageSession>,
-    steps: List<StepRow>,
-    requirements: List<EpicRequirementRow>,
-): EpicUsageFigures {
-    val stepsBySession = steps.associateBy { it.id }
-    val requirementOfLabel = requirements
-        .flatMap { requirement -> requirement.runs.map { "$EVIDENCE_TASK_PREFIX${it.id}" to requirement.id } }
-        .toMap()
-    val rows = sessions
-        .map { session ->
-            val sum = sessionSum(session.totals)
-            EpicUsageRow(
-                session = session.session,
-                name = nameOf(session, stepsBySession[session.session], requirementOfLabel),
-                note = if (session.shared) SHARED_NOTE else "",
-                model = modelRows(session.totals).firstOrNull()?.model.orEmpty(),
-                requests = sum.requests,
-                cacheWriteTokens = sum.cacheWriteTokens,
-                list = sum.list,
-            )
-        }
-        .sortedWith(compareByDescending<EpicUsageRow> { it.list }.thenBy { it.name }.thenBy { it.session })
-    val counted = sessions.filterNot { it.shared }.map { sessionSum(it.totals) }
-    return EpicUsageFigures(
-        list = counted.sumOf { it.list },
-        billed = counted.sumOf { it.billed },
-        rows = rows,
-    )
-}
-
-/**
- * The name of one session of an epic: steering for the shared session; else the requirement an evidence step's judge
- * checks, as "<requirement> judge"; else the task a writing or reading step works on, as "<task> implement" or "<task>
- * review"; else the step's agent; else the first eight characters of the session id.
- */
-private fun nameOf(session: EpicUsageSession, step: StepRow?, requirementOfLabel: Map<String, String>): String {
-    if (session.shared) return STEERING
-    if (step != null) {
-        if (step.role == EVIDENCE_ROLE) {
-            requirementOfLabel[step.task]?.let { return "$it judge" }
-        } else if (step.task.isNotEmpty()) {
-            return "${step.task} ${if (step.readOnly) "review" else "implement"}"
-        }
-        if (step.agent.isNotEmpty()) return step.agent
-    }
-    return session.session.take(ID_PREFIX_LENGTH)
 }

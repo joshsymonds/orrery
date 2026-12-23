@@ -6,7 +6,7 @@ import io.github.joshsymonds.orrery.api.currentTool
 
 /**
  * The dock's facts for one screen: the pane's state, changed and tool for a pane or shell, the stream's interrupt,
- * turn and running-call facts for a session or step, and the stream's newest interrupted item and request's put-off.
+ * turn and running-call facts for a session, and the stream's newest interrupted item and request's put-off.
  */
 fun dockFactsOf(
     kind: DockKind,
@@ -14,7 +14,6 @@ fun dockFactsOf(
     pane: Pane?,
     streamed: StreamedConversation?,
     reason: String = "",
-    step: DockStep? = null,
 ): DockFacts {
     val items = streamed?.conversation?.items.orEmpty()
     return DockFacts(
@@ -26,14 +25,13 @@ fun dockFactsOf(
         turnSince = streamed?.turnSince ?: 0L,
         tool = when (kind) {
             DockKind.PANE, DockKind.SHELL -> pane?.currentTool()?.let { DockTool(it.name, it.input, it.start) }
-            DockKind.SESSION, DockKind.STEP -> runningCall(items)
+            DockKind.SESSION -> runningCall(items)
         },
         changed = pane?.changed ?: 0L,
         reason = reason,
         interruptedAt = items.lastOrNull()?.takeIf { it.kind == "interrupted" }?.time ?: 0L,
         putOff = (streamed?.request?.putOff ?: false) || (pane?.putOff ?: false),
         archived = pane?.archived == true,
-        step = step,
     )
 }
 

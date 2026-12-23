@@ -10,10 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import io.github.joshsymonds.orrery.api.CallResult
 import io.github.joshsymonds.orrery.api.ConversationContext
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
-import io.github.joshsymonds.orrery.api.StepCallResult
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,10 +53,6 @@ internal fun Head(
     machine: MachineView? = null,
     menu: HeadMenu = HeadMenu(machineShown = true, onToggleMachine = {}, onArchive = null),
     onFind: () -> Unit = {},
-    work: List<WorkLink> = emptyList(),
-    workLit: String? = null,
-    onOpenWork: (WorkLink) -> Unit = {},
-    onAllWork: () -> Unit = {},
     usage: Long? = null,
     onUsage: () -> Unit = {},
     presence: HostPresence? = null,
@@ -85,10 +81,6 @@ internal fun Head(
             onDismissMore = { moreOpen = false },
             onFind = onFind,
             items = headMenuItems(open, menu, onHide, onShow),
-            work = work,
-            workLit = workLit,
-            onOpenWork = onOpenWork,
-            onAllWork = onAllWork,
             usage = usage,
             onUsage = onUsage,
         )
@@ -102,8 +94,7 @@ internal fun Head(
  * no Archive for it: a tmux pane with no orrery_id, or a conversation already archived.
  */
 internal fun headArchiveOf(pane: Pane): Pair<String, String>? {
-    val row = SheetRow.Conversation(pane)
-    return if (SheetItem.ARCHIVE in sheetItemsOf(row)) archiveTargetOf(row) else null
+    return if (SheetItem.ARCHIVE in sheetItemsOf(pane)) archiveTargetOf(pane) else null
 }
 
 /**
@@ -130,14 +121,14 @@ internal fun headArchiveOf(
 }
 
 /**
- * Archives the conversation by [kind] and [id] through Epics.Archive, off the main thread: null once it landed, else the
+ * Archives the conversation by [kind] and [id] through Control.Archive, off the main thread: null once it landed, else the
  * note the head shows under its title row, which says why and that nothing changed.
  */
 internal suspend fun archiveFromHead(client: OrreryClient, kind: String, id: String): String? {
     val reason = try {
         when (val result = withContext(Dispatchers.IO) { client.archive(kind, id) }) {
-            StepCallResult.Landed -> return null
-            is StepCallResult.Refused -> result.message
+            CallResult.Landed -> return null
+            is CallResult.Refused -> result.message
         }
     } catch (error: IOException) {
         "the server did not answer"

@@ -20,8 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
+import io.github.joshsymonds.orrery.api.CallResult
 import io.github.joshsymonds.orrery.api.OrreryClient
-import io.github.joshsymonds.orrery.api.StepCallResult
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +36,7 @@ private const val UNDO_NO_ANSWER = "Could not bring it back: the server did not 
 private const val UNDO_REFUSED = "Could not bring it back: the server refused it."
 
 /**
- * One archive the toast is for: the row's title, the kind and id Epics.Unarchive names the row by, and the [key] the row
+ * One archive the toast is for: the row's title, the kind and id Control.Unarchive names the row by, and the [key] the row
  * is drawn by, which Undo hands back to the page that keeps the moves ("" when the row has none). Each archive is told
  * apart by identity, so an Undo ends only the toast it was taken from.
  */
@@ -51,11 +51,11 @@ class ArchiveToastState internal constructor() {
     internal var shown by mutableStateOf<ArchivedRow?>(null)
     internal var failure by mutableStateOf<String?>(null)
 
-    /** Shows the toast for the archive of the row titled [title], which Epics.Unarchive names by [kind] and [id]. */
+    /** Shows the toast for the archive of the row titled [title], which Control.Unarchive names by [kind] and [id]. */
     fun show(title: String, kind: String, id: String) = showArchive(title, kind, id, key = "")
 
     /**
-     * Shows the toast for the archive of the row titled [title], drawn at [key], which Epics.Unarchive names by [kind] and
+     * Shows the toast for the archive of the row titled [title], drawn at [key], which Control.Unarchive names by [kind] and
      * [id].
      */
     internal fun showArchive(title: String, kind: String, id: String, key: String) {
@@ -83,7 +83,7 @@ fun rememberArchiveToast(): ArchiveToastState = remember { ArchiveToastState() }
 
 /**
  * The toast an archive from a row's sheet shows: one line, `Archived “<title>”.`, and Undo at its end. Undo makes
- * Epics.Unarchive for the archived row. A landed Undo ends the toast, hands the row's key to [onRowsBack] and runs
+ * Control.Unarchive for the archived row. A landed Undo ends the toast, hands the row's key to [onRowsBack] and runs
  * [onUndone], which reads the list again so the row returns. An Undo that does not land keeps the toast and its Undo, and
  * says why under the line.
  *
@@ -182,13 +182,13 @@ private fun FailureLine(line: String, tag: String) {
 }
 
 /**
- * Makes Epics.Unarchive for the row of [kind] named [id] on the calling thread. Null when it landed; otherwise the line
+ * Makes Control.Unarchive for the row of [kind] named [id] on the calling thread. Null when it landed; otherwise the line
  * the toast shows under its line.
  */
 private fun unarchiveLineOf(client: OrreryClient, kind: String, id: String): String? = try {
     when (client.unarchive(kind, id)) {
-        StepCallResult.Landed -> null
-        is StepCallResult.Refused -> UNDO_REFUSED
+        CallResult.Landed -> null
+        is CallResult.Refused -> UNDO_REFUSED
     }
 } catch (error: IOException) {
     UNDO_NO_ANSWER

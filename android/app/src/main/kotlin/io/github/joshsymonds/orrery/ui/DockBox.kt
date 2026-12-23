@@ -115,7 +115,7 @@ private fun refusalNote(error: OrreryCallException): String =
     if (error.code == Code.UNAVAILABLE) DockLines.sendUnavailable(error.message.orEmpty()) else DockLines.sendRefused
 
 /** The state of the conversation a composer speaks to, as its field's outline shows it. */
-enum class ComposeEdge { IDLE, WORKING, WAITING, HELD }
+enum class ComposeEdge { IDLE, WORKING, WAITING }
 
 /** The edge a pane or session state shows: working and waiting have their own, any other state is idle. */
 fun composeEdgeOf(state: String): ComposeEdge = when (state) {
@@ -148,7 +148,7 @@ class DockDraft {
         pending: PendingSay?,
         persist: (String, Set<String>, PendingSay?) -> Unit,
     ) {
-        // The original About row may no longer be open. Show every word that a retry would send.
+        // Show every word that a retry would send.
         text = pending?.message?.say?.text ?: saved
         pendingSay = pending
         restoredIds = ids
@@ -348,7 +348,7 @@ private fun DockField(
     val outline = when (edge) {
         ComposeEdge.IDLE -> if (focused) OrreryTokens.Role.focus else OrreryTokens.Line.firm
         ComposeEdge.WORKING -> OrreryTokens.State.working
-        ComposeEdge.WAITING, ComposeEdge.HELD -> OrreryTokens.State.waiting
+        ComposeEdge.WAITING -> OrreryTokens.State.waiting
     }
     val edgeTag = "composer-edge:${edge.name.lowercase()}"
 

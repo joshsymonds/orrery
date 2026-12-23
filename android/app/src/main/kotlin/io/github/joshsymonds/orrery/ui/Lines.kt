@@ -143,9 +143,7 @@ private fun glyphSymbolOf(kind: String): String = when (kind) {
  * A tool call as one line: its tool's glyph, its name and its input, the lines it added and removed when either is above
  * 0 (in the ok and bad tones), then a done or failed mark, or the word running while [running], whose thread is drawn in
  * the live tone. A call with a result opens it under the line on a tap, and a second tap folds it again; a failed result
- * is drawn in the bad tone. A design's or a contract's call is drawn compactly, its short name and the words of its input
- * a reader needs in reading type (see [compactToolOf]), and [tail], when given, ends its line: the running clock of the
- * step it started.
+ * is drawn in the bad tone. [tail], when given, ends its line in place of the call's own time.
  */
 @Composable
 internal fun ToolLine(
@@ -160,8 +158,7 @@ internal fun ToolLine(
 ) {
     val isOpen = call.id in expanded
     val result = call.result
-    val compact = compactToolOf(call.name, call.input)
-    val original = compact?.words ?: call.command.ifEmpty { call.input }
+    val original = shownInputOf(call)
     val shell = isShell(call.name)
     val full = (shell && isOpen) || holdsMatch(marks, base, original.length)
     val input = if (full) original else commandPreview(call.name, original, call.command.isEmpty())
@@ -183,7 +180,7 @@ internal fun ToolLine(
     ) {
         ToolGlyph(toolGlyphKindOf(call.name))
         Text(
-            text = compact?.name ?: transcriptToolName(call.name),
+            text = transcriptToolName(call.name),
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             maxLines = 1,
@@ -193,7 +190,7 @@ internal fun ToolLine(
             text = markedText(AnnotatedString(input), base, marks),
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.three,
-            style = if (compact == null) OrreryTokens.Type.code else OrreryTokens.Type.small,
+            style = OrreryTokens.Type.code,
             maxLines = if (full) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -215,7 +212,7 @@ internal fun ToolLine(
         } else {
             Text(
                 text = tail,
-                modifier = Modifier.testTag("step-clock"),
+                modifier = Modifier.testTag("tool-tail"),
                 color = OrreryTokens.Role.live,
                 style = OrreryTokens.Type.small,
                 maxLines = 1,
@@ -240,7 +237,6 @@ internal fun ToolRun(
     onToggle: (String) -> Unit,
     runningIds: Set<String> = emptySet(),
     marks: EntryMarks? = null,
-    tailOf: (ToolCall) -> String? = { null },
     title: String = "",
     live: Boolean = false,
     now: () -> Long = { 0L },
@@ -290,7 +286,7 @@ internal fun ToolRun(
                                 if (preview) onToggle(key)
                                 onToggle(id)
                             },
-                            marks = marks, base = bases[index], tail = tailOf(call), now = now,
+                            marks = marks, base = bases[index], now = now,
                         )
                     }
                 }
@@ -357,12 +353,11 @@ private fun dotColourOf(call: ToolCall, runningIds: Set<String>): Color = when {
 }
 
 /**
- * Names the calls' tools in order of first appearance, with a count when a name repeats, joined with commas. A design's or
- * a contract's tool goes by its short name, as its line does.
+ * Names the calls' tools in order of first appearance, with a count when a name repeats, joined with commas.
  */
 private fun toolCounts(calls: List<ToolCall>): String {
     val counts = LinkedHashMap<String, Int>()
-    calls.forEach { counts.merge(shownNameOf(it), 1, Int::plus) }
+    calls.forEach { counts.merge(transcriptToolName(it.name), 1, Int::plus) }
     return counts.entries.joinToString(", ") { (name, count) ->
         if (count > 1) "$name ×$count" else name
     }
@@ -383,12 +378,10 @@ internal fun ThinkingLine(text: String, key: String, expanded: Set<String>, onTo
 }
 
 /**
- * A step's brief, or an engine prompt, folded to one line: `Brief` with `from the engine`, or `Engine` with the text's
- * first line. A tap opens the whole text under the line, and a second tap folds it.
+ * An engine prompt, folded to one line: `Engine` with the text's first line. A tap opens the whole text under the line, and a second tap folds it.
  */
 @Composable
 internal fun EngineFold(
-    brief: Boolean,
     text: String,
     key: String,
     expanded: Set<String>,
@@ -396,7 +389,7 @@ internal fun EngineFold(
     marks: EntryMarks? = null,
 ) {
     val isOpen = key in expanded
-    val words = if (brief) AnnotatedString("from the engine") else markedText(AnnotatedString(text.lineSequence().first()), 0, marks)
+    val words = markedText(AnnotatedString(text.lineSequence().first()), 0, marks)
     LineFrame(
         kind = "fold",
         onTap = { onToggle(key) },
@@ -404,7 +397,7 @@ internal fun EngineFold(
     ) {
         LineCaret(isOpen)
         Text(
-            text = if (brief) "Brief" else "Engine",
+            text = "Engine",
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             maxLines = 1,

@@ -329,7 +329,6 @@ private fun AlertRecord.toJson(): JSONObject = JSONObject()
     .put("state", alert.state)
     .put("title", alert.title)
     .put("body", alert.body)
-    .put("block", alert.block)
     .put("message", alert.message)
     .put("time", alert.time)
     .put("quiet", alert.quiet)
@@ -346,7 +345,6 @@ private fun JSONObject.toRecord(): AlertRecord = AlertRecord(
         state = getString("state"),
         title = getString("title"),
         body = getString("body"),
-        block = getString("block"),
         message = getLong("message"),
         time = getLong("time"),
         quiet = getBoolean("quiet"),
@@ -384,21 +382,14 @@ private fun JSONObject.toAck(): AlertAck = AlertAck(
 
 /**
  * The parts an alert's key names, as the server writes it (internal/alertinbox keyString): 'pane:<host>:<pane>',
- * 'session:<id>', 'epic:<id>', 'alert:<name>', 'account:<name>' or 'design:<design>:<part>:<id>'. Each is empty when the key
- * does not name it.
+ * 'session:<id>', 'alert:<name>' or 'account:<name>'. Each is empty when the key does not name it.
  */
 internal data class AlertKeyParts(
     val host: String = "",
     val pane: String = "",
     val session: String = "",
-    val epic: String = "",
     val alert: String = "",
     val account: String = "",
-    val design: String = "",
-    val designEpic: String = "",
-    val designContract: String = "",
-    val designQuestion: String = "",
-    val designStep: String = "",
 )
 
 internal fun parseAlertKey(key: String): AlertKeyParts {
@@ -409,49 +400,26 @@ internal fun parseAlertKey(key: String): AlertKeyParts {
             pane = rest.substringAfterLast(':'),
         )
         "session" -> AlertKeyParts(session = rest)
-        "epic" -> AlertKeyParts(epic = rest)
         "alert" -> AlertKeyParts(alert = rest)
         "account" -> AlertKeyParts(account = rest)
-        "design" -> designParts(rest)
         else -> AlertKeyParts()
     }
 }
 
-private fun designParts(rest: String): AlertKeyParts {
-    val fields = rest.split(':', limit = 3)
-    val design = fields[0]
-    val id = fields.getOrElse(2) { "" }
-    return when (fields.getOrElse(1) { "" }) {
-        "epic" -> AlertKeyParts(design = design, designEpic = id)
-        "contract" -> AlertKeyParts(design = design, designContract = id)
-        "question" -> AlertKeyParts(design = design, designQuestion = id)
-        "step" -> AlertKeyParts(design = design, designStep = id)
-        else -> AlertKeyParts(design = design)
-    }
-}
-
-/** The notice row of [alert], as the notice history shows it: its key's parts, its block as its kind, and [read]. */
+/** The notice row of [alert], as the notice history shows it: its key's parts, and [read]. */
 fun noticeRowOf(alert: InboxAlert, read: Boolean): NoticeRow {
     val key = parseAlertKey(alert.key)
     return NoticeRow(
         pane = key.pane,
         session = key.session,
-        epic = key.epic,
         alert = key.alert,
         state = alert.state,
         title = alert.title,
         body = alert.body,
-        blockKind = alert.block,
-        blockRef = "",
         time = alert.time,
         read = read,
         host = key.host,
         account = key.account,
-        design = key.design,
-        designEpic = key.designEpic,
-        designContract = key.designContract,
-        designQuestion = key.designQuestion,
-        designStep = key.designStep,
         message = alert.message,
         id = alert.id,
     )

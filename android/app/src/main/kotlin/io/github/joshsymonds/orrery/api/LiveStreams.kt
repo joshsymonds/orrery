@@ -404,11 +404,7 @@ private fun <T> CoroutineScope.readInto(sink: Channel<T>, open: () -> Flow<T>): 
     }
 }
 
-/**
- * Whether an event changes what the sessions list reads, by the rows rule of web/src/refresh.ts affectsOf. A step's
- * session is not told apart here, since the phone does not know which sessions are steps, so a step's event can refresh
- * the list when the page's would not.
- */
+/** Whether an event changes what the sessions list reads, by the rows rule of web/src/refresh.ts affectsOf. */
 private fun WatchResponse.changesRows(): Boolean = when (eventCase) {
     WatchResponse.EventCase.ENGINE_TEXT,
     WatchResponse.EventCase.ENGINE_TASK,

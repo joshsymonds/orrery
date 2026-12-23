@@ -48,14 +48,13 @@ private const val UNREAD_WORDS = "unread"
 private const val BELL_WORDS = "notice"
 private const val LOADING_WORDS = "loading…"
 private const val EMPTY_WORDS = "No notices."
-private const val EMPTY_DETAIL_WORDS = "Questions, endings and failures from sessions and Changes you are not looking at collect here."
+private const val EMPTY_DETAIL_WORDS = "Questions, endings and failures from sessions you are not looking at collect here."
 
 /**
  * The notice history by day, drawn from the alert book the live streams keep: the head with Back, the title and Mark all
  * read while any row is unread; then each day's head and its rows, newest first, each led and worded as its notice says.
  * A tap acks the row seen and cancels its notification, then hands it to [onOpen], except an alert or an account's limit
- * question, which opens nothing, and a design's notice, whose landing ([designLandingOf], read against the tree the leads
- * come from) goes to [onOpenDesign]. Mark all read acks every unread row seen. No row shows when no live streams are
+ * question, which opens nothing. Mark all read acks every unread row seen. No row shows when no live streams are
  * provided. [now] is in unix seconds.
  */
 @Composable
@@ -64,7 +63,6 @@ internal fun NoticesScreen(
     onBack: () -> Unit,
     onOpen: (NoticeRow) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenDesign: (DesignLanding) -> Unit = {},
     now: () -> Long = { System.currentTimeMillis() / 1000 },
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -75,7 +73,7 @@ internal fun NoticesScreen(
     var tree by remember(client) { mutableStateOf<TreeData?>(null) }
     var treeRead by remember(client) { mutableStateOf(false) }
     LaunchedEffect(client) {
-        tree = readTree(client, held = null)
+        tree = readRows(client, held = null, live = live)
         treeRead = true
     }
     Column(modifier = modifier.fillMaxSize()) {
@@ -142,15 +140,12 @@ internal fun NoticesScreen(
                         itemsIndexed(dayRows, key = { _, (_, key) -> key }) { index, (row, _) ->
                             NoticeRowItem(
                                 row = row,
-                                words = noticeWordsOf(row, tree, now()),
-                                clock = contractClock(row.time, zone),
+                                words = noticeWordsOf(row, tree),
+                                clock = clockTime(row.time, zone),
                                 parted = index > 0,
                                 onTap = {
                                     live?.alertSeen(listOf(row.id))
-                                    when {
-                                        row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row.designKey, row.state, tree))
-                                        row.alert.isEmpty() && row.account.isEmpty() -> onOpen(row)
-                                    }
+                                    if (row.alert.isEmpty() && row.account.isEmpty()) onOpen(row)
                                 },
                             )
                         }
@@ -192,7 +187,7 @@ private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, par
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
         verticalAlignment = Alignment.Top,
     ) {
-        NoticeLeadMark(words.lead, row.epic, leadColourOf(words.tone))
+        NoticeLeadMark(words.lead, leadColourOf(words.tone))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
                 Text(
@@ -235,10 +230,9 @@ private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, par
     }
 }
 
-// The rail of a notice in its tone: attention, ok, bad, else the firm line.
+// The rail of a notice in its tone: attention, bad, else the firm line.
 private fun railColourOf(tone: NoticeTone): Color = when (tone) {
     NoticeTone.ATTENTION -> OrreryTokens.Role.attention
-    NoticeTone.OK -> OrreryTokens.Role.ok
     NoticeTone.BAD -> OrreryTokens.Role.bad
     NoticeTone.NONE -> OrreryTokens.Line.firm
 }
@@ -247,13 +241,11 @@ private fun railColourOf(tone: NoticeTone): Color = when (tone) {
 private fun leadColourOf(tone: NoticeTone): Color = if (tone == NoticeTone.NONE) OrreryTokens.Ink.two else railColourOf(tone)
 
 /**
- * A notice's lead: an epic's mark, a state's glyph, each in its own colours, or an icon in [iconColour], named for the
- * reader as a notice.
+ * A notice's lead: a state's glyph in its own colours, or an icon in [iconColour], named for the reader as a notice.
  */
 @Composable
-internal fun NoticeLeadMark(lead: NoticeLead, epicId: String, iconColour: Color = OrreryTokens.Ink.two) {
+internal fun NoticeLeadMark(lead: NoticeLead, iconColour: Color = OrreryTokens.Ink.two) {
     when (lead) {
-        is NoticeLead.Mark -> EpicMark(epicId, lead.mark, OrreryTokens.Size.gauge)
         is NoticeLead.State -> StateGlyph(lead.state, Modifier.padding(top = OrreryTokens.Space.four))
         is NoticeLead.Icon -> GlyphIcon(
             lead.glyph,
@@ -274,8 +266,7 @@ internal fun NoticeLeadMark(lead: NoticeLead, epicId: String, iconColour: Color 
 internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
     val seen = HashMap<String, Int>()
     return rows.map { row ->
-        val parts = listOf(row.host, row.pane, row.session, row.epic, row.alert, row.account) +
-            listOf(row.design, row.designEpic, row.designContract, row.designQuestion, row.designStep)
+        val parts = listOf(row.host, row.pane, row.session, row.alert, row.account)
         val base = parts.joinToString("|") + "@${row.time}"
         val occurrence = seen.getOrDefault(base, 0)
         seen[base] = occurrence + 1

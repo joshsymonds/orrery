@@ -35,13 +35,11 @@ import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /**
- * A project's card: a head with the fold control, the folder, the name, the path with home as ~, and the card's host
+ * A directory's card: a head with the fold control, the folder, the name, the path with home as ~, and the card's host
  * below the path, leaving the full line for the directory. Folded, the head also says how
- * many things wait on you (only when [waiting] is not zero) and how many conversations the project holds, and nothing
+ * many conversations wait on you (only when [waiting] is not zero) and how many the card holds, and nothing
  * else is drawn. Open, its conversations sit on the card's ground, with no line, then the ended line, which shows the
- * count of ended conversations and opens to them. Each conversation is drawn by [convo], with whether its fold is open
- * (its key is in [foldOpen]) and the press that folds it, which calls [onConvoFold] with its key. A tap on the folder,
- * the name or the path calls [onOpenProject] with the project's key; the chevron only folds.
+ * count of ended conversations and opens to them. Each conversation is drawn by [convo].
  */
 @Composable
 internal fun ProjectCard(
@@ -51,11 +49,8 @@ internal fun ProjectCard(
     endedOpen: Boolean,
     onFold: () -> Unit,
     onEnded: () -> Unit,
-    foldOpen: Set<String>,
-    onConvoFold: (String) -> Unit,
-    convo: @Composable (Convo, Boolean, () -> Unit) -> Unit,
+    convo: @Composable (Convo) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenProject: (String) -> Unit = {},
     endedMoving: Boolean = false,
     nowSeconds: Long = 0L,
 ) {
@@ -66,16 +61,16 @@ internal fun ProjectCard(
             .clip(RoundedCornerShape(OrreryTokens.Radius.three))
             .background(OrreryTokens.Surface.well),
     ) {
-        ProjectHead(project, folded, waiting, onFold, onOpenProject, nowSeconds)
+        ProjectHead(project, folded, waiting, onFold, nowSeconds)
         if (!folded) {
-            ProjectConversations(project, endedOpen, onEnded, foldOpen, onConvoFold, convo, endedMoving)
+            ProjectConversations(project, endedOpen, onEnded, convo, endedMoving)
         }
     }
 }
 
 /**
- * A project's name as the inbox's project head draws it, in the place colour; a conversation's title row draws its
- * project in it too.
+ * A directory's name as its inbox card's head draws it, in the place colour; a conversation's title row draws its
+ * directory in it too.
  */
 val ProjectNameStyle: TextStyle = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold)
 
@@ -85,7 +80,6 @@ private fun ProjectHead(
     folded: Boolean,
     waiting: Int,
     onFold: () -> Unit,
-    onOpenProject: (String) -> Unit,
     nowSeconds: Long,
 ) {
     Row(
@@ -115,8 +109,7 @@ private fun ProjectHead(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("project-open:${project.key}")
-                    .clickable(role = Role.Button) { onOpenProject(project.key) },
+                    .testTag("project-head:${project.key}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
             ) {
@@ -177,9 +170,7 @@ private fun ProjectConversations(
     project: Project,
     endedOpen: Boolean,
     onEnded: () -> Unit,
-    foldOpen: Set<String>,
-    onConvoFold: (String) -> Unit,
-    convo: @Composable (Convo, Boolean, () -> Unit) -> Unit,
+    convo: @Composable (Convo) -> Unit,
     endedMoving: Boolean,
 ) {
     Column(
@@ -192,13 +183,13 @@ private fun ProjectConversations(
             ),
     ) {
         for (c in project.convos) {
-            convo(c, c.key in foldOpen) { onConvoFold(c.key) }
+            convo(c)
         }
         if (project.ended.isNotEmpty()) {
             EndedLine(project, endedOpen, onEnded, endedMoving)
             if (endedOpen) {
                 for (c in project.ended) {
-                    convo(c, c.key in foldOpen) { onConvoFold(c.key) }
+                    convo(c)
                 }
             }
         }
@@ -227,9 +218,9 @@ private fun EndedLine(project: Project, endedOpen: Boolean, onEnded: () -> Unit,
     }
 }
 
-/** A project's conversations as the card counts them: each row once, and no own row of a thing, which is not a conversation. */
+/** A card's conversations, each row once. */
 private fun conversationCount(project: Project): Int =
-    (project.convos + project.ended).filter { it.pane != null }.distinctBy { it.key }.size
+    (project.convos + project.ended).distinctBy { it.key }.size
 
 /** The two chips under the head: what waits on you, and what is new. Each is drawn only when its count is not zero. */
 @Composable
@@ -325,7 +316,7 @@ private fun Chevron(open: Boolean, color: Color) {
     }
 }
 
-/** The folder glyph a project's name is set against. */
+/** The folder glyph a card's name is set against. */
 @Composable
 private fun Folder(color: Color) {
     Canvas(Modifier.size(OrreryTokens.Size.icon)) {
