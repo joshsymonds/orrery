@@ -81,6 +81,14 @@ type ClientMessage struct {
 	Told          int64
 }
 
+type ClosureVerdict struct {
+	SessionID string
+	Changed   int64
+	Closed    int64
+	Why       string
+	At        int64
+}
+
 type ConversationAck struct {
 	Device       string
 	Conversation string

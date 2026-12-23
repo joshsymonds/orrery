@@ -352,6 +352,15 @@ func (s *Store) StepTurn(ctx context.Context, id string) (StepTurnEnd, bool, err
 	}, true, nil
 }
 
+// Steps returns every step row, ordered by start time then id.
+func (s *Store) Steps(ctx context.Context) ([]StepRow, error) {
+	rows, err := sqlcgen.New(s.read).ListSteps(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list steps: %w", err)
+	}
+	return toStepRows(rows)
+}
+
 // OpenSteps returns every step row with no end, ordered by id.
 func (s *Store) OpenSteps(ctx context.Context) ([]StepRow, error) {
 	rows, err := sqlcgen.New(s.read).ListOpenSteps(ctx)

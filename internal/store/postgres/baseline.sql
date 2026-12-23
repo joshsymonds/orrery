@@ -149,6 +149,13 @@ CREATE TABLE archived_rows (
     unarchived_at BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (kind, id)
 );
+CREATE TABLE closure_verdicts (
+    session_id TEXT PRIMARY KEY,
+    changed BIGINT NOT NULL,
+    closed BIGINT NOT NULL,
+    why TEXT NOT NULL,
+    at BIGINT NOT NULL
+);
 CREATE TABLE caller_events (
     event TEXT NOT NULL,
     session TEXT NOT NULL,

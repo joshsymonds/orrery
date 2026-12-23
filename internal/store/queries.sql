@@ -73,6 +73,12 @@ WHERE sessions.id IN (SELECT value FROM json_array_elements_text(sqlc.arg(ids)::
 INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host, started, harness, model, effort)
 VALUES ($1, '', '', $2, $3, $4, $5, $6, $7, $8, $9, $10);
 
+-- name: NameUnhostedSessions :execrows
+UPDATE sessions SET host = sqlc.arg(host) WHERE host = '';
+
+-- name: RenameSessionHosts :execrows
+UPDATE sessions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
 -- name: GetEngineSession :one
 SELECT * FROM sessions WHERE id = $1 AND kind IN ('engine', 'step');
 
@@ -384,6 +390,12 @@ ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
     silent = excluded.silent, host = excluded.host, alert_id = excluded.alert_id;
 
+-- name: NameUnhostedPaneNotices :execrows
+UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
+
+-- name: RenamePendingNotices :execrows
+UPDATE pending_notices SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
 -- name: RaiseNoticeIDFloor :exec
 UPDATE pending_notice_ids SET high = GREATEST(high, sqlc.arg(id)) WHERE id = 1;
 
@@ -395,6 +407,12 @@ SELECT * FROM pending_notices ORDER BY id;
 
 -- name: GetNoticeIDFloor :one
 SELECT high FROM pending_notice_ids WHERE id = 1;
+
+-- name: NameUnhostedPaneHistory :execrows
+UPDATE notice_history SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
+
+-- name: RenameNoticeHistory :execrows
+UPDATE notice_history SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
 
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = $1, title = $2, body = $3, block = $4, block_ref = $5, time = $6
@@ -477,6 +495,23 @@ DELETE FROM put_off_questions WHERE kind = $1 AND host = $2 AND session_id = $3 
 -- name: ListPutOffQuestions :many
 SELECT * FROM put_off_questions ORDER BY kind, host, session_id, question;
 
+-- name: DeleteUnhostedPaneDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE kind = 'pane' AND host = ''
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.kind = 'pane' AND named.host = sqlc.arg(host)
+        AND named.session_id = put_off_questions.session_id AND named.question = put_off_questions.question);
+
+-- name: NameUnhostedPanePutOffs :execrows
+UPDATE put_off_questions SET host = sqlc.arg(host) WHERE kind = 'pane' AND host = '';
+
+-- name: DeleteRenamedDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE put_off_questions.host = sqlc.arg(from_host)
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.host = sqlc.arg(to_host)
+        AND named.kind = put_off_questions.kind AND named.session_id = put_off_questions.session_id
+        AND named.question = put_off_questions.question);
+
+-- name: RenamePutOffs :execrows
+UPDATE put_off_questions SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
 -- name: InsertPaneSend :exec
 INSERT INTO pane_sends (host, pane, text, client, at) VALUES ($1, $2, $3, $4, $5);
 
@@ -487,6 +522,22 @@ INSERT INTO pane_sends (host, pane, text, client, at, message) VALUES ($1, $2, $
 SELECT * FROM pane_sends WHERE host = sqlc.arg(host) AND pane = sqlc.arg(pane)
     AND at >= sqlc.arg(from_at) AND at <= sqlc.arg(to_at)
 ORDER BY at, id;
+
+-- name: NameUnhostedPaneSends :execrows
+UPDATE pane_sends SET host = sqlc.arg(host) WHERE host = '';
+
+-- name: RenamePaneSendHosts :execrows
+UPDATE pane_sends SET host = sqlc.arg(to_host) WHERE host = sqlc.arg(from_host);
+
+-- name: UpsertClosureVerdict :exec
+INSERT INTO closure_verdicts (session_id, changed, closed, why, at) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT(session_id) DO UPDATE SET changed = excluded.changed, closed = excluded.closed, why = excluded.why, at = excluded.at;
+
+-- name: ListClosureVerdicts :many
+SELECT * FROM closure_verdicts ORDER BY session_id;
+
+-- name: GetClosureEngineSession :one
+SELECT state, changed FROM sessions WHERE id = $1 AND kind = 'engine';
 
 -- name: InsertCronJob :execrows
 INSERT INTO cron_jobs (job_id, session, tool_use_id, cron, prompt, recurring, created_at, last_fire_at)

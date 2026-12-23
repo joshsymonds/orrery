@@ -736,6 +736,57 @@ func (q *Queries) ListOpenPendingWork(ctx context.Context, session string) ([]Pe
 	return items, nil
 }
 
+const listOpenStepListings = `-- name: ListOpenStepListings :many
+SELECT id, agent, workspace, revision, worktree, read_only, started, checks, status, end_value, reason, ended, purpose, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host, harness, model FROM step_session_listings WHERE end_value = '' ORDER BY started, id
+`
+
+func (q *Queries) ListOpenStepListings(ctx context.Context) ([]StepSessionListing, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenStepListings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StepSessionListing
+	for rows.Next() {
+		var i StepSessionListing
+		if err := rows.Scan(
+			&i.ID,
+			&i.Agent,
+			&i.Workspace,
+			&i.Revision,
+			&i.Worktree,
+			&i.ReadOnly,
+			&i.Started,
+			&i.Checks,
+			&i.Status,
+			&i.EndValue,
+			&i.Reason,
+			&i.Ended,
+			&i.Purpose,
+			&i.LoopLimited,
+			&i.LoopLimitKind,
+			&i.LoopLimitResets,
+			&i.LoopStage,
+			&i.LoopStageFrom,
+			&i.Caller,
+			&i.Summary,
+			&i.Host,
+			&i.Harness,
+			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenSteps = `-- name: ListOpenSteps :many
 SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details WHERE end_value = '' ORDER BY id
 `
@@ -968,6 +1019,57 @@ func (q *Queries) ListSessionUsesOfClaudeSessions(ctx context.Context, usageKeys
 	return items, nil
 }
 
+const listStepListings = `-- name: ListStepListings :many
+SELECT id, agent, workspace, revision, worktree, read_only, started, checks, status, end_value, reason, ended, purpose, loop_limited, loop_limit_kind, loop_limit_resets, loop_stage, loop_stage_from, caller, summary, host, harness, model FROM step_session_listings ORDER BY started, id
+`
+
+func (q *Queries) ListStepListings(ctx context.Context) ([]StepSessionListing, error) {
+	rows, err := q.db.QueryContext(ctx, listStepListings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StepSessionListing
+	for rows.Next() {
+		var i StepSessionListing
+		if err := rows.Scan(
+			&i.ID,
+			&i.Agent,
+			&i.Workspace,
+			&i.Revision,
+			&i.Worktree,
+			&i.ReadOnly,
+			&i.Started,
+			&i.Checks,
+			&i.Status,
+			&i.EndValue,
+			&i.Reason,
+			&i.Ended,
+			&i.Purpose,
+			&i.LoopLimited,
+			&i.LoopLimitKind,
+			&i.LoopLimitResets,
+			&i.LoopStage,
+			&i.LoopStageFrom,
+			&i.Caller,
+			&i.Summary,
+			&i.Host,
+			&i.Harness,
+			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStepWorkspaces = `-- name: ListStepWorkspaces :many
 SELECT worktree, workspace FROM steps WHERE worktree <> '' ORDER BY id
 `
@@ -987,6 +1089,73 @@ func (q *Queries) ListStepWorkspaces(ctx context.Context) ([]ListStepWorkspacesR
 	for rows.Next() {
 		var i ListStepWorkspacesRow
 		if err := rows.Scan(&i.Worktree, &i.Workspace); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSteps = `-- name: ListSteps :many
+SELECT id, agent, prompt, output_schema, workspace, revision, worktree, done_value, read_only, owned, started, checks, result, status, end_value, reason, ended, loop_round, loop_owner_nudge, loop_held, loop_seq, loop_limited, loop_limit_kind, loop_limit_resets, checkout_head, checkout_hash, loop_stage, loop_stage_from, agents, caller, host, purpose, loop_failures, fault, role, prompt_bytes, prompt_sections, harness, model FROM step_details ORDER BY started, id
+`
+
+func (q *Queries) ListSteps(ctx context.Context) ([]StepDetail, error) {
+	rows, err := q.db.QueryContext(ctx, listSteps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StepDetail
+	for rows.Next() {
+		var i StepDetail
+		if err := rows.Scan(
+			&i.ID,
+			&i.Agent,
+			&i.Prompt,
+			&i.OutputSchema,
+			&i.Workspace,
+			&i.Revision,
+			&i.Worktree,
+			&i.DoneValue,
+			&i.ReadOnly,
+			&i.Owned,
+			&i.Started,
+			&i.Checks,
+			&i.Result,
+			&i.Status,
+			&i.EndValue,
+			&i.Reason,
+			&i.Ended,
+			&i.LoopRound,
+			&i.LoopOwnerNudge,
+			&i.LoopHeld,
+			&i.LoopSeq,
+			&i.LoopLimited,
+			&i.LoopLimitKind,
+			&i.LoopLimitResets,
+			&i.CheckoutHead,
+			&i.CheckoutHash,
+			&i.LoopStage,
+			&i.LoopStageFrom,
+			&i.Agents,
+			&i.Caller,
+			&i.Host,
+			&i.Purpose,
+			&i.LoopFailures,
+			&i.Fault,
+			&i.Role,
+			&i.PromptBytes,
+			&i.PromptSections,
+			&i.Harness,
+			&i.Model,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1084,6 +1253,23 @@ type RearmProbeDueResumeParams struct {
 
 func (q *Queries) RearmProbeDueResume(ctx context.Context, arg RearmProbeDueResumeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, rearmProbeDueResume, arg.Since, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const renameStepHosts = `-- name: RenameStepHosts :execrows
+UPDATE steps SET host = $1 WHERE host = $2
+`
+
+type RenameStepHostsParams struct {
+	ToHost   string
+	FromHost string
+}
+
+func (q *Queries) RenameStepHosts(ctx context.Context, arg RenameStepHostsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameStepHosts, arg.ToHost, arg.FromHost)
 	if err != nil {
 		return 0, err
 	}
