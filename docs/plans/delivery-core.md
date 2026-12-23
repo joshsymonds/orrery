@@ -258,6 +258,7 @@ The third review traced what happens after the first corrective checkout. A ruli
 | `aeedd4f83` | Intervention fix and shared recovery cases | 29 passed, 574 checks, 18 additional scenarios |
 | `b2401590f` | Corrective work after rulings and retries | 10 passed, 205 checks |
 | `2b85f6128` | Reopens, refusal, restart, moved targets and fleet | 15 passed, 320 checks |
+| `222caabc6` | Stopped-release recovery, upstream pairing, dependency moves and private publication | 16 passed, 346 checks |
 
 The 77 distinct scenarios include refusals. For example, `blueprint-return` required two Engineer sessions, two independent reviews and the Director, one rejected commit and one private publication. `delivery-existing` used no writer. `delivery-paired-delegated` checked the example and two contributions. `delivery-mixed-zero` kept all twelve verifier starts required by the earlier policy.
 
@@ -287,9 +288,23 @@ A start here uses the Journey runner's attempt count, as in the earlier comparis
 
 The mixed policy still requires its thirteen verifier starts. The earlier branch had already reduced 18 starts to 15. This work kept 15, all 38 discoveries and 21 Go invocations. Delegation paid for one more Go invocation than its earlier nine, the actual failing example before distribution. The comparison policy and the mixed policy authorize different assessment points. Their difference cannot establish a saving for equivalent work.
 
+The eighth review confirmed the fix in `e572d1766` and asked what happens when sibling work lands. In `TestCommissionResumingOnSibling` the checkout moved to a dependency but the comparison stayed on the old revision. In `TestReopenedCommissionKeepsMeasurement` an unrelated candidate disrupted a retry. At `222caabc6` the explicit dependency move takes the task comparison with it and requires new receipts. A retry keeps the original checkout and comparison. The final independent review read the assembled tree at `5657aec9f` and cleared it for private use.
+
+**Remaining limits.** These sibling cases concern a Change with additional tasks introduced by planning. Delegating contributions under one Engineer does not create those tasks. A dependency's integrated tip can contain the Engineer's own earlier work. A fresh task measurement there cannot prove when that behavior first appeared. The earlier observations remain in the ledger, and a reviewer can require a new comparison on the Change base. If a sibling lands without an explicit wait, ownership checks can encounter its files or a redundant handoff can reach review. A context request and an explicit wait can reestablish the task boundary. Neither case waives independent acceptance. The dependency transition has a focused test. A combined real Git rehearsal of a reopened commission, a sibling and concurrent `take_main` remains open. A scratch assignment reopened across a merge recorded without the previous origin may need a fresh `send_back` to establish a pair.
+
+**Recommendation.** Use the reviewed branch privately. Before a live activation, exercise the planned sibling cases above and verify transport between physical members. Keep the existing project policy, holds and release authority. Decide policy activation and live cutover separately.
+
+#### Assembled verification
+
+The final 16 Journeys ran against `222caabc6`. Merge `5657aec9f` has the identical Git tree. All 346 assertions passed, including private publication, retained rejection, a moved target, conflict recovery, measurement attribution, delegated test-first work and interruption after a publication effect. Across the five runs the 77 distinct scenarios produced 129 reports and 2,508 passing assertions. The last selection exercises the changes since the preceding run. The new `take_main` orderings also have focused database and Git controls. They were not individual end-to-end Journeys.
+
+Preflight passed against `ccacd8671`. The merged gate passed on Vermissian with `TMPDIR=/var/tmp just check-changed ccacd8671` in the development shell. It took 702 seconds, including 70 race-tested packages, 49 PostgreSQL checks and the required private delivery unit families. The first gate attempt to reach that last group ran into a hard link across the separate `/var/tmp` and `/tmp` mounts. Selecting one temporary filesystem fixed setup. No time limit, budget or check changed.
+
+Five packages used more than twice their advisory CPU baseline. `cmd/orreryd` used 1,014 CPU seconds against 49, `cmd/orrery` used 82 against 15, and the Journey packages `project`, `released` and `suite` each used 21 against 8, 9 and 7 respectively. Those comparisons include child processes. They do not isolate the cost of this change.
+
 #### Reproduce the private proof
 
-Run in the development environment on Vermissian. Each run uses its own output directory. The first selection crossed the new ownership, attribution and release boundaries. The second exercised the later intervention fix, including the shared work executor, refusal and recovery under older policy, a moved target, delivery and member loss. Every selected world must appear exactly once with a passing verdict and nonempty checks. The scripted peers demonstrate controller behavior. They do not measure live model quality, API calls or comparative cost.
+Run in the development environment on Vermissian. Each run uses its own output directory. The first selection crossed the new ownership, attribution and release boundaries. The second exercised the later intervention fix, including the shared work executor, refusal and recovery under older policy, a moved target, delivery and member loss. The final three selections repeat the relevant private flows after review corrections. Every selected world must appear exactly once with a passing verdict and nonempty checks. The scripted peers demonstrate controller behavior. They do not measure live model quality, API calls or comparative cost.
 
 ```sh
 prove_delivery() {
@@ -307,4 +322,5 @@ prove_delivery 3 'delivery-comparison.*|delivery-mixed.*|delivery-paired-delegat
 prove_delivery 2 'repair-(blocked|review|combined|fanout)|delivery-(upstream.*|destination|queued|citations|sibling-conflict)|witness-(split|pause|correction)|fleet-(holder-loss|partition|stopped-node)|blueprint-return|delivery-comparison-multiple|delivery-(proposal|existing|corrected|paired-delegated|comparison-corrected-moved|comparison-pinned|mixed-zero)|blueprint-correction|ordinary-move' 29
 prove_delivery 2 'blueprint-(engineer|return|correction)|delivery-(comparison-corrected-moved|paired-delegated|mixed-zero|comparison-multiple|corrected)|repair-(blocked|review)' 10
 prove_delivery 2 'blueprint-(engineer|return|correction)|delivery-(comparison-corrected-moved|paired-delegated|mixed-zero|comparison-multiple|corrected)|repair-(blocked|review)|ordinary-restart|delivery-upstream-conflict-restart|fleet-join|delivery-policy-retry|delivery-stalled-retry' 15
+prove_delivery 2 'blueprint-(engineer|return)|delivery-(comparison-corrected-moved|paired-delegated|comparison-multiple|upstream-conflict-restart|corrected|correction-regression|mixed|existing|interruption-effect|stalled-retry|paired-repair)|repair-(blocked|review)|ordinary-move' 16
 ```
