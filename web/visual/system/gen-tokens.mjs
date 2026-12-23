@@ -2,9 +2,8 @@
 //   node gen-tokens.mjs                 write all four
 //   node gen-tokens.mjs --check         exit 1, naming each output that differs or is missing
 //   node gen-tokens.mjs --root <dir>    read <dir>/web/visual/system/tokens.json; write or check the four under <dir>
-// The four: tokens.css beside this file, which every wireframe stylesheet reads (lint-css.mjs holds them to the
-// variables it defines); web/src/tokens.css, the same variables for the web app; web/src/tokens/rules.ts; and the
-// Android OrreryTokens.kt.
+// The four: tokens.css beside this file; web/src/tokens.css, the same variables for the web app;
+// web/src/tokens/rules.ts; and the Android OrreryTokens.kt.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,18 +68,10 @@ function cssText(head) {
   };
   tinted('role', 'role: what a colour means. -fill and -line are its tint and the tint\'s outline.');
   tinted('series', 'series: tells things apart from each other and means nothing else');
-  // A state, a tone, a level and a group are drawn solid: a glyph, a rail, a cell, a bar. Only a role is ever a tint.
-  for (const [name, title] of [['state', 'state: a session or a step'], ['tone', 'tone: a task\'s cell on an epic'], ['level', 'level: a quantity (a host stat, the context)'], ['prose', 'prose: Markdown in a reply'], ['syntax', 'syntax: code in a code block'], ['group', 'group: an account group\'s colour']]) {
+  // A state, a level and a group are drawn solid: a glyph, a rail, a bar. Only a role is ever a tint.
+  for (const [name, title] of [['state', 'state: a session or a step'], ['level', 'level: a quantity (a host stat, the context)'], ['prose', 'prose: Markdown in a reply'], ['syntax', 'syntax: code in a code block'], ['group', 'group: an account group\'s colour']]) {
     group(title);
     for (const [key, value] of Object.entries(tokens[name])) put(`${name}-${key}`, cssRef(value));
-  }
-
-  // The blueprint's inks: a colour is its variable, and the rule is its colour at its alpha, as rgba.
-  // Its six pigments are in start order.
-  group('blueprint: the drafting sheet. Its inks, then its six pigments in start order.');
-  for (const [key, value] of Object.entries(tokens.blueprint)) {
-    if (key === 'pigment') value.forEach((hex, i) => put(`blueprint-pigment-${i + 1}`, hex));
-    else put(`blueprint-${key}`, typeof value === 'string' ? cssRef(value) : `rgba(${channels(resolve(value.colour)).join(', ')}, ${resolve(value.alpha)})`);
   }
 
   group('type: one font shorthand per level, and the label\'s tracking');
@@ -216,13 +207,6 @@ function kotlinText() {
     ...Object.entries(l).filter(([f]) => f !== 'ms').map(([f, v]) => `val ${name(k)}${cap(f)}: Float = ${float(v)}`),
   ]);
 
-  // The blueprint: each ink a Color, its rule the colour at its alpha, and its pigments a List in start order.
-  const blueprint = block('object Blueprint', Object.entries(tokens.blueprint).map(([k, v]) => {
-    if (k === 'pigment') return `val pigment: List<Color> = listOf(${v.map((hex) => colour(hex)).join(', ')})`;
-    if (typeof v === 'string') return `val ${name(k)}: Color = ${colour(v)}`;
-    return `val ${name(k)}: Color = ${colour(v.colour)}.copy(alpha = ${float(resolve(v.alpha))})`;
-  }));
-
   const top = block('object OrreryTokens', siblings([
     block('object Palette', colours(tokens.palette)),
     block('object Surface', colours(tokens.surface)),
@@ -230,13 +214,11 @@ function kotlinText() {
     block('object Ink', colours(tokens.ink)),
     block('object Role', tinted(tokens.role)),
     block('object State', colours(tokens.state)),
-    block('object Tone', colours(tokens.tone)),
     block('object Level', colours(tokens.level)),
     block('object Series', tinted(tokens.series)),
     block('object Prose', colours(tokens.prose)),
     block('object Syntax', colours(tokens.syntax)),
     block('object Group', colours(tokens.group)),
-    blueprint,
     block('object Rule', [
       note(`rule.series: ${tokens.rule.series.note}`),
       note(`rule.level: ${tokens.rule.level.note}`),
@@ -291,16 +273,10 @@ function kotlinText() {
   ].join('\n');
 }
 
-// rules.ts: the rule's context and the blueprint's inks as plain values, typed as const. The notes of the series and the
-// level say what the colours mean, so they are written beside it.
+// rules.ts: the rule's context as plain values, typed as const. The notes of the series and the level say what the
+// colours mean, so they are written beside it.
 function rulesText() {
   const c = tokens.rule.context;
-  // The blueprint's inks as plain values: its rule is its colour and alpha, and its pigment the six in start order.
-  const blueprint = Object.entries(tokens.blueprint).map(([k, v]) => {
-    if (k === 'pigment') return `  pigment: [${v.map((hex) => JSON.stringify(resolve(hex))).join(', ')}],`;
-    if (typeof v === 'string') return `  ${k}: ${JSON.stringify(resolve(v))},`;
-    return `  ${k}: { colour: ${JSON.stringify(resolve(v.colour))}, alpha: ${resolve(v.alpha)} },`;
-  });
   return [
     `// ${NOTE}`,
     `// rule.series: ${tokens.rule.series.note}`,
@@ -310,11 +286,6 @@ function rulesText() {
     `  limits: [${c.limits.join(', ')}],`,
     `  blocks: ${c.blocks},`,
     `  percentPerBlock: ${c.percentPerBlock},`,
-    '} as const;',
-    '',
-    '// blueprint: the drafting sheet\'s inks, and its six pigments in start order.',
-    'export const blueprint = {',
-    ...blueprint,
     '} as const;',
     '',
   ].join('\n');

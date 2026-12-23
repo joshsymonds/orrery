@@ -7,7 +7,6 @@ import {chromium} from "playwright-core";
 import type {Capture,Scenario} from "./api";
 import {app,compositor,input,ipc,until,windows} from "./compositor";
 import {report} from "./report";
-import {study} from "./study";
 import {readFileSync,writeFileSync} from "node:fs";
 
 const assertions=[
@@ -92,8 +91,6 @@ async function access(c:Capture){
   const denied=await call("Sessions/List");
   const forbidden=await page.request.get(s.origin,{headers:{"Tailscale-User-Login":"other@example.invalid"}});
   c.assert(assertions[1],denied.status()===401 && (await denied.json()).code==="unauthenticated" && forbidden.status()===403);
-  const reference=await study(page,"color");
-  c.trace("comparison",{bytes:reference.length});
   await page.close();
 }
 

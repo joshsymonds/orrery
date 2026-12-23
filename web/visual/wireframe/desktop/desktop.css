@@ -1,6 +1,4 @@
-@font-face{font-family:Inter;src:url('../round11/alchemy/fonts/inter.woff');font-weight:100 900}
-@font-face{font-family:Maple;src:url('../round11/alchemy/fonts/MapleMonoNF-Regular.woff2')}
-:root{color-scheme:dark;--gold:#e7c17d;--text:#e3e3ef;--dim:#abaec5;--muted:#9396ad;--peach:#ffb888;--blue:#9ec7fc;--line:#bec9ff21;--alpha:.80;--panel:#141524;--mono:Maple,monospace;font:14px/1.46 Inter,sans-serif;color:var(--text);background:#191925}
+:root{color-scheme:dark;--gold:#e7c17d;--text:#e3e3ef;--dim:#abaec5;--muted:#9396ad;--peach:#ffb888;--blue:#9ec7fc;--line:#bec9ff21;--alpha:.80;--panel:#141524;--mono:"Maple Mono",monospace;font:14px/1.46 Inter,sans-serif;color:var(--text);background:#191925}
 *{box-sizing:border-box}
 body{margin:0;background:linear-gradient(#0c092329,#0c092334),url(wallpaper.jpg) center/cover fixed,linear-gradient(130deg,#422b7a,#271643 35%,#89416b);height:100dvh;display:flex;flex-direction:column;align-items:center}
 button,input,textarea{font:inherit;color:inherit;background:transparent;border:0;margin:0}
@@ -45,10 +43,8 @@ h1,h2,h3,p{margin:0}
 .badge{color:var(--blue);display:grid;place-items:center;flex-shrink:0}
 .badge svg{width:19px;height:19px}
 .badge.inbox{color:#d3bbff}
-.badge.field,.badge[data-team=savecraft]{color:#91dacd}
-.badge.design{color:var(--gold)}
+.badge[data-team=savecraft]{color:#91dacd}
 .badge[data-team=commonframe]{color:#e2a1b5}
-.badge.work svg,.badge.conversation svg{width:21px;height:21px}
 .tab [data-act=close]{opacity:0;width:22px;height:22px;margin:0 6px 0 1px;padding:3px;color:var(--dim)}
 .tab [data-act=close] svg{width:15px;height:15px}
 .tab:is(:hover,:focus-within,.selected) [data-act=close]{opacity:1}
@@ -62,7 +58,6 @@ h1,h2,h3,p{margin:0}
 .tack svg{width:11px;height:11px}
 .pinned .dot{bottom:6px;right:4px}
 .views,.view,.reader{min-height:0;flex:1;display:flex;width:100%;overflow:hidden}
-iframe{border:0;display:block;width:100%;height:100%;flex:none}
 .reader aside{flex:0 0 clamp(292px,25cqw,365px);background:#0c0e1f82;border-right:1px solid var(--line);padding:0 12px 20px;overflow:auto;scrollbar-width:thin}
 .mast{height:65px;display:flex;align-items:center;gap:10px;padding:0 7px;font-weight:650;font-size:17px}
 .mast>svg,.by svg,.brand svg{width:24px;height:24px;color:#c6adfd}
@@ -100,8 +95,8 @@ h1{font-size:21px;letter-spacing:-.6px;line-height:1.3;font-weight:640}
 .self{width:18px;height:18px;background:#7dbaff27;border:1px solid #a1bfef66;font:11px/16px var(--mono);border-radius:50%;text-align:center}
 .You .by{color:#aed2ff}
 .msg p{padding-left:26px}
-.evidence{display:flex;gap:9px;align-items:center;font:12px var(--mono);color:#94d9c0;margin:-6px 0 20px 26px}
-.evidence svg{width:14px}
+.check{display:flex;gap:9px;align-items:center;font:12px var(--mono);color:#94d9c0;margin:-6px 0 20px 26px}
+.check svg{width:14px}
 .dock{padding:10px 0 23px}
 .compose{background:rgb(31 33 52 / 82%);border:1px solid #8588aa6b;border-radius:13px;padding:13px 15px 9px}
 .compose:focus-within{border-color:#b9a0e5}
@@ -155,7 +150,7 @@ h2{font-size:18px;font-weight:610;letter-spacing:-.35px}
 .confirm button{padding-inline:14px}
 .confirm button:last-child{color:#201833;background:#cdb2fb}
 
-/* A personal color is separate from the active underline, attention dot and Magnum seal. */
+/* A personal color is separate from the active underline and attention dot. */
 .tab.tinted,.picker section button.tinted{background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .tab.tinted:before,.picker section button.tinted:before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:3px;background:var(--accent);border-radius:3px}
 .tab.tinted:hover,.tab.tinted.selected{background:color-mix(in srgb,var(--accent) 24%,transparent)}
@@ -163,20 +158,9 @@ h2{font-size:18px;font-weight:610;letter-spacing:-.35px}
 .context{width:260px}
 .colors{padding:6px 9px 13px;border-bottom:1px solid var(--line);margin-bottom:5px}
 .colors small{font-size:12px;color:#c4c8de}
-.colors div,.surfaces #popup div{display:flex;align-items:center;justify-content:space-between}
+.colors div{display:flex;align-items:center;justify-content:space-between}
 .colors div{margin-top:9px}
 .colors button{background:var(--swatch);width:22px;height:22px;border-radius:50%;padding:0;justify-content:center;box-shadow:inset 0 0 0 1px #cccff05e}
 .colors button:hover,.colors button[aria-pressed=true]{outline:1.5px solid white;outline-offset:2px}
 .colors button:not(:first-child) svg{color:#141524}
-.bar [data-act=backdrop]{font-size:12px;color:#dbccff;background:#ab91ed1a;padding-inline:10px}
-.surfaces{width:305px;padding:11px 16px 14px}
-.surfaces button{width:auto}
-.surfaces [data-act=dismiss]{padding:6px}
-.surfaces b{font-size:12px;font-weight:500;color:#c5c8df}
-.surfaces section{margin:10px 0 15px}
-.surfaces section div{margin-top:6px;border:1px solid #414258;background:#0e101d;border-radius:8px;padding:3px}
-.surfaces section button{justify-content:center;flex:1;font-size:13px;color:#bfc2d8;padding:8px}
-.surfaces [aria-pressed=true]{background:#433858;color:#f4eaff}
-.surfaces p{font-size:12px;color:#b4b7d1;line-height:1.5}
 .convo h1{overflow-wrap:anywhere}
-@container(max-width:1000px){.bar [data-act=backdrop] span{display:none}}
