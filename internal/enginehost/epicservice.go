@@ -1594,7 +1594,7 @@ func epicNodeMessage(flow store.EpicFlow, run store.NodeRun) (*v1.EpicNode, erro
 		Round: run.Round, LoopRound: run.LoopRound, Attempt: run.Attempt, Output: run.Output, Revision: run.Revision,
 	}
 	switch run.Kind {
-	case kindPlan:
+	case kindPlan, store.EngineerRun:
 		message.Turns, message.Tasks = planRows(flow, run)
 	case kindBuild:
 		message.Tasks = []int64{run.Task}

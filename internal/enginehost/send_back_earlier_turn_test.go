@@ -38,3 +38,17 @@ func TestSendBackEarlierTurnPlanShowsTheReopenedTask(t *testing.T) {
 			message.Tasks)
 	}
 }
+
+// A commission has a ledger entry from acceptance even though no turn or build child created it.
+func TestEngineerShowsAssignedWork(t *testing.T) {
+	t.Parallel()
+	run := store.NodeRun{Path: "work", Kind: store.EngineerRun, State: store.NodeRunning}
+	flow := store.EpicFlow{
+		Epic: store.ChangeRow{Tasks: []store.ChangeTask{{Seq: 1, Status: "open"}}},
+		Runs: []store.NodeRun{run},
+	}
+	message, err := epicNodeMessage(flow, run)
+	if err != nil || !slices.Equal(message.GetTasks(), []int64{1}) || len(message.GetTurns()) != 0 {
+		t.Fatalf("commission lost its assignment or acquired a synthetic turn: %v, %v", message, err)
+	}
+}
