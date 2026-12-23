@@ -83,6 +83,7 @@ const (
 	SubjectKind_SUBJECT_KIND_CANDIDATE   SubjectKind = 4
 	SubjectKind_SUBJECT_KIND_RELEASE     SubjectKind = 5
 	SubjectKind_SUBJECT_KIND_BLUEPRINT   SubjectKind = 6
+	SubjectKind_SUBJECT_KIND_WAIT        SubjectKind = 7
 )
 
 // Enum value maps for SubjectKind.
@@ -95,6 +96,7 @@ var (
 		4: "SUBJECT_KIND_CANDIDATE",
 		5: "SUBJECT_KIND_RELEASE",
 		6: "SUBJECT_KIND_BLUEPRINT",
+		7: "SUBJECT_KIND_WAIT",
 	}
 	SubjectKind_value = map[string]int32{
 		"SUBJECT_KIND_UNSPECIFIED": 0,
@@ -104,6 +106,7 @@ var (
 		"SUBJECT_KIND_CANDIDATE":   4,
 		"SUBJECT_KIND_RELEASE":     5,
 		"SUBJECT_KIND_BLUEPRINT":   6,
+		"SUBJECT_KIND_WAIT":        7,
 	}
 )
 
@@ -4251,7 +4254,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x1cEXECUTION_INTENT_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17EXECUTION_INTENT_ACTIVE\x10\x01\x12\x1b\n" +
 	"\x17EXECUTION_INTENT_PAUSED\x10\x02\x12\x1e\n" +
-	"\x1aEXECUTION_INTENT_WITHDRAWN\x10\x03*\xcc\x01\n" +
+	"\x1aEXECUTION_INTENT_WITHDRAWN\x10\x03*\xe3\x01\n" +
 	"\vSubjectKind\x12\x1c\n" +
 	"\x18SUBJECT_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SUBJECT_KIND_DESIGN\x10\x01\x12\x17\n" +
@@ -4259,7 +4262,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x17SUBJECT_KIND_ASSIGNMENT\x10\x03\x12\x1a\n" +
 	"\x16SUBJECT_KIND_CANDIDATE\x10\x04\x12\x18\n" +
 	"\x14SUBJECT_KIND_RELEASE\x10\x05\x12\x1a\n" +
-	"\x16SUBJECT_KIND_BLUEPRINT\x10\x06*t\n" +
+	"\x16SUBJECT_KIND_BLUEPRINT\x10\x06\x12\x15\n" +
+	"\x11SUBJECT_KIND_WAIT\x10\a*t\n" +
 	"\x11AssignmentOutcome\x12\"\n" +
 	"\x1eASSIGNMENT_OUTCOME_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17ASSIGNMENT_OUTCOME_DONE\x10\x01\x12\x1e\n" +

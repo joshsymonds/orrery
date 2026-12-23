@@ -18,6 +18,15 @@ func (s *state) blockedEngineer(ch *v1.Change, i *v1.Invocation) {
 			return
 		}
 	}
+	for _, a := range s.Assignments {
+		if a.Change == ch.Commission.Id {
+			child := s.invocation(a.Execution)
+			if child != nil && child.CommissionVersion == i.CommissionVersion &&
+				child.Generation == i.Generation && (child.State == running || child.State == queued) {
+				return
+			}
+		}
+	}
 	if !slices.ContainsFunc(s.Waits, func(w *v1.Dependency) bool { return w.Recipient == i.Id }) {
 		if s.Execution == paused {
 			s.notify(owner, i.Id, "Engineer blocked")

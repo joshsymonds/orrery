@@ -68,8 +68,9 @@ func (c *Controller) Act(
 		if !s.permits(i, m) {
 			return stale("execution or generation is no longer current")
 		}
-		if s.Execution == paused && m.GetObserve() == nil && m.GetFinding() == nil && m.GetNote() == "" {
-			return stale("execution paused; report observations, findings or notes, or wait for resume")
+		if s.Execution == paused && m.GetObserve() == nil && m.GetFinding() == nil && m.GetNote() == "" &&
+			m.GetWait() == nil && m.GetSubmit() == nil {
+			return stale("execution paused; record evidence, submit retained work or wait for resume")
 		}
 		if err := c.act(ctx, s, i, m, out); err != nil {
 			return err

@@ -375,6 +375,13 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 	outstanding := make(map[v1.SubjectKind]map[string]bool)
 	outstanding[changeKind] = map[string]bool{}
 	outstanding[releaseKind] = map[string]bool{}
+	outstanding[waitKind] = map[string]bool{}
+	for _, w := range s.Waits {
+		i := s.invocation(w.Recipient)
+		if !w.Satisfied && i.Role == director && i.Generation == s.Generation {
+			outstanding[waitKind][w.Reason.Event] = true
+		}
+	}
 	for _, ch := range s.Changes {
 		if ch.Generation != s.Generation || omitted(m, ch.Commission.Id) {
 			outstanding[changeKind][ch.Commission.Id] = true
@@ -389,7 +396,7 @@ func (s *state) reconciled(m *v1.Fulfillment) error {
 		ids := outstanding[entry.Subject.GetKind()]
 		id := entry.Subject.GetId()
 		if !ids[id] || entry.Explanation == "" {
-			return invalid("explain the treatment of a Change or incomplete Release")
+			return invalid("explain the treatment of a Change, wait or incomplete Release")
 		}
 		delete(ids, id)
 	}
@@ -454,6 +461,9 @@ func (s *state) unresolved(m *v1.Fulfillment) error {
 	for _, w := range s.Waits {
 		i := s.invocation(w.Recipient)
 		if w.Satisfied || i.Generation != s.Generation || !s.responsible(i) {
+			continue
+		}
+		if i.Role == director { // validated by reconciled
 			continue
 		}
 		if i.Role == engineer && omitted(m, i.Subject.Id) {

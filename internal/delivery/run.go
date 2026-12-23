@@ -286,6 +286,11 @@ func (s *state) engineered(i *v1.Invocation) {
 	s.contribution(ch, i.Revision)
 	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
 		ch.Phase = "reviewing"
+		if s.assessmentBlocked(k) {
+			ch.Phase = blocked
+			s.direct(i.Id, "unresolved assessment", k.Revision)
+			return
+		}
 		if s.accepted(k) {
 			ch.Phase = accepted
 		}
@@ -300,6 +305,24 @@ func (s *state) engineered(i *v1.Invocation) {
 	r := s.enqueue(reviewer, "candidate", k.Revision, subject(candidateKind, k.Submission.Id))
 	r.Recipient = i.Id
 	s.Reviews = append(s.Reviews, &v1.Review{Candidate: k.Submission.Id, Generation: s.Generation, Execution: r.Id})
+}
+
+// A second ready return for the same Candidate cannot clear a failed
+// check or turn an inconclusive Review into acceptance.
+func (s *state) assessmentBlocked(k *v1.Candidate) bool {
+	for _, id := range k.Checks {
+		if id != k.RetryCheck && !slices.ContainsFunc(s.Observations, func(o *v1.Observation) bool {
+			return passedCheck(k, id, o)
+		}) {
+			return true
+		}
+	}
+	for _, r := range slices.Backward(s.Reviews) {
+		if r.Candidate == k.Submission.Id && r.Generation == k.Generation {
+			return r.Conclusion == v1.Conclusion_CONCLUSION_INCONCLUSIVE
+		}
+	}
+	return false
 }
 
 func (s *state) reviewed(i *v1.Invocation) {

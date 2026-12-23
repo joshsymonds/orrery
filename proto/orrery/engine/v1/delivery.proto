@@ -113,6 +113,7 @@ enum SubjectKind {
   SUBJECT_KIND_CANDIDATE = 4;
   SUBJECT_KIND_RELEASE = 5;
   SUBJECT_KIND_BLUEPRINT = 6;
+  SUBJECT_KIND_WAIT = 7;
 }
 
 message Subject {

@@ -55,7 +55,7 @@ func duty(role string) string {
 			"them. Establish what exists or is missing. Work test-first where that applies, and retain the failing " +
 			"example, control or measurement that shows it. Label a comparison made after the work retrospective. " +
 			"Commit here, demonstrate the commit, then submit the Candidate before you return ready. Inspect " +
-			"contributed work yourself."
+			"contributed work yourself. Return blocked to await an active Assignment. Its return wakes you."
 	case Implementer:
 		return "Complete this Assignment within its owned paths. Test what you write, keep the shared examples as " +
 			"strict as they are and commit usable work, even when it is partial. State doubts and gaps plainly."
@@ -107,9 +107,9 @@ func actions(role string, specialist bool) []string {
 			`{"capture":{"release":"id","destination":"authorized destination","argv":["authorized destination","arg"],"blueprints":["id"]}} ` +
 				`exercises what was published, records the result and returns its id.`,
 			correct,
-			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} reuses accepted work after amendment.`,
+			`{"retain":{"subject":{"kind":"SUBJECT_KIND_CANDIDATE","id":"id"},"explanation":"why unaffected"}} retains accepted work or a Change (SUBJECT_KIND_CHANGE) after amendment.`,
 			`{"fulfill":{"releases":["id"],"observations":["id"],"explanation":"why","limitations":"known gaps"}} ` +
-				`records Delivered. Use accounted for an omitted Change or partial Release (subject, explanation).`,
+				`records Delivered. Use accounted (subject, explanation) for an omitted Change, partial Release or obsolete Director wait (SUBJECT_KIND_WAIT, event ID).`,
 			`{"answer":{"event":"question-id","detail":"decision"}} answers a question.`,
 			observe,
 			finding,

@@ -33,6 +33,7 @@ const (
 	changeKind     = v1.SubjectKind_SUBJECT_KIND_CHANGE
 	assignmentKind = v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT
 	candidateKind  = v1.SubjectKind_SUBJECT_KIND_CANDIDATE
+	waitKind       = v1.SubjectKind_SUBJECT_KIND_WAIT
 	releaseKind    = v1.SubjectKind_SUBJECT_KIND_RELEASE
 )
 
@@ -389,11 +390,7 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	case *v1.ControlRequest_Execution:
 		return s.execution(a.Execution)
 	case *v1.ControlRequest_ReplaceEngineer:
-		ch := s.change(a.ReplaceEngineer)
-		if ch == nil || ch.Generation != s.Generation || s.Execution != active {
-			return stale("choose an active Change")
-		}
-		s.assign(ch, "replacement")
+		return c.replaceEngineer(ctx, s, a.ReplaceEngineer)
 	case *v1.ControlRequest_Signal:
 		return s.signal(a.Signal)
 	case *v1.ControlRequest_Retry:
@@ -403,6 +400,31 @@ func (c *Controller) control(ctx context.Context, s *state, m *v1.ControlRequest
 	default:
 		return invalid("select an owner action")
 	}
+}
+
+func (c *Controller) replaceEngineer(ctx context.Context, s *state, id string) error {
+	ch := s.change(id)
+	if ch == nil || ch.Generation != s.Generation || s.Execution != active {
+		return stale("choose an active Change")
+	}
+	// A live predecessor has not returned its revision yet. Adopt only
+	// a verified commit. Its scratch changes stay in its own checkout.
+	if e := s.invocation(ch.Engineer); e != nil && e.State == running && e.Workspace != "" {
+		rev, err := workspace.RetainCommitted(ctx, s.agreement().Repository, e.Workspace, e.Base, s.returnPaths(e))
+		if err == nil {
+			ch.Revision = rev.Commit
+		} else {
+			c.history(
+				s,
+				owner,
+				"",
+				"replacement retained prior base",
+				capture.Sanitize(err.Error()).Text,
+				e.Subject,
+			)
+		}
+	}
+	s.assign(ch, "replacement")
 	return nil
 }
 
@@ -429,7 +451,11 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 	default:
 		return invalid("select active, paused or withdrawn")
 	}
+	resuming := s.Execution == paused && intent == active
 	s.Execution = intent
+	if resuming {
+		s.resumeWaiters()
+	}
 	return nil
 }
 
@@ -533,4 +559,18 @@ func (c *Controller) stopWork(ctx context.Context, s *state, id string) error {
 		return stale("select a running execution or check")
 	}
 	return errors.Join(c.steps.Stop(ctx, id))
+}
+
+func (s *state) resumeWaiters() {
+	var answer *v1.Signal
+	for _, w := range s.Waits {
+		if w.Satisfied || w.Reason.Event != "resume" || w.Reason.Change != "" || w.Reason.QuestionId != "" {
+			continue
+		}
+		if answer == nil {
+			answer = &v1.Signal{Event: "resume", Detail: "Owner resumed execution"}
+			s.Signals = append(s.Signals, answer)
+		}
+		s.match(w, answer)
+	}
 }
