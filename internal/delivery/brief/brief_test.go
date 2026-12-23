@@ -421,6 +421,40 @@ func TestImplementerBriefIsBounded(t *testing.T) {
 	omits(t, text, "left", "wire", "Render lists as JSON", "transport", "Certain that replay", "Duplicate receipt")
 }
 
+// A retry checks out the commit its predecessor retained, so its brief names that commit as the base.
+func TestImplementerRetryNamesTheCheckedOutBase(t *testing.T) {
+	d := record()
+	d.Assignments[0].Brief.Base = "interface0002"
+	i := call("Implementer", "assignment", v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, "left")
+	i.Base = "interface0002"
+	contains(t, brief.Prompt(d, i), "\nBase: interface0002\n")
+
+	d.Invocations = append(d.Invocations, &v1.Invocation{
+		Id: "session-implementer-left", Role: "Implementer",
+		Subject: subject(v1.SubjectKind_SUBJECT_KIND_ASSIGNMENT, "left"),
+		Status:  "blocked", Summary: "Marker half written", Revision: "commit-left",
+	})
+	i.Cause, i.Base = "retry", "commit-left"
+	text := brief.Prompt(d, i)
+	contains(t, text, "\nBase: commit-left\n", "retained commit-left", "Marker half written")
+	omits(t, text, "Base: interface0002")
+}
+
+// A failing example is one way to establish the starting point. Preserved behavior has a control, an improvement a
+// measurement and existing work a retrospective comparison.
+func TestEngineerBriefAdmitsEachKindOfStartingPoint(t *testing.T) {
+	text := brief.Prompt(record(), call("Engineer", "commission", v1.SubjectKind_SUBJECT_KIND_CHANGE, "render"))
+	contains(t, text, "test-first where", "failing example, control or measurement", "retrospective")
+	omits(t, text, "and a failing example before you change it")
+}
+
+// The controller carries out changes_requested whether or not the Reviewer recorded a Finding.
+func TestReviewerBriefClaimsNoFindingRequirement(t *testing.T) {
+	text := brief.Prompt(record(), call("Reviewer", "candidate", v1.SubjectKind_SUBJECT_KIND_CANDIDATE, "fixed"))
+	contains(t, text, "Record defects", "changes_requested reports concrete defects", "inconclusive says")
+	omits(t, text, "needs a recorded finding")
+}
+
 func TestReviewerBriefKeepsAuthorsApart(t *testing.T) {
 	d := record()
 	i := call("Reviewer", "candidate", v1.SubjectKind_SUBJECT_KIND_CANDIDATE, "fixed")
