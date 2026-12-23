@@ -195,9 +195,9 @@ type peer struct {
 }
 
 // newPeer serves an MCP server built over steps and completes the handshake.
-func newPeer(t *testing.T, steps enginev1connect.StepsClient, opts ...Option) *peer {
+func newPeer(t *testing.T, steps enginev1connect.StepsClient) *peer {
 	t.Helper()
-	server, err := NewServer(steps, opts...)
+	server, err := NewServer(steps)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}

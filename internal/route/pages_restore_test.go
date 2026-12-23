@@ -2,7 +2,6 @@ package route_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -11,8 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/route"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-var errDeskBuild = errors.New("synthetic desk build failure")
 
 // raisedRowStored records a notice in testPane over a new store, then restarts: it returns the store reopened, holding
 // the raised row that notice left.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,8 +146,10 @@ func launchIn(ctx context.Context, cfg LaunchConfig, orrery, stateDir string, pr
 // with it the holder, running past a kill at that cap, so the holder records it in the exit record. The scope's
 // arguments are scopeFlags's.
 func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []string) {
-	argv := []string{"holder", "--session", cfg.Session, "--state-dir", stateDir, "--", cfg.Child.Path}
-	argv = append(argv, cfg.Child.Args...)
+	argv := slices.Concat(
+		[]string{"holder", "--session", cfg.Session, "--state-dir", stateDir, "--", cfg.Child.Path},
+		cfg.Child.Args,
+	)
 	if cfg.Scope == "" {
 		return orrery, argv
 	}

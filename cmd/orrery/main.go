@@ -185,6 +185,9 @@ func (e statusError) Error() string {
 // toolName is the name of the subcommand that runs one tool of the tool table.
 const toolName = "tool"
 
+// routesName is the name of the subcommand that imports a routes file as the route registry.
+const routesName = "routes"
+
 // globals holds the flags that come before the subcommand, and the clock the retries of the commands that take one wait
 // on, which run sets.
 type globals struct {
@@ -299,7 +302,7 @@ func dispatch(ctx context.Context, opts globals, rest []string, stdin *os.File, 
 		return runDesk(ctx, opts, args)
 	case "mcp":
 		return runMCP(ctx, opts, args, stdin, stdout, getenv)
-	case "routes", "gateway", "node", toolName:
+	case routesName, "gateway", "node", toolName:
 		return serviceCommand(ctx, opts, name, args, stdin, stdout, stderr, getenv)
 	case "holder":
 		return runHolder(ctx, args, stderr, getenv)
@@ -359,7 +362,7 @@ func isHelpFlag(arg string) bool {
 // argument is an id, a file or a flag, never free text.
 func takesVerb(name string) bool {
 	switch name {
-	case "session", "routes", "debug":
+	case "session", routesName, "debug":
 		return true
 	}
 	return false
@@ -440,7 +443,7 @@ func serviceCommand(
 	switch name {
 	case toolName:
 		return runTool(ctx, opts, args, stdin, stdout, stderr, getenv)
-	case "routes":
+	case routesName:
 		return runRoutes(ctx, opts, args, stdout, getenv)
 	case "gateway":
 		return runGateway(ctx, args, stderr, getenv)
