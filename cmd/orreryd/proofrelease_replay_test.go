@@ -76,8 +76,9 @@ func returnAnswer(t *testing.T, duties []enginehost.ReleaseDuty) string {
 			"blocking": blocking, "claims": []int{1},
 		}
 	}
-	var challenges []fields
-	for i, source := range []string{"agreement", "risk", "destination", "before-after"} {
+	sources := []string{"agreement", "risk", "destination", "before-after"}
+	challenges := make([]fields, 0, len(sources)+len(duties)-1)
+	for i, source := range sources {
 		challenges = append(challenges, challenge(source, duties[0].Name, i == 0))
 	}
 	for _, d := range duties[1:] {

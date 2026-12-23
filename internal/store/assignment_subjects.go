@@ -141,6 +141,10 @@ func readAssignedProofs(
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("list assigned proofs: %w", err)
 	}
+	return assignmentIndex(assigned), nil
+}
+
+func assignmentIndex(assigned map[string]*ChangeRow) map[string]assignedProofs {
 	proofs := make(map[string]assignedProofs, len(assigned))
 	for change, row := range assigned {
 		task := row.Tasks[0]
@@ -150,5 +154,5 @@ func readAssignedProofs(
 			}
 		}
 	}
-	return proofs, nil
+	return proofs
 }

@@ -398,7 +398,7 @@ func (p *productionStages) model(scope *v1.ProofRecord_Scope, actor string) (eng
 	if err != nil {
 		return model, fmt.Errorf("proof role: %w", err)
 	}
-	definition, err := json.Marshal(role)
+	definition, err := json.Marshal(role.Inline())
 	if err != nil {
 		return model, fmt.Errorf("proof role definition: %w", err)
 	}

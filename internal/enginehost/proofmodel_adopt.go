@@ -57,9 +57,9 @@ func (m ProofModel) questionID(
 	}
 	parts = append(parts, bound...)
 	if q.history != nil {
-		data, err := proto.MarshalOptions{Deterministic: true}.Marshal(q.history)
-		if err != nil {
-			return "", fmt.Errorf("selection question history: %w", err)
+		data, marshalErr := proto.MarshalOptions{Deterministic: true}.Marshal(q.history)
+		if marshalErr != nil {
+			return "", fmt.Errorf("selection question history: %w", marshalErr)
 		}
 		parts = append(parts, data)
 	}

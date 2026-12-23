@@ -66,7 +66,7 @@ func (task LedgerTask) lines(link LedgerLink, requirement, first string) []strin
 		if len(task.Proofs) > 1 {
 			line += fmt.Sprintf(" proof %d", pos+1)
 		}
-		if task.Subjects != nil && task.Subjects[pos] != requirement {
+		if pos < len(task.Subjects) && task.Subjects[pos] != requirement {
 			if task.Subjects[pos] != "" {
 				continue
 			}
