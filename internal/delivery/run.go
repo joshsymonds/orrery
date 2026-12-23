@@ -168,11 +168,7 @@ func (c *Controller) end(ctx context.Context, s *state, i *v1.Invocation, row st
 		s.engineered(i)
 	case implementer:
 		ch := s.change(s.assignment(i.Subject.Id).Change)
-		s.notify(ch.Engineer, i.Id, "assignment returned")
-		parent := s.invocation(ch.Engineer)
-		if parent.State == ended {
-			s.resume(parent, "assignment returned")
-		}
+		s.inform(ch, i.Id, "assignment returned")
 	case reviewer:
 		s.reviewed(i)
 	case shipper:
@@ -221,13 +217,14 @@ func (s *state) reviewed(i *v1.Invocation) {
 		s.offer(k)
 		return
 	}
-	s.notify(i.Recipient, i.Id, i.Status)
+	ch := s.change(s.invocation(i.Recipient).Subject.Id)
+	cause := i.Status
 	if i.Status == "changes_requested" {
-		ch := s.change(s.invocation(i.Recipient).Subject.Id)
 		ch.Revision = k.Revision
 		ch.Candidate = ""
-		s.assign(ch, "correction")
+		cause = "correction"
 	}
+	s.inform(ch, i.Id, cause)
 }
 
 func (s *state) shipped(i *v1.Invocation) {
@@ -302,7 +299,7 @@ func (c *Controller) runCheck(ctx context.Context, before *state, k *v1.Candidat
 	c.history(s, "controller", "", "mandatory check", obs.Id, sub)
 	if s.current(actual) {
 		if result.ExitCode != 0 {
-			s.notify(s.change(k.Submission.Changes[0]).Engineer, obs.Id, "mandatory check failed")
+			s.inform(s.change(k.Submission.Changes[0]), obs.Id, "mandatory check failed")
 		}
 		s.offer(actual)
 	}
@@ -475,4 +472,14 @@ func (s *state) returnPaths(i *v1.Invocation) []string {
 		}
 	}
 	return s.owned(i)
+}
+
+// inform leaves a notice and the work needed to receive it in one commit.
+// An active Engineer receives it without another launch. If its session
+// ended, assign transfers this and any earlier outstanding notices.
+func (s *state) inform(ch *v1.Change, source, cause string) {
+	s.notify(ch.Engineer, source, cause)
+	if s.invocation(ch.Engineer).State == ended {
+		s.assign(ch, cause)
+	}
 }
