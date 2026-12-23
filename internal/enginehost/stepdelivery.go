@@ -56,6 +56,9 @@ func storedDone(start StepStart) string {
 // checkDelivery refuses a start that misuses the delivery fields, with an error matching ErrBadDelivery. A start with no
 // DeliveryID is refused only when its done value carries the mark of a delivery row.
 func checkDelivery(start StepStart) error {
+	if start.Conversation && (start.DeliveryID == "" || !start.ReadOnly || start.Schema != "") {
+		return fmt.Errorf("%w: conversation needs a read-only delivery execution without a schema", ErrBadDelivery)
+	}
 	if start.DeliveryID == "" {
 		if strings.HasPrefix(start.DoneValue, deliveryDoneMark) {
 			return fmt.Errorf("%w: a done value cannot start with %q", ErrBadDelivery, deliveryDoneMark)
@@ -70,6 +73,9 @@ func checkDelivery(start StepStart) error {
 	}
 	if start.Caller != (store.Caller{}) {
 		return fmt.Errorf("%w: the controller reads its end, so it takes no caller", ErrBadDelivery)
+	}
+	if start.Conversation {
+		return nil
 	}
 	return checkDeliverySchema(start.Schema, cmp.Or(start.DoneValue, stepDefaultDone))
 }

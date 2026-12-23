@@ -329,6 +329,12 @@ func (p *page) finish(v view) {
 	for _, action := range actions(v.i.GetRole(), v.i.Consultation != "") {
 		p.out.WriteString("- " + action + "\n")
 	}
+	if v.i.Role == Director {
+		p.out.WriteString(
+			"\n## Return\nReply to the owner in ordinary language. Only recorded actions make decisions.\n",
+		)
+		return
+	}
 	p.out.WriteString("\n## Return\nEnd with only status (" + strings.Join(statuses(v.i.GetRole()), ", ") +
 		") and summary, a short honest account of results, doubts and gaps. " + meaning(v.i.GetRole()) + "\n")
 }

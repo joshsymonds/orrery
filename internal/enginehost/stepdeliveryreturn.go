@@ -201,3 +201,24 @@ func removeHalfMade(ctx context.Context, host hostexec.Host, wt string) (bool, e
 	}
 	return true, nil
 }
+
+// conversationReturn preserves the Director's words. Only its typed actions
+// make decisions. No format correction is owed for a conversational answer.
+func (r *stepRun) conversationReturn(ctx context.Context, round int, ended session.TurnEnded) bool {
+	check := store.StepCheck{Round: round, Name: stepLoopTurnName, OK: !ended.IsError}
+	if ended.IsError {
+		check.Detail = turnErrorText(ended)
+	}
+	ret := store.StepReturn{ID: r.id, Result: deliveryResult(ended), Checks: []store.StepCheck{check}}
+	if moved, ok := r.checkoutMove(ctx, round); ok {
+		ret.Checks = append(ret.Checks, moved)
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	if err := r.commitReturn(ctx, round, ret); err != nil {
+		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record conversation: %v", err))
+		return false
+	}
+	return r.settleDelivery(ctx, round, ret.Checks, r.doneValue)
+}

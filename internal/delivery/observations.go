@@ -166,7 +166,7 @@ func (s *state) captureRelease(ctx context.Context, a *v1.Capture) captureRun {
 	target := publication.Target{
 		Repository:  s.agreement().Repository,
 		Revision:    s.candidate(a.Release).Revision,
-		Artifact:    s.agreement().Artifact,
+		Artifact:    s.Agreements[s.candidate(a.Release).Generation-1].Artifact,
 		Destination: a.Destination,
 	}
 	result, err := target.Capture(ctx, a.Argv)

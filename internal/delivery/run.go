@@ -151,6 +151,10 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 		Purpose:    i.Role + " " + i.Subject.Id,
 		Host:       c.host,
 	}
+	if i.Role == director {
+		start.Conversation = true
+		start.Schema = ""
+	}
 	var err error
 	if !start.ReadOnly {
 		start.Workspace = filepath.Join(c.root, i.Id)
@@ -165,11 +169,7 @@ func (c *Controller) launch(ctx context.Context, s *state, i *v1.Invocation) err
 	if err != nil {
 		i.State = ended
 		i.Fault = capture.Sanitize(err.Error()).Text
-		if i.Consultation != "" {
-			s.notify(i.Recipient, i.Id, "specialist launch failed")
-		} else {
-			s.notify(owner, i.Id, "launch failed")
-		}
+		s.launchFailed(i)
 		c.history(s, i.Id, "", "launch failed", i.Fault, i.Subject)
 	} else {
 		if failure := c.started(ctx, s, i, start); failure != nil {
@@ -220,14 +220,38 @@ func (s *state) routeReturn(i *v1.Invocation) {
 	case shipper:
 		s.shipped(i)
 	}
+	if i.Role == director {
+		s.forwardDirector(i)
+	}
 	s.resumeAnswered(i)
 }
+
+func (s *state) forwardDirector(i *v1.Invocation) {
+	var next *v1.Invocation
+	for _, n := range s.Notices {
+		if n.Recipient != i.Id || n.DeliveredTo != "" || n.Acknowledged || n.Cause == "answer "+n.Source {
+			continue
+		}
+		if next == nil {
+			next = s.enqueue(director, n.Cause, i.Base, i.Subject)
+		}
+		n.Recipient = next.Id
+	}
+}
+
+func (s *state) consumed(w *v1.Dependency) bool {
+	return slices.ContainsFunc(s.Notices, func(n *v1.Notice) bool {
+		return n.Recipient == w.Recipient && n.Acknowledged && n.QuestionId == w.Reason.QuestionId &&
+			n.Cause == "answer "+w.Reason.Event
+	})
+}
+
 func (s *state) resumeAnswered(i *v1.Invocation) {
 	if !awaits(i) {
 		return
 	}
 	for _, w := range s.Waits {
-		if w.Recipient == i.Id && w.Satisfied && (!w.Inline || i.Status == blocked) {
+		if w.Recipient == i.Id && w.Satisfied && (!w.Inline || i.Status == blocked) && !s.consumed(w) {
 			s.resume(i, w.Reason.Event)
 			break
 		}
@@ -252,6 +276,16 @@ func (s *state) engineered(i *v1.Invocation) {
 		ch.Candidate = ""
 		ch.Phase = blocked
 		s.direct(i.Id, "Candidate mismatch", i.Base)
+		return
+	}
+	if slices.ContainsFunc(s.Reviews, func(r *v1.Review) bool { return r.Candidate == k.Submission.Id }) {
+		ch.Phase = "reviewing"
+		if s.accepted(k) {
+			ch.Phase = accepted
+		}
+		if s.release(k.Submission.Id).GetReleased() {
+			ch.Phase = released
+		}
 		return
 	}
 	for _, id := range k.Submission.Changes {
@@ -390,13 +424,16 @@ func (c *Controller) started(ctx context.Context, s *state, i *v1.Invocation, st
 
 func (s *state) recordReturn(ctx context.Context, i *v1.Invocation, row store.StepRow) {
 	status, summary, err := brief.Parse(i.Role, row.Result)
+	if i.Role == director && err != nil {
+		status, summary, err = done, row.Result, nil
+	}
 	if err != nil {
 		i.Fault = capture.Sanitize(row.Reason + " " + err.Error()).Text
 	} else {
 		i.Status = status
 		i.Summary = capture.Sanitize(summary).Text
 	}
-	if row.End != "returned" && row.End != "done" {
+	if row.End != "returned" && row.End != done {
 		i.Fault = capture.Sanitize(row.End + " " + row.Reason).Text
 	}
 	if !row.ReadOnly {
@@ -415,7 +452,7 @@ func (s *state) recordOutcome(i *v1.Invocation) {
 		a := s.assignment(i.Subject.Id)
 		if a.Execution == i.Id {
 			switch i.Status {
-			case "done":
+			case done:
 				a.Outcome = v1.AssignmentOutcome_ASSIGNMENT_OUTCOME_DONE
 			case blocked:
 				a.Outcome = v1.AssignmentOutcome_ASSIGNMENT_OUTCOME_BLOCKED
@@ -592,4 +629,15 @@ func (s *state) reassemble(ch *v1.Change, i *v1.Invocation) bool {
 		break
 	}
 	return false
+}
+
+func (s *state) launchFailed(i *v1.Invocation) {
+	switch {
+	case i.Role == implementer:
+		s.inform(s.change(s.assignment(i.Subject.Id).Change), i.Id, "assignment launch failed")
+	case i.Consultation != "":
+		s.notify(i.Recipient, i.Id, "specialist launch failed")
+	default:
+		s.notify(owner, i.Id, "launch failed")
+	}
 }

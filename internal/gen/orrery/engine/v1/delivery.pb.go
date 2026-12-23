@@ -2310,6 +2310,7 @@ type Change struct {
 	Phase              string                 `protobuf:"bytes,6,opt,name=phase,proto3" json:"phase,omitempty"`
 	AssessedGeneration int64                  `protobuf:"varint,7,opt,name=assessed_generation,json=assessedGeneration,proto3" json:"assessed_generation,omitempty"`
 	Conditions         []*Condition           `protobuf:"bytes,8,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	CommissionVersion  uint64                 `protobuf:"varint,9,opt,name=commission_version,json=commissionVersion,proto3" json:"commission_version,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2398,6 +2399,13 @@ func (x *Change) GetConditions() []*Condition {
 		return x.Conditions
 	}
 	return nil
+}
+
+func (x *Change) GetCommissionVersion() uint64 {
+	if x != nil {
+		return x.CommissionVersion
+	}
+	return 0
 }
 
 type Condition struct {
@@ -3161,26 +3169,27 @@ func (x *Finding) GetCorrectionChange() string {
 }
 
 type Invocation struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Role          string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
-	Subject       *Subject               `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
-	Cause         string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
-	Generation    int64                  `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
-	Base          string                 `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
-	Workspace     string                 `protobuf:"bytes,7,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	State         string                 `protobuf:"bytes,8,opt,name=state,proto3" json:"state,omitempty"`
-	Status        string                 `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
-	Summary       string                 `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
-	Revision      string                 `protobuf:"bytes,11,opt,name=revision,proto3" json:"revision,omitempty"`
-	Paths         []string               `protobuf:"bytes,12,rep,name=paths,proto3" json:"paths,omitempty"`
-	Fault         string                 `protobuf:"bytes,13,opt,name=fault,proto3" json:"fault,omitempty"`
-	Profile       string                 `protobuf:"bytes,14,opt,name=profile,proto3" json:"profile,omitempty"`
-	Recipient     string                 `protobuf:"bytes,15,opt,name=recipient,proto3" json:"recipient,omitempty"`
-	PriorSignals  int64                  `protobuf:"varint,16,opt,name=prior_signals,json=priorSignals,proto3" json:"prior_signals,omitempty"`
-	Consultation  string                 `protobuf:"bytes,17,opt,name=consultation,proto3" json:"consultation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Role              string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
+	Subject           *Subject               `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
+	Cause             string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`
+	Generation        int64                  `protobuf:"varint,5,opt,name=generation,proto3" json:"generation,omitempty"`
+	Base              string                 `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
+	Workspace         string                 `protobuf:"bytes,7,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	State             string                 `protobuf:"bytes,8,opt,name=state,proto3" json:"state,omitempty"`
+	Status            string                 `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
+	Summary           string                 `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
+	Revision          string                 `protobuf:"bytes,11,opt,name=revision,proto3" json:"revision,omitempty"`
+	Paths             []string               `protobuf:"bytes,12,rep,name=paths,proto3" json:"paths,omitempty"`
+	Fault             string                 `protobuf:"bytes,13,opt,name=fault,proto3" json:"fault,omitempty"`
+	Profile           string                 `protobuf:"bytes,14,opt,name=profile,proto3" json:"profile,omitempty"`
+	Recipient         string                 `protobuf:"bytes,15,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	PriorSignals      int64                  `protobuf:"varint,16,opt,name=prior_signals,json=priorSignals,proto3" json:"prior_signals,omitempty"`
+	Consultation      string                 `protobuf:"bytes,17,opt,name=consultation,proto3" json:"consultation,omitempty"`
+	CommissionVersion uint64                 `protobuf:"varint,18,opt,name=commission_version,json=commissionVersion,proto3" json:"commission_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Invocation) Reset() {
@@ -3330,6 +3339,13 @@ func (x *Invocation) GetConsultation() string {
 		return x.Consultation
 	}
 	return ""
+}
+
+func (x *Invocation) GetCommissionVersion() uint64 {
+	if x != nil {
+		return x.CommissionVersion
+	}
+	return 0
 }
 
 type Dependency struct {
@@ -3968,7 +3984,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\n" +
 	"assessment\x18\n" +
 	" \x01(\v2\x1c.orrery.engine.v1.AssessmentR\n" +
-	"assessment\"\xc0\x02\n" +
+	"assessment\"\xef\x02\n" +
 	"\x06Change\x12<\n" +
 	"\n" +
 	"commission\x18\x01 \x01(\v2\x1c.orrery.engine.v1.CommissionR\n" +
@@ -3983,7 +3999,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\x13assessed_generation\x18\a \x01(\x03R\x12assessedGeneration\x12;\n" +
 	"\n" +
 	"conditions\x18\b \x03(\v2\x1b.orrery.engine.v1.ConditionR\n" +
-	"conditions\"\xea\x01\n" +
+	"conditions\x12-\n" +
+	"\x12commission_version\x18\t \x01(\x04R\x11commissionVersion\"\xea\x01\n" +
 	"\tCondition\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\bH\x00R\x05value\x88\x01\x01\x123\n" +
@@ -4076,7 +4093,7 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\brevision\x18\x06 \x01(\tR\brevision\x12\x1f\n" +
 	"\vunix_millis\x18\a \x01(\x03R\n" +
 	"unixMillis\x12+\n" +
-	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\xde\x03\n" +
+	"\x11correction_change\x18\b \x01(\tR\x10correctionChange\"\x8d\x04\n" +
 	"\n" +
 	"Invocation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -4098,7 +4115,8 @@ const file_orrery_engine_v1_delivery_proto_rawDesc = "" +
 	"\aprofile\x18\x0e \x01(\tR\aprofile\x12\x1c\n" +
 	"\trecipient\x18\x0f \x01(\tR\trecipient\x12#\n" +
 	"\rprior_signals\x18\x10 \x01(\x03R\fpriorSignals\x12\"\n" +
-	"\fconsultation\x18\x11 \x01(\tR\fconsultation\"\x92\x01\n" +
+	"\fconsultation\x18\x11 \x01(\tR\fconsultation\x12-\n" +
+	"\x12commission_version\x18\x12 \x01(\x04R\x11commissionVersion\"\x92\x01\n" +
 	"\n" +
 	"Dependency\x120\n" +
 	"\x06reason\x18\x01 \x01(\v2\x18.orrery.engine.v1.SignalR\x06reason\x12\x1c\n" +

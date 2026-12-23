@@ -32,7 +32,8 @@ func (s *state) responsible(i *v1.Invocation) bool {
 		}
 		return s.current(s.candidate(i.Subject.Id)) && s.latest(i)
 	case implementer:
-		return s.assignment(i.Subject.Id).Execution == i.Id
+		a := s.assignment(i.Subject.Id)
+		return a.Execution == i.Id && s.change(a.Change).CommissionVersion == i.CommissionVersion
 	default:
 		return true
 	}
@@ -275,6 +276,7 @@ func (s *state) resume(i *v1.Invocation, cause string) {
 	}
 	next := s.enqueue(i.Role, cause, i.Base, i.Subject)
 	next.Recipient = i.Recipient
+	next.CommissionVersion = i.CommissionVersion
 	if i.Role == implementer && i.Revision != "" {
 		next.Base = i.Revision
 	}

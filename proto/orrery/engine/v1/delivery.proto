@@ -235,6 +235,7 @@ message Change {
   string phase = 6;
   int64 assessed_generation = 7;
   repeated Condition conditions = 8;
+  uint64 commission_version = 9;
 }
 
 message Condition {
@@ -351,6 +352,7 @@ message Invocation {
   string recipient = 15;
   int64 prior_signals = 16;
   string consultation = 17;
+  uint64 commission_version = 18;
 }
 
 message Dependency {

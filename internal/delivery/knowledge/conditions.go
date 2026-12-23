@@ -78,7 +78,7 @@ func checkConditions(d *v1.Design, c *v1.Change) {
 			UnixMillis: o.UnixMillis,
 			Reason:     "No exit recorded",
 		}
-		if o.ExitCode != nil {
+		if o.ExitCode != nil && o.GetExitCode() >= 0 {
 			test.Value = proto.Bool(o.GetExitCode() == 0)
 			test.Reason = "Command failed"
 			if test.GetValue() {

@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	done           = "done"
 	accepted       = "accepted"
 	released       = "released"
 	targetAccepted = "Accepted"
@@ -114,19 +115,28 @@ func (s *state) assign(ch *v1.Change, cause string) {
 	}
 	base := cmp.Or(ch.Revision, ch.Commission.Revision, s.agreement().Base)
 	i := s.enqueue(engineer, cause, base, subject(changeKind, ch.Commission.Id))
+	i.CommissionVersion = ch.CommissionVersion
+	prior := s.invocation(ch.Engineer)
+	if prior != nil && prior.CommissionVersion == ch.CommissionVersion &&
+		prior.Generation == s.Generation {
+		s.transferResponsibility(ch.Engineer, i.Id)
+	}
+	ch.Engineer = i.Id
+	ch.Phase = "engineering"
+}
+
+func (s *state) transferResponsibility(from, to string) {
 	for _, n := range s.Notices {
-		if n.Recipient == ch.Engineer && !n.Acknowledged {
-			n.Recipient = i.Id
+		if n.Recipient == from && !n.Acknowledged {
+			n.Recipient = to
 			n.DeliveredTo = ""
 		}
 	}
 	for _, w := range s.Waits {
-		if w.Recipient == ch.Engineer && !w.Satisfied {
-			w.Recipient = i.Id
+		if w.Recipient == from && !w.Satisfied {
+			w.Recipient = to
 		}
 	}
-	ch.Engineer = i.Id
-	ch.Phase = "engineering"
 }
 
 func (s *state) commission(ctx context.Context, m *v1.Commission) error {
@@ -162,6 +172,7 @@ func (s *state) commission(ctx context.Context, m *v1.Commission) error {
 		ch = &v1.Change{Commission: m, Generation: s.Generation}
 		s.Changes = append(s.Changes, ch)
 	}
+	ch.CommissionVersion++
 	s.assign(ch, "commission")
 	return nil
 }
@@ -204,6 +215,7 @@ func (s *state) delegate(ctx context.Context, i *v1.Invocation, m *v1.Delegate) 
 	}
 	worker := s.enqueue(implementer, "assignment", m.Base, subject(assignmentKind, m.Id))
 	worker.Recipient = i.Id
+	worker.CommissionVersion = ch.CommissionVersion
 	s.Assignments = append(s.Assignments, &v1.Assignment{Brief: m, Change: ch.Commission.Id, Execution: worker.Id})
 	return nil
 }
@@ -422,6 +434,9 @@ func (s *state) execution(intent v1.ExecutionIntent) error {
 
 func (s *state) retry(id string) error {
 	i := s.invocation(id)
+	if i != nil && i.Role == shipper && i.Generation != s.Generation && s.retryRetained(i) {
+		return nil
+	}
 	if !s.authorized(i) || !s.latest(i) || i.State != ended ||
 		i.Fault == "" && i.Status != blocked && i.Status != "inconclusive" {
 		return stale("choose a failed, blocked or inconclusive current execution")

@@ -292,7 +292,7 @@ func (s *state) supported(m *v1.Fulfillment) error {
 		o := s.Observations[n]
 		sub := o.Evidence.Subject
 		// Comparisons and reports can inform the decision alongside deployed observations.
-		if sub.GetKind() == releaseKind && o.Generation == s.Generation {
+		if sub.GetKind() == releaseKind {
 			seen[sub.Id] = true
 		}
 	}
@@ -454,4 +454,21 @@ func (s *state) unresolved(m *v1.Fulfillment) error {
 		return stale("resolve outstanding wait " + w.Reason.Event)
 	}
 	return nil
+}
+
+// A retry reconciles the original Release. Retaining the software cannot
+// revive publication authority removed by an amendment.
+func (s *state) retryRetained(i *v1.Invocation) bool {
+	r := s.release(i.Subject.Id)
+	if s.Execution != active || r == nil || r.Released || r.Execution != i.Id || i.State != ended ||
+		!s.publishable(s.candidate(i.Subject.Id)) {
+		return false
+	}
+	for _, d := range r.Destinations {
+		if !slices.Contains(s.agreement().Destinations, d) {
+			return false
+		}
+	}
+	s.resume(i, "retry")
+	return r.Execution != i.Id
 }

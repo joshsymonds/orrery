@@ -257,6 +257,9 @@ func (r *stepRun) Event(event session.Event) {
 // manager may call it under its lock.
 func (r *stepRun) Done(ended session.TurnEnded) bool {
 	if r.delivery {
+		if r.schema == "" {
+			return !ended.IsError
+		}
 		return validateReturn(r.schema, ended.StructuredOutput) == nil
 	}
 	var head struct {
@@ -708,6 +711,9 @@ func (r *stepRun) checkReturn(ctx context.Context, round int, ended session.Turn
 		return false
 	}
 	value := ended.StructuredOutput
+	if r.delivery && r.schema == "" {
+		return r.conversationReturn(ctx, round, ended)
+	}
 	schemaErr := validateReturn(r.schema, value)
 	result := string(value)
 	checks := []store.StepCheck{firstCheck(round, ended, schemaErr)}

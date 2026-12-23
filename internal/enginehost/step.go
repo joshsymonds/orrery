@@ -56,7 +56,8 @@ const stepDefaultDone = "done"
 // Caller, and a Schema of exactly status and summary (see checkDelivery). Every valid return ends it, whatever its status
 // (see stepRun.settleDelivery).
 type StepStart struct {
-	DeliveryID string
+	DeliveryID   string
+	Conversation bool // controller conversation with decisions recorded by tools
 
 	Agent     string
 	Agents    string
@@ -598,6 +599,9 @@ func checkStepStart(start StepStart) error {
 		if !filepath.IsLocal(path) {
 			return fmt.Errorf("%w: %q is not a relative path inside the repository", ErrBadOwned, path)
 		}
+	}
+	if start.Conversation {
+		return nil
 	}
 	return checkStepSchema(start.Schema)
 }
