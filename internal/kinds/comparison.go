@@ -49,25 +49,26 @@ func Comparisons(epic store.ChangeRow) ComparisonPlan {
 		}
 	}
 	for _, task := range epic.Tasks {
-		if task.Status == taskDone && plan.includes(task) {
+		if task.Status == taskDone && plan.includes(epic.Requirements, task) {
 			plan.Tasks = append(plan.Tasks, task)
 		}
 	}
 	return plan
 }
 
-func (plan ComparisonPlan) includes(task store.ChangeTask) bool {
+func (plan ComparisonPlan) includes(requirements []store.ChangeRequirement, task store.ChangeTask) bool {
 	if plan.Required {
-		return PlainAssignment(task)
+		return PlainAssignment(requirements, task)
 	}
 	return len(task.AdditionalEvidence) > 0 && task.OrdinaryCaptures()
 }
 
 // PlainAssignment describes the contribution whose evidence can be
-// remeasured entirely from the engine's original command receipts.
-func PlainAssignment(task store.ChangeTask) bool {
-	if !task.DirectAssignment() ||
-		len(task.Requirements)+len(task.Contributes) != 1 || !task.OrdinaryCaptures() {
+// remeasured entirely from the engine's original command receipts, each
+// for a known subject among the accepted requirements.
+func PlainAssignment(requirements []store.ChangeRequirement, task store.ChangeTask) bool {
+	if _, known := AssignmentSubjects(requirements, task); !known ||
+		!task.DirectAssignment() || !task.OrdinaryCaptures() {
 		return false
 	}
 	for _, item := range slices.Concat([]evidence.Item{task.Evidence}, task.AdditionalEvidence) {
@@ -78,6 +79,41 @@ func PlainAssignment(task store.ChangeTask) bool {
 		}
 	}
 	return true
+}
+
+// AssignmentSubjects names the accepted Requirement each evidence position of
+// task proves. A single link is the subject of every position. Acceptance
+// issues several Requirements in order, each with its own item, before the
+// supporting evidence, which proves none of them alone and has the subject "".
+// It reports false when a link or its item no longer matches the agreement,
+// because a receipt could then answer for another claim.
+func AssignmentSubjects(requirements []store.ChangeRequirement, task store.ChangeTask) ([]string, bool) {
+	subjects := make([]string, 1+len(task.AdditionalEvidence))
+	links := slices.Concat(task.Requirements, task.Contributes)
+	if len(links) == 1 {
+		for pos := range subjects {
+			subjects[pos] = links[0]
+		}
+		return subjects, true
+	}
+	if len(links) == 0 || len(task.Contributes) != 0 || len(links) > len(subjects) {
+		return nil, false
+	}
+	for pos, id := range links {
+		accepted, found := firstMatch(requirements, func(r store.ChangeRequirement) bool { return r.ID == id })
+		item, _ := evidenceAt(task, pos)
+		if !found || slices.Contains(links[:pos], id) || !evidence.Current(accepted.Item, item) {
+			return nil, false
+		}
+		subjects[pos] = id
+	}
+	return subjects, true
+}
+
+// Subjects names what each evidence position of task proves under the
+// agreement the integration was read with.
+func (w IntegrationWitness) Subjects(task store.ChangeTask) ([]string, bool) {
+	return AssignmentSubjects(w.requirements, task)
 }
 
 // ComparisonWitness finds the same completed overlay printed in the brief.

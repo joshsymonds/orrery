@@ -161,6 +161,30 @@ func TestReleaseReviewComparisonFindingsBlockAndPersist(t *testing.T) {
 	}
 }
 
+// Two pairs of one task can prove different Requirements. The prompt, a finding and the next review name the subject.
+func TestReleaseComparisonKeepsItsRequirement(t *testing.T) {
+	t.Parallel()
+	f := comparisonFixture(comparisonAnswer(t, func(_ map[string]any, rows []map[string]any) {
+		rows[1]["holds"] = false
+	}))
+	for i, id := range []string{"R1", "R2"} {
+		f.brief.Comparisons[i].Task, f.brief.Comparisons[i].Requirement = "T1", id
+	}
+	if _, err := f.review(t); err != nil {
+		t.Fatal(err)
+	}
+	start := f.probe.starts[0]
+	if !strings.Contains(start.Prompt, `"slot":1,"requirement":"R1"`) ||
+		!strings.Contains(start.Prompt, `"slot":2,"requirement":"R2"`) {
+		t.Errorf("the prompt does not say which Requirement each pair proves:\n%s", start.Prompt)
+	}
+	row := store.StepRow{ID: start.ID, Revision: "tip", Prompt: start.Prompt, Result: f.probe.answer}
+	prior, open := PriorReleaseReview(row, comparisonChecks(f)...)
+	if !open || len(prior.Findings) != 1 || !strings.Contains(prior.Findings[0].Challenge, "task T1 slot 2 for R2") {
+		t.Errorf("the next review lost the subject: %+v", prior)
+	}
+}
+
 // Every pair needs one explained entry. A gap refuses the whole review, naming the pair, and stays open afterwards.
 func TestReleaseReviewRejectsIncompleteComparisons(t *testing.T) {
 	t.Parallel()

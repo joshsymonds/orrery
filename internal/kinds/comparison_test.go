@@ -152,10 +152,11 @@ func TestPlainAssignmentIsTheAcceptedTask(t *testing.T) {
 		seq, turn int64
 		want      bool
 	}{{1, 0, true}, {1, 1, false}, {2, 1, false}, {2, 0, false}} {
-		task := assignedEpic().Tasks[0]
+		epic := assignedEpic()
+		task := epic.Tasks[0]
 		task.Seq, task.Turn, task.AdditionalEvidence = tc.seq, tc.turn, nil
 		task.Evidence.Judge = "verifier"
-		if got := PlainAssignment(task); got != tc.want {
+		if got := PlainAssignment(epic.Requirements, task); got != tc.want {
 			t.Errorf("T%d of turn %d: plain assignment = %t, want %t", tc.seq, tc.turn, got, tc.want)
 		}
 	}

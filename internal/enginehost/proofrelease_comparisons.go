@@ -17,10 +17,12 @@ const comparisonRow = "comparison"
 
 // ReleaseComparison is one before and after pair the integrated review challenges. Before is the validated capture of
 // the isolated test overlay, or of the base directly, and After the capture of the candidate. The brief encodes only
-// a compact reference to it. Its captures' outputs reach the reviewer through BeforeAfter.
+// a compact reference to it. Its captures' outputs reach the reviewer through BeforeAfter. Requirement is the accepted
+// claim a mandatory pair proves, empty when the pair supports the assignment as a whole.
 type ReleaseComparison struct {
 	Task          string                  `json:"-"`
 	Slot          int                     `json:"-"`
+	Requirement   string                  `json:"-"`
 	Basis         proof.Basis             `json:"-"`
 	Claim         *proof.ClaimExpectation `json:"-"`
 	Before, After store.NodeCheck         `json:"-"`
@@ -28,20 +30,23 @@ type ReleaseComparison struct {
 
 // comparisonRef is the encoded form of a ReleaseComparison. Before and After are check IDs.
 type comparisonRef struct {
-	Task       string      `json:"task"`
-	Slot       int         `json:"slot"`
-	Basis      proof.Basis `json:"basis"`
-	Assertion  string      `json:"assertion"`
-	Conclusion string      `json:"conclusion"`
-	Tests      []string    `json:"tests,omitempty"`
-	Literal    string      `json:"literal,omitempty"`
-	Before     string      `json:"before"`
-	After      string      `json:"after"`
+	Task        string      `json:"task"`
+	Slot        int         `json:"slot"`
+	Requirement string      `json:"requirement,omitempty"`
+	Basis       proof.Basis `json:"basis"`
+	Assertion   string      `json:"assertion"`
+	Conclusion  string      `json:"conclusion"`
+	Tests       []string    `json:"tests,omitempty"`
+	Literal     string      `json:"literal,omitempty"`
+	Before      string      `json:"before"`
+	After       string      `json:"after"`
 }
 
 // MarshalJSON encodes the compact reference, never a capture or the claim's receiver.
 func (c ReleaseComparison) MarshalJSON() ([]byte, error) {
-	ref := comparisonRef{Task: c.Task, Slot: c.Slot, Basis: c.Basis, Before: c.Before.ID, After: c.After.ID}
+	ref := comparisonRef{
+		Task: c.Task, Slot: c.Slot, Requirement: c.Requirement, Basis: c.Basis, Before: c.Before.ID, After: c.After.ID,
+	}
 	if c.Claim != nil {
 		ref.Assertion, ref.Tests, ref.Literal = c.Claim.Assertion, c.Claim.Tests, c.Claim.Literal
 		ref.Conclusion = c.Claim.Conclusion
@@ -58,7 +63,8 @@ const releaseComparisonInstruction = "The comparisons field pairs two captures o
 	"check that ran its tests on the base, directly or as an isolated overlay. After is the check that ran them on " +
 	"the candidate. Read their outputs in beforeAfter by check ID. Return exactly one comparisons entry per pair, " +
 	"with its 1-based index in the order given. Challenge each pair. Are the assertion and its tests relevant to the " +
-	"agreement? Does the before capture isolate the behavior in question, with only tests added to the base? " +
+	"agreement? A pair that names a requirement counts toward that Requirement only. " +
+	"Does the before capture isolate the behavior in question, with only tests added to the base? " +
 	"Did the build, setup or unrelated code interfere? Does the result still apply to the integrated candidate? " +
 	"Was any test weakened, skipped or narrowed to pass? Judge what each capture should show from the pair's basis. " +
 	"Copy into before and after one exact line you observed in each capture. Set holds to true only when the pair " +
@@ -122,8 +128,12 @@ func (a releaseAnswer) comparisonResults(pairs []ReleaseComparison) (string, []R
 }
 
 func (c ReleaseComparison) label(index int) string {
-	return fmt.Sprintf("Comparison %d, task %s slot %d (%s, before %s, after %s)", index, c.Task, c.Slot, c.Basis,
-		c.Before.ID, c.After.ID)
+	var subject string
+	if c.Requirement != "" {
+		subject = " for " + c.Requirement
+	}
+	return fmt.Sprintf("Comparison %d, task %s slot %d%s (%s, before %s, after %s)", index, c.Task, c.Slot, subject,
+		c.Basis, c.Before.ID, c.After.ID)
 }
 
 // unresolved gives what keeps the pair from holding, or "" when the reviewer found that it holds without doubt and
@@ -177,11 +187,12 @@ func storedComparisons(prompt string, checks []store.NodeCheck) ([]ReleaseCompar
 	pairs := make([]ReleaseComparison, len(brief.Comparisons))
 	for i, ref := range brief.Comparisons {
 		pairs[i] = ReleaseComparison{
-			Task:   ref.Task,
-			Slot:   ref.Slot,
-			Basis:  ref.Basis,
-			Before: capture(ref.Before),
-			After:  capture(ref.After),
+			Task:        ref.Task,
+			Slot:        ref.Slot,
+			Requirement: ref.Requirement,
+			Basis:       ref.Basis,
+			Before:      capture(ref.Before),
+			After:       capture(ref.After),
 			Claim: &proof.ClaimExpectation{
 				Assertion:  ref.Assertion,
 				Conclusion: ref.Conclusion,
