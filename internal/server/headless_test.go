@@ -23,6 +23,7 @@ import (
 const (
 	headlessAlphaID = "0123456789abcdef0123456789abcdef"
 	headlessBetaID  = "fedcba9876543210fedcba9876543210"
+	headlessStepID  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	headlessOldID   = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
@@ -101,7 +102,11 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 		ID: headlessBetaID, Kind: "text", Role: "assistant", MessageID: "m-3", Text: "All done.",
 	})
 
-	// The old row's only event is past the retention window.
+	// The step session has events in the window, and the old row's only events are past the retention window.
+	applyHeadless(t, s, now,
+		store.EngineAdd{ID: headlessStepID, Dir: "/work/step", State: "working", Kind: store.KindStep},
+		store.EngineBlock{ID: headlessStepID, Kind: "text", Role: "assistant", MessageID: "m-5", Text: "Stepping."},
+	)
 	applyHeadless(t, s, now.Add(-15*24*time.Hour), store.EngineAdd{ID: headlessOldID, Dir: "/work/old", State: "idle"})
 	applyHeadless(t, s, now.Add(-15*24*time.Hour), store.EngineBlock{
 		ID: headlessOldID, Kind: "text", Role: "assistant", MessageID: "m-4", Text: "Stale.",

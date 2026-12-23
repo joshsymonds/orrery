@@ -297,9 +297,10 @@ func TestWatchResumedSendsLaterEventsThenCurrentText(t *testing.T) {
 	wantMessage(t, w.next(t), engineText(2, "resumed text"))
 }
 
-// TestWatchIgnoresRetiredPromptKey stores a prompt with a key EnginePrompt no longer has, as a prompt stored before the
-// key was removed holds. Events.Watch sends the prompt without it.
-func TestWatchIgnoresRetiredPromptKey(t *testing.T) {
+// TestWatchSendsPromptSenderAndRoundWithoutRetiredKey stores a prompt with a sender, a round and a key EnginePrompt no
+// longer has, as a prompt stored before the key was removed holds. Events.Watch sends the prompt with its sender and
+// round, and without the retired key.
+func TestWatchSendsPromptSenderAndRoundWithoutRetiredKey(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
@@ -308,7 +309,7 @@ func TestWatchIgnoresRetiredPromptKey(t *testing.T) {
 		t,
 		path,
 		store.EventEnginePrompt,
-		`{"text":"fix the build","promptId":"p-1","sender":"engine","retired":2}`,
+		`{"text":"fix the build","promptId":"p-1","sender":"engine","round":2,"retired":"x"}`,
 	)
 	events := orreryv1connect.NewEventsClient(guardedHTTPClient(), startServer(t, path, nil))
 
@@ -318,7 +319,7 @@ func TestWatchIgnoresRetiredPromptKey(t *testing.T) {
 	}
 	wantMessage(t, w.next(t), &orreryv1.WatchResponse{
 		Seq: 2, SessionId: eventEngine, At: eventAt, Event: &orreryv1.WatchResponse_EnginePrompt{
-			EnginePrompt: &orreryv1.EnginePrompt{Text: "fix the build", PromptId: "p-1", Sender: "engine"},
+			EnginePrompt: &orreryv1.EnginePrompt{Text: "fix the build", PromptId: "p-1", Sender: "engine", Round: 2},
 		},
 	})
 }

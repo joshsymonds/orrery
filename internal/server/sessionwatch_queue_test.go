@@ -156,10 +156,10 @@ func TestQueueLifecycleCanceledAndDiscardedAbsentFromItems(t *testing.T) {
 	}
 }
 
-// TestQueueLifecycleEnginePromptNeverServed sends an owner message that is canceled, then an engine prompt that is
-// still queued and another that has started. The owner message is served, and neither engine prompt is: an engine
-// prompt is never served, and its started state does not end the serving of an owner message.
-func TestQueueLifecycleEnginePromptNeverServed(t *testing.T) {
+// TestQueueLifecycleCallerEventPromptNeverServed sends an owner message that is canceled, then a caller prompt that is
+// still queued and another that has started. The owner message is served, and neither caller prompt is: a caller
+// prompt is never served, and a caller's started state does not end the serving of an owner message.
+func TestQueueLifecycleCallerEventPromptNeverServed(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
@@ -168,11 +168,11 @@ func TestQueueLifecycleEnginePromptNeverServed(t *testing.T) {
 		ownerMessage("p-1", "w-1", "owner"),
 		setPromptState("w-1", store.PromptCancelled),
 		store.EnginePrompt{
-			ID: eventEngine, Text: "engine queued", PromptID: "c-1", Sender: store.PromptSenderEngine, WriteID: "x-1",
+			ID: eventEngine, Text: "caller queued", PromptID: "c-1", Sender: store.PromptSenderEvent, WriteID: "x-1",
 		},
 		setPromptState("x-1", store.PromptQueued),
 		store.EnginePrompt{
-			ID: eventEngine, Text: "engine started", PromptID: "c-2", Sender: store.PromptSenderEngine, WriteID: "x-2",
+			ID: eventEngine, Text: "caller started", PromptID: "c-2", Sender: store.PromptSenderEvent, WriteID: "x-2",
 		},
 		setPromptState("x-2", store.PromptStarted),
 	)

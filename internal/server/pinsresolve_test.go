@@ -14,16 +14,17 @@ import (
 // The directories and the serving user's home the Pins.Resolve tests name. They are invented. The home is set as $HOME,
 // which Resolve reads for the parents it answers.
 const (
-	pinsResolveHome    = "/home/ada"
-	pinsResolveWork    = "/home/ada/Work"
-	pinsResolveGlobex  = "/home/ada/Work/globex"
-	pinsResolveAPI     = "/home/ada/Work/globex/api"
-	pinsResolveAcme    = "/home/ada/Work/acme"
-	pinsResolveAcmeApp = "/home/ada/Work/acme/app"
-	pinsResolveWorkshp = "/home/ada/Workshop"
-	pinsResolveRun     = "/home/ada/Workshop/run"
-	pinsResolveNotes   = "/home/ada/Personal/notes"
-	pinsResolveOutside = "/srv/shared/repo"
+	pinsResolveHome      = "/home/ada"
+	pinsResolveWork      = "/home/ada/Work"
+	pinsResolveGlobex    = "/home/ada/Work/globex"
+	pinsResolveAPI       = "/home/ada/Work/globex/api"
+	pinsResolveAcme      = "/home/ada/Work/acme"
+	pinsResolveAcmeApp   = "/home/ada/Work/acme/app"
+	pinsResolveWorkspace = "/home/ada/Work/globex/ws"
+	pinsResolveWorkshp   = "/home/ada/Workshop"
+	pinsResolveRun       = "/home/ada/Workshop/run"
+	pinsResolveNotes     = "/home/ada/Personal/notes"
+	pinsResolveOutside   = "/srv/shared/repo"
 )
 
 // pinsResolveAccounts holds the ids of the accounts the Resolve tests use: alpha is pinned to /home/ada/Work, beta to
@@ -65,8 +66,17 @@ func seedPinsResolvePins(t *testing.T, h pinsTestHarness, accounts pinsResolveAc
 	}
 }
 
-// seedPinsResolveConversations stores three conversations on pinsTestHost: a pane in /home/ada/Work/acme/app, a
-// headless session in /home/ada/Workshop/run, and a headless session in /home/ada/Work/globex/api.
+// applyPinsResolveOp stores op through h's store, dated at the engine clock, and fails t unless it is stored.
+func applyPinsResolveOp(t *testing.T, h pinsTestHarness, op store.EngineOp) {
+	t.Helper()
+	if err := h.Store.ApplyEngine(t.Context(), []store.EngineOp{op}, time.Unix(accountsEngineTime, 0)); err != nil {
+		t.Fatalf("store engine op: %v", err)
+	}
+}
+
+// seedPinsResolveConversations stores three conversations and a step on pinsTestHost: a pane in /home/ada/Work/acme/app,
+// a headless session in /home/ada/Workshop/run, a headless session in /home/ada/Work/globex/api, and a step whose
+// workspace is /home/ada/Work/globex/ws.
 func seedPinsResolveConversations(t *testing.T, h pinsTestHarness) {
 	t.Helper()
 	pane := store.Pane{
@@ -81,9 +91,13 @@ func seedPinsResolveConversations(t *testing.T, h pinsTestHarness) {
 	addPinTestSession(t, h, store.EngineAdd{
 		ID: "c-headless", Dir: pinsResolveAPI, State: "waiting", Host: pinsTestHost,
 	})
+	applyPinsResolveOp(t, h, store.StepAdd{
+		ID: "s-step", Agent: "implementer", Prompt: "p", Schema: "{}", Workspace: pinsResolveWorkspace,
+		Revision: "r", Worktree: "/wt/s-step", DoneValue: "done", Host: pinsTestHost,
+	})
 }
 
-// seedPinsResolveOtherHost stores a headless session and a pane on another host, each in a directory under
+// seedPinsResolveOtherHost stores a headless session, a pane, and a step on another host, each in a directory under
 // /home/ada/Workshop, which the default holds.
 func seedPinsResolveOtherHost(t *testing.T, h pinsTestHarness) {
 	t.Helper()
@@ -96,6 +110,10 @@ func seedPinsResolveOtherHost(t *testing.T, h pinsTestHarness) {
 	if err := h.Store.SyncPane(t.Context(), "pinsresolve", pane, time.Unix(accountsEngineTime, 0)); err != nil {
 		t.Fatalf("SyncPane other host: %v", err)
 	}
+	applyPinsResolveOp(t, h, store.StepAdd{
+		ID: "t-other", Agent: "implementer", Prompt: "p", Schema: "{}", Workspace: "/home/ada/Workshop/other-ws",
+		Revision: "r", Worktree: "/wt/t-other", DoneValue: "done", Host: "other-host",
+	})
 }
 
 // pinsResolveOf asks h's Pins service to resolve req and returns its entries, failing t unless it answers.
@@ -204,7 +222,7 @@ func TestPinsResolveKnownAnswersEveryDirectoryOrreryKnows(t *testing.T) {
 	seedPinsResolvePins(t, h, accounts)
 	seedPinsResolveConversations(t, h)
 
-	// The directory asked for comes first, then the pane and headless directories in order, then the pins. A
+	// The directory asked for comes first, then the pane, headless and step directories in order, then the pins. A
 	// directory the list names twice is answered once, at its first place.
 	assertPinsResolveEntries(t,
 		pinsResolveOf(t, h, &orreryv1.PinsResolveRequest{Dir: pinsResolveWork, Parents: true, Known: true}),
@@ -213,6 +231,7 @@ func TestPinsResolveKnownAnswersEveryDirectoryOrreryKnows(t *testing.T) {
 		pinsResolveEntry(pinsResolveAcmeApp, accounts.alpha, pinsResolveWork, false, 1),
 		pinsResolveEntry(pinsResolveRun, accounts.gamma, "", false, 1),
 		pinsResolveEntry(pinsResolveAPI, accounts.beta, pinsResolveGlobex, false, 1),
+		pinsResolveEntry(pinsResolveWorkspace, accounts.beta, pinsResolveGlobex, false, 0),
 		pinsResolveEntry(pinsResolveGlobex, accounts.beta, pinsResolveGlobex, true, 0),
 	)
 
@@ -222,6 +241,7 @@ func TestPinsResolveKnownAnswersEveryDirectoryOrreryKnows(t *testing.T) {
 		pinsResolveEntry(pinsResolveAcmeApp, accounts.alpha, pinsResolveWork, false, 1),
 		pinsResolveEntry(pinsResolveRun, accounts.gamma, "", false, 1),
 		pinsResolveEntry(pinsResolveAPI, accounts.beta, pinsResolveGlobex, false, 1),
+		pinsResolveEntry(pinsResolveWorkspace, accounts.beta, pinsResolveGlobex, false, 0),
 		pinsResolveEntry(pinsResolveWork, accounts.alpha, pinsResolveWork, true, 0),
 		pinsResolveEntry(pinsResolveGlobex, accounts.beta, pinsResolveGlobex, true, 0),
 	)
@@ -234,7 +254,7 @@ func TestPinsResolveOtherHostSessionNeitherCountedNorOffered(t *testing.T) {
 	req := &orreryv1.PinsResolveRequest{Dir: pinsResolveWorkshp, Parents: true, Known: true}
 	before := pinsResolveOf(t, h, req)
 
-	// The other host's headless session and pane lie under /home/ada/Workshop, which the default holds. Were
+	// The other host's headless session, pane and step lie under /home/ada/Workshop, which the default holds. Were
 	// they this host's, a pin on /home/ada/Workshop would move two conversations and offer their directories.
 	seedPinsResolveOtherHost(t, h)
 	after := pinsResolveOf(t, h, req)

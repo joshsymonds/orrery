@@ -40,7 +40,7 @@ func archiveCalls(kind, id string) []controlCall {
 func TestControlArchiveForwardsKindAndIDUnchanged(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct{ kind, id string }{
-		{"session", synthPaneID},
+		{"session", "synthetic-pane-row"},
 		{"headless", synthSessionID},
 	} {
 		for _, tc := range archiveCalls(row.kind, row.id) {

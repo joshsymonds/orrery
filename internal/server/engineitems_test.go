@@ -157,20 +157,32 @@ func TestSessionItem(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "engine prompt is a prompt item with its sender, and a retired key is ignored",
+			name: "engine send-back prompt is a prompt item with its sender and round, and a retired key is ignored",
 			event: store.EngineEvent{
 				Seq:     12,
 				Kind:    store.EventEnginePrompt,
 				At:      111,
-				Payload: `{"text":"fix the build","promptId":"p1","sender":"engine","round":2}`,
+				Payload: `{"text":"fix the build","promptId":"p1","sender":"engine","round":2,"retired":"x"}`,
 			},
 			want: &orreryv1.ConversationItem{
 				Kind:     "prompt",
 				Time:     111,
 				Text:     "fix the build",
 				Sender:   "engine",
+				Round:    2,
 				PromptId: "p1",
 			},
+			wantOK: true,
+		},
+		{
+			name: "brief prompt is a prompt item with its sender and round 0",
+			event: store.EngineEvent{
+				Seq:     13,
+				Kind:    store.EventEnginePrompt,
+				At:      112,
+				Payload: `{"text":"build the thing","sender":"brief"}`,
+			},
+			want:   &orreryv1.ConversationItem{Kind: "prompt", Time: 112, Text: "build the thing", Sender: "brief"},
 			wantOK: true,
 		},
 	}

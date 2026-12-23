@@ -14,22 +14,23 @@ import (
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
-// The synthetic span TestUsageModelTotals asks for, in unix seconds, with the invented models and Claude sessions
-// its requests carry. The span is half-open: a request that starts at modelFrom counts, and one that starts at
+// The synthetic span TestUsageModelTotals asks for, in unix seconds, with the invented models, step roles and Claude
+// sessions its requests carry. The span is half-open: a request that starts at modelFrom counts, and one that starts at
 // modelTo does not.
 const (
 	modelFrom int64 = 1_800_100_000
 	modelTo   int64 = 1_800_100_100
 
-	modelA = "synthetic-model-a"
-	modelB = "synthetic-model-b"
+	modelA         = "synthetic-model-a"
+	modelB         = "synthetic-model-b"
+	modelRoleHelp  = "synthetic-role-helper"
+	modelRoleWrite = "synthetic-role-writer"
 
-	modelClaudeEngineOne = "model-claude-engine-one"
-	modelClaudeEngineTwo = "model-claude-engine-two"
-	modelClaudePaneTwo   = "model-claude-pane-two"
+	modelClaudeStepOne   = "model-claude-step-one"
+	modelClaudeStepTwo   = "model-claude-step-two"
+	modelClaudeStepThree = "model-claude-step-three"
 	modelClaudeEngine    = "model-claude-engine"
 	modelClaudePane      = "model-claude-pane"
 	modelClaudeOutside   = "model-claude-outside"
@@ -56,19 +57,19 @@ func modelBilled(v int64) *int64 {
 	return &v
 }
 
-// modelRequests returns the invented requests. Three engine sessions and two panes carry most of them; the second
-// pane's model A request has no list cost and its model B request no billed cost. The request from a Claude session no
-// orrery session carries and the one that carries none fall in one total with no session kind. Three of engine one's
+// modelRequests returns the invented requests. Two steps share the helper role and the third is the writer; the
+// writer's model A request has no list cost and its model B request no billed cost. The request from a Claude session no
+// orrery session carries and the one that carries none fall in one total with no session kind. Three of step one's
 // requests are not counted: one before the span, one at its end, and one in flight.
 func modelRequests() []modelRequest {
 	return []modelRequest{
-		{startedAt: modelFrom, claude: modelClaudeEngineOne, model: modelA, input: 10, output: 1, cacheRead: 100,
+		{startedAt: modelFrom, claude: modelClaudeStepOne, model: modelA, input: 10, output: 1, cacheRead: 100,
 			cacheWrite: 1000, billed: modelBilled(0), list: &modelCosts{10, 20, 5, 15}, done: true},
-		{startedAt: modelFrom + 10, claude: modelClaudeEngineTwo, model: modelA, input: 20, output: 2, cacheRead: 200,
+		{startedAt: modelFrom + 10, claude: modelClaudeStepTwo, model: modelA, input: 20, output: 2, cacheRead: 200,
 			cacheWrite: 2000, billed: modelBilled(0), list: &modelCosts{20, 30, 10, 10}, done: true},
-		{startedAt: modelFrom + 20, claude: modelClaudePaneTwo, model: modelA, input: 30, output: 3, cacheRead: 300,
+		{startedAt: modelFrom + 20, claude: modelClaudeStepThree, model: modelA, input: 30, output: 3, cacheRead: 300,
 			cacheWrite: 3000, billed: modelBilled(0), done: true},
-		{startedAt: modelFrom + 30, claude: modelClaudePaneTwo, model: modelB, input: 40, output: 4, cacheRead: 400,
+		{startedAt: modelFrom + 30, claude: modelClaudeStepThree, model: modelB, input: 40, output: 4, cacheRead: 400,
 			cacheWrite: 4000, list: &modelCosts{2, 3, 1, 3}, done: true},
 		{startedAt: modelFrom + 40, claude: modelClaudeEngine, model: modelB, input: 50, output: 5, cacheRead: 500,
 			cacheWrite: 5000, billed: modelBilled(100), list: &modelCosts{40, 40, 10, 10}, done: true},
@@ -78,11 +79,11 @@ func modelRequests() []modelRequest {
 			cacheWrite: 7000, billed: modelBilled(0), list: &modelCosts{1, 1, 0, 1}, done: true},
 		{startedAt: modelTo - 1, claude: "", model: modelA, input: 80, output: 8, cacheRead: 800,
 			cacheWrite: 8000, billed: modelBilled(0), list: &modelCosts{1, 1, 1, 1}, done: true},
-		{startedAt: modelFrom - 1, claude: modelClaudeEngineOne, model: modelA, input: 9000, output: 9000,
+		{startedAt: modelFrom - 1, claude: modelClaudeStepOne, model: modelA, input: 9000, output: 9000,
 			cacheRead: 9000, cacheWrite: 9000, billed: modelBilled(9000), list: &modelCosts{9000, 0, 0, 0}, done: true},
-		{startedAt: modelTo, claude: modelClaudeEngineOne, model: modelA, input: 9000, output: 9000,
+		{startedAt: modelTo, claude: modelClaudeStepOne, model: modelA, input: 9000, output: 9000,
 			cacheRead: 9000, cacheWrite: 9000, billed: modelBilled(9000), list: &modelCosts{9000, 0, 0, 0}, done: true},
-		{startedAt: modelFrom + 70, claude: modelClaudeEngineOne, model: modelA},
+		{startedAt: modelFrom + 70, claude: modelClaudeStepOne, model: modelA},
 	}
 }
 
@@ -124,11 +125,11 @@ func seedModelLedger(t *testing.T, storePath string) string {
 	return path
 }
 
-// seedModelStore writes the orrery sessions the model totals test reads into the store at storePath: three engine
-// sessions and two pane sessions.
+// seedModelStore writes the orrery sessions the model totals test reads into the store at storePath: three step
+// sessions, two of them in the helper role, an engine session and a pane session.
 func seedModelStore(t *testing.T, storePath string) {
 	t.Helper()
-	storetest.Seed(t, storePath)
+	s := openEventStore(t, storePath)
 	raw, err := pgtest.Open(t, storePath)
 	if err != nil {
 		t.Fatalf("open raw handle: %v", err)
@@ -138,20 +139,27 @@ func seedModelStore(t *testing.T, storePath string) {
 			t.Errorf("close raw handle: %v", err)
 		}
 	})
-	sessions := []struct{ id, kind, claude string }{
-		{"model-engine-one", store.KindEngine, modelClaudeEngineOne},
-		{"model-engine-two", store.KindEngine, modelClaudeEngineTwo},
-		{"model-engine", store.KindEngine, modelClaudeEngine},
-		{"model-pane", "", modelClaudePane},
-		{"model-pane-two", "", modelClaudePaneTwo},
+	sessions := []struct{ id, kind, claude, agent string }{
+		{"model-step-one", store.KindStep, modelClaudeStepOne, modelRoleHelp},
+		{"model-step-two", store.KindStep, modelClaudeStepTwo, modelRoleHelp},
+		{"model-step-three", store.KindStep, modelClaudeStepThree, modelRoleWrite},
+		{"model-engine", store.KindEngine, modelClaudeEngine, ""},
+		{"model-pane", "", modelClaudePane, ""},
 	}
-	for _, s := range sessions {
+	for _, row := range sessions {
 		execStoreRow(t, raw, `INSERT INTO sessions (id, server, pane, kind, claude_session) VALUES ($1, '', '', $2, $3)`,
-			s.id, s.kind, s.claude)
+			row.id, row.kind, row.claude)
+		if row.kind == store.KindStep {
+			applyEngineOps(t, s, store.StepAdd{
+				ID: row.id, Agent: row.agent, Prompt: "Do the task", Schema: "{}", Workspace: "/work/ws",
+				Revision: "abc1234", Worktree: "/work/wt", DoneValue: "done",
+			})
+		}
 	}
 }
 
-// wantModelTotals returns the totals the model totals test expects in the span, in model then session kind order.
+// wantModelTotals returns the totals the model totals test expects in the span, in model, session kind then role
+// order.
 func wantModelTotals() []*orreryv1.UsageModelTotal {
 	return []*orreryv1.UsageModelTotal{
 		{
@@ -161,16 +169,21 @@ func wantModelTotals() []*orreryv1.UsageModelTotal {
 			ListCacheReadNanoUsd: 1, ListCacheWriteNanoUsd: 2,
 		},
 		{
-			// Engines one and two. Engine one's requests outside the span or in flight are not counted.
-			Model: modelA, SessionKind: store.KindEngine, Requests: 2, InputTokens: 30, OutputTokens: 3,
-			CacheReadTokens: 300, CacheWriteTokens: 3000, ListCostNanoUsd: 120, ListInputNanoUsd: 30,
-			ListOutputNanoUsd: 50, ListCacheReadNanoUsd: 15, ListCacheWriteNanoUsd: 25,
+			Model: modelA, SessionKind: "pane", Requests: 1, InputTokens: 60, OutputTokens: 6, CacheReadTokens: 600,
+			CacheWriteTokens: 6000, ListCostNanoUsd: 5, ListInputNanoUsd: 1, ListOutputNanoUsd: 2,
+			ListCacheReadNanoUsd: 1, ListCacheWriteNanoUsd: 1,
 		},
 		{
-			// Both panes. The second pane's request has no list cost, so it counts unpriced.
-			Model: modelA, SessionKind: "pane", Requests: 2, InputTokens: 90, OutputTokens: 9, CacheReadTokens: 900,
-			CacheWriteTokens: 9000, ListCostNanoUsd: 5, ListInputNanoUsd: 1, ListOutputNanoUsd: 2,
-			ListCacheReadNanoUsd: 1, ListCacheWriteNanoUsd: 1, UnpricedRequests: 1,
+			// Steps one and two share the helper role. Step one's requests outside the span or in flight are not
+			// counted.
+			Model: modelA, SessionKind: store.KindStep, Role: modelRoleHelp, Requests: 2, InputTokens: 30,
+			OutputTokens: 3, CacheReadTokens: 300, CacheWriteTokens: 3000, ListCostNanoUsd: 120,
+			ListInputNanoUsd: 30, ListOutputNanoUsd: 50, ListCacheReadNanoUsd: 15, ListCacheWriteNanoUsd: 25,
+		},
+		{
+			// The writer's model A request has no list cost, so its list costs are 0 and it counts unpriced.
+			Model: modelA, SessionKind: store.KindStep, Role: modelRoleWrite, Requests: 1, InputTokens: 30,
+			OutputTokens: 3, CacheReadTokens: 300, CacheWriteTokens: 3000, UnpricedRequests: 1,
 		},
 		{
 			Model: modelB, SessionKind: store.KindEngine, Requests: 1, InputTokens: 50, OutputTokens: 5,
@@ -178,10 +191,10 @@ func wantModelTotals() []*orreryv1.UsageModelTotal {
 			ListInputNanoUsd: 40, ListOutputNanoUsd: 40, ListCacheReadNanoUsd: 10, ListCacheWriteNanoUsd: 10,
 		},
 		{
-			// The second pane's model B request has no billed cost.
-			Model: modelB, SessionKind: "pane", Requests: 1, InputTokens: 40, OutputTokens: 4, CacheReadTokens: 400,
-			CacheWriteTokens: 4000, ListCostNanoUsd: 9, ListInputNanoUsd: 2, ListOutputNanoUsd: 3,
-			ListCacheReadNanoUsd: 1, ListCacheWriteNanoUsd: 3, UnbilledRequests: 1,
+			// The writer's model B request has no billed cost.
+			Model: modelB, SessionKind: store.KindStep, Role: modelRoleWrite, Requests: 1, InputTokens: 40,
+			OutputTokens: 4, CacheReadTokens: 400, CacheWriteTokens: 4000, ListCostNanoUsd: 9, ListInputNanoUsd: 2,
+			ListOutputNanoUsd: 3, ListCacheReadNanoUsd: 1, ListCacheWriteNanoUsd: 3, UnbilledRequests: 1,
 		},
 	}
 }
@@ -230,7 +243,7 @@ func TestUsageModelTotals(t *testing.T) {
 	ledgerPath := seedModelLedger(t, storePath)
 	client := modelTotalsClient(t, storePath, ledgerPath)
 
-	t.Run("models and kinds over the half-open span", func(t *testing.T) {
+	t.Run("models, kinds and roles over the half-open span", func(t *testing.T) {
 		got := modelTotalsSpan(t, client, modelFrom, modelTo)
 		want := wantModelTotals()
 		if len(got) != len(want) {

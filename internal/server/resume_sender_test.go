@@ -32,3 +32,23 @@ func TestResumePromptIsEnginesStreamItemSenderIsEngine(t *testing.T) {
 		t.Fatalf("reset items = %v, want %v", reset.GetItems(), want)
 	}
 }
+
+// TestResumePromptIsEnginesClearsWaitsSpeak has a headless session owe a caller event after its owner's interrupt, so
+// the event is labeled speak. The engine's resume prompt that follows the interrupt clears the label to free, as the
+// owner's Say does, since the session is no longer quiet.
+func TestResumePromptIsEnginesClearsWaitsSpeak(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	addEngine(t, s)
+	addSpeakStepEnd(t, s, eventEngine)
+	applyEngineOps(t, s, store.EngineInterrupt{ID: eventEngine, Turning: false})
+	client := sessionsWatchClient(t, sessionsHandler(t, store.NewReader(path), s, nil, 0))
+	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
+	wantPendingEvents(t, stream.next(t), speakPending(cardSpeak))
+
+	applyEngineOps(t, s, store.EnginePrompt{
+		ID: eventEngine, Text: resumeText, PromptID: "p-resume", Sender: store.PromptSenderEngine,
+	})
+	wantPendingEvents(t, stream.nextDelta(t), speakPending(cardFree))
+}

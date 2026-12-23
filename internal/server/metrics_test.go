@@ -32,6 +32,7 @@ func TestEveryServiceRecordsConnectMetrics(t *testing.T) {
 		orreryv1connect.EventsWatchProcedure,
 		orreryv1connect.ControlStopProcedure,
 		orreryv1connect.TabsSyncProcedure,
+		orreryv1connect.StepsHoldProcedure,
 		orreryv1connect.PanesListProcedure,
 		orreryv1connect.HostStatusProcedure,
 		orreryv1connect.PushRegisterProcedure,
@@ -80,6 +81,8 @@ func callEveryService(t *testing.T, handler http.Handler) {
 		ctx, connect.NewRequest(&orreryv1.StopRequest{}))
 	_, _ = orreryv1connect.NewTabsClient(httpClient, srv.URL).Sync(
 		ctx, connect.NewRequest(&orreryv1.TabsSyncRequest{}))
+	_, _ = orreryv1connect.NewStepsClient(httpClient, srv.URL).Hold(
+		ctx, connect.NewRequest(&orreryv1.StepsHoldRequest{}))
 	_, _ = orreryv1connect.NewPanesClient(httpClient, srv.URL).List(
 		ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
 	_, _ = orreryv1connect.NewHostClient(httpClient, srv.URL).Status(
