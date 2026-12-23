@@ -1287,6 +1287,9 @@ func startSessions(
 		}
 	}
 	cfg := host.serveConfig(commands, steps, crons, hostName, opts.metricsHandlers)
+	if st != nil {
+		cfg.Rows = st
+	}
 	return host.listenSessions(ctx, opts, st, cfg, getenv, logger)
 }
 

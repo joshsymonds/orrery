@@ -47,6 +47,12 @@ type Commands interface {
 	Rename(ctx context.Context, id, title string) error
 }
 
+// RowArchiver stores the owner's archive marks on list rows. store.Store satisfies it.
+type RowArchiver interface {
+	ArchiveRow(ctx context.Context, kind, id string, at time.Time) error
+	UnarchiveRow(ctx context.Context, kind, id string, at time.Time) error
+}
+
 // Listen returns a listener on the engine socket at socketPath. daemon.Listen creates the socket directory and
 // makes the socket file mode 0600 so only its owner can send commands.
 func Listen(socketPath string) (net.Listener, error) {
@@ -65,6 +71,8 @@ type ServeConfig struct {
 	Changes   *ChangeFeed
 	PaneSends PaneSendRecorder
 	Accounts  *Accounts
+	// Rows stores the archive marks of the Engine's ArchiveRow and UnarchiveRow. A nil Rows refuses both as unavailable.
+	Rows RowArchiver
 	// Fleet is the Fleet service's router, desk and keeper. A nil Fleet refuses ReportSeen and WatchDesk as unavailable,
 	// and a nil Keeper refuses Take, Report and the Hosts RPCs as unavailable.
 	Fleet *Fleet
@@ -85,7 +93,8 @@ type ServeConfig struct {
 // the engine refuses Say, Answer, Interrupt, Stop and Resume on a step id, Decline on a headless step id, and NotNow and
 // BringBack on a headless step id, since a step is driven only through the Steps service. opts apply to each handler.
 // Serve serves no pane sends, no accounts and no fleet, so the PaneSends, Accounts, Fleet and Hosts services refuse every
-// RPC they serve as unavailable.
+// RPC they serve as unavailable. It serves no archive marks, so the engine refuses ArchiveRow and UnarchiveRow as
+// unavailable.
 func Serve(
 	ctx context.Context,
 	ln net.Listener,
@@ -125,7 +134,7 @@ func NewRelayHandler(cfg ServeConfig) http.Handler {
 func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	mux := http.NewServeMux()
-	mux.Handle(enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...))
+	mux.Handle(enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, rows: cfg.Rows, steps: cfg.Steps}, opts...))
 	mux.Handle(enginev1connect.NewStepsHandler(&stepService{steps: cfg.Steps}, opts...))
 	mux.Handle(enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...))
 	mux.Handle(NewChangesHandler(cfg.Changes, opts...))
@@ -270,9 +279,11 @@ func takeContext(request, server context.Context) (context.Context, context.Canc
 	return ctx, func() { stop(); cancel() }
 }
 
-// service implements the Engine RPCs over commands. steps, when set, names the step ids the engine refuses.
+// service implements the Engine RPCs over commands, and its archive RPCs over rows. steps, when set, names the step ids
+// the engine refuses.
 type service struct {
 	commands Commands
+	rows     RowArchiver
 	steps    StepCommands
 }
 
@@ -438,6 +449,38 @@ func (s *service) Rename(
 	return connect.NewResponse(&v1.RenameResponse{}), nil
 }
 
+// ArchiveRow stores the archive mark of the list row of kind and id at the time of this call, and answers an empty
+// reply. A kind other than session or headless, and an empty id, are refused as the store refuses them.
+func (s *service) ArchiveRow(
+	ctx context.Context,
+	req *connect.Request[v1.ArchiveRowRequest],
+) (*connect.Response[v1.ArchiveRowResponse], error) {
+	if s.rows == nil {
+		return nil, refuse(connect.CodeUnavailable, unavailableMessage)
+	}
+	kind := req.Msg.GetKind()
+	if err := s.rows.ArchiveRow(ctx, kind, req.Msg.GetId(), time.Now()); err != nil {
+		return nil, rowError(kind, err)
+	}
+	return connect.NewResponse(&v1.ArchiveRowResponse{}), nil
+}
+
+// UnarchiveRow stores the unarchive time of the list row of kind and id at the time of this call, which clears its
+// archive mark, and answers an empty reply. The refusals are those of ArchiveRow.
+func (s *service) UnarchiveRow(
+	ctx context.Context,
+	req *connect.Request[v1.UnarchiveRowRequest],
+) (*connect.Response[v1.UnarchiveRowResponse], error) {
+	if s.rows == nil {
+		return nil, refuse(connect.CodeUnavailable, unavailableMessage)
+	}
+	kind := req.Msg.GetKind()
+	if err := s.rows.UnarchiveRow(ctx, kind, req.Msg.GetId(), time.Now()); err != nil {
+		return nil, rowError(kind, err)
+	}
+	return connect.NewResponse(&v1.UnarchiveRowResponse{}), nil
+}
+
 func (s *service) Stop(
 	ctx context.Context,
 	req *connect.Request[v1.StopRequest],
@@ -552,6 +595,19 @@ func (s *service) checkPutOff(ctx context.Context, req PutOffRequest) error {
 		return s.refuseStep(ctx, req.ID)
 	}
 	return nil
+}
+
+// rowError maps an error from archiving or unarchiving a list row of kind to its Connect error: a kind the store does
+// not hold is InvalidArgument on kind, an empty id is InvalidArgument on id, and any other error is internal.
+func rowError(kind string, err error) error {
+	switch {
+	case errors.Is(err, store.ErrBadRowKind):
+		return refuse(connect.CodeInvalidArgument, fmt.Sprintf("kind: %q is not session or headless", kind))
+	case errors.Is(err, store.ErrEmptyRowID):
+		return refuse(connect.CodeInvalidArgument, "id: empty")
+	default:
+		return errors.Join(connect.NewError(connect.CodeInternal, err))
+	}
 }
 
 // commandError maps a Commands error to its Connect code. The error's text is the message.
